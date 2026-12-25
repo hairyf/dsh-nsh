@@ -15,6 +15,7 @@ import { Onboarding } from "../pages/onboarding";
 import type { AppPage } from "../types/navigation";
 import { MobileHostSheet } from "../ui/sidebar/mobile-host-bar";
 import { SessionsDrawer } from "../ui/sidebar/sessions-drawer";
+import { createSchedulesState } from "../ui/sidebar/schedules-state";
 import { SettingsSidebar, type SettingsSection } from "../ui/sidebar/settings-sidebar";
 import { createWorkspaceCreator } from "../ui/sidebar/workspace-creator-state";
 import { WorkspaceCreatorModal } from "../ui/sidebar/workspace-creator-modal";
@@ -36,6 +37,7 @@ export function Shell(props:{store:DshStore}){
   }
   const store=props.store;
   const mobileConnection=createMobileConnection(store);
+  const schedulesState=createSchedulesState();
   const recovering=computed(()=>platform.desktop ? !!store.startupFailure() : !!mobileConnection.resumeFailure());
   const page=signal<AppPage>("chats");
   const lastAppPage=signal<AppPage>("chats");
@@ -113,6 +115,8 @@ export function Shell(props:{store:DshStore}){
     return BackHandler.on("press",()=>{back();return true;});
   });
   const create=()=>{store.newDraft(store.transcript().cwd ?? undefined);navigate("chats");};
+  const openSession=(id:string)=>{store.selectSession(id);navigate("chats");};
+  const startChat=(prompt?:string)=>{store.newDraft(store.transcript().cwd ?? undefined);if(prompt)store.draft.set(prompt);navigate("chats");};
   const workspaceCreator=createWorkspaceCreator(store,ws=>{store.newDraft(ws.path,ws.id);navigate("chats");});
   const openSearch=()=>{store.overlay.set(null);search.set(true);};
   const openCommand=(cmd:string,arg?:string)=>{
@@ -144,10 +148,15 @@ export function Shell(props:{store:DshStore}){
     const t=setTimeout(()=>{if(store.notice()===item)store.notice.set(null);},item.level==="error"?7000:3500);
     return ()=>clearTimeout(t);
   });
-  const rail:{id:AppPage;icon:IconName;label:()=>string}[]=[
-    {id:"chats",icon:"chat",label:()=>zh()?"对话":"Chats"},
-    {id:"devices",icon:"system",label:()=>zh()?"设备":"Devices"},
+  effect(()=>{
+    if(!store.runtime().connected)return;
+    void store.management.refresh("plugins", true);
+  });
+  const rail:{id:AppPage;icon:IconName;label:()=>string;action?:()=>void}[]=[
+    {id:"chats",icon:"plus",label:()=>zh()?"新建会话":"New chat",action:create},
     {id:"schedules",icon:"clock",label:()=>zh()?"定时任务":"Schedules"},
+    {id:"plugins",icon:"puzzle",label:()=>zh()?"插件":"Plugins"},
+    {id:"devices",icon:"system",label:()=>zh()?"设备":"Devices"},
     {id:"settings",icon:"sliders",label:()=>zh()?"设置":"Settings"},
   ];
   return <If when={platform.desktop || mobileConnection.ready()} else={
@@ -175,11 +184,24 @@ export function Shell(props:{store:DshStore}){
               <SettingsSidebar store={store} section={settingsSection} onSelect={s=>selected.set(s)} onBack={exitSettings}/>
             </If>
           }>
-            <View style={{alignItems:"center",gap:4,paddingTop:6}}>
-              <Each of={rail} key={r=>r.id}>{r=><View role="button" testID={`app-nav-${r().id}`} accessibilityLabel={r().label()}
-                tooltip={<Tip label={r().label()} placement="right"/>} accessibilityState={{selected:page()===r().id}} onPress={()=>navigate(r().id)}
-                style={{width:42,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:page()===r().id?colors.sidebarSelected:"transparent"}}
-                hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name={r().icon} tint={colors.text} size={19}/></View>}</Each>
+            <View style={{flex:1,alignItems:"center",paddingTop:6,paddingBottom:8}}>
+              <View style={{alignItems:"center",gap:4}}>
+                <Each of={rail.slice(0,3)} key={r=>r.id}>{r=>{
+                  const selected=()=>r().id==="chats"?page()==="chats"&&!store.activeSessionId():page()===r().id;
+                  return <View role="button" testID={`app-nav-${r().id}`} accessibilityLabel={r().label()}
+                    tooltip={<Tip label={r().label()} placement="right"/>} accessibilityState={{selected:selected()}}
+                    onPress={()=>r().action?r().action!():navigate(r().id)}
+                    style={{width:42,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:selected()?colors.sidebarSelected:"transparent"}}
+                    hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name={r().icon} tint={colors.text} size={19}/></View>;
+                }}</Each>
+              </View>
+              <View style={{flex:1}}/>
+              <View style={{alignItems:"center",gap:4}}>
+                <Each of={rail.slice(3)} key={r=>r.id}>{r=><View role="button" testID={`app-nav-${r().id}`} accessibilityLabel={r().label()}
+                  tooltip={<Tip label={r().label()} placement="right"/>} accessibilityState={{selected:page()===r().id}} onPress={()=>navigate(r().id)}
+                  style={{width:42,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:page()===r().id?colors.sidebarSelected:"transparent"}}
+                  hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name={r().icon} tint={colors.text} size={19}/></View>}</Each>
+              </View>
             </View>
           </If>
         </View>
@@ -197,7 +219,7 @@ export function Shell(props:{store:DshStore}){
           </View>
         </If>
         <If when={directory()} else={
-          <If when={page()==="chats"} else={<PageHost page={page} store={store} compact={compact()} navigate={navigate} back={back} mobileConnection={mobileConnection}/>}>
+          <If when={page()==="chats"} else={<PageHost page={page} store={store} compact={compact()} navigate={navigate} back={back} mobileConnection={mobileConnection} schedulesState={schedulesState} openSession={openSession} startChat={startChat}/>}>
             <Chat store={store} compact={compact()} menu={()=>drawer.set(true)} create={create} onOpenPage={openCommand}
               details={details} mobileConnection={mobileConnection}/>
           </If>

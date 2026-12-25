@@ -22,6 +22,8 @@ pub struct PersistedState {
     pub drafts: BTreeMap<String, String>,
     #[serde(default)]
     pub owed_setups: BTreeMap<String, OwedSetup>,
+    #[serde(default)]
+    pub side_session_ids: BTreeSet<String>,
     pub custom_backends: Vec<AgentBackendInfo>,
     pub backend_path_overrides: BTreeMap<String, String>,
     pub channels: Vec<ModelChannel>,

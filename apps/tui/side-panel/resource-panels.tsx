@@ -171,13 +171,13 @@ export function PluginsPanel(props: { ctx: Surface }) {
     open.set(item.id); manage.set(item.id); pending.set(null);
   };
   const plugin = () => manageable(manage());
-  const write = (remove: boolean) => {
+  const write = async (remove: boolean) => {
     const p = plugin();
     if (!p || (remove && !p.removable)) return;
     const action = remove ? "remove" : "toggle";
     if (pending() !== action) { pending.set(action); return; }
     pending.set(null);
-    const ok = remove ? m().pluginChange("plugins/remove", { name: p.name }) : m().pluginChange("plugins/toggleBundle", { name: p.name, enabled: !p.enabled });
+    const ok = remove ? await m().pluginChange("plugins/remove", { name: p.name }) : await m().pluginChange("plugins/toggleBundle", { name: p.name, enabled: !p.enabled });
     if (ok) manage.set("");
   };
   bindSurface(props.ctx, () => manage() ? props.ctx.t("↵ toggle · d remove", "↵ 启停 · d 移除") : props.ctx.t("Tab group · m manage · i install", "Tab 分组 · m 管理 · i 安装"), key => {

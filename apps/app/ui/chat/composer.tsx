@@ -54,7 +54,7 @@ export function Composer(props: ComposerProps) {
   };
   const files = composerFiles(store, () => input);
   const empty = () => !store.draft().trim() && (!!side || !store.draftImages().length);
-  const stop = () => chat().running && (!!side || empty());
+  const stop = () => chat().running && empty();
   const acp = () => chat().backend.startsWith("acp:");
   const busy = () => side ? store.sending() || (!stop() && side.blocked()) : files.loading() || (!acp() && (!store.runtime().connected || store.starting())) || store.sending() || store.syncing() || !!store.syncError();
   const disabled = () => busy() || (empty() && !stop());
@@ -94,7 +94,7 @@ export function Composer(props: ComposerProps) {
     <View style={{ paddingHorizontal: props.compact ? 12 : 24, paddingTop: 6,
       paddingBottom: (props.compact ? 8 : 16) + (keyboardFrame().height ? 0 : insets().bottom) }}>
       <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 6 }}>
-        <If when={!side}><ComposerDock store={store} onOpenPage={props.onOpenPage} /></If>
+        <ComposerDock store={store} onOpenPage={props.onOpenPage} side={!!side} />
         <View style={{ ...dockSurface(), padding: 6 }}>
           <If when={!side}><DraftFiles store={store} /></If>
           <If when={!!store.quotedText()}>
@@ -142,7 +142,13 @@ export function Composer(props: ComposerProps) {
                     </View>
                   </View>
                 }>
-                <If when={!side} else={<ToolItem icon="file" title={zh()?"提及文件":"Mention file"} onSelect={suggestions.mention} />}>
+                <If when={!side} else={
+                  <>
+                    <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions.mention} />
+                    <ToolItem icon="lists" title={zh() ? "规划模式" : "Plan mode"} selected={chat().planMode}
+                      onSelect={() => store.executeSlashCommand("/plan")} />
+                  </>
+                }>
                 <ToolItem icon="folder" title={zh() ? "选择文件" : "Choose files"} onSelect={files.pick} />
                 <If when={!platform.desktop}>
                   <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions.mention} />
@@ -160,7 +166,7 @@ export function Composer(props: ComposerProps) {
                 </If>
                 <ToolItem icon="external" title={expanded() ? (zh() ? "收起编辑器" : "Collapse editor") : (zh() ? "展开编辑器" : "Expand editor")}
                   onSelect={() => { expanded.set(!expanded()); input?.focus(); }} />
-                <If when={!side && chat().running}>
+                <If when={chat().running}>
                   <ToolItem icon="chat" title={zh() ? "直接插话" : "Steer"} selected={store.sendMode() === "steer"} onSelect={() => store.sendMode.set("steer")} />
                   <ToolItem icon="pause" title={zh() ? "打断并发送" : "Interrupt"} selected={store.sendMode() === "interrupt"} onSelect={() => store.sendMode.set("interrupt")} />
                   <ToolItem icon="clock" title={zh() ? "排队发送" : "Queue"} selected={store.sendMode() === "queue"} onSelect={() => store.sendMode.set("queue")} />

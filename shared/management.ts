@@ -45,12 +45,20 @@ export function mcpDraft(server?: McpServer): McpDraft {
 }
 
 export function createManagement(bridge: ReturnType<typeof connectBridge>) {
-  const { request, showNotice } = bridge;
+  const { requestAsync, callAsync, showNotice } = bridge;
   const tasks = signal<Task[]>([]), bundles = signal<Bundle[]>([]), plugins = signal<PluginRow[]>([]), market = signal<Bundle[]>([]);
   const servers = signal<McpServer[]>([]), status = signal<McpStatus[]>([]);
   const revision = signal<string | null>(null);
   const errors = signal<Partial<Record<Manager, string>>>({});
   const loading = signal<Partial<Record<Manager, boolean>>>({});
+  const pending = signal<Record<string, boolean>>({});
+  const busy = (key: string) => !!pending()[key];
+  async function track<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
+    if (pending()[key]) return undefined;
+    pending.update(old => ({ ...old, [key]: true }));
+    try { return await fn(); }
+    finally { pending.update(old => { const next = { ...old }; delete next[key]; return next; }); }
+  }
   const seq: Partial<Record<Manager, number>> = {};
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
@@ -122,45 +130,53 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
       previous = key;
     });
   }
-  function write(scope: Manager, action: string, change: () => void) {
-    try { change(); }
-    catch (error) { showNotice(action, error instanceof Error ? error.message : String(error), "error"); return false; }
-    refresh(scope);
-    return true;
-  }
-  function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>) {
-    const result = bridge.call<PluginResult>(action, args);
-    if (!result) return false;
-    const applied = result.application === "applied", failed = result.application === "failed";
-    const detail = [result.application, result.restartReason, result.error?.code, result.error?.diagnostic,
-      result.pendingBuilds?.length && `pendingBuilds: ${result.pendingBuilds.join(", ")}`, ...result.warnings ?? []].filter(Boolean).join(" · ");
-    if (!applied || result.warnings?.length || result.pendingBuilds?.length) showNotice(action, detail, failed ? "error" : "warning");
-    refresh("plugins");
-    if (action === "plugins/install") refresh("market");
-    return applied || result.application === "restart-required" || result.application === "overridden";
-  }
-  function deleteTask(task: Task) {
-    let deleted = false;
-    write("schedules", "schedules/delete", () => {
-      deleted = request<boolean>("schedules/delete", { task });
-      if (!deleted) showNotice(taskTitle(task), t("任务已经不存在", "Task no longer exists"), "warning");
+  async function write(scope: Manager, action: string, change: () => Promise<void>, key = action) {
+    const ok = await track(key, async () => {
+      try { await change(); }
+      catch (error) { showNotice(action, error instanceof Error ? error.message : String(error), "error"); return false; }
+      await refresh(scope);
+      return true;
     });
+    return ok ?? false;
+  }
+  async function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>, busyKey?: string) {
+    const key = busyKey ?? String(args.name ?? args.spec ?? args.id ?? action);
+    const ok = await track(key, async () => {
+      const result = await callAsync<PluginResult>(action, args);
+      if (!result) return false;
+      const applied = result.application === "applied", failed = result.application === "failed";
+      const detail = [result.application, result.restartReason, result.error?.code, result.error?.diagnostic,
+        result.pendingBuilds?.length && `pendingBuilds: ${result.pendingBuilds.join(", ")}`, ...result.warnings ?? []].filter(Boolean).join(" · ");
+      if (!applied || result.warnings?.length || result.pendingBuilds?.length) showNotice(action, detail, failed ? "error" : "warning");
+      void refresh("plugins");
+      if (action === "plugins/install" || action === "plugins/remove") void refresh("market");
+      return applied || result.application === "restart-required" || result.application === "overridden";
+    });
+    return ok ?? false;
+  }
+  async function deleteTask(task: Task) {
+    let deleted = false;
+    await write("schedules", "schedules/delete", async () => {
+      deleted = await requestAsync<boolean>("schedules/delete", { task });
+      if (!deleted) showNotice(taskTitle(task), t("任务已经不存在", "Task no longer exists"), "warning");
+    }, "task:" + taskKey(task));
     return deleted;
   }
-  function importServers(items: McpImport[]) {
+  async function importServers(items: McpImport[]) {
     const picks = items.filter(i => !i.blocked).map(({ id, digest }) => ({ id, digest }));
     if (!picks.length) return null;
-    const results = bridge.call<McpImportResult[]>("mcp/importDetected", { picks });
-    if (results) refresh("mcp");
-    return results;
+    const results = await track("mcp:import", () => callAsync<McpImportResult[]>("mcp/importDetected", { picks }));
+    if (results) void refresh("mcp");
+    return results ?? null;
   }
-  return { tasks, bundles, plugins, market, servers, revision, status, errors, loading, refresh, observe, pluginChange,
-    saveTask: (args: TaskSave) => write("schedules", "schedules/save", () => request("schedules/save", args)),
-    runTask: (task: Task) => write("schedules", "schedules/run", () => request("schedules/run", { task })), deleteTask,
-    history: (task: Task, before?: string) => bridge.call<TaskHistory>("schedules/history", { task, before }),
-    saveServer: (draft: McpDraft, revision: string, id?: string) => write("mcp", "mcp/save", () => request("mcp/save", { draft, revision, id })),
-    toggleServer: (id: string, enabled: boolean, revision: string) => write("mcp", "mcp/toggle", () => request("mcp/toggle", { id, enabled, revision })),
-    deleteServer: (id: string, revision: string) => write("mcp", "mcp/delete", () => request("mcp/delete", { id, revision })),
-    restartServer: (name: string) => write("mcp", "mcp/restart", () => request("mcp/restart", { name })),
-    scanImports: () => bridge.call<McpSource[]>("mcp/scanImports"), importServers };
+  return { tasks, bundles, plugins, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
+    saveTask: (args: TaskSave) => write("schedules", "schedules/save", async () => { await requestAsync("schedules/save", args); }),
+    runTask: (task: Task) => write("schedules", "schedules/run", async () => { await requestAsync("schedules/run", { task }); }, "task-run:" + taskKey(task)), deleteTask,
+    clearEndedTasks: () => write("schedules", "schedules/deleteInactive", async () => { await requestAsync("schedules/deleteInactive"); }, "schedules:clearEnded"),
+    history: (task: Task, before?: string) => track("task-history:" + taskKey(task), () => callAsync<TaskHistory>("schedules/history", { task, before })).then(r => r ?? null),
+    saveServer: (draft: McpDraft, revision: string, id?: string) => write("mcp", "mcp/save", async () => { await requestAsync("mcp/save", { draft, revision, id }); }),
+    toggleServer: (id: string, enabled: boolean, revision: string) => write("mcp", "mcp/toggle", async () => { await requestAsync("mcp/toggle", { id, enabled, revision }); }, "mcp:" + id),
+    deleteServer: (id: string, revision: string) => write("mcp", "mcp/delete", async () => { await requestAsync("mcp/delete", { id, revision }); }, "mcp:" + id),
+    restartServer: (name: string) => write("mcp", "mcp/restart", async () => { await requestAsync("mcp/restart", { name }); }, "mcp-restart:" + name),
+    scanImports: () => track("mcp:scan", () => callAsync<McpSource[]>("mcp/scanImports")).then(r => r ?? null), importServers };
 }

@@ -88,7 +88,7 @@ function CatalogScene(props: ManagementProps) {
     trusted.set(false);
     review.set(result);
   }
-  function install() {
+  async function install() {
     const item = review();
     if (!item || !trusted()) return;
     trusted.set(false);
@@ -98,11 +98,11 @@ function CatalogScene(props: ManagementProps) {
       return;
     }
     // The UI confirms only this inspected target, not builds, grants or version exemptions.
-    if (m().pluginChange("plugins/install", { spec: item.spec, ...(item.registry ? { registry: item.registry } : {}) })) {
+    if (await m().pluginChange("plugins/install", { spec: item.spec, ...(item.registry ? { registry: item.registry } : {}) })) {
       values.set({}); form.set(false); market.set(false);
     }
   }
-  function save() {
+  async function save() {
     const data = values();
     if (!fields().length || !fields().every(key => key === "apiKey" || key === "model" || key === "instructions" || data[key]?.trim())) {
       props.store.showNotice(title(), t("Complete the required fields", "请填写必填字段"), "warning");
@@ -115,7 +115,7 @@ function CatalogScene(props: ManagementProps) {
       case "plugins": inspect(data.spec.trim()); return;
       case "schedules": {
         const sessionId = props.store.activeSessionId();
-        ok = m().saveTask({ title: data.title.trim(), prompt: data.prompt.trim(),
+        ok = await m().saveTask({ title: data.title.trim(), prompt: data.prompt.trim(),
           target: sessionId ? { kind: "session", sessionId } : { kind: "new_once" },
           timing: { kind: "cron", cron: { expression: data.expression.trim(), time_zone: data.timeZone.trim() } } });
         break;
@@ -125,7 +125,7 @@ function CatalogScene(props: ManagementProps) {
         if (transport !== "stdio" && transport !== "streamable-http") {
           props.store.showNotice("MCP", "stdio / streamable-http", "warning"); return;
         }
-        ok = m().saveServer({ ...mcpDraft(), name: data.name.trim(), transport,
+        ok = await m().saveServer({ ...mcpDraft(), name: data.name.trim(), transport,
           [transport === "stdio" ? "command" : "url"]: data.commandOrUrl.trim() }, m().revision()!);
         break;
       }
@@ -145,8 +145,8 @@ function CatalogScene(props: ManagementProps) {
         return tuiBundles(m().bundles()).map(b => ({ title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
           detail: [tuiGroup(b), b.name, state(b.enabled), b.readOnlyReason, b.error?.code, bundleSummary(b, settings.lang)].filter(Boolean).join("  "),
           actions: tuiGroup(b) === "base" || b.readOnlyReason ? [] : [
-            { label: flip(b.enabled), confirm: true, run: () => m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) },
-            ...(b.removable ? [{ label: t("Remove", "移除"), confirm: true, run: () => m().pluginChange("plugins/remove", { name: b.name }) }] : [])] }));
+            { label: flip(b.enabled), confirm: true, run: () => void m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) },
+            ...(b.removable ? [{ label: t("Remove", "移除"), confirm: true, run: () => void m().pluginChange("plugins/remove", { name: b.name }) }] : [])] }));
       }
       case "providers": return props.store.channels().map(c => ({ title: c.name, detail: `${c.protocol}  ${c.baseUrl}  ${c.models.join(", ")}`,
         actions: [{ label: t("Test", "测试"), run: () => {
@@ -156,16 +156,16 @@ function CatalogScene(props: ManagementProps) {
       case "mcp": {
         const revision = m().revision()!;
         return [...m().servers().map(s => ({ title: s.name, detail: [s.raw?.transport, s.state, s.error].filter(Boolean).join("  "),
-          actions: [{ label: flip(s.state !== "off"), confirm: true, run: () => m().toggleServer(s.id, s.state === "off", revision) },
-            ...(s.inherited ? [] : [{ label: t("Remove", "移除"), confirm: true, run: () => m().deleteServer(s.id, revision) }])] })),
+          actions: [{ label: flip(s.state !== "off"), confirm: true, run: () => void m().toggleServer(s.id, s.state === "off", revision) },
+            ...(s.inherited ? [] : [{ label: t("Remove", "移除"), confirm: true, run: () => void m().deleteServer(s.id, revision) }])] })),
           ...m().status().map(s => ({ title: `${s.name}  ${s.status.state}`, detail: s.status.lastError ?? s.status.reason,
-            actions: s.configured ? [{ label: t("Restart", "重启"), confirm: true, run: () => m().restartServer(s.name) }] : [] }))];
+            actions: s.configured ? [{ label: t("Restart", "重启"), confirm: true, run: () => void m().restartServer(s.name) }] : [] }))];
       }
       case "devices": return props.store.remoteHosts().map(h => ({ title: h.name, detail: `${h.address}:${h.port}  ${h.latencyMs ?? "—"}ms`,
         actions: [{ label: t("Probe", "检测"), run: () => mutate("remote/probe", { id: h.id }) }, remove("remote/delete", { id: h.id })] }));
       case "schedules": return m().tasks().map(task => ({ title: taskTitle(task), detail: [taskRule(task), task.status, task.prompt].filter(Boolean).join("  "),
-        actions: [{ label: t("Run now", "立即运行"), confirm: true, run: () => m().runTask(task) },
-          { label: t("Remove", "移除"), confirm: true, run: () => m().deleteTask(task) }] }));
+        actions: [{ label: t("Run now", "立即运行"), confirm: true, run: () => void m().runTask(task) },
+          { label: t("Remove", "移除"), confirm: true, run: () => void m().deleteTask(task) }] }));
       default: return [];
     }
   });

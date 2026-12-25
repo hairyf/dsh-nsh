@@ -58,6 +58,7 @@ type Call = (&'static str, Value);
 fn request(action: &str, p: &Value) -> Result<Call> {
     let call = match action {
         "schedules/list" => ("schedule/catalog", json!({})),
+        "schedules/deleteInactive" => ("schedule/deleteInactive", json!({})),
         "schedules/save" | "schedules/delete" | "schedules/run" | "schedules/history" => {
             return schedule_request(action, p);
         }

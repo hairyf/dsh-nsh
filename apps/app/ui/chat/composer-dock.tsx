@@ -77,8 +77,17 @@ function TodoStrip(props: { store: DshStore }) {
   );
 }
 
-export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string) => void }) {
+export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string) => void; side?: boolean }) {
   const { store } = props;
+  if (props.side) {
+    return (
+      <If when={platform.desktop}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <ModelSelector store={store} dock />
+        </View>
+      </If>
+    );
+  }
   const chat = store.transcript;
   const zh = () => store.settings().lang === "zh-CN";
   const permission = computed(() => {

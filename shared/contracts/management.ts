@@ -1,20 +1,24 @@
 // Host catalog rows stay intact: schedule/update compares the stored record,
 // and schedule/edit and connectors mutations compare revisions.
-export type TaskTarget = { kind: "session"; sessionId: string } | { kind: "new" | "new_once" };
+export type TaskTarget =
+  | { kind: "session"; sessionId: string }
+  | { kind: "new" | "new_once"; sessionId?: string; create?: { workspaceId?: string; cwd?: string; agentPreset?: string } };
 export interface Task {
   id: string; title?: string; prompt: string; kind: string; status?: string;
   sessionId?: string; target?: TaskTarget; updatedAt?: string; scheduledAt?: string;
   time?: string; timeZone?: string; expression?: string; weekdays?: number[]; everySeconds?: number;
-  lastDelivery?: { deliveredAt: string; targetSessionId?: string };
+  rrule?: string; nextRunAt?: string; deliveryFloorEndsAt?: string; executionActive?: boolean;
+  lastDelivery?: { deliveredAt: string; targetSessionId?: string; messageId?: string };
 }
 export type Timing =
+  | { kind: "rrule"; rrule: string }
   | { kind: "cron"; cron: { expression: string; time_zone: string } }
   | { kind: "every"; every_seconds: number }
   | { kind: "daily"; daily: { time: string; time_zone: string } }
   | { kind: "weekly"; weekly: { time: string; time_zone: string; weekdays: number[] } }
   | { kind: "at"; at: { date: string; time: string; time_zone: string } };
 export type TaskSave = { title: string; prompt: string; timing: Timing; target: TaskTarget }
-  | { task: Task; patch: { title?: string; prompt?: string; timing?: Timing } };
+  | { task: Task; patch: { title?: string; prompt?: string; timing?: Timing; target?: TaskTarget; active?: boolean } };
 export interface TaskHistory {
   records: { scheduledAt?: string; deliveredAt?: string; prompt?: string; targetSessionId?: string }[];
   nextBefore?: string; earlierRecordsPruned?: boolean;

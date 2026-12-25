@@ -5,12 +5,11 @@ import { TerminalScreen } from "../../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../../shared/domain-types";
 import { GlassKey, panelKeyInset, workspaceHeaderHeight } from "../../layout/chrome";
 import type { DetailLayout, SessionTab } from "../../layout/detail-layout";
-import { Plugins } from "../../pages/extensions";
+import { findWorkspacePlugin } from "../../../../plugins/app";
 import { Review } from "../review";
 import { Tool } from "../sidebar/controls";
 import { FileGlyph } from "./file-tree";
 import { Files } from "./files";
-import { SideTab } from "./side-tab";
 import { Launcher, BrowserTab, type LaunchTab } from "./launcher";
 import { row, type DetailData } from "./parts";
 import { Context, Progress, Jobs, Subagents } from "./sections";
@@ -18,11 +17,11 @@ import { Trajectory } from "./trajectory";
 
 const tabs:Record<LaunchTab,[IconName,string,string]> = {
   changes:["diff","审查","Review"], files:["file","文件","Files"], terminal:["terminal","终端","Terminal"],
-  browser:["link","浏览器","Browser"], side:["chat","新建旁问","New Side Question"], plugins:["components","插件","Plugins"],
+  browser:["link","浏览器","Browser"], side:["chat","新建旁问","New Side Question"],
   trajectory:["merge","轨迹","Trace"], progress:["lists","进度","Progress"], context:["layers","上下文","Context"],
   jobs:["clock","后台任务","Background tasks"], subagents:["person","子代理","Subagents"], new:["search","新标签页","New tab"],
 };
-const isSection=(tab:LaunchTab):tab is SessionTab=>!["browser","new","terminal","plugins","side"].includes(tab);
+const isSection=(tab:LaunchTab):tab is SessionTab=>!["browser","new","terminal","side"].includes(tab);
 
 export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPrompt:(seq:number)=>void}) {
   const {store,t}=p.model, d=p.details;
@@ -167,12 +166,20 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     </View></If>
     <Each of={sides()} key={item=>item.key}>{side=>{
       const key=side().key;
+      const initialQuestion=side().question;
+      const sidePlugin=findWorkspacePlugin("side");
+      const SideComponent=sidePlugin?.workspaceTab?.render;
       return <View style={{flex:1,minHeight:0,display:current()==="side" && selectedSide()===key?"flex":"none"}}>
-        <SideTab initialQuestion={side().question} model={p.model} title={title=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item))}
-          revealMain={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
+        <If when={!!SideComponent}>
+          <SideComponent
+            initialQuestion={initialQuestion}
+            model={p.model}
+            title={title=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item))}
+            revealMain={()=>{d.setMaximized(false);if(!d.wide())d.close();}}
+          />
+        </If>
       </View>;
     }}</Each>
-    <If when={d.shown() && current()==="plugins"}><Plugins store={store} compact navigate={()=>activate("new")} /></If>
     <If when={visible().includes("files")}><View style={{flex:1,display:current()==="files"?"flex":"none"}}>
       <Files model={p.model} active={d.shown() && current()==="files"} title={v=>filename.set(v)} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
     </View></If>

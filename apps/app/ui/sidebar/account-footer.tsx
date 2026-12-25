@@ -2,12 +2,13 @@ import { modalEscape } from "../../../../components/native/modal-escape";
 import { computed, Image, linkedSignal, platform, safeArea, Text, View } from "nsh";
 import { Dialog, Menu } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, menuPopup } from "../../../../components/gallery-ui/index";
-import { Action, feedback, Glyph, label, rowStyle, Separator } from "./controls";
+import type { AppPage } from "../../types/navigation";
+import { Action, feedback, Glyph, label, rowStyle, Separator, Tool } from "./controls";
 import { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
-export function AccountFooter(props: { sidebar: Sidebar }) {
-  const { store, navigate, text, t } = props.sidebar;
+export function AccountFooter(props: { sidebar: Sidebar; activePage: () => AppPage }) {
+  const { store, navigate, text, t, connected } = props.sidebar;
   const account = createAccount(props.sidebar);
   const avatar = computed(() => {
     const profile = account.profile();
@@ -71,6 +72,9 @@ export function AccountFooter(props: { sidebar: Sidebar }) {
           <Action testID="app-nav-settings" label={text("nav.settings")} onSelect={() => navigate("settings")} />
         </Menu>
       </View>
+      <Tool testID="app-nav-devices" name="monitor" selected={props.activePage() === "devices"}
+        label={connected() > 0 ? `${text("nav.devices")} (${connected()})` : text("nav.devices")}
+        onPress={() => navigate("devices")} />
       <If when={account.dialog()}>
         <Dialog open role={logout() ? "alertdialog" : "dialog"} animation="fade" accessibilityLabel={title()} backdropStyle={backdrop()}
           onOpenChange={({ open }) => { if (!open) close(); }} style={{ margin: "auto", width: 400, maxWidth: "92%" }}>

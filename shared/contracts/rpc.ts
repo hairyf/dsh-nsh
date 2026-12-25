@@ -280,6 +280,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "schedules/delete": [{ task: Task }, boolean];
   "schedules/run": [{ task: Task; timeZone?: string }, Task | null];
   "schedules/history": [{ task: Task; before?: string; limit?: number }, TaskHistory];
+  "schedules/deleteInactive": [NoParams, { deleted?: number } | unknown];
 
   // Untyped Host replies pass through as JSON; the bridge does not wrap them in Ok.
   "mcp/list": [NoParams, McpList];

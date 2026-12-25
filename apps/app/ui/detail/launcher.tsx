@@ -4,6 +4,7 @@ import { alpha, colors, fieldText, Icon, menuPopup, menuItemLook, menuItemLabel,
 import { Action, Tool } from "../sidebar/controls";
 import { CommandEmpty } from "../../../../components/gallery-ui/command";
 import type { WorkspaceTab } from "../../layout/detail-layout";
+import { getLauncherPluginItems } from "../../../../plugins/app";
 import { Empty, note, row, type DetailData } from "./parts";
 
 export type LaunchTab = WorkspaceTab;
@@ -41,8 +42,9 @@ export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void;
     add("files", "file", t("文件", "Files"));
     add("terminal", "terminal", t("新建终端", "New Terminal"));
     add("browser", "globe", t("浏览器", "Browser"));
-    add("side", "chat-plus", t("旁问", "Side Question"));
-    add("plugins", "puzzle", t("插件", "Plugins"));
+    for (const pluginItem of getLauncherPluginItems(store, t)) {
+      add(pluginItem.tab, pluginItem.icon, pluginItem.label, pluginItem.id);
+    }
     const limit = text ? Infinity : 4;
     const agents = subagents.length
       ? subagents.slice(-limit).reverse().map(a => ({ id: 'agent:' + a.id, label: a.name || a.role || a.id, status: a.status }))

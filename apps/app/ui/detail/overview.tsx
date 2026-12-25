@@ -53,7 +53,7 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
   const jobs=computed(()=>[...s.transcript().jobs].sort((a,b)=>b.startedAt-a.startedAt).map(job=>({title:job.command,status:job.status})));
   const tools:[WorkspaceTab,IconName,string,string][]=[
     ["changes","diff","审查","Review"],["files","file","文件","Files"],["terminal","terminal","终端","Terminal"],
-    ["browser","link","浏览器","Browser"],["plugins","components","插件","Plugins"],
+    ["browser","link","浏览器","Browser"],
   ];
   const select=(tab:WorkspaceTab)=>{
     open.set(false);

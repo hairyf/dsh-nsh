@@ -1,8 +1,8 @@
-import { cleanup, computed, List, type ListRef, signal, Text, View } from "nsh";
+import { cleanup, computed, List, type ListRef, signal, Text, View, type JSX } from "nsh";
 import { Button, colors, Icon, RoundButton, Spinner } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
 import type { MobileConnection } from "../../utils/mobile-connection";
-import { createChatRowsCache } from "./chat-rows";
+import { createChatRowsCache, type ChatRow } from "./chat-rows";
 import { MessageEmpty } from "./message-empty";
 import { ChatMessage } from "./message-row";
 
@@ -12,6 +12,9 @@ interface MessageListProps {
   mobileConnection?: MobileConnection;
   onOpenDevices?: () => void;
   bindReveal?: (reveal?: (sessionId: string, seq: number) => boolean) => void;
+  empty?: JSX.Element;
+  renderRowExtra?: (row: () => ChatRow) => JSX.Element;
+  extraSelectionActions?: (getText: () => string) => { label: string; onSelect: () => void }[];
 }
 
 const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as const;
@@ -81,7 +84,10 @@ function SessionMessages(props: MessageListProps) {
     <View style={{ flex: 1 }}>
       <View selectable style={{ flex: 1 }}
         onSelectionChange={e => { selection = e.text; }}
-        selectionMenu={[{ label: zh() ? "引用" : "Quote", onSelect: () => { if (selection) store.quotedText.set(selection); } }]}
+        selectionMenu={[
+          { label: zh() ? "引用" : "Quote", onSelect: () => { if (selection) store.quotedText.set(selection); } },
+          ...(props.extraSelectionActions ? props.extraSelectionActions(() => selection) : []),
+        ]}
       >
         <List
           ref={list}
@@ -102,6 +108,7 @@ function SessionMessages(props: MessageListProps) {
             <View style={{ ...column, paddingHorizontal: props.compact ? 12 : 16,
               paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4 }}>
               <ChatMessage row={row} store={store} compact={props.compact} />
+              {props.renderRowExtra ? props.renderRowExtra(row) : null}
             </View>
           )}
         </List>
@@ -126,10 +133,18 @@ export function MessageList(props: MessageListProps) {
       <If when={empty()} else={
         // A fresh native scroll anchor and selection for each conversation.
         <Each of={[state().sessionId]} key={id => id}>
-          {() => <SessionMessages store={props.store} compact={props.compact} bindReveal={props.bindReveal} />}
+          {() => (
+            <SessionMessages
+              store={props.store}
+              compact={props.compact}
+              bindReveal={props.bindReveal}
+              renderRowExtra={props.renderRowExtra}
+              extraSelectionActions={props.extraSelectionActions}
+            />
+          )}
         </Each>
       }>
-        <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} onOpenDevices={props.onOpenDevices} />
+        {props.empty ?? <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} onOpenDevices={props.onOpenDevices} />}
       </If>
     </View>
   );

@@ -22,7 +22,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
   const group = (title: string, ...ids: SettingsSection[]) => ({ title, rows: items().filter(item => ids.includes(item.id)) });
   const groups = (): { title: string; rows: Destination[] }[] => [
     group(t("偏好设置", "Preferences"), "display", "personal", "providers"),
-    group(t("能力与扩展", "Capabilities"), "plugins", "mcp"),
+    group(t("能力与扩展", "Capabilities"), "mcp"),
     { title: t("工作区", "Workspace"), rows: [
       { id: "files", icon: "folder", title: t("文件", "Files"), detail: t("浏览并预览项目文件", "Browse and preview project files") },
       { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },

@@ -147,7 +147,7 @@ impl DshNshService {
                 preview: old.map(|s| s.preview.clone()).unwrap_or_default(),
                 held_by_pid: None,
             };
-            if row["origin"] == "side" {
+            if row["origin"] == "side" || st.side_session_ids.contains(&id) {
                 sides.insert(id, summary);
             } else {
                 host.insert(id, summary);

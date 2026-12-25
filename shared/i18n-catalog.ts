@@ -6,7 +6,7 @@ export function isChinese(lang: string): boolean {
 
 // Keeping both strings on one row prevents partial language updates.
 const labels = {
-  "nav.chats": ["对话", "Chats"],
+  "nav.chats": ["新建会话", "New chat"],
   "nav.devices": ["设备", "Devices"],
   "nav.schedules": ["定时任务", "Schedules"],
   "nav.agents": ["Agent", "Agent"],

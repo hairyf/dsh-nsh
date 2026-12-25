@@ -4,7 +4,7 @@ import { detailGeometry } from "./detail-geometry";
 
 export type SessionTab = "trajectory" | "changes" | "files" | "progress" | "context" | "subagents" | "jobs";
 
-export type WorkspaceTab = SessionTab | "terminal" | "browser" | "side" | "plugins" | "new";
+export type WorkspaceTab = SessionTab | "terminal" | "browser" | "side" | "new";
 
 export const commandTabs: Record<string, SessionTab> = {
   review: "changes", changes: "changes", trace: "trajectory", info: "context", status: "context", cost: "context", context: "context",

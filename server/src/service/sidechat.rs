@@ -162,17 +162,30 @@ impl DshNshService {
         ensure!(source.backend == "dsh", "btw/unsupported: requires a DSH session");
         let new = params["threadId"].is_null();
         let child = if new {
-            let fork = conn.rpc_call("sidechat/fork", json!({"request":{"sessionId":parent}}))
-                .await.map_err(|e| {
+            let fork = match conn.rpc_call("sidechat/fork", json!({"request":{"sessionId":parent}})).await {
+                Ok(value) => value,
+                Err(e) => {
                     let message = e.to_string();
-                    if message.contains("gateway/definition-unavailable") || message.contains("gateway/service-unavailable")
-                        || message.contains("gateway/method-unavailable") || message.contains("gateway/invocation-unavailable")
-                        || message.contains("gateway/not-found") || message.to_lowercase().contains("unknown endpoint")
-                        || message.contains("HTTP 404") || message.contains("gateway/unknown") || message.contains("gateway/no-endpoint")
-                    {
-                        anyhow!("btw/unsupported: enable @deepseek-ai/dsh-client-ui-sidechat in the DSH profile. {e}")
-                    } else { e }
-                })?;
+                    let missing = message.contains("gateway/definition-unavailable")
+                        || message.contains("gateway/service-unavailable")
+                        || message.contains("gateway/method-unavailable")
+                        || message.contains("gateway/invocation-unavailable")
+                        || message.contains("gateway/not-found")
+                        || message.to_lowercase().contains("unknown endpoint")
+                        || message.contains("HTTP 404")
+                        || message.contains("gateway/unknown")
+                        || message.contains("gateway/no-endpoint");
+                    if missing {
+                        // Older/published @deepseek-ai/dsh-client-ui-sidechat builds expose an inert Host
+                        // and rely on ordinary session/fork for side conversations.
+                        conn.rpc_call("session/fork", json!({"request":{"sessionId":parent,"title":"Side conversation"}}))
+                            .await
+                            .map_err(|fork_err| anyhow!("btw/unsupported: {fork_err}"))?
+                    } else {
+                        return Err(e);
+                    }
+                }
+            };
             let id = require_str(&fork, "sessionId")?;
             ensure!(id != parent && !self.state.lock().unwrap().local_sessions.iter().any(|s| s.id == id),
                 "btw/invalid-fork-id");
@@ -182,6 +195,12 @@ impl DshNshService {
                 archived: false, preview: String::new(), created_at: now_ms(), updated_at: now_ms(),
                 ..source
             };
+            {
+                let mut st = self.state.lock().unwrap();
+                st.side_session_ids.insert(id.clone());
+                st.local_sessions.retain(|s| s.id != id);
+                let _ = self.store.save(&st);
+            }
             self.side_sessions.lock().unwrap().entry(id.clone()).or_insert_with(|| SideSession::new(summary));
             // sidechat.fork publishes a ready Agent; never create a replacement session.
             self.active_host_sessions.lock().unwrap().insert(id.clone());

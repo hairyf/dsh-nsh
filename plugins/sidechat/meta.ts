@@ -1,0 +1,12 @@
+import type { PluginMeta } from "../types";
+
+export const sidechatMeta: PluginMeta = {
+  id: "sidechat",
+  packageName: "@deepseek-ai/dsh-client-ui-sidechat",
+  title: { zh: "旁问", en: "Side Question" },
+  description: {
+    zh: "在不打断主对话的情况下开启独立旁问线程",
+    en: "Ask side questions in an isolated thread without interrupting the main conversation",
+  },
+  icon: "chat-plus",
+};

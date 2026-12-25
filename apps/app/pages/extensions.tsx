@@ -1,63 +1,290 @@
-import { signal, View } from "nsh";
-import { Badge, Button, Card, Section, Segmented, Toggle } from "../../../components/gallery-ui/index";
-import type { McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../../shared/contracts/management";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { Input, Menu } from "nsh/base";
+import { alpha, Badge, Button, Card, colors, fieldText, Icon, menuPopup, Section, Segmented, Spinner } from "../../../components/gallery-ui/index";
+import type { Bundle, McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../../shared/contracts/management";
 import { bundleSummary, bundleTitle, mcpDraft } from "../../../shared/management";
+import { appPlugins } from "../../../plugins/app";
+import { Action, Separator, Tool } from "../ui/sidebar/controls";
 import { Actions, Entry, Field, Note, Page, type PageProps, Preference, Remove, Save, translator } from "./layout";
+
+type PluginTab = "market" | "installed";
+type PluginFilter = "all" | "official" | "enabled";
+type PluginGroupId = "official" | "experimental" | "extra" | "base";
+
+function pluginGroupOf(b: Bundle): PluginGroupId {
+  if (b.name.includes("experimental") || b.name.includes("timeline")) return "experimental";
+  if (b.official) return "official";
+  if (!b.name.startsWith("@deepseek-ai/")) return "extra";
+  return "base";
+}
+
+function pairRows<T>(items: T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
+  return rows;
+}
 
 export function Plugins(p: PageProps) {
   const s = p.store, m = s.management, t = translator(s);
-  const tab = signal("installed"), query = signal(""), detail = signal("");
+  const tab = signal<PluginTab>("market");
+  const filter = signal<PluginFilter>("all");
+  const query = signal("");
+  const detail = signal("");
+  const expandedGroups = signal<Partial<Record<PluginGroupId, boolean>>>({});
   const scope = () => tab() === "market" ? "market" : "plugins";
-  m.observe(s, scope);
+  m.observe(s, () => "plugins");
+  m.observe(s, () => "market");
   const lang = () => s.settings().lang;
-  const rows = () => (tab() === "market" ? m.market() : m.bundles()).filter(b =>
-    [b.name, bundleTitle(b, lang()), bundleSummary(b, lang())].join(" ").toLowerCase().includes(query().trim().toLowerCase()));
+  const installedSet = computed(() => new Set(m.bundles().filter(b => b.installed).map(b => b.name)));
+  const iconFor = (name: string) => appPlugins.find(a => a.meta.packageName === name)?.meta.icon ?? "puzzle";
+  const marketRows = computed(() => {
+    const merged: Bundle[] = [...m.bundles()];
+    const seen = new Set(merged.map(b => b.name));
+    for (const item of m.market()) {
+      if (!seen.has(item.name)) {
+        seen.add(item.name);
+        merged.push(item);
+      }
+    }
+    return merged;
+  });
+  const allRows = computed(() => {
+    const source = tab() === "market" ? marketRows() : m.bundles().filter(b => b.installed);
+    const q = query().trim().toLowerCase();
+    const f = filter();
+    return source.filter(b => {
+      if (f === "official" && !b.official) return false;
+      if (f === "enabled" && !b.enabled) return false;
+      if (!q) return true;
+      return [b.name, bundleTitle(b, lang()), bundleSummary(b, lang())].join(" ").toLowerCase().includes(q);
+    });
+  });
+  const groupMeta: Record<PluginGroupId, { title: () => string; desc: () => string }> = {
+    official: {
+      title: () => t("官方扩展", "Official Extensions"),
+      desc: () => t("由 DeepSeek 官方提供并维护的功能插件。", "Official extensions maintained by DeepSeek."),
+    },
+    experimental: {
+      title: () => t("实验功能", "Experimental"),
+      desc: () => t("正在演进中的实验性能力与工具包。", "Experimental capabilities and tool bundles."),
+    },
+    extra: {
+      title: () => t("社区与扩展", "Community & Extra"),
+      desc: () => t("第三方或自定义安装的扩展插件。", "Third-party or custom installed extensions."),
+    },
+    base: {
+      title: () => t("基础插件", "Core Bundles"),
+      desc: () => t("支撑运行时和工作区体验的基础插件包。", "Core bundles supporting the runtime and workspace."),
+    },
+  };
+  const groupOrder: PluginGroupId[] = ["official", "experimental", "extra", "base"];
+  const groups = computed(() => {
+    const rows = allRows();
+    return groupOrder
+      .map(id => ({ id, items: rows.filter(b => pluginGroupOf(b) === id) }))
+      .filter(g => g.items.length > 0);
+  });
   const entries = (name: string) => {
     const bundle = m.bundles().find(b => b.name === name);
     return m.plugins().filter(plugin => bundle?.rows?.some(row => row.entryId === plugin.entryId));
   };
-  return <Page id="plugins" compact={p.compact} title={t("插件", "Plugins")} subtitle={s.runtime().profile}
-    actions={<Button icon="undo" variant="secondary" label={t("刷新", "Refresh")} onPress={() => m.refresh(scope())} />}>
-    <Segmented fill options={[{ value: "installed", label: t("已安装", "Installed") }, { value: "market", label: t("市场", "Market") }]}
-      value={tab()} onChange={value => { tab.set(value); detail.set(""); query.set(""); }} />
-    <Field hint={t("搜索插件", "Search plugins")} value={query()} change={v => query.set(v)} />
-    <Section title={tab() === "installed" ? t("插件包", "Bundles") : t("按需安装", "On demand")} note={String(rows().length)}>
-      <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
-      <If when={!m.errors()[scope()] && !rows().length}><Note text={t("没有匹配的插件。", "No matching plugins.")} /></If>
-      <Each of={rows()} key={item => item.name}>{item =>
-        <View style={{ gap: 7 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Entry icon="components" title={bundleTitle(item(), lang())} detail={[item().version ?? item().installTarget?.version, bundleSummary(item(), lang())].filter(Boolean).join(" · ")}
-                expanded={detail() === item().name} onPress={() => detail.set(detail() === item().name ? "" : item().name)} />
-            </View>
-            <If when={tab() === "installed" && !item().readOnlyReason}>
-              <Toggle label={item().name} value={item().enabled} onChange={enabled => m.pluginChange("plugins/toggleBundle", { name: item().name, enabled })} />
-            </If>
+  const refreshAll = () => {
+    void m.refresh("plugins", s.runtime().connected);
+    void m.refresh("market", s.runtime().connected);
+  };
+  const toggleGroup = (id: PluginGroupId) => {
+    expandedGroups.update(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+  const renderCard = (item: () => Bundle) => {
+    const activeItem = () => m.bundles().find(b => b.name === item().name) ?? item();
+    const isInstalled = () => activeItem().installed || installedSet().has(item().name);
+    const isBusy = () => m.busy(item().name) || (!!item().installTarget?.spec && m.busy(item().installTarget!.spec));
+    return (
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <View style={{
+          flexDirection: "row", alignItems: "center", gap: 12,
+          paddingVertical: 10, paddingHorizontal: 10, borderRadius: 12,
+        }} hoverStyle={{ backgroundColor: alpha(colors.text, 0.04) }}>
+          <View style={{
+            width: 36, height: 36, borderRadius: 10, flexShrink: 0,
+            backgroundColor: alpha(colors.text, 0.06), alignItems: "center", justifyContent: "center",
+          }}>
+            <Icon name={iconFor(item().name)} size={19} tint={colors.text} />
           </View>
-          <If when={detail() === item().name}>
-            <Note text={item().installTarget?.spec ?? item().name} />
-            <If when={item().readOnlyReason}><Note text={item().readOnlyReason!} /></If>
-            <If when={item().error}><Note error text={[item().error?.code, item().error?.diagnostic].filter(Boolean).join(" · ")} /></If>
-            <If when={tab() === "market" && item().installTarget?.spec}>
-              <Button label={t("安装", "Install")} onPress={() => m.pluginChange("plugins/install", { spec: item().installTarget!.spec })} />
-            </If>
-            <If when={tab() === "installed"}>
-              <Each of={entries(item().name)} key={row => row.entryId}>{row =>
-                <If when={!row().readOnlyReason && !item().readOnlyReason} else={<Note text={`${row().moduleName} · ${row().readOnlyReason ?? item().readOnlyReason}`} />}>
-                  <Preference label={[row().moduleName, row().fiberPhase].filter(Boolean).join(" · ")} value={row().enabled}
-                    change={enabled => m.pluginChange("plugins/toggle", { id: row().entryId, enabled })} />
-                </If>
-              }</Each>
-              <If when={item().removable && !item().readOnlyReason}>
-                <Remove store={s} remove={() => m.pluginChange("plugins/remove", { name: item().name })} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text, numberOfLines: 1 }}>
+              {bundleTitle(item(), lang())}
+            </Text>
+            <Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 1 }}>
+              {bundleSummary(item(), lang()) || item().version || item().installTarget?.version || item().name}
+            </Text>
+          </View>
+          <If when={isBusy()} else={
+            <If when={isInstalled()} else={
+              <If when={!!item().installTarget?.spec}>
+                <Tool name="plus" label={t("安装", "Install")}
+                  onPress={() => void m.pluginChange("plugins/install", { spec: item().installTarget!.spec }, item().name)} />
               </If>
+            }>
+              <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
+                <Tool name="more-vertical" label={t("操作", "Actions")} />
+              }>
+                <If when={!activeItem().readOnlyReason}>
+                  <Action
+                    label={activeItem().enabled ? t("禁用", "Disable") : t("启用", "Enable")}
+                    onSelect={() => void m.pluginChange("plugins/toggleBundle", { name: activeItem().name, enabled: !activeItem().enabled }, activeItem().name)}
+                  />
+                </If>
+                <Action
+                  label={detail() === item().name ? t("收起详情", "Hide details") : t("查看详情", "View details")}
+                  onSelect={() => detail.set(detail() === item().name ? "" : item().name)}
+                />
+                <If when={activeItem().removable && !activeItem().readOnlyReason}>
+                  <Separator />
+                  <Action danger label={t("移除", "Remove")}
+                    onSelect={() => void m.pluginChange("plugins/remove", { name: activeItem().name }, activeItem().name)} />
+                </If>
+              </Menu>
             </If>
+          }>
+            <View style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
+              <Spinner size={16} tint={colors.muted} />
+            </View>
           </If>
         </View>
-      }</Each>
-    </Section>
-  </Page>;
+        <If when={detail() === item().name}>
+          <View style={{
+            marginLeft: 58, marginRight: 10, padding: 10, borderRadius: 10, gap: 6,
+            backgroundColor: alpha(colors.text, 0.04),
+          }}>
+            <Note text={activeItem().installTarget?.spec ?? activeItem().name} />
+            <If when={activeItem().readOnlyReason}><Note text={activeItem().readOnlyReason!} /></If>
+            <If when={activeItem().error}><Note error text={[activeItem().error?.code, activeItem().error?.diagnostic].filter(Boolean).join(" · ")} /></If>
+            <If when={isInstalled()}>
+              <Each of={entries(activeItem().name)} key={row => row.entryId}>{row =>
+                <If when={!row().readOnlyReason && !activeItem().readOnlyReason} else={<Note text={`${row().moduleName} · ${row().readOnlyReason ?? activeItem().readOnlyReason}`} />}>
+                  <Preference label={[row().moduleName, row().fiberPhase].filter(Boolean).join(" · ")} value={row().enabled}
+                    change={enabled => void m.pluginChange("plugins/toggle", { id: row().entryId, enabled }, activeItem().name)} />
+                </If>
+              }</Each>
+            </If>
+          </View>
+        </If>
+      </View>
+    );
+  };
+  return (
+    <Scroll testID="plugins-page" style={{ flex: 1, backgroundColor: colors.background }}
+      contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40 }}>
+      <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 18 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text }}>{t("插件", "Plugins")}</Text>
+          <View style={{
+            flexDirection: "row", alignItems: "center", padding: 3, borderRadius: 18,
+            backgroundColor: alpha(colors.text, 0.06), borderWidth: 0.5, borderColor: colors.line,
+          }}>
+            <Each of={[
+              { id: "market" as PluginTab, label: t("插件市场", "Market") },
+              { id: "installed" as PluginTab, label: t("已安装", "Installed") },
+            ]} key={x => x.id}>{x => {
+              const active = () => tab() === x().id;
+              return (
+                <View role="tab" testID={`plugins-tab-${x().id}`} accessibilityState={{ selected: active() }}
+                  onPress={() => { tab.set(x().id); detail.set(""); }}
+                  style={{
+                    height: 28, paddingHorizontal: 14, borderRadius: 14, justifyContent: "center",
+                    backgroundColor: active() ? colors.surface : "transparent",
+                  }}
+                  hoverStyle={active() ? undefined : { backgroundColor: alpha(colors.text, 0.05) }}>
+                  <Text style={{ fontSize: 13, fontWeight: active() ? "600" : "500", color: active() ? colors.text : colors.muted }}>
+                    {x().label}
+                  </Text>
+                </View>
+              );
+            }}</Each>
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{
+            flex: 1, flexDirection: "row", alignItems: "center", gap: 8, height: 36,
+            paddingHorizontal: 14, borderRadius: 18, borderWidth: 0.5, borderColor: colors.line,
+            backgroundColor: colors.surface,
+          }}>
+            <Icon name="search" size={16} tint={colors.muted} />
+            <Input testID="plugins-search" value={query()} placeholder={t("搜索插件...", "Search plugins...")}
+              onChange={({ value }) => query.set(value)}
+              style={{ ...fieldText({ inWell: true }), flex: 1 }} />
+            <If when={query().length > 0}>
+              <Tool compact name="close" label={t("清除搜索", "Clear search")} onPress={() => query.set("")} />
+            </If>
+          </View>
+          <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
+            <View role="button" testID="plugins-filter" accessibilityLabel={t("筛选与刷新", "Filter and refresh")}
+              style={{
+                width: 36, height: 36, borderRadius: 18, borderWidth: 0.5, borderColor: colors.line,
+                backgroundColor: colors.surface, alignItems: "center", justifyContent: "center",
+              }}
+              hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }}>
+              <Icon name="sliders" size={16} tint={filter() === "all" ? colors.muted : colors.text} />
+            </View>
+          }>
+            <Action label={t("全部", "All")} checked={filter() === "all"} onSelect={() => filter.set("all")} />
+            <Action label={t("仅官方", "Official only")} checked={filter() === "official"} onSelect={() => filter.set("official")} />
+            <Action label={t("仅已启用", "Enabled only")} checked={filter() === "enabled"} onSelect={() => filter.set("enabled")} />
+            <Separator />
+            <Action label={t("刷新列表", "Refresh list")} onSelect={refreshAll} />
+          </Menu>
+        </View>
+        <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
+        <If when={!m.errors()[scope()] && !groups().length}>
+          <View style={{ paddingVertical: 32, alignItems: "center" }}>
+            <Note text={t("没有匹配的插件。", "No matching plugins.")} />
+          </View>
+        </If>
+        <Each of={groups()} key={g => g.id}>{group => {
+          const isExpanded = () => !!query().trim() || !!expandedGroups()[group().id];
+          const shownItems = () => isExpanded() ? group().items : group().items.slice(0, 6);
+          const hiddenCount = () => Math.max(0, group().items.length - shownItems().length);
+          const meta = () => groupMeta[group().id];
+          return (
+            <View style={{ gap: 8, paddingTop: 6 }}>
+              <View style={{ gap: 2, paddingHorizontal: 10 }}>
+                <Text style={{ fontSize: 16, fontWeight: "700", color: colors.text }}>{meta().title()}</Text>
+                <Text style={{ fontSize: 13, color: colors.muted }}>{meta().desc()}</Text>
+              </View>
+              <If when={p.compact} else={
+                <View style={{ gap: 4 }}>
+                  <Each of={pairRows(shownItems())} key={pair => pair.map(x => x.name).join("|")}>{pair =>
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 20 }}>
+                      <Each of={pair()} key={item => item.name}>{item => renderCard(item)}</Each>
+                      <If when={pair().length === 1}><View style={{ flex: 1 }} /></If>
+                    </View>
+                  }</Each>
+                </View>
+              }>
+                <View style={{ gap: 4 }}>
+                  <Each of={shownItems()} key={item => item.name}>{item => renderCard(item)}</Each>
+                </View>
+              </If>
+              <If when={hiddenCount() > 0}>
+                <View role="button" onPress={() => toggleGroup(group().id)}
+                  style={{
+                    alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6,
+                    paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8,
+                  }}
+                  hoverStyle={{ backgroundColor: alpha(colors.text, 0.05) }}>
+                  <Icon name="plus" size={14} tint={colors.muted} />
+                  <Text style={{ fontSize: 13, color: colors.muted }}>
+                    {t(`查看更多 (${hiddenCount()} 项)`, `See more (${hiddenCount()})`)}
+                  </Text>
+                </View>
+              </If>
+            </View>
+          );
+        }}</Each>
+      </View>
+    </Scroll>
+  );
 }
 
 export function Mcp(p: PageProps) {
@@ -65,10 +292,10 @@ export function Mcp(p: PageProps) {
   m.observe(s, () => "mcp");
   const selected = signal<string | null>(null), close = () => selected.set(null);
   const imports = signal<McpSource[] | null>(null), picked = signal<string[]>([]), outcomes = signal<McpImportResult[]>([]);
-  const scan = () => { picked.set([]); outcomes.set([]); imports.set(m.scanImports()); };
-  const submit = () => {
+  const scan = async () => { picked.set([]); outcomes.set([]); const next = await m.scanImports(); if (next) imports.set(next); };
+  const submit = async () => {
     const items = (imports() ?? []).flatMap(source => source.servers ?? []).filter(item => picked().includes(item.id));
-    const results = m.importServers(items);
+    const results = await m.importServers(items);
     if (results) { outcomes.set(results); picked.set([]); close(); }
   };
   return <Page id="mcp" compact={p.compact} title={t("连接器（MCP）", "Connectors (MCP)")}
@@ -89,15 +316,15 @@ export function Mcp(p: PageProps) {
             <If when={selected() === item().id}>
               <If when={item().error}><Note error text={item().error!} /></If>
               <Preference label={t("启用", "Enabled")} value={item().state !== "off"}
-                change={enabled => { if (m.toggleServer(item().id, enabled, m.revision()!)) close(); }} />
+                change={enabled => { void m.toggleServer(item().id, enabled, m.revision()!).then(ok => { if (ok) close(); }); }} />
               <If when={item().raw}><McpForm {...p} initial={item()} close={close} /></If>
-              <If when={!item().inherited}><Remove store={s} remove={() => { if (m.deleteServer(item().id, m.revision()!)) close(); }} /></If>
+              <If when={!item().inherited}><Remove store={s} remove={() => { void m.deleteServer(item().id, m.revision()!).then(ok => { if (ok) close(); }); }} /></If>
             </If>
           </View>
         }</Each>
       </Section>
       <Card>
-        <Entry icon="download" title={t("从其他应用导入", "Import from other apps")} onPress={scan} />
+        <Entry icon="download" title={m.busy("mcp:scan") ? t("正在扫描…", "Scanning…") : t("从其他应用导入", "Import from other apps")} onPress={() => void scan()} />
         <If when={imports() !== null}>
           <Each of={imports() ?? []}>{source => <View style={{ gap: 6 }}>
             <Note text={[source().kind, source().path, source().state, source().reason].filter(Boolean).join(" · ")} />
@@ -110,7 +337,7 @@ export function Mcp(p: PageProps) {
             </View>}</Each>
           </View>}</Each>
           <Actions>
-            <Button label={t("导入选中项", "Import selected")} disabled={!picked().length} onPress={submit} />
+            <Button label={t("导入选中项", "Import selected")} busy={m.busy("mcp:import")} disabled={!picked().length || m.busy("mcp:import")} onPress={() => void submit()} />
             <Button variant="ghost" label={t("关闭", "Close")} onPress={() => imports.set(null)} />
           </Actions>
         </If>
@@ -119,7 +346,7 @@ export function Mcp(p: PageProps) {
     <If when={!!m.status().length}><Section title={t("运行状态", "Runtime status")}>
       <Each of={m.status()} key={item => item.name}>{item => <View style={{ gap: 6 }}>
         <Note text={[item().name, item().status.state, item().status.reason, item().status.lastError].filter(Boolean).join(" · ")} />
-        <If when={item().configured}><Actions><Button variant="secondary" label={t("重启", "Restart")} onPress={() => m.restartServer(item().name)} /></Actions></If>
+        <If when={item().configured}><Actions><Button variant="secondary" busy={m.busy("mcp-restart:" + item().name)} label={t("重启", "Restart")} onPress={() => void m.restartServer(item().name)} /></Actions></If>
       </View>}</Each>
     </Section></If>
   </Page>;
@@ -131,8 +358,8 @@ function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
   const patch = (fields: Partial<McpDraft>) => draft.update(old => ({ ...old, ...fields }));
   const stdio = () => draft().transport === "stdio";
   const duplicate = () => m.servers().some(row => row.id !== initial?.id && row.name === draft().name.trim());
-  const save = () => {
-    if (m.saveServer({ ...draft(), name: draft().name.trim() }, revision, initial?.id)) p.close();
+  const save = async () => {
+    if (await m.saveServer({ ...draft(), name: draft().name.trim() }, revision, initial?.id)) p.close();
   };
   const fields = () => stdio() ? draft().env : draft().headers;
   const setFields = (rows: McpField[]) => patch(stdio() ? { env: rows } : { headers: rows });
@@ -164,6 +391,6 @@ function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
       <Button variant="ghost" label={t("移除此项", "Remove field")} onPress={() => setFields(fields().filter((_, index) => index !== i()))} />
     </View>}</Each>
     <Button variant="secondary" icon="plus" label={t("添加一项", "Add field")} onPress={() => setFields([...fields(), { key: "", value: "", secret: false }])} />
-    <Save store={p.store} valid={!duplicate() && !!draft().name.trim() && !!(stdio() ? draft().command : draft().url).trim()} save={save} cancel={p.close} />
+    <Save store={p.store} valid={!duplicate() && !!draft().name.trim() && !!(stdio() ? draft().command : draft().url).trim()} save={() => void save()} cancel={p.close} />
   </View>;
 }

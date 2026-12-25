@@ -290,8 +290,14 @@ impl RuntimeSupervisor {
         let active_profile = self.ensure_profile_initialized(safe_mode)?;
         // Keep ownership local until launch succeeds so every error path releases it.
         // Desktop uses runtime.json / runtime-{profile}.lock; TUI uses runtime.tui.json
-        // / runtime-{profile}.tui.lock (falling back to a per-PID slot for extra TUIs).
-        let (lock, rec_path) = self.acquire_slot(&active_profile)?;
+        // / runtime-{profile}.tui.lock. Extra instances on either client fall back to a
+        // per-PID slot instead of failing to launch when another instance holds the lock.
+        let (lock, rec_path) = self.acquire_slot(&active_profile).map_err(|err| {
+            if err.to_string().contains("already held") {
+                self.record_error("Another DSH-NSH instance is already running for this profile.");
+            }
+            err
+        })?;
 
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path);
@@ -463,16 +469,20 @@ impl RuntimeSupervisor {
                 lock,
                 runtime_record_path_for(&self.dsh_home, self.client.as_deref()),
             )),
-            Err(err) => {
-                let Some(tag) = self.client.as_deref() else {
-                    return Err(err);
-                };
+            Err(_) => {
                 let pid = std::process::id();
-                let lock = self.open_lock(&format!("runtime-{profile}.{tag}-{pid}.lock"))?;
-                let rec = self
-                    .dsh_home
-                    .join("dsh-nsh")
-                    .join(format!("runtime.{tag}.{pid}.json"));
+                let (lock_name, rec_name) = match self.client.as_deref() {
+                    Some(tag) => (
+                        format!("runtime-{profile}.{tag}-{pid}.lock"),
+                        format!("runtime.{tag}.{pid}.json"),
+                    ),
+                    None => (
+                        format!("runtime-{profile}.{pid}.lock"),
+                        format!("runtime.{pid}.json"),
+                    ),
+                };
+                let lock = self.open_lock(&lock_name)?;
+                let rec = self.dsh_home.join("dsh-nsh").join(rec_name);
                 Ok((lock, rec))
             }
         }

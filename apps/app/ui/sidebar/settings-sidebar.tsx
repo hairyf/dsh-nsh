@@ -4,7 +4,7 @@ import { colors, fieldLook, fieldText, Icon, type IconName } from "../../../../c
 import type { DshStore } from "../../../../shared/app-store";
 import { feedback, label, pointer, rowStyle, Tool } from "./controls";
 
-export type SettingsSection = "display" | "personal" | "providers" | "plugins" | "mcp" | "system";
+export type SettingsSection = "display" | "personal" | "providers" | "mcp" | "system";
 
 export interface SettingsNavItem {
   id: SettingsSection;
@@ -23,8 +23,6 @@ export function settingsItems(s: DshStore): SettingsNavItem[] {
       detail: s.choiceName("permission", s.settings().defaultPermission) },
     { id: "providers", icon: "layers", title: t("模型", "Models"), keywords: "model provider api key channel 模型渠道 服务商",
       detail: s.settings().defaultModel || t("配置模型与 API", "Configure models and APIs") },
-    { id: "plugins", icon: "components", title: t("插件", "Plugins"), keywords: "plugins market bundles 插件 市场",
-      detail: t("管理已安装的插件与插件包", "Manage installed plugins and bundles") },
     { id: "mcp", icon: "link", title: t("连接器", "Connectors"), keywords: "mcp servers connectors 工具 连接器",
       detail: t("通过 MCP 连接外部工具与服务", "Connect tools and services via MCP") },
     { id: "system", icon: "system", title: t("系统", "System"), keywords: "runtime status doctor server dsh nsh agent backend acp 运行状态与诊断 服务器 代理",

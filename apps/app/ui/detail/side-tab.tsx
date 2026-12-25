@@ -1,30 +1,56 @@
-import { batch, cleanup, computed, List, signal, Text, View } from "nsh";
+import { batch, cleanup, signal, Text, View } from "nsh";
 import { Composer } from "../chat/composer";
-import { ModelSelector } from "../../layout/chrome";
+import { MessageList } from "../chat/message-list";
 import { Palette } from "../palette";
 import { Button, colors, Icon } from "../../../../components/gallery-ui";
 import type { OverlayKind, RpcResult, TranscriptState } from "../../../../shared/domain-types";
+import type { Delivery } from "../../../../shared/sessions";
 import { SidePluginPrompt, useSidePlugin } from "./side-plugin";
-import { ChatMessage } from "../chat/message-row";
-import { deriveRows } from "../chat/chat-rows";
 import { note, type DetailData } from "./parts";
 
 export function SideTab(p: { initialQuestion?: string; model: DetailData; title: (value: string) => void; revealMain: () => void }) {
   const { store, t } = p.model;
   const parent = store.activeSessionId();
-  const thread = signal<string | null>(null), draft = signal(p.initialQuestion ?? ""), quotedText = signal<string | null>(null);
-  const transcript = signal<TranscriptState>({ ...store.transcript(), sessionId: "", running: false,
-    items: [], turns: [], queue: [], questions: [], approvals: [], artifacts: [], turnError: undefined });
-  const sending = signal(false), error = signal(""), waiting = signal("");
+  const thread = signal<string | null>(null);
+  const draft = signal(p.initialQuestion ?? "");
+  const quotedText = signal<string | null>(null);
+  const sendMode = signal<Delivery>("steer");
+  const transcript = signal<TranscriptState>({
+    ...store.transcript(),
+    sessionId: "",
+    running: false,
+    items: [],
+    turns: [],
+    queue: [],
+    questions: [],
+    approvals: [],
+    artifacts: [],
+    turnError: undefined,
+    planMode: false,
+    todos: [],
+    goal: { id: null, revision: null, active: false, paused: false, objective: "", phase: "", updatedAt: 0 },
+    timeline: { activePlanId: null, planTitle: "", paused: false, progressPercent: 0, tasks: [], reports: [] },
+  });
+  const sending = signal(false);
+  const error = signal("");
+  const waiting = signal("");
   const picked = signal("");
+  const pickedEffort = signal("");
+  const overlay = signal<OverlayKind>(null);
   const initialModel = store.currentModel();
   const currentModel = () => store.models().find(m => store.modelKey(m) === picked()) ?? initialModel;
-  let applied = "", requestId = "", deadline = 0, before = 0;
+  let applied = "";
+  let requestId = "";
+  let deadline = 0;
+  let before = 0;
   const plugin = useSidePlugin(store);
   const setupNeeded = () => !thread() && !["ready", "unknown"].includes(plugin.phase());
-  const rows = computed(() => thread() ? deriveRows(transcript(), store.settings()) : []);
-  let disposed = false, reading = false, generation = 0, startSeq = 0;
+  let disposed = false;
+  let reading = false;
+  let generation = 0;
+  let startSeq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const release = (threadId: string) => void store.requestAsync("btw/close", { sessionId: parent, threadId }).catch(() => {});
   cleanup(() => {
     disposed = true;
@@ -32,14 +58,17 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
     const id = thread();
     if (id && !sending() && !reading) release(id);
   });
+
   const schedule = (delay: number) => {
     clearTimeout(timer);
     if (!disposed) timer = setTimeout(() => void refresh(), delay);
   };
+
   function accept(value: TranscriptState) {
     if (value.sessionId !== thread()) throw new Error("sidechat/session-mismatch");
     // Inherited source events are context, not new messages in this tab.
-    const items = value.items.filter(m => m.seq >= startSeq || (m.streaming && m.seq === 0))
+    const items = value.items
+      .filter(m => m.seq >= startSeq || (m.streaming && m.seq === 0))
       .map(m => ({ ...m, forkAtSeq: null }));
     transcript.set({ ...value, items, turns: value.turns.filter(turn => turn.startSeq >= startSeq) });
     const queued = value.queue.find(q => requestId ? q.requestId === requestId : q.text === waiting());
@@ -51,10 +80,14 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
       return error.set(t("尚未收到旁问确认，请先刷新，避免重复发送。", "No confirmation yet. Refresh before resending."));
     }
     error.set("");
-    if (waiting() || value.running || value.queue.some(q => !q.failed) || value.approvals.length || value.questions.length) schedule(350);
+    if (waiting() || value.running || value.queue.some(q => !q.failed) || value.approvals.length || value.questions.length) {
+      schedule(350);
+    }
   }
+
   async function refresh() {
-    const id = thread(), version = generation;
+    const id = thread();
+    const version = generation;
     if (!id || disposed || reading || sending()) return;
     reading = true;
     try {
@@ -67,27 +100,107 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
       if (disposed && !sending()) release(id);
     }
   }
-  // Message actions and permission cards must target the child, not the main composer.
-  const overlay = signal<OverlayKind>(null);
-  const child = { ...store, transcript, activeSessionId: thread, draft, quotedText, sending, currentModel, overlay,
-    refreshActiveTranscript: () => { schedule(0); return transcript(); } };
+
+  function applyChildModel(key: string, effort?: string) {
+    picked.set(key);
+    if (effort !== undefined) pickedEffort.set(effort);
+    const model = store.models().find(m => store.modelKey(m) === key) ?? currentModel();
+    const sid = thread();
+    if (!sid || !model) return;
+    void store.requestAsync("sessions/selectModel", {
+      sessionId: sid,
+      provider: model.provider,
+      model: model.id,
+      reasoningEffort: effort ?? (pickedEffort() || undefined),
+    }).then(() => {
+      applied = key;
+      schedule(0);
+    }, e => error.set(String(e)));
+  }
+
+  function executeSlashCommand(line: string): boolean {
+    const trimmed = line.trim();
+    const space = trimmed.indexOf(" ");
+    const cmd = (space >= 0 ? trimmed.slice(0, space) : trimmed).toLowerCase();
+    const arg = space >= 0 ? trimmed.slice(space + 1).trim() : "";
+    const sid = thread();
+    if (cmd === "/permission") {
+      if (!arg) { overlay.set("permission"); return true; }
+      if (sid) {
+        void store.requestAsync("sessions/setPermission", { sessionId: sid, permission: arg })
+          .then(() => schedule(0), e => error.set(String(e)));
+      } else {
+        transcript.update(prev => ({ ...prev, permission: arg }));
+      }
+      return true;
+    }
+    if (cmd === "/plan") {
+      const active = arg === "on" || (arg !== "off" && !transcript().planMode);
+      if (sid) {
+        void store.requestAsync("sessions/setPlanMode", { sessionId: sid, active })
+          .then(() => schedule(0), e => error.set(String(e)));
+      } else {
+        transcript.update(prev => ({ ...prev, planMode: active }));
+      }
+      return true;
+    }
+    if (cmd === "/effort") {
+      if (!arg) { overlay.set("effort"); return true; }
+      const model = currentModel();
+      if (model) applyChildModel(store.modelKey(model), arg);
+      return true;
+    }
+    if (cmd === "/model") {
+      if (!arg) { overlay.set("model"); return true; }
+      applyChildModel(arg);
+      return true;
+    }
+    return false;
+  }
+
+  // Message actions, permission cards and composer dock target the child, never the main session.
+  const child = {
+    ...store,
+    transcript,
+    activeSessionId: thread,
+    draft,
+    quotedText,
+    sending,
+    sendMode,
+    syncing: () => false,
+    syncError: () => "",
+    currentModel,
+    overlay,
+    executeSlashCommand,
+    refreshActiveTranscript: () => { schedule(0); return transcript(); },
+  };
+
   async function send(value: string) {
     const text = value.trim();
-    if (waiting() || setupNeeded() || !text || sending() || transcript().running || disposed) return;
-    if (!parent || parent !== store.activeSessionId()) return error.set(t("请先在主对话中发一条消息。", "Start the main conversation first."));
+    if (waiting() || setupNeeded() || !text || sending() || disposed) return;
+    if (!parent || parent !== store.activeSessionId()) {
+      return error.set(t("请先在主对话中发一条消息。", "Start the main conversation first."));
+    }
     const quote = quotedText();
     const question = quote ? "> " + quote.replaceAll("\n", "\n> ") + "\n\n" + text : text;
     const model = currentModel();
     const key = picked();
-    const selection = key && key !== applied && model ? {provider:model.provider,model:model.id} : undefined;
+    const selection = key && key !== applied && model ? { provider: model.provider, model: model.id } : undefined;
     before = transcript().cursor;
     generation++;
     sending.set(true);
     error.set("");
     try {
-      const result = await store.requestAsync<RpcResult<"btw/ask">>("btw/ask", { sessionId: parent, threadId: thread() ?? undefined, question, selection });
+      const result = await store.requestAsync<RpcResult<"btw/ask">>("btw/ask", {
+        sessionId: parent,
+        threadId: thread() ?? undefined,
+        question,
+        selection,
+      });
       if (disposed) { release(result.threadId); return; }
-      if (result.threadId === parent || (thread() && result.threadId !== thread())) throw new Error("sidechat/invalid-thread");
+      if (result.threadId === parent || (thread() && result.threadId !== thread())) {
+        throw new Error("sidechat/invalid-thread");
+      }
       startSeq = result.startSeq;
       if (selection) applied = key;
       requestId = result.requestId ?? "";
@@ -106,65 +219,113 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
         const message = e instanceof Error ? e.message : String(e);
         waiting.set("");
         error.set(message || t("旁问发送失败", "Side question failed"));
-        if (!thread() && /sidechat|unknown endpoint|plugin --profile/i.test(message) && /not-found|unknown endpoint|unsupported|plugin --profile|no-endpoint|404/i.test(message)) {
+        if (
+          !thread() &&
+          /sidechat|unknown endpoint|plugin --profile/i.test(message) &&
+          /not-found|unknown endpoint|unsupported|plugin --profile|no-endpoint|404/i.test(message)
+        ) {
           plugin.phase.set(store.runtime().safeMode || !store.runtime().connected ? "unavailable" : "missing");
           if (store.runtime().connected) {
             await plugin.check(true);
             if (plugin.phase() === "ready") plugin.phase.set("restart");
           }
-        } else if (/btw\/unsupported/.test(message)) error.set(t("请使用已连接的 DSH 主会话发起旁问。", "Start a side question from a connected DSH session."));
-        else error.set(message);
+        } else if (/btw\/unsupported/.test(message)) {
+          error.set(t("请使用已连接的 DSH 主会话发起旁问。", "Start a side question from a connected DSH session."));
+        } else {
+          error.set(message);
+        }
+      } else if (thread()) {
+        release(thread()!);
       }
-      else if (thread()) release(thread()!);
-    } finally { sending.set(false); }
+    } finally {
+      sending.set(false);
+    }
   }
+
   const stop = async () => {
     const sessionId = thread();
     if (!sessionId || sessionId === parent) return;
-    try { await store.requestAsync("sessions/cancel", { sessionId }); schedule(50); }
-    catch (e) { error.set(String(e)); }
+    try {
+      await store.requestAsync("sessions/cancel", { sessionId });
+      schedule(50);
+    } catch (e) {
+      error.set(String(e));
+    }
   };
-  return <View style={{ flex: 1, minHeight: 0 }}>
-    <If when={rows().length} else={
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12, padding: 22 }}>
-        <Icon name="chat" size={24} tint={colors.muted} />
-        <If when={setupNeeded()} else={
-          <Text style={{ ...note(), textAlign: "center", fontSize: 14 }}>{t("在这里提问，不打断主对话", "Ask a side question without interrupting the main conversation")}</Text>
-        }><SidePluginPrompt model={p.model} state={plugin} /></If>
-      </View>
-    }>
-      <List each={rows()} keyExtractor={item => item.key} estimatedItemSize={110} initialScrollAtEnd
-        maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }} style={{ flex: 1 }} contentStyle={{ paddingVertical: 12 }}>
-        {item => <View style={{ paddingHorizontal: 16, paddingVertical: 6 }}>
-          <ChatMessage row={item} store={child} compact />
+
+  const quoteToMain = (text: string) => {
+    if (!text || parent !== store.activeSessionId()) return;
+    store.quotedText.update(previous => [previous, text].filter(Boolean).join("\n\n"));
+    p.revealMain();
+  };
+
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <MessageList
+        store={child}
+        compact
+        empty={
+          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12, padding: 22 }}>
+            <Icon name="chat" size={24} tint={colors.muted} />
+            <If when={setupNeeded()} else={
+              <Text style={{ ...note(), textAlign: "center", fontSize: 14 }}>
+                {t("在这里提问，不打断主对话", "Ask a side question without interrupting the main conversation")}
+              </Text>
+            }>
+              <SidePluginPrompt model={p.model} state={plugin} />
+            </If>
+          </View>
+        }
+        extraSelectionActions={getText => [
+          { label: t("引用到主对话", "Quote in main chat"), onSelect: () => quoteToMain(getText()) },
+        ]}
+        renderRowExtra={item => (
           <If when={item().kind === "assistant" && !transcript().running}>
-            <View style={{ alignSelf: "flex-start" }}><Button variant="ghost" size="small" label={t("引用到主对话", "Quote in main chat")} onPress={() => {
-              const msg = item();
-              if (msg.kind !== "assistant" || !msg.item.text || parent !== store.activeSessionId()) return;
-              store.quotedText.update(previous => [previous, msg.item.text].filter(Boolean).join("\n\n"));
-              p.revealMain();
-            }} /></View>
+            <View style={{ alignSelf: "flex-start" }}>
+              <Button
+                variant="ghost"
+                size="small"
+                label={t("引用到主对话", "Quote in main chat")}
+                onPress={() => {
+                  const msg = item();
+                  if (msg.kind !== "assistant" || !msg.item.text) return;
+                  quoteToMain(msg.item.text);
+                }}
+              />
+            </View>
           </If>
-        </View>}
-      </List>
-    </If>
-    <View style={{ paddingHorizontal: 12, gap: 7 }}>
-      <If when={sending() || waiting()}>
-        <Text style={{ ...note(), numberOfLines: 2 }}>{sending() ? t("正在发送旁问…", "Sending…") : t("等待确认：", "Awaiting confirmation: ") + waiting()}</Text>
+        )}
+      />
+      <If when={sending() || waiting() || error()}>
+        <View style={{ paddingHorizontal: 12, paddingTop: 4, gap: 6 }}>
+          <If when={sending() || waiting()}>
+            <Text style={{ ...note(), numberOfLines: 2 }}>
+              {sending() ? t("正在发送旁问…", "Sending…") : t("等待确认：", "Awaiting confirmation: ") + waiting()}
+            </Text>
+          </If>
+          <If when={error()}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Text style={{ ...note(), color: colors.danger, userSelect: "text", flex: 1 }}>{error()}</Text>
+              <If when={thread()}>
+                <Button variant="ghost" size="small" label={t("刷新旁问", "Refresh")} onPress={() => void refresh()} />
+              </If>
+            </View>
+          </If>
+        </View>
       </If>
-      <If when={error() || transcript().turnError}>
-        <Text style={{ ...note(), color: colors.danger, userSelect: "text" }}>{error() || transcript().turnError}</Text>
-        <If when={thread()}><Button variant="ghost" size="small" label={t("刷新旁问", "Refresh side chat")} onPress={() => void refresh()} /></If>
+      <Composer
+        store={child}
+        compact
+        onOpenPage={() => {}}
+        side={{
+          send: value => void send(value),
+          stop: () => void stop(),
+          blocked: () => setupNeeded() || !!waiting(),
+        }}
+      />
+      <If when={!!overlay()}>
+        <Palette store={child} close={() => overlay.set(null)} pickModel={id => applyChildModel(id)} />
       </If>
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <ModelSelector store={child} dock />
-      </View>
     </View>
-    <Composer store={child} compact onOpenPage={() => {}} side={{
-      send: value => void send(value), stop: () => void stop(), blocked: () => setupNeeded() || !!waiting(),
-    }} />
-    <If when={overlay() === "model"}>
-      <Palette store={child} close={() => overlay.set(null)} pickModel={id => picked.set(id)} />
-    </If>
-  </View>;
+  );
 }

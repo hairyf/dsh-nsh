@@ -1,5 +1,5 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "include": ["**/*.ts", "**/*.tsx", "../components/**/*.ts", "../components/**/*.tsx", "../shared/**/*.ts", "../shared/**/*.tsx"],
+  "include": ["**/*.ts", "**/*.tsx", "../components/**/*.ts", "../components/**/*.tsx", "../shared/**/*.ts", "../shared/**/*.tsx", "../plugins/**/*.ts", "../plugins/**/*.tsx"],
   "exclude": ["**/target", "**/.nsh"]
 }

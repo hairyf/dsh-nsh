@@ -23,9 +23,9 @@ export interface SessionsDrawerProps {
 }
 
 const destinations = [
-  { id: "chats", icon: "chat" },
-  { id: "devices", icon: "monitor" },
+  { id: "chats", icon: "plus" },
   { id: "schedules", icon: "clock" },
+  { id: "plugins", icon: "puzzle" },
 ] as const;
 const filters = ["all", "running", "pending", "unread"] as const;
 
@@ -68,22 +68,22 @@ function WorkspaceBar(props: { sidebar: Sidebar }) {
 
 export function SessionsDrawer(props: SessionsDrawerProps) {
   const sidebar = createSidebar(props);
-  const { text, connected, navigate, dialog } = sidebar;
+  const { text, navigate, dialog } = sidebar;
   return (
     <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar }}>
       <View role="navigation" style={{ paddingHorizontal: 10, paddingTop: (!platform.desktop ? safeArea().top : 0) + 4, gap: 2 }}>
         <Each of={destinations} key={(d) => d.id}>
           {(dest) => {
-            const selected = () => props.activePage() === dest().id;
+            const isNew = () => dest().id === "chats";
+            const selected = () => isNew()
+              ? props.activePage() === "chats" && !props.store.activeSessionId()
+              : props.activePage() === dest().id;
             return (
               <View testID={`app-nav-${dest().id}`} role="button" accessibilityState={{ selected: selected() }}
-                onPress={() => navigate(dest().id)} {...feedback(selected())}
+                onPress={() => isNew() ? sidebar.newChat() : navigate(dest().id)} {...feedback(selected())}
                 style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
                 <Glyph name={dest().icon} size={18} tint={selected() ? colors.text : colors.muted} />
                 <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{text(`nav.${dest().id}`)}</Text>
-                <If when={dest().id === "devices" && connected() > 0}>
-                  <Text style={{ color: colors.muted, fontSize: 12 }}>{connected()}</Text>
-                </If>
               </View>
             );
           }}
@@ -98,7 +98,7 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
       <If when={!!props.workspaceCreator}>
         <CloneProgressTray creator={props.workspaceCreator!} />
       </If>
-      <AccountFooter sidebar={sidebar} />
+      <AccountFooter sidebar={sidebar} activePage={props.activePage} />
       <If when={dialog()}>
         <SidebarDialog store={props.store} prompt={dialog()!} t={sidebar.t} close={() => dialog.set(null)} />
       </If>
