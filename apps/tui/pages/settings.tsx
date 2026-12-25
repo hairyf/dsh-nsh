@@ -1,4 +1,6 @@
 import { batch, computed, effect, keymap, signal, Text, View } from "nsh";
+import { Button, Tab, Tabs } from "nsh/base";
+import { PreferenceCheckbox } from "./preference-checkbox";
 import { TuiInput } from "../ui/tui-input";
 import type { DshStore } from "../../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -74,8 +76,10 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
       <Text class={muted} testID="tui-settings-count" style={text}>{`${index() + 1}/${matches().length}`}</Text>
     </View>
     <View class="flex-row items-center" style={line}>
-      <View onPress={general} testID="tui-settings-general"><Text class={searching() ? muted : selected} style={text}>{t(" General ", " 常规 ")}</Text></View>
-      <View onPress={search} testID="tui-settings-search"><Text class={searching() ? selected : muted} style={text}>{t(" Search ", " 搜索 ")}</Text></View>
+      <Tabs orientation="horizontal" class="flex-row">
+        <Tab focusable={false} selected={!searching()} onPress={general} testID="tui-settings-general"><Text class="font-mono text-xs" style={text}>{t("General", "常规")}</Text></Tab>
+        <Tab focusable={false} selected={searching()} onPress={search} testID="tui-settings-search"><Text class="font-mono text-xs" style={text}>{t("Search", "搜索")}</Text></Tab>
+      </Tabs>
       <If when={editing()} else={<Text class={muted} style={{ ...text, flex: 1 }}>{query() ? `  / ${query()}` : "  Tab"}</Text>}>
         <TuiInput autoFocus testID="tui-settings-filter" class="flex-1 text-xs font-mono text-foreground" style={{ height: CELL_HEIGHT }}
           placeholder={t("Filter settings…", "筛选设置…")} value={query()} onChange={({ value }) => filter(value)} />
@@ -90,18 +94,23 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
       <Each of={visible()} key={item => item.key}>{item => {
         const focused = () => item().index === index();
         const choose = () => { cursor.set(item().index); editing.set(false); activate(); };
+        const row = () => matches()[item().index];
+        const title = () => `${focused() ? "❯ " : "  "}${item().title}`;
         return <If when={item().index >= 0} else={
           <Text class={muted} style={{ ...line, ...text }}>{`─ ${item().title}`}</Text>
         }>
-          <View testID={`tui-setting-${item().key}`} role="button" accessibilityState={{ selected: focused() }}
-            onPress={choose} class={focused() ? "flex-row bg-foreground" : "flex-row"} style={line}>
-            <Text class={focused() ? selected : plain} style={{ ...text, flex: 1, minWidth: 0 }}>
-              {`${focused() ? "❯ " : "  "}${item().title}`}
-            </Text>
-            <Text class={focused() ? selected : plain} style={{ ...text, flexShrink: 0 }}>
-              {truncateCells(matches()[item().index]?.value ?? "", Math.max(3, Math.floor(columns() * .55)))}
-            </Text>
-          </View>
+          <If when={row()?.kind === "toggle"} else={
+            <Button testID={`tui-setting-${item().key}`} focusable={false} selected={focused()}
+              onPress={choose} class={focused() ? "flex-row bg-foreground" : "flex-row"} style={line}>
+              <Text class={focused() ? selected : plain} style={{ ...text, flex: 1, minWidth: 0 }}>{title()}</Text>
+              <Text class={focused() ? selected : plain} style={{ ...text, flexShrink: 0 }}>
+                {truncateCells(String(row()?.value ?? ""), Math.max(3, Math.floor(columns() * .55)))}
+              </Text>
+            </Button>
+          }>
+            <PreferenceCheckbox testID={`tui-setting-${item().key}`} focused={focused()}
+              title={title()} checked={row()?.value === true} onChange={choose} />
+          </If>
         </If>;
       }}</Each>
     </View>

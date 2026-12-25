@@ -1,4 +1,5 @@
-import { cleanup, computed, createAnimatedValue, effect, linkedSignal, reduceMotion, safeArea, Scroll, type ScrollRef, Text, View, type ViewRef, windowSize } from "nsh";
+import { modalEscape } from "../../../../components/native/modal-escape";
+import { cleanup, computed, createAnimatedValue, effect, linkedSignal, platform, safeArea, Scroll, type ScrollRef, Text, View, windowSize } from "nsh";
 import { Dialog, Sheet, Tab, Tabs } from "nsh/base";
 import { alpha, backdrop, Button, colors, isDark, sheetGrabber, sheetPanel, Spinner } from "../../../../components/gallery-ui";
 import { TerminalPane } from "../../../../components/terminal";
@@ -8,7 +9,9 @@ import type { DetailLayout, SessionTab } from "../../layout/detail-layout";
 import { clock, elapsed, liveJob, projectTurns } from "./session-data";
 import { Empty, Figures, row, type DetailData } from "./parts";
 import { Trajectory } from "./trajectory";
-import { Changes, Files } from "./files";
+import { DesktopWorkspace } from "./desktop-workspace";
+import { Review } from "../review";
+import { Files } from "./files";
 import { Context, Progress, Jobs, Subagents } from "./sections";
 
 type Props = { store: DshStore; details: DetailLayout; showPrompt: (seq: number) => void; openTerminal: () => void };
@@ -17,9 +20,10 @@ export function SessionDetail(p: Props) {
   const d = p.details;
   const zh = () => p.store.settings().lang === "zh-CN";
   const label = () => zh() ? "对话详情" : "Chat details";
+  modalEscape(() => d.shown() && !d.wide(), () => d.dismiss());
   const dismiss = ({open}: {open: boolean}) => { if (!open && !d.wide()) d.dismiss(); };
   return <>
-    <If when={d.wide() && (!!p.store.activeSessionId() || d.terminalMode())}><DetailDock {...p} /></If>
+    <If when={d.wide()}><DetailPanelKey open={d.shown()} zh={zh()} action={d.toggle} bind={() => {}} /></If>
     <If when={d.layout().mode === "sheet"}>
       <Sheet open={d.shown()} side="bottom" accessibilityLabel={label()} onOpenChange={dismiss}
         detents={[{height: Math.round(windowSize().height / 2)}, {height: windowSize().height - safeArea().top - 12}]}
@@ -39,41 +43,8 @@ export function SessionDetail(p: Props) {
   </>;
 }
 
-function DetailDock(p: Props) {
-  const d = p.details;
-  let dock: ViewRef | undefined, key: ViewRef | undefined, focusInside = false;
-  const duration = 340;
-  const closing = linkedSignal((): boolean => { p.store.activeSessionId(); windowSize(); reduceMotion(); return false; });
-  cleanup(d.bindPanelMotion(opening => {
-    if (!opening && focusInside) key?.focus();
-    const animate = !reduceMotion() && !!dock;
-    if (animate) dock?.animateLayout({ type: "bezier", bezier: [.32, .72, 0, 1], duration });
-    closing.set(animate && !opening);
-  }));
-  // Scoped layout has no completion event. As in NSH's Collapsible, retire the
-  // outgoing page after the glide; reversing or leaving the dock cancels this.
-  effect(() => {
-    if (!closing()) return;
-    const timer = setTimeout(() => closing.set(false), duration);
-    return () => clearTimeout(timer);
-  });
-  return <>
-    <View ref={dock} testID={d.shown() ? "session-detail-panel" : undefined}
-      onFocusIn={() => { focusInside = true; if (!d.shown()) key?.focus(); }} onFocusOut={() => { focusInside = false; }}
-      accessibilityElementsHidden={!d.shown()} importantForAccessibility={d.shown() ? "auto" : "no-hide-descendants"}
-      style={{ width: d.shown() ? d.layout().size : 0, flexShrink: 0, overflow: "hidden", pointerEvents: d.shown() ? "auto" : "none" }}>
-      <If when={d.shown() || closing()}>
-        <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: d.layout().size, borderLeftWidth: .5, borderLeftColor: colors.line }}>
-          <DetailContent {...p} />
-        </View>
-      </If>
-    </View>
-    <DetailPanelKey open={d.shown()} zh={p.store.settings().lang === "zh-CN"} action={d.toggle} bind={r => { key = r; }} />
-  </>;
-}
-
-function DetailContent(p: Props) {
-  return <Each of={[p.store.activeSessionId()]} key={id => id ?? ""}>{() => <DetailPage {...p} />}</Each>;
+export function DetailContent(p: Props) {
+  return <Each of={[JSON.stringify([p.store.activeSessionId(),p.store.transcript().cwd])]} key={id => id}>{() => <DetailPage {...p} />}</Each>;
 }
 
 function DetailPage(p: Props) {
@@ -95,6 +66,7 @@ function DetailPage(p: Props) {
     const timer = setInterval(() => now.set(Date.now()), 1000);
     return () => clearInterval(timer);
   });
+  if (platform.desktop) return <DesktopWorkspace model={model} details={d} showPrompt={p.showPrompt} />;
   // Once visible, optional tabs stay available for the lifetime of this session page.
   const jobs = computed<boolean>(seen => !!seen || !!chat().jobs.length || d.requested()?.tab === "jobs");
   const agents = computed<boolean>(seen => !!seen || !!chat().subagents.length || !!data().dispatches.length || d.requested()?.tab === "subagents");
@@ -129,6 +101,8 @@ function DetailPage(p: Props) {
     if (!n) return t("还没有对话轮次", "No turns yet");
     return t(`共 ${n} 轮`, `${n} turn${n === 1 ? "" : "s"}`) + (chat().running ? t(" · 进行中", " · In progress") : "");
   };
+  const browser = () => selected()==="changes" || selected()==="files";
+  const afterQuote = () => { if (!d.wide()) d.close(); };
   const swipe = (x: number) => {
     if (Math.abs(x) < 44) return;
     const next = tabs()[tabs().indexOf(selected()) + (x < 0 ? 1 : -1)];
@@ -172,16 +146,22 @@ function DetailPage(p: Props) {
             </Tab>}</Each>
           </Tabs>
         </View>
+        <If when={browser()} else={
         <View panActivation={{ activeOffsetX: 20, failOffsetY: 12 }} onPanEnd={e => swipe(e.translation.x)}
           style={{ paddingHorizontal: sheet() ? 20 : 16, paddingTop: 4, minHeight: 160, gap: 16 }}>
           <If when={selected() === "trajectory"}><Trajectory model={model} showPrompt={p.showPrompt} /></If>
-          <If when={selected() === "changes"}><Changes model={model} /></If>
-          <If when={selected() === "files"}><Files model={model} /></If>
           <If when={selected() === "progress"}><Progress model={model} /></If>
           <If when={selected() === "context"}><Context model={model} /></If>
           <If when={selected() === "subagents"}><Subagents model={model} /></If>
           <If when={selected() === "jobs"}><Jobs model={model} /></If>
         </View>
+        }>
+          <View style={{height:Math.max(300,windowSize().height-safeArea().top-safeArea().bottom-128),minWidth:0}}>
+            <If when={selected()==="changes"} else={<Files model={model} onQuote={afterQuote} />}>
+              <Review model={model} onQuote={afterQuote} />
+            </If>
+          </View>
+        </If>
       </Scroll>
     }>
       <View style={{ alignItems: "center", padding: 16 }}>

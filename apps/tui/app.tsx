@@ -4,7 +4,7 @@ import { createDshStore } from "../../shared/app-store";
 import { Shell } from "./layout/shell";
 
 export function TuiApp() {
-  const store = createDshStore(new Backend());
+  const store = createDshStore(new Backend(undefined, undefined, undefined, "tui"));
   cleanup(store.startRuntime());
   return <Shell store={store} />;
 }

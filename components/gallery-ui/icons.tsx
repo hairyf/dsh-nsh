@@ -101,6 +101,8 @@ export type IconName =
   | "tooltip"
   | "sheet"
   | "button"
+  | "maximize-pane"
+  | "restore-pane"
   | "external"
   | "folder"
   | "folder-open"
@@ -156,6 +158,14 @@ const glyphs: Record<IconName, Draw> = {
   button: (c) => {
     rect(c, 2.5, 6, 15, 8, 3);
     line(c, [7, 10, 13, 10]);
+  },
+  "maximize-pane": c => {
+    line(c, [3, 7, 3, 3, 7, 3]); line(c, [13, 3, 17, 3, 17, 7]);
+    line(c, [3, 13, 3, 17, 7, 17]); line(c, [13, 17, 17, 17, 17, 13]);
+  },
+  "restore-pane": c => {
+    line(c, [3, 7, 7, 7, 7, 3]); line(c, [13, 3, 13, 7, 17, 7]);
+    line(c, [3, 13, 7, 13, 7, 17]); line(c, [13, 17, 13, 13, 17, 13]);
   },
   external: (c) => {
     // An arrow out of the top right corner of a box.

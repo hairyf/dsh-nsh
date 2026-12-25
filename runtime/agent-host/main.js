@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// dsh-nsh pairing-only entry point, 2026-12-25. See NOTICE.md.
+// dsh-nsh desktop gateway entry point, 2026-12-25. See NOTICE.md.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -42,6 +43,15 @@ async function main() {
   const peerPort = await listen(deviceHandler(peer));
   gateway = new Gateway({ dataRoot: process.cwd(), version: '0.1.0', token: () => peer,
     target: () => ({ host, port: peerPort }) });
+  // No session credentials in argv, files, management HTTP or device status.
+  createInterface({ input: process.stdin }).on('line', line => {
+    try {
+      const { id, target } = JSON.parse(line);
+      if (id === null && target === null) gateway.clearSessions();
+      else gateway.setSession(id, target);
+      process.stdout.write('ok\n');
+    } catch { process.stdout.write('denied\n'); }
+  });
   const port = await listen(managementHandler(token, gateway));
   const text = JSON.stringify({ v: 1, pid: process.pid, url: `http://${host}:${port}`, token, owner: 'dsh-nsh-pairing' });
   const tmp = `host.${randomUUID()}.tmp`;

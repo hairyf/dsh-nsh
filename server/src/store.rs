@@ -1,6 +1,7 @@
 use crate::types::{
     AgentBackendInfo, AppSettings, ChannelProtocol, McpServerEntry, ModelChannel,
-    PluginEntry, RemoteHost, ScheduleRecord, SessionFolder, SessionSummary, WorkspaceRecord,
+    PairedComputer, PluginEntry, RemoteHost, ScheduleRecord, SessionFolder, SessionSummary,
+    WorkspaceRecord,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub struct PersistedState {
     pub channels: Vec<ModelChannel>,
     pub agent_channel_routes: BTreeMap<String, String>,
     pub remote_hosts: Vec<RemoteHost>,
+    #[serde(default)]
+    pub paired_computers: Vec<PairedComputer>,
     pub schedules: Vec<ScheduleRecord>,
     pub mcp_servers: Vec<McpServerEntry>,
     pub plugins: Vec<PluginEntry>,
@@ -137,13 +140,39 @@ impl StateStore {
             .join(format!("{}-{}.json", crate::types::now_ms(), safe_label));
         let current = self.load()?;
         let bytes = serde_json::to_vec_pretty(&current)?;
-        write_atomic(&path, &bytes, false)?;
+        write_atomic(&path, &bytes, true)?;
         Ok(path)
+    }
+
+    // One rename commits the import. No writes to the secret store, even on rollback.
+    pub(crate) fn commit_config_import(&self, before: &PersistedState, after: &PersistedState) -> Result<PathBuf> {
+        let backup = self.backups_dir().join(format!("{}-config-{}.json", crate::types::now_ms(), uuid::Uuid::new_v4()));
+        write_atomic(&backup, &serde_json::to_vec_pretty(before)?, true)?;
+        write_atomic(&self.state_path(), &serde_json::to_vec_pretty(after)?, true)?;
+        Ok(backup)
     }
 
     pub fn export_redacted_share_code(&self) -> Result<serde_json::Value> {
         let mut state = self.load()?;
+        state.settings.personal_instructions.clear();
+        for server in &mut state.mcp_servers {
+            server.args.clear();
+            server.command_or_url.clear();
+            server.source.clear();
+            server.status.clear();
+        }
+        for backend in &mut state.custom_backends {
+            backend.command.clear();
+            backend.args.clear();
+            backend.resolved_path = None;
+            backend.auth_status.clear();
+        }
         for ch in &mut state.channels {
+            ch.headers.clear();
+            ch.extra_env.clear();
+            if !shareable_endpoint(&ch.base_url) {
+                ch.base_url.clear();
+            }
             ch.api_key = None;
             ch.api_key_masked = "[REDACTED]".to_owned();
         }
@@ -159,20 +188,36 @@ impl StateStore {
     }
 }
 
+pub(crate) fn shareable_endpoint(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https" && url.has_host() && url.username().is_empty()
+            && url.password().is_none() && url.query().is_none() && url.fragment().is_none()
+            && matches!(url.path(), "/" | "/v1" | "/v1/" | "/api" | "/api/" | "/api/v1" | "/api/v1/")
+            && (raw == url.as_str() || raw == url.as_str().trim_end_matches('/'))
+    })
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8], restrictive: bool) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension(format!("tmp-{}", uuid::Uuid::new_v4()));
-    fs::write(&tmp, bytes)?;
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
     #[cfg(unix)]
     if restrictive {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
     #[cfg(not(unix))]
     let _ = restrictive;
-    fs::rename(&tmp, path)?;
+    let mut file = options.open(&tmp)?;
+    let result = std::io::Write::write_all(&mut file, bytes);
+    drop(file);
+    if let Err(error) = result.and_then(|_| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(error.into());
+    }
     Ok(())
 }
 

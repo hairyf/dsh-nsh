@@ -7,6 +7,124 @@ use serde_json::{Value, json};
 
 const LIMIT: usize = 5 * 1024 * 1024;
 
+// The terminal already decoded one explicit drop. Never interpret shell text,
+// URLs or workspace-relative paths here. A failed read falls back to text.
+pub(super) async fn dropped_image(params: Value) -> Result<Value> {
+    Ok(tokio::task::spawn_blocking(move || {
+        params["path"].as_str().and_then(read_drop).unwrap_or(Value::Null)
+    }).await?)
+}
+
+fn read_drop(raw: &str) -> Option<Value> {
+    use std::{io::Read, path::PathBuf};
+    if raw.len() > 4096 || raw.chars().any(char::is_control) { return None; }
+    let path = if let Some(rest) = raw.strip_prefix("~/") {
+        if rest.starts_with(['/', '\\']) || rest.contains(':') { return None; }
+        dirs::home_dir()?.join(rest)
+    } else {
+        PathBuf::from(raw)
+    };
+    let text = path.to_str()?;
+    if !path.is_absolute() || text.starts_with("//") || text.len() > 4096
+        || text.split(['/', '\\']).any(|part| matches!(part, "." | ".."))
+        || text.ends_with(['/', '\\']) { return None; }
+    let name = filename(path.file_name()?.to_str()?).ok()?;
+    let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    };
+    let file = open_drop(&path)?;
+    let info = file.metadata().ok()?;
+    if !info.is_file() || !(1..=LIMIT as u64).contains(&info.len()) { return None; }
+    let mut bytes = Vec::with_capacity(info.len() as usize);
+    file.take(info.len() + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 != info.len() || image_type(&bytes).ok()? != mime { return None; }
+    Some(json!({"name":name,"mediaType":mime,"size":bytes.len(),"data":STANDARD.encode(bytes)}))
+}
+
+// UNC syntax is not the only way to reach a remote volume. Check the
+// descriptor before descending into a mount or reading any of its contents.
+#[cfg(unix)]
+fn local_volume(file: &std::fs::File) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    {
+        use std::{mem::MaybeUninit, os::fd::AsRawFd};
+        let mut info = MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: fstatfs initializes the entire result on success.
+        if unsafe { libc::fstatfs(file.as_raw_fd(), info.as_mut_ptr()) } != 0 { return false; }
+        let info = unsafe { info.assume_init() };
+        #[cfg(target_os = "macos")]
+        return info.f_flags & libc::MNT_LOCAL as u32 != 0;
+        // Fail closed on unknown volumes (including network and FUSE).
+        // ext*, XFS, btrfs, tmpfs, overlay, F2FS, ZFS, FAT, exFAT, NTFS,
+        // squashfs, ISO, UDF, HFS+, JFS, ReiserFS, ramfs and EROFS.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        return matches!(info.f_type as u32, 0xef53 | 0x58465342 | 0x9123683e | 0x01021994
+            | 0x794c7630 | 0xf2f52010 | 0x2fc12fc1 | 0x4d44 | 0x2011bab0 | 0x5346544e
+            | 0x73717368 | 0x9660 | 0x15013346 | 0x482b | 0x3153464a | 0x52654973
+            | 0x858458f6 | 0xe0f5e1e2);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    { let _ = file; false }
+}
+
+#[cfg(unix)]
+fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::{ffi::CString, fs::File, os::{fd::{AsRawFd, FromRawFd}, unix::ffi::OsStrExt}};
+    // Anchor every lookup to the preceding directory descriptor, so even a
+    // concurrent rename cannot substitute a symlink in an ancestor.
+    let mut file = File::open("/").ok()?;
+    let mut parts = path.strip_prefix("/").ok()?.iter().peekable();
+    while let Some(part) = parts.next() {
+        let name = CString::new(part.as_bytes()).ok()?;
+        let mut flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | libc::O_NOCTTY;
+        if parts.peek().is_some() { flags |= libc::O_DIRECTORY; }
+        // SAFETY: the parent and nul-terminated name live through openat;
+        // ownership of each successful descriptor transfers to File once.
+        let fd = unsafe { libc::openat(file.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 { return None; }
+        file = unsafe { File::from_raw_fd(fd) };
+        if !local_volume(&file) { return None; }
+    }
+    Some(file)
+}
+
+#[cfg(windows)]
+fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::{fs, os::windows::fs::{MetadataExt, OpenOptionsExt}, path::{Component, Prefix}};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, GetDriveTypeW};
+    let mut parts = path.components();
+    let Component::Prefix(prefix) = parts.next()? else { return None };
+    let Prefix::Disk(drive) = prefix.kind() else { return None };
+    let root = [drive as u16, 58, 92, 0];
+    // SAFETY: NUL-terminated drive root. Only removable, fixed, CD and RAM
+    // drives qualify; mapped network drives, UNC and device paths do not.
+    if !matches!(unsafe { GetDriveTypeW(root.as_ptr()) }, 2 | 3 | 5 | 6) { return None; }
+    for part in parts {
+        let Component::Normal(name) = part else { continue };
+        let name = name.to_str()?;
+        let base = name.split('.').next()?.trim_end().to_ascii_uppercase();
+        if name.contains(':') || name.ends_with(['.', ' '])
+            || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || base.strip_prefix("COM").or_else(|| base.strip_prefix("LPT"))
+                .is_some_and(|s| s.chars().count() == 1 && "0123456789¹²³".contains(s)) { return None; }
+    }
+    let mut current = std::path::PathBuf::new();
+    for part in path.components() {
+        current.push(part);
+        if matches!(part, Component::Normal(_)) &&
+            fs::symlink_metadata(&current).ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return None; }
+    }
+    let file = fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    (file.metadata().ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0).then_some(file)
+}
+
+#[cfg(not(any(windows, unix)))]
+fn open_drop(_: &std::path::Path) -> Option<std::fs::File> { None }
+
 // Windows may supply CF_DIB instead of PNG. Convert only the bytes delivered
 // with the paste event, never re-read the system clipboard after the gesture.
 pub(super) fn convert_bitmap(params: &Value) -> Result<Value> {
@@ -27,6 +145,17 @@ pub(super) fn convert_bitmap(params: &Value) -> Result<Value> {
     let bytes = png.into_inner();
     ensure!(bytes.len() <= LIMIT, "image/too-large");
     Ok(json!({"size":bytes.len(),"mediaType":"image/png","data":STANDARD.encode(bytes),"name":"image.png"}))
+}
+
+pub(super) fn workspace_image(root: &std::path::Path, path: &str) -> Result<Value> {
+    use std::{fs, io::Read};
+    let root = fs::canonicalize(root)?;
+    let file = fs::canonicalize(crate::workspace::resolve_safe_path(&root, path)?)?;
+    ensure!(file.starts_with(&root) && file.is_file(), "image/outside-workspace");
+    let mut bytes = Vec::new();
+    fs::File::open(file)?.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    let mime = image_type(&bytes)?;
+    Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
 }
 
 fn image_type(bytes: &[u8]) -> Result<&'static str> {
@@ -243,6 +372,42 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn explicit_drop_is_bounded_and_must_match_its_extension() {
+        use std::fs;
+        let temp = tempfile::tempdir().unwrap();
+        #[cfg(unix)] let dir = temp.path().canonicalize().unwrap();
+        #[cfg(windows)] let dir = temp.path();
+        let path = dir.join("a photo.PNG");
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(1, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let bytes = png.into_inner();
+        fs::write(&path, &bytes).unwrap();
+        let draft = dropped_image(json!({"path":path})).await.unwrap();
+        assert_eq!(draft, json!({"name":"a photo.PNG","mediaType":"image/png","size":bytes.len(),"data":STANDARD.encode(&bytes)}));
+        for name in ["wrong.jpg", "file.txt"] {
+            let other = dir.join(name);
+            fs::write(&other, &bytes).unwrap();
+            assert!(read_drop(other.to_str().unwrap()).is_none());
+        }
+        let folder = dir.join("directory.png");
+        fs::create_dir(&folder).unwrap();
+        assert!(read_drop(folder.to_str().unwrap()).is_none());
+        #[cfg(unix)] {
+            let link = dir.join("link.png");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(read_drop(link.to_str().unwrap()).is_none());
+            let parent = dir.join("parent");
+            std::os::unix::fs::symlink(&dir, &parent).unwrap();
+            assert!(read_drop(parent.join("a photo.PNG").to_str().unwrap()).is_none());
+        }
+        fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(LIMIT as u64 + 1).unwrap();
+        assert!(read_drop(path.to_str().unwrap()).is_none());
+        for bad in ["a.png", "~/../a.png", "//share/a.png", r"\\host\a.png", r"\\.\NUL.png", "file:///a.png", "a\nb.png"] {
+            assert!(read_drop(bad).is_none());
+        }
+    }
 
     #[test]
     fn bitmap_paste_converts_bmp_without_opening_the_clipboard() {

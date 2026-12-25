@@ -1,7 +1,7 @@
 import { batch, cleanup, Clipboard, computed, effect, type InputRef, keymap, platform, signal, Storage, Text, untracked, View, windowSize } from "nsh";
-import { Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
-import { Application } from "nsh/desktop";
+import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
+import { dictation, stopVoice } from "../../../shared/voice";
 import { IMAGE_LIMIT } from "../../../shared/prompt-images";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
@@ -9,6 +9,7 @@ import { searchSlashCommands, skillCommands } from "../../../shared/slash-comman
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { quitTui } from "../utils/quit";
 import {
   caret, completeMention, type Draft, draftOf, editorSelection, erase, isBigInput, mentionAtCaret, nativeEdit,
   projectedText, type Range, replaceSelection, sanitizePastedText, undoStack,
@@ -286,7 +287,7 @@ export function TuiComposer(props: ComposerProps) {
     if (action === "host" && terminal) {
       // A focused Editor otherwise consumes both of the TUI's exit chords
       // (copy line / add selection). Never quit on a single idle press.
-      if (exitPending()) Application.quit();
+      if (exitPending()) quitTui();
       else {
         exitPending.set(true);
         exitTimer = setTimeout(disarmExit, 3000);
@@ -347,13 +348,14 @@ export function TuiComposer(props: ComposerProps) {
     if (!enabled() || composing() || store.sending() || clipboard.busy()) return;
     const hasImages = store.draftImages().length > 0;
     if (!text && !hasImages) { if (props.expanded()) props.onToggleExpand(); return; }
+    stopVoice();
     const project = workspace();
     const prior = store.inputHistory();
     editor?.commitComposition();
     const result = hasImages ? store.submit(text, mode, true) : store.sendPrompt(text, mode, props.onCommandRoute);
     if (!result && hasImages && !store.notice()) store.showNotice("DSH", t("Could not send. Your images and draft were kept.", "发送失败，已保留图片与草稿。"), "warning");
     if (!result || store.sending()) return;
-    if (text.startsWith("/") && store.inputHistory() === prior) remember(text, project);
+    if (text.startsWith("/") && !/^\/(?:feedback|share|hosted-share|config-import)(?:\s|$)/i.test(text) && store.inputHistory() === prior) remember(text, project);
     if (disposed) return;
     undo.clear();
     vimUndo.clear();
@@ -588,6 +590,7 @@ export function TuiComposer(props: ComposerProps) {
   };
   const at = computed(() => document().position(selection().end));
   const readOnly = () => !enabled() || normal() || searching();
+  const mic = dictation(store, () => readOnly() || composing() || store.sending(), pasteText);
   const inputLabel = () => store.transcript().planMode ? t("Describe your plan", "描述你的计划") : t("Message", "输入消息");
   const prefix = computed(() => {
     const levels = store.currentModel()?.efforts;
@@ -600,7 +603,7 @@ export function TuiComposer(props: ComposerProps) {
   const edgeClass = () => store.transcript().planMode ? "text-xs font-mono text-foreground" : muted;
 
   return (
-    <View testID="tui-composer" class="bg-background" style={{ flexShrink: 0, flexGrow: props.expanded() ? 1 : 0 }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View onFileDrop={clipboard.drop} testID="tui-composer" class="bg-background" style={{ flexShrink: 0, flexGrow: props.expanded() ? 1 : 0 }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <If when={exitPending()} else={<If when={!props.expanded()}><View style={{ height: CELL_HEIGHT }} /></If>}>
         <Text class={muted} style={line}>{t("Press Ctrl+C or Ctrl+D again to exit", "再按一次 Ctrl+C 或 Ctrl+D 退出")}</Text>
       </If>
@@ -616,7 +619,7 @@ export function TuiComposer(props: ComposerProps) {
           </If>
           <Each of={shown()}>
             {(row, i) => (
-              <View onPress={() => pick(row())} class={index() === start() + i() ? "bg-foreground" : "bg-background"}
+              <Button focusable={false} onPress={() => pick(row())} class={index() === start() + i() ? "bg-foreground" : "bg-background"}
                 style={{ flexDirection: "row", gap: CELL_WIDTH, height: CELL_HEIGHT }}>
                 <Text class={index() === start() + i() ? "text-xs font-mono text-background" : "text-xs font-mono text-foreground"}
                   style={{ flex: 1, lineHeight: CELL_HEIGHT, numberOfLines: 1 }}>{(index() === start() + i() ? "› " : "  ") + row().title}</Text>
@@ -624,7 +627,7 @@ export function TuiComposer(props: ComposerProps) {
                   <Text class={index() === start() + i() ? "text-xs font-mono text-background" : "text-xs font-mono text-muted-foreground"}
                     style={{ maxWidth: "56%", lineHeight: CELL_HEIGHT, numberOfLines: 1 }}>{row().detail}</Text>
                 </If>
-              </View>
+              </Button>
             )}
           </Each>
           <Text class="text-xs font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>{`${rows().length ? index() + 1 : 0}/${rows().length}  ↑↓  ` + (searching() ? t("Enter fill · Esc cancel", "Enter 填入 · Esc 取消") : t("Tab complete · Enter select", "Tab 补全 · Enter 选择"))}</Text>
@@ -633,24 +636,24 @@ export function TuiComposer(props: ComposerProps) {
       <If when={store.transcript().queue.length > 0 && !menuOpen()}>
         <View style={{ flexDirection: "row", gap: CELL_WIDTH }}>
           <Text class="text-xs font-mono text-muted-foreground" style={{ flex: 1 }}>{`${t("Queued", "排队")} · ${store.transcript().queue.length}`}</Text>
-          <View onPress={clearQueue}><Text class="text-xs font-mono text-foreground">{t("Clear", "清空")}</Text></View>
+          <Button focusable={false} onPress={clearQueue}><Text class="text-xs font-mono text-foreground">{t("Clear", "清空")}</Text></Button>
         </View>
         <Each of={store.transcript().queue.filter((item, i, list) => item.id === dock() || i >= list.length - 3)}>
-          {(item) => <View onPress={() => retract(item().id)}><Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>{(dock() === item().id ? "› " : "· ") + item().text}</Text></View>}
+          {(item) => <Button focusable={false} onPress={() => retract(item().id)}><Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>{(dock() === item().id ? "› " : "· ") + item().text}</Text></Button>}
         </Each>
       </If>
-      <ImageStrip store={store} focus={focus} />
+      <ImageStrip store={store} columns={frameColumns} focus={focus} />
       <If when={!!store.quotedText()}>
         <View style={{ flexDirection: "row", gap: CELL_WIDTH }}>
           <Text class="text-xs font-mono text-muted-foreground" style={{ flex: 1, numberOfLines: 1 }}>{"> " + store.quotedText()}</Text>
-          <View onPress={() => store.quotedText.set(null)}><Text class="text-xs font-mono text-foreground">×</Text></View>
+          <Button focusable={false} onPress={() => store.quotedText.set(null)}><Text class="text-xs font-mono text-foreground">×</Text></Button>
         </View>
       </If>
       <If when={!!block()}>
-        <View testID="tui-paste-fold" onPress={toggleFold} onMouseEnter={() => peek.set(true)} onMouseLeave={() => peek.set(false)}>
+        <Button focusable={false} testID="tui-paste-fold" onPress={toggleFold} onMouseEnter={() => peek.set(true)} onMouseLeave={() => peek.set(false)}>
           <Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>{chip()}</Text>
           <If when={peek()}><Text class="text-xs font-mono text-muted-foreground" style={{ numberOfLines: 5 }}>{foldedText()}</Text></If>
-        </View>
+        </Button>
       </If>
       <Text testID="tui-prompt-top" class={edgeClass()} style={line}>{edges().top}</Text>
       <If when={props.expanded()}>
@@ -663,17 +666,17 @@ export function TuiComposer(props: ComposerProps) {
         style={{ flexDirection: "row", gap: CELL_WIDTH, minHeight: CELL_HEIGHT, flexGrow: props.expanded() ? 1 : 0,
           alignItems: props.expanded() ? "stretch" : "flex-start", paddingHorizontal: props.expanded() ? CELL_WIDTH : 0 }}>
         <If when={!props.expanded()}>
-          <View testID="tui-composer-sessions" focusable={false} accessibilityLabel={t("Sessions", "会话列表")}
-            onPress={() => props.onCommandRoute("agentview", "")}><Text class={muted} style={line}>⌸</Text></View>
-          <View testID="tui-composer-send" focusable={false} accessibilityLabel={sendLabel()} onPress={enter}>
+          <Button testID="tui-composer-sessions" focusable={false} accessibilityLabel={t("Sessions", "会话列表")}
+            onPress={() => props.onCommandRoute("agentview", "")}><Text class={muted} style={line}>⌸</Text></Button>
+          <Button testID="tui-composer-send" focusable={false} accessibilityLabel={sendLabel()} onPress={enter}>
             <Text class={prefix()} style={line}>❯</Text>
-          </View>
+          </Button>
           <If when={store.settings().vimMode}>
-            <View focusable={false} onPress={props.onToggleVimNormal}><Text class={bold} style={line}>{normal() ? "NORMAL" : "INSERT"}</Text></View>
+            <Button focusable={false} onPress={props.onToggleVimNormal}><Text class={bold} style={line}>{normal() ? "NORMAL" : "INSERT"}</Text></Button>
           </If>
         </If>
         <If when={!block() && !props.expanded() && isBigInput(store.draft())}>
-          <View focusable={false} onPress={toggleFold}><Text class={muted} style={line}>▾</Text></View>
+          <Button focusable={false} onPress={toggleFold}><Text class={muted} style={line}>▾</Text></Button>
         </If>
         {/* Input forces an accent band in terminals. Editor owns native text,
             selection, wrapping and the physical IME cursor without that band.
@@ -697,31 +700,36 @@ export function TuiComposer(props: ComposerProps) {
             onFocus={() => focused.set(true)} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
             onChange={event => { nativeText = event.value; change(event); }} onSelectionChange={editorMoved} pasteBehavior="report" onPaste={clipboard.paste} />
         </If>
+        <If when={!readOnly() && !composing()}>
+          <Button testID="tui-composer-dictate" focusable={false} accessibilityLabel={mic.label()} tooltip={mic.label()} onPress={mic.toggle}>
+            <Text class={mic.active() ? bold : muted} style={line}>{mic.active() ? "■" : t("Mic", "听写")}</Text>
+          </Button>
+        </If>
         <If when={!props.expanded()}>
           <If when={running() && hasText() && !menuOpen()}>
-            <View testID="tui-composer-mode" focusable={false} onPress={cycleMode} tooltip={t("Change send mode", "切换发送模式")}>
+            <Button testID="tui-composer-mode" focusable={false} onPress={cycleMode} tooltip={t("Change send mode", "切换发送模式")}>
               <Text class={muted} style={line}>{sendLabel()}</Text>
-            </View>
+            </Button>
           </If>
-          <View testID="tui-composer-expand" focusable={false} accessibilityLabel={t("Expand editor", "展开编辑器")} onPress={props.onToggleExpand}>
+          <Button testID="tui-composer-expand" focusable={false} accessibilityLabel={t("Expand editor", "展开编辑器")} onPress={props.onToggleExpand}>
             <Text class={muted} style={line}>⛶</Text>
-          </View>
+          </Button>
         </If>
       </View>
       <If when={props.expanded()}>
         <View style={{ flexDirection: "row", gap: CELL_WIDTH, paddingHorizontal: CELL_WIDTH }}>
           <If when={store.settings().vimMode}>
-            <View focusable={false} onPress={props.onToggleVimNormal}><Text class={bold} style={line}>{normal() ? "NORMAL" : "INSERT"}</Text></View>
+            <Button focusable={false} onPress={props.onToggleVimNormal}><Text class={bold} style={line}>{normal() ? "NORMAL" : "INSERT"}</Text></Button>
           </If>
           <Text class={muted} style={{ ...line, flex: 1 }}>{t(`Ln ${at().line + 1}, Col ${at().column + 1}`, `行 ${at().line + 1}，列 ${at().column + 1}`)}</Text>
           <Text class={muted} style={line}>{editorHint()}</Text>
         </View>
         <View style={{ flexDirection: "row", gap: CELL_WIDTH, paddingHorizontal: CELL_WIDTH }}>
-          <View testID="tui-composer-send" focusable={false} onPress={enter}><Text class={bold} style={line}>{`⏎ ${sendLabel()}`}</Text></View>
-          <View testID="tui-composer-expand" focusable={false} onPress={props.onToggleExpand}><Text class={muted} style={line}>{t("Collapse", "收起")}</Text></View>
+          <Button testID="tui-composer-send" focusable={false} onPress={enter}><Text class={bold} style={line}>{`⏎ ${sendLabel()}`}</Text></Button>
+          <Button testID="tui-composer-expand" focusable={false} onPress={props.onToggleExpand}><Text class={muted} style={line}>{t("Collapse", "收起")}</Text></Button>
           <If when={running()}>
-            <View focusable={false} onPress={cycleMode}><Text class={muted} style={line}>{t("Mode", "模式")}</Text></View>
-            <View testID="tui-composer-stop" focusable={false} onPress={stop}><Text class={muted} style={line}>{t("Stop", "停止")}</Text></View>
+            <Button focusable={false} onPress={cycleMode}><Text class={muted} style={line}>{t("Mode", "模式")}</Text></Button>
+            <Button testID="tui-composer-stop" focusable={false} onPress={stop}><Text class={muted} style={line}>{t("Stop", "停止")}</Text></Button>
           </If>
         </View>
       </If>

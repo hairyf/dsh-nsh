@@ -6,7 +6,7 @@ import { imageUploads, validateAttachments, type DraftImage, type ImageReceipt }
 export type Delivery = "steer" | "queue" | "interrupt";
 type Destination = {cwd?: string; workspaceId?: string};
 type Setup = {preset?:string; permission?:string; model?:{provider:string;model:string;reasoningEffort?:string}};
-type NewSession = Destination & {title?:string; model?:string; preset?:string; permission?:string; backend?:"shell"|"dsh"};
+type NewSession = Destination & {title?:string; model?:string; preset?:string; permission?:string; backend?:string};
 
 // A draft is not a local session. No id, counters or estimated usage until the host replies.
 function blank(settings: AppSettings, cwd?: string): TranscriptState {
@@ -23,11 +23,17 @@ function blank(settings: AppSettings, cwd?: string): TranscriptState {
   };
 }
 
-export function createSessions(bridge: ReturnType<typeof connectBridge>, settings:()=>AppSettings, runtime:()=>RuntimeStatus) {
+export function createSessions(
+  bridge: ReturnType<typeof connectBridge>,
+  settings:()=>AppSettings,
+  runtime:()=>RuntimeStatus,
+  defaultSetup?:()=>Setup|undefined,
+) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
   const activeSessionId = signal<string|null>(null);
-  const transcript = signal(blank(settings(), snapshot.workspaces[0]?.path));
+  let kernel = settings().activeBackend?.startsWith("acp:") ? settings().activeBackend : "dsh";
+  const transcript = signal({...blank(settings(), snapshot.workspaces[0]?.path),backend:kernel});
   const draft = signal("");
   const draftImages = signal<readonly DraftImage[]>([]);
   const uploads = imageUploads();
@@ -52,7 +58,7 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
   let deadline = 0;
   let nextRead = 0;
   let lastTurnError: string | null | undefined;
-  const key = () => activeSessionId() ?? `draft:${destination.workspaceId ?? destination.cwd ?? ""}`;
+  const key = () => activeSessionId() ?? `draft:${kernel}:${destination.workspaceId ?? destination.cwd ?? ""}`;
   const draftGeneration = () => generation;
   function attachImages(images: DraftImage[]) {
     if (!images.length || sending()) return;
@@ -81,11 +87,15 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
     syncError.set("");
     deadline = 0;
   }
-  function switchTo(id:string|null, target:Destination, carry=false) {
+  function switchTo(id:string|null, target:Destination, carry=false, nextKernel=kernel) {
     invalidate();
     if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages()});
     else drafts.delete(key());
+    kernel=nextKernel;
     activeSessionId.set(id);
+    if(id && sessions().some(row=>row.id===id && row.unread)){
+      sessions.update(rows=>rows.map(row=>row.id===id?{...row,unread:false}:row));
+    }
     destination=target;
     draftSetup.set(choices.get(key()) ?? {});
     if (!carry) {
@@ -95,10 +105,19 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
       draft.set(saved?.text ?? "");
       quotedText.set(saved?.quote ?? null);
     }
-    const empty=blank(settings(),target.cwd);
+    const empty={...blank(settings(),target.cwd ?? (target.workspaceId ? undefined : snapshot.workspaces[0]?.path)),backend:kernel};
     const item=sessions().find(s=>s.id===id);
     transcript.set(item ? {...empty,sessionId:item.id,title:item.title,backend:item.backend,model:item.model ?? empty.model,permission:item.permission,preset:item.preset} : empty);
     if(id) refreshActiveTranscript();
+  }
+  function switchKernel(id:string) {
+    if (sending() || syncing() || transcript().running || draftImages().length || quotedText()) {
+      showNotice("DSH",settings().lang==="zh-CN"?"请先结束当前轮次并移除附件和引用。":"Finish the turn and remove attachments and quotes first.","warning");
+      return false;
+    }
+    if (transcript().backend===id) kernel=id;
+    else switchTo(null,destination,false,id);
+    return true;
   }
   function newDraft(cwd?:string,workspaceId?:string){ switchTo(null,{cwd,workspaceId}); }
   function selectSession(id:string){
@@ -106,9 +125,55 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
     const s=sessions().find(s=>s.id===id);
     switchTo(id,{cwd:s?.cwd ?? undefined,workspaceId:s?.workspaceId ?? undefined});
   }
+  const completionListeners=new Set<(row:SessionSummary)=>void>();
+  function onSessionDone(listener:(row:SessionSummary)=>void){
+    completionListeners.add(listener);
+    return ()=>{completionListeners.delete(listener);};
+  }
+  function mergeUnread(row:SessionSummary, previous?:SessionSummary, live=true):SessionSummary {
+    const finished=live && previous?.state==="running" && row.state==="idle" && !row.archived;
+    if(finished && !row.parentSessionId && !previous?.parentSessionId &&
+       !(row.id===activeSessionId() && transcript().turnError)){
+      for(const listener of completionListeners)listener(row);
+    }
+    const unread=row.id!==activeSessionId() && !row.archived && row.state==="idle" &&
+      (previous ? finished || previous.unread : row.unread);
+    return unread===row.unread ? row : {...row,unread};
+  }
+  function replaceSessions(rows:SessionSummary[],live=true){
+    const previous=new Map(sessions().map(row=>[row.id,row]));
+    sessions.set(rows.map(row=>mergeUnread(row,previous.get(row.id),live)));
+  }
+  let nextBackgroundRead=0, readingBackground=false;
+  async function refreshBackground(){
+    if(readingBackground || Date.now()<nextBackgroundRead || !runtime().connected)return;
+    nextBackgroundRead=Date.now()+1500;
+    const running=sessions().filter(row=>row.state==="running" && row.id!==activeSessionId() && !row.archived);
+    if(!running.length)return;
+    readingBackground=true;
+    try {
+      const rows=await bridge.requestAsync<SessionSummary[]>("sessions/list");
+      if(!runtime().connected)return;
+      // Keep concurrent renames, pin changes and new turns; never restore removed rows.
+      const watched=new Set(running);
+      const latest=new Map(rows.map(row=>[row.id,row]));
+      let changed=false;
+      const updated=sessions().map(row=>{
+        if(!watched.has(row) || row.id===activeSessionId())return row;
+        const next=latest.get(row.id);
+        if(!next || next.state===row.state)return row;
+        changed=true;
+        return mergeUnread({...row,state:next.state,updatedAt:next.updatedAt,title:next.title},row);
+      });
+      if(changed)sessions.set(updated);
+    } catch {
+      // A transient list failure is not a completed turn. Retry on the next tick.
+      nextBackgroundRead=Date.now()+4000;
+    } finally { readingBackground=false; }
+  }
   function reloadSessions(){
     const rows=call<SessionSummary[]>("sessions/list");
-    if(rows) sessions.set(rows);
+    if(rows) replaceSessions(rows);
     return rows;
   }
   function branchSession(sessionId:string, seq?:number, rewind:boolean | "turn"=false) {
@@ -132,12 +197,14 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
     return branch;
   }
   function createSession(opts:NewSession={},carry=false){
-    const backend=opts.backend ?? "dsh";
+    const backend=opts.backend ?? kernel;
     if(backend==="dsh" && !runtime().connected) return null;
-    const setup=backend==="dsh" ? choices.get(key()) : undefined;
+    const fallback=backend==="dsh" ? defaultSetup?.() : undefined;
+    const picked=backend==="dsh" ? choices.get(key()) : undefined;
+    const setup=fallback||picked ? {...fallback,...picked} : undefined;
     const s=call<SessionSummary>("sessions/create",{...destination,...opts,backend,setup});
     if(!s?.id) return null;
-    if(setup)choices.delete(key());
+    if(picked)choices.delete(key());
     sessions.update(rows=>[s,...rows.filter(row=>row.id!==s.id)]);
     switchTo(s.id,{cwd:s.cwd ?? undefined,workspaceId:s.workspaceId ?? undefined},carry);
     return s;
@@ -201,12 +268,20 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
     try {
       const value=request<TranscriptState>("sessions/get",{sessionId});
       if(value.sessionId!==sessionId) throw new Error("session/snapshot-mismatch");
-      const ended=transcript().running && !value.running;
+      const ended=!value.running && (transcript().running || sessions().some(row=>row.id===sessionId && row.state==="running"));
+      if(value.running && !transcript().running){
+        sessions.update(rows=>rows.map(row=>row.id===sessionId?{...row,state:"running",unread:false}:row));
+      }
       transcript.set(value);
       const expired=deadline!==0 && Date.now()>=deadline;
       syncing.set(false); deadline=0; syncError.set("");
       nextRead=now+(value.running?200:2000);
-      if(ended) reloadSessions();
+      if(ended){
+        sessions.update(rows=>rows.map(row=>row.id===sessionId ? mergeUnread({
+          ...row,title:value.title || row.title,state:value.turnError?"error":"idle",
+        },row) : row));
+        reloadSessions();
+      }
       if(value.turnError && lastTurnError!==value.turnError) showNotice(value.title,value.turnError,"error");
       lastTurnError=value.turnError;
       const wait=pending;
@@ -231,6 +306,7 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
     }
   }
   function tick(){
+    void refreshBackground();
     if(!activeSessionId()) return;
     if(pending && (pending.field!==draft() || pending.quote!==quotedText() || pending.images!==draftImages())) {pending=undefined; sending.set(false);}
     if(Date.now()>=nextRead && (syncing() || transcript().running || runtime().connected)) refreshActiveTranscript();
@@ -244,7 +320,12 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
       showNotice("DSH", settings().lang==="zh-CN"?"运行命令前请先移除附件。":"Remove attachments before running a command.","warning");
       return null;
     }
-    const backend=!quotedText() && text.startsWith("!")?"shell":"dsh";
+    const current=transcript().backend;
+    const backend=!quotedText() && text.startsWith("!") ? "shell" : current==="shell" ? kernel : current;
+    if(backend.startsWith("acp:") && images.length){
+      showNotice("ACP",settings().lang==="zh-CN"?"ACP 仅支持文本，未发送。":"ACP supports text only. Nothing sent.","warning");
+      return null;
+    }
     if(backend==="dsh"&&!runtime().connected) return null;
     if(!activeSessionId() || transcript().backend!==backend){
       const created=createSession({backend,title:text.slice(0,42) || images[0]?.name?.slice(0,42) || (settings().lang==="zh-CN"?"图片":"Image")},true);
@@ -259,7 +340,7 @@ export function createSessions(bridge: ReturnType<typeof connectBridge>, setting
     sending.set(true);
     try {return deliver(text,mode,quotedText());} finally {sending.set(false);}
   }
-  return {sessions,activeSessionId,transcript,draft,quotedText,sendMode,sending,syncing,syncError,inputHistory,
+  return {sessions,onSessionDone,replaceSessions,activeSessionId,transcript,draft,quotedText,sendMode,sending,syncing,syncError,inputHistory,
     draftImages,attachImages,removeImage,draftGeneration,
-    selectSession,newDraft,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
+    selectSession,newDraft,switchKernel,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
 }

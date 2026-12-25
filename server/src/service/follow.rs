@@ -249,7 +249,8 @@ impl DshNshService {
         conn: DshConnection,
         s: &SessionSummary,
     ) -> Arc<Mutex<Live>> {
-        let mut slot = self.follow.lock().unwrap();
+        let side = self.side_sessions.lock().unwrap().get(&s.id).map(|side| side.watch.clone());
+        let mut slot = side.as_deref().unwrap_or(&self.follow).lock().unwrap();
         let previous = slot.as_ref().filter(|f| f.sid == s.id);
         if let Some(f) = previous && !f.task.is_finished() {
             return f.live.clone();
@@ -421,6 +422,11 @@ impl Live {
         records.sort_by_key(|event| event["seq"].as_u64());
         for &event in &records {
             self.apply_event(event.clone(), true)?;
+            if v["header"]["origin"] == "side" && event["type"] == "session/end-seed"
+                && event["data"]["inherited"] == true
+            {
+                self.reducer.hidden_rows = self.reducer.state.items.len();
+            }
         }
         let values = &v["projections"]["values"];
         self.reducer.apply_context_projection(values);

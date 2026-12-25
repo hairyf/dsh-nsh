@@ -1,4 +1,4 @@
-import { computed, effect, reduceMotion, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
 import { Markdown } from "../../../../components/longbridge/markdown";
 import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../../components/gallery-ui/index";
 import { DiffViewCard } from "../../../../components/native/diff-view-card";
@@ -137,7 +137,18 @@ function ChangedFiles(props: { store: DshStore; files: () => DiffFileView[]; anc
 }
 
 type Row<K extends ChatRow["kind"]> = Extract<ChatRow, { kind: K }>;
-type RowProps = { row: () => ChatRow; store: DshStore; compact: boolean };
+// Only the outer disclosure owns a viewport. Nested steps share its scroll
+// and the final reply remains in the conversation's main list.
+function WorkViewport(props: { nested?: boolean; children?: JSX.Element }) {
+  if (props.nested) return <>{props.children}</>;
+  return <Scroll smoothWheel bounces={false} scrollsToTop={false} keyboardShouldPersistTaps="handled"
+    fadingEdgeLength={32} style={{ maxHeight: Math.min(480, Math.round(windowSize().height * 0.52)) }}
+    contentStyle={{ paddingRight: 10 }}>
+    {props.children}
+  </Scroll>;
+}
+
+type RowProps = { nested?: boolean; row: () => ChatRow; store: DshStore; compact: boolean };
 
 function workIcon(name: string): IconName {
   if (["read", "read_image", "write", "edit", "apply_patch"].includes(name)) return "file";
@@ -179,7 +190,7 @@ function thoughtBody(store: DshStore, item: TranscriptItem) {
   return store.settings().cotTranslation ? translated || original : original || translated;
 }
 
-function AssistantMessage(props: { row: () => Row<"assistant">; store: DshStore; compact: boolean }) {
+function AssistantMessage(props: { nested?: boolean; row: () => Row<"assistant">; store: DshStore; compact: boolean }) {
   const { store, row } = props;
   const item = () => row().item;
   const zh = () => store.settings().lang === "zh-CN";
@@ -209,9 +220,11 @@ function AssistantMessage(props: { row: () => Row<"assistant">; store: DshStore;
         <Disclosure compact={props.compact} live={thinking()} title={thoughtLabel()} testID={`app-thought-toggle-${item().id}`}
           open={open()} toggle={() => { if (!reduceMotion()) body?.animateLayout({ type: "easeInEaseOut", duration: 180 }); manual.set(!open()); }} />
         <If when={open()}>
-          <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-            <Markdown store={store} secondary text={reasoning()} streaming={thinking()} />
-          </View>
+          <WorkViewport nested={props.nested}>
+            <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
+              <Markdown store={store} secondary text={reasoning()} streaming={thinking()} />
+            </View>
+          </WorkViewport>
         </If>
       </If>
       <If when={item().text || item().attachments.length || item().dshUiBlocks.length}>
@@ -276,7 +289,7 @@ function CallView(props: { call: () => Call; store: DshStore; placement?: Row<"t
   );
 }
 
-function Run(props: { row: () => Process | Row<"group" | "peer">; store: DshStore; compact: boolean }): JSX.Element {
+function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer">; store: DshStore; compact: boolean }): JSX.Element {
   const { row, store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const selected = signal<boolean | null>(null);
@@ -345,15 +358,19 @@ function Run(props: { row: () => Process | Row<"group" | "peer">; store: DshStor
           icon={turn() ? "clock" : workIcon(process()?.activity ?? "")} />
       </If>
       <If when={open() && singleThought()}>
-        <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-          <Markdown store={store} secondary text={singleThought()} streaming={live()} />
-        </View>
+        <WorkViewport nested={props.nested}>
+          <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
+            <Markdown store={store} secondary text={singleThought()} streaming={live()} />
+          </View>
+        </WorkViewport>
       </If>
       <If when={!singleThought() && (steps().length || (open() && tools().length))}>
-        <View style={turn() ? { gap: 9 } : { marginLeft: 6, borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 12, gap: 2 }}>
-          <Each of={steps()} key={r => r.key}>{step => <ChatMessage row={step} store={store} compact={props.compact} />}</Each>
-          <Each of={tools()} key={t => t.key}>{call => <CallView call={call} store={store} />}</Each>
-        </View>
+        <WorkViewport nested={props.nested}>
+          <View style={turn() ? { gap: 9 } : { marginLeft: 6, borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 12, gap: 2 }}>
+            <Each of={steps()} key={r => r.key}>{step => <ChatMessage nested row={step} store={store} compact={props.compact} />}</Each>
+            <Each of={tools()} key={t => t.key}>{call => <CallView call={call} store={store} />}</Each>
+          </View>
+        </WorkViewport>
       </If>
     </View>
   );
@@ -404,9 +421,9 @@ export function ChatMessage(props: RowProps): JSX.Element {
       const as = <K extends ChatRow["kind"],>() => row() as Row<K>;
       switch (row().kind) {
         case "user": return <UserMessage item={() => as<"user">().item} store={store} compact={props.compact} />;
-        case "assistant": return <AssistantMessage row={as<"assistant">} store={store} compact={props.compact} />;
+        case "assistant": return <AssistantMessage nested={props.nested} row={as<"assistant">} store={store} compact={props.compact} />;
         case "notice": return <Text testID={`app-msg-${as<"notice">().item.id}`} style={{ color: colors.muted, fontSize: 13, lineHeight: 20, userSelect: "text" }}>{as<"notice">().item.text}</Text>;
-        case "process": case "group": case "peer": return <Run row={as<"process" | "group" | "peer">} store={store} compact={props.compact} />;
+        case "process": case "group": case "peer": return <Run nested={props.nested} row={as<"process" | "group" | "peer">} store={store} compact={props.compact} />;
         case "tool": return <CallView store={store} call={() => as<"tool">().call} placement={as<"tool">().placement} />;
         case "changes": return <ChangedFiles store={store} files={() => as<"changes">().files} anchor={row().key} />;
         case "artifacts": return <View style={{ gap: 6 }}>

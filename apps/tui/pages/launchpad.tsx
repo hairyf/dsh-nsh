@@ -1,6 +1,5 @@
 import { appInfo, cleanup, computed, effect, keymap, platform, signal, Text, View, windowSize, type InputRef } from "nsh";
-import { Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
-import { Application } from "nsh/desktop";
+import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
 import { matchSlashCommands, resolveSlashCommand, skillCommands } from "../../../shared/slash-commands";
@@ -12,6 +11,7 @@ import { promptDocument } from "../status/prompt";
 import type { TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { quitTui } from "../utils/quit";
 import { Wordmark } from "./welcome";
 import {
   ACTION_GAP, actionRightEdge, cardColumns, cardEdges, collapseToSingleLine, commandWindow, fitActions, fitParamParts,
@@ -60,6 +60,31 @@ export function LaunchpadScreen(props: {
     const current = store.notice();
     return pasteNotice() || (current ? [current.title, current.detail].filter(Boolean).join("  ") : "");
   });
+  const spinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+  const spinFrame = signal(0);
+  const runtimeLoading = computed(() => {
+    const phase = store.runtime().phase;
+    return store.starting() || phase === "detecting" || phase === "downloading" || phase === "starting";
+  });
+  effect(() => {
+    if (!runtimeLoading()) return;
+    const timer = setInterval(() => spinFrame.update(v => (v + 1) % spinnerFrames.length), 80);
+    return () => clearInterval(timer);
+  });
+  const runtimeStatus = computed(() => {
+    const rt = store.runtime();
+    if (runtimeLoading()) {
+      const spin = spinnerFrames[spinFrame()];
+      if (rt.phase === "detecting") return `${spin} ${label("Locating DSH…", "正在检测 DSH…")}`;
+      if (rt.phase === "downloading") {
+        const pct = store.progress()?.percent;
+        return `${spin} ${label("Downloading DSH", "正在下载 DSH")}${pct ? ` ${pct}%` : "…"}`;
+      }
+      return `${spin} ${label("Starting DSH…", "正在启动 DSH…")}`;
+    }
+    if (rt.phase === "error") return `! ${label("DSH failed · click to retry", "DSH 启动失败 · 点击重试")}`;
+    return "";
+  });
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   function warn(message: string, duration = 4000, confirmExit = false) {
     exitPending = confirmExit;
@@ -72,7 +97,7 @@ export function LaunchpadScreen(props: {
     if (pasteNotice()) { clearTimeout(noticeTimer); pasteNotice.set(""); }
     else store.notice.set(null);
   }
-  const layout = computed(() => resolveLaunchpadLayout(columns(), rows(), params().length > 0, !!notice(), store.settings().minimal));
+  const layout = computed(() => resolveLaunchpadLayout(columns(), rows() - (store.draftImages().length ? 6 : 0), params().length > 0, !!notice(), store.settings().minimal));
   const recent = computed(() => store.sessions().filter(s => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0]);
   const actions = computed(() => {
     if (!layout().showActions) return [];
@@ -270,7 +295,7 @@ export function LaunchpadScreen(props: {
     if (hasDraft() || terminal || store.draftImages().length) actions["ctrl+c"] = actions["ctrl+d"] = () => {
       if (store.draftImages().length) { store.removeImage(store.draftImages().length - 1); return; }
       if (!terminal || draft()) { edit(""); return; }
-      if (exitPending) return Application.quit();
+      if (exitPending) return quitTui();
       warn(label("Press Ctrl+C or Ctrl+D again to exit", "再按一次 Ctrl+C 或 Ctrl+D 退出"), 3000, true);
     };
     for (const key of shortcutKeys(pasteSpec, store.settings().shortcuts)) if (terminal || key !== "ctrl+v") actions[key] = clipboard.shortcut;
@@ -280,7 +305,7 @@ export function LaunchpadScreen(props: {
   });
 
   return (
-    <View testID="tui-launchpad" class="bg-background" style={{ flex: 1 }} focusable={false}
+    <View onFileDrop={clipboard.drop} testID="tui-launchpad" class="bg-background" style={{ flex: 1 }} focusable={false}
       onMouseUp={event => { if (event.button === "left") focusInput(); }}>
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
         <If when={layout().hero}>
@@ -289,7 +314,7 @@ export function LaunchpadScreen(props: {
           <View style={{ height: layout().heroGap * CELL_HEIGHT }} />
         </If>
         <View style={{ width: card() * CELL_WIDTH }}>
-          <ImageStrip store={store} focus={focusInput} />
+          <ImageStrip store={store} columns={card} focus={focusInput} />
           <Text class={border()} style={line}>{edges().top}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", height: CELL_HEIGHT, gap: CELL_WIDTH }}>
             <Text class={border()} style={line}>│</Text>
@@ -320,13 +345,13 @@ export function LaunchpadScreen(props: {
                 {(part, i) => (
                   <View style={{ flexDirection: "row" }}>
                     <If when={i() > 0}><Text class="font-mono text-xs text-muted-foreground">{PARAM_SEPARATOR}</Text></If>
-                    <View testID={`tui-param-${part().command}`} role="button" focusable={false}
+                    <Button testID={`tui-param-${part().command}`} focusable={false}
                       tooltip={store.overlay() || !part().full ? undefined : <Text>{part().full}</Text>}
                       onPress={() => activate(part().command)} onMouseEnter={() => focus.set(part().command)} onMouseLeave={() => leave(part().command)}>
                       <Text style={line} class={active(part().command) || part().command === "model" ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"}>
                         {part().label}
                       </Text>
-                    </View>
+                    </Button>
                   </View>
                 )}
               </Each>
@@ -338,7 +363,7 @@ export function LaunchpadScreen(props: {
               <Text class={border()} style={line}>{candidates().top}</Text>
               <Each of={candidates().rows} key={item => item.name}>
                 {item => (
-                  <View testID={`tui-launchpad-command-${item().name}`} role="button" focusable={false} class="hover:bg-muted"
+                  <Button testID={`tui-launchpad-command-${item().name}`} focusable={false} selected={item().selected} class="hover:bg-muted"
                     style={{ flexDirection: "row", gap: CELL_WIDTH }} onPress={() => submit(`/${item().name}`)}>
                     <Text class={border()} style={line}>│</Text>
                     <Text class="font-mono text-xs text-muted-foreground" style={{ ...line, flex: 1 }}>
@@ -346,7 +371,7 @@ export function LaunchpadScreen(props: {
                       <Text class={item().selected ? "text-foreground" : "text-muted-foreground"}>{item().description}</Text>
                     </Text>
                     <Text class={border()} style={line}>│</Text>
-                  </View>
+                  </Button>
                 )}
               </Each>
               <If when={candidates().footer}>
@@ -365,35 +390,43 @@ export function LaunchpadScreen(props: {
             marginTop: layout().actionGap * CELL_HEIGHT, width: actionRightEdge(columns()) * CELL_WIDTH }}>
             <Each of={actions()} key={a => a.command}>
               {item => (
-                <View role="button" focusable={false} testID={`tui-btn-${item().command === "home" ? "sessions" : item().command}`}
+                <Button focusable={false} testID={`tui-btn-${item().command === "home" ? "sessions" : item().command}`}
                   onPress={() => activate(item().command)} onMouseEnter={() => focus.set(item().command)} onMouseLeave={() => leave(item().command)}>
                   <Text class={active(item().command) ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={line}>
                     {` ${item().label} `}
                   </Text>
-                </View>
+                </Button>
               )}
             </Each>
           </View>
         </If>
         <If when={layout().showTip}>
           <View style={{ height: layout().tipGap * CELL_HEIGHT }} />
-          <View role={tipTarget() ? "button" : undefined} testID={notice() ? "tui-notice" : "tui-launchpad-tip"} focusable={false}
+          <Button disabled={!tipTarget()} testID={notice() ? "tui-notice" : "tui-launchpad-tip"} focusable={false}
             tooltip={notice() ? <Text>{notice()}</Text> : undefined}
-            onPress={tipTarget() ? () => activate(tipTarget()) : undefined}
+            onPress={() => activate(tipTarget())}
             onMouseEnter={tipTarget() ? () => focus.set(tipTarget()) : undefined} onMouseLeave={() => leave(tipTarget())}>
             <Text class={active("tips") || active("notice") ? "font-mono text-xs font-bold text-foreground" : notice() ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"} style={line}>
               {truncateCells(notice() ? "● " + notice().replace(/[\r\n]+/g, " ") : label("● Tips: ", "● Tips：") + tip(), columns())}
             </Text>
-          </View>
+          </Button>
         </If>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "space-between", height: CELL_HEIGHT, gap: CELL_WIDTH, marginTop: layout().footerGap * CELL_HEIGHT }}>
         <If when={cwd()}>
-          <View role="button" focusable={false} testID="tui-launchpad-workspace" style={{ flexShrink: 1 }} onPress={() => activate("workspace")}
+          <Button focusable={false} testID="tui-launchpad-workspace" style={{ flexShrink: 1 }} onPress={() => activate("workspace")}
             onMouseEnter={() => focus.set("workspace")} onMouseLeave={() => leave("workspace")}>
             <Text class={active("workspace") ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"}
               style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{cwd()}</Text>
-          </View>
+          </Button>
+        </If>
+        <If when={runtimeStatus()}>
+          <Button testID="tui-launchpad-runtime" disabled={store.runtime().phase !== "error"} focusable={false}
+            tooltip={store.runtime().phase === "error" && store.runtime().lastError ? <Text>{store.runtime().lastError}</Text> : undefined}
+            onPress={() => store.ensureRuntime()}>
+            <Text class={store.runtime().phase === "error" ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"}
+              style={line}>{runtimeStatus()}</Text>
+          </Button>
         </If>
         <If when={version}><Text class="font-mono text-xs text-muted-foreground" style={{ ...line, marginLeft: "auto", textOverflow: "ellipsis-middle" }}>{`dsh-nsh v${version}`}</Text></If>
       </View>

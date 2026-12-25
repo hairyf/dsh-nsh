@@ -16,6 +16,8 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0"
 base64 = "0.22"
+chacha20poly1305 = "0.10"
+hmac = "0.12"
 qrcode = { version = "0.14.1", default-features = false }
 ring = "0.17"
 axum = { version = "0.8", features = ["ws", "json"] }
@@ -23,7 +25,7 @@ dirs = "6.0"
 flate2 = "1.1"
 fs2 = "0.4"
 futures-util = "0.3"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "png", "jpeg", "gif", "webp"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 semver = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -36,6 +38,7 @@ tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 url = "2.5"
 uuid = { version = "1", features = ["v4", "v7"] }
 which = "8.0"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 zip = { version = "2.6", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]

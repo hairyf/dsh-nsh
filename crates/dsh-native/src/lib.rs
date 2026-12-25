@@ -68,8 +68,13 @@ fn start_if_needed(
 
 #[class]
 impl Backend {
-    /// Creates a backend configured with optional DSH home directory, profile name, and server port.
-    pub fn new(home: Option<String>, profile: Option<String>, port: Option<u32>) -> Self {
+    /// Creates a backend configured with optional DSH home directory, profile name, server port, and client tag.
+    pub fn new(
+        home: Option<String>,
+        profile: Option<String>,
+        port: Option<u32>,
+        client: Option<String>,
+    ) -> Self {
         let resolved_home = home.unwrap_or_else(dsh_nsh_server::default_home);
         let resolved_profile =
             profile.unwrap_or_else(|| dsh_nsh_server::DEFAULT_PROFILE.to_owned());
@@ -78,10 +83,11 @@ impl Backend {
             .unwrap_or(dsh_nsh_server::DEFAULT_PORT);
 
         let service = Arc::new(
-            DshNshService::new(
+            DshNshService::new_with_client(
                 PathBuf::from(&resolved_home),
                 resolved_profile.clone(),
                 resolved_port,
+                client,
             )
             .expect("failed to initialize DshNshService"),
         );
@@ -253,6 +259,33 @@ impl Backend {
             Err(err) => serde_json::json!({ "ok": false, "error": err.to_string() }).to_string(),
         }
     }
+
+    /// Async non-blocking variant of `dispatch` for slow host RPCs (plugins, MCP, schedules).
+    pub async fn dispatch_async(
+        this: Instance<Self>,
+        action: String,
+        params_json: String,
+    ) -> String {
+        let params: serde_json::Value = match serde_json::from_str(&params_json) {
+            Ok(v) => v,
+            Err(err) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "error": format!("invalid JSON params: {err}")
+                })
+                .to_string();
+            }
+        };
+        let svc = this.with(|backend| Arc::clone(&backend.service));
+        let outcome = shared_runtime()
+            .spawn(async move { svc.dispatch(&action, params).await })
+            .await;
+        match outcome {
+            Ok(Ok(value)) => serde_json::json!({ "ok": true, "value": value }).to_string(),
+            Ok(Err(err)) => serde_json::json!({ "ok": false, "error": err.to_string() }).to_string(),
+            Err(err) => serde_json::json!({ "ok": false, "error": err.to_string() }).to_string(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -262,7 +295,7 @@ mod tests {
     #[test]
     fn runtime_start_is_nonblocking_single_flight_and_retryable() {
         let tmp = std::env::temp_dir().join(format!("dsh-runtime-test-{}", std::process::id()));
-        let backend = Backend::new(Some(tmp.to_string_lossy().into_owned()), None, Some(0));
+        let backend = Backend::new(Some(tmp.to_string_lossy().into_owned()), None, Some(0), None);
         let snapshot = || {
             let raw = backend.runtime_snapshot();
             assert!(!raw.contains(&backend.auth_token()));
@@ -307,6 +340,7 @@ mod tests {
             Some(tmp.to_string_lossy().into_owned()),
             Some("nsh".to_owned()),
             Some(0),
+            Some("tui".to_owned()),
         );
         assert_eq!(backend.profile(), "nsh");
 

@@ -17,6 +17,10 @@ async fn fixture() -> (
             let args = &req["payload"]["args"];
             let reject = json!({"ok":false,"error":{"code":"rejected","message":"Host declined"}});
             let result = match req["method"].as_str().unwrap() {
+                "account/getBalance" => json!({"ok":true,"value":{"status":"ready","secret":"hidden",
+                    "value":[{"currency":"CNY","balance":".1234567890123456789","key":"hidden"}],"bonusWallets":[]}}),
+                "sessionFeedback/record" => json!({"ok":true,"value":{"ok":true,"value":{
+                    "recorded":*args == json!({"request":{"sessionId":"s","text":"received"}})}}}),
                 "session/create" => json!({"ok":true,"value":{"sessionId":"s"}}),
                 "session/selectModel" => match args["request"]["model"].as_str().unwrap() {
                     "choice" => {
@@ -223,4 +227,16 @@ async fn clear_is_a_view_boundary_and_keeps_the_full_reducer() {
     assert_eq!(tr["items"][0]["text"], "after");
     assert_eq!(tr["cursor"], 2);
     assert_eq!(svc.reducers.lock().unwrap()[sid].state.items.len(), 2);
+}
+#[tokio::test]
+async fn wallet_projection_and_feedback_receipt() {
+    let (_dir, svc, handle) = fixture().await;
+    let wallet = svc.dispatch("account/getBalance", json!({"locale":"en","timezoneOffsetSeconds":0})).await.unwrap();
+    assert_eq!(wallet,json!({"status":"ready","value":[{"currency":"CNY","balance":".1234567890123456789"}],"bonusWallets":[]}));
+    for text in ["   ", "private rejected remark"] {
+        let err = svc.dispatch("sessions/recordFeedback", json!({"sessionId":"s","text":text})).await.unwrap_err();
+        assert!(!err.to_string().contains("private"));
+    }
+    assert_eq!(svc.dispatch("sessions/recordFeedback", json!({"sessionId":"s","text":" received "})).await.unwrap(), json!({"recorded":true}));
+    handle.abort();
 }

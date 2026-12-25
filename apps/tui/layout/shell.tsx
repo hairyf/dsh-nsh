@@ -1,5 +1,7 @@
+import { ConfigImport } from "../../../components/native/config-import";
+import { HostedShare } from "../../../components/native/hosted-share";
+import { Button, Toast } from "nsh/base";
 import { batch, computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
-import { Application } from "nsh/desktop";
 import { TerminalPane } from "../../../components/terminal";
 import type { DshStore } from "../../../shared/app-store";
 import type { AccountView, ProfileResult } from "../../../shared/contracts/account";
@@ -7,6 +9,7 @@ import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
+import { quitTui } from "../utils/quit";
 import { LaunchpadScreen } from "../pages/launchpad";
 import { startupScene } from "../pages/launchpad-model";
 import { createSidePanel, SplitSidePanel } from "./split-side-panel";
@@ -60,6 +63,10 @@ export function Shell(props: {store:DshStore}) {
   const pending = computed(() => store.transcript().questions.length > 0 || store.transcript().approvals.length > 0);
   const chatEnabled = () => scene() === "chat" && !fullscreen() && !recap() && !pending() && store.overlay() === null;
   let promptKey: (key: string) => boolean = () => false;
+  function closeShare() {
+    store.overlay.set(null);
+    if (chatEnabled()) { if (panel.focused()) panel.focusPanel(); else focusPrompt(); }
+  }
   let focusPrompt: () => void = () => {};
   let page: (direction: -1 | 1) => void = () => {};
   let end: () => void = () => {};
@@ -192,7 +199,7 @@ export function Shell(props: {store:DshStore}) {
     const target = scenes.get(cmd);
     const tab = panelCommands.get(cmd);
     if (cmd === "panel") panelCommand(arg);
-    else if (cmd === "exit") Application.quit();
+    else if (cmd === "exit") quitTui();
     else if (cmd === "bg") navigate("supervisor");
     else if (cmd === "jobs") openView("jobs");
     else if (cmd === "agents" || cmd === "status" || cmd === "cost" || cmd === "config") report(cmd);
@@ -216,13 +223,6 @@ export function Shell(props: {store:DshStore}) {
         t("Ctrl+O  expand transcript", "Ctrl+O  展开记录"),
         t("Ctrl+C / Ctrl+D ×2  exit", "Ctrl+C / Ctrl+D 连按两次  退出"),
       ].join("\n"));
-    }
-    else if (cmd === "add-dir") {
-      const cwd = store.transcript().cwd ?? store.workspaces()[0]?.path ?? "—";
-      store.showNotice("/add-dir", `${t("Current directory", "当前目录")}   ${cwd}\n${t("Extra directory grants are not yet supported in this client", "当前客户端暂不支持额外目录授权")}`);
-    }
-    else if (cmd === "feedback" || cmd === "balance" || cmd === "hooks") {
-      store.showNotice(`/${cmd}`, t("Not yet supported in this client", "当前客户端暂不支持此命令"), "info");
     }
     else if (cmd === "copy") copyReply(arg);
     else if (cmd === "recap") {
@@ -371,19 +371,24 @@ export function Shell(props: {store:DshStore}) {
         <TuiManagementScene store={store} scene={scene} onBack={back} />
       </If>
       <If when={scene() !== "launchpad" && store.notice() !== null}>
-        <View testID="tui-notice" class="px-2 bg-muted" onPress={() => store.notice.set(null)}>
-          <Scroll style={{ maxHeight: Math.max(3, Math.floor(rows() / 3)) * CELL_HEIGHT }}>
-            <Text class="font-mono text-xs text-foreground">{`${store.notice()?.title}  ${store.notice()?.detail}`}</Text>
-          </Scroll>
+        <Toast testID="tui-notice" class="px-2 bg-muted" accessibilityLabel={store.notice()?.title} onDismissRequest={() => store.notice.set(null)}>
+          <Button onPress={() => store.notice.set(null)}>
+            <Scroll style={{ maxHeight: Math.max(3, Math.floor(rows() / 3)) * CELL_HEIGHT }}>
+              <Text class="font-mono text-xs text-foreground">{`${store.notice()?.title}  ${store.notice()?.detail}`}</Text>
+            </Scroll>
+          </Button>
+        </Toast>
+      </If>
+      <If when={store.overlay() === "config-import" || store.overlay() === "hosted-share"}>
+        <View class="absolute inset-0 border border-foreground bg-background px-2">
+          <If when={store.overlay() === "config-import"} else={<HostedShare store={store} onClose={closeShare}/>}>
+            <Scroll class="flex-1"><ConfigImport store={store} onClose={closeShare}/></Scroll>
+          </If>
         </View>
       </If>
-      <If when={store.overlay() !== null}>
+      <If when={store.overlay() !== null && store.overlay() !== "config-import" && store.overlay() !== "hosted-share"}>
         <TuiOverlayHost store={store} rows={rows} onScene={navigate} onSelectPanel={openPanel} activePanel={panel.activePanel}
-          onClose={() => {
-            store.overlay.set(null);
-            if (!chatEnabled()) return;
-            if (panel.focused()) panel.focusPanel(); else focusPrompt();
-          }} />
+          onClose={closeShare} />
       </If>
     </View>
   );

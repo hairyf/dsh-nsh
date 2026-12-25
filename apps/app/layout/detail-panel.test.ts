@@ -201,3 +201,19 @@ test("compact terminal: accessory keys remain above the keyboard and Back return
   await app.press("id:terminal-back");
   await app.waitFor(input);
 });
+
+test("desktop: share dialogs preserve the draft without sending or applying", async () => {
+  const app = await open("./attachments.fixture.tsx", { ...desktop, reducedMotion: true });
+  await app.waitFor(input);
+  await app.type(input, "keep my draft");
+  for (const [label, id] of [["导入配置", "config-import"], ["托管分享", "hosted-share"]]) {
+    await app.press("id:app-composer-plus");
+    await app.waitFor("text:" + label);
+    await app.press("text:" + label);
+    await app.waitFor("id:" + id);
+    expect(app.layout("id:" + id)!.height > 100).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:" + id));
+    expect(app.value(input)).toBe("keep my draft");
+  }
+});

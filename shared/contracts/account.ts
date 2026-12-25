@@ -28,7 +28,10 @@ export interface AccountSnapshot {
   problem: "disconnected" | "unsupported" | null;
 }
 
+export type Wallet = { currency: "CNY" | "USD"; balance: string };
+export type BalanceResult = { status: "ready"; value: Wallet[]; bonusWallets: Wallet[] } | { status: "failed" } | null;
 export interface AccountRpc {
+  "account/getBalance": [AccountMetadata, BalanceResult];
   "account/watch": [AccountMetadata & { subscription?: string; refresh?: boolean }, AccountSnapshot];
   "account/unwatch": [{ subscription: string }, { ok: true }];
   "account/getState": [Record<string, never>, AccountView];

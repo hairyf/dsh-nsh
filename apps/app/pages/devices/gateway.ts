@@ -31,7 +31,7 @@ export function observeGateway(store: DshStore) {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       // Only expose stable host error codes, never an echoed URL or token.
-      failure.set(reason.match(/gateway\/[a-z-]+/)?.[0] ?? "gateway/error");
+      failure.set(reason.match(/gateway\/[a-z-]+/)?.[0] ?? (action === "remote/gatewayStart" ? "gateway/start-failed" : "gateway/error"));
       if (action === "remote/gatewayPair") pairFailed.set(true);
       if (action === "remote/gatewayStatus" || action === "remote/gatewayStart" || failure() === "gateway/unavailable") {
         batch(() => { reset(); gateway.set(null); unavailable.set(true); });

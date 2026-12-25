@@ -1,9 +1,10 @@
 // Source: references/nsh/examples/gallery/demos/ImageViewer.tsx
+import { modalEscape } from "../native/modal-escape";
 import { computed, effect, Image, linkedSignal, signal, Text, View } from "nsh";
 import { createAnimatedValue } from "nsh";
 import { Dialog, type TextViewImage } from "nsh/base";
-import { safeArea } from "nsh";
-import { motion, Press } from "../gallery-ui/index";
+import { platform, safeArea } from "nsh";
+import { alpha, colors, Icon, motion, Press } from "../gallery-ui/index";
 
 /** The deepest zoom, and where a double tap zooms in to. */
 const MAX_ZOOM = 4;
@@ -28,6 +29,7 @@ const clamp = (value: number, bound: number) => Math.max(-bound, Math.min(bound,
  * UI thread); JS only settles the result into bounds when one ends.
  */
 export function ImageViewer(props: { image: TextViewImage | null; onClose: () => void }) {
+  modalEscape(() => !!props.image, () => props.onClose());
   // The image stays while the dialog fades out.
   let last: TextViewImage | null = null;
   const shown = computed(() => (last = props.image ?? last));
@@ -55,11 +57,15 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
   });
 
   /** The image's box at 1×: its aspect ratio fitted into the viewport. */
+  const inset = () => platform.desktop ? 40 : 12;
   const box = () => {
     const v = viewport();
     const n = natural();
-    if (!n || !n.width || !n.height || !v.width) return v;
-    const k = Math.min(v.width / n.width, v.height / n.height);
+    const area = safeArea();
+    const width = Math.max(1, Math.min(1600, v.width - area.left - area.right - 2 * inset()));
+    const height = Math.max(1, v.height - area.top - area.bottom - 2 * inset() - (shown()?.alt && !platform.desktop ? 50 : 0));
+    if (!n?.width || !n.height) return { width, height };
+    const k = Math.min(1, width / n.width, height / n.height);
     return { width: n.width * k, height: n.height * k };
   };
 
@@ -115,7 +121,7 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
           if (at.scale <= 1.01 && (dy > SWIPE_CLOSE || e.velocity.y > 1200)) return props.onClose();
           settle({ scale: at.scale, x: e.value?.x ?? at.x, y: e.value?.y ?? at.y });
         }}
-        style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.92)" }}
+        style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.62)" }}
       >
         <View
           accessibilityLabel={shown()?.alt || "Image"}
@@ -125,30 +131,30 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
           style={{
             width: box().width,
             height: box().height,
+            borderRadius: 12, overflow: "hidden",
             opacity: enter,
             translate: [x, y],
             scale: scale.mul(enter.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] })),
           }}
         >
           <Image
-            src={shown()?.src ?? ""}
+            fadeDuration={0} src={shown()?.src ?? ""}
             onLoad={({ size }) => natural.set({ width: size.width, height: size.height })}
             style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />
         </View>
         {shown()?.alt ? (
           <View
-            style={{ pointerEvents: "none", position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 24, paddingTop: 32, paddingBottom: safeArea().bottom + 20 }}
+            style={{ pointerEvents: "none", position: "absolute", left: 0, right: 0, bottom: safeArea().bottom + 10, paddingHorizontal: 24 }}
           >
-            <Text style={{ fontSize: 14, lineHeight: 20, textAlign: "center", color: "rgba(255,255,255,0.85)" }}>{shown()?.alt}</Text>
+            <Text style={{ numberOfLines: 1, fontSize: 14, lineHeight: 20, textAlign: "center", color: "rgba(255,255,255,0.85)" }}>{shown()?.alt}</Text>
           </View>
         ) : null}
-        <View style={{ position: "absolute", top: safeArea().top + 12, right: safeArea().right + 12 }}>
-          <Press onPress={props.onClose} accessibilityLabel="Close" hitSlop={8}>
-            <View style={{ width: 36, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.16)" }}>
-              <View style={{ position: "absolute", width: 16, height: 2, borderRadius: 1, backgroundColor: "#ffffff", transform: "rotate(45deg)" }} />
-              <View style={{ position: "absolute", width: 16, height: 2, borderRadius: 1, backgroundColor: "#ffffff", transform: "rotate(-45deg)" }} />
-            </View>
+        <View style={{ position: "absolute", top: safeArea().top + 20, right: safeArea().right + 20 }}>
+          <Press onPress={props.onClose} accessibilityLabel="Close" hitSlop={8}
+            style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
+              backgroundColor: colors.surface, borderWidth: .5, borderColor: alpha(colors.text,.16) }}>
+            <Icon name="close" size={18} tint={colors.text} />
           </Press>
         </View>
       </View>

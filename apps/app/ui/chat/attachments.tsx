@@ -1,37 +1,10 @@
-import { cleanup, computed, effect, Image, linkedSignal, signal, Text, untracked, View } from "nsh";
+import { Image, signal, Text, View } from "nsh";
 import type { TextViewImage } from "nsh/base";
 import { colors, Icon, Spinner } from "../../../../components/gallery-ui/index";
 import { ImageViewer } from "../../../../components/longbridge/image-viewer";
+import { attachmentSource, isSessionImage } from "../../../../shared/attachment-source";
 import type { DshStore } from "../../../../shared/app-store";
 import type { AttachmentRef, TranscriptItem } from "../../../../shared/domain-types";
-
-// A recycled row may remount repeatedly while streaming. Share in-flight loads
-// per store and bound retained base64 by bytes as well as entry count.
-type CachedImage = { pending: Promise<string>; bytes: number };
-const caches = new WeakMap<DshStore, Map<string, CachedImage>>();
-function source(store: DshStore, key: string, sid: string, a: AttachmentRef, retry: boolean) {
-  let cache = caches.get(store);
-  if (!cache) caches.set(store, cache = new Map());
-  const saved = cache.get(key);
-  if (saved && !retry) return saved.pending;
-  const load = async () => {
-    const src = await store.backend.sessionImage?.(sid, a.id);
-    if (!src?.startsWith(`data:${a.mediaType};base64,`)) throw new Error("image/unavailable");
-    return src;
-  };
-  const pending = load();
-  cache.set(key, { pending, bytes: a.sizeBytes });
-  void pending.catch(() => {
-    if (cache.get(key)?.pending === pending) cache.delete(key);
-  });
-  let bytes = 0;
-  let count = 0;
-  for (const [k, entry] of [...cache].reverse()) {
-    bytes += entry.bytes;
-    if (bytes > 12 * 1024 * 1024 || ++count > 24) cache.delete(k);
-  }
-  return pending;
-}
 
 export function Thumbnail(p: { src: string; name: string; testID: string; width: number; height: number; onError?: () => void }) {
   const viewing = signal<TextViewImage | null>(null);
@@ -49,28 +22,13 @@ export function Thumbnail(p: { src: string; name: string; testID: string; width:
 
 function HistoryImage(p: { store: DshStore; attachment: () => AttachmentRef }) {
   const { store, attachment: file } = p;
-  const identity = computed(() => JSON.stringify([store.activeSessionId(), file().id, file().sizeBytes, file().width, file().height, file().mediaType]));
-  const retry = linkedSignal((): number => { identity(); return 0; });
-  const src = linkedSignal((): string => { identity(); retry(); return ""; });
-  const failed = linkedSignal((): boolean => { identity(); retry(); return !store.activeSessionId(); });
+  const { src, failed, retry } = attachmentSource(store, file);
   const ratio = () => (file().width || 4) / (file().height || 3);
   const width = () => Math.max(72, Math.min(252, 190 * ratio()));
   const height = () => Math.max(56, Math.min(190, 252 / ratio()));
   const name = () => file().name || file().mediaType;
-  let version = 0;
-  cleanup(() => { version++; });
-  effect(() => {
-    const key = identity();
-    const sid = store.activeSessionId();
-    const attempt = retry();
-    const token = ++version;
-    if (!sid) return;
-    source(store, key, sid, untracked(file), attempt > 0).then(value => {
-      if (version === token) src.set(value);
-    }, () => { if (version === token) failed.set(true); });
-  });
   return <If when={!!src() && !failed()} else={
-    <View role="button" testID="attachment-placeholder" onPress={() => { if (failed()) retry.update(n => n + 1); }}
+    <View role="button" testID="attachment-placeholder" onPress={() => { if (failed()) retry(); }}
       style={{ width: width(), height: height(), alignItems: "center", justifyContent: "center", gap: 6,
         borderWidth: 1, borderRadius: 12, borderColor: colors.border }}>
       <If when={failed()} else={<Spinner size={16} tint={colors.muted} />}>
@@ -86,7 +44,7 @@ function HistoryImage(p: { store: DshStore; attachment: () => AttachmentRef }) {
 
 export function Attachments(props: { store: DshStore; item: () => TranscriptItem }) {
   return <Each of={props.item().attachments} key="index">{a => (
-    <If when={a().mediaType.startsWith("image/") && !!a().id} else={
+    <If when={isSessionImage(a())} else={
       <View style={{ maxWidth: "82%", flexDirection: "row", gap: 8, alignItems: "center", paddingHorizontal: 12, paddingVertical: 10,
         borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
         <Icon name="file" size={18} tint={colors.muted} />

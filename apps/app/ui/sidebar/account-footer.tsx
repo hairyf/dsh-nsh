@@ -1,4 +1,5 @@
-import { computed, Image, linkedSignal, Text, View } from "nsh";
+import { modalEscape } from "../../../../components/native/modal-escape";
+import { computed, Image, linkedSignal, platform, safeArea, Text, View } from "nsh";
 import { Dialog, Menu } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, menuPopup } from "../../../../components/gallery-ui/index";
 import { Action, feedback, Glyph, label, rowStyle, Separator } from "./controls";
@@ -34,10 +35,11 @@ export function AccountFooter(props: { sidebar: Sidebar }) {
       ? t("无法确认是否有任务正在运行。退出将移除本机登录，不影响 API 密钥。", "Could not check running tasks. Signing out removes the local login but not API keys.")
       : t("退出本机的 DeepSeek 账户？已设置的 API 密钥不会被删除。", "Sign out of DeepSeek on this device? Configured API keys will not be removed.");
   const close = () => { if (logout()) account.dialog.set(null); else account.cancel(); };
+  modalEscape(() => !!account.dialog(), close);
   const title = () => logout() ? t("退出登录", "Sign out") : t("登录 DeepSeek", "Sign in to DeepSeek");
 
   return (
-    <View class="flex-row items-center" style={{ paddingHorizontal: 10, paddingVertical: 8, gap: 4 }}>
+    <View class="flex-row items-center" style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: (!platform.desktop ? safeArea().bottom : 0) + 8, gap: 4 }}>
       <View class="flex-1">
         <Menu placement="top" margin={8} offset={4} {...menuPopup({ side: "top" })} trigger={
           <View testID="app-account-menu" accessibilityLabel={account.title()} style={{ ...rowStyle(), height: account.signedIn() ? 44 : rowStyle().height }} {...feedback()}>

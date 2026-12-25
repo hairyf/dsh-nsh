@@ -5,15 +5,22 @@ use crate::agents::{
 use crate::channels::{build_agent_env_for_channel, test_channel, validate_channel_url};
 use crate::connection::DshConnection;
 use crate::migrate::{preview_all_migrations, run_migration};
-use crate::remote::{build_share_replay, probe_ssh_host};
+use crate::remote::{
+    build_share_replay,
+    gateway_client::{
+        ActiveGatewayTunnel, GatewayIdentity, computer_id_from_key, connect_paired_computer,
+        parse_pair_link, touch_now,
+    },
+    probe_ssh_host,
+};
 use crate::runtime::RuntimeSupervisor;
 use crate::store::{OwedSetup, PersistedState, StateStore, mask_secret};
 use crate::transcript::{TranscriptReducer, filter_trajectory_steps};
 use crate::types::{
-    AgentBackendInfo, AppSettings, ChannelProtocol,
-    ModelCatalogEntry, ModelChannel, QueuedMessage, RemoteHost, RuntimeStatus,
-    ServerEvent, SessionFolder, SessionStateKind, SessionSummary, SessionTreeNode,
-    SkillEntry, TranscriptState, WorkspaceRecord, now_ms,
+    AgentBackendInfo, AppSettings, ChannelProtocol, ModelCatalogEntry, ModelChannel,
+    PairedComputer, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent, SessionFolder,
+    SessionStateKind, SessionSummary, SessionTreeNode, SkillEntry, TranscriptState,
+    WorkspaceRecord, now_ms,
 };
 use crate::workspace::{
     TerminalManager, available_shells, git_status_info, list_directory, read_workspace_file,
@@ -35,8 +42,15 @@ mod gateway_runtime;
 mod remote_account;
 mod catalog;
 mod branch;
+mod sidechat;
 mod commands;
+mod git_review;
 mod feedback;
+mod config_import;
+mod foreign;
+mod hosted_share;
+mod voice;
+mod image_viewer;
 mod host;
 mod follow;
 mod management;
@@ -57,22 +71,39 @@ pub struct DshNshService {
     lifecycle: tokio::sync::Mutex<()>,
     active_host_sessions: Mutex<std::collections::BTreeSet<String>>,
     follow: Mutex<Option<follow::Follow>>,
+    side_sessions: Mutex<BTreeMap<String, sidechat::SideSession>>,
     search: search::SearchState,
     catalog: catalog::Cache,
     remote_account: remote_account::RemoteAccountState,
+    config_undo: Mutex<Option<config_import::Undo>>,
     account_feed: account::AccountFeed,
     children: children::ChildIndex,
     gateway_process: gateway_runtime::GatewayProcess,
+    active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
     events_tx: broadcast::Sender<ServerEvent>,
 }
 
 impl DshNshService {
     pub fn new(dsh_home: PathBuf, profile: String, port: u16) -> Result<Self> {
+        Self::new_with_client(dsh_home, profile, port, None)
+    }
+
+    pub fn new_with_client(
+        dsh_home: PathBuf,
+        profile: String,
+        port: u16,
+        client: Option<String>,
+    ) -> Result<Self> {
         let store = StateStore::new(&dsh_home);
         let mut persisted = store.load()?;
         persisted.settings.profile = profile.clone();
         persisted.settings.server_port = port;
-        let runtime = Arc::new(RuntimeSupervisor::new(dsh_home.clone(), profile, port));
+        let runtime = Arc::new(RuntimeSupervisor::new_for_client(
+            dsh_home.clone(),
+            profile,
+            port,
+            client,
+        ));
         let (events_tx, _) = broadcast::channel(512);
         let auth_token = uuid::Uuid::new_v4().to_string();
 
@@ -88,12 +119,15 @@ impl DshNshService {
             lifecycle: tokio::sync::Mutex::new(()),
             active_host_sessions: Mutex::default(),
             follow: Mutex::default(),
+            side_sessions: Mutex::default(),
             search: Default::default(),
             catalog: Default::default(),
             remote_account: Default::default(),
+            config_undo: Default::default(),
             account_feed: Default::default(),
             children: Default::default(),
             gateway_process: Default::default(),
+            active_gateway: Mutex::new(None),
             events_tx,
         })
     }
@@ -107,6 +141,9 @@ impl DshNshService {
     }
 
     pub fn runtime_status(&self) -> RuntimeStatus {
+        if self.active_gateway.lock().unwrap().as_ref().is_some_and(|t| t.session.is_closed()) {
+            self.runtime.set_connected(false);
+        }
         self.runtime.status()
     }
 
@@ -130,6 +167,10 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        let before = self.runtime.status();
+        if !before.connected || before.safe_mode != safe_mode {
+            let _ = self.send_grant(json!({"id":null,"target":null})).await;
+        }
         let tx = self.events_tx.clone();
         let launched = self
             .runtime
@@ -144,10 +185,14 @@ impl DshNshService {
 
         let mut current = self.connection.write().await;
         if current.as_ref().is_none_or(|conn| conn.base_url != launched.base_url || conn.launch_token != launched.launch_token) {
+            if before.connected && before.safe_mode == safe_mode {
+                self.send_grant(json!({"id":null,"target":null})).await?;
+            }
+            self.active_gateway.lock().unwrap().take();
             *current = None;
             self.children.clear();
             self.account_feed.clear();
-            self.follow.lock().unwrap().take();
+            self.reset_session_watches();
             self.active_host_sessions.lock().unwrap().clear();
             let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true)
                 .await.inspect_err(|_| self.runtime.record_startup_failure())?;
@@ -165,12 +210,14 @@ impl DshNshService {
 
     pub async fn stop_dsh(&self) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        self.active_gateway.lock().unwrap().take();
         *self.connection.write().await = None;
         self.catalog.clear();
         self.children.clear();
         self.account_feed.clear();
-        self.follow.lock().unwrap().take();
+        self.reset_session_watches();
         self.active_host_sessions.lock().unwrap().clear();
+        let _ = self.send_grant(json!({"id":null,"target":null})).await;
         self.runtime.stop()?;
         let st = self.runtime.status();
         self.emit(ServerEvent::RuntimeChanged { status: st.clone() });
@@ -180,7 +227,7 @@ impl DshNshService {
     pub fn bootstrap_snapshot(&self) -> Value {
         let catalog = self.catalog.snapshot();
         let st = self.state.lock().unwrap();
-        let runtime = self.runtime.status();
+        let runtime = self.runtime_status();
         let backends = scan_backends(
             &st.custom_backends,
             &st.backend_path_overrides,
@@ -205,6 +252,7 @@ impl DshNshService {
             "agentChannelRoutes": st.agent_channel_routes,
             "models": catalog["models"],
             "remoteHosts": st.remote_hosts,
+            "pairedComputers": self.paired_computers_json(&st.paired_computers),
             "terminals": self.terminals.list(),
             "shells": available_shells(),
             "git": git,
@@ -219,7 +267,7 @@ impl DshNshService {
             "bootstrap" => Ok(self.bootstrap_snapshot()),
             "catalog/read" => self.read_catalog(params).await,
             "markdown/export" => markdown::export(self.store.root(), serde_json::from_value(params)?),
-            "runtime/status" => Ok(serde_json::to_value(self.runtime.status())?),
+            "runtime/status" => Ok(serde_json::to_value(self.runtime_status())?),
             "runtime/ensure" => {
                 let safe = params.get("safeMode").and_then(Value::as_bool).unwrap_or(false);
                 let st = self.ensure_dsh_connected(safe).await?;
@@ -262,6 +310,7 @@ impl DshNshService {
             "sessions/create" => self.create_session(params).await,
             "sessions/requestId" => Ok(json!(uuid::Uuid::new_v4().to_string())),
             "clipboard/image" => clipboard_images::read_local().await,
+            "clipboard/droppedImage" => clipboard_images::dropped_image(params).await,
             "sessions/uploadImage" => self.upload_prompt_image(params).await,
             "clipboard/convertBitmap" => clipboard_images::convert_bitmap(&params),
             "sessions/uploadFile" => self.upload_document(params).await,
@@ -286,6 +335,12 @@ impl DshNshService {
             "sessions/setPreset" => self.set_preset(params).await,
             "sessions/setPlanMode" => self.set_plan_mode(params).await,
             "sessions/updateQueue" => self.update_host_queue(params).await,
+            "clipboard/viewImage" => self.image_viewer_action(action, params).await,
+            a if a.starts_with("foreign/") => self.foreign_action(a, params).await,
+            a if a.starts_with("share/config") => self.config_import_action(a, params).await,
+            a if a.starts_with("share/hosted") => self.hosted_share_action(a, params).await,
+            a if a.starts_with("voice/") => self.voice_action(a, params).await,
+            "sessions/recordFeedback" => self.record_feedback(params).await,
             "sessions/feedback" => self.message_feedback(params).await,
             "sessions/saveDraft" => self.save_draft(params),
 
@@ -294,6 +349,9 @@ impl DshNshService {
             "goal/set" | "todos/set" | "timeline/edit" | "team/update" => self.control(action, params).await,
             "trajectory/query" => self.query_trajectory(params),
             "btw/ask" => self.management(action, params).await,
+            "btw/status" => self.sidechat_status().await,
+            "btw/install" => self.install_sidechat().await,
+            "btw/close" => self.close_side_question(&params),
             "jobs/list" => self.list_jobs(params),
             "jobs/kill" => self.kill_job(params).await,
 
@@ -307,19 +365,38 @@ impl DshNshService {
             "files/list" => {
                 let cwd = self.resolve_cwd(&params);
                 let rel = params.get("path").and_then(Value::as_str).unwrap_or("");
-                Ok(serde_json::to_value(list_directory(&cwd, rel)?)?)
+                let entries = if params["includeIgnored"] == true {
+                    crate::workspace::list_directory_with_options(&cwd, rel, true)?
+                } else {
+                    list_directory(&cwd, rel)?
+                };
+                Ok(serde_json::to_value(entries)?)
+            }
+            "files/image" => {
+                let cwd = self.resolve_cwd(&params);
+                clipboard_images::workspace_image(&cwd, &require_str(&params, "path")?)
             }
             "files/read" => {
                 let cwd = self.resolve_cwd(&params);
                 let rel = require_str(&params, "path")?;
-                let content = read_workspace_file(&cwd, &rel, 256 * 1024)?;
-                Ok(json!({ "path": rel, "content": content }))
+                let mut content = read_workspace_file(&cwd, &rel, 256 * 1024 + 1)?;
+                let truncated = content.len() > 256 * 1024;
+                if truncated {
+                    let mut end = 256 * 1024;
+                    while !content.is_char_boundary(end) { end -= 1; }
+                    content.truncate(end);
+                }
+                let binary = content.as_bytes().contains(&0);
+                Ok(json!({ "path": rel, "content": content, "truncated": truncated, "binary": binary }))
             }
             "files/search" => {
                 let cwd = self.resolve_cwd(&params);
                 let query = params.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
                 Ok(serde_json::to_value(search_workspace_files(&cwd, query, limit)?)?)
+            }
+            "git/review" | "git/reviewStats" | "git/reviewContext" | "git/reviewStage" | "git/reviewCommit" => {
+                self.git_review(action, params).await
             }
             "git/status" => {
                 let cwd = self.resolve_cwd(&params);
@@ -422,7 +499,16 @@ impl DshNshService {
             "remote/save" => self.save_remote_host(params),
             "remote/delete" => self.delete_remote_host(params),
             "remote/probe" => self.probe_remote_host(params),
+            "remote/computers" => {
+                let list = self.state.lock().unwrap().paired_computers.clone();
+                Ok(self.paired_computers_json(&list))
+            }
+            "remote/pairComputer" => self.pair_computer(params).await,
+            "remote/connectComputer" => self.connect_computer(params).await,
+            "remote/disconnectComputer" => self.disconnect_computer().await,
+            "remote/forgetComputer" => self.forget_computer(params).await,
             a if a.starts_with("account/") => self.account(a, params).await,
+            "remote/gatewaySessionAccess" => self.set_session_access(params).await,
             "remote/gatewayStart" => self.start_gateway().await,
             a if a.starts_with("remote/gateway") => self.gateway(a, params).await,
             a if a.starts_with("remote/account") => self.remote_account(a, params).await,
@@ -524,7 +610,14 @@ impl DshNshService {
                 id
             }
             "shell" => format!("shell-{}", uuid::Uuid::new_v4()),
-            b if b.starts_with("acp:") => format!("acp-{}", uuid::Uuid::new_v4()),
+            b if b.starts_with("acp:") => {
+                let st = self.state.lock().unwrap();
+                let agents = scan_backends(&st.custom_backends, &st.backend_path_overrides, &self.dsh_home);
+                if !agents.iter().any(|a| a.id == b && a.kind == "acp" && a.installed) {
+                    bail!("session/backend-unavailable: {b}");
+                }
+                format!("acp-{}", uuid::Uuid::new_v4())
+            }
             _ => bail!("unsupported backend: {backend}"),
         };
 
@@ -614,6 +707,14 @@ impl DshNshService {
         if session.backend == "shell" && !text.starts_with('!') {
             bail!("session/host-required: create a DSH session for model prompts");
         }
+        if session.backend.starts_with("acp:") {
+            if !attachments.is_empty() {
+                bail!("session/attachments-unsupported: ACP supports text only");
+            }
+            if text.starts_with('!') {
+                bail!("session/shell-required: open a local shell session for ! commands");
+            }
+        }
         let (backend, cwd) = {
             let mut reducers = self.reducers.lock().unwrap();
             let reducer = reducers
@@ -665,9 +766,22 @@ impl DshNshService {
         }
 
         if backend.starts_with("acp:") {
-            let (cmd, args, env_map) = self.resolve_acp_launch(&backend)?;
-            let reply = run_acp_single_turn(&cmd, &args, Path::new(&cwd), &text, &env_map)?;
-            return self.settle_assistant_reply(&sid, &reply);
+            let result = self.resolve_acp_launch(&backend).and_then(|(cmd, args, env_map)| {
+                run_acp_single_turn(&cmd, &args, Path::new(&cwd), &text, &env_map)
+            });
+            match result {
+                Ok(reply) => return self.settle_assistant_reply(&sid, &reply),
+                Err(error) => {
+                    if let Some(reducer) = self.reducers.lock().unwrap().get_mut(&sid) {
+                        let seq = reducer.state.cursor + 1;
+                        let _ = reducer.apply_durable_event(&json!({
+                            "type": "turn/end", "seq": seq, "time": now_ms(),
+                            "data": { "reason": { "kind": "error", "error": { "message": error.to_string() } } }
+                        }));
+                    }
+                    return Err(error);
+                }
+            }
         }
 
         bail!("unsupported backend: {backend}")
@@ -1275,6 +1389,214 @@ impl DshNshService {
         st.remote_hosts.push(host.clone());
         self.store.save(&st)?;
         Ok(serde_json::to_value(host)?)
+    }
+
+    fn paired_computers_json(&self, list: &[PairedComputer]) -> Value {
+        let active_id = self
+            .active_gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|t| !t.session.is_closed())
+            .map(|t| t.computer_id.clone());
+        let rows: Vec<Value> = list
+            .iter()
+            .map(|c| {
+                let mut v = serde_json::to_value(c).unwrap_or(Value::Null);
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert(
+                        "connected".to_owned(),
+                        Value::Bool(active_id.as_deref() == Some(c.id.as_str())),
+                    );
+                }
+                v
+            })
+            .collect();
+        Value::Array(rows)
+    }
+
+    async fn pair_computer(&self, params: Value) -> Result<Value> {
+        let link = require_str(&params, "link")?;
+        let parsed = parse_pair_link(&link)?;
+        let device_name = params
+            .get("deviceName")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("dsh-nsh mobile")
+            .to_owned();
+        let platform = std::env::consts::OS.to_owned();
+        let identity = GatewayIdentity::load_or_create(self.store.root())?;
+        let computer_id = computer_id_from_key(&parsed.key);
+
+        let _guard = self.lifecycle.lock().await;
+        let (mut tunnel, agents_port, winning_addr) = connect_paired_computer(
+            &computer_id,
+            &parsed.addresses,
+            &parsed.key,
+            &identity,
+            &device_name,
+            &platform,
+            Some(&parsed.secret),
+        )
+        .await?;
+
+        let host_name = if !tunnel.session.host.name.is_empty() {
+            tunnel.session.host.name.clone()
+        } else if !parsed.name.is_empty() {
+            parsed.name.clone()
+        } else {
+            winning_addr.clone()
+        };
+        let host_platform = tunnel.session.host.platform.clone();
+
+        let mut addresses = vec![winning_addr];
+        for a in parsed.addresses {
+            if !addresses.contains(&a) {
+                addresses.push(a);
+            }
+        }
+        let computer = PairedComputer {
+            id: computer_id.clone(),
+            name: host_name,
+            public_key: parsed.key,
+            addresses,
+            platform: host_platform,
+            relay_url: parsed.relay,
+            last_connected_at: touch_now(),
+        };
+
+        {
+            let mut st = self.state.lock().unwrap();
+            st.paired_computers.retain(|c| c.id != computer.id);
+            st.paired_computers.insert(0, computer.clone());
+            self.store.save(&st)?;
+        }
+
+        let (dsh_base_url, dsh_token) = tunnel.open_dsh(agents_port).await?;
+        let conn = DshConnection::connect(&dsh_base_url, &dsh_token, true).await
+            .map_err(|_| anyhow!("gateway/session-login-failed"))?;
+        self.children.clear();
+        self.account_feed.clear();
+        self.reset_session_watches();
+        self.active_host_sessions.lock().unwrap().clear();
+        self.sync_host_sessions(&conn).await?;
+        self.active_gateway.lock().unwrap().replace(tunnel);
+        self.catalog.refresh(conn.clone());
+        *self.connection.write().await = Some(conn);
+        self.runtime.set_connected(true);
+
+        let status = self.runtime.status();
+        self.emit(ServerEvent::RuntimeChanged {
+            status: status.clone(),
+        });
+        let mut comp_json = serde_json::to_value(&computer)?;
+        if let Some(obj) = comp_json.as_object_mut() {
+            obj.insert("connected".to_owned(), Value::Bool(true));
+        }
+        Ok(json!({ "computer": comp_json, "status": status }))
+    }
+
+    async fn connect_computer(&self, params: Value) -> Result<Value> {
+        let id = require_str(&params, "id")?;
+        let existing = self
+            .state
+            .lock()
+            .unwrap()
+            .paired_computers
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+            .ok_or_else(|| anyhow!("paired computer not found: {id}"))?;
+        let device_name = params
+            .get("deviceName")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("dsh-nsh mobile")
+            .to_owned();
+        let platform = std::env::consts::OS.to_owned();
+        let identity = GatewayIdentity::load_or_create(self.store.root())?;
+
+        let _guard = self.lifecycle.lock().await;
+        let (mut tunnel, agents_port, winning_addr) = connect_paired_computer(
+            &existing.id,
+            &existing.addresses,
+            &existing.public_key,
+            &identity,
+            &device_name,
+            &platform,
+            None,
+        )
+        .await?;
+
+        let (dsh_base_url, dsh_token) = tunnel.open_dsh(agents_port).await?;
+        let conn = DshConnection::connect(&dsh_base_url, &dsh_token, true).await
+            .map_err(|_| anyhow!("gateway/session-login-failed"))?;
+        self.children.clear();
+        self.account_feed.clear();
+        self.reset_session_watches();
+        self.active_host_sessions.lock().unwrap().clear();
+        self.sync_host_sessions(&conn).await?;
+        self.active_gateway.lock().unwrap().replace(tunnel);
+        self.catalog.refresh(conn.clone());
+        *self.connection.write().await = Some(conn);
+        self.runtime.set_connected(true);
+
+        let mut updated = existing;
+        updated.last_connected_at = touch_now();
+        if updated.addresses.first() != Some(&winning_addr) {
+            updated.addresses.retain(|a| a != &winning_addr);
+            updated.addresses.insert(0, winning_addr);
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            st.paired_computers.retain(|c| c.id != updated.id);
+            st.paired_computers.insert(0, updated.clone());
+            self.store.save(&st)?;
+        }
+
+        let status = self.runtime.status();
+        self.emit(ServerEvent::RuntimeChanged {
+            status: status.clone(),
+        });
+        let mut comp_json = serde_json::to_value(&updated)?;
+        if let Some(obj) = comp_json.as_object_mut() {
+            obj.insert("connected".to_owned(), Value::Bool(true));
+        }
+        Ok(json!({ "computer": comp_json, "status": status }))
+    }
+
+    async fn disconnect_computer(&self) -> Result<Value> {
+        let _guard = self.lifecycle.lock().await;
+        self.active_gateway.lock().unwrap().take();
+        *self.connection.write().await = None;
+        self.catalog.clear();
+        self.children.clear();
+        self.account_feed.clear();
+        self.reset_session_watches();
+        self.active_host_sessions.lock().unwrap().clear();
+        self.runtime.set_connected(false);
+        let status = self.runtime.status();
+        self.emit(ServerEvent::RuntimeChanged {
+            status: status.clone(),
+        });
+        Ok(serde_json::to_value(status)?)
+    }
+
+    async fn forget_computer(&self, params: Value) -> Result<Value> {
+        let id = require_str(&params, "id")?;
+        let is_active = self
+            .active_gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|t| t.computer_id == id);
+        if is_active {
+            let _ = self.disconnect_computer().await;
+        }
+        let mut st = self.state.lock().unwrap();
+        st.paired_computers.retain(|c| c.id != id);
+        self.store.save(&st)?;
+        Ok(json!({ "ok": true }))
     }
 
     fn delete_remote_host(&self, params: Value) -> Result<Value> {

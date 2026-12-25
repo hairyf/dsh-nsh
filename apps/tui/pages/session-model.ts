@@ -13,13 +13,14 @@ export interface RailEntry {
 
 // The registry is not the history. Removing a workspace must leave every
 // session resumable, including sessions recorded without a directory.
-export function workspaceRail(workspaces: WorkspaceRecord[], sessions: SessionSummary[]): RailEntry[] {
+export function workspaceRail(workspaces: WorkspaceRecord[], sessions: SessionSummary[], showArchived = false): RailEntry[] {
   const byPath = new Map<string, RailEntry>();
   for (const ws of [...workspaces].sort((a, b) => a.order - b.order)) {
     byPath.set(normalizePath(ws.path), { id: ws.id, title: ws.name, path: ws.path,
       branch: ws.gitBranch ?? "", registered: true, sessions: [] });
   }
-  for (const s of sessions.filter(s => !s.archived).sort((a, b) => Number(b.pinned) - Number(a.pinned)
+  for (const s of sessions.filter(s => !s.archived || (showArchived && s.backend === "dsh")).sort((a, b) => Number(a.archived === true) - Number(b.archived === true)
+    || Number(b.pinned) - Number(a.pinned)
     || Number(b.state === "running") - Number(a.state === "running") || b.updatedAt - a.updatedAt)) {
     const key = normalizePath(s.cwd);
     let entry = byPath.get(key);

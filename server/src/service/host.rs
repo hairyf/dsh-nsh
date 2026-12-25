@@ -4,7 +4,7 @@ use tokio::time::{Duration, Instant, timeout_at};
 
 // The follow task owns the sender. Losing that generation retires an
 // operation; it is not a failed cancel and must never trigger a steer.
-async fn wait_for_follow(
+pub(super) async fn wait_for_follow(
     live: &Mutex<follow::Live>,
     deadline: Instant,
     settled: impl Fn(&follow::Live) -> bool,
@@ -60,6 +60,7 @@ impl DshNshService {
             .iter()
             .find(|s| s.id == sid)
             .cloned()
+            .or_else(|| self.side_sessions.lock().unwrap().get(sid).map(|s| s.summary.clone()))
             .ok_or_else(|| anyhow!("session/not-found: {sid}"))
     }
 
@@ -79,6 +80,7 @@ impl DshNshService {
         let lineage = children::Lineage::from_rows(rows);
         let mut st = self.state.lock().unwrap();
         let mut host = BTreeMap::new();
+        let mut sides = BTreeMap::new();
         let mut active = BTreeSet::new();
         let previous: BTreeMap<_, _> = st
             .local_sessions
@@ -145,7 +147,11 @@ impl DshNshService {
                 preview: old.map(|s| s.preview.clone()).unwrap_or_default(),
                 held_by_pid: None,
             };
-            host.insert(id, summary);
+            if row["origin"] == "side" {
+                sides.insert(id, summary);
+            } else {
+                host.insert(id, summary);
+            }
         }
         // Replace the DSH cache only after the complete authoritative list decoded.
         if !refresh.commit(lineage) {
@@ -159,6 +165,7 @@ impl DshNshService {
                 .cmp(&a.pinned)
                 .then(b.updated_at.cmp(&a.updated_at))
         });
+        self.update_side_inventory(sides);
         *self.active_host_sessions.lock().unwrap() = active;
         self.store.save(&st)?;
         Ok(())
@@ -193,8 +200,8 @@ impl DshNshService {
     }
 
     pub(super) fn check_follow(&self, live: &Arc<Mutex<follow::Live>>) -> Result<()> {
-        let slot = self.follow.lock().unwrap();
-        if !slot.as_ref().is_some_and(|f| Arc::ptr_eq(live, &f.live)) {
+        let sid = live.lock().unwrap().reducer.state.session_id.clone();
+        if !self.session_watch(&sid).is_some_and(|current| Arc::ptr_eq(live, &current)) {
             bail!("session/follow-retired");
         }
         let view = live.lock().unwrap();
@@ -311,8 +318,7 @@ impl DshNshService {
             _ => bail!("unsupported queue op: {op}"),
         };
         let conn = self.host_connection().await?;
-        let live = self.follow.lock().unwrap().as_ref().filter(|f| f.sid == sid)
-            .map(|f| f.live.clone()).ok_or_else(|| anyhow!("session/not-following"))?;
+        let live = self.session_watch(&sid).ok_or_else(|| anyhow!("session/not-following"))?;
         self.check_follow(&live)?;
         let mut rows = live.lock().unwrap().inbox.placed();
         if op == "clear" {
@@ -347,13 +353,7 @@ impl DshNshService {
         approval: bool,
     ) -> Result<()> {
         let conn = self.host_connection().await?;
-        let live = self
-            .follow
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|f| f.sid == sid)
-            .map(|f| f.live.clone())
+        let live = self.session_watch(&sid)
             .ok_or_else(|| anyhow!("no active session follow"))?;
         let client_id = {
             let view = live.lock().unwrap();

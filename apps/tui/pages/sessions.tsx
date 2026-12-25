@@ -1,6 +1,10 @@
 import { batch, computed, effect, keymap, linkedSignal, signal, Text, View } from "nsh";
+import { ForeignSessions } from "./foreign-sessions";
+import { deleteRequest } from "./session-foreign";
+import { Button, Toggle } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
 import type { SessionSummary } from "../../../shared/domain-types";
+import { archiveAcknowledged, archiveRequest, canArchive, type ArchiveReview } from "./session-archive";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { TuiInput } from "../ui/tui-input";
 import { truncateCells } from "../utils/cells";
@@ -15,9 +19,30 @@ export interface SessionProps {
   onSelect: (id: string) => void;
 }
 
-export function SessionSupervisorScene(props: SessionProps & { onNew: () => void }) {
+type SupervisorProps = SessionProps & { onNew: () => void };
+export function SessionSupervisorScene(props: SupervisorProps) {
+  const source = signal("dsh");
+  let tabs: string[] | undefined;
+  function cycle(by: number) {
+    if (!tabs) {
+      const sources = props.store.call<string[]>("foreign/sources", {});
+      if (!sources) return;
+      tabs = ["dsh", ...sources];
+    }
+    source.set(tabs[(tabs.indexOf(source()) + by + tabs.length) % tabs.length] ?? "dsh");
+  }
+  return <If when={source() === "dsh"} else={<ForeignSessions {...props} source={source} cycle={cycle} />}>
+    <LocalSessions {...props} cycle={cycle} />
+  </If>;
+}
+
+function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void }) {
   const t = (en: string, zh: string) => localized(props.store.settings().lang, en, zh);
-  const rail = computed(() => workspaceRail(props.store.workspaces(), props.store.sessions()));
+  const showArchived = signal(false);
+  const review = signal<ArchiveReview | null>(null);
+  const ready = () => props.store.runtime().connected && !props.store.starting();
+  const eligible = (row: SessionSummary) => canArchive(row, props.store.activeSessionId(), ready());
+  const rail = computed(() => workspaceRail(props.store.workspaces(), props.store.sessions(), showArchived()));
   const selectedId = signal<string | null>(null);
   const selected = computed(() => rail().find(e => e.id === selectedId()) ??
     rail().find(e => normalizePath(e.path) === normalizePath(props.store.transcript().cwd)) ?? rail()[0]);
@@ -29,7 +54,8 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
   const target = () => props.store.sessions().find(s => s.id === targetId());
   const actionIndex = signal(0);
   const rename = signal<string | null>(null);
-  const blocked = () => menu() !== null || targetId() !== null;
+  const deleting = signal<SessionSummary | null>(null);
+  const blocked = () => !!deleting() || !!review() || menu() !== null || targetId() !== null;
   const wide = () => props.columns() >= 84;
   const railWidth = () => wide() ? Math.min(38, Math.max(24, Math.floor(props.columns() * .3))) : props.columns();
   const listWidth = () => props.columns() - (wide() ? railWidth() + 1 : 0);
@@ -43,15 +69,74 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
   const cursor = linkedSignal<string | null>(() => props.store.activeSessionId() ?? "");
   const focused = computed(() => cursor() === null ? undefined : matches().find(s => s.id === cursor()) ?? matches()[0]);
   const index = () => matches().findIndex(s => s.id === focused()?.id);
-  const visible = computed(() => windowOf(matches(), index(), Math.floor((props.rows() - 8 - (targetId() ? 5 : 0)) / 2)));
+  const visible = computed(() => windowOf(matches(), index(), Math.floor((props.rows() - 8 - (review() || deleting() ? 3 : targetId() ? 6 : 0)) / 2)));
   const railIndex = () => rail().findIndex(e => e.id === selected()?.id);
   const actions = () => [t("Show sessions", "查看会话"), t("New session", "新建会话"),
     ...(selected()?.registered ? [t("Remove workspace", "移除工作区")] : [])];
   const sessionActions = () => [t("Open", "打开"), target()?.pinned ? t("Unpin", "取消置顶") : t("Pin", "置顶"),
-    t("Rename", "重命名"), t("Fork at tip", "从末尾分叉"), t("Cancel", "取消")];
+    t("Rename", "重命名"), t("Fork at tip", "从末尾分叉"), target()?.backend === "dsh" ? t("Archive…", "归档…") : t("Delete…", "删除…"), t("Cancel", "取消")];
 
+  function unavailable() {
+    props.store.showNotice("DSH", t("Refresh and choose a non-current, inactive, unoccupied DSH session.",
+      "请刷新并选择非当前、未运行且未被占用的 DSH 会话。"), "warning");
+  }
+  function beginArchive(row: SessionSummary) {
+    if (!eligible(row)) return unavailable();
+    const grant = props.store.call<{ owner: string }>("sessions/searchArchive", { sessionId: row.id });
+    if (!grant) return;
+    const pending = { row: { ...row }, owner: grant.owner };
+    if (!archiveRequest(pending, row, props.store.activeSessionId(), ready())) return unavailable();
+    batch(() => {
+      targetId.set(null); railFocus.set(false); cursor.set(row.id); review.set(pending);
+    });
+  }
+  function confirmArchive() {
+    const pending = review();
+    if (!pending) return;
+    review.set(null);
+    const store = props.store;
+    const current = store.sessions().find(s => s.id === pending.row.id);
+    if (!archiveRequest(pending, current, store.activeSessionId(), ready())) return unavailable();
+    const rows = store.reloadSessions();
+    if (!rows) return;
+    const request = archiveRequest(pending, rows.find(s => s.id === pending.row.id), store.activeSessionId(), ready());
+    if (!request) return unavailable();
+    const reply = store.call<{ sessionId: string; flag: string; value: boolean }>("sessions/archive", request);
+    if (!reply) return;
+    if (!archiveAcknowledged(pending, reply)) return unavailable();
+    store.sessions.update(list => list.map(s => s.id === request.sessionId ? { ...s, archived: request.value } : s));
+    store.showNotice("DSH", request.value ? t("Archived", "已归档") : t("Restored", "已恢复"), "success");
+  }
+
+  function deletion(row: SessionSummary, current?: SessionSummary) {
+    const store = props.store;
+    if (!current || store.starting() || store.sending()) return null;
+    const grant = store.call<{ owner: string; canDelete: boolean }>("sessions/searchArchive", { sessionId: row.id });
+    return deleteRequest(row, current, store.activeSessionId(), grant);
+  }
+  function deleteUnavailable() {
+    props.store.showNotice("DSH", t("Refresh and select an inactive, non-current local session.", "请刷新并选择非当前、未运行的本地会话。"), "warning");
+  }
+  function manageRow(row: SessionSummary) {
+    if (row.backend === "dsh") return beginArchive(row);
+    if (!deletion(row, row)) return deleteUnavailable();
+    batch(() => { targetId.set(null); cursor.set(row.id); deleting.set({ ...row }); });
+  }
+  function confirmDelete() {
+    const row = deleting();
+    deleting.set(null);
+    if (!row) return;
+    const store = props.store;
+    const request = deletion(row, store.reloadSessions()?.find(s => s.id === row.id));
+    if (!request) return deleteUnavailable();
+    if (store.call<{ deleted: number }>("sessions/delete", request)?.deleted === 1) {
+      store.sessions.update(list => list.filter(s => s.id !== row.id));
+      store.showNotice("DSH", t("Session deleted", "会话已删除"), "success");
+    }
+  }
   function openActions(session?: SessionSummary) {
     if (!session || blocked()) return;
+    if (session.archived) return beginArchive(session);
     batch(() => { railFocus.set(false); cursor.set(session.id); targetId.set(session.id); actionIndex.set(0); });
   }
   function pin(session: SessionSummary) {
@@ -65,7 +150,7 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
   }
   function sessionAction(i: number) {
     const session = target();
-    if (!session || i === 4) { rename.set(null); targetId.set(null); return; }
+    if (!session || session.archived || i === sessionActions().length - 1) { rename.set(null); targetId.set(null); return; }
     if (rename() !== null) {
       const title = rename()?.trim();
       if (!title) return;
@@ -76,6 +161,7 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
     } else if (i === 0) props.onSelect(session.id);
     else if (i === 1) pin(session);
     else if (i === 2) rename.set(session.title);
+    else if (i === 4) manageRow(session);
     else if (i === 3 && !props.store.sending()) {
       const child = props.store.branchSession(session.id);
       if (child) props.onSelect(child.id);
@@ -94,11 +180,11 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
   }
   function stop() {
     const target = focused();
-    if (!target || target.state !== "running" || target.id === props.store.activeSessionId()) return;
+    if (!target || target.archived || target.state !== "running" || target.id === props.store.activeSessionId()) return;
     if (props.store.call("sessions/cancel", { sessionId: target.id })) props.store.refreshBootstrap();
   }
   function move(by: number) {
-    if (confirming() || rename() !== null) return;
+    if (deleting() || review() || confirming() || rename() !== null) return;
     if (targetId()) {
       const n = sessionActions().length;
       actionIndex.update(i => (i + by + n) % n);
@@ -118,13 +204,17 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
     if (rename() !== null) rename.set(null);
     else if (targetId()) targetId.set(null);
     else if (confirming()) confirming.set(null);
+    else if (deleting()) deleting.set(null);
+    else if (review()) review.set(null);
     else if (menu() !== null) menu.set(null);
     else if (props.store.notice()) props.store.notice.set(null);
     else if (query()) query.set("");
     else props.onBack();
   }
   function enter() {
-    if (targetId()) sessionAction(actionIndex());
+    if (deleting()) confirmDelete();
+    else if (review()) confirmArchive();
+    else if (targetId()) sessionAction(actionIndex());
     else if (confirming()) {
       if (selected()?.registered && selected()?.id === confirming() && props.store.call("workspaces/delete", { id: confirming() })) props.store.refreshBootstrap();
       confirming.set(null);
@@ -139,7 +229,8 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
     } else if (railFocus() && selected()) menu.set(0);
     else {
       const session = focused();
-      if (session) props.onSelect(session.id);
+      if (session?.archived) beginArchive(session);
+      else if (session) props.onSelect(session.id);
       else if (cursor() === null || !query()) start();
     }
   }
@@ -148,9 +239,12 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
     "mod+n": () => { if (!blocked()) start(); }, "mod+enter": () => { if (!blocked()) start(); },
     "mod+l": () => { if (!blocked()) props.store.refreshBootstrap(); },
     "mod+x": () => { if (!blocked() && !railFocus()) stop(); },
-    "mod+p": () => { const row = focused(); if (!blocked() && !railFocus() && row) pin(row); },
+    tab: () => { if (!blocked()) props.cycle(1); }, "shift+tab": () => { if (!blocked()) props.cycle(-1); },
+    "ctrl+d": () => { const row = focused(); if (!blocked() && !railFocus() && row) manageRow(row); },
+    "mod+g": () => { if (!blocked()) showArchived.update(value => !value); },
+    "mod+p": () => { const row = focused(); if (!blocked() && !railFocus() && row && !row.archived) pin(row); },
     "shift+f10": () => { if (!railFocus()) openActions(focused()); },
-    "mod+r": () => { const row = focused(); if (!blocked() && !railFocus() && row) { openActions(row); rename.set(row.title); } },
+    "mod+r": () => { const row = focused(); if (!blocked() && !railFocus() && row && !row.archived) { openActions(row); rename.set(row.title); } },
   }, { when: "always", overFocused: true });
   effect(() => {
     if (blocked()) return;
@@ -161,8 +255,13 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
   return (
     <View testID="tui-supervisor-scene" class="flex-1 px-2 bg-background">
       <View class="flex-row justify-between">
-        <Text class="font-mono text-xs font-bold text-foreground">{t("Sessions  /  DSH", "会话  /  DSH")}</Text>
-        <View onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></View>
+        <Button focusable={false} disabled={blocked()} onPress={() => { if (!blocked()) props.cycle(1); }}>
+          <Text class="font-mono text-xs font-bold text-foreground">{t("Sessions / DSH  ⇥ Tab", "会话 / DSH  ⇥ Tab")}</Text>
+        </Button>
+        <Toggle testID="tui-show-archived" focusable={false} pressed={showArchived()} disabled={blocked()} onChange={() => showArchived.update(value => !value)}>
+          <Text class="font-mono text-xs text-foreground">{`${showArchived() ? "✓ " : ""}${t("Show archived", "显示归档")} Ctrl+G`}</Text>
+        </Toggle>
+        <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></Button>
       </View>
       <If when={rename() !== null} else={<TuiInput testID="tui-supervisor-filter" class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }} autoFocus value={query()}
         placeholder={t("Filter by title, directory, branch or model", "筛选标题、目录、分支或模型")}
@@ -175,18 +274,18 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
           <View class="border-r border-border" style={{ width: railWidth() * CELL_WIDTH }}>
             <Text class="font-mono text-xs font-bold text-foreground">{`${t("Workspaces", "工作区")}  ${rail().length}`}</Text>
             <Each of={windowOf(rail(), railIndex(), props.rows() - (menu() !== null ? 12 : 6))} key={e => e.id}>
-              {e => <View onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
+              {e => <Button focusable={false} onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
                 onContextMenu={() => { if (!blocked()) { choose(e()); railFocus.set(true); menu.set(0); } }}>
                 <Text class={e().id === selected()?.id ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={{ numberOfLines: 1 }}>
                   {`${e().id === selected()?.id ? railFocus() ? "❯ " : "• " : "  "}${truncateCells(e().title || t("Unregistered", "未登记"), railWidth() - 9)}  ${e().sessions.length}`}
                 </Text>
-              </View>}
+              </Button>}
             </Each>
             <If when={menu() !== null}>
               <View class="border border-border px-2">
-                <Each of={actions()} key={a => a}>{(action, i) => <View onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
+                <Each of={actions()} key={a => a}>{(action, i) => <Button focusable={false} onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
                   <Text class="font-mono text-xs text-foreground">{`${menu() === i() ? "❯ " : "  "}${action()}`}</Text>
-                </View>}</Each>
+                </Button>}</Each>
                 <If when={confirming()}><Text class="font-mono text-xs font-bold text-foreground">{t("Enter to remove · Esc to cancel", "回车确认移除 · Esc 取消")}</Text></If>
               </View>
             </If>
@@ -194,23 +293,27 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
         </If>
         <If when={wide() || !railFocus()}>
           <View class="flex-1 px-2">
-            <View onPress={() => { if (!blocked()) railFocus.set(true); }}><Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Button focusable={false} onPress={() => { if (!blocked()) railFocus.set(true); }}><Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
               {`${wide() ? "" : "‹ "}${selected()?.path || t("Sessions", "会话")}  ${matches().length}`}
-            </Text></View>
-            <View testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
+            </Text></Button>
+            <Button focusable={false} testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
               <Text class="font-mono text-xs font-bold text-foreground">{`${!railFocus() && !focused() ? "❯ " : "  "}＋ ${t("New session", "新建会话")}    Ctrl+N`}</Text>
-            </View>
+            </Button>
             <Each of={visible()} key={s => s.id}>{s => <View onContextMenu={() => openActions(s())}>
               <View class="flex-row">
-                <View class="flex-1" onPress={() => { if (!blocked()) props.onSelect(s().id); }}>
+                <Button focusable={false} class="flex-1" onPress={() => { if (!blocked()) { if (s().archived) beginArchive(s()); else props.onSelect(s().id); } }}>
                   <Text class={!railFocus() && s().id === focused()?.id ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"} style={{ numberOfLines: 1 }}>
-                    {`${!railFocus() && s().id === focused()?.id ? "❯ " : "  "}${s().unread ? "● " : ""}${truncateCells(s().title || s().preview || s().id, listWidth() - 12)}`}
+                    {`${!railFocus() && s().id === focused()?.id ? "❯ " : "  "}${s().archived ? t("[Archived] ", "[归档] ") : s().unread ? "● " : ""}${truncateCells(s().title || s().preview || s().id, listWidth() - 12)}`}
                   </Text>
-                </View>
-                <View testID={`tui-pin-${s().id}`} onPress={() => { if (!blocked()) pin(s()); }}>
+                </Button>
+                <If when={!s().archived} else={<Button focusable={false} disabled={blocked()} onPress={() => { if (!blocked()) beginArchive(s()); }}>
+                  <Text class="font-mono text-xs text-foreground">{t("Restore…", "恢复…")}</Text>
+                </Button>}>
+                <Toggle focusable={false} testID={`tui-pin-${s().id}`} pressed={s().pinned} disabled={blocked()} onChange={() => pin(s())}>
                   <Text class="font-mono text-xs text-foreground">{s().pinned ? " ★ " : " ☆ "}</Text>
-                </View>
-                <View testID={`tui-actions-${s().id}`} onPress={() => openActions(s())}><Text class="font-mono text-xs text-muted-foreground"> ⋯ </Text></View>
+                </Toggle>
+                <Button focusable={false} testID={`tui-actions-${s().id}`} onPress={() => openActions(s())}><Text class="font-mono text-xs text-muted-foreground"> ⋯ </Text></Button>
+                </If>
               </View>
               <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {`  ${s().state}  ${s().model ?? ""}  ${s().messageCount} ${t("messages", "条消息")}  ${new Date(s().updatedAt).toISOString().slice(0, 16).replace("T", " ")}`}
@@ -219,16 +322,39 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
           </View>
         </If>
       </View>
+      <If when={!!deleting()}>
+        <View testID="tui-delete-review" class="px-2 bg-muted">
+          <Text class="font-mono text-xs font-bold text-foreground" style={{ numberOfLines: 1 }}>{t("Permanently delete local session? ", "永久删除本地会话？")}{deleting()?.title}</Text>
+          <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{deleting()?.backend}  {deleting()?.id}</Text>
+          <View class="flex-row">
+            <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-foreground">{t("Esc Cancel   ", "Esc 取消   ")}</Text></Button>
+            <Button testID="tui-delete-confirm" focusable={false} onPress={confirmDelete}><Text class="font-mono text-xs text-foreground">{t("Enter Delete", "回车删除")}</Text></Button>
+          </View>
+        </View>
+      </If>
+      <If when={!!review()}>
+        <View testID="tui-archive-review" class="px-2 bg-muted">
+          <Text class="font-mono text-xs font-bold text-foreground" style={{ numberOfLines: 1 }}>
+            {review()?.row.archived ? t("Restore? ", "确认恢复？") : t("Archive? ", "确认归档？")}{review()?.row.title}
+          </Text>
+          <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{review()?.row.id}</Text>
+          <View class="flex-row">
+            <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-foreground">{t("Esc Cancel   ", "Esc 取消   ")}</Text></Button>
+            <Button testID="tui-archive-confirm" focusable={false} onPress={confirmArchive}><Text class="font-mono text-xs text-foreground">{t("Enter Confirm", "回车确认")}</Text></Button>
+          </View>
+        </View>
+      </If>
       <If when={!!targetId() && rename() === null}>
         <View testID="tui-session-actions" class="px-2 bg-muted">
-          <Each of={sessionActions()} key="index">{(action, i) => <View onPress={() => sessionAction(i())}>
+          <Each of={sessionActions()} key="index">{(action, i) => <Button focusable={false} onPress={() => sessionAction(i())}>
             <Text class={i() === actionIndex() ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"}>{`${i() === actionIndex() ? "❯ " : "  "}${action()}`}</Text>
-          </View>}</Each>
+          </Button>}</Each>
         </View>
       </If>
       <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{blocked()
         ? t("Enter confirm   Esc cancel", "回车确认   Esc 取消")
-        : t("←→ pane  ↑↓ move  Enter open  Ctrl+P pin  Shift+F10 menu  Ctrl+L reload  Ctrl+X stop", "←→ 切栏  ↑↓ 选择  回车打开  Ctrl+P 置顶  Shift+F10 菜单  Ctrl+L 刷新  Ctrl+X 停止")}</Text>
+        : (!railFocus() && focused()?.backend === "dsh" ? focused()?.archived ? t("Ctrl+D restore  ", "Ctrl+D 恢复  ") : t("Ctrl+D archive  ", "Ctrl+D 归档  ") : !railFocus() && focused() ? t("Ctrl+D delete  ", "Ctrl+D 删除  ") : "")
+          + t("←→ pane  ↑↓ move  Enter open  Ctrl+P pin  Shift+F10 menu  Ctrl+L reload  Ctrl+X stop", "←→ 切栏  ↑↓ 选择  回车打开  Ctrl+P 置顶  Shift+F10 菜单  Ctrl+L 刷新  Ctrl+X 停止")}</Text>
     </View>
   );
 }

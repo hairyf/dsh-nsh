@@ -481,6 +481,7 @@ export function Spinner(props: { size: number; tint: string }) {
  * glyph's own opacity and scale.
  */
 export function Button(props: {
+  testID?: string;
   label: string;
   /** What screen readers say, when the label is shorter (default `label`). */
   accessibilityLabel?: string;
@@ -524,6 +525,7 @@ export function Button(props: {
   });
   return (
     <BaseButton
+      testID={props.testID}
       // Busy, it keeps its focus and its look and takes no second press.
       onPress={() => !props.busy && props.onPress()}
       disabled={props.disabled}

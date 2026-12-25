@@ -52,6 +52,21 @@ impl DshNshService {
         Ok(json!({"ok":true}))
     }
 
+    pub(super) async fn record_feedback(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        let text = require_str(&params, "text")?;
+        if text.trim().is_empty() { bail!("feedback: missing text"); }
+        let conn = self.command_host(&sid).await?;
+        let args = json!({"request":{"sessionId":sid,"text":text.trim()}});
+        let reply = timeout(Duration::from_secs(15), conn.rpc_call("sessionFeedback/record", args))
+            .await.map_err(|_| anyhow!("feedback: receipt timed out"))?
+            .map_err(|_| anyhow!("feedback: Host request failed"))?;
+        if reply["ok"] != true || reply["value"]["recorded"] != true {
+            bail!("feedback: not acknowledged");
+        }
+        Ok(json!({"recorded":true}))
+    }
+
     async fn command_host(&self, sid: &str) -> Result<DshConnection> {
         if self.session_summary(sid)?.backend != "dsh" {
             bail!("session/host-required: this command requires a DSH session");

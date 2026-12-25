@@ -4,6 +4,8 @@ import {
   colors, focusRing, Icon, type IconName, menuHighlight, menuItemGlyph, menuItemLabel, menuItemLook,
   menuPopup, menuPressed, Tip,
 } from "../../../../components/gallery-ui/index";
+import { sharedMessageText } from "../../../../shared/replay-message";
+import { readReply } from "../../../../shared/voice";
 import type { DshStore } from "../../../../shared/app-store";
 import type { MessageFeedback, RpcParams, RpcResult, TranscriptItem } from "../../../../shared/domain-types";
 
@@ -42,6 +44,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
   const { item, store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const user = () => item().role === "user";
+  const reader = readReply(store, item);
   const open = signal(false);
   const copied = signal("");
   let timer: number | undefined;
@@ -91,7 +94,16 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     }
   };
   const share = () => {
-    store.sharePayload.set(user() ? withoutAppNotes(item().text) : item().text);
+    const { sessionId } = store.transcript();
+    if (!sessionId) return;
+    const replay = store.call<RpcResult<"share/exportReplay">>("share/exportReplay", { sessionId });
+    if (!replay) return;
+    const text = sharedMessageText(replay.transcript, sessionId, item());
+    if (text === null) {
+      store.showNotice("DSH", zh() ? "没有可分享的消息" : "No message available to share", "warning");
+      return;
+    }
+    store.sharePayload.set(text);
     store.overlay.set("share");
   };
   const quote = () => store.quotedText.set(user() ? splitQuote(item().text).body : item().text);
@@ -114,7 +126,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
   };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", marginLeft: user() ? 0 : -7,
-      pointerEvents: props.visible === false && !open() ? "none" : "auto", opacity: props.visible === false && !open() ? 0 : 1 }}
+      pointerEvents: props.visible === false && !open() && !reader.active() ? "none" : "auto", opacity: props.visible === false && !open() && !reader.active() ? 0 : 1 }}
       focusWithinStyle={{ opacity: 1 }}>
       <If when={user() && item().timestamp > 0}>
         <Text style={{ userSelect: "none", fontSize: 12, color: colors.muted, marginRight: 6 }}>{stamp()}</Text>
@@ -129,6 +141,12 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
           <Icon name="share" size={16} tint={colors.muted} />
         </View>
       </If>
+      <If when={reader.eligible() || reader.active()}>
+        <View testID="app-read-aloud" role="button" accessibilityLabel={reader.label()} tooltip={<Tip label={reader.label()} />} onPress={reader.toggle}
+          hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
+          <Icon name={reader.active() ? "volume-off" : "volume-high"} size={16} tint={colors.muted} />
+        </View>
+      </If>
       <Menu align={user() ? "end" : "start"} offset={4} margin={8} {...menuPopup()} onOpenChange={e => onMenuOpen(e.open)}
         trigger={
           <View accessibilityLabel={moreLabel()} tooltip={<Tip label={moreLabel()} />} style={button()}
@@ -137,6 +155,9 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
           </View>
         }>
         <Action icon="copy" label={copyLabel()} run={copy} />
+        <If when={reader.eligible() || reader.active()}>
+          <Action icon={reader.active() ? "volume-off" : "volume-high"} label={reader.label()} run={reader.toggle} />
+        </If>
         <Action icon="chat" label={zh() ? "引用" : "Quote"} run={quote} />
         <If when={user() && item().forkAtSeq != null && !store.transcript().running && !store.draft() && !store.quotedText()}>
           <Action icon="text" label={zh() ? "编辑后重发" : "Edit and resend"} run={edit} />

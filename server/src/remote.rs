@@ -5,6 +5,9 @@ use sha2::{Digest, Sha256};
 use std::process::Command;
 
 pub(crate) mod gateway;
+pub(crate) mod gateway_client;
+pub(crate) mod noise_ik;
+mod redact;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,7 +57,8 @@ pub fn build_share_replay(
     transcript: &TranscriptState,
     ttl_days: u32,
 ) -> Result<ShareReplayPackage> {
-    let bytes = serde_json::to_vec(transcript)?;
+    let transcript = redact::replay(transcript)?;
+    let bytes = serde_json::to_vec(&transcript)?;
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
     let checksum = format!("{:x}", hasher.finalize());
@@ -69,6 +73,6 @@ pub fn build_share_replay(
         created_at: now_ms(),
         ttl_days,
         checksum_sha256: checksum,
-        transcript: transcript.clone(),
+        transcript,
     })
 }

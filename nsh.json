@@ -8,21 +8,91 @@
   "capabilities": {
     "windows": true,
     "clipboard": true,
+    "speech": true,
+    "audio": true,
+    "notifications": true,
     "picker": true,
     "statusBar": true,
-    "openUrl": { "schemes": ["https", "http"] },
+    "process": {
+      "exit": true
+    },
+    "openUrl": {
+      "schemes": [
+        "https",
+        "http"
+      ]
+    },
+    "webview": {
+      "hosts": [
+        "www.google.com",
+        "google.com",
+        "deepseek.com",
+        "www.deepseek.com",
+        "localhost",
+        "127.0.0.1"
+      ]
+    },
     "network": {
-      "hosts": ["127.0.0.1", "localhost"],
+      "hosts": [
+        "127.0.0.1",
+        "localhost"
+      ],
       "http": [
-        {"host": "*.deepseek.com", "methods": ["GET"], "schemes": ["https"]},
-        {"host": "*.ds-cdn.com", "methods": ["GET"], "schemes": ["https"]},
-        {"host": "avatars.githubusercontent.com", "methods": ["GET"], "schemes": ["https"]},
-        {"host": "*.googleusercontent.com", "methods": ["GET"], "schemes": ["https"]},
-        {"host": "thirdwx.qlogo.cn", "methods": ["GET"], "schemes": ["https"]}
+        {
+          "host": "*.deepseek.com",
+          "methods": [
+            "GET"
+          ],
+          "schemes": [
+            "https"
+          ]
+        },
+        {
+          "host": "*.ds-cdn.com",
+          "methods": [
+            "GET"
+          ],
+          "schemes": [
+            "https"
+          ]
+        },
+        {
+          "host": "avatars.githubusercontent.com",
+          "methods": [
+            "GET"
+          ],
+          "schemes": [
+            "https"
+          ]
+        },
+        {
+          "host": "*.googleusercontent.com",
+          "methods": [
+            "GET"
+          ],
+          "schemes": [
+            "https"
+          ]
+        },
+        {
+          "host": "thirdwx.qlogo.cn",
+          "methods": [
+            "GET"
+          ],
+          "schemes": [
+            "https"
+          ]
+        }
       ]
     }
   },
   "dependencies": {
+    "nsh-extra": {
+      "version": "0.11.0",
+      "features": [
+        "speech"
+      ]
+    },
     "dsh-native": {
       "path": "./crates/dsh-native"
     }

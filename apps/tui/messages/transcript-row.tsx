@@ -1,7 +1,9 @@
-import { cleanup, Clipboard, computed, effect, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { ImageInspector } from "../prompt/image-inspector";
+import { linkedSignal, cleanup, Clipboard, computed, effect, Image, signal, Text, untracked, View } from "nsh";
+import { Button, TextView } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
-import type { TranscriptItem } from "../../../shared/domain-types";
+import { attachmentSource, isSessionImage } from "../../../shared/attachment-source";
+import type { AttachmentRef, TranscriptItem } from "../../../shared/domain-types";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
 import { DshUiCard } from "../../../components/native/dsh-ui-card";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -65,12 +67,12 @@ function Thinking(props: { row: RowProps; entry: () => Extract<FeedRow, { kind: 
   const preview = computed(() => thoughtPreview(text()));
   return (
     <View>
-      <View testID={`tui-thought-${item().id}`} focusable={false} onPress={() => { if (!count()) toggle(key()); }}>
+      <Button expanded={expanded()} testID={`tui-thought-${item().id}`} focusable={false} onPress={() => { if (!count()) toggle(key()); }}>
         <Text class="text-xs font-mono text-muted-foreground italic hover:text-foreground" style={single}>
           {`${live() ? frames[frame()] : store.settings().minimal ? "*" : count() ? "·" : expanded() ? "▾" : "▸"} ${count() || label("Thinking", "思考")}` +
             (count() ? "" : live() ? "…" : expanded() ? "" : label(" (ctrl+o to expand)", "（ctrl+o 展开）"))}
         </Text>
-      </View>
+      </Button>
       <If when={!count() && open() && !expanded()}>
         <View style={{ height: 3 * CELL_HEIGHT, overflow: "hidden" }}>
           <Each of={preview()} key="index">
@@ -125,7 +127,7 @@ function ToolMessage(props: { row: RowProps; entry: () => Extract<FeedRow, { kin
   });
   return (
     <View class="bg-muted">
-      <View onPress={() => toggle(key())}>
+      <Button expanded={expanded()} onPress={() => toggle(key())}>
         <Text class="text-xs font-mono font-bold text-foreground">{title()}</Text>
         <If when={args()}>
           <View class="flex-row items-start">
@@ -162,14 +164,14 @@ function ToolMessage(props: { row: RowProps; entry: () => Extract<FeedRow, { kin
         <If when={result()?.signal}>
           <Text class={plain}>{localized(lang(), `    Killed by signal ${result()?.signal}`, `    被信号 ${result()?.signal} 终止`)}</Text>
         </If>
-      </View>
+      </Button>
       <If when={tool().diff.length}>
         <DiffViewCard files={() => tool().diff} layout={() => store.settings().diffLayout} />
       </If>
       <If when={tool().status === "error" && props.row.failureHint()}>
-        <View onPress={props.row.onTrajectory}>
+        <Button onPress={props.row.onTrajectory}>
           <Text class={muted} style={single}>{localized(lang(), "  ⎿ View trajectory · ctrl+t", "  ⎿ 查看轨迹 · ctrl+t")}</Text>
-        </View>
+        </Button>
       </If>
     </View>
   );
@@ -237,8 +239,8 @@ function AssistantMessage(props: { row: RowProps; item: () => TranscriptItem; te
       <If when={store.verboseTranscript() && !item().streaming}>
         <View class="flex-row justify-end gap-2">
           <Text class={muted} style={{ numberOfLines: 1, flexShrink: 1 }}>{metadata()}</Text>
-          <View onPress={() => store.quotedText.set(props.text())}><Text class={muted}>{label("Quote", "引用")}</Text></View>
-          <View onPress={copy}><Text class={muted}>{label("Copy", "复制")}</Text></View>
+          <Button onPress={() => store.quotedText.set(props.text())}><Text class={muted}>{label("Quote", "引用")}</Text></Button>
+          <Button onPress={copy}><Text class={muted}>{label("Copy", "复制")}</Text></Button>
         </View>
       </If>
       <View class="flex-row items-start">
@@ -257,22 +259,84 @@ function AssistantMessage(props: { row: RowProps; item: () => TranscriptItem; te
   );
 }
 
+function HistoryImage(props: {
+  row: RowProps; file: () => AttachmentRef; index: () => number;
+  selected: () => number; select: (index: number) => void; step?: (delta: number) => void;
+}) {
+  const { row, file } = props;
+  const { store } = row;
+  const { src, failed, retry } = attachmentSource(store, file);
+  const key = () => JSON.stringify(["image", store.activeSessionId(), row.entry().id, file().id, props.index()]);
+  const inspecting = () => props.selected() === props.index();
+  const open = () => row.isExpanded(key());
+  const width = () => Math.max(1, Math.min(row.columns() - 2, open() ? 96 : 32)) * CELL_WIDTH;
+  const height = () => {
+    const ratio = (file().height || 3) / (file().width || 4);
+    return Math.max(2, Math.min(open() ? 24 : 8, Math.round(width() * ratio / CELL_HEIGHT))) * CELL_HEIGHT;
+  };
+  const label = (en: string, zh: string) => localized(store.settings().lang, en, zh);
+  const action = () => failed() ? label("Retry", "重试") : !src() ? label("Loading…", "加载中…")
+    : open() ? label("Collapse", "收起") : label("Expand", "展开");
+  return (
+    <View>
+      <Button testID={`tui-attachment-image-${file().id}`} focusable={false} expanded={open()}
+        accessibilityLabel={`${action()} · ${file().name || file().mediaType}`}
+        onPress={() => { if (failed()) retry(); else if (src()) row.toggle(key()); }}>
+        <View style={{ paddingLeft: CELL_WIDTH * 2 }}>
+          <Text class="text-xs font-mono text-muted-foreground hover:text-foreground" style={single}>
+            {`${open() ? "▾" : "▸"} ${action()} · ${file().name || file().mediaType}`}
+          </Text>
+          <If when={!!src() && !failed()}>
+            <Image testID={`tui-attachment-preview-${file().id}`} src={src()} onError={() => failed.set(true)} style={{ width: width(), height: height(), objectFit: "contain" }} />
+          </If>
+        </View>
+      </Button>
+      <If when={!!src() && !failed()}>
+        <Button testID={`tui-inspect-image-${file().id}`} focusable onPress={() => props.select(props.index())}>
+          <Text class="text-xs font-mono text-muted-foreground hover:text-foreground" style={single}>
+            {label("  Preview · Zoom / Original", "  预览 · 缩放 / 原图")}
+          </Text>
+        </Button>
+        <If when={inspecting()}><ImageInspector store={store} src={src} close={() => props.select(-1)} step={props.step} /></If>
+      </If>
+    </View>
+  );
+}
+
 function ContentRow(props: { row: RowProps; entry: () => Extract<FeedRow, { kind: "content" }> }) {
   const { store } = props.row;
   const item = () => props.entry().item;
+  const galleryKey = computed(() => JSON.stringify([store.activeSessionId(), props.entry().id,
+    (item().attachments ?? []).map(file => [file.id, file.mediaType, file.sizeBytes])]));
+  const selected = linkedSignal((): number => { galleryKey(); store.overlay(); return -1; });
+  const gallery = computed(() => (item().attachments ?? []).flatMap((file, i) => isSessionImage(file) ? [i] : []));
+  const step = (delta: number) => {
+    const next = gallery()[gallery().indexOf(selected()) + delta];
+    if (next !== undefined) selected.set(next);
+  };
   const text = computed(() => item().role === "assistant" ? assistantText(item()) : cleanText(item().text));
   const folded = computed(() => foldLines(text(), n => foldMarker(store, n)));
   const expanded = () => store.verboseTranscript() || props.row.isExpanded(props.entry().id);
   const body = () => expanded() ? text() : folded();
   return (
-    <View style={{ gap: CELL_HEIGHT }} onPress={folded() === text() ? undefined : () => props.row.toggle(props.entry().id)}>
-      <If when={item().role === "user" && text()}><UserPrompt text={body} /></If>
-      <If when={item().role === "assistant" && text().trim()}><AssistantMessage row={props.row} item={item} text={text} body={body} /></If>
-      <If when={item().role !== "assistant" && item().role !== "user" && text()}>
-        <Text class={muted}>{body()}</Text>
+    <View style={{ gap: CELL_HEIGHT }}>
+      <If when={!!text().trim()}>
+        <View onPress={folded() === text() ? undefined : () => props.row.toggle(props.entry().id)}>
+          <If when={item().role === "user"}><UserPrompt text={body} /></If>
+          <If when={item().role === "assistant"}><AssistantMessage row={props.row} item={item} text={text} body={body} /></If>
+          <If when={item().role !== "assistant" && item().role !== "user"}>
+            <Text class={muted}>{body()}</Text>
+          </If>
+        </View>
       </If>
       <Each of={item().attachments} key="index">
-        {(file) => <Text class={muted} style={single}>{`  ⧉ ${[file().name, file().mediaType].filter(Boolean).join(" · ")}`}</Text>}
+        {(file, index) => (
+          <If when={isSessionImage(file())} else={
+            <Text class={muted} style={single}>{`  ⧉ ${[file().name, file().mediaType].filter(Boolean).join(" · ")}`}</Text>
+          }>
+            <HistoryImage row={props.row} file={file} index={index} selected={selected} select={i => selected.set(i)} step={gallery().length > 1 ? step : undefined} />
+          </If>
+        )}
       </Each>
       <Each of={item().dshUiBlocks} key="index">{(block) => <DshUiCard store={store} block={block} />}</Each>
       <Each of={item().dshAppBlocks} key="index">{(block) => <Text class={muted}>{cleanText(block())}</Text>}</Each>
@@ -311,9 +375,9 @@ export function TranscriptRow(props: RowProps) {
       <If when={thought()}>{(entry) => <Thinking row={props} entry={entry} />}</If>
       <If when={tool()}>{(entry) => <ToolMessage row={props} entry={entry} />}</If>
       <If when={jobs()}>{entry => <View>
-        <View testID="tui-job-group" focusable={false} onPress={() => props.toggle(entry().id)}>
+        <Button testID="tui-job-group" focusable={false} onPress={() => props.toggle(entry().id)}>
           <Text class={plain}>{`${jobsOpen() ? "▾" : "▸"} ${entry().members.length} ${label("background jobs", "个后台任务")} · ${entry().members.length - entry().failed - entry().killed} ${label("completed", "完成")} · ${entry().failed} ${label("failed", "失败")} · ${entry().killed} ${label("stopped", "停止")}`}</Text>
-        </View>
+        </Button>
         <If when={jobsOpen()}><Each of={entry().members} key={member => member.id}>{member =>
           <ToolMessage row={props} entry={member} />}</Each></If>
       </View>}</If>

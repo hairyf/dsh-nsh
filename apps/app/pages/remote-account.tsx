@@ -1,6 +1,6 @@
-import { cleanup, openUrl, signal, Text, View } from "nsh";
+import { cleanup, openUrl, platform, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Badge, Button, colors, Icon, inputLook, Press } from "../../../components/gallery-ui/index";
+import { alpha, Badge, Button, colors, Icon, inputLook, Press } from "../../../components/gallery-ui/index";
 import { pane } from "./devices/parts";
 import type { DshStore } from "../../../shared/app-store";
 import type { RemoteAccountRpc, RemoteAccountSnapshot } from "../../../shared/contracts/remote-account";
@@ -14,6 +14,12 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
   const t = translator(store);
   const state = signal<RemoteAccountSnapshot | null>(null);
   const expanded = signal(false);
+  const editServer = signal(false);
+  const oauth = (providerId: string) => {
+    clearFields();
+    shouldOpen = true;
+    run("remote/accountOAuth", { serverUrl: server(), providerId });
+  };
   const server = signal(defaultServer);
   const email = signal("");
   const password = signal("");
@@ -26,7 +32,7 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
   const needsCode = () => !!state()?.needs2fa;
   const waiting = () => busy() === "oauth";
   const host = () => (state()?.serverUrl || defaultServer).replace(/^https?:\/\//, "");
-  const edited = () => (server().trim() || defaultServer) !== state()?.serverUrl;
+  const edited = () => (server().trim() || defaultServer) !== (state()?.serverUrl || defaultServer);
   let disposed = false;
   let shouldOpen = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,6 +58,7 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
     state.set(next);
     if (prev?.serverUrl !== next.serverUrl || (action === "remote/accountSetServer" && !next.error)) {
       server.set(next.serverUrl);
+      if (action === "remote/accountSetServer" && !next.error) editServer.set(false);
     }
     if (!prev && (next.busy || next.needs2fa)) expanded.set(true);
     if (prev?.signedIn !== next.signedIn) {
@@ -87,7 +94,7 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
     else run("remote/accountProviders", { serverUrl: server() });
   };
   const submit = () => {
-    if (locked()) return;
+    if (locked() || (!platform.desktop && edited())) return;
     if (needsCode()) {
       if (!code().trim()) return;
       run("remote/accountVerify", { code: code().trim() });
@@ -111,26 +118,48 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
     }
   };
 
-  return <View testID="devices-remote-account-card" style={{ ...pane(), paddingLeft: 22, paddingRight: 20, paddingVertical: 16, gap: 6 }}>
+  return <View testID="devices-remote-account-card" style={{ ...pane(), paddingLeft: platform.desktop ? 22 : 18, paddingRight: platform.desktop ? 20 : 18, paddingVertical: 16, gap: 6 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
       <Icon name="person" tint={colors.muted} size={17} />
-      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>DSH Remote</Text>
-        <If when={!signedIn()}>
-          <View testID="devices-remote-server-badge"><Badge label={host()} /></View>
-          <View testID="devices-remote-optional-badge"><Badge label={t("可选", "Optional")} /></View>
-        </If>
-        <If when={signedIn()}><View testID="devices-remote-status"><Badge label={t("已登录", "Signed in")} /></View></If>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <If when={!signedIn()}>
+            <View testID="devices-remote-server-badge"><Badge label={host()} /></View>
+            <View testID="devices-remote-optional-badge"><Badge label={t("可选", "Optional")} /></View>
+          </If>
+          <If when={signedIn()}><View testID="devices-remote-status"><Badge label={t("已登录", "Signed in")} /></View></If>
+        </View>
       </View>
       <If when={!signedIn() && !waiting()}>
-        <View testID="devices-remote-expand"><Button size="small" variant="ghost" label={expanded() ? t("收起", "Collapse") : t("登录", "Sign in")}
-          disabled={locked()} onPress={toggle} /></View>
+        <View testID="devices-remote-expand">
+          <If when={platform.desktop} else={
+            <Press testID="mobile-remote-toggle" disabled={locked()} onPress={toggle} accessibilityLabel={expanded() ? t("收起", "Collapse") : t("登录", "Sign in")}
+              hoverStyle={{ backgroundColor: alpha(colors.text, 0.1) }}
+              style={{ height: 36, paddingHorizontal: 14, borderRadius: 10, backgroundColor: alpha(colors.text, 0.06), alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>{expanded() ? t("收起", "Collapse") : t("登录", "Sign in")}</Text>
+            </Press>
+          }>
+            <Button size="small" variant="ghost" label={expanded() ? t("收起", "Collapse") : t("登录", "Sign in")}
+              disabled={locked()} onPress={toggle} />
+          </If>
+        </View>
       </If>
       <If when={signedIn()}>
         <View testID="devices-remote-refresh"><Button icon="undo" size="small" variant="ghost" label={t("刷新", "Refresh")}
           busy={busy() === "refresh"} onPress={() => run("remote/accountRefresh", {})} /></View>
-        <View testID="devices-remote-logout"><Button size="small" variant="ghost" label={t("退出", "Sign out")} disabled={!!busy()}
-          onPress={() => run("remote/accountLogout", {})} /></View>
+        <View testID="devices-remote-logout">
+          <If when={platform.desktop} else={
+            <Press disabled={!!busy()} onPress={() => run("remote/accountLogout", {})} accessibilityLabel={t("退出", "Sign out")}
+              hoverStyle={{ backgroundColor: alpha(colors.text, 0.1) }}
+              style={{ height: 36, paddingHorizontal: 14, borderRadius: 10, backgroundColor: alpha(colors.text, 0.06), alignItems: "center", justifyContent: "center" }}>
+              <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>{t("退出", "Sign out")}</Text>
+            </Press>
+          }>
+            <Button size="small" variant="ghost" label={t("退出", "Sign out")} disabled={!!busy()}
+              onPress={() => run("remote/accountLogout", {})} />
+          </If>
+        </View>
       </If>
     </View>
     <If when={!signedIn()}>
@@ -138,6 +167,7 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
       <If when={expanded()}>
         <View style={{ marginTop: 6, gap: 10, borderTopWidth: 0.5, borderColor: colors.line, paddingTop: 12 }}>
           <If when={!waiting() && !needsCode()}>
+            <If when={platform.desktop || editServer() || (!!state() && edited())}>
             <Text style={{ fontSize: 12, color: colors.muted }}>{t("服务器地址", "Server URL")}</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <View style={{ flex: 1 }}><Field value={server()} testID="devices-remote-server-input" hint={defaultServer}
@@ -145,30 +175,53 @@ export function RemoteAccountCard(props: { store: DshStore; onSignedInChange?: (
               <View testID="devices-remote-server-apply"><Button variant="secondary" label={t("应用", "Apply")} busy={busy() === "providers" && !edited()} disabled={locked()}
                 onPress={() => run("remote/accountSetServer", { serverUrl: server() })} /></View>
             </View>
-            <If when={!!state()?.providers.length && !edited()}>
+            </If>
+            <If when={platform.desktop && !!state()?.providers.length && !edited()}>
               <Actions><Each of={state()?.providers ?? []} key={p => p.id}>{provider =>
                 <View testID={`devices-remote-oauth-${provider().id}`}>
                   <Button icon="external" disabled={!!busy()} variant={provider().id === state()?.providers[0]?.id ? "primary" : "secondary"}
-                    label={t(`使用 ${provider().displayName} 登录`, `Sign in with ${provider().displayName}`)} onPress={() => {
-                      clearFields();
-                      shouldOpen = true;
-                      run("remote/accountOAuth", { serverUrl: server(), providerId: provider().id });
-                    }} />
+                    label={t(`使用 ${provider().displayName} 登录`, `Sign in with ${provider().displayName}`)} onPress={() => oauth(provider().id)} />
                 </View>
               }</Each></Actions>
             </If>
-            <Text style={{ fontSize: 12, color: colors.muted }}>{t("邮箱密码登录", "Email & password")}</Text>
+            <If when={platform.desktop}><Text style={{ fontSize: 12, color: colors.muted }}>{t("邮箱密码登录", "Email & password")}</Text></If>
             <Field value={email()} testID="devices-remote-email-input" hint={t("邮箱", "Email")} change={v => email.set(v)} />
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Input {...inputLook({ style: { flex: 1 } })} testID="devices-remote-password-input" accessibilityLabel={t("密码", "Password")} placeholder={t("密码", "Password")}
+              <Input {...inputLook({ style: { flex: 1, paddingRight: platform.desktop ? 10 : 44 } })} testID="devices-remote-password-input" accessibilityLabel={t("密码", "Password")} placeholder={t("密码", "Password")}
                 value={password()} masked={!visible()} autoCapitalize="none" autoCorrect={false} onChange={({ value }) => password.set(value)} onSubmit={submit} />
-              <Press onPress={() => visible.set(!visible())} accessibilityLabel={visible() ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")} hitSlop={6}>
+              <Press style={platform.desktop ? {} : { position: "absolute", right: 0, width: 42, height: 42, alignItems: "center", justifyContent: "center" }} onPress={() => visible.set(!visible())} accessibilityLabel={visible() ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")} hitSlop={6}>
                 <Icon name={visible() ? "eye-off" : "eye"} tint={colors.muted} size={17} />
               </Press>
             </View>
-            <View testID="devices-remote-password-submit" style={{ alignSelf: "flex-end" }}>
-              <Button label={t("登录", "Sign in")} busy={busy() === "login"} disabled={locked() || !email().trim() || !password()} onPress={submit} />
+            <View testID="devices-remote-password-submit" style={{ flexDirection: "row", alignSelf: platform.desktop ? "flex-end" : "stretch" }}>
+              <Button flex={platform.desktop ? undefined : 1} label={t("登录", "Sign in")} busy={busy() === "login"} disabled={locked() || (!platform.desktop && edited()) || !email().trim() || !password()} onPress={submit} />
             </View>
+            <If when={!platform.desktop}>
+              <If when={!!state()?.providers.length && !edited()}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 4 }}>
+                  <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+                  <Text style={{ fontSize: 12, color: colors.muted }}>{t("其他登录方式", "Or continue with")}</Text>
+                  <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+                </View>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}>
+                  <Each of={state()?.providers ?? []} key={p => p.id}>{provider =>
+                    <Press testID={`devices-remote-oauth-${provider().id}`} disabled={!!busy()} onPress={() => oauth(provider().id)}
+                      accessibilityLabel={t(`使用 ${provider().displayName} 登录`, `Sign in with ${provider().displayName}`)}
+                      style={{ width: state()?.providers.length === 1 ? "100%" : "48%", minHeight: 44, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 10,
+                        flexDirection: "row", gap: 6, backgroundColor: alpha(colors.text, 0.055), alignItems: "center", justifyContent: "center" }}>
+                      <Icon name="external" size={14} tint={colors.muted} />
+                      <Text style={{ flexShrink: 1, textAlign: "center", fontSize: 14, fontWeight: "500", color: colors.text }}>{provider().displayName}</Text>
+                    </Press>
+                  }</Each>
+                </View>
+              </If>
+              <Press testID="mobile-remote-edit-server" disabled={locked()} onPress={() => {
+                if (editServer() || edited()) { server.set(state()?.serverUrl || defaultServer); editServer.set(false); }
+                else editServer.set(true);
+              }} style={{ minHeight: 40, alignItems: "center", justifyContent: "center" }}>
+                <Text style={{ color: colors.muted, fontSize: 13 }}>{editServer() || edited() ? t("取消修改", "Cancel changes") : t("更改服务器", "Change server")}</Text>
+              </Press>
+            </If>
           </If>
           <If when={needsCode()}>
             <Input {...inputLook()} testID="devices-remote-2fa-input" placeholder={t("请输入双重验证码", "Enter your two-factor code")} value={code()}

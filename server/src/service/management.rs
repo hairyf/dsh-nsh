@@ -10,9 +10,7 @@ mod tests;
 impl DshNshService {
     pub(super) async fn management(&self, action: &str, params: Value) -> Result<Value> {
         if action == "btw/ask" {
-            // TUI uses an in-process llm.stream in a separate initiator scope.
-            // A session/prompt would instead append to the user's conversation.
-            bail!("btw/unsupported: this DSH bridge has no isolated llm.stream side branch");
+            return self.ask_side_question(&params).await;
         }
         let conn = self.host_connection().await?;
         let watch = match action {

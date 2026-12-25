@@ -1,3 +1,4 @@
+import { Button } from "nsh/base";
 import { cleanup, computed, effect, signal, Text, View, windowSize } from "nsh";
 import type { TranscriptItem } from "../../../shared/domain-types";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -84,9 +85,9 @@ export function TimelineRail(props: {
   });
   const rowStyle = { height: CELL_HEIGHT, flexShrink: 0 };
   const arrow = (direction: "up" | "down") => (
-    <View style={rowStyle} onPress={() => seek(step(direction))} disabled={!step(direction)}>
+    <Button focusable={false} style={rowStyle} onPress={() => seek(step(direction))} disabled={!step(direction)}>
       <Text class="text-xs font-mono text-muted-foreground hover:text-foreground">{direction === "up" ? " ▴" : " ▾"}</Text>
-    </View>
+    </Button>
   );
   return (
     <If when={geometry()}>
@@ -97,13 +98,13 @@ export function TimelineRail(props: {
           {arrow("up")}
           <Each of={ticks()} key={(tick) => tick.id}>
             {(tick, index) => (
-              <View style={rowStyle} onPress={() => seek(tick())} accessibilityLabel={tick().preview}
+              <Button focusable={false} style={rowStyle} onPress={() => seek(tick())} accessibilityLabel={tick().preview}
                 onMouseEnter={() => enter(tick().id)} onMouseLeave={clear}>
                 <Text class={active() === geo().start + index() || hover() === tick().id
                   ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"}>
                   {active() === geo().start + index() ? "━━" : hover() === tick().id ? "──" : " ─"}
                 </Text>
-              </View>
+              </Button>
             )}
           </Each>
           {arrow("down")}

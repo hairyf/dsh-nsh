@@ -183,6 +183,8 @@ export class Gateway extends EventEmitter {
   #relayEnvError = null;
   #dials = new Map(); // id -> { timer, wait }
   #watching = new Map(); // response -> cleanup fn of open `?watch` streams
+  // Volatile, per-device grants. Only the owning desktop's private pipe can set these.
+  #sessions = new Map();
   #closed = false;
   #changed = false;
 
@@ -279,7 +281,7 @@ export class Gateway extends EventEmitter {
       devices: [...this.#devices.values()].map(({ id, name, platform, kind, lastSeen }) => {
         const connection = this.#connections.get(id);
         const online = connection !== undefined;
-        return { id, name, platform, kind, online, path: connection?.path ?? null, lastSeen: online ? Date.now() : lastSeen ?? null };
+        return { id, name, platform, kind, online, sessionAccess: this.#sessions.has(id), path: connection?.path ?? null, lastSeen: online ? Date.now() : lastSeen ?? null };
       }),
     };
   }
@@ -502,9 +504,27 @@ export class Gateway extends EventEmitter {
     this.#changedSoon();
   }
 
+  setSession(id, target) {
+    const device = this.#devices.get(id);
+    if (!device || device.kind !== 'app') throw new GatewayError('not-found');
+    if (target === null) this.#sessions.delete(id);
+    else {
+      if (!Number.isInteger(target.port) || target.port < 1 || target.port > 65535 ||
+          typeof target.token !== 'string' || !target.token) throw new GatewayError('bad-request');
+      this.#sessions.set(id, { port: target.port, token: target.token, key: device.publicKey });
+    }
+    this.#connections.get(id)?.wire.close('access-changed');
+    this.#changedSoon();
+  }
+
+  clearSessions() {
+    for (const id of [...this.#sessions.keys()]) this.setSession(id, null);
+  }
+
   remove(id) {
     const device = this.#devices.get(id);
     if (!device) throw new GatewayError('not-found', 'no such device');
+    this.#sessions.delete(id);
     this.#devices.delete(id);
     this.#saveDevices();
     const dial = this.#dials.get(id);
@@ -575,6 +595,10 @@ export class Gateway extends EventEmitter {
       this.#add(device);
     }
     const body = { v: 1, name: this.name, id: this.id, platform: process.platform, version: this.version, token: this.token() };
+    // The grant travels only inside this authenticated peer's encrypted reply.
+    const grant = this.#sessions.get(id);
+    if (grant && grant.key === device.publicKey) body.sessionToken = grant.token;
+    else body.sessionApprovalRequired = true;
     return { device, body };
   }
 
@@ -605,7 +629,7 @@ export class Gateway extends EventEmitter {
     const dial = this.#dials.get(device.id);
     if (dial) { clearTimeout(dial.timer); this.#dials.delete(device.id); }
     if (held) held.wire.close('replaced');
-    wire.on('stream', stream => this.#serve(stream));
+    wire.on('stream', stream => this.#serve(stream, device, wire));
     wire.on('close', reason => {
       if (reason === 'replaced' || this.#connections.get(device.id)?.wire !== wire) return;
       this.#connections.delete(device.id);
@@ -624,7 +648,12 @@ export class Gateway extends EventEmitter {
 
   // ── what a device asks for ─────────────────────────────────────────────────
 
-  #serve(stream) {
+  #serve(stream, device, wire) {
+    const grant = this.#sessions.get(device.id);
+    if (stream.service === 'dsh' && grant && grant.key === device.publicKey &&
+        this.#connections.get(device.id)?.wire === wire && this.#devices.get(device.id) === device) {
+      return tunnel(stream, net.connect({ host: '127.0.0.1', port: grant.port }));
+    }
     if (stream.service === 'agents') {
       const { host, port } = this.target();
       return tunnel(stream, net.connect({ host, port }));

@@ -7,11 +7,15 @@ Changes for dsh-nsh, 2026-12-25:
 - `lib/gateway/noise.js` and `wire.js` are the original sources. `gateway.js`
   and `relay.js` retain the pairing, discovery, trust, LAN and blind relay
   protocols, without WebRTC, system firewall probes, ambient relay settings,
-  agent execution or routing to DSH. Relay tokens are session-only.
+  agent execution or automatic access to DSH. Relay tokens are session-only.
 - `host.js` and `main.js` replace the general-purpose host with a private
   management endpoint and a separate read-only device endpoint. The phone
   never gets the local management credential. Pairing does not grant access
-  to a DSH account, local sessions, tools, files or other profiles.
+  to a DSH account, local sessions, tools, files or other profiles. A separate
+  desktop confirmation authorizes a single paired phone for the running local
+  DSH instance. This volatile grant arrives over the parent pipe; the launch
+  credential travels only in that peer’s encrypted handshake. Revocation
+  closes the wire and removes its loopback routing permission.
 
 Source is distributed as plain files in the application and is available
 from the paired host's `GET /dsh-nsh/source` endpoint on the `agents` stream.

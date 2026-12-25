@@ -80,27 +80,53 @@ pub struct RuntimeProgress {
 pub struct RuntimeSupervisor {
     dsh_home: PathBuf,
     profile: String,
+    client: Option<String>,
     start_gate: tokio::sync::Mutex<()>,
     progress: Mutex<Option<RuntimeProgress>>,
     child: Mutex<Option<Child>>,
     #[cfg(windows)]
     job: Mutex<Option<std::os::windows::io::OwnedHandle>>,
     lock_file: Mutex<Option<File>>,
+    record_path: Mutex<Option<PathBuf>>,
     launch_token: Mutex<Option<String>>,
     status: Mutex<RuntimeStatus>,
 }
 
+fn sanitize_client_tag(client: Option<String>) -> Option<String> {
+    let raw = client?;
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed == "app" {
+        return None;
+    }
+    if trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
 impl RuntimeSupervisor {
     pub fn new(dsh_home: PathBuf, profile: String, server_port: u16) -> Self {
+        Self::new_for_client(dsh_home, profile, server_port, None)
+    }
+
+    pub fn new_for_client(
+        dsh_home: PathBuf,
+        profile: String,
+        server_port: u16,
+        client: Option<String>,
+    ) -> Self {
         Self {
             dsh_home,
             profile: profile.clone(),
+            client: sanitize_client_tag(client),
             start_gate: tokio::sync::Mutex::new(()),
             progress: Mutex::new(None),
             child: Mutex::new(None),
             #[cfg(windows)]
             job: Mutex::new(None),
             lock_file: Mutex::new(None),
+            record_path: Mutex::new(None),
             launch_token: Mutex::new(None),
             status: Mutex::new(RuntimeStatus {
                 phase: RuntimePhase::Stopped,
@@ -211,7 +237,8 @@ impl RuntimeSupervisor {
             });
             on_progress(stage, percent, message);
         }).await;
-        if result.is_err() {
+        if let Err(ref err) = result {
+            eprintln!("[dsh-nsh] local runtime startup failed: {err:#}");
             self.record_startup_failure();
         }
         result
@@ -262,7 +289,9 @@ impl RuntimeSupervisor {
         on_progress("start", 95, "starting local DSH runtime");
         let active_profile = self.ensure_profile_initialized(safe_mode)?;
         // Keep ownership local until launch succeeds so every error path releases it.
-        let lock = self.acquire_runtime_lock(&active_profile)?;
+        // Desktop uses runtime.json / runtime-{profile}.lock; TUI uses runtime.tui.json
+        // / runtime-{profile}.tui.lock (falling back to a per-PID slot for extra TUIs).
+        let (lock, rec_path) = self.acquire_slot(&active_profile)?;
 
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path);
@@ -304,9 +333,20 @@ impl RuntimeSupervisor {
         // A login line contains a bearer token. Keep child output out of all snapshots/events.
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || read_login(stdout, tx));
+        let (hint_tx, hint_rx) = mpsc::channel();
         std::thread::spawn(move || {
+            // Only a fixed diagnostic may leave this thread, never process output.
+            let mut prefix = Vec::new();
+            let _ = stderr.by_ref().take(16 * 1024).read_to_end(&mut prefix);
+            let text = String::from_utf8_lossy(&prefix);
+            if text.contains("unknown option") && text.contains("--no-open") {
+                let _ = hint_tx.send("DSH CLI rejected --no-open");
+            }
+            drop(hint_tx);
+            drop(prefix);
             let _ = std::io::copy(&mut stderr, &mut std::io::sink());
         });
+        let hint = || hint_rx.recv_timeout(Duration::from_millis(150)).ok();
 
         let deadline = Instant::now() + Duration::from_secs(30);
         let (base_url, launch_token) = loop {
@@ -315,14 +355,14 @@ impl RuntimeSupervisor {
                 Err(err) => err,
             };
             if let Some(exit) = child.try_wait()? {
-                let msg = format!("dsh exited early with {exit}");
+                let msg = hint().map(String::from).unwrap_or_else(|| format!("dsh exited early with {exit}"));
                 self.record_error(&msg);
                 bail!("{msg}");
             }
             if receive_error == mpsc::RecvTimeoutError::Disconnected || Instant::now() >= deadline {
                 let _ = child.kill();
                 let _ = child.wait();
-                let msg = "dsh did not provide a local launch URL";
+                let msg = hint().unwrap_or("dsh did not provide a local launch URL");
                 self.record_error(msg);
                 bail!("{msg}");
             }
@@ -335,9 +375,11 @@ impl RuntimeSupervisor {
             safe_mode,
             started_at: crate::types::now_ms(),
         };
-        let _ = write_runtime_record(&self.dsh_home, &record);
+        let bytes = serde_json::to_vec_pretty(&record)?;
+        let _ = crate::store::write_atomic(&rec_path, &bytes, false);
 
         *self.lock_file.lock().unwrap() = Some(lock);
+        *self.record_path.lock().unwrap() = Some(rec_path);
         #[cfg(windows)]
         { *self.job.lock().unwrap() = Some(job); }
         *self.child.lock().unwrap() = Some(child);
@@ -375,8 +417,12 @@ impl RuntimeSupervisor {
             let _ = child.wait();
         }
         *self.launch_token.lock().unwrap() = None;
+        let saved_path = self.record_path.lock().unwrap().take();
         if let Some(_lock) = self.lock_file.lock().unwrap().take() {
-            let _ = fs::remove_file(runtime_record_path(&self.dsh_home));
+            let path = saved_path.unwrap_or_else(|| {
+                runtime_record_path_for(&self.dsh_home, self.client.as_deref())
+            });
+            let _ = fs::remove_file(path);
         }
         *self.progress.lock().unwrap() = None;
         let mut st = self.status.lock().unwrap();
@@ -388,10 +434,10 @@ impl RuntimeSupervisor {
         Ok(())
     }
 
-    fn acquire_runtime_lock(&self, profile: &str) -> Result<File> {
+    fn open_lock(&self, name: &str) -> Result<File> {
         let lock_dir = self.dsh_home.join("dsh-nsh");
         fs::create_dir_all(&lock_dir)?;
-        let path = lock_dir.join(format!("runtime-{profile}.lock"));
+        let path = lock_dir.join(name);
         let file = OpenOptions::new()
             .create(true)
             .read(true)
@@ -401,6 +447,35 @@ impl RuntimeSupervisor {
         file.try_lock_exclusive()
             .with_context(|| format!("runtime lock {} is already held", path.display()))?;
         Ok(file)
+    }
+
+    fn acquire_runtime_lock(&self, profile: &str) -> Result<File> {
+        let name = match self.client.as_deref() {
+            Some(tag) => format!("runtime-{profile}.{tag}.lock"),
+            None => format!("runtime-{profile}.lock"),
+        };
+        self.open_lock(&name)
+    }
+
+    fn acquire_slot(&self, profile: &str) -> Result<(File, PathBuf)> {
+        match self.acquire_runtime_lock(profile) {
+            Ok(lock) => Ok((
+                lock,
+                runtime_record_path_for(&self.dsh_home, self.client.as_deref()),
+            )),
+            Err(err) => {
+                let Some(tag) = self.client.as_deref() else {
+                    return Err(err);
+                };
+                let pid = std::process::id();
+                let lock = self.open_lock(&format!("runtime-{profile}.{tag}-{pid}.lock"))?;
+                let rec = self
+                    .dsh_home
+                    .join("dsh-nsh")
+                    .join(format!("runtime.{tag}.{pid}.json"));
+                Ok((lock, rec))
+            }
+        }
     }
 
     fn update_phase(&self, phase: RuntimePhase, safe_mode: bool, err: Option<String>) {
@@ -496,8 +571,16 @@ pub fn is_loopback_url(url: &Url) -> bool {
         )
 }
 
+pub fn runtime_record_path_for(dsh_home: &Path, client: Option<&str>) -> PathBuf {
+    let name = match client {
+        Some(tag) if !tag.is_empty() => format!("runtime.{tag}.json"),
+        _ => "runtime.json".to_owned(),
+    };
+    dsh_home.join("dsh-nsh").join(name)
+}
+
 pub fn runtime_record_path(dsh_home: &Path) -> PathBuf {
-    dsh_home.join("dsh-nsh").join("runtime.json")
+    runtime_record_path_for(dsh_home, None)
 }
 
 pub fn write_runtime_record(dsh_home: &Path, record: &RuntimeRecord) -> Result<()> {
@@ -587,6 +670,44 @@ mod tests {
         assert!(!json.contains("token"));
         assert!(!json.contains("cookie"));
         assert!(!json.contains("secret"));
+    }
+
+    #[test]
+    fn tui_client_uses_separate_runtime_file_and_lock() {
+        let dir = tempdir().unwrap();
+        let desktop = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let tui1 = RuntimeSupervisor::new_for_client(
+            dir.path().to_owned(),
+            "nsh".to_owned(),
+            0,
+            Some("tui".to_owned()),
+        );
+        let tui2 = RuntimeSupervisor::new_for_client(
+            dir.path().to_owned(),
+            "nsh".to_owned(),
+            0,
+            Some("tui".to_owned()),
+        );
+
+        let (desktop_lock, desktop_rec) = desktop.acquire_slot("nsh").unwrap();
+        assert_eq!(desktop_rec.file_name().unwrap(), "runtime.json");
+        fs::write(&desktop_rec, b"desktop").unwrap();
+
+        let (tui1_lock, tui1_rec) = tui1.acquire_slot("nsh").unwrap();
+        assert_eq!(tui1_rec.file_name().unwrap(), "runtime.tui.json");
+        fs::write(&tui1_rec, b"tui1").unwrap();
+
+        let (_tui2_lock, tui2_rec) = tui2.acquire_slot("nsh").unwrap();
+        let expected_pid_name = format!("runtime.tui.{}.json", std::process::id());
+        assert_eq!(tui2_rec.file_name().unwrap(), expected_pid_name.as_str());
+
+        *tui1.lock_file.lock().unwrap() = Some(tui1_lock);
+        *tui1.record_path.lock().unwrap() = Some(tui1_rec.clone());
+        tui1.stop().unwrap();
+        assert!(!tui1_rec.exists());
+        assert_eq!(fs::read(&desktop_rec).unwrap(), b"desktop");
+
+        drop(desktop_lock);
     }
 
     #[test]

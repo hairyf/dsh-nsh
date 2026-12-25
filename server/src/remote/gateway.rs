@@ -221,6 +221,7 @@ struct Device {
     platform: String,
     kind: String,
     online: bool,
+    session_access: bool,
     path: Option<String>,
     last_seen: Option<u64>,
 }
@@ -279,7 +280,7 @@ pub(crate) fn state(reply: Value) -> Result<Value> {
                 .path
                 .filter(|p| matches!(p.as_str(), "lan" | "p2p" | "relay"));
             json!({"id":device.id, "name":device.name, "platform":device.platform,
-            "computer":device.kind == "computer", "online":device.online,
+            "computer":device.kind == "computer", "online":device.online, "sessionAccess":device.session_access,
             "path":path, "lastSeen":device.last_seen})
         })
         .collect();

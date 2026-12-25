@@ -80,7 +80,9 @@ async fn state_handler(
 
 // The terminal's explicit paste gesture is local, never an HTTP/WS operation.
 async fn dispatch_transport(svc: &DshNshService, action: &str, params: Value) -> Result<Value> {
-    if action.starts_with("clipboard/") || matches!(action, "sessions/uploadImage" | "sessions/uploadFile" | "sessions/attachment")
+    if ["foreign/", "share/config", "share/hosted", "voice/"].iter().any(|prefix| action.starts_with(prefix))
+        || matches!(action, "sessions/recordFeedback" | "btw/install")
+        || action.starts_with("clipboard/") || matches!(action, "sessions/uploadImage" | "sessions/uploadFile" | "sessions/attachment")
         || action.starts_with("remote/gateway") || action.starts_with("remote/account") || action.starts_with("account/") {
         anyhow::bail!("native-ui-required");
     }
@@ -220,7 +222,7 @@ mod tests {
     async fn transport_rejects_local_clipboard_and_staging_before_dispatch() {
         let dir = tempdir().unwrap();
         let svc = DshNshService::new(dir.path().into(), "nsh".into(), 0).unwrap();
-        for action in ["clipboard/image", "sessions/uploadImage", "sessions/uploadFile", "sessions/attachment"] {
+        for action in ["voice/start", "account/getBalance", "sessions/recordFeedback", "foreign/import", "share/configApply", "share/hostedPublish", "clipboard/image", "clipboard/droppedImage", "sessions/uploadImage", "sessions/uploadFile", "sessions/attachment"] {
             let err = dispatch_transport(&svc, action, json!({})).await.unwrap_err();
             assert_eq!(err.to_string(), "native-ui-required");
         }

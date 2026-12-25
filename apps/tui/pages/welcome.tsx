@@ -1,4 +1,5 @@
 import { appInfo, computed, effect, linkedSignal, reduceMotion, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
 import { CELL_HEIGHT, tuiTips } from "../config";
 import { truncateCells } from "../utils/cells";
@@ -68,23 +69,23 @@ export function Welcome(props: {
   const active = computed(() => !props.started() && !store.overlay() && props.scrollTop() < layout().height * CELL_HEIGHT);
   return (
     <View testID="tui-welcome" style={{ paddingVertical: layout().margin * CELL_HEIGHT }}>
-      <View onPress={props.onSessions} focusable={false}>
+      <Button onPress={props.onSessions} focusable={false}>
         <If when={layout().details}>
           <Text class={plain} style={line}>✦ dsh-nsh<Text class="text-muted-foreground">{version ? `  v${version}` : ""}</Text></Text>
         </If>
         <Wordmark big={() => layout().big} columns={() => layout().textColumns} intro={active} />
-      </View>
+      </Button>
       <If when={layout().details}>
         <Text class={plain} testID="tui-welcome-model" style={line}>
           {details().name}<Text class="text-muted-foreground">{details().effort}</Text>
         </Text>
         <Text class={muted} testID="tui-welcome-cwd" style={line}>{details().cwd}</Text>
-        <Text class={muted} testID="tui-welcome-tip" style={line} onPress={() => store.executeSlashCommand("/tips")}>
-          {details().prefix}<Text class="text-foreground">{details().tip}</Text>
-        </Text>
-        <Text class={muted} testID="tui-welcome-more" style={line} onPress={() => store.executeSlashCommand("/tips")}>
-          {details().more}
-        </Text>
+        <Button focusable={false} testID="tui-welcome-tip" onPress={() => store.executeSlashCommand("/tips")}>
+          <Text class={muted} style={line}>{details().prefix}<Text class="text-foreground">{details().tip}</Text></Text>
+        </Button>
+        <Button focusable={false} testID="tui-welcome-more" onPress={() => store.executeSlashCommand("/tips")}>
+          <Text class={muted} style={line}>{details().more}</Text>
+        </Button>
       </If>
     </View>
   );

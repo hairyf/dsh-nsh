@@ -1,5 +1,6 @@
 use crate::types::DshBinaryInfo;
 use anyhow::{Context, Result, anyhow, bail};
+use futures_util::StreamExt;
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -35,11 +36,11 @@ pub fn platform_target_for(os: &str, arch: &str) -> Option<PlatformRuntimeTarget
             wheel_tag: "macosx_14_0_x86_64",
             binary_name: "deepseek-harness-sdk-runtime-macos-x64",
         }),
-        ("linux", "x86_64") => Some(PlatformRuntimeTarget {
+        ("linux" | "android", "x86_64") => Some(PlatformRuntimeTarget {
             wheel_tag: "manylinux_2_28_x86_64",
             binary_name: "deepseek-harness-sdk-runtime-linux-x64",
         }),
-        ("linux", "aarch64") => Some(PlatformRuntimeTarget {
+        ("linux" | "android", "aarch64") => Some(PlatformRuntimeTarget {
             wheel_tag: "manylinux_2_28_aarch64",
             binary_name: "deepseek-harness-sdk-runtime-linux-arm64",
         }),
@@ -49,6 +50,248 @@ pub fn platform_target_for(os: &str, arch: &str) -> Option<PlatformRuntimeTarget
 
 pub fn managed_runtime_dir(dsh_home: &Path) -> PathBuf {
     dsh_home.join("dsh-runtimes").join("nsh-runtime")
+}
+
+pub fn android_glibc_dir(dsh_home: &Path) -> PathBuf {
+    dsh_home.join("dsh-runtimes").join("android-glibc")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AndroidGlibcSpec {
+    pub filename: &'static str,
+    pub sha256: &'static str,
+    pub lib_triplet: &'static str,
+    pub loader_rel_path: &'static str,
+}
+
+pub fn android_glibc_spec(arch: &str) -> Option<AndroidGlibcSpec> {
+    match arch {
+        "x86_64" => Some(AndroidGlibcSpec {
+            filename: "ubuntu-base-24.04.5-base-amd64.tar.gz",
+            sha256: "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86",
+            lib_triplet: "x86_64-linux-gnu",
+            loader_rel_path: "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+        }),
+        "aarch64" => Some(AndroidGlibcSpec {
+            filename: "ubuntu-base-24.04.5-base-arm64.tar.gz",
+            sha256: "a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2",
+            lib_triplet: "aarch64-linux-gnu",
+            loader_rel_path: "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+        }),
+        _ => None,
+    }
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn should_keep_glibc_entry(rel: &str) -> bool {
+    rel == "lib"
+        || rel == "lib64"
+        || rel.starts_with("usr/lib/")
+        || rel.starts_with("lib/")
+        || rel.starts_with("lib64/")
+        || rel.starts_with("etc/")
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn extract_android_glibc_tar_gz(bytes: &[u8], dest_dir: &Path, loader_rel_path: &str) -> Result<()> {
+    if let Some(parent) = dest_dir.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let staging = dest_dir.with_file_name(format!("android-glibc-tmp-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&staging)?;
+
+    let extract_result = (|| -> Result<()> {
+        let gz = flate2::read::GzDecoder::new(bytes);
+        let mut archive = tar::Archive::new(gz);
+        archive.set_preserve_permissions(false);
+        archive.set_preserve_ownerships(false);
+        archive.set_unpack_xattrs(false);
+
+        for entry_res in archive.entries()? {
+            let mut entry = entry_res?;
+            let entry_type = entry.header().entry_type();
+            let raw_path = entry.path()?.into_owned();
+            let mut clean = PathBuf::new();
+            let mut unsafe_path = false;
+            for comp in raw_path.components() {
+                match comp {
+                    std::path::Component::CurDir => {}
+                    std::path::Component::Normal(part) => clean.push(part),
+                    _ => {
+                        unsafe_path = true;
+                        break;
+                    }
+                }
+            }
+            if unsafe_path || clean.as_os_str().is_empty() {
+                continue;
+            }
+            let rel = clean.to_string_lossy().replace('\\', "/");
+            if !should_keep_glibc_entry(&rel) {
+                continue;
+            }
+            let out_path = staging.join(&clean);
+            if entry_type.is_dir() {
+                fs::create_dir_all(&out_path)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755));
+                }
+            } else if entry_type.is_symlink() {
+                #[cfg(unix)]
+                if let Some(target) = entry.link_name()? {
+                    if let Some(parent) = out_path.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    let _ = fs::remove_file(&out_path);
+                    let _ = std::os::unix::fs::symlink(target.as_ref(), &out_path);
+                }
+            } else if entry_type.is_hard_link() {
+                if let Some(target) = entry.link_name()? {
+                    let mut target_clean = PathBuf::new();
+                    for comp in Path::new(target.as_ref()).components() {
+                        if let std::path::Component::Normal(part) = comp {
+                            target_clean.push(part);
+                        }
+                    }
+                    let target_path = staging.join(target_clean);
+                    if target_path.exists() {
+                        if let Some(parent) = out_path.parent() {
+                            fs::create_dir_all(parent)?;
+                        }
+                        let _ = fs::remove_file(&out_path);
+                        let _ = fs::hard_link(&target_path, &out_path)
+                            .or_else(|_| fs::copy(&target_path, &out_path).map(|_| ()));
+                    }
+                }
+            } else if entry_type.is_file() {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                let mut file = fs::File::create(&out_path)?;
+                std::io::copy(&mut entry, &mut file)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let file_name = out_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or_default();
+                    let mode = if file_name.starts_with("ld-linux") || file_name.contains(".so") {
+                        0o755
+                    } else {
+                        0o644
+                    };
+                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode));
+                }
+            }
+        }
+
+        if !staging.join(loader_rel_path).exists() {
+            bail!("glibc archive missing expected loader {loader_rel_path}");
+        }
+        if dest_dir.exists() {
+            fs::remove_dir_all(dest_dir)?;
+        }
+        fs::rename(&staging, dest_dir)?;
+        Ok(())
+    })();
+
+    if extract_result.is_err() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    extract_result
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub async fn ensure_android_glibc(
+    dsh_home: &Path,
+    progress: &impl Fn(&str, u8, &str),
+) -> Result<PathBuf> {
+    let spec = android_glibc_spec(std::env::consts::ARCH)
+        .ok_or_else(|| anyhow!("unsupported Android arch for glibc rootfs: {}", std::env::consts::ARCH))?;
+    let rootfs = android_glibc_dir(dsh_home);
+    let loader = rootfs.join(spec.loader_rel_path);
+    if loader.exists() {
+        return Ok(rootfs);
+    }
+
+    let mirrors = [
+        format!(
+            "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/{}",
+            spec.filename
+        ),
+        format!(
+            "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/{}",
+            spec.filename
+        ),
+    ];
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!("dsh-nsh/{}", crate::VERSION))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(300))
+        .build()?;
+
+    let mut last_err = None;
+    let mut downloaded = None;
+    for url in &mirrors {
+        progress("glibc-download", 12, "downloading Android glibc compatibility layer");
+        match download_with_progress(&client, url, 12, 38, "glibc-download", "downloading Android glibc compatibility layer", progress).await {
+            Ok(bytes) => {
+                downloaded = Some(bytes);
+                break;
+            }
+            Err(err) => {
+                last_err = Some(err);
+            }
+        }
+    }
+
+    let bytes = downloaded.ok_or_else(|| {
+        last_err.unwrap_or_else(|| anyhow!("failed to download Android glibc compatibility layer"))
+    })?;
+    progress("glibc-verify", 39, "verifying glibc archive checksum");
+    verify_sha256(&bytes, spec.sha256)?;
+    progress("glibc-extract", 40, "extracting glibc compatibility layer");
+    extract_android_glibc_tar_gz(&bytes, &rootfs, spec.loader_rel_path)?;
+    Ok(rootfs)
+}
+
+async fn download_with_progress(
+    client: &reqwest::Client,
+    url: &str,
+    start_pct: u8,
+    end_pct: u8,
+    stage: &str,
+    message: &str,
+    progress: &impl Fn(&str, u8, &str),
+) -> Result<Vec<u8>> {
+    let resp = client.get(url).send().await?.error_for_status()?;
+    let total = resp.content_length();
+    let mut stream = resp.bytes_stream();
+    let mut out = match total {
+        Some(len) if len <= 512 * 1024 * 1024 => Vec::with_capacity(len as usize),
+        _ => Vec::new(),
+    };
+    let mut last_pct = start_pct;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        out.extend_from_slice(&chunk);
+        if let Some(len) = total
+            && len > 0
+        {
+            let span = (end_pct.saturating_sub(start_pct)) as f64;
+            let ratio = (out.len() as f64 / len as f64).clamp(0.0, 1.0);
+            let pct = start_pct + (span * ratio).round() as u8;
+            if pct > last_pct {
+                last_pct = pct;
+                progress(stage, pct, message);
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
@@ -189,6 +432,41 @@ fn desktop_command(binary: &Path) -> Option<Command> {
 }
 
 pub fn build_dsh_command(binary: &Path) -> Command {
+    #[cfg(target_os = "android")]
+    {
+        if let (Some(spec), Some(runtimes_dir)) = (
+            android_glibc_spec(std::env::consts::ARCH),
+            binary.parent().and_then(Path::parent),
+        ) {
+            let rootfs = runtimes_dir.join("android-glibc");
+            let loader = rootfs.join(spec.loader_rel_path);
+            if loader.exists() {
+                let lib_dirs = [
+                    rootfs.join("usr/lib").join(spec.lib_triplet),
+                    rootfs.join("lib").join(spec.lib_triplet),
+                    rootfs.join("usr/lib"),
+                    rootfs.join("lib"),
+                ];
+                let lib_path = lib_dirs
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join(":");
+                let mut cmd = Command::new(&loader);
+                cmd.arg("--library-path").arg(lib_path).arg(binary);
+                cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
+                if let Some(dsh_home) = runtimes_dir.parent() {
+                    let home_dir = dsh_home.join("home");
+                    let tmp_dir = dsh_home.join("tmp");
+                    let _ = fs::create_dir_all(&home_dir);
+                    let _ = fs::create_dir_all(&tmp_dir);
+                    cmd.env("HOME", home_dir).env("TMPDIR", tmp_dir);
+                }
+                cmd.env("SSL_CERT_DIR", "/system/etc/security/cacerts");
+                return cmd;
+            }
+        }
+    }
     #[cfg(windows)]
     {
         if let Some(command) = desktop_command(binary) { return command; }
@@ -255,26 +533,41 @@ pub async fn ensure_dsh_installed(
     dsh_home: &Path,
     progress: impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
-    if let Some(found) = detect_dsh(dsh_home) {
-        return Ok(found);
+    #[cfg(target_os = "android")]
+    {
+        progress("detect", 5, "preparing Android runtime environment");
+        ensure_android_glibc(dsh_home, &progress).await?;
+        if let Some(found) = detect_dsh(dsh_home) {
+            return Ok(found);
+        }
+        let target = current_platform_target()
+            .ok_or_else(|| anyhow!("unsupported Android architecture: {}", std::env::consts::ARCH))?;
+        return install_from_pypi_json(PYPI_RUNTIME_JSON_URL, &target, dsh_home, &progress).await;
     }
 
-    progress("detect", 10, "dsh runtime not found locally; resolving official release");
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(found) = detect_dsh(dsh_home) {
+            return Ok(found);
+        }
 
-    if let Some(target) = current_platform_target() {
-        match install_from_pypi_json(PYPI_RUNTIME_JSON_URL, &target, dsh_home, &progress).await {
-            Ok(info) => return Ok(info),
-            Err(_) => {
-                progress(
-                    "fallback",
-                    45,
-                    "standalone wheel installation failed; trying npm fallback",
-                );
+        progress("detect", 10, "dsh runtime not found locally; resolving official release");
+
+        if let Some(target) = current_platform_target() {
+            match install_from_pypi_json(PYPI_RUNTIME_JSON_URL, &target, dsh_home, &progress).await {
+                Ok(info) => return Ok(info),
+                Err(_) => {
+                    progress(
+                        "fallback",
+                        45,
+                        "standalone wheel installation failed; trying npm fallback",
+                    );
+                }
             }
         }
-    }
 
-    install_from_npm(dsh_home, &progress)
+        install_from_npm(dsh_home, &progress)
+    }
 }
 
 pub async fn install_from_pypi_json(
@@ -286,10 +579,10 @@ pub async fn install_from_pypi_json(
     let client = reqwest::Client::builder()
         .user_agent(format!("dsh-nsh/{}", crate::VERSION))
         .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(60))
+        .read_timeout(std::time::Duration::from_secs(300))
         .build()?;
 
-    progress("metadata", 20, "fetching deepseek-harness-runtime-bin manifest");
+    progress("metadata", 41, "fetching deepseek-harness-runtime-bin manifest");
     let meta: PypiResponse = client
         .get(metadata_url)
         .send()
@@ -305,16 +598,19 @@ pub async fn install_from_pypi_json(
         .find(|u| u.filename.ends_with(&expected_suffix))
         .ok_or_else(|| anyhow!("no wheel published for tag {}", target.wheel_tag))?;
 
-    progress("download", 40, "downloading standalone DSH runtime");
-    let bytes = client
-        .get(&wheel.url)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+    progress("download", 42, "downloading standalone DSH runtime");
+    let bytes = download_with_progress(
+        &client,
+        &wheel.url,
+        42,
+        78,
+        "download",
+        "downloading standalone DSH runtime",
+        progress,
+    )
+    .await?;
 
-    progress("verify", 75, "verifying SHA-256 digest");
+    progress("verify", 80, "verifying SHA-256 digest");
     verify_sha256(&bytes, &wheel.digests.sha256)?;
 
     progress("extract", 85, "extracting standalone dsh runtime");
@@ -483,7 +779,42 @@ mod tests {
             platform_target_for("linux", "x86_64").unwrap().wheel_tag,
             "manylinux_2_28_x86_64"
         );
+        assert_eq!(
+            platform_target_for("android", "x86_64").unwrap().wheel_tag,
+            "manylinux_2_28_x86_64"
+        );
+        assert_eq!(
+            platform_target_for("android", "x86_64").unwrap().binary_name,
+            "deepseek-harness-sdk-runtime-linux-x64"
+        );
+        assert_eq!(
+            platform_target_for("android", "aarch64").unwrap().wheel_tag,
+            "manylinux_2_28_aarch64"
+        );
+        assert_eq!(
+            platform_target_for("android", "aarch64").unwrap().binary_name,
+            "deepseek-harness-sdk-runtime-linux-arm64"
+        );
         assert!(platform_target_for("windows", "aarch64").is_none());
+    }
+
+    #[test]
+    fn maps_android_glibc_specs() {
+        let x64 = android_glibc_spec("x86_64").unwrap();
+        assert_eq!(x64.filename, "ubuntu-base-24.04.5-base-amd64.tar.gz");
+        assert_eq!(x64.lib_triplet, "x86_64-linux-gnu");
+        assert_eq!(
+            x64.loader_rel_path,
+            "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"
+        );
+        let arm64 = android_glibc_spec("aarch64").unwrap();
+        assert_eq!(arm64.filename, "ubuntu-base-24.04.5-base-arm64.tar.gz");
+        assert_eq!(arm64.lib_triplet, "aarch64-linux-gnu");
+        assert_eq!(
+            arm64.loader_rel_path,
+            "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"
+        );
+        assert!(android_glibc_spec("riscv64").is_none());
     }
 
     #[tokio::test]

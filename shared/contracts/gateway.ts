@@ -12,6 +12,7 @@ export interface GatewayDevice {
   platform: string;
   computer: boolean;
   online: boolean;
+  sessionAccess?: boolean;
   path: "lan" | "p2p" | "relay" | null;
   lastSeen: number | null;
 }
@@ -46,6 +47,7 @@ export interface GatewayRpcMap {
   "remote/gatewayCancel": [NoParams, GatewayState];
   "remote/gatewayJoin": [{ link: string; relayToken?: string }, GatewayState];
   "remote/gatewayRename": [{ name: string }, GatewayState];
+  "remote/gatewaySessionAccess": [{ id: string; enabled: boolean }, GatewayState];
   "remote/gatewayForget": [{ id: string }, GatewayState];
   "remote/gatewayRelay": [GatewayRelayPatch, GatewayState];
 }

@@ -25,6 +25,24 @@ fn callback_origin(base: &str) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
+// Preserve decimal precision; never forward extra fields from the account service.
+fn balance(raw: &Value) -> Result<Value> {
+    if raw.is_null() { return Ok(Value::Null); }
+    if raw["status"] != "ready" { return Ok(json!({"status":"failed"})); }
+    let wallets = |key: &str| -> Result<Vec<Value>> {
+        let rows = raw[key].as_array().ok_or_else(|| anyhow!("account: invalid wallets"))?;
+        rows.iter().map(|row| {
+            let currency = row["currency"].as_str().unwrap_or_default();
+            let amount = row["balance"].as_str().unwrap_or_default();
+            ensure!(matches!(currency, "CNY" | "USD") && amount.len() <= 128
+                && !amount.starts_with('+') && amount.bytes().all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
+                && amount.parse::<f64>().is_ok(), "account: invalid wallet");
+            Ok(json!({"currency":currency,"balance":amount}))
+        }).collect()
+    };
+    Ok(json!({"status":"ready","value":wallets("value")?,"bonusWallets":wallets("bonusWallets")?}))
+}
+
 fn client(p: &Value) -> Result<Value> {
     let tz = p["timezoneOffsetSeconds"]
         .as_i64()
@@ -322,6 +340,9 @@ impl DshNshService {
                 let value = rpc(&conn, action, json!({})).await?;
                 ensure!(value.is_boolean(), "account: invalid task status");
                 return Ok(value);
+            }
+            "account/getBalance" => {
+                return balance(&rpc(&conn, action, json!({"client":client(&params)?})).await?);
             }
             "account/getProfile" => {
                 return Ok(profile(

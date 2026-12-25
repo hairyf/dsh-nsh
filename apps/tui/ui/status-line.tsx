@@ -1,4 +1,5 @@
-import { computed, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { computed, effect, signal, Text, View } from "nsh";
 import type { DshStore } from "../../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { localized } from "../utils/locale";
@@ -69,7 +70,19 @@ export function TuiStatusLine(props: {
     openedTrace.add(store);
     props.onOpenTrace();
   }
+  const spinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+  const spinFrame = signal(0);
+  const runtimeLoading = computed(() => {
+    const phase = store.runtime().phase;
+    return store.starting() || phase === "detecting" || phase === "downloading" || phase === "starting";
+  });
+  effect(() => {
+    if (!runtimeLoading()) return;
+    const timer = setInterval(() => spinFrame.update(v => (v + 1) % spinnerFrames.length), 80);
+    return () => clearInterval(timer);
+  });
   function clickTarget(key: Field["key"]) {
+    if (key === "starting" && store.runtime().phase === "error") return () => store.ensureRuntime();
     if (key === "model" || key === "effort") return () => props.onOpenOverlay(key);
     if (key === "mode") return () => props.onOpenOverlay("permission");
     if (key === "sessionId") return openTrace;
@@ -100,7 +113,10 @@ export function TuiStatusLine(props: {
                 style={{ ...line, flexShrink: 1, minWidth: 0 }}
               >
                 {field().key === "ctx" && hover() === "ctx" && !settings().minimal
-                  ? `ctx ${formatContextUsage(context(), bar().compact, true)}` : field().text}
+                  ? `ctx ${formatContextUsage(context(), bar().compact, true)}`
+                  : field().key === "starting" && runtimeLoading()
+                    ? `${spinnerFrames[spinFrame()]} ${field().text}`
+                    : field().text}
               </Text>
             </View>
           )}
@@ -146,21 +162,21 @@ export function TuiStatusLine(props: {
             <Text class="text-xs font-mono text-muted-foreground" style={{ ...line, flexShrink: 1 }}>{activity()}</Text>
           </If>
           <View style={{ flex: 1, minWidth: 0, alignItems: activity() ? "flex-end" : "flex-start" }}>
-            <View testID={!detail() && hint() && session().running ? "tui-composer-stop" : undefined}
+            <Button testID={!detail() && hint() && session().running ? "tui-composer-stop" : undefined}
               focusable={false} style={{ maxWidth: "100%" }}
               onPress={!detail() && hint() ? () => session().running ? stopTurn(store) : props.onOpenOverlay("help") : undefined}>
               <Text class={detail() ? "text-xs font-mono text-foreground" : "text-xs font-mono text-muted-foreground"}
                 style={line}>{detail() || hint() || " "}</Text>
-            </View>
+            </Button>
           </View>
           <If when={wake()}>
-            <View testID="tui-status-wake" style={row} onPress={openTrace}
+            <Button focusable={false} testID="tui-status-wake" style={row} onPress={openTrace}
               onMouseEnter={() => hover.set("wake")} onMouseLeave={() => leave("wake")}>
               <Text class="text-xs font-mono text-foreground" style={line}>{wake()}</Text>
               <If when={!seenTrace || hover() === "wake"}>
                 <Text class="text-xs font-mono text-muted-foreground" style={line}>{` ${settings().shortcuts.trajectory || "ctrl+t"}`}</Text>
               </If>
-            </View>
+            </Button>
           </If>
         </View>
       </If>

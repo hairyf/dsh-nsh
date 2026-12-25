@@ -1,11 +1,13 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { platform, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { colors, Icon, inputLook, mono, Press } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { RemoteHost } from "../../../shared/domain-types";
+import type { MobileConnection } from "../utils/mobile-connection";
 import { Glyph } from "../ui/sidebar/controls";
 import { observeGateway, type GatewayController } from "./devices/gateway";
 import { JoinDialog, KnownDevices } from "./devices/known";
+import { MobileDevices } from "./devices/mobile-devices";
 import { GatewayPairCard } from "./devices/pair-card";
 import { Caption, DeviceAction, Heading, pane } from "./devices/parts";
 import { RelayCard } from "./devices/relay-card";
@@ -44,7 +46,8 @@ function ComputerName(p: { store: DshStore; controller: GatewayController }) {
   </If>;
 }
 
-export function Devices(p: PageProps) {
+export function Devices(p: PageProps & { mobileConnection?: MobileConnection }) {
+  if (!platform.desktop) return <MobileDevices {...p} />;
   const { store } = p;
   const t = translator(store);
   const controller = observeGateway(store);
@@ -83,7 +86,7 @@ export function Devices(p: PageProps) {
       <View style={{ flexDirection: side() ? "row" : "column", gap: side() ? (width() >= 860 ? 28 : 20) : 24 }}>
         <View style={{ width: 316, maxWidth: "100%", alignSelf: side() ? "flex-start" : "center" }}>
           <GatewayPairCard store={store} gateway={gateway} arrived={controller.arrived} unavailable={controller.unavailable}
-            renew={controller.renew} retry={controller.retry} failure={controller.failure} signedIn={signedIn} narrow={narrow}
+            renew={controller.renew} failure={controller.failure} signedIn={signedIn} narrow={narrow}
             start={controller.start} starting={controller.starting} pairFailed={controller.pairFailed} />
         </View>
         <View style={{ flex: side() ? 1 : undefined, minWidth: 0 }}>

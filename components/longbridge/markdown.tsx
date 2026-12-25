@@ -1,5 +1,7 @@
 // Ported from references/nsh-longbridge-ai/app/markdown.tsx @ 9073405601b8314596bcfbd18c2982fd7b2c96bb
 import { computed, signal, Scroll, Text, View, Clipboard, openUrl, type JSX } from "nsh";
+import { WorkspaceImage } from "./workspace-image";
+import { splitWorkspaceImages } from "./markdown-images";
 import { ChartView } from "./visuals";
 import { Markdown as GalleryMarkdown } from "./gallery-markdown";
 import type { DshStore } from "../../shared/app-store";
@@ -9,6 +11,7 @@ import { highlight, type CodeToken } from "./code";
 export type Block = {
   kind: string;
   text: string;
+  label?: string;
   level?: number;
   lang?: string;
   rows?: string[][];
@@ -524,6 +527,8 @@ function MarkdownBlock(p: {
   onSymbol?: (symbol: string) => void;
 }) {
   const kind = p.block.kind;
+  if (kind === "workspace-image")
+    return <WorkspaceImage store={p.store} path={p.block.text} alt={p.block.label ?? ""} />;
   if (kind === "rule")
     return (
       <View
@@ -704,9 +709,10 @@ export function Markdown(p: {
 }) {
   let previous: Block[] = [];
   const parsed = computed(() => {
-    const next = blocks(p.text, p.streaming).map((b, i) =>
+    const next = blocks(p.text, p.streaming).flatMap(splitWorkspaceImages).map((b, i) =>
       previous[i]?.kind === b.kind &&
       previous[i]?.text === b.text &&
+      previous[i]?.label === b.label &&
       previous[i]?.lang === b.lang &&
       previous[i]?.level === b.level
         ? previous[i]
@@ -719,7 +725,7 @@ export function Markdown(p: {
     <View style={{ gap: p.secondary ? 8 : 17 }}>
       <Each of={parsed()} key={(block, index) => `${index}:${block.kind}`}>
         {(block) => (
-          <Enter enabled={p.streaming} distance={10}>
+          <Enter enabled={!!p.streaming && block().kind !== "workspace-image"} distance={10}>
             <MarkdownBlock store={p.store} secondary={p.secondary}
               block={block()}
               streaming={p.streaming}

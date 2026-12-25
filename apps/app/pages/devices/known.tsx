@@ -28,6 +28,12 @@ export function KnownDevices(p: Props & { narrow: () => boolean }) {
   const { gateway, unavailable, run } = p.controller;
   const devices = computed(() => [...(gateway()?.devices ?? [])].sort((a, b) =>
     Number(b.online) - Number(a.online) || (b.lastSeen ?? 0) - (a.lastSeen ?? 0)));
+  const granting = signal("");
+  const candidate = () => devices().find(d => d.id === granting());
+  const setAccess = (id: string, enabled: boolean) => {
+    if (run("remote/gatewaySessionAccess", { id, enabled })) granting.set("");
+    else p.store.showNotice(t("授权未更新", "Access not changed"), t("请确认本机运行时和内置网关均已启动。", "Check the local runtime and built-in gateway."), "error");
+  };
   const removing = signal("");
   const removal = () => devices().find(d => d.id === removing());
   const remove = () => {
@@ -39,7 +45,7 @@ export function KnownDevices(p: Props & { narrow: () => boolean }) {
   return <View testID="devices-list-card" style={pane()}>
     <View style={{ paddingHorizontal: 22, paddingTop: 20, paddingBottom: 16, gap: 2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Heading text={t("已连接的设备", "Paired devices")} />
+        <Heading text={t("已配对的设备", "Paired devices")} />
         <If when={devices().length > 0}><Pill text={String(devices().length)} /></If>
       </View>
       <Caption text={t("管理与这台电脑配对的设备", "Manage devices paired with this computer")} />
@@ -85,10 +91,26 @@ export function KnownDevices(p: Props & { narrow: () => boolean }) {
                 <Caption text={device().path === "lan" ? t("局域网", "LAN") : device().path === "p2p" ? t("直连", "Direct") : t("中转", "Relay")} />
               </View>
             </If>
+            <If when={!device().computer}>
+              <Button size="small" variant="secondary"
+                label={device().sessionAccess ? t("撤销授权", "Revoke") : t("授权会话", "Allow sessions")}
+                onPress={() => device().sessionAccess ? setAccess(device().id, false) : granting.set(device().id)} />
+            </If>
             <Tool name="minus" testID={`devices-remove-${device().id}`} label={t("移除", "Remove")} onPress={() => removing.set(device().id)} />
           </View></Appear>
         )}</Each>
       </View>
+    </If>
+    <If when={candidate()}>
+      <DeviceDialog alert title={t("允许此设备访问桌面？", "Allow desktop access?")} close={() => granting.set("")}>
+        <Heading text={candidate()?.name ?? ""} />
+        <Caption text={granting()} />
+        <Caption text={t("该设备将能读写当前配置的对话，并以你的身份使用模型、文件和工具。仅授权你信任的设备。停止本机运行时或退出后授权失效。", "This device can read and change chats and use your models, files and tools. Only allow a trusted device. Access ends when the local runtime or app stops.")} />
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <Button variant="ghost" label={t("取消", "Cancel")} onPress={() => granting.set("")} />
+          <Button label={t("允许访问", "Allow access")} onPress={() => setAccess(granting(), true)} />
+        </View>
+      </DeviceDialog>
     </If>
     <If when={removal()}>
       <DeviceDialog alert title={t(`移除「${removal()?.name}」？`, `Remove “${removal()?.name}”?`)} close={() => removing.set("")}>

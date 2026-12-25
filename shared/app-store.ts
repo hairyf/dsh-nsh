@@ -17,39 +17,78 @@ export function createDshStore(backend: NativeBackendLike) {
   const preferences=signal(snapshot.settings);
   const runtime=signal(snapshot.runtime);
   const starting=signal(false);
+  // Keep the failure while retrying; idle snapshots must not reopen it.
+  const startupFailure=signal<{message:string; safeMode:boolean}|null>(null);
+  let pendingStart:boolean|undefined;
+  function finishStart(message?:string|null){
+    if(pendingStart===undefined)return;
+    const safeMode=pendingStart;
+    pendingStart=undefined;
+    startupFailure.set(message?{message,safeMode}:null);
+  }
   const progress=signal<Startup["progress"]>(undefined);
-  const chat=createSessions(bridge,preferences,runtime);
+  const chat=createSessions(bridge,preferences,runtime,()=>{
+    const saved=savedModel(), host=hostModel();
+    if(!saved) return undefined;
+    if(host && host.provider===saved.provider && host.model===saved.model && (host.reasoningEffort ?? "")===(saved.reasoningEffort ?? "")) return undefined;
+    return {model:saved};
+  });
   type Catalog=RpcResult<"catalog/read">;
   const hostModel=signal<Catalog["selection"]>(null);
   const hostPreset=signal<string|null>(null);
   const sessionProviders=signal<Record<string,string>>({});
+  const models=signal(snapshot.models);
+  const modelKey=(m:BootstrapSnapshot["models"][number])=>`${m.provider}/${m.id}`;
+  function findModel(id:string,provider?:string){
+    const matches=models().filter(m=>provider?m.id===id&&m.provider===provider:modelKey(m)===id||m.id===id);
+    return matches.length===1?matches[0]:undefined;
+  }
+  const savedModel=computed(()=>{
+    const local=preferences();
+    if(!local.defaultModel || models().length===0) return null;
+    const entry=findModel(local.defaultModel);
+    return entry ? {provider:entry.provider,model:entry.id,reasoningEffort:local.defaultEffort || undefined} : null;
+  });
+  const resolvedModel=computed(()=>chat.draftSetup().model ?? savedModel() ?? hostModel());
   const settings=computed(()=>{
-    const local=preferences(), pick=chat.draftSetup(), model=pick.model ?? hostModel();
+    const local=preferences(), pick=chat.draftSetup(), model=resolvedModel();
     return {...local,defaultPreset:pick.preset ?? hostPreset() ?? local.defaultPreset,
       defaultPermission:pick.permission ?? local.defaultPermission,
       defaultModel:model?.model ?? "",defaultEffort:model?.reasoningEffort ?? ""};
   });
   const overlay=signal<OverlayKind>(null);
+  // Bootstrap already scanned installed agents. Opening a picker must not dispatch anything.
+  const backends=signal(snapshot.backends ?? []);
+  const kernels=(acpOnly:boolean)=>backends().filter(b=>
+    (!acpOnly && b.id==="dsh") || (b.kind==="acp" && b.id.startsWith("acp:")));
+  const kernelChoices=computed(()=>kernels(overlay()==="acp").map(b=>{
+    const disabled=b.id!=="dsh" && !b.installed;
+    const zh=settings().lang==="zh-CN";
+    return {id:b.id, checked:b.id===chat.transcript().backend, disabled,
+      label:b.name+(disabled?(zh?" · 未安装":" · Not installed"):b.kind==="acp"?(zh?" · 单轮":" · Single turn"):"")};
+  }));
   const doctorReport=signal<DoctorReport|null>(null);
   const sessionTree=signal<SessionTreeNode[]>([]);
   const migrations=signal<MigrationPreview[]>([]);
-  const selectedTerminalId=signal<string|null>(snapshot.terminals[0]?.id ?? null);
+  const visibleTerminals = (list: TerminalSessionInfo[]) => list.filter(t => t.owner !== "@clone");
+  const initialTerminals = visibleTerminals(snapshot.terminals);
+  const selectedTerminalId=signal<string|null>(initialTerminals[0]?.id ?? null);
   const filesList=signal<FileEntry[]>([]);
   const filePreview=signal<{path:string;content:string}|null>(null);
   const pairingUri=signal("");
   const pairingCode=signal("");
   const sharePayload=signal("");
   const gitStatus=signal(snapshot.git);
-  const terminals=signal(snapshot.terminals);
+  const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
   const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
-  const channels=signal(snapshot.channels),models=signal(snapshot.models),skills=signal(snapshot.skills);
+  const channels=signal(snapshot.channels),skills=signal(snapshot.skills);
   const presets=signal(snapshot.presets), permissions=signal(snapshot.permissions);
   const choiceName = (kind: "permission" | "preset" | "effort", id: string) => {
     const catalog = kind === "permission" ? permissions() : kind === "preset" ? presets() : [];
     return choiceLabel(kind, id, settings().lang, catalog.find(item => item.id === id)?.label);
   };
-  const remoteHosts=signal(snapshot.remoteHosts),shells=signal(snapshot.shells);
+  const remoteHosts=signal(snapshot.remoteHosts),pairedComputers=signal(snapshot.pairedComputers ?? []),shells=signal(snapshot.shells);
   const catalogErrors=signal<string[]>([]);
   const catalogPending=signal(false);
   let catalogSession:string|null|undefined;
@@ -63,19 +102,20 @@ export function createDshStore(backend: NativeBackendLike) {
     if(!result){skills.set([]);return;}
     models.set(result.models);skills.set(result.skills);presets.set(result.presets);
     hostModel.set(result.selection);hostPreset.set(result.defaultPreset);catalogErrors.set(result.errors);
+    if(result.models.length>0 && preferences().defaultModel && !findModel(preferences().defaultModel) && result.selection){
+      updateSettings({
+        defaultModel:`${result.selection.provider}/${result.selection.model}`,
+        defaultEffort:result.selection.reasoningEffort ?? "",
+      });
+    }
   }
   function resetCatalog(){
     catalogSession=undefined; catalogPending.set(false);catalogErrors.set([]);
     skills.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);sessionProviders.set({});
   }
-  const modelKey=(m:BootstrapSnapshot["models"][number])=>`${m.provider}/${m.id}`;
-  function findModel(id:string,provider?:string){
-    const matches=models().filter(m=>provider?m.id===id&&m.provider===provider:modelKey(m)===id||m.id===id);
-    return matches.length===1?matches[0]:undefined;
-  }
   function currentModel(){
     const sid=chat.activeSessionId();
-    if(!sid)return findModel(settings().defaultModel,chat.draftSetup().model?.provider ?? hostModel()?.provider);
+    if(!sid)return findModel(settings().defaultModel,resolvedModel()?.provider || undefined);
     const id=chat.transcript().model;
     return findModel(id,sessionProviders()[sid]) ?? findModel(id);
   }
@@ -86,11 +126,12 @@ export function createDshStore(backend: NativeBackendLike) {
   function refreshBootstrap() {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
+    backends.set(s.backends ?? []);
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
-    workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(s.terminals);
+    workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
     channels.set(s.channels); readCatalog(true);
-    permissions.set(s.permissions); remoteHosts.set(s.remoteHosts); shells.set(s.shells);
-    if(!s.runtime.connected || !chat.reloadSessions()) chat.sessions.set(s.sessions);
+    permissions.set(s.permissions); remoteHosts.set(s.remoteHosts); pairedComputers.set(s.pairedComputers ?? []); shells.set(s.shells);
+    if(!s.runtime.connected || !chat.reloadSessions()) chat.replaceSessions(s.sessions,false);
   }
   function updateSettings(patch:Partial<AppSettings>){
     const next=call<AppSettings>("settings/update",patch);
@@ -99,28 +140,39 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function accept(raw:string){
     const {status,busy,progress:step,error}=JSON.parse(raw) as Startup;
+    if(!busy){
+      if(status.connected && startupFailure())startupFailure.set(null);
+      finishStart(status.connected ? null : error || status.lastError || "Runtime did not connect");
+    }
     const changed=starting()!==busy || runtime().connected!==status.connected || runtime().dshPid!==status.dshPid;
     if(!busy && !changed && runtime().lastError===(error ?? status.lastError)) return;
     runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy); progress.set(step);
     if(!busy && changed){
       chat.invalidate();
       resetCatalog();
-      if(status.connected){const rows=call<SessionSummary[]>("sessions/cached");if(rows)chat.sessions.set(rows);chat.refreshActiveTranscript();}
+      if(status.connected){const rows=call<SessionSummary[]>("sessions/cached");if(rows)chat.replaceSessions(rows,false);chat.refreshActiveTranscript();}
     }
   }
   function ensureRuntime(safeMode=settings().safeMode){
     if(starting()) return;
+    pendingStart=safeMode;
     chat.invalidate(); starting.set(true); progress.set(undefined);
     try {accept(backend.startRuntime(safeMode));}
-    catch(e){ starting.set(false); runtime.update(old=>({...old,phase:"error",connected:false,lastError:String(e)})); }
+    catch(e){failedStart(e);}
   }
-  function startRuntime(){
-    ensureRuntime();
+  function failedStart(e:unknown){
+    if(pendingStart===undefined)return;
+    finishStart(String(e));
+    starting.set(false);
+    runtime.update(old=>({...old,phase:"error",connected:false,lastError:String(e)}));
+  }
+  function startRuntime(autoStart=platform.desktop){
+    if(autoStart) ensureRuntime();
     let next=0;
     const timer=setInterval(()=>{
       if(Date.now()>=next || starting()){
         next=Date.now()+1500;
-        accept(backend.runtimeSnapshot());
+        try {accept(backend.runtimeSnapshot());} catch(e){failedStart(e);}
       }
       chat.tick();
       readCatalog();
@@ -129,7 +181,7 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function stopRuntime(){
     const stopped=call<RuntimeStatus>("runtime/stop");
-    if(stopped){chat.invalidate();resetCatalog();runtime.set(stopped);starting.set(false);}
+    if(stopped){pendingStart=undefined;startupFailure.set(null);chat.invalidate();resetCatalog();runtime.set(stopped);starting.set(false);}
     return stopped;
   }
   function runDoctor(){ doctorReport.set(call<DoctorReport>("runtime/doctor")); }
@@ -147,6 +199,29 @@ export function createDshStore(backend: NativeBackendLike) {
   function openWorkspaceFile(path:string){filePreview.set(call<{path:string;content:string}>("files/read",{path,cwd:chat.transcript().cwd}));}
   function refreshGit(){const next=call<GitStatusInfo>("git/status",{cwd:chat.transcript().cwd}); if(next)gitStatus.set(next);}
 
+  async function inspectHost(cmd:"balance"|"hooks",zh:boolean){
+    const sid=chat.activeSessionId(), pid=runtime().dshPid;
+    showNotice('/'+cmd,zh?"查询中…":"Checking…");
+    const token=bridge.notice()?.id;
+    const current=()=>bridge.notice()?.id===token && chat.activeSessionId()===sid && runtime().dshPid===pid;
+    try {
+      if(cmd==="hooks"){
+        const help=zh?"在 cordis.yml 挂载 dsh-hooks-claude 或 dsh-hooks-codex。":"Mount dsh-hooks-claude or dsh-hooks-codex in cordis.yml.";
+        const plugins=await bridge.requestAsync<RpcResult<"plugins/list">>("plugins/list").catch(()=>null);
+        const rows=plugins?.filter(p=>/(?:^|\/)dsh-hooks-(claude|codex)$/.test(p.moduleName));
+        const status=rows?.map(p=>p.moduleName+" · "+(p.enabled?(zh?"已启用":"enabled"):(zh?"已禁用":"disabled"))+(p.fiberPhase?" · "+p.fiberPhase:"")).join("\n");
+        if(current())showNotice("/hooks",(status || (rows?(zh?"未挂载":"Not mounted"):(zh?"无法读取插件状态":"Plugin status unavailable")))+"\n"+help);
+        return;
+      }
+      const result=await bridge.requestAsync<RpcResult<"account/getBalance">>("account/getBalance",{locale:settings().lang,timezoneOffsetSeconds:-new Date().getTimezoneOffset()*60});
+      if(!current())return;
+      if(!result)return showNotice("/balance",zh?"请先登录 DeepSeek":"Sign in to DeepSeek first","warning");
+      if(result.status!=="ready")throw Error();
+      const amounts=[...result.value.map(w=>w.currency+" "+w.balance),...result.bonusWallets.map(w=>(zh?"赠金 ":"Bonus ")+w.currency+" "+w.balance)];
+      showNotice("/balance",amounts.join("\n") || (zh?"没有钱包记录":"No wallet records"));
+    }catch{if(current())showNotice('/'+cmd,zh?"查询失败，请检查主机连接":"Query failed. Check the Host connection.","error");}
+  }
+
   function executeSlashCommand(line:string,route?:Route):boolean {
     const [,name,arg=""]=line.trim().match(/^\/?(\S+)(?:\s+([\s\S]+))?$/) ?? [];
     if(!name)return false;
@@ -161,6 +236,31 @@ export function createDshStore(backend: NativeBackendLike) {
       chat.refreshActiveTranscript();return true;
     };
     switch(cmd){
+      case "config-import": case "hosted-share":return dialog(cmd);
+      case "balance":case "hooks":void inspectHost(cmd,zh);return true;
+      case "feedback":{
+        if(!arg.trim()){showNotice("/feedback",zh?"用法：/feedback <反馈内容>":"Usage: /feedback <message>","warning");return false;}
+        if(!sessionId)return needSession(cmd);
+        if(!call<RpcResult<"sessions/recordFeedback">>("sessions/recordFeedback",{sessionId,text:arg.trim()})?.recorded)return false;
+        showNotice("/feedback",zh?"已记录会话反馈":"Session feedback recorded");return true;
+      }
+      case "add-dir":{
+        const cwd=chat.transcript().cwd || workspaces()[0]?.path || "—";
+        showNotice("/add-dir",cwd+"\n"+(zh?"模型使用相对于当前目录的路径。跨目录访问受文件系统策略限制，本命令不授予权限。":"Model paths are relative to this directory. Filesystem policy limits cross-directory access. This command grants no permissions."));return true;
+      }
+      case "kernel":case "acp": {
+        if(!arg)return dialog(cmd);
+        const id=arg.toLowerCase().replace(/^acp-/,"acp:");
+        const available=kernels(cmd==="acp");
+        const target=available.find(b=>b.id===id) ?? available.find(b=>b.id===`acp:${id}`);
+        if(!target || (target.id!=="dsh" && !target.installed)){
+          showNotice(`/${cmd}`,zh?"后端未知、未安装或不支持。":"Unknown, missing or unsupported backend.","warning");
+          return false;
+        }
+        if(!chat.switchKernel(target.id))return false;
+        showNotice(`/${cmd}`,`${target.name} · ${target.id}`,"success");
+        return true;
+      }
       case "continue": case "panel":
         if(route){route(cmd,arg);return true;}
         if(cmd==="panel")return dialog("panel");
@@ -168,18 +268,27 @@ export function createDshStore(backend: NativeBackendLike) {
         chat.selectSession(chat.sessions()[0].id);return true;
       case "bg":if(!route)return false;route("bg","");return true;
       case "new":chat.newDraft(chat.transcript().cwd ?? undefined);route?.("chat","");return true;
-      case "lang":return arg==="en"||arg==="zh-CN"?!!updateSettings({lang:arg}):dialog("lang");
+      case "lang": {
+        const mode = arg.trim().toLowerCase();
+        if (!mode) return dialog("lang");
+        if (mode === "status") { showNotice("/lang", zh ? "简体中文" : "English"); return true; }
+        if (mode === "en" || mode === "zh" || mode === "zh-cn") return !!updateSettings({lang:mode === "en" ? "en" : "zh-CN"});
+        showNotice("/lang", "/lang [zh|zh-CN|en|status]", "warning"); return false;
+      }
       case "thinking":return !!updateSettings({thinkingFold:!settings().thinkingFold});
       case "vim":return !!updateSettings({vimMode:!settings().vimMode});
       case "model":case "effort":case "preset":case "permission":case "permissions":case "mode":case "approvals":{
         const kind=cmd==="model"||cmd==="effort"||cmd==="preset"?cmd:"permission";
         if(!arg)return dialog(kind);
         if(!sessionId){
-          if(kind==="preset" || kind==="permission")chat.chooseSetup({[kind]:arg});
+          if(kind==="preset"){chat.chooseSetup({preset:arg});updateSettings({defaultPreset:arg});}
+          else if(kind==="permission"){chat.chooseSetup({permission:arg});updateSettings({defaultPermission:arg});}
           else {
             const entry=kind==="model"?findModel(arg):currentModel();
             if(!entry || (kind==="effort"&&!entry.efforts.includes(arg)))return false;
-            chat.chooseSetup({model:{provider:entry.provider,model:entry.id,reasoningEffort:kind==="effort"?arg:undefined}});
+            const effort=kind==="effort"?arg:(entry.efforts.includes(settings().defaultEffort)?settings().defaultEffort:undefined);
+            chat.chooseSetup({model:{provider:entry.provider,model:entry.id,reasoningEffort:effort}});
+            updateSettings({defaultModel:modelKey(entry),defaultEffort:effort ?? ""});
           }
           return true;
         }
@@ -190,12 +299,23 @@ export function createDshStore(backend: NativeBackendLike) {
         const selected=call<RpcResult<"sessions/selectModel">>("sessions/selectModel",{sessionId,provider:entry.provider,model:entry.id,reasoningEffort:kind==="effort"?arg:undefined});
         if(!selected)return false;
         sessionProviders.update(p=>({...p,[sessionId]:selected.provider}));
+        updateSettings({defaultModel:`${selected.provider}/${selected.model}`,defaultEffort:selected.reasoningEffort ?? ""});
         if(selected.defaultSave?.status==="saved")readCatalog(true);
         chat.refreshActiveTranscript();return true;
       }
       case "plan":return !sessionId?dialog("plan"):change("sessions/setPlanMode",{active:arg==="on" || (arg!=="off"&&!chat.transcript().planMode)});
       case "doctor":runDoctor();return dialog("doctor");
-      case "migrate":migrations.set(call<MigrationPreview[]>("migrate/preview")??[]);return dialog("migrate");
+      case "migrate": {
+        const source = arg.trim().toLowerCase();
+        const rows = call<MigrationPreview[]>("migrate/preview");
+        if (!rows) return false;
+        const matches = source ? rows.filter(row => row.source === source) : rows;
+        if (source && !matches.length) {
+          showNotice("/migrate", `/migrate [${rows.map(row => row.source).join("|")}]`, "warning"); return false;
+        }
+        migrations.set(matches);
+        return dialog("migrate");
+      }
       case "exit":if(!route)return false;route("exit","");return true;
       case "theme":{
         const mode=arg.trim().toLowerCase();
@@ -222,6 +342,13 @@ export function createDshStore(backend: NativeBackendLike) {
       case "tree":if(sessionId)sessionTree.set(call<SessionTreeNode[]>("sessions/tree",{sessionId})??[]);break;
       case "fork":return sessionId?!!chat.branchSession(sessionId):needSession("fork");
       case "share":case "export":{
+        if(cmd==="share" && arg){
+          if(arg==="hosted")return dialog("hosted-share");
+          if(arg==="import")return dialog("config-import");
+          if(arg!=="config"){showNotice("/share","/share [config|import|hosted]","warning");return false;}
+          const code=call("share/exportCode");if(!code)return false;
+          sharePayload.set(JSON.stringify(code));return dialog("share");
+        }
         if(!sessionId)return needSession(cmd);
         const data=call<{markdown?:string}>(cmd==="share"?"share/exportReplay":"sessions/export",{sessionId,ttlDays:30});
         if(!data)return false;sharePayload.set(data.markdown ?? JSON.stringify(data,null,2));return dialog("share");
@@ -234,7 +361,15 @@ export function createDshStore(backend: NativeBackendLike) {
             : {action:ref ? "edit" : "create", objective:arg}) })) return false;
         break;
       }
-      case "team":return change("team/update",{enabled:arg!=="off"});
+      case "team": {
+        const mode = arg.trim().toLowerCase();
+        if (mode === "on" || mode === "off") return change("team/update", {enabled:mode === "on"});
+        if (mode && mode !== "status") { showNotice("/team", "/team [status|on|off]", "warning"); return false; }
+        if (!sessionId) return needSession("team");
+        const team = chat.transcript().team;
+        showNotice("/team", zh ? `${team.enabled ? "已开启" : "已关闭"} · ${team.members.length} 位成员` : `${team.enabled ? "On" : "Off"} · ${team.members.length} members`);
+        return true;
+      }
       case "reload":if(!call("settings/reload"))return false;refreshBootstrap();return true;
       case "restart":if(!stopRuntime())return false;ensureRuntime();return true;
       case "rewind": case "skills":case "workspace":case "help":case "tips":return dialog(cmd);
@@ -245,19 +380,32 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function sendPrompt(raw?:string,mode?:Delivery,route?:Route){
     const text=(raw??chat.draft()).trim();
+    if(chat.quotedText() && /^\/(feedback|hosted-share|config-import|share)(?:\s|$)/i.test(text)){
+      showNotice("DSH",settings().lang==="zh-CN"?"请取消引用后再运行此命令。":"Clear the quote before running this command.","warning");return false;
+    }
     if(chat.quotedText() || !text.startsWith("/"))return chat.submit(text,mode);
     if(text==="/")return false;
-    if(!resolveSlashCommand(text.slice(1).split(/\s+/,1)[0]))return chat.submit(text,mode);
+    const command=resolveSlashCommand(text.slice(1).split(/\s+/,1)[0]);
+    if(command?.name==="kernel" || command?.name==="acp") {
+      // Consume only the typed command, not the destination's restored draft.
+      const typed=chat.draft().trim()===text;
+      const before=chat.draft();
+      if(typed)chat.draft.set("");
+      const ok=executeSlashCommand(text,route);
+      if(!ok && typed)chat.draft.set(before);
+      return ok;
+    }
+    if(!command)return chat.submit(text,mode);
     const saved=chat.draft();
     const ok=executeSlashCommand(text,route);
     if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");
     return ok;
   }
-  return {...chat,management,backend,call,request:bridge.request,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
-    skipLaunchpad: snapshot.skipLaunchpad === true,
+  return {...chat,management,backend,call,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
+    kernelChoices,skipLaunchpad: snapshot.skipLaunchpad === true,
     sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,presets,permissions,choiceName,remoteHosts,
-    modelKey,currentModel,catalogErrors,catalogPending,shells,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
+    modelKey,currentModel,catalogErrors,catalogPending,shells,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
     ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
 }
 export type DshStore=ReturnType<typeof createDshStore>;

@@ -1,4 +1,5 @@
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { Button, Checkbox } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../../shared/app-store";
 import type { ChannelTestResult } from "../../../shared/domain-types";
@@ -44,6 +45,7 @@ function CatalogScene(props: ManagementProps) {
   };
   m().observe(props.store, manager);
   const error = () => manager() ? m().errors()[manager()!] : undefined;
+  const busy = () => manager() ? !!m().loading()[manager()!] : false;
   const refresh = () => { const page = manager(); if (page) m().refresh(page); else props.store.refreshBootstrap(); };
   const pending = linkedSignal((): { title: string; action: Action } | null => { props.scene(); return null; });
   const review = linkedSignal((): InstallReview | null => { props.scene(); return null; });
@@ -231,7 +233,7 @@ function CatalogScene(props: ManagementProps) {
     <View testID={`tui-${props.scene()}-scene`} class="flex-1 bg-background px-2">
       <View class="flex-row justify-between">
         <Text class="text-xs font-mono font-bold text-foreground">{title()}</Text>
-        <View onPress={escape}><Text class="text-xs font-mono text-muted-foreground">Esc ↩</Text></View>
+        <Button focusable={false} onPress={escape}><Text class="text-xs font-mono text-muted-foreground">Esc ↩</Text></Button>
       </View>
       <If when={review()}>{item => <View testID="tui-plugin-review" class="flex-1">
         <Scroll class="flex-1" ref={node => { reviewBody = node; }} onScroll={e => { reviewOffset = e.offset.y; }}>
@@ -243,13 +245,15 @@ function CatalogScene(props: ManagementProps) {
           <Text class="font-mono text-xs text-foreground">{item().bundle ? t("Bundle declared", "已声明插件包") : t("Package identity not fully known until fetched", "下载前无法完整确认包身份")}</Text>
           <Text class="font-mono text-xs text-foreground">{t("The plugin can run code in this profile. Publisher and permissions are not verified by this client. No new build approvals or permission grants will be sent.", "插件可在此配置中运行代码。客户端未核验发布者，接口未提供权限声明；本次不新增构建脚本批准或权限授权。")}</Text>
         </Scroll>
-        <View testID="tui-plugin-trust" onPress={() => trusted.update(v => !v)}>
-          <Text class="font-mono text-xs text-foreground">{`${trusted() ? "[✓]" : "[ ]"} ${t("Space · I trust this source", "空格 · 我信任此来源")}`}</Text>
-        </View>
-        <View onPress={install} disabled={!trusted()}><Text class={trusted() ? "font-mono text-xs bg-foreground text-background" : "font-mono text-xs text-muted-foreground"}>{t("Enter Install   Esc Cancel", "回车安装   Esc 取消")}</Text></View>
+        <Checkbox focusable={false} testID="tui-plugin-trust" class="flex-row" checked={trusted()}
+          onChange={({ checked }) => trusted.set(checked)}
+          indicator={<Text class="font-mono text-xs text-foreground">{trusted() ? "[✓]" : "[ ]"}</Text>}>
+          <Text class="font-mono text-xs text-foreground">{t(" Space · I trust this source", " 空格 · 我信任此来源")}</Text>
+        </Checkbox>
+        <Button focusable={false} onPress={install} disabled={!trusted()}><Text class={trusted() ? "font-mono text-xs bg-foreground text-background" : "font-mono text-xs text-muted-foreground"}>{t("Enter Install   Esc Cancel", "回车安装   Esc 取消")}</Text></Button>
       </View>}</If>
       <If when={!!pending()}>
-        <View onPress={confirm}><Text class="text-xs font-mono text-foreground">{`${pending()?.action.label} ${pending()?.title}?  ${t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")}`}</Text></View>
+        <Button focusable={false} onPress={confirm}><Text class="text-xs font-mono text-foreground">{`${pending()?.action.label} ${pending()?.title}?  ${t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")}`}</Text></Button>
       </If>
       <If when={!pending() && !review() && form()}>
         <Scroll class="flex-1">
@@ -260,30 +264,31 @@ function CatalogScene(props: ManagementProps) {
               class="flex-1 text-xs font-mono text-foreground" style={{ height: CELL_HEIGHT }} autoFocus={index() === 0} masked={key() === "apiKey"}
               value={values()[key()] ?? ""} onChange={({ value }) => values.update(prev => ({ ...prev, [key()]: value }))} />
           </View>}</Each>
-          <View onPress={save}><Text class="text-xs font-mono font-bold text-foreground">{props.scene() === "plugins" ? t("[Inspect source]", "[核对来源]") : t("[Save]", "[保存]")}</Text></View>
+          <Button focusable={false} onPress={save}><Text class="text-xs font-mono font-bold text-foreground">{props.scene() === "plugins" ? t("[Inspect source]", "[核对来源]") : t("[Save]", "[保存]")}</Text></Button>
           <Text class="text-xs font-mono text-muted-foreground">{t("Tab Next   Ctrl+S Submit   Esc Cancel", "Tab 下一项   Ctrl+S 提交   Esc 取消")}</Text>
         </Scroll>
       </If>
       <If when={!pending() && !form() && !review()}>
         <View class="flex-row gap-2">
-          <If when={manager()}><View onPress={refresh}><Text class="text-xs font-mono text-foreground">{t("Refresh", "刷新")}</Text></View></If>
-          <If when={fields().length > 0}><View onPress={add}><Text class="text-xs font-mono text-foreground">{t("[A] Add", "[A] 添加")}</Text></View></If>
-          <If when={props.scene() === "plugins"}><View onPress={toggleMarket}>
+          <If when={manager()}><Button focusable={false} onPress={refresh}><Text class="text-xs font-mono text-foreground">{t("Refresh", "刷新")}</Text></Button></If>
+          <If when={fields().length > 0}><Button focusable={false} onPress={add}><Text class="text-xs font-mono text-foreground">{t("[A] Add", "[A] 添加")}</Text></Button></If>
+          <If when={props.scene() === "plugins"}><Button focusable={false} onPress={toggleMarket}>
             <Text class="text-xs font-mono text-foreground">{market() ? t("[M] Installed", "[M] 已安装") : t("[M] Market", "[M] 市场")}</Text>
-          </View></If>
-          <If when={props.scene() === "devices"}><View onPress={props.store.generatePairing}><Text class="text-xs font-mono text-foreground">{t("[P] Pair device", "[P] 配对设备")}</Text></View></If>
+          </Button></If>
+          <If when={props.scene() === "devices"}><Button focusable={false} onPress={props.store.generatePairing}><Text class="text-xs font-mono text-foreground">{t("[P] Pair device", "[P] 配对设备")}</Text></Button></If>
         </View>
         <If when={props.scene() === "devices" && !!props.store.pairingCode()}><Text class="text-xs font-mono text-foreground">{props.store.pairingCode()}</Text></If>
         <View class="flex-1 overflow-hidden" onLayout={({ bounds }) => height.set(Math.max(1, Math.floor(bounds.size.height / (2 * CELL_HEIGHT))))}
           onWheel={e => move(Math.sign(e.delta.y))}>
           <If when={error()}><Text class="text-xs font-mono text-foreground">{error() ?? ""}</Text></If>
-          <If when={!error() && entries().length === 0}><Text class="text-xs font-mono text-muted-foreground">{t("No entries", "暂无条目")}</Text></If>
+          <If when={busy() && entries().length === 0}><Text class="text-xs font-mono text-muted-foreground">{t("Loading…", "加载中…")}</Text></If>
+          <If when={!busy() && !error() && entries().length === 0}><Text class="text-xs font-mono text-muted-foreground">{t("No entries", "暂无条目")}</Text></If>
           <Each of={visible()} key="index">{entry => <View style={{ height: 2 * CELL_HEIGHT, flexShrink: 0 }}>
             <View class="flex-row gap-2">
-              <View class="flex-1" onPress={() => select(entry())}><Text style={{ numberOfLines: 1 }} class={entry() === current() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`${entry() === current() ? "❯ " : "  "}${entry().title}`}</Text></View>
-              <Each of={entry().actions} key="index">{(action, i) => <View onPress={() => select(entry(), action())}>
+              <Button focusable={false} class="flex-1" selected={entry() === current()} onPress={() => select(entry())}><Text style={{ numberOfLines: 1 }} class={entry() === current() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`${entry() === current() ? "❯ " : "  "}${entry().title}`}</Text></Button>
+              <Each of={entry().actions} key="index">{(action, i) => <Button focusable={false} onPress={() => select(entry(), action())}>
                 <Text class={entry() === current() && actionIndex() === i() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`[${action().label}]`}</Text>
-              </View>}</Each>
+              </Button>}</Each>
             </View>
             <Text style={{ numberOfLines: 1 }} class="text-xs font-mono text-muted-foreground">{`  ${entry().detail ?? ""}`}</Text>
           </View>}</Each>

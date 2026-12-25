@@ -1,3 +1,4 @@
+import { Button } from "nsh/base";
 import { cleanup, Clipboard, computed, effect, keymap, linkedSignal, signal, Scroll, Text, View, type ScrollRef } from "nsh";
 import { TuiInput } from "./tui-input";
 import type { DshStore } from "../../../shared/app-store";
@@ -48,7 +49,7 @@ function RosterHeader(props: { title: string; summary: string; onClose: () => vo
     <View class="flex-row items-center"><Text class={`${plain} font-bold`}>{`── ${props.title} `}</Text><View class="flex-1 border-b border-foreground" /></View>
     <View class="flex-row items-center" style={{ marginVertical: CELL_HEIGHT }}>
       <Text class={`${dim} flex-1 truncate`}>{props.summary}</Text>
-      <View onPress={props.onClose}><Text class={dim}> ✕</Text></View>
+      <Button focusable={false} onPress={props.onClose}><Text class={dim}> ✕</Text></Button>
     </View>
   </View>;
 }
@@ -89,9 +90,9 @@ export function RecapPanel(props: SceneProps & { recap: () => Recap | null }) {
       <Text class={plain}>{props.recap()?.summary}</Text>
     </Scroll>
     <If when={title()}>
-      <View onPress={apply}><Text class={plain}>{`${t("Suggested title", "建议标题")}: ${title()}  ${applied() ? t("✓ Applied", "✓ 已应用") : t("[Apply]", "[应用]")}`}</Text></View>
+      <Button focusable={false} onPress={apply}><Text class={plain}>{`${t("Suggested title", "建议标题")}: ${title()}  ${applied() ? t("✓ Applied", "✓ 已应用") : t("[Apply]", "[应用]")}`}</Text></Button>
     </If>
-    <View onPress={copy}><Text class={`${dim} truncate`}>{t("↑/↓ scroll · Space/Enter/Esc dismiss · c copy", "↑/↓ 滚动 · Space/Enter/Esc 关闭 · c 复制") + (title() && !applied() ? t(" · a Apply", " · a 应用") : "")}</Text></View>
+    <Button focusable={false} onPress={copy}><Text class={`${dim} truncate`}>{t("↑/↓ scroll · Space/Enter/Esc dismiss · c copy", "↑/↓ 滚动 · Space/Enter/Esc 关闭 · c 复制") + (title() && !applied() ? t(" · a Apply", " · a 应用") : "")}</Text></Button>
   </View>;
 }
 
@@ -160,14 +161,14 @@ export function JobsScene(props: SceneProps) {
       </If>
       <Each of={jobs()} key={job => job.id}>{(job, i) => (
         <View>
-          <View class="flex-row" onPress={() => select(i())}>
+          <Button focusable={false} class="flex-row" onPress={() => select(i())}>
             <Text class={i() === focus() ? `${plain} font-bold` : plain} style={{ width: CELL_WIDTH * 13 }}>{`${i() === focus() ? "❯" : " "}● ${truncateCells(job().id, 9)}`}</Text>
             <Text class={`${plain} flex-1`} style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}>{job().command}</Text>
             <Text class={armed() === job().id ? `${plain} font-bold` : dim}>{armed() === job().id ? t("press k again to confirm", "再按 k 确认停止") : ` ${jobDuration(job(), now())}  ${status(job().status)}`}</Text>
-          </View>
+          </Button>
           <If when={i() === focus()}>
             <View style={{ paddingLeft: CELL_WIDTH * 4 }}>
-              <View onPress={() => toggle(i())}><Text class={plain} style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}>{job().command}</Text></View>
+              <Button focusable={false} onPress={() => toggle(i())}><Text class={plain} style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}>{job().command}</Text></Button>
               <Text class={dim}>{`${t("started", "开始")} ${timeOf(job().startedAt)}${job().exitCode === null ? "" : ` · ${t("finished", "结束")} ${timeOf(job().startedAt + job().durationMs)} · exit ${job().exitCode}`}`}</Text>
               <Text class={dim}>{job().outputTail || job().detail || job().progress || t("(no mirrored output yet — appears when the agent reads it)", "（暂无镜像输出——agent 读取后显示）")}</Text>
             </View>
@@ -244,12 +245,12 @@ export function SubagentDashboard(props: SceneProps & { columns: () => number })
           </View>
         </If>
         <Each of={entries()} key={row => row.key}>{(row, i) => (
-          <View onPress={() => open(i())}>
+          <Button focusable={false} onPress={() => open(i())}>
             <Text class={focus() === i() ? `${plain} font-bold truncate` : `${plain} truncate`}>{`${focus() === i() ? "❯" : " "} ${row().agent?.parentId ? "↳ " : ""}${row().title} · ${row().status}`}</Text>
             <If when={row().agent}><Text class={`${dim} truncate`}>{`  ${row().agent?.model} · ${row().agent?.tokens} tok · ${row().agent?.summary}`}</Text></If>
             <If when={lastMessage(row().agent)}><Text class={`${dim} truncate`}>{lastMessage(row().agent)}</Text></If>
             <If when={i() + 1 < entries().length}><Text class={`${dim} truncate`}>{"─".repeat(Math.max(20, Math.min(72, props.columns() - 6)))}</Text></If>
-          </View>
+          </Button>
         )}</Each>
         <If when={team().enabled}>
           <Text class={dim}>{`${t("Tasks", "任务板")} · ${team().tasks.filter(task => task.status === "completed").length}/${team().tasks.length}`}</Text>
@@ -280,6 +281,9 @@ export function TuiOverlayHost(props: {
     const current = props.store.transcript();
     const command = (line: string) => () => { if (props.store.executeSlashCommand(line)) props.onClose(); };
     switch (kind()) {
+      case "kernel": case "acp": return props.store.kernelChoices().map(item => ({
+        label: item.label, detail: item.id, active: item.checked, run: command(`/${kind()} ${item.id}`),
+      }));
       case "model": return props.store.models().map(m => ({
         label: m.label || m.id, detail: `${m.provider} · ${m.id}${m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k` : ""}`,
         active: m === props.store.currentModel(), run: command(`/model ${props.store.modelKey(m)}`),
@@ -363,8 +367,13 @@ export function TuiOverlayHost(props: {
   return (
     <View testID="tui-overlay" class="absolute inset-x-0 bottom-0 border border-foreground bg-background px-2" style={{ maxHeight: Math.max(5, props.rows() - 1) * CELL_HEIGHT }}>
       <View class="flex-row justify-between">
-        <View onPress={tab}><Text class="font-bold font-mono text-xs text-foreground">{`/${kind()}  ${kind() === "help" ? commands() ? t("Commands · Tab", "命令 · Tab") : t("Shortcuts · Tab", "快捷键 · Tab") : ""}`}</Text></View>
-        <View testID="tui-overlay-close" onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></View>
+        <Button focusable={false} onPress={tab}><Text class="font-bold font-mono text-xs text-foreground">{`/${kind()}  ${kind() === "help" ? commands() ? t("Commands · Tab", "命令 · Tab") : t("Shortcuts · Tab", "快捷键 · Tab") : ""}`}</Text></Button>
+        <If when={kind() === "share"}>
+          <Button testID="tui-share-copy" onPress={() => copyText(props.store, props.store.sharePayload())}>
+            <Text class="font-mono text-xs text-foreground">{t("Copy", "复制")}</Text>
+          </Button>
+        </If>
+        <Button focusable={false} testID="tui-overlay-close" onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></Button>
       </View>
       <If when={kind() === "share"}><Scroll class="max-h-64"><Text class="font-mono text-xs text-foreground">{props.store.sharePayload()}</Text></Scroll></If>
       <If when={kind() !== "share" && !confirm()}>
@@ -374,14 +383,14 @@ export function TuiOverlayHost(props: {
         </If>
         <If when={!matches().length}><Text class="font-mono text-xs text-muted-foreground">{t("No entries", "暂无条目")}</Text></If>
         <Each of={windowOf(matches(), current(), size())} key="index">{row =>
-          <View onPress={() => select(row())}>
+          <Button focusable={false} onPress={() => select(row())}>
             <Text style={{ numberOfLines: 1 }} class={matches()[current()] === row() ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"}>
               {`${matches()[current()] === row() ? "❯ " : "  "}${row().active ? "● " : ""}${row().label}  ${row().detail ?? ""}`}
             </Text>
-          </View>}
+          </Button>}
         </Each>
       </If>
-      <If when={!!confirm()}><View onPress={() => select()}><Text class="font-mono text-xs text-foreground">{`${confirm()?.label}  ·  ${t("Enter to confirm · Esc to cancel", "回车确认 · Esc 取消")}`}</Text></View></If>
+      <If when={!!confirm()}><Button focusable={false} onPress={() => select()}><Text class="font-mono text-xs text-foreground">{`${confirm()?.label}  ·  ${t("Enter to confirm · Esc to cancel", "回车确认 · Esc 取消")}`}</Text></Button></If>
     </View>
   );
 }

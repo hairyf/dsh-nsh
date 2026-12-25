@@ -7,7 +7,7 @@ type Layout = () => AppSettings["diffLayout"];
 
 // The transcript stores unprefixed lines. apply_patch may give only an anchor
 // (`@@ function`) or no header at all; DiffView expects unified hunk ranges.
-function patchFor(lines: DiffLine[]) {
+export function patchFor(lines: DiffLine[]) {
   const patch: string[] = [];
   let cursor = 0;
   while (cursor < lines.length) {

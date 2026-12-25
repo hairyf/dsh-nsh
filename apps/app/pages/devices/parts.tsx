@@ -1,6 +1,7 @@
-import { Canvas, type JSX, Text, View, type ViewStyle } from "nsh";
+import { modalEscape } from "../../../../components/native/modal-escape";
+import { Canvas, type JSX, platform, Text, View, type ViewStyle } from "nsh";
 import { Dialog } from "nsh/base";
-import { backdrop, colors, dialogCard, dialogTitle, finish, Icon, type IconName, Press } from "../../../../components/gallery-ui/index";
+import { alpha, backdrop, colors, dialogCard, dialogTitle, finish, Icon, type IconName, Press } from "../../../../components/gallery-ui/index";
 
 export function pane(): ViewStyle {
   return { ...finish.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
@@ -23,17 +24,24 @@ export function Pill(p: { text: string }) {
 }
 
 export function DeviceAction(p: { label: string; onPress: () => void; testID?: string; icon?: IconName; disabled?: boolean }) {
+  const pill = !platform.desktop && !p.icon;
   return <View testID={p.testID}>
-    <Press accessibilityLabel={p.label} onPress={p.onPress} disabled={p.disabled} hoverStyle={{ backgroundColor: colors.well }}
-      style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 8,
-        paddingHorizontal: p.icon ? 14 : 9, paddingVertical: p.icon ? 9 : 5, backgroundColor: p.icon ? colors.surface : "transparent" }}>
+    <Press accessibilityLabel={p.label} onPress={p.onPress} disabled={p.disabled}
+      hoverStyle={{ backgroundColor: pill ? alpha(colors.text, 0.1) : colors.well }}
+      style={pill
+        ? { height: 36, paddingHorizontal: 14, borderRadius: 10, backgroundColor: alpha(colors.text, 0.06), alignItems: "center", justifyContent: "center" }
+        : { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 8,
+            paddingHorizontal: p.icon ? 14 : 9, paddingVertical: p.icon ? 9 : 5, backgroundColor: p.icon ? colors.surface : "transparent" }}>
       <If when={p.icon}><Icon name={p.icon!} size={16} tint={colors.accent} /></If>
-      <Text style={{ fontSize: p.icon ? 14 : 12, lineHeight: p.icon ? 20 : 18, color: colors.accent, fontWeight: "500" }}>{p.label}</Text>
+      <Text style={pill
+        ? { fontSize: 13, fontWeight: "500", color: colors.text }
+        : { fontSize: p.icon ? 14 : 12, lineHeight: p.icon ? 20 : 18, color: colors.accent, fontWeight: "500" }}>{p.label}</Text>
     </Press>
   </View>;
 }
 
 export function DeviceDialog(p: { title: string; close: () => void; children: JSX.Element; alert?: boolean }) {
+  modalEscape(() => true, () => p.close());
   return <Dialog open animation="fade" role={p.alert ? "alertdialog" : "dialog"} accessibilityLabel={p.title}
     onOpenChange={({ open }) => { if (!open) p.close(); }} backdropStyle={backdrop()}
     style={{ margin: "auto", width: 430, maxWidth: "92%", maxHeight: "92%" }}>

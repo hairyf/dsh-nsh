@@ -1,6 +1,22 @@
+import { splitWorkspaceImages } from "../../components/longbridge/markdown-images";
 import { expect, open, test } from "nsh/test";
 import { blocks, tableCells } from "../../components/longbridge/markdown";
 import { highlight } from "../../components/longbridge/code";
+
+test("Markdown: workspace screenshot links and inline images share a preview", () => {
+  const source = "[查看浅色](</G:/Projects/dsh-nsh/.nsh/qa light.png>) · [查看深色](file:///G:/Projects/dsh-nsh/qa%20dark.png)\n\n![附件](./assets/photo.jpg)";
+  expect(blocks(source).flatMap(splitWorkspaceImages)).toEqual([
+    { kind: "workspace-image", label: "查看浅色", text: "G:/Projects/dsh-nsh/.nsh/qa light.png" },
+    { kind: "workspace-image", label: "查看深色", text: "G:/Projects/dsh-nsh/qa dark.png" },
+    { kind: "workspace-image", label: "附件", text: "./assets/photo.jpg" },
+  ]);
+});
+
+test("Markdown: code, web images and unfinished links are not workspace reads", () => {
+  const source = "\`![example](a.png)\` ![remote](https://example.org/b.png) [doc](notes.md) [pending](c.png";
+  const original = blocks(source);
+  expect(original.flatMap(splitWorkspaceImages)).toEqual(original);
+});
 
 test("Longbridge: fenced streaming text, table separators, list depth and lossless code", () => {
   const content = "const name = '你好'; // keep spacing";
@@ -81,8 +97,14 @@ test("desktop: settings switches left sidebar into settings navigation without b
 
 for (const platform of ["windows", "android"] as const) test(`compact ${platform}: settings opens a full directory and goes back one level`, async () => {
   const app = await open("./app.tsx", { platform, width: 457, height: 802, reducedMotion: true });
+  if (platform === "android") {
+    await app.waitFor("id:onboarding-option-remote");
+    expect(app.shows("id:app-composer-input")).toBe(false);
+    return;
+  }
   const input = "id:app-composer-input";
   await app.waitFor(input);
+  expect(app.shows("id:desktop-title-drag")).toBe(platform === "windows");
   await app.type(input, "unsent");
   await app.press("id:chat-open-drawer");
   await app.waitFor("id:app-account-menu");
@@ -112,10 +134,68 @@ for (const platform of ["windows", "android"] as const) test(`compact ${platform
   expect(app.value(input)).toBe("unsent");
 });
 
-test("phone: a compact chat accepts edits without a fixed sidebar", async () => {
+test("phone: disconnected launch starts on the chooser and pairing backs out to it", async () => {
   const app = await open("./app.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
-  await app.waitFor("id:app-composer-input");
-  expect(app.shows("id:dsh-nsh-sidebar")).toBe(false);
-  await app.type("id:app-composer-input", "草稿");
-  expect(app.value("id:app-composer-input")).toBe("草稿");
+  await app.waitFor("id:onboarding-option-remote");
+  await app.press("id:onboarding-continue");
+  await app.waitFor("id:app-devices-page");
+  await app.press("id:onboarding-devices-back");
+  await app.waitFor("id:onboarding-option-local");
+  expect(app.shows("id:app-composer-input")).toBe(false);
+});
+
+test("phone: local setup can switch to pairing without entering disconnected chat", async () => {
+  const app = await open("./app.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
+  expect(app.shows("id:app-composer-input")).toBe(false);
+  await app.waitFor("id:onboarding-option-remote");
+  await app.press("id:onboarding-option-local");
+  await app.press("id:onboarding-continue");
+  await app.waitFor("id:mobile-local-install");
+  expect(app.shows("id:local-install-start")).toBe(true);
+  await app.press("id:local-install-remote");
+  await app.waitFor("id:app-devices-page");
+  expect(app.shows("id:mobile-pair-input")).toBe(true);
+  expect(app.shows("id:mobile-pair-submit")).toBe(true);
+  expect(app.shows("id:mobile-pair-paste")).toBe(true);
+  expect(app.shows("id:mobile-pair-scan")).toBe(true);
+  expect(app.shows("id:mobile-devices-switch-local")).toBe(true);
+  expect(app.texts().some((t) => t === "Connect a phone" || t === "Enable pairing here")).toBe(false);
+  await app.press("id:onboarding-devices-back");
+  await app.waitFor("id:onboarding-option-local");
+  expect(app.shows("id:app-composer-input")).toBe(false);
+});
+
+test("phone: failed local start stays in setup with retry, back and pairing", async () => {
+  const app = await open("./layout/mobile-failure.fixture.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
+  await app.waitFor("id:onboarding-option-local");
+  await app.press("id:onboarding-option-local");
+  await app.press("id:onboarding-continue");
+  await app.press("id:local-install-start");
+  await app.waitFor("id:local-install-error");
+  expect(app.shows("id:startup-recovery")).toBe(false);
+  await app.press("id:local-install-retry");
+  await app.press("id:local-install-back");
+  await app.waitFor("id:onboarding-option-remote");
+  await app.press("id:onboarding-continue");
+  await app.press("id:local-install-start");
+  await app.waitFor("id:local-install-error");
+  await app.press("id:local-install-remote");
+  await app.waitFor("id:mobile-pair-input");
+  await app.press("id:mobile-devices-switch-local");
+  await app.waitFor("id:local-install-start");
+  await app.press("id:local-install-back");
+  await app.waitFor("id:mobile-pair-input");
+  expect(app.shows("id:app-composer-input")).toBe(false);
+});
+
+test("phone: Remote keeps provider choices available and server settings optional", async () => {
+  const app = await open("./layout/mobile-failure.fixture.tsx", { platform: "android", width: 360, height: 800, reducedMotion: true });
+  await app.waitFor("id:onboarding-continue");
+  await app.press("id:onboarding-continue");
+  await app.press("id:mobile-remote-toggle");
+  await app.waitFor("id:devices-remote-email-input");
+  expect(app.shows("id:devices-remote-server-input")).toBe(false);
+  for (const id of ["GitHub", "知乎", "Google", "QQ", "DSBot"]) expect(app.shows(`id:devices-remote-oauth-${id}`)).toBe(true);
+  await app.press("id:mobile-remote-edit-server");
+  await app.waitFor("id:devices-remote-server-input");
 });

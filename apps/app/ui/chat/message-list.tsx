@@ -1,6 +1,7 @@
 import { cleanup, computed, List, type ListRef, signal, Text, View } from "nsh";
 import { Button, colors, Icon, RoundButton, Spinner } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
+import type { MobileConnection } from "../../utils/mobile-connection";
 import { createChatRowsCache } from "./chat-rows";
 import { MessageEmpty } from "./message-empty";
 import { ChatMessage } from "./message-row";
@@ -8,6 +9,8 @@ import { ChatMessage } from "./message-row";
 interface MessageListProps {
   store: DshStore;
   compact: boolean;
+  mobileConnection?: MobileConnection;
+  onOpenDevices?: () => void;
   bindReveal?: (reveal?: (sessionId: string, seq: number) => boolean) => void;
 }
 
@@ -126,7 +129,7 @@ export function MessageList(props: MessageListProps) {
           {() => <SessionMessages store={props.store} compact={props.compact} bindReveal={props.bindReveal} />}
         </Each>
       }>
-        <MessageEmpty store={props.store} compact={props.compact} />
+        <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} onOpenDevices={props.onOpenDevices} />
       </If>
     </View>
   );

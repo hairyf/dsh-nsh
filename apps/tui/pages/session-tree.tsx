@@ -1,4 +1,5 @@
 import { batch, computed, effect, keymap, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import type { SessionTreeNode } from "../../../shared/domain-types";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { TuiInput } from "../ui/tui-input";
@@ -154,7 +155,7 @@ export function SessionTreeScene(props: SessionProps) {
     <View class="flex-row justify-between">
       <Text class="font-mono text-xs font-bold text-foreground">{t("Session tree", "会话树")}</Text>
       <Text class={muted} style={single}>{`${entries().length ? index() + 1 : 0}/${entries().length} · ${treeFilters[filter()]}`}</Text>
-      <View onPress={escape}><Text class={muted}>Esc ↩</Text></View>
+      <Button focusable={false} onPress={escape}><Text class={muted}>Esc ↩</Text></Button>
     </View>
     <If when={!menu()} else={<Text class={muted} style={single}>{menu() ? `${title(menu()!)} · ${menu()?.item ? nodeLabel(menu()!) : menu()?.node.id}` : ""}</Text>}>
       <TuiInput testID="tui-tree-filter" autoFocus class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }}
@@ -163,11 +164,11 @@ export function SessionTreeScene(props: SessionProps) {
     </If>
     <View class="flex-1 flex-row overflow-hidden">
       <View class="flex-1 overflow-hidden" onWheel={e => move(Math.sign(e.delta.y))}>
-        <Each of={windowOf(entries(), index(), size())} key={e => e.key}>{e => <View onPress={() => show(e())}>
+        <Each of={windowOf(entries(), index(), size())} key={e => e.key}>{e => <Button focusable={false} selected={e().key === current()?.key} onPress={() => show(e())}>
           <Text class={e().key === current()?.key ? highlight : e().item ? muted : plain} style={single}>
             {`${e().key === current()?.key ? "❯ " : "  "}${truncateCells(rowText(e()), props.columns() - preview() - 4)}`}
           </Text>
-        </View>}</Each>
+        </Button>}</Each>
         <If when={!entries().length}><Text class={muted}>{t("No matching nodes", "无匹配节点")}</Text></If>
       </View>
       <If when={preview() > 0}>
@@ -180,14 +181,14 @@ export function SessionTreeScene(props: SessionProps) {
       <Text class={muted} style={{ numberOfLines: 2 }}>{previewBody()}</Text></View></If>
     <If when={!!menu() && !confirm()}>
       <View testID="tui-tree-menu" class="bg-muted px-2">
-        <Each of={actions()} key={a => a.op}>{(a, i) => <View onPress={() => run(a().op)}>
+        <Each of={actions()} key={a => a.op}>{(a, i) => <Button focusable={false} onPress={() => run(a().op)}>
           <Text class={i() === actionIndex() ? highlight : plain} style={single}>{`${i() === actionIndex() ? "❯ " : "  "}${a().label}`}</Text>
-        </View>}</Each>
+        </Button>}</Each>
       </View>
     </If>
-    <If when={!!confirm()}><View testID="tui-tree-confirm" class="bg-muted" onPress={enter}>
+    <If when={!!confirm()}><Button focusable={false} testID="tui-tree-confirm" class="bg-muted" onPress={enter}>
       <Text class={plain}>{`${actions().find(a => a.op === confirm())?.label}？ ${t("New branch only; original unchanged. Nothing will be sent.", "仅建新分支，不改原会话，不发送消息。")}`}</Text>
-    </View></If>
+    </Button></If>
     <Text class={muted} style={single}>{store.syncing() ? t("Loading session…", "正在加载会话…") : menu()
       ? t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")
       : t("↑↓ Move  Enter Actions  Ctrl+O Filter  Ctrl+F Fork  Ctrl+B Continue", "↑↓ 移动  回车操作  Ctrl+O 筛选  Ctrl+F 分叉  Ctrl+B 接续")}</Text>

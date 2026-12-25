@@ -1,8 +1,9 @@
+import { Button, Menu, MenuItem, Tab, Tabs } from "nsh/base";
 import { cleanup, computed, effect, inputModality, Scroll, signal, Text, View, windowSize, type ScrollRef } from "nsh";
 import type { DshStore } from "../../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH, TUI_PANELS } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
-import { truncateCells } from "../utils/cells";
+import { cellWidth, truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
 import { createSidePanel, type ControlledPanel, type SidePanel } from "../side-panel/controller";
 import { type Surface } from "../side-panel/surface";
@@ -12,78 +13,65 @@ import { PluginsPanel, WorkspacePanel } from "../side-panel/resource-panels";
 
 export { createSidePanel };
 
-interface PanelMeta {
-  compactEn: string;
-  shortEn: string;
-  compactZh: string;
-  shortZh: string;
-  en: string;
-  zh: string;
-}
-
-const labels: Record<TuiPanelId, PanelMeta> = {
-  todo: { compactEn: "TD", shortEn: "todo", compactZh: "待", shortZh: "待办", en: "Goal & Todos", zh: "目标与待办" },
-  info: { compactEn: "IN", shortEn: "info", compactZh: "信", shortZh: "信息", en: "Session Info", zh: "会话信息" },
-  jobs: { compactEn: "JB", shortEn: "jobs", compactZh: "任", shortZh: "任务", en: "Jobs", zh: "后台任务" },
-  btw: { compactEn: "BT", shortEn: "btw", compactZh: "问", shortZh: "旁问", en: "BTW", zh: "旁支问答" },
-  trace: { compactEn: "TR", shortEn: "trace", compactZh: "轨", shortZh: "轨迹", en: "Trajectory", zh: "轨迹" },
-  agents: { compactEn: "AG", shortEn: "agent", compactZh: "代", shortZh: "代理", en: "Agents", zh: "子代理" },
-  workspace: { compactEn: "WS", shortEn: "ws", compactZh: "区", shortZh: "工作", en: "Workspace", zh: "工作区" },
-  plugins: { compactEn: "PL", shortEn: "plug", compactZh: "插", shortZh: "插件", en: "Plugins", zh: "插件" },
-  timeline: { compactEn: "TL", shortEn: "time", compactZh: "时", shortZh: "时间", en: "Timeline", zh: "时间线" },
+const labels: Record<TuiPanelId, [string, string]> = {
+  todo: ["Todos", "待办"], info: ["Info", "信息"], jobs: ["Jobs", "任务"],
+  btw: ["BTW", "旁问"], trace: ["Trace", "轨迹"], agents: ["Agents", "代理"],
+  workspace: ["Workspace", "工作区"], plugins: ["Plugins", "插件"], timeline: ["Timeline", "时间线"],
 };
 
 type ExpandPanel = (id: "jobs" | "agents" | "trace" | "workspace") => void;
 
-function PanelBar(props: { ctx: Surface; onExpand?: ExpandPanel }) {
-  const active = () => props.ctx.panel.activePanel();
+function PanelBar(props: { ctx: Surface }) {
+  const { panel, t } = props.ctx;
+  const active = panel.activePanel;
   const seenFailures = signal<string[]>([]);
   const failed = () => props.ctx.store.transcript().jobs.filter(j => j.status === "failed").map(j => j.id);
   effect(() => { if (active() === "jobs") seenFailures.set(failed()); });
   const unread = computed(() => failed().filter(id => !seenFailures().includes(id)).length);
-  const badge = (id: TuiPanelId) => id === "jobs" ? unread() : 0;
-  const title = (id: TuiPanelId) => props.ctx.t(labels[id].en, labels[id].zh);
-  const tabLabel = (id: TuiPanelId, num: string) => {
-    const meta = labels[id];
-    const width = iconWidth();
-    const base = width >= 6 ? props.ctx.t(meta.shortEn, meta.shortZh)
-      : width >= 3 ? props.ctx.t(meta.compactEn, meta.compactZh)
-      : num;
-    const count = badge(id);
-    return base + (count ? String(Math.min(9, count)) : "");
-  };
-  const hovered = signal<TuiPanelId | null>(null);
-  // Chat.openPanelFullscreen: an expanded agent is not the session supervisor.
-  // The plugin manager stays accessible from /plugin and the plugins panel.
-  const expand = () => active() === "trace" || (!!props.onExpand && ["workspace", "agents", "jobs"].includes(active()));
-  const open = () => {
-    const id = active();
-    if (id === "trace") props.ctx.onOpenTrajectory();
-    else if (id === "workspace" || id === "agents" || id === "jobs") props.onExpand?.(id);
-  };
-  const tabs = computed(() => {
-    const n = TUI_PANELS.length;
-    const i = Math.max(0, TUI_PANELS.findIndex(tab => tab.id === active()));
-    const left = Math.floor((n - 1) / 2);
-    // Neighbours are circular. Preserve all eight hit targets at 28 cells.
-    return Array.from({ length: n }, (_, offset) => TUI_PANELS[(i + n + offset - left) % n]);
+  const label = (id: TuiPanelId) => t(...labels[id]) + (id === "jobs" && unread() ? String(Math.min(9, unread())) : "");
+  const more = () => t("More", "更多");
+  // Terminal Tabs inserts two cells between labels. Reserve enough room for
+  // any hidden selection in the last slot, so switching never reorders tabs.
+  const split = computed(() => {
+    const widths = TUI_PANELS.map(tab => cellWidth(t(...labels[tab.id])) + Number(tab.id === "jobs"));
+    const width = props.ctx.width();
+    let used = widths.reduce((sum, w) => sum + w + 2, -2);
+    let count = widths.length;
+    let last = cellWidth(more());
+    if (used > width) {
+      while (count && used + last + 4 > width) {
+        const w = widths[--count];
+        used -= w + 2;
+        last = Math.max(last, w);
+      }
+    }
+    return { visible: TUI_PANELS.slice(0, count), hidden: TUI_PANELS.slice(count) };
   });
-  const iconWidth = () => Math.max(2, Math.floor((props.ctx.width() - 2 - Number(expand()) - 8) / (TUI_PANELS.length - 1)));
-  const titleWidth = () => props.ctx.width() - 2 - Number(expand()) - iconWidth() * (TUI_PANELS.length - 1);
-  const color = () => props.ctx.panel.focused() ? "text-foreground" : "text-muted-foreground";
-  return <View class="flex-row items-center overflow-hidden" style={{ height: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}>
-    <View testID="tui-panel-prev" onPress={() => props.ctx.panel.cycle(-1)}><Text class={`font-mono text-xs ${color()}`}>◀</Text></View>
-    <Each of={tabs()} key={tab => tab.id}>{tab => (
-      <View testID={`tui-panel-tab-${tab().id}`} accessibilityLabel={`${tab().num} ${title(tab().id)}`}
-        onPress={() => props.ctx.panel.openPanel(tab().id)} onMouseEnter={() => hovered.set(tab().id)} onMouseLeave={() => hovered.set(null)}
-        class="items-center overflow-hidden hover:bg-muted" style={{ width: CELL_WIDTH * (tab().id === active() ? titleWidth() : iconWidth()) }}>
-        <Text class={`font-mono text-xs truncate ${color()} ${tab().id === active() || hovered() === tab().id || badge(tab().id) ? "font-bold" : ""}`}>
-          {tab().id === active() ? truncateCells(title(hovered() ?? active()), titleWidth()) : tabLabel(tab().id, tab().num)}
-        </Text>
-      </View>
-    )}</Each>
-    <View testID="tui-panel-next" onPress={() => props.ctx.panel.cycle(1)}><Text class={`font-mono text-xs ${color()}`}>▶</Text></View>
-    <If when={expand()}><View testID="tui-panel-expand" onPress={open}><Text class={`font-mono text-xs ${color()}`}>⤢</Text></View></If>
+  const hidden = (id: TuiPanelId) => split().hidden.some(tab => tab.id === id);
+  return <View class="flex-row items-center shrink-0 overflow-hidden" style={{ height: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}>
+    <Tabs orientation="horizontal" style={{ height: CELL_HEIGHT, flexDirection: "row" }}>
+      <Each of={split().visible} key={tab => tab.id}>{tab => (
+        <Tab testID={`tui-panel-tab-${tab().id}`} selected={active() === tab().id} onPress={() => panel.openPanel(tab().id)}>
+          <Text class="font-mono text-xs">{label(tab().id)}</Text>
+        </Tab>
+      )}</Each>
+    </Tabs>
+    <If when={split().hidden.length > 0}>
+      <Menu align="end" popupClass="bg-background border border-muted" popupStyle={{ minWidth: 16 * CELL_WIDTH }} trigger={
+        <View testID="tui-panel-more" accessibilityLabel={more()}>
+          <Text class={`font-mono text-xs ${hidden(active()) ? "font-bold text-foreground" : "text-muted-foreground"}`}>
+            {`${hidden(active()) ? label(active()) : more()} ▾`}
+          </Text>
+        </View>
+      }>
+        <Each of={split().hidden} key={tab => tab.id}>{tab => (
+          <MenuItem testID={`tui-panel-tab-${tab().id}`} role="menuitemradio" checked={active() === tab().id}
+            class="hover:bg-muted focus:bg-muted" onSelect={() => panel.openPanel(tab().id)}>
+            <Text class="font-mono text-xs text-foreground">{`${tab().num}  ${label(tab().id)}`}</Text>
+          </MenuItem>
+        )}</Each>
+      </Menu>
+    </If>
   </View>;
 }
 
@@ -143,6 +131,12 @@ export function SplitSidePanel(props: Props) {
       }
     },
   };
+  const expandable = () => active() === "trace" || (!!props.onExpand && ["workspace", "agents", "jobs"].includes(active()));
+  const expand = () => {
+    const id = active();
+    if (id === "trace") props.onOpenTrajectory();
+    else if (id === "workspace" || id === "agents" || id === "jobs") props.onExpand?.(id);
+  };
   const footer = () => !panel.focused() ? t("Ctrl+B focus panel", "Ctrl+B 聚焦侧栏")
     : panel.editing() ? t("↑ list · Enter submit", "↑ 列表 · Enter 提交")
     : `←→ 1–9 · ${hint()} · ${t("Esc chat · ± width", "Esc 对话 · ± 宽度")}`;
@@ -162,13 +156,11 @@ export function SplitSidePanel(props: Props) {
     <View class="flex-1 overflow-hidden" focusable={false}
       onFocusOut={() => { if (inputModality() === "pointer" && !props.store.overlay()) panel.focusChat(); }}
       onMouseUp={event => { if (event.button === "left" && !panel.focused()) panel.focusPanel(); }}>
-      <PanelBar ctx={ctx} onExpand={props.onExpand} />
-      {/* A TUI focus target decorates its entire subtree. Keep that target
-          on the existing single-row rule, never around the panel contents. */}
+      <PanelBar ctx={ctx} />
+      {/* NSH ignores zero-sized focus targets. Clip one cell outside the pane so the divider stays plain. */}
       <View ref={panel.attach} focusable captureKeys={panel.focused() && !panel.editing() ? "text" : "none"}
-        style={{ height: CELL_HEIGHT, flexShrink: 0 }}>
-        <Text class={`font-mono text-xs truncate ${color()}`} style={{ height: CELL_HEIGHT }}>{rule()}</Text>
-      </View>
+        style={{ position: "absolute", left: -CELL_WIDTH, width: CELL_WIDTH, height: CELL_HEIGHT }} />
+      <Text testID="tui-panel-rule" class="font-mono text-xs truncate text-muted-foreground" style={{ height: CELL_HEIGHT }}>{rule()}</Text>
       <Scroll ref={node => { scroll = node; }} class="flex-1" onScroll={e => { offset = e.offset.y; }}>
         <View style={{ paddingHorizontal: CELL_WIDTH }}>
           <Each of={[props.store.activeSessionId() ?? ""]} key={sid => sid}>{() => (
@@ -188,9 +180,10 @@ export function SplitSidePanel(props: Props) {
       </Scroll>
       <Text class={`font-mono text-xs truncate ${color()}`} style={{ height: CELL_HEIGHT }}>{rule()}</Text>
       <View class="flex-row items-center overflow-hidden" style={{ height: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}>
-        <Text class="flex-1 text-muted-foreground font-mono text-xs truncate">{truncateCells(footer(), ctx.width() - 6)}</Text>
-        <View testID="tui-panel-zoom-btn" accessibilityLabel="Alt+Z" onPress={panel.toggleZoom}><Text class={`font-mono text-xs ${color()}`}>{panel.zoomed() ? "[−]" : "[z]"}</Text></View>
-        <View testID="tui-panel-close" onPress={panel.close}><Text class={`font-mono text-xs ${color()}`}>[×]</Text></View>
+        <Text class="flex-1 text-muted-foreground font-mono text-xs truncate">{truncateCells(footer(), ctx.width() - (expandable() ? 11 : 8))}</Text>
+        <If when={expandable()}><Button testID="tui-panel-expand" onPress={expand}><Text class={`font-mono text-xs ${color()}`}>⤢</Text></Button></If>
+        <Button testID="tui-panel-zoom-btn" accessibilityLabel="Alt+Z" onPress={panel.toggleZoom}><Text class={`font-mono text-xs ${color()}`}>{panel.zoomed() ? "[−]" : "[z]"}</Text></Button>
+        <Button testID="tui-panel-close" onPress={panel.close}><Text class={`font-mono text-xs ${color()}`}>[×]</Text></Button>
       </View>
     </View>
   </View>;

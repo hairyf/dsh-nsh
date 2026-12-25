@@ -1,7 +1,7 @@
-//! Lifetime of the optional, pairing-only Node sidecar. Discovery is read-only;
+//! Lifetime of the optional desktop gateway. Discovery is read-only;
 //! only the local UI's explicit enable action can reach this launcher.
 use super::DshNshService;
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use fs2::FileExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -170,6 +170,28 @@ fn launch(root: &Path) -> Result<OwnedHost> {
     let node =
         which::which(if cfg!(windows) { "node.exe" } else { "node" }).map_err(|_| anyhow!(NODE))?;
     ensure!(node.is_absolute(), NODE);
+    // Version managers can put a forwarding executable on PATH. Launch the
+    // actual Node binary so the supervised PID must match the descriptor PID.
+    #[cfg(windows)]
+    let node = {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let output = Command::new(node)
+            .env_clear()
+            .env("SystemRoot", std::env::var_os("SystemRoot").context(NODE)?)
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(["-p", "process.execPath"])
+            .output()
+            .context(NODE)?;
+        ensure!(output.status.success(), NODE);
+        let path = PathBuf::from(
+            std::str::from_utf8(&output.stdout)
+                .context(NODE)?
+                .trim_end(),
+        );
+        ensure!(path.is_absolute() && path.is_file(), NODE);
+        path
+    };
     let bundle = Bundle::extract(root).map_err(|_| anyhow!(FAILED))?;
     let mut command = Command::new(node);
     // No inherited NODE_OPTIONS, profile paths, API keys, credentials or proxies.
@@ -178,7 +200,7 @@ fn launch(root: &Path) -> Result<OwnedHost> {
         .arg(bundle.0.join("main.js"))
         .env_clear()
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -208,13 +230,72 @@ fn launch(root: &Path) -> Result<OwnedHost> {
 }
 
 impl DshNshService {
+    // Only an owned child can receive an access grant. The RPC accepts no port or token.
+    pub(super) async fn set_session_access(&self, params: Value) -> Result<Value> {
+        let _guard = self.lifecycle.lock().await;
+        let id = params["id"]
+            .as_str()
+            .filter(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            .context("gateway/bad-device")?;
+        let allow = params["enabled"].as_bool().context("gateway/bad-request")?;
+        let target = if allow {
+            let st = self.runtime.status();
+            ensure!(
+                st.connected
+                    && st.dsh_pid.is_some()
+                    && self.active_gateway.lock().unwrap().is_none(),
+                "gateway/local-runtime-required"
+            );
+            let url = url::Url::parse(st.dsh_url.as_deref().context("gateway/no-runtime")?)?;
+            ensure!(
+                url.scheme() == "http" && url.host_str() == Some("127.0.0.1"),
+                "gateway/not-local"
+            );
+            json!({"port":url.port().context("gateway/no-port")?, "token":self.runtime.launch_token().context("gateway/no-token")?})
+        } else {
+            Value::Null
+        };
+        self.send_grant(json!({"id":id, "target":target})).await?;
+        self.gateway("remote/gatewayStatus", json!({})).await
+    }
+
+    pub(super) async fn send_grant(&self, message: Value) -> Result<()> {
+        use std::io::BufRead;
+        let mut slot = self.gateway_process.0.lock().await;
+        let Some(host) = slot.as_mut() else {
+            ensure!(message["id"].is_null(), "gateway/owned-host-required");
+            return Ok(());
+        };
+        let mut input = host.child.stdin.take().context(FAILED)?;
+        let output = host.child.stdout.take().context(FAILED)?;
+        let task = tokio::task::spawn_blocking(move || -> io::Result<_> {
+            writeln!(input, "{message}")?;
+            input.flush()?;
+            let mut reader = io::BufReader::new(output);
+            let mut ack = String::new();
+            reader.read_line(&mut ack)?;
+            Ok((input, reader.into_inner(), ack))
+        });
+        if let Ok(Ok(Ok((input, output, ack)))) =
+            tokio::time::timeout(Duration::from_secs(3), task).await
+            && matches!(ack.trim(), "ok" | "denied")
+        {
+            host.child.stdin = Some(input);
+            host.child.stdout = Some(output);
+            ensure!(ack.trim() == "ok", "gateway/access-denied");
+            return Ok(());
+        }
+        slot.take(); // Fail closed on lost acknowledgement, including revocation.
+        bail!(FAILED)
+    }
+
     pub(super) async fn start_gateway(&self) -> Result<Value> {
         allow_launch(std::env::var_os("DSH_NSH_AGENT_HOST_DIR"))?;
         let mut slot = self.gateway_process.0.lock().await;
         let root = self.agent_host_dir();
         ensure!(root.is_absolute(), FAILED);
         fs::create_dir_all(self.store.root()).map_err(|_| anyhow!(FAILED))?;
-        private_dir(&root).map_err(|_| anyhow!(FAILED))?;
+        private_dir(&root).map_err(|_| anyhow!("{FAILED} (private directory)"))?;
         if let Ok(state) = self.gateway("remote/gatewayStatus", json!({})).await {
             return Ok(state);
         }
@@ -237,12 +318,12 @@ impl DshNshService {
                 if status.code() == Some(22) {
                     bail!(NODE);
                 }
-                bail!(FAILED);
+                bail!("{FAILED} (child exited: {status})");
             }
             if descriptor(&path).is_ok_and(|d| d.pid == owned.child.id()) {
                 break;
             }
-            ensure!(Instant::now() < deadline, FAILED);
+            ensure!(Instant::now() < deadline, "{FAILED} (startup timeout)");
             sleep(Duration::from_millis(50)).await;
         }
         let state = self.gateway("remote/gatewayStatus", json!({})).await?;
