@@ -1,5 +1,5 @@
 import { cleanup, Clipboard, computed, effect, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { Button, TextView } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
 import type { TranscriptItem } from "../../../shared/domain-types";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
@@ -65,12 +65,12 @@ function Thinking(props: { row: RowProps; entry: () => Extract<FeedRow, { kind: 
   const preview = computed(() => thoughtPreview(text()));
   return (
     <View>
-      <View testID={`tui-thought-${item().id}`} focusable={false} onPress={() => { if (!count()) toggle(key()); }}>
+      <Button expanded={expanded()} testID={`tui-thought-${item().id}`} focusable={false} onPress={() => { if (!count()) toggle(key()); }}>
         <Text class="text-xs font-mono text-muted-foreground italic hover:text-foreground" style={single}>
           {`${live() ? frames[frame()] : store.settings().minimal ? "*" : count() ? "·" : expanded() ? "▾" : "▸"} ${count() || label("Thinking", "思考")}` +
             (count() ? "" : live() ? "…" : expanded() ? "" : label(" (ctrl+o to expand)", "（ctrl+o 展开）"))}
         </Text>
-      </View>
+      </Button>
       <If when={!count() && open() && !expanded()}>
         <View style={{ height: 3 * CELL_HEIGHT, overflow: "hidden" }}>
           <Each of={preview()} key="index">
@@ -125,7 +125,7 @@ function ToolMessage(props: { row: RowProps; entry: () => Extract<FeedRow, { kin
   });
   return (
     <View class="bg-muted">
-      <View onPress={() => toggle(key())}>
+      <Button expanded={expanded()} onPress={() => toggle(key())}>
         <Text class="text-xs font-mono font-bold text-foreground">{title()}</Text>
         <If when={args()}>
           <View class="flex-row items-start">
@@ -162,14 +162,14 @@ function ToolMessage(props: { row: RowProps; entry: () => Extract<FeedRow, { kin
         <If when={result()?.signal}>
           <Text class={plain}>{localized(lang(), `    Killed by signal ${result()?.signal}`, `    被信号 ${result()?.signal} 终止`)}</Text>
         </If>
-      </View>
+      </Button>
       <If when={tool().diff.length}>
         <DiffViewCard files={() => tool().diff} layout={() => store.settings().diffLayout} />
       </If>
       <If when={tool().status === "error" && props.row.failureHint()}>
-        <View onPress={props.row.onTrajectory}>
+        <Button onPress={props.row.onTrajectory}>
           <Text class={muted} style={single}>{localized(lang(), "  ⎿ View trajectory · ctrl+t", "  ⎿ 查看轨迹 · ctrl+t")}</Text>
-        </View>
+        </Button>
       </If>
     </View>
   );
@@ -237,8 +237,8 @@ function AssistantMessage(props: { row: RowProps; item: () => TranscriptItem; te
       <If when={store.verboseTranscript() && !item().streaming}>
         <View class="flex-row justify-end gap-2">
           <Text class={muted} style={{ numberOfLines: 1, flexShrink: 1 }}>{metadata()}</Text>
-          <View onPress={() => store.quotedText.set(props.text())}><Text class={muted}>{label("Quote", "引用")}</Text></View>
-          <View onPress={copy}><Text class={muted}>{label("Copy", "复制")}</Text></View>
+          <Button onPress={() => store.quotedText.set(props.text())}><Text class={muted}>{label("Quote", "引用")}</Text></Button>
+          <Button onPress={copy}><Text class={muted}>{label("Copy", "复制")}</Text></Button>
         </View>
       </If>
       <View class="flex-row items-start">
@@ -311,9 +311,9 @@ export function TranscriptRow(props: RowProps) {
       <If when={thought()}>{(entry) => <Thinking row={props} entry={entry} />}</If>
       <If when={tool()}>{(entry) => <ToolMessage row={props} entry={entry} />}</If>
       <If when={jobs()}>{entry => <View>
-        <View testID="tui-job-group" focusable={false} onPress={() => props.toggle(entry().id)}>
+        <Button testID="tui-job-group" focusable={false} onPress={() => props.toggle(entry().id)}>
           <Text class={plain}>{`${jobsOpen() ? "▾" : "▸"} ${entry().members.length} ${label("background jobs", "个后台任务")} · ${entry().members.length - entry().failed - entry().killed} ${label("completed", "完成")} · ${entry().failed} ${label("failed", "失败")} · ${entry().killed} ${label("stopped", "停止")}`}</Text>
-        </View>
+        </Button>
         <If when={jobsOpen()}><Each of={entry().members} key={member => member.id}>{member =>
           <ToolMessage row={props} entry={member} />}</Each></If>
       </View>}</If>

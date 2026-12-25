@@ -1,4 +1,5 @@
 // Source: references/nsh/examples/gallery/demos/ImageViewer.tsx
+import { modalEscape } from "../native/modal-escape";
 import { computed, effect, Image, linkedSignal, signal, Text, View } from "nsh";
 import { createAnimatedValue } from "nsh";
 import { Dialog, type TextViewImage } from "nsh/base";
@@ -28,6 +29,7 @@ const clamp = (value: number, bound: number) => Math.max(-bound, Math.min(bound,
  * UI thread); JS only settles the result into bounds when one ends.
  */
 export function ImageViewer(props: { image: TextViewImage | null; onClose: () => void }) {
+  modalEscape(() => !!props.image, () => props.onClose());
   // The image stays while the dialog fades out.
   let last: TextViewImage | null = null;
   const shown = computed(() => (last = props.image ?? last));

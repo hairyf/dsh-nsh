@@ -1,18 +1,25 @@
-import { Text, View } from "nsh";
+import { platform, safeArea, Text, View } from "nsh";
 import { Input, Menu } from "nsh/base";
 import { colors, fieldLook, fieldText, menuPopup } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
 import type { AppPage } from "../../types/navigation";
+import type { MobileConnection } from "../../utils/mobile-connection";
 import { Action, feedback, Glyph, label, pointer, rowStyle, Separator, Tool } from "./controls";
 import { AccountFooter } from "./account-footer";
+import { MobileHostBar } from "./mobile-host-bar";
 import { SidebarDialog } from "./sidebar-dialog";
 import { createSidebar, type Sidebar } from "./sidebar-state";
+import { CloneProgressTray } from "./workspace-creator-modal";
+import type { WorkspaceCreator } from "./workspace-creator-state";
 import { WorkspaceList } from "./workspace-list";
 
 export interface SessionsDrawerProps {
   store: DshStore;
   activePage: () => AppPage;
   onNavigate: (page: AppPage) => void;
+  mobileConnection?: MobileConnection;
+  onOpenHostSheet?: () => void;
+  workspaceCreator?: WorkspaceCreator;
 }
 
 const destinations = [
@@ -44,7 +51,7 @@ function WorkspaceBar(props: { sidebar: Sidebar }) {
             <Separator />
             <Action label={t("新建会话分组", "New session group")} onSelect={createFolder} />
           </Menu>
-          <Tool testID="workspace-open" name="folder-plus" label={t("打开项目文件夹", "Open project folder")} onPress={addProject} />
+          <Tool testID="workspace-open" name="folder-plus" label={t("创建项目", "Create project")} onPress={addProject} />
         </View>
       }>
         <View {...fieldLook({ style: { height: pointer ? 32 : 44, paddingLeft: 9, borderRadius: 8 } })}>
@@ -64,7 +71,7 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
   const { text, connected, navigate, dialog } = sidebar;
   return (
     <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar }}>
-      <View role="navigation" style={{ paddingHorizontal: 10, paddingTop: 4, gap: 2 }}>
+      <View role="navigation" style={{ paddingHorizontal: 10, paddingTop: (!platform.desktop ? safeArea().top : 0) + 4, gap: 2 }}>
         <Each of={destinations} key={(d) => d.id}>
           {(dest) => {
             const selected = () => props.activePage() === dest().id;
@@ -85,6 +92,12 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
       <View style={{ height: 1, backgroundColor: colors.sidebarBorder, marginVertical: 10, marginHorizontal: 18 }} />
       <WorkspaceBar sidebar={sidebar} />
       <WorkspaceList sidebar={sidebar} />
+      <If when={!platform.desktop && !!props.mobileConnection && !!props.onOpenHostSheet}>
+        <MobileHostBar sidebar={sidebar} connection={props.mobileConnection!} onOpenSheet={props.onOpenHostSheet!} />
+      </If>
+      <If when={!!props.workspaceCreator}>
+        <CloneProgressTray creator={props.workspaceCreator!} />
+      </If>
       <AccountFooter sidebar={sidebar} />
       <If when={dialog()}>
         <SidebarDialog store={props.store} prompt={dialog()!} t={sidebar.t} close={() => dialog.set(null)} />

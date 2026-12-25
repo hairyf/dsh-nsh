@@ -23,6 +23,22 @@ pub fn default_home() -> String {
     {
         return home;
     }
+    #[cfg(target_os = "android")]
+    {
+        let pkg = std::fs::read("/proc/self/cmdline")
+            .ok()
+            .and_then(|bytes| {
+                bytes
+                    .split(|&b| b == 0)
+                    .find_map(|part| {
+                        let s = std::str::from_utf8(part).ok()?.trim();
+                        if s.is_empty() { None } else { Some(s.to_owned()) }
+                    })
+            })
+            .unwrap_or_else(|| "com.longbridge.nsh.host".to_owned());
+        return format!("/data/user/0/{pkg}/files/.dsh");
+    }
+    #[cfg(not(target_os = "android"))]
     dirs::home_dir()
         .map(|p| p.join(".dsh").to_string_lossy().into_owned())
         .unwrap_or_else(|| ".dsh".to_owned())

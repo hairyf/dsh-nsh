@@ -6,11 +6,11 @@ export type Setting = {
   group: string;
   label: string;
   keywords: string;
-  value: string;
   hint?: string;
 } & (
-  | { kind: "toggle" | "choice"; patch: (step: number) => Partial<AppSettings> }
-  | { kind: "action"; action: "help" | "doctor" | "retry" }
+  | { kind: "toggle"; value: boolean; patch: (step: number) => Partial<AppSettings> }
+  | { kind: "choice"; value: string; patch: (step: number) => Partial<AppSettings> }
+  | { kind: "action"; value: string; action: "help" | "doctor" | "retry" }
 );
 
 type ToggleKey = { [K in keyof AppSettings]: AppSettings[K] extends boolean ? K : never }[keyof AppSettings];
@@ -26,7 +26,7 @@ export function settingRows(s: AppSettings, runtime: Pick<RuntimeStatus, "phase"
     id, group, label: t(en, zh), keywords: `${id} ${en} ${zh} ${group}`.toLowerCase(), hint,
   });
   function toggle(key: ToggleKey, en: string, zh: string, hint?: string) {
-    rows.push({ ...field(key, en, zh, hint), kind: "toggle", value: s[key] ? "[✓]" : "[ ]", patch: () => ({ [key]: !s[key] }) });
+    rows.push({ ...field(key, en, zh, hint), kind: "toggle", value: s[key], patch: () => ({ [key]: !s[key] }) });
   }
   function choice<T extends string | number>(id: string, en: string, zh: string, current: T,
     options: readonly (readonly [T, string])[], patch: (value: T) => Partial<AppSettings>, hint?: string) {
@@ -64,7 +64,7 @@ export function settingRows(s: AppSettings, runtime: Pick<RuntimeStatus, "phase"
   const side = s.sidePanel;
   const widthHint = t("Requires at least 93 columns", "可用宽度至少需要 93 列");
   for (const [key, en, zh] of [["splitEnabled", "Enable split view", "启用分栏"], ["open", "Show side panel", "显示侧栏"]] as const) {
-    rows.push({ ...field(`sidePanel.${key}`, en, zh, widthHint), kind: "toggle", value: side[key] ? "[✓]" : "[ ]",
+    rows.push({ ...field(`sidePanel.${key}`, en, zh, widthHint), kind: "toggle", value: side[key],
       patch: () => ({ sidePanel: { ...side, [key]: !side[key] } }) });
   }
   const ratio = Math.round(side.ratio * 100);
@@ -84,7 +84,7 @@ export function settingRows(s: AppSettings, runtime: Pick<RuntimeStatus, "phase"
     ["activity", "Activity", "活动状态"], ["trajectory", "Trajectory", "执行轨迹"], ["shortcutHint", "Shortcut hint", "快捷键提示"],
   ];
   for (const [key, en, zh] of switches) {
-    rows.push({ ...field(`statusBar.${key}`, en, zh, hint), kind: "toggle", value: bar[key] ? "[✓]" : "[ ]",
+    rows.push({ ...field(`statusBar.${key}`, en, zh, hint), kind: "toggle", value: bar[key],
       patch: () => ({ statusBar: { ...bar, [key]: !bar[key] } }) });
     if (key === "cache") choice("statusBar.cacheScope", "Cache scope", "缓存统计范围", bar.cacheScope, [
       ["both", t("Both", "两者")], ["request", t("Request", "本次请求")], ["session", t("Session", "当前会话")],

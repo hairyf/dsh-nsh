@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { normalizedRelayUrl, parsePairLink } from "./gateway";
 
 test("devices: relay normalization keeps credentials out of URLs and limits plaintext to LAN hosts", () => {
@@ -21,4 +21,15 @@ test("devices: v1 links require a single key, secret and a usable LAN or relay r
     lan.replace("v=1", "v=2"), lan.replace("s=AA", "s=A"), lan.replace("//pair", "//user@pair"), `${lan}&r=http://relay.example`]) {
     expect(parsePairLink(invalid)).toBe(null);
   }
+});
+
+test("devices: unavailable pairing card omits disconnected error and retry until start fails", async () => {
+  const app = await open("./pair-card.fixture.tsx", { platform: "windows", width: 1024, height: 760, reducedMotion: true });
+  await app.waitFor("id:devices-gateway-unavailable");
+  expect(app.shows("id:devices-gateway-start")).toBe(true);
+  expect(app.shows("id:devices-retry")).toBe(false);
+  expect(app.texts().some((t) => t.includes("未连接到配对网关") || t.includes("本机配对网关启动失败"))).toBe(false);
+  await app.press("id:devices-gateway-start >> role:button");
+  await app.waitFor("text:本机配对网关启动失败。");
+  expect(app.shows("id:devices-retry")).toBe(false);
 });

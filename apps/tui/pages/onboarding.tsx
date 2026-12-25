@@ -1,4 +1,6 @@
 import { batch, computed, effect, keymap, openUrl, signal, Text, untracked, View } from "nsh";
+import { Button, Tab, Tabs } from "nsh/base";
+import { PreferenceCheckbox } from "./preference-checkbox";
 import type { DshStore } from "../../../shared/app-store";
 import type { AccountSnapshot, AccountView } from "../../../shared/contracts/account";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -8,7 +10,7 @@ const label = "font-mono text-xs text-foreground";
 const dim = "font-mono text-xs text-muted-foreground";
 const active = "font-mono text-xs font-bold text-background bg-foreground";
 const line = { numberOfLines: 1, lineHeight: CELL_HEIGHT };
-type Choice = { id: string; title: string; value?: string; run: () => void };
+type Choice = { id: string; title: string; value?: string | boolean; run: () => void };
 
 // The local host owns OAuth, including callbacks and all credentials. Observe
 // its in-memory projection and only open attempts started from this wizard.
@@ -127,10 +129,10 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
     t("Type / for commands. Esc interrupts a running turn in chat.", "输入 / 查看命令。聊天中按 Esc 中断运行中的轮次。")][step()];
   const choices = computed(() => {
     const items: Choice[] = [];
-    const add = (id: string, title: string, run: () => void, value?: string) => items.push({ id, title, run, value });
+    const add = (id: string, title: string, run: () => void, value?: string | boolean) => items.push({ id, title, run, value });
     const settings = store.settings();
     const toggle = (key: "minimal" | "launchpad" | "smoothStreaming" | "thinkingFold" | "turnUsageRow" | "vimMode" | "foldTerminalCommand" | "jobGroupFold" | "notificationsEnabled", title: string) =>
-      add(key, title, () => store.updateSettings({ [key]: !settings[key] }), settings[key] ? "[✓]" : "[ ]");
+      add(key, title, () => store.updateSettings({ [key]: !settings[key] }), settings[key]);
     if (step() === 0) {
       if (!store.runtime().connected) add("connect", t("Connect to DSH", "连接 DSH"), retry, store.runtime().phase);
       if (store.runtime().connected && !account.signedIn() && !account.pending() && account.problem() !== "unsupported")
@@ -188,20 +190,27 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
       <Text class="font-mono text-xs font-bold text-foreground" style={line}>{`${t("Setup", "初始设置")}  ›  ${steps()[step()]}`}</Text>
       <Text testID="tui-setup-progress" class={dim} style={line}>{`${step() + 1}/4`}</Text>
     </View>
-    <If when={stepBar()}><View class="flex-row gap-2">
-      <Each of={steps()} key="index">{(name, i) => <View onPress={() => go(i())}>
+    <If when={stepBar()}><Tabs orientation="horizontal" class="flex-row gap-2">
+      <Each of={steps()} key="index">{(name, i) => <Tab focusable={false} selected={step() === i()} onPress={() => go(i())}>
         <Text class={step() === i() ? active : dim} style={line}>{` ${i() + 1} ${name()} `}</Text>
-      </View>}</Each>
-    </View></If>
+      </Tab>}</Each>
+    </Tabs></If>
     <Text class={dim} style={{ numberOfLines: 2, lineHeight: CELL_HEIGHT }}>{summary()}</Text>
     <View class="flex-1 overflow-hidden" onWheel={event => move(Math.sign(event.delta.y))}>
       <Each of={visible()} key={choice => choice.id}>{choice => {
         const focused = () => choices()[index()] === choice();
-        return <View testID={`tui-setup-${choice().id}`} class={focused() ? "flex-row bg-foreground" : "flex-row"}
-          onPress={() => { cursor.set(choices().indexOf(choice())); choice().run(); }}>
-          <Text class={focused() ? active : label} style={{ ...line, flex: 1, minWidth: 0 }}>{`${focused() ? "❯ " : "  "}${choice().title}`}</Text>
-          <Text class={focused() ? active : dim} style={{ ...line, maxWidth: "55%" }}>{choice().value ?? ""}</Text>
-        </View>;
+        const choose = () => { cursor.set(choices().indexOf(choice())); choice().run(); };
+        const title = () => `${focused() ? "❯ " : "  "}${choice().title}`;
+        return <If when={typeof choice().value === "boolean"} else={
+          <Button focusable={false} selected={focused()} testID={`tui-setup-${choice().id}`}
+            class={focused() ? "flex-row bg-foreground" : "flex-row"} onPress={choose}>
+            <Text class={focused() ? active : label} style={{ ...line, flex: 1, minWidth: 0 }}>{title()}</Text>
+            <Text class={focused() ? active : dim} style={{ ...line, maxWidth: "55%" }}>{String(choice().value ?? "")}</Text>
+          </Button>
+        }>
+          <PreferenceCheckbox testID={`tui-setup-${choice().id}`} focused={focused()}
+            title={title()} checked={choice().value === true} onChange={choose} />
+        </If>;
       }}</Each>
     </View>
     <Text class={dim} style={line}>{t("←→ Step   ↑↓ Move   Enter Select   Esc Exit", "←→ 换步骤   ↑↓ 移动   回车选择   Esc 退出")}</Text>

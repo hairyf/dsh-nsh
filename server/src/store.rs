@@ -1,6 +1,7 @@
 use crate::types::{
     AgentBackendInfo, AppSettings, ChannelProtocol, McpServerEntry, ModelChannel,
-    PluginEntry, RemoteHost, ScheduleRecord, SessionFolder, SessionSummary, WorkspaceRecord,
+    PairedComputer, PluginEntry, RemoteHost, ScheduleRecord, SessionFolder, SessionSummary,
+    WorkspaceRecord,
 };
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub struct PersistedState {
     pub channels: Vec<ModelChannel>,
     pub agent_channel_routes: BTreeMap<String, String>,
     pub remote_hosts: Vec<RemoteHost>,
+    #[serde(default)]
+    pub paired_computers: Vec<PairedComputer>,
     pub schedules: Vec<ScheduleRecord>,
     pub mcp_servers: Vec<McpServerEntry>,
     pub plugins: Vec<PluginEntry>,

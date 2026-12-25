@@ -55,6 +55,7 @@ export function createSidebar(props: SessionsDrawerProps) {
   }
   function showGroup(id: string, value: boolean) {
     open.update((prev) => ({ ...prev, [id]: value }));
+    if (id === recentKey && !value) expanded.set(false);
   }
   function pinGroup(group: Group) {
     const pins = options().pinned;
@@ -69,23 +70,31 @@ export function createSidebar(props: SessionsDrawerProps) {
   }
   function update<A extends RpcAction>(action: A, args: RpcParams<A> & Record<string, unknown>) {
     if (store.call(action, args) === null) return false;
-    store.refreshBootstrap();
+    if (action === "sessions/pin") {
+      store.sessions.update((prev) => prev.map((s) => (s.id === args.sessionId ? { ...s, pinned: Boolean(args.value) } : s)));
+    } else if (action === "sessions/rename") {
+      store.sessions.update((prev) => prev.map((s) => (s.id === args.sessionId ? { ...s, title: String(args.title) } : s)));
+    } else if (action === "folders/assign") {
+      const targetId = (args.folderId as string | null) ?? null;
+      const sid = String(args.sessionId);
+      store.sessions.update((prev) => prev.map((s) => (s.id === sid ? { ...s, folderId: targetId } : s)));
+      store.folders.update((prev) =>
+        prev.map((f) => {
+          const rest = f.sessionIds.filter((id) => id !== sid);
+          return f.id === targetId ? { ...f, sessionIds: [...rest, sid] } : rest.length === f.sessionIds.length ? f : { ...f, sessionIds: rest };
+        }),
+      );
+    } else if (action === "sessions/delete") {
+      const removed = new Set((args.sessionIds as string[]) ?? []);
+      store.sessions.update((prev) => prev.filter((s) => !removed.has(s.id)));
+      store.folders.update((prev) => prev.map((f) => ({ ...f, sessionIds: f.sessionIds.filter((id) => !removed.has(id)) })));
+    } else {
+      store.refreshBootstrap();
+    }
     return true;
   }
   function addProject() {
-    dialog.set({
-      title: t("打开项目文件夹", "Open project folder"), action: t("打开", "Open"), directory: true,
-      initial: store.transcript().cwd ?? store.workspaces()[0]?.path ?? "",
-      onConfirm: (path) => {
-        const existing = store.workspaces().find((ws) => !ws.execHostId && pathKey(ws.path) === pathKey(path));
-        const ws = existing ?? store.call<WorkspaceRecord>("workspaces/create", { path });
-        if (!ws) return false;
-        if (!existing) store.refreshBootstrap();
-        showGroup(ws.id, true);
-        newChat(ws);
-        return true;
-      },
-    });
+    props.workspaceCreator?.openModal();
   }
   function createFolder() {
     dialog.set({
@@ -93,7 +102,7 @@ export function createSidebar(props: SessionsDrawerProps) {
       onConfirm: (name) => {
         const folder = store.call<SessionFolder>("folders/create", { name });
         if (!folder) return false;
-        store.refreshBootstrap();
+        store.folders.update((prev) => (prev.some((f) => f.id === folder.id) ? prev : [...prev, folder]));
         showGroup(folder.id, true);
         return true;
       },
@@ -104,7 +113,9 @@ export function createSidebar(props: SessionsDrawerProps) {
       title: t(`移除“${group.name}”？`, `Remove “${group.name}”?`), action: t("移除", "Remove"),
       description: t("只从侧栏移除，不会删除文件或会话。", "Files and conversations will not be deleted."),
       onConfirm: () => {
-        if (!update(group.folder ? "folders/delete" : "workspaces/delete", { id: group.id })) return false;
+        if (store.call(group.folder ? "folders/delete" : "workspaces/delete", { id: group.id }) === null) return false;
+        if (group.folder) store.folders.update((list) => list.filter((item) => item.id !== group.id));
+        else store.workspaces.update((list) => list.filter((item) => item.id !== group.id));
         setOptions({ pinned: options().pinned.filter((id) => id !== group.id), order: options().order.filter((id) => id !== group.id) });
         return true;
       },
@@ -126,7 +137,7 @@ export function createSidebar(props: SessionsDrawerProps) {
     const result = store.call<{ sessionId: string; flag: string; value: boolean }>("sessions/archive", { sessionId, value });
     if (result?.sessionId !== sessionId || result.flag !== "archive" || result.value !== value) return;
     if (value && store.activeSessionId() === sessionId) newChat();
-    store.refreshBootstrap();
+    store.sessions.update((prev) => prev.map((s) => (s.id === sessionId ? { ...s, archived: value } : s)));
   }
   function removeSession(session: SessionSummary) {
     const grant=store.call<{canDelete:boolean;owner:string}>("sessions/searchArchive",{sessionId:session.id});

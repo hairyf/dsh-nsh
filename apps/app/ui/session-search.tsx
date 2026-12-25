@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 DeepSeek
 // SPDX-License-Identifier: MIT
 // dsh-go: session_search.dart / session_search_page.dart. Command: NSH gallery CommandDemo.
-import { computed, effect, keymap, linkedSignal, Text, untracked, View } from "nsh";
+import { modalEscape } from "../../../components/native/modal-escape";
+import { computed, effect, linkedSignal, Text, untracked, View } from "nsh";
 import { Command, type CommandItem, Dialog } from "nsh/base";
 import { backdrop, Button, colors, commandClasses, CommandEmpty, CommandHeading, Icon } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
@@ -192,11 +193,11 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     else if (archive()) archive.set(null);
     else p.close();
   };
+  modalEscape(() => p.open, back, true);
   effect(() => {
     if (!p.open) return;
     const timer = connected() ? setTimeout(refresh, 0) : undefined;
-    const unbind = keymap.bind({ escape: back }, { when: "always", overFocused: true });
-    return () => { if (timer !== undefined) clearTimeout(timer); unbind(); };
+    return () => { if (timer !== undefined) clearTimeout(timer); };
   });
   let lastRetry = 0;
   effect(() => {
@@ -279,7 +280,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     return "";
   };
   const hint = () => p.archivedOnly ? t("搜索已归档的对话", "Search archived chats") : t("搜索这台电脑上的对话", "Search chats on this computer");
-  return <Dialog open={p.open} animation="fade" onOpenChange={({ open }) => { if (!open) back(); }}
+  return <Dialog open={p.open} animation="fade" closeOnEscape={false} closeOnBackdropPress={false} closeOnSwipe={false} onCancel={back}
     backdropStyle={backdrop()} style={{ marginHorizontal: "auto", marginTop: "12%", width: 620, maxWidth: "92%", maxHeight: "74%" }}>
     <If when={!!archive()} else={
       <Command items={items()} query={query()} onQueryChange={e => query.set(e.query)} filterable={false} autoFocus

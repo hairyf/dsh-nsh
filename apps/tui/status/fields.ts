@@ -55,9 +55,18 @@ export function statusFields(store: DshStore, bar: StatusBarConfig, columns: num
   const left: Field[] = [];
   const right: Field[] = [];
   const model = store.currentModel();
-  const phase = store.runtime().phase;
-  if (phase === "starting" || phase === "detecting" || phase === "downloading") {
-    left.push({ key: "starting", text: localized(lang, "Starting DSH…", "正在启动 DSH…"), detail: phase });
+  const rt = store.runtime();
+  const phase = rt.phase;
+  if (store.starting?.() || phase === "starting" || phase === "detecting" || phase === "downloading") {
+    const pct = store.progress?.()?.percent;
+    const text = phase === "detecting"
+      ? localized(lang, "Locating DSH…", "正在检测 DSH…")
+      : phase === "downloading"
+        ? localized(lang, `Downloading DSH${pct ? ` ${pct}%` : "…"}`, `正在下载 DSH${pct ? ` ${pct}%` : "…"}`)
+        : localized(lang, "Starting DSH…", "正在启动 DSH…");
+    left.push({ key: "starting", text, detail: phase });
+  } else if (phase === "error") {
+    left.push({ key: "starting", text: localized(lang, "⚠ DSH unavailable · retry", "⚠ DSH 未就绪 · 点击重试"), detail: rt.lastError || phase });
   }
   if (bar.model && modelId) {
     const detail = [`model ${modelId}${model?.label && model.label !== modelId ? ` (${model.label})` : ""}`];

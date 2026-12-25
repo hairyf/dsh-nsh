@@ -50,37 +50,67 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
   const servers = signal<McpServer[]>([]), status = signal<McpStatus[]>([]);
   const revision = signal<string | null>(null);
   const errors = signal<Partial<Record<Manager, string>>>({});
+  const loading = signal<Partial<Record<Manager, boolean>>>({});
+  const seq: Partial<Record<Manager, number>> = {};
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
 
-  function refresh(scope: Manager, connected = true) {
+  async function refresh(scope: Manager, connected = true) {
+    const token = (seq[scope] ?? 0) + 1;
+    seq[scope] = token;
+    const current = () => seq[scope] === token;
+    loading.update(old => ({ ...old, [scope]: true }));
     let message = "";
     try {
       if (!connected) throw new Error(t("DSH 尚未连接", "DSH is not connected"));
       switch (scope) {
-        case "schedules": tasks.set(request<Task[]>("schedules/list").filter(row => row.id && (row.target
-          ? ["new_once", "new", "session"].includes(row.target.kind) : row.sessionId))); break;
-        case "plugins": {
-          bundles.set(request<Bundle[]>("plugins/bundles").filter(b => b.availability !== "missing" || b.installed));
-          plugins.set(bridge.call<PluginRow[]>("plugins/list") ?? []); break;
+        case "schedules": {
+          const rows = await bridge.requestAsync<Task[]>("schedules/list");
+          if (!current()) return;
+          tasks.set(rows.filter(row => row.id && (row.target
+            ? ["new_once", "new", "session"].includes(row.target.kind) : row.sessionId)));
+          break;
         }
-        case "market": market.set(request<Bundle[]>("plugins/market")); break;
+        case "plugins": {
+          const [bundleRows, pluginRows] = await Promise.all([
+            bridge.requestAsync<Bundle[]>("plugins/bundles"),
+            bridge.callAsync<PluginRow[]>("plugins/list"),
+          ]);
+          if (!current()) return;
+          bundles.set(bundleRows.filter(b => b.availability !== "missing" || b.installed));
+          plugins.set(pluginRows ?? []);
+          break;
+        }
+        case "market": {
+          const rows = await bridge.requestAsync<Bundle[]>("plugins/market");
+          if (!current()) return;
+          market.set(rows);
+          break;
+        }
         case "mcp": {
-          status.set(bridge.call<McpStatus[]>("mcp/status") ?? []);
-          const list = request<McpList>("mcp/list");
+          const [statusRows, list] = await Promise.all([
+            bridge.callAsync<McpStatus[]>("mcp/status"),
+            bridge.requestAsync<McpList>("mcp/list"),
+          ]);
+          if (!current()) return;
+          status.set(statusRows ?? []);
           if (!list) throw new Error(t("主机未提供自定义 MCP 连接器", "Host does not expose custom MCP connectors"));
           if (!list.available) throw new Error(t("当前配置不支持自定义 MCP 服务", "This profile cannot store custom MCP servers"));
-          revision.set(list.revision); servers.set(list.servers); break;
+          revision.set(list.revision); servers.set(list.servers);
+          break;
         }
       }
     } catch (e) {
+      if (!current()) return;
       message = e instanceof Error ? e.message : String(e);
       if (scope === "schedules") tasks.set([]);
       if (scope === "market") market.set([]);
       if (scope === "plugins") { bundles.set([]); plugins.set([]); }
       if (scope === "mcp") { revision.set(null); servers.set([]); if (!connected) status.set([]); }
+    } finally {
+      if (current()) loading.update(old => ({ ...old, [scope]: false }));
     }
-    errors.update(old => ({ ...old, [scope]: message }));
+    if (current()) errors.update(old => ({ ...old, [scope]: message }));
   }
   function observe(store: { runtime: () => RuntimeStatus; settings: () => { lang: string } }, scope: () => Manager | null) {
     let previous = "";
@@ -124,7 +154,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     if (results) refresh("mcp");
     return results;
   }
-  return { tasks, bundles, plugins, market, servers, revision, status, errors, refresh, observe, pluginChange,
+  return { tasks, bundles, plugins, market, servers, revision, status, errors, loading, refresh, observe, pluginChange,
     saveTask: (args: TaskSave) => write("schedules", "schedules/save", () => request("schedules/save", args)),
     runTask: (task: Task) => write("schedules", "schedules/run", () => request("schedules/run", { task })), deleteTask,
     history: (task: Task, before?: string) => bridge.call<TaskHistory>("schedules/history", { task, before }),

@@ -19,12 +19,12 @@ export const rowStyle = (selected = false): ViewStyle => ({
   paddingHorizontal: 8, backgroundColor: selected ? colors.sidebarSelected : "transparent", ...pressTransition(),
 });
 
-type Mark = "pin" | "history" | "monitor" | "ellipsis" | "folder-plus" | "compose";
+type Mark = "archive" | "unarchive" | "more-vertical" | "pin" | "history" | "monitor" | "ellipsis" | "folder-plus" | "compose";
 type GlyphName = IconName | Mark;
 
 // Additional strokes use the gallery icon grid and follow the same theme as Icon.
 export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) {
-  const extra = () => ["pin", "history", "monitor", "ellipsis", "folder-plus", "compose"].includes(props.name);
+  const extra = () => ["archive", "unarchive", "more-vertical", "pin", "history", "monitor", "ellipsis", "folder-plus", "compose"].includes(props.name);
   const size = props.size ?? 16;
   return (
     <If when={extra()} else={<Icon name={props.name as IconName} size={size} tint={props.tint ?? colors.muted} />}>
@@ -47,6 +47,18 @@ export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) 
           case "monitor":
             c.roundRect(2, 3, 16, 11, 2); c.moveTo(10, 14); c.lineTo(10, 17); c.moveTo(6, 17); c.lineTo(14, 17);
             break;
+          case "archive":
+          case "unarchive": {
+            c.roundRect(2, 3, 16, 14, 2);
+            c.moveTo(2, 6); c.lineTo(18, 6);
+            const y = props.name === "archive" ? 14 : 9;
+            c.moveTo(10, 23 - y); c.lineTo(10, y);
+            c.moveTo(7, 11.5); c.lineTo(10, y); c.lineTo(13, 11.5);
+            break;
+          }
+          case "more-vertical":
+            for (const y of [4, 10, 16]) { c.beginPath(); c.arc(10, y, 1.5, 0, Math.PI * 2); c.fill(); }
+            return;
           case "ellipsis":
             for (const x of [4, 10, 16]) { c.beginPath(); c.arc(x, 10, 1.3, 0, Math.PI * 2); c.fill(); }
             return;
@@ -67,11 +79,13 @@ export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) 
   );
 }
 
-export function Tool(props: { name: GlyphName; label: string; testID?: string; onPress?: () => void; selected?: boolean }) {
+export function Tool(props: { compact?: boolean; name: GlyphName; label: string; testID?: string; onPress?: () => void; selected?: boolean }) {
+  const look = iconButtonLook({ on: () => props.selected });
+  const compact = pointer && props.compact;
   return (
     <View testID={props.testID} role="button" accessibilityLabel={props.label} tooltip={<Tip label={props.label} />}
-      onPress={props.onPress} {...iconButtonLook({ on: () => props.selected })}>
-      <Glyph name={props.name} size={pointer ? 16 : 18} tint={props.selected ? colors.text : colors.muted} />
+      onPress={props.onPress} {...look} style={compact ? {...look.style,width:22,height:22,borderRadius:5} : look.style}>
+      <Glyph name={props.name} size={compact ? 14 : pointer ? 16 : 18} tint={props.selected ? colors.text : colors.muted} />
     </View>
   );
 }

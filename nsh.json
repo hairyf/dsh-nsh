@@ -8,9 +8,12 @@
   "capabilities": {
     "windows": true,
     "clipboard": true,
+    "notifications": true,
     "picker": true,
     "statusBar": true,
+    "process": { "exit": true },
     "openUrl": { "schemes": ["https", "http"] },
+    "webview": { "hosts": ["www.google.com", "google.com", "deepseek.com", "www.deepseek.com", "localhost", "127.0.0.1"] },
     "network": {
       "hosts": ["127.0.0.1", "localhost"],
       "http": [

@@ -1,6 +1,8 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { startupDetail } from "../../utils/startup-detail";
+import { platform, Scroll, signal, Text, View } from "nsh";
 import { alpha, Appear, Button, colors, Icon, type IconName, Press, Spinner } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
+import type { MobileConnection } from "../../utils/mobile-connection";
 
 function greeting(hour: number, zh: boolean) {
   if (hour < 5 || hour >= 23) return zh ? "夜深了" : "It’s late";
@@ -27,11 +29,12 @@ function Choice(props: { icon: IconName; title: string; onPress: () => void }) {
   );
 }
 
-export function MessageEmpty(props: { store: DshStore; compact: boolean }) {
+export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileConnection?: MobileConnection; onOpenDevices?: () => void }) {
   const { store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const connected = () => store.runtime().connected;
   const starting = () => store.starting() || ["starting", "detecting", "downloading"].includes(store.runtime().phase);
+  const mobileRemote = () => !platform.desktop && !connected() && props.mobileConnection?.mode()?.kind === "remote";
   const hour = new Date().getHours();
   const workspace = () => {
     const path = store.transcript().cwd;
@@ -77,21 +80,63 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean }) {
             <Text style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}>{greeting(hour, zh())}</Text>
             <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}>
               {connected() ? (zh() ? "今天想做点什么？" : "What would you like to do today?")
+                : mobileRemote() ? (zh() ? "尚未连接到桌面端" : "Not connected to desktop")
                 : starting() ? (zh() ? "正在启动引擎…" : "Starting engine…") : (zh() ? "引擎未连接" : "Engine not connected")}
             </Text>
           </View>
         </Appear>
         <If when={!connected()}>
-          <View style={{ alignItems: "center", gap: 12 }}>
-            <If when={starting()} else={
-              <Button label={zh() ? "重新连接" : "Reconnect"} onPress={() => store.ensureRuntime(store.settings().safeMode)} />
-            }>
-              <Spinner size={18} tint={colors.muted} />
-            </If>
-            <If when={!starting() && store.runtime().lastError}>
-              <Text style={{ fontSize: 13, color: colors.muted, textAlign: "center", userSelect: "text" }}>{store.runtime().lastError}</Text>
-            </If>
-          </View>
+          <If when={mobileRemote()} else={
+            <View style={{ alignItems: "center", gap: 12 }}>
+              <If when={starting()} else={
+                <Button label={zh() ? "重新连接" : "Reconnect"} onPress={() => store.ensureRuntime(store.settings().safeMode)} />
+              }>
+                <Spinner size={18} tint={colors.muted} />
+              </If>
+              <If when={!starting() && store.runtime().lastError}>
+                <Text style={{ fontSize: 13, color: colors.muted, textAlign: "center", userSelect: "text" }}>{startupDetail(store.runtime().lastError)}</Text>
+              </If>
+            </View>
+          }>
+            <View style={{ alignItems: "center", gap: 10 }}>
+              <Press
+                testID="empty-connect-desktop"
+                onPress={() => props.onOpenDevices?.()}
+                accessibilityLabel={zh() ? "连接桌面 / 管理设备" : "Connect desktop / Manage devices"}
+                style={{
+                  minHeight: 42,
+                  paddingHorizontal: 18,
+                  borderRadius: 12,
+                  backgroundColor: colors.text,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ fontSize: 14, fontWeight: "600", color: colors.background }}>
+                  {zh() ? "连接桌面 / 管理设备" : "Connect desktop / Manage devices"}
+                </Text>
+              </Press>
+              <If when={!!props.mobileConnection?.localAvailable}>
+                <Press
+                  testID="empty-switch-local"
+                  onPress={() => props.mobileConnection?.chooseLocal()}
+                  accessibilityLabel={zh() ? "改为本机运行" : "Run locally instead"}
+                  style={{
+                    minHeight: 40,
+                    paddingHorizontal: 18,
+                    borderRadius: 12,
+                    backgroundColor: alpha(colors.text, 0.06),
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "500", color: colors.text }}>
+                    {zh() ? "改为本机运行" : "Run locally instead"}
+                  </Text>
+                </Press>
+              </If>
+            </View>
+          </If>
         </If>
         <If when={connected()}>
           <Appear index={1}>

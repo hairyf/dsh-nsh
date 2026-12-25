@@ -1,5 +1,5 @@
 import { cleanup, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
-import { Progress } from "nsh/base";
+import { Button, Progress } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -72,9 +72,9 @@ export function Meter(props: { value: number; label: string }) {
 }
 
 export function Press(props: { ctx: Surface; text: string; run: () => void; testID?: string }) {
-  return <View role="button" testID={props.testID} class="hover:bg-muted" onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
+  return <Button focusable={false} accessibilityLabel={props.text} testID={props.testID} class="hover:bg-muted" onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
     <Line text={`[${props.text}]`} />
-  </View>;
+  </Button>;
 }
 
 export function Row(props: { ctx: Surface; selected: boolean; label: string; detail?: string; run: () => void; testID?: string }) {
@@ -82,11 +82,11 @@ export function Row(props: { ctx: Surface; selected: boolean; label: string; det
   effect(() => {
     if (props.selected && props.ctx.panel.focused()) ref?.reveal({ vertical: "nearest", animated: false });
   });
-  return <View ref={node => { ref = node; }} testID={props.testID} class={props.selected ? "bg-muted" : "hover:bg-muted"}
+  return <Button focusable={false} selected={props.selected} ref={node => { ref = node; }} testID={props.testID} class={props.selected ? "bg-muted" : "hover:bg-muted"}
     onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
     <Line bold={props.selected} text={`${props.selected ? "› " : "  "}${truncateCells(props.label, props.ctx.width() - 2)}`} />
     <If when={!!props.detail}><Line dim text={`  ${props.detail}`} /></If>
-  </View>;
+  </Button>;
 }
 
 export function Editor(props: {

@@ -1,5 +1,5 @@
-import { cleanup, Clipboard, computed, effect, keymap, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { TextView } from "nsh/base";
+import { cleanup, Clipboard, computed, effect, keymap, platform, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { Button, Checkbox, TextView } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "./tui-input";
 import type { DshStore } from "../../../shared/app-store";
 import type { UserQuestionRequest } from "../../../shared/domain-types";
@@ -107,10 +107,10 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
         <Text class={muted}>{t("Empty question · Esc to decline", "空问卷 · Esc 取消")}</Text>
       </If>
       <If when={!sent() && total() > 0}>
-        <View onPress={props.onToggleFold} testID="tui-question-fold">
+        <Button focusable={false} expanded={!props.folded()} onPress={props.onToggleFold} testID="tui-question-fold">
           <Text class={bold} style={one}>{(props.folded() ? "▸ " : "▾ ") + progress() + " · " +
             (props.folded() ? request().questions[index()].question.split("\n")[0] : request().questions[index()].header || t("Answer", "回答"))}</Text>
-        </View>
+        </Button>
         <If when={props.folded()}>
           <Waiting hint={() => `${t("Answer pending", "等待回答")} — ${keys(store, "questionFold")[0]} ${t("expand", "展开")}`} />
         </If>
@@ -216,7 +216,7 @@ function QuestionPage(props: CardProps & {
   // Short lists may wrap at the column width. Once the list would overflow,
   // charge exactly one label row and at most one description row per option.
   const wrappedRows = computed(() => {
-    const width = Math.max(1, props.columns() - (q.plan ? 9 : 7));
+    const width = Math.max(1, props.columns() - (q.plan || q.multiSelect ? 9 : 7));
     const lines = (text: string) => text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(cellWidth(line) / width)), 0);
     return q.options.reduce((sum, o) => sum + lines(o.label) + (o.description ? lines(o.description) : 0), 0);
   });
@@ -231,7 +231,7 @@ function QuestionPage(props: CardProps & {
     return " ";
   }
   const chosen = (at: number) => q.multiSelect ? draft().checked.includes(at) : draft().focus === at;
-  const marker = (at: number) => q.plan ? `${at + 1}.` : !chosen(at) ? "○" : q.multiSelect ? "◉" : "●";
+  const marker = (at: number) => q.plan ? `${at + 1}.` : chosen(at) ? "●" : "○";
   const shortcut = (name: string) => keys(store, name)[0];
   const hint = () => [
     q.options.length ? "↑↓" : "", q.multiSelect ? `Space (${draft().checked.length})` : "",
@@ -280,14 +280,22 @@ function QuestionPage(props: CardProps & {
       </View>
     </Scroll>
     <Each of={options()} key={o => o.index}>
-      {o => <View class="hover:bg-muted" onPress={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>
-        <Text class={chosen(o().index) || draft().focus === o().index ? bold : plain} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>
-          {`${pointer(o().index)}${marker(o().index)} ${label(o().label)}`}
-        </Text>
-        <If when={o().description && budget() - measured() > 1}>
-          <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>{`   ${label(o().description ?? "")}`}</Text>
-        </If>
-      </View>}
+      {o => {
+        const content = () => <View style={{ flex: 1, minWidth: 0 }}>
+          <Text class={chosen(o().index) || draft().focus === o().index ? bold : plain} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>
+            {pointer(o().index) + (q.multiSelect ? "" : marker(o().index) + " ") + label(o().label)}
+          </Text>
+          <If when={o().description && budget() - measured() > 1}>
+            <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>{(q.multiSelect ? " " : "   ") + label(o().description ?? "")}</Text>
+          </If>
+        </View>;
+        if (q.multiSelect) return <Checkbox focusable={false} class="flex-row hover:bg-muted" checked={chosen(o().index)}
+          indicator={platform.idiom === "terminal" ? undefined : <Text class={plain}>{chosen(o().index) ? "[x] " : "[ ] "}</Text>}
+          onChange={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>{content()}</Checkbox>;
+        // Single choices submit even when already focused; a checked Radio ignores that press.
+        return <Button focusable={false} class="flex-row hover:bg-muted" selected={chosen(o().index)}
+          onPress={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>{content()}</Button>;
+      }}
     </Each>
     <If when={q.custom}>
       <View class="flex-row items-center" onPress={() => focus(q.options.length)}>
@@ -314,7 +322,7 @@ function QuestionPage(props: CardProps & {
     </If>
     <If when={message()}><Text class={bold} style={one}>{`! ${message()}`}</Text></If>
     <View class="flex-row">
-      <View testID="tui-question-submit" onPress={submit}><Text class={bold} style={one}>{t("Enter submit", "Enter 提交")}</Text></View>
+      <Button focusable={false} testID="tui-question-submit" onPress={submit}><Text class={bold} style={one}>{t("Enter submit", "Enter 提交")}</Text></Button>
       <Text class={muted} style={{ ...one, flex: 1 }}>{" · " +
         (scrolling() ? `${shortcut("questionDetailUp")}/${shortcut("questionDetailDown")} · ` : "") + hint()}</Text>
     </View>

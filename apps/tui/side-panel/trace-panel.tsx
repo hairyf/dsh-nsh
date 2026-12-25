@@ -1,5 +1,5 @@
 import { computed, effect, keymap, platform, signal, Text, View } from "nsh";
-import { Editor, Input } from "nsh/base";
+import { Button, Editor, Input, Tab, Tabs } from "nsh/base";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { agentAnchors, aggregate, compileQuery, descendants, detailPage, projectMatches, seekStep, traceLayout, wave } from "../pages/trajectory-model";
 import { formatTokens } from "../status/status-metrics";
@@ -241,19 +241,25 @@ export function TraceView(props: Pick<Surface, "store" | "width" | "rows" | "t">
     <If when={geometry().header}>
       <View class="flex-row" style={{ height: CELL_HEIGHT }}>
         <Text class={bold} style={{ ...row, flex: 1 }}>{title()}</Text>
-        <View focusable={false} onPress={() => props.onBack?.()}><Text class={dim} style={row}> ✕</Text></View>
+        <Button focusable={false} onPress={() => props.onBack?.()}><Text class={dim} style={row}> ✕</Text></Button>
       </View>
     </If>
     <View class="flex-row justify-between" style={{ height: CELL_HEIGHT }}>
-      <View focusable={false} onPress={() => { focus(); switchTab(false); }}><Text class={hot() || inLane() ? dim : bold} style={row}>{`${hot() || inLane() ? "○" : "●"} ${t(width() < 28 ? "Trace" : "Timeline", "时序")} `}</Text></View>
-      <View focusable={false} onPress={() => { focus(); switchTab(true); }}><Text class={hot() ? bold : dim} style={row}>{`${hot() ? "●" : "○"} ${t("Hotspots", "热点")} `}</Text></View>
-      <If when={full && !!agents().length && !hot()}>
-        <View focusable={false} onPress={drill}><Text class={inLane() ? bold : dim} style={row}>{`◆ ${t("Agents", "轨道")} `}</Text></View>
-      </If>
+      <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
+        <Tab focusable={false} selected={!hot() && !inLane()} onPress={() => { focus(); switchTab(false); }}>
+          <Text class={ink} style={row}>{t(width() < 28 ? "Trace" : "Timeline", "时序")}</Text>
+        </Tab>
+        <Tab focusable={false} selected={hot()} onPress={() => { focus(); switchTab(true); }}>
+          <Text class={ink} style={row}>{t("Hotspots", "热点")}</Text>
+        </Tab>
+        <If when={full && !!agents().length && !hot()}>
+          <Tab focusable={false} selected={inLane()} onPress={drill}><Text class={ink} style={row}>{t("Agents", "轨道")}</Text></Tab>
+        </If>
+      </Tabs>
       <If when={full}>
-        <View focusable={false} style={{ flex: 1 }} onPress={openFilter}><Text class={dim} style={row}>{`/ ${query()}  ${inLane() ? `${roster().length}` : `${steps().length}/${scoped().length}`}`}</Text></View>
+        <Button focusable={false} style={{ flex: 1 }} onPress={openFilter}><Text class={dim} style={row}>{`/ ${query()}  ${inLane() ? `${roster().length}` : `${steps().length}/${scoped().length}`}`}</Text></Button>
       </If>
-      <If when={!inLane()}><View focusable={false} onPress={() => { focus(); changeMetric(); }}><Text class={dim} style={row}>{axis()}</Text></View></If>
+      <If when={!inLane()}><Button focusable={false} onPress={() => { focus(); changeMetric(); }}><Text class={dim} style={row}>{axis()}</Text></Button></If>
     </View>
     <If when={editing()}>
       <If when={platform.idiom === "terminal"} else={<Input testID="tui-trajectory-filter" autoFocus value={query()} class={ink}
@@ -281,21 +287,21 @@ export function TraceView(props: Pick<Surface, "store" | "width" | "rows" | "t">
     <View style={{ height: geometry().list * CELL_HEIGHT, marginVertical: geometry().gap * CELL_HEIGHT, overflow: "hidden" }}>
       <If when={!(inLane() ? roster().length : steps().length)}><Text class={dim} style={row}>{query() ? t("No matches", "无匹配项") : t("No recorded steps.", "尚无轨迹记录。")}</Text></If>
       <If when={!hot() && !inLane()}>
-        <Each of={visible()} key="index">{entry => <View focusable={false} onPress={() => {
+        <Each of={visible()} key="index">{entry => <Button focusable={false} onPress={() => {
           focus(); if (!entry().header && entry().index === index()) inspect(); else select(entry().index);
-        }}><Text class={entry().header ? dim : entry().index === index() ? bold : ink} style={row}>{ledgerText(entry().index, entry().header)}</Text></View>}</Each>
+        }}><Text class={entry().header ? dim : entry().index === index() ? bold : ink} style={row}>{ledgerText(entry().index, entry().header)}</Text></Button>}</Each>
       </If>
       <If when={hot() || inLane()}>
-        <Each of={ranked()} key="index">{i => <View focusable={false} onPress={() => { focus(); select(i()); inspect(); }}>
+        <Each of={ranked()} key="index">{i => <Button focusable={false} onPress={() => { focus(); select(i()); inspect(); }}>
           <Text class={i() === (hot() ? ranking : laneCursor).current() ? bold : ink} style={row}>{hot() ? groupText(i()) : laneText(i())}</Text>
-        </View>}</Each>
+        </Button>}</Each>
       </If>
     </View>
     <If when={geometry().detail > 0}>
-      <View testID="tui-trace-preview" focusable={false} style={{ height: geometry().detail * CELL_HEIGHT, overflow: "hidden" }} onPress={() => { focus(); inspect(); }}>
+      <Button testID="tui-trace-preview" expanded={expanded()} focusable={false} style={{ height: geometry().detail * CELL_HEIGHT, overflow: "hidden" }} onPress={() => { focus(); inspect(); }}>
         <Text class={bold} style={row}>{detailTitle()}</Text>
         <Each of={detail()} key="index">{(line, i) => <Text class={i() || offset() ? ink : dim} style={row}>{truncateCells(line(), width())}</Text>}</Each>
-      </View>
+      </Button>
     </If>
     <If when={geometry().footer}><Text class={dim} style={row}>{truncateCells(hint(), width())}</Text></If>
   </View>;

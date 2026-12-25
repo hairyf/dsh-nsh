@@ -1,4 +1,5 @@
 import { computed, signal, View } from "nsh";
+import { Button, Collapsible } from "nsh/base";
 import { CELL_WIDTH } from "../config";
 import { cellWidth, truncateCells } from "../utils/cells";
 import { action, bindSurface, cursorFor, Editor, Line, Meter, Press, Row, Section, type Surface } from "./surface";
@@ -89,13 +90,16 @@ export function TodoPanel(props: { ctx: Surface }) {
     </If>
     <Editor ctx={props.ctx} testID="tui-panel-goal-input" placeholder={props.ctx.t("Session objective", "会话目标")} value={draft()} onChange={v => draft.set(v)}
       submit={submit} label={props.ctx.t("Set", "设定")} register={focus => { edit = focus; }} />
-    <View onPress={toggle}><Section ctx={props.ctx} title={`${folded() ? "▸" : "▾"} ${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`} /></View>
-    <If when={!folded()}>
+    <Collapsible open={!folded()} content={<View>
       <If when={!todos().length}><Line dim text={props.ctx.t("No todos yet.", "尚无待办。")} /></If>
       <Each of={todos()} key={row => row.id}>{(row, i) => (
         <Line wrap dim={done(row().status)} text={`${i() + 1 === todos().length ? "└─" : "├─"} ${done(row().status) ? "✓" : row().status === "in-progress" || row().status === "in_progress" ? "◐" : "○"} ${row().title}`} />
       )}</Each>
-    </If>
+    </View>}>
+      <Button focusable={false} expanded={!folded()} onPress={toggle}>
+        <Section ctx={props.ctx} title={`${folded() ? "▸" : "▾"} ${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`} />
+      </Button>
+    </Collapsible>
   </View>;
 }
 
@@ -139,9 +143,9 @@ export function JobsPanel(props: { ctx: Surface }) {
             <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={attach} />
             <If when={j().status === "running"}><Press ctx={props.ctx} text={pending() === j().id ? props.ctx.t("Confirm kill", "确认终止") : props.ctx.t("Kill", "终止")} run={requestKill} /></If>
           </View>
-          <View onPress={() => expanded.update(v => !v)}>
+          <Button focusable={false} expanded={expanded()} onPress={() => expanded.update(v => !v)}>
             <Line dim wrap text={(expanded() ? j().outputTail : j().outputTail.split("\n").slice(-10).join("\n")) || props.ctx.t("No output", "无输出")} />
-          </View>
+          </Button>
         </If>
       </View>
     )}</Each>

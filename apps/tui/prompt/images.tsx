@@ -1,3 +1,4 @@
+import { Button } from "nsh/base";
 import { cleanup, Clipboard, platform, signal, Text, View, type PasteEvent } from "nsh";
 import type { DshStore } from "../../../shared/app-store";
 import { readPasteFiles, type DraftImage } from "../../../shared/prompt-images";
@@ -58,11 +59,11 @@ export function ImageStrip(props: { store: DshStore; focus: () => void }) {
   return <If when={store.draftImages().length > 0}>
     <View testID="tui-draft-images" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: CELL_WIDTH }}>
       <Each of={store.draftImages()} key="index">{(image, i) =>
-        <View testID={`tui-remove-image-${i() + 1}`} focusable={false} accessibilityLabel={t(`Remove image ${i() + 1}`, `移除图片 ${i() + 1}`)}
+        <Button testID={`tui-remove-image-${i() + 1}`} focusable={false} accessibilityLabel={t(`Remove image ${i() + 1}`, `移除图片 ${i() + 1}`)}
           tooltip={`${image().mediaType} · ${Math.ceil(image().size / 1024)} KiB`}
           onPress={() => { store.removeImage(i()); props.focus(); }}>
           <Text class="text-xs font-mono text-foreground" style={style}>{`[${t("Image", "图片")} #${i() + 1} ×]`}</Text>
-        </View>}
+        </Button>}
       </Each>
       <Text class="text-xs font-mono text-muted-foreground" style={style}>{t("Alt+Del remove last", "Alt+Del 移除末张")}</Text>
     </View>

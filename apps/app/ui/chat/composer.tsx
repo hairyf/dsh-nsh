@@ -5,6 +5,7 @@ import {
   Press, pressFade, roundButtonLook, Spinner, type IconName,
 } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
+import { FileGlyph } from "../detail/file-tree";
 import { ComposerDock, dockSurface } from "./composer-dock";
 import { chrome } from "../../config/layout";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
@@ -31,6 +32,7 @@ export function Composer(props: ComposerProps) {
   const insets = safeAreaInsets();
   const zh = () => store.settings().lang === "zh-CN";
   const chat = store.transcript;
+  const codeQuote=computed(()=>/^([^\n]+)#L(\d+(?:-\d+)?)\n/.exec(store.quotedText() ?? ""));
   const plusOpen = signal(false);
   const expanded = signal(false);
   const width = signal(0);
@@ -85,7 +87,10 @@ export function Composer(props: ComposerProps) {
             <View style={{ flexDirection: "row", gap: 10, alignItems: "center", margin: 5,
               borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: alpha(colors.text, 0.05) }}>
               <View style={{ width: 2, alignSelf: "stretch", backgroundColor: colors.faint }} />
-              <Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text>
+              <If when={codeQuote()} else={<Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text>}>
+                <FileGlyph path={codeQuote()?.[1] ?? ""} />
+                <Text style={{flex:1,fontSize:13,color:"#5498dc",numberOfLines:1}}>{(codeQuote()?.[1].split("/").at(-1) ?? "")+"#L"+codeQuote()?.[2]}</Text>
+              </If>
               <Press hitSlop={6} accessibilityLabel={zh() ? "取消引用" : "Remove quote"} onPress={() => store.quotedText.set(null)}>
                 <Icon name="close" size={16} tint={colors.muted} />
               </Press>

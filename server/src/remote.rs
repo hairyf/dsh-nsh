@@ -5,6 +5,8 @@ use sha2::{Digest, Sha256};
 use std::process::Command;
 
 pub(crate) mod gateway;
+pub(crate) mod gateway_client;
+pub(crate) mod noise_ik;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

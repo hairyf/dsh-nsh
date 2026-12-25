@@ -1,4 +1,7 @@
 import { computed, signal, untracked, View } from "nsh";
+import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
+import { patchFor } from "../../../components/native/diff-view-card";
+import { CELL_HEIGHT } from "../config";
 import { bundleSummary, bundleTitle, tuiBundles, tuiGroup } from "../../../shared/management";
 import { bindSurface, cursorFor, Line, Press, Row, Section, type Surface } from "./surface";
 
@@ -78,7 +81,7 @@ export function WorkspacePanel(props: { ctx: Surface }) {
             detail={ws().path} run={() => cursor.select(i())} />
           <If when={cursor.current() === i()}>
             <Each of={ws().sessions} key={s => s.id}>{s => (
-              <View onPress={() => { props.ctx.store.selectSession(s().id); props.ctx.panel.focusChat(); }}><Line dim text={`  └ ${s().title}`} /></View>
+              <Button focusable={false} onPress={() => { props.ctx.store.selectSession(s().id); props.ctx.panel.focusChat(); }}><Line dim text={`  └ ${s().title}`} /></Button>
             )}</Each>
           </If>
         </View>
@@ -96,14 +99,20 @@ export function WorkspacePanel(props: { ctx: Surface }) {
         </View>
       )}</Each>
       <If when={!!changes().length}><Section ctx={props.ctx} title={props.ctx.t("Changes", "文件变更")} /></If>
-      <Each of={changes()} key={c => c.path}>{file => (
-        <View>
-          <View onPress={() => diff.set(diff() === file().path ? "" : file().path)}><Line text={`+${file().additions} −${file().deletions} ${file().path}`} /></View>
-          <If when={diff() === file().path}>
-            <Each of={file().lines}>{line => <Line wrap dim={line().kind === "ctx"} text={`${line().kind === "add" ? "+" : line().kind === "del" ? "-" : " "}${line().text}`} />}</Each>
+      <Each of={changes()} key={c => c.path}>{file => {
+        const shown = () => diff() === file().path;
+        const patch = computed(() => patchFor(file().lines));
+        return <Collapsible open={shown()} content={
+          <If when={patch().rows > 0}>
+            <DiffView patch={patch().text} language={file().path} layout="unified" indicators="classic" lineNumbers={false}
+              highlighting={false} softWrap lineHeight={CELL_HEIGHT} style={{ height: Math.min(patch().rows, 15) * CELL_HEIGHT }} />
           </If>
-        </View>
-      )}</Each>
+        }>
+          <Button focusable={false} expanded={shown()} onPress={() => diff.set(shown() ? "" : file().path)}>
+            <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
+          </Button>
+        </Collapsible>;
+      }}</Each>
     </If>
   </View>;
 }
@@ -114,6 +123,7 @@ export function PluginsPanel(props: { ctx: Surface }) {
   const m = () => props.ctx.store.management;
   m().observe(props.ctx.store, () => group() === "plugins" ? "plugins" : group() === "mcp" ? "mcp" : null);
   const error = () => group() === "plugins" ? m().errors().plugins : group() === "mcp" ? m().errors().mcp : undefined;
+  const busy = () => group() === "plugins" ? !!m().loading().plugins : group() === "mcp" ? !!m().loading().mcp : false;
   const expanded = signal(false);
   const manageable = (name: string) => m().bundles().find(b => b.name === name && !b.readOnlyReason && tuiGroup(b) !== "base");
   const names = () => ({ plugins: props.ctx.t("Plugins", "插件"), skills: props.ctx.t("Skills", "技能"), mcp: "MCP" });
@@ -188,10 +198,17 @@ export function PluginsPanel(props: { ctx: Surface }) {
     return true;
   });
   return <View>
-    <View class="flex-row flex-wrap"><Each of={[...groups]}>{g => <Press ctx={props.ctx} text={names()[g()]} run={() => pick(g())} />}</Each></View>
+    <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
+      <Each of={[...groups]}>{g => (
+        <Tab testID={`tui-plugin-group-${g()}`} focusable={false} selected={group() === g()} onPress={() => { props.ctx.panel.focusPanel(); pick(g()); }}>
+          <Line text={names()[g()]} />
+        </Tab>
+      )}</Each>
+    </Tabs>
     <Section ctx={props.ctx} title={`${names()[group()]} · ${entries().length}`} />
     <If when={error()}><Line wrap text={error() ?? ""} /></If>
-    <If when={!error() && !entries().length && (group() !== "plugins" || !m().bundles().length)}><Line dim text={props.ctx.t("No entries.", "暂无条目。")} /></If>
+    <If when={busy() && !entries().length}><Line dim text={props.ctx.t("Loading…", "加载中…")} /></If>
+    <If when={!busy() && !error() && !entries().length && (group() !== "plugins" || !m().bundles().length)}><Line dim text={props.ctx.t("No entries.", "暂无条目。")} /></If>
     <Each of={entries()} key={e => e.id}>{(item, i) => (
       <View>
         <If when={!!section(i())}><Line dim text={section(i())} /></If>

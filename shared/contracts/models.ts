@@ -502,6 +502,17 @@ export interface ModelCatalogEntry {
   efforts: string[];
 }
 
+export interface PairedComputer {
+  id: string;
+  name: string;
+  publicKey: string;
+  addresses: string[];
+  platform: string;
+  relayUrl?: string | null;
+  lastConnectedAt: number;
+  connected?: boolean;
+}
+
 export interface RemoteHost {
   id: string;
   name: string;
@@ -583,6 +594,24 @@ export interface FileEntry {
   path: string;
   isDir: boolean;
   sizeBytes: number;
+}
+
+export interface ReviewFile {
+  path: string;
+  status: string;
+  staged: boolean;
+  unstaged: boolean;
+  added: number;
+  removed: number;
+  patch: string;
+  binary: boolean;
+  truncated: boolean;
+}
+export interface ReviewSnapshot {
+  root: string;
+  branch: string;
+  fingerprint: string;
+  files: ReviewFile[];
 }
 
 export interface GitStatusInfo {

@@ -12,7 +12,6 @@ export interface GatewayPairProps {
   arrived: () => GatewayDevice | null;
   unavailable: () => boolean;
   renew: () => void;
-  retry: () => void;
   start?: () => void;
   starting?: () => boolean;
   signedIn?: () => boolean;
@@ -106,8 +105,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
       case "gateway/external": return t("请先启动配置的外部网关。", "Start the configured external gateway first.");
       case "gateway/busy": return t("配对网关实例正被占用，请稍后重试。", "The gateway is busy. Retry later.");
       case "gateway/start-failed": return t("本机配对网关启动失败。", "Failed to start the local pairing gateway.");
-      case "gateway/unavailable": return t("未连接到配对网关。若已启动，请重试。", "Gateway not connected. Retry if already running.");
-      default: return t("无法连接配对网关，请重试。", "Could not reach the gateway. Please retry.");
+      default: return "";
     }
   };
   const scope = () => viaRelay() ? t("已附带自建中继 · 支持跨网连接", "Includes your relay for cross-network connections")
@@ -138,7 +136,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
         <Appear><View testID="devices-arrived" style={{ alignItems: "center", paddingHorizontal: 16, gap: 8 }}>
           <If when={p.arrived()?.computer} else={<Icon name="mobile" tint={colors.text} size={26} />}><DeviceGlyph name="laptop" size={26} /></If>
           <Heading text={p.arrived()?.name ?? ""} />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Icon name="check" size={14} tint={colors.text} /><Caption text={t("已连上", "Connected")} /></View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Icon name="check" size={14} tint={colors.text} /><Caption text={t("已配对", "Paired")} /></View>
         </View></Appear>
       </If>
       <If when={!p.arrived() && validRows() && link()}>
@@ -149,8 +147,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
           <DeviceGlyph name="lan" size={25} />
           <Caption center text={t("仅在可信局域网启用。随包网关只建立设备信任，不授权访问 DSH 账号或工具。", "Use a trusted LAN. The bundled gateway establishes device trust only, without granting access to DSH accounts or tools.")} />
           <If when={p.start}><View testID="devices-gateway-start"><Button label={t("在本机启用配对", "Enable pairing here")} busy={p.starting?.()} onPress={() => p.start?.()} /></View></If>
-          <Caption center text={startError()} />
-          <DeviceAction testID="devices-retry" label={t("重试", "Retry")} disabled={p.starting?.()} onPress={p.retry} />
+          <If when={startError()}><Caption center error text={startError()} /></If>
         </View>
       </If>
       <If when={!p.unavailable() && !p.gateway()}><Spinner size={18} tint={colors.muted} /></If>

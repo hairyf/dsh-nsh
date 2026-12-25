@@ -1,6 +1,7 @@
 import { View } from "nsh";
 import { TerminalPane } from "../../../components/terminal";
 import type { AppPage } from "../types/navigation";
+import type { MobileConnection } from "../utils/mobile-connection";
 import { Agents } from "./agents";
 import { Schedules } from "./automation";
 import { Devices } from "./devices";
@@ -22,9 +23,9 @@ export function SettingsHost(p: PageProps & { section: () => SettingsSection }) 
   </View>;
 }
 
-export function PageHost(p: PageProps & { page: () => AppPage; back: () => void }) {
+export function PageHost(p: PageProps & { page: () => AppPage; back: () => void; mobileConnection?: MobileConnection }) {
   return <View style={{ flex: 1 }}>
-    <If when={p.page() === "devices"}><Devices {...p} /></If>
+    <If when={p.page() === "devices"}><Devices {...p} mobileConnection={p.mobileConnection} /></If>
     <If when={p.page() === "agents"}><Agents {...p} /></If>
     <If when={p.page() === "plugins"}><Plugins {...p} /></If>
     <If when={p.page() === "terminal"}><TerminalPane store={p.store} compact={p.compact} back={p.back} /></If>

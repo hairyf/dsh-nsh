@@ -1,12 +1,11 @@
-import { platform, reduceMotion, Text, View, type ViewRef, windowSize } from "nsh";
-import { currentWindow, titleBar } from "nsh/desktop";
+import { platform, reduceMotion, safeArea, Text, View, type ViewRef, windowSize } from "nsh";
+import { titleBar } from "nsh/desktop";
 import { alpha, colors, CommandKeys, focusRing, Icon, Press, pressFade, pressTransition, Tip, type IconName } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
 import { chrome } from "../config/layout";
 import { searchWidth } from "../utils/geometry";
 
 export function TitleBar(props:{onFold:()=>void; onSearch:()=>void; zh:boolean; rail:boolean}) {
-  if (platform.desktop) currentWindow().set({title:"DeepSeek Harness",titleBar:{style:"hidden",height:chrome.titleHeight}});
   const search=()=>props.zh?"搜索对话":"Search chats";
   return <View desktop={{windowDrag:true}} style={{height:titleBar().height || chrome.titleHeight, justifyContent:"center",alignItems:"center",backgroundColor:colors.sidebar}}>
     <View testID="desktop-fold" role="button" accessibilityLabel={props.zh?"切换侧栏":"Toggle sidebar"} onPress={props.onFold}
@@ -23,7 +22,18 @@ export function TitleBar(props:{onFold:()=>void; onSearch:()=>void; zh:boolean; 
   </View>;
 }
 
+const keySize = platform.desktop ? 34 : 44;
+
 export function GlassKey(props:{label:string;icon:IconName;action:()=>void;testID?:string}) {
+  if (platform.desktop) {
+    return <View role="button" testID={props.testID} accessibilityLabel={props.label} tooltip={<Tip label={props.label} placement="bottom" />}
+      onPress={props.action} hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }} activeStyle={{ backgroundColor: alpha(colors.text, 0.085) }}
+      focusVisibleStyle={focusRing()}
+      style={{ width: keySize, height: keySize, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "transparent",
+        ...(reduceMotion() ? {} : pressTransition("background-color")) }}>
+      <Icon name={props.icon} tint={colors.text} size={18} />
+    </View>;
+  }
   return <Press testID={props.testID} onPress={props.action} accessibilityLabel={props.label} style={{...glass(),width:44,height:44,alignItems:"center",justifyContent:"center"}}>
     <Icon name={props.icon} tint={colors.text} size={20}/>
   </Press>;
@@ -34,9 +44,19 @@ function glass(){return {backgroundColor:alpha(colors.surface,.94),borderRadius:
 
 // One stationary control serves both headers. Keep its target and keyboard
 // focus in place even while the two columns are sliding beneath the pointer.
-export const panelKeyInset = 12 + 44 + 8;
+export const panelKeyInset = 12 + keySize + 8;
 export function DetailPanelKey(props: { open: boolean; zh: boolean; action: () => void; bind: (key: ViewRef) => void }) {
-  const label = () => props.open ? (props.zh ? "收起对话详情" : "Collapse chat details") : (props.zh ? "对话详情" : "Chat details");
+  const label = () => props.open ? (props.zh ? "收起工作区" : "Collapse workspace") : (props.zh ? "打开工作区" : "Open workspace");
+  if (platform.desktop) {
+    return <View ref={r => props.bind(r)} role="button" testID={props.open ? "panel-collapse" : "chat-panel-key"}
+      accessibilityLabel={label()} accessibilityState={{ expanded: props.open }} tooltip={<Tip label={label()} placement="bottom" />}
+      onPress={props.action} hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }} activeStyle={{ backgroundColor: alpha(colors.text, 0.085) }}
+      focusVisibleStyle={focusRing()}
+      style={{ position: "absolute", top: props.open ? 7 : 17, right: 12, width: keySize, height: keySize, borderRadius: 8, alignItems: "center", justifyContent: "center",
+        backgroundColor: "transparent", ...(reduceMotion() ? {} : pressTransition("background-color")) }}>
+      <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="sidebar" size={18} tint={colors.text} /></View>
+    </View>;
+  }
   return <View ref={r => props.bind(r)} role="button" testID={props.open ? "panel-collapse" : "chat-panel-key"}
     accessibilityLabel={label()} accessibilityState={{ expanded: props.open }} tooltip={<Tip label={label()} placement="bottom" />}
     onPress={props.action} hoverStyle={{ backgroundColor: colors.raised }} activeStyle={pressFade} focusVisibleStyle={focusRing()}
@@ -74,7 +94,7 @@ export function ConversationBar(props:{store:DshStore; compact:boolean;menu:()=>
     if(chat().running)return chat().workingActivity || (zh()?"运行中":"Working");
     return zh()?"已连接":"Connected";
   };
-  return <View style={{flexDirection:"row",gap:8,paddingLeft:props.compact?12:20,paddingRight:props.showPanelKey?panelKeyInset:12,paddingTop:12,paddingBottom:8,alignItems:"center"}}>
+  return <View style={{flexDirection:"row",gap:8,paddingLeft:props.compact?12:20,paddingRight:props.showPanelKey?panelKeyInset:12,paddingTop:(!platform.desktop?safeArea().top:0)+12,paddingBottom:8,alignItems:"center"}}>
     <If when={props.compact}><GlassKey testID="chat-open-drawer" icon="menu" label={zh()?"对话":"Chats"} action={props.menu}/></If>
     <View role="button" testID="chat-title-pill" accessibilityLabel={title()} disabled={!store.activeSessionId()} onPress={props.details} hoverStyle={{backgroundColor:colors.raised}}
       style={{...glass(),paddingHorizontal:16,minHeight:44,justifyContent:"center",flexShrink:1,gap:1}}>

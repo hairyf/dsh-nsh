@@ -1,4 +1,5 @@
-import { List, signal, Text, View } from "nsh";
+import { modalEscape } from "../../../../components/native/modal-escape";
+import { cleanup, List, signal, Text, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, inputLook } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
@@ -28,6 +29,10 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
   const dirs = signal<FileEntry[]>([]);
   const current = signal("");
   const problem = signal("");
+  const busy = signal(false);
+  modalEscape(() => true, () => { if (!busy()) close(); });
+  let mounted = true;
+  cleanup(() => { mounted = false; });
   const editing = prompt.initial !== undefined;
   const browse = (cwd: string) => {
     const files = store.call<FileEntry[]>("files/list", { cwd });
@@ -43,15 +48,24 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
   };
   if (prompt.directory && draft()) browse(draft());
   const submit = () => {
+    if (busy()) return;
     const value = draft().trim();
     if (editing && !value) return;
     if (prompt.directory && current() !== value && !browse(value)) return;
-    if (prompt.onConfirm(value)) close();
-    else problem.set(t("操作失败，请检查后重试。", "Could not complete this action. Please try again."));
+    busy.set(true);
+    setTimeout(() => {
+      if (!mounted) return;
+      if (prompt.onConfirm(value)) {
+        close();
+      } else {
+        busy.set(false);
+        problem.set(t("操作失败，请检查后重试。", "Could not complete this action. Please try again."));
+      }
+    }, 0);
   };
   return (
-    <Dialog open animation="fade" role={editing ? "dialog" : "alertdialog"} accessibilityLabel={prompt.title}
-      onOpenChange={({ open }) => { if (!open) close(); }} backdropStyle={backdrop()}
+    <Dialog open closeOnEscape={!busy()} closeOnBackdropPress={!busy()} closeOnSwipe={!busy()} animation="fade" role={editing ? "dialog" : "alertdialog"} accessibilityLabel={prompt.title}
+      onOpenChange={({ open }) => { if (!open && !busy()) close(); }} backdropStyle={backdrop()}
       style={{ margin: "auto", width: prompt.directory ? 460 : 380, maxWidth: "90%", maxHeight: "90%" }}>
       <View style={{ ...dialogCard(), maxHeight: "100%" }}>
         <Text style={dialogTitle()}>{prompt.title}</Text>
@@ -83,8 +97,8 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
         </If>
         <If when={problem()}><Text style={{ ...dialogText(), color: colors.danger }}>{problem()}</Text></If>
         <View class="flex-row justify-end gap-2 pt-1">
-          <Button variant="secondary" label={t("取消", "Cancel")} onPress={close} />
-          <Button variant={editing ? "primary" : "danger"} disabled={editing && !draft().trim()} label={prompt.action} onPress={submit} />
+          <Button variant="secondary" disabled={busy()} label={t("取消", "Cancel")} onPress={close} />
+          <Button variant={editing ? "primary" : "danger"} busy={busy()} disabled={busy() || (editing && !draft().trim())} label={prompt.action} onPress={submit} />
         </View>
       </View>
     </Dialog>

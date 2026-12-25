@@ -1,4 +1,5 @@
 import { batch, computed, effect, keymap, linkedSignal, signal, Text, View } from "nsh";
+import { Button, Toggle } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
 import type { SessionSummary } from "../../../shared/domain-types";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -162,7 +163,7 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
     <View testID="tui-supervisor-scene" class="flex-1 px-2 bg-background">
       <View class="flex-row justify-between">
         <Text class="font-mono text-xs font-bold text-foreground">{t("Sessions  /  DSH", "会话  /  DSH")}</Text>
-        <View onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></View>
+        <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></Button>
       </View>
       <If when={rename() !== null} else={<TuiInput testID="tui-supervisor-filter" class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }} autoFocus value={query()}
         placeholder={t("Filter by title, directory, branch or model", "筛选标题、目录、分支或模型")}
@@ -175,18 +176,18 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
           <View class="border-r border-border" style={{ width: railWidth() * CELL_WIDTH }}>
             <Text class="font-mono text-xs font-bold text-foreground">{`${t("Workspaces", "工作区")}  ${rail().length}`}</Text>
             <Each of={windowOf(rail(), railIndex(), props.rows() - (menu() !== null ? 12 : 6))} key={e => e.id}>
-              {e => <View onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
+              {e => <Button focusable={false} onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
                 onContextMenu={() => { if (!blocked()) { choose(e()); railFocus.set(true); menu.set(0); } }}>
                 <Text class={e().id === selected()?.id ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={{ numberOfLines: 1 }}>
                   {`${e().id === selected()?.id ? railFocus() ? "❯ " : "• " : "  "}${truncateCells(e().title || t("Unregistered", "未登记"), railWidth() - 9)}  ${e().sessions.length}`}
                 </Text>
-              </View>}
+              </Button>}
             </Each>
             <If when={menu() !== null}>
               <View class="border border-border px-2">
-                <Each of={actions()} key={a => a}>{(action, i) => <View onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
+                <Each of={actions()} key={a => a}>{(action, i) => <Button focusable={false} onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
                   <Text class="font-mono text-xs text-foreground">{`${menu() === i() ? "❯ " : "  "}${action()}`}</Text>
-                </View>}</Each>
+                </Button>}</Each>
                 <If when={confirming()}><Text class="font-mono text-xs font-bold text-foreground">{t("Enter to remove · Esc to cancel", "回车确认移除 · Esc 取消")}</Text></If>
               </View>
             </If>
@@ -194,23 +195,23 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
         </If>
         <If when={wide() || !railFocus()}>
           <View class="flex-1 px-2">
-            <View onPress={() => { if (!blocked()) railFocus.set(true); }}><Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Button focusable={false} onPress={() => { if (!blocked()) railFocus.set(true); }}><Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
               {`${wide() ? "" : "‹ "}${selected()?.path || t("Sessions", "会话")}  ${matches().length}`}
-            </Text></View>
-            <View testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
+            </Text></Button>
+            <Button focusable={false} testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
               <Text class="font-mono text-xs font-bold text-foreground">{`${!railFocus() && !focused() ? "❯ " : "  "}＋ ${t("New session", "新建会话")}    Ctrl+N`}</Text>
-            </View>
+            </Button>
             <Each of={visible()} key={s => s.id}>{s => <View onContextMenu={() => openActions(s())}>
               <View class="flex-row">
-                <View class="flex-1" onPress={() => { if (!blocked()) props.onSelect(s().id); }}>
+                <Button focusable={false} class="flex-1" onPress={() => { if (!blocked()) props.onSelect(s().id); }}>
                   <Text class={!railFocus() && s().id === focused()?.id ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"} style={{ numberOfLines: 1 }}>
                     {`${!railFocus() && s().id === focused()?.id ? "❯ " : "  "}${s().unread ? "● " : ""}${truncateCells(s().title || s().preview || s().id, listWidth() - 12)}`}
                   </Text>
-                </View>
-                <View testID={`tui-pin-${s().id}`} onPress={() => { if (!blocked()) pin(s()); }}>
+                </Button>
+                <Toggle focusable={false} testID={`tui-pin-${s().id}`} pressed={s().pinned} disabled={blocked()} onChange={() => pin(s())}>
                   <Text class="font-mono text-xs text-foreground">{s().pinned ? " ★ " : " ☆ "}</Text>
-                </View>
-                <View testID={`tui-actions-${s().id}`} onPress={() => openActions(s())}><Text class="font-mono text-xs text-muted-foreground"> ⋯ </Text></View>
+                </Toggle>
+                <Button focusable={false} testID={`tui-actions-${s().id}`} onPress={() => openActions(s())}><Text class="font-mono text-xs text-muted-foreground"> ⋯ </Text></Button>
               </View>
               <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {`  ${s().state}  ${s().model ?? ""}  ${s().messageCount} ${t("messages", "条消息")}  ${new Date(s().updatedAt).toISOString().slice(0, 16).replace("T", " ")}`}
@@ -221,9 +222,9 @@ export function SessionSupervisorScene(props: SessionProps & { onNew: () => void
       </View>
       <If when={!!targetId() && rename() === null}>
         <View testID="tui-session-actions" class="px-2 bg-muted">
-          <Each of={sessionActions()} key="index">{(action, i) => <View onPress={() => sessionAction(i())}>
+          <Each of={sessionActions()} key="index">{(action, i) => <Button focusable={false} onPress={() => sessionAction(i())}>
             <Text class={i() === actionIndex() ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"}>{`${i() === actionIndex() ? "❯ " : "  "}${action()}`}</Text>
-          </View>}</Each>
+          </Button>}</Each>
         </View>
       </If>
       <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{blocked()

@@ -1,4 +1,5 @@
 import { batch, cleanup, computed, effect, List, Scroll, signal, Text, View, windowSize, type ListRef } from "nsh";
+import { Button } from "nsh/base";
 import { ApprovalCard } from "../../../components/native/interaction-cards";
 import { QuestionCard } from "../ui/question-card";
 import type { DshStore } from "../../../shared/app-store";
@@ -53,12 +54,12 @@ function GoalFooter(props: ChatProps & { rows: () => number }) {
           </Text>
         </If>
         <If when={todos().length && (transcript().running || done() < todos().length)}>
-          <View onPress={props.onToggleTodoFold}>
+          <Button focusable={false} expanded={!props.todoFolded()} onPress={props.onToggleTodoFold}>
             <Text class={muted} style={one}>
               {`${props.todoFolded() ? "▸" : "▾"} ✓ ${done()}/${todos().length}` +
                 (props.todoFolded() && live() ? `  ● ${live()?.title}` : "")}
             </Text>
-          </View>
+          </Button>
           <If when={!props.todoFolded()}>
             <Each of={visible()} key={(todo) => todo.id}>
               {(todo, index) => (
@@ -159,9 +160,9 @@ function Conversation(props: ChatProps) {
           onSessions={() => props.onScene("supervisor")} />
       </If>
       <If when={first() > 0}>
-        <View onPress={toggleHistory} testID="tui-show-earlier" style={{ marginBottom: CELL_HEIGHT }}>
+        <Button focusable={false} onPress={toggleHistory} testID="tui-show-earlier" style={{ marginBottom: CELL_HEIGHT }}>
           <Text class={muted} style={one}>{label(`── Show ${first()} previous messages (ctrl+e) ──`, `── 显示之前的 ${first()} 条消息（ctrl+e）──`)}</Text>
-        </View>
+        </Button>
       </If>
     </View>
   );
@@ -172,16 +173,16 @@ function Conversation(props: ChatProps) {
       height.set(bounds.size.height);
     }}>
       <View class="flex-row px-2 gap-2 items-center" style={{ height: CELL_HEIGHT, flexShrink: 0 }}>
-        <View class="flex-1" onPress={() => targets().pinned && !bottom() ? seek(targets().pinned) : props.onScene("supervisor")}>
+        <Button focusable={false} class="flex-1" onPress={() => targets().pinned && !bottom() ? seek(targets().pinned) : props.onScene("supervisor")}>
           <Text class={muted} style={one}>{!bottom() && targets().pinned
             ? `❯ ${targets().pinned?.preview}` : transcript().title || label("Sessions", "会话")}</Text>
-        </View>
+        </Button>
         <If when={!bottom()}>
-          <View onPress={end} testID="tui-scroll-to-bottom"><Text class={plain}>{label("↓ Latest", "↓ 最新")}</Text></View>
+          <Button focusable={false} onPress={end} testID="tui-scroll-to-bottom"><Text class={plain}>{label("↓ Latest", "↓ 最新")}</Text></Button>
         </If>
-        <View testID="tui-toggle-panel-btn" onPress={props.onTogglePanel}>
+        <Button focusable={false} testID="tui-toggle-panel-btn" expanded={props.panelOpen()} onPress={props.onTogglePanel}>
           <Text class={muted}>{props.panelOpen() ? "▸" : "◂"}{columns() >= 45 ? " ctrl+b" : ""}</Text>
-        </View>
+        </Button>
       </View>
       <View class="flex-1 flex-row overflow-hidden">
         <View selectable class="flex-1">
@@ -225,10 +226,10 @@ function Conversation(props: ChatProps) {
       </View>
       <WorkingLine store={store} columns={columns} />
       <If when={!pending() && transcript().timeline.activePlanId && (!props.panelOpen() || props.activePanel() !== "timeline")}>
-        <View testID="tui-plan-progress" focusable={false} onPress={props.onOpenPlan}
+        <Button testID="tui-plan-progress" focusable={false} onPress={props.onOpenPlan}
           style={{ height: CELL_HEIGHT, flexShrink: 0, paddingHorizontal: CELL_WIDTH }}>
           <Text class={muted} style={one}>{`${transcript().timeline.paused ? "Ⅱ" : "▸"} ${Math.round(transcript().timeline.progressPercent)}% · ${transcript().timeline.planTitle}`}</Text>
-        </View>
+        </Button>
       </If>
       <If when={!pending()}><GoalFooter {...props} rows={rows} /></If>
       <If when={transcript().approvals.length && store.overlay() === null}>

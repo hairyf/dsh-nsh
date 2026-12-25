@@ -1,3 +1,4 @@
+import { modalEscape } from "../../../components/native/modal-escape";
 import { Clipboard, computed, linkedSignal, Scroll, Text, View } from "nsh";
 import { Command, type CommandItem, Dialog } from "nsh/base";
 import { backdrop, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../../components/gallery-ui";
@@ -9,7 +10,9 @@ export function Palette(p:{store:DshStore;close:()=>void}) {
   const s=p.store;
   const zh=()=>s.settings().lang==="zh-CN";
   const kind=s.overlay;
+  modalEscape(()=>!!kind(),()=>p.close(),true);
   const query=linkedSignal(():string=>{kind();return "";});
+  const modelNotes = computed(() => new Map(s.models().map(m => [s.modelKey(m), m.provider])));
   const items=computed<CommandItem[]>(()=>{
     const key=kind(), current=s.transcript();
     switch(key){
@@ -18,7 +21,7 @@ export function Palette(p:{store:DshStore;close:()=>void}) {
         const {label,keywords}=choiceText(key,x,s.settings().lang);
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};
       });
-      case "model":return s.models().map(model=>({id:s.modelKey(model),label:model.label||model.id,keywords:[model.provider,model.id],shortcut:model.provider,checked:model===s.currentModel()}));
+      case "model":return s.models().map(model=>({id:s.modelKey(model),label:model.label||model.id,keywords:[model.provider,model.id],checked:model===s.currentModel()}));
       case "skills":return s.skills().filter(x=>x.modelInvocable).map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
       case "lang":return [{id:"zh-CN",label:"简体中文"},{id:"en",label:"English"}];
@@ -45,7 +48,7 @@ export function Palette(p:{store:DshStore;close:()=>void}) {
         searchBarClass={commandClasses.searchBar} searchClass={commandClasses.search} listClass={`${commandClasses.list} max-h-96`}
         itemClass={commandClasses.item} searchPrefix={<Icon name="search" size={16} tint={colors.muted}/>}
         empty={<CommandEmpty label={kind()==="model"&&!query()?(s.catalogPending()?(zh()?"正在加载模型…":"Loading models…"):s.catalogErrors()[0]||(zh()?"没有可用模型，请检查模型设置":"No models available. Check model settings.")):(zh()?"没有匹配的结果":"No results")}/>}
-        renderItem={entry=><CommandRow entry={entry}/>}/>
+        renderItem={entry=><CommandRow entry={entry} note={kind()==="model"?modelNotes().get(entry.id):undefined}/>}/>
     }>
       <View style={{padding:16,backgroundColor:colors.surface,borderRadius:16,gap:12}}>
         <Scroll style={{maxHeight:360}}><Text style={{fontSize:14,lineHeight:21,userSelect:"text",color:colors.text}}>{text()}</Text></Scroll>

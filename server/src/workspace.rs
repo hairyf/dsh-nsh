@@ -36,12 +36,16 @@ pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf> {
 }
 
 pub fn list_directory(root: &Path, rel: &str) -> Result<Vec<FileEntry>> {
+    list_directory_with_options(root, rel, false)
+}
+
+pub fn list_directory_with_options(root: &Path, rel: &str, include_ignored: bool) -> Result<Vec<FileEntry>> {
     let dir = resolve_safe_path(root, rel)?;
     let mut entries = Vec::new();
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if matches!(name.as_str(), ".git" | "node_modules" | "target" | ".nsh") {
+        if !include_ignored && matches!(name.as_str(), ".git" | "node_modules" | "target" | ".nsh") {
             continue;
         }
         let meta = entry.metadata()?;
@@ -58,7 +62,10 @@ pub fn list_directory(root: &Path, rel: &str) -> Result<Vec<FileEntry>> {
 
 pub fn read_workspace_file(root: &Path, rel: &str, max_bytes: usize) -> Result<String> {
     let path = resolve_safe_path(root, rel)?;
-    let bytes = fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?;
+    use std::io::Read;
+    let file = fs::File::open(&path).with_context(|| format!("failed to read {}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(max_bytes as u64).read_to_end(&mut bytes)?;
     let slice = &bytes[..bytes.len().min(max_bytes)];
     Ok(String::from_utf8_lossy(slice).into_owned())
 }

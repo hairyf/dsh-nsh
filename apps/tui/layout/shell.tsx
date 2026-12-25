@@ -1,5 +1,5 @@
+import { Button, Toast } from "nsh/base";
 import { batch, computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
-import { Application } from "nsh/desktop";
 import { TerminalPane } from "../../../components/terminal";
 import type { DshStore } from "../../../shared/app-store";
 import type { AccountView, ProfileResult } from "../../../shared/contracts/account";
@@ -7,6 +7,7 @@ import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
+import { quitTui } from "../utils/quit";
 import { LaunchpadScreen } from "../pages/launchpad";
 import { startupScene } from "../pages/launchpad-model";
 import { createSidePanel, SplitSidePanel } from "./split-side-panel";
@@ -192,7 +193,7 @@ export function Shell(props: {store:DshStore}) {
     const target = scenes.get(cmd);
     const tab = panelCommands.get(cmd);
     if (cmd === "panel") panelCommand(arg);
-    else if (cmd === "exit") Application.quit();
+    else if (cmd === "exit") quitTui();
     else if (cmd === "bg") navigate("supervisor");
     else if (cmd === "jobs") openView("jobs");
     else if (cmd === "agents" || cmd === "status" || cmd === "cost" || cmd === "config") report(cmd);
@@ -371,11 +372,13 @@ export function Shell(props: {store:DshStore}) {
         <TuiManagementScene store={store} scene={scene} onBack={back} />
       </If>
       <If when={scene() !== "launchpad" && store.notice() !== null}>
-        <View testID="tui-notice" class="px-2 bg-muted" onPress={() => store.notice.set(null)}>
-          <Scroll style={{ maxHeight: Math.max(3, Math.floor(rows() / 3)) * CELL_HEIGHT }}>
-            <Text class="font-mono text-xs text-foreground">{`${store.notice()?.title}  ${store.notice()?.detail}`}</Text>
-          </Scroll>
-        </View>
+        <Toast testID="tui-notice" class="px-2 bg-muted" accessibilityLabel={store.notice()?.title} onDismissRequest={() => store.notice.set(null)}>
+          <Button onPress={() => store.notice.set(null)}>
+            <Scroll style={{ maxHeight: Math.max(3, Math.floor(rows() / 3)) * CELL_HEIGHT }}>
+              <Text class="font-mono text-xs text-foreground">{`${store.notice()?.title}  ${store.notice()?.detail}`}</Text>
+            </Scroll>
+          </Button>
+        </Toast>
       </If>
       <If when={store.overlay() !== null}>
         <TuiOverlayHost store={store} rows={rows} onScene={navigate} onSelectPanel={openPanel} activePanel={panel.activePanel}

@@ -653,6 +653,20 @@ pub struct ModelCatalogEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PairedComputer {
+    pub id: String,
+    pub name: String,
+    pub public_key: String,
+    pub addresses: Vec<String>,
+    pub platform: String,
+    #[serde(default)]
+    pub relay_url: Option<String>,
+    #[serde(default)]
+    pub last_connected_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteHost {
     pub id: String,
     pub name: String,

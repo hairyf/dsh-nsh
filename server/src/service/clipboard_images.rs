@@ -29,6 +29,17 @@ pub(super) fn convert_bitmap(params: &Value) -> Result<Value> {
     Ok(json!({"size":bytes.len(),"mediaType":"image/png","data":STANDARD.encode(bytes),"name":"image.png"}))
 }
 
+pub(super) fn workspace_image(root: &std::path::Path, path: &str) -> Result<Value> {
+    use std::{fs, io::Read};
+    let root = fs::canonicalize(root)?;
+    let file = fs::canonicalize(crate::workspace::resolve_safe_path(&root, path)?)?;
+    ensure!(file.starts_with(&root) && file.is_file(), "image/outside-workspace");
+    let mut bytes = Vec::new();
+    fs::File::open(file)?.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    let mime = image_type(&bytes)?;
+    Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
+}
+
 fn image_type(bytes: &[u8]) -> Result<&'static str> {
     ensure!(bytes.len() <= LIMIT, "image/too-large");
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {

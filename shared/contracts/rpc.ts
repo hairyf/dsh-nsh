@@ -8,9 +8,9 @@ import type {
 } from "./management";
 import type {
   AgentBackendInfo, AppSettings, BackgroundJob, ChannelTestResult,
-  DoctorReport, FileEntry, GitStatusInfo, GoalState, JsonValue, McpServerEntry,
+  DoctorReport, FileEntry, GitStatusInfo, ReviewSnapshot, GoalState, JsonValue, McpServerEntry,
   MessageFeedback, MigrationPreview, MigrationResult, ModelCatalogEntry, ModelChannel,
-  PluginEntry, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent,
+  PairedComputer, PluginEntry, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent,
   SessionFolder, SessionSummary, SessionTreeNode, ShareReplayPackage, SkillEntry,
   TerminalSessionInfo, TodoItem, TrajectoryState,
   TranscriptState, WorkspaceRecord,
@@ -35,6 +35,7 @@ export interface BootstrapSnapshot {
   agentChannelRoutes: Record<string, string>;
   models: ModelCatalogEntry[];
   remoteHosts: RemoteHost[];
+  pairedComputers?: PairedComputer[];
   terminals: TerminalSessionInfo[];
   shells: string[];
   git: GitStatusInfo;
@@ -97,6 +98,8 @@ export interface PromptParams {
 type Session = { sessionId: string };
 export type BranchOutcome = { id: string; leftQueued: number; queueStateUnknown: boolean; restoredPrompt?: string | null };
 type ById = { id: string };
+type ReviewTarget = { cwd: string; sessionId?: string | null };
+type ReviewScope = "all" | "staged" | "unstaged";
 type Cwd = { cwd?: string };
 type Ok = { ok: true };
 type NoParams = Record<string, never>;
@@ -220,10 +223,16 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "folders/create": [{ name: string; icon?: string }, SessionFolder];
   "folders/assign": [Session & { folderId?: string | null }, Ok];
   "folders/delete": [ById, Ok];
-  "files/list": [Cwd & { path?: string }, FileEntry[]];
-  "files/read": [Cwd & { path: string }, { path: string; content: string }];
+  "files/list": [Cwd & { path?: string; includeIgnored?: boolean }, FileEntry[]];
+  "files/image": [Cwd & { path: string }, string];
+  "files/read": [Cwd & { path: string }, { path: string; content: string; truncated?:boolean; binary?:boolean }];
   "files/search": [Cwd & { query?: string; limit?: number }, FileEntry[]];
   "git/status": [Cwd, GitStatusInfo];
+  "git/reviewStats": [{cwd:string}, {added:number;removed:number;files:number}];
+  "git/review": [ReviewTarget & {scope:ReviewScope;ignoreWhitespace:boolean}, ReviewSnapshot];
+  "git/reviewContext": [ReviewTarget & {scope:ReviewScope;path:string;start:number;end:number}, {lines:string[]}];
+  "git/reviewStage": [ReviewTarget & {path:string;stage:boolean}, Ok];
+  "git/reviewCommit": [ReviewTarget & {includeUnstaged:boolean;message:string;expected:string}, {hash:string}];
   "shell/run": [Cwd & { command: string }, { exitCode: number; stdout: string; stderr: string }];
   "terminal/shells": [NoParams, string[]];
   "terminal/list": [NoParams, TerminalSessionInfo[]];
@@ -252,6 +261,11 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "remote/save": [SaveHost, RemoteHost];
   "remote/delete": [ById, Ok];
   "remote/probe": [ById, Ok & { hasDsh: boolean; fingerprint: string | null; detail: string }];
+  "remote/computers": [NoParams, PairedComputer[]];
+  "remote/pairComputer": [{ link: string; deviceName?: string }, { computer: PairedComputer; status: RuntimeStatus }];
+  "remote/connectComputer": [{ id: string; deviceName?: string }, { computer: PairedComputer; status: RuntimeStatus }];
+  "remote/disconnectComputer": [NoParams, RuntimeStatus];
+  "remote/forgetComputer": [ById, Ok];
   "share/exportReplay": [Session & { ttlDays?: number }, ShareReplayPackage];
   "share/exportCode": [NoParams, ShareCode];
   "share/restorePoint": [{ label?: string }, { path: string }];
