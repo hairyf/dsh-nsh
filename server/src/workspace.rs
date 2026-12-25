@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 pub fn resolve_safe_path(root: &Path, rel: &str) -> Result<PathBuf> {
@@ -127,7 +126,7 @@ fn walk_files(
 }
 
 pub fn git_status_info(cwd: &Path) -> GitStatusInfo {
-    let branch_out = Command::new("git")
+    let branch_out = crate::install::background_command("git")
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
         .current_dir(cwd)
         .output();
@@ -155,7 +154,7 @@ pub fn git_status_info(cwd: &Path) -> GitStatusInfo {
     }
 
     let branch = String::from_utf8_lossy(&branch_out.stdout).trim().to_owned();
-    let head_short = Command::new("git")
+    let head_short = crate::install::background_command("git")
         .args(["rev-parse", "--short", "HEAD"])
         .current_dir(cwd)
         .output()
@@ -164,7 +163,7 @@ pub fn git_status_info(cwd: &Path) -> GitStatusInfo {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_default();
 
-    let porcelain = Command::new("git")
+    let porcelain = crate::install::background_command("git")
         .args(["status", "--porcelain"])
         .current_dir(cwd)
         .output()
@@ -173,7 +172,7 @@ pub fn git_status_info(cwd: &Path) -> GitStatusInfo {
         .unwrap_or_default();
     let dirty_count = porcelain.lines().filter(|l| !l.trim().is_empty()).count();
 
-    let diff_raw = Command::new("git")
+    let diff_raw = crate::install::background_command("git")
         .args(["diff", "--unified=3"])
         .current_dir(cwd)
         .output()
@@ -182,7 +181,7 @@ pub fn git_status_info(cwd: &Path) -> GitStatusInfo {
         .unwrap_or_default();
     let changed_files = parse_unified_diff(&diff_raw);
 
-    let worktrees = Command::new("git")
+    let worktrees = crate::install::background_command("git")
         .args(["worktree", "list", "--porcelain"])
         .current_dir(cwd)
         .output()
@@ -210,7 +209,7 @@ pub fn git_status_info(cwd: &Path) -> GitStatusInfo {
 }
 
 fn probe_github_pr(cwd: &Path) -> Option<PullRequestInfo> {
-    let out = Command::new("gh")
+    let out = crate::install::background_command("gh")
         .args([
             "pr",
             "view",
@@ -259,18 +258,18 @@ fn probe_github_pr(cwd: &Path) -> Option<PullRequestInfo> {
 
 pub fn run_foreground_shell(cwd: &Path, command_line: &str) -> Result<Value> {
     let output = if cfg!(windows) {
-        Command::new("pwsh")
+        crate::install::background_command("pwsh")
             .args(["-NoProfile", "-Command", command_line])
             .current_dir(cwd)
             .output()
             .or_else(|_| {
-                Command::new("powershell")
+                crate::install::background_command("powershell")
                     .args(["-NoProfile", "-Command", command_line])
                     .current_dir(cwd)
                     .output()
             })?
     } else {
-        Command::new("sh")
+        crate::install::background_command("sh")
             .args(["-lc", command_line])
             .current_dir(cwd)
             .output()?
@@ -478,7 +477,7 @@ pub fn run_doctor(dsh_home: &Path, profile: &str) -> DoctorReport {
         remediation: Some("Profile is auto-initialized on first backend start.".to_owned()),
     });
 
-    let node_ver = Command::new("node")
+    let node_ver = crate::install::background_command("node")
         .arg("--version")
         .output()
         .ok()

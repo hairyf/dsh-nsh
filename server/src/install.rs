@@ -423,12 +423,27 @@ fn desktop_command(binary: &Path) -> Option<Command> {
     let setting = |key: &str| script.lines().find_map(|line| line.strip_prefix(key)?.strip_suffix('"'));
     let node = setting("set \"NODE_BIN=")?;
     let entry = setting("set \"DSH_BIN=")?;
-    let mut cmd = Command::new(node);
+    let mut cmd = background_command(node);
     cmd.env("ELECTRON_RUN_AS_NODE", "1").env_remove("ELECTRON_NO_ASAR")
        .env("DSH_TELEMETRY_DISABLED", "1")
        .arg("--require").arg(binary.parent()?.join("asar-native.cjs"))
        .arg("--use-system-ca").arg(entry);
     Some(cmd)
+}
+
+// Background probes and the supervised DSH process must not allocate a Windows console.
+pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    }
+    #[cfg(not(windows))]
+    command
 }
 
 pub fn build_dsh_command(binary: &Path) -> Command {
@@ -452,7 +467,7 @@ pub fn build_dsh_command(binary: &Path) -> Command {
                     .map(|p| p.to_string_lossy().into_owned())
                     .collect::<Vec<_>>()
                     .join(":");
-                let mut cmd = Command::new(&loader);
+                let mut cmd = background_command(&loader);
                 cmd.arg("--library-path").arg(lib_path).arg(binary);
                 cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
                 if let Some(dsh_home) = runtimes_dir.parent() {
@@ -476,7 +491,7 @@ pub fn build_dsh_command(binary: &Path) -> Command {
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
         if ext == "ps1" {
-            let mut cmd = Command::new("powershell");
+            let mut cmd = background_command("powershell");
             cmd.args([
                 "-NoProfile",
                 "-ExecutionPolicy",
@@ -487,12 +502,12 @@ pub fn build_dsh_command(binary: &Path) -> Command {
             return cmd;
         }
         if ext == "cmd" || ext == "bat" {
-            let mut cmd = Command::new("cmd");
+            let mut cmd = background_command("cmd");
             cmd.args(["/C", &binary.to_string_lossy()]);
             return cmd;
         }
     }
-    Command::new(binary)
+    background_command(binary)
 }
 
 pub fn node_version_supported(version_str: &str) -> bool {
@@ -706,7 +721,7 @@ fn install_from_npm(
     dsh_home: &Path,
     progress: &impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
-    let node_out = Command::new("node")
+    let node_out = background_command("node")
         .arg("--version")
         .output()
         .context("node not found for npm fallback")?;
@@ -723,7 +738,7 @@ fn install_from_npm(
     progress("npm", 65, "installing @deepseek-ai/dsh via npm");
 
     let npm_cmd = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    let status = Command::new(npm_cmd)
+    let status = background_command(npm_cmd)
         .args([
             "install",
             "--no-audit",
