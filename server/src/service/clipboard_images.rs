@@ -5,7 +5,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-const LIMIT: usize = 5 * 1024 * 1024;
+pub(super) const LIMIT: usize = 5 * 1024 * 1024;
 
 // The terminal already decoded one explicit drop. Never interpret shell text,
 // URLs or workspace-relative paths here. A failed read falls back to text.
@@ -154,7 +154,11 @@ pub(super) fn workspace_image(root: &std::path::Path, path: &str) -> Result<Valu
     ensure!(file.starts_with(&root) && file.is_file(), "image/outside-workspace");
     let mut bytes = Vec::new();
     fs::File::open(file)?.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    let mime = image_type(&bytes)?;
+    image_url(&bytes)
+}
+
+pub(super) fn image_url(bytes: &[u8]) -> Result<Value> {
+    let mime = image_type(bytes)?;
     Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
 }
 

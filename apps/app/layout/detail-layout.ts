@@ -17,7 +17,10 @@ export function resolveDetail(width: number, height: number, inner: number, side
 
 export function createDetailLayout(session: () => string | null, sidebar: () => number) {
   const panel = signal(true), tab = signal<SessionTab>("trajectory"), terminalMode = signal(false);
-  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string}|null>(()=>{session();return null;});
+  // Hiding the inspector is not closing its tabs. Reset only for a new session.
+  const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
+  const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
+  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string;question?:string}|null>(()=>{session();return null;});
   const maximized = linkedSignal(():boolean=>{session();return false;});
   const draftOpen = linkedSignal((): boolean => { session(); return false; });
   const overlay = linkedSignal((): boolean => { session(); return false; });
@@ -47,6 +50,13 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
   let changed = false;
   const key = "layout_detail_panel_open";
   void Storage.getItem(key).then(v => { if (!changed && v !== null) panel.set(v !== "false"); }, () => {});
+  const setMaximized = (next: boolean) => {
+    if (next === maximized()) return;
+    batch(() => {
+      if (wide() && shown()) beforeToggle(next);
+      maximized.set(next);
+    });
+  };
   const setDraft = (open: boolean, animate = true) => {
     batch(() => {
       if (animate && open !== draftOpen()) beforeToggle(open);
@@ -64,12 +74,12 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
     // Like LayoutPrefsController, keep the preference for this run without storage.
     void Storage.setItem(key, String(open)).catch(() => {});
   };
-  const dismiss = () => { workspaceRequest.set(null); maximized.set(false); terminalMode.set(false); draftOpen.set(false); overlay.set(false); requested.set(null); };
+  const dismiss = () => { if (!platform.desktop) workspaceRequest.set(null); maximized.set(false); terminalMode.set(false); draftOpen.set(false); overlay.set(false); requested.set(null); };
   const close = () => { if (wide()) { if (session() || terminalMode()) setPanel(false); else setDraft(false); } dismiss(); };
   const open = (target?: SessionTab) => {
     const id = session();
-    terminalMode.set(false);
-    if (target) { workspaceRequest.set({tab:target}); tab.set(target); if (id) requested.set({id, tab: target}); }
+    terminalMode.set(platform.desktop && !target && workspaceRequest()?.tab === "terminal");
+    if (target) { desktopSection.set(target); workspaceRequest.set({tab:target}); tab.set(target); if (id) requested.set({id, tab: target}); }
     else if (layout().mode === "page") tab.set("trajectory");
     if (wide()) {
       if (id) setPanel(true);
@@ -78,10 +88,10 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
       overlay.set(true);
     }
   };
-  const openWorkspace = (target:WorkspaceTab) => {
+  const openWorkspace = (target:WorkspaceTab, question?:string) => batch(() => {
+    workspaceRequest.set({tab:target, question});
     open();
-    workspaceRequest.set({tab:target});
-  };
+  });
   const openTerminal = () => {
     const wasShown = shown();
     batch(() => {
@@ -126,7 +136,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
     customWidth.set(clamped);
     void Storage.setItem("desktop.detail.width", String(clamped)).catch(() => {});
   };
-  return { layout, workspaceRequest, openWorkspace, maximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
+  return { layout, desktopTabs, desktopSection, workspaceRequest, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
 }
 
 export type DetailLayout = ReturnType<typeof createDetailLayout>;

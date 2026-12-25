@@ -51,7 +51,7 @@ export function Files(p:Props) {
           <View style={{...row,gap:1}} onLayout={()=>crumbs?.scrollToEnd({animated:false})}>
             <Each of={path()} key="index">{(name,index)=>
               <View style={{...row,gap:1,flexShrink:0}}>
-                <If when={index()>0}><Icon name="chevron" size={11} tint={colors.faint} /></If>
+                <If when={index()>0}><Icon name="chevron" size={16} tint={colors.faint} /></If>
                 <Button testID={`detail-crumb-${index()}`} onPress={()=>navigate(index())} style={{...row,gap:4,height:28,paddingHorizontal:4,borderRadius:5}} hoverStyle={{backgroundColor:alpha(colors.text,.07)}}>
                   <If when={!!selected() && index()===path().length-1}><FileGlyph path={selected()} /></If>
                   <Text style={{fontSize:12,color:index()===path().length-1?colors.text:colors.muted}}>{name()}</Text>

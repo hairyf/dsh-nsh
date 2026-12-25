@@ -29,7 +29,7 @@ export function WorkspaceImage(p: { store: DshStore; path: string; alt: string }
   const identity = computed(() => JSON.stringify([store.runtime().profile, store.runtime().dshUrl,
     store.transcript().sessionId, store.transcript().cwd, p.path]));
   return <Each of={[identity()]} key={key => key}>{key => {
-    const id = key(), path = p.path, cwd = store.transcript().cwd;
+    const id = key(), path = p.path, { cwd, sessionId } = store.transcript();
     const entry: Entry = cache.get(id) ?? {};
     cache.delete(id);
     cache.set(id, entry);
@@ -41,7 +41,7 @@ export function WorkspaceImage(p: { store: DshStore; path: string; alt: string }
       if (!cwd || (entry.src && Date.now() - (entry.loaded ?? 0) < 60000)) return;
       let active = true;
       if (!entry.pending) {
-        entry.pending = store.requestAsync<string>("files/image", { cwd, path }).then(data => {
+        entry.pending = store.requestAsync<string>("files/image", { cwd, path, sessionId }).then(data => {
           entry.src = data;
           entry.loaded = Date.now();
           trim(cache);

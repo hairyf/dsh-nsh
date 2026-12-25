@@ -33,7 +33,7 @@ export function ReviewToolbar(p:{state:ReviewState; searching:boolean; find:()=>
     <Menu {...menuPopup()} align="start" trigger={
       <Button disabled={s.busy()} accessibilityLabel={s.title(s.scope())} style={{...row,paddingHorizontal:9,height:28,borderRadius:7,backgroundColor:alpha(colors.text,.07)}}>
         <Text style={{color:colors.text,fontSize:12,fontWeight:"500"}}>{s.title(s.scope())}</Text>
-        <Icon name="chevron-down" size={12} tint={colors.muted} />
+        <Icon name="chevron-down" size={16} tint={colors.muted} />
       </Button>}>
       <Each of={scopes}>{v=><Action checked={s.scope()===v()} disabled={!s.cwd && v()!=="session"} label={s.title(v())} onSelect={()=>void s.load(v(),s.ignore(),true)} />}</Each>
     </Menu>
@@ -48,7 +48,7 @@ export function ReviewToolbar(p:{state:ReviewState; searching:boolean; find:()=>
           </Button>
           <Menu {...menuPopup()} align="end" trigger={<Button disabled={s.busy() || !s.files().length} accessibilityLabel={t("提交选项","Commit options")}
             style={{height:30,width:26,alignItems:"center",justifyContent:"center",borderLeftWidth:0.5,borderLeftColor:"#ffffff44"}}>
-            <Icon name="chevron-down" size={13} tint="#ffffff" /></Button>}>
+            <Icon name="chevron-down" size={16} tint="#ffffff" /></Button>}>
             <Action label={t("仅提交已暂存改动…","Commit staged…")} onSelect={()=>void s.prepare(false)} />
             <Action label={t("提交全部改动…","Commit all…")} onSelect={()=>void s.prepare(true)} />
           </Menu>

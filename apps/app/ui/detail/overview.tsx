@@ -1,4 +1,4 @@
-import { computed, effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, effect, reduceMotion, type ViewRef, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Popover } from "nsh/base";
 import { alpha, colors, Icon, type IconName } from "../../../../components/gallery-ui";
 import { modalEscape } from "../../../../components/native/modal-escape";
@@ -6,9 +6,39 @@ import type { DshStore } from "../../../../shared/app-store";
 import type { DetailLayout, WorkspaceTab } from "../../layout/detail-layout";
 import { translator } from "../../pages/layout";
 import { Stats } from "../review/parts";
+import { GlassKey } from "../../layout/chrome";
 import { Tool } from "../sidebar/controls";
 import { note, row } from "./parts";
 import { projectTurns } from "./session-data";
+
+type Activity = { title:string; status:string };
+function ActivityGroup(p:{ title:string; icon:IconName; entries:Activity[]; showAll:()=>void; allLabel:string }) {
+  const expanded=signal(false);
+  const running=computed(()=>p.entries.filter(entry=>entry.status==="running"));
+  const shown=computed(()=>expanded()?p.entries:running());
+  const hover=()=>({backgroundColor:alpha(colors.text,.065)});
+  let group:ViewRef|undefined;
+  return <View ref={group} style={{borderTopWidth:.5,borderTopColor:colors.line,marginTop:4,paddingTop:4}}>
+    <Button disabled={!p.entries.length} accessibilityLabel={p.title} accessibilityState={{expanded:expanded()}}
+      onPress={()=>{if(!reduceMotion())group?.animateLayout({type:"easeInEaseOut",duration:160});expanded.update(v=>!v);}}
+      style={{...row,height:32,paddingHorizontal:9,gap:7,borderRadius:7}} hoverStyle={hover()}>
+      <Text style={{...note(),fontWeight:"600",color:expanded()?colors.text:colors.muted}}>{p.title}</Text>
+      <View style={{paddingHorizontal:6,borderRadius:9,backgroundColor:alpha(colors.text,.075)}}>
+        <Text style={{...note(),fontSize:11,fontWeight:"600"}}>{p.entries.length}</Text>
+      </View>
+      <If when={p.entries.length}><Icon name={expanded()?"chevron-down":"chevron"} size={16} tint={colors.muted}/></If>
+    </Button>
+    <Each of={shown()} key="index">{entry=><Button onPress={p.showAll} hoverStyle={hover()}
+      style={{...row,height:33,paddingHorizontal:9,gap:8,borderRadius:7}}>
+      <Icon name={p.icon} size={14} tint={entry().status==="running"?colors.accent:colors.muted}/>
+      <Text style={{color:colors.text,flex:1,numberOfLines:1,fontSize:13}}>{entry().title}</Text>
+      <If when={expanded()}><Text style={note()}>{entry().status}</Text></If>
+    </Button>}</Each>
+    <If when={expanded()}><Button onPress={p.showAll} style={{...row,height:28,paddingHorizontal:9,borderRadius:7}} hoverStyle={hover()}>
+      <Text style={{...note(),color:colors.accent}}>{p.allLabel}</Text>
+    </Button></If>
+  </View>;
+}
 
 export function Overview(p:{store:DshStore;details:DetailLayout}) {
   const s=p.store,t=translator(s), open=signal(false);
@@ -20,7 +50,7 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
     if(chat.subagents.length)return chat.subagents.map(a=>({title:a.role || a.id,status:a.status}));
     return projectTurns(chat).dispatches.map(a=>({title:a.summary || a.name,status:a.status}));
   });
-  const jobs=computed(()=>[...s.transcript().jobs].sort((a,b)=>b.startedAt-a.startedAt));
+  const jobs=computed(()=>[...s.transcript().jobs].sort((a,b)=>b.startedAt-a.startedAt).map(job=>({title:job.command,status:job.status})));
   const tools:[WorkspaceTab,IconName,string,string][]=[
     ["changes","diff","审查","Review"],["files","file","文件","Files"],["terminal","terminal","终端","Terminal"],
     ["browser","link","浏览器","Browser"],["plugins","components","插件","Plugins"],
@@ -52,9 +82,8 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
   const item=()=>({...row,height:33,gap:8,paddingHorizontal:9,borderRadius:7});
   const hover=()=>({backgroundColor:alpha(colors.text,.065)});
   const heading=()=>({...note(),fontWeight:"600" as const,paddingHorizontal:9,paddingVertical:6});
-  const divider=()=>({height:.5,backgroundColor:colors.line,marginVertical:5});
   return <Popover open={open()} onOpenChange={e=>{stats.set(null);open.set(e.open);}} placement="bottom" align="end" offset={9} margin={10}
-    trigger={<Tool name="document" testID="desktop-overview" selected={open()} label={title()} />}
+    trigger={<GlassKey icon="document" testID="desktop-overview" label={title()} />}
     popupStyle={{width:324,maxHeight:Math.min(540,windowSize().height-78),borderRadius:14,borderWidth:.5,borderColor:alpha(colors.text,.14),backgroundColor:colors.surface,overflow:"hidden",boxShadow:"0 10px 32px rgba(0,0,0,0.24)"}}>
     <Scroll style={{flexShrink:1,maxHeight:Math.min(536,windowSize().height-82)}} contentStyle={{padding:7}}>
       <View style={{...row,justifyContent:"space-between"}}>
@@ -69,20 +98,12 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
           <If when={!stats()}><Text style={note()}>{t("会话","Session")}</Text></If>
         </If>
       </Button>}</Each>
-      <View style={divider()} />
-      <Button onPress={()=>select("subagents")} hoverStyle={hover()}><Text style={heading()}>{`${t("子代理","Subagents")}  ${agents().length}`}</Text></Button>
-      <Each of={agents()}>{agent=><Button onPress={()=>select("subagents")} style={item()} hoverStyle={hover()}>
-        <Icon name="person" size={14} tint={colors.muted} />
-        <Text style={{color:colors.text,flex:1,numberOfLines:1,fontSize:13}}>{agent().title}</Text>
-        <Text style={note()}>{agent().status}</Text>
-      </Button>}</Each>
-      <View style={divider()} />
-      <Button onPress={()=>select("jobs")} hoverStyle={hover()}><Text style={heading()}>{`${t("后台任务","Background tasks")}  ${jobs().length}`}</Text></Button>
-      <Each of={jobs()}>{job=><Button onPress={()=>select("jobs")} style={item()} hoverStyle={hover()}>
-        <Icon name="terminal" size={14} tint={colors.muted} />
-        <Text style={{color:colors.text,flex:1,numberOfLines:1,fontSize:13}}>{job().command}</Text>
-        <Text style={note()}>{job().status}</Text>
-      </Button>}</Each>
+      <If when={open()}>
+        <Each of={[s.activeSessionId() ?? ""]} key={id=>id}>{()=> <>
+          <ActivityGroup title={t("子代理","Subagents")} entries={agents()} icon="person" showAll={()=>select("subagents")} allLabel={t("查看全部子代理","View all subagents")} />
+          <ActivityGroup title={t("后台任务","Background tasks")} entries={jobs()} icon="terminal" showAll={()=>select("jobs")} allLabel={t("查看全部后台任务","View all background tasks")} />
+        </>}</Each>
+      </If>
     </Scroll>
   </Popover>;
 }

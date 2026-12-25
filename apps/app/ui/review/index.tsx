@@ -108,7 +108,7 @@ export function Review(p:{model:DetailData;onQuote:()=>void;active?:boolean;stat
                   <Filename path={path()} />
                   <If when={s.notes(path()).length}><Text style={note()}>{`● ${s.notes(path()).length}`}</Text></If>
                   <Stats added={file().added} removed={file().removed} />
-                  <Icon name={expanded()?"chevron-down":"chevron"} size={13} tint={colors.muted} />
+                  <Icon name={expanded()?"chevron-down":"chevron"} size={16} tint={colors.muted} />
                 </NativeButton>
                 <If when={expanded()}>
                   <Diff enabled={p.active!==false && !s.preparation()} file={file()} t={t} split={s.split()} query={find.query()} match={find.current()?.path===path()?find.current()!.local:-1}

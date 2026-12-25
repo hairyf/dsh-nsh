@@ -1,9 +1,9 @@
 import { batch, computed, effect, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { Tab, Tabs } from "nsh/base";
-import { alpha, colors, Icon, Tip, type IconName } from "../../../../components/gallery-ui";
+import { alpha, colors, Icon, type IconName } from "../../../../components/gallery-ui";
 import { TerminalScreen } from "../../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../../shared/domain-types";
-import { panelKeyInset } from "../../layout/chrome";
+import { GlassKey, panelKeyInset, workspaceHeaderHeight } from "../../layout/chrome";
 import type { DetailLayout, SessionTab } from "../../layout/detail-layout";
 import { Plugins } from "../../pages/extensions";
 import { Review } from "../review";
@@ -30,21 +30,21 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   const url=signal(""), siteTitle=signal("");
   const filename=signal("");
   const label=(tab:LaunchTab)=>tab==="files" && filename()?filename().split("/").at(-1)!:tab==="browser" && siteTitle()?siteTitle():t(tabs[tab][1],tabs[tab][2]);
-  const current=computed<LaunchTab>(()=>d.workspaceRequest()?.tab ?? (d.terminalMode()?"terminal":"changes"));
-  const opened=signal<LaunchTab[]>([current()]);
+  const current=computed<LaunchTab>(()=>d.workspaceRequest()?.tab ?? (d.terminalMode()?"terminal":d.desktopSection()));
+  const opened=d.desktopTabs;
   const visible=computed<LaunchTab[]>(()=>opened().includes(current())?opened():[...opened(),current()]);
-  const sides=signal<{key:string; title:string}[]>([]);
+  const sides=signal<{key:string; title:string; question?:string}[]>([]);
   const selectedSide=signal("");
   let sequence=0;
-  const newSide=()=>{
+  const newSide=(question?:string)=>{
     const key="side-"+(++sequence);
-    sides.update(list=>[...list,{key,title:label("side")}]);
+    sides.update(list=>[...list,{key,title:label("side"),question}]);
     selectedSide.set(key);
   };
   let lastRequest:ReturnType<typeof d.workspaceRequest>=null;
   effect(()=>{
     const request=d.workspaceRequest();
-    if(request?.tab==="side" && request!==lastRequest && !request.sideKey) newSide();
+    if(request?.tab==="side" && request!==lastRequest && (!request.sideKey || !sides().length)) newSide(request.question);
     lastRequest=request;
   });
   const terminals=store.terminals;
@@ -55,7 +55,11 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   const hovering=signal<string|null>(null);
   effect(()=>{
     const tab=current();
-    if(!opened().includes(tab)) opened.set([...opened().filter(id=>id!=="new"),tab]);
+    if(!d.shown())return;
+    d.desktopSection.set(tab);
+    const list=opened().filter(id=>id!=="new" || tab==="new");
+    if(!list.includes(tab))list.push(tab);
+    if(list.length!==opened().length || list.some((id,i)=>opened()[i]!==id))opened.set(list);
   });
   let scroller:ScrollRef|undefined;
   const activate=(tab:LaunchTab)=>batch(()=>{
@@ -66,7 +70,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       if(!d.terminalMode()){store.ensureTerminal();d.openTerminal();}
     } else {
       d.terminalMode.set(false);
-      if(isSection(tab))d.tab.set(tab);
+      if(isSection(tab)){d.tab.set(tab);d.desktopSection.set(tab);}
     }
     d.workspaceRequest.set({tab,sideKey:tab==="side"?selectedSide():undefined});
 
@@ -74,9 +78,11 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   });
   const close=(tab:LaunchTab)=>{
     const before=visible(), remaining=before.filter(id=>id!==tab);
-    if(!remaining.length){d.close();return;}
-    if(current()===tab)activate(remaining[Math.min(before.indexOf(tab),remaining.length-1)]);
-    opened.set(remaining);
+    if(!remaining.length){batch(()=>{d.close();opened.set([]);d.desktopSection.set("new");d.workspaceRequest.set(null);});return;}
+    batch(()=>{
+      if(current()===tab)activate(remaining[Math.min(before.indexOf(tab),remaining.length-1)]);
+      opened.set(remaining);
+    });
     if(tab==="files")filename.set("");
     if(tab==="browser"){siteTitle.set("");url.set("");}
   };
@@ -90,7 +96,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     if(tab==="side")newSide();
     activate(tab);
   });
-  const spawn=(shell:string)=>{
+  const spawn=(shell?:string)=>{
     const item=store.call<TerminalSessionInfo>("terminal/create",{shell,cwd:store.transcript().cwd ?? undefined});
     if(!item)return;
     batch(()=>{
@@ -110,8 +116,8 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     });
   };
   const browse=(dest:string)=>{url.set(dest);siteTitle.set("");activate("browser");};
-  return <View style={{flex:1,minHeight:0,minWidth:0,backgroundColor:colors.background}}>
-    <View style={{...row,height:48,paddingLeft:8,paddingRight:d.wide()?panelKeyInset:8,gap:4,borderBottomWidth:.5,borderBottomColor:colors.line}}>
+  return <View testID="session-detail" style={{flex:1,minHeight:0,minWidth:0,backgroundColor:colors.background}}>
+    <View style={{...row,height:workspaceHeaderHeight,paddingLeft:8,paddingRight:d.wide()?panelKeyInset:8,gap:4,borderBottomWidth:.5,borderBottomColor:colors.line}}>
       <Scroll horizontal ref={scroller} scrollbar={false} style={{flexShrink:1,minWidth:0}} contentStyle={{alignItems:"center"}}>
         <Tabs accessibilityLabel={t("工作区标签","Workspace tabs")} style={{...row,gap:3}}>
           <Each of={entries()} key={entry=>entry.key}>{entry=>{
@@ -140,20 +146,17 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       <Tool testID="workspace-new-tab" name="plus" label={t("新标签页","New tab")} onPress={()=>activate("new")} />
       <View style={{flex:1}} />
       <If when={d.wide()} else={<Tool name="close" label={t("关闭","Close")} onPress={d.close} />}>
-        <View role="button" accessibilityLabel={zoomLabel()} tooltip={<Tip label={zoomLabel()} />}
-          onPress={()=>d.maximized.set(!d.maximized())} hoverStyle={{backgroundColor:alpha(colors.text,.085)}}
-          style={{width:30,height:30,borderRadius:15,alignItems:"center",justifyContent:"center"}}>
-          <Icon name={d.maximized()?"restore-pane":"maximize-pane"} size={17} tint={colors.text} />
-        </View>
+        <GlassKey label={zoomLabel()} icon={d.maximized()?"restore-pane":"maximize-pane"}
+          action={()=>d.setMaximized(!d.maximized())} />
       </If>
     </View>
-    <If when={current()==="new"}><Launcher model={p.model} open={launch} spawn={spawn} browse={browse} /></If>
+    <If when={d.shown() && current()==="new"}><Launcher model={p.model} open={launch} spawn={spawn} browse={browse} /></If>
     <If when={visible().includes("changes")}>
       <View style={{flex:1,display:current()==="changes"?"flex":"none"}}>
-        <Review model={p.model} active={current()==="changes"} onQuote={()=>{d.maximized.set(false);if(!d.wide())d.close();}} />
+        <Review model={p.model} active={d.shown() && current()==="changes"} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
       </View>
     </If>
-    <If when={current()==="terminal"}><View testID="terminal-pane" style={{flex:1,minHeight:0,padding:8}}>
+    <If when={d.shown() && current()==="terminal"}><View testID="terminal-pane" style={{flex:1,minHeight:0,padding:8}}>
       <Each of={activeTerminal()?[activeTerminal()!]:[]} key={item=>item.id}>{session=>
         <TerminalScreen store={store} session={session} embedded />}
       </Each>
@@ -165,13 +168,13 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     <Each of={sides()} key={item=>item.key}>{side=>{
       const key=side().key;
       return <View style={{flex:1,minHeight:0,display:current()==="side" && selectedSide()===key?"flex":"none"}}>
-        <SideTab model={p.model} title={title=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item))}
-          revealMain={()=>{d.maximized.set(false);if(!d.wide())d.close();}} />
+        <SideTab initialQuestion={side().question} model={p.model} title={title=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item))}
+          revealMain={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
       </View>;
     }}</Each>
-    <If when={current()==="plugins"}><Plugins store={store} compact navigate={()=>activate("new")} /></If>
+    <If when={d.shown() && current()==="plugins"}><Plugins store={store} compact navigate={()=>activate("new")} /></If>
     <If when={visible().includes("files")}><View style={{flex:1,display:current()==="files"?"flex":"none"}}>
-      <Files model={p.model} active={current()==="files"} title={v=>filename.set(v)} onQuote={()=>{d.maximized.set(false);if(!d.wide())d.close();}} />
+      <Files model={p.model} active={d.shown() && current()==="files"} title={v=>filename.set(v)} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
     </View></If>
     <If when={isSection(current()) && current()!=="changes" && current()!=="files"}>
       <Scroll style={{flex:1}} contentStyle={{padding:16,gap:14}}>

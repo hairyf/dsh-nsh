@@ -82,7 +82,7 @@ function FormatMenu(props: { creator: WorkspaceCreator }) {
           <Text style={{ fontSize: 12, color: format() ? colors.text : colors.muted }}>
             {format() ? formatDisplayLabel(format()!) : t("名称格式", "Name format")}
           </Text>
-          <Icon name="chevron-down" size={12} tint={colors.muted} />
+          <Icon name="chevron-down" size={16} tint={colors.muted} />
         </View>
       }
     >

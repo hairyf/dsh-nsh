@@ -1,9 +1,17 @@
-import { cleanup, effect, Scroll, Text, View } from "nsh";
+import { cleanup, colorScheme, effect, Scroll, Text, View } from "nsh";
 import { Terminal, type TerminalRef } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import type { TerminalSessionInfo } from "../../shared/domain-types";
 import type { RpcResult } from "../../shared/contracts/rpc";
 import { alpha, colors, Icon, type IconName, Press, terminal } from "../gallery-ui/index";
+
+// ANSI 0–7, then 8–15. PSReadLine uses bright yellow for commands and gray for arguments.
+const lightPalette = {
+  ansi: [
+    "#16181d", "#ac2334", "#176b38", "#795600", "#1857ac", "#85379a", "#006873", "#485462",
+    "#626b77", "#c12137", "#10783d", "#925900", "#125fc4", "#9632a4", "#00727e", "#303946",
+  ],
+};
 
 const MOBILE_KEYS: { label: string; icon?: IconName; data: string; clear?: boolean }[] = [
   { label: "Esc", data: "\x1b" },
@@ -81,6 +89,7 @@ export function TerminalScreen(props: { store: DshStore; session: () => Terminal
         <Terminal
           ref={(ref) => { screen = ref; }}
           testID="terminal-output"
+          palette={colorScheme() === "light" ? lightPalette : null}
           cursorBlink
           cursorClass="bg-foreground/50"
           readOnly={!session().running}

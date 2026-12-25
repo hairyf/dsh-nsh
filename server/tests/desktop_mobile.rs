@@ -90,6 +90,33 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
         snapshot["sessionId"] == id && snapshot["backend"] == "dsh",
         "wrong session snapshot"
     );
+    let image = desktop.path().join("screenshot.png");
+    let bytes = b"\x89PNG\r\n\x1a\n\xff\x00\r\n--binary";
+    std::fs::write(&image, bytes)?;
+    let expected = host
+        .dispatch(
+            "files/image",
+            json!({"cwd":desktop.path(),"path":"screenshot.png","sessionId":id}),
+        )
+        .await?;
+    for path in [
+        image.to_string_lossy().replace("\\", "/"),
+        "screenshot.png".to_owned(),
+    ] {
+        let result = mobile
+            .dispatch("files/image", json!({"sessionId":id,"path":path}))
+            .await?;
+        ensure!(result == expected, "remote image differs");
+    }
+    ensure!(
+        mobile
+            .dispatch(
+                "files/image",
+                json!({"sessionId":id,"cwd":phone.path(),"path":"../outside.png"})
+            )
+            .await
+            .is_err()
+    );
     let created_mobile = mobile
         .dispatch(
             "sessions/create",

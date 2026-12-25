@@ -1,4 +1,4 @@
-import { computed, platform, setColorScheme, signal } from "nsh";
+import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
 import { createSessions, type Delivery } from "./sessions";
@@ -89,6 +89,17 @@ export function createDshStore(backend: NativeBackendLike) {
     return choiceLabel(kind, id, settings().lang, catalog.find(item => item.id === id)?.label);
   };
   const remoteHosts=signal(snapshot.remoteHosts),pairedComputers=signal(snapshot.pairedComputers ?? []),shells=signal(snapshot.shells);
+  const shellKey = "terminal.preferredShell";
+  const savedShell = signal("");
+  const preferredShell = computed(() => shells().includes(savedShell()) ? savedShell() : shells()[0]);
+  void Storage.getItem(shellKey).then(value => {
+    if (value && !savedShell()) savedShell.set(value);
+  }, () => {});
+  function selectShell(shell: string) {
+    if (!shells().includes(shell)) return;
+    savedShell.set(shell);
+    void Storage.setItem(shellKey, shell).catch(() => {});
+  }
   const catalogErrors=signal<string[]>([]);
   const catalogPending=signal(false);
   let catalogSession:string|null|undefined;
@@ -187,7 +198,7 @@ export function createDshStore(backend: NativeBackendLike) {
   function runDoctor(){ doctorReport.set(call<DoctorReport>("runtime/doctor")); }
   function ensureTerminal(){
     if(terminals().length) return;
-    const t=call<TerminalSessionInfo>("terminal/create",{cwd:chat.transcript().cwd});
+    const t=call<TerminalSessionInfo>("terminal/create",{shell:preferredShell(),cwd:chat.transcript().cwd});
     if(t){terminals.set([t]);selectedTerminalId.set(t.id);}
   }
   function generatePairing(){
@@ -261,7 +272,7 @@ export function createDshStore(backend: NativeBackendLike) {
         showNotice(`/${cmd}`,`${target.name} · ${target.id}`,"success");
         return true;
       }
-      case "continue": case "panel":
+      case "continue": case "panel": case "btw":
         if(route){route(cmd,arg);return true;}
         if(cmd==="panel")return dialog("panel");
         if(!chat.sessions().length)return false;
@@ -405,7 +416,7 @@ export function createDshStore(backend: NativeBackendLike) {
     kernelChoices,skipLaunchpad: snapshot.skipLaunchpad === true,
     sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,presets,permissions,choiceName,remoteHosts,
-    modelKey,currentModel,catalogErrors,catalogPending,shells,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
+    modelKey,currentModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
     ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
 }
 export type DshStore=ReturnType<typeof createDshStore>;

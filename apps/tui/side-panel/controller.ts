@@ -1,3 +1,4 @@
+import { createSideChat } from "./side-chat";
 import { cleanup, computed, effect, keymap, signal, type ViewRef } from "nsh";
 import type { DshStore } from "../../../shared/app-store";
 import { TUI_PANELS } from "../config";
@@ -38,6 +39,12 @@ export function createSidePanel(
   }));
   const split = () => geometry() !== null;
   const focused = () => focus() && split();
+  const sideChat = createSideChat(store, () => split() && activePanel() === "btw");
+  const sidePending = computed(() => {
+    if (!focused() || !enabled() || activePanel() !== "btw") return false;
+    const state = sideChat.running()?.state;
+    return !!(state?.approvals.length || state?.questions.length);
+  });
   const chatColumns = () => geometry()?.chat ?? columns();
   const panelColumns = () => geometry()?.panel ?? 0;
   let panelView: ViewRef | undefined;
@@ -171,7 +178,7 @@ export function createSidePanel(
     if (!split() && focus()) focusChat();
   });
   effect(() => {
-    if (!focused() || !enabled()) return;
+    if (!focused() || !enabled() || sidePending()) return;
     if (editing()) return keymap.bind({ tab: leaveInput, up: leaveInput }, { when: "always" });
     const keys = ["left", "right", "[", "]", "plus", "shift+plus", "minus", "shift+minus", "tab", "shift+tab",
       "enter", "space", "home", "end", ..."0123456789abcdefghijklmnopqrstuvwxyz"];
@@ -182,7 +189,7 @@ export function createSidePanel(
     const stopRepeat = keymap.bind({ up: dispatch, down: dispatch, pageup: dispatch, pagedown: dispatch }, { repeat: true, when: "always" });
     return () => { stop(); stopRepeat(); };
   });
-  return { split, focused, activePanel, zoomed, chatColumns, panelColumns, toggleSmart, toggleOpen, toggleZoom,
+  return { sideChat, sidePending, split, focused, activePanel, zoomed, chatColumns, panelColumns, toggleSmart, toggleOpen, toggleZoom,
     focusChat, focusPanel, openPanel, cycle, command, previewResize, finishResize, close, escape, bind, attach, detach, attachInput, detachInput, leaveInput, editing };
 }
 

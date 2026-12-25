@@ -99,7 +99,7 @@ function ToolStep(props: { tool: () => ToolCallView; store: DshStore }) {
             <Text style={{ fontSize: 12, color: colors.muted }}>{elapsed(tool().durationMs!, zh())}</Text>
           </If>
           <If when={expandable()}>
-            <Icon name={open() ? "chevron-down" : "chevron"} size={13} tint={colors.muted} />
+            <Icon name={open() ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
           </If>
         </View>
       </Press>
@@ -128,10 +128,12 @@ function ChangedFiles(props: { store: DshStore; files: () => DiffFileView[]; anc
           <Text style={{ fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] }}>
             {`+${files().reduce((sum, f) => sum + f.additions, 0)}  −${files().reduce((sum, f) => sum + f.deletions, 0)}`}
           </Text>
-          <Icon name={open() ? "chevron-down" : "chevron"} size={14} tint={colors.muted} />
+          <Icon name={open() ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
         </View>
       </Press>
-      <If when={open()}><DiffViewCard files={files} layout={() => store.settings().diffLayout} /></If>
+      <If when={open()}>
+        <WorkViewport><DiffViewCard files={files} layout={() => store.settings().diffLayout} /></WorkViewport>
+      </If>
     </View>
   );
 }
@@ -142,7 +144,7 @@ type Row<K extends ChatRow["kind"]> = Extract<ChatRow, { kind: K }>;
 function WorkViewport(props: { nested?: boolean; children?: JSX.Element }) {
   if (props.nested) return <>{props.children}</>;
   return <Scroll smoothWheel bounces={false} scrollsToTop={false} keyboardShouldPersistTaps="handled"
-    fadingEdgeLength={32} style={{ maxHeight: Math.min(480, Math.round(windowSize().height * 0.52)) }}
+    fadingEdgeLength={32} style={{ minWidth: 0, maxWidth: "100%", maxHeight: Math.min(480, Math.round(windowSize().height * 0.52)) }}
     contentStyle={{ paddingRight: 10 }}>
     {props.children}
   </Scroll>;
@@ -174,7 +176,7 @@ function Disclosure(props: { title: string; open: boolean; toggle: () => void; l
       onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)} activeStyle={{ opacity: .7 }}
       style={{ alignSelf: "flex-start", maxWidth: "100%", cursor: "pointer" }} onPress={props.toggle}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: props.compact ? 40 : 26 }}>
-        <If when={props.live && !props.open && !hover()} else={<Icon name={props.open ? "chevron-down" : hover() ? "chevron" : props.icon ?? "spark"} size={14} tint={colors.muted} />}>
+        <If when={props.live && !props.open && !hover()} else={<Icon name={props.open ? "chevron-down" : hover() ? "chevron" : props.icon ?? "spark"} size={16} tint={colors.muted} />}>
           <Spinner size={13} tint={colors.muted} />
         </If>
         <Text style={{ flexShrink: 1, fontSize: 13, lineHeight: 20, numberOfLines: 1, color: hover() ? colors.text : colors.muted,
@@ -210,7 +212,7 @@ function AssistantMessage(props: { nested?: boolean; row: () => Row<"assistant">
     return durationMs == null ? item() : { ...item(), durationMs };
   });
   return (
-    <View ref={body} testID={`app-msg-${item().id}`} style={{ gap: 6 }}>
+    <View testID={`app-msg-${item().id}`} style={{ gap: 6 }}>
       <If when={!reasoning() && (item().reasoningTokens ?? 0) > 0}>
         <Text testID={`app-thought-count-${item().id}`} style={{fontSize:13, color:colors.muted}}>
           {`${zh() ? "思考" : "Reasoning"} · ${item().reasoningTokens} tokens`}
@@ -219,13 +221,15 @@ function AssistantMessage(props: { nested?: boolean; row: () => Row<"assistant">
       <If when={reasoning()}>
         <Disclosure compact={props.compact} live={thinking()} title={thoughtLabel()} testID={`app-thought-toggle-${item().id}`}
           open={open()} toggle={() => { if (!reduceMotion()) body?.animateLayout({ type: "easeInEaseOut", duration: 180 }); manual.set(!open()); }} />
-        <If when={open()}>
-          <WorkViewport nested={props.nested}>
-            <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-              <Markdown store={store} secondary text={reasoning()} streaming={thinking()} />
-            </View>
-          </WorkViewport>
-        </If>
+        <View ref={body} style={{ overflow: "hidden", minHeight: 0 }}>
+          <If when={open()}>
+            <WorkViewport nested={props.nested}>
+              <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
+                <Markdown store={store} secondary text={reasoning()} streaming={thinking()} />
+              </View>
+            </WorkViewport>
+          </If>
+        </View>
       </If>
       <If when={item().text || item().attachments.length || item().dshUiBlocks.length}>
         <Reply item={item} store={store} />
@@ -352,26 +356,28 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
     selected.set(!open());
   };
   return (
-    <View ref={group} style={{ gap: 4 }}>
+    <View style={{ gap: 0 }}>
       <If when={process()?.collapsible !== false} else={<Text style={{ fontSize: 13, color: colors.muted }}>{shown()}</Text>}>
         <Disclosure testID={`work-${row().key}`} title={shown()} live={live()} compact={props.compact} open={open()} toggle={toggle}
           icon={turn() ? "clock" : workIcon(process()?.activity ?? "")} />
       </If>
-      <If when={open() && singleThought()}>
-        <WorkViewport nested={props.nested}>
-          <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-            <Markdown store={store} secondary text={singleThought()} streaming={live()} />
-          </View>
-        </WorkViewport>
-      </If>
-      <If when={!singleThought() && (steps().length || (open() && tools().length))}>
-        <WorkViewport nested={props.nested}>
-          <View style={turn() ? { gap: 9 } : { marginLeft: 6, borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 12, gap: 2 }}>
-            <Each of={steps()} key={r => r.key}>{step => <ChatMessage nested row={step} store={store} compact={props.compact} />}</Each>
-            <Each of={tools()} key={t => t.key}>{call => <CallView call={call} store={store} />}</Each>
-          </View>
-        </WorkViewport>
-      </If>
+      <View ref={group} style={{ overflow: "hidden", minHeight: 0, paddingTop: open() || steps().length ? 4 : 0 }}>
+        <If when={open() && singleThought()}>
+          <WorkViewport nested={props.nested}>
+            <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
+              <Markdown store={store} secondary text={singleThought()} streaming={live()} />
+            </View>
+          </WorkViewport>
+        </If>
+        <If when={!singleThought() && (steps().length || (open() && tools().length))}>
+          <WorkViewport nested={props.nested}>
+            <View style={turn() ? { gap: 9 } : { marginLeft: 6, borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 12, gap: 2 }}>
+              <Each of={steps()} key={r => r.key}>{step => <ChatMessage nested row={step} store={store} compact={props.compact} />}</Each>
+              <Each of={tools()} key={t => t.key}>{call => <CallView call={call} store={store} />}</Each>
+            </View>
+          </WorkViewport>
+        </If>
+      </View>
     </View>
   );
 }

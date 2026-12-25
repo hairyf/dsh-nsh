@@ -1,3 +1,5 @@
+mod workspace_image;
+
 use crate::runtime::is_loopback_url;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};

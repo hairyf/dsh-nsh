@@ -3,6 +3,7 @@ import { terminal } from "./theme";
 
 /** Line glyphs drawn in a 20 × 20 box with the tint as stroke. */
 export type IconName =
+  | "review-files" | "globe" | "chat-plus" | "puzzle" | "check-circle"
   | "photos"
   | "lists"
   | "scroll"
@@ -140,6 +141,24 @@ const wave = (cx: CanvasRenderingContext2D, r: number) => {
 };
 
 const glyphs: Record<IconName, Draw> = {
+  "check-circle": c => { circle(c,10,10,7.5); line(c,[6.5,10,9,12.5,13.5,7.5]); },
+  "review-files": c => {
+    line(c,[3,6,3,18,13,18]); line(c,[6,2,13,2,17,6,17,15,6,15,6,2]);
+    line(c,[9.5,7,13.5,7]); line(c,[11.5,5,11.5,9]); line(c,[9.5,12,13.5,12]);
+  },
+  globe: c => {
+    circle(c,10,10,7.5); line(c,[3.5,7.5,16.5,7.5]); line(c,[3.5,12.5,16.5,12.5]);
+    line(c,[10,2.5,7.5,6,7,10,7.5,14,10,17.5,12.5,14,13,10,12.5,6,10,2.5]);
+  },
+  "chat-plus": c => {
+    line(c,[16,8,16,3,2,3,2,16,5,13,9,13]); line(c,[5,7,12,7]); line(c,[5,10,9,10]);
+    line(c,[15,11,15,17]); line(c,[12,14,18,14]);
+  },
+  puzzle: c => {
+    c.beginPath(); c.moveTo(3,4); c.lineTo(7,4); c.arc(9.5,4,2.5,Math.PI,2*Math.PI);
+    c.lineTo(16,4); c.lineTo(16,8); c.arc(16,10,2,-Math.PI/2,Math.PI/2);
+    c.lineTo(16,17); c.lineTo(3,17); c.lineTo(3,13); c.arc(3,10.5,2.5,Math.PI/2,-Math.PI/2,true); c.closePath(); c.stroke();
+  },
   popover: (c) => {
     rect(c, 3, 3, 14, 9, 2.5);
     line(c, [8, 12, 10, 14.5, 12, 12]);
@@ -492,10 +511,10 @@ const glyphs: Record<IconName, Draw> = {
     line(c, [7, 8, 13, 8]);
     line(c, [7, 10.5, 11, 10.5]);
   },
-  chevron: (c) => line(c, [7.5, 5, 12.5, 10, 7.5, 15]),
-  "chevron-up": (c) => line(c, [5, 12.5, 10, 7.5, 15, 12.5]),
-  "chevron-down": (c) => line(c, [5, 7.5, 10, 12.5, 15, 7.5]),
-  back: (c) => line(c, [12.5, 5, 7.5, 10, 12.5, 15]),
+  chevron: (c) => line(c, [7, 4, 13, 10, 7, 16]),
+  "chevron-up": (c) => line(c, [4, 13, 10, 7, 16, 13]),
+  "chevron-down": (c) => line(c, [4, 7, 10, 13, 16, 7]),
+  back: (c) => line(c, [13, 4, 7, 10, 13, 16]),
   check: (c) => line(c, [4.5, 10.5, 8.5, 14, 15.5, 6]),
   plus: (c) => {
     line(c, [10, 4, 10, 16]);

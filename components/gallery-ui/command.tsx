@@ -76,7 +76,7 @@ export function CommandHeading(props: { group: CommandGroup }) {
  * item in effect. The icon and label take the brand color while
  * highlighted (`group-focus:`).
  */
-export function CommandRow(props: { entry: CommandEntry; icon?: IconName; detail?: string; note?: string }) {
+export function CommandRow(props: { entry: CommandEntry; icon?: IconName; detail?: string; note?: string; drillDown?: boolean }) {
   const height = props.detail ? size.row : size.rowSm;
   return (
     <View style={{ height, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8 }}>
@@ -89,6 +89,7 @@ export function CommandRow(props: { entry: CommandEntry; icon?: IconName; detail
       </View>
       {props.note ? <Text style={{ fontSize: size.detail, color: colors.faint, fontVariant: ["tabular-nums"] }}>{props.note}</Text> : null}
       {desktop && props.entry.shortcutLabel ? <CommandKeys label={props.entry.shortcutLabel} /> : null}
+      {props.drillDown ? <Icon name="chevron" size={17} tint={colors.muted} /> : null}
       {props.entry.checked ? <Icon name="check" size={14} tint={colors.text} /> : null}
     </View>
   );

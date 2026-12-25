@@ -93,7 +93,7 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
         <Press testID="chat-permission" onPress={() => store.overlay.set("permission")} style={{ ...dockSurface(), ...row, height: 34, gap: 6, maxWidth: "55%", flexShrink: 1 }}>
           <Shield />
           <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text, flexShrink: 1, numberOfLines: 1 }}>{permission()}</Text>
-          <Icon name="chevron" size={14} tint={colors.muted} />
+          <Icon name="chevron" size={16} tint={colors.muted} />
         </Press>
         <If when={platform.desktop}><ModelSelector store={store} dock /></If>
         <If when={chat().planMode}>

@@ -208,8 +208,16 @@ impl DshNshService {
                 let side = sides.get_mut(&child).ok_or_else(|| anyhow!("btw/invalid-thread"))?;
                 *side.start_seq.get_or_insert(start)
             };
-            let transcript = self.prompt_host_session(summary, &question, "queue", &[], None).await?;
-            Ok(json!({"threadId":child, "startSeq":start_seq, "transcript":transcript}))
+            if !params["selection"].is_null() {
+                let provider = require_str(&params["selection"], "provider")?;
+                let model = require_str(&params["selection"], "model")?;
+                conn.rpc_call("session/selectModel", json!({"request":{
+                    "sessionId":child, "provider":provider, "model":model
+                }})).await?;
+            }
+            let request_id = uuid::Uuid::new_v4().to_string();
+            let transcript = self.prompt_host_session(summary, &question, "queue", &[], Some(&request_id)).await?;
+            Ok(json!({"threadId":child, "requestId":request_id, "startSeq":start_seq, "transcript":transcript}))
         }.await;
         if new && result.is_err() {
             // Host checks its log before archiving: an uncertain send is never deleted.

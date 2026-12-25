@@ -4,6 +4,7 @@ import { computed, effect, Image, linkedSignal, signal, Text, View } from "nsh";
 import { createAnimatedValue } from "nsh";
 import { Dialog, type TextViewImage } from "nsh/base";
 import { platform, safeArea } from "nsh";
+import { titleBar } from "nsh/desktop";
 import { alpha, colors, Icon, motion, Press } from "../gallery-ui/index";
 
 /** The deepest zoom, and where a double tap zooms in to. */
@@ -35,6 +36,10 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
   const shown = computed(() => (last = props.image ?? last));
   const currentSrc = computed(() => shown()?.src);
   const natural = linkedSignal((): { width: number; height: number } | null => { currentSrc(); return null; });
+  // A desktop overlay extends beneath the native caption buttons. The system
+  // inset may already include the caption, so reserve the larger area once.
+  const captionHeight = () => platform.desktop ? Math.max(safeArea().top, titleBar().height || 40) : 0;
+  const topInset = () => platform.desktop ? 0 : safeArea().top;
   const viewport = signal({ width: 0, height: 0 });
   const scale = createAnimatedValue(1);
   const x = createAnimatedValue(0);
@@ -63,7 +68,7 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
     const n = natural();
     const area = safeArea();
     const width = Math.max(1, Math.min(1600, v.width - area.left - area.right - 2 * inset()));
-    const height = Math.max(1, v.height - area.top - area.bottom - 2 * inset() - (shown()?.alt && !platform.desktop ? 50 : 0));
+    const height = Math.max(1, v.height - topInset() - area.bottom - 2 * inset() - (shown()?.alt && !platform.desktop ? 50 : 0));
     if (!n?.width || !n.height) return { width, height };
     const k = Math.min(1, width / n.width, height / n.height);
     return { width: n.width * k, height: n.height * k };
@@ -104,7 +109,7 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
     <Dialog
       open={!!props.image}
       animation="fade"
-      style={{ flex: 1 }}
+      style={{ flex: 1, paddingTop: captionHeight(), backgroundColor: "rgba(0,0,0,0.62)" }}
       statusBar={{ foreground: "light" }}
       onOpenChange={({ open }) => !open && props.onClose()}
     >
@@ -121,7 +126,7 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
           if (at.scale <= 1.01 && (dy > SWIPE_CLOSE || e.velocity.y > 1200)) return props.onClose();
           settle({ scale: at.scale, x: e.value?.x ?? at.x, y: e.value?.y ?? at.y });
         }}
-        style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.62)" }}
+        style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
       >
         <View
           accessibilityLabel={shown()?.alt || "Image"}
@@ -150,7 +155,7 @@ export function ImageViewer(props: { image: TextViewImage | null; onClose: () =>
             <Text style={{ numberOfLines: 1, fontSize: 14, lineHeight: 20, textAlign: "center", color: "rgba(255,255,255,0.85)" }}>{shown()?.alt}</Text>
           </View>
         ) : null}
-        <View style={{ position: "absolute", top: safeArea().top + 20, right: safeArea().right + 20 }}>
+        <View style={{ position: "absolute", top: topInset() + 20, right: safeArea().right + 20 }}>
           <Press onPress={props.onClose} accessibilityLabel="Close" hitSlop={8}
             style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
               backgroundColor: colors.surface, borderWidth: .5, borderColor: alpha(colors.text,.16) }}>

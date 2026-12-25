@@ -23,7 +23,7 @@ function Choice(props: { icon: IconName; title: string; onPress: () => void }) {
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 13, minHeight: 36, gap: 7 }}>
         <Icon name={props.icon} size={15} tint={colors.muted} />
         <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 13, color: colors.text }}>{props.title}</Text>
-        <Icon name="chevron-down" size={12} tint={colors.muted} />
+        <Icon name="chevron-down" size={16} tint={colors.muted} />
       </View>
     </Press>
   );
@@ -175,7 +175,7 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
               <Icon name="bulb" size={14} tint={colors.muted} />
               <Text style={{ flex: 1, color: colors.muted, fontSize: 12, lineHeight: 18 }}>{tips()[tip()]}</Text>
               <Text style={{ color: colors.muted, fontSize: 12 }}>{`${tip() + 1}/${tips().length}`}</Text>
-              <Icon name="chevron" size={12} tint={colors.muted} />
+              <Icon name="chevron" size={16} tint={colors.muted} />
             </View>
           </Press>
         </If>

@@ -30,7 +30,7 @@ const scenes = new Map<string, TuiScene>([
   ["mcp", "mcp"], ["plugin", "plugins"], ["plugins", "plugins"], ["chat", "chat"],
 ]);
 const panelCommands = new Map<string, TuiPanelId>([
-  ["btw", "btw"], ["todo", "todo"], ["goal", "todo"], ["timeline", "timeline"],
+  ["btw", "btw"], ["side", "btw"], ["todo", "todo"], ["goal", "todo"], ["timeline", "timeline"],
   ["context", "info"], ["info", "info"],
 ]);
 
@@ -237,6 +237,11 @@ export function Shell(props: {store:DshStore}) {
     else if (cmd === "resume" || cmd === "home") openView("workspace");
     else if ((cmd === "plugin" || cmd === "plugins") && !arg.trim() && splitAvailable()) openPanel("plugins");
     else if (target) navigate(target);
+    else if (tab === "btw") {
+      expanded.set(false);
+      panelCommand(tab);
+      if (arg.trim()) panel.sideChat.askFromCommand(arg.trim(), splitAvailable());
+    }
     else if (tab) panelCommand(tab);
     else if (cmd === "continue") resumeLatest();
     else if (cmd === "features") store.overlay.set("help");
@@ -250,6 +255,7 @@ export function Shell(props: {store:DshStore}) {
     const overlay = store.overlay();
     const current = scene();
     const keys = store.settings().shortcuts;
+    if (panel.sidePending()) return;
     if (fullscreen() || (recap() && !pending()) || (overlay !== null && !(overlay === "model" && current === "chat" && !pending()))) return;
     if (current === "terminal") return keymap.bind("escape", back);
     if (current !== "chat" && current !== "launchpad") return;

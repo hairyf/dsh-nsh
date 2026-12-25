@@ -61,7 +61,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   chat("tree", "会话树", "浏览会话分支与来源", "Browse the session family tree"),
   chat("fork", "分支", "从当前对话建立分支", "Fork the current conversation"),
   chat("copy", "复制", "复制最近或倒数第 N 条助手回复", "Copy the latest or Nth most recent reply", "[N]"),
-  chat("btw", "旁问", "另问一个问题，不打断当前任务", "Ask a side question without interrupting the task", "<question>"),
+  chat("btw", "旁问", "另问一个问题，不打断当前任务", "Ask a side question without interrupting the task", "<question>", ["side"]),
   chat("trace", "事件", "查看会话事件时间线", "Inspect the session event timeline"),
   chat("agentview", "会话总览", "查看全部会话的活动", "View activity across sessions"),
   chat("bg", "后台", "切到后台并打开会话管理器", "Background this session and open the session manager", undefined, ["background"]),

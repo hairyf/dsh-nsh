@@ -1,13 +1,14 @@
 import { computed, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
-import { Command, Input, type CommandItem } from "nsh/base";
-import { alpha, colors, fieldText, Icon, type IconName, RoundButton } from "../../../../components/gallery-ui";
-import { CommandEmpty, CommandRow } from "../../../../components/gallery-ui/command";
+import { Command, Input, Menu, MenuItem, type CommandItem } from "nsh/base";
+import { alpha, colors, fieldText, Icon, menuPopup, menuItemLook, menuItemLabel, type IconName, RoundButton } from "../../../../components/gallery-ui";
+import { Action, Tool } from "../sidebar/controls";
+import { CommandEmpty } from "../../../../components/gallery-ui/command";
 import type { WorkspaceTab } from "../../layout/detail-layout";
 import { Empty, note, row, type DetailData } from "./parts";
 
 export type LaunchTab = WorkspaceTab;
 
-type Option = CommandItem & { tab: LaunchTab; icon: IconName; note?: string };
+type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
 
 // No requests while typing. Only an explicit choice opens a URL or sends a web search.
 function destination(input: string) {
@@ -23,67 +24,97 @@ function destination(input: string) {
   return url && url.hostname && !url.username && !url.password ? url.href : "";
 }
 
-export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void; spawn: (shell:string) => void; browse: (url: string) => void }) {
+export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void; spawn: (shell?:string) => void; browse: (url: string) => void }) {
   const { t, store, data } = p.model;
   const query = signal("");
-  const choosing = signal(false);
-  const hint = () => choosing() ? t("选择终端", "Choose shell") : t("搜索或输入网址", "Search or enter URL");
+  const hint = () => t("搜索或输入网址", "Search or enter a URL");
+  const heading = (group: string) => group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
+  const count = (group: string) => group === "subagents" ? store.transcript().subagents.length || data().dispatches.length : store.transcript().jobs.length;
   const options = computed(() => {
-    const agents = store.transcript().subagents;
-    const jobs = store.transcript().jobs;
-    const calls = data().dispatches;
-    const all = t("查看全部", "See all");
-    const items: Option[] = [];
-    function add(tab: LaunchTab, icon: IconName, label: string, note?: string, id: string = tab) {
-      items.push({ id, tab, label, icon, note, keywords: [tab] });
-    }
-    if (choosing()) {
-      add("new", "back", t("返回", "Back"), undefined, "back");
-      for (const shell of store.shells()) add("terminal", "terminal", shell, undefined, "shell:"+shell);
-      return items;
-    }
-    add("changes", "diff", t("审查改动", "Review"));
-    add("files", "file", t("文件", "Files"));
-    add("terminal", "terminal", t("终端", "Terminal"), "›");
-    add("browser", "link", t("浏览器", "Browser"));
-    add("side", "chat", t("新建旁问", "New Side Question"));
-    add("plugins", "components", t("插件", "Plugins"));
-    add("trajectory", "merge", t("轨迹", "Trace"));
-    add("progress", "lists", t("进度", "Progress"));
-    add("context", "layers", t("上下文", "Context"));
-    add("subagents", "person", `${t("子代理", "Subagents")} (${agents.length || calls.length})`, all);
-    for (const agent of agents.slice(-3).reverse()) add("subagents", "person", agent.role || agent.id, agent.status, `agent:${agent.id}`);
-    if (!agents.length) for (const call of calls.slice(-3).reverse()) add("subagents", "person", call.summary || call.name, call.status, `call:${call.callSeq}-${call.callId}`);
-    add("jobs", "clock", `${t("后台任务", "Background tasks")} (${jobs.length})`, all);
-    for (const job of [...jobs].sort((a, b) => b.startedAt - a.startedAt).slice(0, 3)) {
-      add("jobs", "terminal", job.command, job.status, `job:${job.id}`);
-    }
+    const { subagents, jobs } = store.transcript();
     const text = query().trim();
-    if (text && destination(text)) add("browser", "search", text, t("在浏览器中打开", "Open in browser"), "navigate");
+    const items: Option[] = [];
+    function add(tab: LaunchTab, icon: IconName | undefined, label: string, id: string = tab, group?: string) {
+      items.push({ id, tab, label, icon, group, keywords: group ? [tab, heading(group)] : [tab] });
+    }
+    add("changes", "review-files", t("审查", "Review"));
+    add("files", "file", t("文件", "Files"));
+    add("terminal", "terminal", t("新建终端", "New Terminal"));
+    add("browser", "globe", t("浏览器", "Browser"));
+    add("side", "chat-plus", t("旁问", "Side Question"));
+    add("plugins", "puzzle", t("插件", "Plugins"));
+    const limit = text ? Infinity : 4;
+    const agents = subagents.length
+      ? subagents.slice(-limit).reverse().map(a => ({ id: 'agent:' + a.id, label: a.name || a.role || a.id, status: a.status }))
+      : data().dispatches.slice(-limit).reverse().map(a => ({ id: 'call:' + a.callSeq + '-' + a.callId, label: a.summary || a.name, status: a.status }));
+    for (const a of agents) {
+      const icon = /^(completed|done|success|succeeded|finished)$/i.test(a.status) ? "check-circle" : /fail|error|cancel|abort/i.test(a.status) ? "close" : "clock";
+      add("subagents", icon, a.label, a.id, "subagents");
+    }
+    if (agents.length) add("subagents", undefined, t("查看全部", "See all"), "all-agents", "subagents");
+    for (const job of [...jobs].sort((a,b) => b.startedAt - a.startedAt).slice(0, limit)) {
+      add("jobs", "terminal", job.command, 'job:' + job.id, "jobs");
+    }
+    if (jobs.length) add("jobs", undefined, t("查看全部", "See all"), "all-jobs", "jobs");
+    if (text && destination(text)) add("browser", "search", text, "navigate");
     return items;
   });
   const option = (id: string) => options().find(item => item.id === id);
-  return <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 24, alignItems: "center" }}>
-    <Command autoFocus style={{ flex: 1, width: "100%", maxWidth: 560 }} items={options()} accessibilityLabel={hint()}
-      testID="workspace-launcher" placeholder={hint()} query={query()} onQueryChange={e => query.set(e.query)}
-      searchPrefix={<Icon name="search" size={17} tint={colors.muted} />}
-      searchBarStyle={{ ...row, paddingHorizontal: 13, height: 40, borderWidth: 1, borderRadius: 11,
-        borderColor: alpha(colors.text, .12), backgroundColor: colors.surface, marginBottom: 14 }}
-      searchStyle={{ ...fieldText({ inWell: true }), flex: 1 }} listStyle={{ flex: 1 }}
-      empty={<CommandEmpty label={t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")} />}
-      itemClass="rounded-[8px] hover:bg-hover focus:bg-hover active:opacity-70"
-      renderItem={entry => <CommandRow entry={entry} icon={option(entry.id)?.icon} note={option(entry.id)?.note} />}
-      onSelect={({ id }) => {
-        const item = option(id);
-        if (id === "back" || id === "terminal") {
-          query.set("");
-          choosing.set(id === "terminal");
-        } else if (id.startsWith("shell:") && item) p.spawn(id.slice(6));
-        else if (id === "navigate") {
-          const url = destination(query());
-          if (url) p.browse(url);
-        } else if (item) p.open(item.tab);
-      }} />
+  return <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 20, alignItems: "center" }}>
+    <View style={{ flex: 1, width: "100%", maxWidth: 580, position: "relative" }}>
+      <Command style={{ flex: 1 }} items={options()} accessibilityLabel={hint()}
+        testID="workspace-launcher" placeholder={hint()} query={query()} onQueryChange={e => query.set(e.query)}
+        searchPrefix={<Icon name="search" size={16} tint={colors.muted} />}
+        searchBarStyle={{ ...row, paddingHorizontal: 13, height: 34, borderWidth: 1, borderRadius: 17,
+          borderColor: alpha(colors.text, .15), backgroundColor: colors.surface, marginRight: 36, marginBottom: 14 }}
+        searchStyle={{ ...fieldText({ inWell: true }), flex: 1 }} listStyle={{ flex: 1 }}
+        empty={<CommandEmpty label={t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")} />}
+        itemClass="rounded-[8px] hover:bg-hover focus:bg-hover active:opacity-70"
+        renderGroup={group => <View style={{ ...row, gap: 6, paddingHorizontal: 12, paddingTop: 22, paddingBottom: 5 }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: colors.muted }}>{heading(group.heading)}</Text>
+          <View style={{ borderRadius: 9, paddingHorizontal: 6, backgroundColor: alpha(colors.text, .06) }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: colors.muted }}>{count(group.heading)}</Text>
+          </View>
+        </View>}
+        renderItem={entry => {
+          const terminal = entry.id === "terminal";
+          const all = entry.id.startsWith("all-");
+          return <View style={{ ...row, gap: 8, height: 32, paddingLeft: 12, paddingRight: 6 }}>
+            {!all ? <Icon name={option(entry.id)?.icon ?? "file"} size={16} tint={terminal ? colors.accent : colors.muted} /> : null}
+            <Text style={{ flex: 1, minWidth: 0, fontSize: all ? 13 : 14, color: colors.text, numberOfLines: 1 }}>{entry.label}</Text>
+            {terminal ? <Menu align="end" {...menuPopup({ minWidth: 146 })} trigger={
+              <Tool compact name="ellipsis" testID="launcher-shells" label={t("选择默认终端", "Choose default shell")} />
+            }>
+              <Each of={store.shells()} key={shell => shell}>{shell =>
+                <MenuItem {...menuItemLook()} accessibilityLabel={shell()} onSelect={() => {
+                  const selected = shell();
+                  store.selectShell(selected);
+                  p.spawn(selected);
+                }}>
+                  <Text style={{ ...menuItemLabel(), flex: 1 }}>{shell()}</Text>
+                  <If when={store.preferredShell() === shell()}><Icon name="check" size={15} tint={colors.text} /></If>
+                </MenuItem>}
+              </Each>
+            </Menu> : null}
+            {entry.id === "navigate" ? <Text style={note()}>{t("在浏览器中打开", "Open in browser")}</Text> : null}
+          </View>;
+        }}
+        onSelect={({ id }) => {
+          const item = option(id);
+          if (id === "terminal") p.spawn(store.preferredShell());
+          else if (id === "navigate") {
+            const url = destination(query());
+            if (url) p.browse(url);
+          } else if (item) p.open(item.tab);
+        }} />
+      <View style={{ position: "absolute", top: 2, right: 0 }}>
+        <Menu {...menuPopup()} align="end" trigger={<Tool name="more-vertical" label={t("更多", "More")} />}>
+          <Action label={t("轨迹", "Trace")} onSelect={() => p.open("trajectory")} />
+          <Action label={t("进度", "Progress")} onSelect={() => p.open("progress")} />
+          <Action label={t("上下文", "Context")} onSelect={() => p.open("context")} />
+        </Menu>
+      </View>
+    </View>
   </View>;
 }
 

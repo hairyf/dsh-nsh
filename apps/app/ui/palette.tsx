@@ -2,21 +2,53 @@ import { ConfigImport } from "../../../components/native/config-import";
 import { HostedShare } from "../../../components/native/hosted-share";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Clipboard, computed, linkedSignal, Scroll, Text, View } from "nsh";
-import { Command, type CommandItem, Dialog } from "nsh/base";
-import { backdrop, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../../components/gallery-ui";
+import { modelGroups, type GroupMode } from "./model-groups";
+import { Command, type CommandItem, Dialog, Button as BaseButton } from "nsh/base";
+import { alpha, backdrop, buttonLabel, buttonLook, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
 import { SHORTCUT_SPECS } from "../../../shared/keymap-config";
 import { choiceText } from "../../../shared/choice-labels";
 
-export function Palette(p:{store:DshStore;close:()=>void}) {
+export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=>void}) {
   const s=p.store;
   const zh=()=>s.settings().lang==="zh-CN";
   const kind=s.overlay;
   const special=()=>kind()==="hosted-share"||kind()==="config-import";
-  modalEscape(()=>!!kind() && !special(),()=>p.close(),true);
+
   const confirmSource=linkedSignal(():string=>{kind();return "";});
   const query=linkedSignal(():string=>{kind();return "";});
-  const modelNotes = computed(() => new Map(s.models().map(m => [s.modelKey(m), m.provider])));
+  const mode=linkedSignal(():GroupMode=>{kind();return "model";});
+  const groupId=linkedSignal(():string=>{kind();return "";});
+  const groupQuery=linkedSignal(():string=>{kind();return "";});
+  const groups=computed(()=>modelGroups(s.models(),mode()));
+  const group=computed(()=>kind()==="model" ? groups().get(groupId()) : undefined);
+  const modelNotes=computed(()=>{
+    const notes=new Map<string,string>();
+    const current=group();
+    if(!current) {
+      for(const g of groups().values())notes.set(g.id,String(g.models.length));
+    } else {
+      const labels=new Set<string>();
+      for(const m of current.models){
+        const label=m.label || m.id;
+        const token=JSON.stringify([label,m.provider]);
+        const note=mode()==="model"?m.provider:"";
+        const prior=labels.has(token);
+        notes.set(s.modelKey(m),prior ? [note,m.id].filter(Boolean).join(" · ") : note);
+        labels.add(token);
+      }
+    }
+    return notes;
+  });
+  const back=()=>{groupId.set("");query.set(groupQuery());};
+  const cancel=()=>{if(group())back();else p.close();};
+  modalEscape(()=>!!kind() && !special(),cancel,true);
+  const changeMode=(next:GroupMode)=>{
+    if(mode()===next)return;
+    mode.set(next); groupId.set(""); groupQuery.set(""); query.set("");
+  };
+  const modes:GroupMode[]=["model","provider"];
+  const modeLabel=(key:GroupMode)=>key==="model"?(zh()?"模型":"Model"):(zh()?"提供商":"Provider");
   const items=computed<CommandItem[]>(()=>{
     const key=kind(), current=s.transcript();
     switch(key){
@@ -27,7 +59,13 @@ export function Palette(p:{store:DshStore;close:()=>void}) {
         const {label,keywords}=choiceText(key,x,s.settings().lang);
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};
       });
-      case "model":return s.models().map(model=>({id:s.modelKey(model),label:model.label||model.id,keywords:[model.provider,model.id],checked:model===s.currentModel()}));
+      case "model": {
+        const selected=s.currentModel(), current=group();
+        if(current)return current.models.map(model=>({id:s.modelKey(model),label:model.label||model.id,
+          keywords:[model.provider,model.id,s.modelKey(model)],checked:model===selected}));
+        return [...groups().values()].map(g=>({id:g.id,label:g.label,checked:!!selected && g.models.includes(selected),
+          keywords:g.models.flatMap(m=>[m.provider,m.id,m.label,s.modelKey(m)])}));
+      }
       case "skills":return s.skills().filter(x=>x.modelInvocable).map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
       case "lang":return [{id:"zh-CN",label:"简体中文"},{id:"en",label:"English"}];
@@ -39,6 +77,15 @@ export function Palette(p:{store:DshStore;close:()=>void}) {
   });
   function select(id:string){
     const k=kind();
+    if(k==="model"){
+      const current=group();
+      if(!current){
+        if(groups().has(id)){groupQuery.set(query());groupId.set(id);query.set("");}
+        return;
+      }
+      if(!current.models.some(m=>s.modelKey(m)===id))return;
+      if(p.pickModel){p.pickModel(id);p.close();return;}
+    }
     if(k==="migrate"){
       if(confirmSource()!==id){confirmSource.set(id);query.set("");return;}
       if(s.call("migrate/run",{source:id,dryRun:false})){s.refreshBootstrap();p.close();}
@@ -56,12 +103,37 @@ export function Palette(p:{store:DshStore;close:()=>void}) {
     backdropStyle={backdrop()} style={{marginHorizontal:"auto",marginTop:"12%",width:560,maxWidth:"92%",maxHeight:"74%"}}>
     <If when={special()} else={
     <If when={!!text()} else={
-      <Command items={items()} query={query()} onQueryChange={({query:q})=>query.set(q)} onCancel={p.close} autoFocus
-        placeholder={hint()} accessibilityLabel={hint()} onSelect={({id})=>select(id)} class={commandClasses.root}
+      <View class={commandClasses.root} style={{position:"relative",maxHeight:"100%"}}>
+      <Command style={{flexShrink:1}} items={items()} query={query()} onQueryChange={({query:q})=>query.set(q)} onCancel={cancel} autoFocus
+        searchBarStyle={kind()==="model" ? {marginBottom:group()?82:44} : undefined}
+        placeholder={hint()} accessibilityLabel={hint()} onSelect={({id})=>select(id)}
         searchBarClass={commandClasses.searchBar} searchClass={commandClasses.search} listClass={`${commandClasses.list} max-h-96`}
         itemClass={commandClasses.item} searchPrefix={<Icon name="search" size={16} tint={colors.muted}/>}
         empty={<CommandEmpty label={kind()==="model"&&!query()?(s.catalogPending()?(zh()?"正在加载模型…":"Loading models…"):s.catalogErrors()[0]||(zh()?"没有可用模型，请检查模型设置":"No models available. Check model settings.")):(zh()?"没有匹配的结果":"No results")}/>}
-        renderItem={entry=><CommandRow entry={entry} note={kind()==="model"?modelNotes().get(entry.id):undefined}/>}/>
+        renderItem={entry=><CommandRow entry={entry} drillDown={kind()==="model" && !group()} note={kind()==="model"?modelNotes().get(entry.id):undefined}/>}/>
+        <If when={kind()==="model"}>
+          <View style={{position:"absolute",top:54,left:14,right:14,gap:8}}>
+            <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
+              <Each of={modes} key={key=>key}>{key=>{
+                const selected=()=>mode()===key();
+                return <BaseButton testID={"model-group-"+key()} accessibilityLabel={modeLabel(key())}
+                  selected={selected()} onPress={()=>changeMode(key())} {...buttonLook("secondary",{selected})}>
+                  <Text style={buttonLabel("secondary",{selected})}>{modeLabel(key())}</Text>
+                </BaseButton>;
+              }}</Each>
+            </View>
+            <If when={group()}>
+              <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
+                <BaseButton testID="model-group-back" onPress={back} hoverStyle={{backgroundColor:alpha(colors.text,.08)}}
+                  style={{flexDirection:"row",alignItems:"center",gap:4,paddingHorizontal:7,height:30,borderRadius:7}}>
+                  <Icon name="back" size={17} tint={colors.text}/><Text style={{fontSize:13,color:colors.text}}>{zh()?"返回分组":"Back to groups"}</Text>
+                </BaseButton>
+                <Text style={{fontSize:13,fontWeight:"600",color:colors.text,flex:1,numberOfLines:1}}>{group()?.label}</Text>
+              </View>
+            </If>
+          </View>
+        </If>
+      </View>
     }>
       <View style={{padding:16,backgroundColor:colors.surface,borderRadius:16,gap:12}}>
         <Scroll style={{maxHeight:360}}><Text style={{fontSize:14,lineHeight:21,userSelect:"text",color:colors.text}}>{text()}</Text></Scroll>

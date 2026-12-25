@@ -23,7 +23,6 @@ import { SessionSearch } from "../ui/session-search";
 import { sidebarWidth } from "../utils/geometry";
 import { createMobileConnection } from "../utils/mobile-connection";
 import { listenForSessionNotifications } from "../utils/session-notifications";
-import { Overview } from "../ui/detail/overview";
 import { TitleBar } from "./chrome";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
@@ -116,10 +115,10 @@ export function Shell(props:{store:DshStore}){
   const create=()=>{store.newDraft(store.transcript().cwd ?? undefined);navigate("chats");};
   const workspaceCreator=createWorkspaceCreator(store,ws=>{store.newDraft(ws.path,ws.id);navigate("chats");});
   const openSearch=()=>{store.overlay.set(null);search.set(true);};
-  const openCommand=(cmd:string)=>{
+  const openCommand=(cmd:string,arg?:string)=>{
     const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",agents:"agents",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git"};
     if(cmd==="exit")Application.quit();
-    else if(cmd==="side" && platform.desktop)details.openWorkspace("side");
+    else if((cmd==="side" || cmd==="btw") && platform.desktop)details.openWorkspace("side",arg);
     else if(commandTabs[cmd]||cmd==="panel"){
       if(!store.activeSessionId())store.showNotice(`/${cmd}`,zh()?"请先打开对话":"Open a conversation first","warning");
       else if(cmd==="panel")details.toggle();
@@ -166,11 +165,6 @@ export function Shell(props:{store:DshStore}){
         <View testID="desktop-title-drag" desktop={{ windowDrag: true }} style={{ height: titleBar().height || chrome.titleHeight, backgroundColor: colors.background }} />
       </If>
     }><TitleBar zh={zh()} rail={railOnly()} onFold={fold} onSearch={openSearch}/></If>
-    <If when={platform.desktop && page()==="chats"}>
-      <View style={{position:"absolute",top:Math.max(0,((titleBar().height || chrome.titleHeight)-28)/2),right:titleBar().right+10,zIndex:4,flexDirection:"row",gap:4}}>
-        <Overview store={store} details={details} />
-      </View>
-    </If>
     <View style={{flex:1,minHeight:0,overflow:"hidden"}}>
     <ResizablePanelGroup axis="horizontal" handleClass="h-full w-1 bg-transparent" handleThumbClass={handleThumb} handleAccessibilityLabel={zh()?"调整侧栏宽度":"Resize the sidebar"}>
       <ResizablePanel visible={!compact()} size={actualWidth()} minSize={railOnly()?chrome.sidebar.rail:chrome.sidebar.min} maxSize={railOnly()?chrome.sidebar.rail:chrome.sidebar.max}

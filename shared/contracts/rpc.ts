@@ -214,7 +214,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "todos/set": [Session & { todos?: TodoItem[] }, never];
   "timeline/edit": [TimelineEdit, TimelineReceipt];
   "trajectory/query": [Session & { query?: string }, TrajectoryState];
-  "btw/ask": [Session & { question: string; threadId?: string }, { threadId: string; startSeq: number; transcript: TranscriptState }];
+  "btw/ask": [Session & { question: string; threadId?: string; selection?: {provider:string;model:string} }, { threadId: string; requestId?: string; startSeq: number; transcript: TranscriptState }];
   "btw/status": [NoParams, { installed: boolean; enabled: boolean; canInstall: boolean }];
   "btw/install": [NoParams, { ok: true; profile: string; restartRequired: boolean }];
   "btw/close": [Session & { threadId: string }, Ok];
@@ -229,7 +229,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "folders/assign": [Session & { folderId?: string | null }, Ok];
   "folders/delete": [ById, Ok];
   "files/list": [Cwd & { path?: string; includeIgnored?: boolean }, FileEntry[]];
-  "files/image": [Cwd & { path: string }, string];
+  "files/image": [Cwd & { path: string; sessionId: string }, string];
   "files/read": [Cwd & { path: string }, { path: string; content: string; truncated?:boolean; binary?:boolean }];
   "files/search": [Cwd & { query?: string; limit?: number }, FileEntry[]];
   "git/status": [Cwd, GitStatusInfo];

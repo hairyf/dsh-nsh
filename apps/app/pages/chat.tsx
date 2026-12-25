@@ -1,8 +1,9 @@
-import { View } from "nsh";
+import { platform, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { colors } from "../../../components/gallery-ui";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
 import type { DshStore } from "../../../shared/app-store";
+import { Overview } from "../ui/detail/overview";
 import { ConversationBar } from "../layout/chrome";
 import type { DetailLayout } from "../layout/detail-layout";
 import { Composer } from "../ui/chat/composer";
@@ -12,7 +13,7 @@ import type { MobileConnection } from "../utils/mobile-connection";
 
 type Props = {
   store: DshStore; compact: boolean; menu: () => void; create: () => void;
-  onOpenPage: (cmd: string) => void; details: DetailLayout;
+  onOpenPage: (cmd: string, arg?: string) => void; details: DetailLayout;
   mobileConnection?: MobileConnection;
 };
 
@@ -31,6 +32,7 @@ export function Chat(p: Props) {
       <ResizablePanel visible={!zoomed()} minSize={p.compact ? 0 : 320}>
         <View class="flex-1 overflow-hidden">
           <ConversationBar store={p.store} compact={p.compact} create={p.create} menu={p.menu} details={details.toggle}
+            overview={platform.desktop ? <Overview store={p.store} details={details} /> : undefined}
             showPanelKey={details.wide() && !details.shown()} />
           <MessageList store={p.store} compact={p.compact} mobileConnection={p.mobileConnection}
             onOpenDevices={() => p.onOpenPage("devices")} bindReveal={fn => { reveal = fn; }} />
@@ -40,7 +42,7 @@ export function Chat(p: Props) {
       <ResizablePanel visible={details.wide() && details.shown()} size={zoomed()?undefined:details.panelWidth()} minSize={details.minPanelWidth} maxSize={zoomed()?undefined:details.maxPanelWidth()}
         onResize={({ size }) => {if(!zoomed())details.setPanelWidth(size);}}>
         <View testID="session-detail-panel" style={{ flex: 1, minWidth: 0, overflow: "hidden", borderLeftWidth: 0.5, borderLeftColor: colors.line }}>
-          <If when={details.wide() && details.shown()}>
+          <If when={details.wide() && (details.shown() || (platform.desktop && details.desktopTabs().length > 0))}>
             <DetailContent store={p.store} details={details} showPrompt={showPrompt} openTerminal={() => p.onOpenPage("terminal")} />
           </If>
         </View>

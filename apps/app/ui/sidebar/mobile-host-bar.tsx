@@ -109,7 +109,7 @@ export function MobileHostBar(props: { sidebar: Sidebar; connection: MobileConne
               {connection.activeSubtitle(zh())}
             </Text>
           </View>
-          <Icon name="chevron-down" size={14} tint={colors.muted} />
+          <Icon name="chevron-down" size={16} tint={colors.muted} />
         </Press>
       </View>
     </View>

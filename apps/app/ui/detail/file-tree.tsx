@@ -45,8 +45,8 @@ export function FileGlyph(p: { path: string; folder?: boolean; expanded?: boolea
 
 function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean }) {
   return <View style={{ ...row, height: 28, gap: 5, paddingLeft: 5 + p.entry.depth * 13, paddingRight: 6 }}>
-    <View style={{ width: 11 }}>
-      <If when={p.entry.folder}><Icon name={p.expanded ? "chevron-down" : "chevron"} size={11} tint={colors.muted} /></If>
+    <View style={{ width: 16 }}>
+      <If when={p.entry.folder}><Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.muted} /></If>
     </View>
     <If when={!p.entry.disabled}><FileGlyph path={p.entry.id} folder={p.entry.folder} expanded={p.expanded} /></If>
     <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1 }}>{p.entry.label}</Text>

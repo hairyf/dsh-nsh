@@ -60,7 +60,7 @@ export function Entry(p: { icon: IconName; title: string; detail?: string; onPre
           <If when={p.detail}><Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 2 }}>{p.detail}</Text></If>
         </View>
         {p.trailing}
-        <Icon name={p.expanded ? "chevron-down" : "chevron"} size={14} tint={colors.faint} />
+        <Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.faint} />
       </Press>
     </View>
   );

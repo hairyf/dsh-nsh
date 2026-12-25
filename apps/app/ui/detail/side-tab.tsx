@@ -1,19 +1,25 @@
 import { batch, cleanup, computed, List, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import { alpha, Button, colors, Icon, RoundButton, Spinner } from "../../../../components/gallery-ui";
-import type { RpcResult, TranscriptState } from "../../../../shared/domain-types";
+import { Composer } from "../chat/composer";
+import { ModelSelector } from "../../layout/chrome";
+import { Palette } from "../palette";
+import { Button, colors, Icon } from "../../../../components/gallery-ui";
+import type { OverlayKind, RpcResult, TranscriptState } from "../../../../shared/domain-types";
 import { SidePluginPrompt, useSidePlugin } from "./side-plugin";
 import { ChatMessage } from "../chat/message-row";
 import { deriveRows } from "../chat/chat-rows";
-import { note, row, type DetailData } from "./parts";
+import { note, type DetailData } from "./parts";
 
-export function SideTab(p: { model: DetailData; title: (value: string) => void; revealMain: () => void }) {
+export function SideTab(p: { initialQuestion?: string; model: DetailData; title: (value: string) => void; revealMain: () => void }) {
   const { store, t } = p.model;
   const parent = store.activeSessionId();
-  const thread = signal<string | null>(null), draft = signal(""), quotedText = signal<string | null>(null);
+  const thread = signal<string | null>(null), draft = signal(p.initialQuestion ?? ""), quotedText = signal<string | null>(null);
   const transcript = signal<TranscriptState>({ ...store.transcript(), sessionId: "", running: false,
     items: [], turns: [], queue: [], questions: [], approvals: [], artifacts: [], turnError: undefined });
-  const sending = signal(false), error = signal(""), height = signal(42);
+  const sending = signal(false), error = signal(""), waiting = signal("");
+  const picked = signal("");
+  const initialModel = store.currentModel();
+  const currentModel = () => store.models().find(m => store.modelKey(m) === picked()) ?? initialModel;
+  let applied = "", requestId = "", deadline = 0, before = 0;
   const plugin = useSidePlugin(store);
   const setupNeeded = () => !thread() && !["ready", "unknown"].includes(plugin.phase());
   const rows = computed(() => thread() ? deriveRows(transcript(), store.settings()) : []);
@@ -36,8 +42,16 @@ export function SideTab(p: { model: DetailData; title: (value: string) => void; 
     const items = value.items.filter(m => m.seq >= startSeq || (m.streaming && m.seq === 0))
       .map(m => ({ ...m, forkAtSeq: null }));
     transcript.set({ ...value, items, turns: value.turns.filter(turn => turn.startSeq >= startSeq) });
+    const queued = value.queue.find(q => requestId ? q.requestId === requestId : q.text === waiting());
+    const echoed = items.some(m => m.role === "user" && (requestId && m.requestId === requestId || m.seq > before && m.text.trim() === waiting()));
+    if (echoed || value.turnError || queued?.failed) waiting.set("");
+    if (queued?.failed) return error.set(t("旁问发送失败，请重试。", "Side question failed. Please retry."));
+    if (waiting() && Date.now() >= deadline) {
+      waiting.set("");
+      return error.set(t("尚未收到旁问确认，请先刷新，避免重复发送。", "No confirmation yet. Refresh before resending."));
+    }
     error.set("");
-    if (value.running || value.queue.length || value.approvals.length || value.questions.length) schedule(350);
+    if (waiting() || value.running || value.queue.some(q => !q.failed) || value.approvals.length || value.questions.length) schedule(350);
   }
   async function refresh() {
     const id = thread(), version = generation;
@@ -54,22 +68,31 @@ export function SideTab(p: { model: DetailData; title: (value: string) => void; 
     }
   }
   // Message actions and permission cards must target the child, not the main composer.
-  const child = { ...store, transcript, activeSessionId: thread, draft, quotedText,
+  const overlay = signal<OverlayKind>(null);
+  const child = { ...store, transcript, activeSessionId: thread, draft, quotedText, sending, currentModel, overlay,
     refreshActiveTranscript: () => { schedule(0); return transcript(); } };
-  async function send() {
-    const text = draft().trim();
-    if (setupNeeded() || !text || sending() || transcript().running || disposed) return;
+  async function send(value: string) {
+    const text = value.trim();
+    if (waiting() || setupNeeded() || !text || sending() || transcript().running || disposed) return;
     if (!parent || parent !== store.activeSessionId()) return error.set(t("请先在主对话中发一条消息。", "Start the main conversation first."));
     const quote = quotedText();
     const question = quote ? "> " + quote.replaceAll("\n", "\n> ") + "\n\n" + text : text;
+    const model = currentModel();
+    const key = picked();
+    const selection = key && key !== applied && model ? {provider:model.provider,model:model.id} : undefined;
+    before = transcript().cursor;
     generation++;
     sending.set(true);
     error.set("");
     try {
-      const result = await store.requestAsync<RpcResult<"btw/ask">>("btw/ask", { sessionId: parent, threadId: thread() ?? undefined, question });
+      const result = await store.requestAsync<RpcResult<"btw/ask">>("btw/ask", { sessionId: parent, threadId: thread() ?? undefined, question, selection });
       if (disposed) { release(result.threadId); return; }
       if (result.threadId === parent || (thread() && result.threadId !== thread())) throw new Error("sidechat/invalid-thread");
       startSeq = result.startSeq;
+      if (selection) applied = key;
+      requestId = result.requestId ?? "";
+      deadline = Date.now() + 30000;
+      waiting.set(question);
       batch(() => {
         if (!thread()) p.title(text.split("\n")[0].slice(0, 64));
         thread.set(result.threadId);
@@ -81,9 +104,14 @@ export function SideTab(p: { model: DetailData; title: (value: string) => void; 
     } catch (e) {
       if (!disposed) {
         const message = e instanceof Error ? e.message : String(e);
+        waiting.set("");
+        error.set(message || t("旁问发送失败", "Side question failed"));
         if (!thread() && /sidechat|unknown endpoint|plugin --profile/i.test(message) && /not-found|unknown endpoint|unsupported|plugin --profile|no-endpoint|404/i.test(message)) {
           plugin.phase.set(store.runtime().safeMode || !store.runtime().connected ? "unavailable" : "missing");
-          if (store.runtime().connected) void plugin.check(true);
+          if (store.runtime().connected) {
+            await plugin.check(true);
+            if (plugin.phase() === "ready") plugin.phase.set("restart");
+          }
         } else if (/btw\/unsupported/.test(message)) error.set(t("请使用已连接的 DSH 主会话发起旁问。", "Start a side question from a connected DSH session."));
         else error.set(message);
       }
@@ -120,25 +148,23 @@ export function SideTab(p: { model: DetailData; title: (value: string) => void; 
         </View>}
       </List>
     </If>
-    <View style={{ padding: 12, gap: 7 }}>
+    <View style={{ paddingHorizontal: 12, gap: 7 }}>
+      <If when={sending() || waiting()}>
+        <Text style={{ ...note(), numberOfLines: 2 }}>{sending() ? t("正在发送旁问…", "Sending…") : t("等待确认：", "Awaiting confirmation: ") + waiting()}</Text>
+      </If>
       <If when={error() || transcript().turnError}>
         <Text style={{ ...note(), color: colors.danger, userSelect: "text" }}>{error() || transcript().turnError}</Text>
         <If when={thread()}><Button variant="ghost" size="small" label={t("刷新旁问", "Refresh side chat")} onPress={() => void refresh()} /></If>
       </If>
-      <View style={{ borderRadius: 18, borderWidth: 1, borderColor: colors.line, backgroundColor: alpha(colors.text,.04), padding: 10, gap: 6 }}>
-        <If when={quotedText()}><View style={row}><Text style={{ ...note(), flex: 1, numberOfLines: 2 }}>{quotedText()}</Text>
-          <RoundButton icon="close" variant="secondary" size={22} label={t("取消引用", "Remove quote")} onPress={()=>quotedText.set(null)} /></View></If>
-        <Input testID="side-composer" multiline value={draft()} placeholder={t("输入旁问…", "Ask a side question…")}
-          onContentSizeChange={({size})=>height.set(Math.max(42,Math.min(148,size.height+8)))}
-          style={{ height: height(), padding: 4, color: colors.text, fontSize: 14, lineHeight: 21, placeholderColor: colors.muted }}
-          submitBehavior={store.settings().hardwareEnterSends ? "submit" : "newline"} onChange={({value})=>draft.set(value)} onSubmit={()=>void send()} />
-        <View style={row}>
-          <Text style={{ ...note(), flex: 1, numberOfLines: 1 }}>{transcript().model || store.transcript().model}</Text>
-          <If when={sending()} else={<If when={transcript().running} else={
-            <RoundButton icon="arrow-up" size={30} disabled={setupNeeded() || !draft().trim()} label={t("发送旁问", "Send side question")} onPress={()=>void send()} />
-          }><Button size="small" label={t("停止", "Stop")} onPress={()=>void stop()} /></If>}><Spinner size={18} tint={colors.muted} /></If>
-        </View>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <ModelSelector store={child} dock />
       </View>
     </View>
+    <Composer store={child} compact onOpenPage={() => {}} side={{
+      send: value => void send(value), stop: () => void stop(), blocked: () => setupNeeded() || !!waiting(),
+    }} />
+    <If when={overlay() === "model"}>
+      <Palette store={child} close={() => overlay.set(null)} pickModel={id => picked.set(id)} />
+    </If>
   </View>;
 }

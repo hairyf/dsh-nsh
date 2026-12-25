@@ -53,8 +53,7 @@ test("archive returns to a draft only after the active conversation is archived"
   await app.type(input, "keep this with the original");
   for (const title of ["Rejected archive", "Other conversation", "Selected conversation"]) {
     await app.hover(`role:treeitem[${title}]`);
-    await app.press("label:Conversation actions");
-    await app.press("id:session-archive");
+    await app.press("id:session-archive-inline");
     if (title !== "Selected conversation") {
       expect(app.shows(panel)).toBe(true);
       expect(app.value(input)).toBe("keep this with the original");
@@ -71,12 +70,15 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   const app = await open(fixture, { ...desktop, reducedMotion: false, clock: {} });
   await app.waitFor(collapse);
   await app.type(input, "unsent");
-  await app.press("id:detail-tab-progress");
+  await app.press("id:workspace-new-tab");
+  await app.press("text:Progress");
+  await app.waitFor("id:detail-tab-progress");
   const position = app.layout(collapse);
   const workspace = app.layout("id:dsh-nsh-sidebar");
-  expect(position?.width).toBe(44);
-  expect(position?.height).toBe(44);
-  expect(app.layout(panel)?.width).toBe(360);
+  expect(position?.width).toBe(34);
+  expect(position?.height).toBe(34);
+  const width = app.layout(panel)!.width;
+  expect(width >= 360 && width <= desktop.width - 332).toBe(true);
   expect(app.accessibility(collapse)?.expanded).toBe(true);
   const clock = app.clock!;
   clock.pause();
@@ -134,39 +136,39 @@ test("native desktop: reduced motion, folded rail and narrow detail entry", asyn
 test("native desktop: terminal opens inside the right detail sidebar without a separate input box", async () => {
   const app = await open(fixture, { ...desktop, reducedMotion: true });
   await app.waitFor(panel);
-  await app.press("id:detail-terminal");
-  await app.waitFor("id:terminal-pane");
+  const spawn = async (id: number) => {
+    await app.press("id:workspace-new-tab");
+    await app.press("text:Terminal");
+    await app.press("text:fixture-shell");
+    await app.waitFor("id:detail-tab-terminal-" + id);
+    await app.waitFor("id:terminal-output");
+  };
+  const close = async (id: number) => {
+    const tab = "id:detail-tab-terminal-" + id;
+    await app.hover(tab);
+    await app.press("label:Close terminal");
+    await app.waitUntil(() => !app.shows(tab));
+  };
+  await spawn(1);
   expect(app.shows(panel)).toBe(true);
-  expect(app.shows("id:terminal-output")).toBe(true);
   expect(app.shows("id:terminal-command")).toBe(false);
-  await app.press("id:terminal-shells");
-  await app.waitFor("id:terminal-rename");
-  await app.keyboard.press("escape");
-  await app.press("id:terminal-new");
-  await app.waitUntil(() => app.count("role:tab") === 2);
+  await spawn(2);
   await app.setViewport(950, 800);
   expect(app.shows(panel)).toBe(true);
   expect(app.shows("id:terminal-output")).toBe(true);
-  await app.press("id:terminal-back");
-  await app.waitFor("id:detail-tab-trajectory");
-  await app.press("id:detail-terminal");
+  await app.setViewport(1280, 800);
+  await app.press("id:detail-tab-changes");
+  await app.waitUntil(() => !app.shows("id:terminal-output"));
+  await app.press("id:detail-tab-terminal-1");
   await app.waitFor("id:terminal-output");
-  expect(app.count("role:tab")).toBe(2);
-  const first = "id:terminal-pane >> role:button >> nth=1";
-  const selected = "role:tab >> nth=0";
-  await app.press(first);
-  await app.waitUntil(() => app.count("role:tab") === 1);
-  expect(app.accessibility(selected)?.selected).toBe(true);
-  await app.press("id:terminal-new");
-  await app.waitUntil(() => app.count("role:tab") === 2);
-  await app.press("id:terminal-pane >> role:button >> nth=2");
-  await app.waitUntil(() => app.count("role:tab") === 1);
-  expect(app.accessibility(selected)?.selected).toBe(true);
-  await app.press(first);
-  await app.waitUntil(() => app.count("role:tab") === 0);
+  await close(1);
+  expect(app.accessibility("id:detail-tab-terminal-2")?.selected).toBe(true);
+  await spawn(3);
+  await close(3);
+  expect(app.accessibility("id:detail-tab-terminal-2")?.selected).toBe(true);
+  await close(2);
   expect(app.shows("id:terminal-output")).toBe(false);
-  await app.press("id:terminal-new");
-  await app.waitFor("id:terminal-output");
+  await spawn(4);
 });
 
 test("desktop: the only model selector follows permissions even in a narrow window", async () => {

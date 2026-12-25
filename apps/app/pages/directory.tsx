@@ -106,7 +106,7 @@ function WorkChoice(p: { store: PageProps["store"]; field: WorkField; label: str
       <View testID={`work-pref-${p.field}`} role="button" accessibilityLabel={p.label} hoverStyle={{ backgroundColor: colors.sidebarSelected }}
         style={{ flexDirection: "row", gap: 10, paddingHorizontal: 12, paddingVertical: 9, alignItems: "center", borderRadius: 8, backgroundColor: colors.well }}>
         <Text style={{ fontSize: 13, color: colors.text }}>{p.options.find(([id]) => id === current())?.[1]}</Text>
-        <Icon name="chevron-down" size={13} tint={colors.muted} />
+        <Icon name="chevron-down" size={16} tint={colors.muted} />
       </View>}>
       <Each of={p.options} key={option => option[0]}>{option =>
         <Action testID={`work-option-${option()[0]}`} label={option()[1]} checked={option()[0] === current()}

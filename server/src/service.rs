@@ -374,7 +374,18 @@ impl DshNshService {
             }
             "files/image" => {
                 let cwd = self.resolve_cwd(&params);
-                clipboard_images::workspace_image(&cwd, &require_str(&params, "path")?)
+                let path = require_str(&params, "path")?;
+                if self.active_gateway.lock().unwrap().is_some() {
+                    let sid = require_str(&params, "sessionId")?;
+                    let session = self.session_summary(&sid)?;
+                    anyhow::ensure!(session.backend == "dsh", "image/not-hosted");
+                    let root = session.cwd.as_deref().ok_or_else(|| anyhow!("image/no-workspace"))?;
+                    let conn = self.host_connection().await?;
+                    let bytes = Box::pin(conn.workspace_image_bytes(&sid, root, &path, clipboard_images::LIMIT)).await?;
+                    clipboard_images::image_url(&bytes)
+                } else {
+                    clipboard_images::workspace_image(&cwd, &path)
+                }
             }
             "files/read" => {
                 let cwd = self.resolve_cwd(&params);

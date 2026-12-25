@@ -13,7 +13,7 @@ interface Choice {
   choose: () => void;
 }
 
-export function composerSuggestions(store: DshStore, editor: () => InputRef | undefined, submit: (value: string) => void, busy: () => boolean) {
+export function composerSuggestions(store: DshStore, editor: () => InputRef | undefined, submit: (value: string) => void, busy: () => boolean, commands = true) {
   const dismissed = signal(false);
   const composing = signal(false);
   const selected = signal(0);
@@ -64,7 +64,7 @@ export function composerSuggestions(store: DshStore, editor: () => InputRef | un
   const choices = computed((): Choice[] => {
     if (dismissed() || composing()) return [];
     const draft = store.draft();
-    if (/^\/[^\s/]*$/.test(draft)) {
+    if (commands && /^\/[^\s/]*$/.test(draft)) {
       return searchSlashCommands(draft, store.settings().lang, skills()).slice(0, 6).map((cmd) => ({
         key: cmd.name,
         icon: "code",

@@ -20,8 +20,7 @@ export function TerminalPane(props: Props) {
   const renaming = signal<string | null>(null);
   const target = () => store.terminals().find(s => s.id === renaming());
   const title = signal("");
-  const chosen = signal("");
-  const preferred = () => chosen() || store.shells()[0];
+  const preferred = store.preferredShell;
   const height = () => terminal ? TERMINAL_ROW : props.compact ? 42 : 30;
   const hover = () => ({ backgroundColor: alpha(colors.text, .07) });
   const button = () => ({ height: height(), width: height(), alignItems: "center", justifyContent: "center", borderRadius: 4 } as const);
@@ -34,7 +33,6 @@ export function TerminalPane(props: Props) {
     const item = store.call<TerminalSessionInfo>("terminal/create", { shell, cwd: store.transcript().cwd ?? undefined });
     if (!item) return;
     batch(() => {
-      chosen.set(item.shell);
       store.terminals.update(list => [...list, item]);
       select(item.id);
     });
@@ -106,7 +104,7 @@ export function TerminalPane(props: Props) {
         </View>
       }>
         <Each of={store.shells()} key={s => s}>{shell =>
-          <MenuItem testID={`terminal-shell-${shell()}`} onSelect={() => create(shell())} {...menuItemLook()}>
+          <MenuItem testID={`terminal-shell-${shell()}`} onSelect={() => { store.selectShell(shell()); create(shell()); }} {...menuItemLook()}>
             <Text style={menuItemLabel()}>{shell()}</Text>
             <If when={preferred() === shell()}><Icon name="check" size={15} tint={colors.text} /></If>
           </MenuItem>

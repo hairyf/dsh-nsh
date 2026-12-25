@@ -90,7 +90,7 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
             {(item) => (
               <View role="button" onPress={() => browse(displayPath(item().path))}
                 style={rowStyle()} {...feedback()}>
-                <Glyph name="folder" /><Text style={label()}>{item().name}</Text><Glyph name="chevron" size={13} />
+                <Glyph name="folder" /><Text style={label()}>{item().name}</Text><Glyph name="chevron" size={16} />
               </View>
             )}
           </List>

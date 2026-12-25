@@ -347,6 +347,10 @@ export function TuiComposer(props: ComposerProps) {
     const text = raw.trim();
     if (!enabled() || composing() || store.sending() || clipboard.busy()) return;
     const hasImages = store.draftImages().length > 0;
+    if (/^\/(?:btw|side)(?:\s|$)/i.test(text) && (hasImages || store.quotedText())) {
+      store.showNotice("BTW", t("Remove images and quotes before starting side chat.", "请先移除图片与引用，再发起旁问。"), "warning");
+      return;
+    }
     if (!text && !hasImages) { if (props.expanded()) props.onToggleExpand(); return; }
     stopVoice();
     const project = workspace();
