@@ -1,0 +1,295 @@
+import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { TuiInput, type TuiInputRef } from "../ui/tui-input";
+import type { DshStore } from "../../../shared/app-store";
+import type { ChannelTestResult } from "../../../shared/domain-types";
+import { bundleSummary, bundleTitle, mcpDraft, taskRule, taskTitle, tuiBundles, tuiGroup, type Manager } from "../../../shared/management";
+import type { TuiScene } from "../types/navigation";
+import { localized } from "../utils/locale";
+import { TuiSettingsScene } from "./settings";
+import { Onboarding } from "./onboarding";
+import { reviewInstall, type InstallReview } from "./plugin-inspection";
+import { CELL_HEIGHT } from "../config";
+export { SessionSupervisorScene, SessionTreeScene } from "./sessions";
+export { TrajectoryScene } from "./trajectory";
+
+type Action = { label: string; run: () => void; confirm?: boolean };
+type Entry = { title: string; detail?: string; actions: Action[] };
+
+// Managers share keyboard navigation and confirmation, but not a local copy
+// of service state. A successful mutation always refreshes the native catalog.
+type ManagementProps = {
+  store: DshStore; scene: () => TuiScene; onBack: () => void;
+};
+
+export function TuiManagementScene(props: ManagementProps) {
+  // Only the mounted page binds keys, including Escape over a focused input.
+  return <If when={props.scene() === "onboarding"} else={
+    <If when={props.scene() === "settings"} else={<CatalogScene {...props} />}>
+      <TuiSettingsScene store={props.store} onBack={props.onBack} />
+    </If>
+  }>
+    <Onboarding store={props.store} onBack={props.onBack} />
+  </If>;
+}
+
+function CatalogScene(props: ManagementProps) {
+  const t = (en: string, zh: string) => localized(props.store.settings().lang, en, zh);
+  const m = () => props.store.management;
+  // The same scene host can remain mounted when switching managers.
+  const market = linkedSignal((): boolean => { props.scene(); return false; });
+  const manager = (): Manager | null => {
+    const page = props.scene();
+    if (page === "plugins") return market() ? "market" : "plugins";
+    return page === "schedules" || page === "mcp" ? page : null;
+  };
+  m().observe(props.store, manager);
+  const error = () => manager() ? m().errors()[manager()!] : undefined;
+  const refresh = () => { const page = manager(); if (page) m().refresh(page); else props.store.refreshBootstrap(); };
+  const pending = linkedSignal((): { title: string; action: Action } | null => { props.scene(); return null; });
+  const review = linkedSignal((): InstallReview | null => { props.scene(); return null; });
+  const trusted = signal(false);
+  const host = () => `${props.store.runtime().profile}:${props.store.runtime().dshPid}:${props.store.runtime().dshUrl}`;
+  let reviewedHost = "";
+  let reviewBody: ScrollRef | undefined, reviewOffset = 0;
+  const scrollReview = (n: number) => reviewBody?.scrollTo({ y: Math.max(0, reviewOffset + n * CELL_HEIGHT), animated: false });
+  const values = linkedSignal((): Record<string, string> => { props.scene(); return {}; });
+  const form = linkedSignal((): boolean => { props.scene(); return false; });
+  const title = () => ({
+    schedules: t("Schedules", "定时任务"),
+    devices: t("Devices", "设备"), providers: t("Providers", "提供商"),
+    mcp: "MCP", plugins: market() ? t("Plugin market", "插件市场") : t("Plugins", "插件"),
+  } as Partial<Record<TuiScene, string>>)[props.scene()] ?? "";
+  const fields = () => ({ devices: ["name", "address"],
+    schedules: error() ? [] : ["title", "expression", "timeZone", "prompt"], providers: ["name", "baseUrl", "apiKey", "models"],
+    mcp: m().revision() ? ["name", "transport", "commandOrUrl"] : [], plugins: error() ? [] : ["spec"],
+  } as Partial<Record<TuiScene, string[]>>)[props.scene()] ?? [];
+  const mutate = (method: string, params: Record<string, unknown>) => {
+    if (props.store.call(method, params) === null) return false;
+    props.store.refreshBootstrap();
+    return true;
+  };
+  const remove = (method: string, params: Record<string, unknown>): Action => ({
+    label: t("Remove", "移除"), confirm: true, run: () => mutate(method, params),
+  });
+  function inspect(spec: string, catalog?: { name: string; version: string }) {
+    const data = props.store.call<{ status?: string; problem?: string }>("plugins/inspect", { spec });
+    if (!data) return;
+    const result = reviewInstall(spec, data, catalog);
+    if (!result) {
+      const reason = typeof data.problem === "string" && /^[a-z-]+$/.test(data.problem) ? data.problem
+        : t("Cannot verify package or version. Nothing was installed.", "无法核对安装包或版本，未安装。");
+      props.store.showNotice("plugins/inspect", reason, "error");
+      return;
+    }
+    reviewedHost = host();
+    reviewOffset = 0;
+    trusted.set(false);
+    review.set(result);
+  }
+  function install() {
+    const item = review();
+    if (!item || !trusted()) return;
+    trusted.set(false);
+    review.set(null);
+    if (!props.store.runtime().connected || host() !== reviewedHost || props.store.transcript().running) {
+      props.store.showNotice(title(), t("Host changed or a turn is running. Review again when idle.", "主机已变化或有轮次运行中，请在空闲时重新核对。"), "warning");
+      return;
+    }
+    // The UI confirms only this inspected target, not builds, grants or version exemptions.
+    if (m().pluginChange("plugins/install", { spec: item.spec, ...(item.registry ? { registry: item.registry } : {}) })) {
+      values.set({}); form.set(false); market.set(false);
+    }
+  }
+  function save() {
+    const data = values();
+    if (!fields().length || !fields().every(key => key === "apiKey" || key === "model" || key === "instructions" || data[key]?.trim())) {
+      props.store.showNotice(title(), t("Complete the required fields", "请填写必填字段"), "warning");
+      return;
+    }
+    let ok: boolean;
+    switch (props.scene()) {
+      case "providers": ok = mutate("channels/save", { ...data, models: data.models.split(",").map(s => s.trim()).filter(Boolean) }); break;
+      case "devices": ok = mutate("remote/save", data); break;
+      case "plugins": inspect(data.spec.trim()); return;
+      case "schedules": {
+        const sessionId = props.store.activeSessionId();
+        ok = m().saveTask({ title: data.title.trim(), prompt: data.prompt.trim(),
+          target: sessionId ? { kind: "session", sessionId } : { kind: "new_once" },
+          timing: { kind: "cron", cron: { expression: data.expression.trim(), time_zone: data.timeZone.trim() } } });
+        break;
+      }
+      case "mcp": {
+        const transport = data.transport.trim();
+        if (transport !== "stdio" && transport !== "streamable-http") {
+          props.store.showNotice("MCP", "stdio / streamable-http", "warning"); return;
+        }
+        ok = m().saveServer({ ...mcpDraft(), name: data.name.trim(), transport,
+          [transport === "stdio" ? "command" : "url"]: data.commandOrUrl.trim() }, m().revision()!);
+        break;
+      }
+      default: return;
+    }
+    if (ok) { values.set({}); form.set(false); market.set(false); }
+  }
+  const entries = computed((): Entry[] => {
+    const settings = props.store.settings();
+    const state = (on: boolean) => on ? t("On", "开启") : t("Off", "关闭");
+    const flip = (on: boolean) => on ? t("Disable", "停用") : t("Enable", "启用");
+    switch (props.scene()) {
+      case "plugins": {
+        if (market()) return m().market().map(item => ({ title: bundleTitle(item, settings.lang), detail: `${item.installTarget?.spec ?? item.name}  ${bundleSummary(item, settings.lang)}`,
+          actions: !item.installTarget?.spec ? [] : [{ label: t("Review", "核对来源"),
+            run: () => inspect(item.installTarget!.spec, { name: item.name, version: item.installTarget!.version }) }] }));
+        return tuiBundles(m().bundles()).map(b => ({ title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
+          detail: [tuiGroup(b), b.name, state(b.enabled), b.readOnlyReason, b.error?.code, bundleSummary(b, settings.lang)].filter(Boolean).join("  "),
+          actions: tuiGroup(b) === "base" || b.readOnlyReason ? [] : [
+            { label: flip(b.enabled), confirm: true, run: () => m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) },
+            ...(b.removable ? [{ label: t("Remove", "移除"), confirm: true, run: () => m().pluginChange("plugins/remove", { name: b.name }) }] : [])] }));
+      }
+      case "providers": return props.store.channels().map(c => ({ title: c.name, detail: `${c.protocol}  ${c.baseUrl}  ${c.models.join(", ")}`,
+        actions: [{ label: t("Test", "测试"), run: () => {
+          const result = props.store.call<ChannelTestResult>("channels/test", { id: c.id });
+          if (result) props.store.showNotice(c.name, result.error ?? `${result.latencyMs}ms · ${result.discoveredModels.join(", ")}`, result.ok ? "success" : "error");
+        } }, remove("channels/delete", { id: c.id })] }));
+      case "mcp": {
+        const revision = m().revision()!;
+        return [...m().servers().map(s => ({ title: s.name, detail: [s.raw?.transport, s.state, s.error].filter(Boolean).join("  "),
+          actions: [{ label: flip(s.state !== "off"), confirm: true, run: () => m().toggleServer(s.id, s.state === "off", revision) },
+            ...(s.inherited ? [] : [{ label: t("Remove", "移除"), confirm: true, run: () => m().deleteServer(s.id, revision) }])] })),
+          ...m().status().map(s => ({ title: `${s.name}  ${s.status.state}`, detail: s.status.lastError ?? s.status.reason,
+            actions: s.configured ? [{ label: t("Restart", "重启"), confirm: true, run: () => m().restartServer(s.name) }] : [] }))];
+      }
+      case "devices": return props.store.remoteHosts().map(h => ({ title: h.name, detail: `${h.address}:${h.port}  ${h.latencyMs ?? "—"}ms`,
+        actions: [{ label: t("Probe", "检测"), run: () => mutate("remote/probe", { id: h.id }) }, remove("remote/delete", { id: h.id })] }));
+      case "schedules": return m().tasks().map(task => ({ title: taskTitle(task), detail: [taskRule(task), task.status, task.prompt].filter(Boolean).join("  "),
+        actions: [{ label: t("Run now", "立即运行"), confirm: true, run: () => m().runTask(task) },
+          { label: t("Remove", "移除"), confirm: true, run: () => m().deleteTask(task) }] }));
+      default: return [];
+    }
+  });
+  const escape = () => {
+    if (review()) { review.set(null); trusted.set(false); }
+    else if (pending()) pending.set(null);
+    else if (form()) { form.set(false); values.set({}); }
+    else if (market()) market.set(false);
+    else if (props.store.pairingCode() && props.scene() === "devices") { props.store.pairingCode.set(""); props.store.pairingUri.set(""); }
+    else props.onBack();
+  };
+  const row = linkedSignal((): number => { props.scene(); market(); return 0; });
+  const column = linkedSignal((): number => { row(); props.scene(); market(); return 0; });
+  const index = () => Math.min(row(), entries().length - 1);
+  const current = () => entries()[index()];
+  const actionIndex = () => Math.min(column(), (current()?.actions.length ?? 0) - 1);
+  const height = signal(10);
+  const visible = computed(() => {
+    const start = Math.max(0, Math.min(entries().length - height(), index() - Math.floor(height() / 2)));
+    return entries().slice(start, start + height());
+  });
+  function move(step: number) { row.set(Math.max(0, Math.min(entries().length - 1, index() + step))); }
+  function cycle(step: number) {
+    const count = current()?.actions.length ?? 0;
+    if (count) column.set((actionIndex() + count + step) % count);
+  }
+  function select(entry?: Entry, action?: Action) {
+    if (!entry) return;
+    row.set(entries().indexOf(entry));
+    if (!action) return;
+    column.set(entry.actions.indexOf(action));
+    if (action.confirm) pending.set({ title: entry.title, action });
+    else action.run();
+  }
+  const inputs = new Map<string, TuiInputRef>();
+  let active = 0;
+  function add() {
+    if (!fields().length) return;
+    active = 0;
+    values.set(props.scene() === "mcp" ? { transport: "streamable-http" } : {});
+    form.set(true);
+  }
+  function focus(step: number) {
+    const names = fields();
+    if (names.length) inputs.get(names[(active + step + names.length) % names.length])?.focus();
+  }
+  const toggleMarket = () => { if (props.scene() === "plugins") market.update(v => !v); };
+  const confirm = () => { const selection = pending(); pending.set(null); selection?.action.run(); };
+  effect(() => {
+    if (props.store.overlay()) return;
+    const opts = { when: "always", overFocused: true, forFocus: true } as const;
+    if (review()) return keymap.bind({ escape, space: () => trusted.update(v => !v), enter: install,
+      up: () => scrollReview(-1), down: () => scrollReview(1), pageup: () => scrollReview(-5), pagedown: () => scrollReview(5) }, opts);
+    if (pending()) return keymap.bind({ escape, enter: confirm }, opts);
+    if (form()) return keymap.bind({ escape, tab: () => focus(1), "shift+tab": () => focus(-1),
+      enter: () => active + 1 < fields().length ? focus(1) : save(), "mod+s": save }, opts);
+    return keymap.bind({ escape, "mod+l": refresh, a: add, "mod+n": add, m: toggleMarket,
+      p: () => { if (props.scene() === "devices") props.store.generatePairing(); },
+      up: () => move(-1), down: () => move(1), pageup: () => move(-height()), pagedown: () => move(height()),
+      home: () => row.set(0), end: () => move(entries().length), left: () => cycle(-1), right: () => cycle(1),
+      tab: () => cycle(1), "shift+tab": () => cycle(-1), enter: () => select(current(), current()?.actions[actionIndex()]),
+    }, opts);
+  });
+  return (
+    <View testID={`tui-${props.scene()}-scene`} class="flex-1 bg-background px-2">
+      <View class="flex-row justify-between">
+        <Text class="text-xs font-mono font-bold text-foreground">{title()}</Text>
+        <View onPress={escape}><Text class="text-xs font-mono text-muted-foreground">Esc ↩</Text></View>
+      </View>
+      <If when={review()}>{item => <View testID="tui-plugin-review" class="flex-1">
+        <Scroll class="flex-1" ref={node => { reviewBody = node; }} onScroll={e => { reviewOffset = e.offset.y; }}>
+          <Text class="font-mono text-xs font-bold text-foreground">{t("Review plugin installation", "核对插件安装来源")}</Text>
+          <Text class="font-mono text-xs text-foreground">{`${item().kind} · ${item().spec}`}</Text>
+          <If when={item().identity && item().identity !== item().spec}><Text class="font-mono text-xs text-foreground">{item().identity}</Text></If>
+          <Text class="font-mono text-xs text-muted-foreground">{`${t("Profile", "配置")}  ${props.store.runtime().profile}  ·  ${item().fromCatalog ? t("Host catalog", "主机目录") : t("Manual source", "手动来源")}`}</Text>
+          <Text class="font-mono text-xs text-muted-foreground">{`Registry: ${item().registry ?? t("Host default", "主机默认")}${item().host ? ` · Host: ${item().host}` : ""}`}</Text>
+          <Text class="font-mono text-xs text-foreground">{item().bundle ? t("Bundle declared", "已声明插件包") : t("Package identity not fully known until fetched", "下载前无法完整确认包身份")}</Text>
+          <Text class="font-mono text-xs text-foreground">{t("The plugin can run code in this profile. Publisher and permissions are not verified by this client. No new build approvals or permission grants will be sent.", "插件可在此配置中运行代码。客户端未核验发布者，接口未提供权限声明；本次不新增构建脚本批准或权限授权。")}</Text>
+        </Scroll>
+        <View testID="tui-plugin-trust" onPress={() => trusted.update(v => !v)}>
+          <Text class="font-mono text-xs text-foreground">{`${trusted() ? "[✓]" : "[ ]"} ${t("Space · I trust this source", "空格 · 我信任此来源")}`}</Text>
+        </View>
+        <View onPress={install} disabled={!trusted()}><Text class={trusted() ? "font-mono text-xs bg-foreground text-background" : "font-mono text-xs text-muted-foreground"}>{t("Enter Install   Esc Cancel", "回车安装   Esc 取消")}</Text></View>
+      </View>}</If>
+      <If when={!!pending()}>
+        <View onPress={confirm}><Text class="text-xs font-mono text-foreground">{`${pending()?.action.label} ${pending()?.title}?  ${t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")}`}</Text></View>
+      </If>
+      <If when={!pending() && !review() && form()}>
+        <Scroll class="flex-1">
+          <If when={props.scene() === "schedules"}><Text class="text-xs font-mono text-muted-foreground">{`${t("Target", "目标")} · ${props.store.activeSessionId() ?? "new_once"}`}</Text></If>
+          <Each of={fields()} key={v => v}>{(key, index) => <View class="flex-row gap-2 items-center">
+            <Text class="text-xs font-mono text-muted-foreground">{key()}</Text>
+            <TuiInput ref={node => { inputs.set(key(), node); }} onFocus={() => { active = index(); }} testID={`tui-manager-${key()}`}
+              class="flex-1 text-xs font-mono text-foreground" style={{ height: CELL_HEIGHT }} autoFocus={index() === 0} masked={key() === "apiKey"}
+              value={values()[key()] ?? ""} onChange={({ value }) => values.update(prev => ({ ...prev, [key()]: value }))} />
+          </View>}</Each>
+          <View onPress={save}><Text class="text-xs font-mono font-bold text-foreground">{props.scene() === "plugins" ? t("[Inspect source]", "[核对来源]") : t("[Save]", "[保存]")}</Text></View>
+          <Text class="text-xs font-mono text-muted-foreground">{t("Tab Next   Ctrl+S Submit   Esc Cancel", "Tab 下一项   Ctrl+S 提交   Esc 取消")}</Text>
+        </Scroll>
+      </If>
+      <If when={!pending() && !form() && !review()}>
+        <View class="flex-row gap-2">
+          <If when={manager()}><View onPress={refresh}><Text class="text-xs font-mono text-foreground">{t("Refresh", "刷新")}</Text></View></If>
+          <If when={fields().length > 0}><View onPress={add}><Text class="text-xs font-mono text-foreground">{t("[A] Add", "[A] 添加")}</Text></View></If>
+          <If when={props.scene() === "plugins"}><View onPress={toggleMarket}>
+            <Text class="text-xs font-mono text-foreground">{market() ? t("[M] Installed", "[M] 已安装") : t("[M] Market", "[M] 市场")}</Text>
+          </View></If>
+          <If when={props.scene() === "devices"}><View onPress={props.store.generatePairing}><Text class="text-xs font-mono text-foreground">{t("[P] Pair device", "[P] 配对设备")}</Text></View></If>
+        </View>
+        <If when={props.scene() === "devices" && !!props.store.pairingCode()}><Text class="text-xs font-mono text-foreground">{props.store.pairingCode()}</Text></If>
+        <View class="flex-1 overflow-hidden" onLayout={({ bounds }) => height.set(Math.max(1, Math.floor(bounds.size.height / (2 * CELL_HEIGHT))))}
+          onWheel={e => move(Math.sign(e.delta.y))}>
+          <If when={error()}><Text class="text-xs font-mono text-foreground">{error() ?? ""}</Text></If>
+          <If when={!error() && entries().length === 0}><Text class="text-xs font-mono text-muted-foreground">{t("No entries", "暂无条目")}</Text></If>
+          <Each of={visible()} key="index">{entry => <View style={{ height: 2 * CELL_HEIGHT, flexShrink: 0 }}>
+            <View class="flex-row gap-2">
+              <View class="flex-1" onPress={() => select(entry())}><Text style={{ numberOfLines: 1 }} class={entry() === current() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`${entry() === current() ? "❯ " : "  "}${entry().title}`}</Text></View>
+              <Each of={entry().actions} key="index">{(action, i) => <View onPress={() => select(entry(), action())}>
+                <Text class={entry() === current() && actionIndex() === i() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`[${action().label}]`}</Text>
+              </View>}</Each>
+            </View>
+            <Text style={{ numberOfLines: 1 }} class="text-xs font-mono text-muted-foreground">{`  ${entry().detail ?? ""}`}</Text>
+          </View>}</Each>
+        </View>
+        <Text class="text-xs font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>{`${index() + 1}/${entries().length}  ${t("↑↓ Move   ←→ Action   Enter Select   Ctrl+L Refresh", "↑↓ 移动   ←→ 切换操作   回车选择   Ctrl+L 刷新")}`}</Text>
+      </If>
+    </View>
+  );
+}

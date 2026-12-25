@@ -1,0 +1,386 @@
+use super::*;
+use std::collections::BTreeSet;
+use tokio::time::{Duration, Instant, timeout_at};
+
+// The follow task owns the sender. Losing that generation retires an
+// operation; it is not a failed cancel and must never trigger a steer.
+async fn wait_for_follow(
+    live: &Mutex<follow::Live>,
+    deadline: Instant,
+    settled: impl Fn(&follow::Live) -> bool,
+) -> Result<bool> {
+    let mut changes = live.lock().unwrap().changes.clone();
+    loop {
+        {
+            let state = live.lock().unwrap();
+            if let Some(error) = &state.failure {
+                bail!("{error}");
+            }
+            if settled(&state) {
+                return Ok(true);
+            }
+        }
+        match timeout_at(deadline, changes.changed()).await {
+            Err(_) => return Ok(false),
+            Ok(Err(_)) => {
+                let state = live.lock().unwrap();
+                bail!("{}", state.failure.as_deref().unwrap_or("session/follow-retired"));
+            }
+            Ok(Ok(())) => {}
+        }
+    }
+}
+
+pub(super) fn from_summary(s: &SessionSummary) -> TranscriptReducer {
+    let mut r = TranscriptReducer::new(&s.id);
+    r.state.backend = s.backend.clone();
+    r.state.cwd = s.cwd.clone();
+    r.state.title = s.title.clone();
+    r.state.preset = s.preset.clone();
+    r.state.permission = s.permission.clone();
+    r.state.model = s.model.clone().unwrap_or_default();
+    r.state.effort = s.effort.clone().unwrap_or_default();
+    r
+}
+
+impl DshNshService {
+    pub(super) async fn host_connection(&self) -> Result<DshConnection> {
+        self.connection
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| anyhow!("runtime/not-connected: DSH is not connected"))
+    }
+
+    pub(super) fn session_summary(&self, sid: &str) -> Result<SessionSummary> {
+        self.state
+            .lock()
+            .unwrap()
+            .local_sessions
+            .iter()
+            .find(|s| s.id == sid)
+            .cloned()
+            .ok_or_else(|| anyhow!("session/not-found: {sid}"))
+    }
+
+    pub(super) async fn sync_host_sessions(&self, conn: &DshConnection) -> Result<()> {
+        let refresh = self.children.begin_list();
+        let remote = conn.list_sessions().await?;
+        let rows = remote["items"]
+            .as_array()
+            .ok_or_else(|| anyhow!("session/list missing items"))?;
+        self.sync_search_registry(conn, &remote).await;
+        self.install_host_inventory(refresh, rows)
+    }
+
+    pub(super) fn install_host_inventory(&self, refresh: children::Refresh, rows: &[Value]) -> Result<()> {
+        // Keep the parent catalogs and the children's own projections, but
+        // never put subagents in the sidebar, writer set or persisted roots.
+        let lineage = children::Lineage::from_rows(rows);
+        let mut st = self.state.lock().unwrap();
+        let mut host = BTreeMap::new();
+        let mut active = BTreeSet::new();
+        let previous: BTreeMap<_, _> = st
+            .local_sessions
+            .iter()
+            .map(|s| (s.id.as_str(), s))
+            .collect();
+        for row in rows {
+            if row["origin"] == "subagent" {
+                continue;
+            }
+            let id = require_str(row, "sessionId")?;
+            let old = previous.get(id.as_str()).copied();
+            let values = &row["projections"]["values"];
+            let model = &values["modelSelection"];
+            let selection = if model["next"].is_object() {
+                &model["next"]
+            } else {
+                &model["lastUsed"]
+            };
+            let updated_at = row["updatedAt"].as_u64().unwrap_or(0);
+            if row["agentAvailable"] == true {
+                active.insert(id.clone());
+            }
+            let cwd = row["cwd"].as_str().map(str::to_owned);
+            let workspace_id = row["workspaceId"].as_str().map(str::to_owned).or_else(||st
+                .workspaces
+                .iter()
+                .find(|w| Some(&w.path) == cwd.as_ref())
+                .map(|w| w.id.clone()));
+            let summary = SessionSummary {
+                id: id.clone(),
+                title: values["title"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| st.session_titles.get(&id).cloned())
+                    .or_else(|| old.map(|s| s.title.clone()))
+                    .unwrap_or_else(|| "New Session".into()),
+                cwd,
+                workspace_id,
+                folder_id: old.and_then(|s| s.folder_id.clone()),
+                parent_session_id: row["parentSessionId"].as_str().map(str::to_owned),
+                backend: "dsh".into(),
+                model: selection["model"].as_str().map(str::to_owned),
+                effort: selection["reasoningEffort"].as_str().map(str::to_owned),
+                permission: values["permissions"]["currentValue"]
+                    .as_str()
+                    .unwrap_or(&st.settings.default_permission)
+                    .to_owned(),
+                preset: values["agentPreset"]
+                    .as_str()
+                    .unwrap_or(&st.settings.default_preset)
+                    .to_owned(),
+                state: if row["running"] == true {
+                    SessionStateKind::Running
+                } else {
+                    SessionStateKind::Idle
+                },
+                unread: old.is_some_and(|s| s.unread),
+                pinned: st.pinned_sessions.contains(&id),
+                archived: st.archived_sessions.contains(&id),
+                message_count: old.map_or(0, |s| s.message_count),
+                updated_at,
+                created_at: old.map_or(updated_at, |s| s.created_at),
+                preview: old.map(|s| s.preview.clone()).unwrap_or_default(),
+                held_by_pid: None,
+            };
+            host.insert(id, summary);
+        }
+        // Replace the DSH cache only after the complete authoritative list decoded.
+        if !refresh.commit(lineage) {
+            return Ok(());
+        }
+        st.local_sessions
+            .retain(|s| s.backend != "dsh" && !host.contains_key(&s.id));
+        st.local_sessions.extend(host.into_values());
+        st.local_sessions.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then(b.updated_at.cmp(&a.updated_at))
+        });
+        *self.active_host_sessions.lock().unwrap() = active;
+        self.store.save(&st)?;
+        Ok(())
+    }
+
+    pub(super) async fn load_session(&self, sid: &str) -> Result<Value> {
+        let s = self.session_summary(sid)?;
+        let reducer = if s.backend == "dsh" {
+            let conn = self.host_connection().await?;
+            let live = self.watch_session(conn, &s);
+            let view = live.lock().unwrap();
+            if let Some(error) = &view.failure {
+                bail!("{error}");
+            }
+            if !view.ready {
+                bail!("session/snapshot-pending");
+            }
+            view.current()
+        } else {
+            let mut reducers = self.reducers.lock().unwrap();
+            reducers
+                .entry(sid.to_owned())
+                .or_insert_with(|| from_summary(&s))
+                .clone()
+        };
+        let value = serde_json::to_value(reducer.clone().visible())?;
+        self.reducers
+            .lock()
+            .unwrap()
+            .insert(sid.to_owned(), reducer);
+        Ok(value)
+    }
+
+    pub(super) fn check_follow(&self, live: &Arc<Mutex<follow::Live>>) -> Result<()> {
+        let slot = self.follow.lock().unwrap();
+        if !slot.as_ref().is_some_and(|f| Arc::ptr_eq(live, &f.live)) {
+            bail!("session/follow-retired");
+        }
+        let view = live.lock().unwrap();
+        if let Some(error) = &view.failure {
+            bail!("{error}");
+        }
+        if !view.ready {
+            bail!("session/snapshot-pending");
+        }
+        Ok(())
+    }
+
+    pub(super) async fn prompt_host_session(
+        &self,
+        s: SessionSummary,
+        text: &str,
+        mode: &str,
+        attachments: &[Value],
+        request_id: Option<&str>,
+    ) -> Result<Value> {
+        if !matches!(mode, "now" | "queue" | "steer" | "interrupt") {
+            bail!("invalid prompt mode: {mode}");
+        }
+        let conn = self.host_connection().await?;
+        let sid = &s.id;
+        let live = self.watch_session(conn.clone(), &s);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        if mode != "interrupt" && !wait_for_follow(&live, deadline, |v| v.ready).await? {
+            bail!("session/snapshot-pending");
+        }
+        self.check_follow(&live)?;
+        // Reading a stored log is passive. Only adopt its writer for a real send.
+        if !self.active_host_sessions.lock().unwrap().contains(sid) {
+            let result = conn
+                .rpc_call("session/create", json!({"request":{"sessionId":sid}}))
+                .await?;
+            if require_str(&result, "sessionId")? != *sid {
+                bail!("session/create returned a different sessionId");
+            }
+            self.active_host_sessions
+                .lock()
+                .unwrap()
+                .insert(sid.clone());
+            self.check_follow(&live)?;
+        }
+        let request = request_id.map(str::to_owned).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let (effective, last_end) = {
+            let mut view = live.lock().unwrap();
+            let effective = match (view.reducer.state.running, mode) {
+                (false, _) => "now",
+                (true, "now") => "steer",
+                (true, other) => other,
+            };
+            if !view.inbox.begin(QueuedMessage {
+                id: request.clone(), request_id: request.clone(), inbox_id: None,
+                text: text.into(), mode: effective.into(), created_at: now_ms(), slot: None,
+                attachments: attachments.to_vec(), source_kind: "user".into(),
+                failed: false, failure_seq: None,
+            })? {
+                return Ok(serde_json::to_value(view.current().visible())?);
+            }
+            self.emit(ServerEvent::TranscriptUpdated { transcript: view.current().visible() });
+            (effective, view.last_end)
+        };
+        let result = async {
+            let mut wire = if effective == "steer" { "steer" } else { "queue" };
+            if effective == "interrupt" {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let stopped = conn.cancel_session(sid).await;
+                self.check_follow(&live)?;
+                match stopped {
+                    Ok(_) => {
+                        // An accepted stop can still return the unread input to
+                        // the inbox. Wait for that turn, even if another starts.
+                        wait_for_follow(&live, deadline, |v| {
+                            !v.reducer.state.running || v.last_end != last_end
+                        }).await?;
+                    }
+                    Err(error) => {
+                        wire = "steer";
+                        let mut view = live.lock().unwrap();
+                        view.inbox.steer(&request);
+                        view.reducer.state.turn_error = Some(format!("{error}; sending as steer"));
+                        self.emit(ServerEvent::TranscriptUpdated { transcript: view.current().visible() });
+                    }
+                }
+            }
+            self.check_follow(&live)?;
+            conn.prompt_session(sid, &request, text, wire, attachments).await.map_err(|error| {
+                if error.downcast_ref::<reqwest::Error>().is_some_and(|e|!e.is_decode()&&!e.is_builder())
+                   || (!attachments.is_empty() && error.to_string().starts_with("DSH RPC session/prompt RESPONSE_TOO_LARGE:")) {
+                    anyhow!("session/outcome-unknown: {error}")
+                } else {error}
+            })
+        }.await;
+        let mut view = live.lock().unwrap();
+        let delivered = view.inbox.finish(&request, result);
+        let transcript = view.current().visible();
+        self.emit(ServerEvent::TranscriptUpdated { transcript: transcript.clone() });
+        if let Err(e) = delivered {
+            self.active_host_sessions.lock().unwrap().remove(sid);
+            return Err(e);
+        }
+        Ok(serde_json::to_value(transcript)?)
+    }
+
+    pub(super) async fn update_host_queue(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        let op = require_str(&params, "op")?;
+        let action = match op.as_str() {
+            "remove" | "clear" => json!({"kind":"remove"}),
+            "steer" => json!({"kind":"steer"}),
+            "edit" => json!({"kind":"edit","content":[{"type":"text","text":require_str(&params,"text")?}]}),
+            _ => bail!("unsupported queue op: {op}"),
+        };
+        let conn = self.host_connection().await?;
+        let live = self.follow.lock().unwrap().as_ref().filter(|f| f.sid == sid)
+            .map(|f| f.live.clone()).ok_or_else(|| anyhow!("session/not-following"))?;
+        self.check_follow(&live)?;
+        let mut rows = live.lock().unwrap().inbox.placed();
+        if op == "clear" {
+            rows.retain(|q| q.inbox_id.is_some() && q.source_kind != "tool-jobs");
+        } else {
+            let id = require_str(&params, "id")?;
+            rows.retain(|q| q.id == id && q.source_kind != "tool-jobs");
+            if rows.is_empty() {
+                bail!("session/queue-item-not-found");
+            }
+        }
+        for q in rows {
+            self.check_follow(&live)?;
+            let item = q.inbox_id.ok_or_else(|| anyhow!("session/queue-item-not-found"))?;
+            conn.rpc_call("session/updateQueue", json!({"request":{
+                "sessionId":sid, "itemId":item, "action":action
+            }})).await?;
+            self.check_follow(&live)?;
+            if action["kind"] == "remove" {
+                live.lock().unwrap().inbox.forget(&q.request_id);
+            }
+        }
+        // Only the follow splice can change the Host slot or its contents.
+        Ok(serde_json::to_value(live.lock().unwrap().inbox.placed())?)
+    }
+
+    pub(super) async fn answer_pending(
+        &self,
+        sid: &str,
+        event: &str,
+        outcome: Value,
+        approval: bool,
+    ) -> Result<()> {
+        let conn = self.host_connection().await?;
+        let live = self
+            .follow
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|f| f.sid == sid)
+            .map(|f| f.live.clone())
+            .ok_or_else(|| anyhow!("no active session follow"))?;
+        let client_id = {
+            let view = live.lock().unwrap();
+            let tr = &view.reducer.state;
+            if approval {
+                tr.approvals
+                    .iter()
+                    .find(|a| a.event_id == event)
+                    .map(|a| a.client_id.clone())
+            } else {
+                tr.questions
+                    .iter()
+                    .find(|q| q.event_id == event)
+                    .map(|q| q.client_id.clone())
+            }
+            .ok_or_else(|| anyhow!("interaction is no longer pending"))?
+        };
+        conn.answer_waterfall(&client_id, event, outcome).await?;
+        let mut view = live.lock().unwrap();
+        if approval {
+            view.reducer.resolve_approval(event);
+        } else {
+            view.reducer.resolve_question(event);
+        }
+        self.emit(ServerEvent::TranscriptUpdated {
+            transcript: view.current().visible(),
+        });
+        Ok(())
+    }
+}

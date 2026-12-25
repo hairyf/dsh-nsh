@@ -1,0 +1,22 @@
+{
+  "name": "dsh-nsh",
+  "private": true,
+  "scripts": {
+    "typecheck": "nsh check .",
+    "test": "bun test && bun run test:native",
+    "test:native": "nsh test apps/app/app.test.ts && nsh test apps/app/layout/detail-panel.test.ts && nsh test apps/app/pages/devices/gateway.test.ts && bun run test:tui",
+    "test:tui": "nsh test --target tui apps/tui/app.test.ts",
+    "build": "nsh build apps/app/app.tsx -o dist/app && nsh build apps/tui/app.tsx -o dist/tui",
+    "lint": "oxlint apps components shared",
+    "fmt": "oxfmt --write apps components shared",
+    "fmt:check": "oxfmt --check apps components shared",
+    "dev": "nsh run apps/app/app.tsx",
+    "dev:tui": "nsh run apps/tui/app.tsx --target tui",
+    "server": "cargo run -p dsh-nsh-server -- serve"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0"
+  },
+  "peerDependencies": {}
+}

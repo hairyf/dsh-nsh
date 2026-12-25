@@ -1,0 +1,263 @@
+import { computed, platform, setColorScheme, signal } from "nsh";
+import type { RpcResult } from "./contracts/rpc";
+import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
+import { createSessions, type Delivery } from "./sessions";
+import { createManagement } from "./management";
+import { resolveSlashCommand } from "./slash-commands";
+import { choiceLabel } from "./choice-labels";
+import type { AppSettings, BootstrapSnapshot, DoctorReport, FileEntry, GitStatusInfo, MigrationPreview,
+  OverlayKind, RuntimeStatus, SessionSummary, SessionTreeNode, TerminalSessionInfo } from "./domain-types";
+export type { NativeBackendLike, NoticeMessage } from "./bridge";
+
+type Route = (command: string, arg: string) => void;
+export function createDshStore(backend: NativeBackendLike) {
+  const bridge=connectBridge(backend);
+  const management=createManagement(bridge);
+  const {call, snapshot, showNotice}=bridge;
+  const preferences=signal(snapshot.settings);
+  const runtime=signal(snapshot.runtime);
+  const starting=signal(false);
+  const progress=signal<Startup["progress"]>(undefined);
+  const chat=createSessions(bridge,preferences,runtime);
+  type Catalog=RpcResult<"catalog/read">;
+  const hostModel=signal<Catalog["selection"]>(null);
+  const hostPreset=signal<string|null>(null);
+  const sessionProviders=signal<Record<string,string>>({});
+  const settings=computed(()=>{
+    const local=preferences(), pick=chat.draftSetup(), model=pick.model ?? hostModel();
+    return {...local,defaultPreset:pick.preset ?? hostPreset() ?? local.defaultPreset,
+      defaultPermission:pick.permission ?? local.defaultPermission,
+      defaultModel:model?.model ?? "",defaultEffort:model?.reasoningEffort ?? ""};
+  });
+  const overlay=signal<OverlayKind>(null);
+  const doctorReport=signal<DoctorReport|null>(null);
+  const sessionTree=signal<SessionTreeNode[]>([]);
+  const migrations=signal<MigrationPreview[]>([]);
+  const selectedTerminalId=signal<string|null>(snapshot.terminals[0]?.id ?? null);
+  const filesList=signal<FileEntry[]>([]);
+  const filePreview=signal<{path:string;content:string}|null>(null);
+  const pairingUri=signal("");
+  const pairingCode=signal("");
+  const sharePayload=signal("");
+  const gitStatus=signal(snapshot.git);
+  const terminals=signal(snapshot.terminals);
+  const verboseTranscript=signal(false);
+  const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
+  const channels=signal(snapshot.channels),models=signal(snapshot.models),skills=signal(snapshot.skills);
+  const presets=signal(snapshot.presets), permissions=signal(snapshot.permissions);
+  const choiceName = (kind: "permission" | "preset" | "effort", id: string) => {
+    const catalog = kind === "permission" ? permissions() : kind === "preset" ? presets() : [];
+    return choiceLabel(kind, id, settings().lang, catalog.find(item => item.id === id)?.label);
+  };
+  const remoteHosts=signal(snapshot.remoteHosts),shells=signal(snapshot.shells);
+  const catalogErrors=signal<string[]>([]);
+  const catalogPending=signal(false);
+  let catalogSession:string|null|undefined;
+  function readCatalog(refresh=false){
+    const sessionId=chat.transcript().backend==="dsh"?chat.activeSessionId():null;
+    if(!runtime().connected || starting())return;
+    if(!refresh && sessionId===catalogSession && !catalogPending())return;
+    catalogSession=sessionId;
+    const result=call<Catalog>("catalog/read",{sessionId,refresh});
+    catalogPending.set(!!result?.pending);
+    if(!result){skills.set([]);return;}
+    models.set(result.models);skills.set(result.skills);presets.set(result.presets);
+    hostModel.set(result.selection);hostPreset.set(result.defaultPreset);catalogErrors.set(result.errors);
+  }
+  function resetCatalog(){
+    catalogSession=undefined; catalogPending.set(false);catalogErrors.set([]);
+    skills.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);sessionProviders.set({});
+  }
+  const modelKey=(m:BootstrapSnapshot["models"][number])=>`${m.provider}/${m.id}`;
+  function findModel(id:string,provider?:string){
+    const matches=models().filter(m=>provider?m.id===id&&m.provider===provider:modelKey(m)===id||m.id===id);
+    return matches.length===1?matches[0]:undefined;
+  }
+  function currentModel(){
+    const sid=chat.activeSessionId();
+    if(!sid)return findModel(settings().defaultModel,chat.draftSetup().model?.provider ?? hostModel()?.provider);
+    const id=chat.transcript().model;
+    return findModel(id,sessionProviders()[sid]) ?? findModel(id);
+  }
+  // Terminal ink uses the emulator's default foreground. Its hover palette
+  // must use that same terminal's appearance, never a GUI theme override.
+  const terminal = platform.idiom === "terminal";
+  if (!terminal && settings().colorScheme!=="system") setColorScheme(settings().colorScheme);
+  function refreshBootstrap() {
+    const s=call<BootstrapSnapshot>("bootstrap");
+    if(!s) return;
+    preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
+    workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(s.terminals);
+    channels.set(s.channels); readCatalog(true);
+    permissions.set(s.permissions); remoteHosts.set(s.remoteHosts); shells.set(s.shells);
+    if(!s.runtime.connected || !chat.reloadSessions()) chat.sessions.set(s.sessions);
+  }
+  function updateSettings(patch:Partial<AppSettings>){
+    const next=call<AppSettings>("settings/update",patch);
+    if(next){preferences.set(next); if(!terminal && patch.colorScheme) setColorScheme(next.colorScheme);}
+    return next;
+  }
+  function accept(raw:string){
+    const {status,busy,progress:step,error}=JSON.parse(raw) as Startup;
+    const changed=starting()!==busy || runtime().connected!==status.connected || runtime().dshPid!==status.dshPid;
+    if(!busy && !changed && runtime().lastError===(error ?? status.lastError)) return;
+    runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy); progress.set(step);
+    if(!busy && changed){
+      chat.invalidate();
+      resetCatalog();
+      if(status.connected){const rows=call<SessionSummary[]>("sessions/cached");if(rows)chat.sessions.set(rows);chat.refreshActiveTranscript();}
+    }
+  }
+  function ensureRuntime(safeMode=settings().safeMode){
+    if(starting()) return;
+    chat.invalidate(); starting.set(true); progress.set(undefined);
+    try {accept(backend.startRuntime(safeMode));}
+    catch(e){ starting.set(false); runtime.update(old=>({...old,phase:"error",connected:false,lastError:String(e)})); }
+  }
+  function startRuntime(){
+    ensureRuntime();
+    let next=0;
+    const timer=setInterval(()=>{
+      if(Date.now()>=next || starting()){
+        next=Date.now()+1500;
+        accept(backend.runtimeSnapshot());
+      }
+      chat.tick();
+      readCatalog();
+    },120);
+    return ()=>{clearInterval(timer); chat.invalidate();};
+  }
+  function stopRuntime(){
+    const stopped=call<RuntimeStatus>("runtime/stop");
+    if(stopped){chat.invalidate();resetCatalog();runtime.set(stopped);starting.set(false);}
+    return stopped;
+  }
+  function runDoctor(){ doctorReport.set(call<DoctorReport>("runtime/doctor")); }
+  function ensureTerminal(){
+    if(terminals().length) return;
+    const t=call<TerminalSessionInfo>("terminal/create",{cwd:chat.transcript().cwd});
+    if(t){terminals.set([t]);selectedTerminalId.set(t.id);}
+  }
+  function generatePairing(){
+    const pair=call<RpcResult<"remote/gatewayPair">>("remote/gatewayPair")?.pairing;
+    pairingUri.set(pair?.link ?? "");
+    pairingCode.set(pair?.link.split("?")[0] ?? "");
+  }
+  function loadWorkspaceFiles(path=""){filesList.set(call<FileEntry[]>("files/list",{path,cwd:chat.transcript().cwd}) ?? []);}
+  function openWorkspaceFile(path:string){filePreview.set(call<{path:string;content:string}>("files/read",{path,cwd:chat.transcript().cwd}));}
+  function refreshGit(){const next=call<GitStatusInfo>("git/status",{cwd:chat.transcript().cwd}); if(next)gitStatus.set(next);}
+
+  function executeSlashCommand(line:string,route?:Route):boolean {
+    const [,name,arg=""]=line.trim().match(/^\/?(\S+)(?:\s+([\s\S]+))?$/) ?? [];
+    if(!name)return false;
+    const cmd=resolveSlashCommand(name)?.name ?? name.toLowerCase();
+    const sessionId=chat.activeSessionId();
+    const dialog=(kind:OverlayKind)=>{overlay.set(kind);return true;};
+    const zh=settings().lang==="zh-CN";
+    const needSession=(target:string)=>{showNotice(`/${target}`,zh?"请先开始会话":"Start a conversation first","warning");return false;};
+    const change=(action:string,params:Record<string,unknown>={})=>{
+      if(!sessionId)return needSession(cmd);
+      if(call(action,{sessionId,...params})===null)return false;
+      chat.refreshActiveTranscript();return true;
+    };
+    switch(cmd){
+      case "continue": case "panel":
+        if(route){route(cmd,arg);return true;}
+        if(cmd==="panel")return dialog("panel");
+        if(!chat.sessions().length)return false;
+        chat.selectSession(chat.sessions()[0].id);return true;
+      case "bg":if(!route)return false;route("bg","");return true;
+      case "new":chat.newDraft(chat.transcript().cwd ?? undefined);route?.("chat","");return true;
+      case "lang":return arg==="en"||arg==="zh-CN"?!!updateSettings({lang:arg}):dialog("lang");
+      case "thinking":return !!updateSettings({thinkingFold:!settings().thinkingFold});
+      case "vim":return !!updateSettings({vimMode:!settings().vimMode});
+      case "model":case "effort":case "preset":case "permission":case "permissions":case "mode":case "approvals":{
+        const kind=cmd==="model"||cmd==="effort"||cmd==="preset"?cmd:"permission";
+        if(!arg)return dialog(kind);
+        if(!sessionId){
+          if(kind==="preset" || kind==="permission")chat.chooseSetup({[kind]:arg});
+          else {
+            const entry=kind==="model"?findModel(arg):currentModel();
+            if(!entry || (kind==="effort"&&!entry.efforts.includes(arg)))return false;
+            chat.chooseSetup({model:{provider:entry.provider,model:entry.id,reasoningEffort:kind==="effort"?arg:undefined}});
+          }
+          return true;
+        }
+        if(kind==="preset")return change("sessions/setPreset",{preset:arg});
+        if(kind==="permission")return change("sessions/setPermission",{permission:arg});
+        const entry=kind==="model"?findModel(arg):currentModel();
+        if(!entry || (kind==="effort"&&!entry.efforts.includes(arg)))return false;
+        const selected=call<RpcResult<"sessions/selectModel">>("sessions/selectModel",{sessionId,provider:entry.provider,model:entry.id,reasoningEffort:kind==="effort"?arg:undefined});
+        if(!selected)return false;
+        sessionProviders.update(p=>({...p,[sessionId]:selected.provider}));
+        if(selected.defaultSave?.status==="saved")readCatalog(true);
+        chat.refreshActiveTranscript();return true;
+      }
+      case "plan":return !sessionId?dialog("plan"):change("sessions/setPlanMode",{active:arg==="on" || (arg!=="off"&&!chat.transcript().planMode)});
+      case "doctor":runDoctor();return dialog("doctor");
+      case "migrate":migrations.set(call<MigrationPreview[]>("migrate/preview")??[]);return dialog("migrate");
+      case "exit":if(!route)return false;route("exit","");return true;
+      case "theme":{
+        const mode=arg.trim().toLowerCase();
+        if(mode==="light"||mode==="dark"||mode==="system")return !!updateSettings({colorScheme:mode});
+        if(!mode)return !!updateSettings({colorScheme:settings().colorScheme==="dark"?"light":"dark"});
+        showNotice("/theme",zh?"用法：/theme [light|dark|system]":"Usage: /theme [light|dark|system]","warning");return false;
+      }
+      case "logout":{
+        const res=call("account/signOut",{locale:settings().lang,timezoneOffsetSeconds:-new Date().getTimezoneOffset()*60});
+        if(!res)return false;
+        readCatalog(true);showNotice("/logout",zh?"已退出登录":"Signed out");return true;
+      }
+      case "init":{
+        const cwd=chat.transcript().cwd ?? workspaces()[0]?.path;
+        const list=call<[string,string,boolean][]>("agents/instructionsList",{cwd});
+        if(list?.some(entry=>entry[0]==="AGENTS.md"&&entry[2])){
+          showNotice("/init",zh?"工作区已存在 AGENTS.md":"AGENTS.md already exists");return true;
+        }
+        if(!call("agents/instructionsWrite",{cwd,file:"AGENTS.md",content:"# Project Instructions\n\n"}))return false;
+        showNotice("/init",zh?"已创建 AGENTS.md":"Created AGENTS.md");return true;
+      }
+      case "clear": case "compact":return change(`sessions/${cmd}`);
+      case "rename":if(!arg.trim()){showNotice("/rename",zh?"用法：/rename <标题>":"Usage: /rename <title>","warning");return false;}if(!sessionId)return needSession("rename");if(change("sessions/rename",{title:arg})){chat.reloadSessions();return true;}return false;
+      case "tree":if(sessionId)sessionTree.set(call<SessionTreeNode[]>("sessions/tree",{sessionId})??[]);break;
+      case "fork":return sessionId?!!chat.branchSession(sessionId):needSession("fork");
+      case "share":case "export":{
+        if(!sessionId)return needSession(cmd);
+        const data=call<{markdown?:string}>(cmd==="share"?"share/exportReplay":"sessions/export",{sessionId,ttlDays:30});
+        if(!data)return false;sharePayload.set(data.markdown ?? JSON.stringify(data,null,2));return dialog("share");
+      }
+      case "goal": {
+        const {id, revision, phase} = chat.transcript().goal;
+        const ref = id && revision != null && phase !== "complete" ? {id, revision} : undefined;
+        if (arg && !change("goal/set", { ...(ref ? {ref} : {}), ...(
+          arg === "pause" ? {action:"pause"} : arg === "resume" ? {action:"resume"} : arg === "clear" ? {action:"clear"}
+            : {action:ref ? "edit" : "create", objective:arg}) })) return false;
+        break;
+      }
+      case "team":return change("team/update",{enabled:arg!=="off"});
+      case "reload":if(!call("settings/reload"))return false;refreshBootstrap();return true;
+      case "restart":if(!stopRuntime())return false;ensureRuntime();return true;
+      case "rewind": case "skills":case "workspace":case "help":case "tips":return dialog(cmd);
+      default:if(skills().some(s=>s.name===cmd&&s.modelInvocable))return !!chat.submit(line);
+    }
+    if(!route){showNotice(`/${cmd}`,settings().lang==="zh-CN"?"命令不可用":"Command unavailable","warning");return false;}
+    route(cmd,arg);return true;
+  }
+  function sendPrompt(raw?:string,mode?:Delivery,route?:Route){
+    const text=(raw??chat.draft()).trim();
+    if(chat.quotedText() || !text.startsWith("/"))return chat.submit(text,mode);
+    if(text==="/")return false;
+    if(!resolveSlashCommand(text.slice(1).split(/\s+/,1)[0]))return chat.submit(text,mode);
+    const saved=chat.draft();
+    const ok=executeSlashCommand(text,route);
+    if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");
+    return ok;
+  }
+  return {...chat,management,backend,call,request:bridge.request,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
+    skipLaunchpad: snapshot.skipLaunchpad === true,
+    sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
+    terminals,verboseTranscript,workspaces,folders,channels,models,skills,presets,permissions,choiceName,remoteHosts,
+    modelKey,currentModel,catalogErrors,catalogPending,shells,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
+    ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
+}
+export type DshStore=ReturnType<typeof createDshStore>;

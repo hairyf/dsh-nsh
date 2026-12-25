@@ -1,0 +1,277 @@
+//! The terminal host only delivers bracketed *text*. A local paste shortcut
+//! may request the system bitmap, but only Send may stage it on a DSH session.
+use super::{DshNshService, require_str};
+use anyhow::{Result, anyhow, bail, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
+
+const LIMIT: usize = 5 * 1024 * 1024;
+
+// Windows may supply CF_DIB instead of PNG. Convert only the bytes delivered
+// with the paste event, never re-read the system clipboard after the gesture.
+pub(super) fn convert_bitmap(params: &Value) -> Result<Value> {
+    use image::{ImageFormat, ImageReader};
+    use std::io::Cursor;
+    let data = require_str(params, "data")?;
+    ensure!(data.len() <= (16_usize * 1024 * 1024).div_ceil(3) * 4, "image/too-large");
+    let bytes = STANDARD.decode(data)?;
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Bmp);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    limits.max_alloc = Some(48 * 1024 * 1024);
+    reader.limits(limits);
+    let bitmap = reader.decode()?;
+    let mut png = Cursor::new(Vec::new());
+    bitmap.write_to(&mut png, ImageFormat::Png)?;
+    let bytes = png.into_inner();
+    ensure!(bytes.len() <= LIMIT, "image/too-large");
+    Ok(json!({"size":bytes.len(),"mediaType":"image/png","data":STANDARD.encode(bytes),"name":"image.png"}))
+}
+
+fn image_type(bytes: &[u8]) -> Result<&'static str> {
+    ensure!(bytes.len() <= LIMIT, "image/too-large");
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Ok("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Ok("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
+        Ok("image/webp")
+    } else {
+        bail!("image/unsupported")
+    }
+}
+
+fn payload(params: &Value) -> Result<Vec<u8>> {
+    let data = params["data"].as_str().ok_or_else(|| anyhow!("image/invalid"))?;
+    ensure!(data.len() <= LIMIT.div_ceil(3) * 4, "image/too-large");
+    let bytes = STANDARD.decode(data).map_err(|_| anyhow!("image/invalid"))?;
+    ensure!((1..=LIMIT).contains(&bytes.len()), "attachment/invalid-size");
+    Ok(bytes)
+}
+
+fn filename(name: &str) -> Result<&str> {
+    ensure!(!matches!(name.trim(), "" | "." | "..") && name.len() <= 255
+        && !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control), "attachment/invalid-name");
+    Ok(name)
+}
+
+fn decode(params: &Value) -> Result<(Vec<u8>, &'static str)> {
+    let bytes = payload(params)?;
+    let media_type = image_type(&bytes)?;
+    ensure!(params["mediaType"] == media_type, "image/unsupported");
+    Ok((bytes, media_type))
+}
+
+// uploadFileBinary returns HTTP 200 even for an application-level refusal.
+// A staged *image* uses the same prompt receipt part as an uploaded file.
+fn receipt(reply: &Value) -> Result<Value> {
+    ensure!(reply["ok"] == true, "image/rejected");
+    let value = &reply["value"];
+    let image = &value["image"];
+    let id = require_str(value, "receiptId")?;
+    ensure!(image["attachmentId"].as_str().is_some_and(|s| !s.is_empty())
+        && matches!(image["mediaType"].as_str(), Some("image/png" | "image/jpeg" | "image/gif" | "image/webp"))
+        && ["width", "height", "bytes"].iter().all(|&key| image[key].as_u64().is_some_and(|n| n > 0)),
+        "image/invalid-receipt");
+    Ok(json!({"type":"file", "receiptId": id}))
+}
+
+impl DshNshService {
+    pub(super) async fn upload_prompt_image(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        ensure!(self.session_summary(&sid)?.backend == "dsh", "image/host-required");
+        let (bytes, mime) = decode(&params)?;
+        self.apply_owed_setup(&sid).await?;
+        let conn = self.host_connection().await?;
+        let fallback = format!("clipboard.{}", &mime[6..]);
+        let name = filename(params["name"].as_str().unwrap_or(&fallback))?;
+        let reply = conn.upload_file_binary(&sid, name, Some(mime), bytes).await
+            .map_err(|_| anyhow!("image/upload-failed"))?;
+        receipt(&reply)
+    }
+
+    pub(super) async fn upload_document(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        ensure!(self.session_summary(&sid)?.backend == "dsh", "attachment/host-required");
+        let name = require_str(&params, "name")?;
+        let name = filename(&name)?;
+        let bytes = payload(&params)?;
+        let size = bytes.len();
+        self.apply_owed_setup(&sid).await?;
+        let conn = self.host_connection().await?;
+        let reply = conn.upload_file_binary(&sid, name, None, bytes).await
+            .map_err(|_| anyhow!("attachment/upload-failed"))?;
+        let value = &reply["value"];
+        let file = &value["file"];
+        ensure!(reply["ok"] == true && file["bytes"] == size && file["name"] == name,
+            "attachment/invalid-receipt");
+        require_str(file, "attachmentId")?;
+        Ok(json!({"type":"file", "receiptId":require_str(value, "receiptId")?}))
+    }
+
+    pub(super) async fn session_image(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        let id = require_str(&params, "attachmentId")?;
+        ensure!(self.session_summary(&sid)?.backend == "dsh", "image/host-required");
+        // A send may expose its new user row before the next sessions/get.
+        // Prefer the live projection, never a caller-supplied URL or path.
+        let live = self.follow.lock().unwrap().as_ref().filter(|f| f.sid == sid).map(|f| f.live.clone());
+        let find = |r: &crate::transcript::TranscriptReducer| {
+            r.state.items.iter().flat_map(|m| &m.attachments)
+                .find(|a| a.id == id && a.width.is_some() && a.height.is_some()).cloned()
+        };
+        let a = match live {
+            Some(view) => find(&view.lock().unwrap().reducer),
+            None => self.reducers.lock().unwrap().get(&sid).and_then(find),
+        }.ok_or_else(|| anyhow!("image/not-found"))?;
+        ensure!(a.size_bytes > 0 && a.size_bytes <= LIMIT as u64, "image/invalid-size");
+        let mut reference = json!({"attachmentId":id,"mediaType":a.media_type,"bytes":a.size_bytes,
+            "width":a.width,"height":a.height});
+        if !a.name.is_empty() { reference["name"] = json!(a.name); }
+        if let Some((width, height)) = a.original_dimensions {
+            reference["originalDimensions"] = json!({"width":width,"height":height});
+        }
+        let conn = self.host_connection().await?;
+        let request = json!({"request":{"sessionId":sid,"attachment":reference}});
+        let reply = tokio::time::timeout(std::time::Duration::from_secs(15),
+            conn.rpc_call("session/attachment", request)).await??;
+        let returned = &reply["attachment"];
+        ensure!(returned["attachmentId"] == id && returned["mediaType"] == a.media_type
+            && returned["bytes"] == a.size_bytes, "image/mismatch");
+        let bytes = payload(&reply)?;
+        ensure!(bytes.len() as u64 == a.size_bytes && image_type(&bytes)? == a.media_type, "image/mismatch");
+        Ok(Value::String(format!("data:{};base64,{}", a.media_type, reply["data"].as_str().unwrap())))
+    }
+}
+
+pub(super) async fn read_local() -> Result<Value> {
+    // Never read a remote machine's desktop clipboard over an SSH terminal.
+    if ["SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION"].iter().any(|key| std::env::var_os(key).is_some()) {
+        return Ok(Value::Null);
+    }
+    match platform::read().await? {
+        Some(bytes) => Ok(json!({"mediaType": image_type(&bytes)?, "size": bytes.len(), "data": STANDARD.encode(bytes)})),
+        None => Ok(Value::Null),
+    }
+}
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+mod platform {
+    use super::*;
+    use std::{process::Stdio, time::Duration};
+    use tokio::{io::AsyncReadExt, process::Command, time::timeout};
+
+    // Fixed OS helpers only; no clipboard data in command lines, logs or files.
+    async fn capture(mut cmd: Command) -> Result<Option<Vec<u8>>> {
+        let Ok(mut child) = cmd.stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped())
+            .kill_on_drop(true).spawn() else { return Ok(None) };
+        let mut bytes = Vec::new();
+        let out = child.stdout.take().ok_or_else(|| anyhow!("image/clipboard-failed"))?;
+        let status = timeout(Duration::from_secs(4), async {
+            out.take(LIMIT as u64 + 1).read_to_end(&mut bytes).await?;
+            ensure!(bytes.len() <= LIMIT, "image/too-large");
+            Ok::<_, anyhow::Error>(child.wait().await?)
+        }).await.map_err(|_| anyhow!("image/clipboard-timeout"))??;
+        ensure!(status.code() != Some(42), "image/too-large");
+        Ok((status.success() && !bytes.is_empty()).then_some(bytes))
+    }
+
+    #[cfg(windows)]
+    pub(super) async fn read() -> Result<Option<Vec<u8>>> {
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let root = std::env::var_os("SystemRoot").ok_or_else(|| anyhow!("image/clipboard-failed"))?;
+        let mut cmd = Command::new(std::path::PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+        cmd.creation_flags(CREATE_NO_WINDOW).args(["-NoProfile", "-NonInteractive", "-STA", "-Command", r#"
+            $ErrorActionPreference='Stop'
+            Add-Type -AssemblyName System.Windows.Forms
+            if (![Windows.Forms.Clipboard]::ContainsImage()) {exit 0}
+            $img=[Windows.Forms.Clipboard]::GetImage()
+            if ($null -eq $img) {exit 1}
+            if ([long]$img.Width * $img.Height -gt 40000000) {exit 42}
+            $ms=New-Object IO.MemoryStream
+            $img.Save($ms,[Drawing.Imaging.ImageFormat]::Png)
+            $ms.WriteTo([Console]::OpenStandardOutput())
+        "#]);
+        capture(cmd).await
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn read() -> Result<Option<Vec<u8>>> {
+        let mut cmd = Command::new("/usr/bin/osascript");
+        cmd.args(["-l", "JavaScript", "-e", r#"
+            ObjC.import('AppKit');
+            const board = $.NSPasteboard.generalPasteboard;
+            let data = board.dataForType('public.png');
+            if (data.isNil()) {
+              const tiff = board.dataForType('public.tiff');
+              if (!tiff.isNil()) data = $.NSBitmapImageRep.imageRepWithData(tiff).representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+            }
+            if (!data.isNil()) $.NSFileHandle.fileHandleWithStandardOutput.writeData(data);
+        "#]);
+        capture(cmd).await
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn read() -> Result<Option<Vec<u8>>> {
+        for (display, tool, list) in [("WAYLAND_DISPLAY", "wl-paste", &["--list-types"][..]),
+                                      ("DISPLAY", "xclip", &["-selection", "clipboard", "-out", "-target", "TARGETS"][..])] {
+            if std::env::var_os(display).is_none() { continue; }
+            let Ok(path) = which::which(tool) else { continue };
+            let mut formats = Command::new(&path);
+            formats.args(list);
+            let Some(bytes) = capture(formats).await? else { continue };
+            let targets = String::from_utf8_lossy(&bytes);
+            let Some(mime) = ["image/png", "image/jpeg", "image/webp", "image/gif"].into_iter()
+                .find(|&m| targets.lines().any(|t| t == m)) else { return Ok(None) };
+            let mut cmd = Command::new(&path);
+            if tool == "wl-paste" { cmd.args(["--no-newline", "--type", mime]); }
+            else { cmd.args(["-selection", "clipboard", "-out", "-target", mime]); }
+            return capture(cmd).await;
+        }
+        Ok(None)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+mod platform {
+    pub(super) async fn read() -> anyhow::Result<Option<Vec<u8>>> { Ok(None) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bitmap_paste_converts_bmp_without_opening_the_clipboard() {
+        let mut bmp = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(12, 8).write_to(&mut bmp, image::ImageFormat::Bmp).unwrap();
+        let converted = convert_bitmap(&json!({"data":STANDARD.encode(bmp.into_inner())})).unwrap();
+        let (bytes, mime) = decode(&converted).unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(converted["size"], bytes.len());
+        assert!(convert_bitmap(&json!({"data":"YWJj"})).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_or_mismatched_images_before_upload() {
+        let data = STANDARD.encode(b"\x89PNG\r\n\x1a\n");
+        assert_eq!(decode(&json!({"mediaType":"image/png","data":data})).unwrap().1, "image/png");
+        assert!(decode(&json!({"mediaType":"image/jpeg","data":data})).is_err());
+        assert!(decode(&json!({"mediaType":"image/png","data":"???"})).is_err());
+        assert!(image_type(b"<svg/>").is_err());
+        assert!(image_type(&vec![0; LIMIT + 1]).is_err());
+    }
+
+    #[test]
+    fn only_confirmed_image_receipts_become_file_parts() {
+        let mut reply = json!({"ok":true,"value":{"receiptId":"r","image":{
+            "attachmentId":"a","mediaType":"image/png","bytes":67,"width":1,"height":1}}});
+        assert_eq!(receipt(&reply).unwrap(), json!({"type":"file","receiptId":"r"}));
+        reply["ok"] = json!(false);
+        assert!(receipt(&reply).is_err());
+        assert!(receipt(&json!({"ok":true,"value":{"receiptId":"r","file":{}}})).is_err());
+    }
+}

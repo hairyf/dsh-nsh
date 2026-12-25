@@ -1,0 +1,515 @@
+use crate::runtime::is_loopback_url;
+use anyhow::{Context, Result, anyhow, bail};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
+use url::Url;
+
+#[derive(Debug, Clone)]
+pub struct DshConnection {
+    pub base_url: String,
+    pub launch_token: String,
+    pub cookie: String,
+    http: reqwest::Client,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MuxFrame {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub stream_id: String,
+    pub value: Option<Value>,
+    pub error: Option<Value>,
+}
+
+pub fn parse_cookie_header(header_value: &str) -> Option<String> {
+    let pair = header_value.split(';').next()?.trim();
+    let (name, val) = pair.split_once('=')?;
+    if name.trim().is_empty() || val.trim().is_empty() {
+        return None;
+    }
+    Some(format!("{}={}", name.trim(), val.trim()))
+}
+
+pub fn validate_loopback_base(base_url: &str) -> Result<Url> {
+    let url = Url::parse(base_url).with_context(|| format!("invalid URL: {base_url}"))?;
+    if !is_loopback_url(&url) {
+        bail!("refusing non-loopback DSH host: {base_url}");
+    }
+    Ok(url)
+}
+
+pub fn mux_ws_url(base_url: &str) -> Result<String> {
+    let mut url = validate_loopback_base(base_url)?;
+    let ws_scheme = match url.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        other => bail!("unsupported scheme for mux: {other}"),
+    };
+    url.set_scheme(ws_scheme)
+        .map_err(|_| anyhow!("failed to switch URL scheme to {ws_scheme}"))?;
+    url.set_path("/api/remote.mux");
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url.into())
+}
+
+#[derive(Debug)]
+struct MissingModelCatalog;
+impl std::fmt::Display for MissingModelCatalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("models/catalog unavailable")
+    }
+}
+impl std::error::Error for MissingModelCatalog {}
+
+impl DshConnection {
+    pub async fn connect(base_url: &str, launch_token: &str, _answer_interactions: bool) -> Result<Self> {
+        let parsed = validate_loopback_base(base_url)?;
+        let clean_base = parsed.as_str().trim_end_matches('/').to_owned();
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+
+        // DshConnection.login: the launch URL accepts only token at the root.
+        let mut connect_url = parsed;
+        connect_url.query_pairs_mut().append_pair("token", launch_token);
+
+        let resp = http.get(connect_url).timeout(Duration::from_secs(10))
+            .send().await.map_err(reqwest::Error::without_url)?;
+        let status = resp.status();
+        if !matches!(status.as_u16(),302|303) {
+            bail!("DSH login failed ({status})");
+        }
+
+        let cookie = resp
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .filter_map(parse_cookie_header)
+            .find(|cookie|cookie.starts_with("dsh-auth-"))
+            .ok_or_else(|| anyhow!("DSH login did not return a session cookie"))?;
+
+        Ok(Self {
+            base_url: clean_base,
+            launch_token: launch_token.to_owned(),
+            cookie,
+            http,
+        })
+    }
+
+    pub async fn reconnect(&self, answer_interactions: bool) -> Result<Self> {
+        Self::connect(&self.base_url, &self.launch_token, answer_interactions).await
+    }
+
+    pub async fn rpc_call(&self, method: &str, args: Value) -> Result<Value> {
+        let rpc_id = uuid::Uuid::new_v4().to_string();
+        let url = format!("{}/api/{}", self.base_url, method.trim_start_matches('/'));
+        let body = json!({
+            "type": "client-request",
+            "rpcId": rpc_id,
+            "method": method,
+            "payload": { "args": args }
+        });
+
+        let resp = self
+            .http
+            .post(&url)
+            .header(reqwest::header::COOKIE, &self.cookie)
+            .json(&body)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        if !status.is_success() {
+            if status.as_u16() == 404 && method == "models/catalog" {
+                return Err(MissingModelCatalog.into());
+            }
+            let text = resp.text().await.unwrap_or_default();
+            bail!("DSH RPC {method} HTTP {status}: {text}");
+        }
+
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+
+        let payload: Value = if content_type.starts_with("multipart/form-data") {
+            let raw = resp.bytes().await?;
+            extract_multipart_metadata(&raw)?
+        } else {
+            resp.json().await?
+        };
+
+        let resp_id = payload
+            .get("rpcId")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if resp_id != rpc_id {
+            bail!("DSH RPC {method} mismatched rpcId: expected {rpc_id}, got {resp_id}");
+        }
+
+        let result = payload
+            .get("result")
+            .ok_or_else(|| anyhow!("DSH RPC {method} missing result field"))?;
+        if result.get("ok").and_then(Value::as_bool) == Some(true) {
+            Ok(result.get("value").cloned().unwrap_or(Value::Null))
+        } else {
+            let err_msg = result
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown DSH RPC error");
+            let code = result.pointer("/error/code").and_then(Value::as_str).unwrap_or("error");
+            if method == "models/catalog" && code == "gateway/invocation-unavailable"
+                && result.pointer("/error/details/endpoint").and_then(Value::as_str) == Some(method) {
+                return Err(MissingModelCatalog.into());
+            }
+            bail!("DSH RPC {method} {code}: {err_msg}");
+        }
+    }
+
+    pub async fn answer_waterfall(
+        &self,
+        client_id: &str,
+        event_id: &str,
+        outcome: Value,
+    ) -> Result<Value> {
+        self.rpc_call("$events/result", json!({
+            "clientId": client_id, "eventId": event_id, "outcome": outcome
+        })).await
+    }
+
+    pub async fn timeline_rpc(&self, endpoint: &str, payload: Value) -> Result<Value> {
+        let rpc_id = uuid::Uuid::new_v4().to_string();
+        let url = format!("{}/timeline/{}", self.base_url, endpoint.trim_start_matches('/'));
+        let body = json!({
+            "type": "client-request",
+            "rpcId": rpc_id,
+            "method": endpoint,
+            "payload": payload
+        });
+        let resp = self
+            .http
+            .post(&url)
+            .header(reqwest::header::COOKIE, &self.cookie)
+            .json(&body)
+            .send()
+            .await?;
+        let status = resp.status();
+        if status != reqwest::StatusCode::OK {
+            bail!("DSH /timeline/{endpoint} HTTP {status}");
+        }
+        let reply: Value = resp.json().await?;
+        if reply["type"] != "server-response" || reply["rpcId"] != rpc_id {
+            bail!("DSH /timeline/{endpoint}: invalid response envelope or mismatched rpcId");
+        }
+        let result = &reply["result"];
+        match result["ok"].as_bool() {
+            Some(true) => result.get("value").cloned().ok_or_else(|| anyhow!("DSH /timeline/{endpoint} missing value")),
+            Some(false) => bail!("DSH /timeline/{endpoint} {}: {}", result["error"]["code"].as_str().unwrap_or("error"),
+                result["error"]["message"].as_str().unwrap_or("request rejected")),
+            None => bail!("DSH /timeline/{endpoint} malformed result"),
+        }
+    }
+
+    pub async fn upload_file_binary(
+        &self,
+        session_id: &str,
+        name: &str,
+        media_type: Option<&str>,
+        bytes: Vec<u8>,
+    ) -> Result<Value> {
+        let mut url = Url::parse(&format!("{}/api/session/uploadFileBinary", self.base_url))?;
+        {
+            let mut q = url.query_pairs_mut();
+            q.append_pair("sessionId", session_id);
+            q.append_pair("name", name);
+            if let Some(mt) = media_type {
+                q.append_pair("mediaType", mt);
+            }
+        }
+        let resp = self
+            .http
+            .post(url)
+            .header(reqwest::header::COOKIE, &self.cookie)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes)
+            .send()
+            .await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            bail!("DSH uploadFileBinary HTTP {status}: {text}");
+        }
+        Ok(resp.json().await?)
+    }
+
+    pub async fn open_mux(
+        &self,
+    ) -> Result<(mpsc::UnboundedSender<Value>, mpsc::UnboundedReceiver<MuxFrame>)> {
+        let ws_url = mux_ws_url(&self.base_url)?;
+        let mut request = ws_url.into_client_request()?;
+        request
+            .headers_mut()
+            .insert("Cookie", self.cookie.parse()?);
+
+        let (ws_stream, _) = tokio_tungstenite::connect_async(request)
+            .await
+            .map_err(|error| anyhow!("failed to connect to /api/remote.mux: {error}"))?;
+        let (mut sink, mut stream) = ws_stream.split();
+
+        let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
+        let (in_tx, in_rx) = mpsc::unbounded_channel::<MuxFrame>();
+
+        // Dropping a follow must also stop an idle reader and release its socket.
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = in_tx.closed() => break,
+                    frame = out_rx.recv() => {
+                        let Some(frame) = frame else { break };
+                        if sink.send(Message::Text(frame.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                    msg = stream.next() => match msg {
+                        Some(Ok(Message::Text(text))) => {
+                            let Ok(frame) = serde_json::from_str::<MuxFrame>(&text) else { break };
+                            if in_tx.send(frame).is_err() { break; }
+                        }
+                        Some(Ok(Message::Ping(bytes))) => {
+                            if sink.send(Message::Pong(bytes)).await.is_err() { break; }
+                        }
+                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                        _ => {}
+                    }
+                }
+            }
+        });
+
+        Ok((out_tx, in_rx))
+    }
+
+    pub async fn list_sessions(&self) -> Result<Value> {
+        self.rpc_call("session/list", json!({ "_request": {} })).await
+    }
+
+    pub async fn create_session_in(&self, workspace: Option<&str>, cwd: &str, preset: Option<&str>) -> Result<Value> {
+        let mut req = serde_json::Map::new();
+        if let Some(p) = preset {
+            req.insert("agentPreset".to_owned(), Value::String(p.to_owned()));
+        }
+        if let Some(id)=workspace {
+            req.insert("workspaceId".into(),json!(id));
+            match self.rpc_call("session/create",json!({"request":req})).await {
+                Err(e) if e.to_string().starts_with("DSH RPC session/create workspace/not-found:")=>{req.remove("workspaceId");},
+                result=>return result,
+            }
+        }
+        req.insert("cwd".into(),json!(cwd));
+        self.rpc_call("session/create", json!({ "request": req })).await
+    }
+
+    pub async fn prompt_session(
+        &self,
+        session_id: &str,
+        request_id: &str,
+        text: &str,
+        mode: &str,
+        attachments: &[Value],
+    ) -> Result<Value> {
+        let mut content = vec![json!({ "type": "text", "text": text })];
+        for att in attachments {
+            content.push(att.clone());
+        }
+        self.rpc_call(
+            "session/prompt",
+            json!({
+                "request": {
+                    "requestId": request_id,
+                    "sessionId": session_id,
+                    "mode": mode,
+                    "content": content
+                }
+            }),
+        )
+        .await
+    }
+
+    pub async fn cancel_session(&self, session_id: &str) -> Result<Value> {
+        self.rpc_call("session/cancel", json!({ "request": { "sessionId": session_id } }))
+            .await
+    }
+
+    pub async fn models_catalog(&self) -> Result<Value> {
+        match self.rpc_call("models/catalog", json!({})).await {
+            Err(e) if e.is::<MissingModelCatalog>() => self.rpc_call("session/modelCatalog",json!({})).await,
+            other => other,
+        }
+    }
+
+    pub async fn skills_list(&self, session_id: &str) -> Result<Value> {
+        self.rpc_call("skills/list", json!({ "request": { "sessionId": session_id } }))
+            .await
+    }
+
+    pub async fn commands_list(&self, session_id: &str) -> Result<Value> {
+        self.rpc_call("commands/list", json!({ "agentId": session_id }))
+            .await
+    }
+
+    pub async fn commands_execute(&self, session_id: &str, line: &str) -> Result<Value> {
+        self.rpc_call(
+            "commands/execute",
+            json!({ "agentId": session_id, "line": line, "submittedAttachments": [] }),
+        )
+        .await
+    }
+
+}
+
+fn extract_multipart_metadata(raw: &[u8]) -> Result<Value> {
+    let text = String::from_utf8_lossy(raw);
+    let marker = "name=\"metadata\"";
+    let pos = text
+        .find(marker)
+        .ok_or_else(|| anyhow!("multipart response missing metadata part"))?;
+    let after = &text[pos + marker.len()..];
+    let body_start = after
+        .find("\r\n\r\n")
+        .map(|i| i + 4)
+        .or_else(|| after.find("\n\n").map(|i| i + 2))
+        .ok_or_else(|| anyhow!("malformed multipart metadata headers"))?;
+    let body = &after[body_start..];
+    let end = body.find("\r\n--").or_else(|| body.find("\n--")).unwrap_or(body.len());
+    let json_slice = body[..end].trim();
+    serde_json::from_str(json_slice).context("invalid JSON in multipart metadata")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        Json, Router,
+        extract::ws::{Message as AxumWsMsg, WebSocketUpgrade},
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+        routing::{get, post},
+    };
+
+    #[test]
+    fn cookie_parser_keeps_only_name_and_value() {
+        assert_eq!(
+            parse_cookie_header("dsh-auth-abc=v2.payload.sig; HttpOnly; SameSite=Strict; Path=/"),
+            Some("dsh-auth-abc=v2.payload.sig".to_owned())
+        );
+        assert!(parse_cookie_header("invalid").is_none());
+    }
+
+    #[test]
+    fn login_rejects_non_loopback() {
+        assert!(validate_loopback_base("http://127.0.0.1:3080").is_ok());
+        assert!(validate_loopback_base("http://localhost:3080").is_ok());
+        assert!(validate_loopback_base("https://example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn authenticates_rpcs_and_mux_against_mock_dsh_host() {
+        let app = Router::new()
+            .route(
+                "/",
+                get(|uri:axum::http::Uri| async move {
+                    assert!(uri.query().is_some_and(|q|q.starts_with("token=")&&!q.contains('&')));
+                    let mut headers = HeaderMap::new();
+                    headers.insert(
+                        reqwest::header::SET_COOKIE,
+                        "dsh-auth-test=v2.abc.sig; HttpOnly; Path=/".parse().unwrap(),
+                    );
+                    (StatusCode::FOUND, headers)
+                }),
+            )
+            .route(
+                "/api/session/list",
+                post(|headers: HeaderMap, Json(req): Json<Value>| async move {
+                    assert_eq!(
+                        headers.get("cookie").and_then(|v| v.to_str().ok()),
+                        Some("dsh-auth-test=v2.abc.sig")
+                    );
+                    assert_eq!(req["payload"]["args"], json!({"_request": {}}));
+                    let rpc_id = req["rpcId"].as_str().unwrap().to_owned();
+                    Json(json!({
+                        "type": "server-response",
+                        "rpcId": rpc_id,
+                        "result": { "ok": true, "value": { "items": [{ "sessionId": "host-1" }] } }
+                    }))
+                }),
+            )
+            .route(
+                "/api/session/badid",
+                post(|| async {
+                    Json(json!({
+                        "type": "server-response",
+                        "rpcId": "wrong-id",
+                        "result": { "ok": true, "value": {} }
+                    }))
+                }),
+            )
+            .route(
+                "/api/remote.mux",
+                get(|ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(|mut socket| async move {
+                        if let Some(Ok(AxumWsMsg::Text(msg))) = socket.recv().await {
+                            let parsed: Value = serde_json::from_str(&msg).unwrap();
+                            let stream_id = parsed["streamId"].as_str().unwrap();
+                            let reply = json!({
+                                "type": "item",
+                                "streamId": stream_id,
+                                "value": { "type": "ready", "clientId": "cli-1" }
+                            });
+                            let _ = socket.send(AxumWsMsg::Text(reply.to_string().into())).await;
+                        }
+                    })
+                    .into_response()
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let conn = DshConnection::connect(&format!("http://{addr}"), "tok-123", true)
+            .await
+            .unwrap();
+        assert_eq!(conn.cookie, "dsh-auth-test=v2.abc.sig");
+
+        let sessions = conn.list_sessions().await.unwrap();
+        assert_eq!(sessions["items"][0]["sessionId"], "host-1");
+
+        let bad = conn.rpc_call("session/badid", json!({})).await;
+        assert!(bad.is_err());
+
+        let (tx, mut rx) = conn.open_mux().await.unwrap();
+        tx.send(json!({
+            "type": "open",
+            "streamId": "ev-1",
+            "endpoint": "$events",
+            "payload": { "args": {} }
+        }))
+        .unwrap();
+        let frame = rx.recv().await.unwrap();
+        assert_eq!(frame.stream_id, "ev-1");
+        assert_eq!(frame.value.unwrap()["clientId"], "cli-1");
+
+        handle.abort();
+    }
+}

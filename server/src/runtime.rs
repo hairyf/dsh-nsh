@@ -1,0 +1,611 @@
+use crate::install::{build_dsh_command, ensure_dsh_installed};
+use crate::types::{DshBinaryInfo, RuntimePhase, RuntimeStatus};
+use anyhow::{Context, Result, anyhow, bail};
+use fs2::FileExt;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
+use sysinfo::{Pid, System};
+use url::Url;
+
+// A native host can exit without dropping JS-owned Rust objects. The kernel
+// still closes its private handle, including during a failed launch.
+#[cfg(windows)]
+pub(crate) fn own_process_tree(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects::*;
+    // SAFETY: no name or security descriptor; the non-inheritable handle is
+    // transferred to OwnedHandle once. Both handles stay live through assignment.
+    unsafe {
+        let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if handle.is_null() {return Err(std::io::Error::last_os_error());}
+        let job = OwnedHandle::from_raw_handle(handle);
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if SetInformationJobObject(handle, JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&info).cast(), std::mem::size_of_val(&info) as u32) == 0
+            || AssignProcessToJobObject(handle, child.as_raw_handle()) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+}
+
+pub const OFFICIAL_NSH_BUNDLES: &[&str] = &[
+    "@deepseek-ai/dsh-base",
+    "@deepseek-ai/dsh-web-app",
+    "@deepseek-ai/dsh-timeline",
+    "@deepseek-ai/dsh-experimental-forge-bundle",
+    "@deepseek-ai/dsh-experimental-tool-worktree",
+    "@deepseek-ai/dsh-client-ui-connectors",
+    "@deepseek-ai/dsh-experimental-terminal-bundle",
+    "@deepseek-ai/dsh-experimental-session-search",
+    "@deepseek-ai/dsh-experimental-plugin-market-bundle",
+    "@deepseek-ai/dsh-client-ui-exec-host",
+    "@deepseek-ai/dsh-session-auto-resume",
+    "@deepseek-ai/dsh-experimental-voice-input-bundle",
+    "@deepseek-ai/dsh-read-aloud-bundle",
+    "@deepseek-ai/dsh-experimental-cot-translation-bundle",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeRecord {
+    pub pid: u32,
+    pub profile: String,
+    pub host_url: String,
+    pub safe_mode: bool,
+    pub started_at: u64,
+}
+
+#[derive(Clone)]
+pub struct LaunchedDsh {
+    pub base_url: String,
+    pub launch_token: String,
+    pub pid: u32,
+    pub binary: DshBinaryInfo,
+}
+
+#[derive(Clone, Serialize)]
+pub struct RuntimeProgress {
+    pub stage: String,
+    pub percent: u8,
+    pub message: String,
+}
+
+pub struct RuntimeSupervisor {
+    dsh_home: PathBuf,
+    profile: String,
+    start_gate: tokio::sync::Mutex<()>,
+    progress: Mutex<Option<RuntimeProgress>>,
+    child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    job: Mutex<Option<std::os::windows::io::OwnedHandle>>,
+    lock_file: Mutex<Option<File>>,
+    launch_token: Mutex<Option<String>>,
+    status: Mutex<RuntimeStatus>,
+}
+
+impl RuntimeSupervisor {
+    pub fn new(dsh_home: PathBuf, profile: String, server_port: u16) -> Self {
+        Self {
+            dsh_home,
+            profile: profile.clone(),
+            start_gate: tokio::sync::Mutex::new(()),
+            progress: Mutex::new(None),
+            child: Mutex::new(None),
+            #[cfg(windows)]
+            job: Mutex::new(None),
+            lock_file: Mutex::new(None),
+            launch_token: Mutex::new(None),
+            status: Mutex::new(RuntimeStatus {
+                phase: RuntimePhase::Stopped,
+                profile,
+                server_url: format!("http://127.0.0.1:{server_port}"),
+                server_port,
+                dsh_url: None,
+                dsh_bin: None,
+                dsh_version: None,
+                dsh_pid: None,
+                safe_mode: false,
+                connected: false,
+                last_error: None,
+                startup_log: Vec::new(),
+            }),
+        }
+    }
+
+    pub fn dsh_home(&self) -> &Path {
+        &self.dsh_home
+    }
+
+    pub fn profile(&self) -> &str {
+        &self.profile
+    }
+
+    pub fn status(&self) -> RuntimeStatus {
+        // Never wait behind stop(), which may be reaping the child on a worker thread.
+        if let Ok(mut guard) = self.child.try_lock()
+            && let Some(child) = guard.as_mut()
+            && let Ok(Some(exit)) = child.try_wait()
+        {
+            let mut st = self.status.lock().unwrap();
+            if st.connected {
+                st.connected = false;
+                st.phase = RuntimePhase::Error;
+                st.last_error = Some(format!("DSH exited with {exit}"));
+                st.dsh_pid = None;
+                st.dsh_url = None;
+            }
+        }
+        self.status.lock().unwrap().clone()
+    }
+
+    pub fn set_server_port(&self, port: u16) {
+        let mut st = self.status.lock().unwrap();
+        st.server_port = port;
+        st.server_url = format!("http://127.0.0.1:{port}");
+    }
+
+    pub fn set_connected(&self, connected: bool) {
+        let mut st = self.status.lock().unwrap();
+        st.connected = connected;
+        if connected {
+            st.phase = if st.safe_mode { RuntimePhase::SafeMode } else { RuntimePhase::Ready };
+            st.last_error = None;
+            *self.progress.lock().unwrap() = None;
+        }
+    }
+
+    pub fn startup_progress(&self) -> Option<RuntimeProgress> {
+        self.progress.lock().unwrap().clone()
+    }
+
+    // Never forward raw HTTP errors, process output or registry URLs to a client.
+    pub fn record_startup_failure(&self) {
+        let mut st = self.status.lock().unwrap();
+        if st.phase != RuntimePhase::Error {
+            let message = match st.phase {
+                RuntimePhase::Detecting => "Could not locate or prepare the DSH runtime.",
+                RuntimePhase::Downloading => "Could not install DSH. Check the network and retry.",
+                RuntimePhase::Starting => "Could not launch DSH. Check the executable and profile.",
+                RuntimePhase::Ready | RuntimePhase::SafeMode => "Could not connect to the local DSH runtime.",
+                _ => "DSH startup failed.",
+            };
+            st.phase = RuntimePhase::Error;
+            st.last_error = Some(message.to_owned());
+        }
+        st.connected = false;
+        *self.progress.lock().unwrap() = None;
+    }
+
+    pub fn launch_token(&self) -> Option<String> {
+        self.launch_token.lock().unwrap().clone()
+    }
+
+    pub fn ensure_profile_initialized(&self, safe_mode: bool) -> Result<String> {
+        let target_profile = if safe_mode {
+            format!("{}-safe", self.profile)
+        } else {
+            self.profile.clone()
+        };
+        ensure_nsh_profile_dir(&self.dsh_home, &target_profile, safe_mode)?;
+        Ok(target_profile)
+    }
+
+    pub async fn ensure_started(
+        &self,
+        safe_mode: bool,
+        on_progress: impl Fn(&str, u8, &str),
+    ) -> Result<LaunchedDsh> {
+        let _guard = self.start_gate.lock().await;
+        let result = self.launch(safe_mode, |stage, percent, message| {
+            *self.progress.lock().unwrap() = Some(RuntimeProgress {
+                stage: stage.to_owned(),
+                percent,
+                message: message.to_owned(),
+            });
+            on_progress(stage, percent, message);
+        }).await;
+        if result.is_err() {
+            self.record_startup_failure();
+        }
+        result
+    }
+
+    async fn launch(
+        &self,
+        safe_mode: bool,
+        on_progress: impl Fn(&str, u8, &str),
+    ) -> Result<LaunchedDsh> {
+        {
+            let mut guard = self.child.lock().unwrap();
+            if let Some(child) = guard.as_mut()
+                && child.try_wait()?.is_none()
+            {
+                let st = self.status.lock().unwrap().clone();
+                if st.safe_mode == safe_mode && st.phase != RuntimePhase::Error
+                    && let (Some(url), Some(tok), Some(bin)) =
+                    (st.dsh_url, self.launch_token(), st.dsh_bin)
+                {
+                    return Ok(LaunchedDsh {
+                        base_url: url,
+                        launch_token: tok,
+                        pid: child.id(),
+                        binary: DshBinaryInfo {
+                            path: bin,
+                            source: "running".to_owned(),
+                            version: st.dsh_version,
+                        },
+                    });
+                }
+            }
+        }
+
+        // A dead child, mode switch or failed handshake must not retain the old lock/token.
+        self.stop()?;
+        self.update_phase(RuntimePhase::Detecting, safe_mode, None);
+        on_progress("detect", 0, "locating DSH runtime");
+        let binary = ensure_dsh_installed(&self.dsh_home, |stage, pct, msg| {
+            if stage != "detect" {
+                self.update_phase(RuntimePhase::Downloading, safe_mode, None);
+            }
+            on_progress(stage, pct.min(90), msg);
+        })
+        .await?;
+
+        self.update_phase(RuntimePhase::Starting, safe_mode, None);
+        on_progress("start", 95, "starting local DSH runtime");
+        let active_profile = self.ensure_profile_initialized(safe_mode)?;
+        // Keep ownership local until launch succeeds so every error path releases it.
+        let lock = self.acquire_runtime_lock(&active_profile)?;
+
+        let bin_path = PathBuf::from(&binary.path);
+        let mut cmd = build_dsh_command(&bin_path);
+        cmd.env_remove("DSH_PROFILE_DIR").env_remove("DSH_PROFILE")
+            .env_remove("DSH_WEB_URL").env_remove("DSH_SESSION_ID")
+            .env("DSH_HOME", &self.dsh_home)
+            .args([
+                "--profile",
+                &active_profile,
+                "--no-open",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "0",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd
+            .spawn()
+            .with_context(|| format!("failed to spawn dsh at {}", binary.path))?;
+        #[cfg(windows)]
+        let job = own_process_tree(&child).inspect_err(|_| {
+            let _ = child.kill();
+            let _ = child.wait();
+        }).context("cannot supervise the DSH child process")?;
+        let pid = child.id();
+
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| anyhow!("failed to capture dsh stdout"))?;
+        let mut stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| anyhow!("failed to capture dsh stderr"))?;
+
+        // A login line contains a bearer token. Keep child output out of all snapshots/events.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || read_login(stdout, tx));
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (base_url, launch_token) = loop {
+            let receive_error = match rx.recv_timeout(Duration::from_millis(120)) {
+                Ok(found) => break found,
+                Err(err) => err,
+            };
+            if let Some(exit) = child.try_wait()? {
+                let msg = format!("dsh exited early with {exit}");
+                self.record_error(&msg);
+                bail!("{msg}");
+            }
+            if receive_error == mpsc::RecvTimeoutError::Disconnected || Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                let msg = "dsh did not provide a local launch URL";
+                self.record_error(msg);
+                bail!("{msg}");
+            }
+        };
+
+        let record = RuntimeRecord {
+            pid,
+            profile: active_profile.clone(),
+            host_url: base_url.clone(),
+            safe_mode,
+            started_at: crate::types::now_ms(),
+        };
+        let _ = write_runtime_record(&self.dsh_home, &record);
+
+        *self.lock_file.lock().unwrap() = Some(lock);
+        #[cfg(windows)]
+        { *self.job.lock().unwrap() = Some(job); }
+        *self.child.lock().unwrap() = Some(child);
+        *self.launch_token.lock().unwrap() = Some(launch_token.clone());
+        {
+            let mut st = self.status.lock().unwrap();
+            st.phase = if safe_mode {
+                RuntimePhase::SafeMode
+            } else {
+                RuntimePhase::Ready
+            };
+            st.profile = active_profile;
+            st.dsh_url = Some(base_url.clone());
+            st.dsh_bin = Some(binary.path.clone());
+            st.dsh_version = binary.version.clone();
+            st.dsh_pid = Some(pid);
+            st.safe_mode = safe_mode;
+            st.last_error = None;
+        }
+
+        on_progress("connect", 99, "connecting to local DSH runtime");
+        Ok(LaunchedDsh {
+            base_url,
+            launch_token,
+            pid,
+            binary,
+        })
+    }
+
+    pub fn stop(&self) -> Result<()> {
+        #[cfg(windows)]
+        self.job.lock().unwrap().take();
+        if let Some(mut child) = self.child.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        *self.launch_token.lock().unwrap() = None;
+        if let Some(_lock) = self.lock_file.lock().unwrap().take() {
+            let _ = fs::remove_file(runtime_record_path(&self.dsh_home));
+        }
+        *self.progress.lock().unwrap() = None;
+        let mut st = self.status.lock().unwrap();
+        st.phase = RuntimePhase::Stopped;
+        st.last_error = None;
+        st.dsh_url = None;
+        st.dsh_pid = None;
+        st.connected = false;
+        Ok(())
+    }
+
+    fn acquire_runtime_lock(&self, profile: &str) -> Result<File> {
+        let lock_dir = self.dsh_home.join("dsh-nsh");
+        fs::create_dir_all(&lock_dir)?;
+        let path = lock_dir.join(format!("runtime-{profile}.lock"));
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)?;
+        file.try_lock_exclusive()
+            .with_context(|| format!("runtime lock {} is already held", path.display()))?;
+        Ok(file)
+    }
+
+    fn update_phase(&self, phase: RuntimePhase, safe_mode: bool, err: Option<String>) {
+        let mut st = self.status.lock().unwrap();
+        st.phase = phase;
+        st.safe_mode = safe_mode;
+        st.last_error = err;
+    }
+
+    fn record_error(&self, msg: &str) {
+        let mut st = self.status.lock().unwrap();
+        st.phase = RuntimePhase::Error;
+        st.last_error = Some(msg.to_owned());
+    }
+}
+
+impl Drop for RuntimeSupervisor {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -> Result<PathBuf> {
+    let dir = dsh_home.join("profiles").join(profile);
+    fs::create_dir_all(&dir)?;
+
+    let pkg_path = dir.join("package.json");
+    if safe_mode || !pkg_path.exists() {
+        let bundles: Vec<&str> = if safe_mode {
+            vec!["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"]
+        } else {
+            OFFICIAL_NSH_BUNDLES.to_vec()
+        };
+        let pkg = serde_json::json!({
+            "name": format!("dsh-profile-{profile}"),
+            "private": true,
+            "dsh": {
+                "profile": {
+                    "bundles": bundles
+                }
+            }
+        });
+        crate::store::write_atomic(&pkg_path, &serde_json::to_vec_pretty(&pkg)?, false)?;
+    }
+
+    let patch_path = dir.join("cordis.patch.yml");
+    if safe_mode || !patch_path.exists() {
+        crate::store::write_atomic(&patch_path, b"[]\n", false)?;
+    }
+
+    Ok(dir)
+}
+
+fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
+    let mut reader = BufReader::new(stdout);
+    for line in reader.by_ref().lines().map_while(Result::ok) {
+        if let Some(parsed) = parse_login_line(&line) {
+            let _ = tx.send(parsed);
+            break;
+        }
+    }
+    drop(tx);
+    let _ = std::io::copy(&mut reader, &mut std::io::sink());
+}
+
+pub fn parse_login_line(line: &str) -> Option<(String, String)> {
+    let start = line.find("http://").or_else(|| line.find("https://"))?;
+    let raw = line[start..].split_whitespace().next()?;
+    let trimmed = raw.trim_end_matches(|c: char| matches!(c, ')' | ']' | ',' | ';'));
+    let parsed = Url::parse(trimmed).ok()?;
+    if !is_loopback_url(&parsed) || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    let token = parsed
+        .query_pairs()
+        .find(|(k, _)| k == "token")
+        .map(|(_, v)| v.into_owned())?;
+    if token.trim().is_empty() {
+        return None;
+    }
+    let mut base = parsed.clone();
+    base.set_query(None);
+    base.set_fragment(None);
+    let base_str = base.as_str().trim_end_matches('/').to_owned();
+    Some((base_str, token))
+}
+
+pub fn is_loopback_url(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "ws" | "wss")
+        && matches!(
+            url.host_str(),
+            Some("127.0.0.1") | Some("localhost") | Some("[::1]") | Some("::1")
+        )
+}
+
+pub fn runtime_record_path(dsh_home: &Path) -> PathBuf {
+    dsh_home.join("dsh-nsh").join("runtime.json")
+}
+
+pub fn write_runtime_record(dsh_home: &Path, record: &RuntimeRecord) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(record)?;
+    crate::store::write_atomic(&runtime_record_path(dsh_home), &bytes, false)
+}
+
+pub fn read_runtime_record(dsh_home: &Path) -> Option<RuntimeRecord> {
+    let raw = fs::read_to_string(runtime_record_path(dsh_home)).ok()?;
+    let record: RuntimeRecord = serde_json::from_str(&raw).ok()?;
+    if !is_pid_alive(record.pid) {
+        return None;
+    }
+    Some(record)
+}
+
+pub fn is_pid_alive(pid: u32) -> bool {
+    let mut sys = System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
+    sys.process(Pid::from_u32(pid)).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn accepts_only_loopback_login_urls() {
+        let parsed =
+            parse_login_line("dsh web: http://127.0.0.1:4123/?token=secret_tok_123").unwrap();
+        assert_eq!(parsed.0, "http://127.0.0.1:4123");
+        assert_eq!(parsed.1, "secret_tok_123");
+
+        assert!(parse_login_line("dsh web: http://0.0.0.0:4123/?token=bad").is_none());
+        assert!(parse_login_line("dsh web: https://evil.example/?token=bad").is_none());
+        assert!(parse_login_line("dsh web: http://127.0.0.1:4123/").is_none());
+        assert!(parse_login_line("http://name:secret@127.0.0.1:4123/?token=bad").is_none());
+    }
+
+    #[test]
+    fn login_output_and_token_stay_out_of_status_on_failure() {
+        let dir = tempdir().unwrap();
+        let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let (tx, rx) = mpsc::channel();
+        read_login(&b"debug-secret\nhttp://127.0.0.1:4123/?token=private#secret\n"[..], tx);
+        let (url, token) = rx.recv().unwrap();
+        assert_eq!(token, "private");
+        assert_eq!(url, "http://127.0.0.1:4123");
+        *runtime.launch_token.lock().unwrap() = Some(token);
+        runtime.status.lock().unwrap().dsh_url = Some(url);
+        runtime.update_phase(RuntimePhase::Ready, false, None);
+        runtime.record_startup_failure();
+        let status = runtime.status();
+        assert_eq!(status.phase, RuntimePhase::Error);
+        assert!(!status.connected);
+        let json = serde_json::to_string(&status).unwrap();
+        assert!(!json.contains("private"));
+        assert!(!json.contains("secret"));
+        assert!(!json.contains("token="));
+    }
+
+    #[test]
+    fn unsuccessful_launch_releases_lock_and_preserves_another_runtime_record() {
+        let dir = tempdir().unwrap();
+        let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let attempt = runtime.acquire_runtime_lock("nsh").unwrap();
+        assert!(runtime.acquire_runtime_lock("nsh").is_err());
+        drop(attempt);
+        let _retry = runtime.acquire_runtime_lock("nsh").unwrap();
+        let record = runtime_record_path(dir.path());
+        fs::write(&record, b"another runtime").unwrap();
+        runtime.stop().unwrap();
+        assert_eq!(fs::read(&record).unwrap(), b"another runtime");
+    }
+
+    #[test]
+    fn runtime_record_has_no_login_or_key_fields() {
+        let rec = RuntimeRecord {
+            pid: std::process::id(),
+            profile: "nsh".to_owned(),
+            host_url: "http://127.0.0.1:4123".to_owned(),
+            safe_mode: false,
+            started_at: 1,
+        };
+        let json = serde_json::to_string(&rec).unwrap();
+        assert!(!json.contains("token"));
+        assert!(!json.contains("cookie"));
+        assert!(!json.contains("secret"));
+    }
+
+    #[test]
+    fn initializes_profile_idempotently_and_preserves_user_patch() {
+        let dir = tempdir().unwrap();
+        let profile_dir = ensure_nsh_profile_dir(dir.path(), "nsh", false).unwrap();
+        let patch = profile_dir.join("cordis.patch.yml");
+        fs::write(&patch, "- custom: true\n").unwrap();
+
+        ensure_nsh_profile_dir(dir.path(), "nsh", false).unwrap();
+        assert_eq!(fs::read_to_string(&patch).unwrap(), "- custom: true\n");
+
+        let pkg: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(profile_dir.join("package.json")).unwrap())
+                .unwrap();
+        let bundles = pkg["dsh"]["profile"]["bundles"].as_array().unwrap();
+        assert!(bundles.iter().any(|b| b == "@deepseek-ai/dsh-timeline"));
+        assert!(bundles
+            .iter()
+            .any(|b| b == "@deepseek-ai/dsh-experimental-forge-bundle"));
+    }
+}

@@ -1,0 +1,51 @@
+export interface GatewayPairing {
+  link: string;
+  /** Unix milliseconds. The host issues and expires the link; the UI only displays it. */
+  expires: number;
+  /** Square matrix of 0/1 modules, without the quiet zone. */
+  qrRows: string[];
+}
+
+export interface GatewayDevice {
+  id: string;
+  name: string;
+  platform: string;
+  computer: boolean;
+  online: boolean;
+  path: "lan" | "p2p" | "relay" | null;
+  lastSeen: number | null;
+}
+
+export interface GatewayRelay {
+  enabled: boolean;
+  url: string | null;
+  hasToken: boolean;
+  status: "off" | "connecting" | "connected" | "error";
+  error: string | null;
+}
+
+export interface GatewayState {
+  id: string;
+  name: string;
+  listening: boolean;
+  port: number | null;
+  addresses: string[];
+  firewall: string | null;
+  pairing: GatewayPairing | null;
+  relay: GatewayRelay | null;
+  devices: GatewayDevice[];
+}
+
+/** Omitted fields are unchanged; null explicitly clears an existing value. */
+export type GatewayRelayPatch = { enabled?: boolean; url?: string | null; token?: string | null };
+type NoParams = Record<string, never>;
+export interface GatewayRpcMap {
+  "remote/gatewayStart": [NoParams, GatewayState];
+  "remote/gatewayStatus": [NoParams, GatewayState];
+  "remote/gatewayPair": [NoParams, GatewayState];
+  "remote/gatewayCancel": [NoParams, GatewayState];
+  "remote/gatewayJoin": [{ link: string; relayToken?: string }, GatewayState];
+  "remote/gatewayRename": [{ name: string }, GatewayState];
+  "remote/gatewayForget": [{ id: string }, GatewayState];
+  "remote/gatewayRelay": [GatewayRelayPatch, GatewayState];
+}

@@ -1,0 +1,103 @@
+import { type JSX, Scroll, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import { Button, colors, Icon, type IconName, inputLook, Press, Toggle } from "../../../components/gallery-ui/index";
+import type { DshStore } from "../../../shared/app-store";
+import type { AppPage } from "../types/navigation";
+
+export interface PageProps {
+  store: DshStore;
+  navigate: (page: AppPage) => void;
+  compact: boolean;
+}
+
+export function translator(store: DshStore) {
+  return (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
+}
+
+export function mutate(store: DshStore, action: string, params: Record<string, unknown>) {
+  if (store.call(action, params) == null) return false;
+  store.refreshBootstrap();
+  return true;
+}
+
+export function lines(value: string) {
+  return value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+}
+
+export function Page(p: { id: string; compact: boolean; title: string; subtitle?: string; actions?: JSX.Element; children: JSX.Element; wide?: boolean }) {
+  return (
+    <Scroll testID={`app-${p.id}-page`} keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ width: "100%", maxWidth: p.wide ? 1048 : 804, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 24, paddingTop: p.compact ? 18 : 36, paddingBottom: 72, gap: 20 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{ flex: 1, gap: 5 }}>
+            <Text style={{ fontSize: p.compact ? 23 : 27, fontWeight: "600", letterSpacing: -0.5, color: colors.text }}>{p.title}</Text>
+            <If when={p.subtitle}><Note text={p.subtitle!} /></If>
+          </View>
+          {p.actions}
+        </View>
+        {p.children}
+      </View>
+    </Scroll>
+  );
+}
+
+export function Note(p: { text: string; error?: boolean }) {
+  return <Text style={{ fontSize: 13, lineHeight: 19, color: p.error ? colors.danger : colors.muted }}>{p.text}</Text>;
+}
+
+export function Actions(p: { children: JSX.Element }) {
+  return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>{p.children}</View>;
+}
+
+export function Entry(p: { icon: IconName; title: string; detail?: string; onPress: () => void; trailing?: JSX.Element; expanded?: boolean; testID?: string }) {
+  return (
+    <View>
+      <Press testID={p.testID} accessibilityLabel={p.title} onPress={p.onPress} hoverStyle={{ backgroundColor: colors.raised }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 8 }}>
+        <Icon name={p.icon} size={18} tint={colors.text} />
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text style={{ fontSize: 14, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>{p.title}</Text>
+          <If when={p.detail}><Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 2 }}>{p.detail}</Text></If>
+        </View>
+        {p.trailing}
+        <Icon name={p.expanded ? "chevron-down" : "chevron"} size={14} tint={colors.faint} />
+      </Press>
+    </View>
+  );
+}
+
+export function Field(p: { label?: string; hint?: string; value: string; change: (value: string) => void; secret?: boolean; multiline?: boolean; testID?: string }) {
+  const look = inputLook({ multiline: p.multiline, style: p.multiline ? { height: 106 } : undefined });
+  return (
+    <View style={{ gap: 6 }}>
+      <If when={p.label}><Note text={p.label!} /></If>
+      <Input {...look} testID={p.testID} accessibilityLabel={p.label ?? p.hint} value={p.value} placeholder={p.hint}
+        masked={p.secret} multiline={p.multiline} autoCapitalize="none" autoCorrect={false} onChange={({ value }) => p.change(value)} />
+    </View>
+  );
+}
+
+export function Preference(p: { label: string; value: boolean; change: (value: boolean) => void }) {
+  return <View style={{ flexDirection: "row", gap: 12, minHeight: 34, alignItems: "center" }}>
+    <Text style={{ flex: 1, fontSize: 14, color: colors.text }}>{p.label}</Text>
+    <Toggle value={p.value} label={p.label} onChange={p.change} />
+  </View>;
+}
+
+export function Save(p: { store: DshStore; valid: boolean; save: () => void; cancel: () => void }) {
+  const t = translator(p.store);
+  return <Actions>
+    <Button label={t("保存", "Save")} disabled={!p.valid} onPress={p.save} />
+    <Button label={t("取消", "Cancel")} variant="ghost" onPress={p.cancel} />
+  </Actions>;
+}
+
+export function Remove(p: { store: DshStore; remove: () => void }) {
+  const t = translator(p.store);
+  const confirm = signal(false);
+  return <Actions>
+    <Button label={confirm() ? t("确认移除", "Confirm removal") : t("移除", "Remove")} variant={confirm() ? "danger" : "ghost"}
+      onPress={() => { if (confirm()) p.remove(); confirm.set(!confirm()); }} />
+    <If when={confirm()}><Button label={t("取消", "Cancel")} variant="ghost" onPress={() => confirm.set(false)} /></If>
+  </Actions>;
+}

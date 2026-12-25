@@ -1,0 +1,8 @@
+{
+  "name": "dsh-nsh-pairing-host",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "license": "AGPL-3.0-only"
+}

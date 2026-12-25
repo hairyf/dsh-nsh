@@ -1,0 +1,30 @@
+{
+  "name": "dsh-nsh",
+  "id": "dev.dshnsh.app",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "apps/entry.ts",
+  "theme": "./theme.json",
+  "capabilities": {
+    "windows": true,
+    "clipboard": true,
+    "picker": true,
+    "statusBar": true,
+    "openUrl": { "schemes": ["https", "http"] },
+    "network": {
+      "hosts": ["127.0.0.1", "localhost"],
+      "http": [
+        {"host": "*.deepseek.com", "methods": ["GET"], "schemes": ["https"]},
+        {"host": "*.ds-cdn.com", "methods": ["GET"], "schemes": ["https"]},
+        {"host": "avatars.githubusercontent.com", "methods": ["GET"], "schemes": ["https"]},
+        {"host": "*.googleusercontent.com", "methods": ["GET"], "schemes": ["https"]},
+        {"host": "thirdwx.qlogo.cn", "methods": ["GET"], "schemes": ["https"]}
+      ]
+    }
+  },
+  "dependencies": {
+    "dsh-native": {
+      "path": "./crates/dsh-native"
+    }
+  }
+}

@@ -1,0 +1,183 @@
+import { batch, computed, effect, keymap, linkedSignal, platform, safeArea, signal, Storage, Text, View, windowSize } from "nsh";
+import { Application } from "nsh/desktop";
+import { BackHandler } from "nsh/mobile";
+import { ResizablePanel, ResizablePanelGroup, Sheet } from "nsh/base";
+import { handleThumb } from "../../../components/gallery-ui/look/workspace";
+import { backdrop, colors, Icon, sheetPanel, Tip, type IconName } from "../../../components/gallery-ui";
+import type { DshStore } from "../../../shared/app-store";
+import { chrome } from "../config/layout";
+import { PageHost, SettingsHost } from "../pages";
+import { Directory } from "../pages/directory";
+import { Chat } from "../pages/chat";
+import type { AppPage } from "../types/navigation";
+import { SessionsDrawer } from "../ui/sidebar/sessions-drawer";
+import { SettingsSidebar, type SettingsSection } from "../ui/sidebar/settings-sidebar";
+import { Palette } from "../ui/palette";
+import { SessionSearch } from "../ui/session-search";
+import { sidebarWidth } from "../utils/geometry";
+import { TitleBar } from "./chrome";
+import { commandTabs, createDetailLayout } from "./detail-layout";
+
+export function Shell(props:{store:DshStore}){
+  const store=props.store;
+  const page=signal<AppPage>("chats");
+  const lastAppPage=signal<AppPage>("chats");
+  const selected=signal<SettingsSection | null>(null);
+  const settingsSection=():SettingsSection=>selected() ?? "display";
+  const directory=()=>page()==="settings" || page()==="features";
+  const workspaceOrigin=signal<"settings" | "features" | null>(null);
+  const compact=computed(()=>!platform.desktop || windowSize().width<840 || windowSize().height<480);
+  const desktopSettings=computed(()=>!compact() && page()==="settings");
+  const showDirectory=()=>directory() && !desktopSettings() && !selected();
+  const zh=()=>store.settings().lang==="zh-CN";
+  const folded=signal(false), search=signal(false);
+  const width=signal<number>(chrome.sidebar.initial);
+  const preferredWidth=()=>sidebarWidth(width(),windowSize().width);
+  const details=createDetailLayout(()=>page()==="chats"?store.activeSessionId():null,
+    ()=>folded()?chrome.sidebar.rail:preferredWidth());
+  const railOnly=()=>!desktopSettings()&&(folded()||details.layout().rail);
+  const useDrawer=computed(()=>compact()||details.layout().rail);
+  const drawer=linkedSignal(():boolean=>{useDrawer();return false;});
+  const actualWidth=()=>railOnly()?chrome.sidebar.rail:preferredWidth();
+  let edited=false;
+  const save=()=>{
+    edited=true;
+    void Storage.setItem("desktop.sidebar",JSON.stringify({width:width(),folded:folded()}));
+  };
+  void Storage.getItem("desktop.sidebar").then(raw=>{
+    if(!raw||edited)return;
+    const value=JSON.parse(raw);
+    if(Number.isFinite(value.width)) width.set(value.width);
+    folded.set(value.folded===true);
+  });
+  const fold=()=>{if(desktopSettings())exitSettings();else if(useDrawer())drawer.update(v=>!v);else{folded.update(v=>!v);save();}};
+  const exitSettings=()=>batch(()=>{page.set(lastAppPage());selected.set(null);workspaceOrigin.set(null);});
+  const navigate=(to:AppPage)=>batch(()=>{
+    if(to==="settings" || to==="features"){
+      if(!directory() && !workspaceOrigin())lastAppPage.set(page());
+      selected.set(null);
+    }
+    workspaceOrigin.set(null);
+    if(to==="terminal"&&!compact()){
+      page.set("chats");drawer.set(false);store.overlay.set(null);search.set(false);
+      store.ensureTerminal();
+      details.openTerminal();
+      return;
+    }
+    page.set(to);drawer.set(false);store.overlay.set(null);search.set(false);details.dismiss();
+    if(to==="terminal")store.ensureTerminal();
+  });
+  const fromSettings=(to:AppPage)=>{
+    if(to==="providers" || to==="mcp"){selected.set(to);return;}
+    const origin=page();
+    navigate(to);
+    if(compact() && (origin==="settings" || origin==="features") && (to==="files" || to==="git" || to==="terminal"))workspaceOrigin.set(origin);
+  };
+  const back=()=>{
+    const origin=workspaceOrigin();
+    if(origin)navigate(origin);
+    else if(directory() && !desktopSettings() && selected())selected.set(null);
+    else if(directory())exitSettings();
+    else if(details.shown())details.close();
+    else if(page()!=="chats")navigate("chats");
+  };
+  const backToDirectory=()=>!!workspaceOrigin() || (directory() && !!selected());
+  const backLabel=()=>backToDirectory() ? (zh()?"返回设置":"Back to settings") : (zh()?"返回应用":"Back to app");
+  effect(()=>{
+    if(platform.os!=="android" || !compact() || page()==="chats" || drawer() || store.overlay() || search())return;
+    return BackHandler.on("press",()=>{back();return true;});
+  });
+  const create=()=>{store.newDraft(store.transcript().cwd ?? undefined);navigate("chats");};
+  const openSearch=()=>{store.overlay.set(null);search.set(true);};
+  const openCommand=(cmd:string)=>{
+    const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",agents:"agents",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git"};
+    if(cmd==="exit")Application.quit();
+    else if(commandTabs[cmd]||cmd==="panel"){
+      if(!store.activeSessionId())store.showNotice(`/${cmd}`,zh()?"请先打开对话":"Open a conversation first","warning");
+      else if(cmd==="panel")details.toggle();
+      else details.open(commandTabs[cmd]);
+    } else if(routes[cmd]) navigate(routes[cmd]);
+    else if(cmd==="continue"||cmd==="resume")openSearch();
+    else store.showNotice(`/${cmd}`,zh()?"此命令在当前页面不可用":"Command unavailable on this page","warning");
+  };
+  effect(()=>{
+    if(search()||store.overlay()||drawer()||details.terminalMode()||page()==="terminal")return;
+    const shortcut=store.settings().shortcuts;
+    return keymap.bind({[shortcut.search||"mod+k"]:openSearch,[shortcut.newChat||"mod+n"]:create,
+      [shortcut.sidebar||"mod+b"]:fold,[shortcut.settings||"mod+,"]:()=>navigate("settings"),
+      "mod+1":()=>navigate("chats"),"mod+2":()=>navigate("devices"),"mod+3":()=>navigate("agents"),
+      "mod+4":()=>navigate("features"),"mod+/":()=>store.overlay.set("help"),
+      escape:back,
+    },{when:"always"});
+  });
+  effect(()=>{
+    const item=store.notice();if(!item)return;
+    const t=setTimeout(()=>{if(store.notice()===item)store.notice.set(null);},item.level==="error"?7000:3500);
+    return ()=>clearTimeout(t);
+  });
+  const rail:{id:AppPage;icon:IconName;label:()=>string}[]=[
+    {id:"chats",icon:"chat",label:()=>zh()?"对话":"Chats"},
+    {id:"devices",icon:"system",label:()=>zh()?"设备":"Devices"},
+    {id:"schedules",icon:"clock",label:()=>zh()?"定时任务":"Schedules"},
+    {id:"settings",icon:"sliders",label:()=>zh()?"设置":"Settings"},
+  ];
+  return <View testID="app-root" onLayout={details.onLayout} style={{flex:1,backgroundColor:compact()?colors.background:colors.sidebar}}>
+    <If when={!compact()}><TitleBar zh={zh()} rail={railOnly()} onFold={fold} onSearch={openSearch}/></If>
+    <View style={{flex:1,minHeight:0,overflow:"hidden"}}>
+    <ResizablePanelGroup axis="horizontal" handleClass="h-full w-1 bg-transparent" handleThumbClass={handleThumb} handleAccessibilityLabel={zh()?"调整侧栏宽度":"Resize the sidebar"}>
+      <ResizablePanel visible={!compact()} size={actualWidth()} minSize={railOnly()?chrome.sidebar.rail:chrome.sidebar.min} maxSize={railOnly()?chrome.sidebar.rail:chrome.sidebar.max}
+        onResize={({size})=>{if(!railOnly()&&!compact()){width.set(sidebarWidth(size,windowSize().width));save();}}}>
+        <View style={{flex:1,backgroundColor:colors.sidebar,overflow:"hidden"}}>
+          <If when={railOnly()} else={
+            <If when={desktopSettings()} else={<SessionsDrawer store={store} activePage={page} onNavigate={navigate}/>}>
+              <SettingsSidebar store={store} section={settingsSection} onSelect={s=>selected.set(s)} onBack={exitSettings}/>
+            </If>
+          }>
+            <View style={{alignItems:"center",gap:4,paddingTop:6}}>
+              <Each of={rail} key={r=>r.id}>{r=><View role="button" testID={`app-nav-${r().id}`} accessibilityLabel={r().label()}
+                tooltip={<Tip label={r().label()} placement="right"/>} accessibilityState={{selected:page()===r().id}} onPress={()=>navigate(r().id)}
+                style={{width:42,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:page()===r().id?colors.sidebarSelected:"transparent"}}
+                hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name={r().icon} tint={colors.text} size={19}/></View>}</Each>
+            </View>
+          </If>
+        </View>
+      </ResizablePanel>
+      <ResizablePanel minSize={compact()?0:320}>
+       <View testID="app-main-surface" style={{flex:1,minWidth:0,overflow:"hidden",backgroundColor:colors.background,
+         borderTopLeftRadius:compact()?0:16,borderCurve:"continuous"}}>
+        <If when={compact() && page()!=="chats" && page()!=="terminal"}>
+          <View style={{paddingTop:safeArea().top, paddingLeft:8, flexShrink:0}}>
+            <View testID="compact-page-back" role="button" accessibilityLabel={backLabel()} onPress={back}
+              style={{height:44,alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:8,borderRadius:8}}
+              hoverStyle={{backgroundColor:colors.raised}}>
+              <Icon name="back" size={18} tint={colors.text}/><Text style={{fontSize:14,color:colors.text}}>{backLabel()}</Text>
+            </View>
+          </View>
+        </If>
+        <If when={directory()} else={
+          <If when={page()==="chats"} else={<PageHost page={page} store={store} compact={compact()} navigate={navigate} back={back}/>}>
+            <Chat store={store} compact={compact()} menu={()=>drawer.set(true)} create={create} onOpenPage={openCommand}
+              details={details}/>
+          </If>
+        }>
+          <If when={showDirectory()} else={<SettingsHost section={settingsSection} store={store} compact={compact()} navigate={fromSettings}/>}>
+            <Directory store={store} compact={compact()} features={page()==="features"} navigate={fromSettings} select={s=>selected.set(s)}/>
+          </If>
+        </If>
+       </View>
+      </ResizablePanel>
+    </ResizablePanelGroup>
+    </View>
+    <If when={useDrawer()}>
+      <Sheet side="left" open={drawer()} onOpenChange={({open})=>drawer.set(open)} backdropStyle={backdrop()}
+        popupStyle={{...sheetPanel("left"),backgroundColor:colors.sidebar,paddingHorizontal:0,width:Math.min(windowSize().width-44,340)}}>
+        <SessionsDrawer store={store} activePage={page} onNavigate={navigate}/>
+      </Sheet>
+    </If>
+    <SessionSearch store={store} open={search()} close={()=>search.set(false)} navigate={navigate}/>
+    <Palette store={store} close={()=>store.overlay.set(null)}/>
+    <If when={!!store.notice()}><View onPress={()=>store.notice.set(null)} style={{position:"absolute",bottom:88,alignSelf:"center",maxWidth:"90%",backgroundColor:colors.text,paddingHorizontal:16,paddingVertical:10,borderRadius:12}}>
+      <Text style={{fontSize:13,color:colors.background,numberOfLines:4}}>{store.notice()?.detail}</Text>
+    </View></If>
+  </View>;
+}

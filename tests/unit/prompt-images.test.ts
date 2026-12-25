@@ -1,0 +1,143 @@
+import { test, expect, mock } from "bun:test";
+import { IMAGE_LIMIT, imageUploads, readDraftFiles, readPasteFiles, validateImages, type DraftImage } from "../../shared/prompt-images.ts";
+
+// No clipboard, network, model or persisted state. Exercise the same session
+// methods as the TUI with a memory-only signal and an explicit RPC recorder.
+mock.module("nsh", () => ({
+  signal<T>(initial: T) {
+    let current = initial;
+    return Object.assign(() => current, {
+      set(value: T) { current = value; },
+      update(change: (value: T) => T) { current = change(current); },
+    });
+  },
+}));
+const { createSessions } = await import("../../shared/sessions.ts");
+const image = (): DraftImage => ({ mediaType: "image/png", size: 8, data: "iVBORw0KGgo=" });
+
+function fixture() {
+  const calls: { action: string; params: Record<string, unknown> }[] = [];
+  const mode = { pending: false, uploadFails: false, unknown: false };
+  let next = 0;
+  function request(action: string, params: Record<string, unknown> = {}) {
+    calls.push({ action, params });
+    switch (action) {
+      case "sessions/create": return { id: "new", backend: "dsh" };
+      case "sessions/get":
+        if (mode.pending) throw new Error("session/snapshot-pending");
+        return { sessionId: params.sessionId, backend: "dsh", questions: [], approvals: [] };
+      case "sessions/requestId": return `req-${++next}`;
+      case "sessions/uploadFile":
+      case "sessions/uploadImage":
+        if (mode.uploadFails) throw new Error("image/rejected");
+        return { type: "file", receiptId: `receipt-${next}` };
+      case "sessions/prompt":
+        if (mode.unknown) throw new Error("session/outcome-unknown: connection lost");
+        return { sessionId: params.sessionId, backend: "dsh", questions: [], approvals: [] };
+      default: throw new Error(`Unexpected action ${action}`);
+    }
+  }
+  const bridge = { request, call: request, showNotice() {}, snapshot: { sessions: [], workspaces: [] } };
+  type Args = Parameters<typeof createSessions>;
+  const chat = createSessions(bridge as Args[0], () => ({ lang: "en" }) as ReturnType<Args[1]>, () => ({ connected: true }) as ReturnType<Args[2]>);
+  const sent = () => calls.filter(c => c.action === "sessions/prompt").map(c => c.params);
+  const uploads = () => calls.filter(c => c.action === "sessions/uploadImage").map(c => c.params);
+  return { chat, calls, sent, uploads, mode };
+}
+
+test("clipboard bytes are session-local and removable; only Send uploads, including an image-only draft", () => {
+  const { chat, calls, uploads, sent } = fixture();
+  chat.attachImages([image(), image()]);
+  chat.removeImage(0);
+  expect(calls).toHaveLength(0);
+  chat.selectSession("other");
+  expect(chat.draftImages()).toHaveLength(0);
+  chat.newDraft();
+  expect(chat.draftImages()).toHaveLength(1);
+  expect(chat.submit("programmatic text")).toBeNull();
+  expect(chat.submit("!pwd", "queue", true)).toBeNull();
+  expect(chat.submit("/help", "queue", true)).toBeNull();
+  expect(uploads()).toHaveLength(0);
+  chat.submit("", "queue", true);
+  expect(uploads()).toEqual([{ sessionId: "new", data: image().data, mediaType: "image/png" }]);
+  expect(sent()).toEqual([{ sessionId: "new", text: "", mode: "queue", requestId: "req-1", attachments: [{ type: "file", receiptId: "receipt-1" }] }]);
+  expect(chat.draftImages()).toHaveLength(0);
+  expect(chat.inputHistory()).toEqual([]);
+});
+
+test("mixed file drafts use typed uploads and only receipts reach the prompt", async () => {
+  const { chat, calls, sent, mode } = fixture();
+  const files = await readDraftFiles([new File(["%PDF"], "notes.pdf"), new File(["png"], "photo.PNG")]);
+  chat.attachImages(files);
+  expect(calls).toHaveLength(0);
+  mode.unknown = true;
+  chat.submit("", "steer", true);
+  mode.unknown = false;
+  chat.submit("", "steer", true);
+  expect(calls.filter(c => c.action.startsWith("sessions/upload")).map(c => [c.action, c.params.name])).toEqual([
+    ["sessions/uploadFile", "notes.pdf"], ["sessions/uploadImage", "photo.PNG"],
+  ]);
+  expect(sent()[0]).toEqual(sent()[1]);
+  expect(JSON.stringify(sent())).not.toContain(files[0].data);
+  expect(chat.draftImages()).toHaveLength(0);
+  await expect(readDraftFiles([new File(["bad"], "../notes.pdf")])).rejects.toThrow("image/unsupported");
+});
+
+test("removing a pending first attachment cancels delivery instead of sending a text-only prompt", () => {
+  const { chat, mode, uploads, sent } = fixture();
+  mode.pending = true;
+  chat.draft.set("look");
+  chat.attachImages([image()]);
+  chat.submit("look", "steer", true);
+  expect(chat.sending()).toBe(true);
+  chat.removeImage(0);
+  mode.pending = false;
+  chat.refreshActiveTranscript();
+  expect(chat.sending()).toBe(false);
+  expect(chat.draft()).toBe("look");
+  expect(uploads()).toHaveLength(0);
+  expect(sent()).toHaveLength(0);
+});
+
+test("upload refusal preserves the draft; uncertain prompt retry keeps request id and receipt", () => {
+  const { chat, mode, uploads, sent } = fixture();
+  mode.uploadFails = true;
+  chat.draft.set("look");
+  chat.attachImages([image()]);
+  chat.submit("look", "steer", true);
+  expect(chat.draft()).toBe("look");
+  expect(chat.draftImages()).toHaveLength(1);
+  expect(sent()).toHaveLength(0);
+  mode.uploadFails = false;
+  mode.unknown = true;
+  chat.submit("look", "steer", true);
+  expect(chat.draftImages()).toHaveLength(1);
+  mode.unknown = false;
+  chat.submit("look", "steer", true);
+  expect(uploads()).toHaveLength(2);
+  expect(sent()).toHaveLength(2);
+  expect(sent()[0]).toEqual(sent()[1]);
+  expect(chat.inputHistory()).toEqual(["look"]);
+  expect(chat.draftImages()).toHaveLength(0);
+});
+
+test("limits are atomic and receipts cannot migrate between sessions", () => {
+  const png = image();
+  const large = { ...png, size: IMAGE_LIMIT };
+  validateImages([large, large]);
+  expect(() => validateImages([large, large, png])).toThrow("image/total");
+  expect(() => validateImages([png, png, png, png, png])).toThrow("image/count");
+  expect(() => validateImages([{ ...large, size: IMAGE_LIMIT + 1 }])).toThrow("image/too-large");
+  expect(() => validateImages([{ ...png, mediaType: "image/svg+xml" }])).toThrow("image/unsupported");
+  const cache = imageUploads();
+  let n = 0;
+  const upload = () => ({ type: "file" as const, receiptId: String(++n) });
+  expect(cache.stage("a", [png], upload)[0].receiptId).toBe("1");
+  expect(cache.stage("b", [png], upload)[0].receiptId).toBe("2");
+});
+
+test("native file paste preserves bytes across base64 chunk boundaries", async () => {
+  const bytes = Uint8Array.from({ length: 6149 }, (_, i) => i % 256);
+  const files = await readPasteFiles([new File([bytes], "test.png", { type: "image/png" })]);
+  expect(files[0].data).toBe(Buffer.from(bytes).toString("base64"));
+});

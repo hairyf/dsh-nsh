@@ -1,0 +1,311 @@
+import type { AccountRpc } from "./account";
+import type { DraftImage, ImageReceipt } from "../prompt-images";
+import type { GatewayRpcMap } from "./gateway";
+import type { RemoteAccountRpc } from "./remote-account";
+import type {
+  Bundle, McpDraft, McpImport, McpImportResult, McpList, McpSource, McpStatus,
+  PluginResult, PluginRow, Task, TaskHistory, TaskSave,
+} from "./management";
+import type {
+  AgentBackendInfo, AppSettings, BackgroundJob, ChannelTestResult,
+  DoctorReport, FileEntry, GitStatusInfo, GoalState, JsonValue, McpServerEntry,
+  MessageFeedback, MigrationPreview, MigrationResult, ModelCatalogEntry, ModelChannel,
+  PluginEntry, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent,
+  SessionFolder, SessionSummary, SessionTreeNode, ShareReplayPackage, SkillEntry,
+  TerminalSessionInfo, TodoItem, TrajectoryState,
+  TranscriptState, WorkspaceRecord,
+} from "./models";
+
+export interface CatalogOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface BootstrapSnapshot {
+  version: string;
+  skipLaunchpad?: boolean;
+  runtime: RuntimeStatus;
+  settings: AppSettings;
+  workspaces: WorkspaceRecord[];
+  folders: SessionFolder[];
+  sessions: SessionSummary[];
+  backends: AgentBackendInfo[];
+  channels: ModelChannel[];
+  agentChannelRoutes: Record<string, string>;
+  models: ModelCatalogEntry[];
+  remoteHosts: RemoteHost[];
+  terminals: TerminalSessionInfo[];
+  shells: string[];
+  git: GitStatusInfo;
+  skills: SkillEntry[];
+  presets: CatalogOption[];
+  permissions: CatalogOption[];
+}
+
+export interface ShareCode {
+  format: "dsh-nsh-share-v1";
+  exportedAt: number;
+  settings: AppSettings;
+  plugins: PluginEntry[];
+  mcpServers: McpServerEntry[];
+  channels: ModelChannel[];
+  customBackends: AgentBackendInfo[];
+}
+
+export interface DiagnosticsExport {
+  exportedAt: number;
+  doctor: DoctorReport;
+  runtime: RuntimeStatus;
+  config: ShareCode;
+}
+
+type ModelPick = { provider: string; model: string; reasoningEffort?: string };
+type CatalogSnapshot = Pick<BootstrapSnapshot, "models" | "skills" | "presets"> & {
+  pending: boolean;
+  selection: ModelPick | null;
+  defaultPreset: string | null;
+  errors: string[];
+};
+
+export type SettingsPatch = Partial<Omit<AppSettings, "sidePanel" | "statusBar">> & {
+  sidePanel?: Partial<AppSettings["sidePanel"]>;
+  statusBar?: Partial<AppSettings["statusBar"]>;
+};
+
+export interface CreateSessionParams {
+  cwd?: string;
+  backend?: string;
+  title?: string;
+  preset?: string;
+  permission?: string;
+  model?: string;
+  setup?: { preset?: string; permission?: string; model?: ModelPick };
+  workspaceId?: string;
+  folderId?: string;
+  parentSessionId?: string;
+}
+
+export interface PromptParams {
+  sessionId: string;
+  requestId?: string;
+  text: string;
+  mode?: "now" | "steer" | "queue" | "interrupt";
+  attachments?: JsonValue[];
+}
+
+type Session = { sessionId: string };
+export type BranchOutcome = { id: string; leftQueued: number; queueStateUnknown: boolean; restoredPrompt?: string | null };
+type ById = { id: string };
+type Cwd = { cwd?: string };
+type Ok = { ok: true };
+type NoParams = Record<string, never>;
+type CommandResult = Session & Ok & { commandId: string | null; text: string | null };
+type SearchPage =
+  | { status: "pending" | "retired" | "failed" | "unsupported" }
+  | { status: "ready"; items: (Session & { snippet: string })[]; hasMore: boolean };
+type PendingRequest = Session & { eventId: string; clientId?: string };
+type Decision = "allowed-once" | "rejected" | "next";
+type QuestionResponse = PendingRequest & (
+  | { cancel: true }
+  | { cancel?: false; answers: { id: string; selected: string[]; custom?: string }[] }
+);
+type QueueEdit = Session & (
+  | { op: "steer"; id: string }
+  | { op: "remove"; id: string }
+  | { op: "edit"; id: string; text: string }
+  | { op: "clear" }
+);
+type GoalRef = { id: string; revision: number };
+type GoalChange = Session & Partial<Omit<GoalState, "updatedAt">> & {
+  ref?: GoalRef; action?: "create" | "edit" | "pause" | "resume" | "clear" | "complete"; maxGoalRounds?: number;
+};
+type TimelineReceipt = { action: "priority" | "delivery" }
+  | { action: "remove"; removed: boolean; notified: boolean; draft?: boolean }
+  | { action: "import"; tree: string; reused: boolean; notified: boolean }
+  | { action: "control"; annotation: Record<string, unknown>; context: unknown; dispatch: boolean }
+  | { action: "annotate"; annotation: Record<string, unknown>; context: unknown };
+type TimelineEdit = Session & { tree?: string } & (
+  | { action: "pause" | "resume" | "remove" }
+  | { action: "priority"; taskId: string; priority?: number }
+  | { action: "annotate"; taskId: string; note?: string }
+);
+
+// The raw key is write-only; the returned channel contains only apiKeyMasked.
+export type SaveChannelParams = Pick<ModelChannel, "baseUrl"> &
+  Partial<Omit<ModelChannel, "baseUrl" | "apiKeyMasked">> & { apiKey?: string };
+type SaveHost = Pick<RemoteHost, "name" | "address"> &
+  Partial<Omit<RemoteHost, "name" | "address" | "connected" | "latencyMs">>;
+type McpMutation = ById & { revision: string };
+type PluginSpec = { spec: string; registry?: string };
+type PluginInstall = PluginSpec & {
+  requestId?: string;
+  enabled?: boolean;
+  saveExact?: boolean;
+  approvedBuilds?: string[];
+};
+
+// One entry per dispatch action: [params, successful value before transport wrapping].
+export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
+  bootstrap: [NoParams, BootstrapSnapshot];
+  "catalog/read": [{ sessionId?: string | null; refresh?: boolean }, CatalogSnapshot];
+  "markdown/export": [{ title: string; markdown: string; format?: "md" | "json" | "svg" | "csv" }, { path: string }];
+  "runtime/status": [NoParams, RuntimeStatus];
+  "runtime/ensure": [{ safeMode?: boolean }, RuntimeStatus];
+  "runtime/stop": [NoParams, RuntimeStatus];
+  "runtime/doctor": [NoParams, DoctorReport];
+  "runtime/diagnosticsExport": [NoParams, DiagnosticsExport];
+  "settings/get": [NoParams, AppSettings];
+  "settings/update": [SettingsPatch, AppSettings];
+  "settings/reload": [NoParams, AppSettings];
+
+  "sessions/list": [Cwd, SessionSummary[]];
+  "sessions/cached": [NoParams, SessionSummary[]];
+  "sessions/create": [CreateSessionParams, SessionSummary];
+  "sessions/requestId": [NoParams, string];
+  "sessions/uploadImage": [Session & { name?: string; mediaType: string; data: string }, ImageReceipt];
+  "sessions/uploadFile": [Session & { name: string; data: string }, ImageReceipt];
+  "sessions/attachment": [Session & { attachmentId: string }, string];
+  "clipboard/convertBitmap": [{ data: string }, DraftImage];
+  "sessions/get": [Session, TranscriptState];
+  "sessions/prompt": [PromptParams, TranscriptState];
+  "sessions/cancel": [Session, Ok];
+  "sessions/rename": [Session & { title: string }, Session & { title: string }];
+  "sessions/pin": [Session & { value?: boolean }, Session & { flag: "pin"; value: boolean }];
+  "sessions/archive": [Session & { value?: boolean; owner?: string; stopActivity?: boolean }, Session & { flag: "archive"; value: boolean }];
+  "sessions/delete": [{ sessionIds: [string]; owner: string }, { deleted: number }];
+  "sessions/searchArchive": [Session, { owner: string; canDelete: boolean }];
+  "sessions/search":
+    | [{ inventory: true }, { titles: [string, string][] }]
+    | [{ query: string; han?: boolean; inventory?: false }, ById];
+  "sessions/searchPoll": [ById, SearchPage];
+  "sessions/searchCancel": [ById, true];
+  "sessions/fork": [Session & { seq?: number }, BranchOutcome];
+  "sessions/rewind": [Session & { seq: number; scope?: "message" | "turn" }, BranchOutcome & {restoredPrompt:string}];
+  "sessions/tree": [Partial<Session>, SessionTreeNode[]];
+  "sessions/export": [Session, Session & { markdown: string }];
+  "sessions/copyReply": [Session & { index?: number }, { text: string }];
+  "sessions/recap": [Session, { summary: string; suggestedTitle: string }];
+  "sessions/clear": [Session, Ok];
+  "sessions/compact": [Session, CommandResult];
+  "sessions/selectModel": [Session & ModelPick, Session & {
+    provider: string; model: string; effort: string | null; reasoningEffort: string | null;
+    defaultSave: { status: string; code: string | null } | null;
+  }];
+  "sessions/setPermission": [Session & { permission: string }, CommandResult & { permission: string }];
+  "sessions/setPreset": [Session & { preset: string }, Session & { preset: string }];
+  "sessions/setPlanMode": [Session & { active?: boolean }, CommandResult & { planMode: boolean }];
+  "sessions/updateQueue": [QueueEdit, QueuedMessage[]];
+  "sessions/feedback": [Session & { messageId: string } & (
+    | { op: "ensure" }
+    | { op: "put"; rating: MessageFeedback["rating"]; ifVersion: string | null }
+    | { op: "delete"; ifVersion: string }
+  ), (Ok | { ok: false; error: "version-conflict" }) & { value: MessageFeedback | null }];
+  "sessions/saveDraft": [Session & { text?: string }, Ok];
+
+  "approvals/respond": [PendingRequest & { decision: Decision }, Ok & { eventId: string; decision: Decision }];
+  "questions/respond": [QuestionResponse, Ok & { eventId: string }];
+  "goal/set": [GoalChange, { ref: GoalRef } | (GoalRef & { objective?: string; phase?: string; updatedAt?: number; activation?: "armed" | "disarmed" })];
+  "todos/set": [Session & { todos?: TodoItem[] }, never];
+  "timeline/edit": [TimelineEdit, TimelineReceipt];
+  "trajectory/query": [Session & { query?: string }, TrajectoryState];
+  "btw/ask": [Session & { question: string; threadId?: string }, never]; // Always returns btw/unsupported.
+  "team/update": [Session & { enabled: boolean }, { ok: true }];
+  "jobs/list": [Session, BackgroundJob[]];
+  "jobs/kill": [Session & { jobId: string }, boolean];
+
+  "workspaces/list": [NoParams, WorkspaceRecord[]];
+  "workspaces/create": [{ path: string; name?: string; execHostId?: string }, WorkspaceRecord];
+  "workspaces/delete": [ById, Ok];
+  "folders/create": [{ name: string; icon?: string }, SessionFolder];
+  "folders/assign": [Session & { folderId?: string | null }, Ok];
+  "folders/delete": [ById, Ok];
+  "files/list": [Cwd & { path?: string }, FileEntry[]];
+  "files/read": [Cwd & { path: string }, { path: string; content: string }];
+  "files/search": [Cwd & { query?: string; limit?: number }, FileEntry[]];
+  "git/status": [Cwd, GitStatusInfo];
+  "shell/run": [Cwd & { command: string }, { exitCode: number; stdout: string; stderr: string }];
+  "terminal/shells": [NoParams, string[]];
+  "terminal/list": [NoParams, TerminalSessionInfo[]];
+  "terminal/create": [Cwd & { shell?: string; title?: string; owner?: string; cols?: number; rows?: number }, TerminalSessionInfo];
+  "terminal/read": [ById & { offset?: number }, { id: string; offset: number; data: string; reset: boolean; running: boolean; title: string; cols: number; rows: number }];
+  "terminal/write": [ById & { data: string }, Ok];
+  "terminal/resize": [ById & { cols?: number; rows?: number }, Ok];
+  "terminal/rename": [ById & { title: string }, Ok];
+  "terminal/close": [ById, Ok];
+
+  "agents/scan": [NoParams, AgentBackendInfo[]];
+  "agents/addCustomAcp": [{ name: string; command: string; args?: string[] }, AgentBackendInfo];
+  "agents/removeCustomAcp": [ById, Ok];
+  "agents/setPathOverride": [ById & { path?: string }, Ok];
+  "agents/instructionsList": [Cwd, [string, string, boolean][]];
+  "agents/instructionsRead": [Cwd & { file: string }, { file: string; content: string }];
+  "agents/instructionsWrite": [Cwd & { file: string; content?: string }, Ok];
+  "agents/handoff": [Session & { targetBackend: string }, { handoffMarkdown: string }];
+  "channels/list": [NoParams, ModelChannel[]];
+  "channels/save": [SaveChannelParams, ModelChannel];
+  "channels/delete": [ById, Ok];
+  "channels/route": [{ agent: string; channelId?: string }, Record<string, string>];
+  "channels/test": [ById, ChannelTestResult];
+
+  "remote/list": [NoParams, RemoteHost[]];
+  "remote/save": [SaveHost, RemoteHost];
+  "remote/delete": [ById, Ok];
+  "remote/probe": [ById, Ok & { hasDsh: boolean; fingerprint: string | null; detail: string }];
+  "share/exportReplay": [Session & { ttlDays?: number }, ShareReplayPackage];
+  "share/exportCode": [NoParams, ShareCode];
+  "share/restorePoint": [{ label?: string }, { path: string }];
+
+  "schedules/list": [NoParams, Task[]];
+  "schedules/save": [TaskSave, Task];
+  "schedules/delete": [{ task: Task }, boolean];
+  "schedules/run": [{ task: Task; timeZone?: string }, Task | null];
+  "schedules/history": [{ task: Task; before?: string; limit?: number }, TaskHistory];
+
+  // Untyped Host replies pass through as JSON; the bridge does not wrap them in Ok.
+  "mcp/list": [NoParams, McpList];
+  "mcp/status": [NoParams, McpStatus[] | null];
+  "mcp/save": [{ draft: McpDraft; revision: string; id?: string }, JsonValue];
+  "mcp/delete": [McpMutation, JsonValue];
+  "mcp/toggle": [McpMutation & { enabled: boolean }, JsonValue];
+  "mcp/restart": [{ name: string }, JsonValue];
+  "mcp/probe": [{ name: string }, JsonValue];
+  "mcp/scanImports": [NoParams, McpSource[]];
+  "mcp/importDetected": [{ picks: Pick<McpImport, "id" | "digest">[] }, McpImportResult[]];
+
+  "plugins/list": [NoParams, PluginRow[]];
+  "plugins/bundles": [NoParams, Bundle[]];
+  "plugins/market": [NoParams, Bundle[]];
+  "plugins/toggle": [ById & { enabled: boolean }, PluginResult];
+  "plugins/toggleBundle": [{ name: string; enabled: boolean }, PluginResult];
+  "plugins/inspect": [PluginSpec, JsonValue];
+  "plugins/install": [PluginInstall, PluginResult];
+  "plugins/waitForInstall": [{ requestId: string }, PluginResult | null];
+  "plugins/cancelInstall": [{ requestId: string }, JsonValue];
+  "plugins/remove": [{ name: string }, PluginResult];
+  "plugins/registries": [NoParams, JsonValue];
+
+  "migrate/preview": [NoParams, MigrationPreview[]];
+  "migrate/run": [{ source: string; dryRun?: boolean }, MigrationResult];
+  "dsh/rpc": [{ method: string; args?: JsonValue }, JsonValue];
+}
+
+export type RpcAction = keyof RpcMap;
+export type RpcParams<A extends RpcAction> = RpcMap[A][0];
+export type RpcResult<A extends RpcAction> = RpcMap[A][1];
+
+export type RpcRequest<A extends RpcAction = RpcAction> = {
+  [K in A]: {} extends RpcParams<K>
+    ? { action: K; params?: RpcParams<K> }
+    : { action: K; params: RpcParams<K> };
+}[A];
+
+export type RpcResponse<A extends RpcAction = RpcAction> =
+  | { ok: true; value: RpcResult<A> }
+  | { ok: false; error: string };
+
+export type SocketRequest<A extends RpcAction = RpcAction> = RpcRequest<A> & { id?: JsonValue };
+export type SocketMessage<A extends RpcAction = RpcAction> =
+  | { type: "bootstrap"; data: BootstrapSnapshot }
+  | ServerEvent
+  | ({ type: "response"; id: JsonValue } & RpcResponse<A>);

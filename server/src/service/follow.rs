@@ -1,0 +1,644 @@
+use super::*;
+use crate::transcript::human_prompt;
+use crate::types::{ApprovalRequest, UserQuestionRequest};
+use std::collections::BTreeSet;
+use tokio::sync::watch;
+use tokio::time::{Duration, Instant, timeout_at};
+
+pub(super) struct Follow {
+    pub sid: String,
+    pub live: Arc<Mutex<Live>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Follow {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+pub(super) struct Live {
+    pub reducer: TranscriptReducer,
+    pub(super) children: children::ChildIndex,
+    pub feedback_loaded: Arc<tokio::sync::Mutex<bool>>,
+    pub ready: bool,
+    pub failure: Option<String>,
+    pub changes: watch::Receiver<()>,
+    pub last_end: Option<u64>,
+    pub inbox: Inbox,
+    revision: Option<u64>,
+    failure_reported: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Inbox {
+    // Keep engine notes in the underlying slots: splice indices include them.
+    slots: [Vec<QueuedMessage>; 2],
+    cursor: u64,
+    local: Vec<QueuedMessage>,
+    claimed: BTreeMap<String, u64>,
+    delivering: BTreeSet<String>,
+    echoed: BTreeSet<String>,
+}
+
+const TARGETS: [&str; 2] = ["next-step", "next-turn"];
+
+fn queued(message: &Value, target: &str) -> Result<QueuedMessage> {
+    let id = require_str(message, "id")?;
+    // Keep an opaque slot for synthetic entries so subsequent Host splices
+    // still use their original indices. Never retain their body or RPC id.
+    let human = human_prompt(message);
+    let parts = human.and_then(|m| m["content"].as_array()).into_iter().flatten();
+    Ok(QueuedMessage {
+        request_id: human.and_then(|m| m["source"]["rpcId"].as_str()).unwrap_or(&id).to_owned(),
+        inbox_id: Some(id.clone()),
+        id,
+        slot: Some(target.into()),
+        mode: if target == "next-step" { "steer" } else { "queue" }.into(),
+        source_kind: if human.is_some() { "user" } else { "injected" }.into(),
+        text: parts.clone().filter(|p| p["type"] == "text")
+            .filter_map(|p| p["text"].as_str()).collect(),
+        attachments: parts.filter(|p| p["type"] != "text").cloned().collect(),
+        created_at: now_ms(),
+        failed: false,
+        failure_seq: None,
+    })
+}
+
+impl Inbox {
+    fn held(&self, id: &str) -> Option<&QueuedMessage> {
+        self.slots.iter().flatten().find(|q| q.source_kind == "user" && q.request_id == id)
+    }
+
+    pub fn placed(&self) -> Vec<QueuedMessage> {
+        let mut result = self.local.clone();
+        for q in self.slots.iter().flatten() {
+            if q.source_kind != "user" {
+                continue;
+            }
+            if let Some(p) = result.iter_mut().find(|p| p.request_id == q.request_id) {
+                p.id.clone_from(&q.id);
+                p.inbox_id.clone_from(&q.inbox_id);
+                p.slot.clone_from(&q.slot);
+                p.source_kind.clone_from(&q.source_kind);
+            } else {
+                result.push(q.clone());
+            }
+        }
+        result
+    }
+
+    pub fn begin(&mut self, prompt: QueuedMessage) -> Result<bool> {
+        let id = &prompt.request_id;
+        if self.echoed.contains(id) || self.held(id).is_some() || self.claimed.contains_key(id) {
+            return Ok(false);
+        }
+        if !self.delivering.insert(id.clone()) {
+            bail!("session/prompt-in-flight");
+        }
+        self.local.retain(|p| p.request_id != *id);
+        self.local.push(prompt);
+        Ok(true)
+    }
+
+    pub fn finish(&mut self, id: &str, result: Result<Value>) -> Result<()> {
+        self.delivering.remove(id);
+        // Admission can beat a lost RPC response. An echo, withdrawal or
+        // successful no-echo completion already removed the pending row.
+        if let Err(error) = result && self.held(id).is_none() && !self.claimed.contains_key(id)
+            && self.local.iter().any(|p| p.request_id == id && !p.failed) {
+            self.local.retain(|p| p.request_id != id);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn forget(&mut self, id: &str) {
+        self.claimed.remove(id);
+        self.local.retain(|p| p.request_id != id);
+    }
+
+    pub fn steer(&mut self, id: &str) {
+        if let Some(p) = self.local.iter_mut().find(|p| p.request_id == id) {
+            p.mode = "steer".into();
+        }
+    }
+
+    fn restored(&mut self) {
+        for q in self.slots.iter().flatten().filter(|q| q.source_kind == "user") {
+            self.claimed.remove(&q.request_id);
+            if let Some(p) = self.local.iter_mut().find(|p| p.request_id == q.request_id) {
+                p.failed = false;
+                p.failure_seq = None;
+            }
+        }
+    }
+
+    fn splice(&mut self, seq: u64, data: &Value) -> Result<()> {
+        let Some(index) = TARGETS.iter().position(|t| data["target"] == *t) else {
+            return Ok(());
+        };
+        let inserted = data["inserted"].as_array().into_iter().flatten()
+            .map(|m| queued(m, TARGETS[index])).collect::<Result<Vec<_>>>()?;
+        let slot = &mut self.slots[index];
+        let start = (data["start"].as_u64().unwrap_or_default() as usize).min(slot.len());
+        let count = data["removedCount"].as_u64().unwrap_or_default() as usize;
+        let end = start.saturating_add(count).min(slot.len());
+        let removed = slot.splice(start..end, inserted).collect::<Vec<_>>();
+        for q in removed.into_iter().filter(|q| q.source_kind == "user") {
+            let id = q.request_id;
+            if self.held(&id).is_some() || !self.local.iter().any(|p| p.request_id == id) {
+                continue;
+            }
+            if data["outcome"] == "canceled" {
+                self.forget(&id);
+            } else {
+                self.claimed.insert(id, seq);
+            }
+        }
+        self.restored();
+        Ok(())
+    }
+
+    fn settle(&mut self, seq: u64, reason: &Value) {
+        let recover = matches!(reason["kind"].as_str(), Some("error" | "aborted" | "interrupted"));
+        self.local.retain_mut(|p| {
+            if self.claimed.get(&p.request_id).is_none_or(|at| *at >= seq) {
+                return true;
+            }
+            self.claimed.remove(&p.request_id);
+            if recover {
+                p.failed = true;
+                p.failure_seq = Some(seq);
+            }
+            recover
+        });
+    }
+
+    fn snapshot(&mut self, baseline: &Value, records: &[&Value], cursor: u64) -> Result<()> {
+        // A bounded replacement can omit unrelated inserts. Replay only our
+        // positions, without clamping a Host index to the old slot's length.
+        let mut withdrawn = BTreeSet::new();
+        for p in &self.local {
+            let id = &p.request_id;
+            let mut position = self.slots.iter().enumerate().find_map(|(slot, prompts)| {
+                prompts.iter().position(|q| q.source_kind == "user" && q.request_id == *id).map(|i| (TARGETS[slot], i))
+            });
+            for event in records {
+                let seq = event["seq"].as_u64().unwrap_or_default();
+                if seq <= self.cursor || event["type"] != "agent/inbox/spliced" {
+                    continue;
+                }
+                let data = &event["data"];
+                let Some(target) = data["target"].as_str() else { continue };
+                let start = data["start"].as_u64().unwrap_or_default() as usize;
+                let count = data["removedCount"].as_u64().unwrap_or_default() as usize;
+                let inserted = data["inserted"].as_array().map(Vec::as_slice).unwrap_or_default();
+                if let Some((slot, i)) = position && slot == target && i >= start {
+                    if i - start < count {
+                        position = None;
+                        if data["outcome"] == "canceled" {
+                            self.claimed.remove(id);
+                            withdrawn.insert(id.clone());
+                        } else {
+                            self.claimed.insert(id.clone(), seq);
+                        }
+                    } else {
+                        position = Some((slot, (i - count).saturating_add(inserted.len())));
+                    }
+                }
+                if let Some(i) = inserted.iter().position(|m| human_prompt(m).is_some_and(|m| m["source"]["rpcId"] == *id)) {
+                    position = Some((target, start.saturating_add(i)));
+                    self.claimed.remove(id);
+                    withdrawn.remove(id);
+                }
+            }
+        }
+        for (index, target) in TARGETS.iter().enumerate() {
+            self.slots[index] = baseline[*target].as_array().into_iter().flatten()
+                .map(|m| queued(m, target)).collect::<Result<_>>()?;
+        }
+        self.restored();
+        for id in withdrawn {
+            if self.held(&id).is_none() {
+                self.forget(&id);
+            }
+        }
+        for event in records {
+            if event["type"] == "turn/end" {
+                self.settle(event["seq"].as_u64().unwrap_or_default(), &event["data"]["reason"]);
+            }
+        }
+        if baseline.is_object() && self.delivering.is_empty() {
+            for p in &mut self.local {
+                if !p.failed && !self.claimed.contains_key(&p.request_id)
+                    && !self.slots.iter().flatten().any(|q| q.source_kind == "user" && q.request_id == p.request_id) {
+                    p.failed = true;
+                    p.failure_seq = Some(cursor);
+                }
+            }
+        }
+        self.cursor = cursor;
+        Ok(())
+    }
+}
+
+impl DshNshService {
+    pub(super) fn watch_session(
+        &self,
+        conn: DshConnection,
+        s: &SessionSummary,
+    ) -> Arc<Mutex<Live>> {
+        let mut slot = self.follow.lock().unwrap();
+        let previous = slot.as_ref().filter(|f| f.sid == s.id);
+        if let Some(f) = previous && !f.task.is_finished() {
+            return f.live.clone();
+        }
+        let (changed, changes) = watch::channel(());
+        let mut reducer = host::from_summary(s);
+        let mut inbox = Inbox::default();
+        if let Some(f) = previous {
+            let mut old = f.live.lock().unwrap();
+            // Expose a lost follow to polling clients before opening a new
+            // one. Don't move evidence out from under a pending RPC response.
+            if !old.failure_reported || !old.inbox.delivering.is_empty() {
+                old.failure_reported = true;
+                return f.live.clone();
+            }
+            // A replacement snapshot can contain the only evidence of a claim.
+            inbox = std::mem::take(&mut old.inbox);
+            reducer.hidden_rows = old.reducer.hidden_rows;
+        }
+        let live = Arc::new(Mutex::new(Live {
+            reducer,
+            children: self.children.clone(),
+            feedback_loaded: Default::default(),
+            ready: false,
+            failure: None,
+            failure_reported: false,
+            changes,
+            last_end: None,
+            inbox,
+            revision: None,
+        }));
+        let target = live.clone();
+        let tx = self.events_tx.clone();
+        let sid = s.id.clone();
+        let task = tokio::spawn(async move {
+            if let Err(error) = follow(&conn, &sid, &target, &tx, &changed).await {
+                let mut state = target.lock().unwrap();
+                state.failure = Some(error.to_string());
+                state.ready = false;
+                let mut transcript = state.current().visible();
+                transcript.turn_error = state.failure.clone();
+                let _ = tx.send(ServerEvent::TranscriptUpdated { transcript });
+            }
+        });
+        *slot = Some(Follow {
+            sid: s.id.clone(),
+            live: live.clone(),
+            task,
+        });
+        live
+    }
+}
+
+fn jobs(sid:&str, value:&Value) -> Vec<crate::types::BackgroundJob> {
+    value["jobs"].as_array().into_iter().flatten().filter_map(|row| {
+        let id=row["id"].as_str()?;
+        let started_at=row["startedAt"].as_u64().unwrap_or_default();
+        Some(crate::types::BackgroundJob {
+            id:id.into(),session_id:sid.into(),command:row["label"].as_str().unwrap_or(id).into(),
+            status:row["status"].as_str().unwrap_or("running").into(),
+            exit_code:row["exitCode"].as_i64().and_then(|c|c.try_into().ok()),
+            started_at,duration_ms:row["finishedAt"].as_u64().unwrap_or_default().saturating_sub(started_at),
+            output_tail:String::new(),
+            progress:row["progress"].as_str().map(str::to_owned),detail:row["detail"].as_str().map(str::to_owned),
+            kind:row["kind"].as_str().unwrap_or("bash").into(),
+            output_bytes:row["output"]["total"].as_u64().unwrap_or_default(),
+        })
+    }).collect()
+}
+
+async fn follow(
+    conn: &DshConnection,
+    sid: &str,
+    live: &Mutex<Live>,
+    events: &broadcast::Sender<ServerEvent>,
+    changed: &watch::Sender<()>,
+) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let (tx, mut rx) = timeout_at(deadline, conn.open_mux()).await??;
+    let host_id = uuid::Uuid::new_v4().to_string();
+    let stream_id = uuid::Uuid::new_v4().to_string();
+    let jobs_id = uuid::Uuid::new_v4().to_string();
+    let mut client = String::new();
+    let mut ready = false;
+    tx.send(
+        json!({"type":"open", "streamId":host_id, "endpoint":"$events", "payload":{"args":{}}}),
+    )?;
+    loop {
+        let frame = if ready {
+            rx.recv().await
+        } else {
+            timeout_at(deadline, rx.recv()).await?
+        }
+        .ok_or_else(|| anyhow!("session/follow disconnected"))?;
+        // An optional jobs stream ending must not retire the transcript.
+        if frame.stream_id == jobs_id && frame.kind != "item" {
+            let mut state=live.lock().unwrap();
+            state.reducer.state.jobs.clear();
+            state.reducer.state.jobs_error=Some(frame.error.as_ref().and_then(|e|e["code"].as_str()).unwrap_or("job/list ended").into());
+            changed.send_replace(());
+            if ready && events.receiver_count() > 0 {
+                let _ = events.send(ServerEvent::TranscriptUpdated { transcript: state.current().visible() });
+            }
+            continue;
+        }
+        if frame.kind != "item" {
+            let error = frame.error.unwrap_or_default();
+            bail!(
+                "{}: {}",
+                error["code"].as_str().unwrap_or("session/follow"),
+                error["message"].as_str().unwrap_or("stream ended")
+            );
+        }
+        let v = frame.value.unwrap_or_default();
+        if frame.stream_id == host_id && v["type"] == "ready" {
+            client = require_str(&v, "clientId")?;
+            tx.send(json!({"type":"open","streamId":stream_id,"endpoint":"session/follow","payload":{"args":{"request":{
+                "address":{"kind":"session","sessionId":sid},"assistantStream":true,"maxMessages":500,
+                "turnWindow":{"minMessages":50,"minTurns":2}
+            }}}}))?;
+            continue;
+        }
+        let mut state = live.lock().unwrap();
+        if frame.stream_id == host_id {
+            if !state.host_event(sid, &client, &v)? {
+                continue;
+            }
+        } else if frame.stream_id == jobs_id {
+            state.reducer.state.jobs=jobs(sid,&v);
+            state.reducer.state.jobs_error=None;
+        } else if frame.stream_id == stream_id {
+            match v["type"].as_str() {
+                Some("snapshot") => {
+                    state.snapshot(&v)?;
+                    if !ready {
+                        tx.send(json!({"type":"open","streamId":jobs_id,"endpoint":"job/list","payload":{"args":{"request":{"sessionId":sid}}}}))?;
+                    }
+                    ready = true;
+                }
+                Some("event") if ready => state.durable(v["event"].clone())?,
+                Some("assistant-stream") if ready => state.stream(&v["frame"])?,
+                _ => continue,
+            }
+        } else {
+            continue;
+        }
+        changed.send_replace(());
+        if ready && events.receiver_count() > 0 {
+            let _ = events.send(ServerEvent::TranscriptUpdated {
+                transcript: state.current().visible(),
+            });
+        }
+    }
+}
+
+impl Live {
+    pub fn current(&self) -> TranscriptReducer {
+        let mut r = self.reducer.clone();
+        r.state.queue = self.inbox.placed();
+        self.children.project(&mut r.state);
+        r
+    }
+
+    pub(super) fn snapshot(&mut self, v: &Value) -> Result<()> {
+        let records = v["records"]
+            .as_array()
+            .ok_or_else(|| anyhow!("session/follow missing snapshot records"))?;
+        let mut records: Vec<_> = records.iter().filter_map(|r| r.get("event")).collect();
+        records.sort_by_key(|event| event["seq"].as_u64());
+        for &event in &records {
+            self.apply_event(event.clone(), true)?;
+        }
+        let values = &v["projections"]["values"];
+        self.reducer.apply_context_projection(values);
+        super::control::apply_snapshot(&mut self.reducer.state, v);
+        let state = &mut self.reducer.state;
+        state.cursor = v["cursor"].as_u64().unwrap_or(state.cursor);
+        if let Some(cwd) = v["header"]["cwd"].as_str() {
+            state.cwd = Some(cwd.to_owned());
+        }
+        let models = &values["modelSelection"];
+        let selection = if models["next"].is_object() { &models["next"] } else { &models["lastUsed"] };
+        if let Some(model) = selection["model"].as_str() {
+            state.model = model.into();
+            state.effort = selection["reasoningEffort"].as_str().unwrap_or_default().into();
+        }
+        self.inbox.snapshot(&values["inbox"], &records, state.cursor)?;
+        if let Some(title) = values["title"].as_str() {
+            state.title = title.into();
+        }
+        if let Some(preset) = values["agentPreset"].as_str() {
+            state.preset = preset.into();
+        }
+        if let Some(permission) = values["permissions"]["currentValue"].as_str() {
+            state.permission = permission.into();
+        }
+        self.revision = v["assistantStream"]["revision"].as_u64();
+        if let Some(stream) = v["assistantStream"]["activeAttempt"]["stream"].as_array() {
+            self.reducer.apply_stream_frame(&json!({"type":"start"}));
+            for record in stream {
+                let kind = match record["type"].as_str() {
+                    Some("chunk") => {
+                        self.reducer.apply_stream_frame(record);
+                        continue;
+                    }
+                    Some("text-chunks") => "text-delta",
+                    Some("reasoning-chunks") => "reasoning-delta",
+                    _ => continue,
+                };
+                if let Some(texts) = record["texts"].as_array() {
+                    let text = texts.iter().filter_map(Value::as_str).collect::<String>();
+                    self.reducer.apply_stream_frame(
+                        &json!({"type":"chunk","chunk":{"type":kind,"index":record["index"],"text":text}}),
+                    );
+                }
+            }
+        }
+        self.children.snapshot(&self.reducer.state.session_id, &v["projections"]);
+        self.ready = true;
+        Ok(())
+    }
+
+    fn stream(&mut self, frame: &Value) -> Result<()> {
+        if let Some(rev) = frame["revision"].as_u64() {
+            if self.revision.is_some_and(|old| rev != old + 1) {
+                bail!("session/follow stream revision gap");
+            }
+            self.revision = Some(rev);
+        }
+        // The durable assistant/message commits the live item; an early end must not duplicate it.
+        if frame["type"] != "end" || frame["outcome"]["kind"] != "committed" {
+            self.reducer.apply_stream_frame(frame);
+        }
+        Ok(())
+    }
+
+    pub(super) fn durable(&mut self, event: Value) -> Result<()> {
+        self.apply_event(event, false)
+    }
+
+    fn apply_event(&mut self, mut event: Value, snapshot: bool) -> Result<()> {
+        let kind = require_str(&event, "type")?;
+        let seq = event["seq"].as_u64().ok_or_else(|| anyhow!("durable event missing seq"))?;
+        let cursor = self.reducer.state.cursor;
+        if cursor > 0 && seq <= cursor {
+            return Ok(());
+        }
+        if cursor > 0 && seq > cursor + 1 {
+            if !snapshot {
+                bail!("durable event sequence gap: expected {}, got {seq}", cursor + 1);
+            }
+            // A bounded replacement snapshot need not cover the whole gap.
+            self.reducer.state.cursor = seq - 1;
+        }
+        let data = &mut event["data"];
+        match kind.as_str() {
+            "subagent/catalog" => self.children.catalog_event(&self.reducer.state.session_id, seq, data),
+            "agent/inbox/spliced" if !snapshot => self.inbox.splice(seq, data)?,
+            "user/message" => {
+                if let Some(id) = human_prompt(data).and_then(|m| m["source"]["rpcId"].as_str()) {
+                    self.inbox.echoed.insert(id.to_owned());
+                    self.inbox.forget(id);
+                }
+            }
+            "turn/start" => self.reducer.state.turn_error = None,
+            "step/start" if snapshot => self.reducer.state.running = true,
+            "turn/end" => {
+                self.last_end = Some(seq);
+                if !snapshot {
+                    self.inbox.settle(seq, &data["reason"]);
+                }
+                if data["reason"]["kind"] == "error" {
+                    let error = &data["reason"]["error"];
+                    self.reducer.state.turn_error = Some(format!(
+                        "{}: {}",
+                        error["code"].as_str().unwrap_or("DSH"),
+                        error["message"].as_str().unwrap_or("Turn failed")
+                    ));
+                }
+            }
+            "model/selection" if data["reasoningEffort"].is_string() => {
+                data["effort"] = data["reasoningEffort"].clone();
+            }
+            _ => {}
+        }
+        self.reducer.apply_durable_event(&event)?;
+        super::control::apply_event(&mut self.reducer.state, &event);
+        if !snapshot {
+            self.inbox.cursor = seq;
+        }
+        Ok(())
+    }
+
+    fn host_event(&mut self, sid: &str, client: &str, v: &Value) -> Result<bool> {
+        if super::control::host_event(&mut self.reducer.state, v) { return Ok(true); }
+        if self.children.host_event(v) { return Ok(true); }
+        match v["type"].as_str() {
+            Some("cancel") => {
+                let id = require_str(v, "eventId")?;
+                self.reducer.resolve_approval(&id);
+                self.reducer.resolve_question(&id);
+            }
+            Some("emit") if v["event"] == "api-session/error" && v["args"][0] == sid => {
+                self.reducer.state.turn_error = v["args"][1].as_str().map(str::to_owned);
+            }
+            Some("emit") if v["event"] == "api-session/status" && v["args"][0] == sid => {
+                self.reducer.state.running = v["args"][1] == true;
+            }
+            Some("waterfall") if v["agentId"] == sid => {
+                let event_id = require_str(v, "eventId")?;
+                let request = &v["request"];
+                match v["event"].as_str() {
+                    Some("approval/request") => self.reducer.push_approval(ApprovalRequest {
+                        event_id,
+                        session_id: sid.into(),
+                        client_id: client.into(),
+                        tool_name: request["toolName"].as_str().unwrap_or("tool").into(),
+                        call_id: request["callId"].as_str().map(str::to_owned),
+                        reason: request["displayReason"]["en"]
+                            .as_str()
+                            .or_else(|| request["reason"].as_str())
+                            .unwrap_or_default()
+                            .into(),
+                        diff_preview: vec![],
+                        created_at: now_ms(),
+                    }),
+                    Some("user-questions/request") => {
+                        let first = &request["questions"][0];
+                        let intent = if request["purpose"] == "schedule-authorization" {
+                            "schedule-authorization"
+                        } else {
+                            first["intent"]["kind"].as_str().unwrap_or_default()
+                        };
+                        self.reducer.push_question(UserQuestionRequest {
+                            event_id,
+                            session_id: sid.into(),
+                            client_id: client.into(),
+                            intent: intent.to_owned(),
+                            plan_markdown: first["detail"]
+                                .as_str()
+                                .filter(|_| intent == "plan-review")
+                                .map(str::to_owned),
+                            questions: serde_json::from_value(request["questions"].clone())?,
+                            created_at: now_ms(),
+                        })
+                    }
+                    _ => return Ok(false),
+                }
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconnect_restores_reasoning_and_settles_in_place() {
+        let mut live = Live {
+            reducer: TranscriptReducer::new("sample"), children: Default::default(),
+            feedback_loaded: Default::default(), ready: false, failure: None, failure_reported: false,
+            changes: watch::channel(()).1, last_end: None, inbox: Default::default(), revision: None,
+        };
+        live.snapshot(&json!({"cursor":2,"records":[
+            {"event":{"seq":1,"type":"assistant/message","data":{"message":{"content":[{"type":"text","text":"first"}]},
+                "stream":[{"type":"chunk","chunk":{"type":"block-end","index":0,"block":{"type":"reasoning","text":"history"}}}]}}},
+            {"event":{"seq":2,"type":"turn/start","data":{"turn":2}}}
+        ],"assistantStream":{"revision":7,"activeAttempt":{"stream":[
+            {"type":"reasoning-chunks","index":2,"texts":["部分","内容"]},
+            {"type":"reasoning-chunks","index":3,"texts":[" next"]}
+        ]}}})).unwrap();
+        assert_eq!(live.current().visible().items[0].reasoning.as_deref(), Some("history"));
+        assert_eq!(live.current().visible().items[1].reasoning.as_deref(), Some("部分内容 next"));
+        for frame in [
+            json!({"type":"chunk","revision":8,"chunk":{"type":"block-end","index":2,"block":{"type":"reasoning","text":"修订"}}}),
+            json!({"type":"chunk","revision":9,"chunk":{"type":"reasoning-delta","index":3,"text":"!"}}),
+            json!({"type":"chunk","revision":10,"chunk":{"type":"block-end","index":4,"block":{"type":"reasoning","text":" final"}}}),
+            json!({"type":"end","revision":11,"outcome":{"kind":"committed","eventType":"assistant/message","seq":3}}),
+        ] { live.stream(&frame).unwrap(); }
+        assert_eq!(live.current().visible().items[1].reasoning.as_deref(), Some("修订 next! final"));
+        live.durable(json!({"seq":3,"type":"assistant/message","data":{"message":{"content":[
+            {"type":"reasoning","text":"confirmed"},{"type":"text","text":"answer"}]}}})).unwrap();
+        let rows = live.current().visible().items;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].reasoning.as_deref(), Some("confirmed"));
+        assert_eq!(rows[1].text, "answer");
+        assert!(!rows[1].streaming);
+    }
+}

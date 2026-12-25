@@ -1,0 +1,374 @@
+use super::{DshConnection, DshNshService, require_str};
+use anyhow::{Result, anyhow, bail, ensure};
+use serde_json::{Value, json};
+use tokio::time::{Duration, timeout};
+use uuid::Uuid;
+
+#[cfg(test)]
+mod tests;
+
+impl DshNshService {
+    pub(super) async fn management(&self, action: &str, params: Value) -> Result<Value> {
+        if action == "btw/ask" {
+            // TUI uses an in-process llm.stream in a separate initiator scope.
+            // A session/prompt would instead append to the user's conversation.
+            bail!("btw/unsupported: this DSH bridge has no isolated llm.stream side branch");
+        }
+        let conn = self.host_connection().await?;
+        let watch = match action {
+            "mcp/list" => Some("connectors/watchServers"),
+            "mcp/status" => Some("mcpManager/watch"),
+            _ => None,
+        };
+        if let Some(endpoint) = watch {
+            return timeout(Duration::from_secs(15), first_snapshot(&conn, endpoint))
+                .await
+                .map_err(|_| anyhow!("{endpoint}: timed out waiting for a snapshot"))?;
+        }
+        let (endpoint, args) = request(action, &params)?;
+        let seconds = match endpoint {
+            "pluginManager/installBundle" | "pluginManager/waitForInstall" => 30 * 60,
+            "pluginManager/removeBundle" => 10 * 60,
+            "pluginManager/cancelInstall" => 5 * 60,
+            _ => 30,
+        };
+        let value = timeout(Duration::from_secs(seconds), conn.rpc_call(endpoint, args))
+            .await
+            .map_err(|_| anyhow!("{endpoint}: timed out waiting for the Host"))??;
+        response(action, endpoint, &params, value)
+    }
+}
+
+fn fields(params: &Value, keys: &[&str]) -> Value {
+    let mut result = json!({});
+    for &key in keys {
+        if !params[key].is_null() {
+            result[key] = params[key].clone();
+        }
+    }
+    result
+}
+
+fn enabled(p: &Value) -> Result<bool> {
+    p["enabled"]
+        .as_bool()
+        .ok_or_else(|| anyhow!("missing required boolean `enabled`"))
+}
+
+type Call = (&'static str, Value);
+
+fn request(action: &str, p: &Value) -> Result<Call> {
+    let call = match action {
+        "schedules/list" => ("schedule/catalog", json!({})),
+        "schedules/save" | "schedules/delete" | "schedules/run" | "schedules/history" => {
+            return schedule_request(action, p);
+        }
+        "mcp/save" => {
+            require_str(p, "revision")?;
+            ensure!(p["draft"].is_object(), "missing MCP draft");
+            if !p["id"].is_null() {
+                require_str(p, "id")?;
+            }
+            // Credential references and user-entered secrets go only to the Host.
+            (
+                "connectors/saveServer",
+                fields(p, &["draft", "revision", "id"]),
+            )
+        }
+        "mcp/delete" | "mcp/toggle" => {
+            let mut args =
+                json!({"id":require_str(p,"id")?, "revision":require_str(p,"revision")?});
+            if action == "mcp/toggle" {
+                args["enabled"] = enabled(p)?.into();
+                ("connectors/setServerEnabled", args)
+            } else {
+                ("connectors/removeServer", args)
+            }
+        }
+        "mcp/scanImports" => ("connectors/scanImports", json!({})),
+        "mcp/importDetected" => {
+            let items = p["picks"]
+                .as_array()
+                .ok_or_else(|| anyhow!("missing MCP import picks"))?;
+            let mut picks = Vec::with_capacity(items.len());
+            for item in items {
+                picks.push(
+                    json!({"id":require_str(item,"id")?, "digest":require_str(item,"digest")?}),
+                );
+            }
+            ("connectors/importServers", json!({"picks":picks}))
+        }
+        "mcp/restart" => ("mcpManager/restart", json!({"name":require_str(p,"name")?})),
+        "mcp/probe" => ("mcpManager/probe", json!({"name":require_str(p,"name")?})),
+        "plugins/list" => ("pluginManager/listPlugins", json!({})),
+        "plugins/bundles" | "plugins/market" => ("pluginManager/listBundles", json!({})),
+        "plugins/toggle" => (
+            "pluginManager/setPluginEnabled",
+            json!({"id":require_str(p,"id")?,"enabled":enabled(p)?}),
+        ),
+        "plugins/toggleBundle" => (
+            "pluginManager/setBundleEnabled",
+            json!({"name":require_str(p,"name")?,"enabled":enabled(p)?}),
+        ),
+        "plugins/remove" => (
+            "pluginManager/removeBundle",
+            json!({"name":require_str(p,"name")?}),
+        ),
+        "plugins/inspect" | "plugins/install" => {
+            let (endpoint, options) = if action == "plugins/inspect" {
+                ("pluginManager/inspect", fields(p, &["registry"]))
+            } else {
+                (
+                    "pluginManager/installBundle",
+                    fields(
+                        p,
+                        &[
+                            "requestId",
+                            "enabled",
+                            "saveExact",
+                            "approvedBuilds",
+                            "registry",
+                        ],
+                    ),
+                )
+            };
+            let mut args = json!({"spec":require_str(p,"spec")?});
+            if options != json!({}) {
+                args["options"] = options;
+            }
+            (endpoint, args)
+        }
+        "plugins/waitForInstall" => (
+            "pluginManager/waitForInstall",
+            json!({"requestId":require_str(p,"requestId")?}),
+        ),
+        "plugins/cancelInstall" => (
+            "pluginManager/cancelInstall",
+            json!({"requestId":require_str(p,"requestId")?}),
+        ),
+        "plugins/registries" => ("pluginManager/registries", json!({})),
+        _ => bail!("unsupported management action: {action}"),
+    };
+    Ok(call)
+}
+
+fn schedule_request(action: &str, p: &Value) -> Result<Call> {
+    let task = &p["task"];
+    if action == "schedules/save" && task.is_null() {
+        ensure!(
+            p["id"].is_null() && p["patch"].is_null(),
+            "editing requires the catalog task"
+        );
+        require_str(p, "title")?;
+        require_str(p, "prompt")?;
+        ensure!(
+            p["timing"].is_object() && p["target"].is_object(),
+            "missing schedule timing or target"
+        );
+        let request = fields(p, &["title", "prompt", "timing", "target"]);
+        return Ok(("schedule/create", json!({"request":request})));
+    }
+    let id = require_str(task, "id")?;
+    let mut req = json!({"id":id});
+    let legacy = task["target"].is_null();
+    if legacy {
+        req["sessionId"] = require_str(task, "sessionId")?.into();
+    } else {
+        ensure!(
+            matches!(
+                task["target"]["kind"].as_str(),
+                Some("session" | "new_once" | "new")
+            ),
+            "unsupported schedule target"
+        );
+    }
+    let endpoint = match action {
+        "schedules/history" => {
+            req["limit"] = p.get("limit").cloned().unwrap_or(json!(20));
+            if !p["before"].is_null() {
+                req["before"] = p["before"].clone();
+            }
+            "schedule/history"
+        }
+        "schedules/run" if legacy => {
+            req = json!({
+                "sessionId":req["sessionId"], "mode":"queue", "requestId":Uuid::new_v4().to_string(),
+                "content":[{"type":"text","text":require_str(task,"prompt")?}]
+            });
+            if !p["timeZone"].is_null() {
+                req["clientTimeZone"] = p["timeZone"].clone();
+            }
+            "session/prompt"
+        }
+        "schedules/run" => "schedule/run",
+        "schedules/delete" if legacy => "schedule/delete",
+        "schedules/delete" | "schedules/save" if !legacy => {
+            // Always compare against what was displayed, even if that revision
+            // was null. Refreshing it here would overwrite a concurrent edit.
+            req["expectedUpdatedAt"] = task["updatedAt"].clone();
+            if action == "schedules/delete" {
+                req["action"] = "delete".into();
+            } else {
+                ensure!(p["patch"].is_object(), "missing schedule patch");
+                req["action"] = "update".into();
+                req["patch"] = p["patch"].clone();
+            }
+            "schedule/edit"
+        }
+        "schedules/save" => {
+            let patch = p["patch"]
+                .as_object()
+                .ok_or_else(|| anyhow!("missing schedule patch"))?;
+            let mut expected = task.as_object().unwrap().clone();
+            for field in ["sessionId", "status", "lastDelivery"] {
+                expected.remove(field);
+            }
+            req["expected"] = expected.into();
+            for (key, value) in patch {
+                let field = match key.as_str() {
+                    "title" | "prompt" => key.as_str(),
+                    "timing" => "change",
+                    _ => bail!("legacy schedule/update does not support `{key}`"),
+                };
+                if !value.is_null() {
+                    req[field] = value.clone();
+                }
+            }
+            "schedule/update"
+        }
+        _ => bail!("unsupported schedule action: {action}"),
+    };
+    Ok((endpoint, json!({"request":req})))
+}
+
+fn response(action: &str, endpoint: &str, p: &Value, mut value: Value) -> Result<Value> {
+    if endpoint.starts_with("schedule/")
+        && let Some(code) = value["code"].as_str()
+    {
+        if action == "schedules/delete" && code == "schedule_not_found" {
+            return Ok(false.into());
+        }
+        bail!(
+            "{endpoint}: {code}: {}",
+            value["message"].as_str().unwrap_or(code)
+        );
+    }
+    match action {
+        "schedules/list" | "plugins/list" | "plugins/bundles" | "mcp/scanImports"
+        | "mcp/importDetected" => {
+            ensure!(value.is_array(), "{endpoint}: invalid list");
+        }
+        "schedules/delete" => {
+            ensure!(
+                value["deleted"].is_boolean(),
+                "{endpoint}: missing deletion result"
+            );
+            return Ok(value["deleted"].take());
+        }
+        "schedules/history" => ensure!(value["records"].is_array(), "{endpoint}: missing records"),
+        "schedules/run" if endpoint == "session/prompt" => return Ok(Value::Null),
+        "schedules/save" | "schedules/run" => {
+            if endpoint == "schedule/update" {
+                ensure!(
+                    value["record"].is_object(),
+                    "schedule/update: missing record"
+                );
+                let mut record = value["record"].take();
+                for key in ["sessionId", "status", "lastDelivery"] {
+                    if let Some(v) = p["task"].get(key) {
+                        record[key] = v.clone();
+                    }
+                }
+                value = record;
+            }
+            require_str(&value, "id")?;
+            ensure!(
+                endpoint == "schedule/create" || value["id"] == p["task"]["id"],
+                "{endpoint}: wrong task id"
+            );
+        }
+        "plugins/market" => {
+            // On-demand entries have an exact Host-provided installation spec.
+            let bundles = value
+                .as_array_mut()
+                .ok_or_else(|| anyhow!("{endpoint}: invalid catalog"))?;
+            bundles.retain(|b| {
+                b["official"] == true
+                    && b["installed"] != true
+                    && b["availability"] == "missing"
+                    && b["installTarget"]["spec"].is_string()
+            });
+        }
+        "plugins/waitForInstall" if value.is_null() => {}
+        "plugins/toggle"
+        | "plugins/toggleBundle"
+        | "plugins/install"
+        | "plugins/remove"
+        | "plugins/waitForInstall" => {
+            // Keep failed, cancelled, restart-required and pendingBuilds distinct.
+            ensure!(
+                value["application"].is_string(),
+                "{endpoint}: missing application result"
+            );
+        }
+        _ => {}
+    }
+    Ok(value)
+}
+
+async fn first_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
+    let (tx, mut rx) = conn.open_mux().await?;
+    let open = |name: &str| -> Result<String> {
+        let stream = Uuid::new_v4().to_string();
+        tx.send(json!({"type":"open", "streamId":stream, "endpoint":name, "payload":{"args":{}}}))?;
+        Ok(stream)
+    };
+    let events = open("$events")?;
+    let mut watch = None;
+    while let Some(frame) = rx.recv().await {
+        let is_watch = watch.as_ref() == Some(&frame.stream_id);
+        if !is_watch && frame.stream_id != events {
+            continue;
+        }
+        if frame.kind != "item" {
+            let error = frame.error.unwrap_or_default();
+            let code = error["code"].as_str().unwrap_or("stream ended");
+            if is_watch
+                && code == "gateway/invocation-unavailable"
+                && error["details"]["endpoint"] == endpoint
+            {
+                return Ok(Value::Null);
+            }
+            bail!(
+                "{endpoint}: {code}: {}",
+                error["message"].as_str().unwrap_or("no snapshot")
+            );
+        }
+        let value = frame.value.unwrap_or_default();
+        if !is_watch {
+            if watch.is_none() {
+                ensure!(value["type"] == "ready", "{endpoint}: expected Host ready");
+                watch = Some(open(endpoint)?);
+            }
+            continue;
+        }
+        // This dedicated mux has no further subscribers. Let the writer drain
+        // cancel before dropping the reader (which would abort an idle socket).
+        let _ = tx.send(json!({"type":"cancel", "streamId":frame.stream_id}));
+        drop(tx);
+        while rx.recv().await.is_some() {}
+        if endpoint == "connectors/watchServers" {
+            ensure!(
+                value["available"] == false
+                    || (value["available"] == true
+                        && value["revision"].is_string()
+                        && value["servers"].is_array()),
+                "{endpoint}: invalid snapshot"
+            );
+        } else {
+            ensure!(value.is_array(), "{endpoint}: invalid snapshot");
+        }
+        return Ok(value);
+    }
+    bail!("{endpoint}: disconnected before snapshot")
+}

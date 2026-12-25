@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" width="640" height="160" fill="none">
+  <rect width="640" height="160" rx="20" fill="#FFFFFF"/>
+  <rect x="1" y="1" width="638" height="158" rx="19" stroke="#E4E4E7" stroke-width="2"/>
+  <rect x="32" y="32" width="96" height="96" rx="20" fill="#09090B"/>
+  <rect x="52" y="54" width="10" height="52" rx="2" fill="#FFFFFF"/>
+  <path d="M68 58L94 80L68 102" stroke="#FFFFFF" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter"/>
+  <rect x="102" y="54" width="10" height="52" rx="2" fill="#FFFFFF"/>
+  <text x="156" y="88" fill="#09090B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="44" font-weight="700" letter-spacing="-1.5">dsh-nsh</text>
+  <text x="158" y="118" fill="#52525B" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="16" font-weight="500" letter-spacing="0.4">DeepSeek Harness · Native Desktop, Mobile &amp; Terminal</text>
+</svg>

@@ -1,0 +1,334 @@
+use dsh_nsh_server::http::start_http_server;
+use dsh_nsh_server::service::DshNshService;
+use dsh_nsh_server::types::{RuntimePhase, ServerEvent};
+use nsh_core::prelude::*;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use tokio::runtime::Runtime;
+use tokio::sync::broadcast;
+
+static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
+
+fn shared_runtime() -> &'static Runtime {
+    SHARED_RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build shared tokio runtime for dsh-native")
+    })
+}
+
+/// Registers the `dsh-native` NSH module exposing the unified Rust server bridge.
+#[native_module("dsh-native")]
+fn native(registry: &mut Registry) {
+    registry.class::<Backend>();
+}
+
+/// Unified local and remote DeepSeek Harness backend bridge shared by `apps/app` and `apps/tui`.
+#[class]
+pub struct Backend {
+    service: Arc<DshNshService>,
+    home: String,
+    profile: String,
+    port: u16,
+    server_started: Arc<Mutex<bool>>,
+    // Some(safe_mode) reserves one launch through the end of the /connect handshake.
+    launching: Arc<Mutex<Option<bool>>>,
+    event_rx: Arc<Mutex<broadcast::Receiver<ServerEvent>>>,
+}
+
+// Keep the single-flight reservation through the handshake, including failure or worker panic.
+fn start_if_needed(
+    backend: &Backend,
+    safe_mode: bool,
+    connect: impl FnOnce(Arc<DshNshService>) -> bool + Send + 'static,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let mut launching = backend.launching.lock().unwrap();
+    let status = backend.service.runtime_status();
+    if launching.is_some() || (status.connected && status.safe_mode == safe_mode) {
+        return None;
+    }
+    *launching = Some(safe_mode);
+    let running = Arc::clone(&backend.launching);
+    let service = Arc::clone(&backend.service);
+    Some(shared_runtime().spawn(async move {
+        // The installer and child supervision contain synchronous I/O. Keep them off
+        // both the native UI thread and Tokio's async worker pool.
+        let worker = Arc::clone(&service);
+        let result = tokio::task::spawn_blocking(move || connect(worker)).await;
+        if !matches!(result, Ok(true)) {
+            service.runtime.record_startup_failure();
+            service.emit(ServerEvent::RuntimeChanged {
+                status: service.runtime_status(),
+            });
+        }
+        *running.lock().unwrap() = None;
+    }))
+}
+
+#[class]
+impl Backend {
+    /// Creates a backend configured with optional DSH home directory, profile name, and server port.
+    pub fn new(home: Option<String>, profile: Option<String>, port: Option<u32>) -> Self {
+        let resolved_home = home.unwrap_or_else(dsh_nsh_server::default_home);
+        let resolved_profile =
+            profile.unwrap_or_else(|| dsh_nsh_server::DEFAULT_PROFILE.to_owned());
+        let resolved_port = port
+            .and_then(|p| u16::try_from(p).ok())
+            .unwrap_or(dsh_nsh_server::DEFAULT_PORT);
+
+        let service = Arc::new(
+            DshNshService::new(
+                PathBuf::from(&resolved_home),
+                resolved_profile.clone(),
+                resolved_port,
+            )
+            .expect("failed to initialize DshNshService"),
+        );
+        let rx = service.subscribe();
+
+        Self {
+            service,
+            home: resolved_home,
+            profile: resolved_profile,
+            port: resolved_port,
+            server_started: Arc::new(Mutex::new(false)),
+            launching: Arc::new(Mutex::new(None)),
+            event_rx: Arc::new(Mutex::new(rx)),
+        }
+    }
+
+    /// Returns the unified backend crate version string.
+    pub fn version(&self) -> String {
+        dsh_nsh_server::VERSION.to_owned()
+    }
+
+    /// Returns the resolved DSH home directory path.
+    pub fn default_home(&self) -> String {
+        self.home.clone()
+    }
+
+    /// Returns the active DSH profile name (default `"nsh"`).
+    pub fn profile(&self) -> String {
+        self.profile.clone()
+    }
+
+    /// Returns the active unified HTTP/WS server port.
+    pub fn port(&self) -> u32 {
+        u32::from(self.service.runtime_status().server_port)
+    }
+
+    /// Returns the loopback URL of the unified backend server.
+    pub fn server_url(&self) -> String {
+        self.service.runtime_status().server_url
+    }
+
+    /// Returns the session bearer token for authenticating local or paired HTTP/WS clients.
+    pub fn auth_token(&self) -> String {
+        self.service.auth_token.clone()
+    }
+
+    /// Returns the full initial workspace, session, backend, hive, and settings snapshot as JSON.
+    pub fn bootstrap_json(&self) -> String {
+        self.service.bootstrap_snapshot().to_string()
+    }
+
+    /// Starts detection, verified installation if needed, launch and login off the UI thread.
+    pub fn start_runtime(&self, safe_mode: bool) -> String {
+        drop(start_if_needed(self, safe_mode, move |service| {
+            shared_runtime()
+                .block_on(service.ensure_dsh_connected(safe_mode))
+                .is_ok_and(|status| status.connected)
+        }));
+        self.runtime_snapshot()
+    }
+
+    /// Returns only in-memory public state, without draining the application's event stream.
+    pub fn runtime_snapshot(&self) -> String {
+        let launching = *self.launching.lock().unwrap();
+        let mut status = self.service.runtime_status();
+        let mut snapshot = serde_json::json!({ "busy": launching.is_some() });
+        if let Some(safe_mode) = launching {
+            if status.safe_mode != safe_mode
+                || matches!(status.phase, RuntimePhase::Stopped | RuntimePhase::Error)
+            {
+                // The worker may not have started yet; don't show the previous attempt's error.
+                status.phase = RuntimePhase::Detecting;
+                status.safe_mode = safe_mode;
+                status.connected = false;
+                status.last_error = None;
+            }
+            if let Some(progress) = self.service.runtime.startup_progress() {
+                snapshot["progress"] = serde_json::json!(progress);
+            }
+        } else if let Some(error) = &status.last_error {
+            snapshot["error"] = serde_json::json!(error);
+        }
+        snapshot["status"] = serde_json::json!(status);
+        snapshot.to_string()
+    }
+
+    /// Drains pending real-time backend events and returns them as a JSON array string.
+    pub fn poll_events_json(&self) -> String {
+        let mut rx = self.event_rx.lock().unwrap();
+        let mut events = Vec::new();
+        loop {
+            match rx.try_recv() {
+                Ok(ev) => events.push(ev),
+                Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+        serde_json::to_string(&events).unwrap_or_else(|_| "[]".to_owned())
+    }
+
+    /// Starts the embedded loopback HTTP/WS and translating model-gateway server if not already running.
+    pub fn start_server(&self) -> String {
+        let mut started = self.server_started.lock().unwrap();
+        if !*started {
+            let svc = Arc::clone(&self.service);
+            let preferred_port = self.port;
+            let res = shared_runtime().block_on(async move {
+                start_http_server(svc, "127.0.0.1", preferred_port).await
+            });
+            match res {
+                Ok((addr, _handle)) => {
+                    *started = true;
+                    return serde_json::json!({
+                        "ok": true,
+                        "url": format!("http://{addr}"),
+                        "port": addr.port(),
+                        "token": self.service.auth_token
+                    })
+                    .to_string();
+                }
+                Err(err) => {
+                    return serde_json::json!({
+                        "ok": false,
+                        "error": err.to_string()
+                    })
+                    .to_string();
+                }
+            }
+        }
+        let st = self.service.runtime_status();
+        serde_json::json!({
+            "ok": true,
+            "url": st.server_url,
+            "port": st.server_port,
+            "token": self.service.auth_token
+        })
+        .to_string()
+    }
+
+    /// Fetch a visible transcript image without blocking the UI on the host RPC.
+    pub async fn session_image(this: Instance<Self>, session_id: String, attachment_id: String) -> Result<String, String> {
+        let service = this.with(|backend| Arc::clone(&backend.service));
+        shared_runtime().spawn(async move {
+            let params = serde_json::json!({"sessionId":session_id,"attachmentId":attachment_id});
+            match service.dispatch("sessions/attachment", params).await {
+                Ok(serde_json::Value::String(src)) => Ok(src),
+                _ => Err("image/unavailable".to_owned()),
+            }
+        }).await.map_err(|_| "image/unavailable".to_owned())?
+    }
+
+    /// Dispatches a unified backend action with JSON-encoded parameters and returns a JSON response envelope.
+    pub fn dispatch(&self, action: String, params_json: String) -> String {
+        let params: serde_json::Value = match serde_json::from_str(&params_json) {
+            Ok(v) => v,
+            Err(err) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "error": format!("invalid JSON params: {err}")
+                })
+                .to_string();
+            }
+        };
+
+        let svc = Arc::clone(&self.service);
+        let outcome = shared_runtime().block_on(async move { svc.dispatch(&action, params).await });
+        match outcome {
+            Ok(value) => serde_json::json!({ "ok": true, "value": value }).to_string(),
+            Err(err) => serde_json::json!({ "ok": false, "error": err.to_string() }).to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_start_is_nonblocking_single_flight_and_retryable() {
+        let tmp = std::env::temp_dir().join(format!("dsh-runtime-test-{}", std::process::id()));
+        let backend = Backend::new(Some(tmp.to_string_lossy().into_owned()), None, Some(0));
+        let snapshot = || {
+            let raw = backend.runtime_snapshot();
+            assert!(!raw.contains(&backend.auth_token()));
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap()
+        };
+        assert_eq!(snapshot()["status"]["phase"], "stopped");
+        let (release, wait) = std::sync::mpsc::channel();
+        let first = start_if_needed(&backend, false, move |_| {
+            wait.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            false
+        }).unwrap();
+        assert_eq!(snapshot()["busy"], true);
+        assert!(start_if_needed(&backend, false, |_| unreachable!()).is_none());
+        release.send(()).unwrap();
+        shared_runtime().block_on(first).unwrap();
+
+        let failed = snapshot();
+        assert_eq!(failed["busy"], false);
+        assert_eq!(failed["status"]["phase"], "error");
+        assert!(failed["error"].is_string());
+        let events: serde_json::Value = serde_json::from_str(&backend.poll_events_json()).unwrap();
+        assert_eq!(events[0]["type"], "runtime-changed");
+
+        let retry = start_if_needed(&backend, false, |service| {
+            service.runtime.set_connected(true);
+            true
+        }).unwrap();
+        shared_runtime().block_on(retry).unwrap();
+        let ready = snapshot();
+        assert_eq!(ready["busy"], false);
+        assert_eq!(ready["status"]["connected"], true);
+        assert!(ready.get("error").is_none());
+        assert!(start_if_needed(&backend, false, |_| unreachable!()).is_none());
+        let _ = std::fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn backend_dispatches_and_starts_server() {
+        let tmp = std::env::temp_dir().join(format!("dsh-native-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let backend = Backend::new(
+            Some(tmp.to_string_lossy().into_owned()),
+            Some("nsh".to_owned()),
+            Some(0),
+        );
+        assert_eq!(backend.profile(), "nsh");
+
+        let boot: serde_json::Value = serde_json::from_str(&backend.bootstrap_json()).unwrap();
+        assert_eq!(boot["runtime"]["profile"], "nsh");
+
+        let started: serde_json::Value = serde_json::from_str(&backend.start_server()).unwrap();
+        assert_eq!(started["ok"], true);
+
+        let created: serde_json::Value = serde_json::from_str(
+            &backend.dispatch(
+                "sessions/create".to_owned(),
+                r#"{"title":"Native Test","backend":"shell"}"#.to_owned(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(created["ok"], true);
+        assert_eq!(created["value"]["title"], "Native Test");
+
+        let events: serde_json::Value = serde_json::from_str(&backend.poll_events_json()).unwrap();
+        assert!(events.as_array().unwrap().len() >= 1);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

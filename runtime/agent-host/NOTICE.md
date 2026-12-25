@@ -1,0 +1,22 @@
+# dsh-nsh pairing host
+
+This separate Node.js program is a modified version of [dsh-Go's agent host](https://github.com/ccch1mneyyy/dsh-Go/tree/da15c4d81b3c56b58c070838898fcb7a3df33d73/runtime/agent-host),
+commit `da15c4d81b3c56b58c070838898fcb7a3df33d73`, under **AGPL-3.0-only** (see LICENSE).
+Changes for dsh-nsh, 2026-12-25:
+
+- `lib/gateway/noise.js` and `wire.js` are the original sources. `gateway.js`
+  and `relay.js` retain the pairing, discovery, trust, LAN and blind relay
+  protocols, without WebRTC, system firewall probes, ambient relay settings,
+  agent execution or routing to DSH. Relay tokens are session-only.
+- `host.js` and `main.js` replace the general-purpose host with a private
+  management endpoint and a separate read-only device endpoint. The phone
+  never gets the local management credential. Pairing does not grant access
+  to a DSH account, local sessions, tools, files or other profiles.
+
+Source is distributed as plain files in the application and is available
+from the paired host's `GET /dsh-nsh/source` endpoint on the `agents` stream.
+No npm install, generated files or external dependencies are needed. Run
+`node main.js` from a dedicated private data directory with Node.js 22+;
+the parent must keep stdin open. The management API uses the upstream
+`host.json` descriptor. Only an authenticated pair action or a remembered
+device enables the external Noise listener. Closing stdin terminates the host.
