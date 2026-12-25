@@ -44,7 +44,7 @@ function Build-AppIcon {
     $chevronPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Square
     $chevronPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Square
     $chevronPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Miter
-    $pts = @(
+    $pts = [System.Drawing.PointF[]]@(
         (New-Object System.Drawing.PointF(376, 288)),
         (New-Object System.Drawing.PointF(624, 512)),
         (New-Object System.Drawing.PointF(376, 736))
@@ -140,6 +140,13 @@ function Parse-TermColor {
         if ($Val.StartsWith("#") -and $Val.Length -ge 7) {
             try { return [System.Drawing.ColorTranslator]::FromHtml($Val.Substring(0, 7)) } catch { return $Fallback }
         }
+        if ($Val -match '^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$') {
+            $r = [Math]::Min(255, [int]$Matches[1])
+            $gr = [Math]::Min(255, [int]$Matches[2])
+            $b = [Math]::Min(255, [int]$Matches[3])
+            $a = if ($Matches[4]) { [int]([Math]::Round([Math]::Min(1.0, [double]$Matches[4]) * 255)) } else { 255 }
+            return [System.Drawing.Color]::FromArgb($a, $r, $gr, $b)
+        }
         switch ($Val.ToLowerInvariant()) {
             "black" { return [System.Drawing.Color]::FromArgb(18, 18, 22) }
             "white" { return [System.Drawing.Color]::FromArgb(245, 245, 247) }
@@ -156,8 +163,9 @@ function Parse-TermColor {
 function Render-TuiCellJson {
     param([string]$JsonPath, [string]$OutPath, [bool]$IsDark)
     $raw = Get-Content -Raw -Encoding UTF8 $JsonPath | ConvertFrom-Json
-    $cols = if ($raw.width) { [int]$raw.width } elseif ($raw.cols) { [int]$raw.cols } else { 140 }
-    $rows = if ($raw.height) { [int]$raw.height } elseif ($raw.rows) { [int]$raw.rows } else { 40 }
+    $grid = if ($raw.rows -is [array]) { $raw.rows } elseif ($raw.cells -is [array]) { $raw.cells } else { $null }
+    $rows = if ($grid) { $grid.Count } elseif ($raw.height) { [int]$raw.height } elseif ($raw.rows -is [int]) { [int]$raw.rows } else { 40 }
+    $cols = if ($grid -and $grid.Count -gt 0 -and $grid[0] -is [array]) { $grid[0].Count } elseif ($raw.width) { [int]$raw.width } elseif ($raw.cols) { [int]$raw.cols } else { 140 }
 
     $cellW = 10.2
     $cellH = 20.0
@@ -201,14 +209,17 @@ function Render-TuiCellJson {
             $g.DrawString($line, $fontReg, $fgBrush, $padX, ($padTop + $r * $cellH))
             $fgBrush.Dispose()
         }
-    } elseif ($raw.cells) {
-        for ($r = 0; $r -lt $raw.cells.Count; $r++) {
-            $rowCells = $raw.cells[$r]
+    } elseif ($grid) {
+        for ($r = 0; $r -lt $grid.Count; $r++) {
+            $rowCells = $grid[$r]
             for ($c = 0; $c -lt $rowCells.Count; $c++) {
                 $cell = $rowCells[$c]
                 $ch = if ($cell.ch) { [string]$cell.ch } elseif ($cell.symbol) { [string]$cell.symbol } else { " " }
                 $bgCol = Parse-TermColor $cell.bg $defBg
                 $fgCol = Parse-TermColor $cell.fg $defFg
+                if ($cell.dim) {
+                    $fgCol = [System.Drawing.Color]::FromArgb(145, $fgCol.R, $fgCol.G, $fgCol.B)
+                }
                 $px = $padX + $c * $cellW
                 $py = $padTop + $r * $cellH
                 if ($bgCol -ne $defBg) {
