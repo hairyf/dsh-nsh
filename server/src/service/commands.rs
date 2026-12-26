@@ -102,6 +102,12 @@ impl DshNshService {
         self.execute_command(&sid, "/compact").await
     }
 
+    pub(super) async fn execute_host_command(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        let line = require_str(&params, "line")?;
+        self.execute_command(&sid, &line).await
+    }
+
     // Follow powers the next refresh; the cached reducer powers local reads.
     // Neither is changed before Host acceptance.
     fn update_command_view(&self, sid: &str, update: impl Fn(&mut TranscriptState)) {
@@ -247,6 +253,7 @@ impl DshNshService {
         let preset = response.as_str().unwrap_or(&preset);
         self.update_command_view(&sid, |tr| tr.preset = preset.to_owned());
         self.update_command_summary(&sid, |s| s.preset = preset.to_owned(), |st|Self::settle_pick(st,&sid,|s|s.preset=None))?;
+        self.catalog.invalidate_selection();
         Ok(json!({"sessionId":sid,"preset":preset}))
     }
 

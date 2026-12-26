@@ -69,6 +69,8 @@ export function bindRefresh(refresh: () => void): string | null {
  * (`pressFade`: its `activeStyle`), so no press waits for JS.
  */
 export function Press(props: {
+  /** Scope group-hover styles to this control, not an enclosing card. */
+  group?: boolean;
   testID?: string;
   onPress?: () => void;
   onLongPress?: () => void;
@@ -85,6 +87,7 @@ export function Press(props: {
 }) {
   return (
     <View
+      class={props.group && !props.disabled ? "group" : undefined}
       testID={props.testID}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
@@ -95,7 +98,11 @@ export function Press(props: {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityState={props.accessibilityState}
       hitSlop={props.hitSlop}
-      style={[props.style ?? null, { ...pressTransition(), opacity: props.disabled ? 0.4 : 1 }]}
+      style={[
+        pressTransition(props.hoverStyle ? "background-color, border-color" : undefined),
+        props.style ?? null,
+        { cursor: props.disabled ? "default" : "pointer", opacity: props.disabled ? 0.4 : 1 },
+      ]}
       focusVisibleStyle={focusRing()}
     >
       {props.children}
@@ -435,6 +442,7 @@ export function Row(props: { first?: boolean; focusable?: boolean; onPress?: () 
         gap: terminal ? TERMINAL_GAP : 12,
         borderTopWidth: props.first || terminal ? 0 : 1,
         borderTopColor: colors.line,
+        cursor: props.onPress ? "pointer" : undefined,
       }}
     >
       {props.children}
@@ -633,7 +641,7 @@ export function Toggle(props: { value: boolean; onChange: (value: boolean) => vo
       accessibilityLabel={props.label}
       // 8 pt more to press on every side (a hit slop around the small
       // track), without taking more room.
-      style={{ margin: -8, padding: 8 }}
+      style={{ margin: -8, padding: 8, cursor: "pointer" }}
       trackClass={look.trackClass}
       thumbClass={look.thumbClass}
       trackStyle={look.trackStyle}

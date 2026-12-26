@@ -8,7 +8,7 @@ import type {
 } from "./management";
 import type {
   AgentBackendInfo, AppSettings, BackgroundJob, ChannelTestResult,
-  DoctorReport, FileEntry, GitStatusInfo, ReviewSnapshot, GoalState, JsonValue, McpServerEntry,
+  DoctorReport, FileEntry, GitStatusInfo, ReviewSnapshot, GoalState, HostCommandEntry, JsonValue, McpServerEntry,
   MessageFeedback, MigrationPreview, MigrationResult, ModelCatalogEntry, ModelChannel,
   PairedComputer, PluginEntry, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent,
   SessionFolder, SessionSummary, SessionTreeNode, ShareReplayPackage, SkillEntry,
@@ -40,6 +40,7 @@ export interface BootstrapSnapshot {
   shells: string[];
   git: GitStatusInfo;
   skills: SkillEntry[];
+  commands?: HostCommandEntry[];
   presets: CatalogOption[];
   permissions: CatalogOption[];
 }
@@ -63,6 +64,7 @@ export interface DiagnosticsExport {
 
 type ModelPick = { provider: string; model: string; reasoningEffort?: string };
 type CatalogSnapshot = Pick<BootstrapSnapshot, "models" | "skills" | "presets"> & {
+  commands?: HostCommandEntry[];
   pending: boolean;
   selection: ModelPick | null;
   defaultPreset: string | null;
@@ -151,7 +153,7 @@ type PluginInstall = PluginSpec & {
 // One entry per dispatch action: [params, successful value before transport wrapping].
 export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   bootstrap: [NoParams, BootstrapSnapshot];
-  "catalog/read": [{ sessionId?: string | null; refresh?: boolean }, CatalogSnapshot];
+  "catalog/read": [{ sessionId?: string | null; preset?: string | null; cwd?: string | null; refresh?: boolean }, CatalogSnapshot];
   "markdown/export": [{ title: string; markdown: string; format?: "md" | "json" | "svg" | "csv" }, { path: string }];
   "runtime/status": [NoParams, RuntimeStatus];
   "runtime/ensure": [{ safeMode?: boolean }, RuntimeStatus];
@@ -192,6 +194,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "sessions/recap": [Session, { summary: string; suggestedTitle: string }];
   "sessions/clear": [Session, Ok];
   "sessions/compact": [Session, CommandResult];
+  "sessions/executeCommand": [Session & { line: string }, CommandResult];
   "sessions/selectModel": [Session & ModelPick, Session & {
     provider: string; model: string; effort: string | null; reasoningEffort: string | null;
     defaultSave: { status: string; code: string | null } | null;
@@ -300,6 +303,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "plugins/toggleBundle": [{ name: string; enabled: boolean }, PluginResult];
   "plugins/inspect": [PluginSpec, JsonValue];
   "plugins/install": [PluginInstall, PluginResult];
+  "plugins/installProgress": [NoParams, { spec: string; running: boolean; line: string; error?: string | null }];
   "plugins/waitForInstall": [{ requestId: string }, PluginResult | null];
   "plugins/cancelInstall": [{ requestId: string }, JsonValue];
   "plugins/remove": [{ name: string }, PluginResult];
@@ -308,6 +312,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "migrate/preview": [NoParams, MigrationPreview[]];
   "migrate/run": [{ source: string; dryRun?: boolean }, MigrationResult];
   "dsh/rpc": [{ method: string; args?: JsonValue }, JsonValue];
+  "dsh/http": [{ method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body?: JsonValue }, JsonValue];
 }
 
 export type RpcAction = keyof RpcMap;

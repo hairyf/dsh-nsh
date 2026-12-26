@@ -2,12 +2,26 @@ use dsh_nsh_server::http::start_http_server;
 use dsh_nsh_server::service::DshNshService;
 use dsh_nsh_server::types::{RuntimePhase, ServerEvent};
 use nsh_core::prelude::*;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Runtime;
 use tokio::sync::broadcast;
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
+
+#[derive(Clone)]
+struct SharedBackend {
+    service: Arc<DshNshService>,
+    server_started: Arc<Mutex<bool>>,
+    launching: Arc<Mutex<Option<bool>>>,
+}
+
+static SHARED_BACKENDS: OnceLock<Mutex<HashMap<(String, String), SharedBackend>>> = OnceLock::new();
+
+fn shared_backends() -> &'static Mutex<HashMap<(String, String), SharedBackend>> {
+    SHARED_BACKENDS.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 fn shared_runtime() -> &'static Runtime {
     SHARED_RT.get_or_init(|| {
@@ -82,24 +96,37 @@ impl Backend {
             .and_then(|p| u16::try_from(p).ok())
             .unwrap_or(dsh_nsh_server::DEFAULT_PORT);
 
-        let service = Arc::new(
-            DshNshService::new_with_client(
-                PathBuf::from(&resolved_home),
-                resolved_profile.clone(),
-                resolved_port,
-                client,
-            )
-            .expect("failed to initialize DshNshService"),
-        );
-        let rx = service.subscribe();
+        let key = (resolved_home.clone(), resolved_profile.clone());
+        let shared = {
+            let mut map = shared_backends().lock().unwrap();
+            map.entry(key)
+                .or_insert_with(|| {
+                    let service = Arc::new(
+                        DshNshService::new_with_client(
+                            PathBuf::from(&resolved_home),
+                            resolved_profile.clone(),
+                            resolved_port,
+                            client,
+                        )
+                        .expect("failed to initialize DshNshService"),
+                    );
+                    SharedBackend {
+                        service,
+                        server_started: Arc::new(Mutex::new(false)),
+                        launching: Arc::new(Mutex::new(None)),
+                    }
+                })
+                .clone()
+        };
+        let rx = shared.service.subscribe();
 
         Self {
-            service,
+            service: shared.service,
             home: resolved_home,
             profile: resolved_profile,
             port: resolved_port,
-            server_started: Arc::new(Mutex::new(false)),
-            launching: Arc::new(Mutex::new(None)),
+            server_started: shared.server_started,
+            launching: shared.launching,
             event_rx: Arc::new(Mutex::new(rx)),
         }
     }
@@ -362,6 +389,35 @@ mod tests {
 
         let events: serde_json::Value = serde_json::from_str(&backend.poll_events_json()).unwrap();
         assert!(events.as_array().unwrap().len() >= 1);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn backend_instances_share_service_for_same_home_and_profile() {
+        let tmp = std::env::temp_dir().join(format!("dsh-shared-singleton-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let home = tmp.to_string_lossy().into_owned();
+        let a = Backend::new(Some(home.clone()), Some("shared".to_owned()), Some(0), None);
+        let b = Backend::new(Some(home), Some("shared".to_owned()), Some(0), Some("tui".to_owned()));
+        assert_eq!(a.auth_token(), b.auth_token());
+
+        let created: serde_json::Value = serde_json::from_str(
+            &a.dispatch(
+                "sessions/create".to_owned(),
+                r#"{"title":"Shared Session","backend":"shell"}"#.to_owned(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(created["ok"], true);
+        let id = created["value"]["id"].as_str().unwrap();
+
+        let boot_b: serde_json::Value = serde_json::from_str(&b.bootstrap_json()).unwrap();
+        assert!(boot_b["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == id));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

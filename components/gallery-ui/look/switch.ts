@@ -75,6 +75,7 @@ export function switchLook(on: () => boolean, size: SwitchSize = "regular"): Swi
         backgroundColor: t.interpolate({ inputRange: [0, 1], outputRange: [colors.track, colors.light] }),
         borderWidth: g.border,
         borderColor: "transparent",
+        cursor: "pointer",
       };
     },
     get thumbStyle(): ViewStyle {

@@ -3,18 +3,23 @@ import type { DshStore } from "../../../shared/app-store";
 
 const prefix = "session:";
 
-export function listenForSessionNotifications(store: DshStore, open: (id: string) => void) {
+export function listenForSessionNotifications(
+  store: DshStore,
+  open: (id: string) => void,
+  isViewing: (id: string) => boolean,
+) {
   let permissionRequest: Promise<string> | undefined;
   let disposed = false;
   const stop = store.onSessionDone(async session => {
-    if (!store.settings().notificationsEnabled || session.parentSessionId) return;
+    const skip = () => disposed || !store.settings().notificationsEnabled || isViewing(session.id);
     try {
+      if (session.parentSessionId || skip()) return;
       let permission: string = await Notifications.permission();
-      if (permission === "default") {
+      if (permission === "default" && !skip()) {
         permissionRequest ??= Notifications.requestPermission().finally(() => { permissionRequest = undefined; });
         permission = await permissionRequest;
       }
-      if (disposed || permission !== "granted" || !store.settings().notificationsEnabled) return;
+      if (permission !== "granted" || skip()) return;
       const zh = store.settings().lang === "zh-CN";
       const name = session.title.trim() || (zh ? "新会话" : "New conversation");
       await Notifications.show({

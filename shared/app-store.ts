@@ -3,7 +3,7 @@ import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
 import { createSessions, type Delivery } from "./sessions";
 import { createManagement } from "./management";
-import { resolveSlashCommand } from "./slash-commands";
+import { allSlashContributions, resolveSlashCommand } from "./slash-commands";
 import { choiceLabel } from "./choice-labels";
 import type { AppSettings, BootstrapSnapshot, DoctorReport, FileEntry, GitStatusInfo, MigrationPreview,
   OverlayKind, RuntimeStatus, SessionSummary, SessionTreeNode, TerminalSessionInfo } from "./domain-types";
@@ -82,8 +82,9 @@ export function createDshStore(backend: NativeBackendLike) {
   const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
   const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
-  const channels=signal(snapshot.channels),skills=signal(snapshot.skills);
+  const channels=signal(snapshot.channels),skills=signal(snapshot.skills),hostCommands=signal(snapshot.commands ?? []);
   const presets=signal(snapshot.presets), permissions=signal(snapshot.permissions);
+  const slashContributions=computed(()=>allSlashContributions(hostCommands(),skills(),settings().lang));
   const choiceName = (kind: "permission" | "preset" | "effort", id: string) => {
     const catalog = kind === "permission" ? permissions() : kind === "preset" ? presets() : [];
     return choiceLabel(kind, id, settings().lang, catalog.find(item => item.id === id)?.label);
@@ -102,16 +103,20 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   const catalogErrors=signal<string[]>([]);
   const catalogPending=signal(false);
-  let catalogSession:string|null|undefined;
+  let catalogKey:string|undefined;
   function readCatalog(refresh=false){
     const sessionId=chat.transcript().backend==="dsh"?chat.activeSessionId():null;
+    const active=sessionId?chat.sessions().find(s=>s.id===sessionId):undefined;
+    const preset=(sessionId?chat.transcript().preset||active?.preset:settings().defaultPreset) || null;
+    const cwd=chat.transcript().cwd || workspaces()[0]?.path || null;
+    const nextKey=`${sessionId ?? ""}|${preset ?? ""}|${cwd ?? ""}`;
     if(!runtime().connected || starting())return;
-    if(!refresh && sessionId===catalogSession && !catalogPending())return;
-    catalogSession=sessionId;
-    const result=call<Catalog>("catalog/read",{sessionId,refresh});
+    if(!refresh && nextKey===catalogKey && !catalogPending())return;
+    catalogKey=nextKey;
+    const result=call<Catalog>("catalog/read",{sessionId,preset,cwd,refresh});
     catalogPending.set(!!result?.pending);
-    if(!result){skills.set([]);return;}
-    models.set(result.models);skills.set(result.skills);presets.set(result.presets);
+    if(!result){skills.set([]);hostCommands.set([]);return;}
+    models.set(result.models);skills.set(result.skills);hostCommands.set(result.commands ?? []);presets.set(result.presets);
     hostModel.set(result.selection);hostPreset.set(result.defaultPreset);catalogErrors.set(result.errors);
     if(result.models.length>0 && preferences().defaultModel && !findModel(preferences().defaultModel) && result.selection){
       updateSettings({
@@ -121,8 +126,8 @@ export function createDshStore(backend: NativeBackendLike) {
     }
   }
   function resetCatalog(){
-    catalogSession=undefined; catalogPending.set(false);catalogErrors.set([]);
-    skills.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);sessionProviders.set({});
+    catalogKey=undefined; catalogPending.set(false);catalogErrors.set([]);
+    skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);sessionProviders.set({});
   }
   function currentModel(){
     const sid=chat.activeSessionId();
@@ -236,7 +241,7 @@ export function createDshStore(backend: NativeBackendLike) {
   function executeSlashCommand(line:string,route?:Route):boolean {
     const [,name,arg=""]=line.trim().match(/^\/?(\S+)(?:\s+([\s\S]+))?$/) ?? [];
     if(!name)return false;
-    const cmd=resolveSlashCommand(name)?.name ?? name.toLowerCase();
+    const cmd=resolveSlashCommand(name,slashContributions())?.name ?? name.toLowerCase();
     const sessionId=chat.activeSessionId();
     const dialog=(kind:OverlayKind)=>{overlay.set(kind);return true;};
     const zh=settings().lang==="zh-CN";
@@ -384,7 +389,17 @@ export function createDshStore(backend: NativeBackendLike) {
       case "reload":if(!call("settings/reload"))return false;refreshBootstrap();return true;
       case "restart":if(!stopRuntime())return false;ensureRuntime();return true;
       case "rewind": case "skills":case "workspace":case "help":case "tips":return dialog(cmd);
-      default:if(skills().some(s=>s.name===cmd&&s.modelInvocable))return !!chat.submit(line);
+      default:{
+        if(skills().some(s=>s.name.toLowerCase()===cmd))return !!chat.submit(line);
+        if(hostCommands().some(c=>c.name.toLowerCase()===cmd)){
+          if(!sessionId)return needSession(cmd);
+          const result=call<RpcResult<"sessions/executeCommand">>("sessions/executeCommand",{sessionId,line});
+          if(!result)return false;
+          if(result.text)showNotice(`/${cmd}`,result.text,"success");
+          chat.refreshActiveTranscript();
+          return true;
+        }
+      }
     }
     if(!route){showNotice(`/${cmd}`,settings().lang==="zh-CN"?"命令不可用":"Command unavailable","warning");return false;}
     route(cmd,arg);return true;
@@ -396,7 +411,8 @@ export function createDshStore(backend: NativeBackendLike) {
     }
     if(chat.quotedText() || !text.startsWith("/"))return chat.submit(text,mode);
     if(text==="/")return false;
-    const command=resolveSlashCommand(text.slice(1).split(/\s+/,1)[0]);
+    const command=resolveSlashCommand(text.slice(1).split(/\s+/,1)[0],slashContributions());
+    if(command?.source==="skill")return chat.submit(text,mode);
     if(command?.name==="kernel" || command?.name==="acp") {
       // Consume only the typed command, not the destination's restored draft.
       const typed=chat.draft().trim()===text;
@@ -415,7 +431,7 @@ export function createDshStore(backend: NativeBackendLike) {
   return {...chat,management,backend,call,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     kernelChoices,skipLaunchpad: snapshot.skipLaunchpad === true,
     sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
-    terminals,verboseTranscript,workspaces,folders,channels,models,skills,presets,permissions,choiceName,remoteHosts,
+    terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
     modelKey,currentModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
     ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
 }

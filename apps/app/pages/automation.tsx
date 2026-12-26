@@ -184,8 +184,8 @@ export function Schedules(p: PageProps & {
 
   const listPane = (
     <Scroll testID="schedules-list-pane" style={{ flex: 1, backgroundColor: colors.background }}
-      contentStyle={{ paddingHorizontal: p.compact ? 16 : 28, paddingTop: p.compact ? 14 : 24, paddingBottom: 40, gap: 16 }}>
-      <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 16 }}>
+      contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40, gap: 16 }}>
+      <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 16 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text }}>{t("定时任务", "Schedules")}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

@@ -2,14 +2,16 @@ import type { JSX } from "nsh";
 import type { IconName } from "../components/gallery-ui";
 import type { DshStore } from "../shared/app-store";
 import type { WorkspaceTab } from "../apps/app/layout/detail-layout";
+import type { Navigation } from "../apps/app/types/navigation";
 import type { DetailData } from "../apps/app/ui/detail/parts";
 import type { Surface } from "../apps/tui/side-panel/surface";
 
-export type PluginMountPoint = "app.launcher" | "app.workspace.tab" | "tui.side-panel";
+export type PluginMountPoint = "app.launcher" | "app.workspace.tab" | "app.sidebar" | "tui.side-panel";
 
 export interface PluginMeta {
   id: string;
   packageName: string;
+  installSpec?: string;
   title: { zh: string; en: string };
   description: { zh: string; en: string };
   icon: IconName;
@@ -20,6 +22,21 @@ export interface LauncherPluginItem {
   tab: WorkspaceTab;
   icon: IconName;
   label: string;
+}
+
+export interface SidebarPluginItem {
+  id: string;
+  page: `plugin:${string}`;
+  icon: IconName;
+  label: string;
+  order?: number;
+}
+
+export interface SidebarPluginPageProps {
+  store: DshStore;
+  compact: boolean;
+  navigate: Navigation;
+  openSession?: (id: string) => void;
 }
 
 export interface WorkspaceTabRenderProps {
@@ -33,6 +50,11 @@ export interface AppPluginAdapter {
   meta: PluginMeta;
   mountPoints: readonly PluginMountPoint[];
   launcherItem?: (t: (zh: string, en: string) => string) => LauncherPluginItem;
+  sidebarItem?: (t: (zh: string, en: string) => string) => SidebarPluginItem;
+  sidebarPage?: {
+    page: `plugin:${string}`;
+    render: (props: SidebarPluginPageProps) => JSX.Element;
+  };
   workspaceTab?: {
     tab: WorkspaceTab;
     render: (props: WorkspaceTabRenderProps) => JSX.Element;

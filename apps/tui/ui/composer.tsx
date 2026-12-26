@@ -5,7 +5,7 @@ import { dictation, stopVoice } from "../../../shared/voice";
 import { IMAGE_LIMIT } from "../../../shared/prompt-images";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
-import { searchSlashCommands, skillCommands } from "../../../shared/slash-commands";
+import { searchSlashCommands } from "../../../shared/slash-commands";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
@@ -234,8 +234,10 @@ export function TuiComposer(props: ComposerProps) {
     }));
     const input = commandQuery();
     if (input === null) return [];
-    return searchSlashCommands(input, lang(), skillCommands(store.skills())).map((cmd) => ({
-      title: "/" + cmd.name + (cmd.usage ? " " + cmd.usage : ""), detail: cmd.description, value: "/" + cmd.name,
+    return searchSlashCommands(input, lang(), store.slashContributions()).map((cmd) => ({
+      title: (cmd.source === "skill" ? cmd.name : "/" + cmd.name) + (cmd.source !== "skill" && cmd.usage ? " " + cmd.usage : ""),
+      detail: cmd.groupLabel ? `[${cmd.groupLabel}] ${cmd.description}` : cmd.description,
+      value: "/" + cmd.name,
     }));
   });
   const index = () => Math.max(0, Math.min(rows().length - 1, selected()));

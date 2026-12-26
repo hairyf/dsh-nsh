@@ -55,6 +55,7 @@ mod host;
 mod follow;
 mod management;
 mod markdown;
+mod plugin_install;
 mod search;
 #[cfg(test)]
 mod host_tests;
@@ -80,6 +81,7 @@ pub struct DshNshService {
     children: children::ChildIndex,
     gateway_process: gateway_runtime::GatewayProcess,
     active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
+    plugin_install: Mutex<plugin_install::PluginInstallProgress>,
     events_tx: broadcast::Sender<ServerEvent>,
 }
 
@@ -128,6 +130,7 @@ impl DshNshService {
             children: Default::default(),
             gateway_process: Default::default(),
             active_gateway: Mutex::new(None),
+            plugin_install: Default::default(),
             events_tx,
         })
     }
@@ -256,7 +259,8 @@ impl DshNshService {
             "terminals": self.terminals.list(),
             "shells": available_shells(),
             "git": git,
-            "skills": [],
+            "skills": catalog["skills"],
+            "commands": catalog["commands"],
             "presets": catalog["presets"],
             "permissions": default_permissions(),
         })
@@ -330,6 +334,7 @@ impl DshNshService {
             "sessions/recap" => self.recap_session(params),
             "sessions/clear" => self.clear_session(params),
             "sessions/compact" => self.compact_session(params).await,
+            "sessions/executeCommand" => self.execute_host_command(params).await,
             "sessions/selectModel" => self.select_model(params).await,
             "sessions/setPermission" => self.set_permission(params).await,
             "sessions/setPreset" => self.set_preset(params).await,
@@ -557,6 +562,16 @@ impl DshNshService {
                     .as_ref()
                     .ok_or_else(|| anyhow!("DSH runtime is not connected"))?;
                 conn.rpc_call(&method, args).await
+            }
+            "dsh/http" => {
+                let method = require_str(&params, "method")?;
+                let path = require_str(&params, "path")?;
+                let body = params.get("body").cloned();
+                let guard = self.connection.read().await;
+                let conn = guard
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("DSH runtime is not connected"))?;
+                conn.http_request(&method, &path, body).await
             }
 
             other => bail!("unknown dispatch action: {other}"),

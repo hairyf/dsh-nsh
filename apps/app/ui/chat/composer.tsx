@@ -81,7 +81,7 @@ export function Composer(props: ComposerProps) {
     else store.sendPrompt(value, undefined, (cmd) => props.onOpenPage(cmd));
     if (!store.draft()) expanded.set(false);
   };
-  const suggestions = composerSuggestions(store, () => input, submit, busy, !side);
+  const suggestions = composerSuggestions(store, () => input, submit, busy, true);
   const pressSend = () => {
     if (disabled()) return;
     if (!stop()) return submit(store.draft());

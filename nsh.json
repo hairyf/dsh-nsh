@@ -95,6 +95,10 @@
     },
     "dsh-native": {
       "path": "./crates/dsh-native"
+    },
+    "nsh-query": {
+      "github": "SuperNSH/query",
+      "version": "^0.4.0"
     }
   }
 }

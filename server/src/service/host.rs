@@ -172,7 +172,53 @@ impl DshNshService {
     }
 
     pub(super) async fn load_session(&self, sid: &str) -> Result<Value> {
-        let s = self.session_summary(sid)?;
+        let s = match self.session_summary(sid) {
+            Ok(found) => found,
+            Err(_) => {
+                let conn = self.host_connection().await?;
+                let _ = self.sync_host_sessions(&conn).await;
+                match self.session_summary(sid) {
+                    Ok(found) => found,
+                    Err(_) => {
+                        let now = now_ms();
+                        let fallback = {
+                            let mut st = self.state.lock().unwrap();
+                            let s = SessionSummary {
+                                id: sid.to_owned(),
+                                title: st
+                                    .session_titles
+                                    .get(sid)
+                                    .cloned()
+                                    .unwrap_or_else(|| "New Session".into()),
+                                cwd: None,
+                                workspace_id: None,
+                                folder_id: None,
+                                parent_session_id: None,
+                                backend: "dsh".into(),
+                                model: None,
+                                effort: None,
+                                permission: st.settings.default_permission.clone(),
+                                preset: st.settings.default_preset.clone(),
+                                state: SessionStateKind::Idle,
+                                unread: false,
+                                pinned: st.pinned_sessions.contains(sid),
+                                archived: st.archived_sessions.contains(sid),
+                                message_count: 0,
+                                updated_at: now,
+                                created_at: now,
+                                preview: String::new(),
+                                held_by_pid: None,
+                            };
+                            if !st.local_sessions.iter().any(|x| x.id == sid) {
+                                st.local_sessions.insert(0, s.clone());
+                            }
+                            s
+                        };
+                        fallback
+                    }
+                }
+            }
+        };
         let reducer = if s.backend == "dsh" {
             let conn = self.host_connection().await?;
             let live = self.watch_session(conn, &s);

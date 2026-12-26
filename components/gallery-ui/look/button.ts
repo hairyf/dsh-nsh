@@ -123,6 +123,7 @@ export function buttonLook(kind: Live<ButtonKind> = "secondary", o?: ButtonLookO
         alignItems: "center",
         justifyContent: "center",
         gap: pointer ? 6 : 8,
+        cursor: idle() ? "default" : "pointer",
         ...rest(k(), !!read(o?.selected), !!read(o?.disabled)),
         ...transition,
         ...read(o?.style),
@@ -218,6 +219,7 @@ export function iconButtonLook(o: IconButtonLookOptions = {}) {
         borderRadius: terminal ? 0 : radius.sm,
         borderWidth: 1,
         borderColor: "transparent",
+        cursor: read(o.disabled) ? "default" : "pointer",
         backgroundColor: on ? alpha(colors.text, 0.08) : ghostFill(),
         ...(raised && !on ? finish.raised : {}),
         ...transition,
@@ -267,6 +269,7 @@ export function roundButtonLook(variant: "primary" | "secondary" = "primary", o:
         alignItems: "center",
         justifyContent: "center",
         borderWidth: 1,
+        cursor: read(o.disabled) ? "default" : "pointer",
         ...(primary ? finish.accent : finish.clear),
         ...transition,
       };

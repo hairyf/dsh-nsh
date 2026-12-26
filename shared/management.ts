@@ -52,6 +52,8 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
   const errors = signal<Partial<Record<Manager, string>>>({});
   const loading = signal<Partial<Record<Manager, boolean>>>({});
   const pending = signal<Record<string, boolean>>({});
+  const installLine = signal("");
+  const installError = signal("");
   const busy = (key: string) => !!pending()[key];
   async function track<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
     if (pending()[key]) return undefined;
@@ -169,7 +171,44 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     if (results) void refresh("mcp");
     return results ?? null;
   }
+  async function installPlugin(spec: string, busyKey?: string): Promise<boolean> {
+    const clean = spec.trim();
+    if (!clean) return false;
+    const key = busyKey ?? clean;
+    installError.set("");
+    installLine.set(clean);
+    const timer = setInterval(() => {
+      void bridge.requestAsync<{ spec: string; running: boolean; line: string; error?: string | null }>("plugins/installProgress")
+        .then(p => {
+          if (p && p.line && (!p.spec || p.spec === clean)) installLine.set(p.line);
+        }, () => {});
+    }, 150);
+    const ok = await track(key, async () => {
+      try {
+        const result = await bridge.requestAsync<PluginResult>("plugins/install", { spec: clean });
+        if (!result) {
+          installError.set(t("安装失败，请重试。", "Installation failed. Please retry."));
+          return false;
+        }
+        if (result.application === "failed") {
+          installError.set(result.error?.diagnostic || result.error?.code || t("安装失败，请重试。", "Installation failed. Please retry."));
+          return false;
+        }
+        installError.set("");
+        installLine.set("");
+        void refresh("plugins");
+        void refresh("market");
+        return result.application === "applied" || result.application === "restart-required" || result.application === "overridden";
+      } catch (e) {
+        installError.set(e instanceof Error ? e.message : String(e));
+        return false;
+      }
+    });
+    clearInterval(timer);
+    return ok ?? false;
+  }
   return { tasks, bundles, plugins, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
+    installLine, installError, clearInstallState: () => { installLine.set(""); installError.set(""); }, installPlugin,
     saveTask: (args: TaskSave) => write("schedules", "schedules/save", async () => { await requestAsync("schedules/save", args); }),
     runTask: (task: Task) => write("schedules", "schedules/run", async () => { await requestAsync("schedules/run", { task }); }, "task-run:" + taskKey(task)), deleteTask,
     clearEndedTasks: () => write("schedules", "schedules/deleteInactive", async () => { await requestAsync("schedules/deleteInactive"); }, "schedules:clearEnded"),

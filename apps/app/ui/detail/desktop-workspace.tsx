@@ -167,17 +167,15 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     <Each of={sides()} key={item=>item.key}>{side=>{
       const key=side().key;
       const initialQuestion=side().question;
-      const sidePlugin=findWorkspacePlugin("side");
-      const SideComponent=sidePlugin?.workspaceTab?.render;
+      const renderSide=findWorkspacePlugin("side")?.workspaceTab?.render;
+      const content=renderSide?.({
+        initialQuestion,
+        model:p.model,
+        title:(title:string)=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item)),
+        revealMain:()=>{d.setMaximized(false);if(!d.wide())d.close();},
+      });
       return <View style={{flex:1,minHeight:0,display:current()==="side" && selectedSide()===key?"flex":"none"}}>
-        <If when={!!SideComponent}>
-          <SideComponent
-            initialQuestion={initialQuestion}
-            model={p.model}
-            title={title=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item))}
-            revealMain={()=>{d.setMaximized(false);if(!d.wide())d.close();}}
-          />
-        </If>
+        {content}
       </View>;
     }}</Each>
     <If when={visible().includes("files")}><View style={{flex:1,display:current()==="files"?"flex":"none"}}>

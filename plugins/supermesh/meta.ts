@@ -1,0 +1,13 @@
+import type { PluginMeta } from "../types";
+
+export const supermeshMeta: PluginMeta = {
+  id: "supermesh",
+  packageName: "dsh-supermesh",
+  installSpec: "dsh-supermesh",
+  title: { zh: "超级代理", en: "Supermesh" },
+  description: {
+    zh: "多代理编排、工单执行、渠道与项目协作工作台",
+    en: "Multi-agent orchestration, ticket execution, channels and project workspace",
+  },
+  icon: "supermesh",
+};

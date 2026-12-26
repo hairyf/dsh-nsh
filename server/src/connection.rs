@@ -75,6 +75,8 @@ impl DshConnection {
         let clean_base = parsed.as_str().trim_end_matches('/').to_owned();
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .pool_idle_timeout(Duration::from_secs(2))
+            .tcp_keepalive(Duration::from_secs(30))
             .build()?;
 
         // DshConnection.login: the launch URL accepts only token at the root.
@@ -176,6 +178,68 @@ impl DshConnection {
             }
             bail!("DSH RPC {method} {code}: {err_msg}");
         }
+    }
+
+    pub async fn http_request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        if !path.starts_with("/api/") || path.contains("..") || path.contains("://") {
+            bail!("invalid DSH HTTP path: {path}");
+        }
+        let upper = method.trim().to_ascii_uppercase();
+        let req_method = match upper.as_str() {
+            "GET" => reqwest::Method::GET,
+            "POST" => reqwest::Method::POST,
+            "PUT" => reqwest::Method::PUT,
+            "PATCH" => reqwest::Method::PATCH,
+            "DELETE" => reqwest::Method::DELETE,
+            other => bail!("unsupported DSH HTTP method: {other}"),
+        };
+        let url = format!("{}{}", self.base_url, path);
+        let is_get = req_method == reqwest::Method::GET;
+        let send_once = || {
+            let mut req = self
+                .http
+                .request(req_method.clone(), &url)
+                .header(reqwest::header::COOKIE, &self.cookie)
+                .timeout(Duration::from_secs(60));
+            if let Some(payload) = body.as_ref() {
+                if !payload.is_null() || !matches!(req_method, reqwest::Method::GET | reqwest::Method::DELETE) {
+                    req = req.json(payload);
+                }
+            }
+            req.send()
+        };
+        let resp = match send_once().await {
+            Ok(r) => r,
+            Err(err) if is_get && (err.is_request() || err.is_connect()) => {
+                send_once().await?
+            }
+            Err(err) => return Err(err.into()),
+        };
+        let status = resp.status();
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        if status.is_success() {
+            let ct = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+            if ct.starts_with("image/") || ct == "application/octet-stream" {
+                let bytes = resp.bytes().await?;
+                let mime = if ct.starts_with("image/") { ct.as_str() } else { "image/png" };
+                let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+                return Ok(json!({ "dataUrl": format!("data:{mime};base64,{b64}") }));
+            }
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            let snippet: String = text.chars().take(300).collect();
+            bail!("DSH HTTP {upper} {path} {status}: {snippet}");
+        }
+        if text.trim().is_empty() {
+            return Ok(json!({ "ok": true }));
+        }
+        Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "text": text })))
     }
 
     pub async fn answer_waterfall(

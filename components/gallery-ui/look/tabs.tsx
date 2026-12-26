@@ -113,6 +113,7 @@ export function segmentedLook(o?: SegmentedLookOptions) {
           alignItems: "center",
           justifyContent: "center",
           gap: 5,
+          cursor: "pointer",
         },
         get focusVisibleStyle() {
           return focusRing();
@@ -167,7 +168,7 @@ export function tabsLook() {
     tab(_state: TabState): TabLook {
       return {
         class: "group",
-        style: { flex: 1, paddingHorizontal: 6, borderRadius: corner, borderCurve: "continuous", borderWidth: 1, borderColor: "transparent", alignItems: "center", justifyContent: "center" },
+        style: { flex: 1, paddingHorizontal: 6, borderRadius: corner, borderCurve: "continuous", borderWidth: 1, borderColor: "transparent", alignItems: "center", justifyContent: "center", cursor: "pointer" },
         get focusVisibleStyle() {
           return focusRing();
         },
@@ -201,7 +202,7 @@ export function underlineTabsLook() {
       return {
         class: "group",
         get style(): ViewStyle {
-          return { height: controlSize.tabs, paddingHorizontal: 8, marginBottom: 4, borderRadius: radius.control, borderWidth: 1, borderColor: "transparent", justifyContent: "center" };
+          return { height: controlSize.tabs, paddingHorizontal: 8, marginBottom: 4, borderRadius: radius.control, borderWidth: 1, borderColor: "transparent", justifyContent: "center", cursor: "pointer" };
         },
         get hoverStyle() {
           return hoverOf(state);

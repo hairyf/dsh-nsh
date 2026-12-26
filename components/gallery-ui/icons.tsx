@@ -109,6 +109,7 @@ export type IconName =
   | "folder-open"
   | "file"
   | "tree"
+  | "supermesh"
   | "hamburger";
 
 type Draw = (cx: CanvasRenderingContext2D) => void;
@@ -753,6 +754,21 @@ const glyphs: Record<IconName, Draw> = {
     c.lineTo(12, 7.5);
     c.arc(12, 11.75, 4.25, -Math.PI / 2, Math.PI / 2);
     c.lineTo(9, 16);
+    c.stroke();
+  },
+  supermesh: (c) => {
+    // Official dsh-supermesh SupermeshIcon scaled to the 20×20 grid.
+    c.beginPath();
+    c.roundRect(2.5, 2.5, 6.5, 6.5, 1.7);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(5.75, 9);
+    c.lineTo(5.75, 12.5);
+    c.arc(7.5, 12.5, 1.75, Math.PI, Math.PI / 2, true);
+    c.lineTo(11, 14.25);
+    c.stroke();
+    c.beginPath();
+    c.roundRect(11, 11, 6.5, 6.5, 1.7);
     c.stroke();
   },
 };

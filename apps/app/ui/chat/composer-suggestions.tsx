@@ -1,25 +1,40 @@
-import { computed, effect, linkedSignal, Overlay, signal, Text, View, windowSize, type InputRef, type KeyEvent } from "nsh";
+import { computed, effect, linkedSignal, Overlay, Scroll, signal, Text, View, windowSize, type InputRef, type KeyEvent } from "nsh";
 import { colors, finish, Icon, menuHighlight, Press, type IconName } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
 import type { FileEntry } from "../../../../shared/domain-types";
-import { searchSlashCommands, skillCommands } from "../../../../shared/slash-commands";
+import { groupSlashCommands, searchSlashCommands, type CommandSource } from "../../../../shared/slash-commands";
 
 interface Choice {
   key: string;
   icon: IconName;
   label: string;
+  usage?: string;
   detail: string;
+  source?: CommandSource;
+  group?: string;
+  groupLabel?: string;
   requiresArgument?: boolean;
   choose: () => void;
 }
 
-export function composerSuggestions(store: DshStore, editor: () => InputRef | undefined, submit: (value: string) => void, busy: () => boolean, commands = true) {
+interface DisplaySection {
+  id: string;
+  label: string;
+  items: { choice: Choice; flatIndex: number }[];
+}
+
+export function composerSuggestions(
+  store: DshStore,
+  editor: () => InputRef | undefined,
+  submit: (value: string) => void,
+  busy: () => boolean,
+  commands = true,
+) {
   const dismissed = signal(false);
   const composing = signal(false);
   const selected = signal(0);
   const caret = signal<number | null>(null);
   const cwd = computed(() => store.transcript().cwd);
-  const skills = computed(() => skillCommands(store.skills()));
   const end = () => caret() ?? store.draft().length;
   const query = computed(() => {
     if (dismissed() || composing()) return null;
@@ -61,21 +76,48 @@ export function composerSuggestions(store: DshStore, editor: () => InputRef | un
     const prefix = draft.slice(0, start) + token + " ";
     edit(prefix + draft.slice(end()), prefix.length);
   };
+
+  const isSlashMode = computed(() => {
+    if (dismissed() || composing() || !commands) return false;
+    return /^\/[^\s/]*$/.test(store.draft());
+  });
+
+  const slashSections = computed((): DisplaySection[] => {
+    if (!isSlashMode()) return [];
+    const draft = store.draft();
+    const lang = store.settings().lang;
+    const matched = searchSlashCommands(draft, lang, store.slashContributions());
+    const grouped = groupSlashCommands(matched, lang);
+    let flatIndex = 0;
+    return grouped.map((g) => ({
+      id: g.id,
+      label: g.label,
+      items: g.items.map((cmd) => {
+        const isSkill = cmd.source === "skill";
+        const choice: Choice = {
+          key: `${cmd.source}:${cmd.name}`,
+          icon: "code",
+          label: isSkill ? cmd.name : `/${cmd.name}`,
+          usage: !isSkill ? cmd.usage : undefined,
+          detail: cmd.description,
+          source: cmd.source,
+          group: g.id,
+          groupLabel: g.label,
+          requiresArgument: cmd.usage?.startsWith("<"),
+          choose: () => {
+            if (isSkill || cmd.usage || busy()) edit(`/${cmd.name} `);
+            else submit(`/${cmd.name}`);
+          },
+        };
+        return { choice, flatIndex: flatIndex++ };
+      }),
+    }));
+  });
+
   const choices = computed((): Choice[] => {
     if (dismissed() || composing()) return [];
-    const draft = store.draft();
-    if (commands && /^\/[^\s/]*$/.test(draft)) {
-      return searchSlashCommands(draft, store.settings().lang, skills()).slice(0, 6).map((cmd) => ({
-        key: cmd.name,
-        icon: "code",
-        label: `/${cmd.name}`,
-        detail: cmd.usage ? `${cmd.usage} · ${cmd.description}` : cmd.description,
-        requiresArgument: cmd.usage?.startsWith("<"),
-        choose: () => {
-          if (cmd.usage || busy()) edit(`/${cmd.name} `);
-          else submit(`/${cmd.name}`);
-        },
-      }));
+    if (isSlashMode()) {
+      return slashSections().flatMap((s) => s.items.map((entry) => entry.choice));
     }
     if (query() === null) return [];
     return files().map((file) => ({
@@ -86,6 +128,7 @@ export function composerSuggestions(store: DshStore, editor: () => InputRef | un
       choose: () => insertPath(file.path),
     }));
   });
+
   const dismiss = () => dismissed.set(true);
   const change = (value: string) => {
     store.draft.set(value);
@@ -109,34 +152,114 @@ export function composerSuggestions(store: DshStore, editor: () => InputRef | un
   const enter = (value: string) => {
     const choice = choices()[selected()];
     if (choice && value === store.draft()) {
-      if (query() !== null || choice.requiresArgument) return choice.choose();
+      if (query() !== null || choice.source === "skill" || choice.requiresArgument) return choice.choose();
+      const expected = choice.label.startsWith("/") ? choice.label : `/${choice.label}`;
       // A partial match must never execute a different command on Return.
-      if (value !== choice.label) return edit(choice.label + " ");
+      if (value !== expected) return edit(expected + " ");
     }
     submit(value);
   };
-  return { choices, selected, composing, dismiss, change, move, keyDown, enter, mention, edit };
+  return { choices, slashSections, isSlashMode, selected, composing, dismiss, change, move, keyDown, enter, mention, edit };
 }
 
 export function Suggestions(props: { state: ReturnType<typeof composerSuggestions>; anchor?: InputRef }) {
   const { state } = props;
+  const maxListHeight = () => Math.max(180, Math.min(360, windowSize().height - 180));
   return (
     <If when={state.choices().length > 0}>
       <Overlay anchor={props.anchor} placement="top" align="start" offset={12} margin={10}
         onPressOutside={state.dismiss} onCancel={state.dismiss}>
-        <View testID="app-slash-palette" style={{ ...finish.menu, width: Math.min(420, windowSize().width - 24), padding: 5, borderRadius: 16 }}>
-          <Each of={state.choices()} key={(choice) => choice.key}>
-            {(choice, i) => (
-              <Press onPress={() => choice().choose()} hoverStyle={menuHighlight()}
-                style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 34, paddingHorizontal: 9, borderRadius: 8,
-                  ...(state.selected() === i() ? menuHighlight() : {}) }}>
-                <Icon name={choice().icon} tint={colors.muted} size={16} />
-                <Text style={{ color: colors.text, maxWidth: "55%", numberOfLines: 1, fontSize: 13, fontWeight: "500" }}>{choice().label}</Text>
-                <Text style={{ flex: 1, color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{choice().detail}</Text>
-              </Press>
-            )}
-          </Each>
-        </View>
+        <If
+          when={state.isSlashMode()}
+          else={
+            <View testID="app-slash-palette" style={{ ...finish.menu, width: Math.min(420, windowSize().width - 24), padding: 5, borderRadius: 16 }}>
+              <Each of={state.choices()} key={(choice) => choice.key}>
+                {(choice, i) => (
+                  <Press onPress={() => choice().choose()} hoverStyle={menuHighlight()}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 34, paddingHorizontal: 9, borderRadius: 8,
+                      ...(state.selected() === i() ? menuHighlight() : {}) }}>
+                    <Icon name={choice().icon} tint={colors.muted} size={16} />
+                    <Text style={{ color: colors.text, maxWidth: "55%", numberOfLines: 1, fontSize: 13, fontWeight: "500" }}>{choice().label}</Text>
+                    <Text style={{ flex: 1, color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{choice().detail}</Text>
+                  </Press>
+                )}
+              </Each>
+            </View>
+          }
+        >
+          <View
+            testID="app-slash-palette"
+            style={{
+              ...finish.menu,
+              width: Math.min(680, windowSize().width - 32),
+              padding: 6,
+              borderRadius: 16,
+              overflow: "hidden",
+            }}
+          >
+            <Scroll style={{ maxHeight: maxListHeight() }} contentStyle={{ gap: 2 }}>
+              <Each of={state.slashSections()} key={(section) => section.id}>
+                {(section) => (
+                  <View style={{ gap: 1, paddingBottom: 4 }}>
+                    <Text
+                      style={{
+                        color: colors.muted,
+                        fontSize: 12,
+                        lineHeight: 18,
+                        paddingHorizontal: 10,
+                        paddingTop: 6,
+                        paddingBottom: 2,
+                      }}
+                    >
+                      {section().label}
+                    </Text>
+                    <Each of={section().items} key={(entry) => entry.choice.key}>
+                      {(entry) => (
+                        <Press
+                          onPress={() => entry().choice.choose()}
+                          hoverStyle={menuHighlight()}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            height: 34,
+                            paddingHorizontal: 10,
+                            borderRadius: 8,
+                            ...(state.selected() === entry().flatIndex ? menuHighlight() : {}),
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0, maxWidth: "55%" }}>
+                            <Text style={{ color: colors.text, fontSize: 13, fontWeight: "500", numberOfLines: 1 }}>
+                              {entry().choice.label}
+                            </Text>
+                            <If when={!!entry().choice.usage}>
+                              <Text style={{ color: colors.faint, fontSize: 12, numberOfLines: 1 }}>
+                                {entry().choice.usage}
+                              </Text>
+                            </If>
+                          </View>
+                          <Text
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              color: colors.muted,
+                              fontSize: 12,
+                              textAlign: "right",
+                              numberOfLines: 1,
+                            }}
+                          >
+                            {entry().choice.detail}
+                          </Text>
+                        </Press>
+                      )}
+                    </Each>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
+          </View>
+        </If>
       </Overlay>
     </If>
   );

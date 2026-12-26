@@ -1,0 +1,49 @@
+import type { GetApiSupermeshChannelResponse } from './apis/index.type'
+import type { DshSupermeshKey } from './locale'
+
+export type OverviewChannelKind = GetApiSupermeshChannelResponse[number]['kind']
+export type OverviewView = 'needs-action' | 'hierarchy'
+
+export interface OverviewChannel {
+  kind: OverviewChannelKind
+  name: string
+  connected: boolean
+}
+
+export interface OverviewTaskSegment {
+  name: DshSupermeshKey
+  value: number
+  color: string
+}
+
+export interface GraphWorkerSession {
+  id: string
+  label?: string
+  status: string
+  sessionId: string | null
+  waiting?: boolean
+}
+
+export interface AgentGraphNode {
+  id: string
+  kind: 'channel' | 'orchestrator' | 'route' | 'task' | 'session' | 'stack'
+  label: string
+  subtitle?: string
+  x: number
+  y: number
+  waiting?: boolean
+  taskId?: string
+  stackKey?: string
+  stackTarget?: 'task' | 'session' | 'channel'
+  stackCount?: number
+  sessions?: GraphWorkerSession[]
+}
+
+export type GraphNode = Omit<AgentGraphNode, 'label'> & { label: DshSupermeshKey, status: string, sessionId: string | null }
+
+export interface AgentGraphEdge {
+  source: string
+  target: string
+  kind: 'flow' | 'association' | 'dependency'
+  bidirectional?: boolean
+}

@@ -1,6 +1,9 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
-import { Input, Menu } from "nsh/base";
-import { alpha, Badge, Button, Card, colors, fieldText, Icon, menuPopup, Section, Segmented, Spinner } from "../../../components/gallery-ui/index";
+import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
+import { Dialog, Input, Menu } from "nsh/base";
+import {
+  alpha, backdrop, Badge, Button, Card, colors, dialogCard, dialogText, dialogTitle,
+  fieldText, Icon, isDark, menuPopup, Section, Segmented, Spinner,
+} from "../../../components/gallery-ui/index";
 import type { Bundle, McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../../shared/contracts/management";
 import { bundleSummary, bundleTitle, mcpDraft } from "../../../shared/management";
 import { appPlugins } from "../../../plugins/app";
@@ -9,9 +12,12 @@ import { Actions, Entry, Field, Note, Page, type PageProps, Preference, Remove, 
 
 type PluginTab = "market" | "installed";
 type PluginFilter = "all" | "official" | "enabled";
-type PluginGroupId = "official" | "experimental" | "extra" | "base";
+type PluginGroupId = "adapted" | "official" | "experimental" | "extra" | "base";
+
+const adaptedSet = new Set(appPlugins.map(a => a.meta.packageName));
 
 function pluginGroupOf(b: Bundle): PluginGroupId {
+  if (adaptedSet.has(b.name)) return "adapted";
   if (b.name.includes("experimental") || b.name.includes("timeline")) return "experimental";
   if (b.official) return "official";
   if (!b.name.startsWith("@deepseek-ai/")) return "extra";
@@ -30,6 +36,9 @@ export function Plugins(p: PageProps) {
   const filter = signal<PluginFilter>("all");
   const query = signal("");
   const detail = signal("");
+  const installOpen = signal(false);
+  const installSpec = signal("");
+  const copiedError = signal(false);
   const expandedGroups = signal<Partial<Record<PluginGroupId, boolean>>>({});
   const scope = () => tab() === "market" ? "market" : "plugins";
   m.observe(s, () => "plugins");
@@ -46,6 +55,27 @@ export function Plugins(p: PageProps) {
         merged.push(item);
       }
     }
+    for (const adapter of appPlugins) {
+      if (!seen.has(adapter.meta.packageName)) {
+        seen.add(adapter.meta.packageName);
+        merged.push({
+          name: adapter.meta.packageName,
+          enabled: false,
+          installed: false,
+          optional: true,
+          removable: true,
+          official: false,
+          availability: "available",
+          description: adapter.meta.description.en,
+          installTarget: { spec: adapter.meta.installSpec ?? adapter.meta.packageName, version: "" },
+          meta: {
+            title: { "zh-CN": adapter.meta.title.zh, zh: adapter.meta.title.zh, en: adapter.meta.title.en },
+            description: { "zh-CN": adapter.meta.description.zh, zh: adapter.meta.description.zh, en: adapter.meta.description.en },
+          },
+          rows: [],
+        });
+      }
+    }
     return merged;
   });
   const allRows = computed(() => {
@@ -60,6 +90,10 @@ export function Plugins(p: PageProps) {
     });
   });
   const groupMeta: Record<PluginGroupId, { title: () => string; desc: () => string }> = {
+    adapted: {
+      title: () => t("DSH NSH 适配", "DSH NSH Adapted"),
+      desc: () => t("已内置原生界面适配的推荐插件，安装后自动挂载对应入口。", "Recommended plugins with built-in native UI adapters."),
+    },
     official: {
       title: () => t("官方扩展", "Official Extensions"),
       desc: () => t("由 DeepSeek 官方提供并维护的功能插件。", "Official extensions maintained by DeepSeek."),
@@ -77,7 +111,7 @@ export function Plugins(p: PageProps) {
       desc: () => t("支撑运行时和工作区体验的基础插件包。", "Core bundles supporting the runtime and workspace."),
     },
   };
-  const groupOrder: PluginGroupId[] = ["official", "experimental", "extra", "base"];
+  const groupOrder: PluginGroupId[] = ["adapted", "official", "experimental", "extra", "base"];
   const groups = computed(() => {
     const rows = allRows();
     return groupOrder
@@ -94,6 +128,20 @@ export function Plugins(p: PageProps) {
   };
   const toggleGroup = (id: PluginGroupId) => {
     expandedGroups.update(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+  const runInstall = async (raw?: string) => {
+    const spec = (raw ?? installSpec()).trim();
+    if (!spec) return;
+    copiedError.set(false);
+    const ok = await m.installPlugin(spec, spec);
+    if (ok) installOpen.set(false);
+  };
+  const openInstallModal = (spec = "", autoStart = false) => {
+    installSpec.set(spec);
+    copiedError.set(false);
+    m.clearInstallState();
+    installOpen.set(true);
+    if (autoStart && spec.trim()) void runInstall(spec.trim());
   };
   const renderCard = (item: () => Bundle) => {
     const activeItem = () => m.bundles().find(b => b.name === item().name) ?? item();
@@ -112,9 +160,14 @@ export function Plugins(p: PageProps) {
             <Icon name={iconFor(item().name)} size={19} tint={colors.text} />
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text, numberOfLines: 1 }}>
-              {bundleTitle(item(), lang())}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
+                {bundleTitle(item(), lang())}
+              </Text>
+              <If when={isInstalled() && !activeItem().enabled}>
+                <Badge label={t("已禁用", "Disabled")} />
+              </If>
+            </View>
             <Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 1 }}>
               {bundleSummary(item(), lang()) || item().version || item().installTarget?.version || item().name}
             </Text>
@@ -123,7 +176,7 @@ export function Plugins(p: PageProps) {
             <If when={isInstalled()} else={
               <If when={!!item().installTarget?.spec}>
                 <Tool name="plus" label={t("安装", "Install")}
-                  onPress={() => void m.pluginChange("plugins/install", { spec: item().installTarget!.spec }, item().name)} />
+                  onPress={() => openInstallModal(item().installTarget!.spec, true)} />
               </If>
             }>
               <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
@@ -234,7 +287,70 @@ export function Plugins(p: PageProps) {
             <Separator />
             <Action label={t("刷新列表", "Refresh list")} onSelect={refreshAll} />
           </Menu>
+          <View role="button" testID="plugins-manual-install" accessibilityLabel={t("手动安装插件", "Install plugin")}
+            onPress={() => openInstallModal("", false)}
+            style={{
+              height: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 0.5, borderColor: colors.line,
+              backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", gap: 6,
+            }}
+            hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }}>
+            <Icon name="plus" size={15} tint={colors.text} />
+            <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>{t("安装", "Install")}</Text>
+          </View>
         </View>
+        <Dialog open={installOpen()} onOpenChange={({ open }) => { if (!open && !m.busy(installSpec().trim())) installOpen.set(false); }}
+          backdropStyle={backdrop()} style={dialogCard(420)}>
+          <Text style={dialogTitle()}>{t("安装插件", "Install plugin")}</Text>
+          <Text style={dialogText()}>
+            {t("输入 npm 包名或插件标识（例如 dsh-supermesh）以安装到当前 DSH 配置。", "Enter an npm package name or plugin spec (e.g. dsh-supermesh) to install into the active DSH profile.")}
+          </Text>
+          <Field
+            testID="plugins-install-spec"
+            value={installSpec()}
+            hint="dsh-supermesh"
+            change={v => { installSpec.set(v); if (m.installError()) m.clearInstallState(); }}
+          />
+          <If when={m.busy(installSpec().trim())}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Spinner size={14} tint={colors.muted} />
+              <Text style={{ flex: 1, fontSize: 12, color: colors.muted, numberOfLines: 1 }}>
+                {m.installLine() || t("正在准备安装…", "Preparing install…")}
+              </Text>
+            </View>
+          </If>
+          <If when={!m.busy(installSpec().trim()) && !!m.installError()}>
+            <View style={{
+              backgroundColor: colors.raised, borderRadius: 10, borderWidth: 1,
+              borderColor: colors.border, padding: 10, gap: 6,
+            }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: isDark() ? "#f87171" : "#dc2626" }}>
+                  {t("安装失败", "Install failed")}
+                </Text>
+                <Button size="small" variant="ghost" icon="copy"
+                  label={copiedError() ? t("已复制", "Copied") : t("复制", "Copy")}
+                  onPress={() => {
+                    void Clipboard.writeText(m.installError()).then(() => copiedError.set(true), () => {});
+                  }} />
+              </View>
+              <Scroll style={{ maxHeight: 140 }}>
+                <Text style={{ fontSize: 12, lineHeight: 18, color: isDark() ? "#f87171" : "#dc2626", userSelect: "text" }}>
+                  {m.installError()}
+                </Text>
+              </Scroll>
+            </View>
+          </If>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+            <Button variant="ghost" label={t("取消", "Cancel")} disabled={m.busy(installSpec().trim())}
+              onPress={() => installOpen.set(false)} />
+            <Button
+              label={m.installError() ? t("重试", "Retry") : t("安装", "Install")}
+              disabled={!installSpec().trim()}
+              busy={m.busy(installSpec().trim())}
+              onPress={() => void runInstall()}
+            />
+          </View>
+        </Dialog>
         <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
         <If when={!m.errors()[scope()] && !groups().length}>
           <View style={{ paddingVertical: 32, alignItems: "center" }}>

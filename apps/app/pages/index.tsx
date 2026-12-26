@@ -1,5 +1,6 @@
 import { View } from "nsh";
 import { TerminalPane } from "../../../components/terminal";
+import { findSidebarPlugin } from "../../../plugins/app";
 import type { AppPage } from "../types/navigation";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { Agents } from "./agents";
@@ -41,5 +42,13 @@ export function PageHost(p: PageProps & {
     <If when={p.page() === "schedules"}><Schedules {...p} state={p.schedulesState} openSession={p.openSession} startChat={p.startChat} /></If>
     <If when={p.page() === "mcp"}><Mcp {...p} /></If>
     <If when={p.page() === "providers"}><Providers {...p} /></If>
+    <If when={p.page().startsWith("plugin:")}>
+      <Each of={(() => { const plugin = findSidebarPlugin(p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => plugin.meta.id}>
+        {plugin => {
+          const Page = plugin().sidebarPage!.render;
+          return <Page store={p.store} compact={p.compact} navigate={p.navigate} openSession={p.openSession} />;
+        }}
+      </Each>
+    </If>
   </View>;
 }

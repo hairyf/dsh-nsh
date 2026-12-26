@@ -12,6 +12,12 @@ impl DshNshService {
         if action == "btw/ask" {
             return self.ask_side_question(&params).await;
         }
+        if action == "plugins/installProgress" {
+            return Ok(self.plugin_install_progress());
+        }
+        if action == "plugins/install" {
+            return self.install_plugin_smart(&params).await;
+        }
         let conn = self.host_connection().await?;
         let watch = match action {
             "mcp/list" => Some("connectors/watchServers"),

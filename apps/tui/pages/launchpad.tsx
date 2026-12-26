@@ -2,7 +2,7 @@ import { appInfo, cleanup, computed, effect, keymap, platform, signal, Text, Vie
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../../shared/app-store";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
-import { matchSlashCommands, resolveSlashCommand, skillCommands } from "../../../shared/slash-commands";
+import { matchSlashCommands, resolveSlashCommand } from "../../../shared/slash-commands";
 import { CELL_HEIGHT, CELL_WIDTH, LAUNCHPAD_FIRST_RUN, LAUNCHPAD_TIPS } from "../config";
 import { caret, erase, type Range } from "../prompt/editor";
 import { ImageStrip, promptPaste } from "../prompt/images";
@@ -154,9 +154,9 @@ export function LaunchpadScreen(props: {
   const composing = signal(false);
   const selected = signal(0);
   const dismissed = signal("");
-  const skills = computed(() => skillCommands(store.skills()));
+  const contributions = computed(() => store.slashContributions());
   const matches = computed(() => !store.overlay() && !focus() && !composing() && /^\/\S*$/.test(draft()) && draft() !== dismissed()
-    ? matchSlashCommands(draft(), lang(), skills()) : []);
+    ? matchSlashCommands(draft(), lang(), contributions()) : []);
   const selectedIndex = () => Math.max(0, Math.min(selected(), matches().length - 1));
   const candidates = computed(() => commandWindow(matches(), selectedIndex(), card(),
     Math.min(5, Math.max(1, Math.floor((rows() - 7) / 2) - 3)), lang(), draft()));
@@ -203,7 +203,7 @@ export function LaunchpadScreen(props: {
     // A mouse pick names the exact row even if the keyboard selection moved.
     const chosen = fromInput && value === draft() && matches()[selectedIndex()];
     const text = chosen ? `/${chosen.name}` : value.trim();
-    const command = text.startsWith("/") ? resolveSlashCommand(text.split(/\s/, 1)[0], skills()) : undefined;
+    const command = text.startsWith("/") ? resolveSlashCommand(text.split(/\s/, 1)[0], contributions()) : undefined;
     if (store.draftImages().length) {
       if (store.submit(text, undefined, true)) props.onScene("chat");
       else if (!store.notice()) warn(label("Could not send. Your draft is still here.", "发送失败，已保留图片与草稿。"));

@@ -713,7 +713,22 @@ pub struct SkillEntry {
     pub name: String,
     pub description: String,
     pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when_to_use: Option<String>,
     pub model_invocable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCommandEntry {
+    pub name: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_hint: Option<String>,
+    #[serde(default)]
+    pub accepts_attachments: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

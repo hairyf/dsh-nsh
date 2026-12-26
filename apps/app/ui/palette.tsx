@@ -66,7 +66,7 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
         return [...groups().values()].map(g=>({id:g.id,label:g.label,checked:!!selected && g.models.includes(selected),
           keywords:g.models.flatMap(m=>[m.provider,m.id,m.label,s.modelKey(m)])}));
       }
-      case "skills":return s.skills().filter(x=>x.modelInvocable).map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
+      case "skills":return s.skills().map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
       case "lang":return [{id:"zh-CN",label:"简体中文"},{id:"en",label:"English"}];
       case "plan":return [{id:"on",label:zh()?"开启计划模式":"Enable plan mode"},{id:"off",label:zh()?"关闭计划模式":"Disable plan mode"}];

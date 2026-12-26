@@ -155,6 +155,17 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
       applyChildModel(arg);
       return true;
     }
+    const bare = cmd.replace(/^\//, "");
+    if (store.skills().some(s => s.name.toLowerCase() === bare)) {
+      void send(trimmed);
+      return true;
+    }
+    if (store.hostCommands().some(c => c.name.toLowerCase() === bare)) {
+      if (!sid) { error.set(t("请先在旁问中发一条消息。", "Send a side message first.")); return false; }
+      void store.requestAsync<RpcResult<"sessions/executeCommand">>("sessions/executeCommand", { sessionId: sid, line: trimmed })
+        .then(res => { if (res.text) store.showNotice(cmd, res.text, "success"); schedule(0); }, e => error.set(String(e)));
+      return true;
+    }
     return false;
   }
 
@@ -167,8 +178,8 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
     quotedText,
     sending,
     sendMode,
-    syncing: () => false,
-    syncError: () => "",
+    syncing: signal(false),
+    syncError: signal(""),
     currentModel,
     overlay,
     executeSlashCommand,
@@ -178,6 +189,16 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
   async function send(value: string) {
     const text = value.trim();
     if (waiting() || setupNeeded() || !text || sending() || disposed) return;
+    if (text.startsWith("/") && text !== "/") {
+      const first = text.split(/\s+/, 1)[0].toLowerCase();
+      const bare = first.slice(1);
+      if (["/permission", "/plan", "/effort", "/model"].includes(first) || store.hostCommands().some(c => c.name.toLowerCase() === bare)) {
+        if (executeSlashCommand(text)) {
+          if (draft().trim() === text) draft.set("");
+        }
+        return;
+      }
+    }
     if (!parent || parent !== store.activeSessionId()) {
       return error.set(t("请先在主对话中发一条消息。", "Start the main conversation first."));
     }

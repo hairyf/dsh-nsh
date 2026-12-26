@@ -1,6 +1,7 @@
 import { platform, safeArea, Text, View } from "nsh";
 import { Input, Menu } from "nsh/base";
 import { colors, fieldLook, fieldText, menuPopup } from "../../../../components/gallery-ui/index";
+import { getSidebarPluginItems } from "../../../../plugins/app";
 import type { DshStore } from "../../../../shared/app-store";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
@@ -22,9 +23,11 @@ export interface SessionsDrawerProps {
   workspaceCreator?: WorkspaceCreator;
 }
 
-const destinations = [
+const topDestinations = [
   { id: "chats", icon: "plus" },
   { id: "schedules", icon: "clock" },
+] as const;
+const bottomDestinations = [
   { id: "plugins", icon: "puzzle" },
 ] as const;
 const filters = ["all", "running", "pending", "unread"] as const;
@@ -72,7 +75,7 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
   return (
     <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar }}>
       <View role="navigation" style={{ paddingHorizontal: 10, paddingTop: (!platform.desktop ? safeArea().top : 0) + 4, gap: 2 }}>
-        <Each of={destinations} key={(d) => d.id}>
+        <Each of={topDestinations} key={(d) => d.id}>
           {(dest) => {
             const isNew = () => dest().id === "chats";
             const selected = () => isNew()
@@ -81,6 +84,32 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
             return (
               <View testID={`app-nav-${dest().id}`} role="button" accessibilityState={{ selected: selected() }}
                 onPress={() => isNew() ? sidebar.newChat() : navigate(dest().id)} {...feedback(selected())}
+                style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
+                <Glyph name={dest().icon} size={18} tint={selected() ? colors.text : colors.muted} />
+                <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{text(`nav.${dest().id}`)}</Text>
+              </View>
+            );
+          }}
+        </Each>
+        <Each of={getSidebarPluginItems(props.store, sidebar.t)} key={(item) => item.id}>
+          {(item) => {
+            const selected = () => props.activePage() === item().page;
+            return (
+              <View testID={`app-nav-plugin-${item().id}`} role="button" accessibilityState={{ selected: selected() }}
+                onPress={() => navigate(item().page)} {...feedback(selected())}
+                style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
+                <Glyph name={item().icon} size={18} tint={selected() ? colors.text : colors.muted} />
+                <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{item().label}</Text>
+              </View>
+            );
+          }}
+        </Each>
+        <Each of={bottomDestinations} key={(d) => d.id}>
+          {(dest) => {
+            const selected = () => props.activePage() === dest().id;
+            return (
+              <View testID={`app-nav-${dest().id}`} role="button" accessibilityState={{ selected: selected() }}
+                onPress={() => navigate(dest().id)} {...feedback(selected())}
                 style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
                 <Glyph name={dest().icon} size={18} tint={selected() ? colors.text : colors.muted} />
                 <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{text(`nav.${dest().id}`)}</Text>

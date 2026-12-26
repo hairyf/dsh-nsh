@@ -553,7 +553,16 @@ export interface SkillEntry {
   name: string;
   description: string;
   path: string | null;
+  whenToUse?: string | null;
   modelInvocable: boolean;
+}
+
+export interface HostCommandEntry {
+  name: string;
+  description: string;
+  definitionId?: string | null;
+  inputHint?: string | null;
+  acceptsAttachments?: boolean;
 }
 
 export interface McpServerEntry {

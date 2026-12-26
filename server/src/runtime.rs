@@ -7,8 +7,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
+use tokio::time::timeout;
 use sysinfo::{Pid, System};
 use url::Url;
 
@@ -77,6 +79,21 @@ pub struct RuntimeProgress {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedRuntimeEndpoint {
+    pid: u32,
+    profile: String,
+    host_url: String,
+    launch_token: String,
+    safe_mode: bool,
+    dsh_bin: String,
+    dsh_version: Option<String>,
+    started_at: u64,
+}
+
+static SLOT_SEQ: AtomicU64 = AtomicU64::new(1);
+
 pub struct RuntimeSupervisor {
     dsh_home: PathBuf,
     profile: String,
@@ -84,10 +101,12 @@ pub struct RuntimeSupervisor {
     start_gate: tokio::sync::Mutex<()>,
     progress: Mutex<Option<RuntimeProgress>>,
     child: Mutex<Option<Child>>,
+    attached_pid: Mutex<Option<u32>>,
     #[cfg(windows)]
     job: Mutex<Option<std::os::windows::io::OwnedHandle>>,
     lock_file: Mutex<Option<File>>,
     record_path: Mutex<Option<PathBuf>>,
+    shared_secret_path: Mutex<Option<PathBuf>>,
     launch_token: Mutex<Option<String>>,
     status: Mutex<RuntimeStatus>,
 }
@@ -123,10 +142,12 @@ impl RuntimeSupervisor {
             start_gate: tokio::sync::Mutex::new(()),
             progress: Mutex::new(None),
             child: Mutex::new(None),
+            attached_pid: Mutex::new(None),
             #[cfg(windows)]
             job: Mutex::new(None),
             lock_file: Mutex::new(None),
             record_path: Mutex::new(None),
+            shared_secret_path: Mutex::new(None),
             launch_token: Mutex::new(None),
             status: Mutex::new(RuntimeStatus {
                 phase: RuntimePhase::Stopped,
@@ -167,6 +188,17 @@ impl RuntimeSupervisor {
                 st.dsh_pid = None;
                 st.dsh_url = None;
             }
+        }
+        if let Ok(mut attached) = self.attached_pid.try_lock()
+            && let Some(pid) = *attached
+            && !is_pid_alive(pid)
+        {
+            *attached = None;
+            let mut st = self.status.lock().unwrap();
+            st.connected = false;
+            st.phase = RuntimePhase::Stopped;
+            st.dsh_pid = None;
+            st.dsh_url = None;
         }
         self.status.lock().unwrap().clone()
     }
@@ -244,6 +276,55 @@ impl RuntimeSupervisor {
         result
     }
 
+    async fn try_attach_shared(&self, active_profile: &str, safe_mode: bool) -> Option<LaunchedDsh> {
+        let path = shared_endpoint_path(&self.dsh_home, active_profile);
+        let raw = fs::read_to_string(&path).ok()?;
+        let ep: SharedRuntimeEndpoint = serde_json::from_str(&raw).ok()?;
+        if ep.profile != active_profile || ep.safe_mode != safe_mode {
+            return None;
+        }
+        let parsed = Url::parse(&ep.host_url).ok()?;
+        if !is_loopback_url(&parsed) || ep.launch_token.trim().is_empty() || !is_pid_alive(ep.pid) {
+            return None;
+        }
+        let reachable = timeout(
+            Duration::from_secs(3),
+            crate::connection::DshConnection::connect(&ep.host_url, &ep.launch_token, false),
+        )
+        .await;
+        if !matches!(reachable, Ok(Ok(_))) {
+            return None;
+        }
+
+        *self.attached_pid.lock().unwrap() = Some(ep.pid);
+        *self.launch_token.lock().unwrap() = Some(ep.launch_token.clone());
+        {
+            let mut st = self.status.lock().unwrap();
+            st.phase = if safe_mode {
+                RuntimePhase::SafeMode
+            } else {
+                RuntimePhase::Ready
+            };
+            st.profile = active_profile.to_owned();
+            st.dsh_url = Some(ep.host_url.clone());
+            st.dsh_bin = Some(ep.dsh_bin.clone());
+            st.dsh_version = ep.dsh_version.clone();
+            st.dsh_pid = Some(ep.pid);
+            st.safe_mode = safe_mode;
+            st.last_error = None;
+        }
+        Some(LaunchedDsh {
+            base_url: ep.host_url,
+            launch_token: ep.launch_token,
+            pid: ep.pid,
+            binary: DshBinaryInfo {
+                path: ep.dsh_bin,
+                source: "shared".to_owned(),
+                version: ep.dsh_version,
+            },
+        })
+    }
+
     async fn launch(
         &self,
         safe_mode: bool,
@@ -272,11 +353,40 @@ impl RuntimeSupervisor {
                 }
             }
         }
+        {
+            let attached = *self.attached_pid.lock().unwrap();
+            if let Some(pid) = attached && is_pid_alive(pid) {
+                let st = self.status.lock().unwrap().clone();
+                if st.safe_mode == safe_mode && st.phase != RuntimePhase::Error
+                    && let (Some(url), Some(tok), Some(bin)) =
+                    (st.dsh_url, self.launch_token(), st.dsh_bin)
+                {
+                    return Ok(LaunchedDsh {
+                        base_url: url,
+                        launch_token: tok,
+                        pid,
+                        binary: DshBinaryInfo {
+                            path: bin,
+                            source: "shared".to_owned(),
+                            version: st.dsh_version,
+                        },
+                    });
+                }
+            }
+        }
 
         // A dead child, mode switch or failed handshake must not retain the old lock/token.
         self.stop()?;
+        let active_profile = self.ensure_profile_initialized(safe_mode)?;
+
+        // First try to attach to an already-running shared DSH host for this profile.
         self.update_phase(RuntimePhase::Detecting, safe_mode, None);
-        on_progress("detect", 0, "locating DSH runtime");
+        on_progress("detect", 0, "checking for running DSH instance");
+        if let Some(shared) = self.try_attach_shared(&active_profile, safe_mode).await {
+            on_progress("connect", 99, "attached to shared DSH runtime");
+            return Ok(shared);
+        }
+
         let binary = ensure_dsh_installed(&self.dsh_home, |stage, pct, msg| {
             if stage != "detect" {
                 self.update_phase(RuntimePhase::Downloading, safe_mode, None);
@@ -287,17 +397,40 @@ impl RuntimeSupervisor {
 
         self.update_phase(RuntimePhase::Starting, safe_mode, None);
         on_progress("start", 95, "starting local DSH runtime");
-        let active_profile = self.ensure_profile_initialized(safe_mode)?;
-        // Keep ownership local until launch succeeds so every error path releases it.
-        // Desktop uses runtime.json / runtime-{profile}.lock; TUI uses runtime.tui.json
-        // / runtime-{profile}.tui.lock. Extra instances on either client fall back to a
-        // per-PID slot instead of failing to launch when another instance holds the lock.
-        let (lock, rec_path) = self.acquire_slot(&active_profile).map_err(|err| {
-            if err.to_string().contains("already held") {
-                self.record_error("Another DSH-NSH instance is already running for this profile.");
+
+        // Coordinate a single shared DSH host per profile across processes.
+        // If another process holds the primary lock while starting up, wait briefly
+        // and attach to its published shared endpoint. If it never publishes one
+        // (e.g. an older binary), fall back to a guaranteed-unique slot.
+        let mut owned_shared_lock: Option<(File, PathBuf)> = None;
+        let primary_name = format!("runtime-{active_profile}.lock");
+        let wait_deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match self.open_lock(&primary_name) {
+                Ok(lock) => {
+                    let rec = runtime_record_path_for(&self.dsh_home, self.client.as_deref());
+                    owned_shared_lock = Some((lock, rec));
+                    break;
+                }
+                Err(_) => {
+                    if let Some(shared) = self.try_attach_shared(&active_profile, safe_mode).await {
+                        on_progress("connect", 99, "attached to shared DSH runtime");
+                        return Ok(shared);
+                    }
+                    if Instant::now() >= wait_deadline {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
             }
-            err
-        })?;
+        }
+        let (lock, rec_path, is_shared_owner) = match owned_shared_lock {
+            Some((lock, rec)) => (lock, rec, true),
+            None => {
+                let (lock, rec) = self.acquire_slot(&active_profile)?;
+                (lock, rec, false)
+            }
+        };
 
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path);
@@ -384,6 +517,26 @@ impl RuntimeSupervisor {
         let bytes = serde_json::to_vec_pretty(&record)?;
         let _ = crate::store::write_atomic(&rec_path, &bytes, false);
 
+        if is_shared_owner {
+            let secret_path = shared_endpoint_path(&self.dsh_home, &active_profile);
+            let endpoint = SharedRuntimeEndpoint {
+                pid,
+                profile: active_profile.clone(),
+                host_url: base_url.clone(),
+                launch_token: launch_token.clone(),
+                safe_mode,
+                dsh_bin: binary.path.clone(),
+                dsh_version: binary.version.clone(),
+                started_at: record.started_at,
+            };
+            if let Ok(secret_bytes) = serde_json::to_vec_pretty(&endpoint)
+                && crate::store::write_atomic(&secret_path, &secret_bytes, true).is_ok()
+            {
+                *self.shared_secret_path.lock().unwrap() = Some(secret_path);
+            }
+        }
+
+        *self.attached_pid.lock().unwrap() = None;
         *self.lock_file.lock().unwrap() = Some(lock);
         *self.record_path.lock().unwrap() = Some(rec_path);
         #[cfg(windows)]
@@ -418,10 +571,17 @@ impl RuntimeSupervisor {
     pub fn stop(&self) -> Result<()> {
         #[cfg(windows)]
         self.job.lock().unwrap().take();
-        if let Some(mut child) = self.child.lock().unwrap().take() {
+        let owned_child = self.child.lock().unwrap().take();
+        if let Some(mut child) = owned_child {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(secret_path) = self.shared_secret_path.lock().unwrap().take() {
+                let _ = fs::remove_file(secret_path);
+            }
+        } else {
+            self.shared_secret_path.lock().unwrap().take();
         }
+        *self.attached_pid.lock().unwrap() = None;
         *self.launch_token.lock().unwrap() = None;
         let saved_path = self.record_path.lock().unwrap().take();
         if let Some(_lock) = self.lock_file.lock().unwrap().take() {
@@ -464,26 +624,42 @@ impl RuntimeSupervisor {
     }
 
     fn acquire_slot(&self, profile: &str) -> Result<(File, PathBuf)> {
-        match self.acquire_runtime_lock(profile) {
-            Ok(lock) => Ok((
+        if let Ok(lock) = self.acquire_runtime_lock(profile) {
+            return Ok((
                 lock,
                 runtime_record_path_for(&self.dsh_home, self.client.as_deref()),
-            )),
-            Err(_) => {
-                let pid = std::process::id();
-                let (lock_name, rec_name) = match self.client.as_deref() {
-                    Some(tag) => (
-                        format!("runtime-{profile}.{tag}-{pid}.lock"),
-                        format!("runtime.{tag}.{pid}.json"),
-                    ),
-                    None => (
-                        format!("runtime-{profile}.{pid}.lock"),
-                        format!("runtime.{pid}.json"),
-                    ),
-                };
-                let lock = self.open_lock(&lock_name)?;
+            ));
+        }
+        let pid = std::process::id();
+        let (pid_lock, pid_rec) = match self.client.as_deref() {
+            Some(tag) => (
+                format!("runtime-{profile}.{tag}-{pid}.lock"),
+                format!("runtime.{tag}.{pid}.json"),
+            ),
+            None => (
+                format!("runtime-{profile}.{pid}.lock"),
+                format!("runtime.{pid}.json"),
+            ),
+        };
+        if let Ok(lock) = self.open_lock(&pid_lock) {
+            let rec = self.dsh_home.join("dsh-nsh").join(pid_rec);
+            return Ok((lock, rec));
+        }
+        loop {
+            let seq = SLOT_SEQ.fetch_add(1, Ordering::Relaxed);
+            let (lock_name, rec_name) = match self.client.as_deref() {
+                Some(tag) => (
+                    format!("runtime-{profile}.{tag}-{pid}-{seq}.lock"),
+                    format!("runtime.{tag}.{pid}-{seq}.json"),
+                ),
+                None => (
+                    format!("runtime-{profile}.{pid}-{seq}.lock"),
+                    format!("runtime.{pid}-{seq}.json"),
+                ),
+            };
+            if let Ok(lock) = self.open_lock(&lock_name) {
                 let rec = self.dsh_home.join("dsh-nsh").join(rec_name);
-                Ok((lock, rec))
+                return Ok((lock, rec));
             }
         }
     }
@@ -579,6 +755,12 @@ pub fn is_loopback_url(url: &Url) -> bool {
             url.host_str(),
             Some("127.0.0.1") | Some("localhost") | Some("[::1]") | Some("::1")
         )
+}
+
+pub fn shared_endpoint_path(dsh_home: &Path, profile: &str) -> PathBuf {
+    dsh_home
+        .join("dsh-nsh")
+        .join(format!("runtime-shared-{profile}.secret.json"))
 }
 
 pub fn runtime_record_path_for(dsh_home: &Path, client: Option<&str>) -> PathBuf {
@@ -738,5 +920,65 @@ mod tests {
         assert!(bundles
             .iter()
             .any(|b| b == "@deepseek-ai/dsh-experimental-forge-bundle"));
+    }
+
+    #[test]
+    fn acquire_slot_never_fails_across_multiple_same_process_supervisors() {
+        let dir = tempdir().unwrap();
+        let a = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let b = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let c = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let (la, ra) = a.acquire_slot("nsh").unwrap();
+        let (lb, rb) = b.acquire_slot("nsh").unwrap();
+        let (lc, rc) = c.acquire_slot("nsh").unwrap();
+        assert_ne!(ra, rb);
+        assert_ne!(rb, rc);
+        assert_ne!(ra, rc);
+        drop((la, lb, lc));
+    }
+
+    #[tokio::test]
+    async fn attaches_to_live_shared_endpoint_and_stop_preserves_secret() {
+        use axum::{Router, http::{HeaderMap, StatusCode, header}, response::IntoResponse, routing::get};
+
+        let app = Router::new().route(
+            "/",
+            get(|| async {
+                let mut headers = HeaderMap::new();
+                headers.insert(header::SET_COOKIE, "dsh-auth-test=ok; Path=/".parse().unwrap());
+                headers.insert(header::LOCATION, "/".parse().unwrap());
+                (StatusCode::FOUND, headers).into_response()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let dir = tempdir().unwrap();
+        let secret_path = shared_endpoint_path(dir.path(), "nsh");
+        let ep = SharedRuntimeEndpoint {
+            pid: std::process::id(),
+            profile: "nsh".to_owned(),
+            host_url: format!("http://{addr}"),
+            launch_token: "tok-shared-123".to_owned(),
+            safe_mode: false,
+            dsh_bin: "dsh".to_owned(),
+            dsh_version: Some("0.3.0".to_owned()),
+            started_at: 1,
+        };
+        crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
+
+        let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let attached = runtime.try_attach_shared("nsh", false).await.unwrap();
+        assert_eq!(attached.base_url, format!("http://{addr}"));
+        assert_eq!(attached.launch_token, "tok-shared-123");
+        assert_eq!(attached.binary.source, "shared");
+        assert_eq!(runtime.status().dsh_pid, Some(std::process::id()));
+
+        runtime.stop().unwrap();
+        assert!(secret_path.exists());
+        srv.abort();
     }
 }

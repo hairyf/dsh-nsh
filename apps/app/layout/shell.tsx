@@ -5,6 +5,7 @@ import { BackHandler } from "nsh/mobile";
 import { ResizablePanel, ResizablePanelGroup, Sheet } from "nsh/base";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
 import { backdrop, colors, Icon, sheetPanel, Tip, type IconName } from "../../../components/gallery-ui";
+import { getSidebarPluginItems } from "../../../plugins/app";
 import type { DshStore } from "../../../shared/app-store";
 import { chrome } from "../config/layout";
 import { PageHost, SettingsHost } from "../pages";
@@ -94,10 +95,16 @@ export function Shell(props:{store:DshStore}){
     navigate(to);
     if(compact() && (origin==="settings" || origin==="features") && (to==="files" || to==="git" || to==="terminal"))workspaceOrigin.set(origin);
   };
+  const chatWindow = platform.desktop ? currentWindow() : null;
+  const isViewingSession = (id: string) => {
+    if (!chatWindow || page() !== "chats" || store.activeSessionId() !== id) return false;
+    const state = chatWindow.state();
+    return !!state?.focused && state.visible && !state.minimized;
+  };
   cleanup(listenForSessionNotifications(store, id=>{
     store.selectSession(id);
     navigate("chats");
-  }));
+  }, isViewingSession));
   modalEscape(drawer,()=>drawer.set(false));
   const back=()=>{
     if(modalOpen()){cancelModal();return;}
@@ -120,7 +127,7 @@ export function Shell(props:{store:DshStore}){
   const workspaceCreator=createWorkspaceCreator(store,ws=>{store.newDraft(ws.path,ws.id);navigate("chats");});
   const openSearch=()=>{store.overlay.set(null);search.set(true);};
   const openCommand=(cmd:string,arg?:string)=>{
-    const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",agents:"agents",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git"};
+    const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",agents:"agents",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git",supermesh:"plugin:supermesh"};
     if(cmd==="exit")Application.quit();
     else if((cmd==="side" || cmd==="btw") && platform.desktop)details.openWorkspace("side",arg);
     else if(commandTabs[cmd]||cmd==="panel"){
@@ -193,6 +200,14 @@ export function Shell(props:{store:DshStore}){
                     onPress={()=>r().action?r().action!():navigate(r().id)}
                     style={{width:42,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:selected()?colors.sidebarSelected:"transparent"}}
                     hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name={r().icon} tint={colors.text} size={19}/></View>;
+                }}</Each>
+                <Each of={getSidebarPluginItems(store,(z,e)=>zh()?z:e)} key={item=>item.id}>{item=>{
+                  const selected=()=>page()===item().page;
+                  return <View role="button" testID={`app-nav-plugin-${item().id}`} accessibilityLabel={item().label}
+                    tooltip={<Tip label={item().label} placement="right"/>} accessibilityState={{selected:selected()}}
+                    onPress={()=>navigate(item().page)}
+                    style={{width:42,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:selected()?colors.sidebarSelected:"transparent"}}
+                    hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name={item().icon} tint={colors.text} size={19}/></View>;
                 }}</Each>
               </View>
               <View style={{flex:1}}/>

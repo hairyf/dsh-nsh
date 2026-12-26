@@ -5,7 +5,7 @@ import type { DshStore } from "../../../shared/app-store";
 import type { BackgroundJob, SubagentNode } from "../../../shared/domain-types";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../../shared/keymap-config";
 import { choiceText } from "../../../shared/choice-labels";
-import { searchSlashCommands, skillCommands } from "../../../shared/slash-commands";
+import { searchSlashCommands } from "../../../shared/slash-commands";
 import { CELL_HEIGHT, CELL_WIDTH, TUI_PANELS, tuiTips } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
@@ -303,7 +303,7 @@ export function TuiOverlayHost(props: {
       case "plan": return sessionId ? ["on", "off"].map(value => ({ label: value, run: command(`/plan ${value}`) })) : [{ label: t("Start a conversation to change plan mode", "开始会话后可切换规划模式") }];
       case "panel": return TUI_PANELS.map(tab => ({ label: `${tab.num}  ${tab.label}`, active: tab.id === props.activePanel?.(),
         run: () => { props.onClose(); props.onSelectPanel(tab.id); } }));
-      case "skills": return props.store.skills().filter(s => s.modelInvocable).map(s => ({
+      case "skills": return props.store.skills().map(s => ({
         label: `/${s.name}`, detail: s.description, run: () => { props.store.draft.set(`/${s.name} `); props.onClose(); },
       }));
       case "workspace": return [{ label: t("Manage workspaces", "管理工作区"), run: () => { props.onClose(); props.onScene("supervisor"); } },
@@ -319,8 +319,9 @@ export function TuiOverlayHost(props: {
       case "migrate": return props.store.migrations().map(entry => ({ label: entry.source, detail: `${entry.sessionsFound} · ${entry.sourceDir}`, confirm: true,
         run: () => { if (props.store.call("migrate/run", { source: entry.source, dryRun: false })) { props.store.refreshBootstrap(); props.onClose(); } } }));
       case "tips": return tuiTips(lang()).map(label => ({ label }));
-      case "help": return commands() ? searchSlashCommands(filter(), lang(), skillCommands(props.store.skills())).map(cmd => ({
-        label: `/${cmd.name} ${cmd.usage ?? ""}`, detail: cmd.description,
+      case "help": return commands() ? searchSlashCommands(filter(), lang(), props.store.slashContributions()).map(cmd => ({
+        label: (cmd.source === "skill" ? cmd.name : `/${cmd.name}`) + (cmd.source !== "skill" && cmd.usage ? ` ${cmd.usage}` : ""),
+        detail: cmd.groupLabel ? `[${cmd.groupLabel}] ${cmd.description}` : cmd.description,
         run: () => { props.store.draft.set(`/${cmd.name} `); props.onClose(); },
       })) : SHORTCUT_SPECS.filter(spec => spec.scope !== "app").map(spec => ({
         label: [...new Set(shortcutKeys(spec, settings.shortcuts).map(k => k === "ctrl+q" ? "alt+q" : k))].join(" / "), detail: t(spec.labelEn, spec.labelZh),

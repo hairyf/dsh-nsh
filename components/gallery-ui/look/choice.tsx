@@ -78,6 +78,7 @@ export function checkboxLook(o?: ChoiceOptions): CheckboxLook {
         alignItems: "center",
         justifyContent: "center",
         borderWidth: 1,
+        cursor: read(o?.disabled) ? "default" : "pointer",
         ...choiceWell({ disabled: !!read(o?.disabled) }),
       };
     },
@@ -214,6 +215,7 @@ export function choiceTileLook(on: Live<boolean>, o?: ChoiceTileOptions): Choice
         borderColor: on ? colors.faint : colors.border,
         backgroundColor: on ? alpha(colors.text, 0.08) : colors.inset,
         boxShadow: on ? "none" : finish.raised.boxShadow,
+        cursor: read(o?.disabled) ? "default" : "pointer",
         transitionProperty: "opacity, border-color, background-color, box-shadow",
         transitionDuration: reduceMotion() ? 0 : 150,
         transitionTimingFunction: "ease-out",
