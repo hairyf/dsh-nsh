@@ -1,4 +1,4 @@
-import { computed, effect, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { computed, effect, linkedSignal, Scroll, signal, Text, untracked, View } from "nsh";
 import {
   DatePicker,
   Dialog,
@@ -433,28 +433,40 @@ function TaskDetailPane(p: PageProps & {
   const dateOpen = signal(false);
   const history = signal<TaskHistory | null>(null);
   const historyError = signal("");
+  const historyBusy = signal(false);
+  const detailTabs = underlineTabsLook();
+  let historyVersion = 0;
+  let retryBefore: string | undefined;
 
   const patch = (next: Partial<TaskEditorDraft>) => draft.update(prev => ({ ...prev, ...next }));
 
   const loadHistory = async (before?: string) => {
-    if (!p.task) return;
+    const task = p.task;
+    if (!task) return;
+    const version = ++historyVersion;
+    historyBusy.set(true);
     historyError.set("");
-    const next = await m.history(p.task, before);
+    const next = await m.history(task, before);
+    if (version !== historyVersion) return;
+    historyBusy.set(false);
     if (!next) {
-      historyError.set(t("无法读取执行记录，请重试。", "Could not load delivery history. Retry."));
+      retryBefore = before;
+      historyError.set(before ? t("无法加载更多记录。", "Could not load more records.")
+        : history() ? t("无法刷新执行记录。", "Could not refresh delivery history.")
+        : t("无法读取执行记录，请重试。", "Could not load delivery history. Retry."));
       return;
     }
     history.set(before ? { ...next, records: [...(history()?.records ?? []), ...next.records] } : next);
   };
 
+  const historyKey = computed(() => state.detailTab() === "records" && p.task ? taskKey(p.task) : null);
   effect(() => {
-    const task = p.task;
-    const tab = state.detailTab();
-    if (!task) { history.set(null); return; }
-    if (tab === "records") {
-      history.set(null);
-      void loadHistory();
-    }
+    const key = historyKey();
+    ++historyVersion;
+    history.set(null);
+    historyError.set("");
+    historyBusy.set(false);
+    if (key !== null) untracked(() => { void loadHistory(); });
   });
 
   const frequencyChoice = computed<FrequencyChoice>(() => {
@@ -514,7 +526,6 @@ function TaskDetailPane(p: PageProps & {
   const toggleBusy = () => m.busy("schedules/save");
   const runBusy = () => p.task ? m.busy("task-run:" + taskKey(p.task)) : false;
   const deleteBusy = () => p.task ? m.busy("task:" + taskKey(p.task)) : false;
-  const historyBusy = () => p.task ? m.busy("task-history:" + taskKey(p.task)) : false;
   const linkedSessionId = () => p.task ? taskSessionId(p.task) : undefined;
 
   const submit = async () => {
@@ -566,11 +577,11 @@ function TaskDetailPane(p: PageProps & {
         paddingHorizontal: 14, height: 48, borderBottomWidth: 0.5, borderBottomColor: colors.line, gap: 8,
       }}>
         <If when={isNew()} else={
-          <Tabs accessibilityLabel={t("任务详情视图", "Task detail tabs")} {...underlineTabsLook()}>
-            <Tab selected={state.detailTab() === "rule"} onPress={() => state.detailTab.set("rule")}>
+          <Tabs accessibilityLabel={t("任务详情视图", "Task detail tabs")} style={detailTabs.style} indicatorStyle={detailTabs.indicatorStyle}>
+            <Tab {...detailTabs.tab({ selected: () => state.detailTab() === "rule" })} selected={state.detailTab() === "rule"} onPress={() => state.detailTab.set("rule")}>
               <TabTitle underline name={t("规则", "Rules")} selected={state.detailTab() === "rule"} />
             </Tab>
-            <Tab selected={state.detailTab() === "records"} onPress={() => state.detailTab.set("records")}>
+            <Tab {...detailTabs.tab({ selected: () => state.detailTab() === "records" })} selected={state.detailTab() === "records"} onPress={() => state.detailTab.set("records")}>
               <TabTitle underline name={t("执行记录", "Records")} selected={state.detailTab() === "records"} />
             </Tab>
           </Tabs>
@@ -807,7 +818,7 @@ function TaskDetailPane(p: PageProps & {
             <Card>
               <View style={{ gap: 10, alignItems: "flex-start" }}>
                 <Note error text={historyError()} />
-                <Button size="small" variant="secondary" label={t("重试", "Retry")} onPress={() => void loadHistory()} />
+                <Button size="small" variant="secondary" label={t("重试", "Retry")} onPress={() => void loadHistory(retryBefore)} />
               </View>
             </Card>
           </If>
@@ -837,7 +848,7 @@ function TaskDetailPane(p: PageProps & {
                   </View>
                 </Card>
               }</Each>
-              <If when={!!history()!.nextBefore}>
+              <If when={!!history()!.nextBefore && !historyError()}>
                 <Button variant="secondary" busy={historyBusy()} label={t("加载更多", "Load more")}
                   onPress={() => void loadHistory(history()!.nextBefore)} />
               </If>

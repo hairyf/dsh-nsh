@@ -61,6 +61,17 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     try { return await fn(); }
     finally { pending.update(old => { const next = { ...old }; delete next[key]; return next; }); }
   }
+  // Multiple views of the same history page should await the same result.
+  const historyRequests = new Map<string, Promise<TaskHistory | null>>();
+  function history(task: Task, before?: string) {
+    const key = JSON.stringify([taskKey(task), before]);
+    const existing = historyRequests.get(key);
+    if (existing) return existing;
+    const request = callAsync<TaskHistory>("schedules/history", { task, before })
+      .finally(() => historyRequests.delete(key));
+    historyRequests.set(key, request);
+    return request;
+  }
   const seq: Partial<Record<Manager, number>> = {};
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
@@ -212,7 +223,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     saveTask: (args: TaskSave) => write("schedules", "schedules/save", async () => { await requestAsync("schedules/save", args); }),
     runTask: (task: Task) => write("schedules", "schedules/run", async () => { await requestAsync("schedules/run", { task }); }, "task-run:" + taskKey(task)), deleteTask,
     clearEndedTasks: () => write("schedules", "schedules/deleteInactive", async () => { await requestAsync("schedules/deleteInactive"); }, "schedules:clearEnded"),
-    history: (task: Task, before?: string) => track("task-history:" + taskKey(task), () => callAsync<TaskHistory>("schedules/history", { task, before })).then(r => r ?? null),
+    history,
     saveServer: (draft: McpDraft, revision: string, id?: string) => write("mcp", "mcp/save", async () => { await requestAsync("mcp/save", { draft, revision, id }); }),
     toggleServer: (id: string, enabled: boolean, revision: string) => write("mcp", "mcp/toggle", async () => { await requestAsync("mcp/toggle", { id, enabled, revision }); }, "mcp:" + id),
     deleteServer: (id: string, revision: string) => write("mcp", "mcp/delete", async () => { await requestAsync("mcp/delete", { id, revision }); }, "mcp:" + id),
