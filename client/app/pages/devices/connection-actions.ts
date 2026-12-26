@@ -1,0 +1,188 @@
+import { cleanup, signal } from "nsh";
+import type { PairedComputer, RemoteHost } from "../../../shared/domain-types";
+import { actionError } from "../../ui/action-error";
+import type { MobileConnection } from "../../utils/mobile-connection";
+import { type PageProps, translator } from "../layout";
+import type { ConnectionMethod } from "./connection-layout";
+import { parsePairLink } from "./gateway";
+import { lanEndpoint, matchesEndpoint, parseDirectAddress } from "./lan";
+import { scanPairCode } from "./pair-scan";
+
+export type MobileDeviceProps = PageProps & { mobileConnection?: MobileConnection; onboarding?: boolean; onRunLocal?: () => void };
+export type ConnectionActions = ReturnType<typeof connectionActions>;
+
+export function connectionActions(p: MobileDeviceProps) {
+  const { store, mobileConnection: connection } = p;
+  const t = translator(store);
+  const method = signal<ConnectionMethod>("scan");
+  const manual = signal(false);
+  const pairedOpen = signal(false);
+  const signedIn = signal(false);
+  const scanning = signal(false);
+  const busy = () => scanning() || !!connection?.busy();
+  const lanHosts = () => store.remoteHosts().filter(host => host.kind === "lan");
+  const endpoint = signal("");
+  const address = signal("");
+  const link = signal("");
+  // A pairing URL is a secret: never copy a draft between Scan and a LAN target.
+  const targetLink = signal("");
+  const pairDraft = () => p.onboarding && endpoint() ? targetLink : link;
+  const addressError = signal("");
+  const linkError = signal("");
+  const scanError = signal("");
+  const hint = signal("");
+  const paired = () => store.pairedComputers().filter(c => !endpoint() || c.addresses.some(a => matchesEndpoint(a, endpoint())));
+  const computers = () => store.runtime().connected ? paired() : paired().map(c => ({ ...c, connected: false }));
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+
+  function resetTarget(target: string) {
+    if (target !== endpoint()) targetLink.set("");
+    endpoint.set(target);
+    pairedOpen.set(!!target);
+    manual.set(!!target);
+    linkError.set("");
+    addressError.set("");
+    scanError.set("");
+    hint.set("");
+    if (!p.onboarding) link.set("");
+  }
+  function choose(next: ConnectionMethod) {
+    if (busy()) return;
+    resetTarget("");
+    signedIn.set(false);
+    method.set(next);
+  }
+  function selectAddress(target: string) {
+    if (busy()) return;
+    address.set(target);
+    resetTarget(target);
+  }
+  function continueLan() {
+    if (busy()) return;
+    const direct = parseDirectAddress(p.onboarding ? address() : link());
+    if (!direct) {
+      addressError.set(t("请输入主机地址", "Enter a host address"));
+      return;
+    }
+    const target = lanEndpoint(direct.host, direct.port);
+    if (!lanHosts().some(h => lanEndpoint(h.address, h.port) === target) &&
+        !store.pairedComputers().some(c => c.addresses.some(a => matchesEndpoint(a, target)))) {
+      const saved = store.call<RemoteHost>("remote/save", {
+        name: direct.host, kind: "lan", address: direct.host, port: direct.port,
+        username: null, fingerprint: null, hasDsh: false,
+      });
+      if (!saved) {
+        const message = t("保存主机地址失败，请重试。", "Could not save host address. Try again.");
+        if (p.onboarding) addressError.set(message);
+        else actionError("save-host", message, t);
+        return;
+      }
+      store.refreshBootstrap();
+      store.showNotice(t("已保存桌面端地址", "Desktop host saved"), target, "success");
+    }
+    resetTarget(target);
+  }
+
+  function showSessionIssue(message: string) {
+    if (!/gateway\/(approval-required|sessions-unavailable|device-auth|desktop-|invalid-status|start-failed|missing-launch-token|session-login-failed)/.test(message)) return false;
+    pairDraft().set("");
+    linkError.set("");
+    scanError.set("");
+    pairedOpen.set(true);
+    manual.set(false);
+    hint.set(message.includes("approval-required")
+      ? t("已配对。请在电脑「设备」中为这台手机点「授权会话」，然后点「连接」。", "Paired. In Devices on your computer, allow sessions for this phone, then tap Connect.")
+      : message.includes("sessions-unavailable")
+      ? t("已配对。此桌面网关未提供会话访问，无需再次扫码。", "Paired. This gateway does not offer session access. No need to pair again.")
+      : t("已配对，但会话连接失败。请从已配对的电脑重试。", "Paired, but the session failed. Retry from Paired computers."));
+    return true;
+  }
+
+  async function pair(raw: string, scanned: boolean) {
+    if (disposed || busy()) return;
+    const error = scanned ? scanError : linkError;
+    error.set("");
+    hint.set("");
+    if (!parsePairLink(raw)) {
+      if (scanned) error.set(t("不是有效的配对码，请重新扫码。", "Not a valid pairing code. Scan again."));
+      else if (p.onboarding || endpoint()) error.set(t("请输入有效的配对链接", "Enter a valid pairing link"));
+      else if (parseDirectAddress(raw)) continueLan();
+      else error.set(t("请输入有效的配对链接（dshgo://pair?...）或主机地址（如 192.168.5.8:61868）",
+        "Enter a valid pairing link (dshgo://pair?...) or host address (e.g. 192.168.5.8:61868)"));
+      return;
+    }
+    if (!connection) return;
+    const args = new URL(raw).searchParams;
+    const addresses = args.get("a")?.split(",") ?? [];
+    if (!addresses.length) {
+      error.set(t("此客户端需要包含局域网地址的配对链接。", "This client requires a LAN address in the pairing link."));
+      return;
+    }
+    if (endpoint() && !addresses.some(a => matchesEndpoint(a, endpoint()))) {
+      error.set(t("配对链接与所选地址不符，请检查电脑和端口。", "The pairing link does not match the selected host and port."));
+      return;
+    }
+    const result = await connection.pairComputer(raw);
+    if (disposed) return;
+    if (result.ok) {
+      store.showNotice(t("配对成功", "Paired"), t(`已连接到「${result.computer.name}」`, `Connected to “${result.computer.name}”`), "success");
+      pairDraft().set("");
+      p.navigate("chats");
+      return;
+    }
+    store.refreshBootstrap();
+    if (paired().some(c => c.publicKey === args.get("k"))) {
+      pairedOpen.set(true);
+      if (showSessionIssue(result.error)) return;
+    }
+    // Native failures can contain the pairing secret. Don't echo the URL.
+    if (!p.onboarding) actionError("pair", result.error, t);
+    error.set(t("配对失败。请检查电脑网络和配对链接是否过期。", "Pairing failed. Check the connection and use a current pairing link."));
+  }
+  function submit() {
+    const raw = pairDraft()().trim();
+    if (raw) return pair(raw, false);
+  }
+  async function scan() {
+    if (busy() || disposed || manual()) return;
+    scanning.set(true);
+    const code = await scanPairCode().catch(() => ({ status: "failed" } as const));
+    if (disposed) return;
+    scanning.set(false);
+    if (busy() || code.status === "cancelled") return;
+    if (code.status === "ok") return pair(code.value.trim(), true);
+    hint.set("");
+    scanError.set(code.status === "denied"
+      ? t("请允许使用相机，或使用配对链接。", "Allow camera access or use a pairing link.")
+      : code.status === "unavailable"
+      ? t("相机不可用，请使用配对链接。", "Camera unavailable. Use a pairing link.")
+      : code.status === "invalid"
+      ? t("未识别到配对码，请重新扫码。", "No pairing code found. Scan again.")
+      : t("扫码失败，请重试或使用配对链接。", "Scan failed. Try again or use a pairing link."));
+  }
+  async function connect(c: PairedComputer) {
+    if (busy()) return;
+    const result = await connection?.connectComputer(c.id);
+    if (!result || disposed) return;
+    if (result.ok) {
+      store.showNotice(t("已连接", "Connected"), c.name, "success");
+      p.navigate("chats");
+    } else if (!showSessionIssue(result.error)) {
+      actionError("connect", result.error, t);
+    }
+  }
+  function disconnect() {
+    if (!connection?.disconnectComputer()) {
+      actionError("disconnect", t("无法断开连接，请重试。", "Could not disconnect. Try again."), t);
+      return;
+    }
+    store.showNotice(t("已断开连接", "Disconnected"), t("已断开与桌面端的连接", "Disconnected from desktop"), "info");
+  }
+  function forget(c: PairedComputer) {
+    if (!connection?.forgetComputer(c.id)) actionError("forget", t("无法移除设备", "Could not remove device"), t);
+    else hint.set("");
+  }
+  return { store, t, method, choose, manual, pairedOpen, computers, signedIn, link, pairDraft, linkError, scanError, hint,
+    busy, scanning, scan, submit, lanHosts, endpoint, address, addressError, continueLan, selectAddress, connect, disconnect, forget };
+}

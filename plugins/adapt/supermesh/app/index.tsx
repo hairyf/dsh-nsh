@@ -1,3 +1,5 @@
+import { signal } from "nsh";
+import { SupermeshIcon } from "./icon";
 import { QueryClient, QueryClientProvider } from "nsh-query";
 import type { AppPluginAdapter, SidebarPluginPageProps } from "../../types";
 import { supermeshMeta } from "../meta";
@@ -30,7 +32,9 @@ export function SupermeshPanel(props: SidebarPluginPageProps) {
     props.navigate("chats");
   };
 
+  const contentWidth = signal(0);
   const ctx: ClientContext = {
+    contentWidth,
     store: props.store,
     compact: () => props.compact,
     layout: {
@@ -48,7 +52,7 @@ export function SupermeshPanel(props: SidebarPluginPageProps) {
   return (
     <QueryClientProvider client={supermeshQueryClient}>
       <PluginContext.Provider value={value}>
-        <Panel />
+        <Panel onContentWidth={width => contentWidth.set(width)} />
       </PluginContext.Provider>
     </QueryClientProvider>
   );
@@ -56,11 +60,13 @@ export function SupermeshPanel(props: SidebarPluginPageProps) {
 
 export const supermeshAppPlugin: AppPluginAdapter = {
   meta: supermeshMeta,
+  renderIcon: SupermeshIcon,
   mountPoints: ["app.sidebar"],
   sidebarItem: (t) => ({
     id: supermeshMeta.id,
     page: "plugin:supermesh",
     icon: supermeshMeta.icon,
+    renderIcon: SupermeshIcon,
     label: t(supermeshMeta.title.zh, supermeshMeta.title.en),
     order: 10,
   }),

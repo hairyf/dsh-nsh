@@ -23,11 +23,11 @@ function ComputerName(p: { store: DshStore; controller: GatewayController }) {
   const editing = signal(false);
   const draft = signal("");
   const edit = () => { draft.set(current()); editing.set(true); };
-  const save = () => {
+  const save = async () => {
     if (!editing()) return;
     editing.set(false);
     const name = draft().trim();
-    if (name && name !== current() && !p.controller.run("remote/gatewayRename", { name })) {
+    if (name && name !== current() && !await p.controller.run("remote/gatewayRename", { name })) {
       p.store.showNotice(t("给这台电脑改名", "Rename this computer"), t("未能更改电脑名，请重试。", "Could not rename this computer."), "error");
     }
   };
@@ -46,7 +46,7 @@ function ComputerName(p: { store: DshStore; controller: GatewayController }) {
   </If>;
 }
 
-export function Devices(p: PageProps & { mobileConnection?: MobileConnection }) {
+export function Devices(p: PageProps & { mobileConnection?: MobileConnection; onboarding?: boolean }) {
   if (!platform.desktop) return <MobileDevices {...p} />;
   const { store } = p;
   const t = translator(store);

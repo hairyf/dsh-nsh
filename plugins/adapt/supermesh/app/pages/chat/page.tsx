@@ -1,3 +1,4 @@
+import { reportFailure } from "../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/chat/page.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, keepPreviousData, useQueryClient } from "nsh-query";
@@ -54,7 +55,6 @@ function RoomDetailPane(props: {
   const statusFilter = signal<ChatMessageFilterStatus>("all");
   const includeDismissed = signal(true);
   const observeFeedback = signal<string | null>(null);
-  const observeError = signal<string | null>(null);
 
   const debouncedMsgQuery = useDebouncedValue(() => msgQuery().trim());
   const detailQueryParams = () => ({
@@ -92,7 +92,6 @@ function RoomDetailPane(props: {
     if (observeMutation.isPending)
       return;
     observeFeedback.set(null);
-    observeError.set(null);
     observeMutation.mutate(undefined, {
       onSuccess: (res) => {
         if (res.status === "triggered")
@@ -104,10 +103,10 @@ function RoomDetailPane(props: {
         else if (res.status === "suppressed")
           observeFeedback.set(t("chatObserveSuppressed", { reason: suppressionReasonLabel(res.reason, t) || res.reason || "" }));
         else
-          observeError.set(t("chatObserveFailed", { error: res.reason ?? "" }));
+          reportFailure(t("chatObserveFailed", { error: res.reason ?? "" }));
       },
       onError: (error: unknown) => {
-        observeError.set(t("chatObserveFailed", { error: error instanceof Error ? error.message : "" }));
+        reportFailure(t("chatObserveFailed", { error: error instanceof Error ? error.message : "" }));
       },
     });
   };
@@ -150,7 +149,7 @@ function RoomDetailPane(props: {
             subTab={subTab()}
             observing={observeMutation.isPending}
             observeFeedback={observeFeedback()}
-            observeError={observeError()}
+
             onSubTabChange={setChatSubTab}
             onObserveNow={handleObserveNow}
             onBack={props.onBack}
@@ -212,7 +211,7 @@ export function Chat() {
       ? list.find(item => item.channelId === sel.channelId && item.chatId === sel.chatId)
       : undefined) ?? list[0] ?? null;
   };
-  const isCompact = () => Boolean(ctx.compact?.());
+  const isCompact = () => ctx.contentWidth() < 820;
 
   return (
     <View style={{ minWidth: 0, gap: 20, paddingBottom: 40 }} accessibilityLabel={t("tabChats")}>

@@ -1,6 +1,8 @@
+import { DialogNotice } from "../../ui/notice-toast";
+import { actionError } from "../../ui/action-error";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { cleanup, List, Scroll, signal, Text, View } from "nsh";
-import { Dialog, Input } from "nsh/base";
+import { Button as BaseButton, Dialog, Input } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, inputLook } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { FileEntry } from "../../../shared/domain-types";
@@ -36,8 +38,9 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
   cleanup(() => { mounted = false; });
   const editing = prompt.initial !== undefined;
   const browse = (cwd: string) => {
-    const files = store.call<FileEntry[]>("files/list", { cwd });
-    if (!files) {
+    let files: FileEntry[];
+    try { files = store.request<FileEntry[]>("files/list", { cwd }); }
+    catch {
       problem.set(t("无法打开此目录，请检查路径或访问权限。", "Cannot open this directory. Check the path and permissions."));
       return false;
     }
@@ -56,10 +59,11 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
     busy.set(true);
     setTimeout(async () => {
       if (!mounted) return;
+      const previousNotice = store.notice();
       let confirmed = false;
       try { confirmed = await prompt.onConfirm(value); }
       catch (error) {
-        if (mounted) { busy.set(false); problem.set(String(error)); }
+        if (mounted) { busy.set(false); actionError("sidebar-confirm", String(error), t); }
         return;
       }
       if (!mounted) return;
@@ -67,7 +71,9 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
         close();
       } else {
         busy.set(false);
-        problem.set(t("操作失败，请检查后重试。", "Could not complete this action. Please try again."));
+        if (store.notice() === previousNotice) {
+          actionError("sidebar-confirm", t("操作失败，请检查后重试。", "Could not complete this action. Please try again."), t);
+        }
       }
     }, 0);
   };
@@ -99,10 +105,10 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
         <If when={prompt.directory}>
           <List each={dirs()} estimatedItemSize={rowHeight} keyExtractor={(f) => f.path} style={{ height: 220, flexShrink: 1 }}>
             {(item) => (
-              <View role="button" onPress={() => browse(displayPath(item().path))}
+              <BaseButton onPress={() => browse(displayPath(item().path))}
                 style={rowStyle()} {...feedback()}>
                 <Glyph name="folder" /><Text style={label()}>{item().name}</Text><Glyph name="chevron" size={16} />
-              </View>
+              </BaseButton>
             )}
           </List>
         </If>
@@ -112,6 +118,7 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
           <Button variant={editing ? "primary" : "danger"} busy={busy()} disabled={busy() || (editing && !draft().trim())} label={prompt.action} onPress={submit} />
         </View>
       </View>
+      <DialogNotice />
     </Dialog>
   );
 }

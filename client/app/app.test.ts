@@ -29,7 +29,7 @@ test("Longbridge: fenced streaming text, table separators, list depth and lossle
 });
 
 test("desktop: navigation stays on the selected destination and local search stays inline", async () => {
-  const app = await open("./app.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
+  const app = await open("./tests/detail-panel.fixture.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
   await app.waitFor("id:app-composer-input");
   expect(app.shows("id:app-session-search")).toBe(false);
   await app.press("id:app-search-toggle");
@@ -38,9 +38,9 @@ test("desktop: navigation stays on the selected destination and local search sta
   await app.press("id:app-nav-devices");
   await app.waitFor("id:app-devices-page");
   await app.press("id:app-nav-schedules");
-  await app.waitFor("id:app-schedules-page");
+  await app.waitFor("id:schedules-list-pane");
   expect(app.shows("id:app-nav-agents")).toBe(false);
-  expect(app.shows("id:app-account-menu")).toBe(true);
+  expect(app.shows("id:app-account-menu")).toBe(false);
   await app.press("id:app-nav-chats");
   await app.waitFor("id:app-composer-input");
   await app.type("id:app-composer-input", "draft only");
@@ -50,18 +50,35 @@ test("desktop: navigation stays on the selected destination and local search sta
 for (const platform of ["windows", "android"] as const) test(`sidebar placement: ${platform}`, async () => {
   const app = await open("./tests/detail-panel.fixture.tsx", { platform, width: 500, height: 802, reducedMotion: true });
   await app.waitFor("id:chat-open-drawer");
+  expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
+  expect(app.shows("id:mobile-connection-welcome")).toBe(false);
+  expect(app.shows("id:startup-recovery")).toBe(false);
   expect(app.count("id:chat-open-drawer")).toBe(1);
   const key = app.layout("id:chat-open-drawer")!;
   const pill = app.layout("id:chat-title-pill")!;
   expect(key.y + key.height <= pill.y).toBe(platform === "windows");
   await app.press("id:chat-open-drawer");
-  await app.waitFor("id:app-account-menu");
+  await app.waitFor("id:app-nav-devices");
+  expect(app.shows("id:app-account-menu")).toBe(false);
+  await app.press("id:app-nav-devices");
+  await app.waitFor(platform === "windows" ? "id:app-devices-page" : "id:mobile-host-sheet");
+  if (platform === "android") {
+    await app.press("id:host-manage-devices");
+    await app.waitFor("id:mobile-devices-switch-local");
+    await app.press("id:mobile-devices-switch-local");
+    await app.waitFor("id:local-install-done");
+    expect(app.shows("text:The local runtime is ready.")).toBe(true);
+    expect(app.shows("id:local-install-start")).toBe(false);
+    expect(app.shows("id:local-install-retry")).toBe(false);
+    await app.press("id:local-install-remote");
+    await app.waitFor("id:mobile-pair-input");
+    expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
+  }
 });
 
 test("desktop: settings and chat share the same collapsible sidebar", async () => {
   const app = await open("./tests/detail-panel.fixture.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
-  await app.waitFor("id:app-account-menu");
-  await app.press("id:app-account-menu");
+  await app.waitFor("id:app-nav-devices");
   await app.press("id:app-nav-settings");
   await app.waitFor("id:settings-sidebar-search");
   const expanded = app.layout("id:settings-sidebar")!.width;
@@ -78,13 +95,12 @@ test("desktop: settings and chat share the same collapsible sidebar", async () =
   await app.waitFor("id:settings-sidebar-search");
   expect(app.layout("id:settings-sidebar")!.width).toBe(expanded);
   await app.press("id:settings-back-to-app");
-  await app.waitFor("id:app-account-menu");
+  await app.waitFor("id:app-nav-devices");
 });
 
 test("desktop: settings switches left sidebar into settings navigation without bots", async () => {
-  const app = await open("./app.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
+  const app = await open("./tests/detail-panel.fixture.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
   await app.waitFor("id:app-composer-input");
-  await app.press("id:app-account-menu");
   expect(app.shows("id:account-refresh")).toBe(false);
   expect(app.shows("id:app-nav-features")).toBe(false);
   await app.press("id:app-nav-settings");
@@ -97,6 +113,9 @@ test("desktop: settings switches left sidebar into settings navigation without b
   const positions = entries.map(id => app.layout(`id:settings-nav-${id}`)!.y);
   expect(positions.every((y,i) => !i || positions[i-1] < y)).toBe(true);
   for (const id of ["models", "system", "runtime", "agents", "plugins", "features", "devices", "schedules"]) expect(app.shows(`id:settings-nav-${id}`)).toBe(false);
+  // Start from Chinese so pressing English cannot pass on the fixture's default.
+  await app.press("id:app-lang-zh");
+  await app.waitFor("text:界面语言");
   await app.waitFor("id:app-lang-en");
   await app.press("id:app-lang-en");
   await app.waitFor("text:Interface & chat");
@@ -128,9 +147,9 @@ test("desktop: settings switches left sidebar into settings navigation without b
 });
 
 for (const platform of ["windows", "android"] as const) test(`compact ${platform}: settings opens a full directory and goes back one level`, async () => {
-  const app = await open("./app.tsx", { platform, width: 457, height: 802, reducedMotion: true });
+  const app = await open(platform === "android" ? "./tests/mobile-failure.fixture.tsx" : "./tests/detail-panel.fixture.tsx", { platform, width: 457, height: 802, reducedMotion: true });
   if (platform === "android") {
-    await app.waitFor("id:onboarding-option-remote");
+    await app.waitFor("id:mobile-scan-submit");
     expect(app.shows("id:app-composer-input")).toBe(false);
     return;
   }
@@ -139,8 +158,7 @@ for (const platform of ["windows", "android"] as const) test(`compact ${platform
   expect(app.shows("id:desktop-title-drag")).toBe(platform === "windows");
   await app.type(input, "unsent");
   await app.press("id:chat-open-drawer");
-  await app.waitFor("id:app-account-menu");
-  await app.press("id:app-account-menu");
+  await app.waitFor("id:app-nav-devices");
   await app.press("id:app-nav-settings");
   await app.waitFor("id:settings-entry-display");
   expect(app.shows("id:settings-entry-files")).toBe(true);
@@ -160,74 +178,243 @@ for (const platform of ["windows", "android"] as const) test(`compact ${platform
   await app.press("id:chat-open-drawer");
   await app.waitFor("id:app-nav-schedules");
   await app.press("id:app-nav-schedules");
-  await app.waitFor("id:app-schedules-page");
+  await app.waitFor("id:schedules-list-pane");
   await app.press("id:compact-page-back");
   await app.waitFor(input);
   expect(app.value(input)).toBe("unsent");
 });
 
-test("phone: disconnected launch starts on the chooser and pairing backs out to it", async () => {
-  const app = await open("./app.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
-  await app.waitFor("id:onboarding-option-remote");
-  await app.press("id:onboarding-continue");
-  await app.waitFor("id:app-devices-page");
-  await app.press("id:onboarding-devices-back");
-  await app.waitFor("id:onboarding-option-local");
+test("phone: without a remembered device, launch offers scan or manual pairing", async () => {
+  const app = await open("./tests/mobile-failure.fixture.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.storage()["mobile.connection.v1"]).toBeUndefined();
+  expect(app.shows("id:startup-recovery")).toBe(false);
+  expect(app.count("id:app-devices-page")).toBe(1);
+  expect(app.texts("id:mobile-connection-welcome")).toEqual(["Welcome to"]);
+  expect(app.texts("id:mobile-connection-title")).toEqual(["DSH REMOTE"]);
+  expect(app.texts("id:mobile-connection-description")).toEqual(["Use the same sign-in method as on your remote device."]);
+  expect(app.shows("id:mobile-pair-input")).toBe(false);
+  expect(app.shows("id:mobile-pair-submit")).toBe(false);
+  const scan = app.layout("id:mobile-scan-submit")!;
+  const toggle = app.layout("id:mobile-pair-toggle")!;
+  expect(scan.y + scan.height).toBeLessThanOrEqual(toggle.y);
+  await app.press("id:mobile-pair-toggle");
+  await app.waitFor("id:mobile-pair-input");
+  expect(app.shows("id:mobile-method-tabs")).toBe(true);
+  expect(app.shows("id:mobile-scan-submit")).toBe(false);
+  expect(app.shows("text:Back to scan")).toBe(true);
+  expect(app.shows("text:Pair and connect")).toBe(true);
+  const field = app.layout("id:mobile-pair-input")!;
+  const submit = app.layout("id:mobile-pair-submit")!;
+  expect(field.y + field.height).toBeLessThanOrEqual(submit.y);
+  expect(submit.y + submit.height).toBeLessThanOrEqual(app.layout("id:mobile-pair-toggle")!.y);
+  expect(Math.abs(submit.width - scan.width)).toBeLessThanOrEqual(1);
+  expect(app.enabled("id:mobile-pair-submit")).toBe(false);
+  await app.press("id:mobile-pair-toggle");
+  await app.waitUntil(() => !app.shows("id:mobile-pair-input"));
+  expect(app.shows("id:mobile-pair-submit")).toBe(false);
+  expect(app.shows("id:mobile-scan-submit")).toBe(true);
+  expect(app.shows("id:onboarding-run-local")).toBe(true);
   expect(app.shows("id:app-composer-input")).toBe(false);
 });
 
 test("phone: local setup can switch to pairing without entering disconnected chat", async () => {
-  const app = await open("./app.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
+  const app = await open("./tests/mobile-failure.fixture.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
   expect(app.shows("id:app-composer-input")).toBe(false);
-  await app.waitFor("id:onboarding-option-remote");
-  await app.press("id:onboarding-option-local");
-  await app.press("id:onboarding-continue");
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:onboarding-run-local");
   await app.waitFor("id:mobile-local-install");
   expect(app.shows("id:local-install-start")).toBe(true);
   await app.press("id:local-install-remote");
   await app.waitFor("id:app-devices-page");
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:mobile-pair-toggle");
+  await app.waitFor("id:mobile-pair-input");
   expect(app.shows("id:mobile-pair-input")).toBe(true);
   expect(app.shows("id:mobile-pair-submit")).toBe(true);
-  expect(app.shows("id:mobile-pair-paste")).toBe(true);
-  expect(app.shows("id:mobile-pair-scan")).toBe(true);
-  expect(app.shows("id:mobile-devices-switch-local")).toBe(true);
+  expect(app.shows("id:mobile-devices-switch-local")).toBe(false);
   expect(app.texts().some((t) => t === "Connect a phone" || t === "Enable pairing here")).toBe(false);
-  await app.press("id:onboarding-devices-back");
-  await app.waitFor("id:onboarding-option-local");
+  await app.press("id:mobile-pair-toggle");
+  await app.waitFor("id:onboarding-run-local");
   expect(app.shows("id:app-composer-input")).toBe(false);
 });
 
 test("phone: failed local start stays in setup with retry, back and pairing", async () => {
   const app = await open("./tests/mobile-failure.fixture.tsx", { platform: "android", width: 390, height: 844, reducedMotion: true });
-  await app.waitFor("id:onboarding-option-local");
-  await app.press("id:onboarding-option-local");
-  await app.press("id:onboarding-continue");
+  await app.waitFor("id:onboarding-run-local");
+  await app.press("id:onboarding-run-local");
   await app.press("id:local-install-start");
   await app.waitFor("id:local-install-error");
   expect(app.shows("id:startup-recovery")).toBe(false);
   await app.press("id:local-install-retry");
-  await app.press("id:local-install-back");
-  await app.waitFor("id:onboarding-option-remote");
-  await app.press("id:onboarding-continue");
+  await app.waitFor("id:local-install-error");
+  expect(app.shows("id:startup-recovery")).toBe(false);
+  await app.press("id:local-install-remote");
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:onboarding-run-local");
   await app.press("id:local-install-start");
   await app.waitFor("id:local-install-error");
   await app.press("id:local-install-remote");
-  await app.waitFor("id:mobile-pair-input");
-  await app.press("id:mobile-devices-switch-local");
-  await app.waitFor("id:local-install-start");
-  await app.press("id:local-install-back");
+  await app.waitFor("id:mobile-method-ssh");
+  await app.press("id:mobile-method-ssh");
+  await app.waitFor("id:mobile-ssh-form");
+  expect(app.shows("id:devices-ssh-address")).toBe(true);
+  expect(app.shows("id:devices-ssh-card")).toBe(false);
+  expect(app.shows("id:mobile-pair-input")).toBe(false);
+  await app.press("id:mobile-method-scan");
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:mobile-pair-toggle");
   await app.waitFor("id:mobile-pair-input");
   expect(app.shows("id:app-composer-input")).toBe(false);
 });
 
-test("phone: Remote keeps provider choices available and server settings optional", async () => {
+test("phone: Remote always opens sign-in inline with providers and optional server settings", async () => {
   const app = await open("./tests/mobile-failure.fixture.tsx", { platform: "android", width: 360, height: 800, reducedMotion: true });
-  await app.waitFor("id:onboarding-continue");
-  await app.press("id:onboarding-continue");
-  await app.press("id:mobile-remote-toggle");
-  await app.waitFor("id:devices-remote-email-input");
-  expect(app.shows("id:devices-remote-server-input")).toBe(false);
-  for (const id of ["GitHub", "知乎", "Google", "QQ", "DSBot"]) expect(app.shows(`id:devices-remote-oauth-${id}`)).toBe(true);
+  await app.waitFor("id:mobile-method-remote");
+  const title = app.layout("id:mobile-connection-title")!, tabs = app.layout("id:mobile-method-tabs")!;
+  const scan = app.layout("id:mobile-scan-submit")!;
+  const openRemote = async () => {
+    await app.press("id:mobile-method-remote");
+    await app.waitFor("id:mobile-remote-form");
+    expect(app.accessibility("id:mobile-method-remote")?.selected).toBe(true);
+    expect(Math.abs(app.layout("id:mobile-connection-title")!.y - title.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(app.layout("id:mobile-method-tabs")!.y - tabs.y)).toBeLessThanOrEqual(1);
+    const form = app.layout("id:mobile-remote-form")!;
+    expect(Math.abs(form.x - scan.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(form.y - scan.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(form.width - scan.width)).toBeLessThanOrEqual(1);
+    expect(app.shows("id:mobile-remote-toggle")).toBe(false);
+    expect(app.shows("id:devices-remote-expand")).toBe(false);
+    expect(app.shows("id:devices-remote-account-card")).toBe(false);
+    expect(app.shows("text:Collapse")).toBe(false);
+    expect(app.count("text:Sign in")).toBe(1);
+    for (const id of ["email-input", "password-input", "password-submit"]) {
+      expect(app.shows(`id:devices-remote-${id}`)).toBe(true);
+    }
+    expect(app.shows("id:devices-remote-server-input")).toBe(false);
+    await app.scroll("id:app-devices-page", 1000);
+    for (const id of ["GitHub", "知乎", "Google", "QQ", "DSBot"]) expect(app.shows(`id:devices-remote-oauth-${id}`)).toBe(true);
+  };
+  await openRemote();
   await app.press("id:mobile-remote-edit-server");
   await app.waitFor("id:devices-remote-server-input");
+  expect(app.shows("id:devices-remote-email-input")).toBe(false);
+  expect(app.value("id:devices-remote-server-input")).toBe("https://dsh.r2049.cn");
+  expect(app.shows("id:devices-remote-server-apply")).toBe(true);
+  await app.press("id:mobile-remote-edit-server");
+  await app.waitFor("id:devices-remote-email-input");
+  expect(app.shows("id:devices-remote-server-input")).toBe(false);
+  expect(app.shows("id:devices-remote-password-input")).toBe(true);
+  expect(Math.abs(app.layout("id:mobile-method-tabs")!.y - tabs.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(app.layout("id:mobile-remote-form")!.y - scan.y)).toBeLessThanOrEqual(1);
+  await app.press("id:mobile-method-scan");
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.shows("id:mobile-remote-form")).toBe(false);
+  await openRemote();
+});
+
+test("phone: Remote fields remain reachable on a small screen with the keyboard up", async () => {
+  const width = 320, height = 568, keyboard = 240;
+  const app = await open("./tests/mobile-failure.fixture.tsx", { platform: "android", width, height, reducedMotion: true });
+  await app.waitFor("id:mobile-method-remote");
+  await app.press("id:mobile-method-remote");
+  const email = "id:devices-remote-email-input", password = "id:devices-remote-password-input";
+  await app.waitFor(email);
+  const welcome = app.layout("id:mobile-connection-welcome")!, logo = app.layout("id:mobile-connection-logo")!;
+  expect(welcome.clipped || logo.clipped).toBe(false);
+  expect(welcome.x + welcome.width).toBeLessThanOrEqual(logo.x);
+  await app.setKeyboardHeight(keyboard);
+  expect(app.shows("id:mobile-connection-logo")).toBe(false);
+  expect(app.shows("id:mobile-connection-welcome")).toBe(false);
+  const tabs = app.layout("id:mobile-method-tabs")!;
+  for (const id of ["mobile-connection-title", "mobile-connection-description"]) {
+    const box = app.layout(`id:${id}`)!;
+    expect(box.hidden || box.clipped).toBe(false);
+    expect(Math.abs(box.x - tabs.x)).toBeLessThanOrEqual(1);
+    expect(box.y + box.height).toBeLessThanOrEqual(tabs.y);
+  }
+  await app.scroll("id:app-devices-page", Math.max(0, app.layout(email)!.y - 32));
+  for (const [selector, text] of [[email, "user@example.invalid"], [password, "test-only"]]) {
+    await app.type(selector, text);
+    const field = app.layout(selector)!;
+    expect(field.clipped || field.hidden).toBe(false);
+    expect(field.x).toBeGreaterThanOrEqual(0);
+    expect(field.x + field.width).toBeLessThanOrEqual(width);
+    expect(field.y).toBeGreaterThanOrEqual(0);
+    expect(field.y + field.height).toBeLessThanOrEqual(height - keyboard);
+  }
+  await app.setKeyboardHeight(0);
+  await app.scroll("id:app-devices-page", -1000);
+  expect(app.texts("id:mobile-connection-welcome")).toEqual(["Welcome to"]);
+  expect(app.layout("id:mobile-connection-logo")!.width).toBe(logo.width);
+  expect(app.value(email)).toBe("user@example.invalid");
+  await app.scroll("id:app-devices-page", 1000);
+  expect(app.enabled("text:Sign in")).toBe(true);
+  expect(app.shows("id:app-composer-input")).toBe(false);
+});
+
+test("phone: a missing saved computer stays in recovery until the user switches devices", async () => {
+  const saved = JSON.stringify({ welcomeSeen: true, mode: { kind: "remote", computerId: "offline", label: "Work laptop" } });
+  const app = await open("./tests/mobile-failure.fixture.tsx", {
+    platform: "android", width: 390, height: 844, reducedMotion: true, storage: { "mobile.connection.v1": saved },
+  });
+  const checkRecovery = () => {
+    expect(app.shows("id:startup-recovery")).toBe(true);
+    expect(app.shows("text:Work laptop")).toBe(true);
+    expect(app.shows("text:Automatic connection failed")).toBe(true);
+    expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
+    expect(app.shows("id:mobile-connection-welcome")).toBe(false);
+    expect(app.shows("id:mobile-method-lan")).toBe(false);
+    expect(app.shows("id:local-install-start")).toBe(false);
+    expect(app.shows("id:app-composer-input")).toBe(false);
+    expect(app.storage()["mobile.connection.v1"]).toBe(saved);
+  };
+  await app.waitFor("id:startup-recovery");
+  await app.waitFor("text:Work laptop");
+  checkRecovery();
+  await app.press("text:Retry");
+  await app.waitFor("text:Saved device unavailable");
+  checkRecovery();
+  await app.press("text:Switch device");
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.shows("id:mobile-onboarding-devices")).toBe(true);
+  expect(app.shows("id:startup-recovery")).toBe(false);
+  expect(app.storage()["mobile.connection.v1"]).toBe(saved);
+  await app.press("id:onboarding-run-local");
+  await app.press("id:local-install-start");
+  await app.waitFor("id:local-install-error");
+  expect(app.storage()["mobile.connection.v1"]).toBe(saved);
+  await app.press("id:local-install-remote");
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.storage()["mobile.connection.v1"]).toBe(saved);
+});
+
+test("phone: saved LAN addresses require a matching pairing link before connecting", async () => {
+  const app = await open("./tests/mobile-failure.fixture.tsx", { platform: "android", width: 360, height: 800, reducedMotion: true });
+  await app.waitFor("id:mobile-method-lan");
+  await app.press("id:mobile-method-lan");
+  await app.waitFor("text:192.168.1.2:4000");
+  expect(app.shows("id:mobile-lan-saved")).toBe(true);
+  await app.press("id:mobile-lan-saved-lan");
+  await app.waitFor("text:Change address");
+  expect(app.shows("text:192.168.1.2:4000")).toBe(true);
+  expect(app.shows("id:mobile-lan-target")).toBe(true);
+  expect(app.accessibility("id:mobile-method-lan")?.selected).toBe(true);
+  expect(app.shows("id:mobile-scan-submit")).toBe(false);
+  await app.press("id:mobile-pair-toggle");
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.shows("id:mobile-pair-input")).toBe(false);
+  expect(app.shows("text:192.168.1.2:4000")).toBe(true);
+  expect(app.accessibility("id:mobile-method-lan")?.selected).toBe(true);
+  await app.press("id:mobile-pair-toggle");
+  await app.type("id:mobile-pair-input", `dshgo://pair?v=1&k=${"A".repeat(43)}&s=AA&a=192.168.1.3:4000`);
+  await app.press("id:mobile-pair-submit");
+  await app.waitFor("text:The pairing link does not match the selected host and port.");
+  await app.press("id:mobile-lan-change");
+  await app.waitFor("id:mobile-lan-saved-lan");
+  expect(app.shows("id:mobile-lan-target")).toBe(false);
+  expect(app.shows("text:The pairing link does not match the selected host and port.")).toBe(false);
+  expect(app.shows("id:chats")).toBe(false);
+  expect(app.shows("id:app-composer-input")).toBe(false);
+  expect(app.storage()["mobile.connection.v1"]).toBeUndefined();
 });

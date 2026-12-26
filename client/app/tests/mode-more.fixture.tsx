@@ -1,0 +1,22 @@
+import { computed, mount, signal, Text, View } from "nsh";
+import type { AppPluginAdapter } from "../../../plugins/adapt/types";
+import { ModeMenu, type Modes } from "../shell/modes";
+
+mount(() => {
+  const items = ["Alpha", "Beta"].map((id): AppPluginAdapter => ({
+    meta: { id, packageName: id, icon: "puzzle", title: { zh: id, en: id }, description: { zh: id, en: id } },
+    mountPoints: ["app.mode"],
+  }));
+  const selected = signal("classic");
+  const modes: Modes = {
+    available: computed(() => items),
+    listed: computed(() => items),
+    active: computed(() => items.find(item => item.meta.id === selected())),
+    select: id => selected.set(id),
+    failed: () => false, refreshing: () => false, issue: () => "", retry() {}, cycle() {},
+  };
+  return <View style={{ width: 240, padding: 12 }}>
+    <ModeMenu modes={modes} zh={false} />
+    <Text>{`Current: ${selected()}`}</Text>
+  </View>;
+});

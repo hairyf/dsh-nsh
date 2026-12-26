@@ -1,0 +1,82 @@
+import { mount, platform, signal, Storage, Text, View } from "nsh";
+import type { DshStore } from "../../shared/app-store";
+import type { RemoteAccountSnapshot } from "../../shared/contracts/remote-account";
+import { RemoteAccountCard } from "../pages/remote-account";
+
+const saved = "https://saved.invalid";
+const providers = [{ id: "github", displayName: "GitHub" }, { id: "custom", displayName: "Example" }];
+const host = { deviceId: "computer", name: "Laptop", platform: "Linux", online: true, membershipId: "member",
+  clientVersion: null, harnessVersion: "1.2", lastSeenAt: null };
+
+mount(() => {
+  const scenario = signal<string | null>(null);
+  void Storage.getItem("scenario").then(value => scenario.set(value ?? "login"));
+  const requests = signal(0), logins = signal(0), stale = signal(false);
+  let initial = true, verifying = false;
+  let state: RemoteAccountSnapshot = { serverUrl: saved, signedIn: false, account: null, deviceId: null, provider: null,
+    hosts: [], providers: [], busy: null, needs2fa: false, waitingForBrowser: false, error: null };
+  function update(change: Partial<RemoteAccountSnapshot>) {
+    state = { ...state, error: null, busy: null, ...change };
+    return state;
+  }
+  const store = {
+    settings: () => ({ lang: "en-US" }),
+    async requestAsync(action: string) {
+      if (action !== "remote/accountStatus") throw Error(action);
+      if (initial) {
+        initial = false;
+        if (scenario() === "failure") throw Error("private-diagnostic");
+        if (scenario() === "oauth") return update({ providers });
+      }
+      switch (state.busy) {
+        case "providers": {
+          if (scenario() === "failure" && requests() === 1) return update({ error: "CONNECTION_FAILED" });
+          if (scenario() === "race" && state.serverUrl === saved) {
+            const old = { ...state, busy: null, providers };
+            stale.set(true);
+            await new Promise<void>(resolve => setTimeout(resolve, 600));
+            return old;
+          }
+          return update({ providers: state.serverUrl === saved ? providers : providers.slice(1) });
+        }
+        case "login": return update({ needs2fa: true });
+        case "verify": return verifying ? update({ signedIn: true, needs2fa: false, account: "demo", hosts: [host] }) : update({ error: "AUTH_INVALID" });
+        case "oauth": return update({ busy: "oauth", waitingForBrowser: true });
+        case "refresh": return update({ hosts: [{ ...host, online: false }] });
+        case "logout": return update({});
+        default: return state;
+      }
+    },
+    request(action: string, params: Record<string, string>) {
+      switch (action) {
+        case "remote/accountProviders":
+          if (params.serverUrl !== state.serverUrl) throw Error("unexpected server");
+          requests.set(requests() + 1);
+          return update({ busy: "providers" });
+        case "remote/accountSetServer":
+          if (params.serverUrl !== "https://new.invalid") return update({ error: "INVALID_SERVER" });
+          return update({ serverUrl: params.serverUrl, providers: [], busy: "providers" });
+        case "remote/accountLogin":
+          if (params.serverUrl !== state.serverUrl || params.email !== "demo@example.invalid" || params.password !== "test-only") throw Error("invalid fixture login");
+          logins.set(logins() + 1);
+          return update({ busy: "login" });
+        case "remote/accountVerify":
+          verifying = params.code === "123456";
+          return update({ busy: "verify" });
+        case "remote/accountOAuth":
+          if (params.providerId !== "github" || params.serverUrl !== saved) throw Error("unexpected provider");
+          return update({ busy: "oauth" });
+        case "remote/accountOpen": return { loginUrl: `${saved}/authorize` };
+        case "remote/accountCancel": return update({ needs2fa: false, waitingForBrowser: false });
+        case "remote/accountRefresh": return update({ busy: "refresh" });
+        case "remote/accountLogout": return update({ busy: "logout", signedIn: false, account: null, hosts: [] });
+        default: throw Error(action);
+      }
+    },
+  } as unknown as DshStore;
+  return <View style={{ padding: 20, gap: 8 }}>
+    <If when={scenario() !== null}><RemoteAccountCard store={store} inlineLogin={!platform.desktop} /></If>
+    <Text>{`discovery:${requests()} login:${logins()}`}</Text>
+    <If when={stale()}><Text>poll in flight</Text></If>
+  </View>;
+});

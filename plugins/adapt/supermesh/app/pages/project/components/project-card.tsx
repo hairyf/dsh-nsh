@@ -1,6 +1,9 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/project/components/project-card.tsx */
 import { PathLabel } from "../../../../../../../client/components/native/path-label";
-import { Image, openUrl, Scroll, signal, Text, View } from "nsh";
+import { Image, openUrl, signal, Text, View, windowSize } from "nsh";
+import { Popover } from "nsh/base";
+import { ChoiceCommand } from "../../../components/choice-command";
 import { createMutation, useQueryClient } from "nsh-query";
 import {
   deleteApiSupermeshProjectId,
@@ -11,14 +14,12 @@ import {
 import type { GetApiSupermeshMainAgentResponse, GetApiSupermeshProjectResponse } from "../../../apis/index.type";
 import { GitBranchIcon } from "../../../components/icons";
 import {
-  alpha,
   Button,
   colors,
-  Input,
   Modal,
+  dialogCard,
   Press,
   smColor,
-  smTint,
   SmSwitch,
   Tag,
 } from "../../../components/primitives";
@@ -87,15 +88,13 @@ export function ProjectCard(props: {
   const client = useQueryClient();
   const deleteProjectOpen = signal(false);
   const moveOpen = signal(false);
-  const search = signal("");
-  const error = signal<string | null>(null);
 
   const membership = createMutation(() => ({
     mutationFn: ({ id, action }: { id: string; action: "add" | "remove" }) => patchApiSupermeshRepositoryId(
       { id: encodeURIComponent(id) },
       action === "add" ? { addProjectId: props.project.id } : { removeProjectId: props.project.id },
     ),
-    onError: (reason: unknown) => error.set(reason instanceof Error ? reason.message : t("commonError")),
+    onError: (reason: unknown) => reportFailure(reason instanceof Error ? reason.message : t("commonError")),
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: keys.project }),
       client.invalidateQueries({ queryKey: keys.repository }),
@@ -104,10 +103,8 @@ export function ProjectCard(props: {
 
   const candidates = () => {
     if (!moveOpen()) return [];
-    const q = search().trim().toLocaleLowerCase();
-    return props.repositories.filter(({ repo, groups }) =>
-      !groups.some(group => group.id === props.project.id)
-      && [repo.name, repo.slug, repo.directory, ...groups.map(group => group.name)].join(" ").toLocaleLowerCase().includes(q),
+    return props.repositories.filter(({ groups }) =>
+      !groups.some(group => group.id === props.project.id),
     );
   };
 
@@ -150,8 +147,7 @@ export function ProjectCard(props: {
         ctx.uiWorkspace.openSession(result.sessionId);
       }
     },
-    onMutate: () => error.set(null),
-    onError: (reason: unknown) => error.set(reason instanceof Error ? reason.message : t("openManagerSessionFailed")),
+    onError: (reason: unknown) => reportFailure(reason instanceof Error ? reason.message : t("openManagerSessionFailed")),
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: keys.project }),
       client.invalidateQueries({ queryKey: keys.sessionRole }),
@@ -224,16 +220,22 @@ export function ProjectCard(props: {
               label={t("projectOpenManager")}
               onPress={() => openManager.mutate()}
             />
-            <Button
-              size="small"
-              variant="secondary"
-              disabled={membership.isPending}
-              label={t("projectMoveIn")}
-              onPress={() => {
-                search.set("");
-                moveOpen.set(true);
-              }}
-            />
+            <Popover placement="bottom" align="start" margin={8} offset={4} open={moveOpen()}
+              onOpenChange={({ open }) => moveOpen.set(open && !membership.isPending)}
+              popupStyle={{ ...dialogCard(), padding: 6, width: Math.min(320, windowSize().width - 16) }}
+              trigger={<Button size="small" variant="secondary" disabled={membership.isPending} label={t("projectMoveIn")} onPress={() => {}} />}>
+              <If when={moveOpen()}>
+                <ChoiceCommand placeholder={t("projectMoveIn")} empty={t("projectMoveEmpty")} noMatch={t("projectMoveEmpty")}
+                  match={(item, query) => [item.label, ...(item.keywords ?? [])].join(" ").toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())}
+                  items={candidates().map(({ repo, groups }) => ({ id: repo.id, label: repo.name,
+                    keywords: [repo.slug, repo.directory ?? "", ...groups.map(group => group.name)] }))}
+                  onCancel={() => moveOpen.set(false)} onSelect={id => {
+                    if (membership.isPending || !candidates().some(({repo}) => repo.id === id)) return;
+                    moveOpen.set(false);
+                    membership.mutate({ id, action: "add" });
+                  }} />
+              </If>
+            </Popover>
             <Button
               size="small"
               variant="ghost"
@@ -252,9 +254,8 @@ export function ProjectCard(props: {
               disabled={toggleProject.isPending}
               label={t("settingSelectProject", { name: props.project.name })}
               onChange={(enabled) => {
-                error.set(null);
                 toggleProject.mutate(enabled, {
-                  onError: (reason: unknown) => error.set(reason instanceof Error ? reason.message : t("projectEditFailed")),
+                  onError: (reason: unknown) => reportFailure(reason instanceof Error ? reason.message : t("projectEditFailed")),
                 });
               }}
             />
@@ -262,17 +263,6 @@ export function ProjectCard(props: {
         </View>
       </If>
 
-      <If when={!!error()}>
-        <View style={{
-          borderTopWidth: 1,
-          borderTopColor: colors.line,
-          backgroundColor: smTint("red", 0.06),
-          paddingHorizontal: 20,
-          paddingVertical: 10,
-        }}>
-          <Text style={{ fontSize: 12, color: smColor("red") }}>{error()!}</Text>
-        </View>
-      </If>
 
       <If when={props.project.repositories.length > 0} else={
         <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: 20, paddingVertical: 12 }}>
@@ -382,7 +372,6 @@ export function ProjectCard(props: {
                       disabled={membership.isPending}
                       label={t("projectMoveOut")}
                       onPress={() => {
-                        error.set(null);
                         membership.mutate({ id: repo().id, action: "remove" });
                       }}
                     />
@@ -407,9 +396,8 @@ export function ProjectCard(props: {
                     disabled={toggleRepo.isPending}
                     label={repo().name}
                     onChange={(enabled) => {
-                      error.set(null);
                       toggleRepo.mutate({ id: repo().id, enabled }, {
-                        onError: (reason: unknown) => error.set(reason instanceof Error ? reason.message : t("commonError")),
+                        onError: (reason: unknown) => reportFailure(reason instanceof Error ? reason.message : t("commonError")),
                       });
                     }}
                   />
@@ -420,66 +408,6 @@ export function ProjectCard(props: {
         </Each>
       </If>
 
-      <Modal
-        open={moveOpen()}
-        onClose={() => moveOpen.set(false)}
-        title={t("projectMoveIn")}
-        width={420}
-        footer={<Button size="small" variant="secondary" label={t("commonCancel")} onPress={() => moveOpen.set(false)} />}
-      >
-        <View style={{ gap: 10 }}>
-          <Input
-            value={search()}
-            placeholder={t("projectRepoSearchPlaceholder")}
-            accessibilityLabel={t("projectMoveIn")}
-            style={{
-              height: 32,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.surface,
-              paddingHorizontal: 10,
-              fontSize: 12,
-              color: colors.text,
-              placeholderColor: colors.faint,
-            }}
-            onChange={({ value }) => search.set(value)}
-          />
-          <Scroll style={{ maxHeight: 260 }}>
-            <If when={candidates().length > 0} else={
-              <View style={{ paddingVertical: 16, alignItems: "center" }}>
-                <Text style={{ fontSize: 12, color: colors.faint }}>{t("projectMoveEmpty")}</Text>
-              </View>
-            }>
-              <View style={{ borderRadius: 10, borderWidth: 1, borderColor: colors.border, overflow: "hidden" }}>
-                <Each of={candidates()} key={item => item.repo.id}>
-                  {(item, idx) => (
-                    <Press
-                      disabled={membership.isPending}
-                      onPress={() => {
-                        moveOpen.set(false);
-                        error.set(null);
-                        membership.mutate({ id: item().repo.id, action: "add" });
-                      }}
-                      hoverStyle={{ backgroundColor: alpha(colors.text, 0.05) }}
-                      style={{
-                        borderTopWidth: idx() === 0 ? 0 : 1,
-                        borderTopColor: colors.line,
-                        paddingHorizontal: 12,
-                        paddingVertical: 9,
-                        gap: 2,
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{item().repo.name}</Text>
-                      <Text style={{ fontSize: 11, color: colors.faint, numberOfLines: 1 }}>{item().repo.slug}</Text>
-                    </Press>
-                  )}
-                </Each>
-              </View>
-            </If>
-          </Scroll>
-        </View>
-      </Modal>
 
       <Modal
         open={deleteProjectOpen()}
@@ -503,12 +431,11 @@ export function ProjectCard(props: {
               disabled={deleteProject.isPending}
               label={t(deleteProject.isPending ? "commonDeleting" : "commonDelete")}
               onPress={() => {
-                error.set(null);
                 deleteProject.mutate(undefined, {
                   onSuccess: () => deleteProjectOpen.set(false),
                   onError: (reason: unknown) => {
                     deleteProjectOpen.set(false);
-                    error.set(reason instanceof Error ? reason.message : t("projectDeleteFailed"));
+                    reportFailure(reason instanceof Error ? reason.message : t("projectDeleteFailed"));
                   },
                 });
               }}

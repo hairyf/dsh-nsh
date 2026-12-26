@@ -4,6 +4,7 @@ import { Button, colors } from "../../../components/primitives";
 import { useTranslation } from "../../../hooks/use-translation";
 
 export function SummaryCard(props: {
+  row: boolean;
   title: string;
   meta?: string;
   icon: JSX.Element;
@@ -18,8 +19,8 @@ export function SummaryCard(props: {
       style={{
         position: "relative",
         minWidth: 0,
-        minHeight: 192,
-        flex: 1,
+        minHeight: props.row ? 192 : undefined,
+        flexGrow: props.row ? 1 : 0,
         borderRadius: 20,
         borderWidth: 1,
         borderColor: colors.line,
@@ -40,7 +41,7 @@ export function SummaryCard(props: {
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0, flexShrink: 1 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0, flexShrink: 1, flexWrap: "wrap" }}>
           {props.icon}
           <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
             {props.title}
@@ -59,7 +60,7 @@ export function SummaryCard(props: {
           onPress={props.onMore}
         />
       </View>
-      <View style={{ position: "relative", zIndex: 1, marginTop: 8, flex: 1, minHeight: 0 }}>
+      <View style={{ position: "relative", zIndex: 1, marginTop: 8, flexGrow: 1 }}>
         {props.children}
       </View>
     </View>

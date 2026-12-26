@@ -1,3 +1,5 @@
+import { InlineChoiceMenu } from "../../../components/inline-choice-menu";
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/project/components/project-modal.tsx */
 import { effect, signal, Text, View } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
@@ -6,14 +8,9 @@ import type { GetApiSupermeshMainAgentResponse, GetApiSupermeshProjectResponse }
 import {
   Button,
   colors,
-  DropdownButton,
   Input,
-  Menu,
-  MenuAction,
-  menuPopup,
   Modal,
   Segmented,
-  smColor,
 } from "../../../components/primitives";
 import { keys } from "../../../config/query-keys";
 import { useTranslation } from "../../../hooks/use-translation";
@@ -26,6 +23,9 @@ export function ProjectModal(props: {
   open: boolean;
   project: ProjectItem | null;
   mainAgents: readonly MainAgentItem[];
+  agentsLoading: boolean;
+  agentsError: string | null;
+  reloadAgents: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -33,8 +33,6 @@ export function ProjectModal(props: {
   const name = signal("");
   const mainAgentId = signal<string>("__auto__");
   const uiVideoDemo = signal<UiVideoDemoChoice>("inherit");
-  const agentMenuOpen = signal(false);
-  const error = signal("");
 
   effect(() => {
     const project = props.project;
@@ -42,7 +40,6 @@ export function ProjectModal(props: {
     name.set(project?.name ?? "");
     mainAgentId.set(project?.defaultMainAgentId ?? "__auto__");
     uiVideoDemo.set(toUiVideoDemoChoice(project?.uiVideoDemo));
-    error.set("");
   });
 
   const saveMutation = createMutation(() => ({
@@ -74,19 +71,13 @@ export function ProjectModal(props: {
     ]),
   }));
 
-  const currentAgentLabel = () =>
-    mainAgentId() === "__auto__"
-      ? t("settingProjectMainAgentAuto")
-      : (props.mainAgents.find(item => item.id === mainAgentId())?.name ?? mainAgentId());
-
   const handleSave = async () => {
     if (!name().trim() || saveMutation.isPending) return;
-    error.set("");
     try {
       await saveMutation.mutateAsync();
       props.onClose();
     } catch (reason) {
-      error.set(reason instanceof Error ? reason.message : t(props.project ? "projectEditFailed" : "projectCreateFailed"));
+      reportFailure(reason instanceof Error ? reason.message : t(props.project ? "projectEditFailed" : "projectCreateFailed"));
     }
   };
 
@@ -138,53 +129,19 @@ export function ProjectModal(props: {
             }}
             onChange={({ value }) => {
               name.set(value);
-              error.set("");
             }}
           />
         </View>
 
-        <If when={props.mainAgents.length >= 2}>
-          <View style={{ gap: 6, alignItems: "flex-start" }}>
-            <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("projectCreateMainAgent")}</Text>
-            <Menu
-              open={agentMenuOpen()}
-              onOpenChange={({ open }) => agentMenuOpen.set(open)}
-              align="start"
-              margin={8}
-              offset={4}
-              {...menuPopup()}
-              trigger={
-                <DropdownButton
-                  size="small"
-                  variant="secondary"
-                  label={currentAgentLabel()}
-                  disabled={saveMutation.isPending}
-                />
-              }
-            >
-              <MenuAction
-                label={t("settingProjectMainAgentAuto")}
-                checked={mainAgentId() === "__auto__"}
-                onSelect={() => {
-                  agentMenuOpen.set(false);
-                  mainAgentId.set("__auto__");
-                }}
-              />
-              <Each of={[...props.mainAgents]} key={a => a.id}>
-                {agent => (
-                  <MenuAction
-                    label={agent().name}
-                    checked={mainAgentId() === agent().id}
-                    onSelect={() => {
-                      agentMenuOpen.set(false);
-                      mainAgentId.set(agent().id);
-                    }}
-                  />
-                )}
-              </Each>
-            </Menu>
-          </View>
-        </If>
+        <View style={{ gap: 6, alignItems: "flex-start" }}>
+          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("projectCreateMainAgent")}</Text>
+          <InlineChoiceMenu label={t("projectCreateMainAgent")} value={mainAgentId()}
+            placeholder={mainAgentId()} disabled={saveMutation.isPending}
+            loading={props.agentsLoading} error={props.agentsError} onReload={props.reloadAgents}
+            empty={!props.mainAgents.length ? t("settingNoMatchingProjects") : undefined}
+            options={[{ id: "__auto__", label: t("settingProjectMainAgentAuto") }, ...props.mainAgents.map(item => ({ id: item.id, label: item.name }))]}
+            onChange={id => mainAgentId.set(id)} />
+        </View>
 
         <View style={{ gap: 6, alignItems: "flex-start" }}>
           <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("projectUiVideoDemo")}</Text>
@@ -203,9 +160,6 @@ export function ProjectModal(props: {
           <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{t("projectUiVideoDemoHelp")}</Text>
         </View>
 
-        <If when={!!error()}>
-          <Text style={{ fontSize: 12, color: smColor("red") }}>{error()}</Text>
-        </If>
       </View>
     </Modal>
   );

@@ -1,3 +1,4 @@
+import { actionError } from "../../ui/action-error";
 import { batch, cleanup, computed, platform, signal, Storage } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import type { DshStore } from "../../../shared/app-store";
@@ -238,7 +239,7 @@ export function createWorkspaceCreator(
       });
       if (picked.length > 0) mergeLocalPaths(picked);
     } catch {
-      error.set(t("无法打开系统文件夹选择器。", "Could not open the folder picker."));
+      actionError("folder-picker", t("无法打开系统文件夹选择器。", "Could not open the folder picker."), t);
     }
   }
 
@@ -253,7 +254,7 @@ export function createWorkspaceCreator(
         directory: defaultDialogDir(),
       });
     } catch {
-      error.set(t("无法打开系统文件夹选择器。", "Could not open the folder picker."));
+      actionError("folder-picker", t("无法打开系统文件夹选择器。", "Could not open the folder picker."), t);
       return;
     }
     if (!picked) return;
@@ -324,10 +325,7 @@ export function createWorkspaceCreator(
             continue;
           }
           const ws = await store.callAsync<WorkspaceRecord>("workspaces/create", { path: item.path, name });
-          if (!ws) {
-            error.set(t(`添加“${name}”失败，请检查目录是否有效。`, `Failed to add "${name}".`));
-            return;
-          }
+          if (!ws) return;
           store.workspaces.update(prev => prev.some(w => w.id === ws.id) ? prev : [...prev, ws]);
           firstCreated ??= ws;
         }
@@ -430,7 +428,7 @@ export function createWorkspaceCreator(
         : joinPath(picked, item.repoName);
       updateRemote(id, { targetDir: target });
     } catch {
-      error.set(t("无法打开系统文件夹选择器。", "Could not open the folder picker."));
+      actionError("folder-picker", t("无法打开系统文件夹选择器。", "Could not open the folder picker."), t);
     }
   }
 

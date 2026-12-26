@@ -1,3 +1,4 @@
+import { DialogNotice } from "../../ui/notice-toast";
 import { Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input, Select } from "nsh/base";
 import {
@@ -297,6 +298,7 @@ export function AddProviderDialog(p: {
           />
         </View>
       </View>
+      <DialogNotice />
     </Dialog>
   );
 }

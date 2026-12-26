@@ -1,4 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/ticket/components/row.tsx */
+import { useDshContext } from "../../../hooks/use-dsh-context";
 import { openUrl, Text, View } from 'nsh'
 import type { GetApiSupermeshTicketResponse } from '../../../apis/index.type'
 import { GitBranchIcon, TasksIcon } from '../../../components/icons'
@@ -28,6 +29,8 @@ export function Row(props: {
   refreshedAt: string | null
   queue?: GetApiSupermeshTicketResponse['queue']
 }) {
+  const ctx = useDshContext();
+  const wide = () => ctx.contentWidth() >= 760
   const { t } = useTranslation()
   const { openTicket } = useActions()
   const task = () => props.task
@@ -44,8 +47,8 @@ export function Row(props: {
 
   return (
     <View class="transition-colors duration-150 ease-out motion-reduce:transition-none" hoverStyle={{ backgroundColor: colors.well }} style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 10 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, flex: 1, minWidth: 220 }}>
+      <View style={{ flexDirection: wide() ? 'row' : 'column', alignItems: wide() ? 'flex-start' : 'stretch', justifyContent: 'space-between', gap: wide() ? 20 : 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, flex: wide() ? 1 : undefined, minWidth: 0 }}>
           <View style={{ marginTop: 2, flexShrink: 0 }}>
             <TasksIcon size={16} tintColor={colors.faint} />
           </View>

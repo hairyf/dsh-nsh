@@ -1,7 +1,6 @@
-import { createSideChat } from "./side-chat";
+import { createPanelSlots, tuiPanels } from "../../../plugins/adapt/panels";
 import { cleanup, computed, effect, keymap, signal, type ViewRef } from "nsh";
 import type { DshStore } from "../../shared/app-store";
-import { TUI_PANELS } from "../config";
 import type { TuiPanelId } from "../types/navigation";
 import { canSplit, DEFAULT_RATIO, nudgeRatio, resizeRatio, RESIZE_STEP_COLUMNS, resolveSidePanelGeometry } from "./dimensions";
 
@@ -23,8 +22,9 @@ export function createSidePanel(
   controlled?: ControlledPanel,
 ) {
   const prefs = () => store.settings().sidePanel;
-  const selected = signal(TUI_PANELS.find(p => p.id === prefs().activePanel)?.id ?? TUI_PANELS[0].id);
-  const activePanel = controlled?.activePanel ?? selected;
+  const panels = computed(() => tuiPanels(store));
+  const selected = signal<string>(prefs().activePanel);
+  const activePanel = () => panels().find(p => p.id === (controlled?.activePanel() ?? selected()) || (!controlled && p.short === selected()))?.id ?? panels()[0].id;
   const focus = signal(false);
   const zoom = signal(false);
   const zoomed = controlled?.zoomed ?? zoom;
@@ -39,12 +39,9 @@ export function createSidePanel(
   }));
   const split = () => geometry() !== null;
   const focused = () => focus() && split();
-  const sideChat = createSideChat(store, () => split() && activePanel() === "btw");
-  const sidePending = computed(() => {
-    if (!focused() || !enabled() || activePanel() !== "btw") return false;
-    const state = sideChat.running()?.state;
-    return !!(state?.approvals.length || state?.questions.length);
-  });
+  const slots = createPanelSlots(store, id => split() && activePanel() === id);
+  const pluginPanel = () => slots().get(activePanel());
+  const pending = computed(() => focused() && enabled() && !!pluginPanel()?.pending());
   const chatColumns = () => geometry()?.chat ?? columns();
   const panelColumns = () => geometry()?.panel ?? 0;
   let panelView: ViewRef | undefined;
@@ -75,7 +72,7 @@ export function createSidePanel(
     if (!controlled && !prefs().open) save({ open: true });
   };
   const openPanel = (id: TuiPanelId) => {
-    if (!TUI_PANELS.some(p => p.id === id)) return;
+    if (!panels().some(p => p.id === id)) return;
     if (controlled) controlled.onSelectPanel(id);
     else selected.set(id);
     ensureOpen();
@@ -96,8 +93,8 @@ export function createSidePanel(
     else zoom.update(v => !v);
   };
   const cycle = (delta: number) => {
-    const index = TUI_PANELS.findIndex(p => p.id === activePanel());
-    openPanel(TUI_PANELS[(index + TUI_PANELS.length + delta) % TUI_PANELS.length].id);
+    const index = panels().findIndex(p => p.id === activePanel());
+    openPanel(panels()[(index + panels().length + delta) % panels().length].id);
   };
   const command = (raw: string) => {
     const arg = raw.trim().toLowerCase();
@@ -105,7 +102,7 @@ export function createSidePanel(
     if (!available()) return false;
     if (arg === "zoom") { ensureOpen(); toggleZoom(); return true; }
     const alias = arg === "trajectory" ? "trace" : arg === "task-timeline" ? "timeline" : arg;
-    const target = !arg || arg === "focus" ? activePanel() : TUI_PANELS.find(p => p.id === alias)?.id;
+    const target = !arg || arg === "focus" ? activePanel() : panels().find(p => p.id === alias || p.short === alias)?.id;
     if (!target) return false;
     openPanel(target);
     return true;
@@ -169,8 +166,8 @@ export function createSidePanel(
     else if (key === "z") toggleZoom();
     else if (key === "plus" || key === "shift+plus") nudge(-1);
     else if (key === "minus" || key === "shift+minus") nudge(1);
-    else if (/^[1-9]$/.test(key)) {
-      const target = TUI_PANELS[Number(key) - 1];
+    else if (/^[0-9]$/.test(key)) {
+      const target = panels().find(item => item.num === key);
       if (target) openPanel(target.id);
     }
   };
@@ -178,7 +175,7 @@ export function createSidePanel(
     if (!split() && focus()) focusChat();
   });
   effect(() => {
-    if (!focused() || !enabled() || sidePending()) return;
+    if (!focused() || !enabled() || pending()) return;
     if (editing()) return keymap.bind({ tab: leaveInput, up: leaveInput }, { when: "always" });
     const keys = ["left", "right", "[", "]", "plus", "shift+plus", "minus", "shift+minus", "tab", "shift+tab",
       "enter", "space", "home", "end", ..."0123456789abcdefghijklmnopqrstuvwxyz"];
@@ -189,7 +186,7 @@ export function createSidePanel(
     const stopRepeat = keymap.bind({ up: dispatch, down: dispatch, pageup: dispatch, pagedown: dispatch }, { repeat: true, when: "always" });
     return () => { stop(); stopRepeat(); };
   });
-  return { sideChat, sidePending, split, focused, activePanel, zoomed, chatColumns, panelColumns, toggleSmart, toggleOpen, toggleZoom,
+  return { panels, slots, pluginPanel, pending, split, focused, activePanel, zoomed, chatColumns, panelColumns, toggleSmart, toggleOpen, toggleZoom,
     focusChat, focusPanel, openPanel, cycle, command, previewResize, finishResize, close, escape, bind, attach, detach, attachInput, detachInput, leaveInput, editing };
 }
 

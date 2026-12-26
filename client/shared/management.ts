@@ -1,4 +1,5 @@
-import { computed, effect, signal } from "nsh";
+import { batch, computed, effect, signal } from "nsh";
+import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
 import type { Bundle, McpDraft, McpField, McpImport, McpImportResult, McpList, McpServer,
@@ -44,7 +45,7 @@ export function mcpDraft(server?: McpServer): McpDraft {
     token: "", tokenRef, clientId: raw?.oauth?.clientId ?? "", scope: raw?.oauth?.scope ?? "" };
 }
 
-export function createManagement(bridge: ReturnType<typeof connectBridge>) {
+export function createManagement(bridge: ReturnType<typeof connectBridge>, runtime?: () => RuntimeStatus | undefined) {
   const { requestAsync, callAsync, showNotice } = bridge;
   const tasks = signal<Task[]>([]), bundles = signal<Bundle[]>([]), plugins = signal<PluginRow[]>([]), market = signal<Bundle[]>([]);
   const servers = signal<McpServer[]>([]), status = signal<McpStatus[]>([]);
@@ -54,12 +55,16 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
   const pending = signal<Record<string, boolean>>({});
   const installLine = signal("");
   const installError = signal("");
+  const mirrorRecovery = signal(false);
+  type InstallResult = PluginResult & { failedAt?: string; packageResult?: { kind?: string } };
+  const pendingInstall = signal<{ requestId: string; current: () => boolean; key: string; review: InstallReview; result: Promise<boolean> } | null>(null);
   const busy = (key: string) => !!pending()[key];
   async function track<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
     if (pending()[key]) return undefined;
+    const epoch = deviceEpoch();
     pending.update(old => ({ ...old, [key]: true }));
     try { return await fn(); }
-    finally { pending.update(old => { const next = { ...old }; delete next[key]; return next; }); }
+    finally { if (epoch === deviceEpoch()) pending.update(old => { const next = { ...old }; delete next[key]; return next; }); }
   }
   // Multiple views of the same history page should await the same result.
   const historyRequests = new Map<string, Promise<TaskHistory | null>>();
@@ -73,9 +78,36 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     return request;
   }
   const seq: Partial<Record<Manager, number>> = {};
+  const deviceEpoch = signal(0);
+  function resetDevice() {
+    for (const scope of ["plugins", "market", "schedules", "mcp"] as const) seq[scope] = (seq[scope] ?? 0) + 1;
+    bundles.set([]); plugins.set([]); market.set([]); tasks.set([]);
+    revision.set(null); servers.set([]); status.set([]); errors.set({}); loading.set({});
+    pendingInstall.set(null); mirrorRecovery.set(false);
+    installLine.set(""); installError.set("");
+    deviceEpoch.update(n => n + 1);
+    pending.set({});
+  }
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
 
+  async function readPlugins() {
+    const [rows, entries] = await Promise.all([
+      requestAsync<Bundle[]>("plugins/bundles"), requestAsync<PluginRow[]>("plugins/list"),
+    ]);
+    if (!Array.isArray(rows) || !Array.isArray(entries)) throw new Error(t("插件列表不可用", "Plugin list unavailable"));
+    return { rows: rows.filter(b => b.availability !== "missing" || b.installed), entries };
+  }
+  function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>) {
+    batch(() => { bundles.set(rows); plugins.set(entries); });
+  }
+  function pluginGuard() {
+    const epoch = deviceEpoch(), source = runtime?.();
+    return () => {
+      const now = runtime?.();
+      return epoch === deviceEpoch() && (!runtime || (!!now && !!source && now.profile === source.profile && now.dshPid === source.dshPid));
+    };
+  }
   async function refresh(scope: Manager, connected = true) {
     const token = (seq[scope] ?? 0) + 1;
     seq[scope] = token;
@@ -93,13 +125,10 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
           break;
         }
         case "plugins": {
-          const [bundleRows, pluginRows] = await Promise.all([
-            bridge.requestAsync<Bundle[]>("plugins/bundles"),
-            bridge.callAsync<PluginRow[]>("plugins/list"),
-          ]);
-          if (!current()) return;
-          bundles.set(bundleRows.filter(b => b.availability !== "missing" || b.installed));
-          plugins.set(pluginRows ?? []);
+          const live = pluginGuard();
+          const snapshot = await readPlugins();
+          if (!current() || !live()) return;
+          publishPlugins(snapshot);
           break;
         }
         case "market": {
@@ -126,18 +155,22 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
       message = e instanceof Error ? e.message : String(e);
       if (scope === "schedules") tasks.set([]);
       if (scope === "market") market.set([]);
-      if (scope === "plugins") { bundles.set([]); plugins.set([]); }
+      if (scope === "plugins" && !connected) { bundles.set([]); plugins.set([]); }
       if (scope === "mcp") { revision.set(null); servers.set([]); if (!connected) status.set([]); }
     } finally {
-      if (current()) loading.update(old => ({ ...old, [scope]: false }));
+      // A finished read is only authoritative when it also succeeded. Never expose
+      // loading=false with the preceding result's error to pending deep links.
+      if (current()) batch(() => {
+        errors.update(old => ({ ...old, [scope]: message }));
+        loading.update(old => ({ ...old, [scope]: false }));
+      });
     }
-    if (current()) errors.update(old => ({ ...old, [scope]: message }));
   }
   function observe(store: { runtime: () => RuntimeStatus; settings: () => { lang: string } }, scope: () => Manager | null) {
     const target = computed(() => {
       const { profile, dshPid, connected } = store.runtime();
-      return { scope: scope(), profile, dshPid, connected, lang: store.settings().lang };
-    }, { equals: (a, b) => a.scope === b.scope && a.profile === b.profile && a.dshPid === b.dshPid
+      return { epoch: deviceEpoch(), scope: scope(), profile, dshPid, connected, lang: store.settings().lang };
+    }, { equals: (a, b) => a.epoch === b.epoch && a.scope === b.scope && a.profile === b.profile && a.dshPid === b.dshPid
       && a.connected === b.connected && a.lang === b.lang });
     effect(() => {
       const next = target(), current = next.scope;
@@ -173,13 +206,46 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
   async function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>, busyKey?: string) {
     const key = busyKey ?? String(args.name ?? args.spec ?? args.id ?? action);
     const ok = await track(key, async () => {
-      const result = await callAsync<PluginResult>(action, args);
-      if (!result) return false;
+      const live = pluginGuard();
+      if (!live()) return false;
+      let result: PluginResult;
+      try { result = await requestAsync<PluginResult>(action, args); }
+      catch (error) {
+        if (!live()) return false;
+        const message = error instanceof Error ? error.message : String(error);
+        const method = action === "plugins/toggleBundle" ? "setBundleEnabled" : action === "plugins/toggle" ? "setPluginEnabled" : null;
+        if (!method || typeof args.enabled !== "boolean" || message !== `pluginManager/${method}: timed out waiting for the Host`) {
+          showNotice(action, message, "error");
+          return false;
+        }
+        // The Host can commit before reload finishes. Never replay the write or wait another Host timeout.
+        const token = seq.plugins = (seq.plugins ?? 0) + 1;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const snapshot = await Promise.race([readPlugins().catch(() => null),
+            new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2000); })]);
+          if (!live()) return false;
+          if (snapshot && seq.plugins === token) {
+            publishPlugins(snapshot);
+            errors.update(old => ({ ...old, plugins: "" }));
+            const target = action === "plugins/toggleBundle" ? snapshot.rows.find(b => b.name === args.name && !b.error && b.availability !== "missing")
+              : snapshot.entries.find(p => p.entryId === args.id);
+            if (target && !target.readOnlyReason && target.enabled === args.enabled) return true;
+          }
+          showNotice(action, t("操作超时，无法确认插件状态，请刷新后检查。", "Request timed out. Refresh to check the plugin state."), "warning");
+          return false;
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+          if (seq.plugins === token) loading.update(old => ({ ...old, plugins: false }));
+        }
+      }
+      if (!live() || !result) return false;
       const applied = result.application === "applied", failed = result.application === "failed";
       const detail = [result.application, result.restartReason, result.error?.code, result.error?.diagnostic,
         result.pendingBuilds?.length && `pendingBuilds: ${result.pendingBuilds.join(", ")}`, ...result.warnings ?? []].filter(Boolean).join(" · ");
       if (!applied || result.warnings?.length || result.pendingBuilds?.length) showNotice(action, detail, failed ? "error" : "warning");
-      void refresh("plugins");
+      await refresh("plugins");
+      if (!live()) return false;
       if (action === "plugins/install" || action === "plugins/remove") void refresh("market");
       return applied || result.application === "restart-required" || result.application === "overridden";
     });
@@ -200,26 +266,71 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     if (results) void refresh("mcp");
     return results ?? null;
   }
-  async function installPlugin(spec: string, busyKey?: string): Promise<boolean> {
-    const clean = spec.trim();
-    if (!clean) return false;
-    const key = busyKey ?? clean;
+  function installScope() {
+    const guard = pluginGuard();
+    return () => guard() && (!runtime || !!runtime()?.connected);
+  }
+  async function registries() {
+    const current = installScope();
+    const data = await requestAsync<unknown>("plugins/registries");
+    return current() ? offeredRegistries(data) : [];
+  }
+  async function inspectPlugin(spec: string, registry: string, catalog?: { name: string; version: string }) {
+    const current = installScope();
+    if (!current() || !spec.trim() || (registry && !normalizeRegistry(registry))) return null;
+    const data = await requestAsync<unknown>("plugins/inspect", { spec, ...(registry ? { registry } : {}) });
+    const review = reviewInstall(spec, data, catalog);
+    if (!current()) return null;
+    if (data && typeof data === "object" && "status" in data && data.status === "refused" && "problem" in data) {
+      const messages: Record<string, string> = {
+        "invalid-spec": t("无法识别这个包名或地址", "Unrecognized package name or address"),
+        "already-installed": t("该插件已安装。如需升级，请卸载后重新安装", "Already installed. To upgrade, uninstall it and then reinstall."),
+        "not-found": t("未找到相关插件", "Plugin not found"),
+        "not-a-package": t("该路径不存在或不是有效的插件包", "The path does not exist or is not a valid package"),
+        "not-a-bundle": t("这个包没有声明组合包，无法作为插件安装", "This package does not declare a plugin bundle"),
+        network: t("无法连接插件源，请检查网络后重试", "Cannot reach the plugin registry. Check the network and retry."),
+      };
+      if (typeof data.problem === "string" && Object.hasOwn(messages, data.problem)) throw new Error(messages[data.problem]);
+    }
+    if (!review || (review.registry && !normalizeRegistry(review.registry))) return null;
+    return { ...review, registry: review.registry ?? (registry || undefined), current };
+  }
+  async function installPlugin(review: InstallReview & { current: () => boolean }, key: string): Promise<boolean> {
+    const { spec: clean, registry, current } = review;
+    if (!current() || !clean || busy(key) || pendingInstall()?.current()) return false;
+    const requestId = crypto.randomUUID();
+    let finish!: (ok: boolean) => void;
+    const result = new Promise<boolean>(resolve => { finish = resolve; });
+    pendingInstall.set({ requestId, current, key, review, result });
+    mirrorRecovery.set(false);
+    let active = true;
     installError.set("");
     installLine.set(clean);
     const timer = setInterval(() => {
+      if (!current()) { clearInterval(timer); return; }
       void bridge.requestAsync<{ spec: string; running: boolean; line: string; error?: string | null }>("plugins/installProgress")
         .then(p => {
-          if (p && p.line && (!p.spec || p.spec === clean)) installLine.set(p.line);
+          if (active && current() && p && p.line && (!p.spec || p.spec === clean)) installLine.set(p.line);
         }, () => {});
     }, 150);
     const ok = await track(key, async () => {
       try {
-        const result = await bridge.requestAsync<PluginResult>("plugins/install", { spec: clean });
+        let result: InstallResult | null;
+        try {
+          result = await requestAsync<InstallResult>("plugins/install", { requestId, spec: clean, ...(registry ? { registry } : {}) });
+        } catch (error) {
+          if (!current()) return false;
+          // Reconcile the original host request; never replay an install after a lost reply.
+          result = await requestAsync<InstallResult | null>("plugins/waitForInstall", { requestId });
+          if (!result) throw error;
+        }
+        if (!current()) return false;
         if (!result) {
           installError.set(t("安装失败，请重试。", "Installation failed. Please retry."));
           return false;
         }
         if (result.application === "failed") {
+          mirrorRecovery.set(githubRecovery(review, result));
           installError.set(result.error?.diagnostic || result.error?.code || t("安装失败，请重试。", "Installation failed. Please retry."));
           return false;
         }
@@ -229,15 +340,24 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
         void refresh("market");
         return result.application === "applied" || result.application === "restart-required" || result.application === "overridden";
       } catch (e) {
-        installError.set(e instanceof Error ? e.message : String(e));
+        if (current()) installError.set(e instanceof Error ? e.message : String(e));
         return false;
       }
     });
+    active = false;
+    finish(ok ?? false);
+    if (pendingInstall()?.requestId === requestId) pendingInstall.set(null);
     clearInterval(timer);
     return ok ?? false;
   }
-  return { tasks, bundles, plugins, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
-    installLine, installError, clearInstallState: () => { installLine.set(""); installError.set(""); }, installPlugin,
+  return { resetDevice, tasks, bundles, plugins, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
+    installScope, registries, inspectPlugin, installLine, installError, mirrorRecovery,
+    pendingInstall: () => { const item = pendingInstall(); return item?.current() ? item : null; },
+    cancelInstall: () => {
+      const item = pendingInstall();
+      if (item?.current()) void callAsync("plugins/cancelInstall", { requestId: item.requestId });
+    },
+    clearInstallState: () => { installLine.set(""); installError.set(""); mirrorRecovery.set(false); }, installPlugin,
     saveTask: (args: TaskSave) => write("schedules", "schedules/save", async () => { await requestAsync("schedules/save", args); }),
     runTask: (task: Task) => write("schedules", "schedules/run", async () => { await requestAsync("schedules/run", { task }); }, "task-run:" + taskKey(task)), deleteTask,
     clearEndedTasks: () => write("schedules", "schedules/deleteInactive", async () => { await requestAsync("schedules/deleteInactive"); }, "schedules:clearEnded"),

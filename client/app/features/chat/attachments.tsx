@@ -1,5 +1,5 @@
 import { Image, signal, Text, View } from "nsh";
-import type { TextViewImage } from "nsh/base";
+import { Button as BaseButton, type TextViewImage } from "nsh/base";
 import { colors, Icon, Spinner } from "../../../components/gallery-ui/index";
 import { ImageViewer } from "../../../components/longbridge/image-viewer";
 import { attachmentSource, isSessionImage } from "../../../shared/attachment-source";
@@ -10,12 +10,12 @@ export function Thumbnail(p: { src: string; name: string; testID: string; width:
   const viewing = signal<TextViewImage | null>(null);
   const used = signal(false);
   return <>
-    <View role="button" testID={p.testID} accessibilityLabel={p.name}
+    <BaseButton testID={p.testID} accessibilityLabel={p.name}
       onPress={() => { used.set(true); viewing.set({ src: p.src, alt: p.name }); }}
       style={{ width: p.width, maxWidth: "100%", height: p.height, borderWidth: 1, borderColor: colors.border,
         borderRadius: 12, overflow: "hidden", cursor: "pointer", backgroundColor: colors.surface }}>
       <Image src={p.src} onError={() => p.onError?.()} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-    </View>
+    </BaseButton>
     {used() ? <ImageViewer image={viewing()} onClose={() => viewing.set(null)} /> : null}
   </>;
 }
@@ -28,7 +28,7 @@ function HistoryImage(p: { store: DshStore; attachment: () => AttachmentRef }) {
   const height = () => Math.max(56, Math.min(190, 252 / ratio()));
   const name = () => file().name || file().mediaType;
   return <If when={!!src() && !failed()} else={
-    <View role="button" testID="attachment-placeholder" onPress={() => { if (failed()) retry(); }}
+    <BaseButton testID="attachment-placeholder" disabled={!failed()} onPress={retry}
       style={{ width: width(), height: height(), alignItems: "center", justifyContent: "center", gap: 6,
         borderWidth: 1, borderRadius: 12, borderColor: colors.border }}>
       <If when={failed()} else={<Spinner size={16} tint={colors.muted} />}>
@@ -36,7 +36,7 @@ function HistoryImage(p: { store: DshStore; attachment: () => AttachmentRef }) {
         <Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 1 }}>{name()}</Text>
         <Text style={{ fontSize: 12, color: colors.text }}>{store.settings().lang === "zh-CN" ? "点击重试" : "Retry"}</Text>
       </If>
-    </View>
+    </BaseButton>
   }>
     <Thumbnail src={src()} name={name()} testID={`attachment-image-${file().id}`} width={width()} height={height()} onError={() => failed.set(true)} />
   </If>;

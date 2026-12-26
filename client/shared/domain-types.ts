@@ -5,6 +5,6 @@ export type * from "./contracts/rpc";
 export type OverlayKind =
   | null
   | "config-import" | "hosted-share"
-  | "model" | "effort" | "permission" | "preset" | "plan"
+  | `plugin:${string}` | "model" | "effort" | "permission" | "preset" | "plan"
   | "skills" | "mcp" | "plugin" | "migrate" | "workspace" | "panel"
   | "lang" | "rewind" | "help" | "tips" | "doctor" | "share" | "provider";

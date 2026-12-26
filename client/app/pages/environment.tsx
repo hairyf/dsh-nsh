@@ -1,5 +1,6 @@
+import { actionError } from "../ui/action-error";
 import { signal, Text, View } from "nsh";
-import { Select, Switch } from "nsh/base";
+import { Button as NativeButton, Select, Switch } from "nsh/base";
 import { Badge, Button, Card, colors, Icon, backdrop } from "../../components/gallery-ui/index";
 import { copyText, PathLabel } from "../../components/native/path-label";
 import type { RpcResult } from "../../shared/domain-types";
@@ -53,7 +54,7 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
       await p.store.requestAsync<RpcResult<"runtime/proxyTest">>("runtime/proxyTest", { proxy: address });
       if (address === proxy().trim()) message.set(t("代理连接成功", "Proxy connected"));
     } catch {
-      if (address === proxy().trim()) error.set(t("代理连接失败，请检查地址", "Proxy connection failed. Check the address."));
+      if (address === proxy().trim()) actionError("proxy-test", t("代理连接失败，请检查地址", "Proxy connection failed. Check the address."), t);
     } finally { busy.set(false); }
   }
 
@@ -79,7 +80,7 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
       if (field === "proxy" && proxy().trim() === settings.proxy) proxy.set(result.proxy);
       if (field === "memoryMb" && memory().trim() === size) memory.set(String(result.memoryMb ?? ""));
       message.set(t("已保存，下次启动引擎时生效", "Saved. Applies on the next engine start."));
-    } catch { error.set(t("保存失败，请检查设置后重试", "Could not save. Check your settings and retry.")); }
+    } catch { actionError("environment-save", t("保存失败，请检查设置后重试", "Could not save. Check your settings and retry."), t); }
     finally { busy.set(false); }
   }
 
@@ -102,7 +103,7 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
     checking.set(true);
     clear();
     try { diagnostics.set(await p.store.requestAsync<RpcResult<"runtime/doctor">>("runtime/doctor", {})); }
-    catch { error.set(t("诊断失败，请重试", "Diagnostics failed. Try again.")); }
+    catch { actionError("doctor", t("诊断失败，请重试", "Diagnostics failed. Try again."), t); }
     finally { checking.set(false); }
   }
   async function setCommand(name: string, enabled: boolean) {
@@ -112,7 +113,7 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
     clear();
     try {
       report.set(await p.store.requestAsync<Report>("runtime/environmentSave", { commands: { [name]: enabled } }));
-    } catch { error.set(t("命令设置保存失败", "Could not save command setting")); }
+    } catch { actionError("environment-save", t("命令设置保存失败", "Could not save command setting"), t); }
     finally { busy.set(false); }
   }
   const runtime = p.store.runtime;
@@ -138,10 +139,10 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
           <Text style={{ ...mono, color: colors.text }}>{[report()?.appVersion, report()?.platform].join(" · ")}</Text>
         </View></If>
         <If when={diagnostics()}>
-          <View role="button" onPress={() => expanded.set(!expanded())} style={row}>
+          <NativeButton expanded={expanded()} onPress={() => expanded.set(!expanded())} style={row}>
             <Icon name={expanded() ? "chevron-down" : "chevron"} tint={colors.muted} size={14} />
             <Text style={heading}>{t("诊断结果", "Diagnostics")} · {diagnostics()?.checks.filter(check => check.ok).length}/{diagnostics()?.checks.length}</Text>
-          </View>
+          </NativeButton>
           <If when={expanded()}>
             <Each of={diagnostics()?.checks ?? []} key={item => item.id}>{item =>
               <View style={row}>

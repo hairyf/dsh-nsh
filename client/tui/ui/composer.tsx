@@ -1,7 +1,8 @@
+import { panelCommandSlot } from "../../../plugins/adapt/panels";
 import { batch, cleanup, Clipboard, computed, effect, type InputRef, keymap, platform, signal, Storage, Text, untracked, View, windowSize } from "nsh";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
-import { dictation, stopVoice } from "../../shared/voice";
+import { terminalActions, beforeSend } from "../../../plugins/adapt/actions";
 import { IMAGE_LIMIT } from "../../shared/prompt-images";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
@@ -65,7 +66,8 @@ export function TuiComposer(props: ComposerProps) {
   let editor: InputRef | undefined;
   let terminalEditor: EditorRef | undefined;
   let search: TuiInputRef | undefined;
-  const selection = signal<Range>(caret(props.takeInitialCaret?.() ?? store.draft().length));
+  let handoff = props.takeInitialCaret?.();
+  const selection = signal<Range>(caret(handoff ?? store.draft().length));
   const block = signal<Range | null>(null);
   const peek = signal(false);
   let editorText = store.draft();
@@ -349,12 +351,13 @@ export function TuiComposer(props: ComposerProps) {
     const text = raw.trim();
     if (!enabled() || composing() || store.sending() || clipboard.busy()) return;
     const hasImages = store.draftImages().length > 0;
-    if (/^\/(?:btw|side)(?:\s|$)/i.test(text) && (hasImages || store.quotedText())) {
-      store.showNotice("BTW", t("Remove images and quotes before starting side chat.", "请先移除图片与引用，再发起旁问。"), "warning");
+    const slot = panelCommandSlot(store, /^\/(\S+)/.exec(text)?.[1].toLowerCase());
+    if (slot && (hasImages || store.quotedText())) {
+      store.showNotice(slot.label, t(...slot.attachmentWarning), "warning");
       return;
     }
     if (!text && !hasImages) { if (props.expanded()) props.onToggleExpand(); return; }
-    stopVoice();
+    beforeSend();
     const project = workspace();
     const prior = store.inputHistory();
     editor?.commitComposition();
@@ -499,6 +502,14 @@ export function TuiComposer(props: ComposerProps) {
     if (selections.length > 1) terminalEditor?.setSelections([primary]);
     cursor.observe(draft(), document().range(primary));
   }
+  function promptFocused() {
+    focused.set(true);
+    // Mounting the native value can report a default selection after ref attachment.
+    // Consume the launchpad offset once, after autofocus, never on later refocus.
+    const at = handoff;
+    handoff = undefined;
+    if (at !== undefined && revision === 0) moveCaret(at);
+  }
   function attach(ref: EditorRef) {
     terminalEditor = ref;
     // Editor starts at (0, 0), even for a draft carried from the launchpad.
@@ -596,7 +607,7 @@ export function TuiComposer(props: ComposerProps) {
   };
   const at = computed(() => document().position(selection().end));
   const readOnly = () => !enabled() || normal() || searching();
-  const mic = dictation(store, () => readOnly() || composing() || store.sending(), pasteText);
+  const tools = terminalActions(store, () => readOnly() || composing() || store.sending(), pasteText, { bold, muted, line });
   const inputLabel = () => store.transcript().planMode ? t("Describe your plan", "描述你的计划") : t("Message", "输入消息");
   const prefix = computed(() => {
     const levels = store.currentModel()?.efforts;
@@ -692,7 +703,7 @@ export function TuiComposer(props: ComposerProps) {
             class="text-xs font-mono text-foreground" accessibilityLabel={inputLabel()} readonly={readOnly()}
             style={{ flex: 1, height: props.expanded() ? "100%" : height(), lineHeight: CELL_HEIGHT, padding: 0 }}
             value={visibleText()} submitBehavior={props.expanded() ? "newline" : "submit"}
-            onFocus={() => focused.set(true)} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
+            onFocus={promptFocused} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
             onContentSizeChange={({ size }) => height.set(Math.min(6 * CELL_HEIGHT, Math.max(CELL_HEIGHT, size.height)))}
             onSelectionChange={range => cursor.observe(draft(), range)} onChange={change}
             pasteBehavior="report" pasteMaxSize={IMAGE_LIMIT} onPaste={clipboard.paste} onSubmit={enter} />
@@ -703,13 +714,11 @@ export function TuiComposer(props: ComposerProps) {
             cursorSurroundingLines={0} scrollBeyondLastLine={false} lineHeight={CELL_HEIGHT}
             minRows={props.expanded() ? null : 1} maxRows={props.expanded() ? null : 6}
             style={{ flex: 1, minWidth: CELL_WIDTH, minHeight: CELL_HEIGHT }} styles={{ content: { padding: 0 } }}
-            onFocus={() => focused.set(true)} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
+            onFocus={promptFocused} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
             onChange={event => { nativeText = event.value; change(event); }} onSelectionChange={editorMoved} pasteBehavior="report" onPaste={clipboard.paste} />
         </If>
         <If when={!readOnly() && !composing()}>
-          <Button testID="tui-composer-dictate" focusable={false} accessibilityLabel={mic.label()} tooltip={mic.label()} onPress={mic.toggle}>
-            <Text class={mic.active() ? bold : muted} style={line}>{mic.active() ? "■" : t("Mic", "听写")}</Text>
-          </Button>
+          {tools}
         </If>
         <If when={!props.expanded()}>
           <If when={running() && hasText() && !menuOpen()}>

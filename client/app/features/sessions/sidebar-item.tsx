@@ -1,0 +1,44 @@
+import { Text, View } from "nsh";
+import { Button } from "nsh/base";
+import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
+import { colors, Icon, Tip, type IconName } from "../../../components/gallery-ui";
+import { feedback, label, pointer, rowStyle } from "./controls";
+
+export const sidebarItemHeight = (rail: boolean) => rail ? 40 : pointer ? 36 : 44;
+
+export function SidebarItem(p: {
+  testID: string;
+  icon: IconName;
+  iconID?: string;
+  renderIcon?: SidebarPluginItem["renderIcon"];
+  label: string;
+  selected?: boolean;
+  rail: boolean;
+  press?: () => void;
+  chevronID?: string;
+}) {
+  const tint = () => p.selected || p.rail ? colors.text : colors.muted;
+  const mark = (size: number) => (
+    <View testID={p.iconID ?? `${p.testID}-icon`} style={{ width: size, height: size, flexShrink: 0 }}>
+      {p.renderIcon?.({ size, tint: tint() }) ?? <Icon name={p.icon} size={size} tint={tint()} />}
+    </View>
+  );
+  return <Button testID={p.testID} accessibilityLabel={p.label} selected={p.selected}
+    tooltip={p.rail ? <Tip label={p.label} placement="right" /> : undefined} onPress={p.press}
+    {...feedback(p.selected)}
+    style={p.rail ? {
+      width: 42, height: sidebarItemHeight(true), borderRadius: 12, alignItems: "center", justifyContent: "center",
+      backgroundColor: p.selected ? colors.sidebarSelected : "transparent",
+    } : {
+      ...rowStyle(p.selected), height: sidebarItemHeight(false), gap: 10, paddingHorizontal: 9,
+      ...(p.chevronID ? { flex: 1, minWidth: 0 } : {}),
+    }}>
+    <If when={p.rail} else={mark(18)}>{mark(19)}</If>
+    <If when={!p.rail}>
+      <Text testID={`${p.testID}-label`} style={{ ...label(), fontWeight: p.selected ? "600" : "500" }}>{p.label}</Text>
+      <If when={!!p.chevronID}>
+        <View testID={p.chevronID}><Icon name="chevron" size={16} tint={colors.muted} /></View>
+      </If>
+    </If>
+  </Button>;
+}

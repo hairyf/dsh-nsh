@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/setting/components/main-agents.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -42,6 +43,7 @@ function MainAgentBasicFields(props: {
   onPersonaChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
+  const ctx = useDshContext();
   const fieldStyle = {
     height: 32,
     borderRadius: 8,
@@ -56,8 +58,8 @@ function MainAgentBasicFields(props: {
   const multi = () => props.multilinePersona !== false;
   return (
     <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
+      <View style={{ flexDirection: ctx.contentWidth() >= 540 ? "row" : "column", gap: 12 }}>
+        <View style={{ flex: ctx.contentWidth() >= 540 ? 1 : undefined, minWidth: 0, gap: 4 }}>
           <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("settingMainAgentName")}</Text>
           <Input
             value={props.name}
@@ -68,7 +70,7 @@ function MainAgentBasicFields(props: {
             onChange={({ value }) => props.onNameChange(value)}
           />
         </View>
-        <View style={{ flex: 1, minWidth: 180, gap: 4 }}>
+        <View style={{ flex: ctx.contentWidth() >= 540 ? 1 : undefined, minWidth: 0, gap: 4 }}>
           <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("settingMainAgentDescLabel")}</Text>
           <Input
             value={props.description}
@@ -138,20 +140,17 @@ function MainAgentCard(props: {
   const persona = signal(props.agent.persona);
   const receptionOverride = signal<ModelSelectionValue | null>(props.agent.modelOverrides?.reception ?? null);
   const mainOverride = signal<ModelSelectionValue | null>(props.agent.modelOverrides?.orchestrator ?? null);
-  const error = signal<string | null>(null);
-  const showError = (reason: unknown) => error.set(reason instanceof Error ? reason.message : t("settingSaveFailed"));
+  const showError = (reason: unknown) => reportFailure(reason instanceof Error ? reason.message : t("settingSaveFailed"));
 
   const patchMutation = createMutation(() => ({
     mutationFn: (body: PatchApiSupermeshMainAgentidBody) =>
       patchApiSupermeshMainAgentId({ id: encodeURIComponent(props.agent.id) }, body),
-    onMutate: () => error.set(null),
     onError: showError,
     onSettled: () => client.invalidateQueries({ queryKey: keys.mainAgent, exact: true }),
   }));
 
   const deleteMutation = createMutation(() => ({
     mutationFn: () => deleteApiSupermeshMainAgentId({ id: encodeURIComponent(props.agent.id) }),
-    onMutate: () => error.set(null),
     onError: showError,
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: keys.mainAgent, exact: true }),
@@ -168,7 +167,6 @@ function MainAgentCard(props: {
       if (!res?.sessionId) throw new Error(t("settingSaveFailed"));
       if (!navigation.aborted) ctx.uiWorkspace.openSession(res.sessionId);
     },
-    onMutate: () => error.set(null),
     onError: showError,
     onSettled: () => Promise.all([
       client.invalidateQueries({ queryKey: keys.mainAgent, exact: true }),
@@ -230,7 +228,6 @@ function MainAgentCard(props: {
               receptionOverride.set(props.agent.modelOverrides?.reception ?? null);
               mainOverride.set(props.agent.modelOverrides?.orchestrator ?? null);
               editing.set(!editing());
-              error.set(null);
             }}
           />
           <Button
@@ -278,9 +275,6 @@ function MainAgentCard(props: {
         </View>
       </View>
 
-      <If when={!!error()}>
-        <Text style={{ fontSize: 12, color: smColor("red") }}>{error()!}</Text>
-      </If>
 
       <If when={editing()}>
         <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 14, gap: 12 }}>
@@ -293,60 +287,44 @@ function MainAgentCard(props: {
             onPersonaChange={val => persona.set(val)}
           />
 
-          <If when={!!props.catalogue}>
-            <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12, gap: 8 }}>
-              <Text style={{ fontSize: 12, fontWeight: "500", color: colors.muted }}>{t("settingMainAgentModelOverrides")}</Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 16 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: 12, color: colors.text }}>{t("settingAgentsReception")}</Text>
-                  <ModelSelect
-                    variant="secondary"
-                    catalog={props.catalogue!}
-                    value={receptionOverride()}
-                    pending={null}
-                    disabled={patchMutation.isPending}
-                    loading={props.catalogueFetching}
-                    error={props.catalogueError}
-                    reasoningSlider={{ closeOnCommit: false }}
-                    onReload={props.onReloadCatalog}
-                    onChange={(selection) => {
-                      const prev = receptionOverride();
-                      const changed = !prev || prev.provider !== selection.provider || prev.model !== selection.model;
-                      receptionOverride.set(selection);
-                      return Promise.resolve(!changed);
-                    }}
-                  />
-                  <If when={!!receptionOverride()}>
-                    <Button size="small" variant="ghost" label={t("settingAgentsObserverReset")} onPress={() => receptionOverride.set(null)} />
-                  </If>
-                </View>
+          <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 12, gap: 8 }}>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: colors.muted }}>{t("settingMainAgentModelOverrides")}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 16 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: "100%", flexWrap: "wrap" }}>
+                <Text style={{ fontSize: 12, color: colors.text }}>{t("settingAgentsReception")}</Text>
+                <ModelSelect
+                  testID="supermesh-model-main-reception"
+                  catalog={props.catalogue}
+                  value={receptionOverride()}
+                  disabled={patchMutation.isPending}
+                  loading={props.catalogueFetching}
+                  error={props.catalogueError}
+                  onReload={props.onReloadCatalog}
+                  onChange={selection => receptionOverride.set(selection)}
+                />
+                <If when={!!receptionOverride()}>
+                  <Button size="small" variant="ghost" label={t("settingAgentsObserverReset")} onPress={() => receptionOverride.set(null)} />
+                </If>
+              </View>
 
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: 12, color: colors.text }}>{t("settingAgentsOrchestrator")}</Text>
-                  <ModelSelect
-                    variant="secondary"
-                    catalog={props.catalogue!}
-                    value={mainOverride()}
-                    pending={null}
-                    disabled={patchMutation.isPending}
-                    loading={props.catalogueFetching}
-                    error={props.catalogueError}
-                    reasoningSlider={{ closeOnCommit: false }}
-                    onReload={props.onReloadCatalog}
-                    onChange={(selection) => {
-                      const prev = mainOverride();
-                      const changed = !prev || prev.provider !== selection.provider || prev.model !== selection.model;
-                      mainOverride.set(selection);
-                      return Promise.resolve(!changed);
-                    }}
-                  />
-                  <If when={!!mainOverride()}>
-                    <Button size="small" variant="ghost" label={t("settingAgentsObserverReset")} onPress={() => mainOverride.set(null)} />
-                  </If>
-                </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: "100%", flexWrap: "wrap" }}>
+                <Text style={{ fontSize: 12, color: colors.text }}>{t("settingAgentsOrchestrator")}</Text>
+                <ModelSelect
+                  testID="supermesh-model-main-orchestrator"
+                  catalog={props.catalogue}
+                  value={mainOverride()}
+                  disabled={patchMutation.isPending}
+                  loading={props.catalogueFetching}
+                  error={props.catalogueError}
+                  onReload={props.onReloadCatalog}
+                  onChange={selection => mainOverride.set(selection)}
+                />
+                <If when={!!mainOverride()}>
+                  <Button size="small" variant="ghost" label={t("settingAgentsObserverReset")} onPress={() => mainOverride.set(null)} />
+                </If>
               </View>
             </View>
-          </If>
+          </View>
 
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
             <Button size="small" variant="ghost" label={t("settingCancel")} onPress={() => editing.set(false)} />
@@ -429,11 +407,9 @@ export function MainAgents(props: { onNotice: () => void }) {
   const name = signal("");
   const description = signal("");
   const persona = signal("");
-  const createError = signal<string | null>(null);
 
   const handleCreate = () => {
     if (!name().trim() || createMut.isPending) return;
-    createError.set(null);
     createMut.mutate(
       {
         name: name().trim(),
@@ -448,7 +424,7 @@ export function MainAgents(props: { onNotice: () => void }) {
           creating.set(false);
           props.onNotice();
         },
-        onError: (err: unknown) => createError.set(err instanceof Error ? err.message : t("settingSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("settingSaveFailed")),
       },
     );
   };
@@ -502,9 +478,6 @@ export function MainAgents(props: { onNotice: () => void }) {
             onDescriptionChange={val => description.set(val)}
             onPersonaChange={val => persona.set(val)}
           />
-          <If when={!!createError()}>
-            <Text style={{ fontSize: 12, color: smColor("red") }}>{createError()!}</Text>
-          </If>
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
             <Button size="small" variant="ghost" label={t("settingCancel")} onPress={() => creating.set(false)} />
             <Button

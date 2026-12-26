@@ -16,8 +16,24 @@ impl DshNshService {
             return Ok(self.plugin_install_progress());
         }
         let conn = self.host_connection().await?;
-        if action == "plugins/install" {
-            return self.install_plugin_smart(&params).await;
+        let remote = self.active_gateway.lock().unwrap().is_some();
+        self.management_request(conn, action, params, remote).await
+    }
+
+    async fn management_request(
+        &self, conn: DshConnection, action: &str, params: Value, remote: bool,
+    ) -> Result<Value> {
+        let local_plugin_write = !remote && matches!(
+            action,
+            "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove"
+        );
+        if local_plugin_write {
+            let profile = self.runtime.status().profile;
+            let lock = self.dsh_home.join("profiles").join(&profile).join("package.json.lock");
+            check_profile_lock(&lock, &profile).await?;
+            if action == "plugins/install" {
+                return self.install_plugin_smart(&conn, &profile, &params).await;
+            }
         }
         let watch = match action {
             "mcp/list" => Some("connectors/watchServers"),
@@ -36,11 +52,30 @@ impl DshNshService {
             "pluginManager/cancelInstall" => 5 * 60,
             _ => 30,
         };
-        let value = timeout(Duration::from_secs(seconds), conn.rpc_call(endpoint, args))
+        let mut value = timeout(Duration::from_secs(seconds), conn.rpc_call(endpoint, args))
             .await
             .map_err(|_| anyhow!("{endpoint}: timed out waiting for the Host"))??;
+        if local_plugin_write && action == "plugins/toggleBundle" && params["enabled"] == true {
+            self.diagnose_activation(&require_str(&params, "name")?, &mut value);
+        }
         response(action, endpoint, &params, value)
     }
+}
+
+// DSH creates the lock before writing its PID. Give a live writer a chance
+// to finish that step. An incomplete lock cannot be reclaimed by the Host;
+// submitting a mutation would leave it queued even after our RPC times out.
+// Never remove a lock or interfere with DSH's own dead-PID recovery.
+async fn check_profile_lock(path: &std::path::Path, profile: &str) -> Result<()> {
+    let empty = || std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0);
+    if empty() {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        ensure!(
+            !empty(),
+            "plugins/incomplete-profile-lock: 配置 {profile} 的 package.json.lock 为空，未提交插件变更。请等待其他安装完成后重试；若仍失败，请关闭所有使用此配置的 DSH 进程并联系管理员检查写锁。"
+        );
+    }
+    Ok(())
 }
 
 fn fields(params: &Value, keys: &[&str]) -> Value {
@@ -120,7 +155,7 @@ fn request(action: &str, p: &Value) -> Result<Call> {
             json!({"name":require_str(p,"name")?}),
         ),
         "plugins/inspect" | "plugins/install" => {
-            let (endpoint, options) = if action == "plugins/inspect" {
+            let (endpoint, mut options) = if action == "plugins/inspect" {
                 ("pluginManager/inspect", fields(p, &["registry"]))
             } else {
                 (
@@ -137,7 +172,13 @@ fn request(action: &str, p: &Value) -> Result<Call> {
                     ),
                 )
             };
-            let mut args = json!({"spec":require_str(p,"spec")?});
+            let spec = require_str(p, "spec")?;
+            if action == "plugins/install"
+                && let Some(expected) = super::plugin_install::expected_package(&spec, p)?
+            {
+                options["expected"] = json!(expected);
+            }
+            let mut args = json!({"spec":spec});
             if options != json!({}) {
                 args["options"] = options;
             }

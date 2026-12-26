@@ -1,58 +1,67 @@
+import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
-import { computed, Image, linkedSignal, platform, safeArea, Text, View } from "nsh";
-import { Dialog, Menu } from "nsh/base";
-import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, menuPopup } from "../../../components/gallery-ui/index";
+import { platform, safeArea, Text, View } from "nsh";
+import { Button as BaseButton, Dialog } from "nsh/base";
+import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Icon, Press, Tip } from "../../../components/gallery-ui/index";
 import type { AppPage } from "../../types/navigation";
-import { Action, feedback, Glyph, label, rowStyle, Separator, Tool } from "./controls";
+import type { MobileConnection } from "../../utils/mobile-connection";
+import { feedback, Glyph, rowStyle, Tool } from "./controls";
 import { RuntimeUpdate } from "./runtime-update";
-import { createAccount } from "./account-state";
+import type { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
-export function AccountFooter(props: { sidebar: Sidebar; activePage: () => AppPage }) {
-  const { store, navigate, text, t, connected } = props.sidebar;
-  const account = createAccount(props.sidebar);
-  const avatar = computed(() => {
-    const profile = account.profile();
-    return account.signedIn() && profile?.status === "ready" ? profile.value.avatarUrl : null;
-  });
-  const loaded = linkedSignal((): boolean => { avatar(); return false; });
+export function AccountRail(props: {
+  activePage: () => AppPage;
+  navigate: Sidebar["navigate"];
+  t: Sidebar["t"];
+  deviceLabel?: string;
+}) {
+  const items = [
+    { id: "devices", icon: "system", label: () => props.deviceLabel || props.t("设备", "Devices") },
+    { id: "settings", icon: "sliders", label: () => props.t("设置", "Settings") },
+  ] as const;
+  return <View style={{ alignItems: "center", gap: 4, paddingBottom: 8 }}>
+    <Each of={items} key={r => r.id}>{r => <BaseButton testID={`app-nav-${r().id}`} accessibilityLabel={r().label()}
+      tooltip={<Tip label={r().label()} placement="right" />} selected={props.activePage() === r().id} onPress={() => props.navigate(r().id)}
+      style={{ width: 42, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: props.activePage() === r().id ? colors.sidebarSelected : "transparent" }}
+      hoverStyle={{ backgroundColor: colors.sidebarSelected }}><Icon name={r().icon} tint={colors.text} size={19} /></BaseButton>}</Each>
+  </View>;
+}
+
+export function AccountFooter(props: {
+  sidebar: Pick<Sidebar, "store" | "navigate" | "text" | "t">;
+  rail?: boolean;
+  bottomInsetHandled?: boolean;
+  computerName: () => string;
+  activePage: () => AppPage;
+  mobileConnection?: MobileConnection;
+  onOpenHostSheet?: () => void;
+}) {
+  const { store, navigate, text, t } = props.sidebar;
+  const mobile = platform.desktop ? undefined : props.mobileConnection;
+  const title = () => mobile?.mode() ? mobile.activeTitle(store.settings().lang === "zh-CN")
+    : platform.desktop ? props.computerName() || t("这台电脑", "This computer") : t("这台手机", "This phone");
+  const status = () => mobile?.busy() ? t("正在连接…", "Connecting…")
+    : store.starting() ? t("正在启动…", "Starting…")
+    : store.runtime().connected ? t("已连接", "Connected") : t("未连接", "Disconnected");
+  const selected = () => props.activePage() === "devices";
+  const deviceLabel = () => text("nav.devices") + ", " + title() + ", " + status();
   return (
-    <View class="flex-row items-center" style={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: (!platform.desktop ? safeArea().bottom : 0) + 8, gap: 4 }}>
-      <View class="flex-1">
-        <Menu placement="top" margin={8} offset={4} {...menuPopup({ side: "top" })} trigger={
-          <View testID="app-account-menu" accessibilityLabel={account.title()} style={{ ...rowStyle(), height: account.signedIn() ? 44 : rowStyle().height }} {...feedback()}>
-            <If when={account.signedIn()} else={<Glyph name="person" />}>
-              <View style={{ width: 24, height: 24, borderRadius: 12, overflow: "hidden", backgroundColor: colors.sidebarSelected, alignItems: "center", justifyContent: "center" }}>
-                <If when={!loaded()}><Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>{Array.from(account.title())[0]?.toUpperCase()}</Text></If>
-                <Each of={avatar() ? [avatar()!] : []} key={url => url}>{url =>
-                  <Image testID="account-avatar" src={url()} style={{ position: "absolute", width: 24, height: 24, objectFit: "cover" }}
-                    onLoad={() => loaded.set(true)} onError={() => loaded.set(false)} />
-                }</Each>
-              </View>
-            </If>
-            <Text style={label()}>{account.title()}</Text>
-          </View>
-        }>
-            <If when={account.signedIn()} else={
-              <Action testID="account-sign-in" label={account.attempt() ? t("继续登录", "Continue sign-in") : t("登录 DeepSeek", "Sign in to DeepSeek")}
-                onSelect={account.start} />
-            }>
-              <Action label={account.title()} disabled onSelect={() => {}} />
-              <If when={account.profile()?.status === "failed"}>
-                <Action label={t("资料暂不可用", "Profile unavailable")} disabled onSelect={() => {}} />
-              </If>
-              <Action testID="account-sign-out" label={t("退出登录", "Sign out")} onSelect={account.confirmLogout} danger />
-            </If>
-          <Separator />
-          <Action testID="app-nav-settings" label={text("nav.settings")} onSelect={() => navigate("settings")} />
-        </Menu>
-      </View>
+    <If when={!props.rail} else={<AccountRail activePage={props.activePage} navigate={navigate} t={t} deviceLabel={deviceLabel()} />}>
+    <View class="flex-row items-center" style={{ flexShrink: 0, paddingHorizontal: 10, paddingTop: 8, paddingBottom: (!platform.desktop && !props.bottomInsetHandled ? safeArea().bottom : 0) + 8, gap: 4 }}>
+      <Press testID="app-nav-devices" accessibilityLabel={deviceLabel()} accessibilityState={{ selected: selected() }}
+        style={{ ...rowStyle(selected()), flex: 1, minWidth: 0, height: 48, gap: 10 }} {...feedback(selected())}
+        onPress={() => mobile && props.onOpenHostSheet ? props.onOpenHostSheet() : navigate("devices")}>
+        <Glyph name={mobile && mobile.mode()?.kind !== "remote" ? "mobile" : "monitor"} size={19} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", numberOfLines: 1 }}>{title()}</Text>
+          <Text style={{ color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{status()}</Text>
+        </View>
+      </Press>
       <If when={platform.desktop}><RuntimeUpdate store={store} t={t} /></If>
-      <Tool testID="app-nav-devices" name="monitor" selected={props.activePage() === "devices"}
-        label={connected() > 0 ? `${text("nav.devices")} (${connected()})` : text("nav.devices")}
-        onPress={() => navigate("devices")} />
-      <AccountDialog store={store} t={t} account={account} />
+      <Tool testID="app-nav-settings" name="sliders" label={text("nav.settings")} onPress={() => navigate("settings")} />
     </View>
+    </If>
   );
 }
 
@@ -96,7 +105,6 @@ export function AccountDialog(props: Pick<Sidebar, "store" | "t"> & { account: R
               </View>
               <If when={account.hint()}><Text style={dialogText()}>{account.hint()}</Text></If>
             </If>
-            <If when={account.error()}><Text style={{ ...dialogText(), color: colors.danger }}>{account.error()}</Text></If>
             <View class="flex-row flex-wrap justify-end gap-2 pt-1">
               <Button variant="secondary" label={t("取消", "Cancel")} onPress={close} />
               <If when={logout()} else={
@@ -110,6 +118,7 @@ export function AccountDialog(props: Pick<Sidebar, "store" | "t"> & { account: R
               </If>
             </View>
           </View>
+          <DialogNotice />
         </Dialog>
       </If>
   );

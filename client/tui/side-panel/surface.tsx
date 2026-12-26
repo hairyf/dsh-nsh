@@ -97,7 +97,7 @@ export function Editor(props: {
   const panel = props.ctx.panel;
   const selection = signal({ start: props.value.length, end: props.value.length });
   effect(() => {
-    if (panel.activePanel() !== "btw" || !panel.editing() || !panel.focused() || props.ctx.store.overlay()) return;
+    if (!panel.editing() || !panel.focused() || props.ctx.store.overlay()) return;
     const cycle = (delta: number) => { panel.leaveInput(); panel.cycle(delta); };
     const bindings: Record<string, () => void> = { "shift+left": () => cycle(-1), "shift+right": () => cycle(1) };
     const { start, end } = selection();

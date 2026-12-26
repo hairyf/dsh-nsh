@@ -1,0 +1,56 @@
+import { expect, open, test } from "nsh/test";
+
+const toggle = "id:mode-switch";
+for (const [platform, width, height, zh] of [
+  ["windows", 1280, 840, true], ["windows", 500, 840, false],
+  ["android", 840, 390, true], ["ios", 390, 844, false],
+] as const) {
+  test(`${platform} ${width}: one target, one click each way and a distinct brand`, async () => {
+    const app = await open("./mode.fixture.tsx", {
+      platform, width, height, colorScheme: zh ? "dark" : "light", reducedMotion: true,
+    });
+    if (zh) await app.press("id:zh");
+    await app.press("id:connect");
+    await app.press("id:ready");
+    await app.waitFor("id:app-composer-input");
+    await app.type("id:app-composer-input", "draft preserved");
+    await app.press("id:enable-mode");
+    if (width !== 1280) await app.press("id:chat-open-drawer");
+    const roundTrip = async (rail: boolean) => {
+      if (rail) {
+        await app.press("id:desktop-fold");
+        await app.waitFor("id:mode-chevron", { state: "gone" });
+      }
+      for (const bot of [true, false]) {
+        const text = bot ? (zh ? "前往 DS Bot" : "Go to DS Bot") : (zh ? "回到经典模式" : "Back to Classic");
+        const mark = bot ? "id:mode-icon-ds-bot" : "id:mode-icon-classic";
+        await app.waitFor(mark);
+        expect(app.accessibility(toggle)?.label).toBe(text);
+        expect(app.shows("id:bot-mode-mark")).toBe(bot);
+        expect(app.shows("id:mode-more")).toBe(false);
+        expect(app.shows("id:mode-chevron")).toBe(!rail);
+        if (rail) {
+          await app.hover("id:desktop-fold");
+          expect(app.shows(`text:${text}`)).toBe(false);
+          await app.hover(toggle);
+          await app.waitFor(`text:${text}`);
+        } else {
+          expect(app.texts(toggle)).toEqual([text]);
+          const row = app.layout(toggle)!;
+          const icon = app.layout(mark)!;
+          const title = app.layout(`${toggle} >> text:${text}`)!;
+          const arrow = app.layout("id:mode-chevron")!;
+          expect(icon.width > 0 && icon.x + icon.width <= title.x).toBe(true);
+          expect(title.x + title.width <= arrow.x && !title.clipped).toBe(true);
+          expect(Math.abs(row.x + row.width - arrow.x - arrow.width - 9) <= 1).toBe(true);
+        }
+        await app.press(toggle);
+        await app.waitFor(bot ? "id:ds-bot-root" : "id:app-composer-input");
+        expect(app.storage()["app.mode"]).toBe(bot ? "ds-bot" : "classic");
+      }
+    };
+    await roundTrip(false);
+    if (width === 1280) await roundTrip(true);
+    expect(app.value("id:app-composer-input")).toBe("draft preserved");
+  });
+}

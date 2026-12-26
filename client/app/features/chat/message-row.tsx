@@ -1,3 +1,4 @@
+import { Button as BaseButton } from "nsh/base";
 import { PathLabel } from "../../../components/native/path-label";
 import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
@@ -35,7 +36,7 @@ export function UserMessage(props: MessageProps) {
       onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)}>
       <Attachments item={item} store={store} />
       <If when={item().text}>
-        <View style={{ maxWidth: "82%", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, borderCurve: "continuous",
+        <BaseButton style={{ maxWidth: "82%", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, borderCurve: "continuous",
           gap: 6, backgroundColor: alpha(colors.text, 0.075) }} onPress={toggle}>
           <If when={content().comments.length > 0}>
             <ContextSummary identity={item().id} zh={zh()} comments={content().comments} />
@@ -51,8 +52,8 @@ export function UserMessage(props: MessageProps) {
           <If when={content().body}>
             <Text style={{ userSelect: "text", fontSize: textSize(store), lineHeight: textSize(store) + 8, color: colors.text }}>{content().body}</Text>
           </If>
-        </View>
-        <MessageActions item={item} store={store} compact={props.compact} visible={hover() || revealed() === item().id} />
+        </BaseButton>
+        <MessageActions item={item} store={store} compact={props.compact} copyOnly={props.copyOnly} visible={hover() || revealed() === item().id} />
       </If>
     </View>
   );
@@ -167,7 +168,7 @@ function WorkViewport(props: { nested?: boolean; children?: JSX.Element }) {
   </Scroll>;
 }
 
-type RowProps = { nested?: boolean; row: () => ChatRow; store: DshStore; compact: boolean };
+type RowProps = { copyOnly?: boolean; nested?: boolean; row: () => ChatRow; store: DshStore; compact: boolean };
 
 function workIcon(name: string): IconName {
   if (["read", "read_image", "write", "edit", "apply_patch"].includes(name)) return "file";
@@ -189,7 +190,7 @@ function toolAction(name: string, zh: boolean) {
 function Disclosure(props: { title: string; open: boolean; toggle: () => void; live?: boolean; compact: boolean; icon?: IconName; testID?: string }) {
   const hover = signal(false);
   return (
-    <View role="button" testID={props.testID} accessibilityLabel={props.title} accessibilityState={{ selected: props.open }}
+    <BaseButton testID={props.testID} accessibilityLabel={props.title} accessibilityState={{ selected: props.open }}
       onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)} activeStyle={{ opacity: .7 }}
       style={{ alignSelf: "flex-start", maxWidth: "100%", cursor: "pointer" }} onPress={props.toggle}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: props.compact ? 40 : 26 }}>
@@ -201,7 +202,7 @@ function Disclosure(props: { title: string; open: boolean; toggle: () => void; l
         <Text style={{ flexShrink: 1, fontSize: 13, lineHeight: 20, numberOfLines: 1, color: hover() ? colors.text : colors.muted,
           transitionProperty: "color", transitionDuration: reduceMotion() ? 0 : 130 }}>{props.title}</Text>
       </View>
-    </View>
+    </BaseButton>
   );
 }
 
@@ -211,7 +212,7 @@ function thoughtBody(store: DshStore, item: TranscriptItem) {
   return store.settings().cotTranslation ? translated || original : original || translated;
 }
 
-function AssistantMessage(props: { nested?: boolean; row: () => Row<"assistant">; store: DshStore; compact: boolean }) {
+function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: () => Row<"assistant">; store: DshStore; compact: boolean }) {
   const { store, row } = props;
   const item = () => row().item;
   const zh = () => store.settings().lang === "zh-CN";
@@ -257,7 +258,7 @@ function AssistantMessage(props: { nested?: boolean; row: () => Row<"assistant">
         <Text style={{ fontSize: 13, color: colors.muted }}>{zh() ? "已停止" : "Stopped"}</Text>
       </If>
       <If when={row().showActions && !item().streaming}>
-        <MessageActions item={actionItem} store={store} compact={props.compact} />
+        <MessageActions item={actionItem} store={store} compact={props.compact} copyOnly={props.copyOnly} />
       </If>
     </View>
   );
@@ -445,9 +446,35 @@ export function ChatMessage(props: RowProps): JSX.Element {
     {row => {
       const as = <K extends ChatRow["kind"],>() => row() as Row<K>;
       switch (row().kind) {
-        case "user": return <UserMessage item={() => as<"user">().item} store={store} compact={props.compact} />;
-        case "assistant": return <AssistantMessage nested={props.nested} row={as<"assistant">} store={store} compact={props.compact} />;
-        case "notice": return <Text testID={`app-msg-${as<"notice">().item.id}`} style={{ color: colors.muted, fontSize: 13, lineHeight: 20, userSelect: "text" }}>{as<"notice">().item.text}</Text>;
+        case "user": return <UserMessage copyOnly={props.copyOnly} item={() => as<"user">().item} store={store} compact={props.compact} />;
+        case "assistant": return <AssistantMessage copyOnly={props.copyOnly} nested={props.nested} row={as<"assistant">} store={store} compact={props.compact} />;
+        case "notice": {
+          const item = () => as<"notice">().item;
+          if (item().noticeKind === "separator") return (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6, paddingBottom: 2 }}>
+              <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+              <If when={item().text}><Text style={{ color: colors.muted, fontSize: 11, lineHeight: 14 }}>{item().text}</Text></If>
+              <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+            </View>
+          );
+          if (item().noticeKind === "caption") {
+            const open = signal(false);
+            const details = () => as<"notice">().details ?? [];
+            const caption = { color: colors.muted, fontSize: 12, lineHeight: 16, textAlign: "center" } as const;
+            return (
+              <View style={{ alignSelf: "center", maxWidth: "92%" }}>
+                <If when={details().length > 0} else={<Text style={caption}>{item().text}</Text>}>
+                  <BaseButton accessibilityLabel={item().text} accessibilityState={{ expanded: open() }}
+                    onPress={() => open.set(!open())} activeStyle={{ opacity: 0.7 }}>
+                    <Text style={caption}>{item().text}</Text>
+                  </BaseButton>
+                  <If when={open()}><Text style={caption}>{details().join("\n")}</Text></If>
+                </If>
+              </View>
+            );
+          }
+          return <Text testID={`app-msg-${item().id}`} style={{ color: colors.muted, fontSize: 13, lineHeight: 20, userSelect: "text" }}>{item().text}</Text>;
+        }
         case "process": case "group": case "peer": return <Run nested={props.nested} row={as<"process" | "group" | "peer">} store={store} compact={props.compact} />;
         case "tool": return <CallView store={store} call={() => as<"tool">().call} placement={as<"tool">().placement} />;
         case "changes": return <ChangedFiles store={store} files={() => as<"changes">().files} anchor={row().key} />;

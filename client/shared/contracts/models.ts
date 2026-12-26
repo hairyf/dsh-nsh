@@ -372,19 +372,6 @@ export interface BackgroundJob {
   outputTail: string;
 }
 
-export interface BtwTurn {
-  id: string;
-  question: string;
-  answer: string;
-  timestamp: number;
-}
-
-export interface BtwThread {
-  id: string;
-  title: string;
-  turns: BtwTurn[];
-}
-
 export interface ArtifactItem {
   id: string;
   endSeq: number | null;
@@ -435,7 +422,6 @@ export interface TranscriptState {
   jobsError?: string | null;
   artifacts: ArtifactItem[];
   changes: DiffFileView[];
-  btwThreads: BtwThread[];
   turnError?: string;
 }
 
@@ -705,8 +691,6 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   safeMode: boolean;
   autoStartDsh: boolean;
-  voiceProvider: string;
-  ttsEnabled: boolean;
   mediaDailyBudgetUsd: number;
   personalInstructions: string;
   sidePanel: SidePanelConfig;

@@ -1,14 +1,15 @@
+import { ShellMenu } from "../../../components/terminal/shell-menu";
 import { shortPath } from "../../../components/native/path-label";
 import { browserCursor, BrowserHud } from '../browser/browser-hud';
-import { AgentStatus } from '../side-chat/agent-status';
+import { AgentStatus } from './agent-status';
 import { BrowserToolbar } from "../browser/browser-toolbar";
 import { browserPage } from "../browser/browser-page";
 import { capture, destination, webUrl } from "../browser/browser-driver";
 import { browserBridge } from "../browser/browser-bridge";
 import { addBrowserComment } from "../chat/draft-comments";
 import { computed, effect, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
-import { Command, Menu, MenuItem, type CommandItem } from "nsh/base";
-import { alpha, Button, colors, fieldText, Icon, menuPopup, menuItemLook, menuItemLabel, type IconName } from "../../../components/gallery-ui";
+import { Button as BaseButton, Command, Menu, type CommandItem } from "nsh/base";
+import { alpha, Button, colors, fieldText, Icon, menuPopup, type IconName } from "../../../components/gallery-ui";
 import { Action, Tool } from "../sessions/controls";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
@@ -80,20 +81,9 @@ export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; o
               <AgentStatus status={store.transcript().subagents.find(a=>'agent:'+a.id===entry.id)?.status ?? 'idle'}/>
             </If>
             <Text style={{ flex: 1, minWidth: 0, fontSize: all ? 13 : 14, color: colors.text, numberOfLines: 1 }}>{entry.label}</Text>
-            {terminal ? <Menu align="end" {...menuPopup({ minWidth: 146 })} trigger={
+            {terminal ? <ShellMenu store={store} minWidth={146} spawn={p.spawn} trigger={
               <Tool compact name="ellipsis" testID="launcher-shells" label={t("选择默认终端", "Choose default shell")} />
-            }>
-              <Each of={store.shells()} key={shell => shell}>{shell =>
-                <MenuItem {...menuItemLook()} accessibilityLabel={shell()} onSelect={() => {
-                  const selected = shell();
-                  store.selectShell(selected);
-                  p.spawn(selected);
-                }}>
-                  <Text style={{ ...menuItemLabel(), flex: 1 }}>{shell()}</Text>
-                  <If when={store.preferredShell() === shell()}><Icon name="check" size={15} tint={colors.text} /></If>
-                </MenuItem>}
-              </Each>
-            </Menu> : null}
+            } /> : null}
             {entry.id === "navigate" ? <Text style={note()}>{t("在浏览器中打开", "Open in browser")}</Text> : null}
           </View>;
         }}
@@ -171,7 +161,7 @@ export function BrowserTab(p: { progress: ReturnType<DetailLayout['browserProgre
       const size=data.length/4*3-(data.endsWith('==')?2:data.endsWith('=')?1:0);
       store.attachImages([{data,mediaType,size,name:'browser.png'}]);
       p.onAttach();
-    } catch(e) { error.set(String(e)); }
+    } catch { if (p.active && generation === store.draftGeneration() && url === currentUrl()) store.showNotice("DSH", t("截图失败，请重试。", "Screenshot failed. Try again."), "error"); }
   }
   function navigate(text: string) {
     const url = destination(text);
@@ -192,7 +182,7 @@ export function BrowserTab(p: { progress: ReturnType<DetailLayout['browserProgre
     const url = destination(address());
     if (!url) return;
     const opened = await openUrl(url).then(result => result.opened, () => false);
-    if (!opened) error.set(t("无法打开外部浏览器", "Could not open external browser"));
+    if (!opened) store.showNotice("DSH", t("无法打开外部浏览器", "Could not open external browser"), "error");
   }
   return <View style={{ flex: 1 }}>
     <BrowserToolbar t={t} address={address()} onChange={v=>address.set(v)} navigate={navigate} state={state()} page={()=>page}
@@ -228,13 +218,13 @@ export function BrowserTab(p: { progress: ReturnType<DetailLayout['browserProgre
     <BrowserHud cursor={cursor} skipExit={!p.active||!!bridge.stopping()} text={bridge.status()} idle={!!p.progress?.thinking && !p.progress?.pending} reasoning={!!p.progress?.reasoning} thinkingLabel={t('思考中','Thinking')}/>
     </View>
     <If when={p.active && !!p.progress?.childId}>
-      <View testID="browser-stop" role="button" accessibilityLabel={t('停止','Stop')} onPress={()=>void bridge.stop()}
+      <BaseButton testID="browser-stop" accessibilityLabel={t('停止','Stop')} onPress={()=>void bridge.stop()}
         style={{...row,position:'absolute',bottom:16,alignSelf:'center',height:36,paddingHorizontal:12,gap:6,
           borderRadius:18,backgroundColor:'#dc5351',cursor:'pointer',opacity:bridge.stopping()?.length ? .7 : 1}}
         hoverStyle={{backgroundColor:'#cb4442'}}>
         <View style={{width:10,height:10,borderRadius:1.5,backgroundColor:'#fff'}}/>
         <Text style={{fontSize:14,fontWeight:'600',color:'#fff'}}>{bridge.stopping()?t('停止中…','Stopping…'):t('停止','Stop')}</Text>
-      </View>
+      </BaseButton>
     </If>
   </View>;
 }

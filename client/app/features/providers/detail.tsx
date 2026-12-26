@@ -1,6 +1,6 @@
 import { cleanup, linkedSignal, openUrl, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Icon, Press } from "../../../components/gallery-ui/index";
-import { toast } from "../../../components/gallery-ui/toast";
+import { showAppNotice } from "../../ui/notice-toast";
 import { providerPresets } from "../../../shared/provider-presets";
 import { mergeModels, readHeaders, type HeaderRow, type Provider, type ProviderModel, type ProviderTest } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, Remove, translator } from "../../pages/layout";
@@ -42,7 +42,7 @@ export function ProviderDetail(p: Props) {
   const addressChanged = () => address().trim() !== provider().baseURL;
   function mark() { p.dirty(!!secret() || addressChanged() || headersChanged()); }
   function editHeaders(rows: HeaderRow[]) { if (!busy()) { headers.set(rows); headersChanged.set(true); mark(); } }
-  const notify = (title: string, error = false) => { if (!disposed) void toast({ title, kind: error ? "error" : "success", close: t("关闭", "Close") }); };
+  const notify = (title: string, error = false) => { if (!disposed) showAppNotice(title, "", error ? "error" : "success"); };
   function validate(d: Provider, key?: string) {
     if (!/^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/i.test(d.baseURL)) return t("请输入有效的 HTTP 或 HTTPS 地址", "Enter a valid HTTP or HTTPS URL");
     if (p.saved && (p.saved.baseURL !== d.baseURL || p.saved.protocol !== d.protocol)) {

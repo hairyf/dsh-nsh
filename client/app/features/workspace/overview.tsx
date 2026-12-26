@@ -1,3 +1,4 @@
+import { agentTab, workspaceSlots } from "../../../../plugins/adapt/workspace";
 import { computed, effect, reduceMotion, type ViewRef, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Popover } from "nsh/base";
 import { alpha, colors, Icon, type IconName } from "../../../components/gallery-ui";
@@ -9,7 +10,7 @@ import { Stats } from "../review/parts";
 import { GlassKey } from "../../shell/chrome";
 import { Tool } from "../sessions/controls";
 import { note, row } from "./parts";
-import { AgentStatus } from '../side-chat/agent-status';
+import { AgentStatus } from './agent-status';
 import { projectTurns } from "./session-data";
 
 type Activity = { title:string; status:string; select?:()=>void };
@@ -48,7 +49,7 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
   const fallback=computed(()=>s.transcript().changes.reduce((n,f)=>({added:n.added+f.additions,removed:n.removed+f.deletions}),{added:0,removed:0}));
   const agents=computed(()=>{
     const chat=s.transcript();
-    if(chat.subagents.length)return [...chat.subagents].sort((a,b)=>Number(b.status==='running')-Number(a.status==='running') || b.updatedAt-a.updatedAt).map(a=>({title:a.role || a.name || a.id,status:a.status,select:()=>{open.set(false);p.details.openWorkspace('side',undefined,a.id);}}));
+    if(chat.subagents.length)return [...chat.subagents].sort((a,b)=>Number(b.status==='running')-Number(a.status==='running') || b.updatedAt-a.updatedAt).map(a=>({title:a.role || a.name || a.id,status:a.status,select:()=>{open.set(false);p.details.openWorkspace(agentTab(s) ?? 'subagents',undefined,a.id);}}));
     return projectTurns(chat).dispatches.map(a=>({title:a.summary || a.name,status:a.status}));
   });
   const jobs=computed(()=>[...s.transcript().jobs].sort((a,b)=>b.startedAt-a.startedAt).map(job=>({title:job.command,status:job.status})));
@@ -102,6 +103,12 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
       <If when={open()}>
         <Each of={[s.activeSessionId() ?? ""]} key={id=>id}>{()=> <>
           <ActivityGroup title={t("子代理","Subagents")} entries={agents()} icon="person" showAll={()=>select("subagents")} allLabel={t("查看全部子代理","View all subagents")} />
+          <Each of={workspaceSlots(s).filter(slot=>slot.resources)} key={slot=>slot.tab}>
+            {slot=>slot().resources!.renderSection({store:s,
+              open:id=>{open.set(false);p.details.openWorkspace(slot().tab,undefined,undefined,id);},
+              close:id=>p.details.dismissedResource.set({tab:slot().tab,id}),
+            })}
+          </Each>
           <ActivityGroup title={t("后台任务","Background tasks")} entries={jobs()} icon="terminal" showAll={()=>select("jobs")} allLabel={t("查看全部后台任务","View all background tasks")} />
         </>}</Each>
       </If>

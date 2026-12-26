@@ -1,6 +1,12 @@
 import type { DshStore } from "../../client/shared/app-store";
-import type { WorkspaceTab } from "../../client/app/shell/detail-layout";
 import type { AppPage } from "../../client/app/types/navigation";
+import { readAloudAdapter, voiceInputAdapter } from "./speech";
+import { thirdKernelAppPlugin } from "./third-kernel/app";
+import { botNotifications } from "./ds-bot/notifications";
+import { dsBotMeta } from "./ds-bot/meta";
+import { DsBotRoot } from "./ds-bot/app";
+import { DsBotIcon } from "./ds-bot/app/avatar";
+import { dsBotSettings } from "./ds-bot/app/management";
 import { sidechatAppPlugin } from "./sidechat/app";
 import { supermeshAppPlugin } from "./supermesh/app";
 import {
@@ -10,10 +16,14 @@ import {
   type SidebarPluginItem,
 } from "./types";
 
-export const appPlugins: readonly AppPluginAdapter[] = [sidechatAppPlugin, supermeshAppPlugin];
+export const appPlugins: readonly AppPluginAdapter[] = [
+  sidechatAppPlugin, supermeshAppPlugin,
+  { meta: dsBotMeta, renderIcon: DsBotIcon, mountPoints: ["app.mode", "app.settings"], mode: DsBotRoot, settings: dsBotSettings, notifications: botNotifications },
+  thirdKernelAppPlugin, readAloudAdapter, voiceInputAdapter,
+];
 
 export function getActiveAppPlugins(store: DshStore): AppPluginAdapter[] {
-  return appPlugins.filter(plugin => isPluginInstalled(store, plugin.meta.packageName));
+  return appPlugins.filter(plugin => isPluginInstalled(store, plugin.meta.packageName, plugin.meta.hostRowId));
 }
 
 export function getLauncherPluginItems(
@@ -35,14 +45,8 @@ export function getSidebarPluginItems(
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 }
 
-export function findWorkspacePlugin(tab: WorkspaceTab): AppPluginAdapter | undefined {
-  return appPlugins.find(
-    plugin => plugin.mountPoints.includes("app.workspace.tab") && plugin.workspaceTab?.tab === tab,
-  );
-}
-
-export function findSidebarPlugin(page: AppPage): AppPluginAdapter | undefined {
-  return appPlugins.find(
+export function findSidebarPlugin(store: DshStore, page: AppPage): AppPluginAdapter | undefined {
+  return getActiveAppPlugins(store).find(
     plugin => plugin.mountPoints.includes("app.sidebar") && plugin.sidebarPage?.page === page,
   );
 }

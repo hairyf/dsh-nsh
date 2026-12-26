@@ -60,6 +60,7 @@ export function TimelinePanel(props: {
   timeline: TimelineSnapshot | null
   closed: boolean
 }) {
+  const wide = signal(false)
   const { t } = useTranslation()
   const client = useQueryClient()
   const annotationText = signal('')
@@ -277,8 +278,8 @@ export function TimelinePanel(props: {
               <Text style={{ fontSize: 12, color: colors.muted }}>{t('ticketDetailTimelineAnnotateSubmit')}</Text>
             </Press>
             <If when={showAnnotate()}>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                <View style={{ width: 168 }}>
+              <View onLayout={({ bounds }) => wide.set(bounds.size.width >= 440)} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <View style={{ width: wide() ? 160 : '100%', minWidth: 0 }}>
                   <InlineChoiceMenu
                     label={t('ticketDetailTimelineTasks')}
                     disabled={timelineMutation.isPending}

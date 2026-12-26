@@ -1,9 +1,8 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/overview/page.tsx */
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { createQuery } from "nsh-query";
 import { getApiSupermeshPending } from "../../apis";
 import { keys, Segmented, smColor, smTint, colors } from "../../components/primitives";
-import { useDshContext } from "../../hooks/use-dsh-context";
 import { useActions, useStore } from "../../hooks/use-store";
 import { useTranslation } from "../../hooks/use-translation";
 import type { OverviewView } from "../../types";
@@ -18,10 +17,12 @@ import { TaskCard } from "./components/task-card";
 
 export function Overview() {
   const { t } = useTranslation();
-  const ctx = useDshContext();
   const view = () => useStore(state => state.overview.view);
   const { go: navigate, setOverviewView } = useActions();
-  const compact = () => ctx.compact();
+  // @container: measure after panel padding, not the desktop window or device class.
+  const width = signal(0);
+  const summaryRow = () => width() >= 800;
+  const actionRow = () => width() >= 920;
 
   const tabs = (): { value: OverviewView; label: string }[] => [
     { value: "needs-action", label: t("overviewNeedsAction") },
@@ -31,6 +32,7 @@ export function Overview() {
   const pending = createQuery(() => ({
     queryKey: keys.pending,
     queryFn: () => getApiSupermeshPending(),
+    refetchOnMount: "always",
     refetchInterval: 15_000,
   }));
 
@@ -44,23 +46,24 @@ export function Overview() {
         : null;
 
   return (
-    <View accessibilityLabel={t("actionCenterTitle")} style={{ gap: 20, paddingBottom: 40, minWidth: 0 }}>
+    <View testID="sm-overview" onLayout={({ bounds }) => width.set(bounds.size.width)}
+      accessibilityLabel={t("actionCenterTitle")} style={{ gap: 20, paddingBottom: 40, minWidth: 0 }}>
       <View
         accessibilityLabel={t("actionCenterRuntimeSummary")}
         style={{
-          flexDirection: compact() ? "column" : "row",
+          flexDirection: summaryRow() ? "row" : "column",
           gap: 16,
           minWidth: 0,
         }}
       >
-        <View style={{ flex: compact() ? undefined : 1, minWidth: 0 }}>
-          <ChannelCard onMore={() => navigate("channel")} />
+        <View testID="sm-channel" style={{ flex: summaryRow() ? 1 : undefined, minWidth: 0 }}>
+          <ChannelCard row={summaryRow()} onMore={() => navigate("channel")} />
         </View>
-        <View style={{ flex: compact() ? undefined : 1, minWidth: 0 }}>
-          <ActivityCard onMore={() => navigate("trigger")} />
+        <View testID="sm-activity" style={{ flex: summaryRow() ? 1 : undefined, minWidth: 0 }}>
+          <ActivityCard row={summaryRow()} onMore={() => navigate("trigger")} />
         </View>
-        <View style={{ flex: compact() ? undefined : 1, minWidth: 0 }}>
-          <TaskCard onMore={() => navigate("ticket")} />
+        <View testID="sm-task" style={{ flex: summaryRow() ? 1 : undefined, minWidth: 0 }}>
+          <TaskCard row={summaryRow()} onMore={() => navigate("ticket")} />
         </View>
       </View>
 
@@ -104,20 +107,20 @@ export function Overview() {
 
           <View
             style={{
-              flexDirection: compact() ? "column" : "row",
-              alignItems: compact() ? "stretch" : "flex-start",
+              flexDirection: actionRow() ? "row" : "column",
+              alignItems: actionRow() ? "flex-start" : "stretch",
               gap: 16,
               minWidth: 0,
             }}
           >
-            <View style={{ flex: compact() ? undefined : 1, minWidth: 0 }}>
+            <View testID="sm-asks" style={{ flex: actionRow() ? 1 : undefined, minWidth: 0 }}>
               <AskCard
                 asks={pendingAsks()}
                 loading={pending.isLoading}
                 error={pendingError()}
               />
             </View>
-            <View style={{ flex: compact() ? undefined : 1, minWidth: 0 }}>
+            <View testID="sm-results" style={{ flex: actionRow() ? 1 : undefined, minWidth: 0 }}>
               <ReadyResultsCard
                 results={readyResults()}
                 loading={pending.isLoading}

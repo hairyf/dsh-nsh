@@ -1,6 +1,6 @@
 import { PathLabel } from "./path-label";
 import { computed, fontScale, reduceMotion, signal, Text, View, type ViewRef } from "nsh";
-import { DiffView, type DiffViewRef } from "nsh/base";
+import { Button as BaseButton, DiffView, type DiffViewRef } from "nsh/base";
 import type { AppSettings, DiffFileView, DiffLine } from "../../shared/domain-types";
 import { diffViewStyles } from "../gallery-ui/look/workspace";
 import { colors, Icon, RoundButton, terminal, TERMINAL_ROW } from "../gallery-ui/index";
@@ -56,8 +56,8 @@ function FileDiff(props: { file: () => DiffFileView; layout: Layout }) {
   return (
     <View ref={container} class="overflow-hidden rounded-[12px] bg-card" style={{ flexShrink: 0, minWidth: 0, maxWidth: "100%" }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <View class="flex-row items-center gap-2 px-3">
-        <View role="button" onPress={() => { if (!reduceMotion()) container?.animateLayout({ type: "easeInEaseOut", duration: 180 }); open.set(!open()); }} disabled={!patch().rows}
-          accessibilityState={{ expanded: open() }} class="flex-1 flex-row items-center gap-2 py-2">
+        <BaseButton onPress={() => { if (!reduceMotion()) container?.animateLayout({ type: "easeInEaseOut", duration: 180 }); open.set(!open()); }} disabled={!patch().rows}
+          expanded={open()} class="flex-1 flex-row items-center gap-2 py-2">
           <If when={patch().rows > 0} else={<Text class="text-xs text-muted-foreground">{props.file().status}</Text>}>
             <If when={!terminal} else={<Text class="text-muted-foreground">{open() ? "v" : ">"}</Text>}>
               <View style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center" }}>
@@ -69,7 +69,7 @@ function FileDiff(props: { file: () => DiffFileView; layout: Layout }) {
             <View style={{ flex: 1, minWidth: 0 }}><PathLabel path={props.file().path} passive /></View>
           </If>
           <Text class="text-xs text-muted-foreground tabular-nums">{`+${props.file().additions}  −${props.file().deletions}`}</Text>
-        </View>
+        </BaseButton>
         <If when={open() && count() > 1}>
           <RoundButton icon="arrow-up" title="Prev" label="Previous hunk" size={26} variant="secondary" disabled={!index()} onPress={() => go(index() - 1)} />
           <Text class="text-xs text-muted-foreground">{`${index() + 1}/${count()}`}</Text>

@@ -1,3 +1,4 @@
+import { useDshContext } from "../../../hooks/use-dsh-context";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/ticket/components/summary.tsx */
 import { Text, View } from 'nsh'
 import type { GetApiSupermeshTicketCountResponse } from '../../../apis/index.type'
@@ -7,6 +8,8 @@ import { useTranslation } from '../../../hooks/use-translation'
 import type { TicketStatusFilter } from '../model'
 
 export function TicketSummary(props: { counts: GetApiSupermeshTicketCountResponse }) {
+  const columns = () => ctx.contentWidth() >= 740 ? 4 : 2;
+  const ctx = useDshContext();
   const { t } = useTranslation()
   const { setTicketFilters, setTicketViewMode } = useActions()
   const selected = () => useStore(state => state.ticket.filters.status)
@@ -32,8 +35,8 @@ export function TicketSummary(props: { counts: GetApiSupermeshTicketCountRespons
                 setTicketViewMode('list')
               }}
               style={{
-                flex: 1,
-                minWidth: 140,
+                width: Math.max(0, (ctx.contentWidth() + 12) / columns() - 12),
+                minWidth: 0,
                 gap: 8,
                 borderRadius: 16,
                 borderWidth: 1,

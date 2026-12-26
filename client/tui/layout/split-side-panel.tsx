@@ -1,21 +1,21 @@
 import { Button, Menu, MenuItem, Tab, Tabs } from "nsh/base";
 import { cleanup, computed, effect, inputModality, Scroll, signal, Text, View, windowSize, type ScrollRef } from "nsh";
 import type { DshStore } from "../../shared/app-store";
-import { CELL_HEIGHT, CELL_WIDTH, TUI_PANELS } from "../config";
+import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { cellWidth, truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
 import { createSidePanel, type ControlledPanel, type SidePanel } from "../side-panel/controller";
 import { type Surface } from "../side-panel/surface";
 import { InfoPanel, TodoPanel, JobsPanel, AgentsPanel } from "../side-panel/session-panels";
-import { BtwPanel, TimelinePanel, TrajectoryPanel } from "../side-panel/activity-panels";
+import { TimelinePanel, TrajectoryPanel } from "../side-panel/activity-panels";
 import { PluginsPanel, WorkspacePanel } from "../side-panel/resource-panels";
 
 export { createSidePanel };
 
-const labels: Record<TuiPanelId, [string, string]> = {
+const labels: Record<string, [string, string]> = {
   todo: ["Todos", "待办"], info: ["Info", "信息"], jobs: ["Jobs", "任务"],
-  btw: ["BTW", "旁问"], trace: ["Trace", "轨迹"], agents: ["Agents", "代理"],
+  trace: ["Trace", "轨迹"], agents: ["Agents", "代理"],
   workspace: ["Workspace", "工作区"], plugins: ["Plugins", "插件"], timeline: ["Timeline", "时间线"],
 };
 
@@ -28,12 +28,16 @@ function PanelBar(props: { ctx: Surface }) {
   const failed = () => props.ctx.store.transcript().jobs.filter(j => j.status === "failed").map(j => j.id);
   effect(() => { if (active() === "jobs") seenFailures.set(failed()); });
   const unread = computed(() => failed().filter(id => !seenFailures().includes(id)).length);
-  const label = (id: TuiPanelId) => t(...labels[id]) + (id === "jobs" && unread() ? String(Math.min(9, unread())) : "");
+  const title = (id: TuiPanelId) => {
+    const pair = panel.slots().get(id)?.labels ?? labels[id];
+    return pair ? t(...pair) : panel.panels().find(item => item.id === id)?.label ?? '';
+  };
+  const label = (id: TuiPanelId) => title(id) + (id === "jobs" && unread() ? String(Math.min(9, unread())) : "");
   const more = () => t("More", "更多");
   // Terminal Tabs inserts two cells between labels. Reserve enough room for
   // any hidden selection in the last slot, so switching never reorders tabs.
   const split = computed(() => {
-    const widths = TUI_PANELS.map(tab => cellWidth(t(...labels[tab.id])) + Number(tab.id === "jobs"));
+    const widths = panel.panels().map(tab => cellWidth(title(tab.id)) + Number(tab.id === "jobs"));
     const width = props.ctx.width();
     let used = widths.reduce((sum, w) => sum + w + 2, -2);
     let count = widths.length;
@@ -45,7 +49,7 @@ function PanelBar(props: { ctx: Surface }) {
         last = Math.max(last, w);
       }
     }
-    return { visible: TUI_PANELS.slice(0, count), hidden: TUI_PANELS.slice(count) };
+    return { visible: panel.panels().slice(0, count), hidden: panel.panels().slice(count) };
   });
   const hidden = (id: TuiPanelId) => split().hidden.some(tab => tab.id === id);
   return <View class="flex-row items-center shrink-0 overflow-hidden" style={{ height: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}>
@@ -137,9 +141,10 @@ export function SplitSidePanel(props: Props) {
     if (id === "trace") props.onOpenTrajectory();
     else if (id === "workspace" || id === "agents" || id === "jobs") props.onExpand?.(id);
   };
+  const mountedPlugin = () => { const slot = panel.pluginPanel(); return slot ? [slot] : []; };
   const footer = () => !panel.focused() ? t("Ctrl+B focus panel", "Ctrl+B 聚焦侧栏")
     : panel.editing() ? t("↑ list · Enter submit", "↑ 列表 · Enter 提交")
-    : `←→ 1–9 · ${hint()} · ${t("Esc chat · ± width", "Esc 对话 · ± 宽度")}`;
+    : `←→ 1–${Math.min(panel.panels().length, 9)}${panel.panels().length >= 10 ? ",0" : ""} · ${hint()} · ${t("Esc chat · ± width", "Esc 对话 · ± 宽度")}`;
   const active = () => panel.activePanel();
   effect(() => {
     active();
@@ -169,7 +174,7 @@ export function SplitSidePanel(props: Props) {
               <If when={active() === "todo"}><TodoPanel ctx={ctx} /></If>
               <If when={active() === "jobs"}><JobsPanel ctx={ctx} /></If>
               <If when={active() === "agents"}><AgentsPanel ctx={ctx} /></If>
-              <If when={active() === "btw"}><BtwPanel ctx={ctx} /></If>
+              <Each of={mountedPlugin()}>{slot => slot().render(ctx)}</Each>
               <If when={active() === "trace"}><TrajectoryPanel ctx={ctx} /></If>
               <If when={active() === "timeline"}><TimelinePanel ctx={ctx} /></If>
               <If when={active() === "workspace"}><WorkspacePanel ctx={ctx} /></If>

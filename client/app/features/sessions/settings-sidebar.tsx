@@ -1,10 +1,15 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { Button as BaseButton, Input } from "nsh/base";
 import { colors, fieldLook, fieldText, Icon, Tip, type IconName } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
+import { getActiveAppPlugins } from "../../../../plugins/adapt/app";
 import { feedback, label, pointer, rowStyle, Tool } from "./controls";
 
-export type SettingsSection = "display" | "personal" | "providers" | "mcp" | "environment";
+export type SettingsSection = "display" | "personal" | "providers" | "mcp" | "environment" | `plugin:${string}:${string}`;
+
+export function settingsKey(id: SettingsSection | "files" | "git" | "terminal") {
+  return id.replace(/^plugin:/, "").replace(":", "-");
+}
 
 export interface SettingsNavItem {
   id: SettingsSection;
@@ -30,22 +35,48 @@ export function settingsItems(s: DshStore): SettingsNavItem[] {
   ];
 }
 
+export interface SettingsGroup {
+  id: string;
+  title: string;
+  rows: SettingsNavItem[];
+}
+
+export function pluginSettingsGroups(store: DshStore) {
+  const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
+  return (store.engineReady() ? getActiveAppPlugins(store) : []).flatMap(plugin => {
+    if (!plugin.settings || !plugin.mountPoints.includes("app.settings")) return [];
+    const { id, title } = plugin.meta;
+    const rows = plugin.settings(t).map(item => ({
+      ...item, id: `plugin:${id}:${item.id}` as const, localId: item.id,
+    }));
+    return rows.length ? [{ id, title: t(title.zh, title.en), rows }] : [];
+  });
+}
+
+export type PluginSettingsGroups = ReturnType<typeof pluginSettingsGroups>;
+
 export function SettingsSidebar(props: {
+  plugins: () => PluginSettingsGroups;
   store: DshStore;
   collapsed: boolean;
   section: () => SettingsSection;
   onSelect: (section: SettingsSection) => void;
   onBack: () => void;
+  bindSearch?: (input?: InputRef) => void;
 }) {
   const t = (zh: string, en: string) => props.store.settings().lang === "zh-CN" ? zh : en;
   const query = signal("");
 
-  const items = computed(() => settingsItems(props.store));
-
+  const groups = computed<SettingsGroup[]>(() => [
+    { id: "general", title: t("通用设置", "General settings"), rows: settingsItems(props.store) },
+    ...props.plugins(),
+  ]);
   const filtered = computed(() => {
-    const q = query().trim().toLowerCase();
-    if (props.collapsed || !q) return items();
-    return items().filter(item => `${item.title} ${item.keywords} ${item.id}`.toLowerCase().includes(q));
+    const q = props.collapsed ? "" : query().trim().toLowerCase();
+    if (!q) return groups();
+    return groups().map(group => ({ ...group, rows: group.rows.filter(item =>
+      `${group.title} ${item.title} ${item.keywords} ${item.detail} ${item.id}`.toLowerCase().includes(q))
+    })).filter(group => group.rows.length);
   });
 
   const railButton = { width: 42, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", alignSelf: "center" } as const;
@@ -53,9 +84,8 @@ export function SettingsSidebar(props: {
   return (
     <View testID="settings-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar }}>
       <View style={{ paddingHorizontal: 10, paddingTop: props.collapsed ? 6 : 4, gap: 10 }}>
-        <View
+        <BaseButton
           testID="settings-back-to-app"
-          role="button"
           accessibilityLabel={back()}
           tooltip={props.collapsed ? <Tip label={back()} placement="right" /> : undefined}
           onPress={props.onBack}
@@ -64,13 +94,14 @@ export function SettingsSidebar(props: {
         >
           <Icon name="back" size={18} tint={colors.text} />
           <If when={!props.collapsed}><Text style={{ ...label(), fontWeight: "600" }}>{back()}</Text></If>
-        </View>
+        </BaseButton>
 
         <If when={!props.collapsed}>
         <View {...fieldLook({ style: { height: 34, paddingLeft: 10, paddingRight: 4 } })}>
           <Icon name="search" size={14} tint={colors.muted} />
           <Input
             testID="settings-sidebar-search"
+            ref={input => props.bindSearch?.(input)}
             value={query()}
             accessibilityLabel={t("搜索设置", "Search settings")}
             placeholder={t("搜索设置...", "Search settings...")}
@@ -86,29 +117,35 @@ export function SettingsSidebar(props: {
       </View>
 
       <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 10, paddingTop: props.collapsed ? 4 : 10, paddingBottom: 16, gap: props.collapsed ? 4 : 2 }}>
-        <Each of={filtered()} key={(item) => item.id}>
-          {(item) => {
-            const selected = () => props.section() === item().id;
-            return (
-              <View
-                testID={`settings-nav-${item().id}`}
-                role="button"
-                accessibilityLabel={item().title}
-                tooltip={props.collapsed ? <Tip label={item().title} placement="right" /> : undefined}
-                accessibilityState={{ selected: selected() }}
-                onPress={() => props.onSelect(item().id)}
-                {...feedback(selected())}
-                style={props.collapsed ? { ...railButton, backgroundColor: selected() ? colors.sidebarSelected : "transparent" }
-                  : { ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }}
-              >
-                <Icon name={item().icon} size={props.collapsed ? 19 : 18} tint={props.collapsed || selected() ? colors.text : colors.muted} />
-                <If when={!props.collapsed}>
-                <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{item().title}</Text>
-                </If>
-              </View>
-            );
-          }}
-        </Each>
+        <Each of={filtered()} key={group => group.id}>{group =>
+          <View style={{ gap: props.collapsed ? 4 : 2 }}>
+            <If when={!props.collapsed && groups().length > 1}>
+              <Text testID={`settings-group-${group().id}`} style={{ color: colors.muted, fontSize: 12, fontWeight: "600", paddingHorizontal: 9, paddingTop: 10, paddingBottom: 5 }}>{group().title}</Text>
+            </If>
+            <Each of={group().rows} key={item => item.id}>
+              {(item) => {
+                const selected = () => props.section() === item().id;
+                return (
+                  <BaseButton
+                    testID={`settings-nav-${settingsKey(item().id)}`}
+                    accessibilityLabel={item().title}
+                    tooltip={props.collapsed ? <Tip label={item().title} placement="right" /> : undefined}
+                    selected={selected()}
+                    onPress={() => props.onSelect(item().id)}
+                    {...feedback(selected())}
+                    style={props.collapsed ? { ...railButton, backgroundColor: selected() ? colors.sidebarSelected : "transparent" }
+                      : { ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }}
+                  >
+                    <Icon name={item().icon} size={props.collapsed ? 19 : 18} tint={props.collapsed || selected() ? colors.text : colors.muted} />
+                    <If when={!props.collapsed}>
+                      <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{item().title}</Text>
+                    </If>
+                  </BaseButton>
+                );
+              }}
+            </Each>
+          </View>
+        }</Each>
         <If when={!filtered().length}>
           <Text style={{ color: colors.muted, fontSize: 13, paddingHorizontal: 10, paddingVertical: 8 }}>
             {t("没有匹配项", "No matches")}

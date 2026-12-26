@@ -94,7 +94,6 @@ export function Runtime(props: {
   value: RuntimeSettings;
   baseline: RuntimeSettings;
   pending: boolean;
-  failed: boolean;
   onChange: (patch: Partial<RuntimeSettings>) => void;
   onDiscard: () => void;
   onSave: (patch: PatchApiSupermeshSettingBody) => Promise<void>;
@@ -288,7 +287,7 @@ export function Runtime(props: {
         dirty={dirty()}
         valid={valid()}
         pending={props.pending}
-        error={props.failed ? t("settingSaveFailed") : (dirty() && !valid() ? t("settingInvalid") : null)}
+        error={dirty() && !valid() ? t("settingInvalid") : null}
         onDiscard={props.onDiscard}
         onSave={submit}
       />

@@ -1,3 +1,4 @@
+import { Button as BaseButton } from "nsh/base";
 import { cleanup, Picker, signal, Text, View, type InputRef, type PasteEvent } from "nsh";
 import fs from "fs/promises";
 import { colors, Icon } from "../../../components/gallery-ui/index";
@@ -84,13 +85,13 @@ export function DraftFiles(p: { store: DshStore }) {
               <Text style={{ flexShrink: 1, fontSize: 13, color: colors.text, numberOfLines: 2 }}>{file().name}</Text>
             </View>
           </If>
-          <View role="button" testID={`draft-remove-${index()}`} hitSlop={5}
+          <BaseButton testID={`draft-remove-${index()}`} hitSlop={5}
             accessibilityLabel={store.settings().lang === "zh-CN" ? "移除附件" : "Remove attachment"}
             onPress={() => store.removeImage(index())}
             style={{ position: "absolute", top: -5, right: -5, width: 20, height: 20, borderRadius: 10,
               backgroundColor: colors.text, justifyContent: "center", alignItems: "center", cursor: "pointer" }}>
             <Icon name="close" size={12} tint={colors.surface} />
-          </View>
+          </BaseButton>
         </View>
       )}</Each>
     </View>

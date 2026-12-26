@@ -1,3 +1,4 @@
+import { DialogNotice } from "../../ui/notice-toast";
 // SPDX-FileCopyrightText: 2026 DeepSeek
 // SPDX-License-Identifier: MIT
 // dsh-go: session_search.dart / session_search_page.dart. Command: NSH gallery CommandDemo.
@@ -316,5 +317,6 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
         </View>
       </View>
     </If>
+    <If when={p.open}><DialogNotice /></If>
   </Dialog>;
 }

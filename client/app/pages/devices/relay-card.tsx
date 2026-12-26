@@ -1,3 +1,4 @@
+import { actionError } from "../../ui/action-error";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Appear, Button, colors, Icon, inputLook, mono, Toggle } from "../../../components/gallery-ui/index";
@@ -17,7 +18,6 @@ export function RelayCard(p: { store: DshStore; controller: GatewayController })
   const clear = signal(false);
   const hidden = signal(true);
   const invalid = signal(false);
-  const failed = signal(false);
   let enableOnSave = false;
   const status = () => {
     if (!relay()?.enabled) return t("已关闭", "Off");
@@ -35,19 +35,18 @@ export function RelayCard(p: { store: DshStore; controller: GatewayController })
     clear.set(false);
     hidden.set(true);
     invalid.set(false);
-    failed.set(false);
     editing.set(open);
   };
-  const configure = (patch: GatewayRelayPatch) => {
-    const ok = p.controller.run("remote/gatewayRelay", patch);
-    failed.set(!ok);
+  const configure = async (patch: GatewayRelayPatch) => {
+    const ok = await p.controller.run("remote/gatewayRelay", patch);
+    if (!ok) actionError("relay-save", t("没能保存中继配置，请稍后再试", "Could not save the relay configuration."), t);
     return ok;
   };
   const toggle = (enabled: boolean) => {
     if (enabled && !relay()?.url) editor(true, true);
     else configure({ enabled });
   };
-  const save = () => {
+  const save = async () => {
     const current = relay();
     if (!current) return;
     const next = normalizedRelayUrl(url());
@@ -58,7 +57,7 @@ export function RelayCard(p: { store: DshStore; controller: GatewayController })
     // Never send the former host's token to a new relay.
     if (next && token().trim()) patch.token = token().trim();
     else if (clear() || !next || next !== current.url) patch.token = null;
-    if (configure(patch)) editor(false);
+    if (await configure(patch)) editor(false);
   };
   const tokenHint = () => clear() ? t("保存后将清除已配置令牌", "Saving will remove the token")
     : relay()?.hasToken ? t("已配置，留空保持不变", "Leave blank to keep the token")
@@ -85,7 +84,6 @@ export function RelayCard(p: { store: DshStore; controller: GatewayController })
       </View>
     </If>
     <If when={relay()?.error}><Caption error text={relay()?.error ?? ""} /></If>
-    <If when={failed()}><Caption error text={t("没能保存中继配置，请稍后再试", "Could not save the relay configuration.")} /></If>
     <If when={editing()}><Appear><View style={{ marginTop: 6, borderTopWidth: 0.5, borderColor: colors.line, paddingTop: 12, gap: 8 }}>
       <Caption text={t("中继地址", "Relay URL")} />
       <Input {...inputLook()} autoFocus autoCapitalize="none" autoCorrect={false} testID="devices-relay-url-input"

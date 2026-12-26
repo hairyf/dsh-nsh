@@ -65,7 +65,6 @@ export function PresetSelect(props: {
           size="small"
           variant="secondary"
           label={buttonLabelText()}
-          busy={props.pending}
           disabled={Boolean(props.disabled) || props.pending}
           accessibilityLabel={`${t("settingWorkerPreset")}: ${primaryLabel()}`}
           style={{ maxWidth: 240 }}

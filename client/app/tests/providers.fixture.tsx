@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Toaster } from "../../components/gallery-ui/toast";
+import { NoticeToast } from "../ui/notice-toast";
 import type { DshStore } from "../../shared/app-store";
 import type { Provider } from "../../shared/providers";
 import { Providers } from "../pages/providers";
@@ -35,5 +35,5 @@ mount(() => {
       throw Error("private details");
     },
   } as unknown as DshStore;
-  return <View style={{ flex: 1 }}><Toaster /><Providers compact={false} store={store} navigate={() => {}} /><Text>{status()}</Text></View>;
+  return <View style={{ flex: 1 }}><NoticeToast /><Providers compact={false} store={store} navigate={() => {}} /><Text>{status()}</Text></View>;
 });

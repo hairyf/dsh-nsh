@@ -1,3 +1,4 @@
+import { reportFailure } from "../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/result/page.tsx */
 import { signal, Text, View } from 'nsh'
 import { createMutation, createQuery, useQueryClient } from 'nsh-query'
@@ -139,7 +140,7 @@ export function ResultPage() {
       const outcome = await mergeMutation.mutateAsync(input)
       applyMergeOutcome(outcome)
     } catch (reason) {
-      banner.set({ tone: 'error', text: reason instanceof Error ? reason.message : t('commonError') })
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
     } finally {
       mergingRepoId.set(null)
     }
@@ -167,7 +168,7 @@ export function ResultPage() {
         return next
       })
     } catch (reason) {
-      banner.set({ tone: 'error', text: reason instanceof Error ? reason.message : t('commonError') })
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
     } finally {
       resolvingRepoId.set(null)
     }
@@ -184,7 +185,7 @@ export function ResultPage() {
       rejectFeedback.set('')
       rejectOpen.set(false)
     } catch (reason) {
-      banner.set({ tone: 'error', text: reason instanceof Error ? reason.message : t('commonError') })
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
     }
   }
 
@@ -195,7 +196,7 @@ export function ResultPage() {
       await acceptMutation.mutateAsync()
       banner.set({ tone: 'success', text: t('ticketStatusDone') })
     } catch (reason) {
-      banner.set({ tone: 'error', text: reason instanceof Error ? reason.message : t('commonError') })
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
     }
   }
 
@@ -207,7 +208,7 @@ export function ResultPage() {
       banner.set({ tone: 'success', text: t('ticketStatusCancelled') })
       dismissModalOpen.set(false)
     } catch (reason) {
-      banner.set({ tone: 'error', text: reason instanceof Error ? reason.message : t('commonError') })
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
     }
   }
 
@@ -218,7 +219,7 @@ export function ResultPage() {
       await exportMutation.mutateAsync()
       banner.set({ tone: 'success', text: t('resultPageExportSuccess') })
     } catch (reason) {
-      banner.set({ tone: 'error', text: reason instanceof Error ? reason.message : t('commonError') })
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
     }
   }
 

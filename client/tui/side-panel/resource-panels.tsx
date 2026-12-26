@@ -1,3 +1,4 @@
+import { catalog } from "../../../plugins/adapt/catalog";
 import { computed, signal, untracked, View } from "nsh";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
 import { patchFor } from "../../components/native/diff-view-card";
@@ -135,7 +136,7 @@ export function PluginsPanel(props: { ctx: Surface }) {
       ...m().status().filter(s => !m().servers().some(row => row.name === s.name)).map(s => ({ id: `status:${s.name}`, label: s.name,
         detail: [s.status.state, s.status.lastError, s.status.reason].filter(Boolean).join(" · ") }))];
     const lang = props.ctx.store.settings().lang;
-    return tuiBundles(m().bundles()).filter(b => tuiGroup(b) !== "base" || expanded()).map(b => ({ id: b.name,
+    return tuiBundles(m().bundles()).map(catalog.display).filter(b => tuiGroup(b) !== "base" || expanded()).map(b => ({ id: b.name,
       label: `${b.error ? "✗" : b.readOnlyReason ? "⚠" : b.enabled ? "✓" : "·"} ${bundleTitle(b, lang)} ${b.version ?? ""}`,
       detail: [b.name, bundleSummary(b, lang), b.readOnlyReason, b.error?.code,
         `${props.ctx.t("Rows", "条目")} ${b.rows?.length ?? 0} · ${props.ctx.t("Overrides", "覆盖")} ${b.overrides?.length ?? 0}`].filter(Boolean).join("\n") }));

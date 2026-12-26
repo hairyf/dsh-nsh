@@ -64,6 +64,14 @@ impl DshNshService {
             .ok_or_else(|| anyhow!("session/not-found: {sid}"))
     }
 
+    // The connection is not ready until the initial inventory is accepted.
+    // Never keep the lifecycle gate indefinitely on a silent session/list.
+    pub(super) async fn initial_inventory(&self, conn: &DshConnection, limit: Duration) -> Result<()> {
+        tokio::time::timeout(limit, self.sync_host_sessions(conn))
+            .await
+            .map_err(|_| anyhow!("runtime/initial-inventory-timeout: session sync timed out; retry the connection"))?
+    }
+
     pub(super) async fn sync_host_sessions(&self, conn: &DshConnection) -> Result<()> {
         let refresh = self.children.begin_list();
         let remote = conn.list_sessions().await?;

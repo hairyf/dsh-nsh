@@ -1,3 +1,4 @@
+import { createExtensions } from "../../plugins/adapt/runtime";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
@@ -12,12 +13,12 @@ export type { NativeBackendLike, NoticeMessage } from "./bridge";
 type Route = (command: string, arg: string) => void;
 export function createDshStore(backend: NativeBackendLike) {
   const bridge=connectBridge(backend);
-  const management=createManagement(bridge);
   const {call, snapshot, showNotice}=bridge;
   const preferences=signal(snapshot.settings);
   const runtime=signal(snapshot.runtime);
   const starting=signal(false);
   const engineReady=computed(()=>runtime().connected && !starting());
+  const management=createManagement(bridge,()=>runtime().connected?runtime():undefined);
   // Keep the failure while retrying; idle snapshots must not reopen it.
   const startupFailure=signal<{message:string; safeMode:boolean}|null>(null);
   let pendingStart:boolean|undefined;
@@ -34,7 +35,9 @@ export function createDshStore(backend: NativeBackendLike) {
     if(!saved) return undefined;
     if(host && host.provider===saved.provider && host.model===saved.model && (host.reasoningEffort ?? "")===(saved.reasoningEffort ?? "")) return undefined;
     return {model:saved};
-  },()=>workspaces()[0]?.path);
+  },()=>workspaces()[0]?.path,(id,model)=>{
+    sessionProviders.update(previous=>({...previous,[id]:model.provider}));
+  },(provider):boolean=>extensions.modelAvailable(provider));
   type Catalog=RpcResult<"catalog/read">;
   const hostModel=signal<Catalog["selection"]>(null);
   const hostPreset=signal<string|null>(null);
@@ -74,7 +77,25 @@ export function createDshStore(backend: NativeBackendLike) {
   const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
   let workspaceEpoch=0, nextWorkspaceRead=0, readingWorkspaces=false;
-  const workspaceOwner=()=>JSON.stringify([runtime().profile,runtime().dshPid]);
+  const deviceId=signal<string | null>(snapshot.pairedComputers?.find(c=>c.connected)?.id ?? null);
+  const deviceScope=computed(()=>JSON.stringify([deviceId() ? "remote" : "local",deviceId(),runtime().profile]));
+  const providersByDevice=new Map<string,Record<string,string>>();
+  let providerOwner=deviceScope();
+  chat.switchOwner(providerOwner);
+  function activateDevice(id:string | null) {
+    deviceId.set(id);
+    if (!chat.switchOwner(deviceScope())) return;
+    providersByDevice.set(providerOwner,sessionProviders());
+    providerOwner=deviceScope();
+    sessionProviders.set(providersByDevice.get(providerOwner) ?? {});
+    overlay.set(null);
+    extensions.reset();
+    management.resetDevice();
+    invalidateWorkspaces();
+    workspaces.set([]);folders.set([]);terminals.set([]);selectedTerminalId.set(null);
+    resetCatalog();
+  }
+  const workspaceOwner=()=>JSON.stringify([deviceScope(),runtime().dshPid]);
   let workspaceFailure="";
   function invalidateWorkspaces(){
     workspaceFailure="";
@@ -103,7 +124,18 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   const channels=signal(snapshot.channels),skills=signal(snapshot.skills),hostCommands=signal(snapshot.commands ?? []);
   const presets=signal(snapshot.presets), permissions=signal(snapshot.permissions);
-  const slashContributions=computed(()=>allSlashContributions(hostCommands(),skills(),settings().lang));
+  const extensions=createExtensions(bridge,management,()=>runtime().connected,chat.activeSessionId,()=>settings().lang==="zh-CN",(id,provider,model)=>{
+    sessionProviders.update(p=>({...p,[id]:provider}));
+    if(chat.activeSessionId()===id){
+      chat.transcript.update(current=>({...current,model}));
+      chat.refreshActiveTranscript();readCatalog(true);
+    }
+  });
+  const slashContributions=computed(()=>{
+    const rows=allSlashContributions(hostCommands(),skills(),settings().lang);
+    rows.push(...extensions.commands());
+    return rows;
+  });
   const choiceName = (kind: "permission" | "preset" | "effort", id: string) => {
     const catalog = kind === "permission" ? permissions() : kind === "preset" ? presets() : [];
     return choiceLabel(kind, id, settings().lang, catalog.find(item => item.id === id)?.label);
@@ -132,9 +164,17 @@ export function createDshStore(backend: NativeBackendLike) {
     if(!runtime().connected || starting())return;
     if(!refresh && nextKey===catalogKey && !catalogPending())return;
     catalogKey=nextKey;
-    const result=call<Catalog>("catalog/read",{sessionId,preset,cwd,refresh});
-    catalogPending.set(!!result?.pending);
-    if(!result){skills.set([]);hostCommands.set([]);return;}
+    let result:Catalog;
+    try {
+      result=bridge.request<Catalog>("catalog/read",{sessionId,preset,cwd,refresh});
+      if(!result)throw new Error(preferences().lang==="zh-CN"?"无法读取模型目录":"Model catalog unavailable");
+      catalogPending.set(!!result.pending);
+    } catch(error) {
+      catalogPending.set(false);
+      skills.set([]);hostCommands.set([]);
+      catalogErrors.set([error instanceof Error?error.message:String(error)]);
+      return;
+    }
     models.set(result.models);skills.set(result.skills);hostCommands.set(result.commands ?? []);presets.set(result.presets);
     hostModel.set(result.selection);hostPreset.set(result.defaultPreset);catalogErrors.set(result.errors);
     if(result.models.length>0 && preferences().defaultModel && !findModel(preferences().defaultModel) && result.selection){
@@ -146,7 +186,7 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function resetCatalog(){
     catalogKey=undefined; catalogPending.set(false);catalogErrors.set([]);
-    skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);sessionProviders.set({});
+    skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);
   }
   function defaultModel(){
     const model=savedModel() ?? hostModel();
@@ -164,7 +204,7 @@ export function createDshStore(backend: NativeBackendLike) {
     const sid=chat.activeSessionId();
     if(!sid)return findModel(settings().defaultModel,resolvedModel()?.provider || undefined);
     const id=chat.transcript().model;
-    return findModel(id,sessionProviders()[sid]) ?? findModel(id);
+    return findModel(id,sessionProviders()[sid]);
   }
   // Terminal ink uses the emulator's default foreground. Its hover palette
   // must use that same terminal's appearance, never a GUI theme override.
@@ -174,6 +214,7 @@ export function createDshStore(backend: NativeBackendLike) {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
+    if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
     invalidateWorkspaces();
     workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
     channels.set(s.channels); readCatalog(true);
@@ -197,6 +238,7 @@ export function createDshStore(backend: NativeBackendLike) {
     if(runtime().profile!==status.profile)workspaces.set([]);
     runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy); progress.set(step);
     if(!busy && changed){
+      if(status.connected)activateDevice(deviceId());
       chat.invalidate();
       resetCatalog();
       if(status.connected){const rows=call<SessionSummary[]>("sessions/cached");if(rows)chat.replaceSessions(rows,false);chat.refreshActiveTranscript();}
@@ -285,6 +327,8 @@ export function createDshStore(backend: NativeBackendLike) {
       if(call(action,{sessionId,...params})===null)return false;
       chat.refreshActiveTranscript();return true;
     };
+    const handled=extensions.dispatch(cmd,chat.transcript().backend,dialog,needSession,route,arg);
+    if(handled!==undefined)return handled;
     switch(cmd){
       case "config-import": case "hosted-share":return dialog(cmd);
       case "balance":case "hooks":void inspectHost(cmd,zh);return true;
@@ -298,7 +342,7 @@ export function createDshStore(backend: NativeBackendLike) {
         const cwd=chat.transcript().cwd || workspaces()[0]?.path || "—";
         showNotice("/add-dir",cwd+"\n"+(zh?"模型使用相对于当前目录的路径。跨目录访问受文件系统策略限制，本命令不授予权限。":"Model paths are relative to this directory. Filesystem policy limits cross-directory access. This command grants no permissions."));return true;
       }
-      case "continue": case "panel": case "btw":
+      case "continue": case "panel":
         if(route){route(cmd,arg);return true;}
         if(cmd==="panel")return dialog("panel");
         if(!chat.sessions().length)return false;
@@ -440,10 +484,11 @@ export function createDshStore(backend: NativeBackendLike) {
     if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");
     return ok;
   }
-  return {...chat,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
+  return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
     sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
+    sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,
     modelKey,currentModel,defaultModel,setDefaultModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
     ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
 }

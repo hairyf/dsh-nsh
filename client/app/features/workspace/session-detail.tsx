@@ -1,3 +1,4 @@
+import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { cleanup, computed, createAnimatedValue, effect, linkedSignal, platform, safeArea, Scroll, type ScrollRef, Text, View, windowSize } from "nsh";
 import { Dialog, Sheet, Tab, Tabs } from "nsh/base";
@@ -38,6 +39,7 @@ export function SessionDetail(p: Props) {
         style={{ flex: 1, width: "100%", backgroundColor: colors.background, paddingTop: safeArea().top,
           paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
         <DetailContent {...p} />
+        <If when={d.shown()}><DialogNotice /></If>
       </Dialog>
     </If>
   </>;

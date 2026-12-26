@@ -1,0 +1,80 @@
+import { expect, mock, test } from 'bun:test';
+
+let refresh, press, tracking;
+const cleanups=[];
+function dispose(){ for (const fn of cleanups.splice(0).reverse()) fn(); }
+let active = true;
+const shown = [];
+mock.module('nsh', () => ({
+  cleanup(fn) { cleanups.push(fn); },
+  effect(fn) { const run = () => { const prev=tracking; tracking=run; fn(); tracking=prev; }; refresh=run; run(); },
+  untracked(fn) { const prev=tracking; tracking=null; fn(); tracking=prev; },
+  lifecycle: () => active ? 'active' : 'background',
+  signal(value) { let sub; return Object.assign(() => { if(tracking) sub=tracking; return value; }, {set(next) { if(next===value)return; value = next; sub?.(); }}); },
+  Notifications: {
+    permission: async () => 'granted',
+    show: async notice => { shown.push(notice); return true; },
+    on(_, fn) { press = fn; return () => {}; },
+  },
+}));
+const {botNotifications,watchBotNotifications} = await import('../../../notifications');
+const {listenForSessionNotifications,showNotification} = await import('../../../../../../client/app/utils/session-notifications');
+mock.restore();
+
+test('team deltas notify once and presses preserve room vs bot identity', async () => {
+  let host = 'one';
+  const store = {
+    deviceScope: () => host, engineReady: () => true,
+    settings: () => ({notificationsEnabled:true,lang:'en'}), onSessionDone: () => () => {},
+  };
+  let team = {revision:1, bots:[{id:'x',name:'Bot',sessionId:'s'}], rooms:[{id:'x',name:'Room'}]};
+  watchBotNotifications(store,host,()=>team,()=> 'bot:x');
+  botNotifications.subscribe(store,host,showNotification);
+  const update = async patch => {
+    team = {...team,...patch};
+    refresh();
+    await Promise.resolve();
+  };
+  await update({questions:{s:{id:'initial'}}});
+  expect(shown).toHaveLength(0);
+  await update({work:{approvals:[{id:'approve',roomId:'x',sessionId:'s'}]}});
+  await update({});
+  active=false;
+  await update({questions:{s:{id:'later'}}});
+  await update({rooms:[{id:'x',name:'Room',preview:'private',lastAt:10}]});
+  host='two';
+  await update({questions:{s:{id:'wrong-host'}}});
+  host='one';
+  const late = update({questions:{s:{id:'after-unmount'}}});
+  dispose();
+  await late;
+  expect(shown.map(n=>n.body)).toEqual(['Needs your approval','Waiting for your answer','New group message']);
+  const routes=[];
+  const stop=listenForSessionNotifications(store,()=>{},()=>false,store.deviceScope,()=>{},route=>routes.push(route));
+  press(shown[0]);
+  press(shown[1]);
+  expect(routes).toEqual([{owner:'one',mode:'ds-bot',path:['room','x']},{owner:'one',mode:'ds-bot',path:['bot','x']}]);
+  stop();
+});
+
+test('inactive mode polls incrementally without UI and ignores a late result after cleanup', async()=>{
+  const owner='inactive';
+  let team={revision:1,bots:[{id:'x',name:'X'}]};
+  const calls=[], delivered=[];
+  const store={deviceScope:()=>owner,engineReady:()=>true,settings:()=>({notificationsEnabled:true,lang:'en'}),
+    requestAsync:async (_,req)=>{calls.push(req.body.payload);return {ok:true,value:team};}};
+  let next;
+  const timer=globalThis.setTimeout;
+  try {
+    globalThis.setTimeout=fn=>{next=fn;return undefined;};
+    botNotifications.subscribe(store,owner,e=>delivered.push(e));
+    await Bun.sleep(0);
+    team={...team,revision:2,work:{approvals:[{id:'new',botId:'x'}]}};
+    await next();
+    expect(calls[1].since).toBe(1);
+    expect(delivered.map(e=>e.target.path)).toEqual([['bot','x']]);
+    team={...team,revision:3,work:{approvals:[{id:'late',botId:'x'}]}};
+    const pending=next();dispose();await pending;
+    expect(delivered).toHaveLength(1);
+  } finally {globalThis.setTimeout=timer;dispose();}
+});

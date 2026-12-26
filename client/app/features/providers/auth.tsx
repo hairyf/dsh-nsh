@@ -1,6 +1,7 @@
+import { actionError } from "../../ui/action-error";
 import { cleanup, Clipboard, openUrl, signal, Text, View } from "nsh";
 import { Badge, Button, colors } from "../../../components/gallery-ui/index";
-import { toast } from "../../../components/gallery-ui/toast";
+import { showAppNotice } from "../../ui/notice-toast";
 import { isOAuth, type OAuthAttempt, type OAuthId, type OAuthList } from "../../../shared/provider-auth";
 import type { Provider } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, translator } from "../../pages/layout";
@@ -61,7 +62,7 @@ export function ProviderLogin(p: { auth: ProviderAuth; provider: Provider; chang
 function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; changed: () => void }) {
   const { store } = p.auth, t = translator(store), id = p.id;
   const attempt = signal<OAuthAttempt | null>(null), working = signal(false), confirm = signal(false);
-  const answer = signal(""), error = signal("");
+  const answer = signal("");
   const route = () => p.auth.route(id), prompt = () => attempt()?.prompt;
   let timer: number | undefined, disposed = false, generation = 0, opened = "";
   function url() {
@@ -73,13 +74,13 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
   async function browser() {
     const target = url();
     if (!target) return;
-    if (!(await openUrl(target).then(r => r.opened, () => false))) error.set(t("无法打开授权页面，请重试。", "Unable to open the authorization page."));
+    if (!(await openUrl(target).then(r => r.opened, () => false)) && !disposed && target === url()) actionError("provider-auth:" + id, t("无法打开授权页面，请重试。", "Unable to open the authorization page."), t);
   }
   function stop() { if (timer !== undefined) clearTimeout(timer); timer = undefined; }
   function cancel(attemptId?: string) {
     stop(); generation++; working.set(false); answer.set(""); attempt.set(null); opened = "";
     if (attemptId) void store.requestAsync("providers/oauthCancel", { id, attemptId }).catch(() => {
-      if (!disposed) error.set(t("未能确认取消，请刷新状态。", "Cancel not confirmed. Refresh status."));
+      if (!disposed) actionError("provider-auth:" + id, t("未能确认取消，请刷新状态。", "Cancel not confirmed. Refresh status."), t);
     });
   }
   cleanup(() => { disposed = true; cancel(attempt()?.attemptId); });
@@ -87,7 +88,6 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
     stop(); const token = ++generation;
     const attemptId = attempt()?.attemptId;
     if (kind !== "Poll") working.set(true);
-    error.set("");
     try {
       const result = await store.requestAsync<OAuthAttempt>(`providers/oauth${kind}`, { id, attemptId, answer: kind === "Answer" ? answer() : undefined });
       if (disposed || token !== generation) {
@@ -100,7 +100,7 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
       }
       if (result.status === "failed" || result.status === "cancelled") {
         attempt.set(null); answer.set("");
-        if (result.status === "failed") error.set(t("授权失败或已过期，请重新登录。", "Authorization failed or expired. Sign in again."));
+        if (result.status === "failed") actionError("provider-auth:" + id, t("授权失败或已过期，请重新登录。", "Authorization failed or expired. Sign in again."), t);
         return;
       }
       attempt.set(result);
@@ -108,7 +108,7 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
       timer = setTimeout(() => void step("Poll"), 1500);
     } catch {
       if (disposed || token !== generation) return;
-      error.set(t("请求失败，请检查 DSH 连接并重试。", "Request failed. Check the DSH connection and retry."));
+      actionError("provider-auth:" + id, t("请求失败，请检查 DSH 连接并重试。", "Request failed. Check the DSH connection and retry."), t);
     } finally { if (token === generation) working.set(false); }
   }
   async function logout() {
@@ -116,7 +116,7 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
     try {
       const result = await store.requestAsync<OAuthList>("providers/oauthLogout", { id });
       if (!disposed) { p.auth.update(result); p.changed(); confirm.set(false); }
-    } catch { error.set(t("退出失败，请重试。", "Sign-out failed. Please retry.")); }
+    } catch { if (!disposed) actionError("provider-auth:" + id, t("退出失败，请重试。", "Sign-out failed. Please retry."), t); }
     finally { working.set(false); }
   }
   return <View style={{ gap: 10 }}>
@@ -135,8 +135,10 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
       <Note text={attempt()?.message || t("等待授权…", "Waiting for authorization…")} />
       <If when={attempt()?.code}><Actions>
         <Text style={{ color: colors.text, fontFamily: "monospace", fontSize: 20 }}>{attempt()?.code}</Text>
-        <Button variant="secondary" label={t("复制验证码", "Copy code")} onPress={() => void Clipboard.writeText(attempt()!.code!).then(v => {
-          if (v !== "failed") void toast({ title: t("验证码已复制", "Code copied"), kind: "success" });
+        <Button variant="secondary" label={t("复制验证码", "Copy code")} onPress={() => void Clipboard.writeText(attempt()!.code!).catch(() => "failed").then(v => {
+          if (disposed) return;
+          if (v === "failed") showAppNotice(t("复制失败", "Copy failed"), "", "error");
+          else showAppNotice(t("验证码已复制", "Code copied"), "", "success");
         })} />
       </Actions></If>
       <If when={prompt()}>
@@ -152,6 +154,5 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
         <Button testID="oauth-cancel" variant="ghost" label={t("取消", "Cancel")} onPress={() => cancel(attempt()?.attemptId)} />
       </Actions>
     </If>
-    <If when={error()}><Note error text={error()} /></If>
   </View>;
 }

@@ -1,0 +1,31 @@
+export declare const INKS: {
+    deepseek: string[];
+    charcoal: string[];
+    graphite: string[];
+    rose: string[];
+    sky: string[];
+    tangerine: string[];
+    cobalt: string[];
+    black: string[];
+    brown: string[];
+    red: string[];
+    orange: string[];
+    yellow: string[];
+    green: string[];
+    cyan: string[];
+    blue: string[];
+    violet: string[];
+    magenta: string[];
+    gray: string[];
+    aurora: string[];
+};
+export declare const GRADIENTS: {
+    aurora: (string | number)[][];
+};
+export declare const ACCENT_INKS: string[];
+export declare const isHex: (color: any) => boolean;
+export declare const luminance: (hex: any) => number;
+export declare const inkName: (color: any) => any;
+export declare const inkFill: (color: any) => any;
+export declare const inkText: (color: any) => any;
+export declare const paintCss: (color: any) => any;

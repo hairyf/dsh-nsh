@@ -1,4 +1,4 @@
-import { cleanup, computed, signal, Storage } from "nsh";
+import { cleanup, computed, effect, linkedSignal, platform, signal, Storage } from "nsh";
 import type { RpcAction, RpcParams, RpcResult, SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
 import { tr } from "../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
@@ -6,6 +6,25 @@ import type { Navigation } from "../../types/navigation";
 import { requestArchive } from "./archive";
 import type { Prompt } from "./sidebar-dialog";
 import { pathKey, recentKey, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
+
+// The desktop drawer remounts when leaving settings. Only Devices can rename the host.
+export function observeComputerName(store: SessionsDrawerProps["store"], page: SessionsDrawerProps["activePage"]) {
+  const name = linkedSignal((): string => { store.deviceScope(); return ""; });
+  if (!platform.desktop) return name;
+  const inDevices = computed(() => page() === "devices");
+  const connected = computed(() => store.runtime().connected);
+  effect(() => {
+    store.deviceScope();
+    if (inDevices()) return;
+    connected();
+    let current = true;
+    void store.requestAsync<{ name: string }>("remote/gatewayStatus").then(gateway => {
+      if (current) name.set(gateway?.name ?? "");
+    }).catch(() => {});
+    return () => { current = false; };
+  });
+  return name;
+}
 
 export function createSidebar(props: SessionsDrawerProps) {
   const { store } = props;

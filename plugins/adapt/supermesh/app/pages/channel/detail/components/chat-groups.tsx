@@ -1,5 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/detail/components/chat-groups.tsx */
-import { Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View, windowSize } from "nsh";
 import { Empty } from "../../../../components/empty";
 import { InlineChoiceMenu } from "../../../../components/inline-choice-menu";
 import {
@@ -356,7 +356,12 @@ export function ChatGroupOverrides(props: {
 }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const fieldsWidth = signal(0);
+  const fieldWidth = () => {
+    const columns = ctx.contentWidth() >= 760 ? 4 : ctx.contentWidth() >= 540 ? 2 : 1;
+    return Math.max(0, (fieldsWidth() + 10) / columns - 10);
+  };
+  const compact = () => ctx.contentWidth() < 540;
   const activeCriteriaKey = signal<string | null>(null);
   const openAdvanced = signal<Record<string, boolean>>({});
 
@@ -697,8 +702,8 @@ export function ChatGroupOverrides(props: {
 
                     <If when={advancedOpen()}>
                       <View style={{ gap: 12, paddingHorizontal: 4, paddingBottom: 4 }}>
-                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                          <View style={{ flex: 1, minWidth: 120, gap: 4 }}>
+                        <View onLayout={({ bounds }) => fieldsWidth.set(bounds.size.width)} style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                          <View style={{ width: fieldWidth(), minWidth: 0, gap: 4 }}>
                             <Text style={{ fontSize: 11, color: colors.muted }}>{t("channelChatDirectEnabled")}</Text>
                             <InlineChoiceMenu
                               label={t("channelChatDirectEnabled")}
@@ -708,7 +713,7 @@ export function ChatGroupOverrides(props: {
                               onChange={directEnabled => updateRow(row().key, { directEnabled })}
                             />
                           </View>
-                          <View style={{ flex: 1, minWidth: 120, gap: 4 }}>
+                          <View style={{ width: fieldWidth(), minWidth: 0, gap: 4 }}>
                             <Text style={{ fontSize: 11, color: colors.muted }}>{t("channelChatGroupMemberPermission")}</Text>
                             <InlineChoiceMenu
                               label={t("channelChatGroupMemberPermission")}
@@ -718,7 +723,7 @@ export function ChatGroupOverrides(props: {
                               onChange={memberPermission => updateRow(row().key, { memberPermission })}
                             />
                           </View>
-                          <View style={{ flex: 1, minWidth: 120, gap: 4 }}>
+                          <View style={{ width: fieldWidth(), minWidth: 0, gap: 4 }}>
                             <Text style={{ fontSize: 11, color: colors.muted }}>{t("channelChatPassiveEnabled")}</Text>
                             <InlineChoiceMenu
                               label={t("channelChatPassiveEnabled")}
@@ -728,7 +733,7 @@ export function ChatGroupOverrides(props: {
                               onChange={passiveGroupEnabled => updateRow(row().key, { passiveGroupEnabled, scenarioPreset: "custom" })}
                             />
                           </View>
-                          <View style={{ flex: 1, minWidth: 120, gap: 4 }}>
+                          <View style={{ width: fieldWidth(), minWidth: 0, gap: 4 }}>
                             <Text style={{ fontSize: 11, color: colors.muted }}>{`${t("channelChatPassiveInterval")} (${t("settingSecondsUnit")})`}</Text>
                             <Input
                               {...inputLook({ invalid: intervalInvalid() })}
@@ -739,7 +744,7 @@ export function ChatGroupOverrides(props: {
                               onChange={({ value }) => updateRow(row().key, { passiveIntervalSeconds: value, scenarioPreset: "custom" })}
                             />
                           </View>
-                          <View style={{ flex: 1, minWidth: 120, gap: 4 }}>
+                          <View style={{ width: fieldWidth(), minWidth: 0, gap: 4 }}>
                             <Text style={{ fontSize: 11, color: colors.muted }}>{`${t("channelChatPassiveCount")} (${t("channelChatMessagesUnit")})`}</Text>
                             <Input
                               {...inputLook({ invalid: countInvalid() })}
@@ -843,13 +848,12 @@ export function ChatGroupOverrides(props: {
         title={activeRow() ? `${activeRow()!.name || activeRow()!.chatId || t("channelChatGroupNamePlaceholder")} · ${t("channelChatGroupObserverManage")}` : ""}
         description={t("channelChatGroupObserverHelp")}
         closeLabel={t("modalDone")}
-        width={560}
         footer={
           <Button size="small" variant="primary" label={t("modalDone")} onPress={() => activeCriteriaKey.set(null)} />
         }
       >
         <If when={Boolean(activeRow())}>
-          <Scroll style={{ maxHeight: 420 }}>
+          <Scroll style={{ maxHeight: windowSize().height * 0.65, flexShrink: 1 }}>
             <View style={{ gap: 14, paddingRight: 4 }}>
               <View style={{ gap: 6 }}>
                 <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelChatTriggerKeywords")}</Text>

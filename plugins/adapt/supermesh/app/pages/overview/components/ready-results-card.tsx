@@ -3,6 +3,7 @@ import { Image, openUrl, Scroll, signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
 import {
   getApiSupermeshImageDataUrl,
+  getBoundSupermeshStore,
   postApiSupermeshTicketIdAccept,
   postApiSupermeshTicketIdMerge,
 } from "../../../apis";
@@ -20,7 +21,6 @@ import {
   Modal,
   Press,
   smColor,
-  smTint,
   Spinner,
   Tag,
   type SmTone,
@@ -266,15 +266,7 @@ export function ReadyResultsCard(props: {
   const client = useQueryClient();
   const { openResult, openTicket } = useActions();
   const completed = signal<Record<string, string>>({});
-  const toast = signal<{ id: string; text: string } | null>(null);
   const gallery = signal<{ images: { title: string; url: string }[]; index: number } | null>(null);
-  let toastTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const showToast = (id: string, text: string) => {
-    toast.set({ id, text });
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.set(null), 3_500);
-  };
 
   const results = () => props.results.filter(item => completed()[item.ticketId] !== item.updatedAt);
   const imagePreview = () => {
@@ -311,7 +303,10 @@ export function ReadyResultsCard(props: {
     },
     onSuccess: (text, { ticketId, updatedAt }) => {
       completed.update(current => ({ ...current, [ticketId]: updatedAt }));
-      showToast(ticketId, `${ticketId} · ${text}`);
+      getBoundSupermeshStore()?.showNotice(ticketId, text, "success");
+    },
+    onError: (error, { ticketId }) => {
+      getBoundSupermeshStore()?.showNotice(ticketId, error instanceof Error ? error.message : String(error), "error");
     },
     onSettled: () => refreshTickets(client),
   }));
@@ -327,26 +322,6 @@ export function ReadyResultsCard(props: {
         backgroundColor: colors.surface,
       }}
     >
-      <If when={!!toast()}>
-        <View
-          style={{
-            borderBottomWidth: 1,
-            borderBottomColor: smTint("green", 0.3),
-            backgroundColor: smTint("green", 0.1),
-            paddingHorizontal: 20,
-            paddingVertical: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontSize: 12, fontWeight: "500", color: smColor("green") }}>
-            {toast()!.text}
-          </Text>
-          <Button size="small" variant="ghost" label="×" onPress={() => toast.set(null)} />
-        </View>
-      </If>
 
       <View
         style={{
@@ -415,9 +390,6 @@ export function ReadyResultsCard(props: {
                   const deliveryMeta = () => TICKET_DELIVERY_MODE_META[item().deliveryMode];
                   const projectLabel = () => [item().projectName?.trim(), deliveryMeta() ? t(deliveryMeta().label) : ""].filter(Boolean).join(" / ");
                   const hasMergeableRepos = () => !isTask() && item().repositories.some(repo => repo.status !== "merged" && repo.status !== "closed");
-                  const feedback = () => selected() && finish.error
-                    ? (finish.error instanceof Error ? finish.error.message : String(finish.error))
-                    : null;
                   const deliverables = (): ReadyResultDeliverables | null => item().deliverables;
                   const previewRadar = () => selectPreviewRadarDimensions(deliverables()?.changeOverview?.dimensions ?? []);
                   const changedModuleCount = () => deliverables()?.changeOverview?.modules.length ?? 0;
@@ -571,21 +543,6 @@ export function ReadyResultsCard(props: {
                         </View>
                       </If>
 
-                      <If when={!!feedback()}>
-                        <View
-                          style={{
-                            borderRadius: 8,
-                            borderWidth: 1,
-                            borderColor: smTint("red", 0.4),
-                            backgroundColor: smTint("red", 0.08),
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                          }}
-                        >
-                          <Text style={{ fontSize: 12, color: smColor("red") }}>{feedback()!}</Text>
-                        </View>
-                      </If>
-
                       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
                         <Button
                           size="small"
@@ -620,7 +577,7 @@ export function ReadyResultsCard(props: {
         onClose={() => gallery.set(null)}
         title={imagePreview()?.title ?? ""}
         closeLabel={t("resultPageCloseLightbox")}
-        width={920}
+        width={1024}
         footer={
           <If when={!!gallery()}>
             <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>

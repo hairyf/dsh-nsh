@@ -1,3 +1,4 @@
+import { useDshContext } from "../../../hooks/use-dsh-context";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/chat/components/message-stream.tsx */
 import { Scroll, Text, View } from "nsh";
 import { Empty } from "../../../components/empty";
@@ -39,6 +40,7 @@ export function MessageStream(props: {
   onIncludeDismissedChange: (next: boolean) => void;
   onOpenThread: (threadId: string) => void;
 }) {
+  const ctx = useDshContext();
   const { t } = useTranslation();
   const filters = () =>
     CHANNELS[channelKindOf(props.detail.room.channelId)].category === "bot" ? DIRECT_FILTERS : STATUS_FILTERS;
@@ -100,7 +102,7 @@ export function MessageStream(props: {
         </View>
       </View>
 
-      <Scroll style={{ maxHeight: 560 }}>
+      <Scroll style={{ maxHeight: ctx.contentWidth() >= 820 ? 560 : undefined }}>
         <If when={props.detail.messages.length > 0} else={
           <Empty
             style={{ minHeight: 0, gap: 10, paddingVertical: 40 }}

@@ -2,10 +2,11 @@ import { computed, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
 import { Button, buttonLabel, buttonLook, Card, colors, Icon, type IconName, menuPopup, Segmented } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
+import { requestNotificationPermission } from "../utils/session-notifications";
 import { providerTitle } from "../ui/model-groups";
 import { ProviderIcon } from "../features/providers/brand";
 import { Action } from "../features/sessions/controls";
-import { settingsItems, type SettingsSection } from "../features/sessions/settings-sidebar";
+import { settingsItems, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
 import { Actions, Entry, Field, Note, Page, type PageProps, Preference, translator } from "./layout";
 
 interface Destination {
@@ -16,13 +17,13 @@ interface Destination {
   keywords?: string;
 }
 
-export function Directory(p: PageProps & { select: (section: SettingsSection) => void; features: boolean }) {
+export function Directory(p: PageProps & { select: (section: SettingsSection) => void; features: boolean; plugins: () => PluginSettingsGroups }) {
   const s = p.store;
   const t = translator(s);
   const query = signal("");
   const items = computed(() => settingsItems(s));
   const group = (title: string, ...ids: SettingsSection[]) => ({ title, rows: items().filter(item => ids.includes(item.id)) });
-  const groups = (): { title: string; rows: Destination[] }[] => [
+  const classicGroups = (): { title: string; rows: Destination[] }[] => [
     group(t("偏好设置", "Preferences"), "display", "personal", "providers"),
     group(t("能力与扩展", "Capabilities"), "mcp"),
     { title: t("工作区", "Workspace"), rows: [
@@ -32,6 +33,11 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
     ] },
     group(t("应用", "Application"), "environment"),
   ];
+  const groups = (): { title: string; rows: Destination[] }[] => {
+    const classic = classicGroups();
+    if (p.features || !p.plugins().length) return classic;
+    return [{ title: t("通用设置", "General settings"), rows: classic.flatMap(group => group.rows) }, ...p.plugins()];
+  };
   const filtered = () => groups().map(g => ({ ...g, rows: g.rows.filter(row =>
     `${g.title} ${row.title} ${row.detail} ${row.id} ${row.keywords ?? ""}`.toLowerCase().includes(query().trim().toLowerCase())) })).filter(g => g.rows.length);
   const open = (id: Destination["id"]) => {
@@ -45,7 +51,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
       <Card title={group().title} flush>
         <View style={{ padding: 6 }}>
           <Each of={group().rows} key={row => row.id}>{row =>
-            <Entry testID={`settings-entry-${row().id}`} icon={row().icon} title={row().title} detail={row().detail} onPress={() => open(row().id)} />
+            <Entry testID={`settings-entry-${settingsKey(row().id)}`} icon={row().icon} title={row().title} detail={row().detail} onPress={() => open(row().id)} />
           }</Each>
         </View>
       </Card>
@@ -85,11 +91,11 @@ function WorkChoice(p: { store: PageProps["store"]; field: WorkField; label: str
       <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{p.hint}</Text>
     </View>
     <Menu align="end" offset={4} margin={8} {...menuPopup({ minWidth: 154 })} trigger={
-      <View testID={`work-pref-${p.field}`} role="button" accessibilityLabel={p.label} hoverStyle={{ backgroundColor: colors.sidebarSelected }}
+      <BaseButton testID={`work-pref-${p.field}`} accessibilityLabel={p.label} hoverStyle={{ backgroundColor: colors.sidebarSelected }}
         style={{ flexDirection: "row", gap: 10, paddingHorizontal: 12, paddingVertical: 9, alignItems: "center", borderRadius: 8, backgroundColor: colors.well }}>
         <Text style={{ fontSize: 13, color: colors.text }}>{p.options.find(([id]) => id === current())?.[1]}</Text>
         <Icon name="chevron-down" size={16} tint={colors.muted} />
-      </View>}>
+      </BaseButton>}>
       <Each of={p.options} key={option => option[0]}>{option =>
         <Action testID={`work-option-${option()[0]}`} label={option()[1]} checked={option()[0] === current()}
           onSelect={() => p.store.updateSettings({ [p.field]: option()[0] })} />
@@ -138,7 +144,12 @@ function Display(p: PageProps) {
     <Preference label={t("默认折叠思考过程", "Collapse reasoning")} value={s.settings().thinkingFold} change={thinkingFold => s.updateSettings({ thinkingFold })} />
     <Preference label={t("显示每轮用量", "Show turn usage")} value={s.settings().turnUsageRow} change={turnUsageRow => s.updateSettings({ turnUsageRow })} />
     <Preference label={t("按 Enter 发送", "Enter to send")} value={s.settings().hardwareEnterSends} change={hardwareEnterSends => s.updateSettings({ hardwareEnterSends })} />
-    <Preference label={t("通知", "Notifications")} value={s.settings().notificationsEnabled} change={notificationsEnabled => s.updateSettings({ notificationsEnabled })} />
+    <Preference label={t("通知", "Notifications")} value={s.settings().notificationsEnabled} change={notificationsEnabled => {
+      s.updateSettings({ notificationsEnabled });
+      if (!notificationsEnabled || !s.settings().notificationsEnabled) return;
+      const warn = () => s.showNotice(t("通知", "Notifications"), t("请在系统设置中允许通知。", "Allow notifications in system settings."), "warning");
+      void requestNotificationPermission().then(result => { if (result !== "granted") warn(); }, warn);
+    }} />
   </View>;
 }
 

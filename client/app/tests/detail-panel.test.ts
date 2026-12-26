@@ -48,8 +48,8 @@ test("desktop: one click reveals a recorded thought and counts are not fabricate
 test("archive returns to a draft only after the active conversation is archived", async () => {
   const app = await open("./archive.fixture.tsx", { ...desktop, reducedMotion: true });
   await app.waitFor(panel);
-  await app.waitFor("id:account-avatar");
-  expect(app.shows("label:Example")).toBe(true);
+  await app.waitFor("id:app-nav-devices");
+  expect(app.shows("text:Connected")).toBe(true);
   await app.type(input, "keep this with the original");
   for (const title of ["Rejected archive", "Other conversation", "Selected conversation"]) {
     await app.hover(`role:treeitem[${title}]`);
@@ -71,6 +71,7 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   await app.waitFor(collapse);
   await app.type(input, "unsent");
   await app.press("id:workspace-new-tab");
+  await app.press("label:More");
   await app.press("text:Progress");
   await app.waitFor("id:detail-tab-progress");
   const position = app.layout(collapse);
@@ -138,17 +139,24 @@ test("native desktop: terminal opens inside the right detail sidebar without a s
   await app.waitFor(panel);
   const spawn = async (id: number) => {
     await app.press("id:workspace-new-tab");
-    await app.press("text:Terminal");
+    await app.press("id:launcher-shells");
     await app.press("text:fixture-shell");
     await app.waitFor("id:detail-tab-terminal-" + id);
     await app.waitFor("id:terminal-output");
   };
   const close = async (id: number) => {
     const tab = "id:detail-tab-terminal-" + id;
+    const remove = "id:detail-close-terminal-" + id;
+    await app.hover("id:workspace-new-tab");
+    expect(app.shows(remove)).toBe(false);
     await app.hover(tab);
-    await app.press("label:Close terminal");
+    await app.hover(remove);
+    await app.press(remove);
     await app.waitUntil(() => !app.shows(tab));
   };
+  await app.press("id:workspace-new-tab");
+  await app.press("text:Review");
+  await app.waitFor("id:detail-tab-changes");
   await spawn(1);
   expect(app.shows(panel)).toBe(true);
   expect(app.shows("id:terminal-command")).toBe(false);
@@ -187,6 +195,31 @@ test("desktop: the only model selector follows permissions even in a narrow wind
   await app.waitUntil(() => app.shows("label:Filter choices") || app.shows("label:输入关键词筛选"));
 });
 
+test("narrow desktop terminal: only the hovered session exposes its close button", async () => {
+  const app = await open(fixture, { ...desktop, width: 720, colorScheme: "dark", reducedMotion: true });
+  await app.waitFor("id:app-composer-plus");
+  await app.press("id:app-composer-plus");
+  await app.press("text:Terminal");
+  await app.waitFor("id:terminal-tab-1");
+  await app.press("id:terminal-new");
+  const first = "id:terminal-tab-1", second = "id:terminal-tab-2";
+  const close1 = "id:terminal-close-1", close2 = "id:terminal-close-2";
+  await app.waitFor(second);
+  await app.hover("id:terminal-new");
+  expect(app.accessibility(second)?.selected).toBe(true);
+  expect(app.shows(close2)).toBe(false);
+  const bounds = app.layout(second);
+  await app.hover(second);
+  await app.hover(close2);
+  expect(app.layout(second)).toEqual(bounds);
+  await app.hover(first);
+  expect(app.shows(close2)).toBe(false);
+  await app.hover(close1);
+  await app.press(close1);
+  await app.waitFor(first, { state: "gone" });
+  expect(app.accessibility(second)?.selected).toBe(true);
+});
+
 test("compact terminal: accessory keys remain above the keyboard and Back returns to chat", async () => {
   const app = await open(fixture, { platform: "android", width: 390, height: 844, reducedMotion: true });
   await app.waitFor("id:chat-title-pill");
@@ -196,6 +229,13 @@ test("compact terminal: accessory keys remain above the keyboard and Back return
   await app.waitFor("id:detail-terminal");
   await app.press("id:detail-terminal");
   await app.waitFor("id:terminal-mobile-keys");
+  expect(app.accessibility("id:terminal-tab-1")?.selected).toBe(true);
+  await app.press("id:terminal-new");
+  await app.waitFor("id:terminal-tab-2");
+  await app.press("id:terminal-tab-1");
+  expect(app.accessibility("id:terminal-tab-1")?.selected).toBe(true);
+  await app.press("id:terminal-close-2");
+  await app.waitUntil(() => !app.shows("id:terminal-tab-2"));
   await app.setKeyboardHeight(310);
   const bar = app.layout("id:terminal-mobile-keys")!;
   expect(bar.y + bar.height <= 534).toBe(true);
@@ -218,4 +258,18 @@ test("desktop: share dialogs preserve the draft without sending or applying", as
     await app.waitUntil(() => !app.shows("id:" + id));
     expect(app.value(input)).toBe("keep my draft");
   }
+});
+
+test("desktop: returning from settings keeps the computer name without another gateway request", async () => {
+  const app = await open(fixture, { ...desktop, reducedMotion: true });
+  await app.waitFor("text:Computer 1");
+  for (let i = 0; i < 3; i++) {
+    await app.press("id:app-nav-settings");
+    await app.waitFor("id:settings-back-to-app");
+    await app.press("id:settings-back-to-app");
+    await app.waitFor(input);
+    expect(app.texts().filter(t => t.startsWith("Computer "))).toEqual(["Computer 1"]);
+  }
+  await app.paste(input, { text: "still responsive" });
+  await app.waitUntil(() => app.value(input) === "still responsive");
 });

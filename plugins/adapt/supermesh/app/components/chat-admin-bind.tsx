@@ -1,3 +1,4 @@
+import { reportFailure } from "../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/components/chat-admin-bind.tsx */
 import { Clipboard, effect, signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -36,7 +37,6 @@ export function ChatAdminBind(props: {
   const account = signal("");
   const created = signal<CreatedSecretState | null>(null);
   const copied = signal(false);
-  const errorMessage = signal<string | null>(null);
   const syncedUsedIds = new Set<string>();
 
   const settingQuery = createQuery(() => ({
@@ -86,7 +86,6 @@ export function ChatAdminBind(props: {
       ...(adminAccounts().includes(account()) ? { account: account() } : {}),
     }),
     onSuccess: (res) => {
-      errorMessage.set(null);
       copied.set(false);
       created.set({
         id: res.token.id,
@@ -96,17 +95,16 @@ export function ChatAdminBind(props: {
       });
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.chatAdminBind(props.channelId) }),
-    onError: (err: unknown) => errorMessage.set(err instanceof Error ? err.message : String(err)),
+    onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : String(err)),
   }));
 
   const revokeMutation = createMutation(() => ({
     mutationFn: (tokenId: string) => deleteApiSupermeshChatAdminBindId({ id: tokenId }),
     onSuccess: (_res, tokenId) => {
-      errorMessage.set(null);
       if (created()?.id === tokenId) created.set(null);
     },
     onSettled: () => client.invalidateQueries({ queryKey: keys.chatAdminBind(props.channelId) }),
-    onError: (err: unknown) => errorMessage.set(err instanceof Error ? err.message : String(err)),
+    onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : String(err)),
   }));
 
   const copyCode = async () => {
@@ -222,9 +220,6 @@ export function ChatAdminBind(props: {
         </View>
       </If>
 
-      <If when={!!errorMessage()}>
-        <Text style={{ fontSize: 12, color: smColor("red") }}>{t("channelChatAdminBindError", { error: errorMessage()! })}</Text>
-      </If>
 
       <If when={pendingTokens().length > 0 || recentUsedTokens().length > 0}>
         <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10 }}>

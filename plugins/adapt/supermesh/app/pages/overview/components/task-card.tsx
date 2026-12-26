@@ -9,7 +9,7 @@ import type { OverviewTaskSegment } from "../../../types";
 import { SummaryCard } from "./summary-card";
 import { TaskChart } from "./task-chart";
 
-export function TaskCard(props: { onMore: () => void }) {
+export function TaskCard(props: { row: boolean; onMore: () => void }) {
   const { t } = useTranslation();
   const query = createQuery(() => ({
     queryKey: keys.ticketCount,
@@ -28,6 +28,7 @@ export function TaskCard(props: { onMore: () => void }) {
 
   return (
     <SummaryCard
+      row={props.row}
       title={t("overviewTaskSummary")}
       icon={<TasksIcon width={18} height={18} color={colors.text} style={{ flexShrink: 0 }} />}
       actionLabel={t("overviewMoreTasks")}
@@ -49,8 +50,8 @@ export function TaskCard(props: { onMore: () => void }) {
             </Text>
           }
         >
-          <View style={{ flex: 1, minHeight: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <View style={{ flex: 1, height: "100%", minWidth: 0 }}>
+          <View style={{ flexGrow: 1, minHeight: 112, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <View testID="sm-legend" style={{ flexShrink: 0, alignSelf: "stretch" }}>
               <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
                 <Text style={{ fontSize: 34, lineHeight: 40, fontWeight: "600", letterSpacing: -0.6, color: colors.text, fontVariant: ["tabular-nums"] }}>
                   {String(query.data?.all ?? 0)}
@@ -62,7 +63,7 @@ export function TaskCard(props: { onMore: () => void }) {
               <View style={{ marginTop: "auto", gap: 4 }}>
                 <Each of={segments()} key={seg => seg.name}>
                   {seg => (
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}>
                         <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: seg().color, flexShrink: 0 }} />
                         <Text style={{ fontSize: 12, lineHeight: 20, color: colors.muted, numberOfLines: 1 }}>

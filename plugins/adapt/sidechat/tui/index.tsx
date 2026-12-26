@@ -1,12 +1,25 @@
-import { BtwPanel } from "../../../../client/tui/side-panel/btw-panel";
+import { BtwPanel } from "./btw-panel";
+import { createSideChat } from "./side-chat";
 import type { TuiPluginAdapter } from "../../types";
 import { sidechatMeta } from "../meta";
 
 export const sidechatTuiPlugin: TuiPluginAdapter = {
   meta: sidechatMeta,
   mountPoints: ["tui.side-panel"],
-  tuiPanel: {
-    id: "btw",
-    render: (ctx) => <BtwPanel ctx={ctx} />,
+  panelSlot: {
+    id: "plugin:btw", num: "4", short: "btw", label: "BTW",
+    labels: ["BTW", "旁问"], commands: ["btw", "side"],
+    attachmentWarning: ["Remove images and quotes before starting side chat.", "请先移除图片与引用，再发起旁问。"],
+    create(store, visible) {
+      const chat = createSideChat(store, visible);
+      return {
+        pending() {
+          const state = chat.running()?.state;
+          return !!(state?.approvals.length || state?.questions.length);
+        },
+        submit: chat.askFromCommand,
+        render: ctx => <BtwPanel ctx={ctx} chat={chat} />,
+      };
+    },
   },
 };

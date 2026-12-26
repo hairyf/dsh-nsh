@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/detail/components/ds-bot.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -115,7 +116,8 @@ const statusTone: Record<RoomProjectStatus, "success" | "info" | "danger" | "qui
 export function DsBotDetail(props: { channelId?: string }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const roomWidth = signal(0);
+  const compact = () => ctx.contentWidth() < 780;
   const client = useQueryClient();
   const { go, setSettingSection } = useActions();
   const channelId = () => props.channelId ?? "ds-bot";
@@ -133,7 +135,6 @@ export function DsBotDetail(props: { channelId?: string }) {
 
   const saved = signal<DsBotDraft | null>(null);
   const notice = signal<string | null>(null);
-  const errorMessage = signal<string | null>(null);
   const confirmingDelete = signal(false);
   const advancedOpen = signal(false);
 
@@ -180,7 +181,6 @@ export function DsBotDetail(props: { channelId?: string }) {
   const edit = (patch: Partial<DsBotDraft>) => {
     saved.set({ ...(saved() ?? baseline()), ...patch });
     notice.set(null);
-    errorMessage.set(null);
   };
 
   const editRoom = (chatId: string, patch: Partial<RoomDraft>) => {
@@ -190,13 +190,11 @@ export function DsBotDetail(props: { channelId?: string }) {
       rooms: base.rooms.map(room => (room.chatId === chatId ? { ...room, ...patch } : room)),
     });
     notice.set(null);
-    errorMessage.set(null);
   };
 
   const saveDraft = () => {
     if (!dirty() || !formValid() || busy()) return;
     notice.set(null);
-    errorMessage.set(null);
     const cur = draft();
     save.mutate(
       {
@@ -222,7 +220,7 @@ export function DsBotDetail(props: { channelId?: string }) {
           saved.set(null);
           notice.set(t("channelSaved"));
         },
-        onError: () => errorMessage.set(t("channelDsBotSaveFailed")),
+        onError: () => reportFailure(t("channelDsBotSaveFailed")),
       },
     );
   };
@@ -230,11 +228,10 @@ export function DsBotDetail(props: { channelId?: string }) {
   const toggleEnabled = (enabled: boolean) => {
     if (!hasCredential() || busy()) return;
     notice.set(null);
-    errorMessage.set(null);
     save.mutate(
       { enabled },
       {
-        onError: () => errorMessage.set(t("channelDsBotSaveFailed")),
+        onError: () => reportFailure(t("channelDsBotSaveFailed")),
       },
     );
   };
@@ -243,7 +240,7 @@ export function DsBotDetail(props: { channelId?: string }) {
     save.mutate(
       { createMeshBot: true, meshBotName, enabled: true },
       {
-        onError: () => errorMessage.set(t("channelDsBotCreateFailed")),
+        onError: () => reportFailure(t("channelDsBotCreateFailed")),
       },
     );
   };
@@ -251,15 +248,14 @@ export function DsBotDetail(props: { channelId?: string }) {
   const deleteBot = () => {
     const providerId = channel()?.providerId;
     if (!providerId) return;
-    errorMessage.set(null);
     remove.mutate(providerId, {
       onSuccess: () => confirmingDelete.set(false),
       onError: (error: unknown) => {
         confirmingDelete.set(false);
         const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes("mesh_bot_main")) errorMessage.set(t("channelDsBotDeleteMain"));
-        else if (msg.includes("mesh_bot_changed")) errorMessage.set(t("channelDsBotDeleteChanged"));
-        else errorMessage.set(t("channelDsBotDeleteFailed"));
+        if (msg.includes("mesh_bot_main")) reportFailure(t("channelDsBotDeleteMain"));
+        else if (msg.includes("mesh_bot_changed")) reportFailure(t("channelDsBotDeleteChanged"));
+        else reportFailure(t("channelDsBotDeleteFailed"));
       },
     });
   };
@@ -317,7 +313,7 @@ export function DsBotDetail(props: { channelId?: string }) {
       <AdmissionNotice channel={channel()} />
 
       <View style={{ flexDirection: compact() ? "column" : "row", alignItems: "flex-start", gap: 16, minWidth: 0 }}>
-        <View style={{ flex: 1, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
+        <View style={{ flex: compact() ? undefined : 1.6, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
           <Section title={t("channelDsBotTitle")} description={t("channelDsBotStatusHelp")}>
             <If when={hasCredential()}>
               <View style={{ gap: 4, borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 14 }}>
@@ -415,7 +411,7 @@ export function DsBotDetail(props: { channelId?: string }) {
                   <Text style={{ fontSize: 12, lineHeight: 20, color: colors.muted }}>{t("channelDsBotNoJoinedRooms")}</Text>
                 </If>
                 <If when={draft().rooms.length > 0}>
-                  <View style={{ minWidth: 0 }}>
+                  <View onLayout={({ bounds }) => roomWidth.set(bounds.size.width)} style={{ minWidth: 0 }}>
                     <Each of={draft().rooms} key={r => r.chatId}>
                       {(room, idx) => {
                         const selected = () => room().defaultProjectId.trim();
@@ -449,8 +445,8 @@ export function DsBotDetail(props: { channelId?: string }) {
                             borderTopWidth: idx() === 0 ? 0 : 1,
                             borderTopColor: colors.border,
                             paddingVertical: 12,
-                            flexDirection: compact() ? "column" : "row",
-                            alignItems: compact() ? "stretch" : "center",
+                            flexDirection: roomWidth() < 480 ? "column" : "row",
+                            alignItems: roomWidth() < 480 ? "stretch" : "center",
                             gap: 12,
                           }}>
                             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -565,11 +561,10 @@ export function DsBotDetail(props: { channelId?: string }) {
                 pending={busy()}
                 saveLabel={t("channelSaveConfiguration")}
                 notice={notice()}
-                error={errorMessage() ?? (!personaValid() ? t("channelChatPersonaInvalid") : null)}
+                error={!personaValid() ? t("channelChatPersonaInvalid") : null}
                 onDiscard={() => {
                   saved.set(null);
                   notice.set(null);
-                  errorMessage.set(null);
                 }}
                 onSave={saveDraft}
               />
@@ -577,7 +572,7 @@ export function DsBotDetail(props: { channelId?: string }) {
           </If>
         </View>
 
-        <View style={{ width: compact() ? "100%" : 280, flexShrink: 0, minWidth: 0 }}>
+        <View style={{ width: compact() ? "100%" : undefined, flex: compact() ? undefined : 1, minWidth: 0 }}>
           <Section title={t("channelDsBotIdentity")} description={t("channelDsBotIdentityHelp")}>
             <Text style={{ fontSize: 12, lineHeight: 20, color: colors.muted }}>{t("channelDsBotAccessHelp")}</Text>
           </Section>

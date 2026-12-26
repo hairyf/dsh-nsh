@@ -25,6 +25,8 @@ test("devices: v1 links require a single key, secret and a usable LAN or relay r
 
 test("devices: unavailable pairing card omits disconnected error and retry until start fails", async () => {
   const app = await open("./pair-card.fixture.tsx", { platform: "windows", width: 1024, height: 760, reducedMotion: true });
+  await app.waitFor("id:finish-discovery");
+  await app.press("id:finish-discovery");
   await app.waitFor("id:devices-gateway-unavailable");
   expect(app.shows("id:devices-gateway-start")).toBe(true);
   expect(app.shows("id:devices-retry")).toBe(false);
@@ -32,4 +34,12 @@ test("devices: unavailable pairing card omits disconnected error and retry until
   await app.press("id:devices-gateway-start >> role:button");
   await app.waitFor("text:本机配对网关启动失败。");
   expect(app.shows("id:devices-retry")).toBe(false);
+});
+
+test("devices: host editor opens while gateway discovery is pending", async () => {
+  const app = await open("./pair-card.fixture.tsx", { platform: "windows", width: 1024, height: 760, reducedMotion: true });
+  await app.waitFor("id:finish-discovery");
+  await app.press("id:devices-add-ssh");
+  await app.waitFor("id:devices-ssh-name");
+  expect(app.shows("id:devices-gateway-unavailable")).toBe(false);
 });

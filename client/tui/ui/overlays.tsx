@@ -1,3 +1,4 @@
+import { tuiPanels } from '../../../plugins/adapt/panels';
 import { Button } from "nsh/base";
 import { cleanup, Clipboard, computed, effect, keymap, linkedSignal, signal, Scroll, Text, View, type ScrollRef } from "nsh";
 import { TuiInput } from "./tui-input";
@@ -6,13 +7,16 @@ import type { BackgroundJob, SubagentNode } from "../../shared/domain-types";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { choiceText } from "../../shared/choice-labels";
 import { searchSlashCommands } from "../../shared/slash-commands";
-import { CELL_HEIGHT, CELL_WIDTH, TUI_PANELS, tuiTips } from "../config";
+import { CELL_HEIGHT, CELL_WIDTH, tuiTips } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { getActiveTuiPlugins } from "../../../plugins/adapt/tui";
 import { windowOf } from "../pages/session-model";
 
-type Choice = { label: string; detail?: string; keywords?: string[]; active?: boolean; confirm?: boolean; run?: () => void };
+import type { TuiOverlayChoice } from "../../../plugins/adapt/types";
+
+type Choice = TuiOverlayChoice & { detail?: string; keywords?: string[]; active?: boolean };
 
 type SceneProps = { store: DshStore; rows: () => number; onClose: () => void };
 const plain = "font-mono text-xs text-foreground";
@@ -275,12 +279,43 @@ export function TuiOverlayHost(props: {
   const confirm = linkedSignal((): Choice | null => { kind(); return null; });
   const commands = linkedSignal((): boolean => { kind(); return false; });
   const size = () => Math.max(2, Math.min(15, props.rows() - 8));
+  const pluginScope = computed(() => {
+    if (!kind()?.startsWith("plugin:")) return;
+    const store = props.store;
+    const session = store.activeSessionId();
+    const { connected, dshPid } = store.runtime();
+    if (!connected || store.transcript().backend !== "dsh") return;
+    const overlay = getActiveTuiPlugins(store).find(plugin => plugin.overlay?.id === kind())?.overlay;
+    if (!session && !overlay?.drafts) return;
+    return overlay && { session, device: store.deviceScope(), dshPid, overlay };
+  }, { equals: (a, b) => a?.session === b?.session && a?.device === b?.device && a?.dshPid === b?.dshPid && a?.overlay === b?.overlay });
+  const prompt = linkedSignal((): Choice | null => { pluginScope(); return null; });
+  const secret = linkedSignal((): string => { prompt(); return ""; });
+  effect(() => {
+    const input = prompt()?.secret;
+    if (input && !input.valid()) prompt.set(null);
+  });
+  let owner = pluginScope();
+  effect(() => {
+    if (!kind()?.startsWith("plugin:")) { owner = undefined; return; }
+    const scope = pluginScope();
+    if (!scope || (owner && owner !== scope)) props.onClose();
+    else owner = scope;
+  });
+  cleanup(() => { owner = undefined; });
   const choices = computed((): Choice[] => {
     const settings = props.store.settings();
     const sessionId = props.store.activeSessionId();
     const current = props.store.transcript();
     const command = (line: string) => () => { if (props.store.executeSlashCommand(line)) props.onClose(); };
-    switch (kind()) {
+    if(kind()?.startsWith("plugin:")){
+        const scope = pluginScope();
+        if (!scope || scope !== owner) return [];
+        return scope.overlay.choices(props.store, () => {
+          if (scope === owner && scope === pluginScope()) props.onClose();
+        });
+    }
+    switch(kind()){
       case "model": return props.store.models().map(m => ({
         label: m.label || m.id, detail: `${m.provider} · ${m.id}${m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k` : ""}`,
         active: m === props.store.currentModel(), run: command(`/model ${props.store.modelKey(m)}`),
@@ -298,7 +333,7 @@ export function TuiOverlayHost(props: {
       }
       case "lang": return ["en", "zh-CN"].map(value => ({ label: value === "en" ? "English" : "简体中文", active: value === lang(), run: command(`/lang ${value}`) }));
       case "plan": return sessionId ? ["on", "off"].map(value => ({ label: value, run: command(`/plan ${value}`) })) : [{ label: t("Start a conversation to change plan mode", "开始会话后可切换规划模式") }];
-      case "panel": return TUI_PANELS.map(tab => ({ label: `${tab.num}  ${tab.label}`, active: tab.id === props.activePanel?.(),
+      case "panel": return tuiPanels(props.store).map(tab => ({ label: `${tab.num}  ${tab.label}`, active: tab.id === props.activePanel?.(),
         run: () => { props.onClose(); props.onSelectPanel(tab.id); } }));
       case "skills": return props.store.skills().map(s => ({
         label: `/${s.name}`, detail: s.description, run: () => { props.store.draft.set(`/${s.name} `); props.onClose(); },
@@ -342,20 +377,38 @@ export function TuiOverlayHost(props: {
   // screens/chatOverlay.ts: move wraps around the picker, never behind confirm.
   const move = (by: number) => {
     const count = matches().length;
-    if (!count || confirm()) return;
+    if (!count || confirm() || prompt()) return;
     cursor.set(Math.abs(by) === 1 && kind() !== "help" && kind() !== "model"
       ? (current() + by + count) % count : Math.max(0, Math.min(current() + by, count - 1)));
   };
   const escape = () => {
-    if (confirm()) confirm.set(null);
+    if (prompt()) prompt.set(null);
+    else if (confirm()) confirm.set(null);
     else if (filter()) { filter.set(""); cursor.set(0); }
     else props.onClose();
   };
   const select = (row?: Choice) => {
+    const input = prompt()?.secret;
+    if (input) {
+      const value = secret().trim();
+      if (!value) return;
+      prompt.set(null);
+      if (owner && owner === pluginScope() && input.valid()) input.submit(value);
+      return;
+    }
     const action = confirm() ?? row;
     if (!action) return;
     if (action.confirm && !confirm()) { confirm.set(action); return; }
     confirm.set(null);
+    if (kind()?.startsWith("plugin:") && (action.run || action.secret)) {
+      if (!owner || owner !== pluginScope()) return;
+      filter.set("");
+      cursor.set(0);
+    }
+    if (action.secret) {
+      if (action.secret.valid()) prompt.set(action);
+      return;
+    }
     action.run?.();
   };
   const tab = () => { if (kind() === "help") { commands.update(v => !v); cursor.set(0); filter.set(""); } };
@@ -365,7 +418,7 @@ export function TuiOverlayHost(props: {
   return (
     <View testID="tui-overlay" class="absolute inset-x-0 bottom-0 border border-foreground bg-background px-2" style={{ maxHeight: Math.max(5, props.rows() - 1) * CELL_HEIGHT }}>
       <View class="flex-row justify-between">
-        <Button focusable={false} onPress={tab}><Text class="font-bold font-mono text-xs text-foreground">{`/${kind()}  ${kind() === "help" ? commands() ? t("Commands · Tab", "命令 · Tab") : t("Shortcuts · Tab", "快捷键 · Tab") : ""}`}</Text></Button>
+        <Button focusable={false} onPress={tab}><Text class="font-bold font-mono text-xs text-foreground">{`/${kind()?.replace(/^plugin:/, "")}  ${kind() === "help" ? commands() ? t("Commands · Tab", "命令 · Tab") : t("Shortcuts · Tab", "快捷键 · Tab") : ""}`}</Text></Button>
         <If when={kind() === "share"}>
           <Button testID="tui-share-copy" onPress={() => copyText(props.store, props.store.sharePayload())}>
             <Text class="font-mono text-xs text-foreground">{t("Copy", "复制")}</Text>
@@ -374,7 +427,16 @@ export function TuiOverlayHost(props: {
         <Button focusable={false} testID="tui-overlay-close" onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></Button>
       </View>
       <If when={kind() === "share"}><Scroll class="max-h-64"><Text class="font-mono text-xs text-foreground">{props.store.sharePayload()}</Text></Scroll></If>
-      <If when={kind() !== "share" && !confirm()}>
+      <If when={!!prompt()}>
+        <Text class="font-mono text-xs text-foreground">{prompt()?.label}</Text>
+        <TuiInput testID="tui-overlay-secret" masked autoFocus autoComplete="off" autoCorrect={false} autoCapitalize="none"
+          accessibilityLabel={prompt()?.label} class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }}
+          value={secret()} onChange={({ value }) => secret.set(value)} />
+        <Button focusable={false} testID="tui-overlay-submit" disabled={!secret().trim()} onPress={() => select()}>
+          <Text class="font-mono text-xs text-foreground">{t("Enter to submit · Esc to cancel", "回车提交 · Esc 取消")}</Text>
+        </Button>
+      </If>
+      <If when={kind() !== "share" && !confirm() && !prompt()}>
         <If when={kind() !== "panel"}>
           <TuiInput testID="tui-overlay-filter" class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }} autoFocus placeholder={t("Filter…", "筛选…")} value={filter()}
             onChange={({ value }) => { filter.set(value); cursor.set(0); }} />

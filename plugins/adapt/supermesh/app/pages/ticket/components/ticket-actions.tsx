@@ -30,6 +30,7 @@ export function TicketActions(props: {
         alignItems: 'center',
         flexShrink: 0,
         gap: props.board ? 4 : 6,
+        paddingLeft: props.board || ctx.contentWidth() >= 760 ? 0 : 24,
       }}>
         <If when={!!prUrl()}>
           <Button

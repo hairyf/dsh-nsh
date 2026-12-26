@@ -1,5 +1,7 @@
+import { DialogNotice } from "../ui/notice-toast";
 import { computed, effect, linkedSignal, Scroll, signal, Text, untracked, View } from "nsh";
 import {
+  Button as NativeButton,
   DatePicker,
   Dialog,
   Input,
@@ -39,10 +41,13 @@ import {
   optionClass,
   OptionRow,
   Picker,
+  radius,
   Section,
   Segmented,
   Spinner,
+  splitButtonLook,
   TabTitle,
+  Tip,
   timeFieldClass,
   TimeSegment,
   ToggleButton,
@@ -182,6 +187,14 @@ export function Schedules(p: PageProps & {
     return t("进行中", "Active");
   };
 
+  const createMenuOpen = signal(false);
+  const createDisabled = () => !!m.errors().schedules;
+  const createMoreLabel = () => t("更多创建方式", "More creation options");
+  const createSplit = splitButtonLook("primary", { style: { borderWidth: 0, borderRadius: radius.md } });
+  // Flush segments: the menu button's left border is the entire seam.
+  const segment = { height: 32, margin: 0, borderRadius: 0, cursor: "pointer" } as const;
+  const createHitSlop = { top: 6, bottom: 6, left: 0, right: 0 };
+
   const listPane = (
     <Scroll testID="schedules-list-pane" style={{ flex: 1, backgroundColor: colors.background }}
       contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40, gap: 16 }}>
@@ -198,21 +211,36 @@ export function Schedules(p: PageProps & {
                 void m.refresh("schedules");
               }}
             />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 1 }}>
-              <Button
+            <View {...createSplit.frame}>
+              <NativeButton
                 testID="schedules-new-button"
-                label={t("新建", "New")}
-                icon="plus"
-                disabled={!!m.errors().schedules}
+                accessibilityLabel={t("新建", "New")}
+                disabled={createDisabled()}
                 onPress={() => state.openCreate()}
-              />
-              <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
-                <Tool name="chevron-down" label={t("更多创建方式", "More creation options")} />
-              }>
+                {...createSplit.segment({ disabled: createDisabled, style: { ...segment, paddingHorizontal: 12, gap: 4 } })}
+                hitSlop={createHitSlop}
+                disabledStyle={{ opacity: 0.5, cursor: "default" }}
+              >
+                <Icon name="plus" size={13} tint={colors.onAccent} />
+                <Text style={{ fontSize: 13, lineHeight: 20, color: colors.onAccent }}>{t("新建", "New")}</Text>
+              </NativeButton>
+              <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })}
+                onOpenChange={({ open }) => createMenuOpen.set(open)}
+                trigger={
+                  <NativeButton testID="schedules-create-more" accessibilityLabel={createMoreLabel()} tooltip={<Tip label={createMoreLabel()} />}
+                    {...createSplit.segment({ round: true, selected: createMenuOpen, style: () => ({
+                      ...segment, width: 32, borderLeftWidth: 0.5, borderLeftColor: alpha(colors.onAccent, 0.3),
+                    }) })}
+                    hitSlop={createHitSlop}
+                  >
+                    <Icon name="chevron-down" size={12} tint={colors.onAccent} />
+                  </NativeButton>
+                }
+              >
                 <If when={!!p.startChat}>
-                  <Action label={t("通过对话创建", "Create in chat")} onSelect={() => p.startChat?.()} />
+                  <Action testID="schedules-create-chat" label={t("通过对话创建", "Create in chat")} onSelect={() => p.startChat?.()} />
                 </If>
-                <Action label={t("手动创建", "Create manually")} onSelect={() => state.openCreate()} />
+                <Action testID="schedules-create-manual" label={t("手动创建", "Create manually")} onSelect={() => state.openCreate()} />
               </Menu>
             </View>
           </View>
@@ -312,10 +340,9 @@ export function Schedules(p: PageProps & {
                 taskStatusOf(row()) === "active" && nextRun() ? t("下次计划时间：", "Next run: ") + nextRun() : "",
               ].filter(Boolean).join(" · ");
               return (
-                <View
-                  role="button"
+                <NativeButton
                   testID={`schedule-row-${row().id}`}
-                  accessibilityState={{ selected: selected() }}
+                  selected={selected()}
                   onPress={() => state.selectTask(taskKey(row()))}
                   style={{
                     flexDirection: "row", alignItems: "flex-start", gap: 10,
@@ -335,7 +362,7 @@ export function Schedules(p: PageProps & {
                       {summary()}
                     </Text>
                   </View>
-                </View>
+                </NativeButton>
               );
             }}</Each>
           </View>
@@ -371,6 +398,7 @@ export function Schedules(p: PageProps & {
                   onPress={() => { void m.clearEndedTasks().then(ok => { if (ok) { confirmClear.set(false); state.closeDetail(); } }); }} />
               </View>
             </View>
+            <DialogNotice />
           </Dialog>
         </If>
       </View>
@@ -398,6 +426,7 @@ export function Schedules(p: PageProps & {
                   onPress={() => { void m.clearEndedTasks().then(ok => { if (ok) { confirmClear.set(false); state.closeDetail(); } }); }} />
               </View>
             </View>
+            <DialogNotice />
           </Dialog>
         </If>
       </View>
@@ -900,6 +929,7 @@ function TaskDetailPane(p: PageProps & {
               <Button variant="danger" busy={deleteBusy()} label={t("确认删除", "Confirm delete")} onPress={() => void removeTask()} />
             </View>
           </View>
+          <DialogNotice />
         </Dialog>
       </If>
     </View>

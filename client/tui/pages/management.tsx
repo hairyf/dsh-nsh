@@ -1,3 +1,4 @@
+import { catalog } from "../../../plugins/adapt/catalog";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { Button, Checkbox } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
@@ -8,7 +9,7 @@ import type { TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
 import { TuiSettingsScene } from "./settings";
 import { Onboarding } from "./onboarding";
-import { reviewInstall, type InstallReview } from "./plugin-inspection";
+import { reviewInstall, type InstallReview } from "../../shared/plugin-inspection";
 import { CELL_HEIGHT } from "../config";
 export { SessionSupervisorScene, SessionTreeScene } from "./sessions";
 export { TrajectoryScene } from "./trajectory";
@@ -139,10 +140,10 @@ function CatalogScene(props: ManagementProps) {
     const flip = (on: boolean) => on ? t("Disable", "停用") : t("Enable", "启用");
     switch (props.scene()) {
       case "plugins": {
-        if (market()) return m().market().map(item => ({ title: bundleTitle(item, settings.lang), detail: `${item.installTarget?.spec ?? item.name}  ${bundleSummary(item, settings.lang)}`,
+        if (market()) return m().market().map(catalog.display).map(item => ({ title: bundleTitle(item, settings.lang), detail: `${item.installTarget?.spec ?? item.name}  ${bundleSummary(item, settings.lang)}`,
           actions: !item.installTarget?.spec ? [] : [{ label: t("Review", "核对来源"),
             run: () => inspect(item.installTarget!.spec, { name: item.name, version: item.installTarget!.version }) }] }));
-        return tuiBundles(m().bundles()).map(b => ({ title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
+        return tuiBundles(m().bundles()).map(catalog.display).map(b => ({ title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
           detail: [tuiGroup(b), b.name, state(b.enabled), b.readOnlyReason, b.error?.code, bundleSummary(b, settings.lang)].filter(Boolean).join("  "),
           actions: tuiGroup(b) === "base" || b.readOnlyReason ? [] : [
             { label: flip(b.enabled), confirm: true, run: () => void m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) },

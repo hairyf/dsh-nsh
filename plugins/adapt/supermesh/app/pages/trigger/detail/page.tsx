@@ -79,7 +79,7 @@ export function TriggerDetail() {
               const threadLabel = () => formatTriggerThreadLabel(latest().thread, latest().channel, t);
               const threadTitle = () => sanitizeChatTitle(latest().thread.title, threadLabel().text);
               const tickets = () => [...new Set(events().flatMap(event => [...event.tickets]))];
-              const isCompact = () => Boolean(ctx.compact?.());
+              const isCompact = () => ctx.contentWidth() < 780;
 
               return (
                 <>

@@ -1,5 +1,5 @@
 import { batch, computed, effect, signal, Text, View, type JSX } from "nsh";
-import { Collapsible, Input, Slider, TextView } from "nsh/base";
+import { Button as BaseButton, Collapsible, Input, Slider, TextView } from "nsh/base";
 import { Area, Bar, Grid, Line, Pie, Plot } from "nsh/base/plot";
 import type { DshStore } from "../../shared/app-store";
 import { Button, colors, Icon, inputLook, Meter, sliderLook, terminal } from "../gallery-ui/index";
@@ -407,13 +407,13 @@ function Card(props: { root: Data; store: DshStore; messageId: string }) {
         if (type === "collapsible" && !node.expanded) active.set(-1);
         return <View class="gap-2">{content.map((child, i) => (
           <Collapsible open={active() === i} content={<View class="gap-2">{child}</View>}>
-            <View role="button" accessibilityState={{ expanded: active() === i }} onPress={() => active.set(active() === i ? -1 : i)}
+            <BaseButton expanded={active() === i} onPress={() => active.set(active() === i ? -1 : i)}
               style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <If when={!terminal} else={<Text class="text-muted-foreground">{active() === i ? "v" : ">"}</Text>}>
                 <Icon name={active() === i ? "chevron-down" : "chevron"} size={14} tint={colors.muted} />
               </If>
               <Text class="font-medium text-foreground">{name(i)}</Text>
-            </View>
+            </BaseButton>
           </Collapsible>
         ))}</View>;
       }

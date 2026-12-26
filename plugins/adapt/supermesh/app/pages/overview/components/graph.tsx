@@ -1,4 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/overview/components/graph.tsx */
+import { DialogNotice } from "../../../../../../../client/app/ui/notice-toast";
 import { signal, Text, View } from "nsh";
 import { createQuery } from "nsh-query";
 import { getApiSupermeshEdge, getApiSupermeshGroup, getApiSupermeshNode } from "../../../apis";
@@ -177,6 +178,7 @@ export function Graph() {
             onCloseFullscreen={() => setGraphFullscreen(false)}
           />
         </If>
+        <If when={fullscreen()}><DialogNotice /></If>
       </Dialog>
     </>
   );

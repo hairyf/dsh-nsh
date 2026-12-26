@@ -1,4 +1,8 @@
-import { Canvas, Image, Scroll, signal, Text, View, type JSX, type ViewStyle } from "nsh";
+import { CloseIcon, ChevrondownIcon } from "./icons";
+import { DialogNotice } from "../../../../../client/app/ui/notice-toast";
+import { PaletteDialog } from "../../../../../client/app/ui/palette";
+import { useTranslation } from "../hooks/use-translation";
+import { Canvas, computed, Image, signal, Text, View, windowSize, type JSX, type ViewStyle } from "nsh";
 import { Button as BaseButton, Checkbox, Dialog, Input, Menu } from "nsh/base";
 import { createQuery } from "nsh-query";
 import {
@@ -133,10 +137,10 @@ export function Tag(props: { tone?: SmTone; style?: ViewStyle; children: any }) 
 
 /** Button with chevron-down strictly on the RIGHT side */
 export function DropdownButton(props: {
+  testID?: string;
   label: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
-  busy?: boolean;
   disabled?: boolean;
   accessibilityLabel?: string;
   style?: ViewStyle;
@@ -146,20 +150,19 @@ export function DropdownButton(props: {
   const options = {
     size: () => props.size,
     disabled: () => props.disabled,
-    busy: () => props.busy,
     style: () => props.style,
   };
   const look = buttonLook(variant, options);
   return (
     <BaseButton
-      onPress={() => !props.busy && props.onPress?.()}
+      testID={props.testID}
+      onPress={props.onPress}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       {...look}
     >
-      <If when={!!props.busy}><Spinner size={12} tint={colors.muted} /></If>
       <Text style={[buttonLabel(variant, options), { numberOfLines: 1, flexShrink: 1 }]}>{props.label}</Text>
-      <Icon name="chevron-down" size={13} tint={colors.muted} />
+      <ChevrondownIcon size={14} color={colors.muted} />
     </BaseButton>
   );
 }
@@ -186,24 +189,40 @@ export function Modal(props: {
   description?: string;
   closeLabel?: string;
   width?: number;
+  height?: number;
   footer?: JSX.Element;
   children?: JSX.Element;
 }) {
+  const { t } = useTranslation();
   return (
     <Dialog
+      animation="fade"
+      accessibilityLabel={props.title}
       open={props.open}
       onOpenChange={({ open }) => { if (!open) props.onClose(); }}
       backdropStyle={backdrop()}
-      style={dialogCard(props.width ?? 520)}
+      style={{ ...dialogCard(props.width ?? 380), maxWidth: windowSize().width - 48, maxHeight: windowSize().height - 48,
+        height: props.height, borderWidth: 0, padding: 24, paddingTop: 22, gap: 20 }}
     >
-      <If when={!!props.title}><Text style={dialogTitle()}>{props.title!}</Text></If>
-      <If when={!!props.description}><Text style={dialogText()}>{props.description!}</Text></If>
+      <View style={{ gap: 12 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ ...dialogTitle(), flex: 1, fontSize: 16, lineHeight: 24, fontWeight: "500" }}>{props.title ?? ""}</Text>
+          <BaseButton accessibilityLabel={props.closeLabel ?? t("commonClose")} onPress={props.onClose}
+            {...buttonLook(() => "ghost", { style: () => ({ width: 28, height: 28, padding: 0, paddingHorizontal: 0 }) })}>
+            <CloseIcon size={14} color={colors.muted} />
+          </BaseButton>
+        </View>
+        <If when={!!props.description}>
+          <Text style={{ ...dialogText(), fontSize: 14, lineHeight: 22, color: colors.text }}>{props.description!}</Text>
+        </If>
+      </View>
       {props.children}
       <If when={!!props.footer}>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
           {props.footer}
         </View>
       </If>
+      <If when={props.open}><DialogNotice /></If>
     </Dialog>
   );
 }
@@ -217,6 +236,7 @@ export interface ModelSelectionValue {
 
 export interface ModelCatalogLike {
   default?: { provider?: string; model?: string };
+  failures?: readonly { name: string; message: string }[];
   groups: readonly {
     id: string;
     name?: string;
@@ -224,155 +244,117 @@ export interface ModelCatalogLike {
       id: string;
       name?: string;
       label?: string;
-      reasoning?: { efforts?: readonly { id: string; name?: string }[] };
+      reasoning?: { defaultEffort?: string; efforts?: readonly { id: string; name?: string }[] };
     }[];
   }[];
 }
 
-/** Clean NSH model + reasoning effort picker mirroring `dsh-unified-model` */
+/** Keep the selection local until Confirm. The shared palette owns navigation and dismissal. */
 export function ModelSelect(props: {
-  catalog: ModelCatalogLike;
+  testID: string;
+  catalog?: ModelCatalogLike;
   value: ModelSelectionValue | null;
-  pending?: boolean | null;
   disabled?: boolean;
   loading?: boolean;
   error?: string | null;
-  variant?: "outline" | "ghost" | "secondary";
-  reasoningSlider?: { closeOnCommit?: boolean };
-  onReload?: () => void;
-  onChange: (selection: ModelSelectionValue) => Promise<boolean> | void;
+  onReload: () => void;
+  onChange: (selection: ModelSelectionValue) => void;
 }) {
+  const { t } = useTranslation();
   const open = signal(false);
-  const selProvider = signal(props.value?.provider ?? "");
-  const selModel = signal(props.value?.model ?? "");
-  const selEffort = signal(props.value?.reasoningEffort ?? "");
-
+  const draft = signal<ModelSelectionValue | null>(null);
+  const close = () => open.set(false);
   const groups = () => props.catalog?.groups ?? [];
   const labelText = () => {
     const v = props.value;
-    if (!v?.provider || !v?.model) return "选择模型";
-    const g = groups().find(x => x.id === v.provider);
-    const m = g?.models.find(x => x.id === v.model);
+    if (!v?.provider || !v?.model) return t("modelTriggerFallback");
+    const m = groups().find(g => g.id === v.provider)?.models.find(x => x.id === v.model);
     const name = m?.name || m?.label || v.model;
-    const eff = m?.reasoning?.efforts?.find(e => e.id === v.reasoningEffort);
-    const effText = eff?.name || (v.reasoningEffort === "off" ? "关闭" : v.reasoningEffort || "默认");
-    return `${name} ${effText}`;
+    const effort = v.reasoningEffort ?? m?.reasoning?.defaultEffort;
+    if (!effort && !m?.reasoning?.efforts?.length) return name;
+    const level = m?.reasoning?.efforts?.find(e => e.id === effort);
+    return `${name} ${level?.name || (effort === "off" ? t("modelOff") : effort || t("modelEffortDefault"))}`;
   };
-  const currentModel = () => {
-    const p = selProvider() || props.value?.provider;
-    const m = selModel() || props.value?.model;
-    return groups().find(x => x.id === p)?.models.find(x => x.id === m);
+  const failure = () => props.catalog?.failures?.[0];
+  const status = () => {
+    if (props.loading) return t("modelStatusLoading");
+    if (props.error) return props.error;
+    const failed = failure();
+    if (failed) return t("modelGroupFailed", { name: failed.name, message: failed.message });
+    return rows().length ? "" : t("modelEmpty");
   };
-  const efforts = () => currentModel()?.reasoning?.efforts ?? [];
-
-  return (
-    <>
-      <DropdownButton
-        size="small"
-        variant={props.variant === "ghost" ? "ghost" : "secondary"}
-        label={labelText()}
-        disabled={props.disabled}
-        busy={props.loading}
-        onPress={() => {
-          selProvider.set(props.value?.provider ?? "");
-          selModel.set(props.value?.model ?? "");
-          selEffort.set(props.value?.reasoningEffort ?? "");
-          open.set(true);
-        }}
-      />
-      <Modal
-        open={open()}
-        onClose={() => open.set(false)}
-        title="选择模型与思考等级"
-        width={520}
-        footer={
-          <>
-            <If when={!!props.onReload}>
-              <Button size="small" variant="ghost" label="刷新" onPress={() => props.onReload?.()} />
-            </If>
-            <Button size="small" variant="ghost" label="取消" onPress={() => open.set(false)} />
-            <Button
-              size="small"
-              label="确认"
-              disabled={!(selProvider() || props.value?.provider) || !(selModel() || props.value?.model)}
-              onPress={() => {
-                const next: ModelSelectionValue = {
-                  provider: selProvider() || props.value!.provider,
-                  model: selModel() || props.value!.model,
-                  ...(selEffort() ? { reasoningEffort: selEffort() } : {}),
-                };
-                void props.onChange(next);
-                open.set(false);
-              }}
-            />
-          </>
-        }
-      >
-        <View style={{ gap: 12 }}>
-          <If when={!!props.error}>
-            <Text style={{ fontSize: 12, color: smColor("red") }}>{props.error!}</Text>
-          </If>
-          <Scroll style={{ maxHeight: 320 }}>
-            <View style={{ gap: 12 }}>
-              <Each of={[...groups()]} key={g => g.id}>
-                {group => (
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ fontSize: 11, fontWeight: "600", color: colors.faint }}>{group().name || group().id}</Text>
-                    <View style={{ borderRadius: 10, borderWidth: 1, borderColor: colors.border, overflow: "hidden" }}>
-                      <Each of={[...group().models]} key={m => `${group().id}:${m.id}`}>
-                        {(m, idx) => {
-                          const active = () => (selProvider() || props.value?.provider) === group().id && (selModel() || props.value?.model) === m().id;
-                          return (
-                            <Press
-                              onPress={() => {
-                                selProvider.set(group().id);
-                                selModel.set(m().id);
-                                const list = m().reasoning?.efforts ?? [];
-                                if (list.length === 0) selEffort.set("");
-                                else if (!list.some(e => e.id === selEffort())) selEffort.set(list[0].id);
-                              }}
-                              style={{
-                                borderTopWidth: idx() === 0 ? 0 : 1,
-                                borderTopColor: colors.line,
-                                paddingHorizontal: 12,
-                                paddingVertical: 10,
-                                flexDirection: "row",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                backgroundColor: active() ? smTint("blue", 0.08) : "transparent",
-                              }}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: active() ? "600" : "400", color: colors.text }}>
-                                {m().name || m().label || m().id}
-                              </Text>
-                              <If when={active()}><Icon name="check" size={14} tint={smColor("blue")} /></If>
-                            </Press>
-                          );
-                        }}
-                      </Each>
-                    </View>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-          <If when={efforts().length > 0}>
-            <View style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.line }}>
-              <Text style={{ fontSize: 12, color: colors.muted }}>思考等级</Text>
+  const rows = computed(() => {
+    if (props.loading || props.error) return [];
+    const value = draft();
+    return groups().flatMap(group => group.models.map(model => ({
+      id: JSON.stringify([group.id, model.id]), provider: group.id, providerName: group.name, modelId: model.id,
+      label: model.name || model.label || model.id, keywords: [group.name || group.id, group.id, model.id],
+      checked: value?.provider === group.id && value.model === model.id,
+      reasoning: model.reasoning,
+    })));
+  });
+  const current = computed(() => rows().find(row => row.checked));
+  const efforts = () => current()?.reasoning?.efforts ?? [];
+  // A refresh can remove the selected model or replace its levels. Never submit a stale id.
+  const defaultEffort = () => efforts().find(e => e.id === current()?.reasoning?.defaultEffort)?.id;
+  const effort = () => efforts().find(e => e.id === draft()?.reasoningEffort)?.id;
+  function select(id: string) {
+    const row = rows().find(item => item.id === id);
+    if (!row || row.checked || props.disabled) return;
+    draft.set({ provider: row.provider, model: row.modelId, reasoningEffort: row.reasoning?.defaultEffort });
+  }
+  function setEffort(reasoningEffort?: string) {
+    const value = draft();
+    if (value && current() && !props.disabled) draft.set({ ...value, reasoningEffort });
+  }
+  function confirm() {
+    const row = current();
+    if (!row || props.disabled || !open()) return;
+    const reasoningEffort = effort();
+    props.onChange({ provider: row.provider, model: row.modelId, ...(reasoningEffort ? { reasoningEffort } : {}) });
+    close();
+  }
+  return <>
+    <DropdownButton testID={props.testID} size="small" variant="secondary" style={{ maxWidth: "100%", flexShrink: 1 }}
+      label={labelText()} disabled={props.disabled} onPress={() => {
+        draft.set(props.value);
+        open.set(true);
+      }} />
+    <If when={open()}>
+      <PaletteDialog kind="model" zh={getBoundSupermeshStore()?.settings().lang === "zh-CN"}
+        rows={rows()} select={select} close={close} status={status()} loading={props.loading}
+        disabled={props.disabled} retryID="supermesh-model-refresh"
+        footer={() => (
+          <View testID="supermesh-model-footer" class="gap-2 border-t border-border px-3 py-2">
+            <If when={efforts().length > 0}>
+              <Text style={{ fontSize: 12, color: colors.muted }}>{t("modelMenuEffort")}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                <Button size="small" variant={selEffort() === "off" ? "primary" : "secondary"} label="关闭" onPress={() => selEffort.set("off")} />
+                <If when={!defaultEffort()}>
+                  <Button size="small" variant="secondary" label={t("modelEffortDefault")} selected={!effort()}
+                    disabled={props.disabled} onPress={() => setEffort()} />
+                </If>
                 <Each of={[...efforts()]} key={e => e.id}>
                   {e => (
-                    <Button size="small" variant={selEffort() === e().id ? "primary" : "secondary"} label={e().name || e().id} onPress={() => selEffort.set(e().id)} />
+                    <Button testID={`supermesh-effort-${e().id}`} size="small" variant="secondary"
+                      label={e().name || (e().id === "off" ? t("modelOff") : e().id)}
+                      selected={(effort() ?? defaultEffort()) === e().id} disabled={props.disabled}
+                      onPress={() => setEffort(e().id)} />
                   )}
                 </Each>
               </View>
+            </If>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
+              <Button testID="supermesh-model-refresh" size="small" variant="ghost"
+                label={t(props.error || failure() ? "modelRetry" : "commonRefresh")}
+                disabled={props.loading || props.disabled} onPress={props.onReload} />
+              <Button testID="supermesh-model-cancel" size="small" variant="ghost" label={t("commonCancel")} onPress={close} />
+              <Button testID="supermesh-model-confirm" size="small" label={t("modelConfirm")}
+                disabled={props.disabled || !current()} onPress={confirm} />
             </View>
-          </If>
-        </View>
-      </Modal>
-    </>
-  );
+          </View>
+        )} />
+    </If>
+  </>;
 }
 
 /** Image loader supporting authenticated `/api/supermesh/...` paths via `dsh/http` dataUrl */

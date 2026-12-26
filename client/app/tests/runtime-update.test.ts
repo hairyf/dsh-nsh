@@ -23,8 +23,11 @@ test("local update requires confirmation, survives sidebar remount and retries a
   await app.waitFor("text:58%");
   await app.press("id:finish");
   await app.waitFor("text:Retry update");
-  await app.press(chip);
   await app.waitFor("text:Verification failed");
+  await app.press("role:button[Close]");
+  await app.waitFor("text:Verification failed", { state: "gone" });
+  await app.press(chip);
+  expect(app.shows("text:Verification failed")).toBe(false);
   await app.press("id:runtime-update-dialog >> text:Retry update");
   await app.waitFor("text:Hide");
   await app.press("text:Hide");

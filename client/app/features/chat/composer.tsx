@@ -1,8 +1,9 @@
+import { workspaceCommand } from "../../../../plugins/adapt/workspace";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel } from "./message-context";
 import { commentLabel } from "../../../shared/draft-comments";
 import { computed, keyboardFrame, platform, safeAreaInsets, signal, Text, View, windowSize, type InputRef } from "nsh";
-import { Input, Menu, MenuItem } from "nsh/base";
+import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha, colors, focusRing, Icon, menuItemGlyph, menuItemLabel, menuItemLook, menuPopup,
   Press, pressFade, roundButtonLook, Spinner, type IconName,
@@ -11,14 +12,30 @@ import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
 import { ComposerDock, dockSurface } from "./composer-dock";
 import { chrome } from "../../config/layout";
-import { stopVoice } from "../../../shared/voice";
+import { composerActions, beforeSend } from "../../../../plugins/adapt/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles } from "./composer-files";
 
-interface ComposerProps {
+export interface ComposerProps {
   store: DshStore;
   compact: boolean;
-  side?: { agentTitle?: string; send: (text:string) => void; stop: () => void; blocked: () => boolean };
+  bottomInsetHandled?: boolean;
+  embedded?: {
+    testID: string;
+    placeholder: () => string;
+    send: (text: string) => void;
+    stop: () => void;
+    blocked: () => boolean;
+    // Controlled text mode has no workspace, commands or session-bound extensions.
+    textOnly?: {
+      value: () => string;
+      change: (text: string) => void;
+      sending: () => boolean;
+      running: () => boolean;
+      readOnly?: () => boolean;
+      stopWhileDrafting?: boolean;
+    };
+  };
   onOpenPage: (cmd: string, arg?: string) => void;
 }
 
@@ -33,26 +50,31 @@ function ToolItem(props: { icon: IconName; title: string; selected?: boolean; on
 }
 
 export function Composer(props: ComposerProps) {
-  const { store, side } = props;
+  const { store, embedded } = props;
+  const textOnly = embedded?.textOnly;
+  const draft = textOnly ? textOnly.value : store.draft;
+  const sending = textOnly ? textOnly.sending : store.sending;
   const insets = safeAreaInsets();
   const zh = () => store.settings().lang === "zh-CN";
   const chat = store.transcript;
-  const browserLabel = computed(() => browserQuoteLabel(store.quotedText() ?? ""));
-  const comments = computed(() => store.draftComments().map(item => ({
+  const browserLabel = computed(() => textOnly ? "" : browserQuoteLabel(store.quotedText() ?? ""));
+  const comments = computed(() => embedded ? [] : store.draftComments().map(item => ({
     source: item.kind === "browser" ? [item.title, item.url].filter(Boolean).join("\n") : commentLabel(item),
     text: item.text, comment: item.comment,
   })));
-  const codeQuote=computed(()=>/^([^\n]+)#L(\d+(?:-\d+)?)\n/.exec(store.quotedText() ?? ""));
+  const codeQuote = computed(() => textOnly ? null : /^([^\n]+)#L(\d+(?:-\d+)?)\n/.exec(store.quotedText() ?? ""));
   const plusOpen = signal(false);
   const expanded = signal(false);
   const width = signal(0);
   const content = signal({ width: 0, height: 22 });
   let input: InputRef | undefined;
 
+  const tools = textOnly ? undefined : composerActions(store, () => !!embedded || busy());
+  const toolWidth = () => tools?.width() ?? 0;
   // Compare against the *closed* text box even when the keys move below it.
   // Otherwise a line that just fits the expanded editor makes it oscillate.
-  const stacked = computed(() => expanded() || (!!store.draft() && (
-    content().height > 25 || (width() > 0 && content().width > width() - 104) || store.draft().includes("\n")
+  const stacked = computed(() => tools?.active() || expanded() || (!!draft() && (
+    content().height > 25 || (width() > 0 && content().width > width() - 104 - toolWidth()) || draft().includes("\n")
   )));
   const editorHeight = () => {
     const room = windowSize().height - keyboardFrame().height;
@@ -61,55 +83,55 @@ export function Composer(props: ComposerProps) {
     return 14 + Math.max(22, Math.min(6 * 22, room * 0.4, content().height));
   };
   const files = composerFiles(store, () => input);
-  const attachments = () => !side && (store.draftImages().length > 0 || store.draftComments().length > 0);
-  const empty = () => !store.draft().trim() && !attachments();
-  const stop = () => chat().running && empty();
-  const busy = () => side ? store.sending() || (!stop() && side.blocked()) : files.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
-  const disabled = () => busy() || (empty() && !stop());
+  const attachments = () => !embedded && (store.draftImages().length > 0 || store.draftComments().length > 0);
+  const empty = () => !draft().trim() && !attachments();
+  const readOnly = () => textOnly?.readOnly?.() ?? false;
+  const stop = () => (textOnly ? textOnly.running() : chat().running) && (textOnly?.stopWhileDrafting || empty());
+  const busy = () => embedded ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked()) : files.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
+  const disabled = () => tools?.active() || busy() || (empty() && !stop());
   const hint = () => {
-    if (side?.agentTitle) return zh() ? `给${side.agentTitle}发消息…` : `Message ${side.agentTitle}…`;
-    if (side) return zh() ? "输入旁问…" : "Ask a side question…";
+    if (embedded) return embedded.placeholder();
     if (!store.runtime().connected) return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
     if (chat().questions.length || chat().approvals.length) return zh() ? "等你回应…" : "Waiting for your response…";
     if (chat().running) return zh() ? "可直接插话…" : "Send a follow-up…";
     return zh() ? "给 DSH 发消息…" : "Message DSH…";
   };
   const submit = (value: string) => {
-    if (busy() || (!value.trim() && !attachments())) return;
-    stopVoice();
+    if (tools?.active() || busy() || (!value.trim() && !attachments())) return;
+    if (!textOnly) beforeSend();
     input?.commitComposition();
-    if (side) { if (!stop()) side.send(value); return; }
-    const sideMatch = /^\/(?:side|btw)(?:\s+([\s\S]+))?$/i.exec(value.trim());
-    if (platform.desktop && sideMatch) {
+    if (embedded) { if (!stop()) embedded.send(value); return; }
+    const command = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value.trim());
+    if (platform.desktop && command && workspaceCommand(store, command[1].toLowerCase())) {
       store.draft.set("");
-      props.onOpenPage("side", sideMatch[1]);
+      props.onOpenPage(command[1].toLowerCase(), command[2]);
       return;
     }
     if (attachments()) store.submit(value.trim(), undefined, true);
     else store.sendPrompt(value, undefined, (cmd) => props.onOpenPage(cmd));
     if (!store.draft()) expanded.set(false);
   };
-  const suggestions = composerSuggestions(store, () => input, submit, busy, true);
+  const suggestions = textOnly ? undefined : composerSuggestions(store, () => input, submit, busy, true);
   const pressSend = () => {
     if (disabled()) return;
-    if (!stop()) return submit(store.draft());
-    if (side) return side.stop();
+    if (!stop()) return submit(draft());
+    if (embedded) return embedded.stop();
     const sessionId = store.activeSessionId();
     if (sessionId && store.call("sessions/cancel", { sessionId })) store.refreshActiveTranscript();
   };
 
   return (
     <View style={{ paddingHorizontal: props.compact ? 12 : 24, paddingTop: 6,
-      paddingBottom: (props.compact ? 8 : 16) + (keyboardFrame().height ? 0 : insets().bottom) }}>
+      paddingBottom: (props.compact ? 8 : 16) + (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom) }}>
       <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 6 }}>
-        <ComposerDock store={store} onOpenPage={props.onOpenPage} side={!!side} />
+        <If when={!textOnly}><ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} /></If>
         <View style={{ ...dockSurface(), padding: 6 }}>
-          <If when={!side}><DraftFiles store={store} /></If>
-          <If when={!side && store.draftComments().length > 0}>
+          <If when={!embedded}><DraftFiles store={store} /></If>
+          <If when={!embedded && store.draftComments().length > 0}>
             <ContextSummary identity={String(store.draftGeneration())} zh={zh()} comments={comments()}
               remove={index => store.removeDraftComment(store.draftComments()[index])} />
           </If>
-          <If when={!!store.quotedText()}>
+          <If when={!textOnly && !!store.quotedText()}>
             <View style={{ flexDirection: "row", gap: 7, alignItems: "center", marginVertical: 5,
               borderRadius: 12, paddingLeft: 10, paddingRight: 6, paddingVertical: 5, backgroundColor: alpha(colors.text, 0.05) }}>
               <If when={browserLabel()}>
@@ -121,36 +143,41 @@ export function Composer(props: ComposerProps) {
                 <FileGlyph path={codeQuote()?.[1] ?? ""} />
                 <Text style={{flex:1,fontSize:13,color:"#5498dc",numberOfLines:1}}>{(codeQuote()?.[1].split("/").at(-1) ?? "")+"#L"+codeQuote()?.[2]}</Text>
               </If>
-              <View role="button" style={{width:24,height:24,borderRadius:5,alignItems:"center",justifyContent:"center"}} hoverStyle={{backgroundColor:alpha(colors.text,.13)}} accessibilityLabel={zh() ? "取消引用" : "Remove quote"} onPress={() => store.quotedText.set(null)}>
+              <BaseButton style={{width:24,height:24,borderRadius:5,alignItems:"center",justifyContent:"center"}} hoverStyle={{backgroundColor:alpha(colors.text,.13)}} accessibilityLabel={zh() ? "取消引用" : "Remove quote"} onPress={() => store.quotedText.set(null)}>
                 <Icon name="close" size={16} tint={colors.muted} />
-              </View>
+              </BaseButton>
             </View>
           </If>
           <View onLayout={({ bounds }) => width.set(bounds.size.width)}
-            style={{ paddingLeft: stacked() ? 12 : 52, paddingRight: stacked() ? 12 : 52, paddingBottom: stacked() ? 40 : 0 }}>
+            style={{ paddingLeft: stacked() ? 12 : 52, paddingRight: stacked() ? 12 : 52 + toolWidth(), paddingBottom: stacked() ? 40 : 0 }}>
             <Input
               ref={input}
-              testID={side ? "side-composer" : "app-composer-input"}
-              value={store.draft()}
+              testID={textOnly ? `${embedded!.testID}-input` : embedded ? embedded.testID+"-composer" : "app-composer-input"}
+              value={draft()}
+              readonly={readOnly()}
               multiline
-               {...(side ? {} : {onPaste:files.paste, pasteBehavior:"report" as const, pasteMaxSize:files.pasteLimit})}
+               {...(embedded ? {} : {onPaste:files.paste, pasteBehavior:"report" as const, pasteMaxSize:files.pasteLimit})}
               placeholder={hint()}
               submitBehavior={platform.desktop && store.settings().hardwareEnterSends ? "submit" : "newline"}
-              onChange={({ value }) => suggestions.change(value)}
-              onSubmit={({ text }) => suggestions.enter(text)}
+              onChange={({ value }) => {
+                if (readOnly()) return;
+                if (textOnly) textOnly.change(value);
+                else suggestions?.change(value);
+              }}
+              onSubmit={({ text }) => textOnly ? submit(text) : suggestions?.enter(text)}
               onContentSizeChange={({ size }) => content.set(size)}
-              onSelectionChange={({ start, end }) => suggestions.move(start, end)}
-              onCompositionChange={({ composing }) => suggestions.composing.set(composing)}
-              captureKeys={suggestions.choices().length ? ["up", "down", "escape", "tab"] : "none"}
-              onKeyDown={suggestions.keyDown}
+              onSelectionChange={({ start, end }) => suggestions?.move(start, end)}
+              onCompositionChange={({ composing }) => suggestions?.composing.set(composing)}
+              captureKeys={tools?.active() ? ["escape"] : suggestions?.choices().length ? ["up", "down", "escape", "tab"] : "none"}
+              onKeyDown={event=>{if(tools?.active() && event.key==="Escape") tools.cancel(); else suggestions?.keyDown(event);}}
               style={{ height: editorHeight(), fontSize: 15, lineHeight: 22, paddingVertical: 7, color: colors.text,
                 placeholderColor: colors.faint, caretColor: colors.text, selectionColor: alpha(colors.text, 0.2) }}
             />
             <View style={{ position: "absolute", left: 0, bottom: 0 }}>
               <Menu placement="top" align="start" offset={10} {...menuPopup({ side: "top", minWidth: 200 })}
-                onOpenChange={({ open }) => { plusOpen.set(open); if (open) suggestions.dismiss(); }}
+                onOpenChange={({ open }) => { plusOpen.set(open); if (open) suggestions?.dismiss(); }}
                 trigger={
-                  <View testID={side ? "side-composer-plus" : "app-composer-plus"} accessibilityLabel={zh() ? "添加与工具" : "Add and tools"}
+                  <View testID={embedded ? embedded.testID+"-composer-plus" : "app-composer-plus"} accessibilityLabel={zh() ? "添加与工具" : "Add and tools"}
                     {...roundButtonLook("secondary", { size: 36 })}>
                     <View style={{ transform: plusOpen() ? "rotate(45deg)" : "rotate(0deg)",
                       transitionProperty: "transform", transitionDuration: 160 }}>
@@ -158,19 +185,20 @@ export function Composer(props: ComposerProps) {
                     </View>
                   </View>
                 }>
-                <If when={!side} else={
+                <If when={!!suggestions}>
+                <If when={!embedded} else={
                   <>
-                    <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions.mention} />
+                    <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions!.mention} />
                     <ToolItem icon="lists" title={zh() ? "规划模式" : "Plan mode"} selected={chat().planMode}
                       onSelect={() => store.executeSlashCommand("/plan")} />
                   </>
                 }>
                 <ToolItem icon="folder" title={zh() ? "选择文件" : "Choose files"} onSelect={files.pick} />
                 <If when={!platform.desktop}>
-                  <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions.mention} />
+                  <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions!.mention} />
                 </If>
                 <If when={empty()}>
-                  <ToolItem icon="code" title={zh() ? "斜杠命令" : "Slash commands"} onSelect={() => suggestions.edit("/")} />
+                  <ToolItem icon="code" title={zh() ? "斜杠命令" : "Slash commands"} onSelect={() => suggestions?.edit("/")} />
                 </If>
                 <ToolItem icon="external" title={zh() ? "托管分享" : "Hosted links"} onSelect={() => store.overlay.set("hosted-share")} />
                 <ToolItem icon="file" title={zh() ? "导入配置" : "Import configuration"} onSelect={() => store.overlay.set("config-import")} />
@@ -179,30 +207,32 @@ export function Composer(props: ComposerProps) {
                 <ToolItem icon="spark" title={zh() ? "技能" : "Skills"} onSelect={() => store.overlay.set("skills")} />
                 <ToolItem icon="terminal" title={zh() ? "终端" : "Terminal"} onSelect={() => props.onOpenPage("terminal")} />
                 </If>
+                </If>
                 <ToolItem icon="external" title={expanded() ? (zh() ? "收起编辑器" : "Collapse editor") : (zh() ? "展开编辑器" : "Expand editor")}
                   onSelect={() => { expanded.set(!expanded()); input?.focus(); }} />
-                <If when={chat().running}>
+                <If when={!textOnly && chat().running}>
                   <ToolItem icon="chat" title={zh() ? "直接插话" : "Steer"} selected={store.sendMode() === "steer"} onSelect={() => store.sendMode.set("steer")} />
                   <ToolItem icon="pause" title={zh() ? "打断并发送" : "Interrupt"} selected={store.sendMode() === "interrupt"} onSelect={() => store.sendMode.set("interrupt")} />
                   <ToolItem icon="clock" title={zh() ? "排队发送" : "Queue"} selected={store.sendMode() === "queue"} onSelect={() => store.sendMode.set("queue")} />
                 </If>
               </Menu>
             </View>
-            <View testID={side ? "side-composer-send" : "app-composer-send"} role="button" disabled={disabled()} onPress={pressSend}
+            {tools?.render()}
+            <BaseButton testID={textOnly ? `${embedded!.testID}-${stop() ? "stop" : "send"}` : embedded ? embedded.testID+"-composer-send" : "app-composer-send"} disabled={disabled()} onPress={pressSend}
               accessibilityLabel={stop() ? (zh() ? "停止生成" : "Stop generating") : (zh() ? "发送" : "Send")}
               accessibilityState={{ disabled: disabled() }} focusVisibleStyle={focusRing()} activeStyle={pressFade}
               hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
               style={{ position: "absolute", bottom: 0, right: 0, width: 36, height: 36, borderRadius: chrome.composerRadius, borderCurve: "continuous",
                 alignItems: "center", justifyContent: "center", backgroundColor: disabled() ? alpha(colors.text, 0.065) : colors.text }}>
-              <If when={store.sending() || files.loading()} else={
+              <If when={sending() || files.loading()} else={
                 <If when={stop()} else={<Icon name="arrow-up" size={21} weight={2} tint={disabled() ? colors.faint : colors.surface} />}>
                   <View style={{ width: 13, height: 13, borderRadius: 3, backgroundColor: disabled() ? colors.faint : colors.surface }} />
                 </If>
               }>
                 <Spinner size={16} tint={colors.muted} />
               </If>
-            </View>
-            <Suggestions state={suggestions} anchor={input} />
+            </BaseButton>
+            <If when={!!suggestions}><Suggestions state={suggestions!} anchor={input} /></If>
           </View>
         </View>
       </View>

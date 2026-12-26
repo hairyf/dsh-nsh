@@ -54,7 +54,7 @@ function tabOf(page: Page): TabKind {
   return "overview";
 }
 
-export function Panel() {
+export function Panel(props: { onContentWidth: (width: number) => void }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
   const client = useQueryClient();
@@ -171,9 +171,16 @@ export function Panel() {
                 />
               </View>
               <Menu margin={8} offset={4} {...menuPopup()} trigger={
-                <DropdownButton size="small" variant="secondary" busy={opening.isPending} label={t("openOrchestratorSession")} />
+                <DropdownButton size="small" variant="secondary" disabled={opening.isPending} label={t("openOrchestratorSession")} />
               }>
-                <Each of={mainSessionItems()} key={i => i.id}>
+                <If when={mainAgents.isPending}>
+                  <MenuAction label={t("commonLoading")} disabled onSelect={() => {}} />
+                </If>
+                <If when={!!mainAgents.error}>
+                  <MenuAction label={String(mainAgents.error?.message)} disabled onSelect={() => {}} />
+                  <MenuAction label={t("commonRefresh")} onSelect={() => { void mainAgents.refetch(); }} />
+                </If>
+                <Each of={mainAgents.isPending || mainAgents.error ? [] : mainSessionItems()} key={i => i.id}>
                   {item => (
                     <MenuAction
                       label={item().label}
@@ -192,13 +199,16 @@ export function Panel() {
                 </Each>
               </Menu>
               <Menu margin={8} offset={4} {...menuPopup()} trigger={
-                <DropdownButton size="small" variant="secondary" busy={openingManager.isPending} label={t("openManagerSession")} />
+                <DropdownButton size="small" variant="secondary" disabled={openingManager.isPending} label={t("openManagerSession")} />
               }>
                 <If when={!projects.isPending} else={
                   <MenuAction label={t("openManagerSessionLoading")} disabled onSelect={() => {}} />
                 }>
                   <If when={!projects.error} else={
-                    <MenuAction label={String(projects.error instanceof Error ? projects.error.message : projects.error)} disabled onSelect={() => {}} />
+                    <>
+                      <MenuAction label={String(projects.error?.message)} disabled onSelect={() => {}} />
+                      <MenuAction label={t("commonRefresh")} onSelect={() => { void projects.refetch(); }} />
+                    </>
                   }>
                     <If when={availableProjects().length > 0} else={
                       <MenuAction label={t("openManagerSessionEmpty")} disabled onSelect={() => {}} />
@@ -220,7 +230,7 @@ export function Panel() {
           />
         </View>
 
-        <View style={{ gap: 16, minWidth: 0 }}>
+        <View onLayout={({ bounds }) => props.onContentWidth(bounds.size.width)} style={{ gap: 16, minWidth: 0 }}>
           <If when={!!opening.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{String((opening.error as any)?.message ?? opening.error)}</Text></If>
           <If when={!!openingManager.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{String((openingManager.error as any)?.message ?? openingManager.error)}</Text></If>
           <If when={!!settings.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{String((settings.error as any)?.message ?? settings.error)}</Text></If>

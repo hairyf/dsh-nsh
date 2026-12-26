@@ -1,5 +1,5 @@
 {
   "extends": "./.nsh/tsconfig.json",
   "include": ["**/*.ts", "**/*.tsx", "../plugins/adapt/**/*.ts", "../plugins/adapt/**/*.tsx"],
-  "exclude": ["**/target", "**/.nsh", "tests/unit"]
+  "exclude": ["**/target", "**/.nsh", "tests/unit", "../plugins/adapt/**/tests/unit"]
 }

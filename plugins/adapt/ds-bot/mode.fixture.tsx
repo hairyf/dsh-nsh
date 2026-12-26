@@ -1,0 +1,76 @@
+import { mount, setColorScheme, signal, Text, View } from 'nsh';
+import { Button } from 'nsh/base';
+import { Backend } from 'dsh-native';
+import { createDshStore } from '../../../client/shared/app-store';
+import { Shell } from '../../../client/app/shell/shell';
+import { switchLook } from '../../../client/components/gallery-ui/look/switch';
+import { modeInventory } from './mode-inventory';
+
+mount(() => {
+  const snapshot = JSON.parse(new Backend().bootstrapJson());
+  snapshot.runtime.connected = false;
+  snapshot.settings.lang = 'en';
+  snapshot.sessions = [{ id:'demo', title:'Example', preset:'standard', permission:'workspace-write', backend:'dsh', state:'idle', updatedAt:10, createdAt:10, messageCount:1, preview:'' }];
+  let transcript: unknown;
+  let enabled = false, ready = false, timeout = false, inactive = false;
+  let conflict = false;
+  const reads = signal('');
+  const ok = (value: unknown) => JSON.stringify({ ok: true, value });
+  const store = createDshStore({
+    bootstrapJson: () => JSON.stringify(snapshot),
+    dispatch(action, args) {
+      if (action === 'settings/update') return ok({...snapshot.settings, ...JSON.parse(args)});
+      if (action === 'plugins/toggleBundle') {
+        const change = JSON.parse(args);
+        if (timeout) return JSON.stringify({ ok: false, error: 'pluginManager/setBundleEnabled: timed out waiting for the Host' });
+        if (change.name !== 'ds-bot') return ok({ application: 'failed' });
+        enabled = change.enabled;
+        return ok({ application: 'applied' });
+      }
+      if (action === 'plugins/list') {
+        reads.set(ready ? 'Ready inventory' : 'Startup inventory');
+        const rows = modeInventory(enabled).plugins;
+        if (inactive && rows.length) rows[0].fiberPhase = 'pending';
+        if (conflict && rows.length) {
+          rows[0].fiberPhase = 'failed';
+          rows[0].diagnostic = "The requested module '@deepseek-ai/dsh-llm' does not provide an export named 'assertNever'";
+        }
+        return ok(ready ? rows : []);
+      }
+      if (action === 'plugins/bundles') return ok(ready ? modeInventory(enabled).bundles : []);
+      return ok(action === 'sessions/get' ? transcript : null);
+    },
+    startRuntime:() => '', runtimeSnapshot:() => '', startServer:() => '', pollEventsJson:() => '[]',
+    version:() => '', profile:() => '', defaultHome:() => '', serverUrl:() => '', port:() => 0,
+  });
+  transcript = {...store.transcript(), sessionId:'demo', title:'Example'};
+  const outcome = signal('');
+  const toggle = (enabled: boolean) => {
+    void store.management.pluginChange('plugins/toggleBundle', { name: 'ds-bot', enabled })
+      .then(applied => outcome.set(applied ? 'Applied' : 'Rejected'));
+  };
+  const on = switchLook(() => true), off = switchLook(() => false);
+  return <View style={{flex:1}}>
+    <View style={{flexDirection:'row',gap:8}}>
+      <Button testID="connect" onPress={() => {store.starting.set(true); store.runtime.update(r => ({...r, connected:true}));}}><Text>Connect</Text></Button>
+      <Button testID="ready" onPress={() => {ready = true; store.starting.set(false);}}><Text>Ready</Text></Button>
+      <Button testID="enable-mode" onPress={() => toggle(true)}><Text>Enable</Text></Button>
+      <Button testID="disable-mode" onPress={() => toggle(false)}><Text>Disable</Text></Button>
+      <Button testID="timeout" onPress={() => {timeout = true; toggle(true);}}><Text>Timeout</Text></Button>
+    </View>
+    <View style={{flexDirection:'row',gap:8}}>
+      <Text>{outcome()}</Text>
+      <Text>{reads()}</Text>
+      <Button testID="conflict" onPress={() => {conflict = true; toggle(true);}}><Text>Conflict</Text></Button>
+      <Button testID="pending" onPress={() => {inactive = true; toggle(true);}}><Text>Pending</Text></Button>
+      <Button testID="activated" onPress={() => {inactive = false;}}><Text>Active</Text></Button>
+      <Button testID="zh" onPress={() => store.updateSettings({lang:'zh-CN'})}><Text>中文</Text></Button>
+      <Button testID="dark" onPress={() => setColorScheme('dark')}><Text>Dark</Text></Button>
+      <Button testID="light" onPress={() => setColorScheme('light')}><Text>Light</Text></Button>
+      <Text>{`${on.thumbStyle.backgroundColor}/${off.thumbStyle.backgroundColor}`}</Text>
+      <Text>{`${on.thumbStyle.backgroundImage}/${off.thumbStyle.backgroundImage}`}</Text>
+      <Text>{store.activeSessionId() || 'no-selection'}</Text>
+    </View>
+    <Shell store={store}/>
+  </View>;
+});

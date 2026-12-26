@@ -1,4 +1,4 @@
-import { Toaster } from "../../components/gallery-ui/toast";
+import { NoticeToast } from "../ui/notice-toast";
 import { mount, signal, Text, View } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { RpcResult } from "../../shared/domain-types";
@@ -35,7 +35,7 @@ mount(() => {
     },
   } as unknown as DshStore;
   return <View style={{ flex: 1 }}>
-    <Toaster />
+    <NoticeToast />
     <EnvironmentPage writeText={async value => { copied.set(value); return "ok"; }} store={store} compact={false} navigate={() => {}} />
     <Text>{saved()}</Text><Text>{copied() === "C:/Users/test/tools/bin/node.exe" ? "full path copied" : copied() === summary ? "summary copied" : ""}</Text>
     <Text>{summary === "App: 1.0.0\nDSH: 1.2.3\nNode.js: v22.0.1\nnpm: 10.1.1\npnpm: —" ? "versions only" : "invalid summary"}</Text>

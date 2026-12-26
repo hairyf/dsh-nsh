@@ -11,21 +11,37 @@ import { Mcp, Plugins } from "./extensions";
 import type { PageProps } from "./layout";
 import { Providers } from "./providers";
 import { Files, Git } from "./workspace";
-import type { SettingsSection } from "../features/sessions/settings-sidebar";
+import type { PluginSettingsGroups, SettingsSection } from "../features/sessions/settings-sidebar";
 import type { SchedulesController } from "../features/sessions/schedules-state";
 
-export function SettingsHost(p: PageProps & { section: () => SettingsSection }) {
+export function SettingsHost(p: PageProps & {
+  section: () => SettingsSection;
+  plugins: () => PluginSettingsGroups;
+  select: (id: SettingsSection) => void;
+  back: () => void;
+}) {
+  const active = () => p.plugins().flatMap(group => group.rows.filter(row => row.id === p.section()).map(row => ({ group, row })));
   return <View style={{ flex: 1 }}>
     <If when={p.section() === "environment"}><EnvironmentPage {...p} /></If>
     <If when={p.section() === "providers"}><Providers {...p} /></If>
     <If when={p.section() === "personal"}><PersonalSettingsPage {...p} /></If>
     <If when={p.section() === "mcp"}><Mcp {...p} /></If>
     <If when={p.section() === "display"}><DisplaySettingsPage {...p} /></If>
+    <Each of={active()} key={item => JSON.stringify([p.store.deviceScope(), item.row.id])}>{item => {
+      const Section = item().row.render;
+      const select = (id: string) => {
+        const target = item().group.rows.find(row => row.localId === id);
+        if (target) p.select(target.id);
+      };
+      return <Section store={p.store} compact={p.compact} select={select} back={p.back} />;
+    }}</Each>
   </View>;
 }
 
 export function PageHost(p: PageProps & {
   page: () => AppPage;
+  configuration?: () => string;
+  configure?: (name: string) => void;
   back: () => void;
   mobileConnection?: MobileConnection;
   schedulesState?: SchedulesController;
@@ -34,7 +50,7 @@ export function PageHost(p: PageProps & {
 }) {
   return <View style={{ flex: 1 }}>
     <If when={p.page() === "devices"}><Devices {...p} mobileConnection={p.mobileConnection} /></If>
-    <If when={p.page() === "plugins"}><Plugins {...p} /></If>
+    <If when={p.page() === "plugins"}><Plugins {...p} configuration={p.configuration} configure={p.configure} /></If>
     <If when={p.page() === "terminal"}><TerminalPane store={p.store} compact={p.compact} back={p.back} /></If>
     <If when={p.page() === "files"}><Files {...p} /></If>
     <If when={p.page() === "git"}><Git {...p} /></If>
@@ -42,7 +58,7 @@ export function PageHost(p: PageProps & {
     <If when={p.page() === "mcp"}><Mcp {...p} /></If>
     <If when={p.page() === "providers"}><Providers {...p} /></If>
     <If when={p.page().startsWith("plugin:")}>
-      <Each of={(() => { const plugin = findSidebarPlugin(p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => plugin.meta.id}>
+      <Each of={(() => { const plugin = findSidebarPlugin(p.store, p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => plugin.meta.id}>
         {plugin => {
           const Page = plugin().sidebarPage!.render;
           return <Page store={p.store} compact={p.compact} navigate={p.navigate} openSession={p.openSession} />;

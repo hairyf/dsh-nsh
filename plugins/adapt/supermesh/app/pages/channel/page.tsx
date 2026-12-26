@@ -1,3 +1,4 @@
+import { reportFailure } from "../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/page.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -39,7 +40,7 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
 export function Channel() {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const compact = () => ctx.contentWidth() < 880;
   const client = useQueryClient();
   const { openChannel } = useActions();
 
@@ -60,7 +61,6 @@ export function Channel() {
   const selectedPlatform = signal<ChatPlatformId | null>(null);
   const instanceName = signal("");
   const targetMainAgentId = signal<string>("");
-  const createError = signal<string | null>(null);
 
   const createMut = createMutation(() => ({
     mutationFn: (body: { platform: ChatPlatformId; name?: string; mainAgentId: string }) => postApiSupermeshChannel(body),
@@ -100,7 +100,6 @@ export function Channel() {
 
   const handleCreate = () => {
     if (createMut.isPending) return;
-    createError.set(null);
     const name = instanceName().trim();
     createMut.mutate(
       {
@@ -114,7 +113,7 @@ export function Channel() {
           creating.set(false);
           if (created?.channel?.id) openChannel(created.channel.id);
         },
-        onError: (err: unknown) => createError.set(err instanceof Error ? err.message : t("channelSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("channelSaveFailed")),
       },
     );
   };
@@ -160,11 +159,12 @@ export function Channel() {
         ? new Error(String(channelsQuery.error))
         : null;
 
-  const renderCardRow = (entries: CardEntry[], columns: number) => (
+  const columns = (max: number) => Math.min(max, ctx.contentWidth() >= 880 ? 3 : ctx.contentWidth() >= 500 ? 2 : 1);
+  const renderCardRow = (entries: () => CardEntry[], max: number) => (
     <View style={{ gap: 16 }}>
-      <Each of={chunk(entries, compact() ? 1 : columns)} key={row => row.map(e => e.key).join("|")}>
+      <Each of={chunk(entries(), columns(max))} key={row => row.map(e => e.key).join("|")}>
         {row => (
-          <View style={{ flexDirection: compact() ? "column" : "row", gap: 16, alignItems: "stretch" }}>
+          <View style={{ flexDirection: columns(max) === 1 ? "column" : "row", gap: 16, alignItems: "stretch" }}>
             <Each of={row()} key={entry => entry.key}>
               {entry => (
                 <Card
@@ -177,8 +177,8 @@ export function Channel() {
                 />
               )}
             </Each>
-            <If when={!compact() && row().length < columns}>
-              <Each of={Array.from({ length: columns - row().length }, (_, i) => i)} key={i => String(i)}>
+            <If when={row().length < columns(max)}>
+              <Each of={Array.from({ length: columns(max) - row().length }, (_, i) => i)} key={i => String(i)}>
                 {() => <View style={{ flex: 1, minWidth: 0 }} />}
               </Each>
             </If>
@@ -266,7 +266,7 @@ export function Channel() {
           padding: 16,
         }}>
           <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelAddInstanceTitle")}</Text>
-          <View style={{ flexDirection: compact() ? "column" : "row", gap: 12 }}>
+          <View style={{ flexDirection: ctx.contentWidth() < 600 ? "column" : "row", gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <Text style={{ fontSize: 12, color: colors.muted }}>{t("channelAddInstancePlatform")}</Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -323,9 +323,6 @@ export function Channel() {
               />
             </View>
           </View>
-          <If when={!!createError()}>
-            <Text style={{ fontSize: 12, color: smColor("red") }}>{createError()!}</Text>
-          </If>
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
             <Button size="small" variant="ghost" label={t("settingCancel")} onPress={() => creating.set(false)} />
             <Button
@@ -347,7 +344,7 @@ export function Channel() {
             <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 0.3, color: colors.muted }}>
               {t("channelCategoryChat")}
             </Text>
-            {renderCardRow(chatEntries(), 3)}
+            {renderCardRow(chatEntries, 3)}
           </View>
         </If>
 
@@ -359,7 +356,7 @@ export function Channel() {
                 <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 0.3, color: colors.muted }}>
                   {t("channelCategoryGit")}
                 </Text>
-                {renderCardRow(gitEntries(), 2)}
+                {renderCardRow(gitEntries, 2)}
               </View>
             </If>
             <If when={botEntries().length > 0}>
@@ -367,7 +364,7 @@ export function Channel() {
                 <Text style={{ fontSize: 12, fontWeight: "500", letterSpacing: 0.3, color: colors.muted }}>
                   {t("channelCategoryBot")}
                 </Text>
-                {renderCardRow(botEntries(), 1)}
+                {renderCardRow(botEntries, 1)}
               </View>
             </If>
           </View>

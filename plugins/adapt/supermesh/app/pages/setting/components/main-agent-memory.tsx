@@ -1,5 +1,6 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/setting/components/main-agent-memory.tsx */
-import { Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View, windowSize } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
 import { putApiSupermeshMainAgentIdMemory } from "../../../apis";
 import type {
@@ -29,6 +30,7 @@ export function MainAgentMemory(props: {
   memory?: GetApiSupermeshMainAgentidMemoryResponse;
   memoryError?: string;
 }) {
+  const wide = signal(false);
   const { t } = useTranslation();
   const client = useQueryClient();
 
@@ -46,7 +48,6 @@ export function MainAgentMemory(props: {
   const maxTotalDraft = signal("");
   const maxEntriesDraft = signal("");
   const maxEntryDraft = signal("");
-  const error = signal<string | null>(null);
 
   const quota = () => props.memory?.quota;
   const entries = () => props.memory?.entries ?? [];
@@ -57,7 +58,6 @@ export function MainAgentMemory(props: {
   const handleAdd = () => {
     const trimmed = content().trim();
     if (!trimmed || updateMemory.isPending) return;
-    error.set(null);
     updateMemory.mutate(
       { upsert: { section: section(), content: trimmed } },
       {
@@ -65,38 +65,35 @@ export function MainAgentMemory(props: {
           content.set("");
           rawDraft.set(null);
         },
-        onError: (err: unknown) => error.set(err instanceof Error ? err.message : t("settingSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("settingSaveFailed")),
       },
     );
   };
 
   const handleDelete = (entryId: string) => {
     if (updateMemory.isPending) return;
-    error.set(null);
     updateMemory.mutate(
       { deleteId: entryId },
       {
         onSuccess: () => rawDraft.set(null),
-        onError: (err: unknown) => error.set(err instanceof Error ? err.message : t("settingSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("settingSaveFailed")),
       },
     );
   };
 
   const handleSaveRaw = () => {
     if (updateMemory.isPending) return;
-    error.set(null);
     updateMemory.mutate(
       { markdown: effectiveRaw() },
       {
         onSuccess: () => rawDraft.set(null),
-        onError: (err: unknown) => error.set(err instanceof Error ? err.message : t("settingSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("settingSaveFailed")),
       },
     );
   };
 
   const handleSaveLimits = () => {
     if (updateMemory.isPending) return;
-    error.set(null);
     updateMemory.mutate(
       {
         limits: {
@@ -107,14 +104,13 @@ export function MainAgentMemory(props: {
       },
       {
         onSuccess: () => limitsOpen.set(false),
-        onError: (err: unknown) => error.set(err instanceof Error ? err.message : t("settingSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("settingSaveFailed")),
       },
     );
   };
 
   const handleResetLimits = () => {
     if (updateMemory.isPending) return;
-    error.set(null);
     updateMemory.mutate(
       { limits: null },
       {
@@ -124,7 +120,7 @@ export function MainAgentMemory(props: {
           maxEntryDraft.set(String(next.quota.maxEntryChars));
           limitsOpen.set(false);
         },
-        onError: (err: unknown) => error.set(err instanceof Error ? err.message : t("settingSaveFailed")),
+        onError: (err: unknown) => reportFailure(err instanceof Error ? err.message : t("settingSaveFailed")),
       },
     );
   };
@@ -147,11 +143,12 @@ export function MainAgentMemory(props: {
       onClose={props.onClose}
       title={`${props.agentName} · ${t("settingMainAgentMemoryTitle")}`}
       closeLabel={t("commonClose")}
-      width={880}
+      width={960}
+      height={windowSize().height * 0.7}
       footer={<Button size="small" variant="primary" label={t("modalDone")} onPress={props.onClose} />}
     >
-      <Scroll style={{ maxHeight: 520 }}>
-        <View style={{ minWidth: 0, gap: 16 }}>
+      <Scroll style={{ flex: 1, minHeight: 0 }}>
+        <View onLayout={({ bounds }) => wide.set(bounds.size.width >= 540)} style={{ minWidth: 0, gap: 16 }}>
           <If when={!props.memory && !props.memoryError}>
             <Text style={{ fontSize: 12, color: colors.muted }}>{t("commonLoading")}</Text>
           </If>
@@ -195,7 +192,6 @@ export function MainAgentMemory(props: {
                     onPress={() => {
                       rawMode.set(!rawMode());
                       rawDraft.set(null);
-                      error.set(null);
                     }}
                   />
                 </View>
@@ -209,8 +205,8 @@ export function MainAgentMemory(props: {
                   borderColor: colors.line,
                   paddingVertical: 12,
                 }}>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                    <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+                  <View style={{ flexDirection: wide() ? "row" : "column", gap: 10 }}>
+                    <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 4 }}>
                       <Text style={{ fontSize: 11, fontWeight: "500", color: colors.text }}>{t("settingMemoryMaxTotalChars")}</Text>
                       <Input
                         value={maxTotalDraft()}
@@ -219,7 +215,7 @@ export function MainAgentMemory(props: {
                         onChange={({ value }) => maxTotalDraft.set(value)}
                       />
                     </View>
-                    <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+                    <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 4 }}>
                       <Text style={{ fontSize: 11, fontWeight: "500", color: colors.text }}>{t("settingMemoryMaxEntries")}</Text>
                       <Input
                         value={maxEntriesDraft()}
@@ -228,7 +224,7 @@ export function MainAgentMemory(props: {
                         onChange={({ value }) => maxEntriesDraft.set(value)}
                       />
                     </View>
-                    <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+                    <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 4 }}>
                       <Text style={{ fontSize: 11, fontWeight: "500", color: colors.text }}>{t("settingMemoryMaxEntryChars")}</Text>
                       <Input
                         value={maxEntryDraft()}
@@ -260,9 +256,6 @@ export function MainAgentMemory(props: {
                 </View>
               </If>
 
-              <If when={!!error()}>
-                <Text style={{ fontSize: 12, color: smColor("red") }}>{error()!}</Text>
-              </If>
 
               <If when={rawMode()} else={
                 <View style={{ gap: 12 }}>

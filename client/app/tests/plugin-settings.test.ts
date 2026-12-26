@@ -1,0 +1,64 @@
+import { expect, open, test } from "nsh/test";
+
+test("plugin search clears on Escape and manual install reopens empty", async () => {
+  const app = await open("./plugin-settings.fixture.tsx", {
+    platform: "windows", width: 900, height: 820, reducedMotion: true,
+  });
+  await app.waitFor("id:plugin-item-test-config");
+  await app.type("id:plugins-search", "no-such-plugin");
+  await app.waitFor("text:No matching plugins found");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:plugin-item-test-config");
+  expect(app.value("id:plugins-search")).toBe("");
+  await app.press("id:plugins-manual-install");
+  await app.type("id:plugins-install-spec", "example");
+  await app.press("id:plugins-registry");
+  await app.press("text:Mainland China mirror");
+  await app.press("id:plugins-install-run");
+  await app.waitFor("text:example@1.2.3");
+  await app.waitFor("text:https://registry.npmmirror.com/");
+  await app.press("text:Edit");
+  expect(app.value("id:plugins-install-spec")).toBe("example");
+  await app.press("role:button[Close]");
+  await app.waitFor("id:plugins-install-spec", { state: "gone" });
+  await app.press("id:plugins-manual-install");
+  await app.waitFor("id:plugins-install-spec");
+  expect(app.value("id:plugins-install-spec")).toBe("");
+});
+
+for (const [width, platform, colorScheme] of [
+  [390, "windows", "dark"],
+  [1200, "windows", "light"],
+  [360, "android", "light"],
+] as const)
+  test(`plugin settings ${width}: manage, configure and clear`, async () => {
+    const app = await open("./plugin-settings.fixture.tsx", {
+      platform,
+      colorScheme,
+      width,
+      height: 820,
+      reducedMotion: true,
+    });
+    await app.waitFor("text:Not configured");
+    expect(app.shows("id:plugin-settings-test-optional")).toBe(false);
+    await app.press("id:plugin-item-test-optional");
+    await app.waitFor("text:Save test-optional");
+    await app.press("id:settings-save");
+    await app.waitFor("text:Settings");
+    await app.press("id:plugin-settings-test-bundled");
+    await app.waitFor("text:Save test-bundled");
+    await app.press("id:settings-save");
+    await app.press("id:plugin-item-test-bundled");
+    await app.waitFor("text:Save test-bundled");
+    await app.press("id:settings-save");
+    await app.press("id:plugin-menu-test-config");
+    await app.waitFor("text:Disable");
+    expect(app.shows("id:settings-save")).toBe(false);
+    await app.press("text:View details");
+    await app.press("id:plugin-item-test-config");
+    await app.press("id:settings-save");
+    await app.waitFor("text:Configured");
+    await app.press("id:plugin-settings-test-config");
+    await app.press("id:settings-save");
+    await app.waitFor("text:Not configured");
+  });

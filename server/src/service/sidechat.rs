@@ -44,6 +44,34 @@ impl DshNshService {
         }
     }
 
+    pub(super) async fn list_side_questions(&self, params: &Value) -> Result<Value> {
+        let parent = require_str(params, "sessionId")?;
+        let lease = self.connection.read().await;
+        let conn = lease.as_ref().ok_or_else(|| anyhow!("runtime/not-connected"))?;
+        // Use the same authenticated inventory and device lease as sessions/list.
+        // Never create a conversation or start a follow just to list activities.
+        self.sync_host_sessions(conn).await?;
+        self.side_activity_rows(&parent)
+    }
+
+    fn side_activity_rows(&self, parent: &str) -> Result<Value> {
+        let state = self.state.lock().unwrap();
+        ensure!(state.local_sessions.iter().any(|s| s.id == parent && s.backend == "dsh" && !s.archived), "btw/invalid-parent");
+        let sides = self.side_sessions.lock().unwrap();
+        let mut rows = Vec::new();
+        for side in sides.values() {
+            let s = &side.summary;
+            if s.id == parent || s.parent_session_id.as_deref() != Some(parent) || s.archived
+                || state.archived_sessions.contains(&s.id) || s.backend != "dsh" {
+                continue;
+            }
+            rows.push(json!({"id":s.id,"origin":"side","parentSessionId":parent,"title":s.title,
+                "state":s.state,"updatedAt":s.updated_at,"startSeq":side.start_seq}));
+        }
+        rows.sort_by_key(|s| std::cmp::Reverse(s["updatedAt"].as_u64().unwrap_or(0)));
+        Ok(json!({"sessions":rows}))
+    }
+
     pub(super) fn close_side_question(&self, params: &Value) -> Result<Value> {
         let parent = require_str(params, "sessionId")?;
         let child = require_str(params, "threadId")?;
@@ -247,5 +275,33 @@ impl DshNshService {
             let _ = conn.rpc_call("sidechat/archiveUnused", json!({"request":{"sessionId":child}})).await;
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn side_activity_requires_live_device_and_matching_origin_parent() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let svc = DshNshService::new(dir.path().to_owned(), "nsh".into(), 4820)?;
+        svc.install_host_inventory(svc.children.begin_list(), &[
+            json!({"sessionId":"parent"}),
+            json!({"sessionId":"fork","parentSessionId":"parent"}),
+            json!({"sessionId":"agent","parentSessionId":"parent","origin":"subagent"}),
+            json!({"sessionId":"other","parentSessionId":"elsewhere","origin":"side"}),
+            json!({"sessionId":"side","parentSessionId":"parent","origin":"side","running":true}),
+        ])?;
+        let rows = svc.side_activity_rows("parent")?;
+        assert_eq!(rows["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(rows["sessions"][0]["id"], "side");
+        assert_eq!(rows["sessions"][0]["state"], "running");
+        assert!(svc.side_activity_rows("side").is_err());
+        assert!(svc.side_activity_rows("missing").is_err());
+        assert!(svc.list_side_questions(&json!({"sessionId":"parent"})).await.is_err());
+        svc.state.lock().unwrap().archived_sessions.insert("side".into());
+        assert_eq!(svc.side_activity_rows("parent")?["sessions"], json!([]));
+        Ok(())
     }
 }

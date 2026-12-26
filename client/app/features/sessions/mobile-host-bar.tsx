@@ -6,7 +6,6 @@ import type { DshStore } from "../../../shared/app-store";
 import { DeviceGlyph } from "../../pages/devices/parts";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
-import type { Sidebar } from "./sidebar-state";
 
 function SheetRow(props: {
   testID: string;
@@ -71,51 +70,6 @@ function SheetRow(props: {
   );
 }
 
-export function MobileHostBar(props: { sidebar: Sidebar; connection: MobileConnection; onOpenSheet: () => void }) {
-  const { connection } = props;
-  const zh = () => props.sidebar.store.settings().lang === "zh-CN";
-  return (
-    <View>
-      <View style={{ height: 1, backgroundColor: colors.sidebarBorder, marginHorizontal: 18, marginBottom: 8 }} />
-      <View style={{ paddingHorizontal: 10 }}>
-        <Press
-          testID="sidebar-host-card"
-          onPress={props.onOpenSheet}
-          accessibilityLabel={connection.activeTitle(zh())}
-          hoverStyle={{ backgroundColor: colors.sidebarSelected }}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            paddingHorizontal: 10,
-            paddingVertical: 10,
-            borderRadius: 10,
-            backgroundColor: alpha(colors.text, 0.045),
-          }}
-        >
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: connection.activeConnected() ? colors.text : colors.faint,
-            }}
-          />
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <Text style={{ fontSize: 13, fontWeight: "600", color: colors.text, numberOfLines: 1 }}>
-              {connection.activeTitle(zh())}
-            </Text>
-            <Text style={{ fontSize: 11, color: colors.muted, numberOfLines: 1 }}>
-              {connection.activeSubtitle(zh())}
-            </Text>
-          </View>
-          <Icon name="chevron-down" size={16} tint={colors.muted} />
-        </Press>
-      </View>
-    </View>
-  );
-}
-
 export function MobileHostSheet(props: {
   open: () => boolean;
   onClose: () => void;
@@ -126,24 +80,21 @@ export function MobileHostSheet(props: {
   const { store, connection } = props;
   modalEscape(() => props.open(), () => props.onClose());
   const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
-  const isLocal = () => connection.mode()?.kind === "local";
+  const isLocal = () => connection.mode()?.kind === "local" || (!connection.mode() && !store.pairedComputers().some(c => c.connected));
   const computers = () => store.pairedComputers();
   const remoteHosts = () => store.remoteHosts();
 
   const pickLocal = () => {
     props.onClose();
-    connection.chooseLocal();
+    if (isLocal() && connection.activeConnected()) return;
+    connection.localSetupOpen.set(true);
+    props.onNavigate("devices");
   };
   const pickComputer = async (id: string, name: string) => {
     props.onClose();
     const res = await connection.connectComputer(id);
     if (res.ok) store.showNotice(t("已连接", "Connected"), name, "success");
     else store.showNotice(name, res.error, "error");
-  };
-  const pickRemote = (host?: { hostId?: string; label?: string }) => {
-    props.onClose();
-    connection.chooseRemote(host);
-    if (!host?.hostId) props.onNavigate("devices");
   };
   const manageDevices = () => {
     props.onClose();
@@ -174,15 +125,17 @@ export function MobileHostSheet(props: {
         </Text>
 
         <View style={{ gap: 6 }}>
+          <If when={connection.localAvailable}>
           <SheetRow
             testID="host-option-local"
             icon="mobile"
             title={t("本机运行时", "Local runtime")}
-            subtitle={store.runtime().connected && isLocal() ? t("运行中", "Running") : store.starting() ? t("正在下载/启动…", "Installing / starting…") : t("在本机下载并运行 DSH", "Download and run DSH locally")}
+            subtitle={store.runtime().connected && isLocal() ? t("运行中", "Running") : store.starting() ? t("正在下载/启动…", "Installing / starting…") : t("查看本机运行要求", "Review local setup")}
             active={isLocal()}
             connected={isLocal() && store.runtime().connected}
             onPress={pickLocal}
           />
+          </If>
 
           <Each of={computers()} key={(c) => c.id}>
             {(c) => (
@@ -203,10 +156,10 @@ export function MobileHostSheet(props: {
               testID="host-option-remote"
               laptop
               title={t("连接桌面 / 远程主机", "Connect to desktop / remote")}
-              subtitle={t("通过配对链接、局域网或 SSH 连接", "Connect via pairing link, LAN, or SSH")}
+              subtitle={t("使用配对链接连接电脑", "Connect using a pairing link")}
               active={!isLocal()}
               connected={false}
-              onPress={() => pickRemote()}
+              onPress={manageDevices}
             />
           </If>
 
@@ -216,10 +169,10 @@ export function MobileHostSheet(props: {
                 testID={`host-option-remote-${h().id}`}
                 laptop
                 title={h().name}
-                subtitle={h().address}
+                subtitle={t("管理主机地址", "Manage address") + " · " + h().address}
                 active={!isLocal() && connection.mode()?.kind === "remote" && (connection.mode() as { hostId?: string }).hostId === h().id}
                 connected={h().connected}
-                onPress={() => pickRemote({ hostId: h().id, label: h().name })}
+                onPress={manageDevices}
               />
             )}
           </Each>

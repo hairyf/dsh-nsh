@@ -1,0 +1,181 @@
+import { expect, open, test, type App } from "nsh/test";
+import { chrome } from "../../../client/app/config/layout";
+
+const fixture = "./sidebar-header.fixture.tsx";
+const mode = "id:mode-switch", fold = "id:desktop-fold", surface = "id:app-main-surface";
+const atlas = "id:bot-row-bot:a", main = "id:bot-main", pane = "id:bot-sidebar-pane";
+const schedules = "id:app-nav-schedules", plugin = "id:app-nav-plugin-supermesh";
+const center = (box: { x: number; width: number }) => box.x + box.width / 2;
+
+function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
+  const rows = [mode, ...(bot ? [] : ["id:app-nav-chats"]), schedules, plugin];
+  const first = app.layout(mode)!;
+  const mark = app.layout(bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
+  expect(app.shows("id:bot-mode-mark")).toBe(!bot);
+  expect(app.shows("id:mode-chevron")).toBe(!rail);
+  expect(first.height).toBe(rail ? 40 : mobile ? 44 : 36);
+  expect([mark.width, mark.height]).toEqual(rail ? [19, 19] : [18, 18]);
+  if (rail) expect(first.width).toBe(42);
+  let y = first.y;
+  for (const id of rows) {
+    const row = app.layout(id)!;
+    const icon = id === mode ? mark : app.layout(`${id}-icon`)!;
+    expect([row.x, row.width, row.height, row.clipped]).toEqual([first.x, first.width, first.height, false]);
+    expect([icon.x, icon.width, icon.height]).toEqual([mark.x, mark.width, mark.height]);
+    expect(Math.abs(row.y - y) <= 1).toBe(true);
+    expect(Math.abs(icon.y + icon.height / 2 - row.y - row.height / 2) <= 1).toBe(true);
+    if (rail) expect(Math.abs(center(icon) - center(row)) <= 1).toBe(true);
+    else expect(app.layout(`${id}-label`)!.x).toBe(mark.x + mark.width + 10);
+    y += row.height + (rail ? 4 : 2);
+  }
+}
+
+function checkRail(app: App, bot: boolean) {
+  navigation(app, bot, true);
+  const axis = chrome.sidebar.rail / 2;
+  for (const id of [fold, mode, schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
+    expect(Math.abs(center(app.layout(id)!) - axis) <= 1).toBe(true);
+  }
+  if (!bot) return;
+  const side = app.layout(pane)!;
+  expect([side.x, side.width]).toEqual([0, chrome.sidebar.rail]);
+  for (const id of ["id:sidebar-header-divider", main, "id:bot-avatar-bot:chief", "id:bot-main-divider",
+    atlas, "id:bot-avatar-bot:a", "id:bot-inbox", "id:bot-compose"]) {
+    const box = app.layout(id)!;
+    expect(Math.abs(center(box) - axis) <= 1).toBe(true);
+    expect(box.x >= side.x && box.x + box.width <= side.x + side.width && !box.clipped).toBe(true);
+  }
+  const above = app.layout("id:sidebar-header-divider")!;
+  const hit = app.layout(main)!;
+  const below = app.layout("id:bot-main-divider")!;
+  expect([hit.y - above.y - above.height, below.y - hit.y - hit.height]).toEqual([8, 8]);
+}
+
+for (const colorScheme of ["dark", "light"] as const) {
+  test(`Shell ${colorScheme}: both modes share rail, content edge, row rhythm and icon axis`, async () => {
+    const app = await open(fixture, { platform: "windows", width: 1280, height: 900, colorScheme, reducedMotion: true });
+    await app.waitFor(plugin);
+    await app.waitFor("id:mode-icon-ds-bot");
+    navigation(app, false, false);
+    await app.press(mode);
+    await app.waitFor(atlas);
+    navigation(app, true, false);
+    const originalWidth = app.layout(pane)!.width;
+    await app.press(mode);
+    await app.waitFor("id:app-composer-input");
+    navigation(app, false, false);
+    await app.press(fold);
+    await app.waitFor("id:mode-chevron", { state: "gone" });
+    checkRail(app, false);
+    const edge = app.layout(surface)!.x;
+    await app.press(mode);
+    await app.waitFor(atlas);
+    checkRail(app, true);
+    await app.press(atlas);
+    await app.waitFor("text:Hello Atlas");
+    await app.hover(main);
+    checkRail(app, true);
+    expect(app.layout(surface)!.x).toBe(edge);
+    expect(app.accessibility(atlas)?.selected).toBe(true);
+    await app.setViewport(1640, 900);
+    checkRail(app, true);
+    expect(app.layout(surface)!.x).toBe(edge);
+    await app.press(fold);
+    navigation(app, true, false);
+    expect(app.layout(pane)!.width).toBe(originalWidth);
+    await app.press(fold);
+    checkRail(app, true);
+    await app.hover(mode);
+    await app.waitFor("text:Back to Classic");
+    await app.press(mode);
+    await app.waitFor("id:app-composer-input");
+    checkRail(app, false);
+    expect(app.layout(surface)!.x).toBe(edge);
+    await app.press(fold);
+    navigation(app, false, false);
+  });
+}
+
+for (const folded of [true, false]) {
+  test(`Shell: desktop.sidebar folded=${folded} survives a mode drawer and switches both ways`, async () => {
+    const saved = { width: 310, folded };
+    const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true,
+      storage: { "app.mode": "ds-bot", "desktop.sidebar": JSON.stringify(saved) } });
+    const preference = () => JSON.parse(app.storage()["desktop.sidebar"]);
+    await app.waitFor(atlas);
+    navigation(app, true, folded);
+    await app.press(atlas);
+    await app.waitFor("text:Hello Atlas");
+    await app.type("id:bot-input", "Bot draft");
+    await app.setViewport(580, 900);
+    await app.press("id:chat-open-drawer");
+    await app.waitFor("id:bot-mobile-drawer");
+    navigation(app, true, false);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
+    await app.setViewport(1280, 900);
+    navigation(app, true, folded);
+    expect(preference()).toEqual(saved);
+    await app.press(fold);
+    navigation(app, true, !folded);
+    expect(preference()).toEqual({ ...saved, folded: !folded });
+    await app.press(mode);
+    await app.waitFor("id:app-composer-input");
+    navigation(app, false, !folded);
+    await app.type("id:app-composer-input", "Classic draft");
+    await app.setViewport(1280, 450);
+    await app.press("id:chat-open-drawer");
+    await app.waitFor(mode);
+    navigation(app, false, false);
+    await app.press(mode);
+    await app.waitFor("id:bot-input");
+    await app.setViewport(1280, 900);
+    navigation(app, true, !folded);
+    expect(preference()).toEqual({ ...saved, folded: !folded });
+    expect(app.value("id:bot-input")).toBe("Bot draft");
+    await app.keyboard.press("mod+shift+m");
+    await app.waitFor("id:app-composer-input");
+    navigation(app, false, !folded);
+    expect(app.value("id:app-composer-input")).toBe("Classic draft");
+  });
+}
+
+test("Shell: a detail panel that temporarily forces a rail never changes the sidebar preference", async () => {
+  const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true,
+    storage: { "desktop.sidebar": JSON.stringify({ width: 284, folded: false }) } });
+  await app.waitFor(mode);
+  await app.press(mode);
+  await app.waitFor(atlas);
+  await app.press(atlas);
+  await app.waitFor("text:Hello Atlas");
+  await app.press("id:bot-details");
+  await app.waitFor("id:bot-detail-pane");
+  await app.setViewport(900, 900);
+  checkRail(app, true);
+  expect(JSON.parse(app.storage()["desktop.sidebar"]).folded).toBe(false);
+  await app.setViewport(1280, 900);
+  navigation(app, true, false);
+  await app.setViewport(900, 900);
+  await app.press(fold);
+  await app.waitFor("id:bot-detail-pane", { state: "gone" });
+  navigation(app, true, false);
+  expect(JSON.parse(app.storage()["desktop.sidebar"]).folded).toBe(false);
+  await app.press(mode);
+  await app.waitFor("id:app-composer-input");
+  navigation(app, false, false);
+});
+
+for (const platform of ["windows", "android", "ios"] as const) {
+  test(`Shell ${platform}: drawer and inline navigation keep matching row sizes`, async () => {
+    const app = await open(fixture, { platform, width: 390, height: 844, reducedMotion: true });
+    await app.waitFor("id:chat-open-drawer");
+    await app.press("id:chat-open-drawer");
+    await app.waitFor(plugin);
+    navigation(app, false, false, platform !== "windows");
+    await app.press(mode);
+    await app.waitFor(main);
+    navigation(app, true, false, platform !== "windows");
+    await app.press(mode);
+    await app.waitFor("id:app-composer-input");
+  });
+}

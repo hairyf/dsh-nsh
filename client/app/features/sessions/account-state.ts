@@ -1,3 +1,4 @@
+import { actionError } from "../../ui/action-error";
 import { Clipboard, cleanup, colorScheme, computed, effect, openUrl, signal, untracked } from "nsh";
 import type { AccountRpc, AccountSnapshot, AccountView, ProfileResult } from "../../../shared/contracts/account";
 import type { Sidebar } from "./sidebar-state";
@@ -12,7 +13,7 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
   const dialog = signal<"login" | "logout" | null>(null);
   const tasks = signal<boolean | null>(null);
   const hint = signal("");
-  const error = signal("");
+  const fail = (message: string) => actionError("account", message, t);
   const signedIn = () => view()?.status === "credential-stored";
   const attempt = () => activeAttempt(view());
   const title = () => signedIn()
@@ -40,12 +41,16 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
     if (!url) return;
     const id = attempt()?.id;
     let result = "";
+    let copied = false;
     try {
       if (copy) {
-        result = await Clipboard.writeText(url) === "failed" ? t("无法复制链接。", "Could not copy link.") : t("已请求复制登录链接。", "Login link sent to clipboard.");
+        copied = await Clipboard.writeText(url) !== "failed";
+        result = !copied ? t("无法复制链接。", "Could not copy link.") : t("已请求复制登录链接。", "Login link sent to clipboard.");
       } else if (!(await openUrl(url)).opened) result = t("未能打开浏览器，请复制链接。", "Could not open browser. Copy the link instead.");
     } catch { result = t("操作失败，请重试。", "Action failed. Please retry."); }
-    if (attempt()?.id === id) hint.set(result);
+    if (attempt()?.id !== id) return;
+    hint.set(copied ? result : "");
+    if (result && !copied) fail(result);
   }
 
   function accept(next: AccountView, details: ProfileResult = null, changed = false) {
@@ -72,7 +77,7 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
         catch { store.showNotice("DeepSeek", t("已登录，请手动选择可用模型。", "Signed in. Choose an available model manually."), "warning"); }
       }
     } else if (completed && (next.attempt?.phase === "failed" || next.attempt?.phase === "expired")) {
-      error.set(signInError(next.attempt, t));
+      fail(signInError(next.attempt, t));
     } else if (interrupted || (!active && (dialog() === "logout" || next.attempt?.phase === "cancelled"))) dialog.set(null);
     if (changed || (completed && signedIn()) || (previous && previous.status !== next.status)) store.readCatalog(true);
   }
@@ -96,23 +101,22 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
 
   function refresh() {
     if (!host()) { store.ensureRuntime(); return; }
-    hint.set(""); error.set("");
+    hint.set("");
     try {
       accept(request("account/getState", {}));
       read(true);
     } catch {
-      problem.set("disconnected"); error.set(t("无法刷新登录状态。", "Could not refresh account status."));
-      if (!dialog()) store.showNotice("DeepSeek", error(), "warning");
+      problem.set("disconnected"); fail(t("无法刷新登录状态。", "Could not refresh account status."));
     }
   }
 
   function start() {
     stopWaiting();
-    dialog.set("login"); hint.set(""); error.set("");
+    dialog.set("login"); hint.set("");
     if (!host()) {
       hostTimer = setTimeout(() => {
         hostTimer = undefined;
-        error.set(t("等待本机 DSH 超时，请重试。", "Local DSH took too long to start. Try again."));
+        fail(t("等待本机 DSH 超时，请重试。", "Local DSH took too long to start. Try again."));
       }, 90_000);
       store.ensureRuntime();
       return;
@@ -132,9 +136,9 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
         catch { /* A fresh watch below will reconcile the accepted start. */ }
       }
       accept(latest);
-      if (!signedIn() && !activeAttempt(latest) && !error()) error.set(signInError(latest.attempt, t));
+      if (!signedIn() && !activeAttempt(latest) && latest.attempt?.phase !== "failed" && latest.attempt?.phase !== "expired") fail(signInError(latest.attempt, t));
       read(true);
-    } catch { error.set(t("无法开始登录，请检查本机 DSH 账户服务。", "Could not start sign-in. Check the local DSH account service.")); }
+    } catch { fail(t("无法开始登录，请检查本机 DSH 账户服务。", "Could not start sign-in. Check the local DSH account service.")); }
   }
 
   function cancel() {
@@ -146,14 +150,14 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
         read(true);
       } catch {
         owned = opened = undefined;
-        error.set(t("取消未确认，请刷新状态。", "Cancellation not confirmed. Refresh account status.")); return;
+        fail(t("取消未确认，请刷新状态。", "Cancellation not confirmed. Refresh account status.")); return;
       }
     }
     dialog.set(null);
   }
 
   function confirmLogout() {
-    error.set("");
+
     try { tasks.set(request("account/hasRunningAccountTasks", {})); }
     catch { tasks.set(null); }
     dialog.set("logout");
@@ -162,9 +166,9 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
     try {
       const state = request("account/signOut", metadata());
       accept(state);
-      if (state.status !== "signed-out") error.set(t("尚未退出登录，请刷新状态。", "Still signed in. Refresh account status."));
+      if (state.status !== "signed-out") fail(t("尚未退出登录，请刷新状态。", "Still signed in. Refresh account status."));
       read(true);
-    } catch { error.set(t("退出登录失败，请刷新账户状态。", "Sign-out failed. Refresh account status.")); }
+    } catch { fail(t("退出登录失败，请刷新账户状态。", "Sign-out failed. Refresh account status.")); }
   }
 
   effect(() => {
@@ -182,7 +186,7 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
           refresh();
           if (owned) {
             cancel();
-            if (!signedIn()) { dialog.set("login"); error.set(t("登录超时，请重试。", "Sign-in timed out. Try again.")); }
+            if (!signedIn()) { dialog.set("login"); fail(t("登录超时，请重试。", "Sign-in timed out. Try again.")); }
           }
         }
       }, 600);
@@ -196,6 +200,6 @@ export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
       };
     });
   });
-  return { host, profile, problem, dialog, tasks, error, hint, signedIn, attempt, title, link,
+  return { host, profile, problem, dialog, tasks, hint, signedIn, attempt, title, link,
     browser, refresh, start, cancel, confirmLogout, logout };
 }

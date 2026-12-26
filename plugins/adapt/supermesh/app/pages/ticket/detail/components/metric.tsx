@@ -2,11 +2,11 @@
 import { Text, View, type JSX } from 'nsh'
 import { colors } from '../../../../components/primitives'
 
-export function Metric(props: { label: string; icon: JSX.Element; children?: JSX.Element }) {
+export function Metric(props: { width: number; label: string; icon: JSX.Element; children?: JSX.Element }) {
   return (
     <View style={{
-      flex: 1,
-      minWidth: 180,
+      width: props.width,
+      minWidth: 0,
       minHeight: 60,
       flexDirection: 'row',
       alignItems: 'center',

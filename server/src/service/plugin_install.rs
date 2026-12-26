@@ -1,9 +1,8 @@
-use super::DshNshService;
-use anyhow::{Result, anyhow};
+use super::{DshConnection, DshNshService};
+use anyhow::{Result, anyhow, ensure};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -12,7 +11,6 @@ use tokio::process::Command;
 
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_ALLOWLIST_RETRIES: usize = 4;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -358,6 +356,76 @@ const ERROR_MARKERS: [&str; 14] = [
     "无法",
 ];
 
+fn read_manifest(dir: &Path) -> Option<Value> {
+    let file = dir.join("package.json");
+    let meta = file.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 1024 * 1024 {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+fn installed_package(root: &Path, base: &Path, name: &str) -> Option<(PathBuf, Value)> {
+    if !is_bare_package_spec(name) || name.split('/').any(|s| s.starts_with('.')) {
+        return None;
+    }
+    let dir = base.join(name).canonicalize().ok()?;
+    if !dir.starts_with(root) {
+        return None;
+    }
+    let package = read_manifest(&dir)?;
+    (package["name"] == name).then_some((dir, package))
+}
+
+// Follow the active pnpm links, not another version left in the virtual store.
+fn peer_conflict(modules: &Path, bundle: &str, diagnostic: &str) -> Option<String> {
+    let (prefix, _) = diagnostic.split_once("' does not provide an export named '")?;
+    let (_, missing) = prefix.rsplit_once("requested module '")?;
+    if !is_dsh_package(missing) {
+        return None;
+    }
+    let root = modules.canonicalize().ok()?;
+    let (dir, manifest) = installed_package(&root, &root, bundle)?;
+    let resolve = |from: &Path, name: &str| {
+        from.ancestors()
+            .take_while(|p| p.starts_with(&root))
+            .find_map(|p| {
+                let base = if p == root {
+                    p.to_owned()
+                } else {
+                    p.join("node_modules")
+                };
+                installed_package(&root, &base, name)
+            })
+    };
+    for name in manifest["peerDependencies"]
+        .as_object()?
+        .keys()
+        .filter(|n| is_dsh_package(n))
+    {
+        let Some((path, package)) = resolve(&dir, name) else {
+            continue;
+        };
+        let Some(range) = package["peerDependencies"][missing].as_str() else {
+            continue;
+        };
+        let Some((_, peer)) = resolve(&path, missing) else {
+            continue;
+        };
+        let version = Version::parse(peer["version"].as_str()?).ok()?;
+        if Version::parse(range).map_or_else(
+            |_| semver::VersionReq::parse(range).is_ok_and(|req| !req.matches(&version)),
+            |exact| exact != version,
+        ) {
+            let consumer = Version::parse(package["version"].as_str()?).ok()?;
+            return Some(format!(
+                "DSH 依赖冲突：{name}@{consumer} 需要 {missing}@{range}，实际为 {version}。请在本应用重新安装 {bundle}，使用 DSH 提供的依赖，然后重启运行时。\n{diagnostic}"
+            ));
+        }
+    }
+    None
+}
+
 fn pick_error_message(output: &str) -> String {
     let lines: Vec<String> = output
         .split('\n')
@@ -384,185 +452,109 @@ fn pick_error_message(output: &str) -> String {
     }
 }
 
-fn parse_allowlist_keys(output: &str) -> Vec<String> {
-    let mut keys: Vec<String> = Vec::new();
-    let clean = strip_ansi(output);
-    let lines: Vec<&str> = clean.lines().collect();
-    let push_unique = |list: &mut Vec<String>, k: String| {
-        if !k.is_empty() && !list.iter().any(|x| x == &k) {
-            list.push(k);
-        }
-    };
-    for (idx, line) in lines.iter().enumerate() {
-        if line.trim() == "allowBuilds:" {
-            for next in lines.iter().skip(idx + 1) {
-                let trimmed = next.trim_start();
-                if trimmed.len() == next.len() {
-                    break;
-                }
-                if let Some(key) = trimmed.strip_suffix(": true") {
-                    push_unique(&mut keys, key.trim().to_owned());
-                }
-            }
-        }
-        if let Some(sub) = line.split("Ignored build scripts:").nth(1) {
-            for token in sub.split([',', ' ']) {
-                let t = token.trim();
-                if t.is_empty() {
-                    continue;
-                }
-                let name = t.rsplit_once('@').map_or(t, |(n, _)| n).trim();
-                push_unique(&mut keys, name.to_owned());
-            }
-        }
-        if line.trim() == "onlyBuiltDependencies:" {
-            for next in lines.iter().skip(idx + 1) {
-                let trimmed = next.trim_start();
-                if let Some(rest) = trimmed.strip_prefix('-') {
-                    let item = rest.trim().trim_matches(['"', '\'']);
-                    push_unique(&mut keys, item.to_owned());
-                } else if !next.starts_with(' ') && !next.starts_with('\t') && !trimmed.is_empty() {
-                    break;
-                }
-            }
-        }
-    }
-    keys
+#[derive(Debug, Serialize)]
+pub(super) struct ExpectedPackage<'a> {
+    name: &'a str,
+    version: &'a str,
 }
 
-fn sanitize_pnpm_workspace_yaml(profile_dir: &Path) -> Result<()> {
-    let path = profile_dir.join("pnpm-workspace.yaml");
-    let Ok(raw) = std::fs::read_to_string(&path) else {
-        return Ok(());
+// Only exact registry identities are pinnable. Do not treat tags, paths, git
+// refs or tarballs containing '@' as package versions (DSH install-spec.ts).
+fn pinned_package(spec: &str) -> Option<ExpectedPackage<'_>> {
+    let (name, version) = spec.rsplit_once('@')?;
+    let valid_part = |part: &str| {
+        let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+        part.bytes().next().is_some_and(alnum)
+            && part.bytes().all(|b| alnum(b) || b"._~-".contains(&b))
     };
-    let trimmed = raw.trim();
-    if !trimmed.starts_with('{') {
-        return Ok(());
+    let valid = if let Some(scoped) = name.strip_prefix('@') {
+        let (scope, package) = scoped.split_once('/')?;
+        valid_part(scope) && valid_part(package)
+    } else {
+        valid_part(name)
+    };
+    (name.len() <= 214 && valid && Version::parse(version).is_ok())
+        .then_some(ExpectedPackage { name, version })
+}
+
+pub(super) fn expected_package<'a>(spec: &'a str, params: &Value) -> Result<Option<ExpectedPackage<'a>>> {
+    let spec = unquote(spec.trim());
+    ensure!(!spec.is_empty() && !spec.starts_with('-') && !spec.chars().any(char::is_control), "plugins/invalid-spec");
+    let pinned = pinned_package(spec);
+    if !params["expected"].is_null() {
+        ensure!(pinned.is_some() && params["expected"] == json!(pinned), "plugins/unexpected-package");
     }
-    let mut entries: Vec<(String, bool)> = Vec::new();
-    let inner = trimmed.trim_start_matches('{').trim_end_matches('}');
-    if let Some(pos) = inner.find("allowBuilds") {
-        let rest = &inner[pos + "allowBuilds".len()..];
-        if let Some(start) = rest.find('{') {
-            let block = &rest[start + 1..];
-            let end = block.find('}').unwrap_or(block.len());
-            for pair in block[..end].split(',') {
-                let Some((k, v)) = pair.rsplit_once(':') else {
-                    continue;
-                };
-                let key = k.trim().trim_matches(['"', '\'']);
-                let val = v.trim();
-                if key.is_empty() {
-                    continue;
-                }
-                if val.eq_ignore_ascii_case("true") {
-                    entries.push((key.to_owned(), true));
-                } else if val.eq_ignore_ascii_case("false") {
-                    entries.push((key.to_owned(), false));
-                }
-                // Skip pnpm's "set this to true or false" placeholder
-            }
-        }
+    Ok(pinned)
+}
+
+// The CLI has already released DSH's lock. Check the active direct dependency
+// before asking the original Host to enable it; never rewrite a profile here.
+fn verify_installed(profile: &Path, expected: &ExpectedPackage<'_>) -> Result<(), &'static str> {
+    let direct = read_manifest(profile).is_some_and(|manifest| {
+        ["dependencies", "devDependencies", "optionalDependencies"]
+            .iter().any(|key| manifest[*key][expected.name].is_string())
+    });
+    let package = profile.join("node_modules").canonicalize().ok()
+        .and_then(|root| installed_package(&root, &root, expected.name));
+    let Some((_, package)) = package.filter(|(_, p)| direct && p["version"] == expected.version) else {
+        return Err("unexpected-package");
+    };
+    if !package["dsh"]["bundle"].is_object() {
+        return Err("not-bundle");
     }
-    let mut out = String::new();
-    if !entries.is_empty() {
-        out.push_str("allowBuilds:\n");
-        for (k, v) in entries {
-            let q = if k.contains(':') || k.contains('@') || k.contains('/') {
-                format!("\"{k}\"")
-            } else {
-                k
-            };
-            out.push_str(&format!("  {q}: {v}\n"));
-        }
-    }
-    std::fs::write(&path, out)?;
     Ok(())
 }
 
-fn merge_pnpm_allowlist(profile_dir: &Path, new_keys: &[String]) -> Result<bool> {
-    if new_keys.is_empty() {
-        return Ok(false);
+fn cli_registry(value: &Value) -> Result<Option<String>> {
+    if value.is_null() {
+        return Ok(None);
     }
-    let _ = sanitize_pnpm_workspace_yaml(profile_dir);
-    let path = profile_dir.join("pnpm-workspace.yaml");
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
-    let mut existing_keys = BTreeSet::new();
-    for line in existing.lines() {
-        let t = line.trim();
-        if let Some(k) = t.strip_suffix(": true") {
-            existing_keys.insert(k.trim().trim_matches(['"', '\'']).to_owned());
-        } else if let Some(rest) = t.strip_prefix('-') {
-            existing_keys.insert(rest.trim().trim_matches(['"', '\'']).to_owned());
-        }
+    let invalid = || anyhow!("plugins/invalid-registry");
+    let raw = value.as_str().ok_or_else(invalid)?;
+    // The URL becomes a single CLI argument (also through Windows .cmd
+    // launchers). Reject secrets, expansion and shell syntax before logging.
+    ensure!(raw.bytes().all(|b| b.is_ascii_alphanumeric() || b":/._-~+[]".contains(&b)), invalid());
+    let mut url = url::Url::parse(raw).map_err(|_| invalid())?;
+    ensure!(matches!(url.scheme(), "http" | "https") && url.has_host()
+        && raw.split_once("://").is_some_and(|(scheme, rest)| scheme.eq_ignore_ascii_case(url.scheme()) && !rest.starts_with('/')), invalid());
+    if !url.path().ends_with('/') {
+        url.path_segments_mut().map_err(|_| invalid())?.push("");
     }
-    let missing: Vec<&String> = new_keys
-        .iter()
-        .filter(|k| !existing_keys.contains(k.as_str()))
-        .collect();
-    if missing.is_empty() {
-        return Ok(false);
+    Ok(Some(url.into()))
+}
+
+// DSH supplies the plugin peers. Match its profile template even in profiles
+// created before a pnpm workspace existed. Leave build policy to pnpm.
+fn plugin_add_args(profile: &str, spec: &str, registry: Option<&str>, exact: bool) -> Vec<String> {
+    let mut args = ["plugin", "--profile", profile, "add", spec, "--config.auto-install-peers=false"]
+        .map(str::to_owned).to_vec();
+    if exact {
+        args.push("--save-exact".into());
     }
-    std::fs::create_dir_all(profile_dir)?;
-    let mut content = existing;
-    if !content.is_empty() && !content.ends_with('\n') {
-        content.push('\n');
+    if let Some(url) = registry {
+        args.push(format!("--registry={url}"));
     }
-    if content.contains("allowBuilds:") {
-        let mut out = String::new();
-        let mut inserted = false;
-        for line in content.lines() {
-            out.push_str(line);
-            out.push('\n');
-            if !inserted && line.trim() == "allowBuilds:" {
-                for k in &missing {
-                    let q = if k.contains(':') || k.contains('@') || k.contains('/') {
-                        format!("\"{k}\"")
-                    } else {
-                        (*k).clone()
-                    };
-                    out.push_str(&format!("  {q}: true\n"));
-                }
-                inserted = true;
-            }
-        }
-        content = out;
-    } else {
-        content.push_str("allowBuilds:\n");
-        for k in &missing {
-            let q = if k.contains(':') || k.contains('@') || k.contains('/') {
-                format!("\"{k}\"")
-            } else {
-                (*k).clone()
-            };
-            content.push_str(&format!("  {q}: true\n"));
-        }
-    }
-    if content.contains("onlyBuiltDependencies:") {
-        let mut out = String::new();
-        let mut inserted = false;
-        for line in content.lines() {
-            out.push_str(line);
-            out.push('\n');
-            if !inserted && line.trim() == "onlyBuiltDependencies:" {
-                for k in &missing {
-                    out.push_str(&format!("  - \"{k}\"\n"));
-                }
-                inserted = true;
-            }
-        }
-        content = out;
-    } else {
-        content.push_str("onlyBuiltDependencies:\n");
-        for k in &missing {
-            content.push_str(&format!("  - \"{k}\"\n"));
-        }
-    }
-    std::fs::write(&path, content)?;
-    Ok(true)
+    args
 }
 
 impl DshNshService {
+    pub(super) fn diagnose_activation(&self, bundle: &str, value: &mut Value) {
+        if value["application"] != "failed" {
+            return;
+        }
+        let Some(diag) = value.pointer("/error/diagnostic").and_then(Value::as_str) else {
+            return;
+        };
+        let modules = self
+            .dsh_home
+            .join("profiles")
+            .join(self.runtime.status().profile)
+            .join("node_modules");
+        if let Some(message) = peer_conflict(&modules, bundle, diag) {
+            value["error"]["diagnostic"] = Value::String(message);
+        }
+    }
+
     pub fn plugin_install_progress(&self) -> Value {
         let state = self.plugin_install.lock().unwrap().clone();
         serde_json::to_value(state).unwrap_or_else(|_| json!({ "spec": "", "running": false, "line": "", "error": null }))
@@ -581,7 +573,7 @@ impl DshNshService {
         guard.line = line;
     }
 
-    async fn resolve_compatible_spec(&self, raw_spec: &str) -> Result<String> {
+    async fn resolve_compatible_spec(&self, raw_spec: &str, registry: Option<&str>) -> Result<String> {
         let trimmed = unquote(raw_spec.trim());
         if trimmed.is_empty() {
             return Err(anyhow!("Plugin spec is empty"));
@@ -589,7 +581,9 @@ impl DshNshService {
         if is_local_spec(trimmed) {
             return Ok(normalize_local_spec(trimmed));
         }
-        if !is_bare_package_spec(trimmed) {
+        // A private registry must never send its package name to public npm.
+        // Let DSH/pnpm apply that registry's auth and compatibility checks.
+        if registry.is_some() || !is_bare_package_spec(trimmed) {
             return Ok(trimmed.to_owned());
         }
         let runtime_ver = self.runtime.status().dsh_version;
@@ -646,7 +640,9 @@ impl DshNshService {
         crate::install::detect_dsh(&self.dsh_home).map(|info| PathBuf::from(info.path))
     }
 
-    pub(super) async fn install_plugin_smart(&self, params: &Value) -> Result<Value> {
+    pub(super) async fn install_plugin_smart(
+        &self, conn: &DshConnection, profile: &str, params: &Value,
+    ) -> Result<Value> {
         let raw_spec = params["spec"]
             .as_str()
             .ok_or_else(|| anyhow!("missing required string `spec`"))?
@@ -659,9 +655,11 @@ impl DshNshService {
             }));
         }
 
+        let expected = expected_package(&raw_spec, params)?;
+        let registry = cli_registry(&params["registry"])?;
         self.set_install_progress(&raw_spec, true, "正在解析兼容版本…".to_owned(), None);
 
-        let resolved_spec = match self.resolve_compatible_spec(&raw_spec).await {
+        let resolved_spec = match self.resolve_compatible_spec(&raw_spec, registry.as_deref()).await {
             Ok(s) => s,
             Err(e) => {
                 let msg = e.to_string();
@@ -673,118 +671,98 @@ impl DshNshService {
             }
         };
 
-        let profile = self.runtime.status().profile;
         if let Some(dsh_bin) = self.local_dsh_bin() {
             if let Err(err) = crate::tools::ensure(&self.dsh_home).await {
                 self.set_install_progress(&raw_spec, false, err.to_string(), Some(err.to_string()));
                 return Err(err);
             }
-            let profile_dir = self.dsh_home.join("profiles").join(&profile);
-            let _ = sanitize_pnpm_workspace_yaml(&profile_dir);
-            let mut last_output = String::new();
-            let mut succeeded = false;
-            for attempt in 0..=MAX_ALLOWLIST_RETRIES {
-                let cmd_line = format!("dsh plugin --profile {profile} add {resolved_spec}");
-                self.update_install_line(if attempt == 0 {
-                    cmd_line
-                } else {
-                    format!("重试 ({attempt}): {cmd_line}")
-                });
-
-                let mut launch = crate::install::build_dsh_command(&dsh_bin, &self.dsh_home);
-                crate::tools::configure(&self.dsh_home, &mut launch)?;
-                let mut cmd = Command::from(launch);
-                cmd.args(["plugin", "--profile", &profile, "add", &resolved_spec])
-                    .env("DSH_HOME", &self.dsh_home)
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped());
-                #[cfg(windows)]
-                {
-                    cmd.creation_flags(0x0800_0000);
-                }
-
-                let mut child = match cmd.spawn() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        let msg = format!("无法启动 dsh plugin: {e}");
-                        self.set_install_progress(&raw_spec, false, msg.clone(), Some(msg.clone()));
-                        return Ok(json!({
-                            "application": "failed",
-                            "error": { "code": "spawn-failed", "diagnostic": msg }
-                        }));
-                    }
-                };
-
-                let stdout = child.stdout.take();
-                let stderr = child.stderr.take();
-                let mut out_lines = Vec::new();
-                let mut s_out = stdout.map(|s| BufReader::new(s).lines());
-                let mut s_err = stderr.map(|s| BufReader::new(s).lines());
-                loop {
-                    tokio::select! {
-                        line = async {
-                            match s_out.as_mut() {
-                                Some(r) => r.next_line().await,
-                                None => std::future::pending().await,
-                            }
-                        } => {
-                            match line {
-                                Ok(Some(l)) => {
-                                    let clean = strip_ansi(&l).trim().to_owned();
-                                    if !clean.is_empty() {
-                                        self.update_install_line(clean.clone());
-                                        out_lines.push(clean);
-                                    }
-                                }
-                                _ => { s_out = None; }
-                            }
-                        }
-                        line = async {
-                            match s_err.as_mut() {
-                                Some(r) => r.next_line().await,
-                                None => std::future::pending().await,
-                            }
-                        } => {
-                            match line {
-                                Ok(Some(l)) => {
-                                    let clean = strip_ansi(&l).trim().to_owned();
-                                    if !clean.is_empty() {
-                                        self.update_install_line(clean.clone());
-                                        out_lines.push(clean);
-                                    }
-                                }
-                                _ => { s_err = None; }
-                            }
-                        }
-                    }
-                    if s_out.is_none() && s_err.is_none() {
-                        break;
-                    }
-                }
-
-                let status = child.wait().await;
-                last_output = out_lines.join("\n");
-                let keys = parse_allowlist_keys(&last_output);
-                let ok = status.as_ref().is_ok_and(|s| s.success());
-                if !keys.is_empty() && attempt < MAX_ALLOWLIST_RETRIES {
-                    if merge_pnpm_allowlist(&profile_dir, &keys).unwrap_or(false) {
-                        continue;
-                    }
-                }
-                if ok {
-                    succeeded = true;
-                    break;
-                }
-                break;
+            let args = plugin_add_args(profile, &resolved_spec, registry.as_deref(), params["saveExact"] == true);
+            self.update_install_line(format!("dsh {}", args.join(" ")));
+            let mut launch = crate::install::build_dsh_command(&dsh_bin, &self.dsh_home);
+            crate::tools::configure(&self.dsh_home, &mut launch)?;
+            let mut cmd = Command::from(launch);
+            cmd.args(args)
+                .env("DSH_HOME", &self.dsh_home)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            #[cfg(windows)]
+            {
+                cmd.creation_flags(0x0800_0000);
             }
 
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(e) => {
+                    let msg = format!("无法启动 dsh plugin: {e}");
+                    self.set_install_progress(&raw_spec, false, msg.clone(), Some(msg.clone()));
+                    return Ok(json!({
+                        "application": "failed",
+                        "error": { "code": "spawn-failed", "diagnostic": msg }
+                    }));
+                }
+            };
+
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+            let mut out_lines = Vec::new();
+            let mut s_out = stdout.map(|s| BufReader::new(s).lines());
+            let mut s_err = stderr.map(|s| BufReader::new(s).lines());
+            loop {
+                tokio::select! {
+                    line = async {
+                        match s_out.as_mut() {
+                            Some(r) => r.next_line().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        match line {
+                            Ok(Some(l)) => {
+                                let clean = strip_ansi(&l).trim().to_owned();
+                                if !clean.is_empty() {
+                                    self.update_install_line(clean.clone());
+                                    out_lines.push(clean);
+                                }
+                            }
+                            _ => { s_out = None; }
+                        }
+                    }
+                    line = async {
+                        match s_err.as_mut() {
+                            Some(r) => r.next_line().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        match line {
+                            Ok(Some(l)) => {
+                                let clean = strip_ansi(&l).trim().to_owned();
+                                if !clean.is_empty() {
+                                    self.update_install_line(clean.clone());
+                                    out_lines.push(clean);
+                                }
+                            }
+                            _ => { s_err = None; }
+                        }
+                    }
+                }
+                if s_out.is_none() && s_err.is_none() {
+                    break;
+                }
+            }
+
+            let succeeded = child.wait().await.is_ok_and(|s| s.success());
             if succeeded {
+                if let Some(target) = &expected
+                    && let Err(code) = verify_installed(&self.dsh_home.join("profiles").join(profile), target)
+                {
+                    let msg = format!("安装后未能核实插件包 {resolved_spec}（{code}），未请求启用。请检查本机安装结果，配置未自动回滚。");
+                    self.set_install_progress(&raw_spec, false, msg.clone(), Some(msg.clone()));
+                    return Ok(json!({"application":"failed", "error":{"code":code,"diagnostic":msg}}));
+                }
                 if let Some(pkg_name) = package_name_of_spec(&resolved_spec)
                     .or_else(|| package_name_of_spec(&raw_spec))
-                    && let Ok(conn) = self.host_connection().await
                 {
                     self.update_install_line(format!("正在启用 {pkg_name}…"));
-                    if let Ok(value) = conn
+                    if let Ok(mut value) = conn
                         .rpc_call(
                             "pluginManager/setBundleEnabled",
                             json!({ "name": pkg_name, "enabled": true }),
@@ -792,7 +770,9 @@ impl DshNshService {
                         .await
                         && value.get("application").and_then(Value::as_str).is_some()
                     {
-                        self.set_install_progress(&raw_spec, false, String::new(), None);
+                        self.diagnose_activation(&pkg_name, &mut value);
+                        let error = value.pointer("/error/diagnostic").and_then(Value::as_str).map(str::to_owned);
+                        self.set_install_progress(&raw_spec, false, String::new(), error);
                         return Ok(value);
                     }
                 }
@@ -802,7 +782,7 @@ impl DshNshService {
                     "restartReason": "plugin-installed"
                 }));
             }
-            let err_msg = pick_error_message(&last_output);
+            let err_msg = pick_error_message(&out_lines.join("\n"));
             self.set_install_progress(&raw_spec, false, err_msg.clone(), Some(err_msg.clone()));
             return Ok(json!({
                 "application": "failed",
@@ -812,9 +792,15 @@ impl DshNshService {
 
         // Remote fallback when no local DSH binary is present
         self.update_install_line(format!("pluginManager/installBundle {resolved_spec}"));
-        let conn = self.host_connection().await?;
+        let mut args = json!({ "spec": resolved_spec });
+        if let Some(expected) = expected {
+            args["options"]["expected"] = json!(expected);
+        }
+        if let Some(registry) = registry {
+            args["options"]["registry"] = registry.into();
+        }
         match conn
-            .rpc_call("pluginManager/installBundle", json!({ "spec": resolved_spec }))
+            .rpc_call("pluginManager/installBundle", args)
             .await
         {
             Ok(mut value) => {
@@ -843,5 +829,93 @@ impl DshNshService {
                 }))
             }
         }
+    }
+}
+
+#[test]
+fn failed_activation_reports_only_mismatched_resolved_peers() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("node_modules");
+    let write = |dir: &Path, name: &str, version: &str, peers: Value| {
+        let package = dir.join(name);
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("package.json"), json!({
+            "name":name,"version":version,"peerDependencies":peers
+        }).to_string()).unwrap();
+    };
+    let error = "SyntaxError: The requested module '@deepseek-ai/dsh-llm' does not provide an export named 'assertNever'";
+    let llm = "@deepseek-ai/dsh-llm";
+    let consumer = "@deepseek-ai/dsh-sandbox";
+    write(&root, "example", "1.0.0", json!({(consumer):"*"}));
+    write(&root, consumer, "0.0.1-rc.1", json!({(llm):"^0.0.1-rc.1"}));
+    write(&root, llm, "0.3.0-rc.5", json!({}));
+    let message = peer_conflict(&root, "example", error).unwrap();
+    assert!(message.contains("dsh-sandbox@0.0.1-rc.1"));
+    assert!(message.contains("0.3.0-rc.5"));
+    assert!(message.ends_with(error));
+    assert!(peer_conflict(&root, "example", "unrelated").is_none());
+    assert!(peer_conflict(&root, "../example", error).is_none());
+    write(&root.join(consumer).join("node_modules"), llm, "0.0.1-rc.1", json!({}));
+    assert!(peer_conflict(&root, "example", error).is_none());
+}
+
+#[test]
+fn plugin_registry_is_one_safe_argument_and_does_not_override_peer_or_build_policy() {
+    let registry = cli_registry(&json!("https://EXAMPLE.org:8443/proxy/npm")).unwrap();
+    assert_eq!(plugin_add_args("nsh", "pkg@1.0.0", registry.as_deref(), true), [
+        "plugin", "--profile", "nsh", "add", "pkg@1.0.0", "--config.auto-install-peers=false",
+        "--save-exact", "--registry=https://example.org:8443/proxy/npm/",
+    ]);
+    assert_eq!(cli_registry(&Value::Null).unwrap(), None);
+    for invalid in ["", "ftp://server/", "https://u:secret@example.org", "https://example.org/?key=token",
+        "https://example.org/#token", "https://host/ --save-exact", "https://host/&cmd", "https://host/%PATH%"] {
+        assert!(cli_registry(&json!(invalid)).is_err());
+    }
+}
+
+#[test]
+fn plugin_identity_only_pins_exact_registry_versions() {
+    let expected = json!({"name":"@scope/bundle","version":"2.1.0-rc.2+dev"});
+    let params = json!({"expected":expected});
+    assert_eq!(json!(expected_package("@scope/bundle@2.1.0-rc.2+dev", &params).unwrap()), expected);
+    assert!(expected_package("@scope/bundle@2.1.0", &params).is_err());
+    for spec in ["pkg", "@scope/pkg@next", "pkg@^1.0.0", "file:/path@1.0.0", "git@host:org/pkg@1.0.0", "https://host/a.tgz"] {
+        assert!(expected_package(spec, &json!({"requestId":"r"})).unwrap().is_none());
+        assert!(expected_package(spec, &params).is_err());
+    }
+    for bad in ["--save-exact", "'--config.auto-install-peers=true'", "a\nb"] {
+        assert!(expected_package(bad, &Value::Null).is_err());
+    }
+}
+
+#[test]
+fn plugin_verification_requires_active_direct_bundle_at_reviewed_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path();
+    let expected = pinned_package("@scope/pkg@1.0.0").unwrap();
+    let pkg = profile.join("node_modules/@scope/pkg");
+    std::fs::create_dir_all(&pkg).unwrap();
+    let write = |name: &str, version: &str, bundle: Value| {
+        std::fs::write(pkg.join("package.json"), json!({"name":name,"version":version,"dsh":{"bundle":bundle}}).to_string()).unwrap();
+    };
+    write("@scope/pkg", "1.0.0", json!({}));
+    assert_eq!(verify_installed(profile, &expected), Err("unexpected-package"));
+    std::fs::write(profile.join("package.json"), br#"{"dependencies":{"@scope/pkg":"1.0.0"}}"#).unwrap();
+    verify_installed(profile, &expected).unwrap();
+    write("other", "1.0.0", json!({}));
+    assert_eq!(verify_installed(profile, &expected), Err("unexpected-package"));
+    write("@scope/pkg", "2.0.0", json!({}));
+    assert_eq!(verify_installed(profile, &expected), Err("unexpected-package"));
+    write("@scope/pkg", "1.0.0", Value::Null);
+    assert_eq!(verify_installed(profile, &expected), Err("not-bundle"));
+}
+
+#[test]
+fn plugin_add_uses_runtime_peers_without_changing_build_policy() {
+    for spec in ["example@1.0.0", "@scope/plugin@next", "link:C:/local plugin"] {
+        assert_eq!(
+            plugin_add_args("nsh", spec, None, false),
+            ["plugin", "--profile", "nsh", "add", spec, "--config.auto-install-peers=false"]
+        );
     }
 }

@@ -1,3 +1,4 @@
+import { DialogNotice } from "../ui/notice-toast";
 import { DiagnosticDetail } from "./environment";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
@@ -15,23 +16,27 @@ import { Actions, Note, translator } from "./layout";
 export function StartupRecovery(props: {store:DshStore; connection:MobileConnection}) {
   const {store, connection} = props;
   const t = translator(store);
-  const details = signal(false);
+  const details = signal(!platform.desktop);
   const checking = signal(false);
   const report = signal<DoctorReport | null>(null);
   const checkError = signal("");
   const copyLabel = signal("");
-  const remote = () => !!connection.resumeFailure();
+  const unreadable = () => !platform.desktop && !connection.mode() && !!connection.resumeFailure();
+  const remote = () => !!connection.resumeFailure() && connection.mode()?.kind === "remote";
   const safe = () => !!store.startupFailure()?.safeMode;
   const message = () => connection.resumeFailure() || store.startupFailure()?.message || "";
-  const heading = () => remote() ? t("自动连接失败", "Automatic connection failed") : safe()
+  const heading = () => unreadable() ? t("无法读取设备记录", "Could not read the saved device") : remote() ? t("自动连接失败", "Automatic connection failed") : safe()
     ? t("安全模式启动失败", "Safe mode failed to start") : t("本地内核启动失败", "Local runtime failed to start");
-  const advice = () => startupAdvice(message(), remote(), t);
+  const advice = () => unreadable()
+    ? t("请重试读取上次使用的设备，或切换设备。", "Retry reading the last device or switch devices.")
+    : message().includes("gateway/approval-required")
+    ? t("请在电脑的设备页为这台手机授权会话，然后重试。", "On your computer, open Devices and allow sessions for this phone, then retry.")
+    : startupAdvice(message(), remote(), t);
   const retrying = () => store.starting() || connection.busy();
   const busy = () => retrying() || checking();
   const leave = () => {
     if (busy()) return;
     if (!platform.desktop) connection.reopenOnboarding();
-    connection.resumeFailure.set(null);
     store.startupFailure.set(null);
   };
   modalEscape(() => !details(), leave);
@@ -40,8 +45,10 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
     copyLabel.set("");
     report.set(null);
     checkError.set("");
-    if (remote()) void connection.resumeRemote();
-    else store.ensureRuntime(safeMode);
+    if (unreadable()) void connection.retryReadDevice();
+    else if (remote()) void connection.resumeRemote();
+    else if (platform.desktop) store.ensureRuntime(safeMode);
+    else connection.resumeLocal(safeMode);
   };
   const diagnose = async () => {
     if (busy()) return;
@@ -77,12 +84,13 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
             <Button label={t("查看并处理", "Review and resolve")} onPress={()=>details.set(true)} />
           </View>
         </View>
+        <DialogNotice />
       </Dialog>
     }>
       <Scroll testID="startup-recovery" style={{flex:1}}>
         <View style={{alignSelf:"center",width:"100%",maxWidth:660,paddingHorizontal:22,paddingTop:platform.desktop?64:32,paddingBottom:40+safeArea().bottom,gap:20}}>
           <View style={{gap:10}}>
-            <Note text={remote()?connection.activeTitle(store.settings().lang === "zh-CN"):"DeepSeek Harness"} />
+            <Note text={!platform.desktop && !unreadable()?connection.activeTitle(store.settings().lang === "zh-CN"):"DeepSeek Harness"} />
             <Text style={{fontSize:26,fontWeight:"600",color:colors.text}}>{heading()}</Text>
             <Text style={{fontSize:15,lineHeight:22,color:colors.muted}}>{advice()}</Text>
           </View>
@@ -95,12 +103,12 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
           </View>
           <Actions>
             <Button busy={retrying()} disabled={busy()} label={retrying()?t("正在重试…", "Retrying…"):t("重试", "Retry")} onPress={()=>retry(safe())} />
-            <If when={!remote()}>
+            <If when={!remote() && !unreadable()}>
               <Button variant="secondary" disabled={busy()} label={safe()?t("正常启动", "Start normally"):t("安全模式启动", "Start in safe mode")} onPress={()=>retry(!safe())} />
               <Button variant="secondary" busy={checking()} disabled={busy()} label={t("运行诊断", "Run diagnostics")} onPress={()=>void diagnose()} />
             </If>
           </Actions>
-          <If when={!remote()}><Note text={t("安全模式使用独立的最小配置，不修改原配置。", "Safe mode uses a separate minimal profile and leaves your usual profile unchanged.")} /></If>
+          <If when={!remote() && !unreadable()}><Note text={t("安全模式使用独立的最小配置，不修改原配置。", "Safe mode uses a separate minimal profile and leaves your usual profile unchanged.")} /></If>
           <If when={!!checkError()}><Note text={checkError()} error /></If>
           <Each of={report()?.checks ?? []} key={item=>item.id}>{item=>
             <View style={{gap:5}}>
@@ -109,7 +117,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
               <If when={!item().ok && !!item().remediation}><Note text={startupDetail(item().remediation)} /></If>
             </View>
           }</Each>
-          <Actions><Button variant="ghost" disabled={busy()} label={platform.desktop?t("暂时离线使用", "Continue offline"):t("返回连接设置", "Back to connection setup")} onPress={leave} /></Actions>
+          <Actions><Button variant="ghost" disabled={busy()} label={platform.desktop?t("暂时离线使用", "Continue offline"):t("切换设备", "Switch device")} onPress={leave} /></Actions>
         </View>
       </Scroll>
     </If>

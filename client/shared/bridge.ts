@@ -9,6 +9,7 @@ export interface NativeBackendLike {
   sessionImage?(sessionId: string, attachmentId: string): Promise<string>;
   startRuntime(safeMode: boolean): string;
   runtimeSnapshot(): string;
+  localFootprint?(): Promise<string>;
   startServer(): string;
   pollEventsJson(): string;
   version(): string;

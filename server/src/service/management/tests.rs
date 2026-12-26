@@ -28,6 +28,53 @@ async fn disconnected_management_and_unavailable_side_branch_never_mutate_local_
     assert!(service.reducers.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn transient_empty_lock_does_not_reject_a_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join("package.json.lock");
+    std::fs::write(&lock, b"").unwrap();
+    tokio::join!(biased; async { check_profile_lock(&lock, "nsh").await.unwrap() }, async {
+        std::fs::remove_file(&lock).unwrap();
+    });
+}
+
+#[tokio::test]
+async fn incomplete_profile_lock_stops_writes_without_changing_the_lock_or_blocking_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = DshNshService::new(dir.path().to_owned(), "nsh".into(), 4820).unwrap();
+    let profile = dir.path().join("profiles/nsh");
+    std::fs::create_dir_all(&profile).unwrap();
+    let lock = profile.join("package.json.lock");
+    std::fs::write(&lock, b"").unwrap();
+    let app = Router::new().route(
+        "/",
+        get(|| async { (axum::http::StatusCode::SEE_OTHER, [("set-cookie", "dsh-auth-test=local; Path=/")], "") }),
+    ).route("/api/pluginManager/installBundle", axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
+        assert_eq!(body["payload"]["args"]["spec"], "example");
+        axum::Json(json!({"rpcId":body["rpcId"], "result":{"ok":true,"value":{"application":"applied"}}}))
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let conn = DshConnection::connect(&format!("http://{addr}"), "test", true).await.unwrap();
+    *service.connection.write().await = Some(conn);
+    let args = json!({"id":"example", "name":"example", "enabled":false, "spec":"example"});
+    for action in ["plugins/toggleBundle", "plugins/toggle", "plugins/remove", "plugins/install"] {
+        let err = service.management(action, args.clone()).await.unwrap_err();
+        assert!(err.to_string().contains("plugins/incomplete-profile-lock"), "{err}");
+    }
+    let remote = service.management_request(service.host_connection().await.unwrap(), "plugins/install", args.clone(), true).await.unwrap();
+    assert_eq!(remote["application"], "applied");
+    assert_eq!(std::fs::metadata(&lock).unwrap().len(), 0);
+    let read = service.management("plugins/bundles", json!({})).await.unwrap_err();
+    assert!(read.to_string().contains("404")); // reached the mock Host
+    std::fs::write(&lock, b"123\n").unwrap();
+    let write = service.management("plugins/toggleBundle", args).await.unwrap_err();
+    assert!(write.to_string().contains("404")); // PID recovery belongs to DSH
+    assert_eq!(std::fs::read(&lock).unwrap(), b"123\n");
+    handle.abort();
+}
+
 #[test]
 fn target_schedule_keeps_revisions_destinations_and_conflicts() {
     let create = json!({"title":"Check", "prompt":"verify", "timing":{"kind":"every","every_seconds":3600}, "target":{"kind":"new_once"}});
@@ -162,6 +209,19 @@ fn mcp_writes_keep_profile_revision_and_use_only_previewed_picks() {
 }
 
 #[test]
+fn plugin_install_sends_only_the_pinned_identity_and_explicit_options() {
+    let mut p = json!({"spec":"@scope/pkg@1.0.0-rc.1", "requestId":"review",
+        "registry":"https://example.org/", "approvedBuilds":["pending"], "allowBuilds":true});
+    assert_eq!(request("plugins/install", &p).unwrap().1, json!({
+        "spec":"@scope/pkg@1.0.0-rc.1", "options":{"requestId":"review", "registry":"https://example.org/",
+        "approvedBuilds":["pending"], "expected":{"name":"@scope/pkg","version":"1.0.0-rc.1"}}}));
+    assert_eq!(request("plugins/inspect", &p).unwrap().1["options"], json!({"registry":"https://example.org/"}));
+    p["expected"] = json!({"name":"other","version":"1.0.0-rc.1"});
+    assert!(request("plugins/install", &p).is_err());
+    assert_eq!(request("plugins/install", &json!({"spec":"pkg"})).unwrap().1, json!({"spec":"pkg"}));
+}
+
+#[test]
 fn plugin_operations_distinguish_entry_from_bundle_and_preserve_host_outcome() {
     let p = json!({"id":"loader","name":"pkg","enabled":false});
     assert_eq!(
@@ -187,7 +247,8 @@ fn plugin_operations_distinguish_entry_from_bundle_and_preserve_host_outcome() {
         request("plugins/install", &install).unwrap(),
         (
             "pluginManager/installBundle",
-            json!({"spec":"pkg@1.0.0","options":{"saveExact":true,"enabled":false}})
+            json!({"spec":"pkg@1.0.0","options":{"saveExact":true,"enabled":false,
+                "expected":{"name":"pkg","version":"1.0.0"}}})
         )
     );
     let failed = json!({"application":"failed", "pendingBuilds":["build"],"error":{"code":"operation-error"}});

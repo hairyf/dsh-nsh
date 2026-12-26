@@ -1,3 +1,4 @@
+import { useDshContext } from "../../../hooks/use-dsh-context";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/chat/components/room-list.tsx */
 import { Scroll, Text, View } from "nsh";
 import { Empty } from "../../../components/empty";
@@ -39,6 +40,7 @@ export function RoomList(props: {
   onSelect: (room: ChatRoomItem) => void;
   onOpenChannels: () => void;
 }) {
+  const ctx = useDshContext();
   const { t } = useTranslation();
 
   const channelTabs = (): readonly { value: "all" | MessagingChannelId; label: string }[] => [
@@ -91,7 +93,7 @@ export function RoomList(props: {
         </Text>
       </View>
 
-      <Scroll style={{ maxHeight: 680 }}>
+      <Scroll style={{ maxHeight: ctx.contentWidth() >= 820 ? 680 : undefined }}>
         <If when={!props.error} else={
           <Text style={{ paddingHorizontal: 14, paddingVertical: 20, fontSize: 12, lineHeight: 18, color: smColor("red") }}>
             {t("chatRoomsLoadFailed", { error: props.error! })}

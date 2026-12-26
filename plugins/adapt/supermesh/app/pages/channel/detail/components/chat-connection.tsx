@@ -41,7 +41,7 @@ export function ChatConnectionSection(props: {
 }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const compact = () => ctx.contentWidth() < 540;
   const bindMethod = signal<CredentialMethod | null>(null);
 
   const status = () => channelStatus(props.channel);

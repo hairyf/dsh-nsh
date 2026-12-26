@@ -16,7 +16,7 @@ function blank(settings: AppSettings, cwd?: string): TranscriptState {
     permission:settings.defaultPermission, preset:settings.defaultPreset, model:settings.defaultModel,
     effort:settings.defaultEffort, planMode:false, running:false, workingActivity:"", cursor:0,
     items:[], turns:[], queue:[], questions:[], approvals:[], changes:[], artifacts:[], jobs:[], subagents:[],
-    todos:[], btwThreads:[], team:{enabled:false,tasks:[],members:[],messages:[]},
+    todos:[], team:{enabled:false,tasks:[],members:[],messages:[]},
     trajectory:{steps:[],hotspots:[]}, goal:{id:null,revision:null,active:false,paused:false,objective:"",phase:"",updatedAt:0},
     timeline:{activePlanId:null, planTitle:"", paused:false,progressPercent:0,tasks:[],reports:[]},
     context:{systemTokens:0, promptTokens:0, assistantTokens:0,thinkingTokens:0,toolTokens:0,totalTokens:0,maxTokens:0,percent:0},
@@ -30,6 +30,8 @@ export function createSessions(
   runtime:()=>RuntimeStatus,
   defaultSetup?:()=>Setup|undefined,
   workspacePath:()=>string|undefined = () => bridge.snapshot.workspaces[0]?.path,
+  onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
+  modelAvailable?:(provider:string)=>boolean,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -61,6 +63,7 @@ export function createSessions(
   const draftSetup = signal<Setup>({});
   function chooseSetup(pick:Setup){
     const next={...choices.get(key()),...pick};
+    if(next.model===undefined)delete next.model;
     choices.set(key(),next);
     draftSetup.set(next);
   }
@@ -70,7 +73,16 @@ export function createSessions(
   let deadline = 0;
   let nextRead = 0;
   let lastTurnError: string | null | undefined;
-  const key = () => activeSessionId() ?? `draft:${destination.workspaceId ?? destination.cwd ?? ""}`;
+  let owner = "";
+  const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? ""]);
+  function switchOwner(next: string) {
+    if (owner === next) return false;
+    if (!owner) { owner = next; return false; }
+    sessions.set([]);
+    inputHistory.set([]);
+    switchTo(null, {}, false, next);
+    return true;
+  }
   const draftGeneration = () => generation;
   function attachImages(images: DraftImage[]) {
     if (!images.length || sending()) return;
@@ -99,10 +111,11 @@ export function createSessions(
     syncError.set("");
     deadline = 0;
   }
-  function switchTo(id:string|null, target:Destination, carry=false) {
+  function switchTo(id:string|null, target:Destination, carry=false, nextOwner=owner) {
     invalidate();
     if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages(),comments:draftComments()});
     else drafts.delete(key());
+    owner=nextOwner;
     activeSessionId.set(id);
     if(id && sessions().some(row=>row.id===id && row.unread)){
       sessions.update(rows=>rows.map(row=>row.id===id?{...row,unread:false}:row));
@@ -187,7 +200,7 @@ export function createSessions(
     }
     const branch=call<BranchOutcome>(rewind?"sessions/rewind":"sessions/fork",{sessionId,seq,scope:rewind==="turn"?"turn":undefined});
     if(!branch?.id) return null;
-    if(rewind && branch.restoredPrompt!=null) drafts.set(branch.id,{text:branch.restoredPrompt,quote:null});
+    if(rewind && branch.restoredPrompt!=null) drafts.set(key(branch.id),{text:branch.restoredPrompt,quote:null});
     const rows=reloadSessions();
     if(!rows?.some(row=>row.id===branch.id)) {
       showNotice("DSH",zh?`已创建分支 ${branch.id}，请刷新会话列表。`:`Branch ${branch.id} was created. Refresh the session list.`,"warning");
@@ -207,8 +220,13 @@ export function createSessions(
     // acknowledge the selected permission before the first prompt is delivered.
     const permission=opts.permission ?? picked?.permission ?? settings().defaultPermission;
     const setup={...fallback,...picked,permission};
+    if(setup.model && modelAvailable && !modelAvailable(setup.model.provider)){
+      showNotice("DSH",settings().lang==="zh-CN"?"所选模型不可用，请重新选择模型。":"Selected model unavailable. Choose another model.","warning");
+      return null;
+    }
     const s=call<SessionSummary>("sessions/create",{...destination,...opts,permission,setup});
     if(!s?.id) return null;
+    if(setup.model)onModelCreated?.(s.id,setup.model);
     if(picked)choices.delete(key());
     sessions.update(rows=>[s,...rows.filter(row=>row.id!==s.id)]);
     switchTo(s.id,{cwd:s.cwd ?? undefined,workspaceId:s.workspaceId ?? undefined},carry);
@@ -234,26 +252,27 @@ export function createSessions(
     }
     const prompt=quote ? `> ${quote.replace(/\n/g,"\n> ")}\n\n${text}` : text;
     const body = [...comments.map(formatComment), prompt].filter(Boolean).join("\n\n");
-    const retry=retries.get(sessionId);
+    const draftKey=key(sessionId);
+    const retry=retries.get(draftKey);
     const same = retry?.text===body && retry.mode===mode && (retry.images===images || !retry.images.length && !images.length);
     const requestId=same ? retry.requestId : call<string>("sessions/requestId");
     if(!requestId)return null;
-    if(retry && !same) { uploads.forget(retry.images); retries.delete(sessionId); }
+    if(retry && !same) { uploads.forget(retry.images); retries.delete(draftKey); }
     let attachments: ImageReceipt[];
     try {
-      attachments = uploads.stage(sessionId, images, image => request<ImageReceipt>(image.kind === "file" ? "sessions/uploadFile" : "sessions/uploadImage", {
+      attachments = uploads.stage(draftKey, images, image => request<ImageReceipt>(image.kind === "file" ? "sessions/uploadFile" : "sessions/uploadImage", {
         sessionId, name: image.name, mediaType: image.mediaType, data: image.data,
       }));
     } catch {
       showNotice("DSH",settings().lang==="zh-CN"?"附件上传失败，未发送。请检查格式、大小及连接后重试。":"Attachment upload failed. Nothing was sent. Check the format, size and connection before retrying.","error");
       return null;
     }
-    retries.delete(sessionId);
+    retries.delete(draftKey);
     let value:TranscriptState;
     try {value=request<TranscriptState>("sessions/prompt",{sessionId,mode,text:body,requestId,...(attachments.length ? {attachments} : {})});}
     catch(e){
       const reason=e instanceof Error?e.message:String(e);
-      if(reason.startsWith("session/outcome-unknown:"))retries.set(sessionId,{text:body,mode,requestId,images});
+      if(reason.startsWith("session/outcome-unknown:"))retries.set(draftKey,{text:body,mode,requestId,images});
       else uploads.forget(images);
       showNotice("DSH",reason,"error");return null;
     }
@@ -344,7 +363,7 @@ export function createSessions(
     sending.set(true);
     try {return deliver(text,mode,quotedText());} finally {sending.set(false);}
   }
-  return {sessions,onSessionDone,replaceSessions,activeSessionId,transcript,draft,quotedText,sendMode,sending,syncing,syncError,inputHistory,
+  return {sessions,switchOwner,onSessionDone,replaceSessions,activeSessionId,transcript,draft,quotedText,sendMode,sending,syncing,syncError,inputHistory,
     draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,
     selectSession,newDraft,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
 }

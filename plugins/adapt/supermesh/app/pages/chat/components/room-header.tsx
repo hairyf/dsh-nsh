@@ -2,7 +2,7 @@
 import { Scroll, Text, View } from "nsh";
 import { CompactId } from "../../../components/compact-id";
 import { ArrowLeftIcon } from "../../../components/icons";
-import { Button, colors, Press, Segmented, smColor, Tag } from "../../../components/primitives";
+import { Button, colors, Press, Segmented, Tag } from "../../../components/primitives";
 import { channelKindOf, channelMeta, CHANNELS } from "../../../config/channels";
 import { useDshContext } from "../../../hooks/use-dsh-context";
 import { useTranslation } from "../../../hooks/use-translation";
@@ -14,7 +14,6 @@ export function RoomHeader(props: {
   subTab: ChatDetailSubTab;
   observing: boolean;
   observeFeedback: string | null;
-  observeError: string | null;
   onSubTabChange: (next: ChatDetailSubTab) => void;
   onObserveNow: () => void;
   onBack: () => void;
@@ -27,7 +26,7 @@ export function RoomHeader(props: {
   const roomTitle = () => formatChatRoomTitle(room(), t);
   const canObserve = () =>
     room().scope === "group" && room().live.bufferedCount > 0 && !props.observing && room().live.phase !== "evaluating";
-  const isCompact = () => Boolean(ctx.compact?.());
+  const isCompact = () => ctx.contentWidth() < 820;
 
   const subTabs = (): readonly { value: ChatDetailSubTab; label: string }[] => {
     const messagesTab = { value: "messages" as const, label: `${t("chatSubTabMessages")} (${props.detail.totalMessages})` };
@@ -120,17 +119,6 @@ export function RoomHeader(props: {
         </View>
       </If>
 
-      <If when={!!props.observeError}>
-        <View style={{
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: smColor("red"),
-          paddingHorizontal: 12,
-          paddingVertical: 6,
-        }}>
-          <Text style={{ fontSize: 12, lineHeight: 18, color: smColor("red") }}>{props.observeError!}</Text>
-        </View>
-      </If>
 
       <If when={supportsObserver()}>
         <Scroll horizontal>

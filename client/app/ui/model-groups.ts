@@ -1,8 +1,6 @@
-import type { DshStore } from "../../shared/app-store";
-
 export type GroupMode = "model" | "provider";
-type Model = ReturnType<DshStore["models"]>[number];
-type Group = { id: string; label: string; models: Model[] };
+type Model = { id: string; provider: string; providerName?: string; label: string };
+type Group<T extends Model> = { id: string; label: string; models: T[] };
 
 const brandNames = new Map(["DeepSeek", "OpenAI", "ChatGPT", "GitHub", "xAI", "OpenRouter", "NearToken", "API", "AI"].map(name => [name.toLowerCase(), name]));
 
@@ -13,10 +11,10 @@ export function providerTitle(id: string) {
 }
 
 // Presentation only: never derive a provider/model route from the display label.
-export function modelGroups(models: Model[], mode: GroupMode) {
-  const groups = new Map<string, Group>();
+export function modelGroups<T extends Model>(models: T[], mode: GroupMode) {
+  const groups = new Map<string, Group<T>>();
   for (const model of models) {
-    const label = mode === "provider" ? providerTitle(model.provider) :
+    const label = mode === "provider" ? model.providerName || providerTitle(model.provider) :
       (model.label || model.id).split(/\s+(?:@|·)\s+/, 1)[0].trim() || model.id;
     // DeepSeek-V4.1-Flash and DeepSeek V4.1 Flash are the same display family.
     // Keep version dots, plus signs and variant suffixes such as Pro and Flash.

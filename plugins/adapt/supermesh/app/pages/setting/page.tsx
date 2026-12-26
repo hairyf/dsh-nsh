@@ -1,3 +1,4 @@
+import { reportFailure } from "../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/setting/page.tsx */
 import { effect, signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -118,7 +119,6 @@ export function Setting() {
 
   const changes = signal<Partial<Record<EditableSection, Partial<RuntimeSettings>>>>({});
   const notice = signal<SettingNotice | null>(null);
-  const failed = signal<EditableSection | null>(null);
 
   const baseline = () => setting.data ? toRuntime(setting.data) : null;
   const draft = (): RuntimeSettings | null => {
@@ -131,7 +131,6 @@ export function Setting() {
   effect(() => {
     void activeSection();
     notice.set(null);
-    failed.set(null);
   });
 
   const change = (patch: Partial<RuntimeSettings>) => {
@@ -152,24 +151,21 @@ export function Setting() {
     }
     changes.set({ ...current, [sec]: next });
     notice.set(null);
-    failed.set(null);
   };
 
   const discard = (section: EditableSection) => {
     changes.set({ ...changes(), [section]: undefined });
     notice.set(null);
-    failed.set(null);
   };
 
   const save = async (patch: PatchApiSupermeshSettingBody, section: EditableSection) => {
     notice.set(null);
-    failed.set(null);
     try {
       await saveSetting.mutateAsync(patch);
       discard(section);
       notice.set("saved");
     } catch {
-      failed.set(section);
+      reportFailure(t(section === "general" ? "settingGeneralSaveFailed" : "settingSaveFailed"));
     }
   };
 
@@ -197,7 +193,7 @@ export function Setting() {
   };
 
   const notices = { saved: "settingSaved", refreshed: "settingRefreshed" } as const;
-  const compact = () => typeof ctx.compact === "function" ? ctx.compact() : false;
+  const compact = () => ctx.contentWidth() < 740;
 
   return (
     <View style={{ minWidth: 0, gap: 20, paddingBottom: 40 }} accessibilityLabel={t("tabSettings")}>
@@ -210,7 +206,7 @@ export function Setting() {
         minWidth: 0,
         flexDirection: compact() ? "column" : "row",
         alignItems: "stretch",
-        gap: 20,
+        gap: ctx.contentWidth() >= 940 ? 24 : 20,
       }}>
         <View style={{
           width: compact() ? "100%" : 172,
@@ -291,7 +287,6 @@ export function Setting() {
                     value={draft()!}
                     baseline={baseline()!}
                     pending={saveSetting.isPending}
-                    failed={failed() === "general"}
                     onChange={change}
                     onDiscard={() => discard("general")}
                     onSave={patch => save(patch, "general")}
@@ -302,7 +297,6 @@ export function Setting() {
                     value={draft()!}
                     baseline={baseline()!}
                     pending={saveSetting.isPending}
-                    failed={failed() === "runtime"}
                     onChange={change}
                     onDiscard={() => discard("runtime")}
                     onSave={patch => save(patch, "runtime")}
@@ -312,7 +306,7 @@ export function Setting() {
             </If>
           </If>
 
-          <If when={!!notice() && !failed()}>
+          <If when={!!notice()}>
             <Text style={{ fontSize: 12, lineHeight: 20, color: colors.muted }}>{t(notices[notice()!])}</Text>
           </If>
         </View>

@@ -25,6 +25,12 @@ import { Repositories } from './components/repositories'
 import { Section } from './components/section'
 
 export function TicketDetail() {
+  const metricsWidth = signal(0)
+  const metricWidth = () => {
+    const columns = metricsWidth() >= 820 ? 4 : metricsWidth() >= 460 ? 2 : 1
+    return Math.max(0, (metricsWidth() + 12) / columns - 12)
+  }
+  const wide = signal(false)
   const { t } = useTranslation()
   const { go, openResult } = useActions()
   const ticketId = () => useStore(state => state.navigation.ticketId)
@@ -225,8 +231,8 @@ export function TicketDetail() {
             </View>
           </If>
 
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, minWidth: 0 }}>
-            <Metric label={t('ticketProject')} icon={<SupermeshIcon size={17} tintColor={colors.muted} />}>
+          <View onLayout={({ bounds }) => metricsWidth.set(bounds.size.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, minWidth: 0 }}>
+            <Metric width={metricWidth()} label={t('ticketProject')} icon={<SupermeshIcon size={17} tintColor={colors.muted} />}>
               <If when={!!detail()!.project} else={<Empty inline title={t('ticketProjectEmpty')} />}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
                   <If when={task()!.channelId === 'github'}>
@@ -239,7 +245,7 @@ export function TicketDetail() {
               </If>
             </Metric>
 
-            <Metric label={t('ticketChannel')} icon={<ChannelsIcon size={17} tintColor={colors.muted} />}>
+            <Metric width={metricWidth()} label={t('ticketChannel')} icon={<ChannelsIcon size={17} tintColor={colors.muted} />}>
               <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text }}>
                 {channel()?.name ?? task()!.channelId}
               </Text>
@@ -259,6 +265,7 @@ export function TicketDetail() {
             </Metric>
 
             <Metric
+              width={metricWidth()}
               label={t(task()!.status === 'queued' ? 'ticketWaitDuration' : 'ticketExecutionDuration')}
               icon={<ActivityIcon size={17} tintColor={colors.muted} />}
             >
@@ -269,7 +276,7 @@ export function TicketDetail() {
               </If>
             </Metric>
 
-            <Metric label={t('ticketExecutionBranch')} icon={<GitBranchIcon size={17} tintColor={colors.muted} />}>
+            <Metric width={metricWidth()} label={t('ticketExecutionBranch')} icon={<GitBranchIcon size={17} tintColor={colors.muted} />}>
               <If
                 when={!(!detail()!.repositories.length && task()!.deliveryMode === 'task')}
                 else={<Empty inline title={t('ticketDetailRepositoriesEmpty')} />}
@@ -283,8 +290,9 @@ export function TicketDetail() {
             </Metric>
           </View>
 
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 16, minWidth: 0 }}>
-            <View style={{ flex: 1.6, minWidth: 320, gap: 16 }}>
+          <View onLayout={({ bounds }) => wide.set(bounds.size.width >= 740)}
+            style={{ flexDirection: wide() ? 'row' : 'column', alignItems: wide() ? 'flex-start' : 'stretch', gap: 16, minWidth: 0 }}>
+            <View style={{ flex: wide() ? 1.6 : undefined, minWidth: 0, gap: 16 }}>
               <Issues issues={detail()!.topics.filter(topic => topic.kind === 'issue')} />
               <If when={Boolean(task()!.description?.trim())}>
                 <OverviewText title={t('ticketDetailDescriptionTitle')} text={task()!.description!} />
@@ -318,7 +326,7 @@ export function TicketDetail() {
               </If>
             </View>
 
-            <View style={{ flex: 1, minWidth: 260, gap: 16 }}>
+            <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 16 }}>
               <Authorization ticketId={task()!.id} authorizations={detail()!.authorizations} closed={closed()} />
               <Arrivals triggers={detail()!.triggers} inbox={detail()!.inbox} followups={detail()!.followups} />
               <If when={detail()!.repositories.length > 1}>

@@ -23,12 +23,22 @@ export function observeGateway(store: DshStore) {
     pairFailed.set(false);
   }
 
-  function run<K extends keyof GatewayRpcMap>(action: K, params: GatewayRpcMap[K][0]): boolean {
+  // Keep gateway snapshots in command order without blocking the UI thread.
+  let queue = Promise.resolve(true);
+  function run<K extends keyof GatewayRpcMap>(action: K, params: GatewayRpcMap[K][0]) {
+    queue = queue.then(() => dispatch(action, params));
+    return queue;
+  }
+
+  async function dispatch<K extends keyof GatewayRpcMap>(action: K, params: GatewayRpcMap[K][0]): Promise<boolean> {
     if (disposed) return false;
     let next: GatewayState;
     try {
-      next = store.request<GatewayState>(action, params);
+      next = await store.requestAsync<GatewayState>(action, params);
+      if (disposed) return false;
+      if (!next) throw new Error("gateway/unavailable");
     } catch (error) {
+      if (disposed) return false;
       const reason = error instanceof Error ? error.message : String(error);
       // Only expose stable host error codes, never an echoed URL or token.
       failure.set(reason.match(/gateway\/[a-z-]+/)?.[0] ?? (action === "remote/gatewayStart" ? "gateway/start-failed" : "gateway/error"));
@@ -72,7 +82,7 @@ export function observeGateway(store: DshStore) {
       }
       gateway.set(next);
     });
-    if (ask) renew();
+    if (ask) void renew();
     return true;
   }
 
@@ -81,19 +91,17 @@ export function observeGateway(store: DshStore) {
     return run("remote/gatewayPair", {});
   }
 
-  function refresh() {
+  async function refresh() {
     clearTimeout(timer);
-    if (run("remote/gatewayStatus", {}) && !disposed && !unavailable()) timer = setTimeout(refresh, 3000);
+    if (await run("remote/gatewayStatus", {}) && !disposed && !unavailable()) timer = setTimeout(refresh, 3000);
   }
 
-  function start() {
+  async function start() {
     if (!unavailable() || starting()) return;
     clearTimeout(timer);
     starting.set(true);
-    timer = setTimeout(() => {
-      if (run("remote/gatewayStart", {}) && !disposed && !unavailable()) timer = setTimeout(refresh, 3000);
-      starting.set(false);
-    }, 0);
+    if (await run("remote/gatewayStart", {}) && !disposed && !unavailable()) timer = setTimeout(refresh, 3000);
+    if (!disposed) starting.set(false);
   }
 
   // Wait for the page's first frame, and stop querying as soon as it closes.

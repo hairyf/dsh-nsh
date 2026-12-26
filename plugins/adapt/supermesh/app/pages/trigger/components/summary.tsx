@@ -1,3 +1,4 @@
+import { useDshContext } from "../../../hooks/use-dsh-context";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/trigger/components/summary.tsx */
 import { Text, View } from "nsh";
 import { createQuery, keepPreviousData } from "nsh-query";
@@ -17,6 +18,8 @@ export interface TriggerFiltersForCount {
 }
 
 export function Summary(props: { filters: TriggerFiltersForCount }) {
+  const columns = () => ctx.contentWidth() >= 740 ? 5 : 2;
+  const ctx = useDshContext();
   const { t } = useTranslation();
   const { setTriggerFilters } = useActions();
   const selected = () => useStore(state => state.trigger.filters.status);
@@ -61,8 +64,8 @@ export function Summary(props: { filters: TriggerFiltersForCount }) {
               onPress={() => setTriggerFilters({ status: card().value })}
               accessibilityLabel={`${card().label} ${card().count}`}
               style={{
-                flex: 1,
-                minWidth: 132,
+                width: Math.max(0, (ctx.contentWidth() + 12) / columns() - 12),
+                minWidth: 0,
                 borderRadius: 16,
                 borderWidth: 1,
                 borderColor: active() ? smColor("blue") : colors.border,

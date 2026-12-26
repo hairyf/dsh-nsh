@@ -1,11 +1,12 @@
+import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Canvas, type JSX, platform, Text, View, type ViewStyle } from "nsh";
 import { Dialog } from "nsh/base";
-import { alpha, backdrop, colors, dialogCard, dialogTitle, finish, Icon, type IconName, Press } from "../../../components/gallery-ui/index";
+import { backdrop, Button, colors, dialogCard, dialogTitle, finish, type IconName } from "../../../components/gallery-ui/index";
 
 export function pane(): ViewStyle {
   return { ...finish.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 16, borderCurve: "continuous" };
+    borderRadius: 28, borderCurve: "continuous" };
 }
 
 export function Heading(p: { text: string }) {
@@ -18,37 +19,26 @@ export function Caption(p: { text: string; error?: boolean; center?: boolean }) 
 }
 
 export function Pill(p: { text: string }) {
-  return <View style={{ borderRadius: 4, backgroundColor: colors.inset, paddingHorizontal: 8, paddingVertical: 2 }}>
-    <Text style={{ color: colors.muted, fontSize: 11, fontWeight: "500" }}>{p.text}</Text>
+  return <View style={{ borderRadius: 99, borderWidth: 0.5, borderColor: colors.line, backgroundColor: colors.inset, paddingHorizontal: 8, paddingVertical: 2 }}>
+    <Text style={{ color: colors.muted, fontSize: 11, fontWeight: "500", fontVariant: "tabular-nums" }}>{p.text}</Text>
   </View>;
 }
 
 export function DeviceAction(p: { label: string; onPress: () => void; testID?: string; icon?: IconName; disabled?: boolean }) {
-  const pill = !platform.desktop && !p.icon;
-  return <View testID={p.testID}>
-    <Press accessibilityLabel={p.label} onPress={p.onPress} disabled={p.disabled}
-      hoverStyle={{ backgroundColor: pill ? alpha(colors.text, 0.1) : colors.well }}
-      style={pill
-        ? { height: 36, paddingHorizontal: 14, borderRadius: 10, backgroundColor: alpha(colors.text, 0.06), alignItems: "center", justifyContent: "center" }
-        : { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 8,
-            paddingHorizontal: p.icon ? 14 : 9, paddingVertical: p.icon ? 9 : 5, backgroundColor: p.icon ? colors.surface : "transparent" }}>
-      <If when={p.icon}><Icon name={p.icon!} size={16} tint={colors.accent} /></If>
-      <Text style={pill
-        ? { fontSize: 13, fontWeight: "500", color: colors.text }
-        : { fontSize: p.icon ? 14 : 12, lineHeight: p.icon ? 20 : 18, color: colors.accent, fontWeight: "500" }}>{p.label}</Text>
-    </Press>
-  </View>;
+  return <Button testID={p.testID} label={p.label} icon={p.icon} disabled={p.disabled} onPress={p.onPress}
+    variant={p.icon ? "secondary" : "ghost"} />;
 }
 
 export function DeviceDialog(p: { title: string; close: () => void; children: JSX.Element; alert?: boolean }) {
   modalEscape(() => true, () => p.close());
   return <Dialog open animation="fade" role={p.alert ? "alertdialog" : "dialog"} accessibilityLabel={p.title}
     onOpenChange={({ open }) => { if (!open) p.close(); }} backdropStyle={backdrop()}
-    style={{ margin: "auto", width: 430, maxWidth: "92%", maxHeight: "92%" }}>
+    style={{ margin: "auto", width: platform.desktop ? 380 : 340, maxWidth: "90%", maxHeight: "92%" }}>
     <View style={{ ...dialogCard(), maxHeight: "100%" }}>
       <Text style={dialogTitle()}>{p.title}</Text>
       {p.children}
     </View>
+    <DialogNotice />
   </Dialog>;
 }
 

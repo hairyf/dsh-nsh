@@ -45,7 +45,7 @@ export function ChatGroupsTab(props: {
 }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const compact = () => ctx.contentWidth() < 540;
 
   const listenModeTabs = () => [
     { value: "all" as ChatGroupListenMode, label: t("channelChatGroupListenAll") },

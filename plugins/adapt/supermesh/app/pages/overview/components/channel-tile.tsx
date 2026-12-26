@@ -27,7 +27,7 @@ export function ChannelTile(props: { channel: OverviewChannel }) {
       }}
     >
       {Icon()({ width: 28, height: 28 })}
-      <Text
+      <Text testID={`sm-channel-${props.channel.kind}`}
         style={{
           maxWidth: "100%",
           fontSize: 12,

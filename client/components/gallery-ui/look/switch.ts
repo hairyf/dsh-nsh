@@ -86,7 +86,7 @@ export function switchLook(on: () => boolean, size: SwitchSize = "regular"): Swi
         height: g.knob,
         borderRadius: g.knob / 2,
         ...(on() ? finish.knobOn : finish.knob),
-        backgroundColor: isDark() ? "#000000" : "#ffffff",
+        backgroundColor: on() && isDark() ? "#000000" : "#ffffff",
         backgroundImage: "none",
         transform: [{ translateX: x }],
       };

@@ -25,9 +25,7 @@ function Step(p: { model: DetailData; step: () => TrajectoryStep; turn: () => De
   const span = () => Math.max(elapsed(turn(), m.now()) ?? 0, start() + duration());
   const detail = () => [tool()?.argsPreview, tool()?.outputPreview || step().error, step().tokens ? `${tokens(step().tokens)} tokens` : ""].filter(Boolean).join("\n\n");
   const title = () => tool()?.summary || step().label || step().kind;
-  return <View style={{ gap: 6 }}>
-    <View role={detail() ? "button" : undefined} onPress={detail() ? () => expanded.update(v => !v) : undefined}
-      style={{ ...row, alignItems: "flex-start", paddingVertical: 9, gap: 8 }}>
+  const content = () => <>
       <View style={{ width: 24, height: 24, borderRadius: 4, alignItems: "center", justifyContent: "center", backgroundColor: alpha(colors.text, .065) }}>
         <Icon name={stepIcon(step())} size={15} tint={colors.text} />
       </View>
@@ -39,7 +37,14 @@ function Step(p: { model: DetailData; step: () => TrajectoryStep; turn: () => De
         <If when={step().status !== "done"}><Text style={note()}>{step().status}</Text></If>
         <If when={span() > 0 && duration() > 0}><Track height={4} start={start() / span()} fraction={duration() / span()} /></If>
       </View>
-    </View>
+  </>;
+  const header = { ...row, alignItems: "flex-start", paddingVertical: 9, gap: 8 } as const;
+  return <View style={{ gap: 6 }}>
+    <If when={!!detail()} else={<View style={header}>{content()}</View>}>
+      <Press accessibilityLabel={title()} style={header} onPress={() => expanded.update(v => !v)}>
+        {content()}
+      </Press>
+    </If>
     <If when={expanded()}><Text style={{ ...note(), userSelect: "text", marginBottom: 8 }}>{detail()}</Text></If>
   </View>;
 }

@@ -1,3 +1,4 @@
+import { useDshContext } from "../../../hooks/use-dsh-context";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/chat/components/observer-history.tsx */
 import { Scroll, Text, View } from "nsh";
 import { Empty } from "../../../components/empty";
@@ -34,6 +35,7 @@ export function ObserverHistory(props: {
   detail: ChatRoomDetailData;
   onOpenThread: (threadId: string) => void;
 }) {
+  const ctx = useDshContext();
   const { t } = useTranslation();
   const room = () => props.detail.room;
   const channel = () => props.detail.channel;
@@ -52,7 +54,7 @@ export function ObserverHistory(props: {
         borderBottomWidth: 1,
         borderBottomColor: colors.line,
       }}>
-        <View style={{ flex: 1, minWidth: 120, gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderRightWidth: 1, borderRightColor: colors.line }}>
+        <View style={{ width: ctx.contentWidth() >= 640 ? "25%" : "50%", minWidth: 0, gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderRightWidth: 1, borderRightColor: colors.line }}>
           <Text style={{ fontSize: 11, lineHeight: 16, color: colors.faint }}>{t("chatStatPhase")}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <PhaseDot state={phase().dot} size={phase().dot === "ongoing" ? 10 : 7} />
@@ -62,21 +64,21 @@ export function ObserverHistory(props: {
           </View>
         </View>
 
-        <View style={{ flex: 1, minWidth: 120, gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderRightWidth: 1, borderRightColor: colors.line }}>
+        <View style={{ width: ctx.contentWidth() >= 640 ? "25%" : "50%", minWidth: 0, gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderRightWidth: 1, borderRightColor: colors.line }}>
           <Text style={{ fontSize: 11, lineHeight: 16, color: colors.faint }}>{t("chatStatBuffered")}</Text>
           <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text, fontVariant: ["tabular-nums"] }}>
             {t("chatStatMessagesCount", { count: room().live.bufferedCount })}
           </Text>
         </View>
 
-        <View style={{ flex: 1, minWidth: 120, gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderRightWidth: 1, borderRightColor: colors.line }}>
+        <View style={{ width: ctx.contentWidth() >= 640 ? "25%" : "50%", minWidth: 0, gap: 4, paddingHorizontal: 16, paddingVertical: 12, borderRightWidth: 1, borderRightColor: colors.line }}>
           <Text style={{ fontSize: 11, lineHeight: 16, color: colors.faint }}>{t("chatStatBudget")}</Text>
           <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text, fontVariant: ["tabular-nums"] }}>
             {budgetText()}
           </Text>
         </View>
 
-        <View style={{ flex: 1, minWidth: 120, gap: 4, paddingHorizontal: 16, paddingVertical: 12 }}>
+        <View style={{ width: ctx.contentWidth() >= 640 ? "25%" : "50%", minWidth: 0, gap: 4, paddingHorizontal: 16, paddingVertical: 12 }}>
           <Text style={{ fontSize: 11, lineHeight: 16, color: colors.faint }}>{t("chatStatCooldown")}</Text>
           <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text, fontVariant: ["tabular-nums"] }}>
             {room().live.cooldownUntil
@@ -101,7 +103,7 @@ export function ObserverHistory(props: {
         </Text>
       </View>
 
-      <Scroll style={{ maxHeight: 500 }}>
+      <Scroll style={{ maxHeight: ctx.contentWidth() >= 820 ? 500 : undefined }}>
         <If when={runs().length > 0} else={
           <Empty
             style={{ minHeight: 0, gap: 10, paddingVertical: 40 }}

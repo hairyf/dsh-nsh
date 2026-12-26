@@ -25,7 +25,7 @@ type Assistant = Base & { kind: "assistant"; item: Message; showActions: boolean
 type ToolRow = Base & { kind: "tool"; call: Call; placement: "inline" | "rowOnly" | "cardOnly" };
 type Step = Assistant | ToolRow | (Base & (
   | { kind: "group"; tools: Call[]; live: boolean }
-  | { kind: "notice"; item: Message }
+  | { kind: "notice"; item: Message; details?: string[] }
 ));
 export type Process = Base & WorkSummary & {
   kind: "process"; rows: ChatRow[]; collapsedRows: ChatRow[]; toolCalls: number; subagents: number; messages: number;

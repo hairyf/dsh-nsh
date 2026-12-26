@@ -1,6 +1,7 @@
+import { actionError } from "../../ui/action-error";
 import { computed, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Appear, Button, colors, Icon, inputLook } from "../../../components/gallery-ui/index";
+import { Appear, Button, colors, Icon, inputLook, mono } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { GatewayDevice } from "../../../shared/contracts/gateway";
 import { Tool } from "../../features/sessions/controls";
@@ -30,16 +31,16 @@ export function KnownDevices(p: Props & { narrow: () => boolean }) {
     Number(b.online) - Number(a.online) || (b.lastSeen ?? 0) - (a.lastSeen ?? 0)));
   const granting = signal("");
   const candidate = () => devices().find(d => d.id === granting());
-  const setAccess = (id: string, enabled: boolean) => {
-    if (run("remote/gatewaySessionAccess", { id, enabled })) granting.set("");
+  const setAccess = async (id: string, enabled: boolean) => {
+    if (await run("remote/gatewaySessionAccess", { id, enabled })) granting.set("");
     else p.store.showNotice(t("授权未更新", "Access not changed"), t("请确认本机运行时和内置网关均已启动。", "Check the local runtime and built-in gateway."), "error");
   };
   const removing = signal("");
   const removal = () => devices().find(d => d.id === removing());
-  const remove = () => {
+  const remove = async () => {
     const device = removal();
     if (!device) return;
-    if (run("remote/gatewayForget", { id: device.id })) removing.set("");
+    if (await run("remote/gatewayForget", { id: device.id })) removing.set("");
     else p.store.showNotice(device.name, t("移除失败，请稍后重试。", "Removal failed. Try again later."), "error");
   };
   return <View testID="devices-list-card" style={pane()}>
@@ -50,7 +51,7 @@ export function KnownDevices(p: Props & { narrow: () => boolean }) {
       </View>
       <Caption text={t("管理与这台电脑配对的设备", "Manage devices paired with this computer")} />
     </View>
-    <View style={{ marginHorizontal: 22, height: 1, backgroundColor: colors.line }} />
+    <View style={{ marginHorizontal: 22, height: 0.5, backgroundColor: colors.line }} />
     <If when={!devices().length}>
       <View testID="devices-empty" style={{ height: 312, alignItems: "center", justifyContent: "center", paddingHorizontal: 24 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 16 }}>
@@ -71,7 +72,7 @@ export function KnownDevices(p: Props & { narrow: () => boolean }) {
         <Each of={devices()} key={d => d.id}>{device => (
           <Appear><View testID={`devices-row-${device().id}`} onLongPress={() => removing.set(device().id)}
             hoverStyle={{ backgroundColor: colors.raised }} style={{ minHeight: 60, paddingHorizontal: 14, paddingVertical: 10,
-              flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 8 }}>
+              flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 14 }}>
             <View style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}>
               <If when={device().computer} else={<Icon name="mobile" size={20} tint={device().online ? colors.text : colors.muted} />}>
                 <DeviceGlyph name="laptop" size={20} tint={device().online ? colors.text : colors.muted} />
@@ -130,21 +131,21 @@ export function JoinDialog(p: Props & { close: () => void }) {
   const token = signal("");
   const auth = signal(false);
   const error = signal("");
-  const join = () => {
+  const join = async () => {
     const link = uri().trim();
     const parsed = parsePairLink(link);
     if (!parsed) { error.set(t("请输入有效的配对链接", "Enter a valid pairing link")); return; }
     if (auth() && !token().trim()) return;
-    if (p.controller.run("remote/gatewayJoin", { link, relayToken: auth() ? token().trim() : undefined })) { p.close(); return; }
+    if (await p.controller.run("remote/gatewayJoin", { link, relayToken: auth() ? token().trim() : undefined })) { p.close(); return; }
     if (parsed.relay && p.controller.failure() === "gateway/relay-auth") {
       error.set(auth() ? t("中继访问令牌无效，没能加入", "The relay token was rejected") : "");
       auth.set(true);
       token.set("");
-    } else error.set(t("没有加入，链接可能已失效", "Could not join. The link may have expired."));
+    } else actionError("join-host", t("没有加入，链接可能已失效", "Could not join. The link may have expired."), t);
   };
   return <DeviceDialog title={auth() ? t("中继访问令牌", "Relay token") : t("加入另一台电脑", "Join another computer")} close={p.close}>
     <If when={!auth()}>
-      <Input {...inputLook()} autoFocus masked value={uri()} testID="devices-join-link" placeholder={t("粘贴那台电脑的配对链接", "Paste that computer’s pairing link")}
+      <Input {...inputLook({ style: { fontFamily: mono, fontSize: 14 } })} autoFocus value={uri()} testID="devices-join-link" placeholder={t("粘贴那台电脑的配对链接", "Paste that computer’s pairing link")}
         autoCorrect={false} autoCapitalize="none" onSubmit={join} onChange={({ value }) => { uri.set(value); error.set(""); }} />
     </If>
     <If when={auth()}>

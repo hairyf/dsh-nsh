@@ -1,9 +1,10 @@
+import { reportFailure } from "../../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/trigger/detail/components/answer-box.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
 import { getApiSupermeshPending, postApiSupermeshAskIdAnswer } from "../../../../apis";
 import type { PostApiSupermeshAskidAnswerBody } from "../../../../apis/index.type";
-import { Button, colors, Input, inputLook, smColor, Tag } from "../../../../components/primitives";
+import { Button, colors, Input, inputLook, Tag } from "../../../../components/primitives";
 import { keys } from "../../../../config/query-keys";
 import { refreshAnswer } from "../../../../config/refresh";
 import { useTranslation } from "../../../../hooks/use-translation";
@@ -11,7 +12,6 @@ import { useTranslation } from "../../../../hooks/use-translation";
 export function AnswerBox(props: { threadId: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const failure = signal<string | null>(null);
   const draft = signal("");
 
   const pendingQuery = createQuery(() => ({
@@ -32,13 +32,12 @@ export function AnswerBox(props: { threadId: string }) {
   const submitBody = (body: PostApiSupermeshAskidAnswerBody, clearDraft = false): void => {
     const currentAsk = ask();
     if (!currentAsk) return;
-    failure.set(null);
     void answer.mutateAsync({ id: currentAsk.id, body }).then((result) => {
       if (!result || result.id !== currentAsk.id || (!result.answeredBy && !result.answeredAt))
         throw new Error(t("askSubmitFailed"));
       if (clearDraft) draft.set("");
     }).catch((error: unknown) => {
-      failure.set(error instanceof Error ? error.message : t("askSubmitFailed"));
+      reportFailure(error instanceof Error ? error.message : t("askSubmitFailed"));
     });
   };
 
@@ -123,9 +122,6 @@ export function AnswerBox(props: { threadId: string }) {
           />
         </View>
 
-        <If when={!!failure()}>
-          <Text style={{ fontSize: 12, color: smColor("red") }}>{failure()!}</Text>
-        </If>
       </View>
     </If>
   );

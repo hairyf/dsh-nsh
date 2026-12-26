@@ -1,3 +1,5 @@
+import { useDshContext } from "../../hooks/use-dsh-context";
+import { reportFailure } from "../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/project/page.tsx */
 import { Image, signal, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
@@ -37,6 +39,7 @@ const SVG_REFRESH = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 export function Project() {
+  const ctx = useDshContext();
   const { t } = useTranslation();
   const client = useQueryClient();
   const projectsQuery = createQuery(() => ({ queryKey: keys.project, queryFn: () => getApiSupermeshProject() }));
@@ -47,7 +50,6 @@ export function Project() {
   const grouped = () => view() === "groups";
   const query = signal("");
   const syncNotice = signal<string | null>(null);
-  const syncError = signal<string | null>(null);
   const projectModalState = signal<{ open: boolean; project: ProjectItem | null }>({ open: false, project: null });
   const addRepoOpen = signal(false);
   const editRepoTarget = signal<{ repo: RepoItem; project: ProjectItem | null } | null>(null);
@@ -66,12 +68,11 @@ export function Project() {
 
   const handleSync = async () => {
     syncNotice.set(null);
-    syncError.set(null);
     try {
       await syncMutation.mutateAsync();
       syncNotice.set(t("projectSyncSuccess"));
     } catch (reason) {
-      syncError.set(reason instanceof Error ? reason.message : t("projectSyncFailed"));
+      reportFailure(reason instanceof Error ? reason.message : t("projectSyncFailed"));
     }
   };
 
@@ -182,8 +183,8 @@ export function Project() {
             accessibilityLabel={t(grouped() ? "projectSearchPlaceholder" : "projectRepoSearchPlaceholder")}
             style={{
               flex: 1,
-              minWidth: 180,
-              maxWidth: 360,
+              minWidth: 208,
+              maxWidth: ctx.contentWidth() >= 640 ? 384 : undefined,
               height: 32,
               borderRadius: 8,
               borderWidth: 1,
@@ -218,10 +219,10 @@ export function Project() {
           </View>
         </View>
 
-        <If when={!!projectsQuery.error || !!syncError()}>
+        <If when={!!projectsQuery.error}>
           <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: 20, paddingVertical: 12 }}>
             <Text style={{ fontSize: 12, color: smColor("red") }}>
-              {syncError() ?? (projectsQuery.error instanceof Error ? projectsQuery.error.message : t("commonError"))}
+              {(projectsQuery.error instanceof Error ? projectsQuery.error.message : t("commonError"))}
             </Text>
           </View>
         </If>
@@ -273,6 +274,9 @@ export function Project() {
       <ProjectModal
         open={projectModalState().open}
         project={projectModalState().project}
+        agentsLoading={mainAgentsQuery.isFetching}
+        agentsError={mainAgentsQuery.error ? (mainAgentsQuery.error instanceof Error ? mainAgentsQuery.error.message : t("commonError")) : null}
+        reloadAgents={() => { void mainAgentsQuery.refetch(); }}
         mainAgents={mainAgents()}
         onClose={() => projectModalState.set({ open: false, project: null })}
       />
@@ -283,7 +287,6 @@ export function Project() {
           onClose={() => addRepoOpen.set(false)}
           onAdded={() => {
             addRepoOpen.set(false);
-            syncError.set(null);
             syncNotice.set(t("settingRepositoryCreated"));
           }}
         />

@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/ticket/components/timeline-inline.tsx */
 import { computed, signal, Text, View } from 'nsh'
 import { createMutation, useQueryClient } from 'nsh-query'
@@ -53,7 +54,6 @@ export function TimelineInline(props: {
   const client = useQueryClient()
   const expanded = signal(false)
   const annotationText = signal('')
-  const actionError = signal<string | null>(null)
 
   const timelineMutation = createMutation(() => ({
     mutationFn: (body: PostApiSupermeshTicketidTimelineBody) =>
@@ -80,12 +80,11 @@ export function TimelineInline(props: {
   ]
 
   const runAction = async (body: PostApiSupermeshTicketidTimelineBody): Promise<boolean> => {
-    actionError.set(null)
     try {
       await timelineMutation.mutateAsync(body)
       return true
     } catch (reason) {
-      actionError.set(reason instanceof Error ? reason.message : t('commonError'))
+      reportFailure(reason instanceof Error ? reason.message : t('commonError'))
       return false
     }
   }
@@ -348,9 +347,6 @@ export function TimelineInline(props: {
             </View>
           </If>
 
-          <If when={!!actionError()}>
-            <Text style={{ fontSize: 11, lineHeight: 16, color: smColor('red') }}>{actionError()!}</Text>
-          </If>
         </View>
       </If>
     </View>

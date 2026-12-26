@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/detail/components/git.tsx */
 import { Clipboard, effect, openUrl, signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -43,7 +44,7 @@ function normalizeHost(value: string): string {
 export function GitDetail(props: { channelId: string }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const compact = () => ctx.contentWidth() < 780;
   const client = useQueryClient();
 
   const channels = createQuery(() => ({
@@ -89,7 +90,6 @@ export function GitDetail(props: { channelId: string }) {
 
   const confirmingDelete = signal(false);
   const notice = signal("");
-  const errorNotice = signal("");
   const token = signal("");
   const hostDraft = signal<string | null>(null);
   const hostInvalid = signal(false);
@@ -271,7 +271,6 @@ export function GitDetail(props: { channelId: string }) {
     commitEmail.set(null);
     token.set("");
     notice.set("");
-    errorNotice.set("");
     authNotice.set("");
     copyNotice.set("");
     authentication.set(null);
@@ -302,14 +301,13 @@ export function GitDetail(props: { channelId: string }) {
     if (!ch || savingRequest || authRequest) return;
     savingRequest = true;
     notice.set("");
-    errorNotice.set("");
     try {
       await saveMutation.mutateAsync(toggle ? !ch.enabled : undefined);
       if (disposed) return;
       if (!toggle) cancel();
       notice.set(t("channelSaved"));
     } catch (error) {
-      if (!disposed) errorNotice.set(t(credentialRejected(error) ? "channelGitlabAuthRejected" : "channelSaveFailed"));
+      if (!disposed) reportFailure(t(credentialRejected(error) ? "channelGitlabAuthRejected" : "channelSaveFailed"));
     } finally {
       savingRequest = false;
     }
@@ -349,13 +347,12 @@ export function GitDetail(props: { channelId: string }) {
     if (!confirmingDelete() || deletingRequest || !hasCredential()) return;
     deletingRequest = true;
     notice.set("");
-    errorNotice.set("");
     try {
       await deleteMutation.mutateAsync();
       if (disposed) return;
       cancel();
     } catch {
-      if (!disposed) errorNotice.set(t("channelDeleteFailed"));
+      if (!disposed) reportFailure(t("channelDeleteFailed"));
     } finally {
       deletingRequest = false;
       savingRequest = false;
@@ -407,7 +404,7 @@ export function GitDetail(props: { channelId: string }) {
       <Text style={{ fontSize: 12, color: colors.muted }}>{t("channelSingleAccount")}</Text>
 
       <View style={{ flexDirection: compact() ? "column" : "row", alignItems: "flex-start", gap: 16, minWidth: 0 }}>
-        <View style={{ flex: 1, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
+        <View style={{ flex: compact() ? undefined : 1.6, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
           <If when={supportsCustomHost()}>
             <Section title={t("channelSite")} description={t("channelSiteDescription")}>
               <View style={{ gap: 8 }}>
@@ -445,7 +442,7 @@ export function GitDetail(props: { channelId: string }) {
           </If>
 
           <Section title={t("channelAccount")} description={t("channelAccountDescription")}>
-            <View style={{ flexDirection: compact() ? "column" : "row", gap: 12 }}>
+            <View style={{ flexDirection: ctx.contentWidth() < 540 ? "column" : "row", gap: 12 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                 <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelCommitName")}</Text>
                 <Input
@@ -589,9 +586,6 @@ export function GitDetail(props: { channelId: string }) {
             <If when={!!notice()}>
               <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{notice()}</Text>
             </If>
-            <If when={!!errorNotice()}>
-              <Text style={{ fontSize: 12, lineHeight: 18, color: smColor("red") }}>{errorNotice()}</Text>
-            </If>
 
             <If when={dirty()}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
@@ -609,7 +603,7 @@ export function GitDetail(props: { channelId: string }) {
           </Section>
         </View>
 
-        <View style={{ width: compact() ? "100%" : 280, flexShrink: 0, minWidth: 0 }}>
+        <View style={{ width: compact() ? "100%" : undefined, flex: compact() ? undefined : 1, minWidth: 0 }}>
           <Environment channel={channel()} description={t("channelGitWorkerIdentity", { name: displayName() })} />
         </View>
       </View>

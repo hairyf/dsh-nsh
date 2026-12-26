@@ -1,17 +1,17 @@
 import { signal, Text, View, type WebViewNavigation, type WebViewRef } from "nsh";
-import { Input } from "nsh/base";
+import { Button as BaseButton, Input } from "nsh/base";
 import { alpha, colors, fieldText, Icon, Tip, type IconName } from "../../../components/gallery-ui";
 import { feedback } from "../sessions/controls";
 import { destination, webUrl } from "./browser-driver";
 import { note, row } from "../workspace/parts";
 
-function Control(p: { icon: IconName; label: string; disabled?: boolean; selected?: boolean; press: () => void }) {
-  return <View role="button" accessibilityLabel={p.label} tooltip={<Tip label={p.label} />}
-    disabled={p.disabled} onPress={p.press} {...feedback(p.selected)}
+function Control(p: { icon: IconName; label: string; disabled?: boolean; selected?: boolean; expanded?: boolean; press: () => void }) {
+  return <BaseButton accessibilityLabel={p.label} tooltip={<Tip label={p.label} />}
+    selected={p.selected} expanded={p.expanded} disabled={p.disabled} onPress={p.press} {...feedback(p.selected)}
     style={{ width: 27, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 5,
       opacity: p.disabled ? .32 : 1, backgroundColor: p.selected ? alpha(colors.text, .1) : "transparent" }}>
     <Icon name={p.icon} size={17} tint={p.selected ? colors.text : colors.muted} />
-  </View>;
+  </BaseButton>;
 }
 
 export function BrowserToolbar(p: {
@@ -46,7 +46,7 @@ export function BrowserToolbar(p: {
           onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
           onChange={e => p.onChange(e.value)} onSubmit={e => p.navigate(e.text)} />
       </View>
-      <Control icon="download" label={p.t("下载", "Downloads")} selected={showDownloads()} press={() => showDownloads.set(!showDownloads())} />
+      <Control icon="download" label={p.t("下载", "Downloads")} expanded={showDownloads()} selected={showDownloads()} press={() => showDownloads.set(!showDownloads())} />
       <Control icon="inspect-cursor" label={p.t("选取元素并评论", "Inspect and comment")} disabled={!p.enabled}
         selected={p.inspecting} press={() => p.inspect(!p.inspecting)} />
       <Control icon="camera" label={p.t("截图添加到会话", "Capture to chat")} disabled={!p.enabled || p.sending} press={p.screenshot} />

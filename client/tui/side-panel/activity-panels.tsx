@@ -1,5 +1,4 @@
 import { computed, signal, View } from "nsh";
-export { BtwPanel } from "./btw-panel";
 import { action, bindSurface, cursorFor, Editor, Line, Meter, Press, Row, Section, type Surface } from "./surface";
 
 export { TrajectoryPanel } from "./trace-panel";

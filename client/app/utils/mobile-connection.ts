@@ -14,72 +14,92 @@ export interface MobileOnboardingPrefs {
 const STORAGE_KEY = "mobile.connection.v1";
 
 function parsePrefs(raw: string | null): MobileOnboardingPrefs {
-  if (!raw) return { welcomeSeen: false, mode: null };
-  try {
-    const parsed = JSON.parse(raw) as Partial<MobileOnboardingPrefs>;
-    const welcomeSeen = parsed.welcomeSeen === true;
-    const m = parsed.mode;
-    if (m && m.kind === "local") {
-      return { welcomeSeen, mode: { kind: "local" } };
-    }
-    if (m && m.kind === "remote") {
-      return {
-        welcomeSeen,
-        mode: {
-          kind: "remote",
-          computerId: typeof m.computerId === "string" ? m.computerId : undefined,
-          hostId: typeof m.hostId === "string" ? m.hostId : undefined,
-          label: typeof m.label === "string" ? m.label : undefined,
-        },
-      };
-    }
-    return { welcomeSeen, mode: null };
-  } catch {
-    return { welcomeSeen: false, mode: null };
+  if (raw === null) return { welcomeSeen: false, mode: null };
+  const parsed = JSON.parse(raw) as Partial<MobileOnboardingPrefs>;
+  const welcomeSeen = parsed.welcomeSeen === true;
+  const m = parsed.mode;
+  if (m?.kind === "local") return { welcomeSeen, mode: { kind: "local" } };
+  if (m?.kind === "remote") {
+    const computerId = typeof m.computerId === "string" ? m.computerId.trim() : "";
+    const hostId = typeof m.hostId === "string" ? m.hostId.trim() : "";
+    // Older versions left an empty remote mode after forgetting a computer.
+    if (computerId || hostId) return {
+      welcomeSeen,
+      mode: {
+        kind: "remote", computerId: computerId || undefined, hostId: hostId || undefined,
+        label: typeof m.label === "string" ? m.label : undefined,
+      },
+    };
   }
+  return { welcomeSeen, mode: null };
 }
 
 export function createMobileConnection(store: DshStore) {
   const isMobile = !platform.desktop;
+  const localAvailable = platform.desktop || platform.os === "android";
+  const localSetupOpen = signal(false);
   const ready = signal(!isMobile);
   const busy = signal(false);
-  const resumeFailure = signal<string | null>(null);
+  const restoreError = signal<string | null>(null);
   const lastError = signal("");
   const prefs = signal<MobileOnboardingPrefs>(
     isMobile ? { welcomeSeen: false, mode: null } : { welcomeSeen: true, mode: { kind: "local" } },
   );
   const forcingOnboarding = signal(false);
+  const disconnectedByUser = signal(false);
   let mutated = false;
-  let resumed = false;
+  let writes = Promise.resolve();
+  const pendingLocal = signal<"restore" | "choice" | null>(null);
+  const restoringLocal = computed(() => pendingLocal() === "restore");
 
   const mode = computed<MobileConnectionMode | null>(() => prefs().mode);
   const welcomeSeen = computed(() => prefs().welcomeSeen);
-  const needsOnboarding = computed(
-    () => isMobile && ready() && (forcingOnboarding() || (!activeConnected() && !store.runtime().connected)),
-  );
+  const resumeFailure = computed(() => {
+    if (restoreError()) return restoreError();
+    if (!isMobile || !ready() || !mode() || forcingOnboarding() || localSetupOpen() || pendingLocal()) return null;
+    const runtime = store.runtime();
+    if (activeConnected() || disconnectedByUser()) return null;
+    if (runtime.lastError) return runtime.lastError;
+    const zh = store.settings().lang === "zh-CN";
+    return mode()?.kind === "remote"
+      ? zh ? "与电脑的连接已断开。" : "Connection to the computer was lost."
+      : zh ? "本地内核已停止。" : "The local runtime stopped.";
+  });
+  const needsOnboarding = computed(() => {
+    if (!isMobile || !ready() || resumeFailure()) return false;
+    if (forcingOnboarding()) return true;
+    if (localSetupOpen() || restoringLocal()) return false;
+    // A live session can predate preferences, but never substitutes for a saved target.
+    return disconnectedByUser() || (!mode() && !store.runtime().connected);
+  });
 
   function persist(next: MobileOnboardingPrefs) {
     mutated = true;
-    resumeFailure.set(null);
-    store.startupFailure.set(null);
     prefs.set(next);
-    void Storage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => {});
+    disconnectedByUser.set(false);
+    restoreError.set(null);
+    store.startupFailure.set(null);
+    writes = writes.then(() => Storage.setItem(STORAGE_KEY, JSON.stringify(next))).catch(() => {});
   }
 
   function applyConnected(computer: PairedComputer, status: RuntimeStatus) {
+    if (status.connected !== true || computer.connected !== true || !computer.id?.trim()) throw new Error(status.lastError || "Remote runtime unavailable");
     store.runtime.set(status);
+    store.activateDevice(computer.id);
     store.starting.set(false);
     store.refreshBootstrap();
-    store.reloadSessions();
-    store.readCatalog(true);
-    forcingOnboarding.set(false);
+    if (!store.runtime().connected || !store.pairedComputers().some(c => c.id === computer.id && c.connected)) {
+      throw new Error(store.runtime().lastError || "Remote runtime unavailable");
+    }
     persist({
       welcomeSeen: true,
       mode: { kind: "remote", computerId: computer.id, label: computer.name },
     });
+    forcingOnboarding.set(false);
   }
 
   async function pairComputer(link: string): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
+    if (busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
     busy.set(true);
     lastError.set("");
     try {
@@ -87,6 +107,8 @@ export function createMobileConnection(store: DshStore) {
         link: link.trim(),
         deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
       });
+      const expectedKey = new URL(link.trim()).searchParams.get("k");
+      if (!expectedKey || res.computer.publicKey !== expectedKey) throw new Error("Unexpected remote computer");
       applyConnected(res.computer, res.status);
       return { ok: true, computer: res.computer };
     } catch (err) {
@@ -99,6 +121,7 @@ export function createMobileConnection(store: DshStore) {
   }
 
   async function connectComputer(id: string): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
+    if (busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
     busy.set(true);
     lastError.set("");
     try {
@@ -106,6 +129,7 @@ export function createMobileConnection(store: DshStore) {
         id,
         deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
       });
+      if (res.computer.id !== id) throw new Error("Unexpected remote computer");
       applyConnected(res.computer, res.status);
       return { ok: true, computer: res.computer };
     } catch (err) {
@@ -118,22 +142,28 @@ export function createMobileConnection(store: DshStore) {
   }
 
   function disconnectComputer() {
+    if (busy() || pendingLocal()) return false;
     try {
       const status = store.request<RuntimeStatus>("remote/disconnectComputer", {});
+      if (status.connected) return false;
+      // Disconnect affects this session only. Only forgetting removes the saved target.
+      disconnectedByUser.set(true);
       store.runtime.set(status);
       store.refreshBootstrap();
+      return true;
     } catch {
-      // Ignore disconnect errors.
+      return false;
     }
   }
 
   function forgetComputer(id: string) {
+    if (busy() || pendingLocal()) return false;
     try {
       store.request("remote/forgetComputer", { id });
       store.refreshBootstrap();
       const current = mode();
       if (current?.kind === "remote" && current.computerId === id) {
-        persist({ welcomeSeen: true, mode: { kind: "remote" } });
+        persist({ welcomeSeen: true, mode: null });
       }
       return true;
     } catch {
@@ -141,110 +171,111 @@ export function createMobileConnection(store: DshStore) {
     }
   }
 
-  async function autoResume(current: MobileOnboardingPrefs) {
-    if (!isMobile || resumed || !current.welcomeSeen || !current.mode) return;
-    resumed = true;
-    if (current.mode.kind === "local") {
-      store.ensureRuntime(store.settings().safeMode);
-      return;
-    }
-    if (current.mode.computerId || current.mode.hostId) await resumeRemote();
-  }
-
   async function resumeRemote() {
     const target = mode();
     if (busy() || target?.kind !== "remote") return;
-    busy.set(true);
-    try {
-      if (target.computerId) {
-        if (!activeComputer()) throw new Error("Saved device unavailable");
-        const result = await store.requestAsync<{computer: PairedComputer; status: RuntimeStatus}>(
-          "remote/connectComputer", { id: target.computerId });
-        if (mode() !== target) return;
-        if (!result.status.connected) throw new Error("Remote runtime unavailable");
-        applyConnected(result.computer, result.status);
-      } else if (target.hostId) {
-        if (!activeHost()) throw new Error("Saved device unavailable");
-        const probe = await store.requestAsync<{hasDsh:boolean}>("remote/probe", { id: target.hostId });
-        if (mode() !== target) return;
-        if (!probe.hasDsh) throw new Error("Remote DSH not installed");
-      }
-      resumeFailure.set(null);
-    } catch (err) {
-      if (mode() === target && !String(err).includes("gateway/approval-required")) resumeFailure.set(String(err));
-    } finally {
-      busy.set(false);
+    if (ready() && !activeComputer()) store.refreshBootstrap();
+    if (!target.computerId || !activeComputer()) {
+      restoreError.set("Saved device unavailable");
+      return;
     }
+    if (activeConnected()) {
+      restoreError.set(null);
+      return;
+    }
+    const result = await connectComputer(target.computerId);
+    if (!result.ok && mode() === target) restoreError.set(result.error || "Remote runtime unavailable");
   }
 
   if (isMobile) {
-    void Storage.getItem(STORAGE_KEY)
-      .then(async (raw) => {
-        if (mutated) return;
-        const loaded = parsePrefs(raw);
-        prefs.set(loaded);
-        await autoResume(loaded);
-        ready.set(true);
-      })
-      .catch(() => {
-        if (mutated) return;
+    effect(() => {
+      const attempt = pendingLocal();
+      if (!attempt || store.starting()) return;
+      if (!store.runtime().connected && !store.startupFailure()) return;
+      // The store publishes failure, runtime and starting in separate signal updates.
+      void Promise.resolve().then(() => {
+        if (attempt !== pendingLocal() || store.starting()) return;
+        if (store.startupFailure()) {
+          if (attempt === "restore") restoreError.set(store.startupFailure()!.message);
+        } else if (store.runtime().connected) {
+          store.activateDevice(null);
+          if (attempt === "choice") store.refreshBootstrap();
+          persist({ welcomeSeen: true, mode: { kind: "local" } });
+          forcingOnboarding.set(false);
+        } else return;
+        pendingLocal.set(null);
         ready.set(true);
       });
+    });
+
+    void readDevice();
   }
 
-  // A failed installation must not become the next launch target.
-  const pendingLocal = signal(false);
-  if (isMobile) effect(() => {
-    if (!pendingLocal() || store.starting()) return;
-    if (!store.runtime().connected && !store.startupFailure()) return;
-    // Commit after the snapshot update, outside the reactive pass.
-    void Promise.resolve().then(() => {
-      if (!pendingLocal() || store.starting()) return;
-      pendingLocal.set(false);
-      if (store.runtime().connected) persist({ welcomeSeen: true, mode: { kind: "local" } });
-    });
-  });
+  async function readDevice() {
+    ready.set(false);
+    restoreError.set(null);
+    try {
+      const loaded = parsePrefs(await Storage.getItem(STORAGE_KEY));
+      if (mutated || forcingOnboarding()) return;
+      prefs.set(loaded);
+      // Welcome is presentation history, not a prerequisite for a saved target.
+      if (loaded.mode?.kind === "local") {
+        resumeLocal();
+      } else if (loaded.mode?.computerId) {
+        await resumeRemote();
+      } else if (loaded.mode?.hostId) {
+        // Legacy probes never authenticated a session. Keep the host, not the launch target.
+        persist({ welcomeSeen: true, mode: null });
+      }
+    } catch {
+      if (!mutated && !forcingOnboarding()) restoreError.set(store.settings().lang === "zh-CN"
+        ? "无法读取上次使用的设备。" : "Could not read the last device.");
+    } finally {
+      if (!restoringLocal()) ready.set(true);
+    }
+  }
 
   function leaveLocalSetup() {
-    pendingLocal.set(false);
+    localSetupOpen.set(false);
+    pendingLocal.set(null);
     if (store.starting() && !store.runtime().connected) store.stopRuntime();
-    if (mode()?.kind === "local" && !store.runtime().connected) {
-      persist({ welcomeSeen: true, mode: null });
-    } else {
-      store.startupFailure.set(null);
+    store.startupFailure.set(null);
+  }
+
+  function startLocal(attempt: "restore" | "choice", safeMode: boolean) {
+    if (busy() || pendingLocal()) return;
+    if (attempt === "restore") restoreError.set(resumeFailure());
+    store.startupFailure.set(null);
+    if (!localAvailable) {
+      restoreError.set(store.settings().lang === "zh-CN" ? "此设备不支持本地内核" : "Local runtime is unsupported on this device");
+      return;
     }
+    const gateway = store.pairedComputers().some(c => c.connected);
+    if (gateway && store.runtime().connected && !disconnectComputer()) {
+      restoreError.set("Could not disconnect from computer");
+      return;
+    }
+    if (attempt === "choice" && !localSetupOpen()) forcingOnboarding.set(true);
+    if (!store.runtime().connected && !store.starting()) store.ensureRuntime(safeMode);
+    pendingLocal.set(attempt);
+  }
+
+  function resumeLocal(safeMode = store.settings().safeMode) {
+    startLocal("restore", safeMode);
   }
 
   function chooseLocal() {
-    store.startupFailure.set(null);
-    forcingOnboarding.set(false);
-    pendingLocal.set(true);
-    store.ensureRuntime(store.settings().safeMode);
+    startLocal("choice", store.settings().safeMode);
   }
 
   function chooseRemote(host?: { computerId?: string; hostId?: string; label?: string }) {
-    if (store.runtime().connected || store.starting()) {
-      store.stopRuntime();
-    }
-    persist({
-      welcomeSeen: true,
-      mode: { kind: "remote", computerId: host?.computerId, hostId: host?.hostId, label: host?.label },
-    });
-    if (host?.computerId) {
-      void connectComputer(host.computerId);
-      return;
-    }
-    if (host?.hostId && store.remoteHosts().some((h) => h.id === host.hostId)) {
-      try {
-        store.request("remote/probe", { id: host.hostId });
-      } catch {
-        // Ignore probe failure here; UI will reflect disconnected status.
-      }
-    }
+    if (host?.computerId) void connectComputer(host.computerId);
+    else if (host?.hostId) void store.callAsync("remote/probe", { id: host.hostId });
   }
 
   function reopenOnboarding() {
     forcingOnboarding.set(true);
+    restoreError.set(null);
   }
 
   function activeComputer() {
@@ -262,16 +293,14 @@ export function createMobileConnection(store: DshStore) {
   function activeConnected() {
     const current = mode();
     if (!current) return false;
-    if (current.kind === "local") return store.runtime().connected;
-    if (current.computerId) return store.runtime().connected;
-    const host = activeHost();
-    if (host) return host.connected;
-    return store.pairedComputers().some((c) => c.connected) || store.remoteHosts().some((h) => h.connected);
+    if (current.kind === "local") return store.runtime().connected && !store.pairedComputers().some(c => c.connected);
+    if (current.computerId) return store.runtime().connected && !!activeComputer()?.connected;
+    return false;
   }
 
   function activeTitle(zh: boolean) {
     const current = mode();
-    if (current?.kind === "local") return zh ? "本机运行时" : "Local runtime";
+    if (current?.kind === "local") return zh ? "这台手机" : "This phone";
     const pc = activeComputer();
     if (pc) return pc.name;
     const host = activeHost();
@@ -284,7 +313,7 @@ export function createMobileConnection(store: DshStore) {
     const current = mode();
     if (current?.kind === "local") {
       if (store.starting()) return zh ? "正在下载/启动本机运行时…" : "Installing / starting runtime…";
-      if (store.runtime().connected) return zh ? "运行中 · 点击切换或管理" : "Running · Tap to manage";
+      if (activeConnected()) return zh ? "运行中 · 点击切换或管理" : "Running · Tap to manage";
       return zh ? "未安装或未启动 · 点击管理" : "Not installed · Tap to manage";
     }
     if (busy()) return zh ? "正在连接桌面端…" : "Connecting to desktop…";
@@ -293,9 +322,13 @@ export function createMobileConnection(store: DshStore) {
   }
 
   return {
+    restoringLocal,
+    retryReadDevice: () => isMobile && ready() && !mode() && restoreError() ? readDevice() : undefined,
+    resumeLocal,
     resumeRemote,
     resumeFailure,
-    localAvailable: true,
+    localAvailable,
+    localSetupOpen,
     ready,
     busy,
     lastError,

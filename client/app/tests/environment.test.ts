@@ -27,6 +27,9 @@ test("invalid input and failed proxy tests do not disclose RPC errors", async ()
   await app.press("text:Test");
   await app.waitFor("text:Proxy connection failed. Check the address.");
   expect(app.shows("text:private details")).toBe(false);
+  await app.press("text:Test");
+  await app.press("role:button[Close]");
+  await app.waitFor("text:Proxy connection failed. Check the address.", { state: "gone" });
   await app.type("id:memory-limit", "-1");
   await app.press("id:memory-row >> text:Save");
   await app.waitFor("text:Enter 256–65536 MB or leave blank for automatic memory.");

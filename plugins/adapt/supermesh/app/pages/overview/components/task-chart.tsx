@@ -10,17 +10,20 @@ export function TaskChart(props: { segments: OverviewTaskSegment[] }) {
 
   return (
     <View
+      testID="sm-ring"
       accessibilityLabel={label()}
-      style={{ width: 112, height: 112, flexShrink: 0, pointerEvents: "none" }}
+      style={{ width: 112, height: 112, flexShrink: 1, minWidth: 0, pointerEvents: "none" }}
     >
       <Canvas
-        style={{ width: 112, height: 112 }}
+        style={{ width: "100%", height: "100%" }}
         draw={(c, { width, height }) => {
           c.clearRect(0, 0, width, height);
           const cx = width / 2;
           const cy = height / 2;
-          const radius = Math.min(width, height) / 2 - 12;
-          const strokeWidth = 12;
+          const scale = Math.min(width, height) / 112;
+          if (scale <= 0) return;
+          const radius = 44 * scale;
+          const strokeWidth = 12 * scale;
 
           const active = props.segments.filter(seg => seg.value > 0);
           const total = active.reduce((sum, seg) => sum + seg.value, 0);
@@ -43,7 +46,7 @@ export function TaskChart(props: { segments: OverviewTaskSegment[] }) {
             return;
           }
 
-          const gapAngle = 0.14;
+          const gapAngle = 4 * Math.PI / 180;
           const capPad = strokeWidth / (2 * radius);
           const fullCircle = Math.PI * 2;
           const usableAngle = Math.max(0.1, fullCircle - active.length * gapAngle);

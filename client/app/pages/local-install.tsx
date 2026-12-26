@@ -1,35 +1,26 @@
-import { startupDetail } from "../utils/startup-detail";
+import { computed, effect, platform, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
 import { BackHandler } from "nsh/mobile";
-import { effect, platform, safeArea, Scroll, signal, Text, View } from "nsh";
-import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../components/gallery-ui/index";
+import { Button, colors, Meter } from "../../components/gallery-ui/index";
+import { connectionBackground } from "./devices/connection-layout";
 import type { DshStore } from "../../shared/app-store";
+import { readLocalFootprint, type LocalFootprint } from "../../shared/local-footprint";
+import { startupAdvice, startupDetail } from "../utils/startup-detail";
 
-function FactRow(props: { icon: IconName; text: string }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
-      <View
-        style={{
-          width: 34,
-          height: 34,
-          borderRadius: 10,
-          backgroundColor: alpha(colors.text, 0.06),
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-        }}
-      >
-        <Icon name={props.icon} size={17} tint={colors.text} />
-      </View>
-      <Text style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.text }}>{props.text}</Text>
-    </View>
-  );
+function capacity(bytes: number) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+  if (bytes > 0 && bytes < 1024 ** 2) return "<1 MiB";
+  return `${Math.floor(bytes / 1024 ** 2)} MiB`;
 }
 
-/**
- * Refork of dsh-go's LocalInstallPage + RuntimeSetupPage:
- * 1. Confirm what installing the local runtime takes
- * 2. Trigger download/install and show progress or failure with retry & remote fallback
- */
+function Resource(p: { label: string; bytes?: number | null; unknown: string }) {
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+    <Text style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{p.label}</Text>
+    <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", lineHeight: 20, textAlign: "right" }}>
+      {p.bytes == null ? p.unknown : capacity(p.bytes)}
+    </Text>
+  </View>;
+}
+
 export function LocalInstall(props: {
   store: DshStore;
   onStart?: () => void;
@@ -39,10 +30,47 @@ export function LocalInstall(props: {
   onSwitchRemote: () => void;
 }) {
   const { store } = props;
-  const zh = () => store.settings().lang === "zh-CN";
-  const confirmed = signal(false);
+  const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
+  const attempted = signal(false);
+  const remote = () => store.pairedComputers().some(c => c.connected);
+  const busy = computed(() => store.starting() || (!remote() && ["detecting", "downloading", "starting"].includes(store.runtime().phase)));
+  const ready = () => !busy() && !remote() && store.runtime().connected;
+  const error = () => store.startupFailure()?.message || store.runtime().lastError || "";
+  const failed = () => attempted() && !busy() && !ready();
+  const progress = () => store.progress();
+  const launch = () => /could not launch dsh|android denied|dsh exited|dsh did not provide/i.test(error());
+  const footprint = signal<LocalFootprint | null>(null);
+  // Measure on entry and after setup settles, not on every progress event.
+  effect(() => {
+    if (busy()) return;
+    let active = true;
+    void readLocalFootprint(store.backend).then(report => { if (active) footprint.set(report); });
+    return () => { active = false; };
+  });
+  const unknown = () => footprint() ? t("未知", "Unknown") : "…";
+  const spaceAdvice = () => {
+    const f = footprint();
+    if (f?.requiredStorageBytes == null || f.freeStorageBytes == null || f.freeStorageBytes >= f.requiredStorageBytes) return "";
+    return t("如需完整重装，建议预留 ", "For a full reinstall, allow ") + capacity(f.requiredStorageBytes);
+  };
+  // File size alone says nothing about executability or connection state.
+  const action = () => {
+    if (busy()) return t("正在准备运行环境…", "Preparing runtime…");
+    if (ready()) return t("继续", "Continue");
+    if (failed()) return launch() ? t("重新启动", "Retry startup") : t("重试", "Retry");
+    if (!remote() && store.runtime().dshBin) return t("启动运行环境", "Start runtime");
+    return t("设置并启动", "Set up and start");
+  };
+  const start = () => {
+    if (busy()) return;
+    if (ready()) return props.onDone();
+    attempted.set(true);
+    if (props.onStart) props.onStart();
+    else store.ensureRuntime(store.settings().safeMode);
+  };
   const leave = (next: () => void) => {
-    props.onLeave?.();
+    if (props.onLeave) props.onLeave();
+    else if (store.starting() && !store.runtime().connected) store.stopRuntime();
     next();
   };
   effect(() => {
@@ -51,228 +79,65 @@ export function LocalInstall(props: {
       return true;
     });
   });
-  const error = () => store.startupFailure()?.message || store.runtime().lastError;
 
-  const startInstall = () => {
-    confirmed.set(true);
-    if (props.onStart) props.onStart();
-    else store.ensureRuntime(store.settings().safeMode);
-  };
-
-  const launchFailed = () => /could not launch dsh|android denied|dsh exited|dsh did not provide/i.test(error() ?? "");
-  const progress = () => store.progress();
-  const starting = () => store.starting() || ["starting", "detecting", "downloading"].includes(store.runtime().phase);
-  const connected = () => store.runtime().connected;
-  const failed = () => confirmed() && !starting() && !connected() && !!error();
-
-  return (
-    <View
-      testID="mobile-local-install"
-      style={{
-        flex: 1,
-        backgroundColor: colors.background,
-        paddingTop: safeArea().top + 16,
-        paddingBottom: safeArea().bottom + 20,
-        paddingHorizontal: 24,
-      }}
-    >
-      <View style={{ height: 44, justifyContent: "center", alignItems: "flex-start" }}>
-        <Press
-          testID="local-install-back"
-          onPress={() => leave(props.onBack)}
-          accessibilityLabel={zh() ? "返回" : "Back"}
-          style={{ width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", marginLeft: -8 }}
-          hoverStyle={{ backgroundColor: colors.raised }}
-        >
-          <Icon name="back" size={20} tint={colors.text} />
-        </Press>
+  return <Scroll testID="mobile-local-install" style={{ flex: 1, backgroundColor: connectionBackground() }}
+    contentStyle={{ paddingTop: safeArea().top + 16, paddingBottom: safeArea().bottom + 16,
+      paddingHorizontal: Math.max(windowSize().width < 360 ? 16 : 24, safeArea().left, safeArea().right) }}>
+    <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 16 }}>
+      <View style={{ gap: 6 }}>
+        <Text testID="local-install-title" style={{ color: colors.text, fontSize: 24, lineHeight: 32, fontWeight: "700", textAlign: "left" }}>
+          {t("在手机上运行", "Run on this phone")}
+        </Text>
+        <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+          {t("无需连接电脑，在手机上运行 DeepSeek Harness。使用云端模型仍需联网。",
+            "Run DeepSeek Harness without a computer. Cloud models still need an internet connection.")}
+        </Text>
       </View>
-
-      <If
-        when={!confirmed()}
-        else={
-          <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 18, paddingHorizontal: 8 }}>
-            <If when={connected()} else={
-              <If when={failed()} else={
-                <View style={{ alignItems: "center", gap: 16 }}>
-                  <View
-                    style={{
-                      width: 72,
-                      height: 72,
-                      borderRadius: 36,
-                      backgroundColor: alpha(colors.text, 0.06),
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Spinner size={28} tint={colors.text} />
-                  </View>
-                  <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text, textAlign: "center" }}>
-                    {zh() ? "正在准备本机运行环境…" : "Preparing local runtime…"}
-                  </Text>
-                  <Text style={{ fontSize: 14, color: colors.muted, textAlign: "center" }}>
-                    {progress()
-                      ? `${progress()!.percent}% · ${progress()!.message}`
-                      : (zh() ? "正在检测并下载所需运行时组件" : "Checking and downloading required runtime components")}
-                  </Text>
-                </View>
-              }>
-                <View testID="local-install-error" style={{ alignItems: "center", gap: 14, width: "100%" }}>
-                  <View
-                    style={{
-                      width: 68,
-                      height: 68,
-                      borderRadius: 34,
-                      backgroundColor: alpha(colors.text, 0.07),
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Icon name="diagnostics" size={30} tint={colors.text} />
-                  </View>
-                  <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text, textAlign: "center" }}>
-                    {launchFailed() ? (zh() ? "运行时启动失败" : "Runtime failed to start") : (zh() ? "安装未完成" : "Installation incomplete")}
-                  </Text>
-                  <Text style={{ fontSize: 13, lineHeight: 20, color: colors.muted, textAlign: "center", maxWidth: 320 }}>
-                    {startupDetail(error())}
-                  </Text>
-                  <Text style={{ fontSize: 12, lineHeight: 18, color: colors.faint, textAlign: "center", maxWidth: 320 }}>
-                    {launchFailed() ? (zh() ? "运行时已下载，无需重新下载。" : "The runtime is already downloaded. No new download is needed.") : (zh() ? "请检查网络和可用存储空间，然后重试。" : "Check your connection and available storage, then retry.")}
-                  </Text>
-                </View>
-              </If>
-            }>
-              <View style={{ alignItems: "center", gap: 12 }}>
-                <View
-                  style={{
-                    width: 68,
-                    height: 68,
-                    borderRadius: 34,
-                    backgroundColor: colors.text,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Icon name="check" size={32} tint={colors.background} />
-                </View>
-                <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text }}>
-                  {zh() ? "运行环境已就绪" : "Runtime ready"}
-                </Text>
-              </View>
-            </If>
-          </View>
-        }
-      >
-        <Scroll style={{ flex: 1 }} contentStyle={{ flexGrow: 1, justifyContent: "center", paddingVertical: 16 }}>
-          <View style={{ gap: 24 }}>
-            <View style={{ alignItems: "center", gap: 10 }}>
-              <View
-                style={{
-                  width: 58,
-                  height: 58,
-                  borderRadius: 16,
-                  borderCurve: "continuous",
-                  backgroundColor: alpha(colors.text, 0.06),
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon name="mobile" size={28} tint={colors.text} />
-              </View>
-              <Text style={{ fontSize: 26, fontWeight: "700", color: colors.text, textAlign: "center", letterSpacing: -0.4 }}>
-                {zh() ? "安装本机运行环境" : "Install local runtime"}
-              </Text>
-              <Text style={{ fontSize: 14, lineHeight: 20, color: colors.muted, textAlign: "center", maxWidth: 320 }}>
-                {zh()
-                  ? "下载后即可在本机独立运行 DeepSeek Harness，无需连接电脑。"
-                  : "Download the runtime to run DeepSeek Harness right on this device without a desktop host."}
-              </Text>
-            </View>
-
-            <View style={{ backgroundColor: alpha(colors.text, 0.035), borderRadius: 16, padding: 16, gap: 4 }}>
-              <FactRow icon="storage" text={zh() ? "预计需要约 750 MB 可用存储空间" : "Requires around 750 MB of free storage"} />
-              <FactRow icon="layers" text={zh() ? "运行时约占用 400 MB 内存" : "Uses around 400 MB of memory while running"} />
-              <FactRow icon="lock" text={zh() ? "所有对话与数据保存在本机，可随时切换至远程主机" : "Data stays on this device; switch to remote anytime"} />
-            </View>
-          </View>
-        </Scroll>
-      </If>
-
-      <View style={{ gap: 10, paddingTop: 12 }}>
-        <If when={!confirmed()}>
-          <Press
-            testID="local-install-start"
-            onPress={startInstall}
-            accessibilityLabel={zh() ? "下载并安装" : "Download and install"}
-            style={{
-              height: 48,
-              borderRadius: 14,
-              borderCurve: "continuous",
-              backgroundColor: colors.text,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text style={{ fontSize: 16, fontWeight: "600", color: colors.background }}>
-              {zh() ? "下载并安装" : "Download and install"}
-            </Text>
-          </Press>
+      <View testID="local-install-resources" style={{ paddingVertical: 12, gap: 10, borderColor: colors.border, borderTopWidth: 1, borderBottomWidth: 1 }}>
+        <Resource label={t("可用存储空间", "Free storage")} bytes={footprint()?.freeStorageBytes} unknown={unknown()} />
+        <If when={footprint()?.unpackedBytes != null}>
+          <Resource label={t("运行环境文件占用", "Runtime files")} bytes={footprint()?.unpackedBytes} unknown={unknown()} />
         </If>
-        <If when={confirmed() && connected()}>
-          <Press
-            testID="local-install-done"
-            onPress={props.onDone}
-            accessibilityLabel={zh() ? "进入对话" : "Open chats"}
-            style={{
-              height: 48,
-              borderRadius: 14,
-              borderCurve: "continuous",
-              backgroundColor: colors.text,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text style={{ fontSize: 16, fontWeight: "600", color: colors.background }}>
-              {zh() ? "进入对话" : "Open chats"}
-            </Text>
-          </Press>
+        <Resource label={t("可用内存", "Available memory")} bytes={footprint()?.availableMemoryBytes} unknown={unknown()} />
+        <Resource label={t("总内存", "Total memory")} bytes={footprint()?.totalMemoryBytes} unknown={unknown()} />
+        <If when={!ready() && !!spaceAdvice()}>
+          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>{spaceAdvice()}</Text>
         </If>
-        <If when={failed()}>
-          <Press
-            testID="local-install-retry"
-            onPress={startInstall}
-            accessibilityLabel={zh() ? "重试安装" : "Retry install"}
-            style={{
-              height: 48,
-              borderRadius: 14,
-              borderCurve: "continuous",
-              backgroundColor: colors.text,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text style={{ fontSize: 16, fontWeight: "600", color: colors.background }}>
-              {zh() ? "重试" : "Retry"}
-            </Text>
-          </Press>
-        </If>
-        <Press
-          testID="local-install-remote"
-          onPress={() => leave(props.onSwitchRemote)}
-          accessibilityLabel={zh() ? "改用远程主机" : "Use remote desktop instead"}
-          style={{
-            height: 44,
-            borderRadius: 14,
-            backgroundColor: alpha(colors.text, 0.055),
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Text style={{ fontSize: 15, fontWeight: "500", color: colors.text }}>
-            {zh() ? "改用远程主机" : "Use remote desktop instead"}
+      </View>
+      <If when={busy() && !!progress()}>
+        <View testID="local-install-progress" style={{ gap: 8 }}>
+          <Meter value={(progress()?.percent ?? 0) / 100} />
+          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+            {`${progress()?.percent}% · ${startupDetail(progress()?.message)}`}
           </Text>
-        </Press>
+        </View>
+      </If>
+      <If when={failed()}>
+        <View testID="local-install-error" style={{ gap: 6 }}>
+          <Text style={{ color: colors.danger, fontSize: 15, lineHeight: 21, fontWeight: "600" }}>
+            {launch() ? t("运行环境启动失败", "Runtime failed to start") : t("设置未完成", "Setup incomplete")}
+          </Text>
+          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+            {remote() ? t("请先断开与电脑的连接，再重试。", "Disconnect from the computer and retry.") : startupAdvice(error(), false, t)}
+          </Text>
+          <If when={!!error()}>
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>{startupDetail(error())}</Text>
+          </If>
+        </View>
+      </If>
+      <If when={!busy() && !failed()}>
+        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+          {ready() ? t("本机运行环境已就绪。", "The local runtime is ready.") :
+            t("按需下载并解压运行环境。启动后即可选择模型服务。",
+              "Setup downloads and unpacks missing files. Choose a model provider after startup.")}
+        </Text>
+      </If>
+      <View style={{ gap: 12 }}>
+        <Button size="large" busy={busy()} label={action()} onPress={start}
+          testID={busy() ? "local-install-busy" : ready() ? "local-install-done" : failed() ? "local-install-retry" : "local-install-start"} />
+        <Button size="large" variant="secondary" testID="local-install-remote" onPress={() => leave(props.onSwitchRemote)}
+          label={busy() ? t("取消并返回", "Cancel and go back") : t("返回连接电脑", "Back to computer setup")} />
       </View>
     </View>
-  );
+  </Scroll>;
 }

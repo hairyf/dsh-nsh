@@ -1,3 +1,5 @@
+import { useDshContext } from "../../../hooks/use-dsh-context";
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/chat/components/observer-rules.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
@@ -169,6 +171,7 @@ function sameDraft(left: Omit<CriteriaDraft, "reason">, right: Omit<CriteriaDraf
 }
 
 export function ObserverRules(props: { detail: ChatRoomDetailData }) {
+  const ctx = useDshContext();
   const { t } = useTranslation();
   const client = useQueryClient();
   const room = () => props.detail.room;
@@ -192,7 +195,6 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
   const channelOpen = signal(false);
   const channelDraft = signal<CriteriaDraft | null>(null);
   const notice = signal<string | null>(null);
-  const errorMessage = signal<string | null>(null);
 
   const effectiveGroup = (): CriteriaDraft => groupDraft() ?? { ...groupBaseline(), reason: "" };
   const effectiveChannel = (): CriteriaDraft => channelDraft() ?? { ...channelBaseline(), reason: "" };
@@ -235,7 +237,6 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
     if (!valid || saveMutation.isPending)
       return;
     notice.set(null);
-    errorMessage.set(null);
     const body: PatchApiSupermeshChatObserverCriteriaBody = {
       ...(isChatChannelId(room().channelId) ? { channelId: room().channelId as any } : {}),
       ...(scope === "group" ? { chatId: room().chatId, scope: "group" } : { scope: "channel" }),
@@ -253,7 +254,7 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
       },
       onError: (error: unknown) => {
         const message = error instanceof Error ? error.message : "";
-        errorMessage.set(t("chatRulesSaveFailed", { error: message }));
+        reportFailure(t("chatRulesSaveFailed", { error: message }));
       },
     });
   };
@@ -290,8 +291,8 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
           </Text>
         </View>
 
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-          <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
+        <View style={{ flexDirection: ctx.contentWidth() >= 600 ? "row" : "column", gap: 12 }}>
+          <View style={{ flex: ctx.contentWidth() >= 600 ? 1 : undefined, minWidth: 0, gap: 6 }}>
             <Text style={{ fontSize: 11, fontWeight: "500", color: colors.muted }}>{t("channelChatObserverFocusTopics")}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               <Each of={[...rules().inheritedFocusTopics]} key={x => `inh-f-${x}`}>
@@ -306,7 +307,7 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
             </View>
           </View>
 
-          <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
+          <View style={{ flex: ctx.contentWidth() >= 600 ? 1 : undefined, minWidth: 0, gap: 6 }}>
             <Text style={{ fontSize: 11, fontWeight: "500", color: colors.muted }}>{t("channelChatObserverIgnoreTopics")}</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
               <Each of={[...rules().inheritedIgnoreTopics]} key={x => `inh-i-${x}`}>
@@ -354,11 +355,6 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
         </View>
       </If>
 
-      <If when={!!errorMessage()}>
-        <View style={{ borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: 16, paddingVertical: 8 }}>
-          <Text style={{ fontSize: 12, color: smColor("red") }}>{errorMessage()!}</Text>
-        </View>
-      </If>
 
       {/* Group scope editor */}
       <If when={room().scope === "group"}>
@@ -368,8 +364,8 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
             <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{t("chatRulesGroupSectionDescription")}</Text>
           </View>
 
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-            <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
+          <View style={{ flexDirection: ctx.contentWidth() >= 600 ? "row" : "column", gap: 12 }}>
+            <View style={{ flex: ctx.contentWidth() >= 600 ? 1 : undefined, minWidth: 0, gap: 6 }}>
               <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelChatObserverFocusTopics")}</Text>
               <ObserverTopicList
                 value={effectiveGroup().focusTopics}
@@ -377,7 +373,7 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
                 onChange={focusTopics => groupDraft.set({ ...effectiveGroup(), focusTopics })}
               />
             </View>
-            <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
+            <View style={{ flex: ctx.contentWidth() >= 600 ? 1 : undefined, minWidth: 0, gap: 6 }}>
               <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelChatObserverIgnoreTopics")}</Text>
               <ObserverTopicList
                 value={effectiveGroup().ignoreTopics}
@@ -454,8 +450,8 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
           <View style={{ gap: 12, paddingHorizontal: 4 }}>
             <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{t("chatRulesChannelSectionDescription")}</Text>
 
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-              <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
+            <View style={{ flexDirection: ctx.contentWidth() >= 600 ? "row" : "column", gap: 12 }}>
+              <View style={{ flex: ctx.contentWidth() >= 600 ? 1 : undefined, minWidth: 0, gap: 6 }}>
                 <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelChatObserverFocusTopics")}</Text>
                 <ObserverTopicList
                   value={effectiveChannel().focusTopics}
@@ -463,7 +459,7 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
                   onChange={focusTopics => channelDraft.set({ ...effectiveChannel(), focusTopics })}
                 />
               </View>
-              <View style={{ flex: 1, minWidth: 220, gap: 6 }}>
+              <View style={{ flex: ctx.contentWidth() >= 600 ? 1 : undefined, minWidth: 0, gap: 6 }}>
                 <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelChatObserverIgnoreTopics")}</Text>
                 <ObserverTopicList
                   value={effectiveChannel().ignoreTopics}

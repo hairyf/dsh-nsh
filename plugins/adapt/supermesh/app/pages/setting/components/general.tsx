@@ -35,7 +35,6 @@ export function General(props: {
   value: RuntimeSettings;
   baseline: RuntimeSettings;
   pending: boolean;
-  failed: boolean;
   onChange: (patch: Partial<RuntimeSettings>) => void;
   onDiscard: () => void;
   onSave: (patch: PatchApiSupermeshSettingBody) => Promise<void>;
@@ -199,7 +198,7 @@ export function General(props: {
         dirty={dirty()}
         valid={valid()}
         pending={props.pending}
-        error={props.failed ? t("settingGeneralSaveFailed") : null}
+        error={null}
         onDiscard={props.onDiscard}
         onSave={submit}
       />

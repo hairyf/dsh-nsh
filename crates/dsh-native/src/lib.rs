@@ -10,6 +10,8 @@ use tokio::sync::broadcast;
 
 #[cfg(windows)]
 mod browser_capture;
+mod local_footprint;
+mod pair_scan;
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
@@ -39,6 +41,7 @@ fn shared_runtime() -> &'static Runtime {
 #[native_module("dsh-native")]
 fn native(registry: &mut Registry) {
     registry.class::<Backend>();
+    registry.module::<pair_scan::PairScan>();
 }
 
 /// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.
@@ -182,6 +185,15 @@ impl Backend {
     /// Returns the initial workspace, session, runtime, and settings snapshot as JSON.
     pub fn bootstrap_json(&self) -> String {
         self.service.bootstrap_snapshot().to_string()
+    }
+
+    /// Measure the client device without starting or dispatching to a runtime.
+    pub async fn local_footprint(this: Instance<Self>) -> Result<String, String> {
+        let home = this.with(|backend| PathBuf::from(&backend.home));
+        shared_runtime()
+            .spawn_blocking(move || local_footprint::snapshot(&home).to_string())
+            .await
+            .map_err(|_| "footprint/unavailable".to_owned())
     }
 
     /// Starts detection, verified installation if needed, launch and login off the UI thread.

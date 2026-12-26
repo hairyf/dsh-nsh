@@ -9,7 +9,7 @@ import { useTranslation } from "../../../hooks/use-translation";
 import { ChannelTile } from "./channel-tile";
 import { SummaryCard } from "./summary-card";
 
-export function ChannelCard(props: { onMore: () => void }) {
+export function ChannelCard(props: { row: boolean; onMore: () => void }) {
   const { t } = useTranslation();
   const query = createQuery(() => ({
     queryKey: keys.channel,
@@ -23,6 +23,7 @@ export function ChannelCard(props: { onMore: () => void }) {
 
   return (
     <SummaryCard
+      row={props.row}
       title={t("overviewChannels")}
       meta={`${connectedCount()}/${items().length}`}
       icon={<ChannelsIcon width={18} height={18} color={colors.text} style={{ flexShrink: 0 }} />}
@@ -33,7 +34,7 @@ export function ChannelCard(props: { onMore: () => void }) {
         when={!query.error}
         else={
           <Text style={{ marginTop: "auto", fontSize: 12, lineHeight: 20, color: smColor("red") }}>
-            {query.error instanceof Error ? query.error.message : "渠道列表加载失败"}
+            {query.error instanceof Error ? query.error.message : t("commonError")}
           </Text>
         }
       >
@@ -41,7 +42,7 @@ export function ChannelCard(props: { onMore: () => void }) {
           when={!query.isLoading}
           else={
             <Text style={{ marginTop: "auto", fontSize: 12, lineHeight: 20, color: colors.faint }}>
-              加载中…
+              {t("commonLoading")}
             </Text>
           }
         >

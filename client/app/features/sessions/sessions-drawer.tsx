@@ -1,13 +1,15 @@
-import { platform, safeArea, Text, View } from "nsh";
+import { platform, safeArea, Text, View, type JSX } from "nsh";
 import { Input, Menu } from "nsh/base";
 import { colors, fieldLook, fieldText, menuPopup } from "../../../components/gallery-ui/index";
-import { getSidebarPluginItems } from "../../../../plugins/adapt/app";
+import { tr } from "../../../shared/i18n-catalog";
+import { translator } from "../../pages/layout";
+import { SidebarHeader } from "./sidebar-header";
 import type { DshStore } from "../../../shared/app-store";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
-import { Action, feedback, Glyph, label, pointer, rowStyle, Separator, Tool } from "./controls";
+import { Action, Glyph, label, pointer, Separator, Tool } from "./controls";
+import type { Modes } from "../../shell/modes";
 import { AccountFooter } from "./account-footer";
-import { MobileHostBar } from "./mobile-host-bar";
 import { SidebarDialog } from "./sidebar-dialog";
 import { createSidebar, type Sidebar } from "./sidebar-state";
 import { CloneProgressTray } from "./workspace-creator-modal";
@@ -17,19 +19,14 @@ import { WorkspaceList } from "./workspace-list";
 export interface SessionsDrawerProps {
   store: DshStore;
   activePage: () => AppPage;
+  computerName: () => string;
   onNavigate: (page: AppPage) => void;
   mobileConnection?: MobileConnection;
   onOpenHostSheet?: () => void;
   workspaceCreator?: WorkspaceCreator;
+  modes?: Modes;
 }
 
-const topDestinations = [
-  { id: "chats", icon: "plus" },
-  { id: "schedules", icon: "clock" },
-] as const;
-const bottomDestinations = [
-  { id: "plugins", icon: "puzzle" },
-] as const;
 const filters = ["all", "running", "pending", "unread"] as const;
 
 function WorkspaceBar(props: { sidebar: Sidebar }) {
@@ -69,68 +66,48 @@ function WorkspaceBar(props: { sidebar: Sidebar }) {
   );
 }
 
-export function SessionsDrawer(props: SessionsDrawerProps) {
-  const sidebar = createSidebar(props);
-  const { text, navigate, dialog } = sidebar;
-  return (
-    <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar }}>
-      <View role="navigation" style={{ paddingHorizontal: 10, paddingTop: (!platform.desktop ? safeArea().top : 0) + 4, gap: 2 }}>
-        <Each of={topDestinations} key={(d) => d.id}>
-          {(dest) => {
-            const isNew = () => dest().id === "chats";
-            const selected = () => isNew()
-              ? props.activePage() === "chats" && !props.store.activeSessionId()
-              : props.activePage() === dest().id;
-            return (
-              <View testID={`app-nav-${dest().id}`} role="button" accessibilityState={{ selected: selected() }}
-                onPress={() => isNew() ? sidebar.newChat() : navigate(dest().id)} {...feedback(selected())}
-                style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
-                <Glyph name={dest().icon} size={18} tint={selected() ? colors.text : colors.muted} />
-                <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{text(`nav.${dest().id}`)}</Text>
-              </View>
-            );
-          }}
-        </Each>
-        <Each of={getSidebarPluginItems(props.store, sidebar.t)} key={(item) => item.id}>
-          {(item) => {
-            const selected = () => props.activePage() === item().page;
-            return (
-              <View testID={`app-nav-plugin-${item().id}`} role="button" accessibilityState={{ selected: selected() }}
-                onPress={() => navigate(item().page)} {...feedback(selected())}
-                style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
-                <Glyph name={item().icon} size={18} tint={selected() ? colors.text : colors.muted} />
-                <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{item().label}</Text>
-              </View>
-            );
-          }}
-        </Each>
-        <Each of={bottomDestinations} key={(d) => d.id}>
-          {(dest) => {
-            const selected = () => props.activePage() === dest().id;
-            return (
-              <View testID={`app-nav-${dest().id}`} role="button" accessibilityState={{ selected: selected() }}
-                onPress={() => navigate(dest().id)} {...feedback(selected())}
-                style={{ ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9, borderRadius: 8 }}>
-                <Glyph name={dest().icon} size={18} tint={selected() ? colors.text : colors.muted} />
-                <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{text(`nav.${dest().id}`)}</Text>
-              </View>
-            );
-          }}
-        </Each>
+function WorkspaceBody(props: { sidebar: Sidebar; creator?: WorkspaceCreator }) {
+  const { sidebar } = props;
+  return <>
+    <WorkspaceBar sidebar={sidebar} />
+    <WorkspaceList sidebar={sidebar} />
+    <If when={!!props.creator}><CloneProgressTray creator={props.creator!} /></If>
+    <If when={sidebar.dialog()}>
+      <SidebarDialog store={sidebar.store} prompt={sidebar.dialog()!} t={sidebar.t} close={() => sidebar.dialog.set(null)} />
+    </If>
+  </>;
+}
+
+// The header, account and their hit targets belong to the host. Only the
+// expanded classic list needs workspace subscriptions, filters and dialogs.
+export function SessionsDrawer(props: SessionsDrawerProps & {
+  rail: boolean;
+  SidebarBody?: () => JSX.Element;
+  newChat: () => void;
+  insetHandled?: boolean;
+}) {
+  const { store, SidebarBody, onNavigate: navigate } = props;
+  const sidebar = { store, navigate, t: translator(store), text: (key: string) => tr(store.settings().lang, key) };
+  function Column(p: { workspace?: Sidebar }) {
+    const classic = SidebarBody ? undefined : {
+      newChat: () => p.workspace ? p.workspace.newChat() : props.newChat(),
+      plugins: () => navigate("plugins"),
+    };
+    return (
+      <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar, overflow: "hidden" }}>
+        <View style={{ paddingTop: platform.desktop || props.insetHandled ? 0 : safeArea().top }}>
+          <SidebarHeader store={store} modes={props.modes} rail={props.rail} activePage={props.activePage}
+            navigate={navigate} classic={classic} />
+        </View>
+        {SidebarBody ? <SidebarBody /> : p.workspace ? <WorkspaceBody sidebar={p.workspace} creator={props.workspaceCreator} /> : <View style={{ flex: 1 }} />}
+        <AccountFooter sidebar={sidebar} computerName={props.computerName} activePage={props.activePage}
+          rail={props.rail} bottomInsetHandled={props.insetHandled} mobileConnection={props.mobileConnection} onOpenHostSheet={props.onOpenHostSheet} />
       </View>
-      <View style={{ height: 1, backgroundColor: colors.sidebarBorder, marginVertical: 10, marginHorizontal: 18 }} />
-      <WorkspaceBar sidebar={sidebar} />
-      <WorkspaceList sidebar={sidebar} />
-      <If when={!platform.desktop && !!props.mobileConnection && !!props.onOpenHostSheet}>
-        <MobileHostBar sidebar={sidebar} connection={props.mobileConnection!} onOpenSheet={props.onOpenHostSheet!} />
-      </If>
-      <If when={!!props.workspaceCreator}>
-        <CloneProgressTray creator={props.workspaceCreator!} />
-      </If>
-      <AccountFooter sidebar={sidebar} activePage={props.activePage} />
-      <If when={dialog()}>
-        <SidebarDialog store={props.store} prompt={dialog()!} t={sidebar.t} close={() => dialog.set(null)} />
-      </If>
-    </View>
-  );
+    );
+  }
+  function WorkspaceColumn() {
+    const workspace = createSidebar(props);
+    return <Column workspace={workspace} />;
+  }
+  return <If when={!SidebarBody && !props.rail} else={<Column />}><WorkspaceColumn /></If>;
 }

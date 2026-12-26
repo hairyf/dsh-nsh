@@ -1,0 +1,195 @@
+import { keymap, mount, signal, Text, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
+import { FixtureRoot } from "./settings-fixture";
+import { colors, shapes } from "./app/avatar-assets";
+import type { DshStore } from "../../../client/shared/app-store";
+mount(() => {
+  const scope = signal("one");
+  let workDir = "",
+    copied = false,
+    running = false,
+    answer = "Hello",
+    role = "",
+    agent = "",
+    session = "s",
+    answered = false,
+    notice = "";
+  const toast = signal("");
+  let created = "",
+    group = false,
+    pinned = signal(false);
+  const notification = signal<string[] | undefined>(undefined);
+  // A Host notification can arrive while a modal is covering the fixture controls.
+  keymap.bind("mod+shift+j", () => notification.set(["bot", "a"]));
+  let failed = false,
+    count = 0;
+  const store = {
+    showNotice(title: string, detail: string, level: string) {
+      toast.set(`${++count}:${level}:${title}:${detail}`);
+    },
+    settings: () => ({ lang: "en" }),
+    requestAsync: async (method: string, { path, body }: any) => {
+      if (method !== "dsh/http" || path !== "/api/bot") throw Error("Wrong bridge");
+      const { endpoint, payload } = body;
+      const ok = (value: unknown) => ({ ok: true, value });
+      if (endpoint === "notices") return ok({ boot: "test", seq: 0, reset: true, notices: [] });
+      if (endpoint === "memory-view") return ok({ entries: [] });
+      if (endpoint === "presets") return ok({ presets: [] });
+      if (endpoint === "schedules") return ok({ available: true, tasks: [] });
+      if (endpoint === "run-stats") return ok({ sessionStats: { turns: 1 } });
+      if (endpoint === "folders") return ok({ picker: "browse", team: "/work" });
+      if (endpoint === "folder-list")
+        return ok({
+          path: payload.path,
+          entries: payload.path === "/work" ? [{ name: "Project", path: "/work/project" }] : [],
+        });
+      if (endpoint === "update-bot" && payload.workDir) {
+        workDir = payload.workDir;
+        return ok(true);
+      }
+      if (endpoint === "duplicate-bot" && payload.id === "a") {
+        copied = true;
+        return ok({ id: "copy" });
+      }
+      if (endpoint === "chat" && payload.botId === "copy")
+        return ok({ sessionId: "copy", items: [{ kind: "bot", text: "Copy ready" }] });
+      if (endpoint === "create-bot") {
+        if (payload.name === "Refuse") throw Error("Creation refused");
+        if (
+          !colors.includes(payload.color) ||
+          !shapes.includes(payload.avatar?.shape) ||
+          payload.model !== "cloud/default"
+        )
+          throw Error("Unexpected defaults");
+        created = payload.name;
+        return ok({ id: "new" });
+      }
+      if (endpoint === "set-flags") {
+        if (payload.id !== "a" || typeof payload.pinned !== "boolean") throw Error("Invalid pin request");
+        pinned.set(payload.pinned);
+        return ok(true);
+      }
+      if (
+        endpoint === "create-room" &&
+        payload.members.join(",") === "new,a" &&
+        payload.admin === "new" &&
+        payload.greet &&
+        !payload.name
+      ) {
+        group = true;
+        return ok({ id: "new-room" });
+      }
+      if (endpoint === "chat" && payload.botId === "new")
+        return ok({ sessionId: "new", items: [{ kind: "bot", text: "Created " + created }] });
+      if (endpoint === "room-chat" && payload.roomId === "new-room")
+        return ok({ items: [{ kind: "bot", text: "Group created" }] });
+      if (endpoint === "state")
+        return ok({
+          bots: [
+            { id: "a", name: "Atlas", role, workDir, pinned: pinned(), sessionId: session, running },
+            ...(created ? [{ id: "new", name: created }] : []),
+            ...(copied ? [{ id: "copy", name: "Atlas copy" }] : []),
+          ],
+          rooms: [
+            { id: "g", name: "Group", members: ["a"], notice },
+            ...(group ? [{ id: "new-room", name: "Fresh group", members: ["new", "a"] }] : []),
+          ],
+          models: [{ name: "Cloud", ref: "cloud/default", reasoning: null }],
+          work: { bots: running ? { a: { since: Date.now(), tool: "read" } } : {}, approvals: [] },
+          revision: 1,
+          agents: [{ id: "writer", name: "Writer", sessions: agent ? [agent] : [] }],
+          questions:
+            session === "part2" && !answered
+              ? { part2: { id: "q", question: "Ready?", options: [{ label: "Yes" }] } }
+              : {},
+        });
+      if (endpoint === "agent-chat" && payload.agentId === "writer")
+        return ok({
+          items: agent ? [{ kind: "bot", text: "Session ready" }] : [],
+          sessionId: agent,
+        });
+      if (endpoint === "agent-session" && payload.agentId === "writer") {
+        agent = "s2";
+        return ok({ sessionId: agent });
+      }
+      if (endpoint === "update-bot" && payload.id === "a" && payload.role) {
+        role = payload.role;
+        return ok(true);
+      }
+      if (
+        endpoint === "new-part" &&
+        payload.botId === "a" &&
+        payload.sessionId === "s" &&
+        payload.clean &&
+        payload.manual
+      ) {
+        session = "part2";
+        answer = "Fresh part";
+        return ok({ sessionId: session });
+      }
+      if (endpoint === "chat" && payload.cursor?.part === 0)
+        return ok({ sessionId: session, items: [{ kind: "user", text: "Earlier text" }] });
+      if (
+        endpoint === "answer-question" &&
+        payload.sessionId === "part2" &&
+        payload.questionId === "q" &&
+        payload.answer.selected[0] === "Yes"
+      ) {
+        answered = true;
+        role = "Answered";
+        return ok(true);
+      }
+      if (endpoint === "update-room" && payload.id === "g" && payload.notice) {
+        notice = payload.notice;
+        return ok(true);
+      }
+      if (endpoint === "chat" && payload.botId === "a")
+        return ok({
+          sessionId: session,
+          running,
+          cursor: session === "s" ? { part: 0 } : null,
+          items: [{ kind: "bot", text: answer }],
+        });
+      if (endpoint === "room-chat" && payload.roomId === "g")
+        return ok({ roomId: "g", running: false, speaking: null, cursor: null,
+          items: [{ kind: "bot", botId: "a", name: "Atlas", text: "Group reply" }] });
+      if (endpoint === "send" && payload.sessionId === "s" && payload.requestId) {
+        if (!failed && payload.text === "resend") {
+          failed = true;
+          throw Error("Message refused");
+        }
+        running = true;
+        answer = "Reply " + payload.text;
+        return ok(true);
+      }
+      if (endpoint === "stop-chat" && payload.botId === "a") {
+        running = false;
+        answer = "Stopped";
+        return ok(true);
+      }
+      throw Error(endpoint);
+    },
+  } as unknown as DshStore;
+  return (
+    <View style={{ flex: 1 }}>
+      <If when={pinned()}><Text>Atlas pinned by Host</Text></If>
+      <If when={!!toast()}>
+        <Text>{toast()}</Text>
+      </If>
+      <Button testID="fixture-change-device" onPress={() => scope.set(scope() === "one" ? "two" : "one")}>
+        <Text>{scope()}</Text>
+      </Button>
+      <Button testID="fixture-open-atlas" onPress={() => notification.set(["bot", "a"])}>
+        <Text>Notify</Text>
+      </Button>
+      <FixtureRoot
+        store={store}
+        notificationPath={notification}
+        consumeNotification={() => notification.set(undefined)}
+        compact={windowSize().width < 640}
+        scope={scope()}
+        switchMode={() => {}}
+      />
+    </View>
+  );
+});

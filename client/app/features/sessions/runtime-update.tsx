@@ -1,5 +1,7 @@
+import { DialogNotice } from "../../ui/notice-toast";
+import { actionError } from "../../ui/action-error";
 import { effect, signal, Text, View } from "nsh";
-import { Dialog, Progress } from "nsh/base";
+import { Button as BaseButton, Dialog, Progress } from "nsh/base";
 import { alpha, backdrop, Button, colors, dialogCard, dialogText, dialogTitle, progressLook, Spinner } from "../../../components/gallery-ui/index";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { DshStore } from "../../../shared/app-store";
@@ -90,18 +92,17 @@ export function RuntimeUpdate(props: { store: Store; t: (zh: string, en: string)
   const title = () => done() ? t("更新成功", "Update complete")
     : error() ? t("更新失败", "Update failed") : t("更新本机 DSH", "Update local DSH");
   return <If when={offer()}>
-    <View testID="runtime-update" role="button" accessibilityLabel={chip()} onPress={() => open.set(true)} {...feedback()}
+    <BaseButton testID="runtime-update" accessibilityLabel={chip()} onPress={() => open.set(true)} {...feedback()}
       style={{ backgroundColor: alpha(colors.accent, .12), borderRadius: 14, paddingHorizontal: 10, height: 28, flexDirection: "row", alignItems: "center", gap: 4 }}>
       <If when={applying()}><Spinner size={13} tint={colors.accent} /></If>
       <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "600" }}>{chip()}</Text>
-    </View>
+    </BaseButton>
     <If when={open()}>
       <Dialog open animation="fade" accessibilityLabel={title()} backdropStyle={backdrop()}
         onOpenChange={({ open }) => { if (!open) close(); }} style={{ margin: "auto", width: 420, maxWidth: "92%" }}>
         <View testID="runtime-update-dialog" style={dialogCard()}>
           <Text style={dialogTitle()}>{title()}</Text>
           <If when={offer()}><Text style={dialogText()}>{`${offer()?.current} → ${offer()?.latest}`}</Text></If>
-          <If when={error()}><Text style={{ ...dialogText(), color: colors.danger }}>{error()}</Text></If>
           <If when={applying()}>
             <View class="flex-row items-center gap-2">
               <Spinner size={16} tint={colors.accent} />
@@ -117,10 +118,14 @@ export function RuntimeUpdate(props: { store: Store; t: (zh: string, en: string)
             <Button variant="secondary" label={applying() ? t("隐藏", "Hide") : done() ? t("完成", "Done") : t("取消", "Cancel")} onPress={close} />
             <If when={!applying() && !done()}>
               <Button label={error() ? t("重试更新", "Retry update") : t("更新并重启", "Update and restart")}
-                onPress={() => void update.apply()} />
+                onPress={async () => {
+                  await update.apply();
+                  if (error()) actionError("runtime-update", error(), t);
+                }} />
             </If>
           </View>
         </View>
+        <DialogNotice />
       </Dialog>
     </If>
   </If>;

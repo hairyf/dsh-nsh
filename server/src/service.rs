@@ -210,7 +210,7 @@ impl DshNshService {
                 .await.inspect_err(|_| self.runtime.record_startup_failure())?;
             // A cookie alone does not prove the Gateway accepts it. Read the
             // initial inventory on the launch worker, before publishing readiness.
-            self.sync_host_sessions(&conn).await.inspect_err(|_| self.runtime.record_startup_failure())?;
+            self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await.inspect_err(|_| self.runtime.record_startup_failure())?;
             self.catalog.refresh(conn.clone());
             *current = Some(conn);
         }
@@ -385,6 +385,7 @@ impl DshNshService {
                 self.subagent_action(action, &params).await
             }
             "btw/ask" => self.management(action, params).await,
+            "btw/list" => self.list_side_questions(&params).await,
             "btw/status" => self.sidechat_status().await,
             "btw/install" => self.install_sidechat().await,
             "btw/close" => self.close_side_question(&params),
@@ -1189,7 +1190,7 @@ impl DshNshService {
         self.account_feed.clear();
         self.reset_session_watches();
         self.active_host_sessions.lock().unwrap().clear();
-        self.sync_host_sessions(&conn).await?;
+        self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
         *self.connection.write().await = Some(conn);
@@ -1245,7 +1246,7 @@ impl DshNshService {
         self.account_feed.clear();
         self.reset_session_watches();
         self.active_host_sessions.lock().unwrap().clear();
-        self.sync_host_sessions(&conn).await?;
+        self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
         *self.connection.write().await = Some(conn);

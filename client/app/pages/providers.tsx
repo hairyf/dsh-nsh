@@ -1,6 +1,9 @@
-import { cleanup, computed, effect, untracked, Scroll, signal, Text, View } from "nsh";
+import { Button as BaseButton } from "nsh/base";
+import { BackHandler } from "nsh/mobile";
+import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
+import { platform, cleanup, computed, effect, untracked, Scroll, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Press } from "../../components/gallery-ui/index";
-import { toast } from "../../components/gallery-ui/toast";
+import { showAppNotice } from "../ui/notice-toast";
 import { providerPresets } from "../../shared/provider-presets";
 import type { Provider, ProviderSnapshot } from "../../shared/providers";
 import { Flag, row, Search } from "../features/providers/controls";
@@ -31,7 +34,7 @@ function directory(saved: Provider[]) {
   return items.concat(saved.filter(p => !presets.has(p.id)));
 }
 
-export function Providers(p: PageProps) {
+export function Providers(p: PageProps & { onReturn?: () => void }) {
   const s = p.store, t = translator(s);
   const width = signal(0), narrow = () => p.compact || width() < 620;
   const snapshot = signal<ProviderSnapshot | null>(null), error = signal(false);
@@ -87,6 +90,21 @@ export function Providers(p: PageProps) {
     });
   });
   function back() { selected.set(""); dirty.set(false); pending.set(false); }
+  function goBack() {
+    if (busy()) return;
+    if (pending()) pending.set(false);
+    else if (dirty()) pending.set(true);
+    else if (selected()) back();
+    else p.onReturn?.();
+  }
+  if (p.onReturn) {
+    if (platform.os === "android") {
+      effect(() => BackHandler.on("press", () => {
+        if (modalOpen()) cancelModal(); else goBack();
+        return true;
+      }));
+    } else modalEscape(() => true, goBack);
+  }
   async function persist(provider: Provider, apiKey?: string, remove = false) {
     if (busy() || !ready()) return false;
     const connection = host();
@@ -106,14 +124,19 @@ export function Providers(p: PageProps) {
       if (remove) back();
       if (adding()) { adding.set(false); selected.set(provider.id); }
       s.readCatalog(true);
-      void toast({ title: remove ? t("已移除提供商配置", "Configuration removed") : t("已保存", "Saved"), kind: "success" });
+      showAppNotice(remove ? t("已移除提供商配置", "Configuration removed") : t("已保存", "Saved"), "", "success");
       return true;
     } catch {
-      void toast({ title: t("未能保存，请检查配置或重新加载后再试", "Could not save. Check settings or reload and retry."), kind: "error" });
+      showAppNotice(t("未能保存，请检查配置或重新加载后再试", "Could not save. Check settings or reload and retry."), "", "error");
       return false;
     } finally { busy.set(false); }
   }
   return <View testID="app-providers-page" style={{ flex: 1, backgroundColor: colors.background }}>
+    <If when={!!p.onReturn && !selected()}>
+      <View style={{ alignSelf: "flex-start", paddingHorizontal: 12, paddingTop: 6 }}>
+        <Button testID="onboarding-providers-back" icon="back" variant="ghost" label={t("返回登录", "Back to sign in")} onPress={goBack} disabled={busy()} />
+      </View>
+    </If>
     <Each of={[selected()]} key={id => id}>{id =>
       <Scroll style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
         <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 18 : 36, paddingBottom: 70 }}>
@@ -151,7 +174,7 @@ export function Providers(p: PageProps) {
                       </Press>
                       <View style={{ ...row, marginHorizontal: 12, borderTopWidth: 1, borderColor: colors.border, paddingTop: 6, paddingBottom: 12 }}>
                         <If when={preset()?.codingPlan}><Badge tone="info" label="Coding Plan" /></If>
-                        <View style={{ flex: 1, alignSelf: "stretch", cursor: "pointer" }} onPress={() => { if (!busy()) selected.set(item().id); }} />
+                        <BaseButton accessibilityLabel={name()} disabled={busy()} style={{ flex: 1, alignSelf: "stretch", cursor: "pointer" }} onPress={() => selected.set(item().id)} />
                         <Flag hideLabel label={t("启用 ", "Enable ") + name()} value={item().enabled} disabled={!ready() || busy() || (isOAuth(item().id) ? !auth.route(item().id)?.available : preset()?.unavailable)}
                           change={enabled => void persist({ ...item(), enabled })} />
                       </View>
@@ -161,7 +184,7 @@ export function Providers(p: PageProps) {
               </View>}</Each>
             </If>
             <If when={!!id()}><View style={{ gap: 16 }}>
-              <Actions><Button testID="provider-back" variant="ghost" icon="back" label={t("返回提供商", "Back to providers")} disabled={busy()} onPress={() => dirty() ? pending.set(true) : back()} /></Actions>
+              <Actions><Button testID="provider-back" variant="ghost" icon="back" label={t("返回提供商", "Back to providers")} disabled={busy()} onPress={goBack} /></Actions>
               <If when={pending()}><Actions><Note text={t("放弃未保存的修改？", "Discard unsaved changes?")} />
                 <Button variant="danger" label={t("放弃", "Discard")} onPress={back} />
                 <Button variant="ghost" label={t("取消", "Cancel")} onPress={() => pending.set(false)} />

@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/detail/components/chat.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -78,7 +79,7 @@ function ChatDetailForm(props: {
 }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.compact();
+  const compact = () => ctx.contentWidth() < 780;
   const { go } = useActions();
   const client = useQueryClient();
 
@@ -120,7 +121,6 @@ function ChatDetailForm(props: {
   const confirmingDelete = signal(false);
   const notice = signal<string | null>(null);
   const errorMessage = signal<string | null>(null);
-  const bindingError = signal<string | null>(null);
 
   const refreshChannel = () => refreshChatChannels(client);
 
@@ -235,12 +235,11 @@ function ChatDetailForm(props: {
     if (!hasCredential() || busy()) return;
     notice.set(null);
     errorMessage.set(null);
-    bindingError.set(null);
     saveMutation.mutate(
       { enabled: nextEnabled },
       {
         onError: (error: unknown) => {
-          bindingError.set(error instanceof Error ? error.message : t("channelSaveFailed"));
+          reportFailure(error instanceof Error ? error.message : t("channelSaveFailed"));
         },
       },
     );
@@ -346,7 +345,7 @@ function ChatDetailForm(props: {
         notice.set(t("channelSaved"));
       },
       onError: (error: unknown) => {
-        errorMessage.set(isCredentialAuthError(error) ? t("channelChatAuthRejected") : t("channelSaveFailed"));
+        reportFailure(isCredentialAuthError(error) ? t("channelChatAuthRejected") : t("channelSaveFailed"));
       },
     });
   };
@@ -355,7 +354,6 @@ function ChatDetailForm(props: {
     if (!hasCredential() || busy()) return;
     notice.set(null);
     errorMessage.set(null);
-    bindingError.set(null);
     clearMutation.mutate(undefined, {
       onSuccess: () => {
         confirmingDelete.set(false);
@@ -364,7 +362,7 @@ function ChatDetailForm(props: {
       },
       onError: () => {
         confirmingDelete.set(false);
-        bindingError.set(t("channelDeleteFailed"));
+        reportFailure(t("channelDeleteFailed"));
       },
     });
   };
@@ -541,15 +539,15 @@ function ChatDetailForm(props: {
       <If when={!hasCredential() && !!notice()}>
         <Text style={{ fontSize: 12, lineHeight: 20, color: colors.muted }}>{notice()!}</Text>
       </If>
-      <If when={Boolean(bindingError() || (!hasCredential() && errorMessage()))}>
+      <If when={Boolean(!hasCredential() && errorMessage())}>
         <Text style={{ fontSize: 12, lineHeight: 20, color: smColor("red") }}>
-          {(bindingError() ?? errorMessage())!}
+          {errorMessage()!}
         </Text>
       </If>
 
       {/* Exact 2-column layout: Left main tabs + card + save bar, Right 280px Environment sidebar */}
       <View style={{ flexDirection: compact() ? "column" : "row", alignItems: "flex-start", gap: 16, minWidth: 0 }}>
-        <View style={{ flex: 1, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
+        <View style={{ flex: compact() ? undefined : 1.6, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
           <If when={hasCredential()}>
             <View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>
               <Segmented
@@ -598,10 +596,9 @@ function ChatDetailForm(props: {
               }}
               onEditForm={editForm}
               onDeleteInstance={() => {
-                bindingError.set(null);
                 deleteInstanceMutation.mutate(undefined, {
                   onSuccess: () => go("channel"),
-                  onError: (error: unknown) => bindingError.set((error instanceof Error ? error.message : "") || t("commonError")),
+                  onError: (error: unknown) => reportFailure((error instanceof Error ? error.message : "") || t("commonError")),
                 });
               }}
             />
@@ -659,7 +656,7 @@ function ChatDetailForm(props: {
           </If>
         </View>
 
-        <View style={{ width: compact() ? "100%" : 280, flexShrink: 0, minWidth: 0 }}>
+        <View style={{ width: compact() ? "100%" : undefined, flex: compact() ? undefined : 1, minWidth: 0 }}>
           <Environment channel={props.channel} description={envDescription()} />
         </View>
       </View>

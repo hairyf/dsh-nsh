@@ -9,5 +9,5 @@ export const supermeshMeta: PluginMeta = {
     zh: "多代理编排、工单执行、渠道与项目协作工作台",
     en: "Multi-agent orchestration, ticket execution, channels and project workspace",
   },
-  icon: "supermesh",
+  icon: "puzzle",
 };

@@ -4,7 +4,7 @@ import { detailGeometry } from "./detail-geometry";
 
 export type SessionTab = "trajectory" | "changes" | "files" | "progress" | "context" | "subagents" | "jobs";
 
-export type WorkspaceTab = SessionTab | "terminal" | "browser" | "side" | "new";
+export type WorkspaceTab = SessionTab | "terminal" | "browser" | `plugin:${string}` | "new";
 
 export const commandTabs: Record<string, SessionTab> = {
   review: "changes", changes: "changes", trace: "trajectory", info: "context", status: "context", cost: "context", context: "context",
@@ -21,7 +21,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
   const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{browserSession();return null;});
   const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
   const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
-  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string;question?:string;agentId?:string}|null>(()=>{session();return null;});
+  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;instanceKey?:string;initialValue?:string;agentId?:string;resourceId?:string}|null>(()=>{session();return null;});
   const maximized = linkedSignal(():boolean=>{session();return false;});
   const draftOpen = linkedSignal((): boolean => { session(); return false; });
   const overlay = linkedSignal((): boolean => { session(); return false; });
@@ -99,10 +99,11 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
       overlay.set(true);
     }
   };
-  const openWorkspace = (target:WorkspaceTab, question?:string, agentId?:string) => batch(() => {
-    workspaceRequest.set({tab:target, question, agentId});
+  const openWorkspace = (target:WorkspaceTab, initialValue?:string, agentId?:string, resourceId?:string) => batch(() => {
+    workspaceRequest.set({tab:target, initialValue, agentId, resourceId});
     open();
   });
+  const dismissedResource=signal<{tab:WorkspaceTab;id:string}|null>(null);
   const openTerminal = () => {
     const wasShown = shown();
     batch(() => {
@@ -148,7 +149,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
     customWidth.set(clamped);
     void Storage.setItem("desktop.detail.width", String(clamped)).catch(() => {});
   };
-  return { layout, browserSession, browserProgress, desktopTabs, desktopSection, workspaceRequest, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
+  return { layout, browserSession, browserProgress, desktopTabs, desktopSection, workspaceRequest, dismissedResource, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
 }
 
 export type DetailLayout = ReturnType<typeof createDetailLayout>;

@@ -1,7 +1,8 @@
+import { DialogNotice } from "../../ui/notice-toast";
 import { PathLabel } from "../../../components/native/path-label";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Canvas, platform, Scroll, signal, Text, View } from "nsh";
-import { Dialog, Input, Menu, MenuItem } from "nsh/base";
+import { Button as BaseButton, Tab, Tabs, Dialog, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha,
   backdrop,
@@ -63,8 +64,7 @@ function FormatMenu(props: { creator: WorkspaceCreator }) {
       offset={4}
       {...menuPopup()}
       trigger={
-        <View
-          role="button"
+        <BaseButton
           testID="workspace-creator-format"
           accessibilityLabel={t("名称格式", "Name format")}
           style={{
@@ -84,7 +84,7 @@ function FormatMenu(props: { creator: WorkspaceCreator }) {
             {format() ? formatDisplayLabel(format()!) : t("名称格式", "Name format")}
           </Text>
           <Icon name="chevron-down" size={16} tint={colors.muted} />
-        </View>
+        </BaseButton>
       }
     >
       <Each of={NAME_FORMATS} key={(f) => f}>
@@ -141,8 +141,7 @@ function LocalFolderRow(props: {
         <If
           when={props.editing}
           else={
-            <View
-              role="button"
+            <BaseButton
               accessibilityLabel={t("点击编辑名称", "Click to rename")}
               onPress={() => {
                 draft.set(effectiveLocalName(item));
@@ -160,7 +159,7 @@ function LocalFolderRow(props: {
                 </View>
               </If>
               <Glyph name="compose" size={12} tint={colors.muted} />
-            </View>
+            </BaseButton>
           }
         >
           <Input
@@ -234,8 +233,8 @@ function RemoteCloneCard(props: {
           <If
             when={props.editingName && editable()}
             else={
-              <View
-                role={editable() ? "button" : undefined}
+              <BaseButton
+                disabled={!editable()}
                 accessibilityLabel={t("工作区名称", "Workspace name")}
                 onPress={editable() ? () => {
                   nameDraft.set(effectiveRemoteName(item));
@@ -250,7 +249,7 @@ function RemoteCloneCard(props: {
                 <If when={editable()}>
                   <Glyph name="compose" size={12} tint={colors.muted} />
                 </If>
-              </View>
+              </BaseButton>
             }
           >
             <Input
@@ -306,8 +305,8 @@ function RemoteCloneCard(props: {
           <If
             when={props.editingDir && editable()}
             else={
-              <View
-                role={editable() ? "button" : undefined}
+              <BaseButton
+                disabled={!editable()}
                 accessibilityLabel={t("克隆目录", "Clone directory")}
                 onPress={editable() ? () => {
                   dirDraft.set(item.targetDir);
@@ -318,7 +317,7 @@ function RemoteCloneCard(props: {
                 <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1 }}>
                   {item.targetDir}
                 </Text>
-              </View>
+              </BaseButton>
             }
           >
             <Input
@@ -421,8 +420,7 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
           <Tool name="close" label={t("关闭", "Close")} onPress={cancel} />
         </View>
 
-        <View
-          role="tablist"
+        <Tabs
           style={{
             flexDirection: "row",
             padding: 3,
@@ -433,10 +431,9 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
             gap: 2,
           }}
         >
-          <View
-            role="tab"
+          <Tab
             testID="wc-tab-local"
-            accessibilityState={{ selected: creator.tab() === "local" }}
+            selected={creator.tab() === "local"}
             onPress={() => {
               creator.error.set(null);
               creator.notice.set(null);
@@ -460,11 +457,10 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
             <Text style={{ fontSize: 13, fontWeight: creator.tab() === "local" ? "600" : "500", color: creator.tab() === "local" ? colors.text : colors.muted }}>
               {t("此计算机", "This computer")}
             </Text>
-          </View>
-          <View
-            role="tab"
+          </Tab>
+          <Tab
             testID="wc-tab-remote"
-            accessibilityState={{ selected: creator.tab() === "remote" }}
+            selected={creator.tab() === "remote"}
             onPress={() => {
               creator.error.set(null);
               creator.notice.set(null);
@@ -488,8 +484,8 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
             <Text style={{ fontSize: 13, fontWeight: creator.tab() === "remote" ? "600" : "500", color: creator.tab() === "remote" ? colors.text : colors.muted }}>
               {t("远程", "Remote")}
             </Text>
-          </View>
-        </View>
+          </Tab>
+        </Tabs>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <Text style={{ fontSize: 12, fontWeight: "500", color: colors.muted }}>
@@ -718,6 +714,7 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
           </If>
         </View>
       </View>
+      <DialogNotice />
     </Dialog>
   );
 }
@@ -756,8 +753,7 @@ export function CloneProgressTray(props: { creator: WorkspaceCreator }) {
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <View
-            role="button"
+          <BaseButton
             accessibilityLabel={t("展开克隆进度", "Expand clone progress")}
             onPress={creator.restore}
             style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 7 }}
@@ -778,7 +774,7 @@ export function CloneProgressTray(props: { creator: WorkspaceCreator }) {
             <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: colors.text, numberOfLines: 1 }}>
               {summary()}
             </Text>
-          </View>
+          </BaseButton>
           <If when={!creator.isCloning()}>
             <Tool name="close" label={t("清除", "Dismiss")} onPress={creator.dismissMinimized} />
           </If>
@@ -787,8 +783,7 @@ export function CloneProgressTray(props: { creator: WorkspaceCreator }) {
         <Scroll style={{ maxHeight: 120 }} contentStyle={{ gap: 7 }}>
           <Each of={items()} key={(item) => item.id}>
             {(item) => (
-              <View
-                role="button"
+              <BaseButton
                 onPress={creator.restore}
                 style={{ gap: 3 }}
                 hoverStyle={{ opacity: 0.9 }}
@@ -821,7 +816,7 @@ export function CloneProgressTray(props: { creator: WorkspaceCreator }) {
                     }}
                   />
                 </View>
-              </View>
+              </BaseButton>
             )}
           </Each>
         </Scroll>

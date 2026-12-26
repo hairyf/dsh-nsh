@@ -117,3 +117,12 @@ export function GitBranchIcon(props: IconProps) { return <SvgIcon svg={SVG_GitBr
 
 const SVG_SupermeshIcon = "<svg width=\"24\" height=\"24\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#000000\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" /> <path d=\"M7 11v4a2 2 0 0 0 2 2h4\" /> <rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" /></svg>";
 export function SupermeshIcon(props: IconProps) { return <SvgIcon svg={SVG_SupermeshIcon} mono={true} p={props} />; }
+
+// deepseek-harness a27af8b2, ui-primitives chevron-down-outline (regular).
+export function ChevrondownIcon(props: IconProps) { return <SvgIcon svg={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 14 14" fill="none" stroke-width="1"><path vector-effect="non-scaling-stroke" d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" stroke="#000"></path></svg>`} mono p={props} />; }
+
+// deepseek-harness a27af8b2, ui-primitives close-outline (regular).
+export function CloseIcon(props: IconProps) { return <SvgIcon svg={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke-width="1"><path vector-effect="non-scaling-stroke" d="M2.5 2.5L13.5 13.5" stroke="#000"></path><path vector-effect="non-scaling-stroke" d="M13.5 2.5L2.5 13.5" stroke="#000"></path></svg>`} mono p={props} />; }
+
+// deepseek-harness a27af8b2, ui-primitives search-outline (regular).
+export function SearchIcon(props: IconProps) { return <SvgIcon svg={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke-width="1"><path vector-effect="non-scaling-stroke" d="M6.58727 11.8586C9.55061 11.8586 11.9529 9.45637 11.9529 6.49304C11.9529 3.5297 9.55061 1.12744 6.58727 1.12744C3.62394 1.12744 1.22168 3.5297 1.22168 6.49304C1.22168 9.45637 3.62394 11.8586 6.58727 11.8586Z" stroke="#000"></path><path vector-effect="non-scaling-stroke" d="M10.2991 10.3933L14.7783 14.8725" stroke="#000"></path></svg>`} mono p={props} />; }

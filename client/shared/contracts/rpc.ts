@@ -243,10 +243,6 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "todos/set": [Session & { todos?: TodoItem[] }, never];
   "timeline/edit": [TimelineEdit, TimelineReceipt];
   "trajectory/query": [Session & { query?: string }, TrajectoryState];
-  "btw/ask": [Session & { question: string; threadId?: string; selection?: ModelPick }, { threadId: string; requestId?: string; startSeq: number; transcript: TranscriptState }];
-  "btw/status": [NoParams, { installed: boolean; enabled: boolean; canInstall: boolean }];
-  "btw/install": [NoParams, { ok: true; profile: string; restartRequired: boolean }];
-  "btw/close": [Session & { threadId: string }, Ok];
   "team/update": [Session & { enabled: boolean }, { ok: true }];
   "jobs/list": [Session, BackgroundJob[]];
   "jobs/kill": [Session & { jobId: string }, boolean];

@@ -1,11 +1,11 @@
 import { cleanup, Clipboard, signal, Text, View, type ViewStyle } from "nsh";
-import { Menu, MenuItem } from "nsh/base";
+import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import {
   colors, focusRing, Icon, type IconName, menuHighlight, menuItemGlyph, menuItemLabel, menuItemLook,
   menuPopup, menuPressed, Tip,
 } from "../../../components/gallery-ui/index";
 import { sharedMessageText } from "../../../shared/replay-message";
-import { readReply } from "../../../shared/voice";
+import { messageActions } from "../../../../plugins/adapt/actions";
 import type { DshStore } from "../../../shared/app-store";
 import type { MessageFeedback, RpcParams, RpcResult, TranscriptItem } from "../../../shared/domain-types";
 
@@ -13,6 +13,7 @@ export interface MessageProps {
   item: () => TranscriptItem;
   store: DshStore;
   compact: boolean;
+  copyOnly?: boolean;
 }
 
 function Action(props: { icon: IconName; label: string; run: () => void }) {
@@ -44,7 +45,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
   const { item, store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const user = () => item().role === "user";
-  const reader = readReply(store, item);
+  const actions = props.copyOnly ? undefined : messageActions(store, item, () => button());
   const open = signal(false);
   const copied = signal("");
   let timer: number | undefined;
@@ -126,27 +127,23 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
   };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", marginLeft: user() ? 0 : -7,
-      pointerEvents: props.visible === false && !open() && !reader.active() ? "none" : "auto", opacity: props.visible === false && !open() && !reader.active() ? 0 : 1 }}
+      pointerEvents: props.visible === false && !open() && !actions?.active() ? "none" : "auto", opacity: props.visible === false && !open() && !actions?.active() ? 0 : 1 }}
       focusWithinStyle={{ opacity: 1 }}>
       <If when={user() && item().timestamp > 0}>
         <Text style={{ userSelect: "none", fontSize: 12, color: colors.muted, marginRight: 6 }}>{stamp()}</Text>
       </If>
-      <View role="button" accessibilityLabel={copyLabel()} tooltip={<Tip label={copyLabel()} />} onPress={copy}
+      <BaseButton accessibilityLabel={copyLabel()} tooltip={<Tip label={copyLabel()} />} onPress={copy}
         hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
         <Icon name={copied() === item().id ? "check" : "copy"} size={16} tint={colors.muted} />
-      </View>
+      </BaseButton>
+      <If when={!props.copyOnly}>
       <If when={!user()}>
-        <View role="button" accessibilityLabel={shareLabel()} tooltip={<Tip label={shareLabel()} />} onPress={share}
+        <BaseButton accessibilityLabel={shareLabel()} tooltip={<Tip label={shareLabel()} />} onPress={share}
           hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
           <Icon name="share" size={16} tint={colors.muted} />
-        </View>
+        </BaseButton>
       </If>
-      <If when={reader.eligible() || reader.active()}>
-        <View testID="app-read-aloud" role="button" accessibilityLabel={reader.label()} tooltip={<Tip label={reader.label()} />} onPress={reader.toggle}
-          hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
-          <Icon name={reader.active() ? "volume-off" : "volume-high"} size={16} tint={colors.muted} />
-        </View>
-      </If>
+      {actions?.render()}
       <Menu align={user() ? "end" : "start"} offset={4} margin={8} {...menuPopup()} onOpenChange={e => onMenuOpen(e.open)}
         trigger={
           <View accessibilityLabel={moreLabel()} tooltip={<Tip label={moreLabel()} />} style={button()}
@@ -155,9 +152,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
           </View>
         }>
         <Action icon="copy" label={copyLabel()} run={copy} />
-        <If when={reader.eligible() || reader.active()}>
-          <Action icon={reader.active() ? "volume-off" : "volume-high"} label={reader.label()} run={reader.toggle} />
-        </If>
+        {actions?.menu(Action)}
         <Action icon="chat" label={zh() ? "引用" : "Quote"} run={quote} />
         <If when={user() && item().forkAtSeq != null && !store.transcript().running && !store.draft() && !store.quotedText()}>
           <Action icon="text" label={zh() ? "编辑后重发" : "Edit and resend"} run={edit} />
@@ -173,7 +168,8 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
           <Action icon="merge" label={zh() ? "从这里分叉" : "Branch from here"} run={fork} />
         </If>
       </Menu>
-      <If when={!user()}>
+      </If>
+      <If when={!user() && !props.copyOnly}>
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}>
           <If when={store.settings().turnUsageRow && item().outputTokens > 0 && (store.verboseTranscript() || store.settings().transcriptView !== "compact")}>
             <Text class="text-xs tabular-nums text-muted-foreground">{item().inputTokens}</Text>

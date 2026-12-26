@@ -1,5 +1,5 @@
 import { shortPath } from "../../../components/native/path-label";
-import { AgentStatus } from '../side-chat/agent-status';
+import { AgentStatus } from './agent-status';
 import { computed, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Icon, Press } from "../../../components/gallery-ui";
 import type { BackgroundJob, TodoItem } from "../../../shared/domain-types";
@@ -160,14 +160,23 @@ export function Subagents(p: Props & {openAgent?:(id:string)=>void}) {
   const expanded = signal("");
   return <>
     <If when={!store.transcript().subagents.length && !data().dispatches.length}><Empty icon="person" title={t("还没有子代理", "No subagents yet")} /></If>
-    <Each of={store.transcript().subagents} key={agent => agent.id}>{agent => <View role={p.openAgent?'button':undefined} onPress={()=>p.openAgent?.(agent().id)} testID={'open-agent-'+agent().id} style={{ ...card(), padding: 16, gap: 8 }}>
-      <View style={row}><AgentStatus status={agent().status} />
-        <Text style={{ ...body(), flex: 1 }}>{agent().role || agent().name || agent().id}</Text>
-        <If when={!!p.openAgent}><Icon name="chevron" size={16} tint={colors.muted}/></If>
-      </View>
-      <If when={!!agent().model || !!agent().tokens}><Text style={note()}>{[agent().model, agent().tokens ? `${tokens(agent().tokens)} tokens` : ""].filter(Boolean).join(" · ")}</Text></If>
-      <If when={agent().summary}><Text style={{ ...body(), userSelect: "text" }}>{agent().summary}</Text></If>
-    </View>}</Each>
+    <Each of={store.transcript().subagents} key={agent => agent.id}>{agent => {
+      const content = () => <>
+        <View style={row}><AgentStatus status={agent().status} />
+          <Text style={{ ...body(), flex: 1 }}>{agent().role || agent().name || agent().id}</Text>
+          <If when={!!p.openAgent}><Icon name="chevron" size={16} tint={colors.muted}/></If>
+        </View>
+        <If when={!!agent().model || !!agent().tokens}><Text style={note()}>{[agent().model, agent().tokens ? `${tokens(agent().tokens)} tokens` : ""].filter(Boolean).join(" · ")}</Text></If>
+        <If when={agent().summary}><Text style={{ ...body(), userSelect: "text" }}>{agent().summary}</Text></If>
+      </>;
+      const style = () => ({ ...card(), padding: 16, gap: 8 });
+      const testID = () => 'open-agent-' + agent().id;
+      return <If when={!!p.openAgent} else={<View testID={testID()} style={style()}>{content()}</View>}>
+        <Press testID={testID()} style={style()} onPress={() => p.openAgent?.(agent().id)}>
+          {content()}
+        </Press>
+      </If>;
+    }}</Each>
     <If when={data().dispatches.length}><Group title={t("委派记录", "Delegations")}>
       <Each of={data().dispatches} key={call => `${call.callSeq}-${call.callId}`}>{call => <View style={{ padding: 14, gap: 8 }}>
         <Press style={row} onPress={() => expanded.update(id => id === `${call().callSeq}-${call().callId}` ? "" : `${call().callSeq}-${call().callId}`)}>

@@ -19,3 +19,13 @@ for (const [mode, root, label] of [["model", "模型", "DeepSeek-V4.1-Flash"], [
     expect(app.shows(`text:${label}`)).toBe(true);
   });
 }
+
+test("retry a partial catalog without losing the model search", async () => {
+  const app = await open("./palette.fixture.tsx", { platform: "windows", width: 390, height: 720, reducedMotion: true });
+  await app.waitFor("text:部分提供商不可用");
+  await app.type("label:输入关键词筛选", "deep");
+  await app.press("id:model-catalog-retry");
+  await app.waitFor("id:model-catalog-retry", { state: "gone" });
+  expect(app.value("label:输入关键词筛选")).toBe("deep");
+  expect(app.shows("text:DeepSeek-V4.1-Flash")).toBe(true);
+});

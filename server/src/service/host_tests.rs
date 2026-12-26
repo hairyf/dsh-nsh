@@ -33,6 +33,27 @@ fn response(req: &Value, result: Value) -> Json<Value> {
     Json(json!({"type":"server-response","rpcId":req["rpcId"],"result":result}))
 }
 
+#[tokio::test]
+async fn silent_initial_inventory_times_out_and_can_retry() {
+    let (_dir, svc) = service();
+    let first = Arc::new(AtomicBool::new(true));
+    let app = Router::new().route("/api/session/list", post(move |Json(req): Json<Value>| {
+        let first = first.clone();
+        async move {
+            if first.swap(false, Ordering::SeqCst) {
+                std::future::pending::<()>().await;
+            }
+            response(&req, json!({"ok":true,"value":{"items":[]}}))
+        }
+    }));
+    let handle = attach(&svc, app).await;
+    let conn = svc.host_connection().await.unwrap();
+    let err = svc.initial_inventory(&conn, Duration::from_millis(500)).await.unwrap_err();
+    assert!(err.to_string().contains("runtime/initial-inventory-timeout"));
+    svc.initial_inventory(&conn, Duration::from_secs(3)).await.unwrap();
+    handle.abort();
+}
+
 async fn snapshot_socket(mut socket: WebSocket, snapshot: Value) -> (WebSocket, Value) {
     for (endpoint, value) in [("$events", json!({"type":"ready","clientId":"watch"})),
         ("session/follow", snapshot)] {

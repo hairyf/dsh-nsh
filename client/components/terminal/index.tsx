@@ -1,8 +1,9 @@
-import { batch, computed, keyboardFrame, safeArea, Scroll, type ScrollRef, signal, Text, View } from "nsh";
-import { Input, Menu, MenuItem } from "nsh/base";
+import { batch, computed, keyboardFrame, platform, safeArea, Scroll, type ScrollRef, signal, Text, View } from "nsh";
+import { Button as BaseButton, Tab, Tabs, Input, MenuItem } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import type { TerminalSessionInfo } from "../../shared/domain-types";
-import { alpha, Button, colors, Icon, inputLook, menuItemLabel, menuItemLook, menuPopup, terminal, TERMINAL_ROW, Tip } from "../gallery-ui";
+import { alpha, Button, colors, Icon, inputLook, menuItemLabel, menuItemLook, terminal, TERMINAL_ROW, Tip } from "../gallery-ui";
+import { ShellMenu } from "./shell-menu";
 import { TerminalScreen } from "./screen";
 
 type Props = {
@@ -21,6 +22,7 @@ export function TerminalPane(props: Props) {
   const target = () => store.terminals().find(s => s.id === renaming());
   const title = signal("");
   const preferred = store.preferredShell;
+  const hoverClose = platform.desktop && !terminal;
   const height = () => terminal ? TERMINAL_ROW : props.compact ? 42 : 30;
   const hover = () => ({ backgroundColor: alpha(colors.text, .07) });
   const button = () => ({ height: height(), width: height(), alignItems: "center", justifyContent: "center", borderRadius: 4 } as const);
@@ -66,53 +68,56 @@ export function TerminalPane(props: Props) {
     paddingBottom: terminal ? 0 : props.compact ? Math.max(safeArea().bottom, keyboardFrame().height) + 4 : 8 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 3, height: props.embedded ? 48 : height(), paddingRight: props.inset ?? 0 }}>
       <If when={props.back}>
-        <View role="button" testID="terminal-back" accessibilityLabel={t("返回", "Back")} onPress={() => props.back?.()} style={button()} hoverStyle={hover()}>
+        <BaseButton testID="terminal-back" accessibilityLabel={t("返回", "Back")} onPress={() => props.back?.()} style={button()} hoverStyle={hover()}>
           <Icon name="back" size={16} tint={colors.text} />
-        </View>
+        </BaseButton>
       </If>
       <Scroll ref={tabs} horizontal scrollbar={false} keyboardShouldPersistTaps="always" onLayout={revealLast}
         style={{ flexShrink: 1, minWidth: 0, height: height() }}>
-        <View style={{ flexDirection: "row", gap: 3 }} onLayout={revealLast}>
+        <Tabs accessibilityLabel={t("终端标签", "Terminal tabs")} style={{ flexDirection: "row", gap: 3 }} onLayout={revealLast}>
           <Each of={store.terminals()} key={s => s.id}>{item => {
             const selected = () => item().id === active()?.id;
-            return <View style={{ flexDirection: "row", alignItems: "center", borderRadius: 8, height: height(),
+            const hovering = signal(false);
+            return <View onMouseEnter={() => hovering.set(true)} onMouseLeave={() => hovering.set(false)}
+              style={{ flexDirection: "row", alignItems: "center", borderRadius: 8, height: height(),
               backgroundColor: selected() ? alpha(colors.text, .08) : "transparent" }} hoverStyle={hover()}>
-              <View role="tab" testID={`terminal-tab-${item().id}`} accessibilityLabel={item().title} accessibilityState={{ selected: selected() }}
-                tooltip={<Tip label={`${item().shell} · ${item().cwd}`} />} onPress={() => select(item().id)}
-                onLongPress={() => edit(item())} onContextMenu={() => edit(item())}
-                style={{ flexDirection: "row", alignItems: "center", gap: 5, height: height(), paddingLeft: terminal ? 0 : 8 }}>
-                <If when={!terminal && selected()}><Icon name="terminal" size={14} tint={colors.text} /></If>
-                <Text style={{ fontSize: 12, maxWidth: props.embedded ? 84 : 115, numberOfLines: 1, color: selected() ? colors.text : colors.muted }}>
-                  {item().title + (item().running ? "" : t(" · 已退出", " · Exited"))}
-                </Text>
-              </View>
-              <View role="button" testID={`terminal-close-${item().id}`} accessibilityLabel={`${t("关闭", "Close")} ${item().title}`}
-                onPress={() => close(item().id)} style={{ ...button(), width: props.compact ? 36 : 20 }} hoverStyle={hover()}>
-                <If when={!terminal} else={<Text>×</Text>}><Icon name="close" size={13} tint={colors.muted} /></If>
-              </View>
+              <Tab testID={`terminal-tab-${item().id}`} accessibilityLabel={item().title} selected={selected()}
+                tooltip={<Tip label={`${item().shell} · ${item().cwd}`} />} onPress={() => select(item().id)}>
+                <View onLongPress={() => edit(item())} onContextMenu={() => edit(item())}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 5, height: height(), paddingLeft: terminal ? 0 : 8,
+                    paddingRight: hoverClose ? 8 : 0, minWidth: hoverClose ? 56 : undefined,
+                    maskImage: hoverClose && hovering() ? "linear-gradient(to left, transparent 22px, black 32px)" : undefined }}>
+                  <If when={!terminal && selected()}><Icon name="terminal" size={14} tint={colors.text} /></If>
+                  <Text style={{ fontSize: 12, maxWidth: props.embedded ? 84 : 115, numberOfLines: 1, color: selected() ? colors.text : colors.muted }}>
+                    {item().title + (item().running ? "" : t(" · 已退出", " · Exited"))}
+                  </Text>
+                </View>
+              </Tab>
+              <If when={!hoverClose || hovering()}>
+                <BaseButton testID={`terminal-close-${item().id}`} accessibilityLabel={`${t("关闭", "Close")} ${item().title}`}
+                  onPress={() => close(item().id)} hoverStyle={hover()}
+                  style={{ ...button(), width: props.compact && !hoverClose ? 36 : 20,
+                    ...(hoverClose ? { position: "absolute", top: (height() - 20) / 2, right: 2, height: 20 } as const : {}) }}>
+                  <If when={!terminal} else={<Text>×</Text>}><Icon name="close" size={13} tint={colors.muted} /></If>
+                </BaseButton>
+              </If>
             </View>;
           }}</Each>
-        </View>
+        </Tabs>
       </Scroll>
-      <View role="button" testID="terminal-new" accessibilityLabel={t("新建终端", "New terminal")} tooltip={<Tip label={t("新建终端", "New terminal")} />}
+      <BaseButton testID="terminal-new" accessibilityLabel={t("新建终端", "New terminal")} tooltip={<Tip label={t("新建终端", "New terminal")} />}
         onPress={() => create()} style={button()} hoverStyle={hover()}>
         <If when={!terminal} else={<Text>+</Text>}><Icon name="plus" size={16} tint={colors.muted} /></If>
-      </View>
-      <Menu align="end" margin={8} {...menuPopup({ minWidth: 154 })} trigger={
-        <View testID="terminal-shells" accessibilityLabel={t("选择终端", "Choose shell")} style={{ ...button(), width: props.compact ? 38 : 22 }} hoverStyle={hover()}>
+      </BaseButton>
+      <ShellMenu store={store} minWidth={154} spawn={create} trigger={
+        <BaseButton testID="terminal-shells" accessibilityLabel={t("选择终端", "Choose shell")} style={{ ...button(), width: props.compact ? 38 : 22 }} hoverStyle={hover()}>
           <If when={!terminal} else={<Text>Shell</Text>}><Icon name="chevron-down" size={14} tint={colors.muted} /></If>
-        </View>
+        </BaseButton>
       }>
-        <Each of={store.shells()} key={s => s}>{shell =>
-          <MenuItem testID={`terminal-shell-${shell()}`} onSelect={() => { store.selectShell(shell()); create(shell()); }} {...menuItemLook()}>
-            <Text style={menuItemLabel()}>{shell()}</Text>
-            <If when={preferred() === shell()}><Icon name="check" size={15} tint={colors.text} /></If>
-          </MenuItem>
-        }</Each>
         <If when={active()}><MenuItem testID="terminal-rename" onSelect={() => edit(active()!)} {...menuItemLook()}>
           <Text style={menuItemLabel()}>{t("重命名当前终端", "Rename terminal")}</Text>
         </MenuItem></If>
-      </Menu>
+      </ShellMenu>
     </View>
     <If when={target()}>
       <View class="flex-row items-center gap-1">

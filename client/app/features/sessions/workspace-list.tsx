@@ -1,6 +1,7 @@
+import {getActiveAppPlugins} from "../../../../plugins/adapt/app";
 import { computed, List, type ListRef, signal, Text, View } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
-import { ContextMenu, Menu, Submenu } from "nsh/base";
+import { Button as BaseButton, ContextMenu, Menu, Submenu } from "nsh/base";
 import { alpha, colors, menuPopup, SubmenuBack, SubmenuRow, Tip } from "../../../components/gallery-ui/index";
 import type { SessionSummary } from "../../../shared/domain-types";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
@@ -53,7 +54,7 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   const title = () => session().title || t("新会话", "New conversation");
   return (
     <ContextMenu disabled={!ready()} margin={8} {...menuPopup()} trigger={
-      <View testID={`sidebar-session-${session().id}`} disabled={!ready()}
+      <BaseButton testID={`sidebar-session-${session().id}`} disabled={!ready()}
         style={{ ...rowStyle(active() || menu()), paddingLeft: props.row.nested ? 23 : 9, opacity: ready() ? 1 : .5 }}
         role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
         tooltip={<Tip label={title()} placement="right" />} onPress={() => select(session().id)}
@@ -61,6 +62,7 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
         <View class="items-center justify-center" style={{ width: 16, height: 16, flexShrink: 0 }}>
           <Glyph name={marker()} size={14} tint={session().state === "error" ? colors.danger : colors.muted} />
         </View>
+        <Each of={session().id ? getActiveAppPlugins(props.sidebar.store).filter(p=>p.mountPoints.includes("app.session.leading")&&p.sessionBadge):[]} key={p=>p.meta.id}>{p=>p().sessionBadge!({store:props.sidebar.store,sessionId:session().id!,header:false})}</Each>
         <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>{title()}</Text>
         <If when={session().pinned && !session().archived}><Glyph name="pin" size={13} /></If>
         <If when={props.sidebar.archiving() !== session().id} else={
@@ -92,7 +94,7 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
           </View>
         </If>
         </If>
-      </View>
+      </BaseButton>
     }>
       <SessionActions sidebar={props.sidebar} session={session()} />
     </ContextMenu>
@@ -125,7 +127,7 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
   const change = () => showGroup(group().id, !props.row.open);
   function Header() {
     return (
-      <View role="treeitem" accessibilityLevel={1} accessibilityState={{ expanded: props.row.open }}
+      <BaseButton role="treeitem" accessibilityLevel={1} accessibilityState={{ expanded: props.row.open }}
         accessibilityLabel={group().name} accessibilityDescription={group().workspace?.path}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
         onPress={change} style={rowStyle(menu())} {...feedback()}>
@@ -140,7 +142,7 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
             <GroupActions sidebar={props.sidebar} group={group()} />
           </Menu>
         </If>
-      </View>
+      </BaseButton>
     );
   }
   return (
@@ -192,12 +194,12 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
               </If>
               <If when={row().kind === "session"}><SessionRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "session" }>} /></If>
               <If when={row().kind === "more"}>
-                <View role="button" accessibilityState={{ expanded: expanded() }} onPress={() => expanded.update((v) => !v)} style={rowStyle()} {...feedback()}>
+                <BaseButton expanded={expanded()} onPress={() => expanded.update((v) => !v)} style={rowStyle()} {...feedback()}>
                   <Glyph name={expanded() ? "chevron-up" : "chevron-down"} />
                   <Text style={{ ...label(), color: colors.muted, fontSize: pointer ? 13 : 15 }}>
                     {expanded() ? t("收起会话", "Show fewer") : t(`展开其余 ${more().remaining} 个会话`, `Show ${more().remaining} more`)}
                   </Text>
-                </View>
+                </BaseButton>
               </If>
               <If when={row().kind === "empty"}>
                 <Text style={{ fontSize: 13, color: colors.muted, paddingLeft: 30, paddingVertical: 6 }}>{t("暂无会话", "No conversations yet")}</Text>

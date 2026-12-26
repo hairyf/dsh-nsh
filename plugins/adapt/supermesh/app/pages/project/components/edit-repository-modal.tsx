@@ -1,9 +1,10 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/project/components/edit-repository-modal.tsx */
 import { effect, signal, Text, View } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
 import { patchApiSupermeshProjectId, patchApiSupermeshRepositoryId } from "../../../apis";
 import type { GetApiSupermeshProjectResponse } from "../../../apis/index.type";
-import { Button, colors, Input, Modal, Segmented, smColor } from "../../../components/primitives";
+import { Button, colors, Input, Modal, Segmented } from "../../../components/primitives";
 import { keys } from "../../../config/query-keys";
 import { useTranslation } from "../../../hooks/use-translation";
 import { fromUiVideoDemoChoice, toUiVideoDemoChoice, type UiVideoDemoChoice } from "../model";
@@ -22,7 +23,6 @@ export function EditRepositoryModal(props: {
   const name = signal("");
   const defaultBranch = signal("");
   const uiVideoDemo = signal<UiVideoDemoChoice>("inherit");
-  const error = signal("");
 
   effect(() => {
     const repo = props.repository;
@@ -31,7 +31,6 @@ export function EditRepositoryModal(props: {
     name.set(repo.name);
     defaultBranch.set(repo.defaultBranch ?? "");
     uiVideoDemo.set(toUiVideoDemoChoice(proj?.uiVideoDemo));
-    error.set("");
   });
 
   const saveMutation = createMutation(() => ({
@@ -63,12 +62,11 @@ export function EditRepositoryModal(props: {
 
   const handleSave = async () => {
     if (!props.repository || !name().trim() || saveMutation.isPending) return;
-    error.set("");
     try {
       await saveMutation.mutateAsync();
       props.onClose();
     } catch (reason) {
-      error.set(reason instanceof Error ? reason.message : t("commonError"));
+      reportFailure(reason instanceof Error ? reason.message : t("commonError"));
     }
   };
 
@@ -153,9 +151,6 @@ export function EditRepositoryModal(props: {
           </View>
         </If>
 
-        <If when={!!error()}>
-          <Text style={{ fontSize: 12, color: smColor("red") }}>{error()}</Text>
-        </If>
       </View>
     </Modal>
   );

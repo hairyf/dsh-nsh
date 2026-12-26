@@ -1,3 +1,4 @@
+import { DialogNotice } from "../../ui/notice-toast";
 import { PathLabel } from "../../../components/native/path-label";
 import { computed, effect, keymap, signal, Text, View } from "nsh";
 import { CheckboxMark, checkboxLook } from "../../../components/gallery-ui/look/choice";
@@ -53,5 +54,6 @@ export function CommitDialog(p:{state:ReviewState}) {
         <Button label={t("提交","Commit")} busy={s.busy()} disabled={!files().length || s.busy()} onPress={()=>void submit()} />
       </View>
     </View>
+    <DialogNotice />
   </Dialog>;
 }

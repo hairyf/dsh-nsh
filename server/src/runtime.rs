@@ -416,13 +416,13 @@ impl RuntimeSupervisor {
         let primary_name = format!("runtime-{active_profile}.lock");
         let wait_deadline = Instant::now() + Duration::from_secs(8);
         loop {
-            match self.open_lock(&primary_name) {
-                Ok(lock) => {
+            match self.open_lock(&primary_name)? {
+                Some(lock) => {
                     let rec = runtime_record_path_for(&self.dsh_home, self.client.as_deref());
                     owned_shared_lock = Some((lock, rec));
                     break;
                 }
-                Err(_) => {
+                None => {
                     if let Some(shared) = self.try_attach_shared(&active_profile, safe_mode).await {
                         on_progress("connect", 99, "attached to shared DSH runtime");
                         return Ok(shared);
@@ -610,7 +610,7 @@ impl RuntimeSupervisor {
         Ok(())
     }
 
-    fn open_lock(&self, name: &str) -> Result<File> {
+    fn open_lock(&self, name: &str) -> Result<Option<File>> {
         let lock_dir = self.dsh_home.join("dsh-nsh");
         fs::create_dir_all(&lock_dir)?;
         let path = lock_dir.join(name);
@@ -620,12 +620,16 @@ impl RuntimeSupervisor {
             .write(true)
             .truncate(false)
             .open(&path)?;
-        file.try_lock_exclusive()
-            .with_context(|| format!("runtime lock {} is already held", path.display()))?;
-        Ok(file)
+        // Only contention can be resolved by choosing a different slot. A
+        // broken directory or device must release the launch worker for retry.
+        match file.try_lock_exclusive() {
+            Ok(()) => Ok(Some(file)),
+            Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
 
-    fn acquire_runtime_lock(&self, profile: &str) -> Result<File> {
+    fn acquire_runtime_lock(&self, profile: &str) -> Result<Option<File>> {
         let name = match self.client.as_deref() {
             Some(tag) => format!("runtime-{profile}.{tag}.lock"),
             None => format!("runtime-{profile}.lock"),
@@ -634,7 +638,7 @@ impl RuntimeSupervisor {
     }
 
     fn acquire_slot(&self, profile: &str) -> Result<(File, PathBuf)> {
-        if let Ok(lock) = self.acquire_runtime_lock(profile) {
+        if let Some(lock) = self.acquire_runtime_lock(profile)? {
             return Ok((
                 lock,
                 runtime_record_path_for(&self.dsh_home, self.client.as_deref()),
@@ -651,11 +655,11 @@ impl RuntimeSupervisor {
                 format!("runtime.{pid}.json"),
             ),
         };
-        if let Ok(lock) = self.open_lock(&pid_lock) {
+        if let Some(lock) = self.open_lock(&pid_lock)? {
             let rec = self.dsh_home.join("dsh-nsh").join(pid_rec);
             return Ok((lock, rec));
         }
-        loop {
+        for _ in 0..64 {
             let seq = SLOT_SEQ.fetch_add(1, Ordering::Relaxed);
             let (lock_name, rec_name) = match self.client.as_deref() {
                 Some(tag) => (
@@ -667,11 +671,12 @@ impl RuntimeSupervisor {
                     format!("runtime.{pid}-{seq}.json"),
                 ),
             };
-            if let Ok(lock) = self.open_lock(&lock_name) {
+            if let Some(lock) = self.open_lock(&lock_name)? {
                 let rec = self.dsh_home.join("dsh-nsh").join(rec_name);
                 return Ok((lock, rec));
             }
         }
+        bail!("No free DSH runtime slot. Close unused instances and retry.")
     }
 
     fn update_phase(&self, phase: RuntimePhase, safe_mode: bool, err: Option<String>) {
@@ -846,13 +851,24 @@ mod tests {
     }
 
     #[test]
+    fn runtime_slot_directory_failure_is_retryable_not_contention() {
+        let dir = tempdir().unwrap();
+        let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        let blocked = dir.path().join("dsh-nsh");
+        fs::write(&blocked, b"not a directory").unwrap();
+        assert!(runtime.acquire_slot("nsh").is_err());
+        fs::remove_file(&blocked).unwrap();
+        assert!(runtime.acquire_slot("nsh").is_ok());
+    }
+
+    #[test]
     fn unsuccessful_launch_releases_lock_and_preserves_another_runtime_record() {
         let dir = tempdir().unwrap();
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
-        let attempt = runtime.acquire_runtime_lock("nsh").unwrap();
-        assert!(runtime.acquire_runtime_lock("nsh").is_err());
+        let attempt = runtime.acquire_runtime_lock("nsh").unwrap().unwrap();
+        assert!(runtime.acquire_runtime_lock("nsh").unwrap().is_none());
         drop(attempt);
-        let _retry = runtime.acquire_runtime_lock("nsh").unwrap();
+        let _retry = runtime.acquire_runtime_lock("nsh").unwrap().unwrap();
         let record = runtime_record_path(dir.path());
         fs::write(&record, b"another runtime").unwrap();
         runtime.stop().unwrap();

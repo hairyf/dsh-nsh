@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/setting/components/agents.tsx */
 import { Image, signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -18,7 +19,6 @@ import {
   Button,
   colors,
   ModelSelect,
-  type ModelSelectionValue,
   smColor,
   Tag,
 } from "../../../components/primitives";
@@ -65,11 +65,6 @@ const ROLES: readonly {
   { role: "observer", label: "settingAgentsObserver", description: "settingAgentsObserverDesc", icon: ObserverIcon },
 ];
 
-function hasReasoningEfforts(catalog: GetApiSupermeshAgentModelCatalogResponse, provider: string, modelId: string): boolean {
-  const model = catalog.groups.find(group => group.id === provider)?.models.find(item => item.id === modelId);
-  return Boolean(model?.reasoning?.efforts?.length);
-}
-
 function effortsForModel(catalog: GetApiSupermeshAgentModelCatalogResponse, target: RoleModelEntry): { id: string; label: string }[] {
   if (!target?.provider || !target.model) return [];
   const model = catalog.groups.find(group => group.id === target.provider)?.models.find(item => item.id === target.model);
@@ -91,7 +86,6 @@ export function Agents(props: { onNotice: () => void }) {
 
   const edits = signal<Partial<Record<RoleName | "default", RoleModelEntry>>>({});
   const presetEdit = signal<string | null | undefined>(undefined);
-  const failed = signal<RoleName | "default" | "preset" | null>(null);
 
   const baseline = (): AgentSettingsDraft | null =>
     models.data && presets.data
@@ -126,7 +120,7 @@ export function Agents(props: { onNotice: () => void }) {
           await patchApiSupermeshAgentPreset({ preset });
         }
       } catch (error) {
-        failed.set(target);
+        reportFailure(t(target === "preset" ? "settingWorkerPresetFailed" : "settingAgentsFailed"));
         throw error;
       }
     },
@@ -151,25 +145,21 @@ export function Agents(props: { onNotice: () => void }) {
     const updated = { ...edits(), [role]: next };
     if (sameRoleModel(next, original)) delete updated[role];
     edits.set(updated);
-    failed.set(null);
   };
 
   const changePreset = (preset: string | null) => {
     presetEdit.set(preset === baseline()?.workerPreset ? undefined : preset);
-    failed.set(null);
   };
 
   const discard = () => {
     edits.set({});
     presetEdit.set(undefined);
-    failed.set(null);
   };
 
   const submit = () => {
     const d = draft();
     const b = baseline();
     if (!d || !b || !dirty() || pending()) return;
-    failed.set(null);
     const updates: PatchApiSupermeshAgentModelBody[] = [];
     for (const role of ["default", ...ROLES.map(item => item.role)] as const) {
       const entry = role === "default" ? d.defaultModel : d.models[role];
@@ -193,22 +183,8 @@ export function Agents(props: { onNotice: () => void }) {
   };
 
   const loadError = () =>
-    (!models.data ? models.error : null) ?? (!catalog.data ? catalog.error : null) ?? (!presets.data ? presets.error : null);
-  const ready = () => Boolean(draft() && baseline() && models.data && catalog.data && presets.data);
-
-  const oneShotSelectHandler = (
-    catalogue: GetApiSupermeshAgentModelCatalogResponse,
-    prev: ModelSelectionValue | null,
-    next: ModelSelectionValue,
-    apply: (selection: ModelSelectionValue) => void,
-  ): Promise<boolean> => {
-    apply(next);
-    const modelChanged = !prev || prev.provider !== next.provider || prev.model !== next.model;
-    if (modelChanged && hasReasoningEfforts(catalogue, next.provider, next.model)) {
-      return Promise.resolve(false);
-    }
-    return Promise.resolve(true);
-  };
+    (!models.data ? models.error : null) ?? (!presets.data ? presets.error : null);
+  const ready = () => Boolean(draft() && baseline() && models.data && presets.data);
 
   const modeOptions = (): { id: RoleOverrideMode; label: string }[] => [
     { id: "follow", label: t("settingAgentsModeFollow") },
@@ -227,7 +203,9 @@ export function Agents(props: { onNotice: () => void }) {
       </If>
     }>
       {() => {
-        const catalogue = () => catalog.data!;
+        const catalogue = (): GetApiSupermeshAgentModelCatalogResponse => catalog.data ?? {
+          default: { provider: "", model: "" }, groups: [], routableProviders: [], failures: [],
+        };
         const activeDefault = () => draft()!.defaultModel ?? models.data!.resolvedDefault;
         const effortOptions = () => [
           { id: "off", label: t("settingAgentsEffortOff") },
@@ -246,9 +224,6 @@ export function Agents(props: { onNotice: () => void }) {
               <View style={{ paddingHorizontal: 20, paddingVertical: 12, gap: 4 }}>
                 <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>{t("settingAgents")}</Text>
                 <Text style={{ fontSize: 12, lineHeight: 18, color: colors.faint }}>{t("settingAgentsHelp")}</Text>
-                <If when={catalogue().groups.length === 0}>
-                  <Text style={{ fontSize: 11, lineHeight: 18, color: colors.faint }}>{t("settingAgentsEmpty")}</Text>
-                </If>
               </View>
 
               <View style={{
@@ -277,12 +252,9 @@ export function Agents(props: { onNotice: () => void }) {
                     </If>
                   </View>
                   <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{t("settingAgentsDefaultDesc")}</Text>
-                  <If when={failed() === "default"}>
-                    <Text style={{ fontSize: 12, color: smColor("red") }}>{t("settingAgentsFailed")}</Text>
-                  </If>
                 </View>
 
-                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, maxWidth: "100%" }}>
                   <If when={!!draft()!.defaultModel}>
                     <Button
                       size="small"
@@ -293,16 +265,14 @@ export function Agents(props: { onNotice: () => void }) {
                     />
                   </If>
                   <ModelSelect
-                    variant="secondary"
-                    catalog={catalogue()}
+                    testID="supermesh-model-default"
+                    catalog={catalog.data}
                     value={activeDefault()}
-                    pending={null}
                     disabled={pending()}
                     loading={catalog.isFetching}
                     error={catalog.error?.message ?? null}
-                    reasoningSlider={{ closeOnCommit: false }}
                     onReload={() => { void catalog.refetch(); }}
-                    onChange={selection => oneShotSelectHandler(catalogue(), activeDefault(), selection, next => changeRoleEntry("default", next))}
+                    onChange={selection => changeRoleEntry("default", selection)}
                   />
                 </View>
               </View>
@@ -374,16 +344,10 @@ export function Agents(props: { onNotice: () => void }) {
                             </Text>
                           </View>
                           <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{t(spec().description)}</Text>
-                          <If when={failed() === role()}>
-                            <Text style={{ fontSize: 12, color: smColor("red") }}>{t("settingAgentsFailed")}</Text>
-                          </If>
-                          <If when={role() === "worker" && failed() === "preset"}>
-                            <Text style={{ fontSize: 12, color: smColor("red") }}>{t("settingWorkerPresetFailed")}</Text>
-                          </If>
                         </View>
                       </View>
 
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, maxWidth: "100%" }}>
                         <If when={role() === "worker"}>
                           <PresetSelect
                             catalog={presets.data!}
@@ -413,16 +377,14 @@ export function Agents(props: { onNotice: () => void }) {
                         </If>
                         <If when={mode() === "custom"}>
                           <ModelSelect
-                            variant="secondary"
-                            catalog={catalogue()}
+                            testID={`supermesh-model-${role()}`}
+                            catalog={catalog.data}
                             value={entry()}
-                            pending={null}
                             disabled={pending()}
                             loading={catalog.isFetching}
                             error={catalog.error?.message ?? null}
-                            reasoningSlider={{ closeOnCommit: false }}
                             onReload={() => { void catalog.refetch(); }}
-                            onChange={selection => oneShotSelectHandler(catalogue(), entry(), selection, sel => changeRoleEntry(role(), sel))}
+                            onChange={selection => changeRoleEntry(role(), selection)}
                           />
                         </If>
                       </View>

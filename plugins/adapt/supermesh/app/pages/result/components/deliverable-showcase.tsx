@@ -78,7 +78,7 @@ function openExternal(url: string) {
 
 type ImagePreview = Extract<LightboxState, { kind: 'image' }>
 
-function ImageActions(props: { image: ImagePreview; onZoom?: (image: ImagePreview) => void }) {
+function ImageActions(props: { showZoomLabel?: boolean; image: ImagePreview; onZoom?: (image: ImagePreview) => void }) {
   const { t } = useTranslation()
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 }}>
@@ -89,7 +89,7 @@ function ImageActions(props: { image: ImagePreview; onZoom?: (image: ImagePrevie
           style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 8, borderRadius: 8 }}
         >
           <MaximizeIcon size={13} tintColor={colors.muted} />
-          <Text style={{ fontSize: 12, color: colors.muted }}>{t('resultPageZoomImage')}</Text>
+          <If when={props.showZoomLabel}><Text style={{ fontSize: 12, color: colors.muted }}>{t('resultPageZoomImage')}</Text></If>
         </Press>
       </If>
       <If when={/^https?:\/\//i.test(props.image.url)}>
@@ -206,7 +206,7 @@ function CompareStage(props: {
   )
 }
 
-function ImageVisualCard(props: { visual: ImageVisual; onZoom: (item: LightboxState) => void }) {
+function ImageVisualCard(props: { showZoomLabel: boolean; visual: ImageVisual; onZoom: (item: LightboxState) => void }) {
   const url = () => safeDeliverableUrl(props.visual.url)
   const image = (): ImagePreview => ({
     kind: 'image',
@@ -218,12 +218,12 @@ function ImageVisualCard(props: { visual: ImageVisual; onZoom: (item: LightboxSt
 
   return (
     <If when={!!url()}>
-      <View style={{ flex: 1, minWidth: 280, gap: 6 }}>
+      <View style={{ minWidth: 0, gap: 6 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 4 }}>
           <Text style={{ fontSize: 13, fontWeight: '500', color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
             {props.visual.title}
           </Text>
-          <ImageActions image={image()} onZoom={props.onZoom} />
+          <ImageActions showZoomLabel={props.showZoomLabel} image={image()} onZoom={props.onZoom} />
         </View>
         <SupermeshImage
           url={url()!}
@@ -599,6 +599,7 @@ export function ArtifactList(props: { artifacts: DeliveryArtifact[] }) {
 
 export function DeliverableShowcase(props: { visuals: DeliveryVisual[] }) {
   const { t } = useTranslation()
+  const width = signal(0)
   const lightbox = signal<LightboxState | null>(null)
   const lightboxCompareMode = signal<CompareMode>('slider')
 
@@ -608,7 +609,7 @@ export function DeliverableShowcase(props: { visuals: DeliveryVisual[] }) {
   }
 
   return (
-    <View style={{ minWidth: 0, gap: 20 }}>
+    <View onLayout={({ bounds }) => width.set(bounds.size.width)} style={{ minWidth: 0, gap: 20 }}>
       <If when={props.visuals.length > 0}>
         <View
           accessibilityLabel={t('resultPageVisualsTitle')}
@@ -616,23 +617,17 @@ export function DeliverableShowcase(props: { visuals: DeliveryVisual[] }) {
         >
           <Each of={props.visuals} key={v => v.id}>
             {visual => (
-              <If when={visual().kind === 'image'}>
-                <ImageVisualCard visual={visual() as ImageVisual} onZoom={openLightbox} />
-              </If>
-            )}
-          </Each>
-          <Each of={props.visuals} key={v => `cmp:${v.id}`}>
-            {visual => (
-              <If when={visual().kind === 'compare'}>
-                <CompareVisualCard visual={visual() as CompareVisual} onZoom={openLightbox} />
-              </If>
-            )}
-          </Each>
-          <Each of={props.visuals} key={v => `mmd:${v.id}`}>
-            {visual => (
-              <If when={visual().kind === 'mermaid'}>
-                <MermaidVisualCard visual={visual() as MermaidVisual} onZoom={openLightbox} />
-              </If>
+              <View style={{ minWidth: 0, width: visual().kind === 'image' && props.visuals.length > 1 && width() >= 720 ? (width() - 20) / 2 : '100%' }}>
+                <If when={visual().kind === 'image'}>
+                  <ImageVisualCard visual={visual() as ImageVisual} showZoomLabel={width() >= 560} onZoom={openLightbox} />
+                </If>
+                <If when={visual().kind === 'compare'}>
+                  <CompareVisualCard visual={visual() as CompareVisual} onZoom={openLightbox} />
+                </If>
+                <If when={visual().kind === 'mermaid'}>
+                  <MermaidVisualCard visual={visual() as MermaidVisual} onZoom={openLightbox} />
+                </If>
+              </View>
             )}
           </Each>
         </View>
@@ -644,7 +639,7 @@ export function DeliverableShowcase(props: { visuals: DeliveryVisual[] }) {
         title={lightbox()?.title ?? ''}
         description={lightbox()?.caption}
         closeLabel={t('resultPageCloseLightbox')}
-        width={900}
+        width={1024}
         footer={
           <If when={!!lightbox()}>
             <View style={{ width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>

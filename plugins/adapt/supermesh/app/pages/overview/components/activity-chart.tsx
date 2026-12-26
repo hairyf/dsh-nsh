@@ -4,24 +4,11 @@ import type { GetApiSupermeshTriggerStatsResponse } from "../../../apis/index.ty
 import { alpha, smColor } from "../../../components/primitives";
 
 function buildCurvePoints(values: number[], width: number, height: number): { x: number; y: number }[] {
-  const padTop = 14;
-  const padBottom = 6;
+  if (values.length < 2) return [];
+  const padTop = 10;
+  const padBottom = 0;
   const usableH = Math.max(12, height - padTop - padBottom);
   const maxVal = Math.max(...values, 1);
-
-  if (values.length === 0) {
-    return [
-      { x: 0, y: height - padBottom },
-      { x: width, y: height - padBottom },
-    ];
-  }
-  if (values.length === 1) {
-    const y = padTop + usableH * (1 - values[0] / maxVal);
-    return [
-      { x: 0, y },
-      { x: width, y },
-    ];
-  }
 
   return values.map((val, idx) => ({
     x: (idx / (values.length - 1)) * width,
@@ -49,15 +36,16 @@ function traceSmoothLine(c: any, pts: { x: number; y: number }[]): void {
   }
 }
 
-export function ActivityChart(props: { buckets: GetApiSupermeshTriggerStatsResponse["buckets"] }) {
+export function ActivityChart(props: { textWidth: number; buckets: GetApiSupermeshTriggerStatsResponse["buckets"] }) {
   return (
     <View
+      testID="sm-curve"
       style={{
         position: "absolute",
-        left: 0,
+        left: Math.max(0, props.textWidth + 20 + 8),
         right: 0,
         bottom: 0,
-        height: 152,
+        height: 168,
         opacity: 0.65,
         maskImage: "linear-gradient(to right, transparent 5%, black 70%)",
         pointerEvents: "none",
@@ -75,12 +63,9 @@ export function ActivityChart(props: { buckets: GetApiSupermeshTriggerStatsRespo
 
           const blue = smColor("blue");
 
-          // Horizontal fade: keep left 0..28% fully transparent so Total/Filtered labels never collide.
-          const fillGrad = c.createLinearGradient(0, 0, width, 0);
-          fillGrad.addColorStop(0, alpha(blue, 0));
-          fillGrad.addColorStop(0.28, alpha(blue, 0));
-          fillGrad.addColorStop(0.58, alpha(blue, 0.14));
-          fillGrad.addColorStop(1, alpha(blue, 0.24));
+          const fillGrad = c.createLinearGradient(0, 0, 0, height);
+          fillGrad.addColorStop(0, alpha(blue, 0.22));
+          fillGrad.addColorStop(1, alpha(blue, 0.02));
 
           c.beginPath();
           traceSmoothLine(c, pts);
@@ -90,15 +75,9 @@ export function ActivityChart(props: { buckets: GetApiSupermeshTriggerStatsRespo
           c.fillStyle = fillGrad;
           c.fill();
 
-          const strokeGrad = c.createLinearGradient(0, 0, width, 0);
-          strokeGrad.addColorStop(0, alpha(blue, 0));
-          strokeGrad.addColorStop(0.28, alpha(blue, 0));
-          strokeGrad.addColorStop(0.52, alpha(blue, 0.78));
-          strokeGrad.addColorStop(1, alpha(blue, 0.95));
-
           c.beginPath();
           traceSmoothLine(c, pts);
-          c.strokeStyle = strokeGrad;
+          c.strokeStyle = blue;
           c.lineWidth = 1.8;
           c.lineCap = "round";
           c.lineJoin = "round";

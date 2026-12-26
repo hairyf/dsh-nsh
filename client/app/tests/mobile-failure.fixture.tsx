@@ -6,9 +6,10 @@ import { Shell } from "../shell/shell";
 
 mount(() => {
   const snapshot: BootstrapSnapshot = JSON.parse(new Backend().bootstrapJson());
+  snapshot.settings.lang = "en";
   snapshot.runtime.connected = false;
   snapshot.pairedComputers = [];
-  snapshot.remoteHosts = [];
+  snapshot.remoteHosts = [{ id: "lan", kind: "lan", name: "Laptop", address: "192.168.1.2", port: 4000, username: null, fingerprint: null, relayUrl: null, latencyMs: null, hasDsh: false, connected: false }];
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch: action => JSON.stringify({ ok: true, value: action.startsWith("remote/account") ? {

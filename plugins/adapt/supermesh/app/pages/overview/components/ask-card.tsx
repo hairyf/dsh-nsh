@@ -159,6 +159,7 @@ export function AskCard(props: {
             <View style={{ gap: 12 }}>
               <Each of={[...props.asks]} key={msg => msg.id}>
                 {message => {
+                  const twoColumns = signal(false);
                   const approval = () => message().approval;
                   const repoAction = () => message().repoAction;
                   const isRepoAdd = () => message().actionKind === "repo_add" || Boolean(repoAction());
@@ -168,7 +169,7 @@ export function AskCard(props: {
                     : null;
 
                   return (
-                    <View
+                    <View onLayout={({ bounds }) => twoColumns.set(bounds.size.width - 34 >= 540)}
                       style={{
                         minWidth: 0,
                         gap: 12,
@@ -248,9 +249,9 @@ export function AskCard(props: {
                             gap: 8,
                           }}
                         >
-                          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+                          <View style={{ flexDirection: twoColumns() ? "row" : "column", gap: twoColumns() ? 16 : 6 }}>
                             <If when={!!(repoAction()!.projectName || repoAction()!.projectId || message().projectName)}>
-                              <View style={{ minWidth: 120, flex: 1, gap: 2 }}>
+                              <View style={{ minWidth: 0, flex: twoColumns() ? 1 : undefined, gap: 2 }}>
                                 <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddProjectLabel")}</Text>
                                 <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
                                   {repoAction()!.projectName ?? message().projectName ?? repoAction()!.projectId ?? ""}
@@ -258,7 +259,7 @@ export function AskCard(props: {
                               </View>
                             </If>
                             <If when={!!repoAction()!.name}>
-                              <View style={{ minWidth: 120, flex: 1, gap: 2 }}>
+                              <View style={{ minWidth: 0, flex: twoColumns() ? 1 : undefined, gap: 2 }}>
                                 <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddNameLabel")}</Text>
                                 <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
                                   {repoAction()!.name!}

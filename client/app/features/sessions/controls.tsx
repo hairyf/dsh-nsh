@@ -1,5 +1,5 @@
 import { Canvas, platform, Text, View, type ViewStyle } from "nsh";
-import { MenuItem, MenuSeparator } from "nsh/base";
+import { Button as BaseButton, MenuItem, MenuSeparator } from "nsh/base";
 import {
   alpha, colors, focusRing, Icon, type IconName, iconButtonLook, menuIndicator, menuItemLabel, menuItemLook,
   menuItemSize, MenuMark, menuSeparator, pressFade, pressTransition,
@@ -83,10 +83,10 @@ export function Tool(props: { compact?: boolean; name: GlyphName; label: string;
   const look = iconButtonLook({ on: () => props.selected });
   const compact = pointer && props.compact;
   return (
-    <View testID={props.testID} role="button" accessibilityLabel={props.label} tooltip={<Tip label={props.label} />}
+    <BaseButton testID={props.testID} accessibilityLabel={props.label} tooltip={<Tip label={props.label} />}
       onPress={props.onPress} {...look} style={compact ? {...look.style,width:22,height:22,borderRadius:5} : look.style}>
       <Glyph name={props.name} size={compact ? 14 : pointer ? 16 : 18} tint={props.selected ? colors.text : colors.muted} />
-    </View>
+    </BaseButton>
   );
 }
 

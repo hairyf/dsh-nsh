@@ -15,7 +15,7 @@ test('cached sessions stay disabled until startup finishes', async()=>{
 test('switch thumbs follow live appearance on and off',async()=>{
   const app=await open('./engine-ready.fixture.tsx',options);
   await app.press('id:dark');
-  await app.waitFor('text:#000000/#000000');
+  await app.waitFor('text:#000000/#ffffff');
   expect(app.shows('text:none/none')).toBe(true);
   await app.press('id:light');
   await app.waitFor('text:#ffffff/#ffffff');

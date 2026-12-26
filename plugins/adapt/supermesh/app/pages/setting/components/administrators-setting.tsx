@@ -1,3 +1,4 @@
+import { reportFailure } from "../../../failure";
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/setting/components/administrators-setting.tsx */
 import { signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
@@ -42,7 +43,7 @@ export function AdministratorsSetting(props: {
   const scope = signal<Scope>("all");
   const scopeOpen = signal(false);
   const channelDraft = signal<{ channelId: ChannelScope; value: string[] } | null>(null);
-  const notice = signal<"saved" | "failed" | null>(null);
+  const notice = signal<"saved" | null>(null);
 
   const administrators = createQuery(() => ({
     queryKey: keys.administrator,
@@ -94,7 +95,7 @@ export function AdministratorsSetting(props: {
     mutationFn: (input: { channelId: ChannelScope; administrators: string[] }) =>
       putApiSupermeshChannelIdAdministrators({ id: input.channelId }, { administrators: input.administrators }),
     onMutate: () => notice.set(null),
-    onError: () => notice.set("failed"),
+    onError: () => reportFailure(t("settingChannelAdministratorsSaveFailed")),
     onSettled: () => client.invalidateQueries({ queryKey: keys.administrator }),
   }));
 
@@ -245,11 +246,6 @@ export function AdministratorsSetting(props: {
               <If when={notice() === "saved"}>
                 <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>
                   {t("settingChannelAdministratorsSaved", { name: currentLabel() })}
-                </Text>
-              </If>
-              <If when={notice() === "failed"}>
-                <Text style={{ fontSize: 12, lineHeight: 18, color: smColor("red") }}>
-                  {t("settingChannelAdministratorsSaveFailed")}
                 </Text>
               </If>
             </View>

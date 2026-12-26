@@ -1,3 +1,4 @@
+import { NoticeToast } from "../ui/notice-toast";
 import { mount, signal, Text, View } from "nsh";
 import type { RuntimeStatus } from "../../shared/domain-types";
 import { RuntimeUpdate } from "../features/sessions/runtime-update";
@@ -24,6 +25,7 @@ mount(() => {
     },
   };
   return <View style={{ flex: 1, alignItems: "center" }}>
+    <NoticeToast />
     <If when={visible()}><RuntimeUpdate store={store} t={(_, en) => en} /></If>
     <View testID="connect" onPress={() => runtime.set({ ...runtime(), connected: true, dshPid: 10 })}><Text>Connect</Text></View>
     <Text>{`applies:${calls()} version:${runtime().dshVersion}`}</Text>

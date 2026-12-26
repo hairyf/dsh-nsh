@@ -1,61 +1,68 @@
-import { batch, computed, effect, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { Tab, Tabs } from "nsh/base";
-import { alpha, colors, Icon, type IconName } from "../../../components/gallery-ui";
+import { batch, computed, effect, Scroll, signal, View, type ScrollRef } from "nsh";
+import { WorkspaceTab, WorkspaceTabStrip } from "./workspace-tabs";
+import { colors, Icon, type IconName } from "../../../components/gallery-ui";
 import { TerminalScreen } from "../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../shared/domain-types";
-import { GlassKey, panelKeyInset, workspaceHeaderHeight } from "../../shell/chrome";
+import { GlassKey } from "../../shell/chrome";
 import type { DetailLayout, SessionTab } from "../../shell/detail-layout";
-import { findWorkspacePlugin } from "../../../../plugins/adapt/app";
+import { agentTab, workspaceSlots } from "../../../../plugins/adapt/workspace";
 import { Review } from "../review";
 import { Tool } from "../sessions/controls";
 import { FileGlyph } from "../files/file-tree";
 import { Files } from "../files/files";
 import { Launcher, BrowserTab, type LaunchTab } from "./launcher";
-import { row, type DetailData } from "./parts";
+import type { DetailData } from "./parts";
 import { Context, Progress, Jobs, Subagents } from "./sections";
-import { AgentStatus } from '../side-chat/agent-status';
-import { SideTab } from "../side-chat/side-tab";
+import { AgentStatus } from './agent-status';
 import { Trajectory } from "./trajectory";
 
-const tabs:Record<LaunchTab,[IconName,string,string]> = {
+const tabs:Record<string,[IconName,string,string]> = {
   changes:["diff","审查","Review"], files:["file","文件","Files"], terminal:["terminal","终端","Terminal"],
-  browser:["link","浏览器","Browser"], side:["chat","新建旁问","New Side Question"],
+  browser:["link","浏览器","Browser"],
   trajectory:["merge","轨迹","Trace"], progress:["lists","进度","Progress"], context:["layers","上下文","Context"],
   jobs:["clock","后台任务","Background tasks"], subagents:["person","子代理","Subagents"], new:["search","新标签页","New tab"],
 };
-const isSection=(tab:LaunchTab):tab is SessionTab=>!["browser","new","terminal","side"].includes(tab);
+const isPlugin=(tab:LaunchTab)=>tab.startsWith("plugin:");
+const isSection=(tab:LaunchTab):tab is SessionTab=>!isPlugin(tab) && !["browser","new","terminal"].includes(tab);
 
 export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPrompt:(seq:number)=>void}) {
   const {store,t}=p.model, d=p.details;
   const zoomLabel=()=>d.maximized()?t("还原工作区","Restore pane"):t("展开工作区","Maximize pane");
   const url=signal(""), siteTitle=signal("");
   const filename=signal("");
-  const label=(tab:LaunchTab)=>tab==="files" && filename()?filename().split("/").at(-1)!:tab==="browser" && siteTitle()?siteTitle():t(tabs[tab][1],tabs[tab][2]);
+  const slot=(tab:LaunchTab)=>workspaceSlots(store).find(item=>item.tab===tab);
+  const display=(tab:LaunchTab)=>slot(tab)?.display ?? tabs[tab] ?? tabs.new;
+  const label=(tab:LaunchTab)=>tab==="files" && filename()?filename().split("/").at(-1)!:tab==="browser" && siteTitle()?siteTitle():t(display(tab)[1],display(tab)[2]);
   const current=computed<LaunchTab>(()=>d.workspaceRequest()?.tab ?? (d.terminalMode()?"terminal":d.desktopSection()));
   const opened=d.desktopTabs;
   const visible=computed<LaunchTab[]>(()=>opened().includes(current())?opened():[...opened(),current()]);
-  const sides=signal<{key:string; title:string; question?:string; agent?:{parentSessionId:string;childSessionId:string}}[]>([]);
-  const selectedSide=signal("");
+  const instances=signal<{tab:LaunchTab;key:string; title:string; initialValue?:string; resourceId?:string; agent?:{parentSessionId:string;childSessionId:string}}[]>([]);
+  const selectedInstance=signal("");
   let sequence=0;
-  const newSide=(question?:string)=>{
-    const key="side-"+(++sequence);
-    sides.update(list=>[...list,{key,title:label("side"),question}]);
-    selectedSide.set(key);
+  const newInstance=(tab:LaunchTab,initialValue?:string,resourceId?:string)=>{
+    const key=tab+"-"+(++sequence);
+    instances.update(list=>[...list,{tab,key,title:label(tab),initialValue,resourceId}]);
+    selectedInstance.set(key);
   };
   let lastRequest:ReturnType<typeof d.workspaceRequest>=null;
   effect(()=>{
     const request=d.workspaceRequest();
     if(request===lastRequest)return;
     lastRequest=request;
-    if(request?.tab==="side" && request.agentId) openAgent(request.agentId);
-    else if(request?.tab==="side" && (!request.sideKey || !sides().length)) newSide(request.question);
+    if(!request || !isPlugin(request.tab))return;
+    if(request.resourceId && slot(request.tab)?.resources){
+      const existing=instances().find(i=>i.tab===request.tab && i.resourceId===request.resourceId);
+      if(existing)selectedInstance.set(existing.key);
+      else newInstance(request.tab,undefined,request.resourceId);
+    }
+    else if(request.agentId)openAgent(request.agentId);
+    else if(!request.instanceKey || !instances().some(i=>i.tab===request.tab))newInstance(request.tab,request.initialValue);
   });
   const terminals=store.terminals;
   const activeTerminal=computed(()=>terminals().find(item=>item.id===store.selectedTerminalId()) ?? terminals()[0]);
-  const entries=computed(()=>visible().flatMap<{tab:LaunchTab;key:string;id:string}>(tab=>tab==="side" ?
-    sides().map(item=>({tab,key:item.key,id:""})) : tab==="terminal" && terminals().length ?
+  const entries=computed(()=>visible().flatMap<{tab:LaunchTab;key:string;id:string}>(tab=>isPlugin(tab) ?
+    instances().filter(item=>item.tab===tab).map(item=>({tab,key:item.key,id:""})) : tab==="terminal" && terminals().length ?
     terminals().map(item=>({tab,key:"terminal-"+item.id,id:item.id})) : [{tab,key:String(tab),id:""}]));
-  const hovering=signal<string|null>(null);
   let scroller:ScrollRef|undefined;
   const activate=(tab:LaunchTab)=>batch(()=>{
     const list=visible().filter(id=>id!=="new" || tab==="new");
@@ -68,7 +75,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       d.terminalMode.set(false);
       if(isSection(tab))d.tab.set(tab);
     }
-    d.workspaceRequest.set({tab,sideKey:tab==="side"?selectedSide():undefined});
+    d.workspaceRequest.set({tab,instanceKey:isPlugin(tab)?selectedInstance():undefined});
 
     if(list.at(-1)===tab)scroller?.scrollToEnd({animated:false});
   });
@@ -82,25 +89,36 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     if(tab==="files")filename.set("");
     if(tab==="browser"){siteTitle.set("");url.set("");}
   };
-  const closeSide=(key:string)=>batch(()=>{
-    const list=sides().filter(side=>side.key!==key);
-    if(!list.length)close("side");
-    else if(selectedSide()===key)selectedSide.set(list.at(-1)!.key);
-    sides.set(list);
+  const closeInstance=(tab:LaunchTab,key:string)=>batch(()=>{
+    const list=instances().filter(item=>item.key!==key);
+    const next=list.filter(item=>item.tab===tab).at(-1);
+    if(!next)close(tab);
+    else if(selectedInstance()===key)selectedInstance.set(next.key);
+    instances.set(list);
+  });
+  effect(()=>{
+    for(const item of instances())if(!slot(item.tab))closeInstance(item.tab,item.key);
+  });
+  effect(()=>{
+    const target=d.dismissedResource();
+    if(!target)return;
+    d.dismissedResource.set(null);
+    for(const item of instances())if(item.tab===target.tab && item.resourceId===target.id)closeInstance(item.tab,item.key);
   });
   function openAgent(id:string) {
+    const tab=agentTab(store);
     const agent=store.transcript().subagents.find(a=>a.id===id);
-    if(!agent || !agent.parentId || agent.id===store.activeSessionId())return activate('subagents');
+    if(!tab || !agent || !agent.parentId || agent.id===store.activeSessionId())return activate('subagents');
     const key='agent:'+id;
     batch(()=>{
-      if(!sides().some(s=>s.key===key))sides.update(list=>[...list,{key,title:agent.role || agent.name || id,
+      if(!instances().some(s=>s.key===key))instances.update(list=>[...list,{tab,key,title:agent.role || agent.name || id,
         agent:{parentSessionId:agent.parentId!,childSessionId:id}}]);
-      selectedSide.set(key);
-      activate('side');
+      selectedInstance.set(key);
+      activate(tab);
     });
   }
   const launch=(tab:LaunchTab)=>batch(()=>{
-    if(tab==="side")newSide();
+    if(isPlugin(tab))newInstance(tab);
     activate(tab);
   });
   const spawn=(shell?:string)=>{
@@ -124,41 +142,33 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   };
   const browse=(dest:string)=>{url.set(dest);siteTitle.set("");activate("browser");};
   return <View testID="session-detail" style={{flex:1,minHeight:0,minWidth:0,backgroundColor:colors.background}}>
-    <View style={{...row,height:workspaceHeaderHeight,paddingLeft:8,paddingRight:d.wide()?panelKeyInset:8,gap:4,borderBottomWidth:.5,borderBottomColor:colors.line}}>
-      <Scroll horizontal ref={scroller} scrollbar={false} style={{flexShrink:1,minWidth:0}} contentStyle={{alignItems:"center"}}>
-        <Tabs accessibilityLabel={t("工作区标签","Workspace tabs")} style={{...row,gap:3}}>
-          <Each of={entries()} key={entry=>entry.key}>{entry=>{
+    <WorkspaceTabStrip label={t("工作区标签","Workspace tabs")} wide={d.wide()}
+      entries={entries()} bindScroll={ref => { scroller = ref; }}
+      renderTab={entry => {
             const tab=()=>entry().tab;
             const term=()=>terminals().find(item=>item.id===entry().id);
-            const title=()=>sides().find(side=>side.key===entry().key)?.title || term()?.title || term()?.shell || label(tab());
-            const agentId=()=>sides().find(side=>side.key===entry().key)?.agent?.childSessionId;
+            const title=()=>instances().find(item=>item.key===entry().key)?.title || term()?.title || term()?.shell || label(tab());
+            const resourceIcon=()=>slot(tab())?.resources?.renderIcon({store,id:instances().find(item=>item.key===entry().key)?.resourceId,size:16,tint:selected()?colors.text:colors.muted});
+            const agentId=()=>instances().find(item=>item.key===entry().key)?.agent?.childSessionId;
             const status=()=>store.transcript().subagents.find(a=>a.id===agentId())?.status ?? 'idle';
-            const selected=()=>current()===tab() && (tab()!=="side" || selectedSide()===entry().key) && (!entry().id || entry().id===activeTerminal()?.id);
-            const hovered=()=>hovering()===entry().key;
-            return <Tab testID={"detail-tab-"+entry().key} selected={selected()} accessibilityLabel={title()}
-              onMouseEnter={()=>hovering.set(entry().key)} onMouseLeave={()=>hovering.set(null)}
-              onPress={()=>{if(tab()==="side")selectedSide.set(entry().key);if(entry().id)store.selectedTerminalId.set(entry().id);activate(tab());}}
-              selectedStyle={{backgroundColor:alpha(colors.text,.095)}} hoverStyle={{backgroundColor:alpha(colors.text,.055)}}
-              style={{...row,gap:5,position:"relative",height:30,borderRadius:15,paddingHorizontal:9,minWidth:66,maxWidth:entry().id?240:188}}>
-              <If when={tab()==="files" && filename()} else={<If when={agentId()} else={<Icon name={tab()==='browser' && d.browserProgress()?'browser-pointer':tabs[tab()][0]} size={15} tint={selected()?colors.text:colors.muted} />}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>
-              <View style={{flexShrink:1,maskImage:hovered()?"linear-gradient(to left, transparent 14px, black 24px)":undefined}}>
-                <Text style={{color:selected()?colors.text:colors.muted,fontSize:13,fontWeight:"500",numberOfLines:1}}>{title()}</Text>
-              </View>
-              <If when={hovered()}><View role="button" accessibilityLabel={entry().id?t("关闭终端","Close terminal"):t("关闭标签页","Close tab")}
-                onPress={()=>tab()==="side"?closeSide(entry().key):entry().id?closeTerminal(entry().id):close(tab())}
-                style={{position:"absolute",right:4,top:5,width:20,height:20,borderRadius:10,alignItems:"center",justifyContent:"center",backgroundColor:alpha(colors.text,.09)}}
-                hoverStyle={{backgroundColor:alpha(colors.text,.18)}}><Icon name="close" size={13} tint={colors.text} /></View></If>
-            </Tab>;
-          }}</Each>
-        </Tabs>
-      </Scroll>
-      <Tool testID="workspace-new-tab" name="plus" label={t("新标签页","New tab")} onPress={()=>activate("new")} />
-      <View style={{flex:1}} />
-      <If when={d.wide()} else={<Tool name="close" label={t("关闭","Close")} onPress={d.close} />}>
+            const selected=()=>current()===tab() && (!isPlugin(tab()) || selectedInstance()===entry().key) && (!entry().id || entry().id===activeTerminal()?.id);
+            return <WorkspaceTab testID={"detail-tab-"+entry().key} selected={selected()} title={title()}
+              maxWidth={entry().id ? 240 : 188}
+              onPress={()=>{if(isPlugin(tab()))selectedInstance.set(entry().key);if(entry().id)store.selectedTerminalId.set(entry().id);activate(tab());}}
+              icon={<If when={tab()==="files" && filename()} else={<If when={agentId()} else={<If when={!!slot(tab())?.resources} else={<Icon name={tab()==='browser' && d.browserProgress()?'browser-pointer':display(tab())[0]} size={15} tint={selected()?colors.text:colors.muted} />}>{resourceIcon}</If>}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>}
+              close={{
+                testID: "detail-close-"+entry().key,
+                label: entry().id?t("关闭终端","Close terminal"):t("关闭标签页","Close tab"),
+                onPress: ()=>isPlugin(tab())?closeInstance(tab(),entry().key):entry().id?closeTerminal(entry().id):close(tab()),
+              }}
+            />;
+      }}
+      add={<Tool testID="workspace-new-tab" name="plus" label={t("新标签页","New tab")} onPress={()=>activate("new")} />}
+      trailing={<If when={d.wide()} else={<Tool name="close" label={t("关闭","Close")} onPress={d.close} />}>
         <GlassKey label={zoomLabel()} icon={d.maximized()?"restore-pane":"maximize-pane"}
           action={()=>d.setMaximized(!d.maximized())} />
-      </If>
-    </View>
+      </If>}
+    />
     <If when={d.shown() && current()==="new"}><Launcher openAgent={openAgent} model={p.model} open={launch} spawn={spawn} browse={browse} /></If>
     <If when={visible().includes("changes")}>
       <View style={{flex:1,display:current()==="changes"?"flex":"none"}}>
@@ -175,22 +185,18 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       <BrowserTab model={p.model} progress={d.browserProgress()} url={url()} title={v=>siteTitle.set(v)} active={d.shown() && current()==="browser"}
         onAttach={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
     </View></If>
-    <Each of={sides()} key={item=>item.key}>{side=>{
-      const key=side().key;
-      const initialQuestion=side().question;
-      const renderSide=findWorkspacePlugin("side")?.workspaceTab?.render;
-      const agent=side().agent;
-      const content=agent ? <SideTab model={p.model} agent={agent} agentTitle={side().title}
-        active={d.shown() && current()==='side' && selectedSide()===key} title={()=>{}}
-        revealMain={()=>{d.setMaximized(false);if(!d.wide())d.close();}} /> : renderSide?.({
-        initialQuestion,
-        model:p.model,
-        title:(title:string)=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item)),
+    <Each of={instances().filter(item=>slot(item.tab))} key={item=>item.key}>{instance=>{
+      const {tab,key,initialValue,resourceId,agent,title}=instance();
+      const selected=()=>current()===tab && selectedInstance()===key;
+      const content=slot(tab)?.render({
+        model:p.model,initialValue,resourceId,agent,
+        bindResource:id=>instances.update(list=>list.map(item=>item.key===key?{...item,resourceId:id}:item)),
+        agentTitle:agent?title:undefined,
+        active:()=>d.shown() && selected(),
+        title:value=>instances.update(list=>list.map(item=>item.key===key?{...item,title:value}:item)),
         revealMain:()=>{d.setMaximized(false);if(!d.wide())d.close();},
       });
-      return <View style={{flex:1,minHeight:0,display:current()==="side" && selectedSide()===key?"flex":"none"}}>
-        {content}
-      </View>;
+      return <View style={{flex:1,minHeight:0,display:selected()?"flex":"none"}}>{content}</View>;
     }}</Each>
     <If when={visible().includes("files")}><View style={{flex:1,display:current()==="files"?"flex":"none"}}>
       <Files model={p.model} active={d.shown() && current()==="files"} title={v=>filename.set(v)} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
@@ -200,7 +206,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
         <If when={current()==="trajectory"}><Trajectory model={p.model} showPrompt={p.showPrompt} /></If>
         <If when={current()==="progress"}><Progress model={p.model} /></If>
         <If when={current()==="context"}><Context model={p.model} /></If>
-        <If when={current()==="subagents"}><Subagents openAgent={openAgent} model={p.model} /></If>
+        <If when={current()==="subagents"}><Subagents openAgent={agentTab(store)?openAgent:undefined} model={p.model} /></If>
         <If when={current()==="jobs"}><Jobs model={p.model} /></If>
       </Scroll>
     </If>

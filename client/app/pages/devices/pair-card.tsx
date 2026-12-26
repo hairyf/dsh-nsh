@@ -68,7 +68,7 @@ function LinkField(p: { store: DshStore; link: () => string; live: () => boolean
     timer = setTimeout(() => copied.set(""), 2000);
   };
   return <View testID="devices-pair-link" style={{ flexDirection: "row", alignItems: "center", height: 36, gap: 5,
-    paddingLeft: 12, paddingRight: 4, backgroundColor: colors.inset, borderRadius: 8 }}>
+    paddingLeft: 12, paddingRight: 4, backgroundColor: colors.inset, borderRadius: 10, borderWidth: 0.5, borderColor: colors.line }}>
     <Text style={{ flex: 1, minWidth: 0, fontFamily: mono, fontSize: 12, numberOfLines: 1, color: colors.muted }}>
       {preview()}
     </Text>
@@ -131,12 +131,17 @@ export function GatewayPairCard(p: GatewayPairProps) {
       <Caption text={p.unavailable() ? t("配对网关未连接", "Pairing gateway unavailable") : t("用手机版 DSH Nsh 扫一扫", "Scan with DSH Nsh on your phone")} />
     </View>
     <View style={{ width: "100%", minHeight: p.unavailable() ? 260 : undefined, aspectRatio: p.unavailable() ? undefined : 1, backgroundColor: validRows() && !p.arrived() ? "#ffffff" : colors.inset,
-      borderRadius: 20, borderCurve: "continuous", overflow: "hidden", justifyContent: "center", alignItems: "center" }}>
+      borderRadius: 20, borderCurve: "continuous", borderColor: colors.line, borderWidth: 0.5, overflow: "hidden", justifyContent: "center", alignItems: "center" }}>
       <If when={p.arrived()}>
-        <Appear><View testID="devices-arrived" style={{ alignItems: "center", paddingHorizontal: 16, gap: 8 }}>
-          <If when={p.arrived()?.computer} else={<Icon name="mobile" tint={colors.text} size={26} />}><DeviceGlyph name="laptop" size={26} /></If>
-          <Heading text={p.arrived()?.name ?? ""} />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Icon name="check" size={14} tint={colors.text} /><Caption text={t("已配对", "Paired")} /></View>
+        <Appear><View testID="devices-arrived" style={{ alignItems: "center", maxWidth: "100%", paddingHorizontal: 16 }}>
+          <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: colors.inset, alignItems: "center", justifyContent: "center" }}>
+            <If when={p.arrived()?.computer} else={<Icon name="mobile" tint={colors.text} size={26} />}><DeviceGlyph name="laptop" size={26} tint={colors.text} /></If>
+          </View>
+          <Text style={{ marginTop: 14, fontSize: 16, fontWeight: "600", color: colors.text, numberOfLines: 1 }}>{p.arrived()?.name ?? ""}</Text>
+          <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <Icon name="check" size={14} tint={colors.accent} />
+            <Text style={{ fontSize: 12, color: colors.accent }}>{t("已配对", "Paired")}</Text>
+          </View>
         </View></Appear>
       </If>
       <If when={!p.arrived() && validRows() && link()}>
@@ -172,8 +177,8 @@ export function GatewayPairCard(p: GatewayPairProps) {
       </View>
       <If when={renewalFailed() && (pairing() || p.arrived())}><Caption error text={t("未能更新配对码，请重试。", "Could not renew the pairing code. Try again.")} /></If>
       <View testID="devices-pair-scope" style={{ flexDirection: "row", paddingHorizontal: 10, paddingVertical: 8, gap: 7,
-        marginTop: 12, borderRadius: 12, backgroundColor: colors.inset }}>
-        <View style={{ paddingTop: 1.5 }}><DeviceGlyph name={viaRelay() ? "relay" : "lan"} size={14} /></View>
+        marginTop: 12, borderRadius: 14, borderWidth: 0.5, borderColor: colors.line, backgroundColor: colors.inset }}>
+        <View style={{ paddingTop: 1.5 }}><DeviceGlyph name={viaRelay() ? "relay" : "lan"} size={13.5} /></View>
         <View style={{ flex: 1 }}><Caption text={scope()} /></View>
       </View>
     </If>

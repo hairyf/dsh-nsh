@@ -1,4 +1,4 @@
-import { cleanup, computed, List, type ListRef, signal, Text, View, type JSX } from "nsh";
+import { cleanup, computed, effect, List, type ListRef, signal, Text, View, type JSX } from "nsh";
 import { Button, colors, Icon, RoundButton, Spinner } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { MobileConnection } from "../../utils/mobile-connection";
@@ -6,13 +6,34 @@ import { createChatRowsCache, type ChatRow } from "./chat-rows";
 import { MessageEmpty } from "./message-empty";
 import { ChatMessage } from "./message-row";
 
-interface MessageListProps {
+// An independently owned conversation can supply ready-to-render rows without
+// substituting a partial store or reading the active session and its queue.
+export interface MessageSource {
+  sessionId: () => string;
+  rows: () => Extract<ChatRow, { kind: "user" | "assistant" | "notice" }>[];
+  loading: () => boolean;
+  error: () => string;
+  retry: () => void;
+  waiting: () => boolean;
+  speaker?: (row: ChatRow) => { name?: string; badge?: string; time?: string; avatar?: () => JSX.Element } | undefined;
+  renderNotice?: (key: string) => JSX.Element | undefined;
+  reveal?: () => { key: string } | undefined;
+  alignment?: "top" | "bottom";
+  /** Return a loader only while this transcript can accept another page. */
+  underfill?: () => (() => void) | undefined;
+}
+
+export interface MessageListProps {
+  source?: MessageSource;
   store: DshStore;
   compact: boolean;
   mobileConnection?: MobileConnection;
   onOpenDevices?: () => void;
   bindReveal?: (reveal?: (sessionId: string, seq: number) => boolean) => void;
   empty?: JSX.Element;
+  /** Reserve space inside the scrollable content for a floating header. */
+  topOverlay?: { height: number; maskImage?: string };
+  listHeader?: () => JSX.Element;
   renderRowExtra?: (row: () => ChatRow) => JSX.Element;
   extraSelectionActions?: (getText: () => string) => { label: string; onSelect: () => void }[];
 }
@@ -21,9 +42,14 @@ export const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as c
 
 function SessionStatus(props: MessageListProps) {
   const { store } = props;
+  const { source } = props;
   const state = store.transcript;
+  const error = source ? source.error : store.syncError;
+  const syncing = source ? source.loading : store.syncing;
+  const interruption = () => source ? "" : state().turnError;
   const zh = () => store.settings().lang === "zh-CN";
   const waiting = () => {
+    if (source) return source.waiting();
     const t = state();
     const last = t.items[t.items.length - 1];
     return t.running && !t.approvals.length && !t.questions.length && !t.turnError &&
@@ -31,28 +57,29 @@ function SessionStatus(props: MessageListProps) {
   };
   return (
     <View style={{ ...column, paddingHorizontal: props.compact ? 12 : 16, gap: 12 }}>
-      <If when={store.syncError()}>
+      <If when={error()}>
         <View accessibilityLiveRegion="polite" style={{ gap: 8, alignItems: "flex-start" }}>
-          <Text style={{ color: colors.muted, userSelect: "text", fontSize: 14 }}>{store.syncError()}</Text>
-          <Button size="small" variant="secondary" label={zh() ? "重试同步" : "Retry sync"} onPress={() => store.refreshActiveTranscript()} />
+          <Text style={{ color: colors.muted, userSelect: "text", fontSize: 14 }}>{error()}</Text>
+          <Button size="small" variant="secondary" label={zh() ? "重试同步" : "Retry sync"} onPress={() => source ? source.retry() : store.refreshActiveTranscript()} />
         </View>
       </If>
-      <If when={!store.syncError() && (store.syncing() || waiting())}>
+      <If when={!error() && (syncing() || waiting())}>
         <View style={{ flexDirection: "row", alignItems: "center", minHeight: 36, gap: 8 }} accessibilityLiveRegion="polite">
           <Spinner size={14} tint={colors.muted} />
           <Text style={{ flex: 1, fontSize: 14, color: colors.muted }}>
-            {store.syncing() ? (zh() ? "正在同步对话…" : "Syncing conversation…")
+            {syncing() ? (zh() ? "正在同步对话…" : "Syncing conversation…")
+              : source ? (zh() ? "处理中…" : "Working…")
               : state().workingActivity === "Thinking" || state().workingActivity === "Reasoning"
               ? (zh() ? "思考中…" : "Thinking…") : state().workingActivity || (zh() ? "处理中…" : "Working…")}
           </Text>
         </View>
       </If>
-      <If when={state().turnError}>
+      <If when={interruption()}>
         <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 8 }}>
           <Icon name="diagnostics" size={17} tint={colors.text} />
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>{zh() ? "响应已中断" : "Response interrupted"}</Text>
-            <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 21, color: colors.muted }}>{state().turnError}</Text>
+            <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 21, color: colors.muted }}>{interruption()}</Text>
           </View>
         </View>
       </If>
@@ -60,31 +87,87 @@ function SessionStatus(props: MessageListProps) {
   );
 }
 
+function Speaker(props: { row: () => ChatRow; speaker: NonNullable<MessageSource["speaker"]> }) {
+  const info = computed(() => props.speaker(props.row()));
+  return (
+    <If when={!!info()}>
+      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12, marginBottom: 4, gap: 6 }}>
+        <If when={!!info()?.avatar}><View style={{ marginRight: 2 }}>{info()?.avatar?.()}</View></If>
+        <If when={!!info()?.name}>
+          <Text style={{ flexShrink: 1, numberOfLines: 1, color: colors.text, fontSize: 13, lineHeight: 22, fontWeight: "600" }}>{info()?.name}</Text>
+        </If>
+        <If when={!!info()?.badge}><Text style={{ fontSize: 11, color: colors.muted }}>{info()?.badge}</Text></If>
+        <If when={!!info()?.time}><Text style={{ color: colors.muted, fontSize: 11, lineHeight: 16 }}>{info()?.time}</Text></If>
+      </View>
+    </If>
+  );
+}
+
 function SessionMessages(props: MessageListProps) {
   const { store } = props;
   const project = createChatRowsCache();
+  const { source } = props;
   const rows = computed(() => {
+    if (source) return source.rows();
     const { transcriptView, collapseTiming, foldedReplies } = store.settings();
     return project(store.transcript(), { transcriptView: store.verboseTranscript() ? "verbose" : transcriptView,
       collapseTiming, foldedReplies });
   });
   const following = signal(true);
+  // NSH core-list-anchor: opting into start paging keeps the first visible
+  // row anchored even at offset 0. The header owns manual requests; reaching
+  // the start alone must never race a search, retry, or viewport fill.
+  const anchorPrepends = source?.underfill ? () => {} : undefined;
+  const viewport = signal(0), content = signal<number | undefined>(undefined);
+  if (source?.underfill) {
+    effect(() => {
+      const load = source.underfill?.();
+      if (!load || viewport() <= (props.topOverlay?.height ?? 0)) return;
+      const height = content();
+      if (height === undefined || height > viewport() + 1) return;
+      // Wait for the native list to measure a prepend before checking again.
+      // A new page can also project to zero rows, with no size event at all.
+      const frame = requestAnimationFrame(() => load());
+      return () => cancelAnimationFrame(frame);
+    });
+  }
   let list: ListRef | undefined;
   props.bindReveal?.((sessionId, seq) => {
-    if (!list || store.transcript().sessionId !== sessionId) return false;
+    if (!list || (source ? source.sessionId() : store.transcript().sessionId) !== sessionId) return false;
     const index = rows().findIndex(row => row.kind === "user" && row.item.seq === seq);
     if (index < 0) return false;
-    list.scrollToIndex({ index, viewPosition: 0, animated: true });
+    list.scrollToIndex({ index, viewPosition: 0, viewOffset: props.topOverlay?.height, animated: true });
     return true;
   });
   cleanup(() => props.bindReveal?.());
+  const highlight = signal("");
+  if (source?.reveal) {
+    let shown: { key: string } | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    cleanup(() => clearTimeout(timer));
+    effect(() => {
+      const target = source.reveal?.();
+      if (!target || shown === target) return;
+      const index = rows().findIndex(row => row.key === target.key);
+      if (index < 0) return;
+      const frame = requestAnimationFrame(() => {
+        if (!list) return;
+        list.scrollToIndex({ index, viewPosition: 0.5, viewOffset: (props.topOverlay?.height ?? 0) / 2, animated: false });
+        shown = target;
+        highlight.set(target.key);
+        clearTimeout(timer);
+        timer = setTimeout(() => highlight.set(""), 1800);
+      });
+      return () => cancelAnimationFrame(frame);
+    });
+  }
   let selection = "";
   const zh = () => store.settings().lang === "zh-CN";
   return (
     <View style={{ flex: 1 }}>
-      <View selectable style={{ flex: 1 }}
+      <View selectable style={{ flex: 1, maskImage: props.topOverlay?.maskImage }}
         onSelectionChange={e => { selection = e.text; }}
-        selectionMenu={[
+        selectionMenu={source ? [] : [
           { label: zh() ? "引用" : "Quote", onSelect: () => { if (selection) store.quotedText.set(selection); } },
           ...(props.extraSelectionActions ? props.extraSelectionActions(() => selection) : []),
         ]}
@@ -95,10 +178,14 @@ function SessionMessages(props: MessageListProps) {
           each={rows()}
           keyExtractor={row => row.key}
           estimatedItemSize={140}
-          alignment="bottom"
+          alignment={source?.alignment ?? "bottom"}
+          onLayout={source?.underfill ? e => viewport.set(e.bounds.size.height) : undefined}
+          onContentSizeChange={source?.underfill ? e => content.set(e.size.height) : undefined}
+          onLoadMoreAtStart={anchorPrepends}
           initialScrollAtEnd
           style={{ flex: 1 }}
-          contentStyle={{ paddingTop: 12, paddingBottom: 16 }}
+          header={props.listHeader}
+          contentStyle={{ paddingTop: props.topOverlay?.height ?? 12, paddingBottom: 16 }}
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
           scrollEventThrottle={100}
           keyboardDismissMode="interactive"
@@ -107,7 +194,13 @@ function SessionMessages(props: MessageListProps) {
           {row => (
             <View style={{ ...column, paddingHorizontal: props.compact ? 12 : 16,
               paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4 }}>
-              <ChatMessage row={row} store={store} compact={props.compact} />
+              <If when={!!source?.reveal && highlight() === row().key}>
+                <View style={{ position: "absolute", left: 2, right: 2, top: 0, bottom: 0,
+                  pointerEvents: "none", borderRadius: 8, borderWidth: 2, borderColor: colors.accent }} />
+              </If>
+              {source?.speaker ? <Speaker row={row} speaker={source.speaker} /> : null}
+              {(row().kind === "notice" ? source?.renderNotice?.(row().key) : undefined) ??
+                <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />}
               {props.renderRowExtra ? props.renderRowExtra(row) : null}
             </View>
           )}
@@ -119,32 +212,37 @@ function SessionMessages(props: MessageListProps) {
             onPress={() => list?.scrollToEnd({ animated: true })} />
         </View>
       </If>
-      <SessionStatus store={store} compact={props.compact} />
+      <SessionStatus store={store} compact={props.compact} source={source} />
     </View>
   );
 }
 
 export function MessageList(props: MessageListProps) {
   const state = props.store.transcript;
-  const empty = () => !state().items.length && !state().approvals.length && !state().questions.length && !state().queue.length &&
+  const { source } = props;
+  const empty = () => source ? !source.rows().length && !source.loading() && !source.error() && !source.waiting()
+    : !state().items.length && !state().approvals.length && !state().questions.length && !state().queue.length &&
     !state().running && !state().turnError && !props.store.syncing() && !props.store.syncError();
   return (
     <View class="flex-1">
-      <If when={empty()} else={
+      <If when={empty() && !props.listHeader} else={
         // A fresh native scroll anchor and selection for each conversation.
-        <Each of={[state().sessionId]} key={id => id}>
+        <Each of={[source ? source.sessionId() : state().sessionId]} key={id => id}>
           {() => (
             <SessionMessages
               store={props.store}
               compact={props.compact}
+              source={source}
               bindReveal={props.bindReveal}
+              topOverlay={props.topOverlay}
+              listHeader={props.listHeader}
               renderRowExtra={props.renderRowExtra}
               extraSelectionActions={props.extraSelectionActions}
             />
           )}
         </Each>
       }>
-        {props.empty ?? <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} onOpenDevices={props.onOpenDevices} />}
+        {props.empty ?? (source ? null : <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} onOpenDevices={props.onOpenDevices} />)}
       </If>
     </View>
   );

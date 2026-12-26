@@ -21,7 +21,7 @@
 | 轨迹、任务与子代理 | [轨迹](../client/tui/side-panel/trace-panel.tsx)、[会话面板](../client/tui/side-panel/session-panels.tsx)、[子代理索引](../server/src/service/children.rs) | **部分**：波形、热点、结构化过滤、后台任务和代理摘要；父子关系不等于完整子会话转录。 |
 | 模型与自定义通道 | [模型页](../client/app/pages/providers.tsx)、[目录](../server/src/service/catalog.rs)、[通道](../server/src/channels.rs)、[HTTP](../server/src/http.rs) | **部分**：DSH 模型与强度选择独立于自定义通道。Anthropic Messages、OpenAI Chat 和 Responses 的本地转换以文本与基础用量为主，并非所有工具、推理、流式字段都能无损转换。 |
 | 定时任务 | [自动化](../client/app/pages/automation.tsx)、[终端管理](../client/tui/pages/management.tsx)、[管理接口](../server/src/service/management.rs) | **部分**：宿主目录、保存、立即运行和删除；图形端有历史翻页，终端未提供同等历史视图。 |
-| MCP 与插件 | [扩展页](../client/app/pages/extensions.tsx)、[终端管理](../client/tui/pages/management.tsx)、[来源核验](../client/tui/pages/plugin-inspection.ts) | **部分**：连接器配置与状态、扫描导入、插件与市场操作。终端包含安装前来源核对和显式信任，不等于完整的脚本授权与版本豁免管理；扫描导入入口在图形端。 |
+| MCP 与插件 | [扩展页](../client/app/pages/extensions.tsx)、[终端管理](../client/tui/pages/management.tsx)、[来源核验](../client/shared/plugin-inspection.ts) | **部分**：连接器配置与状态、扫描导入、插件与市场操作。终端包含安装前来源核对和显式信任，不等于完整的脚本授权与版本豁免管理；扫描导入入口在图形端。 |
 | 设备、远程帐号与 SSH | [设备页](../client/app/pages/devices.tsx)、[远程帐号](../client/app/pages/remote-account.tsx)、[网关](../server/src/service/gateway.rs)、[主机探测](../server/src/remote.rs) | **部分**：设备配对、帐号与主机配置；SSH 探测不等于建立远程工作区，设备信任不等于授权访问模型或工具。跨设备真实网络流程未验证。 |
 | 导出与恢复点 | [服务入口](../server/src/service.rs)、[回放包](../server/src/remote.rs)、[配置存储](../server/src/store.rs) | **部分**：会话导出、回放包、脱敏配置分享码和创建恢复点。回放包包含会话内容，分享前需要自行核对；不是自动脱敏的公开链接。 |
 | 终端模拟器 | [PTY](../server/src/pty.rs)、[终端组件](../client/components/terminal/) | **对应**：原生终端、多标签、输入、增量读取、调整尺寸和关闭。不同终端与移动端键盘兼容性未逐一实测。 |
