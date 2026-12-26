@@ -46,8 +46,8 @@ const thumbDrop = `${dropEasing} group-active/strip:scale-x-[1.05] group-active/
 const labelClass = (selected: boolean) =>
   selected ? "text-foreground" : "text-muted-foreground group-hover:text-foreground transition-colors duration-150 motion-reduce:transition-none";
 
-/** A segmented control's size: 24 / 30 points with a pointer, 32 / 36 on a touch screen. */
-export type SegmentedSize = "small" | "regular";
+/** `field` matches the adjacent input on desktop. */
+export type SegmentedSize = "small" | "regular" | "field";
 
 /** Options of `segmentedLook`. */
 export interface SegmentedLookOptions {
@@ -73,7 +73,8 @@ export function segmentedLook(o?: SegmentedLookOptions) {
   // The track's padding: the thumb sits inside it.
   const inset = 2;
   // Small is as tall as a small button with a pointer (24), so the two sit level in a row.
-  const height = pointer ? (small ? 24 : 30) : small ? 32 : 36;
+  const field = pointer && o?.size === "field";
+  const height = field ? 32 : pointer ? (small ? 24 : 30) : small ? 32 : 36;
   const corner = small ? radius.xs : radius.sm;
   const thumb = (): ViewStyle => ({ borderRadius: corner, borderCurve: "continuous", borderWidth: 1, ...finish.thumb });
   return {
@@ -104,7 +105,7 @@ export function segmentedLook(o?: SegmentedLookOptions) {
         class: "group",
         // A clear edge the thumb's takes over, so a checked segment keeps its size.
         style: {
-          ...(spread ? { flex: 1, paddingHorizontal: 7 } : { paddingHorizontal: 9 }),
+          ...(spread ? { flex: 1, paddingHorizontal: 7 } : { paddingHorizontal: field ? 11 : 9 }),
           borderRadius: corner,
           borderCurve: "continuous",
           borderWidth: 1,
@@ -127,7 +128,7 @@ export function segmentedLook(o?: SegmentedLookOptions) {
         get class(): string {
           return labelClass(!!read(selected));
         },
-        style: { numberOfLines: 1, fontSize: pointer ? 12 : small ? 13 : 14, fontWeight: "500" } as TextStyle,
+        style: { numberOfLines: 1, fontSize: field ? 14 : pointer ? 12 : small ? 13 : 14, fontWeight: "500" } as TextStyle,
       };
     },
     get count(): TextStyle {

@@ -58,7 +58,8 @@ export function ActivityChart(props: { buckets: GetApiSupermeshTriggerStatsRespo
         right: 0,
         bottom: 0,
         height: 152,
-        opacity: 0.72,
+        opacity: 0.65,
+        maskImage: "linear-gradient(to right, transparent 5%, black 70%)",
         pointerEvents: "none",
       }}
     >

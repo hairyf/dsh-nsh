@@ -2,7 +2,7 @@ import { Text } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { play } from "./sound";
 import { colors, TERMINAL_ROW, terminal } from "./theme";
-import { segmentedLook } from "./look/tabs";
+import { segmentedLook, type SegmentedSize } from "./look/tabs";
 
 /**
  * Segments with a thumb that springs to the selected one (`count`
@@ -23,7 +23,7 @@ export function Segmented<T extends string>(props: {
   options: readonly { value: T; label: string; count?: number }[];
   value: T;
   onChange: (value: T) => void;
-  size?: "small" | "regular";
+  size?: SegmentedSize;
   fill?: boolean;
 }) {
   if (terminal) {

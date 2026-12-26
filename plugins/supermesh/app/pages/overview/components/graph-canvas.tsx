@@ -1,5 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/overview/components/graph-canvas.tsx */
-import { Canvas, Scroll, signal, Text, View } from "nsh";
+import { Canvas, signal, Text, View } from "nsh";
 import {
   AgentIcon,
   ChannelsIcon,
@@ -18,7 +18,7 @@ import { useActions, useStore } from "../../../hooks/use-store";
 import { useTranslation } from "../../../hooks/use-translation";
 import type { AgentGraphEdge, GraphNode } from "../../../types";
 import { drawGraphEdge } from "./graph-edge-path";
-import { graphBounds, type GraphContainer, type GraphGroup } from "./graph-layout";
+import { graphBounds, zoomViewportAt, type GraphContainer, type GraphGroup } from "./graph-layout";
 import { GraphNodeCard } from "./graph-node-card";
 
 function traceRoundedRect(c: any, x: number, y: number, w: number, h: number, r: number): void {
@@ -82,7 +82,7 @@ export function GraphCanvas(props: {
 }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const { zoomGraph, setGraphView, setGraphFullscreen, selectAgent, openTicket } = useActions();
+  const { zoomGraph, panGraph, setGraphView, setGraphFullscreen, selectAgent, openTicket } = useActions();
   const graph = () => useStore(state => state.graph);
   const zoom = () => graph().zoom;
   const selectedId = () => graph().selectedId;
@@ -92,6 +92,16 @@ export function GraphCanvas(props: {
   const containers = () => props.containers ?? [];
   const bounds = () => graphBounds(props.nodes, containers());
   const scale = () => Math.max(AGENT_GRAPH.zoomMin, Math.min(AGENT_GRAPH.zoomMax, zoom()));
+
+  // Zoom is in screen points per graph unit; x/y move the camera in graph units.
+  const offsetX = () => viewportSize().width / 2 - (bounds().width / 2 + graph().x) * scale();
+  const offsetY = () => viewportSize().height / 2 - (bounds().height / 2 + graph().y) * scale();
+  const zoomAt = (position: { x: number; y: number }, factor: number) => {
+    const vp = viewportSize();
+    const { x, y, zoom } = graph();
+    setGraphView(zoomViewportAt(vp, { x, y, zoom }, zoom * factor, position, vp));
+  };
+  let drag: { x: number; y: number } | undefined;
 
   const resetGraph = () => {
     const vp = viewportSize();
@@ -148,146 +158,154 @@ export function GraphCanvas(props: {
           flex: fullscreen() ? 1 : undefined,
           height: fullscreen() ? undefined : 520,
           minHeight: 380,
-          backgroundColor: colors.well,
+          backgroundColor: colors.surface,
+          overflow: "hidden",
         }}
       >
-        <Scroll horizontal contentStyle={{ flexDirection: "row" }} style={{ flex: 1, width: "100%", height: "100%" }}>
-          <Scroll style={{ height: "100%" }}>
-            <View
-              accessibilityLabel={t("graphTitle")}
-              style={{
-                position: "relative",
-                width: Math.max(bounds().width * scale(), viewportSize().width),
-                height: Math.max(bounds().height * scale(), viewportSize().height),
-              }}
-            >
-              <Canvas
-                style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}
-                draw={(c, { width, height }) => {
-                  c.clearRect(0, 0, width, height);
-                  const s = scale();
-                  const blue = smColor("blue");
+        <View
+          accessibilityLabel={t("graphTitle")}
+          style={{ flex: 1, overflow: "hidden", cursor: "grab" }}
+          onWheel={({ position, delta, deltaMode, modifiers }) => {
+            const unit = deltaMode === "lines" ? 40 : 1;
+            const dy = Math.max(-120, Math.min(120, delta.y * unit));
+            if (dy) zoomAt(position, Math.exp(-dy * (modifiers.control ? 0.008 : 0.0022)));
+            else if (delta.x) panGraph(delta.x * unit / scale(), 0);
+          }}
+          onPinch={({ position, delta }) => zoomAt(position, 1 + delta)}
+          onMouseMove={({ position, pressedButton }) => {
+            if (pressedButton !== "left") { drag = undefined; return; }
+            if (drag) panGraph((drag.x - position.x) / scale(), (drag.y - position.y) / scale());
+            drag = position;
+          }}
+          onMouseUp={() => { drag = undefined; }}
+          onMouseLeave={() => { drag = undefined; }}
+        >
+          <Canvas
+            style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+            draw={(c, { width, height }) => {
+              c.clearRect(0, 0, width, height);
+              const s = scale();
+              const blue = smColor("blue");
 
-                  c.save();
-                  c.scale(s, s);
+              c.save();
+              c.translate(offsetX(), offsetY());
+              c.scale(s, s);
 
-                  for (const group of boxes()) {
-                    c.save();
-                    traceRoundedRect(c, group.x, group.y, group.width, group.height, 18);
-                    c.fillStyle = alpha(blue, 0.03);
-                    c.fill();
-                    c.setLineDash([6, 5]);
-                    c.strokeStyle = alpha(blue, 0.5);
-                    c.lineWidth = 1.2;
-                    c.stroke();
-                    c.setLineDash([]);
-                    c.fillStyle = blue;
-                    c.font = "13px sans-serif";
-                    c.fillText(group.label, group.x + 12, group.y - 10);
-                    c.restore();
-                  }
+              for (const group of boxes()) {
+                c.save();
+                traceRoundedRect(c, group.x, group.y, group.width, group.height, 18);
+                c.fillStyle = alpha(blue, 0.03);
+                c.fill();
+                c.setLineDash([6, 5]);
+                c.strokeStyle = alpha(blue, 0.5);
+                c.lineWidth = 1.2;
+                c.stroke();
+                c.setLineDash([]);
+                c.fillStyle = blue;
+                c.font = "13px sans-serif";
+                c.fillText(group.label, group.x + 12, group.y - 10);
+                c.restore();
+              }
 
-                  for (const container of containers()) {
-                    c.save();
-                    traceRoundedRect(c, container.x, container.y, container.width, container.height, 16);
-                    c.fillStyle = alpha(colors.surface, 0.78);
-                    c.fill();
-                    c.setLineDash([5, 4]);
-                    c.strokeStyle = colors.border;
-                    c.lineWidth = 1.2;
-                    c.stroke();
-                    c.restore();
-                  }
+              for (const container of containers()) {
+                c.save();
+                traceRoundedRect(c, container.x, container.y, container.width, container.height, 16);
+                c.fillStyle = alpha(colors.surface, 0.78);
+                c.fill();
+                c.setLineDash([5, 4]);
+                c.strokeStyle = colors.border;
+                c.lineWidth = 1.2;
+                c.stroke();
+                c.restore();
+              }
 
-                  for (const edge of props.edges) {
-                    drawGraphEdge(c, edge, props.nodes, containers(), selectedId(), t);
-                  }
+              for (const edge of props.edges) {
+                drawGraphEdge(c, edge, props.nodes, containers(), selectedId(), t);
+              }
 
-                  c.restore();
-                }}
-              />
+              c.restore();
+            }}
+          />
 
-              <Each of={containers()} key={container => container.id}>
-                {container => {
-                  const s = scale;
-                  return (
-                    <View
+          <Each of={containers()} key={container => container.id}>
+            {container => {
+              const s = scale;
+              return (
+                <View
+                  style={{
+                    position: "absolute",
+                    left: offsetX() + (container().x + 14) * s(),
+                    top: offsetY() + (container().y + 6) * s(),
+                    width: (container().width - 28) * s(),
+                    height: 26 * s(),
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "500", color: colors.muted, numberOfLines: 1, flexShrink: 1 }}>
+                    {t(
+                      container().kind === "task"
+                        ? "graphExpandedTasks"
+                        : container().kind === "channel"
+                          ? "graphExpandedChannels"
+                          : "graphExpandedSessions",
+                      { count: container().count },
+                    )}
+                  </Text>
+                  <If when={!!props.onToggleExpand}>
+                    <Press
+                      onPress={() => props.onToggleExpand?.(container().stackKey)}
                       style={{
-                        position: "absolute",
-                        left: (container().x + 14) * s(),
-                        top: (container().y + 6) * s(),
-                        width: (container().width - 28) * s(),
-                        height: 26 * s(),
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
+                        borderRadius: 6,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surface,
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        flexShrink: 0,
                       }}
                     >
-                      <Text style={{ fontSize: 11, fontWeight: "500", color: colors.muted, numberOfLines: 1, flexShrink: 1 }}>
-                        {t(
-                          container().kind === "task"
-                            ? "graphExpandedTasks"
-                            : container().kind === "channel"
-                              ? "graphExpandedChannels"
-                              : "graphExpandedSessions",
-                          { count: container().count },
-                        )}
-                      </Text>
-                      <If when={!!props.onToggleExpand}>
-                        <Press
-                          onPress={() => props.onToggleExpand?.(container().stackKey)}
-                          style={{
-                            borderRadius: 6,
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                            backgroundColor: colors.surface,
-                            paddingHorizontal: 8,
-                            paddingVertical: 2,
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Text style={{ fontSize: 11, color: colors.muted }}>{t("graphCollapse")}</Text>
-                        </Press>
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
+                      <Text style={{ fontSize: 11, color: colors.muted }}>{t("graphCollapse")}</Text>
+                    </Press>
+                  </If>
+                </View>
+              );
+            }}
+          </Each>
 
-              <Each of={[...props.nodes]} key={node => node.id}>
-                {node => {
-                  const w = AGENT_GRAPH.nodeWidth;
-                  const h = () => (node().kind === "stack" || node().stackKey ? AGENT_GRAPH.nodeHeight + 12 : AGENT_GRAPH.nodeHeight);
-                  const s = scale;
-                  return (
-                    <View
-                      style={{
-                        position: "absolute",
-                        left: node().x * s() - (w * (1 - s())) / 2,
-                        top: node().y * s() - (h() * (1 - s())) / 2,
-                        width: w,
-                        height: h(),
-                        transform: [{ scale: s() }],
-                      }}
-                    >
-                      <GraphNodeCard
-                        node={node()}
-                        selected={selectedId() === node().id}
-                        onSelect={() => {
-                          if (node().stackKey && props.onToggleExpand)
-                            props.onToggleExpand(node().stackKey!);
-                          else
-                            selectAgent(node().id);
-                        }}
-                      />
-                    </View>
-                  );
-                }}
-              </Each>
-            </View>
-          </Scroll>
-        </Scroll>
+          <Each of={[...props.nodes]} key={node => node.id}>
+            {node => {
+              const w = AGENT_GRAPH.nodeWidth;
+              const h = () => (node().kind === "stack" || node().stackKey ? AGENT_GRAPH.nodeHeight + 12 : AGENT_GRAPH.nodeHeight);
+              const s = scale;
+              return (
+                <View
+                  style={{
+                    position: "absolute",
+                    left: offsetX() + node().x * s() - (w * (1 - s())) / 2,
+                    top: offsetY() + node().y * s() - (h() * (1 - s())) / 2,
+                    width: w,
+                    height: h(),
+                    transform: [{ scale: s() }],
+                  }}
+                >
+                  <GraphNodeCard
+                    node={node()}
+                    selected={selectedId() === node().id}
+                    onSelect={() => {
+                      if (node().stackKey && props.onToggleExpand)
+                        props.onToggleExpand(node().stackKey!);
+                      else
+                        selectAgent(node().id);
+                    }}
+                  />
+                </View>
+              );
+            }}
+          </Each>
+        </View>
 
         <View
           style={{

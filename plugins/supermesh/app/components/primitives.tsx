@@ -426,8 +426,8 @@ export function SupermeshImage(props: { url: string; caption?: string; height?: 
 /** Markdown wrapper reading the bound DshStore automatically */
 export function SmMarkdown(props: { text: string }) {
   const store = getBoundSupermeshStore();
-  if (!store) return <Text style={{ fontSize: 13, color: colors.text, lineHeight: 20 }}>{props.text}</Text>;
-  return <Markdown text={props.text} store={store} />;
+  if (!store) return <Text style={{ fontSize: 13, color: colors.text, lineHeight: 24 }}>{props.text}</Text>;
+  return <Markdown text={props.text} store={store} density="detail" />;
 }
 
 /** Numeric field matching upstream `NumericControl` */

@@ -92,7 +92,7 @@ export function TicketWorkspace() {
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <Segmented
-            size="small"
+            size="field"
             value={viewMode()}
             onChange={setTicketViewMode}
             options={viewTabs()}

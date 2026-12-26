@@ -521,6 +521,7 @@ function DataTable(p: {
 function MarkdownBlock(p: {
   block: Block;
   secondary?: boolean;
+  density?: "detail";
   streaming?: boolean;
   store: DshStore;
   references?: any[];
@@ -637,8 +638,8 @@ function MarkdownBlock(p: {
                 style={{
                   userSelect: "text",
                   flex: 1,
-                  fontSize: 15,
-                  lineHeight: 28,
+                  fontSize: p.density === "detail" ? 13 : 15,
+                  lineHeight: p.density === "detail" ? 24 : 28,
                   color: item().checked ? c.muted : c.text,
                 }}
               >
@@ -663,7 +664,7 @@ function MarkdownBlock(p: {
         }}
       >
         <Text
-          style={{ userSelect: "text", fontSize: 14, lineHeight: 26, color: c.muted }}
+          style={{ userSelect: "text", fontSize: p.density === "detail" ? 13 : 14, lineHeight: p.density === "detail" ? 24 : 26, color: c.muted }}
         >
           {inline(p.block.text, p.references, p.onSymbol)}
         </Text>
@@ -678,7 +679,7 @@ function MarkdownBlock(p: {
       style={{
         userSelect: "text",
         color: p.secondary ? c.muted : c.text,
-        fontSize:
+        fontSize: p.density === "detail" ? (kind === "heading" ? 14 : 13) :
           kind === "heading"
             ? p.block.level === 1
               ? 25
@@ -686,7 +687,7 @@ function MarkdownBlock(p: {
                 ? 21
                 : 17
             : p.secondary ? 14 : size() === "compact" ? 14 : size() === "large" ? 18 : 15,
-        lineHeight: kind === "heading" ? (p.block.level === 1 ? 36 : 31) : p.secondary ? 21 : 28,
+        lineHeight: p.density === "detail" ? 24 : kind === "heading" ? (p.block.level === 1 ? 36 : 31) : p.secondary ? 21 : 28,
         fontWeight: kind === "heading" ? "600" : "400",
         letterSpacing: kind === "heading" ? -0.35 : 0.1,
         marginTop: kind === "heading" ? 14 : 0,
@@ -702,6 +703,7 @@ function MarkdownBlock(p: {
 export function Markdown(p: {
   text: string;
   secondary?: boolean;
+  density?: "detail";
   streaming?: boolean;
   store: DshStore;
   references?: any[];
@@ -722,11 +724,11 @@ export function Markdown(p: {
     return next;
   });
   return (
-    <View style={{ gap: p.secondary ? 8 : 17 }}>
+    <View style={{ gap: p.density === "detail" ? 16 : p.secondary ? 8 : 17 }}>
       <Each of={parsed()} key={(block, index) => `${index}:${block.kind}`}>
         {(block) => (
           <Enter enabled={!!p.streaming && block().kind !== "workspace-image"} distance={10}>
-            <MarkdownBlock store={p.store} secondary={p.secondary}
+            <MarkdownBlock store={p.store} secondary={p.secondary} density={p.density}
               block={block()}
               streaming={p.streaming}
               references={p.references}
