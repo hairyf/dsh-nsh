@@ -205,6 +205,15 @@ fn mux_changes_survive_in_flight_list_and_do_not_swallow_root_events() {
         follow.host_event(&json!({"type":"emit","event":"api-session/status","args":["a",false]}))
     );
     assert_eq!(nodes(&index, "p")[0].status, "idle");
+    let projection = |ok| json!({"values":{"subagentTiming":{"lastTurnCompleted":ok,"lastTurnEndedAt":100}}});
+    assert!(follow.settle("a", &projection(true)));
+    assert_eq!(nodes(&index, "p")[0].status, "completed");
+    assert!(follow.host_event(&json!({"type":"emit","event":"api-session/status","args":["a",true]})));
+    assert!(!follow.settle("a", &projection(true)));
+    assert_eq!(nodes(&index, "p")[0].status, "running");
+    assert!(follow.host_event(&json!({"type":"emit","event":"api-session/status","args":["a",false]})));
+    assert!(follow.settle("a", &projection(false)));
+    assert_eq!(nodes(&index, "p")[0].status, "failed");
     assert!(follow.host_event(&json!({"type":"emit","event":"api-session/removed","args":["a"]})));
     assert!(nodes(&index, "p").is_empty());
 }

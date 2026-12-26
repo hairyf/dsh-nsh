@@ -141,3 +141,28 @@ test("native file paste preserves bytes across base64 chunk boundaries", async (
   const files = await readPasteFiles([new File([bytes], "test.png", { type: "image/png" })]);
   expect(files[0].data).toBe(Buffer.from(bytes).toString("base64"));
 });
+
+test("draft comments are isolated, removable and retryable without additional prompt text", () => {
+  const { chat, sent, mode } = fixture();
+  const item = { kind: "code", path: "src/a.ts", start: 8, end: 9, side: "old", text: "one\ntwo", comment: "fix this" } as const;
+  chat.draft.set("existing");
+  chat.addDraftComment(item);
+  chat.addDraftComment({...item});
+  chat.addDraftComment({ ...item, comment: "remove this" });
+  expect(chat.draftComments()).toHaveLength(2);
+  chat.removeDraftComment(chat.draftComments()[1]);
+  chat.selectSession("other");
+  expect(chat.draftComments()).toHaveLength(0);
+  chat.newDraft();
+  expect(chat.draft()).toBe("existing");
+  expect(chat.draftComments()).toEqual([item]);
+  chat.draft.set("");
+  mode.unknown = true;
+  chat.submit("", "steer", true);
+  expect(chat.draftComments()).toEqual([item]);
+  mode.unknown = false;
+  chat.submit("", "steer", true);
+  expect(sent()[0]).toEqual(sent()[1]);
+  expect(sent()[0].text).toBe("src/a.ts#L8-9 (old)\n```\none\ntwo\n```\nComment: fix this");
+  expect(chat.draftComments()).toHaveLength(0);
+});

@@ -21,8 +21,6 @@ export function totals(files: ReviewFile[]) {
   return files.reduce((sum,f) => ({added:sum.added+f.added,removed:sum.removed+f.removed}),{added:0,removed:0});
 }
 
-const noteCache = new WeakMap<DshStore, Map<string,Map<string,ReviewComment[]>>>();
-
 export function createReview(store: DshStore, t: Translate) {
   const cwd = store.transcript().cwd;
   const sessionId = store.activeSessionId();
@@ -32,21 +30,8 @@ export function createReview(store: DshStore, t: Translate) {
   const snapshot = signal<ReviewSnapshot|null>(null);
   const busy = signal(false), error = signal(""), notice = signal("");
   const expanded = signal(new Set<string>());
-  const owner = JSON.stringify([sessionId,cwd]);
-  const cache = noteCache.get(store) ?? new Map<string,Map<string,ReviewComment[]>>();
-  noteCache.set(store,cache);
-  const comments = signal(cache.get(owner) ?? new Map<string,ReviewComment[]>());
-  const commentKey = (path:string) => `${scope()}:${path}`;
-  const notes = (path:string) => comments().get(commentKey(path)) ?? [];
-  const annotate = (path:string, items:ReviewComment[]) => {
-    const next = new Map(comments());
-    if (items.length) next.set(commentKey(path),items);
-    else next.delete(commentKey(path));
-    cache.delete(owner);
-    if(next.size)cache.set(owner,next);
-    if(cache.size>30)cache.delete(cache.keys().next().value!);
-    comments.set(next);
-  };
+  const notes = (path: string) => store.draftComments().filter((item): item is ReviewComment =>
+    item.kind === "code" && !!item.side && item.path === path && item.scope === scope());
   const files = computed(() => snapshot()?.files ?? []);
   const counts = computed(() => totals(files()));
   const isSession = () => scope() === "session";
@@ -128,6 +113,6 @@ export function createReview(store: DshStore, t: Translate) {
   const timer = setTimeout(()=>void load(),0);
   cleanup(()=>clearTimeout(timer));
   return {t,cwd,scope,title,split,ignore,files,counts,snapshot,isSession,busy,error,notice,expanded,toggle,expandAll,
-    load,stage,context,prepare,preparation,commit,comments,notes,annotate};
+    load,stage,context,prepare,preparation,commit,notes};
 }
 export type ReviewState = ReturnType<typeof createReview>;

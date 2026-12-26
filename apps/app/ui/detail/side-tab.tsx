@@ -1,4 +1,4 @@
-import { batch, cleanup, signal, Text, View } from "nsh";
+import { batch, cleanup, effect, signal, Text, View } from "nsh";
 import { Composer } from "../chat/composer";
 import { MessageList } from "../chat/message-list";
 import { Palette } from "../palette";
@@ -8,16 +8,18 @@ import type { Delivery } from "../../../../shared/sessions";
 import { SidePluginPrompt, useSidePlugin } from "./side-plugin";
 import { note, type DetailData } from "./parts";
 
-export function SideTab(p: { initialQuestion?: string; model: DetailData; title: (value: string) => void; revealMain: () => void }) {
+export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:string}; agentTitle?:string; active?:boolean; initialQuestion?: string; model: DetailData; title: (value: string) => void; revealMain: () => void }) {
   const { store, t } = p.model;
   const parent = store.activeSessionId();
-  const thread = signal<string | null>(null);
+  const agent = p.agent;
+  const thread = signal<string | null>(agent?.childSessionId ?? null);
+  const loaded = signal(!agent);
   const draft = signal(p.initialQuestion ?? "");
   const quotedText = signal<string | null>(null);
   const sendMode = signal<Delivery>("steer");
   const transcript = signal<TranscriptState>({
     ...store.transcript(),
-    sessionId: "",
+    sessionId: agent?.childSessionId ?? "",
     running: false,
     items: [],
     turns: [],
@@ -43,7 +45,7 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
   let requestId = "";
   let deadline = 0;
   let before = 0;
-  const plugin = useSidePlugin(store);
+  const plugin = useSidePlugin(store,()=>!agent);
   const setupNeeded = () => !thread() && !["ready", "unknown"].includes(plugin.phase());
   let disposed = false;
   let reading = false;
@@ -51,7 +53,7 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
   let startSeq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const release = (threadId: string) => void store.requestAsync("btw/close", { sessionId: parent, threadId }).catch(() => {});
+  const release = (threadId: string) => void store.requestAsync(agent ? 'subagents/close' : 'btw/close', agent ?? { sessionId: parent, threadId }).catch(() => {});
   cleanup(() => {
     disposed = true;
     clearTimeout(timer);
@@ -61,11 +63,17 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
 
   const schedule = (delay: number) => {
     clearTimeout(timer);
-    if (!disposed) timer = setTimeout(() => void refresh(), delay);
+    if (!disposed && (!agent || p.active)) timer = setTimeout(() => void refresh(), delay);
   };
+
+  if (agent) effect(()=>{
+    if(p.active) schedule(0);
+    return ()=>clearTimeout(timer);
+  });
 
   function accept(value: TranscriptState) {
     if (value.sessionId !== thread()) throw new Error("sidechat/session-mismatch");
+    loaded.set(true);
     // Inherited source events are context, not new messages in this tab.
     const items = value.items
       .filter(m => m.seq >= startSeq || (m.streaming && m.seq === 0))
@@ -82,7 +90,7 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
     error.set("");
     if (waiting() || value.running || value.queue.some(q => !q.failed) || value.approvals.length || value.questions.length) {
       schedule(350);
-    }
+    } else if (agent) schedule(1800);
   }
 
   async function refresh() {
@@ -91,13 +99,14 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
     if (!id || disposed || reading || sending()) return;
     reading = true;
     try {
-      const state = await store.requestAsync<TranscriptState>("sessions/get", { sessionId: id });
+      const state = await store.requestAsync<TranscriptState>(agent ? 'subagents/get' : 'sessions/get', agent ?? { sessionId: id });
       if (!disposed && version === generation) accept(state);
     } catch (e) {
       if (!disposed && version === generation) error.set(String(e));
     } finally {
       reading = false;
       if (disposed && !sending()) release(id);
+      else if (agent && !disposed && p.active && version !== generation && !sending()) schedule(200);
     }
   }
 
@@ -188,7 +197,7 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
 
   async function send(value: string) {
     const text = value.trim();
-    if (waiting() || setupNeeded() || !text || sending() || disposed) return;
+    if (!loaded() || waiting() || setupNeeded() || !text || sending() || disposed) return;
     if (text.startsWith("/") && text !== "/") {
       const first = text.split(/\s+/, 1)[0].toLowerCase();
       const bare = first.slice(1);
@@ -212,6 +221,19 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
     sending.set(true);
     error.set("");
     try {
+      if (agent) {
+        const id=store.call<string>('sessions/requestId');
+        if(!id) throw Error(t('无法生成消息编号','Could not create message ID'));
+        const state=await store.requestAsync<TranscriptState>('subagents/prompt',{...agent,text:question,requestId:id});
+        if(disposed){ release(agent.childSessionId); return; }
+        batch(()=>{
+          accept(state);
+          if(draft().trim()===text) draft.set('');
+          if(quote===quotedText()) quotedText.set(null);
+        });
+        schedule(200);
+        return;
+      }
       const result = await store.requestAsync<RpcResult<"btw/ask">>("btw/ask", {
         sessionId: parent,
         threadId: thread() ?? undefined,
@@ -290,7 +312,7 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
             <Icon name="chat" size={24} tint={colors.muted} />
             <If when={setupNeeded()} else={
               <Text style={{ ...note(), textAlign: "center", fontSize: 14 }}>
-                {t("在这里提问，不打断主对话", "Ask a side question without interrupting the main conversation")}
+                {agent ? loaded() ? p.agentTitle : t('正在加载对话…','Loading conversation…') : t("在这里提问，不打断主对话", "Ask a side question without interrupting the main conversation")}
               </Text>
             }>
               <SidePluginPrompt model={p.model} state={plugin} />
@@ -321,14 +343,14 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
         <View style={{ paddingHorizontal: 12, paddingTop: 4, gap: 6 }}>
           <If when={sending() || waiting()}>
             <Text style={{ ...note(), numberOfLines: 2 }}>
-              {sending() ? t("正在发送旁问…", "Sending…") : t("等待确认：", "Awaiting confirmation: ") + waiting()}
+              {sending() ? t("正在发送…", "Sending…") : t("等待确认：", "Awaiting confirmation: ") + waiting()}
             </Text>
           </If>
           <If when={error()}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Text style={{ ...note(), color: colors.danger, userSelect: "text", flex: 1 }}>{error()}</Text>
               <If when={thread()}>
-                <Button variant="ghost" size="small" label={t("刷新旁问", "Refresh")} onPress={() => void refresh()} />
+                <Button variant="ghost" size="small" label={t("刷新", "Refresh")} onPress={() => void refresh()} />
               </If>
             </View>
           </If>
@@ -341,7 +363,8 @@ export function SideTab(p: { initialQuestion?: string; model: DetailData; title:
         side={{
           send: value => void send(value),
           stop: () => void stop(),
-          blocked: () => setupNeeded() || !!waiting(),
+          agentTitle:p.agentTitle,
+          blocked: () => !loaded() || setupNeeded() || !!waiting(),
         }}
       />
       <If when={!!overlay()}>

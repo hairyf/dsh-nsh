@@ -13,6 +13,8 @@ import { Files } from "./files";
 import { Launcher, BrowserTab, type LaunchTab } from "./launcher";
 import { row, type DetailData } from "./parts";
 import { Context, Progress, Jobs, Subagents } from "./sections";
+import { AgentStatus } from './agent-status';
+import { SideTab } from "./side-tab";
 import { Trajectory } from "./trajectory";
 
 const tabs:Record<LaunchTab,[IconName,string,string]> = {
@@ -32,7 +34,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   const current=computed<LaunchTab>(()=>d.workspaceRequest()?.tab ?? (d.terminalMode()?"terminal":d.desktopSection()));
   const opened=d.desktopTabs;
   const visible=computed<LaunchTab[]>(()=>opened().includes(current())?opened():[...opened(),current()]);
-  const sides=signal<{key:string; title:string; question?:string}[]>([]);
+  const sides=signal<{key:string; title:string; question?:string; agent?:{parentSessionId:string;childSessionId:string}}[]>([]);
   const selectedSide=signal("");
   let sequence=0;
   const newSide=(question?:string)=>{
@@ -43,8 +45,10 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   let lastRequest:ReturnType<typeof d.workspaceRequest>=null;
   effect(()=>{
     const request=d.workspaceRequest();
-    if(request?.tab==="side" && request!==lastRequest && (!request.sideKey || !sides().length)) newSide(request.question);
+    if(request===lastRequest)return;
     lastRequest=request;
+    if(request?.tab==="side" && request.agentId) openAgent(request.agentId);
+    else if(request?.tab==="side" && (!request.sideKey || !sides().length)) newSide(request.question);
   });
   const terminals=store.terminals;
   const activeTerminal=computed(()=>terminals().find(item=>item.id===store.selectedTerminalId()) ?? terminals()[0]);
@@ -91,6 +95,17 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     else if(selectedSide()===key)selectedSide.set(list.at(-1)!.key);
     sides.set(list);
   });
+  function openAgent(id:string) {
+    const agent=store.transcript().subagents.find(a=>a.id===id);
+    if(!agent || !agent.parentId || agent.id===store.activeSessionId())return activate('subagents');
+    const key='agent:'+id;
+    batch(()=>{
+      if(!sides().some(s=>s.key===key))sides.update(list=>[...list,{key,title:agent.role || agent.name || id,
+        agent:{parentSessionId:agent.parentId!,childSessionId:id}}]);
+      selectedSide.set(key);
+      activate('side');
+    });
+  }
   const launch=(tab:LaunchTab)=>batch(()=>{
     if(tab==="side")newSide();
     activate(tab);
@@ -123,6 +138,8 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
             const tab=()=>entry().tab;
             const term=()=>terminals().find(item=>item.id===entry().id);
             const title=()=>sides().find(side=>side.key===entry().key)?.title || term()?.title || term()?.shell || label(tab());
+            const agentId=()=>sides().find(side=>side.key===entry().key)?.agent?.childSessionId;
+            const status=()=>store.transcript().subagents.find(a=>a.id===agentId())?.status ?? 'idle';
             const selected=()=>current()===tab() && (tab()!=="side" || selectedSide()===entry().key) && (!entry().id || entry().id===activeTerminal()?.id);
             const hovered=()=>hovering()===entry().key;
             return <Tab testID={"detail-tab-"+entry().key} selected={selected()} accessibilityLabel={title()}
@@ -130,7 +147,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
               onPress={()=>{if(tab()==="side")selectedSide.set(entry().key);if(entry().id)store.selectedTerminalId.set(entry().id);activate(tab());}}
               selectedStyle={{backgroundColor:alpha(colors.text,.095)}} hoverStyle={{backgroundColor:alpha(colors.text,.055)}}
               style={{...row,gap:5,position:"relative",height:30,borderRadius:15,paddingHorizontal:9,minWidth:66,maxWidth:entry().id?240:188}}>
-              <If when={tab()==="files" && filename()} else={<Icon name={tabs[tab()][0]} size={15} tint={selected()?colors.text:colors.muted} />}><FileGlyph path={filename()} /></If>
+              <If when={tab()==="files" && filename()} else={<If when={agentId()} else={<Icon name={tabs[tab()][0]} size={15} tint={selected()?colors.text:colors.muted} />}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>
               <View style={{flexShrink:1,maskImage:hovered()?"linear-gradient(to left, transparent 14px, black 24px)":undefined}}>
                 <Text style={{color:selected()?colors.text:colors.muted,fontSize:13,fontWeight:"500",numberOfLines:1}}>{title()}</Text>
               </View>
@@ -149,7 +166,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
           action={()=>d.setMaximized(!d.maximized())} />
       </If>
     </View>
-    <If when={d.shown() && current()==="new"}><Launcher model={p.model} open={launch} spawn={spawn} browse={browse} /></If>
+    <If when={d.shown() && current()==="new"}><Launcher openAgent={openAgent} model={p.model} open={launch} spawn={spawn} browse={browse} /></If>
     <If when={visible().includes("changes")}>
       <View style={{flex:1,display:current()==="changes"?"flex":"none"}}>
         <Review model={p.model} active={d.shown() && current()==="changes"} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
@@ -168,7 +185,10 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       const key=side().key;
       const initialQuestion=side().question;
       const renderSide=findWorkspacePlugin("side")?.workspaceTab?.render;
-      const content=renderSide?.({
+      const agent=side().agent;
+      const content=agent ? <SideTab model={p.model} agent={agent} agentTitle={side().title}
+        active={d.shown() && current()==='side' && selectedSide()===key} title={()=>{}}
+        revealMain={()=>{d.setMaximized(false);if(!d.wide())d.close();}} /> : renderSide?.({
         initialQuestion,
         model:p.model,
         title:(title:string)=>sides.update(list=>list.map(item=>item.key===key?{...item,title}:item)),
@@ -186,7 +206,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
         <If when={current()==="trajectory"}><Trajectory model={p.model} showPrompt={p.showPrompt} /></If>
         <If when={current()==="progress"}><Progress model={p.model} /></If>
         <If when={current()==="context"}><Context model={p.model} /></If>
-        <If when={current()==="subagents"}><Subagents model={p.model} /></If>
+        <If when={current()==="subagents"}><Subagents openAgent={openAgent} model={p.model} /></If>
         <If when={current()==="jobs"}><Jobs model={p.model} /></If>
       </Scroll>
     </If>

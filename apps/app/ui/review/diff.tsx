@@ -11,7 +11,7 @@ type Props = {
   enabled?: boolean; file: ReviewFile; split: boolean; t: Translate;
   loadContext: (start: number, end: number) => Promise<string[]>;
   onQuote: (text: string) => void; query: RegExp | null; match: number;
-  comments: ReviewComment[]; onComments: (next: ReviewComment[]) => void;
+  comments: ReviewComment[]; onComment: (item: ReviewComment) => void; onRemove: (item: ReviewComment) => void;
   reveal: (y: number) => void;
 };
 
@@ -98,7 +98,7 @@ export function Diff(p: Props) {
     const { side, start, end } = range, lines = source()[side].slice(start, end + 1);
     if (!lines.length) return null;
     const first = lines[0][side]!, line = lines.at(-1)![side]!;
-    return { side, line, label: first === line ? String(line) : `${first}–${line}`, code: lines.map(l => l.text).join("\n") };
+    return { side, first, line, label: first === line ? String(line) : `${first}–${line}`, code: lines.map(l => l.text).join("\n") };
   });
   function quote() {
     const sel = selected();
@@ -111,7 +111,7 @@ export function Diff(p: Props) {
   function save() {
     const sel = selected(), text = draft().trim();
     if (!sel || !text) return;
-    p.onComments([...p.comments, { line: sel.line, side: sel.side, code: sel.code, text }]);
+    p.onComment({ kind: "code", path: p.file.path, start: sel.first, end: sel.line, side: sel.side, text: sel.code, comment: text });
     close();
   }
   effect(() => {
@@ -120,7 +120,7 @@ export function Diff(p: Props) {
   });
   const annotations = computed(() => {
     const items: DiffAnnotation[] = [];
-    p.comments.forEach(({ line, side }, i) => {
+    p.comments.forEach(({ end: line, side }, i) => {
       const index = source()[side].findIndex(l => l[side] === line);
       if (index >= 0) items.push({ id: String(i), side, line: index });
     });
@@ -133,8 +133,8 @@ export function Diff(p: Props) {
     marginHorizontal: 12, marginVertical: 6, borderRadius: 10, backgroundColor: colors.surface });
   const annotation = (id: string) => id !== "selection" ? (
     <View style={{ ...row, ...card(), padding: 9 }}>
-      <Text style={{ flex: 1, color: colors.text, fontSize: 13, userSelect: "text" }}>{p.comments[Number(id)]?.text}</Text>
-      <Button label={t("删除", "Delete")} variant="ghost" size="small" onPress={() => p.onComments(p.comments.filter((_, i) => i !== Number(id)))} />
+      <Text style={{ flex: 1, color: colors.text, fontSize: 13, userSelect: "text" }}>{p.comments[Number(id)]?.comment}</Text>
+      <Button label={t("删除", "Delete")} variant="ghost" size="small" onPress={() => p.onRemove(p.comments[Number(id)])} />
     </View>
   ) : (
     <View style={{ ...card(), padding: 9, gap: 6 }}>

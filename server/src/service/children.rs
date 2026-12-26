@@ -192,6 +192,14 @@ impl Lineage {
                 self.children.insert(id, *child);
             }
             Change::Removed(id) => return self.remove(&id),
+            Change::Settled(id, completed, ended) => {
+                let Some(child) = self.children.get_mut(&id) else { return false; };
+                if child.running || ended.is_some_and(|t| t < child.updated_at) {
+                    return false;
+                }
+                child.completed = Some(completed);
+                if let Some(time) = ended { child.updated_at = time; }
+            }
             Change::Status(id, running) => {
                 let Some(child) = self.children.get_mut(&id) else {
                     return false;
@@ -201,7 +209,7 @@ impl Lineage {
                 }
                 child.running = running;
                 // A stop says nothing about the closed turn's outcome. Only
-                // subagentTiming from a fresh inventory may attest to it.
+                // subagentTiming from a fresh projection may attest to it.
                 child.completed = None;
             }
             Change::Catalog(parent, catalog) => {
@@ -304,6 +312,7 @@ enum Change {
     Added(Box<Child>, Option<Catalog>),
     Removed(String),
     Status(String, bool),
+    Settled(String, bool, Option<u64>),
     Catalog(String, Catalog),
     Created(String, u64, Entry),
 }
@@ -378,7 +387,17 @@ impl ChildIndex {
             .walk(&state.session_id, 0, &mut seen, &mut state.subagents);
     }
 
+    // api-session/status(false) carries no outcome. A matching projection is
+    // authoritative; missing timing is not proof of either success or failure.
+    pub(super) fn settle(&self, id: &str, projections: &Value) -> bool {
+        let timing = &projections["values"]["subagentTiming"];
+        timing["lastTurnCompleted"].as_bool().is_some_and(|completed| {
+            self.update(Change::Settled(id.into(), completed, timing["lastTurnEndedAt"].as_u64()))
+        })
+    }
+
     pub(super) fn snapshot(&self, parent: &str, projections: &Value) {
+        self.settle(parent, projections);
         if let Some(catalog) = Catalog::read(projections) {
             self.update(Change::Catalog(parent.into(), catalog));
         }

@@ -1,3 +1,5 @@
+import { ContextSummary } from "./context-summary";
+import { commentLabel } from "../../../../shared/draft-comments";
 import { computed, keyboardFrame, platform, safeAreaInsets, signal, Text, View, windowSize, type InputRef } from "nsh";
 import { Input, Menu, MenuItem } from "nsh/base";
 import {
@@ -15,7 +17,7 @@ import { composerFiles, DraftFiles } from "./composer-files";
 interface ComposerProps {
   store: DshStore;
   compact: boolean;
-  side?: { send: (text:string) => void; stop: () => void; blocked: () => boolean };
+  side?: { agentTitle?: string; send: (text:string) => void; stop: () => void; blocked: () => boolean };
   onOpenPage: (cmd: string, arg?: string) => void;
 }
 
@@ -34,6 +36,10 @@ export function Composer(props: ComposerProps) {
   const insets = safeAreaInsets();
   const zh = () => store.settings().lang === "zh-CN";
   const chat = store.transcript;
+  const comments = computed(() => store.draftComments().map(item => ({
+    source: commentLabel(item),
+    text: item.text, comment: item.comment,
+  })));
   const codeQuote=computed(()=>/^([^\n]+)#L(\d+(?:-\d+)?)\n/.exec(store.quotedText() ?? ""));
   const plusOpen = signal(false);
   const expanded = signal(false);
@@ -53,12 +59,14 @@ export function Composer(props: ComposerProps) {
     return 14 + Math.max(22, Math.min(6 * 22, room * 0.4, content().height));
   };
   const files = composerFiles(store, () => input);
-  const empty = () => !store.draft().trim() && (!!side || !store.draftImages().length);
+  const attachments = () => !side && (store.draftImages().length > 0 || store.draftComments().length > 0);
+  const empty = () => !store.draft().trim() && !attachments();
   const stop = () => chat().running && empty();
   const acp = () => chat().backend.startsWith("acp:");
   const busy = () => side ? store.sending() || (!stop() && side.blocked()) : files.loading() || (!acp() && (!store.runtime().connected || store.starting())) || store.sending() || store.syncing() || !!store.syncError();
   const disabled = () => busy() || (empty() && !stop());
   const hint = () => {
+    if (side?.agentTitle) return zh() ? `给${side.agentTitle}发消息…` : `Message ${side.agentTitle}…`;
     if (side) return zh() ? "输入旁问…" : "Ask a side question…";
     if (acp()) return zh() ? `发送给 ${chat().backend}（单轮）` : `Message ${chat().backend} (single turn)`;
     if (!store.runtime().connected) return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
@@ -67,7 +75,7 @@ export function Composer(props: ComposerProps) {
     return zh() ? "给 DSH 发消息…" : "Message DSH…";
   };
   const submit = (value: string) => {
-    if (busy() || (!value.trim() && !store.draftImages().length)) return;
+    if (busy() || (!value.trim() && !attachments())) return;
     stopVoice();
     input?.commitComposition();
     if (side) { if (!stop()) side.send(value); return; }
@@ -77,7 +85,7 @@ export function Composer(props: ComposerProps) {
       props.onOpenPage("side", sideMatch[1]);
       return;
     }
-    if (store.draftImages().length) store.submit(value.trim(), undefined, true);
+    if (attachments()) store.submit(value.trim(), undefined, true);
     else store.sendPrompt(value, undefined, (cmd) => props.onOpenPage(cmd));
     if (!store.draft()) expanded.set(false);
   };
@@ -97,11 +105,16 @@ export function Composer(props: ComposerProps) {
         <ComposerDock store={store} onOpenPage={props.onOpenPage} side={!!side} />
         <View style={{ ...dockSurface(), padding: 6 }}>
           <If when={!side}><DraftFiles store={store} /></If>
+          <If when={!side && store.draftComments().length > 0}>
+            <ContextSummary identity={String(store.draftGeneration())} zh={zh()} comments={comments()}
+              remove={index => store.removeDraftComment(store.draftComments()[index])} />
+          </If>
           <If when={!!store.quotedText()}>
             <View style={{ flexDirection: "row", gap: 7, alignItems: "center", marginVertical: 5,
               borderRadius: 12, paddingLeft: 10, paddingRight: 6, paddingVertical: 5, backgroundColor: alpha(colors.text, 0.05) }}>
               <If when={!codeQuote()}><View style={{ width: 2, alignSelf: "stretch", backgroundColor: colors.faint }} /></If>
-              <If when={codeQuote()} else={<Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text>}>
+              <If when={!codeQuote()}><Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text></If>
+              <If when={codeQuote()}>
                 <FileGlyph path={codeQuote()?.[1] ?? ""} />
                 <Text style={{flex:1,fontSize:13,color:"#5498dc",numberOfLines:1}}>{(codeQuote()?.[1].split("/").at(-1) ?? "")+"#L"+codeQuote()?.[2]}</Text>
               </If>

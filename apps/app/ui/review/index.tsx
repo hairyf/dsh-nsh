@@ -75,8 +75,6 @@ export function Review(p:{model:DetailData;onQuote:()=>void;active?:boolean;stat
     store.quotedText.update(previous=>[previous,text].filter(Boolean).join("\n\n"));
     p.onQuote();
   };
-  const notes=computed(()=>Array.from(s.comments()).flatMap(([key,items])=>items.map(item=>
-    `${key.slice(key.indexOf(":")+1)}:${item.line} (${item.side})\n${item.code}\n${item.text}`)));
   const reveal=(file:ReviewFile,y:number)=>{
     if(find.current()?.path!==file.path)return;
     const index=s.files().indexOf(file);
@@ -85,12 +83,11 @@ export function Review(p:{model:DetailData;onQuote:()=>void;active?:boolean;stat
   return <View testID="review-pane" style={{flex:1,minHeight:0,minWidth:0}} onLayout={e=>width.set(e.bounds.size.width)}>
     <ReviewToolbar state={s} searching={find.open()} find={findOpen} tree={tree()} toggleTree={()=>customNav.set(!tree())} />
     <If when={find.open()}><FindBar state={s} search={find} /></If>
-    <If when={s.busy() || s.error() || s.notice() || notes().length>0}>
+    <If when={s.busy() || s.error() || s.notice()}>
       <View style={{...row,paddingHorizontal:12,paddingVertical:6,flexWrap:"wrap"}}>
         <If when={s.busy()}><Spinner size={14} tint={colors.muted} /></If>
         <Text style={{...note(),flex:1,userSelect:"text",numberOfLines:4}}>{s.busy()?t("正在处理…","Working…"):s.error() || s.notice()}</Text>
         <If when={!!s.error() && !s.busy()}><Button variant="secondary" size="small" label={t("重试","Retry")} onPress={()=>void s.load(s.isSession()?"all":s.scope())} /></If>
-        <If when={notes().length>0}><Button size="small" variant="secondary" icon="chat" label={t(`引用 ${notes().length} 条批注`,`Quote ${notes().length} comments`)} onPress={()=>quote(notes().join("\n\n"))} /></If>
       </View>
     </If>
     <View style={{flex:1,minWidth:0,minHeight:0}}>
@@ -112,7 +109,8 @@ export function Review(p:{model:DetailData;onQuote:()=>void;active?:boolean;stat
                 </NativeButton>
                 <If when={expanded()}>
                   <Diff enabled={p.active!==false && !s.preparation()} file={file()} t={t} split={s.split()} query={find.query()} match={find.current()?.path===path()?find.current()!.local:-1}
-                    comments={s.notes(path())} onComments={next=>s.annotate(path(),next)} onQuote={quote} reveal={y=>reveal(file(),y)}
+                    comments={s.notes(path())} onComment={item=>store.addDraftComment({...item,scope:s.scope()})}
+                    onRemove={store.removeDraftComment} onQuote={quote} reveal={y=>reveal(file(),y)}
                     loadContext={(start,end)=>s.context(path(),start,end)} />
                 </If>
               </View>;

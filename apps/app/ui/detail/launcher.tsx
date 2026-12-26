@@ -1,3 +1,4 @@
+import { AgentStatus } from './agent-status';
 import { computed, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
 import { Command, Input, Menu, MenuItem, type CommandItem } from "nsh/base";
 import { alpha, colors, fieldText, Icon, menuPopup, menuItemLook, menuItemLabel, type IconName, RoundButton } from "../../../../components/gallery-ui";
@@ -25,7 +26,7 @@ function destination(input: string) {
   return url && url.hostname && !url.username && !url.password ? url.href : "";
 }
 
-export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void; spawn: (shell?:string) => void; browse: (url: string) => void }) {
+export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; open: (tab: LaunchTab) => void; spawn: (shell?:string) => void; browse: (url: string) => void }) {
   const { t, store, data } = p.model;
   const query = signal("");
   const hint = () => t("搜索或输入网址", "Search or enter a URL");
@@ -47,7 +48,7 @@ export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void;
     }
     const limit = text ? Infinity : 4;
     const agents = subagents.length
-      ? subagents.slice(-limit).reverse().map(a => ({ id: 'agent:' + a.id, label: a.name || a.role || a.id, status: a.status }))
+      ? subagents.slice(-limit).reverse().map(a => ({ id: 'agent:' + a.id, label: a.role || a.name || a.id, status: a.status }))
       : data().dispatches.slice(-limit).reverse().map(a => ({ id: 'call:' + a.callSeq + '-' + a.callId, label: a.summary || a.name, status: a.status }));
     for (const a of agents) {
       const icon = /^(completed|done|success|succeeded|finished)$/i.test(a.status) ? "check-circle" : /fail|error|cancel|abort/i.test(a.status) ? "close" : "clock";
@@ -82,7 +83,9 @@ export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void;
           const terminal = entry.id === "terminal";
           const all = entry.id.startsWith("all-");
           return <View style={{ ...row, gap: 8, height: 32, paddingLeft: 12, paddingRight: 6 }}>
-            {!all ? <Icon name={option(entry.id)?.icon ?? "file"} size={16} tint={terminal ? colors.accent : colors.muted} /> : null}
+            <If when={entry.id.startsWith('agent:')} else={!all ? <Icon name={option(entry.id)?.icon ?? "file"} size={16} tint={terminal ? colors.accent : colors.muted} /> : null}>
+              <AgentStatus status={store.transcript().subagents.find(a=>'agent:'+a.id===entry.id)?.status ?? 'idle'}/>
+            </If>
             <Text style={{ flex: 1, minWidth: 0, fontSize: all ? 13 : 14, color: colors.text, numberOfLines: 1 }}>{entry.label}</Text>
             {terminal ? <Menu align="end" {...menuPopup({ minWidth: 146 })} trigger={
               <Tool compact name="ellipsis" testID="launcher-shells" label={t("选择默认终端", "Choose default shell")} />
@@ -103,7 +106,8 @@ export function Launcher(p: { model: DetailData; open: (tab: LaunchTab) => void;
         }}
         onSelect={({ id }) => {
           const item = option(id);
-          if (id === "terminal") p.spawn(store.preferredShell());
+          if (id.startsWith('agent:')) p.openAgent(id.slice(6));
+          else if (id === "terminal") p.spawn(store.preferredShell());
           else if (id === "navigate") {
             const url = destination(query());
             if (url) p.browse(url);

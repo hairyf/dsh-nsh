@@ -3,6 +3,7 @@ import type { NativeBackendLike } from "../../shared/bridge";
 
 // In-memory NSH signals only. No native runtime, disk-backed settings or agent process.
 mock.module("nsh", () => ({
+  Storage: { getItem: async () => null, setItem: async () => {} },
   platform:{idiom:"terminal"}, computed:(read:()=>unknown)=>read,
   signal:<T>(initial:T)=>{
     let value=initial;
@@ -18,7 +19,7 @@ function isolated(){
   let session={id:"",backend:"",cwd:"/workspace"};
   const store=createDshStore({
     bootstrapJson:()=>JSON.stringify({settings:{lang:"en",activeBackend:"dsh"},runtime:{connected:false},
-      workspaces:[{path:"/workspace"}],sessions:[],terminals:[],models:[],backends}),
+      workspaces:[{path:"/workspace"}],sessions:[],terminals:[],models:[],skills:[],backends}),
     dispatch(action:string,json:string){
       const params=JSON.parse(json); calls.push({action,params});
       if(action==="sessions/create")session={...params,id:"local"};

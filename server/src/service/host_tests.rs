@@ -592,3 +592,57 @@ async fn interrupt_waits_for_end_after_accepted_cancel_and_steers_only_on_failur
         handle.abort();
     }
 }
+
+#[tokio::test]
+async fn subagent_follow_and_prompt_are_child_only() {
+    let (_dir, svc) = service();
+    let sent = Arc::new(AtomicBool::new(false));
+    let called = sent.clone();
+    let app = Router::new().route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
+        ws.on_upgrade(|mut socket| async move {
+            for endpoint in ["$events", "session/follow"] {
+                let Message::Text(open) = socket.recv().await.unwrap().unwrap() else {panic!()};
+                let open: Value = serde_json::from_str(&open).unwrap();
+                assert_eq!(open["endpoint"], endpoint);
+                let value = if endpoint == "$events" {
+                    json!({"type":"ready","clientId":"test"})
+                } else {
+                    let address = &open["payload"]["args"]["request"]["address"];
+                    assert_eq!(address["kind"], "subagent");
+                    assert_eq!(address["childSessionId"], "child");
+                    assert_eq!(address["mode"], "unknown");
+                    json!({"type":"snapshot","header":{"id":"child","origin":"subagent","parentSession":"direct"},
+                        "cursor":1,"records":[{"event":{"seq":1,"type":"user/message","data":{"source":{"kind":"user"},
+                        "content":[{"type":"text","text":"history"}]}}}]})
+                };
+                socket.send(Message::Text(json!({"type":"item","streamId":open["streamId"],"value":value}).to_string().into())).await.unwrap();
+            }
+            while let Some(Ok(Message::Text(_))) = socket.recv().await {}
+        })
+    })).route("/api/subagents/prompt", post(move |Json(req): Json<Value>| async move {
+        let request = &req["payload"]["args"]["request"];
+        assert_eq!(request, &json!({"requestId":"request","childSessionId":"child","delivery":"queue",
+            "content":[{"type":"text","text":"continue"}]}));
+        assert!(!called.swap(true, Ordering::SeqCst));
+        response(&req, json!({"ok":true,"value":{"messageId":"inbox"}}))
+    }));
+    let handle = attach(&svc, app).await;
+    let mut p = json!({"parentSessionId":"direct","childSessionId":"child","text":"continue","requestId":"request"});
+    for _ in 0..2 {
+        let tr = svc.dispatch("subagents/get", p.clone()).await.unwrap();
+        assert_eq!(tr["sessionId"], "child");
+        assert_eq!(tr["items"][0]["text"], "history");
+    }
+    p["parentSessionId"] = json!("wrong");
+    assert!(svc.dispatch("subagents/prompt", p.clone()).await.unwrap_err().to_string().contains("unauthorized"));
+    assert!(!sent.load(Ordering::SeqCst));
+    p["parentSessionId"] = json!("direct");
+    let tr = svc.dispatch("subagents/prompt", p.clone()).await.unwrap();
+    assert_eq!(tr["sessionId"], "child");
+    assert!(sent.load(Ordering::SeqCst));
+    svc.dispatch("subagents/close", p).await.unwrap();
+    assert!(svc.subagent_watches.lock().unwrap().is_empty());
+    assert!(svc.follow.lock().unwrap().is_none());
+    assert!(svc.state.lock().unwrap().local_sessions.is_empty());
+    handle.abort();
+}

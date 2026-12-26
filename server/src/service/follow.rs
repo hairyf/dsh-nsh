@@ -251,12 +251,23 @@ impl DshNshService {
     ) -> Arc<Mutex<Live>> {
         let side = self.side_sessions.lock().unwrap().get(&s.id).map(|side| side.watch.clone());
         let mut slot = side.as_deref().unwrap_or(&self.follow).lock().unwrap();
-        let previous = slot.as_ref().filter(|f| f.sid == s.id);
+        self.watch_address(conn, &mut slot, host::from_summary(s), json!({"kind":"session","sessionId":s.id}))
+    }
+
+    pub(super) fn watch_address(
+        &self,
+        conn: DshConnection,
+        slot: &mut Option<Follow>,
+        mut reducer: TranscriptReducer,
+        address: Value,
+    ) -> Arc<Mutex<Live>> {
+        let sid = reducer.state.session_id.clone();
+        let previous = slot.as_ref().filter(|f| f.sid == sid);
         if let Some(f) = previous && !f.task.is_finished() {
             return f.live.clone();
         }
         let (changed, changes) = watch::channel(());
-        let mut reducer = host::from_summary(s);
+
         let mut inbox = Inbox::default();
         if let Some(f) = previous {
             let mut old = f.live.lock().unwrap();
@@ -284,9 +295,9 @@ impl DshNshService {
         }));
         let target = live.clone();
         let tx = self.events_tx.clone();
-        let sid = s.id.clone();
+        let id = sid.clone();
         let task = tokio::spawn(async move {
-            if let Err(error) = follow(&conn, &sid, &target, &tx, &changed).await {
+            if let Err(error) = follow(&conn, &sid, &address, &target, &tx, &changed).await {
                 let mut state = target.lock().unwrap();
                 state.failure = Some(error.to_string());
                 state.ready = false;
@@ -296,7 +307,7 @@ impl DshNshService {
             }
         });
         *slot = Some(Follow {
-            sid: s.id.clone(),
+            sid: id,
             live: live.clone(),
             task,
         });
@@ -324,7 +335,8 @@ fn jobs(sid:&str, value:&Value) -> Vec<crate::types::BackgroundJob> {
 async fn follow(
     conn: &DshConnection,
     sid: &str,
-    live: &Mutex<Live>,
+    address: &Value,
+    live: &Arc<Mutex<Live>>,
     events: &broadcast::Sender<ServerEvent>,
     changed: &watch::Sender<()>,
 ) -> Result<()> {
@@ -368,13 +380,34 @@ async fn follow(
         if frame.stream_id == host_id && v["type"] == "ready" {
             client = require_str(&v, "clientId")?;
             tx.send(json!({"type":"open","streamId":stream_id,"endpoint":"session/follow","payload":{"args":{"request":{
-                "address":{"kind":"session","sessionId":sid},"assistantStream":true,"maxMessages":500,
+                "address":address,"assistantStream":true,"maxMessages":500,
                 "turnWindow":{"minMessages":50,"minTurns":2}
             }}}}))?;
             continue;
         }
         let mut state = live.lock().unwrap();
         if frame.stream_id == host_id {
+            // Every watch sees the same Host notifications. Refresh only for
+            // descendants of this panel, not every session on the Host.
+            if ready && v["event"] == "api-session/status" && v["args"][1] == false
+                && let Some(id) = v["args"][0].as_str()
+                && state.current().state.subagents.iter().any(|node| node.id == id)
+            {
+                let id = id.to_owned();
+                let target = Arc::downgrade(live);
+                let events = events.clone();
+                let conn = conn.clone();
+                tokio::spawn(async move {
+                    let request = json!({"request":{"sessionId":id}});
+                    let Ok(Ok(projection)) = tokio::time::timeout(Duration::from_secs(10),
+                        conn.rpc_call("session/projections", request)).await else { return; };
+                    let Some(target) = target.upgrade() else { return; };
+                    let state = target.lock().unwrap();
+                    if state.children.settle(&id, &projection) {
+                        let _ = events.send(ServerEvent::TranscriptUpdated { transcript: state.current().visible() });
+                    }
+                });
+            }
             if !state.host_event(sid, &client, &v)? {
                 continue;
             }
@@ -384,6 +417,12 @@ async fn follow(
         } else if frame.stream_id == stream_id {
             match v["type"].as_str() {
                 Some("snapshot") => {
+                    if address["kind"] == "subagent" && (v["header"]["origin"] != "subagent"
+                        || v["header"]["parentSession"] != address["parentSessionId"]
+                        || v["header"]["id"] != sid)
+                    {
+                        bail!("subagent/unauthorized: snapshot does not match the requested child");
+                    }
                     state.snapshot(&v)?;
                     if !ready {
                         tx.send(json!({"type":"open","streamId":jobs_id,"endpoint":"job/list","payload":{"args":{"request":{"sessionId":sid}}}}))?;
@@ -551,7 +590,10 @@ impl Live {
 
     fn host_event(&mut self, sid: &str, client: &str, v: &Value) -> Result<bool> {
         if super::control::host_event(&mut self.reducer.state, v) { return Ok(true); }
-        if self.children.host_event(v) { return Ok(true); }
+        let child_changed = self.children.host_event(v);
+        if child_changed && !(v["event"] == "api-session/status" && v["args"][0] == sid) {
+            return Ok(true);
+        }
         match v["type"].as_str() {
             Some("cancel") => {
                 let id = require_str(v, "eventId")?;

@@ -1,3 +1,5 @@
+import { ContextSummary } from "./context-summary";
+import { splitComments } from "./message-context";
 import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
 import { Markdown } from "../../../../components/longbridge/markdown";
 import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../../components/gallery-ui/index";
@@ -17,7 +19,12 @@ function textSize(store: DshStore) {
 
 export function UserMessage(props: MessageProps) {
   const { store, item } = props;
-  const content = computed(() => splitQuote(item().text));
+  const content = computed(() => {
+    const { comments, rest } = splitComments(item().text);
+    const { quote, body } = splitQuote(rest);
+    return { comments, quote, body };
+  });
+  const zh = () => store.settings().lang === "zh-CN";
   const revealed = signal("");
   const hover = signal(false);
   const toggle = () => revealed.set(revealed() === item().id ? "" : item().id);
@@ -28,6 +35,9 @@ export function UserMessage(props: MessageProps) {
       <If when={item().text}>
         <View style={{ maxWidth: "82%", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, borderCurve: "continuous",
           gap: 6, backgroundColor: alpha(colors.text, 0.075) }} onPress={toggle}>
+          <If when={content().comments.length > 0}>
+            <ContextSummary identity={item().id} zh={zh()} comments={content().comments} />
+          </If>
           <If when={content().quote}>
             <View style={{ borderLeftWidth: 2, borderColor: colors.faint, paddingLeft: 10 }}>
               <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 21, color: colors.muted }}>{content().quote}</Text>

@@ -174,6 +174,9 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "clipboard/convertBitmap": [{ data: string }, DraftImage];
   "clipboard/droppedImage": [{ path: string }, DraftImage | null];
   "sessions/get": [Session, TranscriptState];
+  "subagents/get": [{parentSessionId:string; childSessionId:string}, TranscriptState];
+  "subagents/prompt": [{parentSessionId:string; childSessionId:string; text:string; requestId?:string}, TranscriptState];
+  "subagents/close": [{parentSessionId:string; childSessionId:string}, {ok:true}];
   "sessions/prompt": [PromptParams, TranscriptState];
   "sessions/cancel": [Session, Ok];
   "sessions/rename": [Session & { title: string }, Session & { title: string }];

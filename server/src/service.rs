@@ -43,6 +43,7 @@ mod remote_account;
 mod catalog;
 mod branch;
 mod sidechat;
+mod subagents;
 mod commands;
 mod git_review;
 mod feedback;
@@ -72,6 +73,7 @@ pub struct DshNshService {
     lifecycle: tokio::sync::Mutex<()>,
     active_host_sessions: Mutex<std::collections::BTreeSet<String>>,
     follow: Mutex<Option<follow::Follow>>,
+    subagent_watches: Mutex<BTreeMap<(String, String), Option<follow::Follow>>>,
     side_sessions: Mutex<BTreeMap<String, sidechat::SideSession>>,
     search: search::SearchState,
     catalog: catalog::Cache,
@@ -121,6 +123,7 @@ impl DshNshService {
             lifecycle: tokio::sync::Mutex::new(()),
             active_host_sessions: Mutex::default(),
             follow: Mutex::default(),
+            subagent_watches: Mutex::default(),
             side_sessions: Mutex::default(),
             search: Default::default(),
             catalog: Default::default(),
@@ -353,6 +356,9 @@ impl DshNshService {
             "questions/respond" => self.respond_question(params).await,
             "goal/set" | "todos/set" | "timeline/edit" | "team/update" => self.control(action, params).await,
             "trajectory/query" => self.query_trajectory(params),
+            "subagents/get" | "subagents/prompt" | "subagents/close" => {
+                self.subagent_action(action, &params).await
+            }
             "btw/ask" => self.management(action, params).await,
             "btw/status" => self.sidechat_status().await,
             "btw/install" => self.install_sidechat().await,

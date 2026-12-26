@@ -1,3 +1,4 @@
+import { AgentStatus } from './agent-status';
 import { computed, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Icon, Press } from "../../../../components/gallery-ui";
 import type { BackgroundJob, TodoItem } from "../../../../shared/domain-types";
@@ -153,16 +154,17 @@ export function Jobs(p: Props) {
   </>;
 }
 
-export function Subagents(p: Props) {
+export function Subagents(p: Props & {openAgent?:(id:string)=>void}) {
   const { store, t, data } = p.model;
   const expanded = signal("");
   return <>
     <If when={!store.transcript().subagents.length && !data().dispatches.length}><Empty icon="person" title={t("还没有子代理", "No subagents yet")} /></If>
-    <Each of={store.transcript().subagents} key={agent => agent.id}>{agent => <View style={{ ...card(), padding: 16, gap: 8 }}>
-      <View style={row}><Icon name="person" size={18} tint={colors.text} />
-        <Text style={{ ...body(), flex: 1 }}>{agent().role || agent().id}</Text><Badge label={agent().status} />
+    <Each of={store.transcript().subagents} key={agent => agent.id}>{agent => <View role={p.openAgent?'button':undefined} onPress={()=>p.openAgent?.(agent().id)} testID={'open-agent-'+agent().id} style={{ ...card(), padding: 16, gap: 8 }}>
+      <View style={row}><AgentStatus status={agent().status} />
+        <Text style={{ ...body(), flex: 1 }}>{agent().role || agent().name || agent().id}</Text>
+        <If when={!!p.openAgent}><Icon name="chevron" size={16} tint={colors.muted}/></If>
       </View>
-      <Text style={note()}>{[agent().model, agent().tokens ? `${tokens(agent().tokens)} tokens` : ""].filter(Boolean).join(" · ")}</Text>
+      <If when={!!agent().model || !!agent().tokens}><Text style={note()}>{[agent().model, agent().tokens ? `${tokens(agent().tokens)} tokens` : ""].filter(Boolean).join(" · ")}</Text></If>
       <If when={agent().summary}><Text style={{ ...body(), userSelect: "text" }}>{agent().summary}</Text></If>
     </View>}</Each>
     <If when={data().dispatches.length}><Group title={t("委派记录", "Delegations")}>

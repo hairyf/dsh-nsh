@@ -6,8 +6,6 @@ import { note, row, type DetailData } from "./parts";
 
 type PreviewProps = { path: string; content: string; model: DetailData; onQuote: (text: string) => void; active?: boolean };
 type Lines = { start: number; end: number };
-type Comment = Lines & { id: string; text: string };
-const reviews = new WeakMap<DetailData["store"], Map<string, Comment[]>>();
 const label = ({ start, end }: Lines) => `L${start + 1}${end === start ? "" : `-${end + 1}`}`;
 
 function selectedLines({ anchor, head }: EditorSelection): Lines | null {
@@ -28,29 +26,21 @@ export function CodePreview(p: PreviewProps) {
 
 function Source(p: PreviewProps & { identity: string }) {
   const { t, store } = p.model;
-  const cache = reviews.get(store) ?? new Map<string, Comment[]>();
-  reviews.set(store, cache);
-  const key = p.identity;
   const active = () => p.active !== false && !store.overlay();
   const filename = () => p.path.split(/[\\/]/).pop() || p.path;
   const lines = computed(() => p.content.split(/\r?\n/));
   const selection = signal<Lines | null>(null);
   const draft = signal<Lines | null>(null);
   const text = signal("");
-  const saved = cache.get(key) ?? [];
-  const comments = signal<Comment[]>(saved);
-  const setComments = (next: Comment[]) => {
-    cache.delete(key);
-    if (next.length) cache.set(key, next);
-    if (cache.size > 50) cache.delete(cache.keys().next().value!);
-    comments.set(next);
-  };
+  const comments = computed(() => store.draftComments().flatMap((item, index) =>
+    item.kind === "code" && !item.side && item.path === p.path
+      ? [{ id: String(index), start: item.start - 1, end: item.end - 1, text: item.comment, item }] : []));
   const focused = signal(false);
   const within = signal(false);
   const gutter = signal<{ line: number; top: number } | null>(null);
   const toolbarTop = signal<number | null>(null);
   let editor: EditorRef | undefined;
-  let nextId = saved.reduce((n, c) => Math.max(n, Number(c.id)), 0), hoverRequest = 0, caretRequest = 0, height = 0;
+  let hoverRequest = 0, caretRequest = 0, height = 0;
 
   const clearHover = () => { hoverRequest++; gutter.set(null); };
   // Resolve the real visual row rather than assuming a fixed scroll offset:
@@ -99,7 +89,8 @@ function Source(p: PreviewProps & { identity: string }) {
   const save = () => {
     const range = draft(), body = text().trim();
     if (!range || !body) return;
-    setComments([...comments(), { ...range, id: String(++nextId), text: body }]);
+    store.addDraftComment({ kind: "code", path: p.path, start: range.start + 1, end: range.end + 1,
+      text: lines().slice(range.start, range.end + 1).join("\n"), comment: body });
     dismiss();
   };
   const quote = () => {
@@ -158,7 +149,7 @@ function Source(p: PreviewProps & { identity: string }) {
       <View style={row}>
         <Text style={{ ...note(), flex: 1 }}>{`${t("评论", "Comment")} · ${label(comment)}`}</Text>
         <RoundButton variant="secondary" size={22} icon="trash" label={t("删除评论", "Delete comment")}
-          onPress={() => setComments(comments().filter(c => c.id !== id))} />
+          onPress={() => store.removeDraftComment(comment.item)} />
       </View>
       <Scroll style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 13, lineHeight: 18, userSelect: "text" }}>{comment.text}</Text></Scroll>
     </View>;

@@ -20,7 +20,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
   // Hiding the inspector is not closing its tabs. Reset only for a new session.
   const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
   const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
-  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string;question?:string}|null>(()=>{session();return null;});
+  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string;question?:string;agentId?:string}|null>(()=>{session();return null;});
   const maximized = linkedSignal(():boolean=>{session();return false;});
   const draftOpen = linkedSignal((): boolean => { session(); return false; });
   const overlay = linkedSignal((): boolean => { session(); return false; });
@@ -88,8 +88,8 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
       overlay.set(true);
     }
   };
-  const openWorkspace = (target:WorkspaceTab, question?:string) => batch(() => {
-    workspaceRequest.set({tab:target, question});
+  const openWorkspace = (target:WorkspaceTab, question?:string, agentId?:string) => batch(() => {
+    workspaceRequest.set({tab:target, question, agentId});
     open();
   });
   const openTerminal = () => {

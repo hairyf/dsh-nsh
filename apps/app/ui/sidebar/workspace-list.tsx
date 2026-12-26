@@ -1,4 +1,5 @@
-import { cleanup, computed, reduceMotion, List, type ListRef, signal, Text, View } from "nsh";
+import { computed, List, type ListRef, signal, Text, View } from "nsh";
+import { RunningDots } from "../running-dots";
 import { ContextMenu, Menu, Submenu } from "nsh/base";
 import { alpha, colors, menuPopup, SubmenuBack, SubmenuRow, Tip } from "../../../../components/gallery-ui/index";
 import type { SessionSummary } from "../../../../shared/domain-types";
@@ -31,21 +32,6 @@ function SessionActions(props: { sidebar: Sidebar; session: SessionSummary; inli
       <Action label={t("删除会话", "Delete conversation")} danger disabled={props.session.state === "running" || pending(props.session)} onSelect={() => removeSession(props.session)} />
     </>
   );
-}
-
-function RunningDots() {
-  const phase = signal(0);
-  if (!reduceMotion()) {
-    const timer = setInterval(() => phase.set((phase() + 1) % 4), 180);
-    cleanup(() => clearInterval(timer));
-  }
-  return <View testID="session-running" style={{width:14,height:14}}>
-    <Each of={[0,1,2,3]}>{index =>
-      <View style={{position:"absolute",width:5,height:5,borderRadius:2.5,
-        left:index()===1 || index()===2 ? 8 : 1,top:index()>=2 ? 8 : 1,
-        backgroundColor:alpha(colors.text,[0.74,0.5,0.3,0.18][(phase()-index()+4)%4])}} />
-    }</Each>
-  </View>;
 }
 
 function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "session" }> }) {

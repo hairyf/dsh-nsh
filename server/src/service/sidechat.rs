@@ -22,6 +22,7 @@ impl DshNshService {
     pub(super) fn reset_session_watches(&self) {
         self.follow.lock().unwrap().take();
         self.side_sessions.lock().unwrap().clear();
+        self.subagent_watches.lock().unwrap().clear();
     }
 
     pub(super) fn session_watch(&self, sid: &str) -> Option<Arc<Mutex<follow::Live>>> {

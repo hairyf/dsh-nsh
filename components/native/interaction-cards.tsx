@@ -3,6 +3,7 @@ import { Checkbox, Input, Radio, RadioGroup, TextView } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import type { ApprovalRequest, QuestionOption, UserQuestionItem, UserQuestionRequest } from "../../shared/domain-types";
 import { Button, CheckboxMark, checkboxLook, inputLook, RadioRing, terminal } from "../gallery-ui/index";
+import { questionDisplay } from "./question-display";
 import { DiffViewCard } from "./diff-view-card";
 
 function translator(store: DshStore) {
@@ -136,6 +137,8 @@ function Questions(props: CardProps<UserQuestionRequest>) {
   const t = translator(store);
   const { busy, reply } = responder(store, request);
   const questions = () => request().questions;
+  // Only the rendered rows use localized labels. Drafts and answers index the original options.
+  const rows = computed(() => questions().map(q => questionDisplay(q, store.settings().lang === "zh-CN")));
   const cache = drafts.get(store) ?? new Map<string, Draft[]>();
   drafts.set(store, cache);
   const key = `${request().sessionId}:${request().eventId}`;
@@ -176,7 +179,7 @@ function Questions(props: CardProps<UserQuestionRequest>) {
   return (
     <View testID="question-card" class={terminal ? "px-2" : "rounded-[16px] bg-card p-4 gap-3"}>
       <If when={request().planMarkdown}><TextView selectable markdown={request().planMarkdown} /></If>
-      <Each of={questions()} key={(q) => q.id}>
+      <Each of={rows()} key={(q) => q.id}>
         {(q, i) => (
           <View class={terminal ? "" : "gap-2"}>
             <View class="flex-row items-center gap-2">

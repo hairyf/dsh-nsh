@@ -1,3 +1,4 @@
+import { formatComment, type DraftComment } from "./draft-comments";
 import { signal } from "nsh";
 import type { AppSettings, BranchOutcome, SessionSummary, TranscriptState, RuntimeStatus } from "./domain-types";
 import type { connectBridge } from "./bridge";
@@ -36,6 +37,17 @@ export function createSessions(
   const transcript = signal({...blank(settings(), snapshot.workspaces[0]?.path),backend:kernel});
   const draft = signal("");
   const draftImages = signal<readonly DraftImage[]>([]);
+  const draftComments = signal<readonly DraftComment[]>([]);
+  function addDraftComment(item: DraftComment) {
+    const comment = item.comment.trim();
+    if (!comment) return;
+    const next = { ...item, comment };
+    const body = formatComment(next);
+    if (!draftComments().some(entry => formatComment(entry) === body)) draftComments.set([...draftComments(), next]);
+  }
+  function removeDraftComment(item: DraftComment) {
+    draftComments.update(list => list.filter(entry => entry !== item));
+  }
   const uploads = imageUploads();
   const quotedText = signal<string|null>(null);
   const sendMode = signal<Delivery>("steer");
@@ -43,7 +55,7 @@ export function createSessions(
   const syncing = signal(false);
   const syncError = signal("");
   const inputHistory = signal<string[]>([]);
-  const drafts = new Map<string,{text:string;quote:string|null;images?:readonly DraftImage[]}>();
+  const drafts = new Map<string,{text:string;quote:string|null;comments?:readonly DraftComment[];images?:readonly DraftImage[]}>();
   const retries = new Map<string,{text:string;mode:Delivery;requestId:string;images:readonly DraftImage[]}>();
   const choices = new Map<string,Setup>();
   const draftSetup = signal<Setup>({});
@@ -54,7 +66,7 @@ export function createSessions(
   }
   let destination:Destination = {};
   let generation = 0;
-  let pending: {generation:number; text:string; field:string; quote:string|null; mode:Delivery; images:readonly DraftImage[]} | undefined;
+  let pending: {generation:number; text:string; field:string; comments:readonly DraftComment[]; quote:string|null; mode:Delivery; images:readonly DraftImage[]} | undefined;
   let deadline = 0;
   let nextRead = 0;
   let lastTurnError: string | null | undefined;
@@ -89,7 +101,7 @@ export function createSessions(
   }
   function switchTo(id:string|null, target:Destination, carry=false, nextKernel=kernel) {
     invalidate();
-    if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages()});
+    if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages(),comments:draftComments()});
     else drafts.delete(key());
     kernel=nextKernel;
     activeSessionId.set(id);
@@ -101,6 +113,7 @@ export function createSessions(
     if (!carry) {
       const saved=drafts.get(key());
       drafts.delete(key());
+      draftComments.set(saved?.comments ?? []);
       draftImages.set(saved?.images ?? []);
       draft.set(saved?.text ?? "");
       quotedText.set(saved?.quote ?? null);
@@ -111,7 +124,7 @@ export function createSessions(
     if(id) refreshActiveTranscript();
   }
   function switchKernel(id:string) {
-    if (sending() || syncing() || transcript().running || draftImages().length || quotedText()) {
+    if (sending() || syncing() || transcript().running || draftImages().length || draftComments().length || quotedText()) {
       showNotice("DSH",settings().lang==="zh-CN"?"请先结束当前轮次并移除附件和引用。":"Finish the turn and remove attachments and quotes first.","warning");
       return false;
     }
@@ -215,7 +228,8 @@ export function createSessions(
     const current=transcript();
     const question=current.questions.length===1?current.questions[0]:undefined;
     const images = draftImages();
-    if(!images.length && !quote && mode==="steer" && !current.approvals.length && question?.questions.length===1 &&
+    const comments = draftComments();
+    if(!comments.length && !images.length && !quote && mode==="steer" && !current.approvals.length && question?.questions.length===1 &&
         !question.questions[0].hideCustomInput && !question.questions[0].secret && !question.intent && !question.questions[0].intent){
       const ok=call<{ok:boolean;eventId:string}>("questions/respond",{sessionId,clientId:question.clientId,eventId:question.eventId,
         answers:[{id:question.questions[0].id,selected:[],custom:text}]});
@@ -226,7 +240,8 @@ export function createSessions(
       showNotice("DSH",settings().lang==="zh-CN"?"请在问卷中完成回答。":"Use the question form to respond.","warning");
       return null;
     }
-    const body=quote ? `> ${quote.replace(/\n/g,"\n> ")}\n\n${text}` : text;
+    const prompt=quote ? `> ${quote.replace(/\n/g,"\n> ")}\n\n${text}` : text;
+    const body = [...comments.map(formatComment), prompt].filter(Boolean).join("\n\n");
     const retry=retries.get(sessionId);
     const same = retry?.text===body && retry.mode===mode && (retry.images===images || !retry.images.length && !images.length);
     const requestId=same ? retry.requestId : call<string>("sessions/requestId");
@@ -253,10 +268,11 @@ export function createSessions(
     if(value){
       uploads.forget(images);
       if(images.length) draftImages.set([]);
+      if(comments.length) draftComments.set([]);
       draft.set(""); quotedText.set(null); drafts.delete(key());
       transcript.set(value);
       if(text) inputHistory.update(list=>[text,...list.filter(v=>v!==text)].slice(0,200));
-      sessions.update(rows=>rows.map(s=>s.id===sessionId?{...s,preview:text,state:value.running?"running":"idle",updatedAt:Date.now()}:s));
+      sessions.update(rows=>rows.map(s=>s.id===sessionId?{...s,preview:text || comments[0]?.comment || "",state:value.running?"running":"idle",updatedAt:Date.now()}:s));
       nextRead=0;
     }
     return value;
@@ -287,7 +303,7 @@ export function createSessions(
       const wait=pending;
       if(wait){
         pending=undefined;
-        if(!expired && wait.generation===generation && runtime().connected && wait.field===draft() && wait.quote===quotedText() && wait.images===draftImages()) deliver(wait.text,wait.mode,wait.quote);
+        if(!expired && wait.generation===generation && runtime().connected && wait.field===draft() && wait.quote===quotedText() && wait.images===draftImages() && wait.comments===draftComments()) deliver(wait.text,wait.mode,wait.quote);
         if(expired)showNotice("DSH",settings().lang==="zh-CN"?"同步超时，请重新发送":"Sync timed out. Send again.","warning");
         sending.set(false);
       }
@@ -308,15 +324,16 @@ export function createSessions(
   function tick(){
     void refreshBackground();
     if(!activeSessionId()) return;
-    if(pending && (pending.field!==draft() || pending.quote!==quotedText() || pending.images!==draftImages())) {pending=undefined; sending.set(false);}
+    if(pending && (pending.field!==draft() || pending.quote!==quotedText() || pending.images!==draftImages() || pending.comments!==draftComments())) {pending=undefined; sending.set(false);}
     if(Date.now()>=nextRead && (syncing() || transcript().running || runtime().connected)) refreshActiveTranscript();
   }
   function submit(text:string,mode:Delivery=sendMode(),includeImages=false) {
     const images = draftImages();
-    if(sending() || (!text && !images.length) || syncing() || syncError()) return null;
+    const comments = draftComments();
+    if(sending() || (!text && !images.length && !comments.length) || syncing() || syncError()) return null;
     // A tool action or a slash-command route can submit its own text. Only
     // the visible composer's Send operation may include the clipboard draft.
-    if(images.length && (!includeImages || /^[!/]/.test(text.trimStart()))) {
+    if((images.length || comments.length) && (!includeImages || /^[!/]/.test(text.trimStart()))) {
       showNotice("DSH", settings().lang==="zh-CN"?"运行命令前请先移除附件。":"Remove attachments before running a command.","warning");
       return null;
     }
@@ -328,11 +345,11 @@ export function createSessions(
     }
     if(backend==="dsh"&&!runtime().connected) return null;
     if(!activeSessionId() || transcript().backend!==backend){
-      const created=createSession({backend,title:text.slice(0,42) || images[0]?.name?.slice(0,42) || (settings().lang==="zh-CN"?"图片":"Image")},true);
+      const created=createSession({backend,title:text.slice(0,42) || comments[0]?.comment.slice(0,42) || images[0]?.name?.slice(0,42) || (settings().lang==="zh-CN"?"图片":"Image")},true);
       if(!created || syncError()) return null;
       if(syncing()) {
         if(mode==="interrupt") return null;
-        pending={generation,text,field:draft(),quote:quotedText(),mode,images};
+        pending={generation,text,field:draft(),quote:quotedText(),mode,images,comments};
         sending.set(true);
         return created;
       }
@@ -341,6 +358,6 @@ export function createSessions(
     try {return deliver(text,mode,quotedText());} finally {sending.set(false);}
   }
   return {sessions,onSessionDone,replaceSessions,activeSessionId,transcript,draft,quotedText,sendMode,sending,syncing,syncError,inputHistory,
-    draftImages,attachImages,removeImage,draftGeneration,
+    draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,
     selectSession,newDraft,switchKernel,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
 }
