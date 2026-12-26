@@ -281,9 +281,6 @@ export function TuiOverlayHost(props: {
     const current = props.store.transcript();
     const command = (line: string) => () => { if (props.store.executeSlashCommand(line)) props.onClose(); };
     switch (kind()) {
-      case "kernel": case "acp": return props.store.kernelChoices().map(item => ({
-        label: item.label, detail: item.id, active: item.checked, run: command(`/${kind()} ${item.id}`),
-      }));
       case "model": return props.store.models().map(m => ({
         label: m.label || m.id, detail: `${m.provider} · ${m.id}${m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k` : ""}`,
         active: m === props.store.currentModel(), run: command(`/model ${props.store.modelKey(m)}`),

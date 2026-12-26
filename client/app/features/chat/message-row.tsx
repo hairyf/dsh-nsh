@@ -1,3 +1,4 @@
+import { PathLabel } from "../../../components/native/path-label";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel, splitComments } from "./message-context";
 import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
@@ -289,7 +290,7 @@ function CallView(props: { call: () => Call; store: DshStore; placement?: Row<"t
           <View style={{ borderRadius: 12, padding: 12, gap: 5, backgroundColor: alpha(colors.text, 0.05) }}>
             <Text style={{ color: colors.muted, fontSize: 13, userSelect: "text" }}>{mediaLabel()}</Text>
             <Each of={media()?.paths ?? []} key="index">
-              {path => <Text style={{ color: colors.text, fontSize: 14, userSelect: "text" }}>{path()}</Text>}
+              {path => <PathLabel path={path()} />}
             </Each>
           </View>
         </If>
@@ -452,7 +453,7 @@ export function ChatMessage(props: RowProps): JSX.Element {
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", userSelect: "text" }}>{file().name}</Text>
                 <If when={file().description}><Text style={{ color: colors.text, fontSize: 13, userSelect: "text" }}>{file().description}</Text></If>
-                <Text style={{ color: colors.muted, fontSize: 12, userSelect: "text" }}>{file().path}</Text>
+                <PathLabel path={file().path} />
               </View>
             </View>
           )}</Each>

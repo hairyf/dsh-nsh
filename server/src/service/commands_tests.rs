@@ -210,13 +210,19 @@ async fn host_command_acknowledgement_controls_session_changes() {
 
 #[tokio::test]
 async fn clear_is_a_view_boundary_and_keeps_the_full_reducer() {
-    let dir = tempfile::tempdir().unwrap();
-    let svc = DshNshService::new(dir.path().to_owned(), "nsh".into(), 4820).unwrap();
-    let s = svc
-        .create_session(json!({"backend":"shell"}))
-        .await
-        .unwrap();
-    let sid = s["id"].as_str().unwrap();
+    let (_dir, svc, handle) = fixture().await;
+    svc.create_session(json!({})).await.unwrap();
+    let sid = "s";
+    svc.state.lock().unwrap().local_sessions[0].backend = "legacy".into();
+    svc.reducers.lock().unwrap().clear();
+    svc.install_host_inventory(svc.children.begin_list(), &[json!({"sessionId":sid})]).unwrap();
+    assert_eq!(svc.store.load().unwrap().local_sessions[0].backend, "legacy");
+    assert_eq!(svc.load_session(sid).await.unwrap()["backend"], "legacy");
+    for action in ["sessions/prompt", "sessions/fork", "sessions/cancel", "sessions/selectModel"] {
+        let err = svc.dispatch(action, json!({"sessionId":sid,"text":"hello"})).await.unwrap_err();
+        assert_eq!(err.to_string(), "session/history-only");
+    }
+    handle.abort();
     let append = |seq, text| {
         svc.reducers
             .lock()

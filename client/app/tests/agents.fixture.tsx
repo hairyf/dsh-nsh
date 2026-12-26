@@ -7,7 +7,6 @@ mount(()=>{
   const snapshot=JSON.parse(new Backend().bootstrapJson());
   snapshot.runtime.connected=true;
   snapshot.settings.lang='en';
-  snapshot.settings.activeBackend='dsh';
   snapshot.models=[{id:'m',provider:'p',label:'Test',efforts:['medium','high']}];
   let effort='medium';
   snapshot.sessions=snapshot.terminals=snapshot.pairedComputers=[];

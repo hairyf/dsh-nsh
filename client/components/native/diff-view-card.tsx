@@ -1,3 +1,4 @@
+import { PathLabel } from "./path-label";
 import { computed, fontScale, reduceMotion, signal, Text, View, type ViewRef } from "nsh";
 import { DiffView, type DiffViewRef } from "nsh/base";
 import type { AppSettings, DiffFileView, DiffLine } from "../../shared/domain-types";
@@ -64,7 +65,9 @@ function FileDiff(props: { file: () => DiffFileView; layout: Layout }) {
               </View>
             </If>
           </If>
-          <Text class="flex-1 font-mono text-sm text-foreground">{props.file().path}</Text>
+          <If when={!terminal} else={<Text class="flex-1 font-mono text-sm text-foreground">{props.file().path}</Text>}>
+            <View style={{ flex: 1, minWidth: 0 }}><PathLabel path={props.file().path} passive /></View>
+          </If>
           <Text class="text-xs text-muted-foreground tabular-nums">{`+${props.file().additions}  −${props.file().deletions}`}</Text>
         </View>
         <If when={open() && count() > 1}>

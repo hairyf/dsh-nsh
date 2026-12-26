@@ -93,6 +93,10 @@ impl DshNshService {
             }
             let id = require_str(row, "sessionId")?;
             let old = previous.get(id.as_str()).copied();
+            // Never replace a historical session with a host row sharing its ID.
+            if old.is_some_and(|s| s.backend != "dsh") {
+                continue;
+            }
             let values = &row["projections"]["values"];
             let model = &values["modelSelection"];
             let selection = if model["next"].is_object() {
@@ -158,7 +162,7 @@ impl DshNshService {
             return Ok(());
         }
         st.local_sessions
-            .retain(|s| s.backend != "dsh" && !host.contains_key(&s.id));
+            .retain(|s| s.backend != "dsh");
         st.local_sessions.extend(host.into_values());
         st.local_sessions.sort_by(|a, b| {
             b.pinned

@@ -40,7 +40,7 @@ export interface ListboxPopupOptions {
 export function listboxPopup(o?: ListboxPopupOptions): ViewStyle {
   return pointer
     ? { backgroundColor: colors.raised, borderRadius: radius.inset, borderWidth: 1, borderColor: colors.border, padding: 6, ...finish.raised, ...(o?.minWidth ? { minWidth: o.minWidth } : {}), ...popInStyles().style }
-    : { backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 34, maxHeight: "70%" };
+    : { backgroundColor: colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 34, maxHeight: "70%" };
 }
 
 /** The list's popup in its first frame (its `popupStartingStyle`), from which `listboxPopup`'s transition brings it in; none on a touch screen. */
@@ -56,7 +56,7 @@ export function listboxPopupStarting(): ViewStyle | undefined {
  * row's content once per item and the highlight moves without drawing.
  */
 export const optionClass =
-  "group rounded-[8px] border border-transparent transition-colors duration-100 motion-reduce:transition-none focus:bg-accent active:opacity-70 disabled:opacity-50";
+  "group rounded-[7px] border border-transparent transition-colors duration-100 motion-reduce:transition-none focus:bg-accent active:opacity-70 disabled:opacity-50";
 
 /**
  * What a select's or combobox's list takes besides its items (spread it):

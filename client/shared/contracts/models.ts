@@ -449,23 +449,6 @@ export interface SessionTreeNode {
   updatedAt: number;
 }
 
-export interface AgentBackendInfo {
-  id: string;
-  name: string;
-  kind: string;
-  command: string;
-  args: string[];
-  installed: boolean;
-  version: string | null;
-  resolvedPath: string | null;
-  authStatus: string;
-  defaultModel: string | null;
-  defaultMode: string | null;
-  defaultEffort: string | null;
-  capabilities: string[];
-  custom: boolean;
-}
-
 export type ChannelProtocol = "anthropic-messages" | "openai-chat" | "openai-responses";
 
 export interface ModelChannel {
@@ -694,7 +677,6 @@ export interface AppSettings {
   colorScheme: "system" | "light" | "dark";
   profile: string;
   serverPort: number;
-  activeBackend: string;
   defaultModel: string;
   defaultEffort: string;
   defaultPreset: string;

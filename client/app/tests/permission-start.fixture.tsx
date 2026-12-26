@@ -6,7 +6,6 @@ mount(()=>{
   const snapshot=JSON.parse(new Backend().bootstrapJson());
   snapshot.runtime.connected=true;
   snapshot.settings.defaultPermission='danger-full-access';
-  snapshot.settings.activeBackend='dsh';
   snapshot.sessions=[];
   const ok=(value:unknown)=>JSON.stringify({ok:true,value});
   const picks:string[]=[];

@@ -45,6 +45,16 @@ function fixture() {
   return { chat, calls, sent, uploads, mode };
 }
 
+test("a leading ! is ordinary text in the same DSH chat", () => {
+  const { chat, calls, sent } = fixture();
+  chat.submit("hello");
+  chat.submit("!pwd");
+  const created = calls.filter(c => c.action === "sessions/create");
+  expect(created).toHaveLength(1);
+  expect(created[0].params).not.toHaveProperty("backend");
+  expect(sent().map(p => p.text)).toEqual(["hello", "!pwd"]);
+});
+
 test("clipboard bytes are session-local and removable; only Send uploads, including an image-only draft", () => {
   const { chat, calls, uploads, sent } = fixture();
   chat.attachImages([image(), image()]);
@@ -55,7 +65,6 @@ test("clipboard bytes are session-local and removable; only Send uploads, includ
   chat.newDraft();
   expect(chat.draftImages()).toHaveLength(1);
   expect(chat.submit("programmatic text")).toBeNull();
-  expect(chat.submit("!pwd", "queue", true)).toBeNull();
   expect(chat.submit("/help", "queue", true)).toBeNull();
   expect(uploads()).toHaveLength(0);
   chat.submit("", "queue", true);

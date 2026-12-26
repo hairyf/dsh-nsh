@@ -3,10 +3,10 @@ import { TerminalPane } from "../../components/terminal";
 import { findSidebarPlugin } from "../../../plugins/adapt/app";
 import type { AppPage } from "../types/navigation";
 import type { MobileConnection } from "../utils/mobile-connection";
-import { Agents } from "./agents";
 import { Schedules } from "./automation";
 import { Devices } from "./devices";
-import { DisplaySettingsPage, PersonalSettingsPage, SystemSettingsPage } from "./directory";
+import { DisplaySettingsPage, PersonalSettingsPage } from "./directory";
+import { EnvironmentPage } from "./environment";
 import { Mcp, Plugins } from "./extensions";
 import type { PageProps } from "./layout";
 import { Providers } from "./providers";
@@ -16,7 +16,7 @@ import type { SchedulesController } from "../features/sessions/schedules-state";
 
 export function SettingsHost(p: PageProps & { section: () => SettingsSection }) {
   return <View style={{ flex: 1 }}>
-    <If when={p.section() === "system"}><SystemSettingsPage {...p} /></If>
+    <If when={p.section() === "environment"}><EnvironmentPage {...p} /></If>
     <If when={p.section() === "providers"}><Providers {...p} /></If>
     <If when={p.section() === "personal"}><PersonalSettingsPage {...p} /></If>
     <If when={p.section() === "mcp"}><Mcp {...p} /></If>
@@ -34,7 +34,6 @@ export function PageHost(p: PageProps & {
 }) {
   return <View style={{ flex: 1 }}>
     <If when={p.page() === "devices"}><Devices {...p} mobileConnection={p.mobileConnection} /></If>
-    <If when={p.page() === "agents"}><Agents {...p} /></If>
     <If when={p.page() === "plugins"}><Plugins {...p} /></If>
     <If when={p.page() === "terminal"}><TerminalPane store={p.store} compact={p.compact} back={p.back} /></If>
     <If when={p.page() === "files"}><Files {...p} /></If>

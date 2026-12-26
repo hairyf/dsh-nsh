@@ -1,3 +1,4 @@
+import { PathLabel } from "../../../components/native/path-label";
 import { computed, effect, linkedSignal, signal, Text, View } from "nsh";
 import { Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { alpha, Button, colors, fieldText, Icon, RoundButton } from "../../../components/gallery-ui";
@@ -51,7 +52,7 @@ function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean }) {
     <If when={!p.entry.disabled}><FileGlyph path={p.entry.id} folder={p.entry.folder} expanded={p.expanded} /></If>
     <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1 }}>{p.entry.label}</Text>
     <If when={p.search && p.entry.id.includes("/")}>
-      <Text style={{ ...note(), flex: 1, numberOfLines: 1 }}>{p.entry.id.slice(0, p.entry.id.lastIndexOf("/"))}</Text>
+      <PathLabel path={p.entry.id.slice(0, p.entry.id.lastIndexOf("/"))} passive />
     </If>
   </View>;
 }

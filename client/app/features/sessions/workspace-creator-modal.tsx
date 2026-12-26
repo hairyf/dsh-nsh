@@ -1,3 +1,4 @@
+import { PathLabel } from "../../../components/native/path-label";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Canvas, platform, Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input, Menu, MenuItem } from "nsh/base";
@@ -176,7 +177,7 @@ function LocalFolderRow(props: {
             {...inputLook({ style: { height: 26, fontSize: 13 } })}
           />
         </If>
-        <Text style={{ fontSize: 11, color: colors.muted, numberOfLines: 1 }}>{item.path}</Text>
+        <PathLabel path={item.path} />
       </View>
       <Tool
         name="close"

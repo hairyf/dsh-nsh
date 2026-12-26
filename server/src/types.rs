@@ -582,25 +582,6 @@ pub struct SessionTreeNode {
     pub updated_at: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentBackendInfo {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub command: String,
-    pub args: Vec<String>,
-    pub installed: bool,
-    pub version: Option<String>,
-    pub resolved_path: Option<String>,
-    pub auth_status: String,
-    pub default_model: Option<String>,
-    pub default_mode: Option<String>,
-    pub default_effort: Option<String>,
-    pub capabilities: Vec<String>,
-    pub custom: bool,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChannelProtocol {
@@ -914,7 +895,6 @@ pub struct AppSettings {
     pub color_scheme: String,
     pub profile: String,
     pub server_port: u16,
-    pub active_backend: String,
     pub default_model: String,
     pub default_effort: String,
     pub default_preset: String,
@@ -980,7 +960,6 @@ impl Default for AppSettings {
             color_scheme: "system".to_owned(),
             profile: crate::DEFAULT_PROFILE.to_owned(),
             server_port: crate::DEFAULT_PORT,
-            active_backend: "dsh".to_owned(),
             default_model: String::new(),
             default_effort: String::new(),
             default_preset: "standard".to_owned(),

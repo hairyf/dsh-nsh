@@ -1,3 +1,4 @@
+import { PathLabel } from "../../../components/native/path-label";
 import { computed, effect, keymap, signal, Text, View } from "nsh";
 import { CheckboxMark, checkboxLook } from "../../../components/gallery-ui/look/choice";
 import { Checkbox, Dialog, Input } from "nsh/base";
@@ -32,7 +33,7 @@ export function CommitDialog(p:{state:ReviewState}) {
     onOpenChange={({open})=>{if(!open)cancel();}} style={{margin:"auto",width:520,maxWidth:"94%",maxHeight:"90%"}}>
     <View testID="review-commit-dialog" style={{...dialogCard(),gap:14,maxHeight:"100%"}}>
       <Text style={dialogTitle()}>{t("提交改动","Commit changes")}</Text>
-      <Text style={{...dialogText(),numberOfLines:2}}>{ready.all.root}</Text>
+      <PathLabel path={ready.all.root} />
       <View style={{flexDirection:"row",alignItems:"center",gap:10,flexWrap:"wrap"}}>
         <Text style={{color:colors.text,fontSize:14}}>{t(`将 ${files().length} 个文件提交至 `,`Commit ${files().length} files to `)+(ready.all.branch || "HEAD")}</Text>
         <Stats added={stats().added} removed={stats().removed} />

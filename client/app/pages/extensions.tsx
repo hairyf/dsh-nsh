@@ -1,3 +1,4 @@
+import { PathLabel } from "../../components/native/path-label";
 import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input, Menu } from "nsh/base";
 import {
@@ -443,7 +444,8 @@ export function Mcp(p: PageProps) {
         <Entry icon="download" title={m.busy("mcp:scan") ? t("正在扫描…", "Scanning…") : t("从其他应用导入", "Import from other apps")} onPress={() => void scan()} />
         <If when={imports() !== null}>
           <Each of={imports() ?? []}>{source => <View style={{ gap: 6 }}>
-            <Note text={[source().kind, source().path, source().state, source().reason].filter(Boolean).join(" · ")} />
+            <Note text={[source().kind, source().state, source().reason].filter(Boolean).join(" · ")} />
+            <If when={source().path}><PathLabel path={source().path!} /></If>
             <Each of={source().servers ?? []} key={item => item.id}>{item => <View style={{ gap: 4 }}>
               <If when={!item().blocked && !outcomes().length} else={<Note text={[item().name, item().blocked?.kind, item().blocked?.detail].filter(Boolean).join(" · ")} />}>
                 <Preference label={item().name} value={picked().includes(item().id)} change={on => picked.update(ids => on ? [...ids, item().id] : ids.filter(id => id !== item().id))} />

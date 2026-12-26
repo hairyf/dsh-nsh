@@ -1,5 +1,5 @@
 use crate::types::{
-    AgentBackendInfo, AppSettings, ChannelProtocol, McpServerEntry, ModelChannel,
+    AppSettings, ChannelProtocol, McpServerEntry, ModelChannel,
     PairedComputer, PluginEntry, RemoteHost, ScheduleRecord, SessionFolder, SessionSummary,
     WorkspaceRecord,
 };
@@ -24,10 +24,7 @@ pub struct PersistedState {
     pub owed_setups: BTreeMap<String, OwedSetup>,
     #[serde(default)]
     pub side_session_ids: BTreeSet<String>,
-    pub custom_backends: Vec<AgentBackendInfo>,
-    pub backend_path_overrides: BTreeMap<String, String>,
     pub channels: Vec<ModelChannel>,
-    pub agent_channel_routes: BTreeMap<String, String>,
     pub remote_hosts: Vec<RemoteHost>,
     #[serde(default)]
     pub paired_computers: Vec<PairedComputer>,
@@ -163,12 +160,6 @@ impl StateStore {
             server.source.clear();
             server.status.clear();
         }
-        for backend in &mut state.custom_backends {
-            backend.command.clear();
-            backend.args.clear();
-            backend.resolved_path = None;
-            backend.auth_status.clear();
-        }
         for ch in &mut state.channels {
             ch.headers.clear();
             ch.extra_env.clear();
@@ -185,7 +176,6 @@ impl StateStore {
             "plugins": state.plugins,
             "mcpServers": state.mcp_servers,
             "channels": state.channels,
-            "customBackends": state.custom_backends,
         }))
     }
 }

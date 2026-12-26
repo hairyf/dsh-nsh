@@ -76,11 +76,8 @@ async fn main() -> Result<()> {
                 .collect::<Vec<_>>()
                 .join(" ");
             let svc = DshNshService::new(home, profile, port)?;
-            let backend = if prompt.starts_with('!') { "shell" } else {
-                svc.ensure_dsh_connected(safe_mode).await?;
-                "dsh"
-            };
-            let created = svc.dispatch("sessions/create", json!({ "title": "CLI Run", "backend":backend })).await?;
+            svc.ensure_dsh_connected(safe_mode).await?;
+            let created = svc.dispatch("sessions/create", json!({ "title": "CLI Run" })).await?;
             let sid = created["id"].as_str().ok_or_else(|| anyhow::anyhow!("missing session ID"))?;
             let mut tr = svc
                 .dispatch("sessions/prompt", json!({ "sessionId": sid, "text": prompt, "mode": "queue" }))
@@ -98,7 +95,7 @@ async fn main() -> Result<()> {
             if let Some(error) = tr["turnError"].as_str() { anyhow::bail!("{error}"); }
             println!("{}", serde_json::to_string_pretty(&tr)?);
         }
-        "sessions" | "models" | "skills" | "mcp" | "capabilities" => {
+        "sessions" | "models" | "skills" | "mcp" => {
             let svc = DshNshService::new(home, profile, port)?;
             let snap = svc.bootstrap_snapshot();
             let key = match cmd {
@@ -106,13 +103,13 @@ async fn main() -> Result<()> {
                 "models" => "models",
                 "skills" => "skills",
                 "mcp" => "mcpServers",
-                _ => "backends",
+                _ => unreachable!(),
             };
             println!("{}", serde_json::to_string_pretty(&snap[key])?);
         }
         _ => {
             println!(
-                "dsh-nsh-server {} — usage: serve | run <prompt> | doctor | safe | migrate [source] [--dry-run] | sessions | models | skills | mcp | capabilities",
+                "dsh-nsh-server {} — usage: serve | run <prompt> | doctor | safe | migrate [source] [--dry-run] | sessions | models | skills | mcp",
                 dsh_nsh_server::VERSION
             );
         }

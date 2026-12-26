@@ -57,16 +57,6 @@ export function createDshStore(backend: NativeBackendLike) {
       defaultModel:model?.model ?? "",defaultEffort:model?.reasoningEffort ?? ""};
   });
   const overlay=signal<OverlayKind>(null);
-  // Bootstrap already scanned installed agents. Opening a picker must not dispatch anything.
-  const backends=signal(snapshot.backends ?? []);
-  const kernels=(acpOnly:boolean)=>backends().filter(b=>
-    (!acpOnly && b.id==="dsh") || (b.kind==="acp" && b.id.startsWith("acp:")));
-  const kernelChoices=computed(()=>kernels(overlay()==="acp").map(b=>{
-    const disabled=b.id!=="dsh" && !b.installed;
-    const zh=settings().lang==="zh-CN";
-    return {id:b.id, checked:b.id===chat.transcript().backend, disabled,
-      label:b.name+(disabled?(zh?" · 未安装":" · Not installed"):b.kind==="acp"?(zh?" · 单轮":" · Single turn"):"")};
-  }));
   const doctorReport=signal<DoctorReport|null>(null);
   const sessionTree=signal<SessionTreeNode[]>([]);
   const migrations=signal<MigrationPreview[]>([]);
@@ -142,7 +132,6 @@ export function createDshStore(backend: NativeBackendLike) {
   function refreshBootstrap() {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
-    backends.set(s.backends ?? []);
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
     workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
     channels.set(s.channels); readCatalog(true);
@@ -263,19 +252,6 @@ export function createDshStore(backend: NativeBackendLike) {
       case "add-dir":{
         const cwd=chat.transcript().cwd || workspaces()[0]?.path || "—";
         showNotice("/add-dir",cwd+"\n"+(zh?"模型使用相对于当前目录的路径。跨目录访问受文件系统策略限制，本命令不授予权限。":"Model paths are relative to this directory. Filesystem policy limits cross-directory access. This command grants no permissions."));return true;
-      }
-      case "kernel":case "acp": {
-        if(!arg)return dialog(cmd);
-        const id=arg.toLowerCase().replace(/^acp-/,"acp:");
-        const available=kernels(cmd==="acp");
-        const target=available.find(b=>b.id===id) ?? available.find(b=>b.id===`acp:${id}`);
-        if(!target || (target.id!=="dsh" && !target.installed)){
-          showNotice(`/${cmd}`,zh?"后端未知、未安装或不支持。":"Unknown, missing or unsupported backend.","warning");
-          return false;
-        }
-        if(!chat.switchKernel(target.id))return false;
-        showNotice(`/${cmd}`,`${target.name} · ${target.id}`,"success");
-        return true;
       }
       case "continue": case "panel": case "btw":
         if(route){route(cmd,arg);return true;}
@@ -413,15 +389,6 @@ export function createDshStore(backend: NativeBackendLike) {
     if(text==="/")return false;
     const command=resolveSlashCommand(text.slice(1).split(/\s+/,1)[0],slashContributions());
     if(command?.source==="skill")return chat.submit(text,mode);
-    if(command?.name==="kernel" || command?.name==="acp") {
-      // Consume only the typed command, not the destination's restored draft.
-      const typed=chat.draft().trim()===text;
-      const before=chat.draft();
-      if(typed)chat.draft.set("");
-      const ok=executeSlashCommand(text,route);
-      if(!ok && typed)chat.draft.set(before);
-      return ok;
-    }
     if(!command)return chat.submit(text,mode);
     const saved=chat.draft();
     const ok=executeSlashCommand(text,route);
@@ -429,7 +396,7 @@ export function createDshStore(backend: NativeBackendLike) {
     return ok;
   }
   return {...chat,management,backend,call,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
-    kernelChoices,skipLaunchpad: snapshot.skipLaunchpad === true,
+    skipLaunchpad: snapshot.skipLaunchpad === true,
     sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
     modelKey,currentModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,

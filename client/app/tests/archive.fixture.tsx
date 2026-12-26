@@ -9,7 +9,6 @@ mount(() => {
   const native = new Backend();
   const snapshot: BootstrapSnapshot = JSON.parse(native.bootstrapJson());
   snapshot.settings.lang = "en";
-  snapshot.settings.activeBackend = "dsh";
   snapshot.runtime.connected = true;
   snapshot.sessions = ["Selected conversation", "Other conversation", "Rejected archive", "Active work"].map((title, index): SessionSummary => ({
     title, id: String(index), state: index === 3 ? "running" : "idle", createdAt: 10, updatedAt: 20 - index, unread: false, pinned: false,

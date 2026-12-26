@@ -1,4 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/overview/components/ask-card.tsx */
+import { PathLabel } from "../../../../../../../client/components/native/path-label";
 import { signal, Text, View } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
 import { postApiSupermeshAskIdAnswer } from "../../../apis";
@@ -268,9 +269,7 @@ export function AskCard(props: {
                           <If when={!!repoAction()!.directory}>
                             <View style={{ gap: 2 }}>
                               <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddDirectoryLabel")}</Text>
-                              <Text style={{ fontSize: 11, color: colors.text, userSelect: "text" }}>
-                                {repoAction()!.directory!}
-                              </Text>
+                              <PathLabel path={repoAction()!.directory!} />
                             </View>
                           </If>
                           <If when={!!repoAction()!.url}>

@@ -1,0 +1,87 @@
+import { Canvas, type CanvasRenderingContext2D, Path2D } from "nsh";
+
+// Toast subset of lucide-static 1.61.0. See LICENSE-LUCIDE.
+/** One element of a Lucide icon, on its 24 × 24 grid. */
+export type LucideElement =
+  | { tag: "path"; d: string }
+  | { tag: "circle"; cx: number; cy: number; r: number }
+  | { tag: "ellipse"; cx: number; cy: number; rx: number; ry: number }
+  | { tag: "rect"; x: number; y: number; width: number; height: number; rx?: number }
+  | { tag: "line"; x1: number; y1: number; x2: number; y2: number }
+  | { tag: "polyline" | "polygon"; points: string };
+
+export const lucide = {
+  "circle-check": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m16 9-5.5 5.5L8 12"}],
+  "circle-x": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m15 9-6 6"}, {"tag": "path", "d": "m9 9 6 6"}],
+  "info": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "M12 16v-4"}, {"tag": "path", "d": "M12 8h.01"}],
+  "loader-circle": [{"tag": "path", "d": "M21 12a9 9 0 1 1-6.219-8.56"}],
+  "triangle-alert": [{"tag": "path", "d": "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}, {"tag": "path", "d": "M12 9v4"}, {"tag": "path", "d": "M12 17h.01"}],
+  "x": [{"tag": "path", "d": "M18 6 6 18"}, {"tag": "path", "d": "m6 6 12 12"}],
+} satisfies Record<string, LucideElement[]>;
+
+/** The name of an icon the gallery draws. */
+export type LucideName = keyof typeof lucide;
+/** The Lucide icons the gallery draws. */
+export type LucideIconName = LucideName;
+
+/** The numbers of an SVG `points` list, in pairs. */
+function points(list: string): number[] {
+  return list
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+}
+
+/** Draws one element as Lucide's SVG does: stroked, never filled. */
+function draw(cx: CanvasRenderingContext2D, el: LucideElement) {
+  switch (el.tag) {
+    case "path":
+      cx.stroke(new Path2D(el.d));
+      return;
+    case "circle":
+      cx.beginPath();
+      cx.arc(el.cx, el.cy, el.r, 0, Math.PI * 2);
+      break;
+    case "ellipse":
+      cx.beginPath();
+      cx.ellipse(el.cx, el.cy, el.rx, el.ry, 0, 0, Math.PI * 2);
+      break;
+    case "rect":
+      cx.beginPath();
+      cx.roundRect(el.x, el.y, el.width, el.height, el.rx ?? 0);
+      break;
+    case "line":
+      cx.beginPath();
+      cx.moveTo(el.x1, el.y1);
+      cx.lineTo(el.x2, el.y2);
+      break;
+    case "polyline":
+    case "polygon": {
+      const p = points(el.points);
+      cx.beginPath();
+      cx.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length; i += 2) cx.lineTo(p[i], p[i + 1]);
+      if (el.tag === "polygon") cx.closePath();
+      break;
+    }
+  }
+  cx.stroke();
+}
+
+/** A Lucide icon on its 24 × 24 grid, stroked with `tint` (width 2, round caps and joins). */
+export function LucideIcon(props: { name: LucideIconName; size?: number; tint: string }) {
+  const size = props.size ?? 20;
+  return (
+    <Canvas
+      style={{ pointerEvents: "none", width: size, height: size }}
+      draw={(cx, { width }) => {
+        cx.scale(width / 24, width / 24);
+        cx.strokeStyle = props.tint;
+        cx.lineWidth = 2;
+        cx.lineCap = "round";
+        cx.lineJoin = "round";
+        for (const el of lucide[props.name] as LucideElement[]) draw(cx, el);
+      }}
+    />
+  );
+}

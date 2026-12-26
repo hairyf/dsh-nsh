@@ -39,10 +39,12 @@ All source files use `kebab-case` names.
 
 ## Zero-config runtime lifecycle
 
-1. Check `DSH_BIN`, `PATH`, `$DSH_HOME/dsh-runtimes/nsh-runtime/`, and DeepSeek Harness Desktop CLI paths.
-2. When no local `dsh` binary exists, fetch the matching `deepseek-harness-runtime-bin` wheel from PyPI, verify its SHA-256 hash, and extract it atomically. Fall back to `npm install @deepseek-ai/dsh` if system Node meets the version requirement.
+1. Respect `DSH_BIN` and an explicitly accepted NSH update. In automatic mode, probe `PATH`, the private installation and Desktop CLI paths. Managed mode skips system candidates. Node.js, npm and pnpm are resolved separately; compatible system tools take precedence in automatic mode. Desktop fallbacks use SHA-256-pinned Node distributions (including npm) from nodejs.org and SHA-512-pinned pnpm from the npm registry under `$DSH_HOME/dsh-runtimes/`. Only child processes receive private PATH entries.
+2. When no local `dsh` binary exists, fetch the matching `deepseek-harness-runtime-bin` wheel from PyPI, verify its SHA-256 hash, and extract it atomically. If the wheel is unavailable, use npm to install `@deepseek-ai/dsh` privately. First provisioning requires network access. Settings → Environment reports versions and sources, controls tool selection and allows testing a download proxy. The memory setting controls Node old-space, not total process RSS.
 3. Initialize `$DSH_HOME/profiles/nsh` with `@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`, and the shipped optional bundles without overwriting an existing user `cordis.patch.yml`.
 4. Start `dsh --profile nsh --no-open --host 127.0.0.1 --port 0`, parse the loopback URL from stdout, and call `GET /connect?token=<tok>&interactions=answer` to obtain a v2 `HttpOnly` cookie.
+
+Desktop engine updates compare npm `latest` to the running version. Only the owning native client can accept an upgrade. Stage and probe the exact version before stopping DSH; activate by atomic pointer, reconnect in the original mode and restore the previous selection on handshake failure. A pinned `DSH_BIN` or shared host is never replaced. No global commands are installed.
 
 ## Security boundaries
 

@@ -7,7 +7,7 @@ import type {
   PluginResult, PluginRow, Task, TaskHistory, TaskSave,
 } from "./management";
 import type {
-  AgentBackendInfo, AppSettings, BackgroundJob, ChannelTestResult,
+  AppSettings, BackgroundJob, ChannelTestResult,
   DoctorReport, FileEntry, GitStatusInfo, ReviewSnapshot, GoalState, HostCommandEntry, JsonValue, McpServerEntry,
   MessageFeedback, MigrationPreview, MigrationResult, ModelCatalogEntry, ModelChannel,
   PairedComputer, PluginEntry, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent,
@@ -35,9 +35,7 @@ export interface BootstrapSnapshot {
   workspaces: WorkspaceRecord[];
   folders: SessionFolder[];
   sessions: SessionSummary[];
-  backends: AgentBackendInfo[];
   channels: ModelChannel[];
-  agentChannelRoutes: Record<string, string>;
   models: ModelCatalogEntry[];
   remoteHosts: RemoteHost[];
   pairedComputers?: PairedComputer[];
@@ -57,7 +55,6 @@ export interface ShareCode {
   plugins: PluginEntry[];
   mcpServers: McpServerEntry[];
   channels: ModelChannel[];
-  customBackends: AgentBackendInfo[];
 }
 
 export interface DiagnosticsExport {
@@ -83,7 +80,6 @@ export type SettingsPatch = Partial<Omit<AppSettings, "sidePanel" | "statusBar">
 
 export interface CreateSessionParams {
   cwd?: string;
-  backend?: string;
   title?: string;
   preset?: string;
   permission?: string;
@@ -110,6 +106,19 @@ type ReviewScope = "all" | "staged" | "unstaged";
 type Cwd = { cwd?: string };
 type Ok = { ok: true };
 type NoParams = Record<string, never>;
+
+type EnvironmentSettings = { commands?: Record<string, boolean>; proxy: string; memoryMb: number | null; mode: "auto" | "managed" };
+type EnvironmentReport = EnvironmentSettings & {
+  appVersion: string;
+  platform: string;
+  tools: Array<{
+    name: string;
+    version: string | null;
+    compatible: boolean;
+    source: "managed" | "system" | "missing" | "explicit";
+    path: string | null;
+  }>;
+};
 type CommandResult = Session & Ok & { commandId: string | null; text: string | null };
 type SearchPage =
   | { status: "pending" | "retired" | "failed" | "unsupported" }
@@ -161,6 +170,12 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "catalog/read": [{ sessionId?: string | null; preset?: string | null; cwd?: string | null; refresh?: boolean }, CatalogSnapshot];
   "markdown/export": [{ title: string; markdown: string; format?: "md" | "json" | "svg" | "csv" }, { path: string }];
   "runtime/status": [NoParams, RuntimeStatus];
+  "runtime/environment": [NoParams, EnvironmentReport];
+  "runtime/environmentSave": [EnvironmentSettings, EnvironmentReport];
+  "runtime/proxyTest": [{ proxy: string }, { ok: true }];
+  "runtime/updateCheck": [NoParams, { current: string; latest: string } | null];
+  "runtime/updateApply": [{ current: string; latest: string }, RuntimeStatus];
+  "runtime/updateProgress": [NoParams, { stage: string; percent: number }];
   "runtime/ensure": [{ safeMode?: boolean }, RuntimeStatus];
   "runtime/stop": [NoParams, RuntimeStatus];
   "runtime/doctor": [NoParams, DoctorReport];
@@ -260,18 +275,12 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "terminal/rename": [ById & { title: string }, Ok];
   "terminal/close": [ById, Ok];
 
-  "agents/scan": [NoParams, AgentBackendInfo[]];
-  "agents/addCustomAcp": [{ name: string; command: string; args?: string[] }, AgentBackendInfo];
-  "agents/removeCustomAcp": [ById, Ok];
-  "agents/setPathOverride": [ById & { path?: string }, Ok];
   "agents/instructionsList": [Cwd, [string, string, boolean][]];
   "agents/instructionsRead": [Cwd & { file: string }, { file: string; content: string }];
   "agents/instructionsWrite": [Cwd & { file: string; content?: string }, Ok];
-  "agents/handoff": [Session & { targetBackend: string }, { handoffMarkdown: string }];
   "channels/list": [NoParams, ModelChannel[]];
   "channels/save": [SaveChannelParams, ModelChannel];
   "channels/delete": [ById, Ok];
-  "channels/route": [{ agent: string; channelId?: string }, Record<string, string>];
   "channels/test": [ById, ChannelTestResult];
 
   "remote/list": [NoParams, RemoteHost[]];

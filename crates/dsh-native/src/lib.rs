@@ -179,7 +179,7 @@ impl Backend {
         self.service.auth_token.clone()
     }
 
-    /// Returns the full initial workspace, session, backend, hive, and settings snapshot as JSON.
+    /// Returns the initial workspace, session, runtime, and settings snapshot as JSON.
     pub fn bootstrap_json(&self) -> String {
         self.service.bootstrap_snapshot().to_string()
     }
@@ -397,16 +397,20 @@ mod tests {
 
         let created: serde_json::Value = serde_json::from_str(
             &backend.dispatch(
-                "sessions/create".to_owned(),
-                r#"{"title":"Native Test","backend":"shell"}"#.to_owned(),
+                "workspaces/create".to_owned(),
+                serde_json::json!({"path": tmp, "name": "Native Test"}).to_string(),
             ),
         )
         .unwrap();
         assert_eq!(created["ok"], true);
-        assert_eq!(created["value"]["title"], "Native Test");
+        assert_eq!(created["value"]["name"], "Native Test");
 
         let events: serde_json::Value = serde_json::from_str(&backend.poll_events_json()).unwrap();
-        assert!(events.as_array().unwrap().len() >= 1);
+        assert!(events.is_array());
+        let listed = backend.dispatch("workspaces/list".to_owned(), "{}".to_owned());
+        let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(listed["ok"], true);
+        assert!(listed["value"].as_array().unwrap().contains(&created["value"]));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -422,8 +426,8 @@ mod tests {
 
         let created: serde_json::Value = serde_json::from_str(
             &a.dispatch(
-                "sessions/create".to_owned(),
-                r#"{"title":"Shared Session","backend":"shell"}"#.to_owned(),
+                "workspaces/create".to_owned(),
+                serde_json::json!({"path": tmp, "name": "Shared Workspace"}).to_string(),
             ),
         )
         .unwrap();
@@ -431,11 +435,11 @@ mod tests {
         let id = created["value"]["id"].as_str().unwrap();
 
         let boot_b: serde_json::Value = serde_json::from_str(&b.bootstrap_json()).unwrap();
-        assert!(boot_b["sessions"]
+        assert!(boot_b["workspaces"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|s| s["id"] == id));
+            .any(|workspace| workspace["id"] == id));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

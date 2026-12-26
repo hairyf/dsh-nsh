@@ -1,3 +1,4 @@
+import { DiagnosticDetail } from "./environment";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "nsh/base";
@@ -104,7 +105,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
           <Each of={report()?.checks ?? []} key={item=>item.id}>{item=>
             <View style={{gap:5}}>
               <Text style={{fontSize:14,fontWeight:"600",color:colors.text}}>{(item().ok?t("通过", "Pass"):t("需检查", "Check"))+" · "+item().label}</Text>
-              <Note text={startupDetail(item().detail)} />
+              <DiagnosticDetail detail={startupDetail(item().detail)} zh={store.settings().lang === "zh-CN"} />
               <If when={!item().ok && !!item().remediation}><Note text={startupDetail(item().remediation)} /></If>
             </View>
           }</Each>

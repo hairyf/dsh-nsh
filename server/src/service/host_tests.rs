@@ -202,18 +202,9 @@ async fn offline_or_invalid_creation_never_persists_a_dsh_id() {
             .contains("sessionId")
     );
     assert!(svc.state.lock().unwrap().local_sessions.is_empty());
-    let local = svc
-        .create_session(json!({"backend":"shell"}))
-        .await
-        .unwrap();
-    assert!(
-        svc.prompt_session(json!({"sessionId":local["id"],"text":"hello"}))
-            .await
-            .is_err()
-    );
-    let saved = svc.store.load().unwrap();
-    assert_eq!(saved.local_sessions.len(), 1);
-    assert_eq!(saved.local_sessions[0].backend, "shell");
+    let err = svc.create_session(json!({"backend":"legacy"})).await.unwrap_err();
+    assert_eq!(err.to_string(), "session/unsupported-backend");
+    assert!(svc.state.lock().unwrap().local_sessions.is_empty());
     handle.abort();
 }
 

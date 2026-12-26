@@ -1,4 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/detail/components/environment.tsx */
+import { PathLabel } from "../../../../../../../../client/components/native/path-label";
 import { signal, Text, View } from "nsh";
 import type { GetApiSupermeshChannelResponse } from "../../../../apis/index.type";
 import { colors, Icon, Press } from "../../../../components/primitives";
@@ -16,16 +17,13 @@ function CredentialPath(props: { path: string }) {
   };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 }}>
-      <Text style={{
-        fontSize: 12,
-        lineHeight: 16,
-        color: colors.text,
-        fontFamily: "monospace",
-        flexShrink: 1,
-        userSelect: "text",
-      }}>
-        {visible() ? props.path : masked()}
-      </Text>
+      <If when={visible()} else={
+        <Text style={{ fontSize: 12, lineHeight: 16, color: colors.text, fontFamily: "monospace", flexShrink: 1, userSelect: "text" }}>
+          {masked()}
+        </Text>
+      }>
+        <PathLabel path={props.path} />
+      </If>
       <Press
         onPress={() => visible.set(!visible())}
         accessibilityLabel={label()}

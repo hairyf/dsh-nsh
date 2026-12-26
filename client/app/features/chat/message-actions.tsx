@@ -175,7 +175,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
       </Menu>
       <If when={!user()}>
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}>
-          <If when={store.settings().turnUsageRow && item().outputTokens > 0}>
+          <If when={store.settings().turnUsageRow && item().outputTokens > 0 && (store.verboseTranscript() || store.settings().transcriptView !== "compact")}>
             <Text class="text-xs tabular-nums text-muted-foreground">{item().inputTokens}</Text>
             <Icon name="arrow-right" size={12} tint={colors.muted} />
             <Text class="text-xs tabular-nums text-muted-foreground">{`${item().outputTokens} tok${item().durationMs > 0 ? " ·" : ""}`}</Text>

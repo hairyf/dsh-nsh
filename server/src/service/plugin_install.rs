@@ -597,7 +597,7 @@ impl DshNshService {
             return Ok(trimmed.to_owned());
         };
         let url = format!("https://registry.npmjs.org/{}", encode_registry_name(trimmed));
-        let client = reqwest::Client::builder()
+        let client = crate::environment::client(&self.dsh_home, reqwest::Client::builder())
             .timeout(INSPECT_TIMEOUT)
             .build()
             .ok();
@@ -675,6 +675,10 @@ impl DshNshService {
 
         let profile = self.runtime.status().profile;
         if let Some(dsh_bin) = self.local_dsh_bin() {
+            if let Err(err) = crate::tools::ensure(&self.dsh_home).await {
+                self.set_install_progress(&raw_spec, false, err.to_string(), Some(err.to_string()));
+                return Err(err);
+            }
             let profile_dir = self.dsh_home.join("profiles").join(&profile);
             let _ = sanitize_pnpm_workspace_yaml(&profile_dir);
             let mut last_output = String::new();
@@ -687,7 +691,9 @@ impl DshNshService {
                     format!("重试 ({attempt}): {cmd_line}")
                 });
 
-                let mut cmd = Command::new(&dsh_bin);
+                let mut launch = crate::install::build_dsh_command(&dsh_bin, &self.dsh_home);
+                crate::tools::configure(&self.dsh_home, &mut launch)?;
+                let mut cmd = Command::from(launch);
                 cmd.args(["plugin", "--profile", &profile, "add", &resolved_spec])
                     .env("DSH_HOME", &self.dsh_home)
                     .stdout(Stdio::piped())

@@ -1,4 +1,5 @@
 import { ConfigImport } from "../../components/native/config-import";
+import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, computed, linkedSignal, Scroll, Text, View } from "nsh";
@@ -52,7 +53,6 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
   const items=computed<CommandItem[]>(()=>{
     const key=kind(), current=s.transcript();
     switch(key){
-      case "kernel":case "acp":return s.kernelChoices().map(item=>({...item,label:`${item.label} · ${item.id}`}));
       case "migrate":return s.migrations().filter(x=>!confirmSource()||x.source===confirmSource()).map(x=>({id:x.source,label: (confirmSource()?(zh()?"确认导入 · ":"Confirm import · "):"")+x.source+" · "+x.sessionsFound+" · "+x.sourceDir,disabled:!x.sessionsFound}));
       case "workspace":return s.workspaces().map(w=>({id:w.id,label:w.name,keywords:[w.path],checked:current.cwd===w.path}));
       case "preset":case "permission":return (key==="preset"?s.presets():s.permissions()).map(x=>{
@@ -135,8 +135,12 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
         </If>
       </View>
     }>
-      <View style={{padding:16,backgroundColor:colors.surface,borderRadius:16,gap:12}}>
-        <Scroll style={{maxHeight:360}}><Text style={{fontSize:14,lineHeight:21,userSelect:"text",color:colors.text}}>{text()}</Text></Scroll>
+      <View style={{maxHeight:"100%",padding:16,backgroundColor:colors.surface,borderRadius:16,gap:12}}>
+        <Scroll testID="palette-preview" style={{maxHeight:360,flexShrink:1}}>
+          <If when={kind()==="share"} else={<Text style={{fontSize:14,lineHeight:21,userSelect:"text",color:colors.text}}>{text()}</Text>}>
+            <Markdown store={s} text={text()??""}/>
+          </If>
+        </Scroll>
         <Button label={zh()?"复制":"Copy"} onPress={()=>{void Clipboard.writeText(text()??"");p.close();}}/>
       </View>
     </If>

@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { accountAvailable, activeAttempt, authorizationUrl, profileName, signInError } from "../../app/features/sessions/account-model.ts";
+import { activeAttempt, authorizationUrl, profileName, signInError } from "../../app/features/sessions/account-model.ts";
 
 const waiting = { id: "local-example", phase: "waiting-browser", expiresAt: 12345,
   authorizeUrl: "https://platform.test/dsh/authorize?example=1&theme=light" };
-
-test("the active chat determines whether the official account is shown; drafts use the default", () => {
-  assert.equal(accountAvailable("chat", "dsh", "shell"), true);
-  assert.equal(accountAvailable("chat", "shell", "dsh"), false);
-  assert.equal(accountAvailable(null, "dsh", "shell"), false);
-  assert.equal(accountAvailable(null, "shell", "dsh"), true);
-});
 
 test("terminal outcomes and stored credentials never resume a browser attempt", () => {
   for (const phase of ["initializing", "waiting-browser", "exchanging", "committing"]) {

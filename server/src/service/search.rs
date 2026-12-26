@@ -178,12 +178,9 @@ impl DshNshService {
             bail!("session/invalid-archive-confirmation");
         }
         if session.backend != "dsh" {
-            if deleting && params["owner"] != "shell" {
-                bail!("session/host-changed");
-            }
             return match action {
-                "sessions/searchArchive" => Ok(json!({"canDelete":true,"owner":"shell"})),
-                "sessions/delete" => self.delete_sessions(params),
+                "sessions/searchArchive" => Ok(json!({"canDelete":false,"owner":"history"})),
+                "sessions/delete" => bail!("session/history-only"),
                 _ => self.toggle_session_flag(params, "archive"),
             };
         }

@@ -1,7 +1,6 @@
 use crate::types::{ChannelProtocol, ChannelTestResult, ModelChannel};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -419,28 +418,6 @@ pub async fn test_channel(channel: &ModelChannel) -> ChannelTestResult {
             error: Some(err.to_string()),
         },
     }
-}
-
-pub fn build_agent_env_for_channel(
-    server_base: &str,
-    channel: &ModelChannel,
-) -> BTreeMap<String, String> {
-    let mut env = channel.extra_env.clone();
-    let gw_root = format!("{}/gateway/{}", server_base.trim_end_matches('/'), channel.id);
-    if channel.transport == "gateway" {
-        env.insert("ANTHROPIC_BASE_URL".to_owned(), gw_root.clone());
-        env.insert("OPENAI_BASE_URL".to_owned(), format!("{gw_root}/v1"));
-        env.insert("ANTHROPIC_API_KEY".to_owned(), "dsh-nsh-gateway".to_owned());
-        env.insert("OPENAI_API_KEY".to_owned(), "dsh-nsh-gateway".to_owned());
-    } else {
-        env.insert("OPENAI_BASE_URL".to_owned(), channel.base_url.clone());
-        env.insert("ANTHROPIC_BASE_URL".to_owned(), channel.base_url.clone());
-        if let Some(key) = &channel.api_key {
-            env.insert("OPENAI_API_KEY".to_owned(), key.clone());
-            env.insert("ANTHROPIC_API_KEY".to_owned(), key.clone());
-        }
-    }
-    env
 }
 
 fn outbound_endpoint(base_url: &str, protocol: &ChannelProtocol, _model: &str) -> String {

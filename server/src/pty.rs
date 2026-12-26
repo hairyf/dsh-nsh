@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -100,17 +101,28 @@ pub enum PtyBackend {
 
 impl PtyBackend {
     pub fn spawn(shell: &str, cwd: &Path, cols: u16, rows: u16, buffer: Arc<Mutex<PtyBuffer>>) -> Result<Self> {
+        Self::spawn_with_path(shell, cwd, cols, rows, buffer, None)
+    }
+
+    pub(crate) fn spawn_with_path(
+        shell: &str,
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        buffer: Arc<Mutex<PtyBuffer>>,
+        path: Option<OsString>,
+    ) -> Result<Self> {
         #[cfg(windows)]
         {
-            win_conpty::ConPtySession::spawn(shell, cwd, cols, rows, buffer).map(Self::ConPty)
+            win_conpty::ConPtySession::spawn(shell, cwd, cols, rows, buffer, path).map(Self::ConPty)
         }
         #[cfg(unix)]
         {
-            unix_pty::UnixPtySession::spawn(shell, cwd, cols, rows, buffer).map(Self::UnixPty)
+            unix_pty::UnixPtySession::spawn(shell, cwd, cols, rows, buffer, path).map(Self::UnixPty)
         }
         #[cfg(not(any(windows, unix)))]
         {
-            Ok(Self::Piped(piped::PipedSession::spawn(shell, cwd, buffer)?))
+            Ok(Self::Piped(piped::PipedSession::spawn(shell, cwd, buffer, path)?))
         }
     }
 
@@ -172,8 +184,11 @@ mod piped {
     }
 
     impl PipedSession {
-        pub fn spawn(shell: &str, cwd: &Path, buffer: Arc<Mutex<PtyBuffer>>) -> Result<Self> {
+        pub fn spawn(shell: &str, cwd: &Path, buffer: Arc<Mutex<PtyBuffer>>, path: Option<OsString>) -> Result<Self> {
             let mut cmd = Command::new(shell);
+            if let Some(path) = path {
+                cmd.env("PATH", path);
+            }
             if cfg!(windows) && (shell == "pwsh" || shell == "powershell") {
                 cmd.args(["-NoLogo", "-NoProfile"]);
             }
@@ -250,7 +265,7 @@ mod win_conpty {
     };
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{
-        CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
         GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
         PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
         TerminateProcess, UpdateProcThreadAttribute,
@@ -264,6 +279,25 @@ mod win_conpty {
 
     fn to_wide_null(s: &OsStr) -> Vec<u16> {
         s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    // CreateProcessW needs the entire inherited environment when overriding one key.
+    fn environment_block(path: &OsStr) -> Result<Vec<u16>> {
+        anyhow::ensure!(!path.encode_wide().any(|c| c == 0), "invalid terminal PATH");
+        let mut vars: Vec<_> = std::env::vars_os()
+            .filter(|(key, _)| !key.as_encoded_bytes().eq_ignore_ascii_case(b"PATH"))
+            .collect();
+        vars.push((OsString::from("PATH"), path.to_owned()));
+        vars.sort_by_cached_key(|(key, _)| key.to_string_lossy().to_uppercase().encode_utf16().collect::<Vec<_>>());
+        let mut block = Vec::new();
+        for (key, value) in vars {
+            block.extend(key.encode_wide());
+            block.push(b'=' as u16);
+            block.extend(value.encode_wide());
+            block.push(0);
+        }
+        block.push(0);
+        Ok(block)
     }
 
     fn build_command_line(shell: &str) -> String {
@@ -296,7 +330,9 @@ mod win_conpty {
             cols: u16,
             rows: u16,
             buffer: Arc<Mutex<PtyBuffer>>,
+            path: Option<OsString>,
         ) -> Result<Self> {
+            let environment = path.as_deref().map(environment_block).transpose()?;
             unsafe {
                 let mut input_read: HANDLE = null_mut();
                 let mut input_write: HANDLE = null_mut();
@@ -374,8 +410,8 @@ mod win_conpty {
                     null(),
                     null(),
                     0,
-                    EXTENDED_STARTUPINFO_PRESENT,
-                    null(),
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                    environment.as_ref().map_or(null(), |block| block.as_ptr().cast()),
                     cwd_wide.as_ptr(),
                     &si.StartupInfo,
                     &mut pi,
@@ -521,6 +557,7 @@ mod unix_pty {
             cols: u16,
             rows: u16,
             buffer: Arc<Mutex<PtyBuffer>>,
+            path: Option<OsString>,
         ) -> Result<Self> {
             unsafe {
                 let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
@@ -557,6 +594,9 @@ mod unix_pty {
                 }
 
                 let mut cmd = Command::new(shell);
+                if let Some(path) = path {
+                    cmd.env("PATH", path);
+                }
                 cmd.current_dir(cwd)
                     .env("TERM", "xterm-256color")
                     .env("COLORTERM", "truecolor");
@@ -681,6 +721,31 @@ mod unix_pty {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn terminal_path_is_child_only() -> Result<()> {
+        let original = std::env::var_os("PATH");
+        let dir = tempfile::tempdir()?;
+        let buffer = Arc::new(Mutex::new(PtyBuffer::default()));
+        let (shell, command) = if cfg!(windows) {
+            ("cmd", "echo %PATH%\r")
+        } else {
+            ("/bin/sh", "echo \"$PATH\"\n")
+        };
+        let marker = "dsh-child-path-only";
+        let mut pty = PtyBackend::spawn_with_path(
+            shell, dir.path(), 80, 24, Arc::clone(&buffer), Some(marker.into()),
+        )?;
+        pty.write(command.as_bytes())?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while !buffer.lock().unwrap().snapshot().contains(marker) {
+            anyhow::ensure!(std::time::Instant::now() < deadline, "missing child PATH");
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        assert_eq!(std::env::var_os("PATH"), original);
+        Ok(())
+    }
 
     #[test]
     fn pty_buffer_preserves_utf8_across_splits_and_offsets() {

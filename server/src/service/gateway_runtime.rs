@@ -165,10 +165,8 @@ fn allow_launch(selected: Option<OsString>) -> Result<()> {
     }
 }
 
-fn launch(root: &Path) -> Result<OwnedHost> {
+fn launch(root: &Path, node: PathBuf) -> Result<OwnedHost> {
     let lock = reserve(root)?;
-    let node =
-        which::which(if cfg!(windows) { "node.exe" } else { "node" }).map_err(|_| anyhow!(NODE))?;
     ensure!(node.is_absolute(), NODE);
     // Version managers can put a forwarding executable on PATH. Launch the
     // actual Node binary so the supervised PID must match the descriptor PID.
@@ -310,7 +308,8 @@ impl DshNshService {
             );
             slot.take();
         }
-        let mut owned = launch(&root)?;
+        crate::tools::ensure_node(&self.dsh_home).await?;
+        let mut owned = launch(&root, crate::tools::node(&self.dsh_home))?;
         let deadline = Instant::now() + Duration::from_secs(8);
         let path = root.join("host.json");
         loop {

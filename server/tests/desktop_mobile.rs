@@ -16,7 +16,7 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
     let created = host
         .dispatch(
             "sessions/create",
-            json!({"backend":"dsh","cwd":desktop.path()}),
+            json!({"cwd":desktop.path()}),
         )
         .await?;
     let id = created["id"].as_str().context("session id")?;
@@ -120,7 +120,7 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
     let created_mobile = mobile
         .dispatch(
             "sessions/create",
-            json!({"backend":"dsh","cwd":desktop.path()}),
+            json!({"cwd":desktop.path()}),
         )
         .await?;
     let remote_id = created_mobile["id"].as_str().context("mobile session id")?;

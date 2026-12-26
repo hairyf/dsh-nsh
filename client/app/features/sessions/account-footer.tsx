@@ -4,6 +4,7 @@ import { Dialog, Menu } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, menuPopup } from "../../../components/gallery-ui/index";
 import type { AppPage } from "../../types/navigation";
 import { Action, feedback, Glyph, label, rowStyle, Separator, Tool } from "./controls";
+import { RuntimeUpdate } from "./runtime-update";
 import { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
@@ -44,7 +45,7 @@ export function AccountFooter(props: { sidebar: Sidebar; activePage: () => AppPa
       <View class="flex-1">
         <Menu placement="top" margin={8} offset={4} {...menuPopup({ side: "top" })} trigger={
           <View testID="app-account-menu" accessibilityLabel={account.title()} style={{ ...rowStyle(), height: account.signedIn() ? 44 : rowStyle().height }} {...feedback()}>
-            <If when={account.signedIn()} else={<Glyph name={account.enabled() ? "person" : "ellipsis"} />}>
+            <If when={account.signedIn()} else={<Glyph name="person" />}>
               <View style={{ width: 24, height: 24, borderRadius: 12, overflow: "hidden", backgroundColor: colors.sidebarSelected, alignItems: "center", justifyContent: "center" }}>
                 <If when={!loaded()}><Text style={{ color: colors.text, fontSize: 13, fontWeight: "600" }}>{Array.from(account.title())[0]?.toUpperCase()}</Text></If>
                 <Each of={avatar() ? [avatar()!] : []} key={url => url}>{url =>
@@ -56,7 +57,6 @@ export function AccountFooter(props: { sidebar: Sidebar; activePage: () => AppPa
             <Text style={label()}>{account.title()}</Text>
           </View>
         }>
-          <If when={account.enabled()}>
             <If when={account.signedIn()} else={
               <Action testID="account-sign-in" label={account.attempt() ? t("继续登录", "Continue sign-in") : t("登录 DeepSeek", "Sign in to DeepSeek")}
                 onSelect={account.start} />
@@ -67,11 +67,11 @@ export function AccountFooter(props: { sidebar: Sidebar; activePage: () => AppPa
               </If>
               <Action testID="account-sign-out" label={t("退出登录", "Sign out")} onSelect={account.confirmLogout} danger />
             </If>
-            <Separator />
-          </If>
+          <Separator />
           <Action testID="app-nav-settings" label={text("nav.settings")} onSelect={() => navigate("settings")} />
         </Menu>
       </View>
+      <If when={platform.desktop}><RuntimeUpdate store={store} t={t} /></If>
       <Tool testID="app-nav-devices" name="monitor" selected={props.activePage() === "devices"}
         label={connected() > 0 ? `${text("nav.devices")} (${connected()})` : text("nav.devices")}
         onPress={() => navigate("devices")} />

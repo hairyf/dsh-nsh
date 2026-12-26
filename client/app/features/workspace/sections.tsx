@@ -1,3 +1,4 @@
+import { shortPath } from "../../../components/native/path-label";
 import { AgentStatus } from '../side-chat/agent-status';
 import { computed, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Icon, Press } from "../../../components/gallery-ui";
@@ -99,7 +100,7 @@ export function Context(p: Props) {
         <Figures values={figures()} small />
         <Text style={note()}>{t(`共 ${chat().turns.length} 轮 · 输入含缓存命中`, `${chat().turns.length} turns · Input includes cache hits`)}</Text>
         <If when={price()}><Text style={body()}>{price()}</Text></If>
-        <Text style={{ ...note(), userSelect: "text" }}>{[chat().model, store.choiceName("effort", chat().effort), store.choiceName("preset", chat().preset), store.choiceName("permission", chat().permission), chat().cwd].filter(Boolean).join(" · ")}</Text>
+        <Text style={{ ...note(), userSelect: "text" }}>{[chat().model, store.choiceName("effort", chat().effort), store.choiceName("preset", chat().preset), store.choiceName("permission", chat().permission), shortPath(chat().cwd ?? "")].filter(Boolean).join(" · ")}</Text>
       </View>
     </Group>
     <If when={recent().length}><Group title={t("每轮用量", "Usage per turn")}>

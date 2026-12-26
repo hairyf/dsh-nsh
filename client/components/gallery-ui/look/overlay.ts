@@ -159,8 +159,8 @@ export function dialogText(): TextStyle {
  * A toast (`nsh/base`'s `Toast`'s `style`): a row 12 points apart. With a
  * pointer, a card of `radius.card` corners, 12 by 14 points of padding, on
  * a menu's glass (`finish.menu`). On a
- * touch screen, a card across the width above the bottom edge:
- * 14 by 20 points of padding, the light glass of a bar
+ * touch screen, a capsule across the width above the bottom edge: fully
+ * round ends, 14 by 20 points of padding, the light glass of a bar
  * (`finish.glass`, blurred behind) and a floating surface's soft shadow
  * (`finish.menu`) to stand off the content it covers. Its title takes
  * `toastTitle`, its description `toastText`.
@@ -186,7 +186,7 @@ export function toastLook(): ViewStyle {
     minHeight: 56,
     paddingVertical: 14,
     paddingHorizontal: 20,
-    borderRadius: radius.lg,
+    borderRadius: 999,
     borderCurve: "continuous",
     borderWidth: 1,
     ...finish.glass,
@@ -206,13 +206,13 @@ export function toastText(): TextStyle {
 
 /** The size of a toast's action: 28 points tall with a pointer, 10 points
  * of padding at its sides; on a touch screen `small` (36, a hit slop
- * making 44) with no fill, so the card ends in its label alone. */
+ * making 44) with no fill, so the capsule ends in its label alone. */
 const toastAction: ButtonLookOptions = pointer ? { style: { paddingHorizontal: 10 } } : { size: "small", style: { paddingHorizontal: 4 } };
 
 /** A toast's action (an Undo, a Retry), spread on a `Button` or a pressable
  * view: with a pointer the main action's citrus button
  * (`buttonLook("primary")`); on a touch screen a bare label in the info
- * tone at the card's end (`buttonLook("ghost")`). Its label takes
+ * tone at the capsule's end (`buttonLook("ghost")`). Its label takes
  * `toastActionLabel`. */
 export function toastActionLook() {
   return buttonLook(pointer ? "primary" : "ghost", toastAction);
@@ -235,7 +235,7 @@ export function toastCloseLook() {
       height: 24,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: radius.md,
+      borderRadius: 12,
       ...pressTransition("background-color"),
     } as ViewStyle,
     get hoverStyle(): ViewStyle {

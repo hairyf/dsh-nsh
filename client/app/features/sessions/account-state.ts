@@ -1,11 +1,10 @@
 import { Clipboard, cleanup, colorScheme, computed, effect, openUrl, signal, untracked } from "nsh";
 import type { AccountRpc, AccountSnapshot, AccountView, ProfileResult } from "../../../shared/contracts/account";
 import type { Sidebar } from "./sidebar-state";
-import { accountAvailable, activeAttempt, authorizationUrl, profileName, signInError } from "./account-model";
+import { activeAttempt, authorizationUrl, profileName, signInError } from "./account-model";
 
 export function createAccount({ store, t }: Sidebar) {
-  const enabled = computed(() => accountAvailable(store.activeSessionId(), store.transcript().backend, store.settings().activeBackend));
-  const host = computed(() => enabled() && !store.starting() && store.runtime().connected
+  const host = computed(() => !store.starting() && store.runtime().connected
     ? `${store.runtime().profile}:${store.runtime().dshPid}:${store.runtime().dshUrl}` : "");
   const view = signal<AccountView | null>(null);
   const profile = signal<ProfileResult>(null);
@@ -16,7 +15,7 @@ export function createAccount({ store, t }: Sidebar) {
   const error = signal("");
   const signedIn = () => view()?.status === "credential-stored";
   const attempt = () => activeAttempt(view());
-  const title = () => !enabled() ? t("更多", "More") : signedIn()
+  const title = () => signedIn()
     ? profileName(profile()) || t("DeepSeek 账户", "DeepSeek account")
     : attempt() ? t("登录中…", "Signing in…") : t("登录 DeepSeek", "Sign in to DeepSeek");
   const metadata = () => ({ locale: store.settings().lang, timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 });
@@ -170,9 +169,7 @@ export function createAccount({ store, t }: Sidebar) {
 
   effect(() => {
     const current = host();
-    const selected = enabled();
     return untracked(() => {
-      if (!selected) stopWaiting();
       if (!current) {
         if (hostTimer === undefined) dialog.set(null);
         return;
@@ -199,6 +196,6 @@ export function createAccount({ store, t }: Sidebar) {
       };
     });
   });
-  return { enabled, host, profile, problem, dialog, tasks, error, hint, signedIn, attempt, title, link,
+  return { host, profile, problem, dialog, tasks, error, hint, signedIn, attempt, title, link,
     browser, refresh, start, cancel, confirmLogout, logout };
 }

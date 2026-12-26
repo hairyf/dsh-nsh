@@ -15,10 +15,10 @@ impl DshNshService {
         if action == "plugins/installProgress" {
             return Ok(self.plugin_install_progress());
         }
+        let conn = self.host_connection().await?;
         if action == "plugins/install" {
             return self.install_plugin_smart(&params).await;
         }
-        let conn = self.host_connection().await?;
         let watch = match action {
             "mcp/list" => Some("connectors/watchServers"),
             "mcp/status" => Some("mcpManager/watch"),

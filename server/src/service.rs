@@ -1,8 +1,5 @@
-use crate::agents::{
-    build_handoff_bundle, list_instruction_files, read_instruction_file, run_acp_single_turn,
-    scan_backends, write_instruction_file,
-};
-use crate::channels::{build_agent_env_for_channel, test_channel, validate_channel_url};
+use crate::agents::{list_instruction_files, read_instruction_file, write_instruction_file};
+use crate::channels::{test_channel, validate_channel_url};
 use crate::connection::DshConnection;
 use crate::migrate::{preview_all_migrations, run_migration};
 use crate::remote::{
@@ -17,7 +14,7 @@ use crate::runtime::RuntimeSupervisor;
 use crate::store::{OwedSetup, PersistedState, StateStore, mask_secret};
 use crate::transcript::{TranscriptReducer, filter_trajectory_steps};
 use crate::types::{
-    AgentBackendInfo, AppSettings, ChannelProtocol, ModelCatalogEntry, ModelChannel,
+    AppSettings, ChannelProtocol, ModelCatalogEntry, ModelChannel,
     PairedComputer, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent, SessionFolder,
     SessionStateKind, SessionSummary, SessionTreeNode, SkillEntry, TranscriptState,
     WorkspaceRecord, now_ms,
@@ -57,6 +54,7 @@ mod follow;
 mod management;
 mod markdown;
 mod plugin_install;
+mod engine_update;
 mod search;
 #[cfg(test)]
 mod host_tests;
@@ -84,6 +82,7 @@ pub struct DshNshService {
     gateway_process: gateway_runtime::GatewayProcess,
     active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
     plugin_install: Mutex<plugin_install::PluginInstallProgress>,
+    update_progress: Mutex<Value>,
     events_tx: broadcast::Sender<ServerEvent>,
 }
 
@@ -134,6 +133,7 @@ impl DshNshService {
             gateway_process: Default::default(),
             active_gateway: Mutex::new(None),
             plugin_install: Default::default(),
+            update_progress: Mutex::new(json!({"stage":"idle","percent":0})),
             events_tx,
         })
     }
@@ -173,6 +173,10 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        self.connect_locked(safe_mode).await
+    }
+
+    async fn connect_locked(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let before = self.runtime.status();
         if !before.connected || before.safe_mode != safe_mode {
             let _ = self.send_grant(json!({"id":null,"target":null})).await;
@@ -216,6 +220,10 @@ impl DshNshService {
 
     pub async fn stop_dsh(&self) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        self.stop_locked().await
+    }
+
+    async fn stop_locked(&self) -> Result<RuntimeStatus> {
         self.active_gateway.lock().unwrap().take();
         *self.connection.write().await = None;
         self.catalog.clear();
@@ -234,11 +242,6 @@ impl DshNshService {
         let catalog = self.catalog.snapshot();
         let st = self.state.lock().unwrap();
         let runtime = self.runtime_status();
-        let backends = scan_backends(
-            &st.custom_backends,
-            &st.backend_path_overrides,
-            &self.dsh_home,
-        );
         let default_cwd = st
             .workspaces
             .first()
@@ -253,9 +256,7 @@ impl DshNshService {
             "workspaces": st.workspaces,
             "folders": st.folders,
             "sessions": st.local_sessions,
-            "backends": backends,
             "channels": st.channels,
-            "agentChannelRoutes": st.agent_channel_routes,
             "models": catalog["models"],
             "remoteHosts": st.remote_hosts,
             "pairedComputers": self.paired_computers_json(&st.paired_computers),
@@ -270,11 +271,33 @@ impl DshNshService {
     }
 
     pub async fn dispatch(&self, action: &str, params: Value) -> Result<Value> {
+        // Historical sessions have no host. Only local history operations may address them.
+        if !matches!(action, "sessions/get" | "sessions/export" | "sessions/copyReply"
+            | "sessions/recap" | "sessions/tree" | "sessions/pin" | "sessions/rename"
+            | "sessions/archive" | "sessions/searchArchive" | "sessions/clear" | "trajectory/query")
+        {
+            for key in ["sessionId", "parentSessionId", "childSessionId", "threadId"] {
+                if let Some(id) = params[key].as_str()
+                    && self.session_summary(id).is_ok_and(|s| s.backend != "dsh")
+                {
+                    bail!("session/history-only");
+                }
+            }
+        }
         match action {
             "bootstrap" => Ok(self.bootstrap_snapshot()),
             "catalog/read" => self.read_catalog(params).await,
             "markdown/export" => markdown::export(self.store.root(), serde_json::from_value(params)?),
             "runtime/status" => Ok(serde_json::to_value(self.runtime_status())?),
+            "runtime/environment" => crate::tools::report(&self.dsh_home, self.runtime_status()).await,
+            "runtime/environmentSave" => {
+                crate::environment::save(&self.dsh_home, params)?;
+                crate::tools::report(&self.dsh_home, self.runtime_status()).await
+            }
+            "runtime/proxyTest" => crate::environment::test_proxy(params).await,
+            "runtime/updateCheck" => self.check_engine_update().await,
+            "runtime/updateApply" => self.apply_engine_update(params).await,
+            "runtime/updateProgress" => Ok(self.update_progress.lock().unwrap().clone()),
             "runtime/ensure" => {
                 let safe = params.get("safeMode").and_then(Value::as_bool).unwrap_or(false);
                 let st = self.ensure_dsh_connected(safe).await?;
@@ -329,7 +352,7 @@ impl DshNshService {
             "sessions/pin" => self.toggle_session_flag(params, "pin"),
             "sessions/archive" | "sessions/delete" | "sessions/searchArchive" => self.session_archive(action, params).await,
             "sessions/search" | "sessions/searchPoll" | "sessions/searchCancel" => self.session_search(action, params).await,
-            "sessions/fork" => self.fork_session(params).await,
+            "sessions/fork" => self.branch_session(params, false).await,
             "sessions/rewind" => self.branch_session(params, true).await,
             "sessions/tree" => self.session_tree(params),
             "sessions/export" => self.export_session(params),
@@ -439,7 +462,8 @@ impl DshNshService {
                 let owner = params.get("owner").and_then(Value::as_str).unwrap_or("@host");
                 let cols = params.get("cols").and_then(Value::as_u64).map(|v| v as u16);
                 let rows = params.get("rows").and_then(Value::as_u64).map(|v| v as u16);
-                let info = self.terminals.create(&cwd, shell, title, owner, cols, rows)?;
+                let path = crate::tools::terminal_path(&self.dsh_home, &self.runtime_status())?;
+                let info = self.terminals.create_with_path(&cwd, shell, title, owner, cols, rows, path)?;
                 Ok(serde_json::to_value(info)?)
             }
             "terminal/read" => {
@@ -475,18 +499,6 @@ impl DshNshService {
                 Ok(json!({ "ok": true }))
             }
 
-            "agents/scan" => {
-                let st = self.state.lock().unwrap();
-                let list = scan_backends(
-                    &st.custom_backends,
-                    &st.backend_path_overrides,
-                    &self.dsh_home,
-                );
-                Ok(serde_json::to_value(list)?)
-            }
-            "agents/addCustomAcp" => self.add_custom_acp(params),
-            "agents/removeCustomAcp" => self.remove_custom_acp(params),
-            "agents/setPathOverride" => self.set_backend_path_override(params),
             "agents/instructionsList" => {
                 let cwd = self.resolve_cwd(&params);
                 Ok(serde_json::to_value(list_instruction_files(&cwd))?)
@@ -503,12 +515,10 @@ impl DshNshService {
                 write_instruction_file(&cwd, &file, content)?;
                 Ok(json!({ "ok": true }))
             }
-            "agents/handoff" => self.create_handoff(params),
 
             "channels/list" => Ok(serde_json::to_value(self.channels())?),
             "channels/save" => self.save_channel(params),
             "channels/delete" => self.delete_channel(params),
-            "channels/route" => self.set_agent_channel_route(params),
             "channels/test" => {
                 let id = require_str(&params, "id")?;
                 let ch = self
@@ -600,11 +610,7 @@ impl DshNshService {
     async fn create_session(&self, params: Value) -> Result<Value> {
         let setup: Option<OwedSetup> = serde_json::from_value(params["setup"].clone())?;
         let cwd = self.resolve_cwd(&params).to_string_lossy().into_owned();
-        let backend = params
-            .get("backend")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.settings().active_backend);
+        anyhow::ensure!(params.get("backend").is_none_or(|b| b == "dsh"), "session/unsupported-backend");
         let title = params
             .get("title")
             .and_then(Value::as_str)
@@ -626,31 +632,18 @@ impl DshNshService {
             .map(str::to_owned)
             .unwrap_or_else(|| self.settings().default_model);
 
-        let session_id = match backend.as_str() {
-            "dsh" => {
-                let conn = self.host_connection().await?;
-                let agent_preset = params["preset"].as_str().filter(|p|!p.is_empty());
-                let workspace=params["workspaceId"].as_str().filter(|id| {
-                    !self.state.lock().unwrap().workspaces.iter().any(|w| w.id==*id)
-                });
-                let created = conn.create_session_in(workspace, &cwd, agent_preset).await?;
-                let id = require_str(&created, "sessionId")?;
-                if let Some(p) = created["agentPreset"].as_str() {
-                    preset = p.to_owned();
-                }
-                self.active_host_sessions.lock().unwrap().insert(id.clone());
-                id
+        let session_id = {
+            let conn = self.host_connection().await?;
+            let agent_preset = params["preset"].as_str().filter(|p|!p.is_empty());
+            let workspace=params["workspaceId"].as_str().filter(|id| {
+                !self.state.lock().unwrap().workspaces.iter().any(|w| w.id==*id)
+            });
+            let created = conn.create_session_in(workspace, &cwd, agent_preset).await?;
+            let id = require_str(&created, "sessionId")?;
+            if let Some(p) = created["agentPreset"].as_str() {
+                preset = p.to_owned();
             }
-            "shell" => format!("shell-{}", uuid::Uuid::new_v4()),
-            b if b.starts_with("acp:") => {
-                let st = self.state.lock().unwrap();
-                let agents = scan_backends(&st.custom_backends, &st.backend_path_overrides, &self.dsh_home);
-                if !agents.iter().any(|a| a.id == b && a.kind == "acp" && a.installed) {
-                    bail!("session/backend-unavailable: {b}");
-                }
-                format!("acp-{}", uuid::Uuid::new_v4())
-            }
-            _ => bail!("unsupported backend: {backend}"),
+            id
         };
 
         let ts = now_ms();
@@ -671,7 +664,7 @@ impl DshNshService {
                 .get("parentSessionId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            backend: backend.clone(),
+            backend: "dsh".into(),
             model: Some(model.clone()),
             effort: Some(self.settings().default_effort),
             permission: permission.clone(),
@@ -689,9 +682,11 @@ impl DshNshService {
 
         {
             let mut st = self.state.lock().unwrap();
+            anyhow::ensure!(!st.local_sessions.iter().any(|s| s.id == session_id && s.backend != "dsh"), "session/id-conflict");
+            self.active_host_sessions.lock().unwrap().insert(session_id.clone());
             st.local_sessions.retain(|s| s.id != session_id);
             st.local_sessions.insert(0, summary.clone());
-            if backend=="dsh" && let Some(setup)=setup {
+            if let Some(setup) = setup {
                 st.owed_setups.insert(session_id.clone(), setup);
             }
             self.store.save(&st)?;
@@ -701,7 +696,6 @@ impl DshNshService {
             let mut r = TranscriptReducer::new(&session_id);
             r.state.title = title;
             r.state.cwd = Some(cwd);
-            r.state.backend = backend;
             r.state.model = model;
             r.state.permission = permission;
             r.state.preset = preset;
@@ -724,153 +718,21 @@ impl DshNshService {
             .unwrap_or_default();
 
         let session = self.session_summary(&sid)?;
-        let text = if session.backend == "dsh" && !attachments.is_empty() && params["text"] == "" {
+        anyhow::ensure!(session.backend == "dsh", "session/history-only");
+        let text = if !attachments.is_empty() && params["text"] == "" {
             String::new()
         } else {
             require_str(&params, "text")?
         };
-        if session.backend == "dsh" {
-            if text.starts_with('!') {
-                bail!("session/shell-required: open a local shell session for ! commands");
-            }
-            self.apply_owed_setup(&sid).await?;
-            return self.prompt_host_session(session, &text, mode, &attachments, params["requestId"].as_str()).await;
-        }
-        if session.backend == "shell" && !text.starts_with('!') {
-            bail!("session/host-required: create a DSH session for model prompts");
-        }
-        if session.backend.starts_with("acp:") {
-            if !attachments.is_empty() {
-                bail!("session/attachments-unsupported: ACP supports text only");
-            }
-            if text.starts_with('!') {
-                bail!("session/shell-required: open a local shell session for ! commands");
-            }
-        }
-        let (backend, cwd) = {
-            let mut reducers = self.reducers.lock().unwrap();
-            let reducer = reducers
-                .entry(sid.clone())
-                .or_insert_with(|| host::from_summary(&session));
-            let next_seq = reducer.state.cursor + 1;
-            let ts = now_ms();
-            let _ = reducer.apply_durable_event(&json!({
-                "type": "turn/start",
-                "seq": next_seq,
-                "time": ts
-            }));
-            let _ = reducer.apply_durable_event(&json!({
-                "type": "user/message",
-                "seq": next_seq + 1,
-                "time": ts + 1,
-                "data": { "source": { "kind": "user" }, "content": [{ "type": "text", "text": text }] }
-            }));
-            (
-                reducer.state.backend.clone(),
-                reducer
-                    .state
-                    .cwd
-                    .clone()
-                    .unwrap_or_else(|| ".".to_owned()),
-            )
-        };
 
-        if let Some(cmd_line) = text.strip_prefix("!!") {
-            let shell_res = run_foreground_shell(Path::new(&cwd), cmd_line.trim())?;
-            let reply = format!(
-                "<bash-stdout exit={}>\n{}{}\n</bash-stdout>",
-                shell_res["exitCode"],
-                shell_res["stdout"].as_str().unwrap_or(""),
-                shell_res["stderr"].as_str().unwrap_or("")
-            );
-            return self.settle_assistant_reply(&sid, &reply);
-        }
-        if let Some(cmd_line) = text.strip_prefix('!') {
-            let shell_res = run_foreground_shell(Path::new(&cwd), cmd_line.trim())?;
-            let reply = format!(
-                "```text\n$ {}\n{}{}\n[exit {}]\n```",
-                cmd_line.trim(),
-                shell_res["stdout"].as_str().unwrap_or(""),
-                shell_res["stderr"].as_str().unwrap_or(""),
-                shell_res["exitCode"]
-            );
-            return self.settle_assistant_reply(&sid, &reply);
-        }
-
-        if backend.starts_with("acp:") {
-            let result = self.resolve_acp_launch(&backend).and_then(|(cmd, args, env_map)| {
-                run_acp_single_turn(&cmd, &args, Path::new(&cwd), &text, &env_map)
-            });
-            match result {
-                Ok(reply) => return self.settle_assistant_reply(&sid, &reply),
-                Err(error) => {
-                    if let Some(reducer) = self.reducers.lock().unwrap().get_mut(&sid) {
-                        let seq = reducer.state.cursor + 1;
-                        let _ = reducer.apply_durable_event(&json!({
-                            "type": "turn/end", "seq": seq, "time": now_ms(),
-                            "data": { "reason": { "kind": "error", "error": { "message": error.to_string() } } }
-                        }));
-                    }
-                    return Err(error);
-                }
-            }
-        }
-
-        bail!("unsupported backend: {backend}")
-    }
-
-    fn settle_assistant_reply(&self, sid: &str, text: &str) -> Result<Value> {
-        let (tr, message_count) = {
-            let mut reducers = self.reducers.lock().unwrap();
-            let reducer = reducers
-                .entry(sid.to_owned())
-                .or_insert_with(|| TranscriptReducer::new(sid));
-            let seq = reducer.state.cursor + 1;
-            let ts = now_ms();
-            let _ = reducer.apply_durable_event(&json!({
-                "type": "assistant/message",
-                "seq": seq,
-                "time": ts,
-                "data": { "content": [{ "type": "text", "text": text }] }
-            }));
-            let _ = reducer.apply_durable_event(&json!({
-                "type": "turn/end",
-                "seq": seq + 1,
-                "time": ts + 1
-            }));
-            (reducer.clone().visible(), reducer.state.items.len())
-        };
-
-        {
-            let mut st = self.state.lock().unwrap();
-            if let Some(s) = st.local_sessions.iter_mut().find(|s| s.id == sid) {
-                s.message_count = message_count;
-                s.updated_at = now_ms();
-                s.preview = text.chars().take(120).collect();
-                s.state = SessionStateKind::Idle;
-                let updated = s.clone();
-                let _ = self.store.save(&st);
-                self.emit(ServerEvent::SessionUpdated { session: updated });
-            }
-        }
-
-        self.emit(ServerEvent::TranscriptUpdated {
-            transcript: tr.clone(),
-        });
-        Ok(serde_json::to_value(tr)?)
+        self.apply_owed_setup(&sid).await?;
+        self.prompt_host_session(session, &text, mode, &attachments, params["requestId"].as_str()).await
     }
 
     async fn cancel_session(&self, params: Value) -> Result<Value> {
         let sid = require_str(&params, "sessionId")?;
-        if self.session_summary(&sid)?.backend == "dsh" {
-            self.host_connection().await?.cancel_session(&sid).await?;
-            return Ok(json!({"ok":true}));
-        }
-        let mut reducers = self.reducers.lock().unwrap();
-        if let Some(r) = reducers.get_mut(&sid) {
-            r.state.running = false;
-            r.state.working_activity.clear();
-        }
+        anyhow::ensure!(self.session_summary(&sid)?.backend == "dsh", "session/history-only");
+        self.host_connection().await?.cancel_session(&sid).await?;
         Ok(json!({ "ok": true }))
     }
 
@@ -947,60 +809,6 @@ impl DshNshService {
             reducers.remove(id);
         }
         Ok(json!({ "deleted": ids.len() }))
-    }
-
-    async fn fork_session(&self, params: Value) -> Result<Value> {
-        let sid = require_str(&params, "sessionId")?;
-        let source = self.session_summary(&sid)?;
-        if source.backend == "dsh" { return self.branch_session(params, false).await; }
-        if params.get("seq").is_some() { bail!("session/fork-unavailable"); }
-        let new_id = format!("local-{}", uuid::Uuid::new_v4());
-        let ts = now_ms();
-
-        let forked_state = {
-            let mut reducers = self.reducers.lock().unwrap();
-            let base = reducers
-                .entry(sid.clone())
-                .or_insert_with(|| host::from_summary(&source))
-                .clone();
-            let mut forked = base;
-            forked.state.session_id = new_id.clone();
-            forked.state.title = format!("{} (fork)", forked.state.title);
-            let st_clone = forked.state.clone();
-            reducers.insert(new_id.clone(), forked);
-            st_clone
-        };
-
-        let summary = SessionSummary {
-            id: new_id.clone(),
-            title: forked_state.title.clone(),
-            cwd: forked_state.cwd.clone(),
-            workspace_id: None,
-            folder_id: None,
-            parent_session_id: Some(sid),
-            backend: forked_state.backend.clone(),
-            model: Some(forked_state.model.clone()),
-            effort: Some(forked_state.effort.clone()),
-            permission: forked_state.permission.clone(),
-            preset: forked_state.preset.clone(),
-            state: SessionStateKind::Idle,
-            unread: false,
-            pinned: false,
-            archived: false,
-            message_count: forked_state.items.len(),
-            updated_at: ts,
-            created_at: ts,
-            preview: forked_state
-                .items
-                .last()
-                .map(|i| i.text.chars().take(100).collect())
-                .unwrap_or_default(),
-            held_by_pid: None,
-        };
-        let mut st = self.state.lock().unwrap();
-        st.local_sessions.insert(0, summary.clone());
-        self.store.save(&st)?;
-        Ok(json!({"id": new_id, "leftQueued": 0, "queueStateUnknown": false}))
     }
 
     fn session_tree(&self, params: Value) -> Result<Value> {
@@ -1216,86 +1024,6 @@ impl DshNshService {
         Ok(json!({ "ok": true }))
     }
 
-    fn add_custom_acp(&self, params: Value) -> Result<Value> {
-        let name = require_str(&params, "name")?;
-        let command = require_str(&params, "command")?;
-        let args: Vec<String> = params
-            .get("args")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default();
-        let id = format!(
-            "acp:custom-{}",
-            name.to_ascii_lowercase()
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                .collect::<String>()
-        );
-        let entry = AgentBackendInfo {
-            id: id.clone(),
-            name,
-            kind: "acp".to_owned(),
-            command,
-            args,
-            installed: false,
-            version: None,
-            resolved_path: None,
-            auth_status: "custom".to_owned(),
-            default_model: None,
-            default_mode: Some("default".to_owned()),
-            default_effort: None,
-            capabilities: vec!["streaming".to_owned(), "tools".to_owned(), "acp".to_owned()],
-            custom: true,
-        };
-        let mut st = self.state.lock().unwrap();
-        st.custom_backends.retain(|b| b.id != id);
-        st.custom_backends.push(entry.clone());
-        self.store.save(&st)?;
-        Ok(serde_json::to_value(entry)?)
-    }
-
-    fn remove_custom_acp(&self, params: Value) -> Result<Value> {
-        let id = require_str(&params, "id")?;
-        let mut st = self.state.lock().unwrap();
-        st.custom_backends.retain(|b| b.id != id);
-        self.store.save(&st)?;
-        Ok(json!({ "ok": true }))
-    }
-
-    fn set_backend_path_override(&self, params: Value) -> Result<Value> {
-        let id = require_str(&params, "id")?;
-        let path = params.get("path").and_then(Value::as_str).unwrap_or("").trim();
-        let mut st = self.state.lock().unwrap();
-        if path.is_empty() {
-            st.backend_path_overrides.remove(&id);
-        } else {
-            st.backend_path_overrides.insert(id, path.to_owned());
-        }
-        self.store.save(&st)?;
-        Ok(json!({ "ok": true }))
-    }
-
-    fn create_handoff(&self, params: Value) -> Result<Value> {
-        let sid = require_str(&params, "sessionId")?;
-        let target = require_str(&params, "targetBackend")?;
-        let tr = self.get_or_create_transcript(&sid);
-        let msgs: Vec<(String, String)> = tr
-            .items
-            .iter()
-            .map(|i| (format!("{:?}", i.role), i.text.clone()))
-            .collect();
-        let files: Vec<String> = tr.changes.iter().map(|c| c.path.clone()).collect();
-        let bundle = build_handoff_bundle(
-            &tr.backend,
-            &target,
-            &tr.title,
-            &msgs,
-            &files,
-            &tr.goal.objective,
-        );
-        Ok(json!({ "handoffMarkdown": bundle }))
-    }
-
     fn save_channel(&self, params: Value) -> Result<Value> {
         let base_url = require_str(&params, "baseUrl")?;
         validate_channel_url(&base_url)?;
@@ -1379,22 +1107,8 @@ impl DshNshService {
         let id = require_str(&params, "id")?;
         let mut st = self.state.lock().unwrap();
         st.channels.retain(|c| c.id != id);
-        st.agent_channel_routes.retain(|_, v| v != &id);
         self.store.save(&st)?;
         Ok(json!({ "ok": true }))
-    }
-
-    fn set_agent_channel_route(&self, params: Value) -> Result<Value> {
-        let agent = require_str(&params, "agent")?;
-        let channel_id = params.get("channelId").and_then(Value::as_str).unwrap_or("");
-        let mut st = self.state.lock().unwrap();
-        if channel_id.is_empty() {
-            st.agent_channel_routes.remove(&agent);
-        } else {
-            st.agent_channel_routes.insert(agent, channel_id.to_owned());
-        }
-        self.store.save(&st)?;
-        Ok(serde_json::to_value(&st.agent_channel_routes)?)
     }
 
     fn save_remote_host(&self, params: Value) -> Result<Value> {
@@ -1654,25 +1368,6 @@ impl DshNshService {
         Ok(json!({ "ok": true, "hasDsh": has_dsh, "fingerprint": fp, "detail": detail }))
     }
 
-    fn resolve_acp_launch(&self, backend_id: &str) -> Result<(String, Vec<String>, BTreeMap<String, String>)> {
-        let st = self.state.lock().unwrap();
-        let all = scan_backends(&st.custom_backends, &st.backend_path_overrides, &self.dsh_home);
-        let found = all
-            .into_iter()
-            .find(|b| b.id == backend_id)
-            .ok_or_else(|| anyhow!("unknown backend `{backend_id}`"))?;
-        let cmd = found
-            .resolved_path
-            .unwrap_or_else(|| found.command.clone());
-        let env = st
-            .agent_channel_routes
-            .get(backend_id)
-            .and_then(|cid| st.channels.iter().find(|c| c.id == *cid))
-            .map(|ch| build_agent_env_for_channel(&self.runtime.status().server_url, ch))
-            .unwrap_or_default();
-        Ok((cmd, found.args, env))
-    }
-
     fn get_or_create_transcript(&self, sid: &str) -> TranscriptState {
         let mut reducers = self.reducers.lock().unwrap();
         reducers
@@ -1802,7 +1497,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn offline_shell_runs_but_host_operations_never_fake_success() {
+    async fn offline_host_operations_never_fake_success() {
         let dir = tempdir().unwrap();
         let svc = DshNshService::new(dir.path().to_path_buf(), "nsh".to_owned(), 4820).unwrap();
 
@@ -1812,24 +1507,11 @@ mod tests {
         assert!(boot.get("hive").is_none());
         for key in ["models","presets","skills"] { assert_eq!(boot[key],json!([])); }
 
-        let created = svc
-            .dispatch("sessions/create", json!({ "title": "DSH Parity Check", "backend": "shell" }))
-            .await
-            .unwrap();
-        let sid = created["id"].as_str().unwrap().to_owned();
-
-        let after_prompt = svc
-            .dispatch(
-                "sessions/prompt",
-                json!({ "sessionId": sid, "text": "!echo hello-dsh-nsh", "mode": "steer" }),
-            )
-            .await
-            .unwrap();
-        assert!(after_prompt["items"][1]["text"]
-            .as_str()
-            .unwrap()
-            .contains("hello-dsh-nsh"));
-
+        assert!(boot.get("backends").is_none());
+        assert!(boot.get("agentChannelRoutes").is_none());
+        assert!(boot["settings"].get("activeBackend").is_none());
+        assert!(svc.create_session(json!({})).await.is_err());
+        let sid = "missing";
         for action in ["mcp/save", "schedules/run", "plugins/install", "btw/ask"] {
             let result = svc.dispatch(action, json!({"sessionId":sid})).await;
             assert!(result.is_err(), "{action} must not succeed without a host");

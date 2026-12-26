@@ -1,10 +1,6 @@
 import type { AccountView, ProfileResult, SignInAttempt } from "../../../shared/contracts/account";
 import type { Translate } from "./workspace-tree";
 
-export function accountAvailable(session: string | null, sessionBackend: string, defaultBackend: string) {
-  return (session ? sessionBackend : defaultBackend) === "dsh";
-}
-
 export function activeAttempt(view: AccountView | null): SignInAttempt | null {
   if (!view || view.status !== "signed-out" || !view.attempt) return null;
   switch (view.attempt.phase) {

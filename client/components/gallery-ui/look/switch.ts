@@ -75,7 +75,6 @@ export function switchLook(on: () => boolean, size: SwitchSize = "regular"): Swi
         backgroundColor: t.interpolate({ inputRange: [0, 1], outputRange: [colors.track, colors.light] }),
         borderWidth: g.border,
         borderColor: "transparent",
-        cursor: "pointer",
       };
     },
     get thumbStyle(): ViewStyle {
@@ -86,7 +85,7 @@ export function switchLook(on: () => boolean, size: SwitchSize = "regular"): Swi
         width: g.knob,
         height: g.knob,
         borderRadius: g.knob / 2,
-        ...(on() ? { ...finish.knobOn, backgroundColor: colors.onAccent } : finish.knob),
+        ...(on() ? finish.knobOn : finish.knob),
         transform: [{ translateX: x }],
       };
     },

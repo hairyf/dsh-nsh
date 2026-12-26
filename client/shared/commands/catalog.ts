@@ -210,8 +210,6 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   chat("compact", "压缩", "总结较早的对话，腾出上下文空间", "Summarize earlier turns to free context space"),
   tools("permission", "权限", "查看或切换权限预设", "Inspect or change the permission preset", "[preset]", ["permissions", "mode", "approvals"]),
   chat("plan", "计划", "切换计划模式", "Toggle plan mode", "[on|off]"),
-  model("kernel", "内核", "选择新对话的后端", "Choose a backend for a new chat", "[id]"),
-  model("acp", "ACP", "选择 ACP 单轮后端", "Choose a single-turn ACP backend", "[id]"),
   chat("goal", "目标", "查看或设置会话目标", "View or set the session goal", "[goal|pause|resume|clear]"),
   chat("feedback", "反馈", "提交当前会话的反馈", "Give feedback on this session", "<message>"),
   chat("export", "导出", "导出当前对话", "Export the current chat"),

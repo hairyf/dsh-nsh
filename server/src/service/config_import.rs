@@ -125,7 +125,7 @@ fn plan(store: &StateStore, state: &PersistedState, data: &Value) -> Result<Plan
         plan.skipped += data["unsupported"].as_u64().unwrap_or_default() as usize;
         return Ok(plan);
     }
-    for key in ["plugins", "mcpServers", "customBackends"] {
+    for key in ["plugins", "mcpServers"] {
         plan.skipped += list(data, key)?.len();
     }
     let channels = list(data, "channels")?;
@@ -137,7 +137,6 @@ fn plan(store: &StateStore, state: &PersistedState, data: &Value) -> Result<Plan
         ensure!(seen.insert(ch.id.clone()), INVALID);
         // Never replace a credential-bearing endpoint or revive an orphan key.
         if state.channels.iter().any(|existing| existing.id == ch.id) || secrets.contains_key(&ch.id)
-            || state.agent_channel_routes.values().any(|id| id == &ch.id)
             || state.channels.iter().any(|existing| existing.fallback_ids.contains(&ch.id)) {
             plan.skipped += 1;
             continue;

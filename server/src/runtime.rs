@@ -389,6 +389,13 @@ impl RuntimeSupervisor {
             return Ok(shared);
         }
 
+        if crate::toolchain::available() {
+            on_progress("tools", 4, "checking Node.js, npm and pnpm");
+            // A missing optional package manager must not break an offline standalone DSH.
+            if let Err(error) = crate::tools::ensure(&self.dsh_home).await {
+                on_progress("tools", 5, &format!("tool provisioning failed: {error}; trying DSH directly"));
+            }
+        }
         let binary = ensure_dsh_installed(&self.dsh_home, |stage, pct, msg| {
             if stage != "detect" {
                 self.update_phase(RuntimePhase::Downloading, safe_mode, None);
@@ -435,7 +442,8 @@ impl RuntimeSupervisor {
         };
 
         let bin_path = PathBuf::from(&binary.path);
-        let mut cmd = build_dsh_command(&bin_path);
+        let mut cmd = build_dsh_command(&bin_path, &self.dsh_home);
+        crate::tools::configure(&self.dsh_home, &mut cmd)?;
         cmd.env_remove("DSH_PROFILE_DIR").env_remove("DSH_PROFILE")
             .env_remove("DSH_WEB_URL").env_remove("DSH_SESSION_ID")
             .env("DSH_HOME", &self.dsh_home)
@@ -562,6 +570,10 @@ impl RuntimeSupervisor {
             pid,
             binary,
         })
+    }
+
+    pub(crate) fn owns_engine(&self) -> bool {
+        self.child.lock().unwrap().is_some()
     }
 
     pub fn stop(&self) -> Result<()> {

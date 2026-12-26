@@ -1,4 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/project/components/project-card.tsx */
+import { PathLabel } from "../../../../../../../client/components/native/path-label";
 import { Image, openUrl, Scroll, signal, Text, View } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
 import {
@@ -339,7 +340,7 @@ export function ProjectCard(props: {
                   </View>
 
                   <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-                    <Text style={{ fontSize: 11, color: colors.faint, numberOfLines: 1 }}>{repo().directory}</Text>
+                    <PathLabel path={repo().directory} />
                     <If when={!!remoteHref()} else={
                       <If when={!!repo().remoteUrl}>
                         <Text style={{ fontSize: 11, color: colors.faint, numberOfLines: 1 }}>{repo().remoteUrl!}</Text>

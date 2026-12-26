@@ -64,13 +64,11 @@ export function Composer(props: ComposerProps) {
   const attachments = () => !side && (store.draftImages().length > 0 || store.draftComments().length > 0);
   const empty = () => !store.draft().trim() && !attachments();
   const stop = () => chat().running && empty();
-  const acp = () => chat().backend.startsWith("acp:");
-  const busy = () => side ? store.sending() || (!stop() && side.blocked()) : files.loading() || (!acp() && (!store.runtime().connected || store.starting())) || store.sending() || store.syncing() || !!store.syncError();
+  const busy = () => side ? store.sending() || (!stop() && side.blocked()) : files.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
   const disabled = () => busy() || (empty() && !stop());
   const hint = () => {
     if (side?.agentTitle) return zh() ? `给${side.agentTitle}发消息…` : `Message ${side.agentTitle}…`;
     if (side) return zh() ? "输入旁问…" : "Ask a side question…";
-    if (acp()) return zh() ? `发送给 ${chat().backend}（单轮）` : `Message ${chat().backend} (single turn)`;
     if (!store.runtime().connected) return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
     if (chat().questions.length || chat().approvals.length) return zh() ? "等你回应…" : "Waiting for your response…";
     if (chat().running) return zh() ? "可直接插话…" : "Send a follow-up…";
@@ -174,7 +172,6 @@ export function Composer(props: ComposerProps) {
                 <If when={empty()}>
                   <ToolItem icon="code" title={zh() ? "斜杠命令" : "Slash commands"} onSelect={() => suggestions.edit("/")} />
                 </If>
-                <ToolItem icon="code" title={`${zh() ? "内核" : "Backend"} · ${chat().backend}`} onSelect={() => store.executeSlashCommand("/kernel")} />
                 <ToolItem icon="external" title={zh() ? "托管分享" : "Hosted links"} onSelect={() => store.overlay.set("hosted-share")} />
                 <ToolItem icon="file" title={zh() ? "导入配置" : "Import configuration"} onSelect={() => store.overlay.set("config-import")} />
                 <ToolItem icon="lists" title={zh() ? "规划模式" : "Plan mode"} selected={chat().planMode}

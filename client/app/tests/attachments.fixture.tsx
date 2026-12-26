@@ -9,7 +9,7 @@ mount(() => {
   const native = new Backend();
   if (typeof native.sessionImage !== "function") throw new Error("Native session image bridge unavailable");
   const snapshot: BootstrapSnapshot = JSON.parse(native.bootstrapJson());
-  Object.assign(snapshot.settings, { lang: "zh-CN", activeBackend: "dsh", transcriptView: "standard", colorScheme: "system" });
+  Object.assign(snapshot.settings, { lang: "zh-CN", transcriptView: "standard", colorScheme: "system" });
   snapshot.runtime.connected = true;
   snapshot.sessions = [{ title: "附件预览", id: "demo", state: "running", createdAt: 10, updatedAt: Date.now(), unread: false, pinned: false,
     archived: false, heldByPid: null, preview: "", backend: "dsh", model: null, effort: null, preset: "standard", permission: "workspace-write",

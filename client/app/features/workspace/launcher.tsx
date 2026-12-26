@@ -1,3 +1,4 @@
+import { shortPath } from "../../../components/native/path-label";
 import { browserCursor, BrowserHud } from '../browser/browser-hud';
 import { AgentStatus } from '../side-chat/agent-status';
 import { BrowserToolbar } from "../browser/browser-toolbar";
@@ -216,7 +217,7 @@ export function BrowserTab(p: { progress: ReturnType<DetailLayout['browserProgre
       <WebView ref={page} src={src()} style={{ flex: 1 }} onNavigationStateChange={changed}
         injectedJavaScriptBeforeContentLoaded={browserPage} injectedJavaScript={browserPage}
         onMessage={({data})=>message(data)} onLoad={event=>{changed(event);page?.injectJavaScript(browserPage);bridge.redraw();}}
-        onDownload={event=>downloads.update(list=>[event.state+' · '+(event.path || event.filename || event.message || event.url),...list].slice(0,20))}
+        onDownload={event=>downloads.update(list=>[event.state+' · '+(event.path ? shortPath(event.path) : event.filename || event.message || event.url),...list].slice(0,20))}
         onLoadStart={event=>{cursor.sample(null);inspecting.set(false);error.set('');changed(event);}}
         onError={e=>{
           const last=state();

@@ -1,6 +1,5 @@
 import { batch, computed, effect, keymap, linkedSignal, signal, Text, View } from "nsh";
 import { ForeignSessions } from "./foreign-sessions";
-import { deleteRequest } from "./session-foreign";
 import { Button, Toggle } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import type { SessionSummary } from "../../shared/domain-types";
@@ -54,8 +53,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
   const target = () => props.store.sessions().find(s => s.id === targetId());
   const actionIndex = signal(0);
   const rename = signal<string | null>(null);
-  const deleting = signal<SessionSummary | null>(null);
-  const blocked = () => !!deleting() || !!review() || menu() !== null || targetId() !== null;
+  const blocked = () => !!review() || menu() !== null || targetId() !== null;
   const wide = () => props.columns() >= 84;
   const railWidth = () => wide() ? Math.min(38, Math.max(24, Math.floor(props.columns() * .3))) : props.columns();
   const listWidth = () => props.columns() - (wide() ? railWidth() + 1 : 0);
@@ -69,12 +67,12 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
   const cursor = linkedSignal<string | null>(() => props.store.activeSessionId() ?? "");
   const focused = computed(() => cursor() === null ? undefined : matches().find(s => s.id === cursor()) ?? matches()[0]);
   const index = () => matches().findIndex(s => s.id === focused()?.id);
-  const visible = computed(() => windowOf(matches(), index(), Math.floor((props.rows() - 8 - (review() || deleting() ? 3 : targetId() ? 6 : 0)) / 2)));
+  const visible = computed(() => windowOf(matches(), index(), Math.floor((props.rows() - 8 - (review() ? 3 : targetId() ? 6 : 0)) / 2)));
   const railIndex = () => rail().findIndex(e => e.id === selected()?.id);
   const actions = () => [t("Show sessions", "查看会话"), t("New session", "新建会话"),
     ...(selected()?.registered ? [t("Remove workspace", "移除工作区")] : [])];
   const sessionActions = () => [t("Open", "打开"), target()?.pinned ? t("Unpin", "取消置顶") : t("Pin", "置顶"),
-    t("Rename", "重命名"), t("Fork at tip", "从末尾分叉"), target()?.backend === "dsh" ? t("Archive…", "归档…") : t("Delete…", "删除…"), t("Cancel", "取消")];
+    t("Rename", "重命名"), t("Fork at tip", "从末尾分叉"), t("Archive…", "归档…"), t("Cancel", "取消")];
 
   function unavailable() {
     props.store.showNotice("DSH", t("Refresh and choose a non-current, inactive, unoccupied DSH session.",
@@ -108,32 +106,6 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     store.showNotice("DSH", request.value ? t("Archived", "已归档") : t("Restored", "已恢复"), "success");
   }
 
-  function deletion(row: SessionSummary, current?: SessionSummary) {
-    const store = props.store;
-    if (!current || store.starting() || store.sending()) return null;
-    const grant = store.call<{ owner: string; canDelete: boolean }>("sessions/searchArchive", { sessionId: row.id });
-    return deleteRequest(row, current, store.activeSessionId(), grant);
-  }
-  function deleteUnavailable() {
-    props.store.showNotice("DSH", t("Refresh and select an inactive, non-current local session.", "请刷新并选择非当前、未运行的本地会话。"), "warning");
-  }
-  function manageRow(row: SessionSummary) {
-    if (row.backend === "dsh") return beginArchive(row);
-    if (!deletion(row, row)) return deleteUnavailable();
-    batch(() => { targetId.set(null); cursor.set(row.id); deleting.set({ ...row }); });
-  }
-  function confirmDelete() {
-    const row = deleting();
-    deleting.set(null);
-    if (!row) return;
-    const store = props.store;
-    const request = deletion(row, store.reloadSessions()?.find(s => s.id === row.id));
-    if (!request) return deleteUnavailable();
-    if (store.call<{ deleted: number }>("sessions/delete", request)?.deleted === 1) {
-      store.sessions.update(list => list.filter(s => s.id !== row.id));
-      store.showNotice("DSH", t("Session deleted", "会话已删除"), "success");
-    }
-  }
   function openActions(session?: SessionSummary) {
     if (!session || blocked()) return;
     if (session.archived) return beginArchive(session);
@@ -161,7 +133,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     } else if (i === 0) props.onSelect(session.id);
     else if (i === 1) pin(session);
     else if (i === 2) rename.set(session.title);
-    else if (i === 4) manageRow(session);
+    else if (i === 4) beginArchive(session);
     else if (i === 3 && !props.store.sending()) {
       const child = props.store.branchSession(session.id);
       if (child) props.onSelect(child.id);
@@ -184,7 +156,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     if (props.store.call("sessions/cancel", { sessionId: target.id })) props.store.refreshBootstrap();
   }
   function move(by: number) {
-    if (deleting() || review() || confirming() || rename() !== null) return;
+    if (review() || confirming() || rename() !== null) return;
     if (targetId()) {
       const n = sessionActions().length;
       actionIndex.update(i => (i + by + n) % n);
@@ -204,7 +176,6 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     if (rename() !== null) rename.set(null);
     else if (targetId()) targetId.set(null);
     else if (confirming()) confirming.set(null);
-    else if (deleting()) deleting.set(null);
     else if (review()) review.set(null);
     else if (menu() !== null) menu.set(null);
     else if (props.store.notice()) props.store.notice.set(null);
@@ -212,8 +183,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     else props.onBack();
   }
   function enter() {
-    if (deleting()) confirmDelete();
-    else if (review()) confirmArchive();
+    if (review()) confirmArchive();
     else if (targetId()) sessionAction(actionIndex());
     else if (confirming()) {
       if (selected()?.registered && selected()?.id === confirming() && props.store.call("workspaces/delete", { id: confirming() })) props.store.refreshBootstrap();
@@ -240,7 +210,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     "mod+l": () => { if (!blocked()) props.store.refreshBootstrap(); },
     "mod+x": () => { if (!blocked() && !railFocus()) stop(); },
     tab: () => { if (!blocked()) props.cycle(1); }, "shift+tab": () => { if (!blocked()) props.cycle(-1); },
-    "ctrl+d": () => { const row = focused(); if (!blocked() && !railFocus() && row) manageRow(row); },
+    "ctrl+d": () => { const row = focused(); if (!blocked() && !railFocus() && row) beginArchive(row); },
     "mod+g": () => { if (!blocked()) showArchived.update(value => !value); },
     "mod+p": () => { const row = focused(); if (!blocked() && !railFocus() && row && !row.archived) pin(row); },
     "shift+f10": () => { if (!railFocus()) openActions(focused()); },
@@ -322,16 +292,6 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
           </View>
         </If>
       </View>
-      <If when={!!deleting()}>
-        <View testID="tui-delete-review" class="px-2 bg-muted">
-          <Text class="font-mono text-xs font-bold text-foreground" style={{ numberOfLines: 1 }}>{t("Permanently delete local session? ", "永久删除本地会话？")}{deleting()?.title}</Text>
-          <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{deleting()?.backend}  {deleting()?.id}</Text>
-          <View class="flex-row">
-            <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-foreground">{t("Esc Cancel   ", "Esc 取消   ")}</Text></Button>
-            <Button testID="tui-delete-confirm" focusable={false} onPress={confirmDelete}><Text class="font-mono text-xs text-foreground">{t("Enter Delete", "回车删除")}</Text></Button>
-          </View>
-        </View>
-      </If>
       <If when={!!review()}>
         <View testID="tui-archive-review" class="px-2 bg-muted">
           <Text class="font-mono text-xs font-bold text-foreground" style={{ numberOfLines: 1 }}>
@@ -353,7 +313,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
       </If>
       <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{blocked()
         ? t("Enter confirm   Esc cancel", "回车确认   Esc 取消")
-        : (!railFocus() && focused()?.backend === "dsh" ? focused()?.archived ? t("Ctrl+D restore  ", "Ctrl+D 恢复  ") : t("Ctrl+D archive  ", "Ctrl+D 归档  ") : !railFocus() && focused() ? t("Ctrl+D delete  ", "Ctrl+D 删除  ") : "")
+        : (!railFocus() && focused()?.backend === "dsh" ? focused()?.archived ? t("Ctrl+D restore  ", "Ctrl+D 恢复  ") : t("Ctrl+D archive  ", "Ctrl+D 归档  ") : "")
           + t("←→ pane  ↑↓ move  Enter open  Ctrl+P pin  Shift+F10 menu  Ctrl+L reload  Ctrl+X stop", "←→ 切栏  ↑↓ 选择  回车打开  Ctrl+P 置顶  Shift+F10 菜单  Ctrl+L 刷新  Ctrl+X 停止")}</Text>
     </View>
   );

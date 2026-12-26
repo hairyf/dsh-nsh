@@ -342,13 +342,26 @@ impl TerminalManager {
         cols: Option<u16>,
         rows: Option<u16>,
     ) -> Result<TerminalSessionInfo> {
+        self.create_with_path(cwd, shell, title, owner, cols, rows, None)
+    }
+
+    pub(crate) fn create_with_path(
+        &self,
+        cwd: &Path,
+        shell: Option<&str>,
+        title: Option<&str>,
+        owner: &str,
+        cols: Option<u16>,
+        rows: Option<u16>,
+        path: Option<std::ffi::OsString>,
+    ) -> Result<TerminalSessionInfo> {
         let chosen = shell
             .map(str::to_owned)
             .unwrap_or_else(|| available_shells().into_iter().next().unwrap_or_else(|| "sh".to_owned()));
         let cols = cols.unwrap_or(80).clamp(20, 500);
         let rows = rows.unwrap_or(24).clamp(5, 200);
         let buffer = Arc::new(Mutex::new(PtyBuffer::default()));
-        let pty = PtyBackend::spawn(&chosen, cwd, cols, rows, Arc::clone(&buffer))?;
+        let pty = PtyBackend::spawn_with_path(&chosen, cwd, cols, rows, Arc::clone(&buffer), path)?;
 
         let id = format!("term-{}", uuid::Uuid::new_v4());
         let info = TerminalSessionInfo {
@@ -477,7 +490,7 @@ pub fn run_doctor(dsh_home: &Path, profile: &str) -> DoctorReport {
         remediation: Some("Profile is auto-initialized on first backend start.".to_owned()),
     });
 
-    let node_ver = crate::install::background_command("node")
+    let node_ver = crate::install::background_command(crate::tools::node(dsh_home))
         .arg("--version")
         .output()
         .ok()

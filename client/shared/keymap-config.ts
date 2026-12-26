@@ -25,7 +25,6 @@ export const SHORTCUT_SPECS: ShortcutSpec[] = [
   app("newChat", "ctrl+n", "新对话", "New chat"),
   app("chats", "ctrl+1", "对话", "Chats"),
   app("devices", "ctrl+2", "设备", "Devices"),
-  app("agents", "ctrl+3", "Agent", "Agent"),
   app("features", "ctrl+4", "功能中心", "Features"),
   app("sidebar", "ctrl+b", "切换侧栏", "Toggle sidebar"),
   app("settings", "ctrl+,", "打开设置", "Open settings"),

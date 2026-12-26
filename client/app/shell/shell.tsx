@@ -127,7 +127,7 @@ export function Shell(props:{store:DshStore}){
   const workspaceCreator=createWorkspaceCreator(store,ws=>{store.newDraft(ws.path,ws.id);navigate("chats");});
   const openSearch=()=>{store.overlay.set(null);search.set(true);};
   const openCommand=(cmd:string,arg?:string)=>{
-    const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",agents:"agents",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git",supermesh:"plugin:supermesh"};
+    const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git",supermesh:"plugin:supermesh"};
     if(cmd==="exit")Application.quit();
     else if((cmd==="side" || cmd==="btw") && platform.desktop)details.openWorkspace("side",arg);
     else if(commandTabs[cmd]||cmd==="panel"){
@@ -143,7 +143,7 @@ export function Shell(props:{store:DshStore}){
     const shortcut=store.settings().shortcuts;
     const bindings:Record<string,()=>void> = {[shortcut.search||"mod+k"]:openSearch,[shortcut.newChat||"mod+n"]:create,
       [shortcut.sidebar||"mod+b"]:fold,[shortcut.settings||"mod+,"]:()=>navigate("settings"),
-      "mod+1":()=>navigate("chats"),"mod+2":()=>navigate("devices"),"mod+3":()=>navigate("agents"),
+      "mod+1":()=>navigate("chats"),"mod+2":()=>navigate("devices"),
       "mod+4":()=>navigate("features"),"mod+/":()=>store.overlay.set("help"),
     };
     const guarded:Record<string,()=>void> = {};

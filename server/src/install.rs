@@ -228,7 +228,7 @@ pub async fn ensure_android_glibc(
         ),
     ];
 
-    let client = reqwest::Client::builder()
+    let client = crate::environment::client(dsh_home, reqwest::Client::builder())
         .user_agent(format!("dsh-nsh/{}", crate::VERSION))
         .connect_timeout(std::time::Duration::from_secs(15))
         .read_timeout(std::time::Duration::from_secs(300))
@@ -294,6 +294,20 @@ async fn download_with_progress(
     Ok(out)
 }
 
+pub(crate) fn updates_dir(home: &Path) -> PathBuf {
+    home.join("dsh-runtimes").join("nsh-updates")
+}
+
+pub(crate) fn update_entry(home: &Path, id: uuid::Uuid) -> PathBuf {
+    updates_dir(home).join(id.to_string()).join("node_modules/@deepseek-ai/dsh/lib/bin.js")
+}
+
+pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
+    let raw = fs::read_to_string(updates_dir(home).join("active")).ok()?;
+    let path = update_entry(home, uuid::Uuid::parse_str(raw.trim()).ok()?);
+    path.is_file().then_some(path)
+}
+
 pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
     if let Ok(explicit) = std::env::var("DSH_BIN")
         && !explicit.trim().is_empty()
@@ -301,16 +315,26 @@ pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
         let path = PathBuf::from(explicit.trim());
         if path.exists() {
             return Some(DshBinaryInfo {
-                version: probe_dsh_version(&path),
+                version: probe_dsh_version(&path, dsh_home),
                 path: path.to_string_lossy().into_owned(),
                 source: "env:DSH_BIN".to_owned(),
             });
         }
     }
 
-    if let Ok(found) = which::which("dsh") {
+    if let Some(path) = selected_update(dsh_home)
+        && let Some(version) = probe_dsh_version(&path, dsh_home)
+    {
         return Some(DshBinaryInfo {
-            version: probe_dsh_version(&found),
+            version: Some(version), path: path.to_string_lossy().into_owned(),
+            source: "managed-update".to_owned(),
+        });
+    }
+
+    let managed = crate::environment::load(dsh_home).mode == "managed";
+    if !managed && let Ok(found) = which::which("dsh") && let Some(version) = probe_dsh_version(&found, dsh_home) {
+        return Some(DshBinaryInfo {
+            version: Some(version),
             path: found.to_string_lossy().into_owned(),
             source: "path".to_owned(),
         });
@@ -320,10 +344,11 @@ pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
         return Some(managed);
     }
 
+    if managed { return None; }
     for candidate in well_known_desktop_cli_paths() {
-        if candidate.exists() {
+        if candidate.exists() && let Some(version) = probe_dsh_version(&candidate, dsh_home) {
             return Some(DshBinaryInfo {
-                version: probe_dsh_version(&candidate),
+                version: Some(version),
                 path: candidate.to_string_lossy().into_owned(),
                 source: "desktop-cli".to_owned(),
             });
@@ -339,20 +364,21 @@ fn detect_managed_binary(dsh_home: &Path) -> Option<DshBinaryInfo> {
         let bin = dir.join(target.binary_name);
         if bin.exists() {
             return Some(DshBinaryInfo {
-                version: probe_dsh_version(&bin),
+                version: probe_dsh_version(&bin, dsh_home),
                 path: bin.to_string_lossy().into_owned(),
                 source: "managed-wheel".to_owned(),
             });
         }
     }
-    let npm_bin = if cfg!(windows) {
+    let entry = dir.join("npm/node_modules/@deepseek-ai/dsh/lib/bin.js");
+    let npm_bin = if entry.exists() { entry } else if cfg!(windows) {
         dir.join("npm").join("node_modules").join(".bin").join("dsh.cmd")
     } else {
         dir.join("npm").join("node_modules").join(".bin").join("dsh")
     };
     if npm_bin.exists() {
         return Some(DshBinaryInfo {
-            version: probe_dsh_version(&npm_bin),
+            version: probe_dsh_version(&npm_bin, dsh_home),
             path: npm_bin.to_string_lossy().into_owned(),
             source: "managed-npm".to_owned(),
         });
@@ -403,8 +429,8 @@ pub fn well_known_desktop_cli_paths() -> Vec<PathBuf> {
     paths
 }
 
-pub fn probe_dsh_version(binary: &Path) -> Option<String> {
-    let output = build_dsh_command(binary).arg("--version").output().ok()?;
+pub fn probe_dsh_version(binary: &Path, home: &Path) -> Option<String> {
+    let output = build_dsh_command(binary, home).arg("--version").output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -446,7 +472,12 @@ pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Comman
     command
 }
 
-pub fn build_dsh_command(binary: &Path) -> Command {
+pub fn build_dsh_command(binary: &Path, home: &Path) -> Command {
+    if binary.ends_with("node_modules/@deepseek-ai/dsh/lib/bin.js") {
+        let mut command = background_command(crate::tools::node(home));
+        command.arg(binary);
+        return command;
+    }
     #[cfg(target_os = "android")]
     {
         if let (Some(spec), Some(runtimes_dir)) = (
@@ -581,7 +612,7 @@ pub async fn ensure_dsh_installed(
             }
         }
 
-        install_from_npm(dsh_home, &progress)
+        install_from_npm(dsh_home, &progress).await
     }
 }
 
@@ -591,7 +622,7 @@ pub async fn install_from_pypi_json(
     dsh_home: &Path,
     progress: &impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
-    let client = reqwest::Client::builder()
+    let client = crate::environment::client(dsh_home, reqwest::Client::builder())
         .user_agent(format!("dsh-nsh/{}", crate::VERSION))
         .connect_timeout(std::time::Duration::from_secs(15))
         .read_timeout(std::time::Duration::from_secs(300))
@@ -717,37 +748,25 @@ pub fn extract_runtime_wheel(
     Ok(dest_dir.join(binary_name))
 }
 
-fn install_from_npm(
+async fn install_from_npm(
     dsh_home: &Path,
     progress: &impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
-    let node_out = background_command("node")
-        .arg("--version")
-        .output()
-        .context("node not found for npm fallback")?;
-    let node_ver = String::from_utf8_lossy(&node_out.stdout);
-    if !node_version_supported(&node_ver) {
-        bail!(
-            "unsupported node version {} (requires ^24.22.3 or >=26.13.1)",
-            node_ver.trim()
-        );
-    }
-
+    let npm = crate::tools::npm_command(dsh_home).await?;
     let npm_dir = managed_runtime_dir(dsh_home).join("npm");
     fs::create_dir_all(&npm_dir)?;
     progress("npm", 65, "installing @deepseek-ai/dsh via npm");
 
-    let npm_cmd = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    let status = background_command(npm_cmd)
+    let status = tokio::process::Command::from(npm).current_dir(&npm_dir)
         .args([
             "install",
             "--no-audit",
             "--no-fund",
             "--prefix",
-            &npm_dir.to_string_lossy(),
+            ".", "--ignore-scripts", "--global=false", "--registry=https://registry.npmjs.org",
             NPM_DSH_PACKAGE,
         ])
-        .status()
+        .status().await
         .context("failed to run npm install")?;
     if !status.success() {
         bail!("npm install @deepseek-ai/dsh failed with {status}");

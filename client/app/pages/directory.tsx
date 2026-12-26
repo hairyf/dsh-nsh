@@ -1,9 +1,8 @@
 import { computed, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
-import { Badge, Button, buttonLabel, buttonLook, Card, colors, Icon, type IconName, menuPopup, Segmented } from "../../components/gallery-ui/index";
+import { Button, buttonLabel, buttonLook, Card, colors, Icon, type IconName, menuPopup, Segmented } from "../../components/gallery-ui/index";
 import { Action } from "../features/sessions/controls";
 import { settingsItems, type SettingsSection } from "../features/sessions/settings-sidebar";
-import { Agents } from "./agents";
 import { Actions, Entry, Field, Note, Page, type PageProps, Preference, translator } from "./layout";
 
 interface Destination {
@@ -28,7 +27,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
       { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },
       { id: "terminal", icon: "terminal", title: t("终端", "Terminal"), detail: t("打开工作区终端", "Open a workspace shell") },
     ] },
-    group(t("应用", "Application"), "system"),
+    group(t("应用", "Application"), "environment"),
   ];
   const filtered = () => groups().map(g => ({ ...g, rows: g.rows.filter(row =>
     `${g.title} ${row.title} ${row.detail} ${row.id} ${row.keywords ?? ""}`.toLowerCase().includes(query().trim().toLowerCase())) })).filter(g => g.rows.length);
@@ -64,26 +63,6 @@ export function PersonalSettingsPage(p: PageProps) {
   return <Page id="settings-personal" compact={p.compact} title={t("运行", "Run")}>
     <Card><Personal {...p} /></Card>
   </Page>;
-}
-
-export function SystemSettingsPage(p: PageProps) {
-  const s = p.store;
-  const t = translator(s);
-  return <Agents {...p} diagnostics={
-    <Card title={t("运行状态与诊断", "Runtime & diagnostics")}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBottom: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Icon name="system" size={18} tint={colors.text} />
-          <View style={{ gap: 2 }}>
-            <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>{s.runtime().profile || "DSH"}</Text>
-            <Note text={s.runtime().serverUrl} />
-          </View>
-        </View>
-        <Badge label={s.runtime().connected ? t("已连接", "Connected") : s.runtime().phase} />
-      </View>
-      <Diagnostics {...p} />
-    </Card>
-  } />;
 }
 
 function Language(p: PageProps & { lang: "en" | "zh-CN"; label: string }) {
@@ -174,25 +153,5 @@ function Personal(p: PageProps) {
     </Actions>
     <Field label={t("个人指令", "Personal instructions")} multiline value={instructions()} change={v => instructions.set(v)} />
     <Button label={t("保存指令", "Save instructions")} disabled={instructions() === s.settings().personalInstructions} onPress={() => s.updateSettings({ personalInstructions: instructions() })} />
-  </View>;
-}
-
-function Diagnostics(p: PageProps) {
-  const s = p.store;
-  const t = translator(s);
-  return <View style={{ gap: 10 }}>
-    <Note text={[s.runtime().dshVersion, s.runtime().dshBin, s.runtime().phase].filter(Boolean).join(" · ")} />
-    <If when={s.runtime().lastError}><Note error text={s.runtime().lastError!} /></If>
-    <Button label={t("运行诊断", "Run diagnostics")} icon="diagnostics" variant="secondary" onPress={() => s.runDoctor()} />
-    <Each of={s.doctorReport()?.checks ?? []} key={check => check.id}>{check =>
-      <View style={{ flexDirection: "row", gap: 10 }}>
-        <Icon name={check().ok ? "check" : "close"} size={16} tint={check().ok ? colors.text : colors.danger} />
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text style={{ fontSize: 14, color: colors.text }}>{check().label}</Text>
-          <Note text={check().detail} />
-          <If when={check().remediation}><Note text={check().remediation!} /></If>
-        </View>
-      </View>
-    }</Each>
   </View>;
 }

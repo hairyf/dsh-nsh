@@ -26,7 +26,7 @@ mount(() => {
     version: () => "", profile: () => "", defaultHome: () => "", serverUrl: () => "", port: () => 0,
   });
   store.activeSessionId.set("demo");
-  for (const command of ["/team", "/team status", "/team unknown", "/lang status", "/lang xx", "/kernel", "/acp", "/hosted-share", "/share hosted", "/config-import", "/share import", "/add-dir", "/feedback"]) store.sendPrompt(command);
+  for (const command of ["/team", "/team status", "/team unknown", "/lang status", "/lang xx", "/hosted-share", "/share hosted", "/config-import", "/share import", "/add-dir", "/feedback"]) store.sendPrompt(command);
   if (writes.length) throw new Error(`unexpected action: ${writes.join()}`);
   if (store.executeSlashCommand("/migrate unknown") || !store.executeSlashCommand("/migrate codex") ||
       store.migrations().length !== 1 || store.migrations()[0].source !== "codex") throw new Error("migration source");

@@ -1,6 +1,7 @@
+import { PathLabel } from "../../../components/native/path-label";
 import { Text, View } from "nsh";
 import { Button, Menu, Toolbar, ToolbarGroup } from "nsh/base";
-import { alpha, colors, Icon, isDark, menuPopup, Tip } from "../../../components/gallery-ui";
+import { alpha, colors, Icon, isDark, menuPopup } from "../../../components/gallery-ui";
 import { FileGlyph } from "../files/file-tree";
 import { Action, Separator, Tool } from "../sessions/controls";
 import type { ReviewState } from "./state";
@@ -15,13 +16,10 @@ export function Stats(p:{added:number;removed:number}) {
     <Text style={{color:minus(),fontSize:12,fontVariant:["tabular-nums"]}}>{`−${p.removed}`}</Text>
   </View>;
 }
-export function Filename(p:{path:string; color?:string}) {
-  const parts=()=>p.path.split(/[\\/]/);
-  const name=()=>parts().at(-1) ?? "";
-  return <View style={{...row,flex:1,minWidth:0}} tooltip={<Tip label={p.path} />}>
+export function Filename(p:{path:string}) {
+  return <View style={{...row,flex:1,minWidth:0}}>
     <FileGlyph path={p.path} />
-    <Text style={{color:p.color ?? colors.text,fontSize:13,fontWeight:"500",numberOfLines:1,flexShrink:1}}>{name()}</Text>
-    <Text style={{color:colors.muted,fontSize:12,numberOfLines:1,flexShrink:2}}>{parts().slice(0,-1).join("/")}</Text>
+    <PathLabel path={p.path} passive />
   </View>;
 }
 const scopes: Scope[]=["all","staged","unstaged","session"];
