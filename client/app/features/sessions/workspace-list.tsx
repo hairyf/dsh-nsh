@@ -160,11 +160,11 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
   let listRef: ListRef | undefined;
   const recentRow = computed(() => {
     const first = rows()[0];
-    return first && first.kind === "group" && first.group.id === recentKey && first.open ? first : null;
+    return first && first.kind === "group" && first.group.id === recentKey ? first : null;
   });
   const recentBodyCount = computed(() => {
     const list = rows();
-    if (!recentRow()) return 0;
+    if (!recentRow()?.open) return 0;
     let count = 0;
     for (let i = 1; i < list.length; i++) {
       if (list[i].kind === "group") break;
@@ -172,21 +172,24 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
     }
     return count;
   });
-  const pinRecent = computed(() => {
-    const body = recentBodyCount();
-    return Boolean(recentRow()) && body > 0 && scrollY() > 4 && scrollY() < body * (rowHeight + 2);
-  });
+  // Keep one header mounted from rest until the next group pushes it out.
+  const stride = rowHeight + 2;
+  const recentTop = computed(() => Math.min(0, recentBodyCount() * stride - scrollY()));
   return (
-    <View class="flex-1" style={{ minHeight: 0, position: "relative" }}>
+    <View class="flex-1" style={{ minHeight: 0, position: "relative", overflow: "hidden" }}>
       <List ref={(r) => { listRef = r; }} testID="workspace-tree" role="tree" each={rows()} keyExtractor={(row) => row.key}
-        estimatedItemSize={rowHeight + 2} class="flex-1" contentStyle={{ paddingHorizontal: 10, paddingBottom: 16, gap: 2 }}
+        estimatedItemSize={stride} class="flex-1" contentStyle={{ paddingHorizontal: 10, paddingBottom: 16, gap: 2 }}
         onScroll={(e) => scrollY.set(e.offset.y)}
         empty={<Text style={{ color: colors.muted, fontSize: 13, padding: 12 }}>{query().trim() ? t("没有匹配的会话", "No matching conversations") : t("暂无会话", "No conversations yet")}</Text>}>
         {(row) => {
           const more = () => row() as Extract<TreeRow, { kind: "more" }>;
           return (
             <View>
-              <If when={row().kind === "group"}><GroupRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "group" }>} /></If>
+              <If when={row().kind === "group"}>
+                <If when={row().key === recentKey && !!recentRow()} else={<GroupRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "group" }>} />}>
+                  <View style={{ height: rowHeight }} />
+                </If>
+              </If>
               <If when={row().kind === "session"}><SessionRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "session" }>} /></If>
               <If when={row().kind === "more"}>
                 <View role="button" accessibilityState={{ expanded: expanded() }} onPress={() => expanded.update((v) => !v)} style={rowStyle()} {...feedback()}>
@@ -203,31 +206,31 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
           );
         }}
       </List>
-      <If when={pinRecent()}>
+      <If when={!!recentRow() && recentTop() > -stride}>
         <View
           testID="recent-sticky-header"
           style={{
             position: "absolute",
-            top: 0,
+            top: recentTop(),
             left: 0,
             right: 0,
             zIndex: 2,
             paddingHorizontal: 10,
-            paddingBottom: 2,
+            height: stride,
             backgroundColor: colors.sidebar,
             borderBottomWidth: 1,
-            borderBottomColor: colors.sidebarBorder,
+            borderBottomColor: scrollY() > 0 ? colors.sidebarBorder : colors.sidebar,
           }}
         >
           <GroupRow
             sidebar={{
               ...props.sidebar,
               showGroup: (id, value) => {
-                props.sidebar.showGroup(id, value);
-                if (id === recentKey && !value) {
+                if (id === recentKey && scrollY() !== 0) {
                   scrollY.set(0);
                   listRef?.scrollToOffset?.({ offset: 0, animated: false });
                 }
+                props.sidebar.showGroup(id, value);
               },
             }}
             row={recentRow()!}
