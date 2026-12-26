@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import type { BootstrapSnapshot, RuntimeStatus } from "./domain-types";
 
 export interface NativeBackendLike {
+  captureWebviewPng?(rect: string): string;
   bootstrapJson(): string;
   dispatch(action: string, params: string): string;
   dispatchAsync?(action: string, params: string): Promise<string>;

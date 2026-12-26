@@ -214,8 +214,11 @@ export function createSessions(
     if(backend==="dsh" && !runtime().connected) return null;
     const fallback=backend==="dsh" ? defaultSetup?.() : undefined;
     const picked=backend==="dsh" ? choices.get(key()) : undefined;
-    const setup=fallback||picked ? {...fallback,...picked} : undefined;
-    const s=call<SessionSummary>("sessions/create",{...destination,...opts,backend,setup});
+    // The summary's permission alone does not configure DSH. The host must
+    // acknowledge the selected permission before the first prompt is delivered.
+    const permission=backend==='dsh' ? opts.permission ?? picked?.permission ?? settings().defaultPermission : opts.permission;
+    const setup=backend==='dsh' ? {...fallback,...picked,permission} : undefined;
+    const s=call<SessionSummary>("sessions/create",{...destination,...opts,backend,permission,setup});
     if(!s?.id) return null;
     if(picked)choices.delete(key());
     sessions.update(rows=>[s,...rows.filter(row=>row.id!==s.id)]);

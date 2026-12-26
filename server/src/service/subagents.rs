@@ -50,6 +50,23 @@ impl DshNshService {
             }
         }
         ensure!(ready?, "session/snapshot-pending");
+        if action == "subagents/selectModel" {
+            let mut request = json!({"childSessionId":child,
+                "provider":require_str(params,"provider")?,"model":require_str(params,"model")?});
+            if !params["reasoningEffort"].is_null() {
+                request["reasoningEffort"] = require_str(params,"reasoningEffort")?.into();
+            }
+            let receipt = conn.rpc_call("subagents/selectModelByUser", json!({"request":request})).await?;
+            let selected = &receipt["selected"];
+            let model = require_str(selected,"model")?;
+            let provider = require_str(selected,"provider")?;
+            let effort = selected["reasoningEffort"].as_str();
+            let mut view = live.lock().unwrap();
+            view.reducer.state.model.clone_from(&model);
+            view.reducer.state.effort = effort.unwrap_or_default().to_owned();
+            return Ok(json!({"sessionId":child,"provider":provider,"model":model,
+                "effort":effort,"reasoningEffort":effort,"defaultSave":null}));
+        }
         let request = match params.get("requestId") {
             Some(_) => require_str(params, "requestId")?,
             None => uuid::Uuid::new_v4().to_string(),

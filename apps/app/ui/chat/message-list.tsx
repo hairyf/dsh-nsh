@@ -17,7 +17,7 @@ interface MessageListProps {
   extraSelectionActions?: (getText: () => string) => { label: string; onSelect: () => void }[];
 }
 
-const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as const;
+export const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as const;
 
 function SessionStatus(props: MessageListProps) {
   const { store } = props;

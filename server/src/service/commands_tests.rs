@@ -49,7 +49,7 @@ async fn fixture() -> (
                     let line = args["line"].as_str().unwrap();
                     assert_eq!(*args,json!({"agentId":"s","line":line,"submittedAttachments":[]}));
                     let result = match line {
-                        "/permission auto" | "/plan" | "/plan off" | "/compact" => json!({"kind":"success","text":line}),
+                        "/permission danger-full-access" | "/permission auto" | "/plan" | "/plan off" | "/compact" => json!({"kind":"success","text":line}),
                         "/permission bad" => json!({"kind":"error","text":"permission denied"}),
                         _ => Value::Null,
                     };
@@ -84,6 +84,16 @@ async fn setup_acknowledgements_survive_restarts_and_stop_on_failure() {
     assert!(owed.model.is_some());
     svc.set_permission(json!({"sessionId":"s","permission":"auto"})).await.unwrap();
     svc.apply_owed_setup("s").await.unwrap();
+    assert!(svc.store.load().unwrap().owed_setups.is_empty());
+    handle.abort();
+}
+
+#[tokio::test]
+async fn full_access_is_acknowledged_before_the_first_turn() {
+    let (_dir,svc,handle)=fixture().await;
+    svc.create_session(json!({"backend":"dsh","setup":{"permission":"danger-full-access"}})).await.unwrap();
+    svc.apply_owed_setup("s").await.unwrap();
+    assert_eq!(svc.session_summary("s").unwrap().permission,"danger-full-access");
     assert!(svc.store.load().unwrap().owed_setups.is_empty());
     handle.abort();
 }

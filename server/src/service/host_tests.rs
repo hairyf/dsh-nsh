@@ -619,6 +619,9 @@ async fn subagent_follow_and_prompt_are_child_only() {
             }
             while let Some(Ok(Message::Text(_))) = socket.recv().await {}
         })
+    })).route("/api/subagents/selectModelByUser", post(|Json(req): Json<Value>| async move {
+        assert_eq!(req["payload"]["args"]["request"], json!({"childSessionId":"child","provider":"p","model":"m","reasoningEffort":"high"}));
+        response(&req, json!({"ok":true,"value":{"selected":{"provider":"p","model":"m","reasoningEffort":"high"}}}))
     })).route("/api/subagents/prompt", post(move |Json(req): Json<Value>| async move {
         let request = &req["payload"]["args"]["request"];
         assert_eq!(request, &json!({"requestId":"request","childSessionId":"child","delivery":"queue",
@@ -633,6 +636,12 @@ async fn subagent_follow_and_prompt_are_child_only() {
         assert_eq!(tr["sessionId"], "child");
         assert_eq!(tr["items"][0]["text"], "history");
     }
+    let prior = svc.settings().default_effort;
+    let pick = json!({"parentSessionId":"direct","childSessionId":"child","provider":"p","model":"m","reasoningEffort":"high"});
+    let selected = svc.dispatch("subagents/selectModel",pick).await.unwrap();
+    assert_eq!(selected["reasoningEffort"],"high");
+    assert_eq!(svc.dispatch("subagents/get",p.clone()).await.unwrap()["effort"],"high");
+    assert_eq!(svc.settings().default_effort,prior);
     p["parentSessionId"] = json!("wrong");
     assert!(svc.dispatch("subagents/prompt", p.clone()).await.unwrap_err().to_string().contains("unauthorized"));
     assert!(!sent.load(Ordering::SeqCst));

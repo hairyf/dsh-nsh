@@ -8,6 +8,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Runtime;
 use tokio::sync::broadcast;
 
+#[cfg(windows)]
+mod browser_capture;
+
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
 #[derive(Clone)]
@@ -128,6 +131,21 @@ impl Backend {
             server_started: shared.server_started,
             launching: shared.launching,
             event_rx: Arc::new(Mutex::new(rx)),
+        }
+    }
+
+    /// Local only: capture a measured WebView rectangle in logical client coordinates.
+    pub fn capture_webview_png(&self, rect_json: String) -> String {
+        #[cfg(windows)]
+        {
+            browser_capture::capture(&rect_json)
+                .unwrap_or_else(|error| serde_json::json!({"error": error}))
+                .to_string()
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = rect_json;
+            r#"{"error":"WebView capture requires Windows"}"#.to_owned()
         }
     }
 

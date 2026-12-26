@@ -1,5 +1,5 @@
 import { modalEscape } from "../../../../components/native/modal-escape";
-import { cleanup, List, signal, Text, View } from "nsh";
+import { cleanup, List, Scroll, signal, Text, View } from "nsh";
 import { Dialog, Input } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, inputLook } from "../../../../components/gallery-ui/index";
 import type { DshStore } from "../../../../shared/app-store";
@@ -12,8 +12,9 @@ export interface Prompt {
   action: string;
   initial?: string;
   description?: string;
+  details?: string;
   directory?: boolean;
-  onConfirm: (value: string) => boolean;
+  onConfirm: (value: string) => boolean | Promise<boolean>;
 }
 
 function parentPath(path: string) {
@@ -53,9 +54,16 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
     if (editing && !value) return;
     if (prompt.directory && current() !== value && !browse(value)) return;
     busy.set(true);
-    setTimeout(() => {
+    setTimeout(async () => {
       if (!mounted) return;
-      if (prompt.onConfirm(value)) {
+      let confirmed = false;
+      try { confirmed = await prompt.onConfirm(value); }
+      catch (error) {
+        if (mounted) { busy.set(false); problem.set(String(error)); }
+        return;
+      }
+      if (!mounted) return;
+      if (confirmed) {
         close();
       } else {
         busy.set(false);
@@ -70,6 +78,9 @@ export function SidebarDialog(props: { prompt: Prompt; store: DshStore; t: Trans
       <View style={{ ...dialogCard(), maxHeight: "100%" }}>
         <Text style={dialogTitle()}>{prompt.title}</Text>
         <If when={prompt.description}><Text style={dialogText()}>{prompt.description}</Text></If>
+        <If when={prompt.details}>
+          <Scroll style={{ maxHeight: 150 }}><Text style={dialogText()}>{prompt.details}</Text></Scroll>
+        </If>
         <If when={editing}>
           <View class="flex-row items-center gap-1">
             <If when={prompt.directory}>

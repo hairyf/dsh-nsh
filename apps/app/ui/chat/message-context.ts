@@ -6,7 +6,7 @@ export function splitComments(original: string) {
   let rest = original;
   const comments: CommentPreview[] = [];
   while (rest) {
-    const header = /^([^\n]+#L\d+(?:-\d+)?(?: \((?:old|new)\))?)\n(`{3,})\n/.exec(rest);
+    const header = /^((?:[^\n]+\n)?https?:\/\/[^\s]+|[^\n]+#L\d+(?:-\d+)?(?: \((?:old|new)\))?)\n(`{3,})\n/.exec(rest);
     if (!header) break;
     const marker = `\n${header[2]}\nComment: `;
     const end = rest.indexOf(marker, header[0].length);
@@ -19,4 +19,9 @@ export function splitComments(original: string) {
     rest = boundary < 0 ? "" : tail.slice(boundary + 2);
   }
   return { comments, rest };
+}
+
+export function browserQuoteLabel(quote: string) {
+  const match = /^(?:([^\n]+)\n)?(https?:\/\/[^\s]+)\n(?=\S)/.exec(quote);
+  return match ? match[1] || match[2] : "";
 }

@@ -11,8 +11,8 @@ mount(() => {
   snapshot.settings.lang = "en";
   snapshot.settings.activeBackend = "dsh";
   snapshot.runtime.connected = true;
-  snapshot.sessions = ["Selected conversation", "Other conversation", "Rejected archive"].map((title, index): SessionSummary => ({
-    title, id: String(index), state: "idle", createdAt: 10, updatedAt: 20 - index, unread: false, pinned: false,
+  snapshot.sessions = ["Selected conversation", "Other conversation", "Rejected archive", "Active work"].map((title, index): SessionSummary => ({
+    title, id: String(index), state: index === 3 ? "running" : "idle", createdAt: 10, updatedAt: 20 - index, unread: false, pinned: false,
     archived: false, heldByPid: null, preview: "", backend: "dsh", model: null, effort: null, preset: "standard", permission: "workspace-write",
     folderId: null, parentSessionId: null, workspaceId: null, cwd: "/project", messageCount: 1,
   }));
@@ -26,13 +26,22 @@ mount(() => {
       if (action === "account/watch") return ok({ subscription: "test", revision: 1, credentialsRevision: 1,
         state: { status: "credential-stored", attempt: null }, problem: null,
         profile: { status: "ready", value: { name: "Example", avatarUrl: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='24' fill='%23333'/%3E%3C/svg%3E" } } });
+      if (action === "sessions/archive") throw Error("Archive must be asynchronous");
+      return ok(null);
+    },
+    async dispatchAsync(action, params) {
       if (action === "sessions/archive") {
-        const { sessionId, value } = JSON.parse(params);
+        const { sessionId, value, owner, stopActivity } = JSON.parse(params);
+        if (sessionId === '3') {
+          await new Promise<void>(resolve => setTimeout(resolve, 450));
+          if (!stopActivity) return ok({sessionId,flag:'session-active',owner:'fixture',activity:[{kind:'subagent',items:[{id:'a',label:'Reviewer'}]}]});
+          if (owner !== 'fixture') throw Error('Wrong host');
+        }
         if (sessionId === "2") return JSON.stringify({ ok: false, error: "Archive refused" });
         snapshot.sessions = snapshot.sessions.map(s => s.id === sessionId ? { ...s, archived: value } : s);
         return ok({ sessionId, flag: "archive", value });
       }
-      return ok(null);
+      return this.dispatch(action, params);
     },
     startRuntime: () => "", runtimeSnapshot: () => "", startServer: () => "", pollEventsJson: () => "[]",
     version: () => "", profile: () => "", defaultHome: () => "", serverUrl: () => "", port: () => 0,

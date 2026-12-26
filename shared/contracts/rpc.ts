@@ -16,6 +16,11 @@ import type {
   TranscriptState, WorkspaceRecord,
 } from "./models";
 
+export interface ArchiveActivity {
+  kind: string;
+  items?: Array<{ id: string; label?: string }>;
+}
+
 export interface CatalogOption {
   id: string;
   label: string;
@@ -174,6 +179,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "clipboard/convertBitmap": [{ data: string }, DraftImage];
   "clipboard/droppedImage": [{ path: string }, DraftImage | null];
   "sessions/get": [Session, TranscriptState];
+  "subagents/selectModel": [{parentSessionId:string; childSessionId:string} & ModelPick, RpcResult<"sessions/selectModel">];
   "subagents/get": [{parentSessionId:string; childSessionId:string}, TranscriptState];
   "subagents/prompt": [{parentSessionId:string; childSessionId:string; text:string; requestId?:string}, TranscriptState];
   "subagents/close": [{parentSessionId:string; childSessionId:string}, {ok:true}];
@@ -181,7 +187,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "sessions/cancel": [Session, Ok];
   "sessions/rename": [Session & { title: string }, Session & { title: string }];
   "sessions/pin": [Session & { value?: boolean }, Session & { flag: "pin"; value: boolean }];
-  "sessions/archive": [Session & { value?: boolean; owner?: string; stopActivity?: boolean }, Session & { flag: "archive"; value: boolean }];
+  "sessions/archive": [Session & { value?: boolean; owner?: string; stopActivity?: boolean }, Session & ({ flag: "archive"; value: boolean } | { flag: "session-active"; owner: string; activity: ArchiveActivity[] })];
   "sessions/delete": [{ sessionIds: [string]; owner: string }, { deleted: number }];
   "sessions/searchArchive": [Session, { owner: string; canDelete: boolean }];
   "sessions/search":
@@ -220,7 +226,7 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "todos/set": [Session & { todos?: TodoItem[] }, never];
   "timeline/edit": [TimelineEdit, TimelineReceipt];
   "trajectory/query": [Session & { query?: string }, TrajectoryState];
-  "btw/ask": [Session & { question: string; threadId?: string; selection?: {provider:string;model:string} }, { threadId: string; requestId?: string; startSeq: number; transcript: TranscriptState }];
+  "btw/ask": [Session & { question: string; threadId?: string; selection?: ModelPick }, { threadId: string; requestId?: string; startSeq: number; transcript: TranscriptState }];
   "btw/status": [NoParams, { installed: boolean; enabled: boolean; canInstall: boolean }];
   "btw/install": [NoParams, { ok: true; profile: string; restartRequired: boolean }];
   "btw/close": [Session & { threadId: string }, Ok];

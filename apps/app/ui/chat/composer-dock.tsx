@@ -79,33 +79,39 @@ function TodoStrip(props: { store: DshStore }) {
 
 export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string) => void; side?: boolean }) {
   const { store } = props;
-  if (props.side) {
-    return (
-      <If when={platform.desktop}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <ModelSelector store={store} dock />
-        </View>
-      </If>
-    );
-  }
   const chat = store.transcript;
   const zh = () => store.settings().lang === "zh-CN";
   const permission = computed(() => {
     const id = store.activeSessionId() ? chat().permission : store.settings().defaultPermission;
     return store.choiceName("permission", id);
   });
+  const efforts = computed(() => store.currentModel()?.efforts ?? []);
+  const effort = computed(() => {
+    const value = store.activeSessionId() ? chat().effort : store.settings().defaultEffort;
+    return value && efforts().includes(value) ? store.choiceName('effort', value) : zh() ? '默认' : 'Default';
+  });
   const timeline = () => chat().timeline;
   const working = () => timeline().tasks.find((t) => t.status === "active" || t.status === "in_progress")?.title;
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <If when={!props.side}>
         <Press testID="chat-permission" onPress={() => store.overlay.set("permission")} style={{ ...dockSurface(), ...row, height: 34, gap: 6, maxWidth: "55%", flexShrink: 1 }}>
           <Shield />
           <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text, flexShrink: 1, numberOfLines: 1 }}>{permission()}</Text>
           <Icon name="chevron" size={16} tint={colors.muted} />
         </Press>
+        </If>
         <If when={platform.desktop}><ModelSelector store={store} dock /></If>
-        <If when={chat().planMode}>
+        <If when={chat().backend==='dsh' && efforts().length>0}>
+          <View role="button" testID={props.side?'side-effort':'chat-effort'} accessibilityLabel={zh()?'选择思考强度':'Choose reasoning effort'}
+            onPress={()=>store.overlay.set('effort')} hoverStyle={{backgroundColor:colors.raised}}
+            style={{...dockSurface(),...row,height:34,gap:6,flexShrink:0}}>
+            <Text style={{fontSize:13,color:colors.text,numberOfLines:1}}>{(zh()?'思考 · ':'Effort · ')+effort()}</Text>
+            <Icon name="chevron-down" size={16} tint={colors.muted}/>
+          </View>
+        </If>
+        <If when={!props.side && chat().planMode}>
           <Press onPress={() => store.executeSlashCommand("/plan off")} style={{ ...dockSurface(), ...row, height: 34, gap: 6 }}>
             <Icon name="lists" size={16} tint={colors.text} />
             <Text style={{ fontSize: 13, color: colors.text }}>{zh() ? "规划模式" : "Plan mode"}</Text>
@@ -113,14 +119,14 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
           </Press>
         </If>
       </View>
-      <If when={chat().goal.active && !!chat().goal.objective}>
+      <If when={!props.side && chat().goal.active && !!chat().goal.objective}>
         <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("todo")}>
           <Icon name={chat().goal.paused ? "pause" : "flag"} size={18} tint={colors.muted} />
           <Text style={{ flex: 1, fontSize: 13, numberOfLines: 1, color: colors.text }}>{chat().goal.objective}</Text>
           <Icon name="chevron" size={16} tint={colors.muted} />
         </Press>
       </If>
-      <If when={timeline().tasks.length > 0}>
+      <If when={!props.side && timeline().tasks.length > 0}>
         <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("timeline")}>
           <Icon name={timeline().paused ? "pause" : "tree"} size={18} tint={colors.muted} />
           <Text style={{ fontSize: 13, color: colors.text, fontWeight: "600" }}>{zh() ? "时间线" : "Timeline"}</Text>
@@ -129,7 +135,7 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
           <Icon name="chevron" size={16} tint={colors.muted} />
         </Press>
       </If>
-      <If when={chat().todos.length > 0}><TodoStrip store={store} /></If>
+      <If when={!props.side && chat().todos.length > 0}><TodoStrip store={store} /></If>
     </View>
   );
 }

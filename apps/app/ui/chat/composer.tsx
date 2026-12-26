@@ -1,4 +1,5 @@
 import { ContextSummary } from "./context-summary";
+import { browserQuoteLabel } from "./message-context";
 import { commentLabel } from "../../../../shared/draft-comments";
 import { computed, keyboardFrame, platform, safeAreaInsets, signal, Text, View, windowSize, type InputRef } from "nsh";
 import { Input, Menu, MenuItem } from "nsh/base";
@@ -36,8 +37,9 @@ export function Composer(props: ComposerProps) {
   const insets = safeAreaInsets();
   const zh = () => store.settings().lang === "zh-CN";
   const chat = store.transcript;
+  const browserLabel = computed(() => browserQuoteLabel(store.quotedText() ?? ""));
   const comments = computed(() => store.draftComments().map(item => ({
-    source: commentLabel(item),
+    source: item.kind === "browser" ? [item.title, item.url].filter(Boolean).join("\n") : commentLabel(item),
     text: item.text, comment: item.comment,
   })));
   const codeQuote=computed(()=>/^([^\n]+)#L(\d+(?:-\d+)?)\n/.exec(store.quotedText() ?? ""));
@@ -112,8 +114,11 @@ export function Composer(props: ComposerProps) {
           <If when={!!store.quotedText()}>
             <View style={{ flexDirection: "row", gap: 7, alignItems: "center", marginVertical: 5,
               borderRadius: 12, paddingLeft: 10, paddingRight: 6, paddingVertical: 5, backgroundColor: alpha(colors.text, 0.05) }}>
-              <If when={!codeQuote()}><View style={{ width: 2, alignSelf: "stretch", backgroundColor: colors.faint }} /></If>
-              <If when={!codeQuote()}><Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text></If>
+              <If when={browserLabel()}>
+                <View style={{ flex: 1 }}><ContextSummary identity={store.quotedText() ?? ""} zh={zh()} title={browserLabel()} quote={store.quotedText() ?? ""} /></View>
+              </If>
+              <If when={!browserLabel() && !codeQuote()}><View style={{ width: 2, alignSelf: "stretch", backgroundColor: colors.faint }} /></If>
+              <If when={!browserLabel() && !codeQuote()}><Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text></If>
               <If when={codeQuote()}>
                 <FileGlyph path={codeQuote()?.[1] ?? ""} />
                 <Text style={{flex:1,fontSize:13,color:"#5498dc",numberOfLines:1}}>{(codeQuote()?.[1].split("/").at(-1) ?? "")+"#L"+codeQuote()?.[2]}</Text>

@@ -231,9 +231,11 @@ impl DshNshService {
             if !params["selection"].is_null() {
                 let provider = require_str(&params["selection"], "provider")?;
                 let model = require_str(&params["selection"], "model")?;
-                conn.rpc_call("session/selectModel", json!({"request":{
-                    "sessionId":child, "provider":provider, "model":model
-                }})).await?;
+                let mut request = json!({"sessionId":child, "provider":provider, "model":model});
+                if !params["selection"]["reasoningEffort"].is_null() {
+                    request["reasoningEffort"] = require_str(&params["selection"], "reasoningEffort")?.into();
+                }
+                conn.rpc_call("session/selectModel", json!({"request":request})).await?;
             }
             let request_id = uuid::Uuid::new_v4().to_string();
             let transcript = self.prompt_host_session(summary, &question, "queue", &[], Some(&request_id)).await?;

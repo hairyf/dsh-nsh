@@ -28,6 +28,17 @@ pub struct MuxFrame {
     pub error: Option<Value>,
 }
 
+#[derive(Debug)]
+pub(crate) struct ActiveSession(pub Value);
+
+impl std::fmt::Display for ActiveSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("workspace/session-active")
+    }
+}
+
+impl std::error::Error for ActiveSession {}
+
 pub fn parse_cookie_header(header_value: &str) -> Option<String> {
     let pair = header_value.split(';').next()?.trim();
     let (name, val) = pair.split_once('=')?;
@@ -175,6 +186,9 @@ impl DshConnection {
             if method == "models/catalog" && code == "gateway/invocation-unavailable"
                 && result.pointer("/error/details/endpoint").and_then(Value::as_str) == Some(method) {
                 return Err(MissingModelCatalog.into());
+            }
+            if method == "workspace/archiveSession" && code == "workspace/session-active" {
+                return Err(ActiveSession(result["error"]["details"].clone()).into());
             }
             bail!("DSH RPC {method} {code}: {err_msg}");
         }
@@ -519,6 +533,15 @@ mod tests {
                 }),
             )
             .route(
+                "/api/workspace/archiveSession",
+                post(|Json(req): Json<Value>| async move {
+                    Json(json!({"rpcId":req["rpcId"],"result":{"ok":false,"error":{
+                        "code":"workspace/session-active", "message":"busy",
+                        "details":{"sessionId":"host-1","activity":[{"kind":"job"}]}
+                    }}}))
+                }),
+            )
+            .route(
                 "/api/session/badid",
                 post(|| async {
                     Json(json!({
@@ -560,6 +583,10 @@ mod tests {
 
         let sessions = conn.list_sessions().await.unwrap();
         assert_eq!(sessions["items"][0]["sessionId"], "host-1");
+
+        let busy = conn.rpc_call("workspace/archiveSession", json!({"request":{"sessionId":"host-1"}}))
+            .await.unwrap_err().downcast::<ActiveSession>().unwrap();
+        assert_eq!(busy.0["activity"][0]["kind"], "job");
 
         let bad = conn.rpc_call("session/badid", json!({})).await;
         assert!(bad.is_err());

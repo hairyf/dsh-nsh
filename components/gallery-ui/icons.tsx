@@ -105,6 +105,7 @@ export type IconName =
   | "maximize-pane"
   | "restore-pane"
   | "external"
+  | "browser-pointer" | "reload" | "inspect-cursor" | "camera"
   | "folder"
   | "folder-open"
   | "file"
@@ -186,6 +187,32 @@ const glyphs: Record<IconName, Draw> = {
   "restore-pane": c => {
     line(c, [3, 7, 7, 7, 7, 3]); line(c, [13, 3, 13, 7, 17, 7]);
     line(c, [3, 13, 7, 13, 7, 17]); line(c, [13, 17, 13, 13, 17, 13]);
+  },
+  reload: (c) => {
+    c.beginPath();
+    c.arc(10, 10, 7, .3, 5.75);
+    c.stroke();
+    line(c, [16, 2, 16, 6.5, 11.5, 6.5]);
+  },
+  "browser-pointer": (c) => {
+    c.beginPath();
+    c.moveTo(3, 1.5);
+    c.lineTo(18, 13);
+    c.lineTo(10, 13);
+    c.lineTo(6, 19);
+    c.closePath();
+    c.fill();
+  },
+  "inspect-cursor": (c) => {
+    line(c, [7, 17, 3, 17, 3, 3, 17, 3, 17, 7]);
+    line(c, [8, 8, 18, 11.5, 13.5, 13.5, 11.5, 18, 8, 8]);
+    line(c, [13.5, 13.5, 18, 18]);
+  },
+  camera: (c) => {
+    line(c, [2, 6, 6, 6, 7.5, 3.5, 12.5, 3.5, 14, 6, 18, 6, 18, 16.5, 2, 16.5, 2, 6]);
+    c.beginPath();
+    c.arc(10, 11, 3, 0, Math.PI * 2);
+    c.stroke();
   },
   external: (c) => {
     // An arrow out of the top right corner of a box.

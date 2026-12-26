@@ -23,14 +23,8 @@
       ]
     },
     "webview": {
-      "hosts": [
-        "www.google.com",
-        "google.com",
-        "deepseek.com",
-        "www.deepseek.com",
-        "localhost",
-        "127.0.0.1"
-      ]
+      "hosts": ["*"],
+      "input": true
     },
     "network": {
       "hosts": [

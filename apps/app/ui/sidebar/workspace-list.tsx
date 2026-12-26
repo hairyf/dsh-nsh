@@ -26,7 +26,7 @@ function SessionActions(props: { sidebar: Sidebar; session: SessionSummary; inli
           <Action label={t("移出分组", "Remove from group")} onSelect={() => setFolder(null)} />
         </Submenu>
       </If>
-      <If when={!props.inlineArchive}><Action testID="session-archive" label={props.session.archived ? t("取消归档", "Unarchive") : t("归档", "Archive")}
+      <If when={!props.inlineArchive}><Action testID="session-archive" disabled={props.sidebar.archiving() !== null} label={props.session.archived ? t("取消归档", "Unarchive") : t("归档", "Archive")}
         onSelect={() => archiveSession(props.session)} /></If>
       <Separator />
       <Action label={t("删除会话", "Delete conversation")} danger disabled={props.session.state === "running" || pending(props.session)} onSelect={() => removeSession(props.session)} />
@@ -61,28 +61,34 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
         </View>
         <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>{title()}</Text>
         <If when={session().pinned && !session().archived}><Glyph name="pin" size={13} /></If>
+        <If when={props.sidebar.archiving() !== session().id} else={
+          <Text testID="session-archive-progress" style={{ color: colors.muted, fontSize: 12 }}>
+            {session().archived ? t("恢复中…", "Restoring…") : t("归档中…", "Archiving…")}
+          </Text>
+        }>
         <If when={hovered() || menu()} else={
           <If when={running() || unread()} else={
             <Text style={{fontSize:pointer?12:13,color:colors.muted,fontVariant:["tabular-nums"]}}>{ageLabel(session().updatedAt, now(), t)}</Text>
           }>
             <View style={{width:22,height:22,alignItems:"center",justifyContent:"center"}}>
               <If when={running()} else={
-                <View testID="session-unread" style={{width:20,height:20,borderRadius:10,backgroundColor:alpha("#3478f6",0.13),alignItems:"center",justifyContent:"center"}}>
-                  <View style={{width:9,height:9,borderRadius:5,backgroundColor:"#3478f6"}} />
+                <View testID="session-unread" style={{width:14,height:14,borderRadius:7,backgroundColor:alpha("#3478f6",0.13),alignItems:"center",justifyContent:"center"}}>
+                  <View style={{width:6,height:6,borderRadius:3,backgroundColor:"#3478f6"}} />
                 </View>
               }><RunningDots /></If>
             </View>
           </If>
         }>
           <View style={{flexDirection:"row",alignItems:"center",gap:2}}>
-            <Tool compact name={session().archived ? "unarchive" : "archive"} testID="session-archive-inline"
+            <If when={props.sidebar.archiving() === null}> <Tool compact name={session().archived ? "unarchive" : "archive"} testID="session-archive-inline"
               label={session().archived ? t("取消归档", "Unarchive") : t("归档", "Archive")}
-              onPress={() => props.sidebar.archiveSession(session())} />
+              onPress={() => props.sidebar.archiveSession(session())} /></If>
             <Menu align="end" margin={8} {...menuPopup()} onOpenChange={({ open }) => menu.set(open)}
               trigger={<Tool compact name="more-vertical" label={t("会话操作", "Conversation actions")} />}>
               <SessionActions sidebar={props.sidebar} session={session()} inlineArchive />
             </Menu>
           </View>
+        </If>
         </If>
       </View>
     }>

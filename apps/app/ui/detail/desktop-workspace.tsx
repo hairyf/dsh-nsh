@@ -147,7 +147,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
               onPress={()=>{if(tab()==="side")selectedSide.set(entry().key);if(entry().id)store.selectedTerminalId.set(entry().id);activate(tab());}}
               selectedStyle={{backgroundColor:alpha(colors.text,.095)}} hoverStyle={{backgroundColor:alpha(colors.text,.055)}}
               style={{...row,gap:5,position:"relative",height:30,borderRadius:15,paddingHorizontal:9,minWidth:66,maxWidth:entry().id?240:188}}>
-              <If when={tab()==="files" && filename()} else={<If when={agentId()} else={<Icon name={tabs[tab()][0]} size={15} tint={selected()?colors.text:colors.muted} />}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>
+              <If when={tab()==="files" && filename()} else={<If when={agentId()} else={<Icon name={tab()==='browser' && d.browserProgress()?'browser-pointer':tabs[tab()][0]} size={15} tint={selected()?colors.text:colors.muted} />}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>
               <View style={{flexShrink:1,maskImage:hovered()?"linear-gradient(to left, transparent 14px, black 24px)":undefined}}>
                 <Text style={{color:selected()?colors.text:colors.muted,fontSize:13,fontWeight:"500",numberOfLines:1}}>{title()}</Text>
               </View>
@@ -179,7 +179,8 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       <If when={!activeTerminal()}><Tool name="plus" label={t("新建终端","New terminal")} onPress={()=>activate("new")} /></If>
     </View></If>
     <If when={visible().includes("browser")}><View style={{flex:1,display:current()==="browser"?"flex":"none"}}>
-      <BrowserTab model={p.model} url={url()} title={v=>siteTitle.set(v)} />
+      <BrowserTab model={p.model} progress={d.browserProgress()} url={url()} title={v=>siteTitle.set(v)} active={d.shown() && current()==="browser"}
+        onAttach={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
     </View></If>
     <Each of={sides()} key={item=>item.key}>{side=>{
       const key=side().key;

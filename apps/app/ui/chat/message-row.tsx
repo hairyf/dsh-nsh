@@ -1,5 +1,5 @@
 import { ContextSummary } from "./context-summary";
-import { splitComments } from "./message-context";
+import { browserQuoteLabel, splitComments } from "./message-context";
 import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
 import { Markdown } from "../../../../components/longbridge/markdown";
 import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../../components/gallery-ui/index";
@@ -22,7 +22,7 @@ export function UserMessage(props: MessageProps) {
   const content = computed(() => {
     const { comments, rest } = splitComments(item().text);
     const { quote, body } = splitQuote(rest);
-    return { comments, quote, body };
+    return { comments, quote, body, title: browserQuoteLabel(quote) };
   });
   const zh = () => store.settings().lang === "zh-CN";
   const revealed = signal("");
@@ -38,7 +38,10 @@ export function UserMessage(props: MessageProps) {
           <If when={content().comments.length > 0}>
             <ContextSummary identity={item().id} zh={zh()} comments={content().comments} />
           </If>
-          <If when={content().quote}>
+          <If when={content().title}>
+            <ContextSummary identity={item().id} zh={zh()} title={content().title} quote={content().quote} />
+          </If>
+          <If when={content().quote && !content().title}>
             <View style={{ borderLeftWidth: 2, borderColor: colors.faint, paddingLeft: 10 }}>
               <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 21, color: colors.muted }}>{content().quote}</Text>
             </View>

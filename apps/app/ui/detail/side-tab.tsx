@@ -40,7 +40,14 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   const pickedEffort = signal("");
   const overlay = signal<OverlayKind>(null);
   const initialModel = store.currentModel();
-  const currentModel = () => store.models().find(m => store.modelKey(m) === picked()) ?? initialModel;
+  const currentModel = () => {
+    const models=store.models(), id=transcript().model;
+    const selected=models.find(m=>store.modelKey(m)===picked());
+    if(selected && (!thread()||selected.id===id))return selected;
+    if(!id||initialModel?.id===id)return initialModel;
+    const matches=models.filter(m=>m.id===id||store.modelKey(m)===id);
+    return matches.length===1?matches[0]:undefined;
+  };
   let applied = "";
   let requestId = "";
   let deadline = 0;
@@ -111,20 +118,28 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   }
 
   function applyChildModel(key: string, effort?: string) {
-    picked.set(key);
-    if (effort !== undefined) pickedEffort.set(effort);
-    const model = store.models().find(m => store.modelKey(m) === key) ?? currentModel();
+    const model = store.models().find(m => store.modelKey(m) === key);
+    if (!model || sending() || (effort!==undefined && !model.efforts.includes(effort))) return;
     const sid = thread();
-    if (!sid || !model) return;
-    void store.requestAsync("sessions/selectModel", {
-      sessionId: sid,
+    const next=effort ?? (model.efforts.includes(pickedEffort()) ? pickedEffort() : undefined);
+    if(!sid){picked.set(key);pickedEffort.set(next??'');return;}
+    sending.set(true);
+    void store.requestAsync<RpcResult<'sessions/selectModel'>>(agent?'subagents/selectModel':'sessions/selectModel', {
+      ...(agent ?? {sessionId:sid}),
       provider: model.provider,
       model: model.id,
-      reasoningEffort: effort ?? (pickedEffort() || undefined),
-    }).then(() => {
-      applied = key;
+      reasoningEffort: next,
+    }).then(result => {
+      if(disposed || thread()!==sid)return;
+      if(result.sessionId!==sid)throw Error('sidechat/session-mismatch');
+      applied = `${result.provider}/${result.model}`;
+      const accepted=result.reasoningEffort??result.effort??'';
+      batch(()=>{
+        picked.set(applied);pickedEffort.set(accepted);
+        transcript.update(tr=>({...tr,model:result.model,effort:accepted}));
+      });
       schedule(0);
-    }, e => error.set(String(e)));
+    }).catch(e=>error.set(String(e))).finally(()=>sending.set(false));
   }
 
   function executeSlashCommand(line: string): boolean {
@@ -190,6 +205,7 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
     syncing: signal(false),
     syncError: signal(""),
     currentModel,
+    settings:()=>({...store.settings(),defaultEffort:picked()?pickedEffort():transcript().effort}),
     overlay,
     executeSlashCommand,
     refreshActiveTranscript: () => { schedule(0); return transcript(); },
@@ -215,7 +231,7 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
     const question = quote ? "> " + quote.replaceAll("\n", "\n> ") + "\n\n" + text : text;
     const model = currentModel();
     const key = picked();
-    const selection = key && key !== applied && model ? { provider: model.provider, model: model.id } : undefined;
+    const selection = key && key !== applied && model ? { provider: model.provider, model: model.id, reasoningEffort:pickedEffort()||undefined } : undefined;
     before = transcript().cursor;
     generation++;
     sending.set(true);

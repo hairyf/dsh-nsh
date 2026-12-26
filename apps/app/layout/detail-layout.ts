@@ -18,6 +18,7 @@ export function resolveDetail(width: number, height: number, inner: number, side
 export function createDetailLayout(session: () => string | null, sidebar: () => number) {
   const panel = signal(true), tab = signal<SessionTab>("trajectory"), terminalMode = signal(false);
   // Hiding the inspector is not closing its tabs. Reset only for a new session.
+  const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{session();return null;});
   const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
   const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
   const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string;question?:string;agentId?:string}|null>(()=>{session();return null;});
@@ -136,7 +137,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
     customWidth.set(clamped);
     void Storage.setItem("desktop.detail.width", String(clamped)).catch(() => {});
   };
-  return { layout, desktopTabs, desktopSection, workspaceRequest, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
+  return { layout, browserProgress, desktopTabs, desktopSection, workspaceRequest, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
 }
 
 export type DetailLayout = ReturnType<typeof createDetailLayout>;

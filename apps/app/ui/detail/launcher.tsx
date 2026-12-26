@@ -1,30 +1,22 @@
+import { browserCursor, BrowserHud } from './browser-hud';
 import { AgentStatus } from './agent-status';
-import { computed, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
-import { Command, Input, Menu, MenuItem, type CommandItem } from "nsh/base";
-import { alpha, colors, fieldText, Icon, menuPopup, menuItemLook, menuItemLabel, type IconName, RoundButton } from "../../../../components/gallery-ui";
+import { BrowserToolbar } from "./browser-toolbar";
+import { browserPage } from "./browser-page";
+import { capture, destination, webUrl } from "./browser-driver";
+import { browserBridge } from "./browser-bridge";
+import { addBrowserComment } from "../chat/draft-comments";
+import { computed, effect, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
+import { Command, Menu, MenuItem, type CommandItem } from "nsh/base";
+import { alpha, Button, colors, fieldText, Icon, menuPopup, menuItemLook, menuItemLabel, type IconName } from "../../../../components/gallery-ui";
 import { Action, Tool } from "../sidebar/controls";
 import { CommandEmpty } from "../../../../components/gallery-ui/command";
-import type { WorkspaceTab } from "../../layout/detail-layout";
+import type { DetailLayout, WorkspaceTab } from "../../layout/detail-layout";
 import { getLauncherPluginItems } from "../../../../plugins/app";
 import { Empty, note, row, type DetailData } from "./parts";
 
 export type LaunchTab = WorkspaceTab;
 
 type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
-
-// No requests while typing. Only an explicit choice opens a URL or sends a web search.
-function destination(input: string) {
-  const text = input.trim();
-  if (!text) return "";
-  const local = /^(?:localhost|127\.0\.0\.1)(?=[:/?#]|$)/i.test(text);
-  const domain = /^[\w-]+(?:\.[\w-]+)+(?=[:/?#]|$)/.test(text);
-  let raw = text;
-  if (local || domain) raw = `${local ? "http" : "https"}://${text}`;
-  else if (!/^[a-z][\w+.-]*:/i.test(text)) return `https://www.google.com/search?q=${encodeURIComponent(text)}`;
-  if (!/^https?:\/\//i.test(raw)) return "";
-  const url = URL.parse(raw);
-  return url && url.hostname && !url.username && !url.password ? url.href : "";
-}
 
 export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; open: (tab: LaunchTab) => void; spawn: (shell?:string) => void; browse: (url: string) => void }) {
   const { t, store, data } = p.model;
@@ -124,7 +116,7 @@ export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; o
   </View>;
 }
 
-export function BrowserTab(p: { model: DetailData; url: string; title: (title: string) => void }) {
+export function BrowserTab(p: { progress: ReturnType<DetailLayout['browserProgress']>; model: DetailData; url: string; active: boolean; onAttach: () => void; title: (title: string) => void }) {
   const { t } = p.model;
   const src = linkedSignal(() => destination(p.url));
   const address = linkedSignal(() => src());
@@ -133,13 +125,59 @@ export function BrowserTab(p: { model: DetailData; url: string; title: (title: s
   const available = signal<boolean | null>(null);
   void WebView.available().then(available.set, () => available.set(false));
   let page: WebViewRef | undefined;
-  const hint = () => t("搜索或输入网址", "Search or enter URL");
+  const store = p.model.store;
+  const inspecting = signal(false), downloads = signal<string[]>([]);
+  const currentUrl = () => state()?.url || src();
+  const title = () => state()?.title || webUrl(currentUrl())?.hostname || '';
+  const cursor=browserCursor();
+  const bridge = browserBridge(store, {
+    onLuminance:cursor.sample,
+    progress: () => p.progress, page: () => page, active: () => p.active && !!available(),
+    busy: () => inspecting() || !!state()?.loading, url: currentUrl, title, navigate,
+  });
+
+  function inspect(enabled: boolean) {
+    inspecting.set(enabled);
+    page?.injectJavaScript('window.__dshPage?.("inspect",'+JSON.stringify({enabled,zh:store.settings().lang==='zh-CN'})+')');
+  }
+  effect(() => {
+    const session = store.activeSessionId();
+    if (!p.active) inspect(false);
+    return () => { if (session !== store.activeSessionId()) inspect(false); };
+  });
+
+  function message(data:string) {
+    if (!p.active || data.length > 40000 || !webUrl(currentUrl())) return;
+    try {
+      const item = JSON.parse(data);
+      if(item.kind==='dsh-target' && bridge.status())return cursor.move(item);
+      if(!inspecting())return;
+      if (item.kind !== 'dsh-selection' || typeof item.text !== 'string' || typeof item.comment !== 'string') return;
+      inspecting.set(false);
+      if (item.cancel || !item.text.trim()) return;
+      const text = item.text.slice(0,2000), comment = item.comment.trim().slice(0,4000);
+      if (comment) addBrowserComment(store,{title:title(),url:currentUrl(),text,comment});
+      else store.quotedText.update(prev=>[prev,title(),currentUrl(),text].filter(Boolean).join('\n'));
+      p.onAttach();
+    } catch { /* Ignore unrelated page messages. */ }
+  }
+  async function screenshot() {
+    if (!page) return;
+    const generation = store.draftGeneration(), url = currentUrl();
+    try {
+      const {base64:data, mimeType:mediaType} = await capture(store,page,()=>p.active && !store.overlay() && generation===store.draftGeneration() && url===currentUrl());
+      if (generation!==store.draftGeneration()) return;
+      const size=data.length/4*3-(data.endsWith('==')?2:data.endsWith('=')?1:0);
+      store.attachImages([{data,mediaType,size,name:'browser.png'}]);
+      p.onAttach();
+    } catch(e) { error.set(String(e)); }
+  }
   function navigate(text: string) {
     const url = destination(text);
     if (!url) return error.set(t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL"));
     error.set("");
     address.set(url);
-    if (!page) src.set(url);
+    if (!src() || !page) src.set(url);
     else page.load({ src: url });
   }
   function changed(event: WebViewNavigation) {
@@ -156,24 +194,46 @@ export function BrowserTab(p: { model: DetailData; url: string; title: (title: s
     if (!opened) error.set(t("无法打开外部浏览器", "Could not open external browser"));
   }
   return <View style={{ flex: 1 }}>
-    <View style={{ ...row, gap: 5, padding: 8 }}>
-      <RoundButton size={26} variant="secondary" icon="back" label={t("后退", "Back")} disabled={!state()?.canGoBack} onPress={() => page?.goBack()} />
-      <RoundButton size={26} variant="secondary" icon="chevron" label={t("前进", "Forward")} disabled={!state()?.canGoForward} onPress={() => page?.goForward()} />
-      <RoundButton size={26} variant="secondary" icon={state()?.loading ? "close" : "undo"} disabled={!src()}
-        label={state()?.loading ? t("停止", "Stop") : t("刷新", "Reload")} onPress={() => state()?.loading ? page?.stopLoading() : page?.reload()} />
-      <Input value={address()} accessibilityLabel={hint()} placeholder={hint()} autoCorrect={false} autoCapitalize="none"
-        style={{ ...fieldText({ inWell: true }), flex: 1, minWidth: 0, height: 30, paddingHorizontal: 9, borderRadius: 8, backgroundColor: alpha(colors.text, .05) }}
-        selectTextOnFocus onChange={e => address.set(e.value)} onSubmit={e => navigate(e.text)} />
-      <RoundButton size={26} icon="arrow-right" label={t("前往", "Go")} disabled={!address().trim()} onPress={() => navigate(address())} />
-      <RoundButton size={26} variant="secondary" icon="external" label={t("在外部浏览器打开", "Open externally")} disabled={!destination(address())} onPress={external} />
-    </View>
+    <BrowserToolbar t={t} address={address()} onChange={v=>address.set(v)} navigate={navigate} state={state()} page={()=>page}
+      enabled={!!src()} inspecting={inspecting()} inspect={inspect} sending={store.sending()} screenshot={screenshot}
+      external={external} downloads={downloads()} />
+    <If when={bridge.question()}>
+      <View style={{...row,flexWrap:"wrap",gap:6,padding:8}}>
+        <Text style={{...note(),flexShrink:1}}>{t("允许浏览器子代理操作此站点？ ","Allow browser agent on this site? ")+bridge.question()}</Text>
+        <Button size="small" label={t("本次标签页","This tab")} onPress={()=>bridge.decide('once')} />
+        <Button size="small" variant="secondary" label={t("始终允许","Always allow")} onPress={()=>bridge.decide('always')} />
+        <Button size="small" variant="ghost" label={t("取消","Cancel")} onPress={()=>bridge.decide('cancel')} />
+      </View>
+    </If>
+
     <If when={error()}><Text style={{ ...note(), padding: 10, userSelect: "text" }}>{error()}</Text></If>
     <If when={available() === false}><Empty icon="link" title={t("内嵌浏览器不可用", "Embedded browser unavailable")} /></If>
-    <If when={available() && !src()}><Empty icon="search" title={hint()} /></If>
+    <View style={{flex:1,position:'relative',minHeight:0}}>
+    <If when={available() && !src()}><View style={{flex:1,justifyContent:'center',alignItems:'center',gap:8}}>
+        <If when={!bridge.status()}><Text style={note()}>{t('搜索或输入网址','Search or enter URL')}</Text></If>
+      </View></If>
     <If when={available() && src()}>
       <WebView ref={page} src={src()} style={{ flex: 1 }} onNavigationStateChange={changed}
-        onLoadStart={() => error.set("")} onError={e => error.set(e.code === "ERR_ACCESS_DENIED"
-          ? t("此站点不在内嵌浏览器允许的范围内。", "This site is not allowed in the embedded browser.") : e.message)} />
+        injectedJavaScriptBeforeContentLoaded={browserPage} injectedJavaScript={browserPage}
+        onMessage={({data})=>message(data)} onLoad={event=>{changed(event);page?.injectJavaScript(browserPage);bridge.redraw();}}
+        onDownload={event=>downloads.update(list=>[event.state+' · '+(event.path || event.filename || event.message || event.url),...list].slice(0,20))}
+        onLoadStart={event=>{cursor.sample(null);inspecting.set(false);error.set('');changed(event);}}
+        onError={e=>{
+          const last=state();
+          if (last) state.set({...last,loading:false});
+          error.set(e.message || e.code || t('网页加载失败','Page load failed'));
+        }} />
+    </If>
+    <BrowserHud cursor={cursor} skipExit={!p.active||!!bridge.stopping()} text={bridge.status()} idle={!!p.progress?.thinking && !p.progress?.pending} reasoning={!!p.progress?.reasoning} thinkingLabel={t('思考中','Thinking')}/>
+    </View>
+    <If when={p.active && !!p.progress?.childId}>
+      <View testID="browser-stop" role="button" accessibilityLabel={t('停止','Stop')} onPress={()=>void bridge.stop()}
+        style={{...row,position:'absolute',bottom:16,alignSelf:'center',height:36,paddingHorizontal:12,gap:6,
+          borderRadius:18,backgroundColor:'#dc5351',cursor:'pointer',opacity:bridge.stopping()?.length ? .7 : 1}}
+        hoverStyle={{backgroundColor:'#cb4442'}}>
+        <View style={{width:10,height:10,borderRadius:1.5,backgroundColor:'#fff'}}/>
+        <Text style={{fontSize:14,fontWeight:'600',color:'#fff'}}>{bridge.stopping()?t('停止中…','Stopping…'):t('停止','Stop')}</Text>
+      </View>
     </If>
   </View>;
 }

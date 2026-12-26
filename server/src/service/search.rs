@@ -173,6 +173,10 @@ impl DshNshService {
             require_str(&params, "sessionId")?
         };
         let session = self.session_summary(&sid)?;
+        let stopping = action == "sessions/archive" && params["stopActivity"] == true;
+        if stopping && (session.backend != "dsh" || params["value"] != true || !params["owner"].is_string()) {
+            bail!("session/invalid-archive-confirmation");
+        }
         if session.backend != "dsh" {
             if deleting && params["owner"] != "shell" {
                 bail!("session/host-changed");
@@ -216,7 +220,16 @@ impl DshNshService {
         } else {
             "workspace/unarchiveSession"
         };
-        let result = conn.rpc_call(method, json!({"request":request})).await?;
+        let result = match conn.rpc_call(method, json!({"request":request})).await {
+            Ok(result) => result,
+            Err(err) if archive && !stopping && params.get("stopActivity").is_none() => {
+                if let Some(active) = err.downcast_ref::<crate::connection::ActiveSession>() {
+                    return archive_confirmation(&active.0, &sid, &owner);
+                }
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        };
         let ids = archived_ids(&result)?;
         if ids.contains(&sid) != archive {
             bail!("workspace/archive-mismatch");
@@ -225,6 +238,15 @@ impl DshNshService {
         self.store.save(&self.state.lock().unwrap())?;
         Ok(json!({"sessionId":sid,"value":archive,"flag":"archive"}))
     }
+}
+
+fn archive_confirmation(details: &Value, sid: &str, owner: &str) -> Result<Value> {
+    let activity = details["activity"].as_array().filter(|rows| !rows.is_empty())
+        .ok_or_else(|| anyhow!("workspace/missing-activity"))?;
+    if details["sessionId"] != sid || activity.iter().any(|row| !row["kind"].is_string()) {
+        bail!("workspace/invalid-activity");
+    }
+    Ok(json!({"sessionId":sid,"owner":owner,"flag":"session-active","activity":activity}))
 }
 
 fn archived_ids(value: &Value) -> Result<BTreeSet<String>> {
@@ -702,6 +724,18 @@ fn rank(query: &str, rows: &[Row]) -> (Vec<Value>, bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn archive_review_requires_matching_session_and_activity() {
+        let details = serde_json::json!({"sessionId":"s", "activity":[{"kind":"turn"},
+            {"kind":"subagent","items":[{"id":"a","label":"Review"}]}]});
+        let reply = super::archive_confirmation(&details, "s", "generation").unwrap();
+        assert_eq!(reply["owner"], "generation");
+        assert_eq!(reply["activity"], details["activity"]);
+        assert_eq!(reply["flag"], "session-active");
+        assert!(super::archive_confirmation(&details, "other", "generation").is_err());
+        assert!(super::archive_confirmation(&serde_json::json!({"sessionId":"s","activity":[]}), "s", "generation").is_err());
+    }
+
     use super::*;
 
     fn row(id: &str, user: &[&str], assistant: &[&str]) -> Row {

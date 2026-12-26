@@ -1,0 +1,34 @@
+import {expect,open,test} from 'nsh/test';
+
+test('stop during browser thinking interrupts the child and main turn once and leaves the tab open',async()=>{
+  const app=await open('./browser-stop.fixture.tsx',{platform:'windows',width:2100,height:850,reducedMotion:false});
+  await app.waitFor('id:browser-stop');
+  await app.waitFor('id:browser-progress');
+  await app.waitFor('id:browser-dots');
+  expect(app.shows('id:browser-caption')).toBe(false);
+  await app.press('id:toggle-reasoning');
+  await app.waitFor('text:正在使用浏览器 · 思考中');
+  expect(app.shows('id:browser-caption')).toBe(false);
+  await app.waitFor('id:browser-shine',{timeout:6500});
+  await app.waitFor('text:思考中 (10s)…',{timeout:9000});
+  await app.press('id:toggle-reasoning');
+  await app.waitUntil(()=>!app.shows('id:browser-caption'));
+  expect(app.shows('id:browser-dots')).toBe(true);
+  await app.press('id:browser-stop');
+  await app.waitUntil(()=>!app.shows('id:browser-stop')&&!app.shows('id:browser-progress'));
+  expect(app.shows('id:detail-tab-browser')).toBe(true);
+  expect(app.shows('id:browser-hud')).toBe(false);
+  await app.waitFor('id:browser-last-step');
+  await app.press('id:browser-history-toggle');
+  await app.waitFor('id:browser-history');
+  await app.waitFor('id:browser-history >> text:Read the search results');
+  const column=app.layout('id:browser-activity-column')!, row=app.layout('id:browser-last-step')!;
+  expect(Math.abs(column.width-820)<1).toBe(true);
+  expect(Math.abs(row.x-column.x-16)<1).toBe(true);
+  expect(app.layout('id:browser-history')!.x).toBe(row.x);
+  await app.hover('role:treeitem[Browser stop]');
+  await app.press('id:session-archive-inline');
+  await app.waitUntil(()=>!app.shows('role:treeitem[Browser stop]'));
+  expect(app.shows('id:browser-activity-column')).toBe(false);
+  expect(app.shows('id:browser-history')).toBe(false);
+});

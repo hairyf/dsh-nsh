@@ -1,3 +1,5 @@
+mod browser_agent;
+
 use crate::install::{build_dsh_command, ensure_dsh_installed};
 use crate::types::{DshBinaryInfo, RuntimePhase, RuntimeStatus};
 use anyhow::{Context, Result, anyhow, bail};
@@ -437,15 +439,9 @@ impl RuntimeSupervisor {
         cmd.env_remove("DSH_PROFILE_DIR").env_remove("DSH_PROFILE")
             .env_remove("DSH_WEB_URL").env_remove("DSH_SESSION_ID")
             .env("DSH_HOME", &self.dsh_home)
-            .args([
-                "--profile",
-                &active_profile,
-                "--no-open",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                "0",
-            ])
+            .args(["--profile", &active_profile]);
+        browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

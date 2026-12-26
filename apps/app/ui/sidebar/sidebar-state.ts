@@ -1,8 +1,9 @@
 import { cleanup, computed, signal, Storage } from "nsh";
-import type { RpcAction, RpcParams, SessionFolder, SessionSummary, WorkspaceRecord } from "../../../../shared/domain-types";
+import type { RpcAction, RpcParams, RpcResult, SessionFolder, SessionSummary, WorkspaceRecord } from "../../../../shared/domain-types";
 import { tr } from "../../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";
+import { requestArchive } from "./archive";
 import type { Prompt } from "./sidebar-dialog";
 import { pathKey, recentKey, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
 
@@ -131,13 +132,23 @@ export function createSidebar(props: SessionsDrawerProps) {
       },
     });
   }
-  function archiveSession(session: SessionSummary) {
-    const sessionId = session.id;
-    const value = !session.archived;
-    const result = store.call<{ sessionId: string; flag: string; value: boolean }>("sessions/archive", { sessionId, value });
-    if (result?.sessionId !== sessionId || result.flag !== "archive" || result.value !== value) return;
-    if (value && store.activeSessionId() === sessionId) newChat();
-    store.sessions.update((prev) => prev.map((s) => (s.id === sessionId ? { ...s, archived: value } : s)));
+  const archiving = signal<string | null>(null);
+  async function archiveSession(session: SessionSummary) {
+    if (archiving() !== null || dialog()) return;
+    archiving.set(session.id);
+    try {
+      const review = await requestArchive(session, t,
+        params => store.requestAsync<RpcResult<"sessions/archive">>("sessions/archive", params),
+        (sessionId, value) => {
+          if (value && store.activeSessionId() === sessionId) newChat();
+          store.sessions.update(prev => prev.map(s => s.id === sessionId ? { ...s, archived: value } : s));
+        });
+      if (review && !dialog()) dialog.set(review);
+    } catch (error) {
+      store.showNotice(session.title, error instanceof Error ? error.message : String(error), "error");
+    } finally {
+      archiving.set(null);
+    }
   }
   function removeSession(session: SessionSummary) {
     const grant=store.call<{canDelete:boolean;owner:string}>("sessions/searchArchive",{sessionId:session.id});
@@ -160,7 +171,7 @@ export function createSidebar(props: SessionsDrawerProps) {
   return {
     store, t, text, searching, query, status, expanded, dialog, now, options, setOptions, groups, rows,
     connected, navigate, newChat, closeSearch, showGroup, pinGroup, move, update, addProject, createFolder,
-    removeGroup, rename, removeSession, archiveSession,
+    removeGroup, rename, removeSession, archiveSession, archiving,
     selected: (id: string) => props.activePage() === "chats" && store.activeSessionId() === id,
     select: (id: string) => { store.selectSession(id); navigate("chats"); },
   };
