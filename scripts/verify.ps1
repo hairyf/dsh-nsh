@@ -17,13 +17,13 @@ bun run test
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> 4/5 NSH production bytecode builds"
-nsh build apps/app/app.tsx -o dist/app
+nsh build client/app/app.tsx -o dist/app
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-nsh build apps/tui/app.tsx -o dist/tui
+nsh build client/tui/app.tsx -o dist/tui
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "==> 5/5 Oxlint static check"
-.\node_modules\.bin\oxlint.cmd apps components shared
+.\node_modules\.bin\oxlint.cmd client plugins/adapt
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "ALL CHECKS PASSED."

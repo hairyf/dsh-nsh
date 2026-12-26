@@ -32,7 +32,7 @@
 ## 核心特性
 
 - **统一 Rust 后端。** `server/` (`dsh-nsh-server`) 通过 `crates/dsh-native` 原生嵌入桌面与终端客户端，同时在 `4820` 端口提供 HTTP 与 WebSocket 服务供 Android 和远程设备连接。
-- **两套原生平台界面。** `apps/app/app.tsx` 对齐 `dsh-go`，提供可折叠会话侧栏、居中阅读流、浮动输入框与 8 标签会话详情抽屉。`apps/tui/app.tsx` 对齐 `dsh-tui`，提供终端启动台、底部锚定对话流、右侧 `TimelineRail`、三行状态栏与 `Ctrl+B` 九标签分栏。
+- **两套原生平台界面。** `client/app/app.tsx` 对齐 `dsh-go`，提供可折叠会话侧栏、居中阅读流、浮动输入框与 8 标签会话详情抽屉。`client/tui/app.tsx` 对齐 `dsh-tui`，提供终端启动台、底部锚定对话流、右侧 `TimelineRail`、三行状态栏与 `Ctrl+B` 九标签分栏。
 - **零配置启动 DeepSeek Harness。** 默认使用 `profile nsh`，自动检测本机 `dsh` 可执行文件，缺失时自动从 PyPI 下载并校验独立运行时包。
 - **原生黑白极简风格。** 通过 `theme.json` 保留 NSH 原生组件样式，仅将强调色切换为纯反色（暗色为白，亮色为黑），不包含宠物、动漫形象或自定义主题包。
 
@@ -82,11 +82,11 @@ cargo run -p dsh-nsh-server -- doctor
 
 | 路径 | 职责 |
 | --- | --- |
-| `nsh.json` | 根目录统一 NSH 清单，由 `apps/app` 与 `apps/tui` 共同复用。 |
-| `apps/app/` | 独立的 `dsh-go` 风格桌面端与 Android 应用（`apps/app/app.tsx`）。 |
-| `apps/tui/` | 独立的 `dsh-tui` 风格全屏终端客户端（`apps/tui/app.tsx --target tui`）。 |
-| `components/` | 仅保留双方复用的底层内容区块（`diff-view-card.tsx`、`dsh-ui-card.tsx`、`interaction-cards.tsx`、`terminal-pane.tsx`）。 |
-| `shared/` | 响应式 Signal 状态管理、中英双语词典、斜杠命令匹配与快捷键校验。 |
+| `nsh.json` | 根目录统一 NSH 清单，由 `client/app` 与 `client/tui` 共同复用。 |
+| `client/app/` | 独立的 `dsh-go` 风格桌面端与 Android 应用（`client/app/app.tsx`）。 |
+| `client/tui/` | 独立的 `dsh-tui` 风格全屏终端客户端（`client/tui/app.tsx --target tui`）。 |
+| `client/components/` | 仅保留双方复用的底层内容区块（`diff-view-card.tsx`、`dsh-ui-card.tsx`、`interaction-cards.tsx`、`terminal-pane.tsx`）。 |
+| `client/shared/` | 响应式 Signal 状态管理、中英双语词典、斜杠命令匹配与快捷键校验。 |
 | `crates/dsh-native/` | NSH 原生模块（`#[native_module("dsh-native")]`），将 `server/` 直接嵌入进程。 |
 | `server/` | 统一 Rust 后端（`dsh-nsh-server`）、DSH 协议客户端、三协议转换网关与 CLI。 |
 | `theme.json` | 仅覆盖黑白反色强调色的 NSH 原生主题配置。 |
@@ -111,11 +111,11 @@ pnpm run lint
 <summary>全平台打包命令</summary>
 
 ```sh
-nsh package apps/app/app.tsx --target windows --icon assets/icon.png
-nsh package apps/app/app.tsx --target macos --icon assets/icon.png
-nsh package apps/app/app.tsx --target linux --icon assets/icon.png
-nsh package apps/app/app.tsx --target android --icon assets/icon.png
-nsh package apps/tui/app.tsx --target tui
+nsh package client/app/app.tsx --target windows --icon assets/icon.png
+nsh package client/app/app.tsx --target macos --icon assets/icon.png
+nsh package client/app/app.tsx --target linux --icon assets/icon.png
+nsh package client/app/app.tsx --target android --icon assets/icon.png
+nsh package client/tui/app.tsx --target tui
 ```
 
 </details>

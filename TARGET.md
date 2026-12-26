@@ -1,11 +1,11 @@
 /poteto-mode 基于 NSH 混合模式
 
-- 制作 apps/app（Window / MacOS / Linux / Android）
-- 制作 apps/tui
+- 制作 client/app（Window / MacOS / Linux / Android）
+- 制作 client/tui
 
 其他相关：
 
-- components/ 可能是统一需要使用的组件
+- client/components/ 可能是统一需要使用的组件
 - crates/ 可能是统一需要使用 / 额外单独封装的 rust 库
 - server/ 统一后端
 

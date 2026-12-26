@@ -1,0 +1,45 @@
+import { mount } from 'nsh';
+import { Backend } from 'dsh-native';
+import { createDshStore } from '../../shared/app-store';
+import { Shell } from '../shell/shell';
+
+mount(()=>{
+  const snapshot=JSON.parse(new Backend().bootstrapJson());
+  snapshot.runtime.connected=true;
+  snapshot.settings.lang='en';
+  snapshot.settings.activeBackend='dsh';
+  snapshot.models=[{id:'m',provider:'p',label:'Test',efforts:['medium','high']}];
+  let effort='medium';
+  snapshot.sessions=snapshot.terminals=snapshot.pairedComputers=[];
+  const ok=(value:unknown):string=>JSON.stringify({ok:true,value});
+  const store=createDshStore({
+    bootstrapJson:()=>JSON.stringify(snapshot),
+    dispatch(action,args):string {
+      const {parentSessionId,childSessionId,text}=JSON.parse(args);
+      if(action==='bootstrap')return ok(snapshot);
+      if(action==='subagents/selectModel'){
+        const pick=JSON.parse(args);
+        if(parentSessionId!=='root'||childSessionId!=='first'||pick.reasoningEffort!=='high')throw Error('Wrong effort target');
+        effort=pick.reasoningEffort;return ok({...pick,sessionId:childSessionId});
+      }
+      if(action==='sessions/requestId')return ok('req');
+      if(action==='subagents/get'||action==='subagents/prompt'){
+        if(parentSessionId!==(childSessionId==='second'?'first':'root'))throw Error('Wrong parent');
+        if(action==='subagents/prompt'){
+          if(childSessionId!=='first'||text!=='follow up')throw Error('Wrong child');
+          store.transcript.update(t=>({...t,subagents:t.subagents.map(a=>({...a,status:'completed'}))}));
+        }
+        return ok({...store.transcript(),sessionId:childSessionId,effort:childSessionId==='first'?effort:'medium',subagents:[]});
+      }
+      return ok(null);
+    },
+    startRuntime:()=>'',runtimeSnapshot:()=>'',startServer:()=>'',pollEventsJson:()=>'[]',
+    version:()=>'',profile:()=>'',defaultHome:()=>'',serverUrl:()=>'',port:()=>0,
+  });
+  store.activeSessionId.set('root');
+  store.transcript.update(t=>({...t,sessionId:'root',model:'m',effort:'medium',title:'Agent tabs',subagents:['first','second'].map((id,i)=>({
+    id,parentId:i?'first':'root',role:i?'Reviewer':'Researcher',status:i?'completed':'running',name:null,mode:'spawn',
+    elapsedMs:null,createdAt:null,model:'',summary:'',tokens:0,updatedAt:0,
+  }))}));
+  return <Shell store={store}/>;
+});

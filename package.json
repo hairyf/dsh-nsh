@@ -4,14 +4,14 @@
   "scripts": {
     "typecheck": "nsh check .",
     "test": "bun test && bun run test:native",
-    "test:native": "nsh test apps/app/app.test.ts && nsh test apps/app/layout/detail-panel.test.ts && nsh test apps/app/pages/devices/gateway.test.ts && bun run test:tui",
-    "test:tui": "nsh test --target tui apps/tui/app.test.ts",
-    "build": "nsh build apps/app/app.tsx -o dist/app && nsh build apps/tui/app.tsx -o dist/tui",
-    "lint": "oxlint apps components shared",
-    "fmt": "oxfmt --write apps components shared",
-    "fmt:check": "oxfmt --check apps components shared",
-    "dev": "nsh run apps/app/app.tsx",
-    "dev:tui": "nsh run apps/tui/app.tsx --target tui",
+    "test:native": "nsh test client/app/app.test.ts && nsh test client/app/tests/detail-panel.test.ts && nsh test client/app/pages/devices/gateway.test.ts && bun run test:tui",
+    "test:tui": "nsh test --target tui client/tui/app.test.ts",
+    "build": "nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
+    "lint": "oxlint client plugins/adapt",
+    "fmt": "oxfmt --write client plugins/adapt",
+    "fmt:check": "oxfmt --check client plugins/adapt",
+    "dev": "nsh run client/app/app.tsx",
+    "dev:tui": "nsh run client/tui/app.tsx --target tui",
     "server": "cargo run -p dsh-nsh-server -- serve"
   },
   "devDependencies": {

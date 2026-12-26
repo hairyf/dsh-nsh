@@ -41,7 +41,7 @@ fn native(registry: &mut Registry) {
     registry.class::<Backend>();
 }
 
-/// Unified local and remote DeepSeek Harness backend bridge shared by `apps/app` and `apps/tui`.
+/// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.
 #[class]
 pub struct Backend {
     service: Arc<DshNshService>,

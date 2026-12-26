@@ -1,6 +1,6 @@
 # Commands and shortcuts
 
-Both `apps/app/app.tsx` and `apps/tui/app.tsx` share the slash-command matcher in `shared/slash-commands.ts` and the remappable shortcut definitions in `shared/keymap-config.ts`.
+Both `client/app/app.tsx` and `client/tui/app.tsx` share the slash-command matcher in `client/shared/slash-commands.ts` and the remappable shortcut definitions in `client/shared/keymap-config.ts`.
 
 ## Slash commands
 

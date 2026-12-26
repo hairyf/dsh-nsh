@@ -1,2 +1,2 @@
 [test]
-root = "./tests/unit"
+root = "./client/tests/unit"

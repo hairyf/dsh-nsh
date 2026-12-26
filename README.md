@@ -32,7 +32,7 @@
 ## Why dsh-nsh
 
 - **One backend across every target.** `server/` (`dsh-nsh-server`) runs in-process inside `crates/dsh-native` for local clients and serves HTTP and WebSocket APIs on port `4820` for Android and paired hosts.
-- **Two platform-native interfaces.** `apps/app/app.tsx` follows `dsh-go` with a collapsible session drawer, centered reading column, floating composer, and 8-tab Session Details drawer. `apps/tui/app.tsx` follows `dsh-tui` with a keyboard-first Launchpad, bottom-anchored terminal transcript, right-gutter `TimelineRail`, 3-row telemetry `StatusLine`, and `Ctrl+B` 9-tab split panel.
+- **Two platform-native interfaces.** `client/app/app.tsx` follows `dsh-go` with a collapsible session drawer, centered reading column, floating composer, and 8-tab Session Details drawer. `client/tui/app.tsx` follows `dsh-tui` with a keyboard-first Launchpad, bottom-anchored terminal transcript, right-gutter `TimelineRail`, 3-row telemetry `StatusLine`, and `Ctrl+B` 9-tab split panel.
 - **Zero-config DeepSeek Harness startup.** Defaults to profile `nsh`, detects local `dsh` installations, and downloads the SHA-256 verified standalone wheel from PyPI when `dsh` is missing.
 - **Native monochrome presentation.** Keeps the native NSH theme untouched through `theme.json` and overrides only accent tokens to pure white in dark mode and pure black in light mode.
 
@@ -83,10 +83,10 @@ cargo run -p dsh-nsh-server -- doctor
 | Path | Role |
 | --- | --- |
 | `nsh.json` | Single root NSH manifest shared by both clients. |
-| `apps/app/` | Dedicated `dsh-go` client for Windows, macOS, Linux, and Android (`apps/app/app.tsx`). |
-| `apps/tui/` | Dedicated `dsh-tui` client for terminal targets (`apps/tui/app.tsx --target tui`). |
-| `components/` | Low-level content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`, `terminal-pane.tsx`). |
-| `shared/` | Reactive Signal store, bilingual `en` and `zh-CN` strings, slash-command matcher, and shortcut validator. |
+| `client/app/` | Dedicated `dsh-go` client for Windows, macOS, Linux, and Android (`client/app/app.tsx`). |
+| `client/tui/` | Dedicated `dsh-tui` client for terminal targets (`client/tui/app.tsx --target tui`). |
+| `client/components/` | Low-level content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`, `terminal-pane.tsx`). |
+| `client/shared/` | Reactive Signal store, bilingual `en` and `zh-CN` strings, slash-command matcher, and shortcut validator. |
 | `crates/dsh-native/` | Native NSH crate (`#[native_module("dsh-native")]`) embedding `server/` in-process. |
 | `server/` | Unified Rust backend (`dsh-nsh-server`), DSH protocol client, 3-protocol translating gateway, and CLI. |
 | `theme.json` | Native NSH theme overlay with monochrome inverse accent tokens. |
@@ -111,11 +111,11 @@ pnpm run lint
 <summary>Cross-platform packaging commands</summary>
 
 ```sh
-nsh package apps/app/app.tsx --target windows --icon assets/icon.png
-nsh package apps/app/app.tsx --target macos --icon assets/icon.png
-nsh package apps/app/app.tsx --target linux --icon assets/icon.png
-nsh package apps/app/app.tsx --target android --icon assets/icon.png
-nsh package apps/tui/app.tsx --target tui
+nsh package client/app/app.tsx --target windows --icon assets/icon.png
+nsh package client/app/app.tsx --target macos --icon assets/icon.png
+nsh package client/app/app.tsx --target linux --icon assets/icon.png
+nsh package client/app/app.tsx --target android --icon assets/icon.png
+nsh package client/tui/app.tsx --target tui
 ```
 
 </details>

@@ -1,14 +1,14 @@
 # Architecture
 
-`dsh-nsh` uses NSH hybrid mode so one Rust backend powers two distinct clients. `apps/app/` implements a native desktop and Android client modeled after `dsh-go`. `apps/tui/` implements a keyboard-first terminal client modeled after `dsh-tui`. Both clients share one root `nsh.json` manifest, one root `tsconfig.json`, and one Rust backend crate.
+`dsh-nsh` uses NSH hybrid mode so one Rust backend powers two distinct clients. `client/app/` implements a native desktop and Android client modeled after `dsh-go`. `client/tui/` implements a keyboard-first terminal client modeled after `dsh-tui`. Both clients share one root `nsh.json` manifest, one root `tsconfig.json`, and one Rust backend crate.
 
 ## Topology
 
 ```mermaid
 flowchart TB
-  App["apps/app (Windows, macOS, Linux, Android)"] --> Bridge["crates/dsh-native (nshm FFI)"]
-  Tui["apps/tui (NSH --target tui)"] --> Bridge
-  Shared["shared/ + components/"] --> App
+  App["client/app (Windows, macOS, Linux, Android)"] --> Bridge["crates/dsh-native (nshm FFI)"]
+  Tui["client/tui (NSH --target tui)"] --> Bridge
+  Shared["client/shared/ + client/components/"] --> App
   Shared --> Tui
   Bridge --> Server["server/ (dsh-nsh-server)"]
   Remote["Android and paired devices"] -->|"HTTP and WS :4820"| Server
@@ -22,15 +22,20 @@ All source files use `kebab-case` names.
 
 | Path | Responsibility |
 | --- | --- |
-| `nsh.json` | Single root NSH manifest shared by `apps/app/app.tsx` and `apps/tui/app.tsx`. |
+| `nsh.json` | Single root NSH manifest shared by `client/app/app.tsx` and `client/tui/app.tsx`. |
 | `theme.json` | Native NSH theme overlay that keeps default NSH tokens and sets accent colors to pure white in dark mode and pure black in light mode. |
 | `server/` | Unified Rust backend (`dsh-nsh-server`). Handles zero-config `dsh` detection, verified PyPI wheel download, profile `nsh` setup, `/connect` cookie auth, `/api/remote.mux` streaming, transcript reduction, 3-protocol custom model channels, SSH hosts and pairing, local terminals, git status, foreign session migration, and the Axum server on port `4820`. |
 | `crates/dsh-native/` | NSH native module (`#[native_module("dsh-native")]`) that embeds `server/` in-process with `bootstrapJson()`, `dispatch(action, paramsJson)`, `startServer()`, and `pollEventsJson()`. |
-| `shared/` | Shared TypeScript types (`domain-types.ts`), reactive Signal store (`app-store.ts`), bilingual `en` and `zh-CN` strings (`i18n-catalog.ts`), slash-command matcher (`slash-commands.ts`), and shortcut validator (`keymap-config.ts`). |
-| `components/native/` | Content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`). |
-| `components/terminal/` | The built-in `nsh/base` Terminal owns emulation, rendering and keyboard input. `screen.tsx` forwards raw input, resize and incremental output to/from `server/src/pty.rs` (ConPTY on Windows, Unix PTYs elsewhere). `index.tsx` manages the tabs and shell menu. |
-| `apps/app/` | DSH Nsh desktop and mobile client: session and desktop settings navigation in `ui/sidebar/`, chat in `pages/chat.tsx`, session details and docked terminal in `ui/detail/session-detail.tsx`, full-screen mobile terminal in `pages/index.tsx`. |
-| `apps/tui/` | Dedicated `dsh-tui` client with its own configuration (`tui-config.ts`), terminal Launchpad (`ui/launchpad-screen.tsx`), bottom-anchored transcript (`ui/tui-chat-screen.tsx`), right-gutter turn rail (`ui/timeline-rail.tsx`), 3-row telemetry footer (`ui/tui-status-line.tsx`), `Ctrl+B` 9-tab split panel (`ui/split-side-panel.tsx`), floating overlays (`ui/tui-overlays.tsx`), and fullscreen scenes (`ui/tui-scenes.tsx`). |
+| `client/shared/` | Shared TypeScript types (`domain-types.ts`), reactive Signal store (`app-store.ts`), bilingual `en` and `zh-CN` strings (`i18n-catalog.ts`), slash-command matcher (`slash-commands.ts`), and shortcut validator (`keymap-config.ts`). |
+| `client/components/native/` | Content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`). |
+| `client/components/terminal/` | The built-in `nsh/base` Terminal owns emulation, rendering and keyboard input. `screen.tsx` forwards raw input, resize and incremental output to/from `server/src/pty.rs` (ConPTY on Windows, Unix PTYs elsewhere). `index.tsx` manages the tabs and shell menu. |
+| `client/app/` | DSH Nsh desktop and mobile client: session and desktop settings navigation in `features/sessions/`, chat in `pages/chat.tsx`, session details and docked terminal in `features/workspace/session-detail.tsx`, full-screen mobile terminal in `pages/index.tsx`. |
+| `client/tui/` | Dedicated `dsh-tui` client with its own configuration (`tui-config.ts`), terminal Launchpad (`ui/launchpad-screen.tsx`), bottom-anchored transcript (`ui/tui-chat-screen.tsx`), right-gutter turn rail (`ui/timeline-rail.tsx`), 3-row telemetry footer (`ui/tui-status-line.tsx`), `Ctrl+B` 9-tab split panel (`ui/split-side-panel.tsx`), floating overlays (`ui/tui-overlays.tsx`), and fullscreen scenes (`ui/tui-scenes.tsx`). |
+
+### Client and plugin boundaries
+
+- `client/app/shell/` owns window layout and navigation. `client/app/features/` groups chat, sessions, browser, side-chat, files, review and workspace. Native integration tests and their fixtures live in `client/app/tests/`; shared Bun tests live in `client/tests/unit/`.
+- `plugins/adapt/` registers client integrations for Sidechat and Supermesh. `plugins/internal/` contains bundled host plugins, including the browser agent embedded by the Rust runtime. These paths are distinct from the host's `plugins/*` RPC names.
 
 ## Zero-config runtime lifecycle
 
