@@ -1,5 +1,5 @@
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
-import { batch, cleanup, computed, effect, keymap, linkedSignal, platform, safeArea, signal, Storage, Text, View, windowSize } from "nsh";
+import { batch, cleanup, computed, effect, keymap, LayoutAnimation, linkedSignal, platform, reduceMotion, safeArea, signal, Storage, Text, View, windowSize } from "nsh";
 import { Application, currentWindow, titleBar } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { ResizablePanel, ResizablePanelGroup, Sheet } from "nsh/base";
@@ -53,10 +53,16 @@ export function Shell(props:{store:DshStore}){
   const folded=signal(false), search=signal(false);
   const width=signal<number>(chrome.sidebar.initial);
   const preferredWidth=()=>sidebarWidth(width(),windowSize().width);
-  const details=createDetailLayout(()=>page()==="chats"?store.activeSessionId():null,
-    ()=>folded()?chrome.sidebar.rail:preferredWidth());
-  const railOnly=()=>!desktopSettings()&&(folded()||details.layout().rail);
-  const useDrawer=computed(()=>compact()||details.layout().rail);
+  const chatSession=computed(()=>page()==="chats"?store.activeSessionId():null);
+  const browserSession=computed(()=>{
+    const id=platform.desktop && store.runtime().connected ? chatSession() : null;
+    return id && !store.sessions().some(s=>s.id===id && s.archived) ? id : null;
+  });
+  const details=createDetailLayout(chatSession,
+    ()=>folded()?chrome.sidebar.rail:preferredWidth(),browserSession);
+  const forcedRail=()=>!desktopSettings()&&details.layout().rail;
+  const railOnly=()=>folded()||forcedRail();
+  const useDrawer=computed(()=>compact()||forcedRail());
   const drawer=linkedSignal(():boolean=>{useDrawer();return false;});
   const hostSheet=signal(false);
   const openHostSheet=()=>batch(()=>{drawer.set(false);hostSheet.set(true);});
@@ -72,7 +78,16 @@ export function Shell(props:{store:DshStore}){
     if(Number.isFinite(value.width)) width.set(value.width);
     folded.set(value.folded===true);
   });
-  const fold=()=>{if(desktopSettings())exitSettings();else if(useDrawer())drawer.update(v=>!v);else{folded.update(v=>!v);save();}};
+  const fold=()=>{
+    if(useDrawer()){drawer.update(v=>!v);return;}
+    if(!reduceMotion()) LayoutAnimation.configureNext({
+      duration:210, update:{type:"easeInEaseOut"},
+      create:{type:"easeOut",property:"opacity",duration:160},
+      delete:{type:"easeIn",property:"opacity",duration:110},
+    });
+    folded.update(v=>!v);
+    save();
+  };
   const exitSettings=()=>batch(()=>{page.set(lastAppPage());selected.set(null);workspaceOrigin.set(null);});
   const navigate=(to:AppPage)=>batch(()=>{
     if(to==="settings" || to==="features"){
@@ -101,10 +116,12 @@ export function Shell(props:{store:DshStore}){
     const state = chatWindow.state();
     return !!state?.focused && state.visible && !state.minimized;
   };
-  cleanup(listenForSessionNotifications(store, id=>{
+  const openSession=(id:string)=>{
+    if(!store.engineReady())return;
     store.selectSession(id);
     navigate("chats");
-  }, isViewingSession));
+  };
+  cleanup(listenForSessionNotifications(store, openSession, isViewingSession));
   modalEscape(drawer,()=>drawer.set(false));
   const back=()=>{
     if(modalOpen()){cancelModal();return;}
@@ -122,7 +139,7 @@ export function Shell(props:{store:DshStore}){
     return BackHandler.on("press",()=>{back();return true;});
   });
   const create=()=>{store.newDraft(store.transcript().cwd ?? undefined);navigate("chats");};
-  const openSession=(id:string)=>{store.selectSession(id);navigate("chats");};
+
   const startChat=(prompt?:string)=>{store.newDraft(store.transcript().cwd ?? undefined);if(prompt)store.draft.set(prompt);navigate("chats");};
   const workspaceCreator=createWorkspaceCreator(store,ws=>{store.newDraft(ws.path,ws.id);navigate("chats");});
   const openSearch=()=>{store.overlay.set(null);search.set(true);};
@@ -155,10 +172,7 @@ export function Shell(props:{store:DshStore}){
     const t=setTimeout(()=>{if(store.notice()===item)store.notice.set(null);},item.level==="error"?7000:3500);
     return ()=>clearTimeout(t);
   });
-  effect(()=>{
-    if(!store.runtime().connected)return;
-    void store.management.refresh("plugins", true);
-  });
+  store.management.observe(store,()=>store.runtime().connected ? "plugins" : null);
   const rail:{id:AppPage;icon:IconName;label:()=>string;action?:()=>void}[]=[
     {id:"chats",icon:"plus",label:()=>zh()?"新建会话":"New chat",action:create},
     {id:"schedules",icon:"clock",label:()=>zh()?"定时任务":"Schedules"},
@@ -178,7 +192,13 @@ export function Shell(props:{store:DshStore}){
     <View testID="app-root" onLayout={details.onLayout} style={{flex:1,backgroundColor:compact()?colors.background:colors.sidebar}}>
     <If when={!compact()} else={
       <If when={platform.desktop}>
-        <View testID="desktop-title-drag" desktop={{ windowDrag: true }} style={{ height: titleBar().height || chrome.titleHeight, backgroundColor: colors.background }} />
+        <View testID="desktop-title-drag" desktop={{ windowDrag: true }} style={{ height: titleBar().height || chrome.titleHeight, backgroundColor: colors.background, justifyContent:"center", alignItems:"flex-start", paddingLeft:titleBar().left+10 }}>
+          <If when={page()==="chats"}>
+            <View role="button" testID="chat-open-drawer" accessibilityLabel={zh()?"对话":"Chats"} onPress={fold}
+              style={{width:36,height:30,borderRadius:8,alignItems:"center",justifyContent:"center"}}
+              hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name="sidebar" size={18} tint={colors.text}/></View>
+          </If>
+        </View>
       </If>
     }><TitleBar zh={zh()} rail={railOnly()} onFold={fold} onSearch={openSearch}/></If>
     <View style={{flex:1,minHeight:0,overflow:"hidden"}}>
@@ -186,9 +206,9 @@ export function Shell(props:{store:DshStore}){
       <ResizablePanel visible={!compact()} size={actualWidth()} minSize={railOnly()?chrome.sidebar.rail:chrome.sidebar.min} maxSize={railOnly()?chrome.sidebar.rail:chrome.sidebar.max}
         onResize={({size})=>{if(!railOnly()&&!compact()){width.set(sidebarWidth(size,windowSize().width));save();}}}>
         <View style={{flex:1,backgroundColor:colors.sidebar,overflow:"hidden"}}>
-          <If when={railOnly()} else={
+          <If when={railOnly()&&!desktopSettings()} else={
             <If when={desktopSettings()} else={<SessionsDrawer store={store} activePage={page} onNavigate={navigate} mobileConnection={mobileConnection} onOpenHostSheet={openHostSheet} workspaceCreator={workspaceCreator}/>}>
-              <SettingsSidebar store={store} section={settingsSection} onSelect={s=>selected.set(s)} onBack={exitSettings}/>
+              <SettingsSidebar store={store} collapsed={folded()} section={settingsSection} onSelect={s=>selected.set(s)} onBack={exitSettings}/>
             </If>
           }>
             <View style={{flex:1,alignItems:"center",paddingTop:6,paddingBottom:8}}>

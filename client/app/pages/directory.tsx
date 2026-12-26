@@ -1,6 +1,9 @@
 import { computed, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
 import { Button, buttonLabel, buttonLook, Card, colors, Icon, type IconName, menuPopup, Segmented } from "../../components/gallery-ui/index";
+import { Palette } from "../ui/palette";
+import { providerTitle } from "../ui/model-groups";
+import { ProviderIcon } from "../features/providers/brand";
 import { Action } from "../features/sessions/controls";
 import { settingsItems, type SettingsSection } from "../features/sessions/settings-sidebar";
 import { Actions, Entry, Field, Note, Page, type PageProps, Preference, translator } from "./layout";
@@ -143,7 +146,20 @@ function Personal(p: PageProps) {
   const s = p.store;
   const t = translator(s);
   const instructions = signal(s.settings().personalInstructions);
+  const picking = signal(false);
+  const model = computed(() => s.defaultModel());
   return <View style={{ gap: 12 }}>
+    <Note text={t("默认模型", "Default model")} />
+    <BaseButton testID="settings-default-model" accessibilityLabel={t("选择默认模型", "Choose default model")}
+      onPress={() => { s.readCatalog(); picking.set(true); }} {...buttonLook("secondary")}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+        <If when={model()}><ProviderIcon id={model()!.provider} name={model()!.label} model={model()!.id} size={18} /></If>
+        <Text style={{ fontSize: 13, color: colors.text, flex: 1, numberOfLines: 1 }}>{model()?.label || model()?.id || t("选择模型", "Choose model")}</Text>
+        <If when={model()}><Text style={{ fontSize: 12, color: colors.muted, flexShrink: 1, numberOfLines: 1 }}>{providerTitle(model()!.provider)}</Text></If>
+        <Icon name="chevron-down" size={16} tint={colors.muted} />
+      </View>
+    </BaseButton>
+    <If when={picking()}><Palette store={s} defaultPicker close={() => picking.set(false)} /></If>
     <Note text={t("新会话默认权限", "New chat permissions")} />
     <Actions>
       <Each of={s.permissions()}>{permission =>

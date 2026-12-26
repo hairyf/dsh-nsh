@@ -2,7 +2,7 @@
 // and by the website's demos (`{...switchLook(..)}` on `nsh/base`'s `Switch`).
 import type { ViewStyle } from "nsh";
 import { platform } from "nsh";
-import { colors, finish, follow, motion, terminal, TERMINAL_COLUMN, TERMINAL_ROW } from "../theme";
+import { colors, finish, follow, isDark, motion, terminal, TERMINAL_COLUMN, TERMINAL_ROW } from "../theme";
 import { dropEasing } from "./press";
 import { knobTravel, type SwitchGeometry, switchGeometries, switchSlop } from "./switch-geometry";
 
@@ -40,7 +40,7 @@ function geometry(size: SwitchSize): SwitchGeometry {
 /**
  * The gallery's switch, as the props of `Switch`'s parts (spread them:
  * `<Switch {...switchLook(() => on())}>`): a flat grey track that
- * turns the brand's green, and a plain white knob that springs across, both
+ * lights up, and a contrasting knob that springs across, both
  * natively. The knob keeps its size on and off. `on` is the value the app owns: the knob follows it,
  * from a press or from elsewhere. 28 × 16 with a pointer; on a touch screen
  * 42 × 24 (`small`: 34 × 20); the terminal's is one row, as wide as its
@@ -86,6 +86,8 @@ export function switchLook(on: () => boolean, size: SwitchSize = "regular"): Swi
         height: g.knob,
         borderRadius: g.knob / 2,
         ...(on() ? finish.knobOn : finish.knob),
+        backgroundColor: isDark() ? "#000000" : "#ffffff",
+        backgroundImage: "none",
         transform: [{ translateX: x }],
       };
     },

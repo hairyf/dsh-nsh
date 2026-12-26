@@ -47,6 +47,40 @@ test("desktop: navigation stays on the selected destination and local search sta
   expect(app.value("id:app-composer-input")).toBe("draft only");
 });
 
+for (const platform of ["windows", "android"] as const) test(`sidebar placement: ${platform}`, async () => {
+  const app = await open("./tests/detail-panel.fixture.tsx", { platform, width: 500, height: 802, reducedMotion: true });
+  await app.waitFor("id:chat-open-drawer");
+  expect(app.count("id:chat-open-drawer")).toBe(1);
+  const key = app.layout("id:chat-open-drawer")!;
+  const pill = app.layout("id:chat-title-pill")!;
+  expect(key.y + key.height <= pill.y).toBe(platform === "windows");
+  await app.press("id:chat-open-drawer");
+  await app.waitFor("id:app-account-menu");
+});
+
+test("desktop: settings and chat share the same collapsible sidebar", async () => {
+  const app = await open("./tests/detail-panel.fixture.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
+  await app.waitFor("id:app-account-menu");
+  await app.press("id:app-account-menu");
+  await app.press("id:app-nav-settings");
+  await app.waitFor("id:settings-sidebar-search");
+  const expanded = app.layout("id:settings-sidebar")!.width;
+  await app.press("id:desktop-fold");
+  expect(app.layout("id:settings-sidebar")!.width).toBe(68);
+  expect(app.shows("id:settings-sidebar-search")).toBe(false);
+  await app.press("id:settings-nav-environment");
+  await app.waitFor("id:app-environment-page");
+  await app.press("id:settings-back-to-app");
+  await app.waitFor("id:app-nav-settings");
+  await app.press("id:app-nav-settings");
+  expect(app.layout("id:settings-nav-display")!.width).toBe(42);
+  await app.press("id:desktop-fold");
+  await app.waitFor("id:settings-sidebar-search");
+  expect(app.layout("id:settings-sidebar")!.width).toBe(expanded);
+  await app.press("id:settings-back-to-app");
+  await app.waitFor("id:app-account-menu");
+});
+
 test("desktop: settings switches left sidebar into settings navigation without bots", async () => {
   const app = await open("./app.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
   await app.waitFor("id:app-composer-input");
@@ -62,14 +96,14 @@ test("desktop: settings switches left sidebar into settings navigation without b
   const entries = ["display", "personal", "providers", "mcp", "environment"];
   const positions = entries.map(id => app.layout(`id:settings-nav-${id}`)!.y);
   expect(positions.every((y,i) => !i || positions[i-1] < y)).toBe(true);
-  for (const id of ["system", "runtime", "agents", "plugins", "features", "devices", "schedules"]) expect(app.shows(`id:settings-nav-${id}`)).toBe(false);
+  for (const id of ["models", "system", "runtime", "agents", "plugins", "features", "devices", "schedules"]) expect(app.shows(`id:settings-nav-${id}`)).toBe(false);
   await app.waitFor("id:app-lang-en");
   await app.press("id:app-lang-en");
   await app.waitFor("text:Interface & chat");
   await app.press("id:app-lang-zh");
   await app.waitFor("text:界面与聊天");
   expect(app.shows("id:settings-segment-appearance")).toBe(false);
-  for (const label of ["运行", "模型", "连接器", "环境"]) expect(app.shows(`text:${label}`)).toBe(true);
+  for (const label of ["运行", "提供商", "连接器", "环境"]) expect(app.shows(`text:${label}`)).toBe(true);
   await app.press("id:settings-nav-personal");
   await app.waitFor("text:新会话默认权限");
   await app.press("id:settings-nav-mcp");

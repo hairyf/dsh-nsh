@@ -40,7 +40,6 @@ export function BrowserToolbar(p: {
         press={() => p.state?.loading ? p.page()?.stopLoading() : p.page()?.reload()} />
       <View style={{ ...row, flex: 1, minWidth: 0, height: 30, borderRadius: 15, marginHorizontal: 4,
         gap: 7, paddingHorizontal: 10, backgroundColor: alpha(colors.text, focused() ? .09 : .055) }}>
-        <Icon name="sliders" size={15} tint={colors.muted} />
         <Input value={focused() ? p.address : webUrl(p.address)?.hostname ?? p.address}
           accessibilityLabel={hint()} placeholder={hint()} autoCorrect={false} autoCapitalize="none" selectTextOnFocus
           style={{ ...fieldText({ inWell: true }), flex: 1, minWidth: 0, height: 30 }}

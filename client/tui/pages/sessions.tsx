@@ -256,7 +256,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
                 <Each of={actions()} key={a => a}>{(action, i) => <Button focusable={false} onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
                   <Text class="font-mono text-xs text-foreground">{`${menu() === i() ? "❯ " : "  "}${action()}`}</Text>
                 </Button>}</Each>
-                <If when={confirming()}><Text class="font-mono text-xs font-bold text-foreground">{t("Enter to remove · Esc to cancel", "回车确认移除 · Esc 取消")}</Text></If>
+                <If when={confirming()}><Text class="font-mono text-xs font-bold text-foreground">{t("Enter to remove from DSH · Esc to cancel", "回车从 DSH 移除 · Esc 取消")}</Text></If>
               </View>
             </If>
           </View>

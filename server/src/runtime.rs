@@ -1,4 +1,5 @@
 mod browser_agent;
+mod oauth;
 
 use crate::install::{build_dsh_command, ensure_dsh_installed};
 use crate::types::{DshBinaryInfo, RuntimePhase, RuntimeStatus};
@@ -449,6 +450,7 @@ impl RuntimeSupervisor {
             .env("DSH_HOME", &self.dsh_home)
             .args(["--profile", &active_profile]);
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

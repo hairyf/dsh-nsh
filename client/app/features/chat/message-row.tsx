@@ -1,4 +1,5 @@
 import { PathLabel } from "../../../components/native/path-label";
+import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel, splitComments } from "./message-context";
 import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
@@ -64,8 +65,10 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore }) {
   const visual = () => store.settings().visualReplies && blocks().length > 0;
   // The reducer supplies parsed cards alongside the original Markdown. Keep the
   // source if a malformed fence meant that only some of the cards were parsed.
+  const reply = streamText(() => item().text, () => item().id,
+    () => item().streaming && !visual() && store.settings().smoothStreaming);
   const markdown = computed(() => {
-    const source = item().text;
+    const source = reply();
     if (!visual()) return source;
     const fences = /^[ \t]*```dsh-ui[^\n]*\n[\s\S]*?^[ \t]*```[ \t]*\r?$/gm;
     return source.match(fences)?.length === blocks().length ? source.replace(fences, "").trim() : source;
@@ -190,9 +193,11 @@ function Disclosure(props: { title: string; open: boolean; toggle: () => void; l
       onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)} activeStyle={{ opacity: .7 }}
       style={{ alignSelf: "flex-start", maxWidth: "100%", cursor: "pointer" }} onPress={props.toggle}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: props.compact ? 40 : 26 }}>
-        <If when={props.live && !props.open && !hover()} else={<Icon name={props.open ? "chevron-down" : hover() ? "chevron" : props.icon ?? "spark"} size={16} tint={colors.muted} />}>
-          <Spinner size={13} tint={colors.muted} />
-        </If>
+        <View style={{ width: 16, height: 16, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+          <If when={props.live && !props.open && !hover()} else={<Icon name={props.open ? "chevron-down" : hover() ? "chevron" : props.icon ?? "spark"} size={16} tint={colors.muted} />}>
+            <Spinner size={13} tint={colors.muted} />
+          </If>
+        </View>
         <Text style={{ flexShrink: 1, fontSize: 13, lineHeight: 20, numberOfLines: 1, color: hover() ? colors.text : colors.muted,
           transitionProperty: "color", transitionDuration: reduceMotion() ? 0 : 130 }}>{props.title}</Text>
       </View>

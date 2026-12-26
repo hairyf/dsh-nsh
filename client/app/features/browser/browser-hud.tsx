@@ -1,4 +1,5 @@
-import {cleanup,computed,effect,reduceMotion,signal,Text,untracked,View} from 'nsh';
+import {cleanup,computed,reduceMotion,signal,Text,View} from 'nsh';
+import {animationEffect} from './animation-effect';
 import {Pointer,PressWave,type PointerMode} from './browser-pointer';
 
 import {darkRegion,finishFrame,glide,type Point} from './browser-motion';
@@ -73,8 +74,7 @@ export function BrowserHud(p:{cursor:ReturnType<typeof browserCursor>;text:strin
   const clock=signal({phase:'off',seconds:0});
   // Clock belongs to a browser step or the gap between steps, not individual stream chunks.
   const phase=computed(()=>!p.text?'off':p.reasoning?'reasoning':p.idle?'idle':'step:'+p.text);
-  effect(()=>{
-    const current=phase();
+  animationEffect(phase,current=>{
     const start=Date.now();
     clock.set({phase:current,seconds:0});
     if(current==='off'||current==='idle')return;
@@ -83,12 +83,11 @@ export function BrowserHud(p:{cursor:ReturnType<typeof browserCursor>;text:strin
   });
   const exit=signal<ReturnType<typeof finishFrame>|null>(null);
   let active=false;
-  effect(()=>{
-    const text=p.text,skip=p.skipExit;
+  animationEffect(()=>({text:p.text,skip:p.skipExit,reduced:reduceMotion()}),({text,skip,reduced})=>{
     if(text||skip||!active){
-      active=!!text;exit.set(null);untracked(()=>c.describe(text));return;
+      active=!!text;exit.set(null);c.describe(text);return;
     }
-    const start=Date.now(),reduced=reduceMotion();
+    const start=Date.now();
     exit.set(finishFrame(0,reduced));
     const timer=setInterval(()=>{
       const frame=finishFrame(Date.now()-start,reduced);
@@ -106,8 +105,7 @@ export function BrowserHud(p:{cursor:ReturnType<typeof browserCursor>;text:strin
   });
   const mode=computed(()=>phase().startsWith('step:')||(visible()&&!caption())?c.mode():'dots' as const);
   let readableUntil=0,lastAction='';
-  effect(()=>{
-    const next=caption(),state=phase();
+  animationEffect(()=>({next:caption(),state:phase()}),({next,state})=>{
     if(state==='off'){readableUntil=0;lastAction='';visible.set(false);return;}
     if(next){
       if(state.startsWith('step:')&&lastAction!==state){

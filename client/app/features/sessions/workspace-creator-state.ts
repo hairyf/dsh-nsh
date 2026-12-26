@@ -312,9 +312,8 @@ export function createWorkspaceCreator(
     if (list.length === 0 || localValidation().firstError) return false;
     submittingLocal.set(true);
     error.set(null);
-    setTimeout(() => {
+    setTimeout(async () => {
       let firstCreated: WorkspaceRecord | null = null;
-      const created: WorkspaceRecord[] = [];
       try {
         const existing = existingByPath();
         for (const item of list) {
@@ -324,19 +323,13 @@ export function createWorkspaceCreator(
             firstCreated ??= found;
             continue;
           }
-          const ws = store.call<WorkspaceRecord>("workspaces/create", { path: item.path, name });
+          const ws = await store.callAsync<WorkspaceRecord>("workspaces/create", { path: item.path, name });
           if (!ws) {
             error.set(t(`添加“${name}”失败，请检查目录是否有效。`, `Failed to add "${name}".`));
             return;
           }
-          created.push(ws);
+          store.workspaces.update(prev => prev.some(w => w.id === ws.id) ? prev : [...prev, ws]);
           firstCreated ??= ws;
-        }
-        if (created.length > 0) {
-          store.workspaces.update((prev) => {
-            const ids = new Set(prev.map((w) => w.id));
-            return [...prev, ...created.filter((w) => !ids.has(w.id))];
-          });
         }
         if (firstCreated) onCreated(firstCreated);
         open.set(false);
@@ -509,7 +502,7 @@ export function createWorkspaceCreator(
     let percent = 2;
     let stage = t("准备克隆…", "Preparing clone…");
 
-    const timer = setInterval(() => {
+    const timer = setInterval(async () => {
       const res = store.call<TerminalReadResult>("terminal/read", { id: term.id, offset });
       if (!res) {
         finishJob(id, term.id);
@@ -534,7 +527,7 @@ export function createWorkspaceCreator(
 
       if (accumulated.includes("__DSH_CLONE_OK__")) {
         finishJob(id, term.id);
-        const ws = store.call<WorkspaceRecord>("workspaces/create", {
+        const ws = await store.callAsync<WorkspaceRecord>("workspaces/create", {
           path: item.targetDir,
           name: workspaceName,
         });
@@ -614,6 +607,10 @@ export function createWorkspaceCreator(
   }
 
   function openModal() {
+    if (!store.engineReady()) {
+      store.showNotice(t("工作区", "Workspace"), t("请先连接 DSH 再添加工作区。", "Connect to DSH before adding a workspace."), "warning");
+      return;
+    }
     batch(() => {
       localItems.set([]);
       loadingSubfolders.set(false);

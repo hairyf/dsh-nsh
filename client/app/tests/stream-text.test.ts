@@ -1,0 +1,22 @@
+import { expect, open, test } from 'nsh/test';
+for (const reducedMotion of [false,true]) test(`stream text: reduced motion ${reducedMotion}`, async () => {
+  const app = await open('./stream-text.fixture.tsx', {platform:'windows',width:500,height:720,clock:{},reducedMotion});
+  await app.waitFor('text:A');
+  const clock = app.clock!;
+  clock.pause();
+  await app.press('id:append');
+  await clock.runFor(55);
+  expect(app.shows('text:A😀BCDEFGHI')).toBe(reducedMotion);
+  if (!reducedMotion) expect(app.texts().some(t => t.startsWith('A😀') && t.length < 11)).toBe(true);
+  await app.press('id:replace');
+  await clock.runFor(150);
+  expect(app.shows('text:new')).toBe(true);
+  await app.press('id:burst');
+  await clock.runFor(10);
+  await app.press('id:burst');
+  await clock.runFor(15);
+  const count = reducedMotion ? 256 : 32;
+  expect(app.shows('text:new' + '字'.repeat(count))).toBe(true);
+  await app.press('id:finish');
+  expect(app.shows('text:new' + '字'.repeat(256))).toBe(true);
+});

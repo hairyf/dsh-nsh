@@ -14,7 +14,7 @@ const LIMIT: usize = 20;
 pub(super) struct SearchState {
     owner: Mutex<Option<Owner>>,
     job: Mutex<Option<Job>>,
-    registry: tokio::sync::Mutex<()>,
+    pub(super) registry: tokio::sync::Mutex<()>,
 }
 
 struct Owner {
@@ -144,9 +144,19 @@ impl DshNshService {
         }
         let _guard = self.search.registry.lock().await;
         // Do not erase a known registry if an older Host has no workspace stream.
-        if let Ok(Ok(ids)) = timeout(Duration::from_secs(8), archive_baseline(conn)).await {
+        let _ = self.refresh_workspaces(conn).await;
+    }
+
+    pub(super) async fn refresh_workspaces(&self, conn: &DshConnection) -> Result<()> {
+        let baseline = timeout(Duration::from_secs(8), workspace_baseline(conn)).await??;
+        if let Ok(ids) = archived_ids(&baseline) {
             self.set_registry(ids);
         }
+        let (rows, membership) = workspaces::decode(&baseline)?;
+        let mut state = self.state.lock().unwrap();
+        state.workspaces = rows;
+        state.workspace_membership = membership;
+        Ok(())
     }
 
     fn set_registry(&self, mut ids: BTreeSet<String>) {
@@ -250,21 +260,8 @@ fn archived_ids(value: &Value) -> Result<BTreeSet<String>> {
     Ok(serde_json::from_value(value["archivedSessionIds"].clone())?)
 }
 
-async fn archive_baseline(conn: &DshConnection) -> Result<BTreeSet<String>> {
-    let (tx, mut rx) = conn.open_mux().await?;
-    let id = uuid::Uuid::new_v4().to_string();
-    tx.send(
-        json!({"type":"open","streamId":id,"endpoint":"workspace/follow","payload":{"args":{}}}),
-    )?;
-    let frame = rx
-        .recv()
-        .await
-        .ok_or_else(|| anyhow!("workspace/follow disconnected"))?;
-    let item = frame.value.unwrap_or_default();
-    if frame.kind != "item" || frame.stream_id != id || item["type"] != "baseline" {
-        bail!("workspace/follow: expected baseline");
-    }
-    archived_ids(&item["value"])
+async fn workspace_baseline(conn: &DshConnection) -> Result<Value> {
+    super::management::watch_snapshot(conn, "workspace/follow").await
 }
 
 fn deletion_http() -> Result<reqwest::Client> {

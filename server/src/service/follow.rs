@@ -341,108 +341,116 @@ async fn follow(
     changed: &watch::Sender<()>,
 ) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(10);
-    let (tx, mut rx) = timeout_at(deadline, conn.open_mux()).await??;
-    let host_id = uuid::Uuid::new_v4().to_string();
-    let stream_id = uuid::Uuid::new_v4().to_string();
-    let jobs_id = uuid::Uuid::new_v4().to_string();
-    let mut client = String::new();
-    let mut ready = false;
-    tx.send(
-        json!({"type":"open", "streamId":host_id, "endpoint":"$events", "payload":{"args":{}}}),
-    )?;
-    loop {
-        let frame = if ready {
-            rx.recv().await
-        } else {
-            timeout_at(deadline, rx.recv()).await?
-        }
-        .ok_or_else(|| anyhow!("session/follow disconnected"))?;
-        // An optional jobs stream ending must not retire the transcript.
-        if frame.stream_id == jobs_id && frame.kind != "item" {
-            let mut state=live.lock().unwrap();
-            state.reducer.state.jobs.clear();
-            state.reducer.state.jobs_error=Some(frame.error.as_ref().and_then(|e|e["code"].as_str()).unwrap_or("job/list ended").into());
-            changed.send_replace(());
-            if ready && events.receiver_count() > 0 {
-                let _ = events.send(ServerEvent::TranscriptUpdated { transcript: state.current().visible() });
-            }
-            continue;
-        }
-        if frame.kind != "item" {
-            let error = frame.error.unwrap_or_default();
-            bail!(
-                "{}: {}",
-                error["code"].as_str().unwrap_or("session/follow"),
-                error["message"].as_str().unwrap_or("stream ended")
-            );
-        }
-        let v = frame.value.unwrap_or_default();
-        if frame.stream_id == host_id && v["type"] == "ready" {
-            client = require_str(&v, "clientId")?;
-            tx.send(json!({"type":"open","streamId":stream_id,"endpoint":"session/follow","payload":{"args":{"request":{
-                "address":address,"assistantStream":true,"maxMessages":500,
-                "turnWindow":{"minMessages":50,"minTurns":2}
-            }}}}))?;
-            continue;
-        }
-        let mut state = live.lock().unwrap();
-        if frame.stream_id == host_id {
-            // Every watch sees the same Host notifications. Refresh only for
-            // descendants of this panel, not every session on the Host.
-            if ready && v["event"] == "api-session/status" && v["args"][1] == false
-                && let Some(id) = v["args"][0].as_str()
-                && state.current().state.subagents.iter().any(|node| node.id == id)
-            {
-                let id = id.to_owned();
-                let target = Arc::downgrade(live);
-                let events = events.clone();
-                let conn = conn.clone();
-                tokio::spawn(async move {
-                    let request = json!({"request":{"sessionId":id}});
-                    let Ok(Ok(projection)) = tokio::time::timeout(Duration::from_secs(10),
-                        conn.rpc_call("session/projections", request)).await else { return; };
-                    let Some(target) = target.upgrade() else { return; };
-                    let state = target.lock().unwrap();
-                    if state.children.settle(&id, &projection) {
-                        let _ = events.send(ServerEvent::TranscriptUpdated { transcript: state.current().visible() });
-                    }
-                });
-            }
-            if !state.host_event(sid, &client, &v)? {
+    // Only retry before the first snapshot. Once live, retiring this generation
+    // must still invalidate pending operations, not replay them on a new socket.
+    for (limit, minimum, turns) in [(500, 50, 2), (50, 10, 1), (5, 1, 1)] {
+        let (tx, mut rx, reason) = timeout_at(deadline, conn.open_mux_report(true)).await??;
+        let host_id = uuid::Uuid::new_v4().to_string();
+        let stream_id = uuid::Uuid::new_v4().to_string();
+        let jobs_id = uuid::Uuid::new_v4().to_string();
+        let mut client = String::new();
+        let mut ready = false;
+        tx.send(
+            json!({"type":"open", "streamId":host_id, "endpoint":"$events", "payload":{"args":{}}}),
+        )?;
+        loop {
+            let frame = if ready { rx.recv().await } else { timeout_at(deadline, rx.recv()).await? };
+            let Some(frame) = frame else {
+                let cause = reason.await.unwrap_or_else(|_| "reader stopped".into());
+                if !ready && limit > 5 {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    break;
+                }
+                bail!("session/follow disconnected: {cause}");
+            };
+            // An optional jobs stream ending must not retire the transcript.
+            if frame.stream_id == jobs_id && frame.kind != "item" {
+                let mut state=live.lock().unwrap();
+                state.reducer.state.jobs.clear();
+                state.reducer.state.jobs_error=Some(frame.error.as_ref().and_then(|e|e["code"].as_str()).unwrap_or("job/list ended").into());
+                changed.send_replace(());
+                if ready && events.receiver_count() > 0 {
+                    let _ = events.send(ServerEvent::TranscriptUpdated { transcript: state.current().visible() });
+                }
                 continue;
             }
-        } else if frame.stream_id == jobs_id {
-            state.reducer.state.jobs=jobs(sid,&v);
-            state.reducer.state.jobs_error=None;
-        } else if frame.stream_id == stream_id {
-            match v["type"].as_str() {
-                Some("snapshot") => {
-                    if address["kind"] == "subagent" && (v["header"]["origin"] != "subagent"
-                        || v["header"]["parentSession"] != address["parentSessionId"]
-                        || v["header"]["id"] != sid)
-                    {
-                        bail!("subagent/unauthorized: snapshot does not match the requested child");
-                    }
-                    state.snapshot(&v)?;
-                    if !ready {
-                        tx.send(json!({"type":"open","streamId":jobs_id,"endpoint":"job/list","payload":{"args":{"request":{"sessionId":sid}}}}))?;
-                    }
-                    ready = true;
-                }
-                Some("event") if ready => state.durable(v["event"].clone())?,
-                Some("assistant-stream") if ready => state.stream(&v["frame"])?,
-                _ => continue,
+            if frame.kind != "item" {
+                let error = frame.error.unwrap_or_default();
+                bail!(
+                    "{}: {}",
+                    error["code"].as_str().unwrap_or("session/follow"),
+                    error["message"].as_str().unwrap_or("stream ended")
+                );
             }
-        } else {
-            continue;
-        }
-        changed.send_replace(());
-        if ready && events.receiver_count() > 0 {
-            let _ = events.send(ServerEvent::TranscriptUpdated {
-                transcript: state.current().visible(),
-            });
+            let v = frame.value.unwrap_or_default();
+            if frame.stream_id == host_id && v["type"] == "ready" {
+                client = require_str(&v, "clientId")?;
+                tx.send(json!({"type":"open","streamId":stream_id,"endpoint":"session/follow","payload":{"args":{"request":{
+                    "address":address,"assistantStream":true,"maxMessages":limit,
+                    "turnWindow":{"minMessages":minimum,"minTurns":turns}
+                }}}}))?;
+                continue;
+            }
+            let mut state = live.lock().unwrap();
+            if frame.stream_id == host_id {
+                // Every watch sees the same Host notifications. Refresh only for
+                // descendants of this panel, not every session on the Host.
+                if ready && v["event"] == "api-session/status" && v["args"][1] == false
+                    && let Some(id) = v["args"][0].as_str()
+                    && state.current().state.subagents.iter().any(|node| node.id == id)
+                {
+                    let id = id.to_owned();
+                    let target = Arc::downgrade(live);
+                    let events = events.clone();
+                    let conn = conn.clone();
+                    tokio::spawn(async move {
+                        let request = json!({"request":{"sessionId":id}});
+                        let Ok(Ok(projection)) = tokio::time::timeout(Duration::from_secs(10),
+                            conn.rpc_call("session/projections", request)).await else { return; };
+                        let Some(target) = target.upgrade() else { return; };
+                        let state = target.lock().unwrap();
+                        if state.children.settle(&id, &projection) {
+                            let _ = events.send(ServerEvent::TranscriptUpdated { transcript: state.current().visible() });
+                        }
+                    });
+                }
+                if !state.host_event(sid, &client, &v)? {
+                    continue;
+                }
+            } else if frame.stream_id == jobs_id {
+                state.reducer.state.jobs=jobs(sid,&v);
+                state.reducer.state.jobs_error=None;
+            } else if frame.stream_id == stream_id {
+                match v["type"].as_str() {
+                    Some("snapshot") => {
+                        if address["kind"] == "subagent" && (v["header"]["origin"] != "subagent"
+                            || v["header"]["parentSession"] != address["parentSessionId"]
+                            || v["header"]["id"] != sid)
+                        {
+                            bail!("subagent/unauthorized: snapshot does not match the requested child");
+                        }
+                        state.snapshot(&v)?;
+                        if !ready {
+                            tx.send(json!({"type":"open","streamId":jobs_id,"endpoint":"job/list","payload":{"args":{"request":{"sessionId":sid}}}}))?;
+                        }
+                        ready = true;
+                    }
+                    Some("event") if ready => state.durable(v["event"].clone())?,
+                    Some("assistant-stream") if ready => state.stream(&v["frame"])?,
+                    _ => continue,
+                }
+            } else {
+                continue;
+            }
+            changed.send_replace(());
+            if ready && events.receiver_count() > 0 {
+                let _ = events.send(ServerEvent::TranscriptUpdated {
+                    transcript: state.current().visible(),
+                });
+            }
         }
     }
+    unreachable!("last snapshot attempt always returns a result")
 }
 
 impl Live {

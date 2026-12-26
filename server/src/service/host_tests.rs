@@ -58,6 +58,61 @@ fn with_snapshot(app: Router, snapshot: Value) -> Router {
     }))
 }
 
+#[tokio::test]
+async fn follow_recovers_before_snapshot_and_receives_large_frame_then_live_event() {
+    let (_dir, svc) = service();
+    let app = Router::new().route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
+        ws.on_upgrade(|mut socket| async move {
+            for endpoint in ["$events", "session/follow"] {
+                let Message::Text(open) = socket.recv().await.unwrap().unwrap() else { panic!() };
+                let req: Value = serde_json::from_str(&open).unwrap();
+                assert_eq!(req["endpoint"], endpoint);
+                let item = |value: Value| Message::Text(json!({"type":"item","streamId":req["streamId"],"value":value}).to_string().into());
+                if endpoint == "$events" {
+                    socket.send(item(json!({"type":"ready","clientId":"test"}))).await.unwrap();
+                    continue;
+                }
+                let args = &req["payload"]["args"]["request"];
+                assert_eq!(args["address"]["sessionId"], "real");
+                if args["maxMessages"] == 500 {
+                    socket.send(Message::Close(None)).await.unwrap();
+                    return;
+                }
+                assert_eq!(args["maxMessages"], 50);
+                let snapshot = json!({"type":"snapshot","cursor":1,"records":[
+                    {"event":{"seq":1,"type":"user/message","data":message("u","history")}}
+                ],"padding":"x".repeat(17 * 1024 * 1024)});
+                socket.send(item(snapshot)).await.unwrap();
+                socket.send(item(json!({"type":"event","event":{"seq":2,"type":"assistant/message",
+                    "data":{"message":{"content":[{"type":"text","text":"live"}]}}}}))).await.unwrap();
+            }
+            while let Some(Ok(Message::Text(_))) = socket.recv().await {}
+        })
+    }));
+    let handle = attach(&svc, app).await;
+    let mut slot = None;
+    let live = svc.watch_address(svc.connection.read().await.clone().unwrap(), &mut slot,
+        TranscriptReducer::new("real"), json!({"kind":"session","sessionId":"real"}));
+    assert!(host::wait_for_follow(&live, tokio::time::Instant::now() + Duration::from_secs(12),
+        |state| state.ready && state.current().state.cursor == 2).await.unwrap());
+    let rows = live.lock().unwrap().current().state.items;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].text, "hello");
+    assert_eq!(rows[1].text, "live");
+    handle.abort();
+}
+
+#[test]
+fn recent_uses_turn_start_for_active_and_last_activity_for_idle() {
+    let (_dir, svc) = service();
+    svc.install_host_inventory(svc.children.begin_list(), &[
+        json!({"sessionId":"active","running":true,"updatedAt":99,"projections":{"values":{"dshRecentTurnStartedAt":40}},"projectionValues":{"dshRecentTurnStartedAt":30}}),
+        json!({"sessionId":"idle","updatedAt":10,"projectionValues":{"dshRecentLastTurnAt":60}}),
+    ]).unwrap();
+    assert_eq!(svc.session_summary("active").unwrap().updated_at, 40);
+    assert_eq!(svc.session_summary("idle").unwrap().updated_at, 60);
+}
+
 fn create_route() -> Router {
     Router::new().route("/api/session/create", post(|Json(req): Json<Value>| async move {
         response(&req, json!({"ok":true,"value":{"sessionId":"real"}}))

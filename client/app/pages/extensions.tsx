@@ -415,14 +415,26 @@ export function Mcp(p: PageProps) {
     const results = await m.importServers(items);
     if (results) { outcomes.set(results); picked.set([]); close(); }
   };
-  return <Page id="mcp" compact={p.compact} title={t("连接器（MCP）", "Connectors (MCP)")}
-    actions={<Actions>
-      <Button label={t("刷新", "Refresh")} variant="ghost" icon="undo" onPress={() => { close(); imports.set(null); m.refresh("mcp"); }} />
-      <Button label={t("添加", "Add")} disabled={!m.revision()} icon="plus" onPress={() => selected.set("")} />
-    </Actions>}>
-    <If when={m.errors().mcp}><Note error text={m.errors().mcp!} /></If>
-    <If when={selected() === "" && !!m.revision()}><Card title={t("新建服务", "New server")}><McpForm {...p} close={close} /></Card></If>
-    <If when={!!m.revision()}>
+  const refresh = () => {
+    if (selected() !== "") close();
+    imports.set(null);
+    void m.refresh("mcp", s.runtime().connected);
+  };
+  return <Scroll testID="app-mcp-page" keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 18 : 36, paddingBottom: 70, gap: 20 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 12 }}>
+      <View style={{ gap: 6 }}>
+        <Text style={{ fontSize: 18, lineHeight: 26, fontWeight: "500", color: colors.text }}>{t("连接器（MCP）", "Connectors (MCP)")}</Text>
+        <Note text={t("管理本地和远程 MCP 服务", "Manage local and remote MCP servers")} />
+      </View>
+      <Actions>
+        <Button testID="mcp-refresh" label={t("刷新", "Refresh")} variant="ghost" icon="reload" busy={!!m.loading().mcp} onPress={refresh} />
+        <Button testID="mcp-add" label={t("添加", "Add")} variant="secondary" icon="plus" onPress={() => selected.set("")} />
+      </Actions>
+    </View>
+    <If when={m.errors().mcp && !m.loading().mcp}><Note error text={m.errors().mcp!} /></If>
+    <If when={selected() === ""}><Card title={t("新建服务", "New server")}><McpForm {...p} close={close} /></Card></If>
+    <If when={m.revision() !== null && selected() !== ""}>
       <Section title={t("服务", "Servers")} note={String(m.servers().length)}>
         <If when={!m.servers().length}><Note text={t("还没有配置 MCP 服务。", "No MCP servers configured.")} /></If>
         <Each of={m.servers()} key={item => item.id}>{item =>
@@ -467,28 +479,33 @@ export function Mcp(p: PageProps) {
         <If when={item().configured}><Actions><Button variant="secondary" busy={m.busy("mcp-restart:" + item().name)} label={t("重启", "Restart")} onPress={() => void m.restartServer(item().name)} /></Actions></If>
       </View>}</Each>
     </Section></If>
-  </Page>;
+    </View>
+  </Scroll>;
 }
 
 function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
-  const t = translator(p.store), m = p.store.management, revision = m.revision()!, initial = p.initial;
+  const t = translator(p.store), m = p.store.management, initial = p.initial;
+  const originalRevision = m.revision();
+  const revision = () => initial ? originalRevision : m.revision();
   const draft = signal(mcpDraft(initial));
   const patch = (fields: Partial<McpDraft>) => draft.update(old => ({ ...old, ...fields }));
   const stdio = () => draft().transport === "stdio";
   const duplicate = () => m.servers().some(row => row.id !== initial?.id && row.name === draft().name.trim());
   const save = async () => {
-    if (await m.saveServer({ ...draft(), name: draft().name.trim() }, revision, initial?.id)) p.close();
+    const version = revision();
+    if (version === null || m.loading().mcp || duplicate()) return;
+    if (await m.saveServer({ ...draft(), name: draft().name.trim() }, version, initial?.id)) p.close();
   };
   const fields = () => stdio() ? draft().env : draft().headers;
   const setFields = (rows: McpField[]) => patch(stdio() ? { env: rows } : { headers: rows });
   const setRow = (i: number, changes: Partial<McpField>) => setFields(fields().map((field, index) => i === index ? { ...field, ...changes } : field));
   return <View style={{ gap: 10 }}>
-    <Field label={t("名称", "Name")} value={draft().name} change={name => patch({ name })} />
+    <Field testID="mcp-name" label={t("名称", "Name")} value={draft().name} change={name => patch({ name })} />
     <If when={duplicate()}><Note error text={t("名称已存在，请选择其他名称。", "Choose a unique server name.")} /></If>
     <Segmented fill options={[{ value: "streamable-http", label: "Streamable HTTP" }, { value: "stdio", label: "stdio" }]}
       value={draft().transport} onChange={v => patch({ transport: v === "stdio" ? "stdio" : "streamable-http" })} />
     <If when={stdio()} else={<View style={{ gap: 8 }}>
-      <Field label="URL" value={draft().url} change={url => patch({ url })} />
+      <Field testID="mcp-url" label="URL" value={draft().url} change={url => patch({ url })} />
       <Segmented fill options={[{ value: "none", label: t("无认证", "None") }, { value: "token", label: "Token" }, { value: "oauth", label: "OAuth" }]}
         value={draft().auth} onChange={v => patch({ auth: v === "token" || v === "oauth" ? v : "none" })} />
       <If when={draft().auth === "token"}><Field label="Token" secret hint={draft().tokenRef ? t("留空保留原值", "Leave blank to keep") : undefined} value={draft().token} change={token => patch({ token })} /></If>
@@ -509,6 +526,7 @@ function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
       <Button variant="ghost" label={t("移除此项", "Remove field")} onPress={() => setFields(fields().filter((_, index) => index !== i()))} />
     </View>}</Each>
     <Button variant="secondary" icon="plus" label={t("添加一项", "Add field")} onPress={() => setFields([...fields(), { key: "", value: "", secret: false }])} />
-    <Save store={p.store} valid={!duplicate() && !!draft().name.trim() && !!(stdio() ? draft().command : draft().url).trim()} save={() => void save()} cancel={p.close} />
+    <If when={revision() === null}><Note text={t("可以先填写，连接到 DSH 并刷新配置后即可保存。", "Fill in the form now. Connect to DSH and refresh settings to save.")} /></If>
+    <Save store={p.store} valid={revision() !== null && !m.loading().mcp && !m.busy("mcp/save") && !duplicate() && !!draft().name.trim() && !!(stdio() ? draft().command : draft().url).trim()} save={() => void save()} cancel={p.close} />
   </View>;
 }

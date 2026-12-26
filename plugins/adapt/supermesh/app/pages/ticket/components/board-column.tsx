@@ -1,5 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/ticket/components/board-column.tsx */
-import { effect, signal, Text, View } from 'nsh'
+import { linkedSignal, Text, View } from 'nsh'
 import { createQuery } from 'nsh-query'
 import { getApiSupermeshTicket } from '../../../apis'
 import { alpha, Button, colors, smColor, Tag } from '../../../components/primitives'
@@ -19,12 +19,10 @@ export function BoardColumn(props: {
   filterParams: Record<string, string>
 }) {
   const { t } = useTranslation()
-  const pageSize = signal(INITIAL_PAGE_SIZE)
   const filterKey = () => JSON.stringify(props.filterParams)
-
-  effect(() => {
+  const pageSize = linkedSignal((): number => {
     filterKey()
-    pageSize.set(INITIAL_PAGE_SIZE)
+    return INITIAL_PAGE_SIZE
   })
 
   const query = createQuery(() => ({

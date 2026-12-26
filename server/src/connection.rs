@@ -335,13 +335,25 @@ impl DshConnection {
     pub async fn open_mux(
         &self,
     ) -> Result<(mpsc::UnboundedSender<Value>, mpsc::UnboundedReceiver<MuxFrame>)> {
+        let (tx, rx, _) = self.open_mux_report(false).await?;
+        Ok((tx, rx))
+    }
+
+    pub(crate) async fn open_mux_report(&self, follow: bool) -> Result<(
+        mpsc::UnboundedSender<Value>, mpsc::UnboundedReceiver<MuxFrame>,
+        tokio::sync::oneshot::Receiver<String>,
+    )> {
         let ws_url = mux_ws_url(&self.base_url)?;
         let mut request = ws_url.into_client_request()?;
         request
             .headers_mut()
             .insert("Cookie", self.cookie.parse()?);
 
-        let (ws_stream, _) = tokio_tungstenite::connect_async(request)
+        // DSH can send the whole snapshot in a single frame. Match the existing
+        // 64 MiB message ceiling for follow only, not unlimited frame sizes.
+        let config = follow.then(|| tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+            .max_frame_size(Some(64 * 1024 * 1024)));
+        let (ws_stream, _) = tokio_tungstenite::connect_async_with_config(request, config, false)
             .await
             .map_err(|error| anyhow!("failed to connect to /api/remote.mux: {error}"))?;
         let (mut sink, mut stream) = ws_stream.split();
@@ -349,33 +361,40 @@ impl DshConnection {
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
         let (in_tx, in_rx) = mpsc::unbounded_channel::<MuxFrame>();
 
+        let (report, reason) = tokio::sync::oneshot::channel();
         // Dropping a follow must also stop an idle reader and release its socket.
         tokio::spawn(async move {
-            loop {
+            let cause = loop {
                 tokio::select! {
-                    _ = in_tx.closed() => break,
+                    _ = in_tx.closed() => return,
                     frame = out_rx.recv() => {
-                        let Some(frame) = frame else { break };
-                        if sink.send(Message::Text(frame.to_string().into())).await.is_err() {
-                            break;
+                        let Some(frame) = frame else { return };
+                        if let Err(e) = sink.send(Message::Text(frame.to_string().into())).await {
+                            break format!("write: {e}");
                         }
                     }
                     msg = stream.next() => match msg {
                         Some(Ok(Message::Text(text))) => {
-                            let Ok(frame) = serde_json::from_str::<MuxFrame>(&text) else { break };
-                            if in_tx.send(frame).is_err() { break; }
+                            let frame = match serde_json::from_str::<MuxFrame>(&text) {
+                                Ok(frame) => frame,
+                                Err(e) => break format!("invalid mux frame at {}:{}", e.line(), e.column()),
+                            };
+                            if in_tx.send(frame).is_err() { return; }
                         }
                         Some(Ok(Message::Ping(bytes))) => {
-                            if sink.send(Message::Pong(bytes)).await.is_err() { break; }
+                            if let Err(e) = sink.send(Message::Pong(bytes)).await { break format!("pong: {e}"); }
                         }
-                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                        Some(Ok(Message::Close(Some(frame)))) => break format!("host closed ({})", u16::from(frame.code)),
+                        Some(Err(e)) => break format!("read: {e}"),
+                        Some(Ok(Message::Close(None))) | None => break "host closed".to_owned(),
                         _ => {}
                     }
                 }
-            }
+            };
+            let _ = report.send(cause);
         });
 
-        Ok((out_tx, in_rx))
+        Ok((out_tx, in_rx, reason))
     }
 
     pub async fn list_sessions(&self) -> Result<Value> {
@@ -389,12 +408,9 @@ impl DshConnection {
         }
         if let Some(id)=workspace {
             req.insert("workspaceId".into(),json!(id));
-            match self.rpc_call("session/create",json!({"request":req})).await {
-                Err(e) if e.to_string().starts_with("DSH RPC session/create workspace/not-found:")=>{req.remove("workspaceId");},
-                result=>return result,
-            }
+        } else {
+            req.insert("cwd".into(),json!(cwd));
         }
-        req.insert("cwd".into(),json!(cwd));
         self.rpc_call("session/create", json!({ "request": req })).await
     }
 

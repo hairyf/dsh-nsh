@@ -17,6 +17,7 @@ export function createDshStore(backend: NativeBackendLike) {
   const preferences=signal(snapshot.settings);
   const runtime=signal(snapshot.runtime);
   const starting=signal(false);
+  const engineReady=computed(()=>runtime().connected && !starting());
   // Keep the failure while retrying; idle snapshots must not reopen it.
   const startupFailure=signal<{message:string; safeMode:boolean}|null>(null);
   let pendingStart:boolean|undefined;
@@ -27,12 +28,13 @@ export function createDshStore(backend: NativeBackendLike) {
     startupFailure.set(message?{message,safeMode}:null);
   }
   const progress=signal<Startup["progress"]>(undefined);
+  const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
   const chat=createSessions(bridge,preferences,runtime,()=>{
     const saved=savedModel(), host=hostModel();
     if(!saved) return undefined;
     if(host && host.provider===saved.provider && host.model===saved.model && (host.reasoningEffort ?? "")===(saved.reasoningEffort ?? "")) return undefined;
     return {model:saved};
-  });
+  },()=>workspaces()[0]?.path);
   type Catalog=RpcResult<"catalog/read">;
   const hostModel=signal<Catalog["selection"]>(null);
   const hostPreset=signal<string|null>(null);
@@ -71,7 +73,34 @@ export function createDshStore(backend: NativeBackendLike) {
   const gitStatus=signal(snapshot.git);
   const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
-  const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
+  let workspaceEpoch=0, nextWorkspaceRead=0, readingWorkspaces=false;
+  const workspaceOwner=()=>JSON.stringify([runtime().profile,runtime().dshPid]);
+  let workspaceFailure="";
+  function invalidateWorkspaces(){
+    workspaceFailure="";
+    workspaceEpoch++; nextWorkspaceRead=0; readingWorkspaces=false;
+  }
+  async function syncWorkspaces(){
+    if(!engineReady() || readingWorkspaces || Date.now()<nextWorkspaceRead)return;
+    const epoch=workspaceEpoch, owner=workspaceOwner(), before=workspaces();
+    readingWorkspaces=true;
+    try {
+      const rows=await bridge.requestAsync<BootstrapSnapshot["workspaces"]>("workspaces/list");
+      if(epoch!==workspaceEpoch || !engineReady() || owner!==workspaceOwner() || before!==workspaces())return;
+      if(!Array.isArray(rows))throw new Error("workspaces/list: invalid response");
+      workspaceFailure="";
+      if(JSON.stringify(rows)!==JSON.stringify(before))workspaces.set(rows);
+    } catch(error) {
+      if(epoch!==workspaceEpoch || owner!==workspaceOwner() || !engineReady())return;
+      const message=String(error);
+      if(workspaceFailure!==message){
+        workspaceFailure=message;
+        showNotice(settings().lang.startsWith("zh")?"DSH 工作区同步失败":"DSH workspace sync failed",message,"warning");
+      }
+    } finally {
+      if(epoch===workspaceEpoch){readingWorkspaces=false;nextWorkspaceRead=Date.now()+5000;}
+    }
+  }
   const channels=signal(snapshot.channels),skills=signal(snapshot.skills),hostCommands=signal(snapshot.commands ?? []);
   const presets=signal(snapshot.presets), permissions=signal(snapshot.permissions);
   const slashContributions=computed(()=>allSlashContributions(hostCommands(),skills(),settings().lang));
@@ -119,6 +148,18 @@ export function createDshStore(backend: NativeBackendLike) {
     catalogKey=undefined; catalogPending.set(false);catalogErrors.set([]);
     skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);sessionProviders.set({});
   }
+  function defaultModel(){
+    const model=savedModel() ?? hostModel();
+    return model ? findModel(model.model,model.provider) : undefined;
+  }
+  function setDefaultModel(key:string){
+    const entry=models().find(m=>modelKey(m)===key);
+    if(!entry)return false;
+    const effort=preferences().defaultEffort;
+    if(!updateSettings({defaultModel:key,defaultEffort:entry.efforts.includes(effort)?effort:""}))return false;
+    if(chat.draftSetup().model)chat.chooseSetup({model:undefined});
+    return true;
+  }
   function currentModel(){
     const sid=chat.activeSessionId();
     if(!sid)return findModel(settings().defaultModel,resolvedModel()?.provider || undefined);
@@ -133,6 +174,7 @@ export function createDshStore(backend: NativeBackendLike) {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
+    invalidateWorkspaces();
     workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
     channels.set(s.channels); readCatalog(true);
     permissions.set(s.permissions); remoteHosts.set(s.remoteHosts); pairedComputers.set(s.pairedComputers ?? []); shells.set(s.shells);
@@ -149,8 +191,10 @@ export function createDshStore(backend: NativeBackendLike) {
       if(status.connected && startupFailure())startupFailure.set(null);
       finishStart(status.connected ? null : error || status.lastError || "Runtime did not connect");
     }
-    const changed=starting()!==busy || runtime().connected!==status.connected || runtime().dshPid!==status.dshPid;
+    const changed=starting()!==busy || runtime().connected!==status.connected || runtime().dshPid!==status.dshPid || runtime().profile!==status.profile;
     if(!busy && !changed && runtime().lastError===(error ?? status.lastError)) return;
+    if(changed)invalidateWorkspaces();
+    if(runtime().profile!==status.profile)workspaces.set([]);
     runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy); progress.set(step);
     if(!busy && changed){
       chat.invalidate();
@@ -179,14 +223,15 @@ export function createDshStore(backend: NativeBackendLike) {
         next=Date.now()+1500;
         try {accept(backend.runtimeSnapshot());} catch(e){failedStart(e);}
       }
+      void syncWorkspaces();
       chat.tick();
       readCatalog();
     },120);
-    return ()=>{clearInterval(timer); chat.invalidate();};
+    return ()=>{clearInterval(timer); invalidateWorkspaces(); chat.invalidate();};
   }
   function stopRuntime(){
     const stopped=call<RuntimeStatus>("runtime/stop");
-    if(stopped){pendingStart=undefined;startupFailure.set(null);chat.invalidate();resetCatalog();runtime.set(stopped);starting.set(false);}
+    if(stopped){invalidateWorkspaces();pendingStart=undefined;startupFailure.set(null);chat.invalidate();resetCatalog();runtime.set(stopped);starting.set(false);}
     return stopped;
   }
   function runDoctor(){ doctorReport.set(call<DoctorReport>("runtime/doctor")); }
@@ -395,11 +440,11 @@ export function createDshStore(backend: NativeBackendLike) {
     if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");
     return ok;
   }
-  return {...chat,management,backend,call,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
+  return {...chat,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
     sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
-    modelKey,currentModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
+    modelKey,currentModel,defaultModel,setDefaultModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
     ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
 }
 export type DshStore=ReturnType<typeof createDshStore>;

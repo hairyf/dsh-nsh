@@ -1,4 +1,4 @@
-import { effect, signal, untracked } from "nsh";
+import { computed, effect, signal } from "nsh";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
 import type { Bundle, McpDraft, McpField, McpImport, McpImportResult, McpList, McpServer,
@@ -115,7 +115,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
           ]);
           if (!current()) return;
           status.set(statusRows ?? []);
-          if (!list) throw new Error(t("主机未提供自定义 MCP 连接器", "Host does not expose custom MCP connectors"));
+          if (!list) throw new Error(t("暂时无法读取 MCP 配置。请检查 DSH 版本和连接后刷新。", "Cannot read MCP settings. Check the DSH version and connection, then refresh."));
           if (!list.available) throw new Error(t("当前配置不支持自定义 MCP 服务", "This profile cannot store custom MCP servers"));
           revision.set(list.revision); servers.set(list.servers);
           break;
@@ -134,13 +134,31 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>) {
     if (current()) errors.update(old => ({ ...old, [scope]: message }));
   }
   function observe(store: { runtime: () => RuntimeStatus; settings: () => { lang: string } }, scope: () => Manager | null) {
-    let previous = "";
+    const target = computed(() => {
+      const { profile, dshPid, connected } = store.runtime();
+      return { scope: scope(), profile, dshPid, connected, lang: store.settings().lang };
+    }, { equals: (a, b) => a.scope === b.scope && a.profile === b.profile && a.dshPid === b.dshPid
+      && a.connected === b.connected && a.lang === b.lang });
     effect(() => {
-      const current = scope(), runtime = store.runtime();
-      lang = store.settings().lang;
-      const key = `${current}:${runtime.profile}:${runtime.dshPid}:${runtime.connected}:${lang}`;
-      if (current && previous !== key) untracked(() => refresh(current, runtime.connected));
-      previous = key;
+      const next = target(), current = next.scope;
+      lang = next.lang;
+      if (!current) return;
+      let cancelled = false;
+      const prior = seq[current];
+      let token: number | undefined;
+      queueMicrotask(() => {
+        if (cancelled || seq[current] !== prior) return;
+        void refresh(current, next.connected);
+        token = seq[current];
+      });
+      return () => {
+        cancelled = true;
+        if (token === undefined || seq[current] !== token) return;
+        const invalidated = seq[current] = token + 1;
+        queueMicrotask(() => {
+          if (seq[current] === invalidated && loading()[current]) loading.update(old => ({ ...old, [current]: false }));
+        });
+      };
     });
   }
   async function write(scope: Manager, action: string, change: () => Promise<void>, key = action) {

@@ -3,17 +3,19 @@ import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, computed, linkedSignal, Scroll, Text, View } from "nsh";
-import { modelGroups, type GroupMode } from "./model-groups";
+import { modelGroups, providerTitle, type GroupMode } from "./model-groups";
 import { Command, type CommandItem, Dialog, Button as BaseButton } from "nsh/base";
-import { alpha, backdrop, buttonLabel, buttonLook, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../components/gallery-ui";
+import { BreadcrumbItem } from "./breadcrumb";
+import { ProviderIcon } from "../features/providers/brand";
+import { backdrop, buttonLabel, buttonLook, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { SHORTCUT_SPECS } from "../../shared/keymap-config";
 import { choiceText } from "../../shared/choice-labels";
 
-export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=>void}) {
+export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=>void; defaultPicker?:boolean}) {
   const s=p.store;
   const zh=()=>s.settings().lang==="zh-CN";
-  const kind=s.overlay;
+  const kind=()=>p.defaultPicker ? "model" as const : s.overlay();
   const special=()=>kind()==="hosted-share"||kind()==="config-import";
 
   const confirmSource=linkedSignal(():string=>{kind();return "";});
@@ -23,6 +25,11 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
   const groupQuery=linkedSignal(():string=>{kind();return "";});
   const groups=computed(()=>modelGroups(s.models(),mode()));
   const group=computed(()=>kind()==="model" ? groups().get(groupId()) : undefined);
+  const rowProviders=computed(()=>new Map(group()?.models.map(m=>[s.modelKey(m),m.provider])));
+  const brand=(id:string,label:string,size:number)=>{
+    const provider=groups().get(id)?.models[0]?.provider ?? rowProviders().get(id) ?? label;
+    return <ProviderIcon id={provider} name={label} model={label} size={size}/>;
+  };
   const modelNotes=computed(()=>{
     const notes=new Map<string,string>();
     const current=group();
@@ -33,7 +40,7 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
       for(const m of current.models){
         const label=m.label || m.id;
         const token=JSON.stringify([label,m.provider]);
-        const note=mode()==="model"?m.provider:"";
+        const note=mode()==="model"?providerTitle(m.provider):"";
         const prior=labels.has(token);
         notes.set(s.modelKey(m),prior ? [note,m.id].filter(Boolean).join(" · ") : note);
         labels.add(token);
@@ -60,7 +67,7 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};
       });
       case "model": {
-        const selected=s.currentModel(), current=group();
+        const selected=p.defaultPicker?s.defaultModel():s.currentModel(), current=group();
         if(current)return current.models.map(model=>({id:s.modelKey(model),label:model.label||model.id,
           keywords:[model.provider,model.id,s.modelKey(model)],checked:model===selected}));
         return [...groups().values()].map(g=>({id:g.id,label:g.label,checked:!!selected && g.models.includes(selected),
@@ -84,6 +91,7 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
         return;
       }
       if(!current.models.some(m=>s.modelKey(m)===id))return;
+      if(p.defaultPicker){if(s.setDefaultModel(id))p.close();return;}
       if(p.pickModel){p.pickModel(id);p.close();return;}
     }
     if(k==="migrate"){
@@ -110,7 +118,11 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
         searchBarClass={commandClasses.searchBar} searchClass={commandClasses.search} listClass={`${commandClasses.list} max-h-96`}
         itemClass={commandClasses.item} searchPrefix={<Icon name="search" size={16} tint={colors.muted}/>}
         empty={<CommandEmpty label={kind()==="model"&&!query()?(s.catalogPending()?(zh()?"正在加载模型…":"Loading models…"):s.catalogErrors()[0]||(zh()?"没有可用模型，请检查模型设置":"No models available. Check model settings.")):(zh()?"没有匹配的结果":"No results")}/>}
-        renderItem={entry=><CommandRow entry={entry} drillDown={kind()==="model" && !group()} note={kind()==="model"?modelNotes().get(entry.id):undefined}/>}/>
+        renderItem={entry=>kind()!=="model" ? <CommandRow entry={entry}/> :
+          <View style={{flexDirection:"row",alignItems:"center",paddingLeft:8}}>
+            <View testID="palette-row-icon">{brand(entry.id,entry.label,18)}</View>
+            <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} drillDown={!group() && !entry.checked} note={modelNotes().get(entry.id)}/></View>
+          </View>}/>
         <If when={kind()==="model"}>
           <View style={{position:"absolute",top:54,left:14,right:14,gap:8}}>
             <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
@@ -123,12 +135,10 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
               }}</Each>
             </View>
             <If when={group()}>
-              <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
-                <BaseButton testID="model-group-back" onPress={back} hoverStyle={{backgroundColor:alpha(colors.text,.08)}}
-                  style={{flexDirection:"row",alignItems:"center",gap:4,paddingHorizontal:7,height:30,borderRadius:7}}>
-                  <Icon name="back" size={17} tint={colors.text}/><Text style={{fontSize:13,color:colors.text}}>{zh()?"返回分组":"Back to groups"}</Text>
-                </BaseButton>
-                <Text style={{fontSize:13,fontWeight:"600",color:colors.text,flex:1,numberOfLines:1}}>{group()?.label}</Text>
+              <View style={{flexDirection:"row",alignItems:"center",gap:1}}>
+                <BreadcrumbItem testID="model-group-back" label={modeLabel(mode())} onPress={back}/>
+                <BreadcrumbItem testID="model-group-current" separator label={group()?.label ?? ""}
+                  icon={brand(groupId(),group()?.label ?? "",16)}/>
               </View>
             </If>
           </View>

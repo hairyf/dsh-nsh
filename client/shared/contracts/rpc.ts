@@ -1,3 +1,5 @@
+import type { ProviderModel, ProviderRequest, ProviderSnapshot, ProviderTest } from "../providers";
+import type { ProviderAuthRpc } from "../provider-auth";
 import type { AccountRpc } from "./account";
 import type { DraftImage, ImageReceipt } from "../prompt-images";
 import type { GatewayRpcMap } from "./gateway";
@@ -165,7 +167,7 @@ type PluginInstall = PluginSpec & {
 };
 
 // One entry per dispatch action: [params, successful value before transport wrapping].
-export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
+export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   bootstrap: [NoParams, BootstrapSnapshot];
   "catalog/read": [{ sessionId?: string | null; preset?: string | null; cwd?: string | null; refresh?: boolean }, CatalogSnapshot];
   "markdown/export": [{ title: string; markdown: string; format?: "md" | "json" | "svg" | "csv" }, { path: string }];
@@ -278,6 +280,11 @@ export interface RpcMap extends AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   "agents/instructionsList": [Cwd, [string, string, boolean][]];
   "agents/instructionsRead": [Cwd & { file: string }, { file: string; content: string }];
   "agents/instructionsWrite": [Cwd & { file: string; content?: string }, Ok];
+  "providers/list": [NoParams, ProviderSnapshot];
+  "providers/save": [ProviderRequest & { revision: number }, ProviderSnapshot];
+  "providers/delete": [ById & { revision: number }, ProviderSnapshot];
+  "providers/discover": [ProviderRequest, { models: ProviderModel[] }];
+  "providers/test": [ProviderRequest & { model: string }, ProviderTest];
   "channels/list": [NoParams, ModelChannel[]];
   "channels/save": [SaveChannelParams, ModelChannel];
   "channels/delete": [ById, Ok];

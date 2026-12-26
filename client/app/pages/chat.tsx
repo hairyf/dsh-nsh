@@ -1,4 +1,4 @@
-import { computed, effect, platform, signal, Text, View } from "nsh";
+import { effect, linkedSignal, platform, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { colors, Icon } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
@@ -19,16 +19,13 @@ type Props = {
 
 export function Chat(p: Props) {
   const details = p.details;
-  const browserSession = computed(() => {
-    const id=platform.desktop && p.store.runtime().connected ? p.store.activeSessionId() : null;
-    return id && !p.store.sessions().some(s=>s.id===id && s.archived) ? id : null;
-  });
+  const browserSession = details.browserSession;
   const progress = details.browserProgress;
-  const recent=signal<string[]>([]), expanded=signal(false);
+  const recent=linkedSignal<string[]>(()=>{browserSession();return [];});
+  const expanded=linkedSignal<boolean>(()=>{browserSession();return false;});
   const zh = () => p.store.settings().lang === "zh-CN";
   effect(() => {
     const sessionId = browserSession();
-    recent.set([]);expanded.set(false);progress.set(null);
     if (!sessionId) return;
     let disposed = false, last = '',owner='';
     const check = async () => {

@@ -139,7 +139,7 @@ export function BrowserTab(p: { progress: ReturnType<DetailLayout['browserProgre
 
   function inspect(enabled: boolean) {
     inspecting.set(enabled);
-    page?.injectJavaScript('window.__dshPage?.("inspect",'+JSON.stringify({enabled,zh:store.settings().lang==='zh-CN'})+')');
+    page?.injectJavaScript('window.__dshPage?.("inspect",'+JSON.stringify({enabled,zh:store.settings().lang==='zh-CN',background:colors.raised,border:colors.border,text:colors.text})+')');
   }
   effect(() => {
     const session = store.activeSessionId();

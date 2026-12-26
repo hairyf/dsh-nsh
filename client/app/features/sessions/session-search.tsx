@@ -153,7 +153,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
   const t = (cn: string, en: string) => zh() ? cn : en;
-  const connected = computed(() => s.runtime().connected && !s.starting());
+  const connected = s.engineReady;
   const owner = computed(() => connected() ? `${s.runtime().dshPid}` : "");
   const query = linkedSignal((): string => { void p.open; return ""; });
   const retry = linkedSignal((): number => { void p.open; return 0; });
@@ -184,7 +184,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
   const results = computed(() => derive(index(), terms(), page().key === key() ? page().items ?? [] : [], !!p.archivedOnly));
   const title = (row: SessionSummary) => row.title.trim() || t("未命名对话", "Untitled chat");
   const items = computed<CommandItem[]>(() => [...results().values()].map(({ session }) => ({
-    id: session.id, label: title(session), checked: session.id === s.activeSessionId(),
+    id: session.id, label: title(session), disabled: !connected(), checked: session.id === s.activeSessionId(),
     group: session.archived ? t("已归档", "Archived") : null,
   })));
   const refresh = () => listError.set(!s.reloadSessions() && !s.sessions().length);
@@ -234,6 +234,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     p.close(); s.selectSession(id); p.navigate("chats");
   }
   function select(id: string) {
+    if (!connected()) return;
     const row = results().get(id)?.session;
     if (!row) return;
     if (!row.archived) { open(id); return; }
@@ -241,6 +242,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     if (grant) archive.set({ session: row, ...grant });
   }
   function restore() {
+    if (!connected()) return;
     const target = archive();
     if (!target) return;
     const id = target.session.id;

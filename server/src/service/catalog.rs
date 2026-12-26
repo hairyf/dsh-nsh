@@ -183,12 +183,6 @@ impl Catalog {
                 let Some(id) = model["id"].as_str() else {
                     continue;
                 };
-                if [id, provider]
-                    .iter()
-                    .any(|s| s.to_ascii_lowercase().contains("gemini"))
-                {
-                    continue;
-                }
                 let reasoning = &model["reasoning"];
                 self.models.push(ModelCatalogEntry {
                     provider: provider.into(),

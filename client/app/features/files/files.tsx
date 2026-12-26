@@ -1,6 +1,7 @@
 import { cleanup, computed, Scroll, type ScrollRef, signal, Text, View } from "nsh";
-import { Button, ResizablePanel, ResizablePanelGroup, Toolbar } from "nsh/base";
-import { alpha, colors, Icon, Spinner } from "../../../components/gallery-ui";
+import { BreadcrumbItem } from "../../ui/breadcrumb";
+import { ResizablePanel, ResizablePanelGroup, Toolbar } from "nsh/base";
+import { colors, Spinner } from "../../../components/gallery-ui";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
 import { Tool } from "../sessions/controls";
 import { FileGlyph, FileTree } from "./file-tree";
@@ -50,13 +51,9 @@ export function Files(p:Props) {
         <Scroll horizontal ref={crumbs} testID="detail-file-path" scrollbar={false} style={{flex:1,minWidth:0}}>
           <View style={{...row,gap:1}} onLayout={()=>crumbs?.scrollToEnd({animated:false})}>
             <Each of={path()} key="index">{(name,index)=>
-              <View style={{...row,gap:1,flexShrink:0}}>
-                <If when={index()>0}><Icon name="chevron" size={16} tint={colors.faint} /></If>
-                <Button testID={`detail-crumb-${index()}`} onPress={()=>navigate(index())} style={{...row,gap:4,height:28,paddingHorizontal:4,borderRadius:5}} hoverStyle={{backgroundColor:alpha(colors.text,.07)}}>
-                  <If when={!!selected() && index()===path().length-1}><FileGlyph path={selected()} /></If>
-                  <Text style={{fontSize:12,color:index()===path().length-1?colors.text:colors.muted}}>{name()}</Text>
-                </Button>
-              </View>
+              <BreadcrumbItem testID={`detail-crumb-${index()}`} label={name()} separator={index()>0}
+                current={index()===path().length-1} onPress={()=>navigate(index())}
+                icon={<If when={!!selected() && index()===path().length-1}><FileGlyph path={selected()} /></If>} />
             }</Each>
           </View>
         </Scroll>

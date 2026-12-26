@@ -109,6 +109,39 @@ fn legacy_schedule_only_removes_catalog_metadata_and_queues_to_the_owner() {
     );
 }
 
+#[tokio::test]
+async fn mcp_missing_watch_recovers_or_reports_unavailable_without_a_revision() {
+    let ready = json!({"available":true,"revision":"r1","servers":[]});
+    let mut snapshots = [Value::Null, ready.clone()].into_iter();
+    let result = retry_connector_watch(|| std::future::ready(Ok(snapshots.next().unwrap()))).await;
+    assert_eq!(result.unwrap(), ready);
+    let absent = retry_connector_watch(|| std::future::ready(Ok(Value::Null))).await;
+    assert!(absent.unwrap_err().to_string().contains("gateway/invocation-unavailable"));
+    let unsupported = retry_connector_watch(|| std::future::ready(Ok(json!({"available":false})))).await;
+    assert_eq!(unsupported.unwrap(), json!({"available":false}));
+    let failed = retry_connector_watch(|| std::future::ready(Err(anyhow!("disconnected")))).await;
+    assert_eq!(failed.unwrap_err().to_string(), "disconnected");
+}
+
+#[test]
+fn mcp_create_uses_official_server_draft_and_void_result() {
+    let draft = json!({
+        "name":"demo", "transport":"stdio", "url":"", "headers":[],
+        "command":"demo", "args":["--stdio"], "cwd":"",
+        "env":[{"key":"KEY","value":"","secret":true,"ref":"existing"}],
+        "auth":"none", "token":"", "clientId":"", "scope":""
+    });
+    let p = json!({"revision":"r1","draft":draft,"id":null,"extra":true});
+    let (endpoint, args) = request("mcp/save", &p).unwrap();
+    assert_eq!(endpoint, "connectors/saveServer");
+    assert_eq!(args, json!({"revision":"r1","draft":draft}));
+    assert_eq!(
+        response("mcp/save", endpoint, &p, Value::Null).unwrap(),
+        Value::Null
+    );
+    assert!(request("mcp/save", &json!({"draft":draft})).is_err());
+}
+
 #[test]
 fn mcp_writes_keep_profile_revision_and_use_only_previewed_picks() {
     let edit = json!({"draft":{"name":"demo","transport":"stdio"},"id":"server","revision":"r1"});

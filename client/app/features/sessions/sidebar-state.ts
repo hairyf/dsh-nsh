@@ -112,9 +112,10 @@ export function createSidebar(props: SessionsDrawerProps) {
   function removeGroup(group: Group) {
     dialog.set({
       title: t(`移除“${group.name}”？`, `Remove “${group.name}”?`), action: t("移除", "Remove"),
-      description: t("只从侧栏移除，不会删除文件或会话。", "Files and conversations will not be deleted."),
-      onConfirm: () => {
-        if (store.call(group.folder ? "folders/delete" : "workspaces/delete", { id: group.id }) === null) return false;
+      description: group.folder ? t("只从侧栏移除，不会删除文件或会话。", "Files and conversations will not be deleted.")
+        : t("将从 DSH 移除此工作区，其他客户端也会同步移除。不会删除磁盘文件。", "Remove this workspace from DSH and all connected clients. Files on disk will not be deleted."),
+      onConfirm: async () => {
+        if (await store.callAsync(group.folder ? "folders/delete" : "workspaces/delete", { id: group.id }) === null) return false;
         if (group.folder) store.folders.update((list) => list.filter((item) => item.id !== group.id));
         else store.workspaces.update((list) => list.filter((item) => item.id !== group.id));
         setOptions({ pinned: options().pinned.filter((id) => id !== group.id), order: options().order.filter((id) => id !== group.id) });
@@ -173,7 +174,7 @@ export function createSidebar(props: SessionsDrawerProps) {
     connected, navigate, newChat, closeSearch, showGroup, pinGroup, move, update, addProject, createFolder,
     removeGroup, rename, removeSession, archiveSession, archiving,
     selected: (id: string) => props.activePage() === "chats" && store.activeSessionId() === id,
-    select: (id: string) => { store.selectSession(id); navigate("chats"); },
+    select: (id: string) => { if (!store.engineReady()) return; store.selectSession(id); navigate("chats"); },
   };
 }
 

@@ -53,14 +53,27 @@ export function pending(session: SessionSummary) {
   return session.state === "waiting-approval" || session.state === "waiting-question";
 }
 
+export function runningSession(session: SessionSummary) {
+  return !session.archived && session.state === "running";
+}
+
+function activeSession(session: SessionSummary) {
+  return runningSession(session) || (!session.archived && pending(session));
+}
+
+function pinRank(session: SessionSummary) {
+  return activeSession(session) ? 0 : session.pinned && !session.archived ? 1 : 2;
+}
+
 export function visibleSessions(sessions: SessionSummary[], status: Status, archived: boolean) {
   return sessions.filter((s) => {
     if (s.archived && !archived) return false;
-    if (status === "running") return s.state === "running";
+    if (status === "running") return runningSession(s);
     if (status === "pending") return pending(s);
     if (status === "unread") return s.unread;
     return true;
-  }).sort((a, b) => Number(b.pinned && !b.archived) - Number(a.pinned && !a.archived) || b.updatedAt - a.updatedAt);
+  }).sort((a, b) => Number(activeSession(b)) - Number(activeSession(a)) ||
+    b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 }
 
 export function workspaceGroups(
@@ -114,7 +127,9 @@ export function treeRows(
     if (!show) continue;
     if (!group.sessions.length) rows.push({ kind: "empty", key: `empty:${group.id}` });
     const limit = group === recent && !expanded ? recentLimit : group.sessions.length;
-    for (const s of group.sessions.slice(0, limit)) add(group, s);
+    // Pins reorder the visible window without displacing active or more recent sessions.
+    const visible = group.sessions.slice(0, limit).sort((a, b) => pinRank(a) - pinRank(b));
+    for (const s of visible) add(group, s);
     if (group === recent && group.sessions.length > recentLimit) {
       rows.push({ kind: "more", key: "more", remaining: group.sessions.length - recentLimit });
     }

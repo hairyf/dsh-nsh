@@ -402,15 +402,13 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(created["ok"], true);
-        assert_eq!(created["value"]["name"], "Native Test");
+        assert_eq!(created["ok"], false);
 
         let events: serde_json::Value = serde_json::from_str(&backend.poll_events_json()).unwrap();
         assert!(events.is_array());
         let listed = backend.dispatch("workspaces/list".to_owned(), "{}".to_owned());
         let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
-        assert_eq!(listed["ok"], true);
-        assert!(listed["value"].as_array().unwrap().contains(&created["value"]));
+        assert_eq!(listed["ok"], false);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -426,8 +424,8 @@ mod tests {
 
         let created: serde_json::Value = serde_json::from_str(
             &a.dispatch(
-                "workspaces/create".to_owned(),
-                serde_json::json!({"path": tmp, "name": "Shared Workspace"}).to_string(),
+                "folders/create".to_owned(),
+                serde_json::json!({"name": "Shared Folder"}).to_string(),
             ),
         )
         .unwrap();
@@ -435,7 +433,7 @@ mod tests {
         let id = created["value"]["id"].as_str().unwrap();
 
         let boot_b: serde_json::Value = serde_json::from_str(&b.bootstrap_json()).unwrap();
-        assert!(boot_b["workspaces"]
+        assert!(boot_b["folders"]
             .as_array()
             .unwrap()
             .iter()

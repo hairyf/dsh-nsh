@@ -5,7 +5,7 @@ import { alpha, colors, menuPopup, SubmenuBack, SubmenuRow, Tip } from "../../..
 import type { SessionSummary } from "../../../shared/domain-types";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
 import type { Sidebar } from "./sidebar-state";
-import { ageLabel, pending, recentKey, type Group, type TreeRow } from "./workspace-tree";
+import { ageLabel, pending, recentKey, runningSession, type Group, type TreeRow } from "./workspace-tree";
 
 function SessionActions(props: { sidebar: Sidebar; session: SessionSummary; inlineArchive?: boolean }) {
   const { t, store, update, rename, removeSession, archiveSession } = props.sidebar;
@@ -40,7 +40,8 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   const hovered = signal(false);
   const menu = signal(false);
   const active = () => selected(session().id);
-  const running = () => !session().archived && session().state === "running";
+  const ready = props.sidebar.store.engineReady;
+  const running = () => runningSession(session());
   const unread = () => !active() && !session().archived && session().state === "idle" && session().unread;
   const marker = () => {
     const s = session();
@@ -51,9 +52,10 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   };
   const title = () => session().title || t("新会话", "New conversation");
   return (
-    <ContextMenu margin={8} {...menuPopup()} trigger={
-      <View style={{ ...rowStyle(active() || menu()), paddingLeft: props.row.nested ? 23 : 9 }}
-        role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
+    <ContextMenu disabled={!ready()} margin={8} {...menuPopup()} trigger={
+      <View testID={`sidebar-session-${session().id}`} disabled={!ready()}
+        style={{ ...rowStyle(active() || menu()), paddingLeft: props.row.nested ? 23 : 9, opacity: ready() ? 1 : .5 }}
+        role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
         tooltip={<Tip label={title()} placement="right" />} onPress={() => select(session().id)}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} {...feedback(active())}>
         <View class="items-center justify-center" style={{ width: 16, height: 16, flexShrink: 0 }}>
@@ -66,8 +68,8 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
             {session().archived ? t("恢复中…", "Restoring…") : t("归档中…", "Archiving…")}
           </Text>
         }>
-        <If when={hovered() || menu()} else={
-          <If when={running() || unread()} else={
+        <If when={ready() && (hovered() || menu())} else={
+          <If when={(ready() && running()) || unread()} else={
             <Text style={{fontSize:pointer?12:13,color:colors.muted,fontVariant:["tabular-nums"]}}>{ageLabel(session().updatedAt, now(), t)}</Text>
           }>
             <View style={{width:22,height:22,alignItems:"center",justifyContent:"center"}}>
@@ -80,7 +82,7 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
           </If>
         }>
           <View style={{flexDirection:"row",alignItems:"center",gap:2}}>
-            <If when={props.sidebar.archiving() === null}> <Tool compact name={session().archived ? "unarchive" : "archive"} testID="session-archive-inline"
+            <If when={props.sidebar.archiving() === null}><Tool compact name={session().archived ? "unarchive" : "archive"} testID="session-archive-inline"
               label={session().archived ? t("取消归档", "Unarchive") : t("归档", "Archive")}
               onPress={() => props.sidebar.archiveSession(session())} /></If>
             <Menu align="end" margin={8} {...menuPopup()} onOpenChange={({ open }) => menu.set(open)}

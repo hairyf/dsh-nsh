@@ -24,18 +24,29 @@ export function TitleBar(props:{onFold:()=>void; onSearch:()=>void; zh:boolean; 
 
 const keySize = platform.desktop ? 34 : 44;
 
-export function GlassKey(props:{label:string;icon:IconName;action?:()=>void;testID?:string}) {
+function KeyIcon(props:{name:IconName | "overview"}) {
+  const size = platform.desktop ? 18 : 20;
+  if (props.name !== "overview") return <Icon name={props.name} tint={colors.text} size={size} />;
+  return <View style={{width:size-4,height:size-4,borderWidth:1.3,borderColor:colors.text,borderRadius:2,
+    justifyContent:"center",paddingHorizontal:2.3,gap:1.7}}>
+    <View style={{height:1.2,backgroundColor:colors.text}}/>
+    <View style={{height:1.2,backgroundColor:colors.text}}/>
+    <View style={{height:1.2,width:"65%",backgroundColor:colors.text}}/>
+  </View>;
+}
+
+export function GlassKey(props:{label:string;icon:IconName | "overview";action?:()=>void;testID?:string}) {
   if (platform.desktop) {
     return <View role="button" testID={props.testID} accessibilityLabel={props.label} tooltip={<Tip label={props.label} placement="bottom" />}
       onPress={props.action} hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }} activeStyle={{ backgroundColor: alpha(colors.text, 0.085) }}
       focusVisibleStyle={focusRing()}
       style={{ width: keySize, height: keySize, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "transparent",
         ...(reduceMotion() ? {} : pressTransition("background-color")) }}>
-      <Icon name={props.icon} tint={colors.text} size={18} />
+      <KeyIcon name={props.icon}/>
     </View>;
   }
   return <Press testID={props.testID} onPress={()=>props.action?.()} accessibilityLabel={props.label} style={{...glass(),width:44,height:44,alignItems:"center",justifyContent:"center"}}>
-    <Icon name={props.icon} tint={colors.text} size={20}/>
+    <KeyIcon name={props.icon}/>
   </Press>;
 }
 
@@ -100,7 +111,7 @@ export function ConversationBar(props:{overview?:JSX.Element;store:DshStore; com
     return zh()?"已连接":"Connected";
   };
   return <View style={{flexDirection:"row",gap:8,paddingLeft:props.compact?12:20,paddingRight:props.showPanelKey?panelKeyInset:12,paddingTop:(!platform.desktop?safeArea().top:0)+chatTop,paddingBottom:8,alignItems:"center"}}>
-    <If when={props.compact}><GlassKey testID="chat-open-drawer" icon="menu" label={zh()?"对话":"Chats"} action={props.menu}/></If>
+    <If when={props.compact && !platform.desktop}><GlassKey testID="chat-open-drawer" icon="sidebar" label={zh()?"对话":"Chats"} action={props.menu}/></If>
     <View role="button" testID="chat-title-pill" accessibilityLabel={title()} disabled={!store.activeSessionId()} onPress={props.details} hoverStyle={{backgroundColor:colors.raised}}
       style={{...glass(),paddingHorizontal:16,minHeight:chatHeaderHeight,justifyContent:"center",flexShrink:1,gap:1}}>
       <Text style={{fontSize:14,fontWeight:"600",color:colors.text,numberOfLines:1}}>{title()}</Text>

@@ -56,24 +56,17 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     sides().map(item=>({tab,key:item.key,id:""})) : tab==="terminal" && terminals().length ?
     terminals().map(item=>({tab,key:"terminal-"+item.id,id:item.id})) : [{tab,key:String(tab),id:""}]));
   const hovering=signal<string|null>(null);
-  effect(()=>{
-    const tab=current();
-    if(!d.shown())return;
-    d.desktopSection.set(tab);
-    const list=opened().filter(id=>id!=="new" || tab==="new");
-    if(!list.includes(tab))list.push(tab);
-    if(list.length!==opened().length || list.some((id,i)=>opened()[i]!==id))opened.set(list);
-  });
   let scroller:ScrollRef|undefined;
   const activate=(tab:LaunchTab)=>batch(()=>{
     const list=visible().filter(id=>id!=="new" || tab==="new");
     if(!list.includes(tab))list.push(tab);
     opened.set(list);
+    d.desktopSection.set(tab);
     if(tab==="terminal") {
       if(!d.terminalMode()){store.ensureTerminal();d.openTerminal();}
     } else {
       d.terminalMode.set(false);
-      if(isSection(tab)){d.tab.set(tab);d.desktopSection.set(tab);}
+      if(isSection(tab))d.tab.set(tab);
     }
     d.workspaceRequest.set({tab,sideKey:tab==="side"?selectedSide():undefined});
 

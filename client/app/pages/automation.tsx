@@ -431,23 +431,20 @@ function TaskDetailPane(p: PageProps & {
 
   const confirmDelete = signal(false);
   const dateOpen = signal(false);
-  const history = signal<TaskHistory | null>(null);
-  const historyError = signal("");
-  const historyBusy = signal(false);
+  const historyKey = computed(() => state.detailTab() === "records" && p.task ? taskKey(p.task) : null);
+  const history = linkedSignal<TaskHistory | null>(() => { historyKey(); return null; });
+  const historyError = linkedSignal(() => { historyKey(); return ""; });
+  const historyBusy = linkedSignal(() => historyKey() !== null);
   const detailTabs = underlineTabsLook();
   let historyVersion = 0;
   let retryBefore: string | undefined;
 
   const patch = (next: Partial<TaskEditorDraft>) => draft.update(prev => ({ ...prev, ...next }));
 
-  const loadHistory = async (before?: string) => {
-    const task = p.task;
-    if (!task) return;
+  const fetchHistory = async (task: Task, before?: string) => {
     const version = ++historyVersion;
-    historyBusy.set(true);
-    historyError.set("");
     const next = await m.history(task, before);
-    if (version !== historyVersion) return;
+    if (version !== historyVersion || historyKey() !== taskKey(task)) return;
     historyBusy.set(false);
     if (!next) {
       retryBefore = before;
@@ -459,14 +456,18 @@ function TaskDetailPane(p: PageProps & {
     history.set(before ? { ...next, records: [...(history()?.records ?? []), ...next.records] } : next);
   };
 
-  const historyKey = computed(() => state.detailTab() === "records" && p.task ? taskKey(p.task) : null);
+  const loadHistory = (before?: string) => {
+    if (!p.task || historyKey() === null) return;
+    historyBusy.set(true);
+    historyError.set("");
+    return fetchHistory(p.task, before);
+  };
+
   effect(() => {
     const key = historyKey();
     ++historyVersion;
-    history.set(null);
-    historyError.set("");
-    historyBusy.set(false);
-    if (key !== null) untracked(() => { void loadHistory(); });
+    retryBefore = undefined;
+    if (key !== null) untracked(() => { if (p.task) void fetchHistory(p.task); });
   });
 
   const frequencyChoice = computed<FrequencyChoice>(() => {

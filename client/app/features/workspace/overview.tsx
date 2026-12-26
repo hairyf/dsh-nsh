@@ -84,7 +84,7 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
   const hover=()=>({backgroundColor:alpha(colors.text,.065)});
   const heading=()=>({...note(),fontWeight:"600" as const,paddingHorizontal:9,paddingVertical:6});
   return <Popover open={open()} onOpenChange={e=>{stats.set(null);open.set(e.open);}} placement="bottom" align="end" offset={9} margin={10}
-    trigger={<GlassKey icon="document" testID="desktop-overview" label={title()} />}
+    trigger={<GlassKey icon="overview" testID="desktop-overview" label={title()} />}
     popupStyle={{width:324,maxHeight:Math.min(540,windowSize().height-78),borderRadius:14,borderWidth:.5,borderColor:alpha(colors.text,.14),backgroundColor:colors.surface,overflow:"hidden",boxShadow:"0 10px 32px rgba(0,0,0,0.24)"}}>
     <Scroll style={{flexShrink:1,maxHeight:Math.min(536,windowSize().height-82)}} contentStyle={{padding:7}}>
       <View style={{...row,justifyContent:"space-between"}}>

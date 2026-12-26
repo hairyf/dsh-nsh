@@ -13,7 +13,10 @@ use std::path::{Path, PathBuf};
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
     pub settings: AppSettings,
+    #[serde(skip)] // Live Host projection, never a second registry.
     pub workspaces: Vec<WorkspaceRecord>,
+    #[serde(skip)]
+    pub workspace_membership: BTreeMap<String, String>,
     pub folders: Vec<SessionFolder>,
     pub pinned_sessions: BTreeSet<String>,
     pub archived_sessions: BTreeSet<String>,
@@ -228,25 +231,8 @@ pub fn mask_secret(secret: &str) -> String {
 }
 
 fn default_seeded_state() -> PersistedState {
-    let cwd = std::env::current_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| ".".to_owned());
-    let name = Path::new(&cwd)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("workspace")
-        .to_owned();
-
     let mut state = PersistedState {
         settings: AppSettings::default(),
-        workspaces: vec![WorkspaceRecord {
-            id: "ws-default".to_owned(),
-            name,
-            path: cwd,
-            exec_host_id: None,
-            git_branch: None,
-            order: 0,
-        }],
         plugins: default_official_plugins(),
         ..PersistedState::default()
     };

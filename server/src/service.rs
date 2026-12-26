@@ -52,10 +52,12 @@ mod image_viewer;
 mod host;
 mod follow;
 mod management;
+mod providers;
 mod markdown;
 mod plugin_install;
 mod engine_update;
 mod search;
+mod workspaces;
 #[cfg(test)]
 mod host_tests;
 
@@ -389,9 +391,8 @@ impl DshNshService {
             "jobs/list" => self.list_jobs(params),
             "jobs/kill" => self.kill_job(params).await,
 
-            "workspaces/list" => Ok(serde_json::to_value(&self.state.lock().unwrap().workspaces)?),
-            "workspaces/create" => self.create_workspace(params),
-            "workspaces/delete" => self.delete_workspace(params),
+            "workspaces/list" | "workspaces/create" | "workspaces/delete" => self.workspace_command(action, params).await,
+
             "folders/create" => self.create_folder(params),
             "folders/assign" => self.assign_folder(params),
             "folders/delete" => self.delete_folder(params),
@@ -516,6 +517,10 @@ impl DshNshService {
                 Ok(json!({ "ok": true }))
             }
 
+            "providers/list" | "providers/save" | "providers/delete" | "providers/discover"
+            | "providers/test" | "providers/oauthList" | "providers/oauthStart"
+            | "providers/oauthPoll" | "providers/oauthAnswer" | "providers/oauthCancel"
+            | "providers/oauthLogout" | "providers/oauthSave" => self.providers(action, params).await,
             "channels/list" => Ok(serde_json::to_value(self.channels())?),
             "channels/save" => self.save_channel(params),
             "channels/delete" => self.delete_channel(params),
@@ -632,13 +637,15 @@ impl DshNshService {
             .map(str::to_owned)
             .unwrap_or_else(|| self.settings().default_model);
 
+        let mut workspace_id = params["workspaceId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
+            .or_else(|| workspaces::unique_path(&self.state.lock().unwrap().workspaces, &cwd));
+        let mut cwd = cwd;
         let session_id = {
             let conn = self.host_connection().await?;
             let agent_preset = params["preset"].as_str().filter(|p|!p.is_empty());
-            let workspace=params["workspaceId"].as_str().filter(|id| {
-                !self.state.lock().unwrap().workspaces.iter().any(|w| w.id==*id)
-            });
-            let created = conn.create_session_in(workspace, &cwd, agent_preset).await?;
+            let created = conn.create_session_in(workspace_id.as_deref(), &cwd, agent_preset).await?;
+            if let Some(id) = created["workspaceId"].as_str() { workspace_id = Some(id.to_owned()); }
+            if let Some(path) = created["cwd"].as_str() { cwd = path.to_owned(); }
             let id = require_str(&created, "sessionId")?;
             if let Some(p) = created["agentPreset"].as_str() {
                 preset = p.to_owned();
@@ -651,11 +658,7 @@ impl DshNshService {
             id: session_id.clone(),
             title: title.clone(),
             cwd: Some(cwd.clone()),
-            workspace_id: params
-                .get("workspaceId")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .or_else(|| self.state.lock().unwrap().workspaces.first().map(|w| w.id.clone())),
+            workspace_id,
             folder_id: params
                 .get("folderId")
                 .and_then(Value::as_str)
@@ -934,45 +937,6 @@ impl DshNshService {
             Some("already-finished") => Ok(json!(false)),
             _ => bail!("job/kill: invalid outcome"),
         }
-    }
-
-    fn create_workspace(&self, params: Value) -> Result<Value> {
-        let path = require_str(&params, "path")?;
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                Path::new(&path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("workspace")
-                    .to_owned()
-            });
-        let git = git_status_info(Path::new(&path));
-        let mut st = self.state.lock().unwrap();
-        let rec = WorkspaceRecord {
-            id: format!("ws-{}", uuid::Uuid::new_v4()),
-            name,
-            path,
-            exec_host_id: params
-                .get("execHostId")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            git_branch: if git.is_repo { Some(git.branch) } else { None },
-            order: st.workspaces.len() as i32,
-        };
-        st.workspaces.push(rec.clone());
-        self.store.save(&st)?;
-        Ok(serde_json::to_value(rec)?)
-    }
-
-    fn delete_workspace(&self, params: Value) -> Result<Value> {
-        let id = require_str(&params, "id")?;
-        let mut st = self.state.lock().unwrap();
-        st.workspaces.retain(|w| w.id != id);
-        self.store.save(&st)?;
-        Ok(json!({ "ok": true }))
     }
 
     fn create_folder(&self, params: Value) -> Result<Value> {
@@ -1378,6 +1342,11 @@ impl DshNshService {
     }
 
     fn resolve_cwd(&self, params: &Value) -> PathBuf {
+        if let Some(id) = params["workspaceId"].as_str()
+            && let Some(w) = self.state.lock().unwrap().workspaces.iter().find(|w| w.id == id)
+        {
+            return PathBuf::from(&w.path);
+        }
         if let Some(p) = params.get("cwd").and_then(Value::as_str)
             && !p.trim().is_empty()
         {

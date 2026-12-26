@@ -104,16 +104,21 @@ impl DshNshService {
             } else {
                 &model["lastUsed"]
             };
-            let updated_at = row["updatedAt"].as_u64().unwrap_or(0);
+            let running = row["running"] == true || row["pendingInteraction"] == true;
+            let updated = row["updatedAt"].as_u64().unwrap_or(0);
+            let recent_time = |key: &str| values[key].as_u64().unwrap_or(0)
+                .max(row["projectionValues"][key].as_u64().unwrap_or(0));
+            let started = recent_time("dshRecentTurnStartedAt");
+            let updated_at = if !running {
+                updated.max(recent_time("dshRecentLastTurnAt"))
+            } else if started > 0 { started } else { updated };
             if row["agentAvailable"] == true {
                 active.insert(id.clone());
             }
             let cwd = row["cwd"].as_str().map(str::to_owned);
-            let workspace_id = row["workspaceId"].as_str().map(str::to_owned).or_else(||st
-                .workspaces
-                .iter()
-                .find(|w| Some(&w.path) == cwd.as_ref())
-                .map(|w| w.id.clone()));
+            let workspace_id = row["workspaceId"].as_str().map(str::to_owned)
+                .or_else(|| st.workspace_membership.get(&id).cloned())
+                .or_else(|| workspaces::unique_path(&st.workspaces, cwd.as_deref()?));
             let summary = SessionSummary {
                 id: id.clone(),
                 title: values["title"]
@@ -137,7 +142,7 @@ impl DshNshService {
                     .as_str()
                     .unwrap_or(&st.settings.default_preset)
                     .to_owned(),
-                state: if row["running"] == true {
+                state: if running {
                     SessionStateKind::Running
                 } else {
                     SessionStateKind::Idle
@@ -147,7 +152,7 @@ impl DshNshService {
                 archived: st.archived_sessions.contains(&id),
                 message_count: old.map_or(0, |s| s.message_count),
                 updated_at,
-                created_at: old.map_or(updated_at, |s| s.created_at),
+                created_at: old.map_or(updated, |s| s.created_at),
                 preview: old.map(|s| s.preview.clone()).unwrap_or_default(),
                 held_by_pid: None,
             };

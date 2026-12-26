@@ -1,4 +1,5 @@
-import {cleanup,effect,Image,reduceMotion,signal,View} from 'nsh';
+import {cleanup,Image,reduceMotion,signal,View} from 'nsh';
+import {animationEffect} from './animation-effect';
 import {curve,glide,tapEase} from './browser-motion';
 
 export type PointerMode='pointer'|'up'|'down'|'left'|'right'|'key'|'dots';
@@ -63,10 +64,10 @@ function Glyph(p:{mode:PointerMode;pressed:boolean;dark:boolean}){
 export function Pointer(p:{mode:PointerMode;pressed:boolean;dark:boolean}){
   let previous:PointerMode|undefined;
   const outgoing=signal<PointerMode|null>(null),progress=signal(1);
-  effect(()=>{
-    const next=p.mode,old=previous;
+  animationEffect(()=>({next:p.mode,reduced:reduceMotion()}),({next,reduced})=>{
+    const old=previous;
     previous=next;
-    if(!old||old===next||reduceMotion()){outgoing.set(null);progress.set(1);return;}
+    if(!old||old===next||reduced){outgoing.set(null);progress.set(1);return;}
     const start=Date.now(),duration=old==='dots'||next==='dots'?650:320;
     outgoing.set(old);progress.set(0);
     const timer=setInterval(()=>{

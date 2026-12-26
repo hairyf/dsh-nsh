@@ -3,7 +3,7 @@ import type { AccountRpc, AccountSnapshot, AccountView, ProfileResult } from "..
 import type { Sidebar } from "./sidebar-state";
 import { activeAttempt, authorizationUrl, profileName, signInError } from "./account-model";
 
-export function createAccount({ store, t }: Sidebar) {
+export function createAccount({ store, t }: Pick<Sidebar, "store" | "t">) {
   const host = computed(() => !store.starting() && store.runtime().connected
     ? `${store.runtime().profile}:${store.runtime().dshPid}:${store.runtime().dshUrl}` : "");
   const view = signal<AccountView | null>(null);

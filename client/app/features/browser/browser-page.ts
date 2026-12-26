@@ -11,7 +11,7 @@ export const browserPage = String.raw`(() => {
     const el = document.createElement(tag); el.style.cssText=css; parent.append(el); return el;
   };
   const box = make('div','display:none;position:fixed;box-sizing:border-box;border:2px solid #4588ff;border-radius:3px;background:#4285ff23;pointer-events:none');
-  const panel = make('div','display:none;position:fixed;box-sizing:border-box;pointer-events:auto;padding:7px;border:1px solid #8885;border-radius:12px;box-shadow:0 6px 32px #0004;background:Canvas;color:CanvasText;color-scheme:light dark;font:13px system-ui');
+  const panel = make('div','display:none;position:fixed;box-sizing:border-box;pointer-events:auto;padding:3px;gap:3px;border:1px solid #8885;border-radius:10px;background:Canvas;color:CanvasText;color-scheme:light dark;font:12px system-ui');
   const mount = () => { if(!host.isConnected) document.documentElement.append(host); };
   const px = n => n+'px';
   // Keep activity separate from the picker so hiding it never clears a user selection.
@@ -71,11 +71,13 @@ export const browserPage = String.raw`(() => {
     clear(); inspect=false; window.nsh?.postMessage(data);
   };
   const button = (label, fn) => {
-    const b=make('button','cursor:pointer;border:none;border-radius:8px;padding:6px 10px;background:transparent;color:inherit;font:inherit',panel);
+    const b=make('button','cursor:pointer;border:none;border-radius:7px;height:24px;padding:0 8px;white-space:pre;background:transparent;color:inherit;font:inherit',panel);
+    b.onpointerenter=()=>{if(!b.style.cssFloat)b.style.background='color-mix(in srgb,currentColor 7%,transparent)'};
+    b.onpointerleave=()=>{if(!b.style.cssFloat)b.style.background='transparent'};
     b.textContent=label; b.onclick=e=>{if(e.isTrusted)fn()}; return b;
   };
   const edit = () => {
-    panel.replaceChildren(); panel.style.width='min(480px,95vw)';
+    panel.replaceChildren(); panel.style.display='block';panel.style.padding='7px';panel.style.width='min(480px,95vw)';
     const field=make('textarea','box-sizing:border-box;display:block;resize:vertical;width:100%;min-height:46px;border:0;border-radius:7px;background:#8882;color:inherit;font:14px system-ui;padding:8px;margin-bottom:6px',panel);
     field.placeholder=zh?'添加评论…':'Leave a comment'; field.maxLength=4000;
     button(zh?'取消':'Cancel',()=>send('',true));
@@ -93,9 +95,9 @@ export const browserPage = String.raw`(() => {
       return;
     }
     e.preventDefault();e.stopImmediatePropagation(); if(!e.isTrusted)return;
-    clear();mount();chosen=e.target; panel.style.display='block';panel.style.width='max-content';
+    clear();mount();chosen=e.target; panel.style.display='flex';panel.style.padding='3px';panel.style.width='max-content';
     button(zh?'评论  C':'Comment  C',edit);
-    button(zh?'添加到会话  Ctrl+L':'Add to Chat  Ctrl+L',()=>send(''));
+    button(zh?'引用  Ctrl+L':'Quote  Ctrl+L',()=>send(''));
     draw(chosen);
   },true);
   addEventListener('keydown',e=>{
@@ -357,7 +359,11 @@ export const browserPage = String.raw`(() => {
   };
   window.__dshPage = (action,a={}) => {
     if(action==='activity')return activity(a.intention,a.thinking);
-    if(action==='inspect'){clear();inspect=!!a.enabled;zh=a.zh;return true}
+    if(action==='inspect'){
+      clear();inspect=!!a.enabled;zh=a.zh;
+      Object.assign(panel.style,{backgroundColor:a.background,borderColor:a.border,color:a.text});
+      return true;
+    }
     if(inspect)throw Error('Element picker active');
     if(action==='inputPart'){
       const current=typing;typing=null;

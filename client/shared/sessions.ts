@@ -29,11 +29,12 @@ export function createSessions(
   settings:()=>AppSettings,
   runtime:()=>RuntimeStatus,
   defaultSetup?:()=>Setup|undefined,
+  workspacePath:()=>string|undefined = () => bridge.snapshot.workspaces[0]?.path,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
   const activeSessionId = signal<string|null>(null);
-  const transcript = signal(blank(settings(), snapshot.workspaces[0]?.path));
+  const transcript = signal(blank(settings(), workspacePath()));
   const draft = signal("");
   const draftImages = signal<readonly DraftImage[]>([]);
   const draftComments = signal<readonly DraftComment[]>([]);
@@ -116,7 +117,7 @@ export function createSessions(
       draft.set(saved?.text ?? "");
       quotedText.set(saved?.quote ?? null);
     }
-    const empty=blank(settings(),target.cwd ?? (target.workspaceId ? undefined : snapshot.workspaces[0]?.path));
+    const empty=blank(settings(),target.cwd ?? (target.workspaceId ? undefined : workspacePath()));
     const item=sessions().find(s=>s.id===id);
     transcript.set(item ? {...empty,sessionId:item.id,title:item.title,backend:item.backend,model:item.model ?? empty.model,permission:item.permission,preset:item.preset} : empty);
     if(id) refreshActiveTranscript();
@@ -282,7 +283,8 @@ export function createSessions(
       transcript.set(value);
       const expired=deadline!==0 && Date.now()>=deadline;
       syncing.set(false); deadline=0; syncError.set("");
-      nextRead=now+(value.running?200:2000);
+      // Follow text at the runtime tick rate; keep slower polling for tool-only work.
+      nextRead=now+(value.running ? (value.items.at(-1)?.streaming ? 100 : 200) : 2000);
       if(ended){
         sessions.update(rows=>rows.map(row=>row.id===sessionId ? mergeUnread({
           ...row,title:value.title || row.title,state:value.turnError?"error":"idle",

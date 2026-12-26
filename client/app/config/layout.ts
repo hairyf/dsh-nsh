@@ -1,6 +1,6 @@
 export const chrome = {
   titleHeight: 40,
-  minWindow: { width: 860, height: 560 },
+  minWindow: { width: 500, height: 560 },
   sidebar: { initial: 284, min: 232, max: 400, rail: 68 },
   search: { min: 220, max: 380, ratio: 0.32 },
   details: 336,

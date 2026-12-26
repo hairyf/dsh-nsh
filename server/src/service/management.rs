@@ -321,7 +321,30 @@ fn response(action: &str, endpoint: &str, p: &Value, mut value: Value) -> Result
     Ok(value)
 }
 
+// The gateway can be ready before the Connectors plugin finishes loading.
+// Only retry a missing read endpoint, never a write or a Host refusal.
 async fn first_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
+    let snapshot = watch_snapshot(conn, endpoint).await?;
+    if endpoint != "connectors/watchServers" || !snapshot.is_null() {
+        return Ok(snapshot);
+    }
+    retry_connector_watch(|| watch_snapshot(conn, endpoint)).await
+}
+
+async fn retry_connector_watch<F: Future<Output = Result<Value>>>(
+    mut read: impl FnMut() -> F,
+) -> Result<Value> {
+    for delay in [100, 300, 600] {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+        let snapshot = read().await?;
+        if !snapshot.is_null() {
+            return Ok(snapshot);
+        }
+    }
+    bail!("connectors/watchServers: gateway/invocation-unavailable: enable the official DSH Connectors bundle and refresh")
+}
+
+pub(super) async fn watch_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
     let (tx, mut rx) = conn.open_mux().await?;
     let open = |name: &str| -> Result<String> {
         let stream = Uuid::new_v4().to_string();
@@ -339,6 +362,7 @@ async fn first_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
             let error = frame.error.unwrap_or_default();
             let code = error["code"].as_str().unwrap_or("stream ended");
             if is_watch
+                && endpoint == "connectors/watchServers"
                 && code == "gateway/invocation-unavailable"
                 && error["details"]["endpoint"] == endpoint
             {
@@ -362,6 +386,10 @@ async fn first_snapshot(conn: &DshConnection, endpoint: &str) -> Result<Value> {
         let _ = tx.send(json!({"type":"cancel", "streamId":frame.stream_id}));
         drop(tx);
         while rx.recv().await.is_some() {}
+        if endpoint == "workspace/follow" {
+            ensure!(value["type"] == "baseline", "{endpoint}: expected baseline");
+            return Ok(value["value"].clone());
+        }
         if endpoint == "connectors/watchServers" {
             ensure!(
                 value["available"] == false

@@ -15,10 +15,10 @@ export function resolveDetail(width: number, height: number, inner: number, side
   return detailGeometry({ width, height, inner, sidebar, open, desktop: platform.desktop, railWidth: chrome.sidebar.rail });
 }
 
-export function createDetailLayout(session: () => string | null, sidebar: () => number) {
+export function createDetailLayout(session: () => string | null, sidebar: () => number, browserSession = session) {
   const panel = signal(true), tab = signal<SessionTab>("trajectory"), terminalMode = signal(false);
   // Hiding the inspector is not closing its tabs. Reset only for a new session.
-  const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{session();return null;});
+  const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{browserSession();return null;});
   const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
   const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
   const workspaceRequest=linkedSignal<{tab:WorkspaceTab;sideKey?:string;question?:string;agentId?:string}|null>(()=>{session();return null;});
@@ -77,10 +77,20 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
   };
   const dismiss = () => { if (!platform.desktop) workspaceRequest.set(null); maximized.set(false); terminalMode.set(false); draftOpen.set(false); overlay.set(false); requested.set(null); };
   const close = () => { if (wide()) { if (session() || terminalMode()) setPanel(false); else setDraft(false); } dismiss(); };
+  const rememberDesktopTab = (target: WorkspaceTab) => {
+    if (!platform.desktop) return;
+    desktopSection.set(target);
+    const tabs = desktopTabs();
+    if (tabs.includes(target) && (target === "new" || !tabs.includes("new"))) return;
+    const next = tabs.filter(id => id !== "new" || target === "new");
+    if (!next.includes(target)) next.push(target);
+    desktopTabs.set(next);
+  };
   const open = (target?: SessionTab) => {
+    rememberDesktopTab(target ?? workspaceRequest()?.tab ?? desktopSection());
     const id = session();
     terminalMode.set(platform.desktop && !target && workspaceRequest()?.tab === "terminal");
-    if (target) { desktopSection.set(target); workspaceRequest.set({tab:target}); tab.set(target); if (id) requested.set({id, tab: target}); }
+    if (target) { if (!platform.desktop) desktopSection.set(target); workspaceRequest.set({tab:target}); tab.set(target); if (id) requested.set({id, tab: target}); }
     else if (layout().mode === "page") tab.set("trajectory");
     if (wide()) {
       if (id) setPanel(true);
@@ -96,6 +106,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
   const openTerminal = () => {
     const wasShown = shown();
     batch(() => {
+      rememberDesktopTab("terminal");
       workspaceRequest.set({tab:"terminal"});
       terminalMode.set(true);
       if (wide()) {
@@ -137,7 +148,7 @@ export function createDetailLayout(session: () => string | null, sidebar: () => 
     customWidth.set(clamped);
     void Storage.setItem("desktop.detail.width", String(clamped)).catch(() => {});
   };
-  return { layout, browserProgress, desktopTabs, desktopSection, workspaceRequest, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
+  return { layout, browserSession, browserProgress, desktopTabs, desktopSection, workspaceRequest, openWorkspace, maximized, setMaximized, wide, shown, tab, terminalMode, requested, dismiss, close, open, openTerminal, toggleTerminal, onLayout, panelWidth, maxPanelWidth, minPanelWidth: DETAIL_MIN, setPanelWidth, toggle: () => shown() ? close() : open() };
 }
 
 export type DetailLayout = ReturnType<typeof createDetailLayout>;
