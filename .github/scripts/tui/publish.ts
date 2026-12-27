@@ -4,9 +4,10 @@ import { createHash } from "node:crypto";
 import { createReadStream, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { manifest, runners, tarballName } from "./packages.ts";
-import { verifiedSource } from "./source.ts";
+import { provenanceFlag, verifiedSource } from "./source.ts";
 
 const { version, distTag } = verifiedSource();
+const provenance = provenanceFlag(process.env);
 assert.equal(version, process.env.RELEASE_VERSION, "Build version does not match tag");
 const registry = "https://registry.npmjs.org/";
 const dir = "dist/tui-npm";
@@ -53,7 +54,7 @@ for (const file of pending) {
       "--access",
       "public",
       "--ignore-scripts",
-      "--provenance",
+      provenance,
     ],
     { stdio: "inherit" },
   );

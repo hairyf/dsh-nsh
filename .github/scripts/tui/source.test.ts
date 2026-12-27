@@ -1,13 +1,53 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { manifest, runners, tarballName, workspace } from "./packages.ts";
-import { releaseSource, verifiedSource } from "./source.ts";
+import { provenanceFlag, releaseSource, verifiedSource } from "./source.ts";
 
 const push = {
   GITHUB_EVENT_NAME: "push",
   GITHUB_REPOSITORY: "hairyf/dsh-nsh",
   GITHUB_REF: "refs/tags/tui-v0.1.0-alpha.1",
 };
+
+test("choose provenance only from the matching GitHub push payload", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tui-push-"));
+  const path = join(dir, "event.json");
+  const env = { ...push, GITHUB_EVENT_PATH: path };
+  const repo = { full_name: push.GITHUB_REPOSITORY, owner: { login: "hairyf" }, name: "dsh-nsh" };
+  const write = (repository: unknown) =>
+    writeFileSync(path, JSON.stringify({ ref: push.GITHUB_REF, repository }));
+  try {
+    assert.throws(() => provenanceFlag(push));
+    assert.throws(() => provenanceFlag(env));
+    writeFileSync(path, "{");
+    assert.throws(() => provenanceFlag(env));
+    write({ ...repo, private: false });
+    assert.equal(provenanceFlag(env), "--provenance");
+    write({ ...repo, private: true });
+    assert.equal(provenanceFlag(env), "--provenance=false");
+    assert.throws(() => provenanceFlag({ ...env, GITHUB_EVENT_NAME: "workflow_dispatch" }));
+    assert.throws(() => provenanceFlag({ ...env, GITHUB_REF: "refs/tags/v1.2.3" }));
+    assert.throws(() => provenanceFlag({ ...env, GITHUB_REPOSITORY: "fork/dsh-nsh" }));
+    for (const invalid of [
+      undefined,
+      repo,
+      { ...repo, private: "false" },
+      { ...repo, private: null },
+      { ...repo, private: 1 },
+      { ...repo, private: true, owner: { login: "fork" } },
+      { ...repo, private: true, name: "other" },
+      { ...repo, private: true, full_name: "fork/dsh-nsh" },
+    ]) {
+      write(invalid);
+      assert.throws(() => provenanceFlag(env));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("only generate platform dependencies at pack time for supported runners", () => {
   assert.equal("optionalDependencies" in workspace, false);

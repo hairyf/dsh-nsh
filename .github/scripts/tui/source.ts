@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { checkVersion } from "./packages.ts";
 
 const originalRef = "refs/tags/tui-v0.1.0-alpha.1";
@@ -19,6 +20,21 @@ export function releaseSource(env: NodeJS.ProcessEnv) {
   const alpha = version.includes("-alpha.");
   assert.equal(match[1], alpha ? "tui-v" : "v", "Wrong tag prefix for release channel");
   return { version, distTag: alpha ? "alpha" : "latest" };
+}
+
+// npm supports OIDC for both repository types, but provenance only for public sources.
+export function provenanceFlag(env: NodeJS.ProcessEnv) {
+  assert.equal(env.GITHUB_EVENT_NAME, "push");
+  assert.equal(env.GITHUB_REPOSITORY, "hairyf/dsh-nsh");
+  assert(env.GITHUB_EVENT_PATH && env.GITHUB_REF);
+  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+  assert.equal(event.ref, env.GITHUB_REF);
+  const repo = event.repository;
+  assert.equal(repo.full_name, env.GITHUB_REPOSITORY);
+  assert.equal(repo.owner?.login, "hairyf");
+  assert.equal(repo.name, "dsh-nsh");
+  assert.equal(typeof repo.private, "boolean", "Missing or invalid repository.private");
+  return repo.private ? "--provenance=false" : "--provenance";
 }
 
 const runGit = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
