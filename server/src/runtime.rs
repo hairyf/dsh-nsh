@@ -493,7 +493,7 @@ impl RuntimeSupervisor {
         });
         let hint = || hint_rx.recv_timeout(Duration::from_millis(150)).ok();
 
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let launch_started = Instant::now();
         let (base_url, launch_token) = loop {
             let receive_error = match rx.recv_timeout(Duration::from_millis(120)) {
                 Ok(found) => break found,
@@ -504,11 +504,11 @@ impl RuntimeSupervisor {
                 self.record_error(&msg);
                 bail!("{msg}");
             }
-            if receive_error == mpsc::RecvTimeoutError::Disconnected || Instant::now() >= deadline {
+            if let Some(reason) = launch_wait_failure(receive_error, launch_started.elapsed()) {
                 let _ = child.kill();
                 let _ = child.wait();
-                let msg = hint().unwrap_or("dsh did not provide a local launch URL");
-                self.record_error(msg);
+                let msg = hint().map(String::from).unwrap_or(reason);
+                self.record_error(&msg);
                 bail!("{msg}");
             }
         };
@@ -730,10 +730,32 @@ pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -
     Ok(dir)
 }
 
+// A cold profile can take over 30 seconds to initialize. Process exit and
+// closed output still fail immediately without waiting for the full budget.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
+
+fn launch_wait_failure(error: mpsc::RecvTimeoutError, elapsed: Duration) -> Option<String> {
+    match error {
+        mpsc::RecvTimeoutError::Disconnected => {
+            Some("dsh closed stdout before providing a local launch URL".into())
+        }
+        mpsc::RecvTimeoutError::Timeout if elapsed >= LAUNCH_TIMEOUT => Some(format!(
+            "dsh timed out after {}s waiting for a local launch URL",
+            LAUNCH_TIMEOUT.as_secs()
+        )),
+        mpsc::RecvTimeoutError::Timeout => None,
+    }
+}
+
 fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
     let mut reader = BufReader::new(stdout);
-    for line in reader.by_ref().lines().map_while(Result::ok) {
-        if let Some(parsed) = parse_login_line(&line) {
+    // A plugin may print diagnostics in the Windows system encoding. Skip
+    // that line, but never decode a malformed credential with substitutions.
+    for bytes in reader.by_ref().split(b'\n').map_while(Result::ok) {
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        if let Some(parsed) = parse_login_line(line) {
             let _ = tx.send(parsed);
             break;
         }
@@ -828,6 +850,31 @@ mod tests {
         assert!(parse_login_line("dsh web: https://evil.example/?token=bad").is_none());
         assert!(parse_login_line("dsh web: http://127.0.0.1:4123/").is_none());
         assert!(parse_login_line("http://name:secret@127.0.0.1:4123/?token=bad").is_none());
+    }
+
+    #[test]
+    fn slow_launch_is_distinct_from_closed_output() {
+        use mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        assert!(launch_wait_failure(Timeout, Duration::from_secs(31)).is_none());
+        assert!(
+            launch_wait_failure(Timeout, LAUNCH_TIMEOUT)
+                .unwrap()
+                .contains("timed out")
+        );
+        assert!(
+            launch_wait_failure(Disconnected, Duration::ZERO)
+                .unwrap()
+                .contains("closed stdout")
+        );
+    }
+
+    #[test]
+    fn invalid_diagnostic_does_not_hide_a_later_login_line() {
+        let (tx, rx) = mpsc::channel();
+        read_login(&b"plugin \xff\xfe\r\nhttp://127.0.0.1:3123/?token=bad\xff\nhttp://127.0.0.1:4123/?token=valid\r\n"[..], tx);
+        let (url, token) = rx.recv().unwrap();
+        assert_eq!(url, "http://127.0.0.1:4123");
+        assert_eq!(token, "valid");
     }
 
     #[test]
