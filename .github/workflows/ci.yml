@@ -13,13 +13,14 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
 jobs:
-  verify:
+  validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,11 +53,40 @@ jobs:
           bun test
           bun run test:plugins
 
+  # Keep the Rust workspace and both native NSH test hosts on separate disks.
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: NSH headless App and plugin tests
         run: bun scripts/test-suites.ts app --jobs 6
 
+  tui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - name: NSH in-memory terminal tests
         run: bun run test:tui
 
       - name: Build App and TUI bytecode
         run: bun run build
+
+  verify:
+    needs: [validate, app, tui]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all jobs to succeed
+        run: |
+          test "${{ needs.validate.result }}" = success
+          test "${{ needs.app.result }}" = success
+          test "${{ needs.tui.result }}" = success
