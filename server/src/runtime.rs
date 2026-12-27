@@ -805,7 +805,9 @@ pub fn read_runtime_record(dsh_home: &Path) -> Option<RuntimeRecord> {
 }
 
 pub fn is_pid_alive(pid: u32) -> bool {
-    let mut sys = System::new();
+    let Ok(mut sys) = System::new() else {
+        return false;
+    };
     sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
     sys.process(Pid::from_u32(pid)).is_some()
 }
