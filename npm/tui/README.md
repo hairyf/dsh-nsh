@@ -1,12 +1,12 @@
 # DSH NSH TUI · npm
 
-安装：`npm install -g dsh-nsh --include=optional`，运行 `dsh-nsh`。需要 Node.js 18+。平台按 Node 的 `platform`/`arch` 选择，覆盖 Linux（glibc）、macOS、Windows 的 x64/arm64。无需安装 NSH 或 Rust，无安装脚本或额外下载。系统动态库仍由操作系统提供。
+安装：`npm install -g dsh-nsh --include=optional`，运行 `dsh-nsh`。需要 Node.js 18+。平台按 Node 的 `platform`/`arch` 选择，覆盖 Linux（glibc）、macOS、Windows 的 x64/arm64。无需安装 NSH 或 Rust，无安装脚本或额外下载。Windows 包随宿主附带对应架构的 Visual C++ 运行库，无需全局安装。其他系统动态库由操作系统提供。
 
 `packages.mjs` 中的 `name` 统一决定主包、命令（去掉 scope）和六个 `-<platform>-<arch>` 平台包。主包精确依赖同版可选包。仅发布生成的 tarball，仓库根包保持 private。
 
 ## 验证
 
-- 在仓库根目录运行 `node npm/tui/smoke.mjs`（Node 24、npm 11、rustc）。用模拟 Rust 宿主真实执行 `npm pack`、离线安装与 `.bin`/`.cmd` 启动，检查参数、标准流、退出码、资源、权限及缺包提示，不发布。
+- 在仓库根目录运行 `node npm/tui/smoke.mjs`（Node ≥24.2、npm 11、rustc，Windows 还需 PowerShell 7 和 MSVC 可再发行库）。用模拟 Rust 宿主真实执行 `npm pack`、离线安装与 `.bin`/`.cmd` 启动，检查参数、标准流、退出码、资源、权限及缺包提示，不发布。
 - 手动运行 **Release TUI to npm** 并填写 `X.Y.Z`：只构建和上传 7 个 Actions artifacts，不申请 OIDC、不发布。NSH 0.11.0 只从匹配入口的上级配置读取发布信息，故构建时临时将根 `nsh.json` 的 `entry` 指向 `client/tui/app.tsx`，保留 Rust 依赖和权限，执行 `nsh package client/tui/app.tsx --target tui` 后恢复。平台包包含 `dshnsh[.exe]` 和完整相邻 `nsh/`；外层源映射和归档不入包。
 
 ## 首次发布与重试

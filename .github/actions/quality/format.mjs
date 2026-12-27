@@ -4,6 +4,13 @@ import { relative, toNamespacedPath } from "node:path";
 
 const options = { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 };
 const git = (...args) => execFileSync("git", args, options);
+// Run the installed Node CLI directly. On Linux, `bun run` adds a stderr
+// diagnostic even for the expected --list-different exit code of 1.
+const oxfmt = "node_modules/oxfmt/bin/oxfmt";
+
+export function clientDifferences(...paths) {
+  return differences(process.execPath, oxfmt, "--list-different", ...paths);
+}
 
 // Both formatters return 1 for differences. Never treat diagnostics, missing
 // tools, or an empty failure as a list of legacy formatting differences.
@@ -60,7 +67,7 @@ function baseline() {
 function check() {
   const base = baseline();
   const rust = differences("cargo", "fmt", "--all", "--", "--check", "--files-with-diff");
-  const client = differences("bun", "run", "oxfmt", "--list-different", "client", "plugins/adapt");
+  const client = clientDifferences("client", "plugins/adapt");
   const debt = new Set(
     [...rust, ...client].map((file) =>
       relative(toNamespacedPath(process.cwd()), toNamespacedPath(file)).replaceAll("\\", "/"),
@@ -78,7 +85,7 @@ function check() {
     const input = readFileSync(file);
     const formatted = file.endsWith(".rs")
       ? execFileSync("rustfmt", ["--edition", "2024"], { ...options, input })
-      : execFileSync("bun", ["run", "oxfmt", `--stdin-filepath=${file}`], { ...options, input });
+      : execFileSync(process.execPath, [oxfmt, `--stdin-filepath=${file}`], { ...options, input });
     const diff = spawnSync("git", ["diff", "--no-index", "-U0", "-", file], {
       ...options,
       input: formatted,

@@ -343,7 +343,10 @@ pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
         return Some(managed);
     }
 
-    if let Some(seed) = crate::offline::BUNDLE.as_ref().and_then(|b| b.installed(dsh_home)) {
+    if let Some(seed) = crate::offline::BUNDLE
+        .as_ref()
+        .and_then(|b| b.installed(dsh_home))
+    {
         return Some(seed);
     }
 
@@ -722,7 +725,8 @@ fn unpack_wheel(wheel_bytes: &[u8], staging: &Path, binary_name: &str) -> Result
             continue;
         }
         let rel = &name[prefix.len()..];
-        if !entry.is_file() || rel.contains([':', '\\'])
+        if !entry.is_file()
+            || rel.contains([':', '\\'])
             || rel.split('/').any(|part| matches!(part, "" | "." | ".."))
         {
             bail!("unsafe archive entry path: {name}");

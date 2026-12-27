@@ -3,7 +3,14 @@ import { test } from "bun:test";
 import { detailGeometry } from "../../app/shell/detail-geometry.ts";
 
 function resolve(width, options = {}) {
-  return detailGeometry({ width, height: 800, inner: width, sidebar: 284, railWidth: 68, desktop: true, open: true, ...options });
+  return detailGeometry({
+    width,
+    height: 800,
+    inner: width,
+    sidebar: 284,
+    desktop: true,
+    ...options,
+  });
 }
 
 test("desktop panel uses the remaining workspace, including a folded rail", () => {
@@ -16,11 +23,10 @@ test("desktop panel uses the remaining workspace, including a folded rail", () =
   assert.equal(resolve(1083, { sidebar: 68 }).mode, "panel");
 });
 
-test("folding never changes the desktop workspace or reflows the outgoing page", () => {
+test("desktop panels never force a rail and always leave space for chat", () => {
   for (const sidebar of [68, 232, 284, 400]) {
     for (let width = 840; width <= 1920; width++) {
       const shown = resolve(width, { sidebar });
-      assert.deepEqual(resolve(width, { sidebar, open: false }), shown);
       assert.equal(shown.rail, false);
       if (shown.mode !== "panel") continue;
       assert.ok(shown.size >= 320 && shown.size <= 420);
@@ -29,13 +35,24 @@ test("folding never changes the desktop workspace or reflows the outgoing page",
   }
 });
 
-test("narrow windows retain the detail sheet or compact page", () => {
-  for (const desktop of [true, false]) {
-    assert.equal(resolve(720, { desktop }).mode, "sheet");
-    assert.equal(resolve(390, { desktop }).mode, "page");
-    assert.equal(resolve(1280, { desktop, height: 479 }).mode, "page");
+test("narrow desktop windows retain the detail sheet or compact page", () => {
+  assert.equal(resolve(720).mode, "sheet");
+  assert.equal(resolve(390).mode, "page");
+  assert.equal(resolve(1280, { height: 479 }).mode, "page");
+});
+
+test("mobile details stay in the same drawer on phones, tablets and rotation", () => {
+  for (const [width, height] of [
+    [320, 640],
+    [844, 390],
+    [720, 800],
+    [1024, 768],
+    [1280, 920],
+  ]) {
+    assert.deepEqual(resolve(width, { desktop: false, height }), {
+      mode: "drawer",
+      size: 0,
+      rail: false,
+    });
   }
-  const tablet = resolve(1024, { desktop: false });
-  assert.deepEqual(tablet, { mode: "panel", size: 360, rail: true });
-  assert.deepEqual(resolve(1024, { desktop: false, open: false }), { ...tablet, rail: false });
 });

@@ -104,12 +104,12 @@ export function Chat(p: Props) {
       <ResizablePanel visible={details.wide() && details.shown()} size={zoomed()?undefined:details.panelWidth()} minSize={details.minPanelWidth} maxSize={zoomed()?undefined:details.maxPanelWidth()}
         onResize={({ size }) => {if(!zoomed())details.setPanelWidth(size);}}>
         <View testID="session-detail-panel" style={{ flex: 1, minWidth: 0, overflow: "hidden", borderLeftWidth: 0.5, borderLeftColor: colors.line }}>
-          <If when={details.wide() && (details.shown() || (platform.desktop && details.desktopTabs().length > 0))}>
-            <DetailContent store={p.store} details={details} showPrompt={showPrompt} openTerminal={() => p.onOpenPage("terminal")} />
-          </If>
+            <If when={details.wide() && (details.shown() || details.desktopTabs().length > 0)}>
+              <DetailContent store={p.store} details={details} showPrompt={showPrompt} />
+            </If>
         </View>
       </ResizablePanel>
     </ResizablePanelGroup>
-    <SessionDetail store={p.store} details={details} showPrompt={showPrompt} openTerminal={() => p.onOpenPage("terminal")} />
+      <SessionDetail store={p.store} details={details} showPrompt={showPrompt} />
   </View>;
 }

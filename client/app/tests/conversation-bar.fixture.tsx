@@ -12,16 +12,36 @@ mount(() => {
   const catalog = { models: snapshot.models, skills: [], presets: [], errors: [], selection: null, defaultPreset: null };
   snapshot.runtime.connected = true;
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
+  let retrySnapshot: unknown;
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
-    dispatch: (action, payload) => JSON.stringify({ ok: true, value: action === "settings/update"
-      ? Object.assign(snapshot.settings, JSON.parse(payload))
-      : action === "bootstrap" ? snapshot : action === "catalog/read" ? catalog : null }),
-    startRuntime: () => "", runtimeSnapshot: () => "", startServer: () => "", pollEventsJson: () => "[]",
-    version: () => "", profile: () => "", defaultHome: () => "", serverUrl: () => "", port: () => 0,
+    dispatch: (action, payload) =>
+      JSON.stringify({
+        ok: true,
+        value:
+          action === "settings/update"
+            ? Object.assign(snapshot.settings, JSON.parse(payload))
+            : action === "bootstrap"
+              ? snapshot
+              : action === "catalog/read"
+                ? catalog
+                : action === "sessions/get"
+                  ? retrySnapshot
+                  : null,
+      }),
+    startRuntime: () => "",
+    runtimeSnapshot: () => "",
+    startServer: () => "",
+    pollEventsJson: () => "[]",
+    version: () => "",
+    profile: () => "",
+    defaultHome: () => "",
+    serverUrl: () => "",
+    port: () => 0,
   });
   store.activeSessionId.set("conversation");
   store.transcript.update(t => ({ ...t, sessionId: "conversation", title: "你好~" }));
+  retrySnapshot = store.transcript();
   const draft = (lang: "zh-CN" | "en") => {
     store.updateSettings({ lang });
     store.newDraft();

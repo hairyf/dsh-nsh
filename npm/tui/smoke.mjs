@@ -5,12 +5,14 @@ import {
   constants,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { packNative } from "../../.github/actions/tui/build.mjs";
 import {
   app,
   checkVersion,
@@ -67,7 +69,7 @@ try {
   );
   execFileSync("rustc", ["mock.rs", "-o", join(bundle, executable)], { cwd, stdio: "inherit" });
   const cli = pack(cwd, version);
-  const native = pack(cwd, version, bundle);
+  const native = packNative(cwd, version, bundle);
   writeFileSync(join(cwd, "package.json"), '{"private":true}');
   npm(cwd, [
     "install",
@@ -82,9 +84,18 @@ try {
   const meta = JSON.parse(readFileSync(join(installed, "package.json")));
   assert.deepEqual(meta.optionalDependencies, deps);
   const bin = join("node_modules", ".bin", command);
-  if (process.platform !== "win32") {
+  const installedApp = join(cwd, "node_modules", `${name}-${target}`, "app");
+  if (process.platform === "win32") {
+    const dlls = readdirSync(bundle).filter((file) => /\.dll$/i.test(file));
+    assert(dlls.includes("vcruntime140.dll"));
+    if (process.arch === "x64") assert(dlls.includes("vcruntime140_1.dll"));
+    for (const dll of dlls) {
+      assert(readFileSync(join(bundle, dll)).equals(readFileSync(join(installedApp, dll))), dll);
+    }
+    console.log(`Verified ${dlls.length} app-local DLLs after npm install`);
+  } else {
     accessSync(join(cwd, bin), constants.X_OK);
-    accessSync(join(cwd, "node_modules", `${name}-${target}`, "app", executable), constants.X_OK);
+    accessSync(join(installedApp, executable), constants.X_OK);
   }
   const run = () => {
     const opts = { cwd, encoding: "utf8", input: "stdin\n", timeout: 15000 };

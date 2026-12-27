@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
-import { firstOverlap } from "./format.mjs";
+import { clientDifferences, firstOverlap } from "./format.mjs";
+
+test("Oxfmt lists differences without mistaking diagnostics for paths", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "quality-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "sample.ts");
+  writeFileSync(file, "const sample = 1;\n");
+  assert.deepEqual(clientDifferences(file), []);
+  writeFileSync(file, "const sample=1\n");
+  assert.deepEqual(
+    clientDifferences(file).map((path) => resolve(path)),
+    [file],
+  );
+  writeFileSync(file, "const sample = ;\n");
+  assert.throws(() => clientDifferences(file), /exited/);
+});
 
 test("new file and edits to a legacy file fail only on overlapping formatting hunks", () => {
   const formatting = "@@ -1,2 +1 @@\n@@ -12 +12,3 @@ fn main()";

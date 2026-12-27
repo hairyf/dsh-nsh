@@ -1,6 +1,6 @@
-import { batch, computed, effect, Scroll, signal, View, type ScrollRef } from "nsh";
+import { batch, computed, effect, platform, Scroll, signal, View, type ScrollRef } from "nsh";
 import { WorkspaceTab, WorkspaceTabStrip } from "./workspace-tabs";
-import { colors, Icon, type IconName } from "../../../components/gallery-ui";
+import { Button, colors, Icon, Spinner, type IconName } from "../../../components/gallery-ui";
 import { TerminalScreen } from "../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../shared/domain-types";
 import { GlassKey } from "../../shell/chrome";
@@ -11,7 +11,7 @@ import { Tool } from "../sessions/controls";
 import { FileGlyph } from "../files/file-tree";
 import { Files } from "../files/files";
 import { Launcher, BrowserTab, type LaunchTab } from "./launcher";
-import type { DetailData } from "./parts";
+import { Empty, type DetailData } from "./parts";
 import { Context, Progress, Jobs, Subagents } from "./sections";
 import { AgentStatus } from './agent-status';
 import { Trajectory } from "./trajectory";
@@ -35,6 +35,10 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   const label=(tab:LaunchTab)=>tab==="files" && filename()?filename().split("/").at(-1)!:tab==="browser" && siteTitle()?siteTitle():t(display(tab)[1],display(tab)[2]);
   const current=computed<LaunchTab>(()=>d.workspaceRequest()?.tab ?? (d.terminalMode()?"terminal":d.desktopSection()));
   const opened=d.desktopTabs;
+  const waiting = () =>
+    !platform.desktop &&
+    (current() === "new" || isSection(current())) &&
+    (store.syncError() || (store.syncing() && !store.transcript().turns.length));
   const visible=computed<LaunchTab[]>(()=>opened().includes(current())?opened():[...opened(),current()]);
   const instances=signal<{tab:LaunchTab;key:string; title:string; initialValue?:string; resourceId?:string; agent?:{parentSessionId:string;childSessionId:string}}[]>([]);
   const selectedInstance=signal("");
@@ -73,7 +77,6 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       if(!d.terminalMode()){store.ensureTerminal();d.openTerminal();}
     } else {
       d.terminalMode.set(false);
-      if(isSection(tab))d.tab.set(tab);
     }
     d.workspaceRequest.set({tab,instanceKey:isPlugin(tab)?selectedInstance():undefined});
 
@@ -164,23 +167,68 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
             />;
       }}
       add={<Tool testID="workspace-new-tab" name="plus" label={t("新标签页","New tab")} onPress={()=>activate("new")} />}
-      trailing={<If when={d.wide()} else={<Tool name="close" label={t("关闭","Close")} onPress={d.close} />}>
-        <GlassKey label={zoomLabel()} icon={d.maximized()?"restore-pane":"maximize-pane"}
-          action={()=>d.setMaximized(!d.maximized())} />
-      </If>}
-    />
-    <If when={d.shown() && current()==="new"}><Launcher openAgent={openAgent} model={p.model} open={launch} spawn={spawn} browse={browse} /></If>
-    <If when={visible().includes("changes")}>
-      <View style={{flex:1,display:current()==="changes"?"flex":"none"}}>
-        <Review model={p.model} active={d.shown() && current()==="changes"} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
-      </View>
-    </If>
-    <If when={d.shown() && current()==="terminal"}><View testID="terminal-pane" style={{flex:1,minHeight:0,padding:8}}>
-      <Each of={activeTerminal()?[activeTerminal()!]:[]} key={item=>item.id}>{session=>
-        <TerminalScreen store={store} session={session} embedded />}
-      </Each>
-      <If when={!activeTerminal()}><Tool name="plus" label={t("新建终端","New terminal")} onPress={()=>activate("new")} /></If>
-    </View></If>
+        trailing={
+          <If
+            when={d.wide()}
+            else={
+              <Tool
+                testID="workspace-close"
+                name="close"
+                label={t("关闭", "Close")}
+                onPress={d.close}
+              />
+            }
+          >
+            <GlassKey
+              label={zoomLabel()}
+              icon={d.maximized() ? "restore-pane" : "maximize-pane"}
+              action={() => d.setMaximized(!d.maximized())}
+            />
+          </If>
+        }
+      />
+      <If when={d.shown() && !waiting() && current() === "new"}>
+        <Launcher
+          openAgent={openAgent}
+          model={p.model}
+          open={launch}
+          spawn={spawn}
+          browse={browse}
+        />
+      </If>
+      <If when={visible().includes("changes")}>
+        <View style={{ flex: 1, display: !waiting() && current() === "changes" ? "flex" : "none" }}>
+          <Review
+            model={p.model}
+            active={d.shown() && !waiting() && current() === "changes"}
+            onQuote={() => {
+              d.setMaximized(false);
+              if (!d.wide()) d.close();
+            }}
+          />
+        </View>
+      </If>
+      <If when={d.shown() && current() === "terminal"}>
+        <View testID="terminal-pane" style={{ flex: 1, minHeight: 0, padding: 8 }}>
+          <Each of={activeTerminal() ? [activeTerminal()!] : []} key={(item) => item.id}>
+            {(session) => (
+              <TerminalScreen
+                store={store}
+                session={session}
+                compact={!platform.desktop}
+                embedded
+              />
+            )}
+          </Each>
+          <If when={!activeTerminal()}>
+            <Tool
+              name="plus"
+              label={t("新建终端", "New terminal")}
+              onPress={() => activate("new")}
+            />
+          </If>
+        </View>
+      </If>
     <If when={visible().includes("browser")}><View style={{flex:1,display:current()==="browser"?"flex":"none"}}>
       <BrowserTab model={p.model} progress={d.browserProgress()} url={url()} title={v=>siteTitle.set(v)} active={d.shown() && current()==="browser"}
         onAttach={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
@@ -198,10 +246,24 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       });
       return <View style={{flex:1,minHeight:0,display:selected()?"flex":"none"}}>{content}</View>;
     }}</Each>
-    <If when={visible().includes("files")}><View style={{flex:1,display:current()==="files"?"flex":"none"}}>
-      <Files model={p.model} active={d.shown() && current()==="files"} title={v=>filename.set(v)} onQuote={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
-    </View></If>
-    <If when={isSection(current()) && current()!=="changes" && current()!=="files"}>
+      <If when={visible().includes("files")}>
+        <View style={{ flex: 1, display: !waiting() && current() === "files" ? "flex" : "none" }}>
+          <Files
+            model={p.model}
+            active={d.shown() && !waiting() && current() === "files"}
+            title={(v) => filename.set(v)}
+            onQuote={() => {
+              d.setMaximized(false);
+              if (!d.wide()) d.close();
+            }}
+          />
+        </View>
+      </If>
+      <If
+        when={
+          !waiting() && isSection(current()) && current() !== "changes" && current() !== "files"
+        }
+      >
       <Scroll style={{flex:1}} contentStyle={{padding:16,gap:14}}>
         <If when={current()==="trajectory"}><Trajectory model={p.model} showPrompt={p.showPrompt} /></If>
         <If when={current()==="progress"}><Progress model={p.model} /></If>
@@ -210,5 +272,28 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
         <If when={current()==="jobs"}><Jobs model={p.model} /></If>
       </Scroll>
     </If>
+      <If when={waiting()}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ alignItems: "center", padding: 16 }}>
+          <If
+            when={store.syncError()}
+            else={
+              <View testID="detail-syncing">
+                <Spinner size={18} tint={colors.muted} />
+              </View>
+            }
+          >
+            <Empty
+              icon="diagnostics"
+              title={t("同步失败", "Sync failed")}
+              hint={store.syncError()}
+            />
+            <Button
+              variant="secondary"
+              label={t("重试", "Retry")}
+              onPress={() => store.refreshActiveTranscript()}
+            />
+          </If>
+        </Scroll>
+      </If>
   </View>;
 }

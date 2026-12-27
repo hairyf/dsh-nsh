@@ -11,6 +11,9 @@ mount(() => {
   snapshot.settings.lang = "en";
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
   snapshot.shells = ["fixture-shell"];
+  const cwd = "/fixture";
+  const path = "greeting.txt";
+  const content = "Hello workspace";
   let gatewayReads = 0;
   let n = 0;
   const ok = (value:unknown) => JSON.stringify({ok:true,value});
@@ -26,11 +29,49 @@ mount(() => {
         return ok(snapshot.settings);
       }
       if (action === "settings/get" || action === "settings/reload") return ok(snapshot.settings);
-      const {id} = params;
-      if (action === "terminal/create") return ok({id:String(++n),shell:"fixture-shell",title:"Shell "+n,cols:80,rows:24,running:true});
-      if (action === "terminal/read") return ok({id,offset:0,data:"",reset:false,running:true,title:"Shell "+id,cols:80,rows:24});
-      if (action.startsWith("terminal/")) return ok({ok:true});
-      if (action === "git/review") return ok({files:[],fingerprint:"fixture"});
+      const { id } = params;
+      if (action === "terminal/create")
+        return ok({
+          id: String(++n),
+          shell: "fixture-shell",
+          title: "Shell " + n,
+          cols: 80,
+          rows: 24,
+          running: true,
+        });
+      if (action === "terminal/read")
+        return ok({
+          id,
+          offset: 0,
+          data: "",
+          reset: false,
+          running: true,
+          title: "Shell " + id,
+          cols: 80,
+          rows: 24,
+        });
+      if (action.startsWith("terminal/")) return ok({ ok: true });
+      if (action === "files/list") return ok([{ name: path, path, isDir: false }]);
+      if (action === "files/read") return ok({ path, content });
+      if (action === "git/review")
+        return ok({
+          root: cwd,
+          branch: "fixture",
+          fingerprint: "fixture",
+          files: [
+            {
+              path,
+              status: "M",
+              added: 1,
+              removed: 1,
+              staged: false,
+              unstaged: true,
+              binary: false,
+              truncated: false,
+              patch: `@@ -1 +1 @@\n-Hello\n+${content}`,
+            },
+          ],
+        });
       if (action === "remote/gatewayStatus") return ok({ name: `Computer ${++gatewayReads}` });
       if (action === "bootstrap") return ok(snapshot);
       return ok(null);
@@ -40,6 +81,6 @@ mount(() => {
   });
   const sessionId = "detail-panel-test";
   store.activeSessionId.set(sessionId);
-  store.transcript.update(t => ({ ...t, sessionId, title: "Panel motion" }));
+  store.transcript.update((t) => ({ ...t, sessionId, cwd, title: "Panel motion" }));
   return <Shell store={store} />;
 });

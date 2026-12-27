@@ -49,7 +49,9 @@ const dir = join(mkdtempSync(join(process.env.RUNNER_TEMP, "dsh-offline-")), rel
 mkdirSync(dir);
 async function download(name, url, digest, algorithm = "sha256") {
   const file = join(dir, name);
-  execFileSync("curl", ["-fsS", "--retry", "3", "--max-time", "600", "-o", file, url], { stdio: "inherit" });
+  execFileSync("curl", ["-fsS", "--retry", "3", "--max-time", "600", "-o", file, url], {
+    stdio: "inherit",
+  });
   const hash = createHash(algorithm);
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   if (hash.digest(algorithm === "sha512" ? "base64" : "hex") !== digest) {
@@ -58,9 +60,21 @@ async function download(name, url, digest, algorithm = "sha256") {
   console.log(`Verified ${url}`);
 }
 
-await download("node.archive", `https://nodejs.org/dist/v24.24.0/node-v24.24.0-${release.node}`, release.sha256);
-await download("pnpm.tgz", "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
-  "SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==", "sha512");
-await download("dsh.whl", `https://files.pythonhosted.org/packages/${release.wheel}/deepseek_harness_runtime_bin-0.3.0rc2-py3-none-${release.tag}.whl`, release.digest);
+await download(
+  "node.archive",
+  `https://nodejs.org/dist/v24.24.0/node-v24.24.0-${release.node}`,
+  release.sha256,
+);
+await download(
+  "pnpm.tgz",
+  "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
+  "SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==",
+  "sha512",
+);
+await download(
+  "dsh.whl",
+  `https://files.pythonhosted.org/packages/${release.wheel}/deepseek_harness_runtime_bin-0.3.0rc2-py3-none-${release.tag}.whl`,
+  release.digest,
+);
 writeFileSync(join(dir, "dsh.sha256"), release.digest);
 appendFileSync(process.env.GITHUB_ENV, `DSH_NSH_OFFLINE_DIR=${dir}\n`);
