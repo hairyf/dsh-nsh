@@ -18,7 +18,13 @@ const pill = "id:bot-details",
 test("会话胶囊：快速反向后宽度收敛，详情开启时移出仍保留箭头", async () => {
   // Freeze the frame clock between actions: a real-time hover can finish the
   // entire spring before the test regains control on a busy headless runner.
-  const app = await open(fixture, { ...desktop, reducedMotion: false, clock: {} });
+  const app = await open(fixture, {
+    ...desktop,
+    reducedMotion: false,
+    clock: {},
+    // The manual clock freezes performance.now() within avatar rig-building slices.
+    host: { params: { staticAvatars: true } },
+  });
   const clock = app.clock!;
   await app.waitFor(away);
   await app.hover(away);

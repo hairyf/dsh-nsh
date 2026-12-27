@@ -1,0 +1,120 @@
+name: Release mobile
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  # Dispatch on the published tag itself. No user-supplied target or artifact ID.
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Replace only the selected mobile installers
+        type: choice
+        default: both
+        options: [both, android, ios]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a commit on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: source
+        name: Check the tag and published desktop installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CALLER_VERSION: ${{ inputs.version }}
+          MOBILE_PLATFORM: ${{ inputs.platform || 'both' }}
+          TAG_PROTECTED: ${{ github.ref_protected }}
+        run: node .github/scripts/release/release.ts prepare-mobile
+
+  android:
+    if: inputs.platform != 'ios'
+    needs: prepare
+    uses: ./.github/workflows/build-android.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      release: true
+
+  ios:
+    if: inputs.platform != 'android'
+    needs: prepare
+    uses: ./.github/workflows/build-ios.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      release: true
+
+  publish:
+    # A failed signing job must not prevent publication of the other platform.
+    needs: [prepare, android, ios]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.android.result == 'success' || needs.ios.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: ipa
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.ios.result == 'success'
+        continue-on-error: true
+        with:
+          name: mobile-ios
+          path: ${{ runner.temp }}/downloads/mobile-ios
+          digest-mismatch: error
+      - id: apk
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.android.result == 'success'
+        continue-on-error: true
+        with:
+          name: mobile-android
+          path: ${{ runner.temp }}/downloads/mobile-android
+          digest-mismatch: error
+      - name: Attach only successful release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CALLER_VERSION: ${{ inputs.version }}
+          MOBILE_PLATFORM: ${{ inputs.platform || 'both' }}
+          TAG_PROTECTED: ${{ github.ref_protected }}
+          ANDROID_RESULT: ${{ steps.apk.outcome }}
+          IOS_RESULT: ${{ steps.ipa.outcome }}
+        run: |
+          mkdir "$RUNNER_TEMP/installers"
+          if [[ "$ANDROID_RESULT" == success ]]; then mv "$RUNNER_TEMP/downloads/mobile-android" "$RUNNER_TEMP/installers/"; fi
+          if [[ "$IOS_RESULT" == success ]]; then mv "$RUNNER_TEMP/downloads/mobile-ios" "$RUNNER_TEMP/installers/"; fi
+          node .github/scripts/release/release.ts publish-mobile
+      # A successful sibling must not turn a failed signing or download into a green run.
+      - name: Report any failed or unexpectedly skipped build
+        if: >-
+          (inputs.platform != 'ios' && steps.apk.outcome != 'success') ||
+          (inputs.platform != 'android' && steps.ipa.outcome != 'success')
+        run: exit 1

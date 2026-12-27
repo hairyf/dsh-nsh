@@ -2,19 +2,19 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { relative, toNamespacedPath } from "node:path";
 
-const options = { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 };
-const git = (...args) => execFileSync("git", args, options);
+const options = { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 } as const;
+const git = (...args: string[]) => execFileSync("git", args, options);
 // Run the installed Node CLI directly. On Linux, `bun run` adds a stderr
 // diagnostic even for the expected --list-different exit code of 1.
 const oxfmt = "node_modules/oxfmt/bin/oxfmt";
 
-export function clientDifferences(...paths) {
+export function clientDifferences(...paths: string[]): string[] {
   return differences(process.execPath, oxfmt, "--list-different", ...paths);
 }
 
 // Both formatters return 1 for differences. Never treat diagnostics, missing
 // tools, or an empty failure as a list of legacy formatting differences.
-function differences(command, ...args) {
+function differences(command: string, ...args: string[]): string[] {
   const { status, stdout, stderr, error } = spawnSync(command, args, options);
   if (error) throw error;
   if (status === 0) return [];
@@ -27,8 +27,8 @@ function differences(command, ...args) {
 // Both diffs have the checked-out source on their '+' side. Git gives us
 // one-based line ranges; a pure insertion by the formatter has a zero-width
 // source range, so check its boundary too.
-export function firstOverlap(changes, formatting) {
-  const ranges = (patch) =>
+export function firstOverlap(changes: string, formatting: string): number | undefined {
+  const ranges = (patch: string): [start: number, end: number][] =>
     Array.from(patch.matchAll(/^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@/gm), ([, start, count]) => [
       Number(start),
       Number(start) + Number(count ?? 1) - 1,
@@ -42,7 +42,7 @@ export function firstOverlap(changes, formatting) {
   }
 }
 
-function baseline() {
+function baseline(): string {
   // The rollout commit establishes the legacy debt. Subsequent commits in
   // that same PR/push are gated too. Manual runs compare the last commit.
   const workflow = ".github/workflows/ci.yml";
@@ -64,7 +64,7 @@ function baseline() {
   return first;
 }
 
-function check() {
+function check(): void {
   const base = baseline();
   const rust = differences("cargo", "fmt", "--all", "--", "--check", "--files-with-diff");
   const client = clientDifferences("client", "plugins/adapt");
@@ -77,7 +77,7 @@ function check() {
     `Full scan: ${rust.length} Rust and ${client.length} client/plugin files differ from formatting.`,
   );
   console.log(
-    `Enforcing new files and added/modified lines since ${base}; ci.yml and quality scripts are checked in full.`,
+    `Enforcing new files and added/modified lines since ${base}; ci.yml and CI scripts are checked in full.`,
   );
   const changed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0");
   for (const file of changed.filter((path) => debt.has(path))) {

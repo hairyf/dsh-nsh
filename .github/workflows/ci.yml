@@ -26,25 +26,18 @@ jobs:
           persist-credentials: false
           # Compare the whole PR or push, including multi-commit pushes.
           fetch-depth: 0
-      - name: Lint GitHub workflows
-        shell: bash
-        run: |
-          archive="$RUNNER_TEMP/actionlint.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint"
-
       - uses: ./.github/actions/setup
+
+      - name: Lint GitHub workflows
+        run: node .github/scripts/quality/actionlint.ts
 
       - name: Check CI scripts and incremental Rust / client formatting
         env:
           FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          bun run oxfmt --check .github/workflows/ci.yml .github/actions/quality
-          node --test '.github/actions/**/*.test.mjs'
-          node .github/actions/quality/format.mjs
+          bun run oxfmt --check .github/package.json .github/workflows/ci.yml .github/scripts
+          node --test '.github/scripts/**/*.test.ts'
+          node .github/scripts/quality/format.ts
 
       - name: Lint client and plugins
         run: bun run lint
@@ -60,16 +53,7 @@ jobs:
           bun run test:plugins
 
       - name: NSH headless App and plugin tests
-        shell: bash
-        # scripts/test-suites.ts does not forward --jobs. Use the same App
-        # selection; test:plugins and test:tui own the other portable suites.
-        run: |
-          git ls-files -z 'client/app/*.test.ts' 'plugins/adapt/*.test.ts' \
-            ':(exclude)**/tests/unit/*' ':(exclude)**/tui/*' ':(exclude)*.windows.test.ts' \
-            > "$RUNNER_TEMP/app-tests"
-          mapfile -d '' -t tests < "$RUNNER_TEMP/app-tests"
-          (( ${#tests[@]} > 0 )) || { echo '::error::No App tests found'; exit 1; }
-          nsh test --jobs 6 "${tests[@]}"
+        run: bun scripts/test-suites.ts app --jobs 6
 
       - name: NSH in-memory terminal tests
         run: bun run test:tui

@@ -3,9 +3,18 @@ import { createHash } from "node:crypto";
 import { appendFileSync, createReadStream, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+type Release = {
+  target: string;
+  node: string;
+  sha256: string;
+  wheel: string;
+  tag: string;
+  digest: string;
+};
+
 // Official SHASUMS256.txt (same pins as the private Node installer),
 // https://pypi.org/pypi/deepseek-harness-runtime-bin/0.3.0rc2/json
-const releases = {
+const releases: Record<string, Release | undefined> = {
   "win32-x64": {
     target: "x86_64-pc-windows-msvc",
     node: "win-x64.zip",
@@ -40,14 +49,21 @@ const releases = {
   },
 };
 
+const { RUNNER_ARCH, RUNNER_TEMP, GITHUB_ENV } = process.env;
 const platform = `${process.platform}-${process.arch}`;
 const release = releases[platform];
-if (!release || process.arch !== process.env.RUNNER_ARCH.toLowerCase()) {
+if (!release || process.arch !== RUNNER_ARCH?.toLowerCase()) {
   throw new Error(`Unsupported or non-native offline platform: ${platform}`);
 }
-const dir = join(mkdtempSync(join(process.env.RUNNER_TEMP, "dsh-offline-")), release.target);
+if (!RUNNER_TEMP || !GITHUB_ENV) throw new Error("Missing RUNNER_TEMP or GITHUB_ENV");
+const dir = join(mkdtempSync(join(RUNNER_TEMP, "dsh-offline-")), release.target);
 mkdirSync(dir);
-async function download(name, url, digest, algorithm = "sha256") {
+async function download(
+  name: string,
+  url: string,
+  digest: string,
+  algorithm: "sha256" | "sha512" = "sha256",
+) {
   const file = join(dir, name);
   execFileSync("curl", ["-fsS", "--retry", "3", "--max-time", "600", "-o", file, url], {
     stdio: "inherit",
@@ -77,4 +93,4 @@ await download(
   release.digest,
 );
 writeFileSync(join(dir, "dsh.sha256"), release.digest);
-appendFileSync(process.env.GITHUB_ENV, `DSH_NSH_OFFLINE_DIR=${dir}\n`);
+appendFileSync(GITHUB_ENV, `DSH_NSH_OFFLINE_DIR=${dir}\n`);

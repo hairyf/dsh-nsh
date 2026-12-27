@@ -7,6 +7,20 @@ const suites = {
   windows: ["nsh", "test", "--target", "windows", "--headless"],
 };
 const target = process.argv[2] as keyof typeof suites;
+const options = process.argv.slice(3);
+if (options.length) {
+  const [flag, jobs] = options;
+  if (
+    target !== "app" ||
+    options.length !== 2 ||
+    flag !== "--jobs" ||
+    !/^[1-9]\d*$/.test(jobs) ||
+    !Number.isSafeInteger(Number(jobs))
+  ) {
+    throw new Error("Only app accepts --jobs <positive integer>");
+  }
+  suites.app.push(flag, jobs);
+}
 const glob = new Glob("**/*.test.{ts,mjs}");
 const files = ["client/app", "client/tui", "plugins/adapt"]
   .flatMap((dir) => [...glob.scanSync(dir)].map((file) => `./${dir}/${file.replaceAll("\\", "/")}`))

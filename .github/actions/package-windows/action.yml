@@ -2,7 +2,7 @@ name: Package DSH NSH for Windows
 description: Build the native NSH application and self-contained Windows installers.
 inputs:
   version:
-    description: Bare X.Y.Z release version
+    description: App version (X.Y.Z or 0.1.0-alpha.1)
     required: true
   arch:
     description: Native x64 or arm64
@@ -15,10 +15,9 @@ runs:
   using: composite
   steps:
     - name: Build and verify Windows installers
-      shell: pwsh
+      shell: bash
       env:
         APP_VERSION: ${{ inputs.version }}
         APP_ARCH: ${{ inputs.arch }}
         APP_FLAVOR: ${{ inputs.flavor }}
-      run: |
-        & "$env:GITHUB_ACTION_PATH/package.ps1" -Version $env:APP_VERSION -Arch $env:APP_ARCH -Flavor $env:APP_FLAVOR
+      run: node .github/scripts/package-windows/package.ts

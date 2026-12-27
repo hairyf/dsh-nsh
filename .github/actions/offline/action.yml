@@ -5,7 +5,7 @@ runs:
   steps:
     - name: Verify official archives for the native Rust target
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/prepare.mjs"
+      run: node .github/scripts/offline/prepare.ts
     - name: Check offline cold start and standard build isolation
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/verify.mjs"
+      run: node .github/scripts/offline/verify.ts

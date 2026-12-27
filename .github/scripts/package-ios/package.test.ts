@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import config from "../../../nsh.json" with { type: "json" };
+import { checkDevice, checkInfo, iosPlan, payloadApp, signature } from "./package.ts";
+
+test("unsigned iOS file and build number use the mobile release version", () => {
+  const plan = iosPlan("1.2.3");
+  assert.equal(plan.file, "DSH.NSH_1.2.3.unsigned.ipa");
+  assert.equal(plan.build, "1002004");
+  for (const version of ["", "v1.2.3", "1.0.1000", "1.02.3", "../1.2.3"]) {
+    assert.throws(() => iosPlan(version));
+  }
+  const info = {
+    CFBundleIdentifier: config.id,
+    CFBundleVersion: plan.build,
+    CFBundleShortVersionString: plan.version,
+    CFBundlePackageType: "APPL",
+    CFBundleExecutable: "DSHNSH",
+    DTPlatformName: "iphoneos",
+    CFBundleSupportedPlatforms: ["iPhoneOS"],
+  };
+  checkInfo(info, plan);
+  for (const mismatch of [
+    { CFBundleVersion: "1" },
+    { CFBundleShortVersionString: "1.2.4" },
+    { CFBundleIdentifier: "com.example.app" },
+    { CFBundleExecutable: "../bin" },
+    { DTPlatformName: "iphonesimulator" },
+    { CFBundleSupportedPlatforms: ["iPhoneSimulator"] },
+  ])
+    assert.throws(() => checkInfo({ ...info, ...mismatch }, plan));
+});
+
+test("the alpha IPA keeps its public name but requires numeric iOS versions", () => {
+  const version = "0.1.0-alpha.1";
+  const plan = iosPlan(version);
+  assert.deepEqual(plan, {
+    version: "0.1.0",
+    build: "1",
+    file: "DSH.NSH_0.1.0-alpha.1.unsigned.ipa",
+  });
+  const info = {
+    CFBundleIdentifier: config.id,
+    CFBundleVersion: "1",
+    CFBundleShortVersionString: "0.1.0",
+    CFBundlePackageType: "APPL",
+    CFBundleExecutable: "DSHNSH",
+    DTPlatformName: "iphoneos",
+    CFBundleSupportedPlatforms: ["iPhoneOS"],
+  };
+  checkInfo(info, plan);
+  assert.throws(() => checkInfo({ ...info, CFBundleShortVersionString: version }, plan));
+  assert.throws(() => checkInfo({ ...info, CFBundleVersion: "1001" }, plan));
+  assert.throws(() => iosPlan("0.1.0-alpha.2"));
+});
+
+test("reject arm64 simulator, Catalyst, mixed architectures and missing build commands", () => {
+  const output = (platform: string) =>
+    `    cmd LC_BUILD_VERSION\n platform ${platform}\n    minos 15.0\n`;
+  checkDevice("arm64\n", output("IOS"));
+  checkDevice("arm64", output("2"));
+  for (const platform of ["IOSSIMULATOR", "7", "MACCATALYST", "MACOS"]) {
+    assert.throws(() => checkDevice("arm64", output(platform)));
+  }
+  assert.throws(() => checkDevice("arm64 x86_64", output("IOS")));
+  assert.throws(() => checkDevice("arm64", ""));
+  assert.throws(() => checkDevice("arm64", output("IOS") + output("IOSSIMULATOR")));
+});
+
+test("distinguish unsigned, linker ad hoc, certificate and codesign errors", () => {
+  assert.equal(signature(1, "DSHNSH: code object is not signed at all\n"), "unsigned");
+  assert.equal(signature(0, "Executable=DSHNSH\nSignature=adhoc\n"), "adhoc");
+  assert.throws(() => signature(0, "Authority=Apple Development"));
+  assert.throws(() => signature(1, "invalid object format"));
+  assert.throws(() => signature(null, ""));
+});
+
+test("require exactly Payload/DSH NSH.app without nested signed content", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ipa-fixture-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = join(root, "Payload", "DSH NSH.app");
+  mkdirSync(app, { recursive: true });
+  assert.equal(payloadApp(root), app);
+  for (const file of [
+    "embedded.mobileprovision",
+    "_CodeSignature",
+    "Extra.appex",
+    "Nested.framework",
+  ]) {
+    const path = join(app, file);
+    writeFileSync(path, "unexpected");
+    assert.throws(() => payloadApp(root));
+    rmSync(path);
+  }
+  mkdirSync(join(root, "Payload", "Extra.app"));
+  assert.throws(() => payloadApp(root));
+});

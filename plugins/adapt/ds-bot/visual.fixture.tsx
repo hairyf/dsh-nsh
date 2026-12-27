@@ -1,4 +1,5 @@
-import { mount, signal, windowSize } from 'nsh';
+import { host, mount, signal, windowSize } from "nsh";
+import { clock as avatarClock } from "./app/avatar-motion/host";
 import type { DshStore } from '../../../client/shared/app-store';
 import { FixtureRoot } from './settings-fixture';
 
@@ -73,6 +74,8 @@ const transcript = (id: string) => {
     reply('建议先只关闭该选项，复现一次后再决定是否回退版本。'),
   ];
 };
+
+if (host.params.staticAvatars === true) avatarClock.setPrefs({ motion: "lively", effects: "off" });
 
 mount(() => {
   const notification = signal<string[] | undefined>(windowSize().width >= 640 ? ['bot', 'chief'] : undefined);

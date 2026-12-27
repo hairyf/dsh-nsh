@@ -2,7 +2,7 @@ name: Release desktop
 
 on:
   push:
-    tags: ["v*.*.*"]
+    tags: ["v*.*.*", "app-v0.1.0-alpha.1"]
 
 permissions:
   contents: read
@@ -23,10 +23,14 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/actions/release/release.mjs prepare
+        run: node .github/scripts/release/release.ts prepare
 
   linux:
     needs: prepare
@@ -69,12 +73,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          # A rerun may already contain mobile builds and Android signing intermediates.
+          pattern: "@(standard|offline)-*"
           path: ${{ runner.temp }}/installers
           merge-multiple: false
           digest-mismatch: error
       - name: Verify and publish 10 standard and 4 offline installers
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/actions/release/release.mjs publish
+        run: node .github/scripts/release/release.ts publish
+
+  mobile:
+    needs: [prepare, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-mobile.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}

@@ -1,0 +1,39 @@
+name: Test iOS build (unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App version (X.Y.Z or 0.1.0-alpha.1, defaults to nsh.json)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: resolve
+        name: Resolve package version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node .github/scripts/build/resolve-version.ts >> "$GITHUB_OUTPUT"
+
+  ios:
+    needs: version
+    uses: ./.github/workflows/build-ios.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      release: false

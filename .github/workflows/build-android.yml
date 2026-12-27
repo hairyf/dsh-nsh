@@ -1,0 +1,92 @@
+name: Build Android APK
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: App version (X.Y.Z or 0.1.0-alpha.1)
+        required: true
+        type: string
+      release:
+        description: Sign a verified release tag with the Android release key
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  RELEASE: ${{ inputs.release }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Prepare Android toolchain and check the build request
+        run: node .github/scripts/package-android/package.ts prepare
+      - name: Build and verify a test-signed APK for arm64-v8a and x86_64
+        run: node .github/scripts/package-android/package.ts build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.release && 'staging-android' || 'test-android' }}
+          path: ${{ runner.temp }}/android-test/*.test.apk
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  # Never run Cargo, application code or the NSH packager with signing credentials.
+  sign:
+    needs: build
+    if: >-
+      inputs.release && github.ref_type == 'tag' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      ((inputs.version == '0.1.0-alpha.1' && github.ref == 'refs/tags/app-v0.1.0-alpha.1') ||
+       (inputs.version != '0.1.0-alpha.1' && github.ref == format('refs/tags/v{0}', inputs.version)))
+    environment: android-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: staging-android
+          path: ${{ runner.temp }}/android-test
+          digest-mismatch: error
+      - name: Prepare Android build tools and verify staging APK
+        run: node .github/scripts/package-android/package.ts verify
+      - name: Recheck tag and default branch before signing
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+          node .github/scripts/release/release.ts prepare
+      - name: Sign and verify the pinned release identity
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: node .github/scripts/package-android/sign.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-android
+          path: ${{ runner.temp }}/android-release/*.apk
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0

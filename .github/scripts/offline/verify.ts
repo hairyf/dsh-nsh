@@ -2,10 +2,17 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+type CargoMessage = {
+  executable?: string | null;
+  target?: { name: string };
+};
+
 // Use the same target directory twice: a stale offline build must not survive
 // removal of the build-time variable. Run the executables independently of Cargo.
 const { DSH_NSH_OFFLINE_DIR: dir, ...standard } = process.env;
-function build(env) {
+if (!dir || !standard.RUNNER_TEMP) throw new Error("Missing DSH_NSH_OFFLINE_DIR or RUNNER_TEMP");
+
+function build(env: NodeJS.ProcessEnv): string {
   const output = execFileSync(
     "cargo",
     [
@@ -20,11 +27,11 @@ function build(env) {
     ],
     { env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 << 20 },
   );
-  const messages = output
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  return messages.find((m) => m.executable && m.target.name === "dsh_nsh_server").executable;
+  for (const line of output.trim().split("\n")) {
+    const { executable, target }: CargoMessage = JSON.parse(line);
+    if (executable && target?.name === "dsh_nsh_server") return executable;
+  }
+  throw new Error("Cargo reported no dsh_nsh_server test executable");
 }
 const executable = build(process.env);
 const size = statSync(executable).size;
@@ -32,7 +39,7 @@ const payloadSize = ["node.archive", "pnpm.tgz", "dsh.whl"].reduce(
   (sum, name) => sum + statSync(join(dir, name)).size,
   0,
 );
-const root = mkdtempSync(join(process.env.RUNNER_TEMP, "cold start-"));
+const root = mkdtempSync(join(standard.RUNNER_TEMP, "cold start-"));
 const blocked = "http://127.0.0.1:1";
 const env = {
   PATH: "",
@@ -54,7 +61,7 @@ const env = {
   COREPACK_ENABLE_NETWORK: "0",
   EXPECTED_PLATFORM: `${process.platform}-${process.arch}`,
 };
-function check(bin, test, ...args) {
+function check(bin: string, test: string, ...args: string[]) {
   const result = execFileSync(bin, ["--exact", test, "--nocapture", ...args], {
     cwd: root,
     env,

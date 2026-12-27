@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { clientDifferences, firstOverlap } from "./format.mjs";
+import { clientDifferences, firstOverlap } from "./format.ts";
 
 test("Oxfmt lists differences without mistaking diagnostics for paths", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "quality-"));

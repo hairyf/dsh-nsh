@@ -60,11 +60,11 @@ runs:
           ~/.bun/install/cache
           ~/.nsh/nshms
           ${{ runner.temp }}/nsh-downloads
-        key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/actions/setup/*', 'Cargo.lock', 'bun.lock', 'nsh.lock') }}
+        key: deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/actions/setup/action.yml', '.github/scripts/setup/*.ts', 'Cargo.lock', 'bun.lock', 'nsh.lock') }}
 
     - name: Install and verify native NSH
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/install-nsh.mjs"
+      run: node .github/scripts/setup/install-nsh.ts
 
     - name: Prepare locked dependencies and check NSH
       shell: bash

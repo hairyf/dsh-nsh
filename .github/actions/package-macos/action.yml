@@ -21,4 +21,4 @@ runs:
         VERSION: ${{ inputs.version }}
         ARCH: ${{ inputs.arch }}
         FLAVOR: ${{ inputs.flavor }}
-      run: bash "$GITHUB_ACTION_PATH/package.sh"
+      run: node .github/scripts/package-macos/package.ts
