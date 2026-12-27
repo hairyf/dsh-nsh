@@ -66,8 +66,15 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: (
   const visual = () => store.settings().visualReplies && blocks().length > 0;
   // The reducer supplies parsed cards alongside the original Markdown. Keep the
   // source if a malformed fence meant that only some of the cards were parsed.
-  const reply = streamText(() => item().text, props.identity,
-    () => !item().interrupted && !visual() && store.settings().smoothStreaming, () => item().streaming);
+  const animate = computed(
+    () => !item().interrupted && !visual() && store.settings().smoothStreaming,
+  );
+  const reply = streamText(
+    () => item().text,
+    props.identity,
+    animate,
+    () => item().streaming,
+  );
   const writing = computed(() => item().streaming || reply() !== item().text);
   const markdown = computed(() => {
     const source = reply();
@@ -78,7 +85,12 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: (
   return (
     <View style={{ gap: 10 }}>
       <If when={markdown()}>
-        <ChatMarkdown store={store} text={markdown()} streaming={writing()} />
+        <ChatMarkdown
+          store={store}
+          text={markdown()}
+          streaming={writing()}
+          animate={item().streaming && animate()}
+        />
       </If>
       <If when={visual()}>
         <Each of={blocks()} key="index">{block => <DshUiCard store={store} block={block} />}</Each>

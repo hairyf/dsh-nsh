@@ -4,7 +4,16 @@ import { createChatRowsCache, deriveRows, workPolicy, workTitle } from "../../ap
 
 // ui-chat grouping and disclosure rules with the bridge's nested tool calls,
 // older dsh-go snapshots and complete snapshot replacement.
-const state = (items, rest = {}) => ({ sessionId: "session", items, running: false, approvals: [], questions: [], queue: [], artifacts: [], ...rest });
+const state = (items, rest = {}) => ({
+  sessionId: "session",
+  items,
+  running: false,
+  approvals: [],
+  questions: [],
+  queue: [],
+  artifacts: [],
+  ...rest,
+});
 const message = (seq, text, rest = {}) => ({ id: `msg-${seq}`, seq, role: "assistant", turn: 1, text, streaming: false,
   reasoning: null, reasoningTranslated: null, tools: [], attachments: [], dshUiBlocks: [], dshAppBlocks: [], ...rest });
 const user = (seq, rest) => message(seq, "question", { role: "user", ...rest });
@@ -355,13 +364,35 @@ test("secret responses are masked on the card, raw tool and failure fallback wit
 test("streamed reasoning, tools and Markdown replay only the open turn across grouping modes", () => {
   for (const prefs of [{}, { transcriptView: "compact" }, detailed, verbose]) {
     const project = createChatRowsCache();
-    const data = state([user(1), calls(2, tool("older")), message(3, "old answer"), user(5, { turn: 2 }),
-      message(6, "", { id: "live-6", turn: 2, streaming: true, reasoning: "one", tools: [tool("live")] })], {
-      running: true, turns: [trace(1, 4), trace(5, null, null)], queue: [pending("later")],
-    });
+    const data = state(
+      [
+        user(1),
+        calls(2, tool("older")),
+        message(3, "old answer"),
+        user(5, { turn: 2 }),
+        message(6, "", {
+          id: "live-6",
+          turn: 2,
+          streaming: true,
+          reasoning: "one",
+          tools: [tool("live")],
+        }),
+      ],
+      {
+        running: true,
+        turns: [trace(1, 4), trace(5, null, null)],
+        queue: [pending("later")],
+      },
+    );
     const first = project(structuredClone(data), prefs);
-    for (const delta of [{ reasoning: "two" }, { text: "- list" }, { text: "- list\n\n```ts\nlet n = 1;\n```" },
-      { text: "replacement", reasoning: null }, { reasoningTranslated: "翻译" }, { text: "" }]) {
+    for (const delta of [
+      { reasoning: "two" },
+      { text: "- list" },
+      { text: "- list\n\n```ts\nlet n = 1;\n```" },
+      { text: "replacement", reasoning: null },
+      { reasoningTranslated: "翻译" },
+      { text: "" },
+    ]) {
       Object.assign(data.items.at(-1), delta);
       const fresh = structuredClone(data);
       const rows = project(fresh, prefs);
@@ -375,8 +406,18 @@ test("streamed reasoning, tools and Markdown replay only the open turn across gr
 
 test("equal session re-entry, old and live tool updates, approvals and cards never retain stale sources", () => {
   const project = createChatRowsCache();
-  const data = state([user(1), calls(2, tool("earlier", "read", { status: "running" })),
-    message(3, "answer", { id: "live-3", streaming: true, tools: [tool("live", "read", { status: "running" })] })], { running: true });
+  const data = state(
+    [
+      user(1),
+      calls(2, tool("earlier", "read", { status: "running" })),
+      message(3, "answer", {
+        id: "live-3",
+        streaming: true,
+        tools: [tool("live", "read", { status: "running" })],
+      }),
+    ],
+    { running: true },
+  );
   const check = () => {
     const fresh = structuredClone(data);
     const rows = project(fresh, verbose);

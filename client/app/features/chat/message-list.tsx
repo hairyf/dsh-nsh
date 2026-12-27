@@ -166,7 +166,9 @@ function SessionMessages(props: MessageListProps) {
     const custom = source?.renderRow?.(row);
     // Reading row() in the JSX fallback would remount ChatMessage on every
     // snapshot, resetting its streaming clock, selection and disclosure state.
-    const notice = computed(() => source?.renderNotice && row().kind === "notice" ? row().key : undefined);
+    const notice = computed(() =>
+      source?.renderNotice && row().kind === "notice" ? row().key : undefined,
+    );
     return (
       <View style={custom === undefined ? { ...column, paddingHorizontal: props.compact ? 12 : 16,
         paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4 } : undefined}>
@@ -174,12 +176,17 @@ function SessionMessages(props: MessageListProps) {
           <View style={{ position: "absolute", left: 2, right: 2, top: 0, bottom: 0,
             pointerEvents: "none", borderRadius: 8, borderWidth: 2, borderColor: colors.accent }} />
         </If>
-        {custom !== undefined ? custom : <>
-          {source?.speaker ? <Speaker row={row} speaker={source.speaker} /> : null}
-          {(notice() !== undefined ? source?.renderNotice?.(notice()!) : undefined) ??
-            <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />}
-          {props.renderRowExtra ? props.renderRowExtra(row) : null}
-        </>}
+        {custom !== undefined ? (
+          custom
+        ) : (
+          <>
+            {source?.speaker ? <Speaker row={row} speaker={source.speaker} /> : null}
+            {(notice() !== undefined ? source?.renderNotice?.(notice()!) : undefined) ?? (
+              <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />
+            )}
+            {props.renderRowExtra ? props.renderRowExtra(row) : null}
+          </>
+        )}
       </View>
     );
   };

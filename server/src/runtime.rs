@@ -6,6 +6,7 @@ use crate::types::{DshBinaryInfo, RuntimePhase, RuntimeStatus};
 use anyhow::{Context, Result, anyhow, bail};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -405,6 +406,12 @@ impl RuntimeSupervisor {
         })
         .await?;
 
+        if !runtime_accepts_workspace_v3(binary.version.as_deref()) {
+            if let Err(err) = downgrade_workspace_storage_v3(&self.dsh_home) {
+                eprintln!("[dsh-nsh] workspace storage compatibility check failed: {err:#}");
+            }
+        }
+
         self.update_phase(RuntimePhase::Starting, safe_mode, None);
         on_progress("start", 95, "starting local DSH runtime");
 
@@ -730,6 +737,201 @@ pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -
     Ok(dir)
 }
 
+fn runtime_accepts_workspace_v3(version: Option<&str>) -> bool {
+    let Some(raw) = version.map(str::trim) else {
+        return false;
+    };
+    let raw = raw.trim_start_matches('v');
+    let mut parts = raw.split('.');
+    let (Some(major), Some(minor)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+    let Ok(major) = major.parse::<u64>() else {
+        return false;
+    };
+    let minor_digits: String = minor.chars().take_while(char::is_ascii_digit).collect();
+    let Ok(minor) = minor_digits.parse::<u64>() else {
+        return false;
+    };
+    major > 0 || minor >= 4
+}
+
+fn string_array(value: Option<&Value>, allow_missing: bool) -> Option<Vec<String>> {
+    match value {
+        None if allow_missing => Some(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect(),
+        _ => None,
+    }
+}
+
+fn keys_allowed(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> bool {
+    map.keys().all(|key| allowed.contains(&key.as_str()))
+}
+
+fn workspace_storage_v2_from_v3(doc: &Value) -> Option<Value> {
+    let unit = doc.get("unit")?.as_object()?;
+    if unit.get("name")?.as_str()? != "workspace" || unit.get("version")?.as_u64()? != 3 {
+        return None;
+    }
+    let global = doc.get("global")?.as_object()?;
+    if !keys_allowed(
+        global,
+        &[
+            "initialized",
+            "defaultWorkspaceId",
+            "workspaceIds",
+            "archivedSessionIds",
+            "pinnedSessionIds",
+            "pendingMutation",
+        ],
+    ) {
+        return None;
+    }
+    let initialized = global.get("initialized")?.as_bool()?;
+    let default_workspace_id = match global.get("defaultWorkspaceId") {
+        Some(value) => Some(value.as_str()?.to_owned()),
+        None => None,
+    };
+    let workspace_ids = string_array(global.get("workspaceIds"), false)?;
+    let archived = string_array(global.get("archivedSessionIds"), true)?;
+    let pinned = string_array(global.get("pinnedSessionIds"), true)?;
+    if let Some(pending) = global.get("pendingMutation") {
+        if !pending.is_object() {
+            return None;
+        }
+    }
+
+    let tables = doc.get("tables")?.as_object()?;
+    if tables.len() != 2 || !tables.contains_key("workspaces") || !tables.contains_key("environments")
+    {
+        return None;
+    }
+    let workspaces = tables.get("workspaces")?.as_object()?;
+    let environments = tables.get("environments")?.as_object()?;
+    let mut referenced = std::collections::BTreeSet::new();
+    let mut converted = serde_json::Map::new();
+    for (id, workspace) in workspaces {
+        let workspace = workspace.as_object()?;
+        if !keys_allowed(
+            workspace,
+            &[
+                "title",
+                "defaultEnvironmentId",
+                "sessionIds",
+                "createdAt",
+                "updatedAt",
+            ],
+        ) {
+            return None;
+        }
+        let title = workspace.get("title")?.as_str()?;
+        let env_id = workspace.get("defaultEnvironmentId")?.as_str()?;
+        let session_ids = string_array(workspace.get("sessionIds"), false)?;
+        let created_at = workspace.get("createdAt")?.as_str()?;
+        let updated_at = workspace.get("updatedAt")?.as_str()?;
+        if !referenced.insert(env_id.to_owned()) {
+            return None;
+        }
+        let environment = environments.get(env_id)?.as_object()?;
+        if !keys_allowed(environment, &["resources", "createdAt", "updatedAt"]) {
+            return None;
+        }
+        let resources = environment.get("resources")?.as_array()?;
+        if resources.len() != 1 {
+            return None;
+        }
+        let resource = resources[0].as_object()?;
+        if !keys_allowed(resource, &["kind", "path"])
+            || resource.get("kind")?.as_str()? != "dir"
+        {
+            return None;
+        }
+        let path = resource.get("path")?.as_str()?;
+        if path.is_empty() {
+            return None;
+        }
+        converted.insert(
+            id.clone(),
+            serde_json::json!({
+                "path": path,
+                "title": title,
+                "sessionIds": session_ids,
+                "createdAt": created_at,
+                "updatedAt": updated_at,
+            }),
+        );
+    }
+    if referenced.len() != environments.len()
+        || !workspace_ids
+            .iter()
+            .all(|id| converted.contains_key(id.as_str()))
+    {
+        return None;
+    }
+
+    let mut global_out = serde_json::Map::new();
+    global_out.insert("initialized".into(), Value::Bool(initialized));
+    if let Some(id) = default_workspace_id {
+        global_out.insert("defaultWorkspaceId".into(), Value::String(id));
+    }
+    global_out.insert(
+        "workspaceIds".into(),
+        Value::Array(workspace_ids.into_iter().map(Value::String).collect()),
+    );
+    global_out.insert(
+        "archivedSessionIds".into(),
+        Value::Array(archived.into_iter().map(Value::String).collect()),
+    );
+    global_out.insert(
+        "pinnedSessionIds".into(),
+        Value::Array(pinned.into_iter().map(Value::String).collect()),
+    );
+    if let Some(pending) = global.get("pendingMutation") {
+        global_out.insert("pendingMutation".into(), pending.clone());
+    }
+    Some(serde_json::json!({
+        "unit": { "name": "workspace", "version": 2 },
+        "global": Value::Object(global_out),
+        "tables": { "workspaces": Value::Object(converted) },
+    }))
+}
+
+/// DSH 0.4 migrates the shared workspace domain to v3, which older NSH
+/// runtimes cannot open. Both formats carry exactly one directory per
+/// workspace in this layout, so keep a v3 backup and mirror the inverse view
+/// that DSH 0.4 still declares compatible.
+fn downgrade_workspace_storage_v3(dsh_home: &Path) -> Result<bool> {
+    let path = dsh_home.join("storages").join("workspace.json");
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let raw = fs::read(&path)?;
+    let doc: Value = serde_json::from_slice(&raw)?;
+    if doc.pointer("/unit/name").and_then(Value::as_str) != Some("workspace")
+        || doc.pointer("/unit/version").and_then(Value::as_u64) != Some(3)
+    {
+        return Ok(false);
+    }
+    let Some(v2) = workspace_storage_v2_from_v3(&doc) else {
+        return Ok(false);
+    };
+    let backups = dsh_home.join("backups");
+    fs::create_dir_all(&backups)?;
+    let stamp = crate::types::now_ms();
+    let mut backup = backups.join(format!("workspace-v3-{stamp}.json"));
+    let mut suffix = 1;
+    while backup.exists() {
+        backup = backups.join(format!("workspace-v3-{stamp}-{suffix}.json"));
+        suffix += 1;
+    }
+    crate::store::write_atomic(&backup, &raw, false)?;
+    crate::store::write_atomic(&path, &serde_json::to_vec_pretty(&v2)?, false)?;
+    Ok(true)
+}
+
 fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
     let mut reader = BufReader::new(stdout);
     for line in reader.by_ref().lines().map_while(Result::ok) {
@@ -1008,5 +1210,138 @@ mod tests {
         runtime.stop().unwrap();
         assert!(secret_path.exists());
         srv.abort();
+    }
+
+    #[test]
+    fn workspace_storage_v3_downgrades_to_compatible_v2_with_backup() {
+        let dir = tempdir().unwrap();
+        let storages = dir.path().join("storages");
+        fs::create_dir_all(&storages).unwrap();
+        let path = storages.join("workspace.json");
+        let original = serde_json::json!({
+            "unit": { "name": "workspace", "version": 3 },
+            "global": {
+                "initialized": true,
+                "defaultWorkspaceId": "ws-b",
+                "workspaceIds": ["ws-a", "ws-b"],
+                "archivedSessionIds": ["s-2"],
+                "pinnedSessionIds": ["s-1"]
+            },
+            "tables": {
+                "workspaces": {
+                    "ws-a": {
+                        "title": "A",
+                        "defaultEnvironmentId": "env-a",
+                        "sessionIds": ["s-1"],
+                        "createdAt": "2026-01-01T00:00:00.000Z",
+                        "updatedAt": "2026-01-02T00:00:00.000Z"
+                    },
+                    "ws-b": {
+                        "title": "B",
+                        "defaultEnvironmentId": "env-b",
+                        "sessionIds": ["s-2"],
+                        "createdAt": "2026-01-03T00:00:00.000Z",
+                        "updatedAt": "2026-01-04T00:00:00.000Z"
+                    }
+                },
+                "environments": {
+                    "env-a": {
+                        "resources": [{ "kind": "dir", "path": "C:\\work\\a" }],
+                        "createdAt": "2026-01-01T00:00:00.000Z",
+                        "updatedAt": "2026-01-02T00:00:00.000Z"
+                    },
+                    "env-b": {
+                        "resources": [{ "kind": "dir", "path": "C:\\work\\b" }],
+                        "createdAt": "2026-01-03T00:00:00.000Z",
+                        "updatedAt": "2026-01-04T00:00:00.000Z"
+                    }
+                }
+            }
+        });
+        let original_bytes = serde_json::to_vec_pretty(&original).unwrap();
+        fs::write(&path, &original_bytes).unwrap();
+
+        assert!(downgrade_workspace_storage_v3(dir.path()).unwrap());
+        assert!(!downgrade_workspace_storage_v3(dir.path()).unwrap());
+
+        let converted: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(converted["unit"]["version"], 2);
+        assert_eq!(converted["global"], original["global"]);
+        assert_eq!(converted["tables"]["workspaces"]["ws-a"]["path"], "C:\\work\\a");
+        assert_eq!(converted["tables"]["workspaces"]["ws-b"]["path"], "C:\\work\\b");
+        assert_eq!(
+            converted["tables"]["workspaces"]["ws-a"]["sessionIds"],
+            serde_json::json!(["s-1"])
+        );
+        assert!(converted["tables"].get("environments").is_none());
+
+        let backups: Vec<_> = fs::read_dir(dir.path().join("backups"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(&backups[0]).unwrap(), original_bytes);
+    }
+
+    #[test]
+    fn workspace_storage_downgrade_skips_ambiguous_or_newer_shapes() {
+        let dir = tempdir().unwrap();
+        let storages = dir.path().join("storages");
+        fs::create_dir_all(&storages).unwrap();
+        let path = storages.join("workspace.json");
+        let multi = serde_json::json!({
+            "unit": { "name": "workspace", "version": 3 },
+            "global": {
+                "initialized": true,
+                "workspaceIds": ["ws-a"],
+                "archivedSessionIds": [],
+                "pinnedSessionIds": []
+            },
+            "tables": {
+                "workspaces": {
+                    "ws-a": {
+                        "title": "A",
+                        "defaultEnvironmentId": "env-a",
+                        "sessionIds": [],
+                        "createdAt": "t",
+                        "updatedAt": "t"
+                    }
+                },
+                "environments": {
+                    "env-a": {
+                        "resources": [
+                            { "kind": "dir", "path": "C:\\a" },
+                            { "kind": "dir", "path": "C:\\b" }
+                        ],
+                        "createdAt": "t",
+                        "updatedAt": "t"
+                    }
+                }
+            }
+        });
+        let bytes = serde_json::to_vec(&multi).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(!downgrade_workspace_storage_v3(dir.path()).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(!dir.path().join("backups").exists());
+
+        let v2 = serde_json::json!({
+            "unit": { "name": "workspace", "version": 2 },
+            "global": {},
+            "tables": { "workspaces": {} }
+        });
+        let bytes = serde_json::to_vec(&v2).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(!downgrade_workspace_storage_v3(dir.path()).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn workspace_version_support_matches_runtime_generation() {
+        assert!(!runtime_accepts_workspace_v3(Some("0.3.0-rc.5")));
+        assert!(!runtime_accepts_workspace_v3(None));
+        assert!(runtime_accepts_workspace_v3(Some("0.4.0-rc.1")));
+        assert!(runtime_accepts_workspace_v3(Some("v0.4.0")));
+        assert!(runtime_accepts_workspace_v3(Some("1.0.0")));
     }
 }

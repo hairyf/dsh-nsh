@@ -1,14 +1,20 @@
 import { cleanup, lifecycle, linkedSignal, reduceMotion, untracked } from "nsh";
 
-const segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-  ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : undefined;
+const segmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
 
 // Only segment the pending suffix. Native builds without Intl still need to
 // keep surrogate pairs, marks, emoji modifiers, flags and joiners together.
 function advance(text: string, at: number, step: number) {
   if (at + step >= text.length) return text.length;
   const tail = text.slice(at);
-  const parts = segmenter?.segment(tail) ?? tail.matchAll(/\r\n|\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu);
+  const parts =
+    segmenter?.segment(tail) ??
+    tail.matchAll(
+      /\r\n|\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu,
+    );
   for (const part of parts) {
     const end = part.index! + ("segment" in part ? part.segment : part[0]).length;
     if (end >= step) return at + end;
@@ -18,10 +24,20 @@ function advance(text: string, at: number, step: number) {
 
 // A stream is a sequence of cumulative snapshots. Pace only new text; a new
 // row, correction or restored history must never play back the conversation.
-export function streamText(source: () => string, identity: () => string, enabled: () => boolean, live = enabled) {
-  let id = untracked(identity), target = "", at = 0;
-  let frame: number | undefined, step = 0, deadline = 0;
-  let streaming = false, first = true;
+export function streamText(
+  source: () => string,
+  identity: () => string,
+  enabled: () => boolean,
+  live = enabled,
+) {
+  let id = untracked(identity),
+    target = "",
+    at = 0;
+  let frame: number | undefined,
+    step = 0,
+    deadline = 0;
+  let streaming = false,
+    first = true;
   function stop() {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
@@ -42,15 +58,24 @@ export function streamText(source: () => string, identity: () => string, enabled
   }
 
   const visible = linkedSignal(() => {
-    const next = source(), key = identity(), active = live();
+    const next = source(),
+      key = identity(),
+      active = live();
     const changed = next !== target;
     const pending = next.length - at;
     const initial = first;
     const finishing = !active && streaming;
     first = false;
     streaming = active;
-    const smooth = (active || finishing || frame !== undefined) && enabled() && !reduceMotion() && lifecycle() === "active";
-    const append = smooth && id === key && (!changed || next.startsWith(target)) &&
+    const smooth =
+      (active || finishing || frame !== undefined) &&
+      enabled() &&
+      !reduceMotion() &&
+      lifecycle() === "active";
+    const append =
+      smooth &&
+      id === key &&
+      (!changed || next.startsWith(target)) &&
       !((initial || !active) && pending > 512);
     id = key;
     target = next;
