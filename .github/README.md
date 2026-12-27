@@ -1,8 +1,12 @@
 # 构建与发布
 
+## 持续集成
+
+[CI](workflows/ci.yml) 在三个独立的 Ubuntu runner 上并行运行，避免 Rust 工作区、App 和 TUI 测试宿主的编译产物占满同一块磁盘。`validate` 负责格式、静态检查、Rust 和 Bun 测试；`app` 运行 App 和插件的无界面测试；`tui` 运行终端测试并构建两端字节码。分支保护仍使用 `verify`，只有三个任务均成功才通过。
+
 ## App 版本与发布顺序
 
-本次只发布桌面和移动 App。请在默认分支历史中选择已审核的提交，**只创建并推送 `app-v0.1.0-alpha.1`**。这是唯一允许的 App 预发布标签，发布到 GitHub **Pre-release**，可见范围受私有仓库的访问权限限制，不设为 **Latest**，也不触发 [TUI 的 npm 发布](workflows/release-tui.yml)。不要额外推送 `v0.1.0`、`v0.1.0-alpha.1` 或 `tui-v…`。
+发布新版本前，请在默认分支历史中选择已审核且包含对应[版本说明](#版本说明)的提交。已有标签 `app-v0.1.0-alpha.1` 是唯一允许的 App 预发布标签，仅用于桌面和移动 App。该版本在 GitHub 标记为 **Pre-release**，可见范围受仓库访问权限限制，不设为 **Latest**，也不触发 [TUI 的 npm 发布](workflows/release-tui.yml)。
 
 稳定版仍用 `vX.Y.Z`，原有稳定发布流程不变（该标签也触发 TUI 稳定版）。用仓库规则保护发布标签的创建、更新和删除。工作流核对标签与提交，不要通过移动或重建标签重试。
 
@@ -47,6 +51,21 @@
 - **Secrets**：`ANDROID_KEYSTORE_BASE64`（密钥库的 Base64 编码）、`ANDROID_KEYSTORE_PASSWORD`（密钥库密码）、`ANDROID_KEY_ALIAS`（密钥别名），以及可选的 `ANDROID_KEY_PASSWORD`（密钥密码，缺省使用密钥库密码）。
 - **Variable**：`ANDROID_CERT_SHA256`（正式签名证书的 SHA-256 指纹，64 位十六进制，可带冒号）。妥善备份密钥库和密码，后续更新须使用同一签名密钥。
 
+## 版本说明
+
+复制[首个预发布示例](release-notes/0.1.0-alpha.1.json)为 `.github/release-notes/<version>.json`。文件名和 `version` 字段使用同一版本号，不带 `v` 或 `app-v` 前缀。保留 `features`、`fixes`、`performance` 三个数组，允许个别为空，合计至少一条。每条填写小写 `scope` 和中英文纯文本 `zh`、`en`，不要手写 Markdown、HTML 或下载链接。
+
+在仓库根目录预览并验收（将示例版本替换为目标版本）：
+
+```sh
+node .github/scripts/release/notes.ts 0.1.0-alpha.1
+node --test '.github/scripts/release/*.test.ts'
+```
+
+预览默认使用本仓库和私有可见性。用 `GITHUB_REPOSITORY=owner/repo` 指定链接目标，用 `RELEASE_VISIBILITY=public` 预览公开仓库的下载量；私有仓库只显示包数。脚本生成标题 `v<version>`、三级标题「新功能 / Features」「问题修复 / Bug Fixes」「性能优化 / Performance」及 `**scope** 中文<br>English` 条目。下载表和链接自动生成，移动端以 **Assets** 实际附件为准；末尾的 **ChangeLog** 指向截至该标签的提交记录。
+
+主工作流在 `prepare` 和 `publish` 阶段校验说明，发布前回读草稿核对标题与正文。校验失败时不要绕过工作流直接在网页发布。重跑旧标签仍使用原提交，不会取得后续规则；不要移动或重建标签。补发附件不改正文。
+
 ## 重跑与补发
 
 构建失败或草稿上传中断时，在 Actions 重跑原工作流。自动重跑不会覆盖已发布的桌面安装包，只会补齐缺失的移动附件。若需手工补发，请直接在已发布的标签上运行对应工作流，不要使用分支或另传版本号。以下命令用于本次预发布，稳定版将 `--ref` 换成实际 `vX.Y.Z` 标签。
@@ -54,7 +73,7 @@
 - 已发布 10 个普通包后，运行 `gh workflow run release-offline.yml --ref app-v0.1.0-alpha.1`，仅补发或替换 4 个 Offline 包。
 - 已发布全部 14 个桌面包后，若只缺 APK，补齐 Android 正式签名配置，再运行 `gh workflow run release-mobile.yml --ref app-v0.1.0-alpha.1 -f platform=android`。只补发 IPA 时改用 `-f platform=ios`。不指定平台时默认为 `both`。手动补发会替换所选平台的同名附件，不改其他平台的包。
 
-在仓库根目录运行 `node --test .github/scripts/release/release.test.ts` 可离线验证发布逻辑，不会访问或修改 GitHub。要检查全部 CI 脚本测试，运行 `node --test '.github/scripts/**/*.test.ts'`。
+在仓库根目录运行 `node --test '.github/scripts/**/*.test.ts'` 可检查全部 CI 脚本测试。
 
 ## TUI（npm）
 

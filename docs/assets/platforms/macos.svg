@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="20" viewBox="0 0 72 20" role="img" aria-label="macOS">
+  <title>macOS</title>
+  <rect width="72" height="20" rx="3" fill="#30343a"/>
+  <g fill="#fff"><path d="M12 6C13.8 6 15.7 6.1 16.5 7.4A3.7 3.7 0 0 0 17 13.6C16.1 15.6 15.1 17 14 17C13 17 12.4 16.3 11.1 16.3S9.2 17 8.4 17C6.5 17 4.8 13.3 4.8 10.3C4.8 7.6 6.5 6 8.5 6C9.5 6 10.2 6.6 11 6.6Z M11 5.7Q11 2.9 14.1 2.3Q14.1 5.2 11 5.7"/></g>
+  <text x="22" y="14" fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">macOS</text>
+</svg>

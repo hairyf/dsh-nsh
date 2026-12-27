@@ -3,13 +3,15 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { renderNotes } from "./notes.ts";
 import {
   type GitHubCLI,
   type Release,
   installers,
   mobileTarget,
+  prepare,
   prepareMobile,
-  publish,
+  publish as publishRelease,
   publishMobile,
   requestedMobile,
   source,
@@ -131,7 +133,34 @@ test("rejects missing, duplicate, extra, empty, misrouted and wrong-version file
 const assets = matrix.flatMap(([, ...files]) =>
   files.map((suffix) => ({ name: prefix + suffix, size: 2, state: "uploaded" })),
 );
-const released = { tagName: tag, isDraft: false, isPrerelease: false, assets };
+const repository = "owner/project";
+const desktopEnv = { GITHUB_REPOSITORY: repository, RELEASE_VISIBILITY: "private" };
+function fixtureNotes(version: string) {
+  return {
+    title: "v" + version,
+    body: '## 更新 / Changes\n中文与 English · `$HOME` "quotes" $(example) \n---\n' + version,
+    assets: assets.map(({ name }) => name.replace("1.20.0", version)),
+  };
+}
+function publish(root: string, context: typeof automatic, gh: GitHubCLI) {
+  publishRelease(
+    root,
+    context,
+    gh,
+    desktopEnv,
+    context.version === automatic.version ? fixtureNotes : undefined,
+  );
+}
+const notes = fixtureNotes(automatic.version);
+const metadata = ["--title", notes.title, "--notes", notes.body];
+const released = {
+  tagName: tag,
+  name: notes.title,
+  body: notes.body,
+  isDraft: false,
+  isPrerelease: false,
+  assets,
+};
 const draft = { ...released, isDraft: true, assets: [] };
 const notFound = Object.assign(new Error("missing"), { stderr: "release not found\n" });
 
@@ -150,7 +179,7 @@ function githubFor(expectedTag: string, ...responses: (Release | Error)[]) {
       writes.push([cmd, ...args]);
       return "";
     }
-    assert.deepEqual(args.slice(1), ["--json", "tagName,isDraft,isPrerelease,assets"]);
+    assert.deepEqual(args.slice(1), ["--json", "tagName,name,body,isDraft,isPrerelease,assets"]);
     const result = responses.shift();
     if (result instanceof Error) throw result;
     assert.ok(result, "Unexpected release lookup");
@@ -158,6 +187,59 @@ function githubFor(expectedTag: string, ...responses: (Release | Error)[]) {
   };
   return { gh, writes };
 }
+
+test("desktop preflight and publishing independently render for the exact repository and visibility", (t) => {
+  const root = fixture(t);
+  for (const visibility of ["", "internal", "private", "public", "PUBLIC"]) {
+    const input = { ...desktopEnv, RELEASE_VISIBILITY: visibility };
+    const calls: unknown[][] = [];
+    const render = (version: string, repo: string, isPublic = false) => {
+      calls.push([version, repo, isPublic]);
+      return { ...notes, assets: notes.assets.toReversed() };
+    };
+    const { gh, writes } = github(released);
+    prepare(automatic, gh, input, render);
+    publishRelease(root, automatic, gh, input, render);
+    const expected = [automatic.version, repository, visibility === "public"];
+    assert.deepEqual(calls, [expected, expected]);
+    assert.deepEqual(writes, []);
+  }
+});
+
+test("missing, blank or incorrectly mapped desktop notes fail both gates before writes", (t) => {
+  const root = fixture(t);
+  const { gh, writes } = github();
+  for (const render of [
+    () => {
+      throw new Error("Missing release notes");
+    },
+    () => ({ ...notes, title: " " }),
+    () => ({ ...notes, body: "\n" }),
+    () => ({ ...notes, assets: notes.assets.slice(1) }),
+    () => ({ ...notes, assets: [...notes.assets, notes.assets[0]] }),
+    () => ({ ...notes, assets: [notes.assets[1], ...notes.assets.slice(1)] }),
+    () => ({ ...notes, assets: [prefix + "apk", ...notes.assets.slice(1)] }),
+    () => fixtureNotes("1.21.0"),
+  ]) {
+    assert.throws(() => prepare(automatic, gh, desktopEnv, render), /release notes/i);
+    assert.throws(() => publishRelease(root, automatic, gh, desktopEnv, render), /release notes/i);
+  }
+  assert.throws(() => publishRelease(root, automatic, gh, {}, fixtureNotes), /GITHUB_REPOSITORY/);
+  assert.deepEqual(writes, []);
+});
+
+test("Offline and Android tag verification never require release notes", (t) => {
+  const { gh, writes } = github(released, released);
+  const reject = () => assert.fail("Unexpected notes lookup");
+  prepare(manual, gh, desktopEnv, reject);
+  prepare(automatic, gh, { CALLER_VERSION: automatic.version }, reject);
+  prepare(automatic, gh, { GITHUB_JOB: "sign" }, reject);
+  publishRelease(fixture(t, manual), manual, gh, {}, reject);
+  assert.deepEqual(
+    writes.map(([command]) => command),
+    ["upload"],
+  );
+});
 
 test("creates a draft only on not found, uploads 14 and publishes after remote verification", (t) => {
   const { gh, writes } = github(notFound, draft, { ...draft, assets }, released);
@@ -170,7 +252,9 @@ test("creates a draft only on not found, uploads 14 and publishes after remote v
     writes[0].includes("--verify-tag") && writes[0].includes("--draft") && writes[0].includes(sha),
   );
   assert.equal(writes[1].slice(3).length, 14);
-  assert.deepEqual(writes[2], ["edit", tag, "--draft=false"]);
+  assert.deepEqual(writes[0].slice(-4), metadata);
+  assert.ok(!writes[0].includes("--generate-notes"));
+  assert.deepEqual(writes[2], ["edit", tag, "--draft=false", ...metadata]);
 });
 
 test("resumes a partial draft but leaves a published release intact", (t) => {
@@ -183,10 +267,58 @@ test("resumes a partial draft but leaves a published release intact", (t) => {
   );
   const done = github({
     ...released,
+    name: "Editorial title",
+    body: "Published notes edited by the maintainer",
     assets: assets.map((asset) => ({ ...asset, state: "UPLOADED" })),
   });
   publish(root, automatic, done.gh);
   assert.deepEqual(done.writes, []);
+});
+
+test("a stale draft is repaired and rechecked before uploading, with CRLF tolerated", (t) => {
+  const root = fixture(t);
+  const synced = { ...draft, body: notes.body.replaceAll("\n", "\r\n") };
+  for (const stale of [
+    { ...draft, body: "old" },
+    { ...draft, name: "old" },
+  ]) {
+    const { gh, writes } = github(stale, synced, { ...synced, assets }, released);
+    publish(root, automatic, gh);
+    assert.deepEqual(writes[0], ["edit", tag, "--draft", ...metadata]);
+    assert.equal(writes[1][0], "upload");
+    assert.deepEqual(writes[2], ["edit", tag, "--draft=false", ...metadata]);
+  }
+});
+
+test("incorrect draft metadata after create, repair or upload blocks publication", (t) => {
+  const root = fixture(t);
+  for (const stale of [
+    { ...draft, name: "wrong" },
+    { ...draft, body: "wrong" },
+  ]) {
+    const created = github(notFound, stale);
+    const repaired = github(stale, stale);
+    const uploaded = github(draft, { ...stale, assets });
+    for (const { gh, writes } of [created, repaired, uploaded]) {
+      assert.throws(() => publish(root, automatic, gh), /notes do not match/);
+      assert.equal(writes.length, 1);
+      assert.ok(!writes[0].includes("--draft=false"));
+    }
+    assert.equal(created.writes[0][0], "create");
+    assert.equal(repaired.writes[0][0], "edit");
+    assert.equal(uploaded.writes[0][0], "upload");
+  }
+  for (const changed of [
+    { ...draft, isPrerelease: true },
+    { ...draft, tagName: "v1.2.3" },
+    { ...draft, assets: [apk] },
+  ]) {
+    const { gh, writes } = github({ ...changed, body: "stale" });
+    assert.throws(() => publish(root, automatic, gh), /channel|draft|asset/);
+    assert.deepEqual(writes, []);
+  }
+  const changed = github(draft, { ...draft, assets }, { ...released, body: "unexpected" });
+  assert.throws(() => publish(root, automatic, changed.gh), /notes do not match/);
 });
 
 test("bad uploads remain drafts; lookup errors never create releases", (t) => {
@@ -395,8 +527,11 @@ test("mobile postflight requires 14 desktop assets plus both successful uploads"
 const alphaTag = "app-v0.1.0-alpha.1";
 const alphaEnv = { ...env, GITHUB_REF: `refs/tags/${alphaTag}`, CALLER_VERSION: "0.1.0-alpha.1" };
 const alpha = source(alphaEnv, sha);
+const alphaNotes = renderNotes(alpha.version, repository);
 const alphaRelease = {
   ...released,
+  name: alphaNotes.title,
+  body: alphaNotes.body,
   tagName: alphaTag,
   isPrerelease: true,
   assets: assets.map((asset) => ({ ...asset, name: asset.name.replace("1.20.0", alpha.version) })),
@@ -414,13 +549,15 @@ test("App alpha keeps the exact tag, caller version, asset names and pre-release
     { ...alphaRelease, isDraft: true },
     alphaRelease,
   );
-  publish(fixture(t, alpha), alpha, gh);
+  prepare(alpha, gh, desktopEnv);
+  publishRelease(fixture(t, alpha), alpha, gh, desktopEnv);
   assert.deepEqual(
     writes.map(([cmd]) => cmd),
     ["create", "upload", "edit"],
   );
   for (const args of [writes[0], writes[2]]) {
     assert.ok(args.includes("--prerelease") && args.includes("--latest=false"));
+    assert.deepEqual(args.slice(-4), ["--title", alphaNotes.title, "--notes", alphaNotes.body]);
   }
   assert.deepEqual(
     writes[1]
@@ -432,6 +569,29 @@ test("App alpha keeps the exact tag, caller version, asset names and pre-release
   const retry = githubFor(alphaTag, alphaRelease);
   publish(fixture(t, alpha), alpha, retry.gh);
   assert.deepEqual(retry.writes, []);
+});
+
+test("the checked-in alpha notes repair a draft without making it latest or stable", (t) => {
+  const ready = { ...alphaRelease, isDraft: true };
+  const stale = { ...ready, name: alphaTag, body: "generated" };
+  const { gh, writes } = githubFor(alphaTag, stale, ready, ready, alphaRelease);
+  publishRelease(fixture(t, alpha), alpha, gh, { GITHUB_REPOSITORY: repository });
+  for (const [index, flag] of [
+    [0, "--draft"],
+    [2, "--draft=false"],
+  ] as const) {
+    assert.deepEqual(writes[index], [
+      "edit",
+      alphaTag,
+      flag,
+      "--prerelease",
+      "--latest=false",
+      "--title",
+      alphaNotes.title,
+      "--notes",
+      alphaNotes.body,
+    ]);
+  }
 });
 
 test("wrong release channel blocks desktop, Offline, and mobile; publication is rechecked", (t) => {

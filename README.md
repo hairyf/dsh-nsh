@@ -1,131 +1,171 @@
 <p align="center">
-  <b>English</b> · <a href="README.zh.md">简体中文</a> · <a href="docs/architecture.md">Architecture</a> · <a href="docs/commands.md">Commands</a> · <a href="docs/parity-matrix.md">Parity Matrix</a>
+  <img src="docs/assets/hero.gif" alt="DSH NSH" width="100%" />
 </p>
 
 <p align="center">
+  A native <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> client for local and remote sessions, with DS Bot group chats and a terminal UI.
+</p>
+
+<p align="center">
+  <a href="#desktop"><img src="docs/assets/platforms/windows.svg" alt="Windows" /></a>
+  <a href="#desktop"><img src="docs/assets/platforms/macos.svg" alt="macOS" /></a>
+  <a href="#desktop"><img src="docs/assets/platforms/linux.svg" alt="Linux" /></a>
+  <a href="#mobile"><img src="docs/assets/platforms/android.svg" alt="Android" /></a>
+  <a href="#mobile"><img src="docs/assets/platforms/ios.svg" alt="iOS" /></a>
+  <a href="#terminal"><img src="docs/assets/platforms/tui.svg" alt="TUI" /></a>
+</p>
+
+<p align="center">
+  <a href="#download">Download</a> · <a href="#documentation">Documentation</a> · <b>English</b> · <a href="README.zh.md">简体中文</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/showcase.webp" alt="Code review on desktop, a phone conversation, a Bot group chat on a tablet, and a diff with test results in Windows Command Prompt" width="100%" />
+</p>
+<p align="center"><sub>Atlas demo data. The phone and tablet views are responsive previews on Windows. The terminal is a Command Prompt tab in Windows Terminal.</sub></p>
+
+## DS Bot
+
+<img src="docs/assets/gallery/bot.webp" alt="Atlas Search group chat: Aria asks Finn to share the speed test results while Nova checks edge cases" width="100%" />
+
+With [DS Bot](plugins/adapt/ds-bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
+
+## Models and providers
+
+Whether you run locally or on a paired computer, choose a provider in **Settings**, then group the picker by **Model** or **Provider** to find and switch models.
+
+<img src="docs/assets/models.webp" alt="Provider settings and the model picker" width="100%" />
+
+<details>
+<summary>New session · desktop, phone and terminal</summary>
+
+<img src="docs/assets/gallery/home.webp" alt="New session on desktop and in the phone layout" width="100%" />
+
+<a href="docs/assets/screens/tui-home.png"><img src="docs/assets/gallery/terminal.webp" alt="New session in Windows Terminal" width="100%" /></a>
+
+Full size: [Desktop](docs/assets/screens/desktop-home.png) · [Phone](docs/assets/screens/phone-home.png) · [Terminal](docs/assets/screens/tui-home.png)
+
+</details>
+
+<details>
+<summary>In session · code review, group chat and tests</summary>
+
+### Review a change
+
+Ask for a change, then open **Review** alongside the conversation. Select a file to inspect the diff and comment on individual lines.
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg" />
-    <img src="assets/logo-dark.svg" alt="dsh-nsh" width="420" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/workspace.png" />
+    <img src="docs/assets/workspace.webp" alt="Opening Review and inspecting a file beside the conversation" width="100%" />
   </picture>
 </p>
 
 <p align="center">
-  Native DeepSeek Harness client for <b>Windows</b>, <b>macOS</b>, <b>Linux</b>, <b>Android</b>, and <b>Terminal</b> powered by NSH hybrid mode and one Rust backend.
+  <a href="docs/assets/screens/chat.png"><img src="docs/assets/gallery/chat.webp" alt="Conversation before review" width="49%" /></a>
+  <a href="docs/assets/screens/desktop.png"><img src="docs/assets/gallery/desktop.webp" alt="Changed files beside the conversation" width="49%" /></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/NSH-0.11.0-111111?style=flat-square" alt="NSH 0.11.0" />
-  <img src="https://img.shields.io/badge/Rust-2024-111111?style=flat-square" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/Targets-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20TUI-111111?style=flat-square" alt="Targets" />
-  <img src="https://img.shields.io/badge/License-MIT-111111?style=flat-square" alt="MIT License" />
+  <a href="docs/assets/screens/review.png"><img src="docs/assets/gallery/review.webp" alt="Line-by-line diff" width="49%" /></a>
+  <a href="docs/assets/screens/bot.png"><img src="docs/assets/gallery/bot.webp" alt="Atlas Search group chat in DS Bot" width="49%" /></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.png" />
-    <img src="docs/assets/hero-dark.png" alt="dsh-nsh desktop workspace" width="100%" />
-  </picture>
-</p>
+<img src="docs/assets/gallery/tests.webp" alt="Phone conversation and test results in Windows Terminal" width="100%" />
 
-## Why dsh-nsh
+Full size: [Phone](docs/assets/screens/phone.png) · [Tablet](docs/assets/screens/tablet.png) · [Terminal](docs/assets/screens/cmd.png)
 
-- **One backend across every target.** `server/` (`dsh-nsh-server`) runs in-process inside `crates/dsh-native` for local clients and serves HTTP and WebSocket APIs on port `4820` for Android and paired hosts.
-- **Two platform-native interfaces.** `client/app/app.tsx` follows `dsh-go` with a collapsible session drawer, centered reading column, floating composer, and 8-tab Session Details drawer. `client/tui/app.tsx` follows `dsh-tui` with a keyboard-first Launchpad, bottom-anchored terminal transcript, right-gutter `TimelineRail`, 3-row telemetry `StatusLine`, and `Ctrl+B` 9-tab split panel.
-- **Zero-config DeepSeek Harness startup.** Defaults to profile `nsh`, detects local `dsh` installations, and downloads the SHA-256 verified standalone wheel from PyPI when `dsh` is missing.
-- **Native monochrome presentation.** Keeps the native NSH theme untouched through `theme.json` and overrides only accent tokens to pure white in dark mode and pure black in light mode.
+</details>
 
-## Quick start
+<details>
+<summary>Browser control · approve each site and stop at any time</summary>
+
+<img src="docs/assets/browser.webp" alt="Site permission prompt, the browser agent’s pointer in action and the Stop button" width="100%" />
+
+</details>
+
+<details>
+<summary>Supermesh · desktop ticket board</summary>
+
+<img src="docs/assets/supermesh.webp" alt="Supermesh dashboard showing task charts and ticket progress" width="100%" />
+
+</details>
+
+In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/adapt/third-kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
+
+Missing a plugin? [Open an issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml) with a link to the plugin and how you’d use it, or [submit a pull request](https://github.com/hairyf/dsh-nsh/compare).
+
+## Download
+
+### Desktop
+
+Check [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) for installers. **Standard** downloads missing dependencies on first run. For setup without internet access, choose **Offline**. It bundles DeepSeek Harness, Node.js and pnpm. Cloud models still need a connection.
+
+| Platform | Standard · x64 and ARM64 | Offline |
+| --- | --- | --- |
+| Windows | `.exe` or `.msi` | `Offline.exe` · x64 |
+| macOS | `.dmg` | `Offline.x64.dmg` · Intel, `Offline.aarch64.dmg` · Apple silicon |
+| Linux | `.AppImage` or `.deb` | `Offline.deb` · x64 |
+
+### Mobile
+
+Check the assets for your version on [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases).
+
+- **Android** — `DSH.NSH_X.Y.Z.apk` covers both `arm64-v8a` and `x86_64`. Choose **Run on this phone** or paste a pairing link from **Devices** on your computer.
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices, not the simulator. Sign it yourself before installing, then pair with a computer. Harness doesn’t run locally on iOS.
+
+[Run from source](#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). See [mobile builds and signing](.github/README.md#移动端).
+
+### Terminal
+
+Run `bun run dev:tui` [from source](#development). Once [the TUI package](packages/tui/README.md) `0.1.0-alpha.1` is published, you can install it with Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64:
 
 ```sh
-# Desktop app (Windows, macOS, Linux)
-pnpm run dev
-
-# Terminal client (--target tui)
-pnpm run dev:tui
-
-# Standalone Rust backend (default 127.0.0.1:4820, profile nsh)
-cargo run -p dsh-nsh-server -- serve --auto-dsh
-
-# Environment diagnostics
-cargo run -p dsh-nsh-server -- doctor
+npm install -g dsh-nsh@alpha --include=optional
+dnsh # or dsh-nsh
 ```
 
-<h3 align="center">Keyboard-first terminal client on the same Rust engine</h3>
-<p align="center">
-  Launchpad, bottom-anchored transcript, right-gutter <code>TimelineRail</code>, <code>Ctrl+B</code> 9-tab split panel, <code>Alt+Z</code> zoom, 5-segment context bar, and live TPS sparkline.
-</p>
+## Documentation
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tui-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/tui-light.png" />
-    <img src="docs/assets/tui-dark.png" alt="dsh-nsh terminal workspace" width="100%" />
-  </picture>
-</p>
+[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
 
-<h3 align="center">Devices, schedules, MCP, plugins, and custom providers</h3>
-<p align="center">
-  Manage SSH hosts, mobile pairing codes, cron schedules, MCP servers, plugins, interactive terminals, and OpenAI or Anthropic custom providers in one workspace.
-</p>
+## Development
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/devices-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/features-light.png" />
-    <img src="docs/assets/devices-dark.png" alt="dsh-nsh devices and features" width="100%" />
-  </picture>
-</p>
-
-## Workspace structure
-
-| Path | Role |
-| --- | --- |
-| `nsh.json` | Single root NSH manifest shared by both clients. |
-| `client/app/` | Dedicated `dsh-go` client for Windows, macOS, Linux, and Android (`client/app/app.tsx`). |
-| `client/tui/` | Dedicated `dsh-tui` client for terminal targets (`client/tui/app.tsx --target tui`). |
-| `client/components/` | Low-level content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`, `terminal-pane.tsx`). |
-| `client/shared/` | Reactive Signal store, bilingual `en` and `zh-CN` strings, slash-command matcher, and shortcut validator. |
-| `crates/dsh-native/` | Native NSH crate (`#[native_module("dsh-native")]`) embedding `server/` in-process. |
-| `server/` | Unified Rust backend (`dsh-nsh-server`), DSH protocol client, 3-protocol translating gateway, and CLI. |
-| `theme.json` | Native NSH theme overlay with monochrome inverse accent tokens. |
-
-## Verification
+Install [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
 
 ```sh
-# Rust workspace check and unit tests
-cargo test --workspace
-
-# NSH typecheck, headless tests, TUI tests, and QuickJS bytecode builds
-pnpm run typecheck
-pnpm run test
-pnpm run test:tui
-pnpm run build
-
-# Lint TypeScript and TSX sources
-pnpm run lint
+bun install --frozen-lockfile
+bun run typecheck
+bun run dev
 ```
 
 <details>
-<summary>Cross-platform packaging commands</summary>
+<summary>Source layout, server and checks</summary>
+
+The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See [builds and releases](.github/README.md) for installer names and release workflows.
+
+Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
+
+Run `bun scripts/check-provider-data.ts` to verify [provider data](docs/provider-data.md) offline. No DSH installation or separate repository checkout is required.
 
 ```sh
-nsh package client/app/app.tsx --target windows --icon assets/icon.png
-nsh package client/app/app.tsx --target macos --icon assets/icon.png
-nsh package client/app/app.tsx --target linux --icon assets/icon.png
-nsh package client/app/app.tsx --target android --icon assets/icon.png
-nsh package client/tui/app.tsx --target tui
+# Standalone server (127.0.0.1:4820, profile nsh)
+cargo run -p dsh-nsh-server -- serve --auto-dsh
+
+# Diagnostics and checks
+cargo run -p dsh-nsh-server -- doctor
+cargo test --locked --workspace
+bun run test
+bun run lint
+bun run build
 ```
 
 </details>
 
-## Documentation
+Read [AGENTS.md](AGENTS.md) before contributing. The [plugin adaptation guide](docs/adapt.md#english) explains how to record the upstream version, register entry points and test your adapter.
 
-- [Architecture](docs/architecture.md)
-- [Commands and shortcuts](docs/commands.md)
-- [Feature parity matrix](docs/parity-matrix.md)
+## Credits and license
 
-## License
+DSH NSH is an independent community client built with [NSH](https://github.com/longbridge/nsh). Thanks to [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) for the app and terminal designs, and [DS Bot](https://github.com/Fei-Craft/DS-Bot) for Bot mode.
 
-[MIT](LICENSE)
+[MIT](LICENSE) © Hairyf. Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).

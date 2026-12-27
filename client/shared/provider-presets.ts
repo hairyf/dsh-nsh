@@ -51,7 +51,7 @@
  * Apart from the specific conditions mentioned above, all other rights and restrictions follow the Apache License 2.0. Detailed information about the Apache License 2.0 can be found at http://www.apache.org/licenses/LICENSE-2.0.
  */
 import type { ProviderModel } from "./providers";
-import { catalog } from "./provider-presets.generated";
+import { catalog } from "./provider-presets.data";
 
 export interface ProviderPreset {
   id: string;

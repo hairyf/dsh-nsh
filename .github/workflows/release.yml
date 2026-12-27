@@ -30,6 +30,7 @@ jobs:
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VISIBILITY: ${{ github.event.repository.visibility }}
         run: node .github/scripts/release/release.ts prepare
 
   linux:
@@ -87,6 +88,7 @@ jobs:
       - name: Verify and publish 10 standard and 4 offline installers
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VISIBILITY: ${{ github.event.repository.visibility }}
         run: node .github/scripts/release/release.ts publish
 
   mobile:
