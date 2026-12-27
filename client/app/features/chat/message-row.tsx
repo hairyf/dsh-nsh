@@ -4,7 +4,7 @@ import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel, splitComments } from "./message-context";
 import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
-import { Markdown } from "../../../components/longbridge/markdown";
+import { ChatMarkdown } from "./chat-markdown";
 import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../components/gallery-ui/index";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
 import { DshUiCard } from "../../../components/native/dsh-ui-card";
@@ -59,15 +59,16 @@ export function UserMessage(props: MessageProps) {
   );
 }
 
-function Reply(props: { item: () => TranscriptItem; store: DshStore }) {
+function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: () => string }) {
   const { store, item } = props;
   const blocks = computed(() => item().dshUiBlocks.filter((block): block is Record<string, JsonValue> =>
     block !== null && typeof block === "object" && !Array.isArray(block)));
   const visual = () => store.settings().visualReplies && blocks().length > 0;
   // The reducer supplies parsed cards alongside the original Markdown. Keep the
   // source if a malformed fence meant that only some of the cards were parsed.
-  const reply = streamText(() => item().text, () => item().id,
-    () => item().streaming && !visual() && store.settings().smoothStreaming);
+  const reply = streamText(() => item().text, props.identity,
+    () => !item().interrupted && !visual() && store.settings().smoothStreaming, () => item().streaming);
+  const writing = computed(() => item().streaming || reply() !== item().text);
   const markdown = computed(() => {
     const source = reply();
     if (!visual()) return source;
@@ -77,7 +78,7 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore }) {
   return (
     <View style={{ gap: 10 }}>
       <If when={markdown()}>
-        <Markdown store={store} text={markdown()} streaming={item().streaming} />
+        <ChatMarkdown store={store} text={markdown()} streaming={writing()} />
       </If>
       <If when={visual()}>
         <Each of={blocks()} key="index">{block => <DshUiCard store={store} block={block} />}</Each>
@@ -245,14 +246,14 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
           <If when={open()}>
             <WorkViewport nested={props.nested}>
               <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-                <Markdown store={store} secondary text={reasoning()} streaming={thinking()} />
+                <ChatMarkdown store={store} secondary text={reasoning()} streaming={thinking()} />
               </View>
             </WorkViewport>
           </If>
         </View>
       </If>
       <If when={item().text || item().attachments.length || item().dshUiBlocks.length}>
-        <Reply item={item} store={store} />
+        <Reply item={item} store={store} identity={() => row().key} />
       </If>
       <If when={item().interrupted}>
         <Text style={{ fontSize: 13, color: colors.muted }}>{zh() ? "已停止" : "Stopped"}</Text>
@@ -385,7 +386,7 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
         <If when={open() && singleThought()}>
           <WorkViewport nested={props.nested}>
             <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-              <Markdown store={store} secondary text={singleThought()} streaming={live()} />
+              <ChatMarkdown store={store} secondary text={singleThought()} streaming={live()} />
             </View>
           </WorkViewport>
         </If>
