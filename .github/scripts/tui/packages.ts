@@ -13,11 +13,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
-// Public identity. A scoped name also scopes all six platform packages.
-export const name = "dsh-nsh";
-export const command = name.split("/").at(-1);
+export const root = resolve(import.meta.dirname, "../../..");
+const sourceDir = join(root, "packages/tui");
+export const workspace: {
+  name: string;
+  version: string;
+  private: boolean;
+  type: string;
+  engines: { node: string };
+  bin: Record<string, string>;
+} = JSON.parse(readFileSync(join(sourceDir, "package.json"), "utf8"));
+assert.equal(workspace.private, true, "Never publish the workspace directly");
+export const { name } = workspace;
+export const [command] = Object.keys(workspace.bin);
+const launcher = workspace.bin[command];
+assert.equal(launcher, "bin/index.js");
 export const runners = {
   "linux-x64": "ubuntu-24.04",
   "linux-arm64": "ubuntu-24.04-arm",
@@ -28,25 +39,30 @@ export const runners = {
 };
 export const repository = "git+https://github.com/hairyf/dsh-nsh.git";
 export const target = `${process.platform}-${process.arch}`;
-export const root = fileURLToPath(new URL("../../", import.meta.url));
-export const app = JSON.parse(readFileSync(join(root, "nsh.json"), "utf8"));
+export const app: { name: string; id: string; dependencies: Record<string, { path?: string }> } =
+  JSON.parse(readFileSync(join(root, "nsh.json"), "utf8"));
 // NSH executable_name() strips punctuation, unlike the output directory.
 const host = app.name.replace(/[^a-z0-9]/gi, "").toLowerCase();
 export const executable = host + (process.platform === "win32" ? ".exe" : "");
 
-export function checkVersion(version) {
-  assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, "Expected X.Y.Z");
-  assert(version.split(".").every((part) => Number.isSafeInteger(Number(part))));
+export function checkVersion(version: string | undefined) {
+  assert(version);
+  assert.match(
+    version,
+    /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-alpha\.(0|[1-9]\d*))?$/,
+    "Expected X.Y.Z or X.Y.Z-alpha.N",
+  );
+  assert(version.split(/-alpha\.|\./).every((part) => Number.isSafeInteger(Number(part))));
   return version;
 }
 
-export function manifest(version, platform) {
+export function manifest(version: string, platform?: string) {
   const base = {
     name: platform ? `${name}-${platform}` : name,
     version: checkVersion(version),
     description: `DSH NSH terminal client${platform ? ` (${platform})` : ""}`,
     license: "MIT",
-    repository: { type: "git", url: repository, directory: "npm/tui" },
+    repository: { type: "git", url: repository, directory: "packages/tui" },
   };
   if (platform) {
     assert(Object.hasOwn(runners, platform), `Unsupported platform: ${platform}`);
@@ -61,9 +77,10 @@ export function manifest(version, platform) {
   }
   return {
     ...base,
-    engines: { node: ">=18" },
-    bin: { [command]: "launcher.cjs" },
-    files: ["launcher.cjs"],
+    type: workspace.type,
+    engines: workspace.engines,
+    bin: workspace.bin,
+    files: [launcher],
     optionalDependencies: Object.fromEntries(
       Object.keys(runners).map((key) => [`${name}-${key}`, version]),
     ),
@@ -71,14 +88,18 @@ export function manifest(version, platform) {
 }
 
 // Only fixed arguments: npm is a .cmd script in standard Windows Node distributions.
-export function npm(cwd, args) {
-  const options = { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] };
+export function npm(cwd: string, args: string[]) {
+  const options = {
+    cwd,
+    encoding: "utf8" as const,
+    stdio: ["ignore", "pipe", "inherit"] as ["ignore", "pipe", "inherit"],
+  };
   return process.platform === "win32"
     ? execFileSync("cmd.exe", ["/d", "/c", "npm", ...args], options)
     : execFileSync("npm", args, options);
 }
 
-export function pack(out, version, bundle) {
+export function pack(out: string, version: string, bundle?: string) {
   const pkg = manifest(version, bundle ? target : undefined);
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(resolve(out, "stage-"));
@@ -89,32 +110,40 @@ export function pack(out, version, bundle) {
   }
 }
 
-function stage(work, pkg, bundle) {
+function stage(work: string, pkg: ReturnType<typeof manifest>, bundle?: string) {
   if (bundle) {
     const info = JSON.parse(readFileSync(join(bundle, "nsh/app.json"), "utf8"));
     assert.equal(info.id, app.id);
     assert.equal(info.version, pkg.version);
     for (const file of [executable, "nsh/bundle.nshc", "nsh/capabilities.json"]) {
-      const stat = statSync(join(bundle, file));
+      const stat: import("node:fs").Stats = statSync(join(bundle, file));
       assert(stat.isFile() && stat.size, `Empty or invalid ${file}`);
     }
     cpSync(bundle, join(work, "app"), { recursive: true });
   } else {
-    const source = readFileSync(new URL("launcher.cjs", import.meta.url), "utf8");
-    writeFileSync(join(work, "launcher.cjs"), source.replaceAll("\r\n", "\n"));
+    const source = readFileSync(join(sourceDir, launcher), "utf8");
+    mkdirSync(join(work, "bin"));
+    writeFileSync(join(work, launcher), source.replaceAll("\r\n", "\n"));
     writeFileSync(
       join(work, "README.md"),
-      `# DSH NSH TUI\n\nInstall with \`npm install -g ${name} --include=optional\`, then run \`${command}\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
+      `# DSH NSH TUI\n\nInstall with \`npm install -g ${name}@${pkg.version} --include=optional\`, then run \`${command}\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
     );
   }
-  chmodSync(join(work, pkg.main ?? "launcher.cjs"), 0o755);
+  const entry = "main" in pkg ? pkg.main : launcher;
+  chmodSync(join(work, entry), 0o755);
   copyFileSync(join(root, "LICENSE"), join(work, "LICENSE"));
   writeFileSync(join(work, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
-  const [tarball] = JSON.parse(
-    npm(work, ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", ".."]),
-  );
+  const [tarball]: { filename: string; size: number; files: { path: string; mode: number }[] }[] =
+    JSON.parse(
+      npm(work, ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", ".."]),
+    );
+  // Unix hosts must remain executable inside the tarball, not just in staging.
+  if (process.platform !== "win32") {
+    const program = tarball.files.find(({ path }) => path === entry);
+    assert(program && (program.mode & 0o111) === 0o111, "Missing executable mode in npm tarball");
+  }
   // Fail closed if npm packlist silently drops any NSH resources.
-  const expected = readdirSync(work, { recursive: true })
+  const expected = readdirSync(work, { recursive: true, encoding: "utf8" })
     .filter((file) => statSync(join(work, file)).isFile())
     .map((file) => file.replaceAll("\\", "/"));
   assert.deepEqual(tarball.files.map(({ path }) => path).sort(), expected.sort());

@@ -3,13 +3,11 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { checkVersion, manifest, runners } from "../../../npm/tui/packages.mjs";
+import { manifest, runners } from "./packages.ts";
+import { verifiedSource } from "./source.ts";
 
-const { GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GITHUB_REF } = process.env;
-assert.equal(GITHUB_EVENT_NAME, "push");
-assert.equal(GITHUB_REPOSITORY, "hairyf/dsh-nsh");
-assert.match(GITHUB_REF, /^refs\/tags\/v/);
-const version = checkVersion(GITHUB_REF.slice("refs/tags/v".length));
+const { version, distTag } = verifiedSource();
+assert.equal(version, process.env.RELEASE_VERSION, "Build version does not match tag");
 const registry = "https://registry.npmjs.org/";
 const dir = "dist/tui-npm";
 const packages = [...Object.keys(runners), undefined].map((key) => manifest(version, key));
@@ -20,7 +18,7 @@ assert.deepEqual(readdirSync(dir).sort(), [...files].sort(), "Expected all seven
 
 // Inspect manifests without extracting or executing artifact contents. Never treat
 // an auth error, network failure or conflicting release as an unpublished package.
-const pending = [];
+const pending: string[] = [];
 for (const [index, pkg] of packages.entries()) {
   const file = join(dir, files[index]);
   const json = execFileSync("tar", ["-xOzf", file, "package/package.json"], { encoding: "utf8" });
@@ -36,7 +34,7 @@ for (const [index, pkg] of packages.entries()) {
   assert(response.ok, `Registry check failed for ${spec}: ${response.status}`);
   const hash = createHash("sha512");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
-  const remote = await response.json();
+  const remote = (await response.json()) as { dist: { integrity: string } };
   assert.equal(
     remote.dist.integrity,
     `sha512-${hash.digest("base64")}`,
@@ -52,6 +50,8 @@ for (const file of pending) {
       file,
       "--registry",
       registry,
+      "--tag",
+      distTag,
       "--access",
       "public",
       "--ignore-scripts",

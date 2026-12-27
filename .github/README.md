@@ -12,4 +12,10 @@
 | macOS   | `aarch64.dmg`、`x64.dmg`                                       | `Offline.aarch64.dmg`、`Offline.x64.dmg` |
 | Windows | `x64.exe`、`x64.msi`、`arm64.exe`、`arm64.msi`                 | x64：`Offline.exe`                       |
 
-[TUI](../npm/tui/README.md) 通过 npm 单独发布，不计入以上 14 件。仓库根目录运行 `node --test .github/actions/release/release.test.mjs` 可离线验证发布逻辑，不会访问或修改 GitHub。
+在仓库根目录运行 `node --test .github/actions/release/release.test.mjs` 可离线验证发布逻辑，不会访问或修改 GitHub。
+
+## TUI（npm）
+
+[TUI](../packages/tui/README.md) 以 `dsh-nsh` 单独发布到 npm，不计入以上 14 件。命令入口是 [bin/index.js](../packages/tui/bin/index.js)，打包与发布脚本位于 [scripts/tui](scripts/tui/)。
+
+在仓库根目录运行 `bun install --frozen-lockfile`，再运行 `bun run --filter dsh-nsh test`，只验证 TUI 的 npm 包，不运行私有根包 `dsh-nsh-monorepo` 的测试，也不会发布。

@@ -1,6 +1,9 @@
 {
-  "name": "dsh-nsh",
+  "name": "dsh-nsh-monorepo",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "typecheck": "nsh check .",
     "test": "bun test && bun run test:plugins && bun run test:native",
@@ -22,5 +25,6 @@
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0"
   },
-  "peerDependencies": {}
+  "peerDependencies": {},
+  "packageManager": "bun@1.5.0"
 }

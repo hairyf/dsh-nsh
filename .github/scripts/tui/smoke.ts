@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { packNative } from "../../.github/actions/tui/build.mjs";
+import { packNative } from "./build.ts";
 import {
   app,
   checkVersion,
@@ -23,17 +23,23 @@ import {
   npm,
   pack,
   target,
-} from "./packages.mjs";
+  workspace,
+} from "./packages.ts";
 
-const version = "0.0.0";
+assert.equal(workspace.name, "dsh-nsh");
+assert.deepEqual(workspace.bin, { "dsh-nsh": "bin/index.js" });
+const version = checkVersion(workspace.version);
 for (const invalid of ["v1.2.3", "01.0.0", "1.2.3-rc", "1.2", "1.2.3+meta"]) {
   assert.throws(() => checkVersion(invalid));
 }
-const deps = manifest(version).optionalDependencies;
+const cliManifest = manifest(version);
+assert("optionalDependencies" in cliManifest);
+const deps = cliManifest.optionalDependencies;
 assert.equal(Object.keys(deps).length, 6);
 for (const os of ["linux", "darwin", "win32"]) {
   for (const cpu of ["x64", "arm64"]) {
     const native = manifest(version, `${os}-${cpu}`);
+    assert("main" in native);
     assert.deepEqual(native.os, [os]);
     assert.deepEqual(native.cpu, [cpu]);
     assert.equal(deps[native.name], version);
@@ -81,8 +87,11 @@ try {
     `./${cli}`,
   ]);
   const installed = join(cwd, "node_modules", name);
-  const meta = JSON.parse(readFileSync(join(installed, "package.json")));
-  assert.deepEqual(meta.optionalDependencies, deps);
+  const meta = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
+  assert.equal(meta.private, undefined);
+  assert.equal(meta.scripts, undefined);
+  assert.match(readFileSync(join(installed, "bin/index.js"), "utf8"), /^#!\/usr\/bin\/env node\n/);
+  assert.deepEqual(meta, manifest(version));
   const bin = join("node_modules", ".bin", command);
   const installedApp = join(cwd, "node_modules", `${name}-${target}`, "app");
   if (process.platform === "win32") {
@@ -98,7 +107,7 @@ try {
     accessSync(join(installedApp, executable), constants.X_OK);
   }
   const run = () => {
-    const opts = { cwd, encoding: "utf8", input: "stdin\n", timeout: 15000 };
+    const opts = { cwd, encoding: "utf8" as const, input: "stdin\n", timeout: 15000 };
     return process.platform === "win32"
       ? spawnSync("cmd.exe", ["/d", "/c", `${bin}.cmd`, "--test", "two words"], opts)
       : spawnSync(bin, ["--test", "two words"], opts);

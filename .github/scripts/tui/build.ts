@@ -2,25 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, checkVersion, executable, pack, target } from "../../../npm/tui/packages.mjs";
+import { copyRuntime } from "../package-windows/runtime.ts";
+import { app, checkVersion, executable, pack, target } from "./packages.ts";
 
-export function packNative(out, version, bundle) {
-  if (process.platform === "win32") {
-    const runtime = join(import.meta.dirname, "../package-windows/runtime.ps1");
-    execFileSync(
-      "pwsh",
-      [
-        "-NoProfile",
-        "-File",
-        runtime,
-        "-Arch",
-        process.arch,
-        "-Executable",
-        join(bundle, executable),
-      ],
-      { stdio: "inherit" },
-    );
-  }
+export function packNative(out: string, version: string, bundle: string) {
+  if (process.platform === "win32") copyRuntime(process.arch, join(bundle, executable));
   return pack(out, version, bundle);
 }
 
@@ -45,5 +31,10 @@ if (import.meta.main) {
   } finally {
     writeFileSync("nsh.json", original);
   }
+  execFileSync(
+    "git",
+    ["diff", "--exit-code", "--", "nsh.json", "nsh.lock", "Cargo.lock", "bun.lock"],
+    { stdio: "inherit" },
+  );
   packNative("dist/tui-npm", version, join(out, app.name));
 }

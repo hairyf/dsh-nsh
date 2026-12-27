@@ -1,0 +1,15 @@
+{
+  "name": "dsh-nsh",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "bin": {
+    "dsh-nsh": "bin/index.js"
+  },
+  "type": "commonjs",
+  "scripts": {
+    "test": "node ../../.github/scripts/tui/smoke.ts"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

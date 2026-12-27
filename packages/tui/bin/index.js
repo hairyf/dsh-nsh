@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 const { spawn } = require("node:child_process");
-const { name, version, optionalDependencies } = require("./package.json");
+const { name, version, optionalDependencies } = require("../package.json");
 const target = `${process.platform}-${process.arch}`;
 const dependency = `${name}-${target}`;
 
 function launch() {
+  if (!optionalDependencies) {
+    console.error(`${name}: use the published npm package or run bun run dev:tui from source.`);
+    return 1;
+  }
   if (!Object.hasOwn(optionalDependencies, dependency)) {
     console.error(`${name}: unsupported platform ${target}`);
     return 1;
