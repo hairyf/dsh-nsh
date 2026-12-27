@@ -134,7 +134,7 @@ fn device() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
     #[cfg(target_os = "android")]
     let config = cpal::SupportedStreamConfig::new(
         1,
-        cpal::SampleRate(48000),
+        48000,
         cpal::SupportedBufferSize::Unknown,
         SampleFormat::I16,
     );
@@ -144,7 +144,7 @@ fn device() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
         config.sample_format(),
         SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16
     ) || config.channels() == 0
-        || config.sample_rate().0 < 16000
+        || config.sample_rate() < 16000
     {
         bail!("Unsupported microphone format");
     }
@@ -166,7 +166,7 @@ fn stream<T: SizedSample>(
 where
     f32: FromSample<T>,
 {
-    let (channels, rate) = (config.channels as usize, config.sample_rate.0);
+    let (channels, rate) = (config.channels as usize, config.sample_rate);
     let (mut sum, mut count, mut clock) = (0.0, 0, 0);
     Ok(dev.build_input_stream(
         config,
