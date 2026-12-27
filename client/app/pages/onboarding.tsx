@@ -1,6 +1,6 @@
-import { effect, platform, safeArea, signal, View } from "nsh";
+import { effect, keymap, platform, safeArea, signal, View } from "nsh";
 import { BackHandler } from "nsh/mobile";
-import { connectionBackground } from "./devices/connection-layout";
+import { Button, colors } from "../../components/gallery-ui/index";
 import { cancelModal, modalOpen } from "../../components/native/modal-escape";
 import type { DshStore } from "../../shared/app-store";
 import type { AppPage } from "../types/navigation";
@@ -24,19 +24,31 @@ export function Onboarding(props: {
   const done = () => {
     if (store.runtime().connected) props.onDone("chats");
   };
-  effect(() => {
-    if (platform.os === "android" && !installing()) return BackHandler.on("press", () => {
-      if (!modalOpen()) return connection.busy();
+  const dismiss = () => {
+    if (modalOpen()) {
       cancelModal();
       return true;
-    });
+    }
+    return connection.busy() || connection.returnToApp();
+  };
+  effect(() => {
+    if (installing()) return;
+    const release = keymap.bind("escape", dismiss, { when: "always" });
+    const unsubscribe = platform.os === "android" ? BackHandler.on("press", dismiss) : undefined;
+    return () => { release(); unsubscribe?.(); };
   });
 
   return <If when={!installing()} else={
     <LocalInstall store={store} onStart={connection.chooseLocal} onLeave={connection.leaveLocalSetup}
       onBack={back} onDone={done} onSwitchRemote={back} />
   }>
-    <View testID="mobile-onboarding-devices" style={{ flex: 1, backgroundColor: connectionBackground(), paddingTop: safeArea().top }}>
+    <View testID="mobile-onboarding-devices" style={{ flex: 1, backgroundColor: colors.background, paddingTop: safeArea().top }}>
+      <If when={connection.canReturnToApp()}>
+        <View style={{ alignSelf: "flex-start", paddingLeft: Math.max(8, safeArea().left), flexShrink: 0 }}>
+          <Button testID="onboarding-back-to-app" variant="ghost" icon="back" disabled={connection.busy()}
+            label={store.settings().lang === "zh-CN" ? "返回应用" : "Back to app"} onPress={dismiss} />
+        </View>
+      </If>
       <MobileDevices onboarding onRunLocal={runLocal} store={store} compact mobileConnection={connection}
         navigate={to => { if (to === "chats") done(); }} />
     </View>

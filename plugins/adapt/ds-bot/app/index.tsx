@@ -11,6 +11,7 @@ import {
   cleanup,
   computed,
   effect,
+  linkedSignal,
   windowSize,
   platform,
   Scroll,
@@ -19,45 +20,38 @@ import {
   Text,
   View,
 } from "nsh";
-import { Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";
 import type { ModeProps as Props } from "../../types";
+import { GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
 import { watchBotNotifications } from "../notifications";
 import {
   approvals,
   mergeHead,
   pendingItems,
   inboxTarget,
-  type Approval,
   botApi,
   keyOf,
   roster,
   type Team,
   type Target,
   type Page,
-  type Question,
 } from "../api";
-import { Answers } from "./choices";
+import { ApprovalCard, QuestionCard, type PendingProps } from "./reply-pending";
+import type { TeamState, Room } from "../notice/connection";
+import { questionsForChat } from "../notice/pending";
+import { replyStatus } from "./reply-status";
 import { Creation } from "./create";
 import { keymap, LayoutAnimation, reduceMotion } from "nsh";
 import { Search, GroupSearch } from "./search";
 import type { ChatProps, Translate, MessageJump, SidebarProps } from "./contracts";
-import { Sidebar } from "./sidebar";
+import { Sidebar, StartupSidebar } from "./sidebar";
 import { Header, Recipients } from "./header";
 import { Details } from "./details";
 import { Conversation } from "./conversation";
 import { createHistory, cursorKey } from "./history";
 import { Inbox } from "./inbox";
-const row = { flexDirection: "row", alignItems: "center", gap: 6 } as const;
-const field = {
-  paddingHorizontal: 12,
-  paddingVertical: 10,
-  borderRadius: 14,
-  borderWidth: 1,
-  fontSize: 15,
-  minHeight: 44,
-} as const;
 function Action(p: {
   id?: string;
   label: string;
@@ -78,7 +72,7 @@ function Action(p: {
 function Note(p: { text: string }) {
   return <Text style={{ padding: 12, fontSize: 14, color: colors.muted }}>{p.text}</Text>;
 }
-function polling(read: () => Promise<void>, delay: number) {
+function polling(read: () => Promise<void>, delay: number | (() => number)) {
   let timer: ReturnType<typeof setTimeout> | undefined,
     closed = false,
     busy = false,
@@ -99,7 +93,7 @@ function polling(read: () => Promise<void>, delay: number) {
       error.set(String(e));
     } finally {
       busy = false;
-      if (!closed) timer = setTimeout(refresh, again ? 0 : error() ? 8000 : delay);
+      if (!closed) timer = setTimeout(refresh, again ? 0 : error() ? 8000 : typeof delay === "number" ? delay : delay());
       again = false;
     }
   }
@@ -110,6 +104,12 @@ function polling(read: () => Promise<void>, delay: number) {
   void refresh();
   return { refresh, error };
 }
+export const dsBotStartup = {
+  sidebarId: "bot-sidebar-pane",
+  width: FALLBACK_SIDEBAR_WIDTH,
+  SidebarBody: StartupSidebar,
+};
+
 export function DsBotRoot(p: Props) {
   return (
     <Each of={[p.scope]} key={(id) => id}>
@@ -122,6 +122,7 @@ export function DsBotRoot(p: Props) {
           desktopSidebar={p.desktopSidebar}
           openSettings={p.openSettings}
           settingsOpen={p.settingsOpen}
+          suspended={p.suspended}
           Frame={p.Frame}
           sidebarContent={p.sidebarContent}
           notificationPath={p.notificationPath}
@@ -159,19 +160,19 @@ function TeamHome(p: Props) {
   cleanup(() => {
     disposed = true;
   });
-  if (!selections.has(selectionKey)) {
+  const restoring = signal(!selections.has(selectionKey));
+  if (restoring()) {
     void Storage.getItem(selectionKey).then(
       (saved) => {
         if (!disposed && !pending && !selections.has(selectionKey) && saved && !creating())
           selected.set(saved);
       },
       () => {},
-    );
+    ).finally(() => { if (!disposed) restoring.set(false); });
   }
   const jump = signal<MessageJump | undefined>(undefined);
   const recipientName = signal("");
   const sectionId = signal<string | undefined>(undefined);
-  const narrowSidebar = signal(false);
   function select(id: string, message?: MessageJump) {
     narrowSidebar.set(false);
     jump.set(message ? { ...message } : undefined);
@@ -192,7 +193,7 @@ function TeamHome(p: Props) {
   const team = signal<Team | undefined>(undefined),
     composing = signal(false),
     unread = signal<string[]>([]);
-  const settings = () => p.settingsOpen?.() ?? false;
+  const covered = () => p.settingsOpen?.() || p.suspended?.();
   const creating = signal<"bot" | "room" | null>(null);
   const details = signal(false);
   let pending = "",
@@ -236,18 +237,27 @@ function TeamHome(p: Props) {
         openListed(path.join(":"));
     });
   });
+  const active = computed(() => targets().filter((x) => keyOf(x) === selected()));
+  const showMain = () => showingPage() || !!active().length || inbox() || composing() || !!creating();
+  const narrow = () => !platform.desktop || p.compact;
+  // Only a pane transition resets a manual drawer choice, not a new roster for the same pane.
+  const pane = computed(() => {
+    if (!narrow()) return "wide";
+    if (showMain() || restoring() || (selected() && !team())) return "content";
+    return "empty";
+  });
+  const narrowSidebar = linkedSignal(() => pane() === "empty");
   watchBotNotifications(p.store, p.scope, team, () =>
     showingPage() || inbox() || creating() || composing() || narrowSidebar()
       ? "" : selected(),
   );
-  const active = computed(() => targets().filter((x) => keyOf(x) === selected()));
   const completions = watchBotCompletions(p.store);
   function visibleChat() {
     return showingPage() ||
       inbox() ||
       creating() ||
       composing() ||
-      settings() ||
+      covered() ||
       search() !== null ||
       (narrow() && narrowSidebar()) ||
       (details() && (narrow() || frame().panel !== "shown"))
@@ -297,6 +307,8 @@ function TeamHome(p: Props) {
     boot = batch.boot;
     since = batch.seq;
   }, 5000);
+  // The shared bridge has no DS Bot SSE feed. Sample active foreground turns at
+  // the phrase cadence; keep the existing idle/background and error backoff.
   const poll = polling(async () => {
     const next = await api.state(team());
     if (disposed) return;
@@ -308,7 +320,12 @@ function TeamHome(p: Props) {
       pending = "";
       report(t("找不到此会话", "Chat not found"));
     }
-  }, 5000);
+  }, () => {
+    const chat = active()[0], snapshot = team();
+    if (!chat || !snapshot || !visibleChat()) return 5000;
+    const status = replyStatus(snapshot, chat, undefined, platform.desktop);
+    return status.canStop || status.entry ? 800 : 5000;
+  });
   function create(kind: "bot" | "room", name = "", section?: string) {
     p.sidebarContent?.close();
     narrowSidebar.set(false);
@@ -353,18 +370,6 @@ function TeamHome(p: Props) {
     composing.set(false);
     inbox.set(open);
   }
-  const showMain = () => showingPage() || !!active().length || inbox() || composing() || !!creating();
-  const narrow = () => !platform.desktop || p.compact;
-  if (platform.desktop) {
-    // Open on entry to an empty compact pane, not on each roster refresh after dismissal.
-    let previous = "";
-    effect(() => {
-      const pane = !narrow() ? "wide" : showMain() ? "content" : "empty";
-      if (pane === previous) return;
-      previous = pane;
-      narrowSidebar.set(pane === "empty");
-    });
-  }
   const sidebarWidth = signal(FALLBACK_SIDEBAR_WIDTH);
   const frame = computed(() =>
     frameLayout({
@@ -397,7 +402,7 @@ function TeamHome(p: Props) {
     else p.desktopSidebar.setFolded(!rail());
   }
   effect(() => {
-    if (platform.os === "android" && showMain() && !settings() && !narrowSidebar())
+    if (platform.os === "android" && showMain() && !covered() && !narrowSidebar())
       return BackHandler.on("press", () => {
         close();
         return true;
@@ -495,12 +500,39 @@ function TeamHome(p: Props) {
       </>
     );
   }
-  keymap.bind("mod+k", () => {
-    if (!creating() && !settings()) search.set(search() === null ? "" : null);
+  effect(() => {
+    if (covered()) return;
+    return keymap.bind("mod+k", () => {
+      if (!creating()) search.set(search() === null ? "" : null);
+    });
   });
   function Content() {
     return (
-      <If when={!!team()}>
+      <>
+        <If when={!showMain()}>
+          <If when={!platform.desktop}>
+            <View style={{ ...workspaceHeader, paddingLeft: 12, alignItems: "flex-start" }}>
+              <GlassKey testID="chat-open-drawer" icon="sidebar" label={t("对话", "Chats")} action={fold} />
+            </View>
+          </If>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <Button
+              testID="bot-empty-compose"
+              icon="chat-plus"
+              variant="ghost"
+              label={t("新建聊天", "New chat")}
+              disabled={!team()}
+              onPress={compose}
+            />
+          </View>
+        </If>
+        <If when={!!team()}><TeamContent /></If>
+      </>
+    );
+  }
+  function TeamContent() {
+    return (
+      <>
         <If when={creating() === "bot"}>{creation("bot")}</If>
         <If when={creating() === "room"}>{creation("room")}</If>
         <If when={!creating() && composing()}>
@@ -574,23 +606,13 @@ function TeamHome(p: Props) {
               />
             )}
           </Each>
-          <If when={platform.desktop && !active().length}>
-            <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-              <Button
-                icon="chat-plus"
-                variant="ghost"
-                label={t("新建聊天", "New chat")}
-                onPress={compose}
-              />
-            </View>
-          </If>
         </If>
-      </If>
+      </>
     );
   }
   function Overlays() {
     return (
-      <If when={search() !== null && !creating() && !settings()}>
+      <If when={search() !== null && !creating() && !covered()}>
         <Search
           sidebar={sidebar}
           start={search()}
@@ -604,7 +626,7 @@ function TeamHome(p: Props) {
   }
   return (
     <Frame
-      ids={{ root: "ds-bot-root", sidebar: "bot-sidebar-pane", drawer: "bot-mobile-drawer" }}
+      ids={{ root: "ds-bot-root", sidebar: dsBotStartup.sidebarId, drawer: "bot-mobile-drawer" }}
       layout={{
         rail,
         width: () => frame().column,
@@ -614,9 +636,8 @@ function TeamHome(p: Props) {
         resize: (size) => sidebarWidth.set(size),
         fold,
         search: () => search.set(""),
-        drawerOpen: () => narrowSidebar() && !settings() && (platform.desktop || !!active().length),
+        drawerOpen: () => narrowSidebar() && !covered(),
         setDrawer: (open) => narrowSidebar.set(open),
-        inlineList: () => !showMain(),
         insetContent: true,
       }}
       SidebarBody={SidebarBody}
@@ -686,12 +707,28 @@ function ConversationPane(
           ...current,
           sessionId: session(),
           cursor: history.cursor(),
+          earlierCount: history.earlier()?.items.length ?? 0,
           items: [...(history.earlier()?.items ?? []), ...current.items],
         }
       : undefined;
   });
   const requests = computed(() => approvals(p.team, p.target, session()));
-  const question = () => p.team.questions?.[session()];
+  const questions = computed(() => questionsForChat(p.team as TeamState, {
+    sessionId: session(), room: p.target.kind === "room" ? p.target as Room : undefined,
+  }));
+  const running = computed(() => replyStatus(p.team, p.target, page(), platform.desktop).canStop);
+  // A turn may settle between page polls. Fetch the final answer as soon as
+  // work ends, even if the last page was read just before turn/end.
+  let wasRunning = false;
+  effect(() => {
+    const active = running();
+    if (wasRunning && !active) {
+      const frame = requestAnimationFrame(() => void poll.refresh());
+      wasRunning = active;
+      return () => cancelAnimationFrame(frame);
+    }
+    wasRunning = active;
+  });
   const wide = () => !p.compact && p.wide;
   function refresh() {
     void poll.refresh();
@@ -699,18 +736,18 @@ function ConversationPane(
   }
   function cards() {
     return (
-      <View>
-        <If when={!!requests().length}>
-          <Scroll style={{ maxHeight: 190 }}>
+      <If when={requests().length + questions().length > 0}>
+        <Scroll style={{ maxHeight: Math.min(320, windowSize().height * 0.36), flexShrink: 1 }}>
+          <View style={{ gap: 8, paddingHorizontal: 12 }}>
             <Each of={requests()} key={(a) => a.id}>
               {(a) => <ApprovalCard chat={p} request={a()} />}
             </Each>
-          </Scroll>
-        </If>
-        <Each of={question() ? [question()!] : []} key={(q) => q.id}>
-          {(q) => <QuestionCard chat={p} session={session()} question={q()} />}
-        </Each>
-      </View>
+            <Each of={questions()} key={q => JSON.stringify([q.sessionId, q.question.id])}>
+              {q => <QuestionCard chat={p} session={q().sessionId} botName={q().botName} question={q().question} />}
+            </Each>
+          </View>
+        </Scroll>
+      </If>
     );
   }
   return (
@@ -749,6 +786,7 @@ function ConversationPane(
         </If>
         <Conversation
           chat={p}
+          hidden={details() && !wide()}
           headerHeight={platform.desktop ? headerHeight() : undefined}
           page={merged()}
           refresh={refresh}
@@ -775,7 +813,7 @@ function ConversationPane(
               start={start}
               busy={pending() || !page()}
               initialSettings={p.initialSettings}
-              running={!!page()?.running}
+              running={running()}
             />
           </View>
         </If>
@@ -783,10 +821,6 @@ function ConversationPane(
     </ResizablePanelGroup>
   );
 }
-function toggle(values: string[], id: string) {
-  return values.includes(id) ? values.filter((x) => x !== id) : [...values, id];
-}
-type PendingProps = Pick<ChatProps, "report" | "team" | "api" | "t" | "refresh" | "readOnly">;
 function InboxRow(
   p: PendingProps & {
     item: ReturnType<typeof pendingItems>[number];
@@ -832,109 +866,6 @@ function InboxRow(
             if (p.target) p.select(keyOf(p.target));
           }}
         />
-      </If>
-    </View>
-  );
-}
-function QuestionCard(p: { chat: PendingProps; session: string; question: Question }) {
-  const { t, api } = p.chat,
-    q = p.question;
-  const picked = signal<string[]>([]),
-    custom = signal(""),
-    busy = signal(false);
-  async function answer() {
-    if (busy() || p.chat.readOnly) return;
-    busy.set(true);
-    try {
-      await api.answer(p.session, q.id, picked(), custom().trim());
-      p.chat.refresh();
-    } catch (e) {
-      p.chat.report(e);
-      busy.set(false);
-    }
-  }
-  return (
-    <Scroll style={{ maxHeight: 240 }}>
-      <View style={{ gap: 6 }}>
-        <Text style={{ color: colors.text }}>{q.question}</Text>
-        <If when={!!q.detail}>
-          <Note text={q.detail ?? ""} />
-        </If>
-        <Answers
-          label={q.question}
-          options={q.options ?? []}
-          multi={!!q.multiSelect}
-          selected={picked()}
-          disabled={busy() || p.chat.readOnly}
-          pick={(label) => picked.set(q.multiSelect ? toggle(picked(), label) : [label])}
-        />
-        <Input
-          value={custom()}
-          placeholder={t("其他回答", "Other answer")}
-          onChange={(e) => custom.set(e.value)}
-          style={{ ...field, color: colors.text, borderColor: colors.border }}
-        />
-        <Action
-          id="bot-answer"
-          label={t("回答", "Answer")}
-          disabled={p.chat.readOnly || busy() || (!picked().length && !custom().trim())}
-          press={answer}
-        />
-      </View>
-    </Scroll>
-  );
-}
-
-function ApprovalCard(p: { chat: PendingProps; request: Approval }) {
-  const { t, api } = p.chat;
-  const busy = signal(false);
-  async function decide(choice: "allow" | "reject") {
-    if (busy() || p.chat.readOnly || p.request.answerable !== true) return;
-    busy.set(true);
-    try {
-      await api.decide(p.request.id, choice);
-    } catch (e) {
-      p.chat.report(e);
-      busy.set(false);
-    } finally {
-      p.chat.refresh();
-    }
-  }
-  return (
-    <View style={{ gap: 6, padding: 8 }}>
-      <Text style={{ color: colors.text }}>
-        {[
-          t("审批", "Approval"),
-          p.chat.team.bots.find((b) => b.id === p.request.botId)?.name,
-          p.request.taskTitle,
-          p.request.tool,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </Text>
-      <Text style={{ color: colors.text }}>
-        {[p.request.detail?.text, p.request.reason, p.request.detail?.code]
-          .filter(Boolean)
-          .join("\n")}
-      </Text>
-      <If
-        when={p.request.answerable === true}
-        else={<Note text={t("请在电脑上处理", "Answer on the computer.")} />}
-      >
-        <View style={row}>
-          <Action
-            id={"bot-reject-" + p.request.id}
-            label={t("拒绝", "Reject")}
-            disabled={busy() || p.chat.readOnly}
-            press={() => decide("reject")}
-          />
-          <Action
-            id={"bot-allow-" + p.request.id}
-            label={t("允许一次", "Allow once")}
-            disabled={busy() || p.chat.readOnly}
-            press={() => decide("allow")}
-          />
-        </View>
       </If>
     </View>
   );

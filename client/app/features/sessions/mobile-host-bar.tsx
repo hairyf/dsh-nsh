@@ -1,11 +1,12 @@
 import { modalEscape } from "../../../components/native/modal-escape";
-import { safeArea, Text, View } from "nsh";
+import { safeArea, Scroll, Text, View } from "nsh";
 import { Sheet } from "nsh/base";
 import { alpha, backdrop, colors, Icon, Press, sheetPanel, type IconName } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { DeviceGlyph } from "../../pages/devices/parts";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
+import { remoteAdvice, remoteIssue } from "../../utils/remote-issue";
 
 function SheetRow(props: {
   testID: string;
@@ -87,14 +88,14 @@ export function MobileHostSheet(props: {
   const pickLocal = () => {
     props.onClose();
     if (isLocal() && connection.activeConnected()) return;
-    connection.localSetupOpen.set(true);
+    connection.localSetupOpen.set("sheet");
     props.onNavigate("devices");
   };
   const pickComputer = async (id: string, name: string) => {
     props.onClose();
     const res = await connection.connectComputer(id);
     if (res.ok) store.showNotice(t("已连接", "Connected"), name, "success");
-    else store.showNotice(name, res.error, "error");
+    else store.showNotice(name, remoteAdvice(remoteIssue(res.error), t), "error");
   };
   const manageDevices = () => {
     props.onClose();
@@ -102,7 +103,7 @@ export function MobileHostSheet(props: {
   };
   const reopen = () => {
     props.onClose();
-    connection.reopenOnboarding();
+    connection.reopenOnboarding("app");
   };
 
   return (
@@ -114,12 +115,13 @@ export function MobileHostSheet(props: {
       popupStyle={{
         ...sheetPanel("bottom"),
         backgroundColor: colors.surface,
-        paddingHorizontal: 14,
+        paddingLeft: safeArea().left + 14,
+        paddingRight: safeArea().right + 14,
         paddingTop: 18,
         paddingBottom: safeArea().bottom + 20,
       }}
     >
-      <View testID="mobile-host-sheet" style={{ gap: 10 }}>
+      <Scroll testID="mobile-host-sheet" style={{ flexShrink: 1 }} contentStyle={{ gap: 10 }}>
         <Text style={{ fontSize: 17, fontWeight: "600", color: colors.text, paddingHorizontal: 8, paddingBottom: 4 }}>
           {t("连接与运行时", "Connection & Runtime")}
         </Text>
@@ -143,9 +145,9 @@ export function MobileHostSheet(props: {
                 testID={`host-option-computer-${c().id}`}
                 laptop
                 title={c().name}
-                subtitle={c().connected ? t("已连接 · 加密直连", "Connected · Encrypted") : (c().addresses[0] ?? t("离线", "Offline"))}
+                subtitle={store.runtime().connected && c().connected ? t("已连接 · 加密直连", "Connected · Encrypted") : (c().addresses[0] ?? t("离线", "Offline"))}
                 active={!isLocal() && connection.mode()?.kind === "remote" && (connection.mode() as { computerId?: string }).computerId === c().id}
-                connected={!!c().connected}
+                connected={store.runtime().connected && !!c().connected}
                 onPress={() => pickComputer(c().id, c().name)}
               />
             )}
@@ -194,7 +196,7 @@ export function MobileHostSheet(props: {
             onPress={reopen}
           />
         </View>
-      </View>
+      </Scroll>
     </Sheet>
   );
 }

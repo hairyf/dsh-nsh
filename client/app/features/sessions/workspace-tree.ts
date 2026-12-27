@@ -7,6 +7,7 @@ export interface TreeOptions {
   archived: boolean;
   manual: boolean;
   pinned: string[];
+  unpinned?: string[];
   order: string[];
 }
 
@@ -76,14 +77,28 @@ export function visibleSessions(sessions: SessionSummary[], status: Status, arch
     b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 }
 
+export function toggleGroupPin(options: TreeOptions, group: Group) {
+  const pinned = options.pinned.filter(id => id !== group.id);
+  const unpinned = (options.unpinned ?? []).filter(id => id !== group.id);
+  if (!group.pinned) pinned.push(group.id);
+  else if (group.workspace) unpinned.push(group.id);
+  return { pinned, unpinned };
+}
+
 export function workspaceGroups(
   sessions: SessionSummary[], workspaces: WorkspaceRecord[], folders: SessionFolder[], options: TreeOptions,
+  defaultTitle = "默认工作区", defaultPins?: ReadonlySet<string>,
 ) {
   const groups = new Map<string, Group>();
   const paths = new Map<string, Group>();
   const assigned = new Map<string, Group>();
   for (const ws of [...workspaces].sort((a, b) => a.order - b.order)) {
-    const group: Group = { id: ws.id, name: ws.name, workspace: ws, sessions: [], pinned: options.pinned.includes(ws.id) };
+    // DSH identifies the automatic title by exact name, not the directory or workspace ID.
+    const automatic = ws.name === "default-workspace";
+    const name = automatic ? defaultTitle : ws.name;
+    const initialPin = automatic || defaultPins?.has(ws.name);
+    const pinned = options.pinned.includes(ws.id) || (!!initialPin && !options.unpinned?.includes(ws.id));
+    const group: Group = { id: ws.id, name, workspace: ws, sessions: [], pinned };
     groups.set(ws.id, group);
     if (!ws.execHostId) paths.set(pathKey(ws.path), group);
   }
@@ -115,8 +130,14 @@ export function treeRows(
   });
   if (query) {
     const needle = query.toLowerCase();
+    const matching = new Set<string>();
+    for (const group of groups) {
+      if (group.workspace && (group.name.toLowerCase().includes(needle) || group.workspace.name.toLowerCase().includes(needle))) {
+        for (const s of group.sessions) matching.add(s.id);
+      }
+    }
     for (const s of recent.sessions) {
-      if (s.title.toLowerCase().includes(needle) || s.preview.toLowerCase().includes(needle)) add(recent, s);
+      if (matching.has(s.id) || s.title.toLowerCase().includes(needle) || s.preview.toLowerCase().includes(needle)) add(recent, s);
     }
     return rows;
   }

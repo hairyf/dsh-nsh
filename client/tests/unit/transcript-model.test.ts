@@ -233,6 +233,11 @@ test("display strips exactly one narration, keeps a sole settled line, and never
   assert.equal(assistantText(message(1, { text: "⏵ running" })), "⏵ running");
   const prefix = "x".repeat(999);
   assert.equal(foldLines(`${prefix}🤔\nnext`, String), `${prefix} 2\nnext`);
+  const linked = `${prefix.slice(0, 985)} [guide](https://example.org/docs)`;
+  assert.equal(foldLines(linked, String, true), linked);
+  assert.notEqual(foldLines(linked, String), linked);
+  const prose = `[guide](https://example.org) ${prefix}`;
+  assert.equal(foldLines(prose, String, true), foldLines(prose, String));
   assert.equal(revealEnd("ab🤔cd", 0), 4);
   assert.equal(revealEnd("x".repeat(80), 0), 10);
 });

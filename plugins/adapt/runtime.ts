@@ -1,4 +1,5 @@
 import { effect } from 'nsh';
+import { supportsPluginUI } from './visibility';
 import type { connectBridge } from '../../client/shared/bridge';
 import type { createManagement } from '../../client/shared/management';
 import { isPluginInstalled } from './types';
@@ -25,14 +26,22 @@ export function createExtensions(
     name:'kernel',meta:thirdKernelMeta,overlay:'plugin:kernel' as const,
     start:()=>{ kernel.target.set(null); void kernel.load(); },
   }];
+  // A remote host may advertise the same command independently of the local adapter.
+  const hidden = new Set(commands.filter(c=>!supportsPluginUI(c.meta)).flatMap(c=>[c.name,...(c.aliases ?? [])]));
+  const commandVisible = (name:string) => !hidden.has(name.toLowerCase());
   return {
+    commandVisible,
     kernel,
     modelAvailable:(provider:string)=>!provider.startsWith(`${thirdKernelMeta.id}-`) || enabled(thirdKernelMeta.packageName),
     reset:()=>kernel.reset(),
-    commands:()=>commands.filter(c=>enabled(c.meta.packageName)).map(c=>({
+    commands:()=>commands.filter(c=>commandVisible(c.name) && enabled(c.meta.packageName)).map(c=>({
       name:c.name,aliases:c.aliases,usage:c.usage,group:c.overlay?'model':'plugin',source:'plugin' as const,description:c.meta.description[chinese()?'zh':'en'],
     })),
     dispatch(name:string,backend:string,open:(id:`plugin:${string}`)=>boolean,needSession:(name:string)=>boolean,route:((cmd:string,arg:string)=>void)|undefined,arg:string){
+      if(!commandVisible(name)){
+        bridge.showNotice('/'+name,chinese()?'命令不可用':'Command unavailable','warning');
+        return false;
+      }
       const command=commands.find(c=>c.name===name);
       if(!command)return undefined;
       if(!enabled(command.meta.packageName)){

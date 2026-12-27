@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { recentKey, runningSession, treeRows, visibleSessions, workspaceGroups } from "../../app/features/sessions/workspace-tree";
+import { recentKey, runningSession, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type TreeOptions } from "../../app/features/sessions/workspace-tree";
 import type { SessionSummary, WorkspaceRecord } from "../../shared/domain-types";
 
 function row(id: string, updatedAt: number, patch: Partial<SessionSummary> = {}): SessionSummary {
@@ -29,4 +29,50 @@ test("ties break by ID and archived turns never display as running", () => {
   assert.deepEqual(visibleSessions(rows, "running", true), rows.filter(runningSession));
   assert.equal(runningSession(archived), false);
   assert.deepEqual(visibleSessions(rows, "pending", false).map(s => s.id), ["a"]);
+});
+
+function project(id: string, name: string, order: number, path = `/${id}`): WorkspaceRecord {
+  return { id, name, order, path, execHostId: null, gitBranch: null };
+}
+
+test("exact host titles set initial workspace pins without changing names on disk, folders or manual order", () => {
+  const original = Object.freeze(project("auto", "default-workspace", 3, "D:\\Redirected\\Other"));
+  const workspaces = [
+    project("first", "First", 0), project("custom", "Project", 1, "/other/default-workspace"),
+    project("second", "Second", 2), original, project("extra", "Registered title", 4),
+    project("similar", "default-workspace (2)", 5),
+  ];
+  const folders = [{ id: "folder", name: "default-workspace", sessionIds: [], icon: "" }];
+  const legacy: TreeOptions = { manual: true, archived: false, pinned: ["first", "second"], order: ["second", "custom", "first"] };
+  const groups = (options: TreeOptions, title = "默认工作区") =>
+    workspaceGroups([], workspaces, folders, options, title, new Set(["Registered title"]));
+  const initial = groups(legacy);
+  assert.deepEqual(initial.filter(g => g.pinned).map(g => g.id), ["second", "first", "auto", "extra"]);
+  assert.deepEqual(initial.filter(g => !g.pinned).map(g => g.name), ["Project", "default-workspace (2)", "default-workspace"]);
+  const automatic = initial.find(g => g.id === "auto")!;
+  assert.equal(automatic.name, "默认工作区");
+  assert.equal(automatic.workspace, original);
+  const saved = JSON.parse(JSON.stringify({ ...legacy, ...toggleGroupPin(legacy, automatic) }));
+  const restored = groups(saved, "Default workspace").find(g => g.id === "auto")!;
+  assert.equal(restored.name, "Default workspace");
+  assert.equal(restored.pinned, false);
+  assert.deepEqual(saved.pinned, legacy.pinned);
+  const pinned = { ...saved, ...toggleGroupPin(saved, restored) };
+  assert.deepEqual(pinned.unpinned, []);
+  assert.deepEqual(groups(pinned), initial);
+});
+
+test("workspace search accepts displayed and stored titles, preserving visible session order and membership", () => {
+  const ws = project("ws", "default-workspace", 1);
+  const sessions = [row("older", 3, { title: "Other", preview: "" }), row("newer", 5, { title: "默认工作区", preview: "" }),
+    row("outside", 6, { workspaceId: "outside", title: "Unrelated", preview: "" })];
+  const visible = visibleSessions(sessions, "all", false);
+  const recent = { id: recentKey, name: "Recent", sessions: visible, pinned: false };
+  const groups = workspaceGroups(visible, [project("outside", "Other", 0), ws], [],
+    { manual: false, archived: false, pinned: [], order: [] });
+  assert.deepEqual(groups.map(g => g.id), ["ws", "outside"]);
+  for (const query of ["默认工作区", "DEFAULT-WORKSPACE"]) {
+    const result = treeRows(recent, groups, {}, false, query, false);
+    assert.deepEqual(result.map(r => r.key), ["recent:newer", "recent:older"]);
+  }
 });

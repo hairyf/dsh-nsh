@@ -16,14 +16,17 @@ export type SidebarDestination = "schedules" | SidebarPluginItem["page"];
 export function SidebarHeader(p: {
   store: DshStore;
   modes?: Modes;
+  items?: () => SidebarPluginItem[];
+  footerActions?: boolean;
+  disabled?: boolean;
   rail: boolean;
   activePage: () => AppPage;
   navigate: (to: SidebarDestination) => void;
   classic?: { newChat: () => void; plugins: () => void };
 }) {
   const text = (key: string) => tr(p.store.settings().lang, key);
-  const t = translator(p.store);
-  const items = computed(() => getSidebarPluginItems(p.store, t));
+  // Hot updates can retain a drawer mounted before it supplied a shared item list.
+  const items = typeof p.items === "function" ? p.items : computed(() => getSidebarPluginItems(p.store, translator(p.store)));
   const gap = () => p.rail ? 4 : 2;
   // Keep the switcher, schedules and footer reachable even with many adapters.
   const pluginHeight = () => {
@@ -41,18 +44,20 @@ export function SidebarHeader(p: {
         <SidebarItem testID="app-nav-chats" icon="plus" label={text("nav.chats")} rail={p.rail}
           selected={p.activePage() === "chats" && !p.store.activeSessionId()} press={() => p.classic!.newChat()} />
       </If>
-      <SidebarItem testID="app-nav-schedules" icon="clock" label={text("nav.schedules")} rail={p.rail}
-        selected={p.activePage() === "schedules"} press={() => p.navigate("schedules")} />
-      <If when={items().length > 0}>
-        <Scroll testID="sidebar-plugin-items" style={{ height: pluginHeight(), alignSelf: "stretch" }}>
-          <View style={{ gap: gap(), alignItems: p.rail ? "center" : "stretch" }}>
-            <Each of={items()} key={item => item.id}>{item =>
-              <SidebarItem testID={`app-nav-plugin-${item().id}`} icon={item().icon} renderIcon={item().renderIcon}
-                label={item().label} rail={p.rail} selected={p.activePage() === item().page}
-                press={() => p.navigate(item().page)} />
-            }</Each>
-          </View>
-        </Scroll>
+      <If when={!p.footerActions}>
+        <SidebarItem disabled={p.disabled} testID="app-nav-schedules" icon="clock" label={text("nav.schedules")} rail={p.rail}
+          selected={p.activePage() === "schedules"} press={() => p.navigate("schedules")} />
+        <If when={items().length > 0}>
+          <Scroll testID="sidebar-plugin-items" style={{ height: pluginHeight(), alignSelf: "stretch" }}>
+            <View style={{ gap: gap(), alignItems: p.rail ? "center" : "stretch" }}>
+              <Each of={items()} key={item => item.id}>{item =>
+                <SidebarItem testID={`app-nav-plugin-${item().id}`} icon={item().icon} renderIcon={item().renderIcon}
+                  label={item().label} rail={p.rail} selected={p.activePage() === item().page}
+                  press={() => p.navigate(item().page)} />
+              }</Each>
+            </View>
+          </Scroll>
+        </If>
       </If>
       <If when={!!p.classic}>
         <SidebarItem testID="app-nav-plugins" icon="puzzle" label={text("nav.plugins")} rail={p.rail}

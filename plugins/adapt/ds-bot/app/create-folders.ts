@@ -17,14 +17,15 @@ export const folderName = (path: string) =>
     .split(/[\\/]/)
     .pop() || String(path);
 
-export const parsePathLines = (text: string) => [
-  ...new Set(
-    String(text ?? "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean),
-  ),
-];
+// The unified picker returns the complete ordered set. A room's implicit
+// "each Bot's own folder" has no path, so it does not consume a picker slot.
+export function pickedFolders(draft: Workspace, paths: string[], teamPath: string): Workspace {
+  if (!paths.length) return draft;
+  const current = draft.workDir || teamPath;
+  const primary = !current || paths.includes(current) ? current : paths[0];
+  const workDir = primary === teamPath ? "" : primary;
+  return applyFolderOp({ workDir, extraDirs: [] }, { type: "addMany", paths, teamPath });
+}
 
 const normalizeSelection = (workDir: string, extraDirs: string[] = []) => {
   const primary = workDir || "";

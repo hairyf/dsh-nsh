@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # Compare the whole PR or push, including multi-commit pushes.
+          fetch-depth: 0
+      - name: Lint GitHub workflows
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+      - uses: ./.github/actions/setup
+
+      - name: Check CI scripts and incremental Rust / client formatting
+        env:
+          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          bun run oxfmt --check .github/workflows/ci.yml .github/actions/quality
+          node --test '.github/actions/**/*.test.mjs'
+          node .github/actions/quality/format.mjs
+
+      - name: Lint client and plugins
+        run: bun run lint
+
+      - name: Check and test the Rust workspace
+        run: |
+          cargo check --locked --workspace --all-targets
+          cargo test --locked --workspace
+
+      - name: Bun unit and plugin tests
+        run: |
+          bun test
+          bun run test:plugins
+
+      - name: NSH headless App and plugin tests
+        shell: bash
+        # scripts/test-suites.ts does not forward --jobs. Use the same App
+        # selection; test:plugins and test:tui own the other portable suites.
+        run: |
+          git ls-files -z 'client/app/*.test.ts' 'plugins/adapt/*.test.ts' \
+            ':(exclude)**/tests/unit/*' ':(exclude)**/tui/*' ':(exclude)*.windows.test.ts' \
+            > "$RUNNER_TEMP/app-tests"
+          mapfile -d '' -t tests < "$RUNNER_TEMP/app-tests"
+          (( ${#tests[@]} > 0 )) || { echo '::error::No App tests found'; exit 1; }
+          nsh test --jobs 6 "${tests[@]}"
+
+      - name: NSH in-memory terminal tests
+        run: bun run test:tui
+
+      - name: Build App and TUI bytecode
+        run: bun run build

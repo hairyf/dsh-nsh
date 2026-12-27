@@ -13,16 +13,30 @@ export function createModes(store: DshStore, dismiss: () => void) {
   // The connection observer may have read the inventory while the engine was still starting.
   store.management.observe(store, () => store.engineReady() ? "plugins" : null);
   const preferred = signal<string | null>(null);
-  void Storage.getItem(preference).then(id => {
+  void Storage.getItem(preference).catch(() => null).then(id => {
     if (preferred() === null) preferred.set(id || "classic");
-  }).catch(() => {});
-  const available = computed(() => store.engineReady()
-    ? getActiveAppPlugins(store).filter(plugin => plugin.mountPoints.includes("app.mode") && plugin.mode)
-    : []);
-  const listed = computed(() => store.engineReady() ? appPlugins.filter(plugin =>
-    plugin.mode && plugin.mountPoints.includes("app.mode") && (available().includes(plugin) ||
+  });
+  const registered = appPlugins.filter(plugin => plugin.mode && plugin.mountPoints.includes("app.mode"));
+  const requested = computed(() => registered.find(plugin => plugin.meta.id === preferred()));
+  // Disconnected and idle must still expose the host's reconnect controls.
+  const restoring = computed(() => preferred() === null || (!!requested() && (store.starting() || store.engineReady()) &&
+    store.management.pluginDiscovery() === "pending"));
+  // Early inventory can rule out a static sidebar, never authorize the live mode.
+  const preview = computed(() => {
+    const plugin = restoring() ? requested() : undefined;
+    if (!plugin) return undefined;
+    const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
+    if (bundle && (!bundle.enabled || bundle.error || bundle.availability === "missing")) return undefined;
+    return plugin;
+  });
+  // A transient disconnect suspends live capabilities, not an already mounted mode.
+  const confirmed = computed(() => store.management.pluginDiscovery() === "ready"
+    ? getActiveAppPlugins(store).filter(plugin => registered.includes(plugin)) : []);
+  const available = computed(() => store.engineReady() ? confirmed() : []);
+  const listed = computed(() => store.engineReady() ? registered.filter(plugin =>
+    (available().includes(plugin) ||
       store.management.bundles().some(bundle => bundle.name === plugin.meta.packageName && bundle.enabled))) : []);
-  const active = computed(() => available().find(plugin => plugin.meta.id === preferred()));
+  const active = computed(() => confirmed().find(plugin => plugin.meta.id === preferred()));
   function select(id: string) {
     if (id !== "classic" && !available().some(plugin => plugin.meta.id === id)) return;
     dismiss();
@@ -33,7 +47,7 @@ export function createModes(store: DshStore, dismiss: () => void) {
     const ids = ["classic", ...available().map(plugin => plugin.meta.id)];
     if (ids.length > 1) select(ids[(ids.indexOf(active()?.meta.id ?? "classic") + 1) % ids.length]);
   }
-  return { available, listed, active, select, cycle,
+  return { available, listed, active, restoring, preview, select, cycle,
     issue: (meta: PluginMeta, zh: boolean, steps = false) => pluginActivationIssue(store, meta, zh, steps),
     refreshing: () => !!store.management.loading().plugins,
     failed: () => store.engineReady() && !!store.management.errors().plugins,
@@ -41,23 +55,24 @@ export function createModes(store: DshStore, dismiss: () => void) {
   };
 }
 
-export type Modes = ReturnType<typeof createModes>;
+export type Modes = Omit<ReturnType<typeof createModes>, "preview">;
 
 export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean }) {
   const classic = () => p.zh ? "经典模式" : "Classic";
   const nameOf = (meta: PluginMeta) => p.zh ? meta.title.zh : meta.title.en;
-  const target = () => p.modes.active() ? undefined : p.modes.available()[0] ?? p.modes.listed()[0];
+  const target = () => p.modes.restoring() || p.modes.active() ? undefined : p.modes.available()[0] ?? p.modes.listed()[0];
   const switchLabel = () => {
-    if (p.modes.active()) return p.zh ? "回到经典模式" : "Back to Classic";
+    if (p.modes.restoring() || p.modes.active()) return p.zh ? "回到经典模式" : "Back to Classic";
     const plugin = target();
     return plugin ? (p.zh ? "前往 " : "Go to ") + nameOf(plugin.meta) : (p.zh ? "界面模式" : "Interface modes");
   };
   const ready = () => p.modes.available().length > 0;
   const more = () => p.modes.listed().length > 1 || p.modes.failed();
-  const Switch = () => <SidebarItem testID="mode-switch" label={switchLabel()} rail={!!p.rail}
+  const Switch = () => <SidebarItem disabled={p.modes.restoring()} testID="mode-switch" label={switchLabel()} rail={!!p.rail}
     icon={target()?.meta.icon ?? "chat"} renderIcon={target()?.renderIcon}
     iconID={`mode-icon-${target()?.meta.id ?? "classic"}`} chevronID="mode-chevron"
     press={ready() ? () => p.modes.select(target()?.meta.id ?? "classic") : undefined} />;
+  if (p.modes.restoring()) return <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}><Switch /></View>;
   return <If when={p.modes.listed().length > 0 || p.modes.failed()}>
     <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}>
       <If when={ready()}><Switch /></If>

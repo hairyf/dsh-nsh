@@ -32,7 +32,12 @@ export function roomSubtitle(chat: ChatProps) {
   ].join(" · ");
 }
 
-export function GroupMode(p: GroupProps & { settings: boolean }) {
+export function GroupMode(
+  p: Omit<GroupProps, "run"> & {
+    settings: boolean;
+    save: (mode: string) => Promise<void | boolean>;
+  },
+) {
   const { t } = p.chat,
     copy = drawerCopy(t);
   const current = () => ROOM_MODES.find(([id]) => id === shownMode(p.chat)) ?? ROOM_MODES[1];
@@ -52,10 +57,7 @@ export function GroupMode(p: GroupProps & { settings: boolean }) {
             disabled: value === "admin" && !adminOf(p.chat),
             hint: copy(value === "admin" && !adminOf(p.chat) ? "Choose an admin first" : hint),
           }))}
-          pick={(mode) => {
-            if (mode !== current()[0] && (mode !== "admin" || adminOf(p.chat)))
-              p.run(() => p.chat.api.update(p.chat.target, { mode }));
-          }}
+          pick={p.save}
         />
         <Note
           text={copy(current()[2]) + " " + copy("Use @Name in your message to choose who answers.")}

@@ -1,6 +1,7 @@
 // Source: references/nsh/examples/gallery/demos/chat/markdown.tsx
 import { type JSX, signal } from "nsh";
-import { TextView, type TextViewImage } from "nsh/base";
+import { MarkdownView } from "../markdown-link";
+import { type TextViewImage } from "nsh/base";
 import { colors } from "../gallery-ui/index";
 import { ImageViewer } from "./image-viewer";
 
@@ -28,10 +29,9 @@ export function Markdown(props: {
   const used = signal(false);
   return (
     <>
-      <TextView
+      <MarkdownView
         markdown={props.md}
         options={{ streaming: !!props.streaming, math: props.math }}
-        links="open"
         selectable
         codeBlockScrollbar={false}
         streamingCaret={props.caret}

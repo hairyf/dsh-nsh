@@ -2,6 +2,7 @@ import { expect, mock, test } from "bun:test";
 
 let availabilityEffect: () => void;
 mock.module("nsh", () => ({
+  platform: { desktop: true },
   effect(fn: () => void) {availabilityEffect=fn;fn();},
   signal<T>(value: T) {
     return Object.assign(() => value, {

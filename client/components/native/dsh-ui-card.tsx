@@ -1,5 +1,6 @@
+import { MarkdownView, markdownForDisplay } from "../markdown-link";
 import { batch, computed, effect, signal, Text, View, type JSX } from "nsh";
-import { Button as BaseButton, Collapsible, Input, Slider, TextView } from "nsh/base";
+import { Button as BaseButton, Collapsible, Input, Slider } from "nsh/base";
 import { Area, Bar, Grid, Line, Pie, Plot } from "nsh/base/plot";
 import type { DshStore } from "../../shared/app-store";
 import { Button, colors, Icon, inputLook, Meter, sliderLook, terminal } from "../gallery-ui/index";
@@ -229,7 +230,7 @@ function Options(props: { node: Data; reply: Reply }) {
     </If>
     <If when={quiz && checked()}>
       <Text class="font-semibold text-foreground">{correct() ? t("Correct", "回答正确") : t("Incorrect", "回答错误")}</Text>
-      <TextView markdown={text(node.explain)} />
+      <MarkdownView markdown={markdownForDisplay(text(node.explain) ?? "", false, t("Incomplete link", "链接不完整"))} />
       <If when={!correct()}><Button size="small" variant="secondary" label={t("Try again", "再试一次")} onPress={() => { checked.set(false); selected.set([]); }} /></If>
     </If>
   </View>;
@@ -419,7 +420,7 @@ function Card(props: { root: Data; store: DshStore; messageId: string }) {
       }
       case "text": case "callout":
         return <View class={type === "callout" ? "rounded-[12px] bg-muted p-3" : ""}>
-          <TextView selectable markdown={value(node.text)} styles={{ root: { color: node.muted ? colors.muted : colors.text } }} />
+          <MarkdownView selectable markdown={markdownForDisplay(value(node.text) ?? "", false, t("Incomplete link", "链接不完整"))} styles={{ root: { color: node.muted ? colors.muted : colors.text } }} />
         </View>;
       case "metric": return <View class="gap-1">
         <Text class="text-xs text-muted-foreground">{text(node.label)}</Text>

@@ -1,13 +1,12 @@
 import { Image, type JSX, keyboardFrame, safeArea, Scroll, Text, View, windowSize } from "nsh";
 import { Link, Tab, Tabs } from "nsh/base";
-import { colors, isDark } from "../../../components/gallery-ui/index";
+import { colors } from "../../../components/gallery-ui/index";
 import { segmentedLook } from "../../../components/gallery-ui/look/tabs";
 import { assets } from "../../features/providers/brand-assets";
 
 const whale = "data:image/svg+xml," + encodeURIComponent(assets.DeepSeekColor);
 
-export const connectionBackground = () => isDark() ? colors.background : "#f7f6f4";
-const methods = ["scan", "lan", "remote", "ssh"] as const;
+const methods = ["scan", "remote", "lan", "ssh"] as const;
 export type ConnectionMethod = typeof methods[number];
 
 export function ConnectionLayout(p: {
@@ -19,10 +18,9 @@ export function ConnectionLayout(p: {
   choose: (method: ConnectionMethod) => void;
 }) {
   const labels = {
-    scan: ["扫码", "Scan"], lan: ["局域网", "LAN"], remote: ["远程", "Remote"], ssh: ["SSH", "SSH"],
+    scan: ["扫码", "Scan"], remote: ["远程", "Remote"], lan: ["局域网", "LAN"], ssh: ["SSH", "SSH"],
   };
   const tabs = segmentedLook({ fill: true });
-  const ink = () => isDark() ? "#ffffff" : "#000000";
   const height = () => windowSize().height - keyboardFrame().height;
   const compact = () => height() < 520;
   const inset = () => Math.max(windowSize().width < 360 ? 16 : 24, safeArea().left, safeArea().right);
@@ -34,22 +32,22 @@ export function ConnectionLayout(p: {
   const top = () => compact() ? 0 : Math.max(0,
     Math.min(height() * 0.25, height() - 460) - safeArea().top - 16);
   return <Scroll testID="app-devices-page" keyboardShouldPersistTaps="handled"
-    style={{ flex: 1, backgroundColor: connectionBackground() }}
+    style={{ flex: 1, backgroundColor: colors.background }}
     contentStyle={{ flexGrow: 1, paddingTop: 16, paddingBottom: safeArea().bottom + 16, paddingHorizontal: inset() }}>
     <View testID="mobile-onboarding-content" style={{ width: "100%", maxWidth: 420, alignSelf: "center", flexGrow: 1, gap: 16 }}>
       <View style={{ flexShrink: 0, paddingTop: top(), paddingBottom: compact() ? 0 : small() ? 6 : 20 }}>
         <If when={!compact()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <Text testID="mobile-connection-welcome" style={{ fontSize: small() ? 36 : 40, fontWeight: "500",
-              lineHeight: logo() + 8, letterSpacing: -0.7, color: isDark() ? "#c2b7ff" : "#37277f" }}>
+              lineHeight: logo() + 8, letterSpacing: -0.7, color: colors.muted }}>
               {p.zh ? "欢迎使用" : "Welcome to"}
             </Text>
             <Image testID="mobile-connection-logo" src={whale}
-              style={{ width: logo(), height: logo(), objectFit: "contain", tintColor: ink() }} />
+              style={{ width: logo(), height: logo(), objectFit: "contain", tintColor: colors.text }} />
           </View>
         </If>
         <Text testID="mobile-connection-title" style={{ fontSize: title(), lineHeight: title() + 8,
-          letterSpacing: -1, numberOfLines: 1, fontWeight: "500", color: ink() }}>DSH REMOTE</Text>
+          letterSpacing: -1, numberOfLines: 1, fontWeight: "500", color: colors.text }}>DSH NSH</Text>
         <Text testID="mobile-connection-description" style={{ marginTop: compact() ? 4 : 10, fontSize: 14, lineHeight: 20, color: colors.muted }}>
           {p.zh ? "请选择与远端设备相同的登录方式" : "Use the same sign-in method as on your remote device."}
         </Text>

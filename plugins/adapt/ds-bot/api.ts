@@ -134,6 +134,10 @@ export type InboxItem = Omit<HostInboxItem, "at" | "ref"> &
   Partial<Pick<HostInboxItem, "at" | "ref">>;
 export type Reasoning = { efforts: { id: string; name?: string }[]; defaultEffort?: string };
 export type Preferences = {
+  layout?: string;
+  width?: number;
+  flatWidth?: number;
+  thinking?: boolean;
   defaultBotModel?: string;
   defaultBotPreset?: string | null;
   enterToSend?: boolean;
@@ -143,6 +147,8 @@ export type Preferences = {
 };
 export type WorkDetail = {
   since?: number;
+  toolSince?: number;
+  self?: boolean;
   tool?: string;
   said?: string;
   note?: string;
@@ -176,6 +182,7 @@ export type Team = Pick<
     approvals?: Approval[];
     waiting?: Record<string, { bots?: string[]; rooms?: string[] }>;
     turns?: Record<string, number>;
+    steered?: Record<string, number>;
   };
   workspace?: string;
   workspaceId?: string | null;
@@ -305,6 +312,8 @@ export type Message = {
 };
 export type Page = {
   items: Message[];
+  /** Number of rows prepended by local pagination, before transcript projection. */
+  earlierCount?: number;
   sessionId?: string;
   roomId?: string;
   cursor?: JsonValue;
@@ -686,7 +695,9 @@ function createAvatarRefCache(
   return { hydrate };
 }
 
-export function botApi(store: Pick<DshStore, "requestAsync">) {
+export function botApi(
+  store: Pick<DshStore, "requestAsync"> & Partial<Pick<DshStore, "deviceScope" | "pairedComputers">>,
+) {
   async function call<T>(endpoint: string, payload: JsonValue) {
     const result = await store.requestAsync<
       { ok: true; value: T } | { ok: false; error: { message: string } }
@@ -867,13 +878,15 @@ export function botApi(store: Pick<DshStore, "requestAsync">) {
         "folders",
         {},
       ),
-    listFolders: (path: string) =>
+    pickerDevice: { deviceScope: store.deviceScope, pairedComputers: store.pairedComputers },
+    listFolders: (path: string, includeHidden = false) =>
       call<{
         path: string;
-        crumbs?: { path: string }[];
+        crumbs?: { name?: string; path: string }[];
         entries: { name: string; path: string }[];
         truncated?: boolean;
-      }>("folder-list", { path }),
+      }>("folder-list", { path, ...(includeHidden ? { includeHidden: true } : {}) }),
+    createFolder: (path: string, name: string) => call<{ path: string }>("folder-mkdir", { path, name }),
     workspace: (path: string) => call("team-workspace", { path }),
     // host/channel.js: models invalidates the catalog and returns only modelsKey.
     // Read the fresh catalog from a full state, independently of the live roster poll.

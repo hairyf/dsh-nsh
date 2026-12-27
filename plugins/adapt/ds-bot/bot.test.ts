@@ -74,6 +74,7 @@ test("DS Bot: history, bot edits, fresh part and question reply", async () => {
   await app.press("text:Atlas");
   await app.waitFor("text:Hello");
   await app.waitFor("text:Earlier text");
+  await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
   expect(app.shows("id:bot-earlier")).toBe(false);
   await app.press("id:bot-details");
   await app.type("id:bot-label", "Research");
@@ -85,6 +86,7 @@ test("DS Bot: history, bot edits, fresh part and question reply", async () => {
   await app.waitFor("text:Research");
   await app.press("id:bot-row-bot:a");
   await app.waitFor("text:Hello");
+  await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
   await app.press("id:bot-details");
   await app.press("id:bot-edit-settings");
   await app.press("id:bot-new-session");
@@ -92,7 +94,7 @@ test("DS Bot: history, bot edits, fresh part and question reply", async () => {
   expect(app.shows("id:bot-earlier")).toBe(false);
   await app.waitFor("text:Ready?");
   await app.press("text:Yes");
-  await app.press("id:bot-answer");
+  await app.waitFor("text:Ready?", { state: "gone" });
   await app.press("id:bot-back");
   await app.waitFor("text:Answered");
 });
@@ -130,6 +132,7 @@ test("DS Bot: mobile team preferences open and close", async () => {
   await app.press("id:bot-search >> text:Settings");
   await app.waitFor("id:app-settings-page");
   await app.press("id:compact-page-back");
+  await app.press("id:chat-open-drawer");
   await app.press("text:Atlas");
   await app.waitFor("text:Hello");
 });
@@ -156,6 +159,7 @@ test("mobile subpage back and remote folder change", async () => {
   await app.press("id:compact-page-back");
   await app.waitFor("id:app-settings-page");
   await app.press("id:compact-page-back");
+  await app.press("id:chat-open-drawer");
   await app.press("text:Atlas");
   await app.waitFor("text:Hello");
   await app.press("id:bot-details");
@@ -164,16 +168,22 @@ test("mobile subpage back and remote folder change", async () => {
   await app.press("text:Browse folders…");
   await app.waitFor("text:Project");
   await app.press("text:Project");
-  await app.waitFor("text:No folders inside.");
-  await app.press("id:bot-folder-choose");
-  await app.waitFor("id:bot-folder-choose", { state: "gone" });
-  await app.waitUntil(() => app.texts().includes("/work/project"));
-  expect(app.texts().includes("/work/project")).toBe(true);
+  await app.waitFor("id:bot-folder-picker-crumb-2");
+  await app.press("id:bot-folder-picker-choose");
+  await app.waitFor("id:bot-folder-picker-choose", { state: "gone" });
+  await app.waitFor("id:bot-folder >> text:project");
+  await app.press("id:bot-folder");
+  await app.waitFor("id:bot-folder-backdrop");
+  expect(app.texts()).toContain("/work/project");
+  await app.back();
   await app.press("id:bot-close-details");
   await app.waitFor("text:Hello");
   await app.press("id:bot-details");
   await app.waitFor("id:bot-folder");
-  expect(app.texts().includes("/work/project")).toBe(true);
+  await app.press("id:bot-folder");
+  await app.waitFor("id:bot-folder-backdrop");
+  expect(app.texts()).toContain("/work/project");
+  await app.back();
 });
 
 test("DS Bot: failed send shows one host error, keeps draft and allows retry", async () => {

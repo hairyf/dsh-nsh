@@ -59,6 +59,8 @@ mount(() => {
   const store = {
     settings,
     runtime: () => ({ connected: true }),
+    deviceScope: () => '["local","","default"]', workspaces: () => [],
+    transcript: () => ({ cwd: "/packages" }), requestAsync: async () => [],
     management,
   } as unknown as DshStore;
   return (

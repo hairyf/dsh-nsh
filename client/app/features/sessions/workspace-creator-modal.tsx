@@ -1,7 +1,8 @@
+import { FilePickerDialog } from "../../ui/file-picker";
 import { DialogNotice } from "../../ui/notice-toast";
 import { PathLabel } from "../../../components/native/path-label";
 import { modalEscape } from "../../../components/native/modal-escape";
-import { Canvas, platform, Scroll, signal, Text, View } from "nsh";
+import { Canvas, Scroll, signal, Text, View } from "nsh";
 import { Button as BaseButton, Tab, Tabs, Dialog, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha,
@@ -191,44 +192,36 @@ function RemoteCloneCard(props: {
   creator: WorkspaceCreator;
   item: RemoteCloneItem;
   editingName: boolean;
-  editingDir: boolean;
   onStartEditName: () => void;
   onStopEditName: () => void;
-  onStartEditDir: () => void;
-  onStopEditDir: () => void;
 }) {
-  const { creator, item } = props;
-  const { t, effectiveRemoteName, remoteValidation, renameRemoteItem, setRemoteTargetDir, pickRemoteTargetDir, removeRemoteItem, retryRemoteItem } = creator;
-  const nameDraft = signal(effectiveRemoteName(item));
-  const dirDraft = signal(item.targetDir);
-  const invalid = () => remoteValidation().invalidIds.has(item.id);
-  const editable = () => item.status === "pending" || item.status === "error";
+  const { creator } = props;
+  const item = () => props.item;
+  const { t, effectiveRemoteName, remoteValidation, renameRemoteItem, pickRemoteTargetDir, removeRemoteItem, retryRemoteItem } = creator;
+  const nameDraft = signal(effectiveRemoteName(item()));
+  const invalid = () => remoteValidation().invalidIds.has(item().id);
+  const editable = () => item().status === "pending" || item().status === "error";
 
   const commitName = () => {
     const val = nameDraft().trim();
-    if (val) renameRemoteItem(item.id, val);
+    if (val) renameRemoteItem(item().id, val);
     props.onStopEditName();
-  };
-  const commitDir = () => {
-    const val = dirDraft().trim();
-    if (val) setRemoteTargetDir(item.id, val);
-    props.onStopEditDir();
   };
 
   return (
     <View
-      testID={`wc-remote-${item.id}`}
+      testID={`wc-remote-${item().id}`}
       style={{
         borderRadius: 10,
         borderWidth: 1,
-        borderColor: invalid() || item.status === "error" ? colors.danger : colors.border,
+        borderColor: invalid() || item().status === "error" ? colors.danger : colors.border,
         backgroundColor: invalid() ? alpha(colors.danger, 0.08) : colors.inset,
         padding: 10,
         gap: 6,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <CloudGlyph size={15} tint={item.status === "error" ? colors.danger : colors.muted} />
+        <CloudGlyph size={15} tint={item().status === "error" ? colors.danger : colors.muted} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <If
             when={props.editingName && editable()}
@@ -237,14 +230,14 @@ function RemoteCloneCard(props: {
                 disabled={!editable()}
                 accessibilityLabel={t("工作区名称", "Workspace name")}
                 onPress={editable() ? () => {
-                  nameDraft.set(effectiveRemoteName(item));
+                  nameDraft.set(effectiveRemoteName(item()));
                   props.onStartEditName();
                 } : undefined}
                 style={{ flexDirection: "row", alignItems: "center", gap: 5, alignSelf: "flex-start", maxWidth: "100%" }}
                 hoverStyle={editable() ? { opacity: 0.85 } : undefined}
               >
                 <Text style={{ fontSize: 13, fontWeight: "600", color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
-                  {effectiveRemoteName(item)}
+                  {effectiveRemoteName(item())}
                 </Text>
                 <If when={editable()}>
                   <Glyph name="compose" size={12} tint={colors.muted} />
@@ -267,98 +260,70 @@ function RemoteCloneCard(props: {
             />
           </If>
         </View>
-        <If when={item.status === "cloning"}>
+        <If when={item().status === "cloning"}>
           <Text style={{ fontSize: 12, color: colors.muted, fontVariant: ["tabular-nums"] }}>
-            {`${item.percent}%`}
+            {`${item().percent}%`}
           </Text>
         </If>
-        <If when={item.status === "done"}>
+        <If when={item().status === "done"}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
             <Icon name="check" size={13} tint={colors.text} />
             <Text style={{ fontSize: 11, color: colors.text }}>{t("已完成", "Done")}</Text>
           </View>
         </If>
-        <If when={item.status === "error"}>
+        <If when={item().status === "error"}>
           <Button
             variant="ghost"
             size="small"
             label={t("重试", "Retry")}
-            onPress={() => retryRemoteItem(item.id)}
+            onPress={() => retryRemoteItem(item().id)}
           />
         </If>
-        <If when={item.status !== "cloning"}>
+        <If when={item().status !== "cloning"}>
           <Tool
             name="close"
             label={t("移除", "Remove")}
-            onPress={() => removeRemoteItem(item.id)}
+            onPress={() => removeRemoteItem(item().id)}
           />
         </If>
       </View>
 
       <Text style={{ fontSize: 11, color: colors.muted, numberOfLines: 1, paddingLeft: 23 }}>
-        {item.url}
+        {item().url}
       </Text>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 23 }}>
         <Glyph name="folder" size={13} tint={colors.muted} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <If
-            when={props.editingDir && editable()}
-            else={
-              <BaseButton
-                disabled={!editable()}
-                accessibilityLabel={t("克隆目录", "Clone directory")}
-                onPress={editable() ? () => {
-                  dirDraft.set(item.targetDir);
-                  props.onStartEditDir();
-                } : undefined}
-                hoverStyle={editable() ? { opacity: 0.85 } : undefined}
-              >
-                <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1 }}>
-                  {item.targetDir}
-                </Text>
-              </BaseButton>
-            }
-          >
-            <Input
-              autoFocus
-              selectTextOnFocus
-              value={dirDraft()}
-              accessibilityLabel={t("克隆目录", "Clone directory")}
-              onChange={({ value }) => dirDraft.set(value)}
-              onBlur={commitDir}
-              onSubmit={commitDir}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && !e.isComposing) props.onStopEditDir();
-              }}
-              {...inputLook({ style: { height: 24, fontSize: 12 } })}
-            />
-          </If>
+          <BaseButton disabled={!editable()} accessibilityLabel={t("克隆目录", "Clone directory")}
+            onPress={() => void pickRemoteTargetDir(item().id)} hoverStyle={editable() ? { opacity: 0.85 } : undefined}>
+            <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1 }}>{item().targetDir}</Text>
+          </BaseButton>
         </View>
-        <If when={editable() && platform.desktop}>
+        <If when={editable()}>
           <Tool
             name="folder-open"
             label={t("选择克隆目录", "Choose clone directory")}
-            onPress={() => { void pickRemoteTargetDir(item.id); }}
+            onPress={() => { void pickRemoteTargetDir(item().id); }}
           />
         </If>
       </View>
 
-      <If when={item.status !== "pending"}>
+      <If when={item().status !== "pending"}>
         <View style={{ gap: 4, paddingLeft: 23, paddingTop: 2 }}>
           <View style={{ height: 4, borderRadius: 2, backgroundColor: alpha(colors.text, 0.1), overflow: "hidden" }}>
             <View
               style={{
                 height: "100%",
-                width: `${item.status === "done" ? 100 : item.percent}%`,
+                width: `${item().status === "done" ? 100 : item().percent}%`,
                 borderRadius: 2,
-                backgroundColor: item.status === "error" ? colors.danger : colors.text,
+                backgroundColor: item().status === "error" ? colors.danger : colors.text,
               }}
             />
           </View>
-          <If when={item.error || item.stage}>
-            <Text style={{ fontSize: 11, color: item.status === "error" ? colors.danger : colors.muted, numberOfLines: 2 }}>
-              {item.error ?? item.stage}
+          <If when={item().error || item().stage}>
+            <Text style={{ fontSize: 11, color: item().status === "error" ? colors.danger : colors.muted, numberOfLines: 2 }}>
+              {item().error ?? item().stage}
             </Text>
           </If>
         </View>
@@ -370,13 +335,14 @@ function RemoteCloneCard(props: {
 export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
   const { creator } = props;
   const { t } = creator;
-  const cancel = () => { if (!creator.submittingLocal()) creator.closeModal(); };
+  const cancel = () => {
+    if (creator.picker.dialog()) creator.picker.cancel();
+    else if (!creator.submittingLocal()) creator.closeModal();
+  };
   modalEscape(creator.open, cancel);
   const urlDraft = signal("");
-  const localPathDraft = signal("");
   const editingLocalKey = signal<string | null>(null);
   const editingRemoteNameId = signal<string | null>(null);
-  const editingRemoteDirId = signal<string | null>(null);
 
   const submitUrl = () => {
     const raw = urlDraft().trim();
@@ -549,14 +515,9 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
                         creator={creator}
                         item={item()}
                         editingName={editingRemoteNameId() === item().id}
-                        editingDir={editingRemoteDirId() === item().id}
                         onStartEditName={() => editingRemoteNameId.set(item().id)}
                         onStopEditName={() => {
                           if (editingRemoteNameId() === item().id) editingRemoteNameId.set(null);
-                        }}
-                        onStartEditDir={() => editingRemoteDirId.set(item().id)}
-                        onStopEditDir={() => {
-                          if (editingRemoteDirId() === item().id) editingRemoteDirId.set(null);
                         }}
                       />
                     )}
@@ -606,50 +567,14 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
               </If>
             </Scroll>
 
-            <If
-              when={platform.desktop}
-              else={
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Input
-                    value={localPathDraft()}
-                    placeholder={t("输入文件夹路径", "Enter folder path")}
-                    onChange={({ value }) => localPathDraft.set(value)}
-                    onSubmit={() => {
-                      if (creator.addLocalPath(localPathDraft())) localPathDraft.set("");
-                    }}
-                    {...inputLook({ style: { flex: 1, minWidth: 0, height: 34 } })}
-                  />
-                  <Button
-                    variant="secondary"
-                    label={t("添加", "Add")}
-                    disabled={!localPathDraft().trim()}
-                    onPress={() => {
-                      if (creator.addLocalPath(localPathDraft())) localPathDraft.set("");
-                    }}
-                  />
-                </View>
-              }
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Button
-                  testID="wc-add-folder"
-                  variant="secondary"
-                  icon="plus"
-                  label={t("添加目录", "Add Folder")}
-                  disabled={creator.loadingSubfolders() || creator.submittingLocal()}
-                  onPress={() => { void creator.pickLocalFolders(); }}
-                />
-                <Button
-                  testID="wc-add-subfolders"
-                  variant="secondary"
-                  icon="folder-open"
-                  label={creator.loadingSubfolders() ? t("正在读取子目录…", "Loading subfolders…") : t("添加所有子目录", "Add Subfolders")}
-                  busy={creator.loadingSubfolders()}
-                  disabled={creator.submittingLocal()}
-                  onPress={() => { void creator.pickLocalSubfolders(); }}
-                />
-              </View>
-            </If>
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <Button testID="wc-add-folder" variant="secondary" icon="plus" label={t("添加目录", "Add Folder")}
+                disabled={creator.loadingSubfolders() || creator.submittingLocal()}
+                onPress={() => void creator.pickLocalFolders()} />
+              <Button testID="wc-add-subfolders" variant="secondary" icon="folder-open" label={t("添加所有子目录", "Add Subfolders")}
+                disabled={creator.loadingSubfolders() || creator.submittingLocal()}
+                onPress={() => void creator.pickLocalSubfolders()} />
+            </View>
           </View>
         </If>
 
@@ -715,6 +640,7 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
         </View>
       </View>
       <DialogNotice />
+      <FilePickerDialog picker={creator.picker} />
     </Dialog>
   );
 }

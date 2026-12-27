@@ -2,11 +2,11 @@ import { workspaceCommand } from "../../../../plugins/adapt/workspace";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel } from "./message-context";
 import { commentLabel } from "../../../shared/draft-comments";
-import { computed, keyboardFrame, platform, safeAreaInsets, signal, Text, View, windowSize, type InputRef } from "nsh";
+import { computed, effect, keyboardFrame, keymap, platform, safeAreaInsets, signal, Text, View, windowSize, type InputRef } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha, colors, focusRing, Icon, menuItemGlyph, menuItemLabel, menuItemLook, menuPopup,
-  Press, pressFade, roundButtonLook, Spinner, type IconName,
+  pressFade, roundButtonLook, Spinner, type IconName,
 } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
@@ -15,11 +15,13 @@ import { chrome } from "../../config/layout";
 import { composerActions, beforeSend } from "../../../../plugins/adapt/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles } from "./composer-files";
+import { FilePickerDialog } from "../../ui/file-picker";
 
 export interface ComposerProps {
   store: DshStore;
   compact: boolean;
   bottomInsetHandled?: boolean;
+  sessionId?: () => string;
   embedded?: {
     testID: string;
     placeholder: () => string;
@@ -33,6 +35,9 @@ export interface ComposerProps {
       sending: () => boolean;
       running: () => boolean;
       readOnly?: () => boolean;
+      hidden?: () => boolean;
+      focusRequest?: () => number;
+      hasContent?: () => boolean;
       stopWhileDrafting?: boolean;
     };
   };
@@ -69,11 +74,34 @@ export function Composer(props: ComposerProps) {
   const content = signal({ width: 0, height: 22 });
   let input: InputRef | undefined;
 
-  const tools = textOnly ? undefined : composerActions(store, () => !!embedded || busy());
-  const toolWidth = () => tools?.width() ?? 0;
+  const readOnly = () => textOnly?.readOnly?.() ?? false;
+  const focusRequest = textOnly?.focusRequest;
+  if (focusRequest) {
+    let last = focusRequest();
+    effect(() => {
+      const next = focusRequest();
+      if (next === last) return;
+      last = next;
+      if (!readOnly()) input?.focus();
+    });
+  }
+
+  const tools = composerActions(store, {
+    testID: embedded?.testID ?? "app",
+    owner: () => textOnly ? props.sessionId?.() ?? ""
+      : JSON.stringify([chat().sessionId, chat().backend, store.draftGeneration()]),
+    blocked: () => !!textOnly?.hidden?.() || busy() || !!embedded?.blocked(),
+    value: draft,
+    change: textOnly ? textOnly.change : store.draft.set,
+  });
+  // Pressing a toolbar button can move focus away from the text field.
+  effect(() => {
+    if (tools.active()) return keymap.bind("escape", tools.cancel, { when: "always", overFocused: true });
+  });
+  const toolWidth = tools.width;
   // Compare against the *closed* text box even when the keys move below it.
   // Otherwise a line that just fits the expanded editor makes it oscillate.
-  const stacked = computed(() => tools?.active() || expanded() || (!!draft() && (
+  const stacked = computed(() => tools.active() || expanded() || (!!draft() && (
     content().height > 25 || (width() > 0 && content().width > width() - 104 - toolWidth()) || draft().includes("\n")
   )));
   const editorHeight = () => {
@@ -82,13 +110,12 @@ export function Composer(props: ComposerProps) {
     if (!stacked()) return 36;
     return 14 + Math.max(22, Math.min(6 * 22, room * 0.4, content().height));
   };
-  const files = composerFiles(store, () => input);
-  const attachments = () => !embedded && (store.draftImages().length > 0 || store.draftComments().length > 0);
+  const files = embedded ? undefined : composerFiles(store, () => input);
+  const attachments = () => textOnly ? !!textOnly.hasContent?.() : !embedded && (store.draftImages().length > 0 || store.draftComments().length > 0);
   const empty = () => !draft().trim() && !attachments();
-  const readOnly = () => textOnly?.readOnly?.() ?? false;
   const stop = () => (textOnly ? textOnly.running() : chat().running) && (textOnly?.stopWhileDrafting || empty());
-  const busy = () => embedded ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked()) : files.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
-  const disabled = () => tools?.active() || busy() || (empty() && !stop());
+  const busy = () => embedded ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked()) : files?.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
+  const disabled = () => tools.active() || busy() || (empty() && !stop());
   const hint = () => {
     if (embedded) return embedded.placeholder();
     if (!store.runtime().connected) return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
@@ -97,8 +124,8 @@ export function Composer(props: ComposerProps) {
     return zh() ? "给 DSH 发消息…" : "Message DSH…";
   };
   const submit = (value: string) => {
-    if (tools?.active() || busy() || (!value.trim() && !attachments())) return;
-    if (!textOnly) beforeSend();
+    if (tools.active() || busy() || (!value.trim() && !attachments())) return;
+    beforeSend();
     input?.commitComposition();
     if (embedded) { if (!stop()) embedded.send(value); return; }
     const command = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value.trim());
@@ -126,7 +153,10 @@ export function Composer(props: ComposerProps) {
       <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 6 }}>
         <If when={!textOnly}><ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} /></If>
         <View style={{ ...dockSurface(), padding: 6 }}>
-          <If when={!embedded}><DraftFiles store={store} /></If>
+          <If when={!embedded}>
+            <FilePickerDialog picker={files!.picker} />
+            <DraftFiles store={store} />
+          </If>
           <If when={!embedded && store.draftComments().length > 0}>
             <ContextSummary identity={String(store.draftGeneration())} zh={zh()} comments={comments()}
               remove={index => store.removeDraftComment(store.draftComments()[index])} />
@@ -156,7 +186,7 @@ export function Composer(props: ComposerProps) {
               value={draft()}
               readonly={readOnly()}
               multiline
-               {...(embedded ? {} : {onPaste:files.paste, pasteBehavior:"report" as const, pasteMaxSize:files.pasteLimit})}
+               {...(!files ? {} : {onPaste:files.paste, pasteBehavior:"report" as const, pasteMaxSize:files.pasteLimit})}
               placeholder={hint()}
               submitBehavior={platform.desktop && store.settings().hardwareEnterSends ? "submit" : "newline"}
               onChange={({ value }) => {
@@ -168,11 +198,12 @@ export function Composer(props: ComposerProps) {
               onContentSizeChange={({ size }) => content.set(size)}
               onSelectionChange={({ start, end }) => suggestions?.move(start, end)}
               onCompositionChange={({ composing }) => suggestions?.composing.set(composing)}
-              captureKeys={tools?.active() ? ["escape"] : suggestions?.choices().length ? ["up", "down", "escape", "tab"] : "none"}
-              onKeyDown={event=>{if(tools?.active() && event.key==="Escape") tools.cancel(); else suggestions?.keyDown(event);}}
+              captureKeys={suggestions?.choices().length ? ["up", "down", "escape", "tab"] : "none"}
+              onKeyDown={event => suggestions?.keyDown(event)}
               style={{ height: editorHeight(), fontSize: 15, lineHeight: 22, paddingVertical: 7, color: colors.text,
                 placeholderColor: colors.faint, caretColor: colors.text, selectionColor: alpha(colors.text, 0.2) }}
             />
+            <If when={!tools.active()}>
             <View style={{ position: "absolute", left: 0, bottom: 0 }}>
               <Menu placement="top" align="start" offset={10} {...menuPopup({ side: "top", minWidth: 200 })}
                 onOpenChange={({ open }) => { plusOpen.set(open); if (open) suggestions?.dismiss(); }}
@@ -193,7 +224,7 @@ export function Composer(props: ComposerProps) {
                       onSelect={() => store.executeSlashCommand("/plan")} />
                   </>
                 }>
-                <ToolItem icon="folder" title={zh() ? "选择文件" : "Choose files"} onSelect={files.pick} />
+                <ToolItem icon="folder" title={zh() ? "选择文件" : "Choose files"} onSelect={files!.pick} />
                 <If when={!platform.desktop}>
                   <ToolItem icon="file" title={zh() ? "提及文件" : "Mention file"} onSelect={suggestions!.mention} />
                 </If>
@@ -217,14 +248,15 @@ export function Composer(props: ComposerProps) {
                 </If>
               </Menu>
             </View>
-            {tools?.render()}
+            </If>
+            {tools.render()}
             <BaseButton testID={textOnly ? `${embedded!.testID}-${stop() ? "stop" : "send"}` : embedded ? embedded.testID+"-composer-send" : "app-composer-send"} disabled={disabled()} onPress={pressSend}
               accessibilityLabel={stop() ? (zh() ? "停止生成" : "Stop generating") : (zh() ? "发送" : "Send")}
               accessibilityState={{ disabled: disabled() }} focusVisibleStyle={focusRing()} activeStyle={pressFade}
               hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
               style={{ position: "absolute", bottom: 0, right: 0, width: 36, height: 36, borderRadius: chrome.composerRadius, borderCurve: "continuous",
                 alignItems: "center", justifyContent: "center", backgroundColor: disabled() ? alpha(colors.text, 0.065) : colors.text }}>
-              <If when={sending() || files.loading()} else={
+              <If when={sending() || files?.loading()} else={
                 <If when={stop()} else={<Icon name="arrow-up" size={21} weight={2} tint={disabled() ? colors.faint : colors.surface} />}>
                   <View style={{ width: 13, height: 13, borderRadius: 3, backgroundColor: disabled() ? colors.faint : colors.surface }} />
                 </If>

@@ -1,6 +1,9 @@
 import { WorkspaceTab, WorkspaceTabStrip } from "../../../../client/app/features/workspace/workspace-tabs";
 import { SideConversation } from "../../../../client/app/features/workspace/side-conversation";
-import { chatRows } from "./conversation-rows";
+import { chatRows, quoteReply, type Row } from './conversation-rows';
+import { ReplyQuotes } from './reply-quotes';
+import { detectSecrets } from './secret-mask';
+import { SideReply } from './reply-row';
 import type { Message } from "../api";
 import { computed, signal, cleanup } from "nsh";
 import { Menu } from "nsh/base";
@@ -20,7 +23,18 @@ export function sideChatsOf(roster: ChatProps["team"], botId: string) {
   const chats = roster?.sideChats?.[botId];
   return Array.isArray(chats) ? chats : [];
 }
-const drafts = new Map<string, string>();
+// Keep one editable draft per tab. A late acknowledgement can settle the
+// original draft after a switch, never a newly opened tab with the same ID.
+function sideDraft() {
+  return { text: signal(""), version: 0, quotes: signal<{ text: string }[]>([]), pending: signal(false), fail: signal("") };
+}
+const drafts = new Map<string, ReturnType<typeof sideDraft>>();
+function masked(text: string) {
+  for (const { start, end, masked } of detectSecrets(text).reverse()) {
+    text = text.slice(0, start) + masked + text.slice(end);
+  }
+  return text;
+}
 const keyOf = (chat: ChatProps, id: string) => JSON.stringify([chat.scope, chat.target.id, id]);
 export function NewTab(p: { chat: ChatProps; selected: (chatId: string) => void }) {
   const { t, api } = p.chat;
@@ -94,7 +108,7 @@ export function SideStrip(p: {
     { key: "", title: t("详情", "Details") },
     ...sideChats(p.chat).map(chat => ({
       key: chat.id,
-      title: chat.entries[0]?.question?.slice(0, 24) || t("侧边对话", "Side chat"),
+      title: masked(chat.entries[0]?.question ?? "").slice(0, 24) || t("侧边对话", "Side chat"),
     })),
   ]);
   return (
@@ -130,9 +144,11 @@ export function SideChat(p: { chat: ChatProps; id: string }) {
   const chatId = p.id;
   const sessionId = p.chat.target.id;
   const key = keyOf(p.chat, chatId);
-  const draft = signal(drafts.get(key) ?? "");
-  const pending = signal(false);
-  const fail = signal("");
+  const state = drafts.get(key) ?? sideDraft();
+  drafts.set(key, state);
+  const { text: draft, pending, fail, quotes } = state;
+  const hasContent = () => quotes().length > 0;
+  const focusRequest = signal(0);
   const chat = () => sideChats(p.chat).find(s => s.id === chatId);
   const entries = computed(() => {
     const items = chat()?.entries;
@@ -143,45 +159,50 @@ export function SideChat(p: { chat: ChatProps; id: string }) {
     const items: Message[] = [];
     for (const entry of entries()) {
       const { id, question, answer, status } = entry;
-      items.push({ id, kind: "user", text: question });
-      if (answer) items.push({ id, kind: "bot", text: answer, live: status === "answering" });
+      items.push({ id, kind: "user", text: masked(question) });
+      if (status === "answering") items.push({ id, kind: "bot", text: t("回答中…", "Answering…"), live: true });
       if (status === "failed" || status === "cancelled") {
         const text = status === "failed" ? entry.error || t("回答失败", "Answer failed") : t("已取消", "Cancelled");
-        items.push({ id, kind: "notice", text });
+        items.push({ id, kind: "notice", text: masked(text) });
       }
+      if (answer && status !== "answering") items.push({ id, kind: "bot", text: masked(answer) });
     }
     return chatRows({ items }, t).rows;
   });
   let closed = false;
   cleanup(() => { closed = true; });
-  const readOnly = () => p.chat.readOnly || key !== keyOf(p.chat, p.id) || !chat();
+  const readOnly = () => p.chat.readOnly || key !== keyOf(p.chat, p.id) || !chat() || drafts.get(key) !== state;
   function edit(value: string) {
+    if (closed || readOnly() || value === draft()) return;
+    fail.set("");
+    state.version++;
+    draft.set(value);
+  }
+  function changeQuotes(next: { text: string }[]) {
     if (closed || readOnly()) return;
     fail.set("");
-    draft.set(value);
-    if (value) drafts.set(key, value);
-    else drafts.delete(key);
+    quotes.set(next);
+    focusRequest.update(n => n + 1);
   }
   async function send(value: string, entryId?: string) {
-    const text = value.trim();
+    const submitted = quotes(), version = state.version;
+    const text = entryId ? "" : [...submitted.map(q => quoteReply(q.text)), value.trim()].filter(Boolean).join("\n\n");
     if (closed || pending() || readOnly()) return;
     if (entryId ? answering()?.id !== entryId : answering() || !text) return;
     pending.set(true);
     fail.set("");
-    if (!entryId) edit("");
     try {
       if (entryId) await api.call("side-cancel", { chatId, entryId });
-      else await api.call("side-ask", { sessionId, chatId, text });
+      else {
+        await api.call("side-ask", { sessionId, chatId, text });
+        if (version === state.version) draft.set("");
+        quotes.set(quotes().filter(q => !submitted.includes(q)));
+      }
       if (!closed && key === keyOf(p.chat, p.id)) p.chat.refresh();
     } catch (e) {
-      // Never overwrite a newer draft typed while the RPC was in flight.
-      if (!entryId && !drafts.has(key)) drafts.set(key, value);
-      if (!closed && key === keyOf(p.chat, p.id)) {
-        if (!entryId && !draft()) draft.set(value);
-        fail.set(String(e));
-      }
+      fail.set(masked(String(e)));
     } finally {
-      if (!closed) pending.set(false);
+      pending.set(false);
     }
   }
   return (
@@ -196,9 +217,16 @@ export function SideChat(p: { chat: ChatProps; id: string }) {
         loading: () => false,
         error: () => "",
         retry: () => p.chat.refresh(),
-        waiting: () => !!answering(),
+        waiting: () => false,
+        renderRow: row => row().kind === "notice" ? undefined : <SideReply row={row as () => Row} chat={p.chat}
+          busy={pending()} cancel={id => void send("", id)}
+          quote={text => changeQuotes([...quotes(), { text }])} />,
       }}
       error={fail}
+      beforeComposer={() => <If when={!readOnly() && hasContent()}>
+        <ReplyQuotes prefix="bot-side" t={t} quotes={quotes()}
+          remove={index => changeQuotes(quotes().filter((_, i) => i !== index))} />
+      </If>}
       embedded={{
         testID: "bot-side",
         placeholder: () => t("问问目前做到哪了", "Ask about the work so far"),
@@ -211,6 +239,8 @@ export function SideChat(p: { chat: ChatProps; id: string }) {
         textOnly: {
           value: draft,
           change: edit,
+          hasContent,
+          focusRequest,
           sending: pending,
           running: () => !!answering(),
           readOnly,

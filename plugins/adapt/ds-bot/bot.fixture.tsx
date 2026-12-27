@@ -13,6 +13,8 @@ mount(() => {
     agent = "",
     session = "s",
     answered = false,
+    mode = "everyone",
+    failedMode = false,
     notice = "";
   const toast = signal("");
   let created = "",
@@ -35,7 +37,8 @@ mount(() => {
       if (endpoint === "notices") return ok({ boot: "test", seq: 0, reset: true, notices: [] });
       if (endpoint === "memory-view") return ok({ entries: [] });
       if (endpoint === "presets") return ok({ presets: [] });
-      if (endpoint === "schedules") return ok({ available: true, tasks: [] });
+      if (endpoint === "schedules")
+        return ok({ available: true, scriptAvailable: true, tasks: [] });
       if (endpoint === "run-stats") return ok({ sessionStats: { turns: 1 } });
       if (endpoint === "folders") return ok({ picker: "browse", team: "/work" });
       if (endpoint === "folder-list")
@@ -91,7 +94,7 @@ mount(() => {
             ...(copied ? [{ id: "copy", name: "Atlas copy" }] : []),
           ],
           rooms: [
-            { id: "g", name: "Group", members: ["a"], notice },
+            { id: "g", name: "Group", members: ["a"], admin: "a", mode, notice },
             ...(group ? [{ id: "new-room", name: "Fresh group", members: ["new", "a"] }] : []),
           ],
           models: [{ name: "Cloud", ref: "cloud/default", reasoning: null }],
@@ -137,6 +140,14 @@ mount(() => {
       ) {
         answered = true;
         role = "Answered";
+        return ok(true);
+      }
+      if (endpoint === "update-room" && payload.id === "g" && payload.mode) {
+        if (!failedMode) {
+          failedMode = true;
+          throw Error("Mode change failed");
+        }
+        mode = payload.mode;
         return ok(true);
       }
       if (endpoint === "update-room" && payload.id === "g" && payload.notice) {

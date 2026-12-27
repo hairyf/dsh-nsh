@@ -4,10 +4,11 @@ import { readAloudAdapter, voiceInputAdapter } from "./speech";
 import { thirdKernelAppPlugin } from "./third-kernel/app";
 import { botNotifications } from "./ds-bot/notifications";
 import { dsBotMeta } from "./ds-bot/meta";
-import { DsBotRoot } from "./ds-bot/app";
+import { DsBotRoot, dsBotStartup } from "./ds-bot/app";
 import { DsBotIcon } from "./ds-bot/app/avatar";
 import { dsBotSettings } from "./ds-bot/app/management";
 import { sidechatAppPlugin } from "./sidechat/app";
+import { supportsPluginUI } from "./visibility";
 import { supermeshAppPlugin } from "./supermesh/app";
 import {
   isPluginInstalled,
@@ -16,11 +17,16 @@ import {
   type SidebarPluginItem,
 } from "./types";
 
-export const appPlugins: readonly AppPluginAdapter[] = [
+const adapters: readonly AppPluginAdapter[] = [
   sidechatAppPlugin, supermeshAppPlugin,
-  { meta: dsBotMeta, renderIcon: DsBotIcon, mountPoints: ["app.mode", "app.settings"], mode: DsBotRoot, settings: dsBotSettings, notifications: botNotifications },
+  { meta: dsBotMeta, renderIcon: DsBotIcon, mountPoints: ["app.mode", "app.settings"], mode: DsBotRoot, get modeStartup() { return dsBotStartup; }, modeSidebarActions: "footer", settings: dsBotSettings, notifications: botNotifications },
   thirdKernelAppPlugin, readAloudAdapter, voiceInputAdapter,
 ];
+
+// Market and installed lists may also contain host-supplied rows for hidden adapters.
+const hiddenPackages = new Set(adapters.filter(p => !supportsPluginUI(p.meta)).map(p => p.meta.packageName));
+export const isAppPackageVisible = (name: string) => !hiddenPackages.has(name);
+export const appPlugins: readonly AppPluginAdapter[] = adapters.filter(p => isAppPackageVisible(p.meta.packageName));
 
 export function getActiveAppPlugins(store: DshStore): AppPluginAdapter[] {
   return appPlugins.filter(plugin => isPluginInstalled(store, plugin.meta.packageName, plugin.meta.hostRowId));

@@ -6,6 +6,7 @@ pub mod install;
 mod environment;
 mod toolchain;
 mod managed_pnpm;
+mod offline;
 mod tools;
 pub mod migrate;
 pub mod pty;

@@ -4,13 +4,16 @@ import { lifecycle, batch, cleanup, computed, effect, keymap, LayoutAnimation, l
 import { Application, currentWindow } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
-import { Button as GalleryButton, colors, Icon } from "../../components/gallery-ui";
+import { colors, Icon, Spinner } from "../../components/gallery-ui";
 import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../../plugins/adapt/app";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
 import { PageHost, SettingsHost } from "../pages";
 import { Directory } from "../pages/directory";
 import { Chat } from "../pages/chat";
+import { MessageEmpty } from "../features/chat/message-empty";
+import { ReconnectNotice, RemoteConnection } from "../pages/remote-connection";
+import { SidebarItem } from "../features/sessions/sidebar-item";
 import { StartupRecovery } from "../pages/startup-recovery";
 import { ModelSetup, createModelSetup } from "../pages/model-setup";
 import { Onboarding } from "../pages/onboarding";
@@ -52,18 +55,21 @@ export function Shell(props:{store:DshStore}){
     });
   }
   const store=props.store;
-  const mobileConnection=createMobileConnection(store);
+  const mobileConnection=createMobileConnection(store,()=>hostSheet() || activePage()==="devices");
   const modelSetup=createModelSetup(store,mobileConnection);
   const schedulesState=createSchedulesState();
   const scope=store.deviceScope;
   const configuration=linkedSignal(()=>{scope();return "";});
   const modes=createModes(store,()=>{
     if(modeSettings())exitSettings();
-    drawer.set(false);search.set(false);hostSheet.set(false);store.overlay.set(null);modePane.set(null);
+    drawer.set(false);search.set(false);store.overlay.set(null);modePane.set(null);
   });
   const modePane=linkedSignal(():SidebarDestination|"devices"|null=>{scope();modes.active();return null;});
-  const recovering=computed(()=>platform.desktop ? !!store.startupFailure() : !!mobileConnection.resumeFailure());
-  const page=signal<AppPage>("chats");
+  const hostSheet=linkedSignal(()=>{scope();modes.active();mobileConnection.awaitingRemote();return false;});
+  const recovering=computed(()=>platform.desktop ? !!store.startupFailure() : mobileConnection.mode()?.kind!=="remote" && !!mobileConnection.resumeFailure());
+  // Device management during verification belongs to the connection screen;
+  // never carry it into a newly authenticated workspace (or back out of one).
+  const page=linkedSignal<AppPage>(()=>{mobileConnection.awaitingRemote();return "chats";});
   const modeSettings=linkedSignal(()=>{scope();modes.active();return false;});
   const activePage=():AppPage=>modes.active() && !modeSettings()?modePane() ?? "chats":page();
   const computerName=observeComputerName(store,activePage);
@@ -118,8 +124,6 @@ export function Shell(props:{store:DshStore}){
   const railOnly=()=>folded()||forcedRail();
   const useDrawer=computed(()=>compact()||forcedRail());
   const drawer=linkedSignal(():boolean=>{useDrawer();return false;});
-  const hostSheet=signal(false);
-  const openHostSheet=()=>batch(()=>{drawer.set(false);hostSheet.set(true);});
   const actualWidth=()=>railOnly()?chrome.sidebar.rail:preferredWidth();
   let edited=false;
   const save=()=>{
@@ -185,7 +189,7 @@ export function Shell(props:{store:DshStore}){
     const state = chatWindow.state();
     return !!state?.focused && state.visible && !state.minimized;
   };
-  const isViewingSession = (id:string) => !modes.active() && page()==="chats" && !drawer() && !search() &&
+  const isViewingSession = (id:string) => !modes.restoring() && !modes.active() && page()==="chats" && !drawer() && !search() &&
     !store.overlay() && store.activeSessionId()===id && foreground();
   const banner=signal<Banner|null>(null);
   const publish:PublishNotification=(event,eligible)=>showNotification(event,eligible,notice=>{
@@ -225,7 +229,7 @@ export function Shell(props:{store:DshStore}){
   },{
     publish,
     accepts:target=>!!appPlugins.find(p=>p.meta.id===target.mode)?.notifications?.accepts(target.path),
-    modeReady:id=>store.management.loading().plugins===false && !modes.failed()
+    modeReady:id=>store.management.pluginDiscovery()==="ready" && !modes.refreshing() && !modes.failed()
       ? modes.available().some(p=>p.meta.id===id) : undefined,
     unavailable:()=>store.showNotice(zh()?"通知":"Notification",zh()?"该模式不可用":"Mode unavailable","warning"),
   });
@@ -287,7 +291,8 @@ export function Shell(props:{store:DshStore}){
     else store.showNotice(`/${cmd}`,zh()?"此命令在当前页面不可用":"Command unavailable on this page","warning");
   };
   effect(()=>{
-    if(recovering()||modelSetup()||mobileConnection.needsOnboarding()||search()||store.overlay()||drawer())return;
+    if(modes.restoring()||recovering()||modelSetup()||mobileConnection.needsOnboarding()||search()||store.overlay()||drawer())return;
+    if(mobileConnection.awaitingRemote())return keymap.bind({escape:back,"mod+b":fold},{when:"always"});
     if(modes.active()){
       const shortcuts:Record<string,()=>void>={"mod+shift+m":()=>{if(!modalOpen())modes.cycle();}};
       if(modeSettings()){
@@ -310,10 +315,13 @@ export function Shell(props:{store:DshStore}){
     return keymap.bind({...guarded,escape:back},{when:"always"});
   });
   store.management.observe(store,()=>store.runtime().connected ? "plugins" : null);
-  const localSetup=()=>!platform.desktop && modePane()==="devices" && mobileConnection.localSetupOpen();
   const closePane=()=>{
-    if(localSetup())mobileConnection.leaveLocalSetup();
-    else modePane.set(null);
+    if(modePane()==="devices" && mobileConnection.localSetupOpen()){
+      const nested=mobileConnection.localSetupOpen()==="devices";
+      mobileConnection.leaveLocalSetup();
+      if(nested)return;
+    }
+    modePane.set(null);
   };
   const navigatePane=(to:AppPage)=>{
     if(to==="schedules" || to==="devices")modePane.set(to);
@@ -329,6 +337,53 @@ export function Shell(props:{store:DshStore}){
     resize(size) { width.set(sidebarWidth(size, windowSize().width)); save(); },
     fold, search: openSearch, drawerOpen: drawer, setDrawer: open => drawer.set(open), drawerOnRail: forcedRail,
   };
+  // Before verification the shell exposes device management, never another
+  // runtime's workspace list, composer, plugin capabilities or settings.
+  function ConnectionFrame() {
+    const devices=()=>navigate("devices");
+    const managing=()=>page()==="devices";
+    function Sidebar(p:{rail:boolean}) {
+      return <View style={{flex:1,paddingTop:safeArea().top+12,paddingHorizontal:8,gap:12}}>
+        <If when={!p.rail}><Text style={{fontSize:13,color:colors.muted,textAlign:"center"}}>{zh()?"正在连接…":"Connecting…"}</Text></If>
+        <View style={{flex:1}}/>
+        <SidebarItem rail={p.rail} testID="app-nav-devices" icon="system" label={mobileConnection.activeTitle(zh())} press={devices} selected={managing()}/>
+        <View style={{height:safeArea().bottom+8}}/>
+      </View>;
+    }
+    function Content() {
+      return <If when={managing()} else={<RemoteConnection connection={mobileConnection} zh={zh()} compact={compact()} menu={fold} devices={devices}/>}>
+        <If when={!mobileConnection.localSetupOpen()}>
+          <View style={{paddingTop:safeArea().top,paddingLeft:8}}><CompactBack label={backLabel()} onPress={back}/></View>
+        </If>
+        <PageHost page={page} store={store} compact={compact()} navigate={navigate} back={back} mobileConnection={mobileConnection}/>
+      </If>;
+    }
+    return <WorkspaceFrame zh={zh()} compact={compact()} layout={classicLayout} Sidebar={Sidebar} Content={Content}/>;
+  }
+  function StartupFrame() {
+    const startup = modes.preview()?.modeStartup;
+    const Body = startup?.SidebarBody;
+    const ignore = () => {};
+    const layout: ModeLayout = {
+      ...classicLayout, rail: folded, width: () => startup?.width ?? preferredWidth(),
+      fold: ignore, search: ignore, resize: ignore, setDrawer: ignore, drawerOpen: () => false,
+      insetContent: true,
+    };
+    function Sidebar(p: { rail: boolean }) {
+      const SidebarBody = () => Body ? <Body rail={p.rail} compact={false} zh={zh()} /> : <View style={{flex:1}}/>;
+      return <SessionsDrawer store={store} computerName={computerName} modes={modes.preview() ? modes : undefined} activePage={()=>"chats"}
+        rail={p.rail} SidebarBody={SidebarBody} startupFooter={modes.preview()?.modeSidebarActions==="footer"}
+        newChat={ignore} onNavigate={ignore} mobileConnection={mobileConnection}/>;
+    }
+    function Content() {
+      return <>
+        <If when={compact() && !!Body}>{Body && <Body rail={false} compact zh={zh()} />}</If>
+        <MessageEmpty store={store} compact={compact()} startingOnly/>
+      </>;
+    }
+    return <WorkspaceFrame locked zh={zh()} compact={compact()} layout={layout} Sidebar={Sidebar} Content={Content}
+      ids={{root:"mode-restoring",sidebar:startup?.sidebarId ?? "mode-sidebar",drawer:"mode-drawer"}}/>;
+  }
   function AppFrame(p: { mode?: ModeFrameProps }) {
     const mode = p.mode;
     const Conversation = mode?.Content;
@@ -340,12 +395,21 @@ export function Shell(props:{store:DshStore}){
       navigatePane(to);
       mode.layout.setDrawer(false);
     }) : navigate;
-    const goBack = mode ? closePane : back;
+    const goBack = () => batch(() => {
+      // The header always returns to the conversation, even from a nested setup.
+      if (route() === "devices" && mobileConnection.localSetupOpen()) mobileConnection.leaveLocalSetup();
+      if (mode) closePane();
+      else back();
+    });
+    const openHostSheet = () => batch(() => {
+      layout().setDrawer(false);
+      hostSheet.set(true);
+    });
     function Sidebar(props: { rail: boolean }) {
       return <If when={desktopSettings() && showSettings()} else={
         <SessionsDrawer store={store} computerName={computerName} modes={modes} activePage={route}
-          rail={props.rail} SidebarBody={mode?.SidebarBody} newChat={create} insetHandled={mode?.layout.insetContent}
-          onNavigate={go} mobileConnection={mobileConnection} onOpenHostSheet={mode ? undefined : openHostSheet}
+          rail={props.rail} SidebarBody={mode?.SidebarBody} newChat={create}
+          onNavigate={go} mobileConnection={mobileConnection} onOpenHostSheet={openHostSheet}
           workspaceCreator={mode ? undefined : workspaceCreator} />
       }>
         <SettingsSidebar store={store} bindSearch={bindSearch} plugins={plugins} collapsed={folded()}
@@ -377,14 +441,10 @@ export function Shell(props:{store:DshStore}){
         <If when={route()!=="chats" && (!!mode || !showSettings())}>
           <View testID={mode ? "mode-sidebar-content" : "app-page-content"}
             style={{flex:1,flexDirection:"column",minHeight:0,minWidth:0,display:showSettings()?"none":"flex"}}>
-            <If when={compact() && route()!=="terminal" && !(mode && localSetup())}>
+            <If when={compact() && route()!=="terminal"}>
               <View style={{flexDirection:"row",alignItems:"center",flexWrap:"wrap",flexShrink:0,
                 paddingTop:mode ? 0 : safeArea().top,paddingLeft:mode ? 0 : 8}}>
                 <CompactBack label={mode ? (zh()?"返回应用":"Back to app") : backLabel()} onPress={goBack}/>
-                <If when={!!mode && !platform.desktop && route()==="devices"}>
-                  <GalleryButton testID="host-reopen-onboarding" icon="undo" variant="ghost" label={zh()?"重新打开初次引导":"Open setup guide again"}
-                    onPress={()=>{closePane();mobileConnection.reopenOnboarding();}} />
-                </If>
               </View>
             </If>
             <HostedPage />
@@ -396,14 +456,21 @@ export function Shell(props:{store:DshStore}){
             <Chat store={store} compact={compact()} menu={()=>drawer.set(true)} create={create} onOpenPage={openCommand}
               details={details} mobileConnection={mobileConnection}/>
           </If>}
+        <If when={!platform.desktop && !showSettings() && route()==="chats"}>
+          <ReconnectNotice connection={mobileConnection} zh={zh()} devices={()=>go("devices")} inset={layout().insetContent?0:safeArea().top}/>
+        </If>
       </>;
     }
     function Overlays() {
-      if(mode)return ModeOverlays ? <ModeOverlays /> : <></>;
       return <>
         <If when={!platform.desktop}>
-          <MobileHostSheet open={hostSheet} onClose={()=>hostSheet.set(false)} store={store} connection={mobileConnection} onNavigate={navigate}/>
+          <MobileHostSheet open={hostSheet} onClose={()=>hostSheet.set(false)} store={store} connection={mobileConnection} onNavigate={go}/>
         </If>
+        {mode ? ModeOverlays && <ModeOverlays /> : <ClassicOverlays />}
+      </>;
+    }
+    function ClassicOverlays() {
+      return <>
         <SessionSearch store={store} open={search()} close={()=>search.set(false)} navigate={navigate}/>
         <Palette store={store} close={()=>store.overlay.set(null)}/>
         <If when={workspaceCreator.open()}><WorkspaceCreatorModal creator={workspaceCreator}/></If>
@@ -416,16 +483,20 @@ export function Shell(props:{store:DshStore}){
   const ModeFrame: ModeProps["Frame"] = slots => <AppFrame mode={slots} />;
   return <View style={{flex:1}}>
   <NoticeToast store={store} banner={banner} clearBanner={()=>banner.set(null)}/>
-  <If when={platform.desktop || mobileConnection.ready()} else={
+  <If when={platform.desktop || mobileConnection.ready() || (mobileConnection.restoringLocal() && modes.restoring())} else={
     <View testID="app-root" style={{flex:1,backgroundColor:colors.background,alignItems:"center",justifyContent:"center"}}>
       <If when={mobileConnection.restoringLocal()}><Text style={{fontSize:15,color:colors.muted}}>{zh()?"正在启动本地内核…":"Starting local runtime…"}</Text></If>
-      <If when={mobileConnection.busy()}><Text style={{fontSize:15,color:colors.muted}}>{zh()?"正在连接远程设备…":"Connecting to remote device…"}</Text></If>
+      <If when={!mobileConnection.restoringLocal()}><Spinner size={18} tint={colors.accent}/></If>
     </View>
   }>
     <If when={!recovering()} else={<StartupRecovery store={store} connection={mobileConnection} />}>
-    <If when={!mobileConnection.needsOnboarding()} else={
+    <If when={mobileConnection.needsOnboarding()}>
       <Onboarding store={store} connection={mobileConnection} onDone={target=>navigate(target)} />
-    }>
+    </If>
+    {/* A voluntary setup visit hides, rather than disposes, the current mode and its draft. */}
+    <If when={!mobileConnection.needsOnboarding() || mobileConnection.canReturnToApp()}>
+    <View style={{flex:1,display:mobileConnection.needsOnboarding()?"none":"flex"}}>
+    <If when={!mobileConnection.awaitingRemote()} else={<ConnectionFrame/>}>
     <If when={!modelSetup()} else={<ModelSetup store={store} compact={compact()} connection={mobileConnection} />}>
       <Each of={modes.active() ? [modes.active()!] : []} key={plugin=>JSON.stringify([scope(),plugin.meta.id])}>{plugin=>{
         const Root=plugin().mode!;
@@ -435,10 +506,14 @@ export function Shell(props:{store:DshStore}){
         };
         return <Root store={store} compact={compact()} scope={scope()} switchMode={()=>modes.select("classic")}
           desktopSidebar={desktopSidebar} Frame={ModeFrame} sidebarContent={sidebarContent}
-          openSettings={openSettings} settingsOpen={modeSettings} notificationPath={notificationPath} consumeNotification={()=>modeNotification.set(null)} />;
+          openSettings={openSettings} settingsOpen={modeSettings} suspended={mobileConnection.needsOnboarding}
+          notificationPath={notificationPath} consumeNotification={()=>modeNotification.set(null)} />;
       }}</Each>
-      <If when={!modes.active()}><AppFrame /></If>
+      <Each of={modes.restoring() ? [modes.preview()] : []} key={plugin=>plugin?.meta.id ?? "pending"}>{()=><StartupFrame/>}</Each>
+      <If when={!modes.restoring() && !modes.active()}><AppFrame /></If>
+    </If>
   </If>
+    </View>
   </If>
   </If>
   </If>

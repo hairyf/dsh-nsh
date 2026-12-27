@@ -45,7 +45,7 @@ export function mcpDraft(server?: McpServer): McpDraft {
     token: "", tokenRef, clientId: raw?.oauth?.clientId ?? "", scope: raw?.oauth?.scope ?? "" };
 }
 
-export function createManagement(bridge: ReturnType<typeof connectBridge>, runtime?: () => RuntimeStatus | undefined) {
+export function createManagement(bridge: ReturnType<typeof connectBridge>, runtime?: () => RuntimeStatus | undefined, engineReady = () => true) {
   const { requestAsync, callAsync, showNotice } = bridge;
   const tasks = signal<Task[]>([]), bundles = signal<Bundle[]>([]), plugins = signal<PluginRow[]>([]), market = signal<Bundle[]>([]);
   const servers = signal<McpServer[]>([]), status = signal<McpStatus[]>([]);
@@ -79,8 +79,12 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   }
   const seq: Partial<Record<Manager, number>> = {};
   const deviceEpoch = signal(0);
+  // Only a read started after engine startup can resolve the initial inventory.
+  // Keep the last confirmed inventory through background refreshes and reconnects.
+  const pluginDiscovery = signal<"pending" | "ready" | "failed">("pending");
   function resetDevice() {
     for (const scope of ["plugins", "market", "schedules", "mcp"] as const) seq[scope] = (seq[scope] ?? 0) + 1;
+    pluginDiscovery.set("pending");
     bundles.set([]); plugins.set([]); market.set([]); tasks.set([]);
     revision.set(null); servers.set([]); status.set([]); errors.set({}); loading.set({});
     pendingInstall.set(null); mirrorRecovery.set(false);
@@ -98,8 +102,12 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     if (!Array.isArray(rows) || !Array.isArray(entries)) throw new Error(t("插件列表不可用", "Plugin list unavailable"));
     return { rows: rows.filter(b => b.availability !== "missing" || b.installed), entries };
   }
-  function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>) {
-    batch(() => { bundles.set(rows); plugins.set(entries); });
+  function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>, discover: boolean) {
+    batch(() => {
+      bundles.set(rows);
+      plugins.set(entries);
+      if (discover) pluginDiscovery.set("ready");
+    });
   }
   function pluginGuard() {
     const epoch = deviceEpoch(), source = runtime?.();
@@ -112,6 +120,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     const token = (seq[scope] ?? 0) + 1;
     seq[scope] = token;
     const current = () => seq[scope] === token;
+    const discover = scope === "plugins" && connected && engineReady();
     loading.update(old => ({ ...old, [scope]: true }));
     let message = "";
     try {
@@ -128,7 +137,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
           const live = pluginGuard();
           const snapshot = await readPlugins();
           if (!current() || !live()) return;
-          publishPlugins(snapshot);
+          publishPlugins(snapshot, discover);
           break;
         }
         case "market": {
@@ -153,6 +162,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     } catch (e) {
       if (!current()) return;
       message = e instanceof Error ? e.message : String(e);
+      if (scope === "plugins" && !message) message = t("插件列表不可用", "Plugin list unavailable");
       if (scope === "schedules") tasks.set([]);
       if (scope === "market") market.set([]);
       if (scope === "plugins" && !connected) { bundles.set([]); plugins.set([]); }
@@ -161,6 +171,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       // A finished read is only authoritative when it also succeeded. Never expose
       // loading=false with the preceding result's error to pending deep links.
       if (current()) batch(() => {
+        if (discover && message && pluginDiscovery() === "pending") pluginDiscovery.set("failed");
         errors.update(old => ({ ...old, [scope]: message }));
         loading.update(old => ({ ...old, [scope]: false }));
       });
@@ -219,6 +230,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
           return false;
         }
         // The Host can commit before reload finishes. Never replay the write or wait another Host timeout.
+        const discover = engineReady();
         const token = seq.plugins = (seq.plugins ?? 0) + 1;
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -226,7 +238,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
             new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2000); })]);
           if (!live()) return false;
           if (snapshot && seq.plugins === token) {
-            publishPlugins(snapshot);
+            publishPlugins(snapshot, discover);
             errors.update(old => ({ ...old, plugins: "" }));
             const target = action === "plugins/toggleBundle" ? snapshot.rows.find(b => b.name === args.name && !b.error && b.availability !== "missing")
               : snapshot.entries.find(p => p.entryId === args.id);
@@ -350,7 +362,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     clearInterval(timer);
     return ok ?? false;
   }
-  return { resetDevice, tasks, bundles, plugins, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
+  return { resetDevice, tasks, bundles, plugins, pluginDiscovery, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
     installScope, registries, inspectPlugin, installLine, installError, mirrorRecovery,
     pendingInstall: () => { const item = pendingInstall(); return item?.current() ? item : null; },
     cancelInstall: () => {

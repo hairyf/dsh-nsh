@@ -1,0 +1,97 @@
+name: Release desktop (Offline)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  # Dispatch on the release tag itself, never a branch with a tag input.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a commit on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CALLER_VERSION: ${{ inputs.version }}
+        run: node .github/actions/release/release.mjs prepare
+
+  linux:
+    needs: prepare
+    uses: ./.github/workflows/build-offline-linux.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  macos:
+    needs: prepare
+    uses: ./.github/workflows/build-offline-macos.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  windows:
+    needs: prepare
+    uses: ./.github/workflows/build-offline-windows.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && !inputs.version
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/installers
+          merge-multiple: false
+          digest-mismatch: error
+      - name: Verify and replace only the 4 offline installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/actions/release/release.mjs publish
+
+  # End workflow_call with an explicit successful job even though its writer is skipped.
+  complete:
+    needs: [linux, macos, windows, publish]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Require all builds and the correct publishing path
+        env:
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          test "$LINUX:$MACOS:$WINDOWS" = success:success:success
+          case "$GITHUB_EVENT_NAME:$PUBLISH" in
+            push:skipped|workflow_dispatch:success) exit 0 ;;
+            *) exit 1 ;;
+          esac

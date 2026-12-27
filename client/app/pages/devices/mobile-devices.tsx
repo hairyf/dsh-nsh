@@ -112,7 +112,7 @@ export function MobileDevices(p: MobileDeviceProps) {
   const actions = connectionActions(p);
   const { store, t, busy, method, choose, manual, computers, pairedOpen, hint, signedIn, lanHosts, selectAddress } = actions;
   const zh = () => store.settings().lang === "zh-CN";
-  const localInstallOpen = p.mobileConnection?.localSetupOpen ?? signal(false);
+  const localInstallOpen = p.mobileConnection?.localSetupOpen ?? signal<false | "devices">(false);
   const sshDialog = signal(false);
   const selected = signal<RemoteHost | undefined>(undefined);
   const editHost = (host?: RemoteHost) => {
@@ -154,7 +154,9 @@ export function MobileDevices(p: MobileDeviceProps) {
   cleanup(() => localInstallOpen.set(false));
   return <If when={!localInstallOpen()} else={
     <LocalInstall onStart={p.mobileConnection?.chooseLocal} onLeave={p.mobileConnection?.leaveLocalSetup}
-      store={store} onBack={() => localInstallOpen.set(false)} onSwitchRemote={() => localInstallOpen.set(false)}
+      store={store} topInsetHandled={!!p.mobileConnection && !p.mobileConnection.awaitingRemote()}
+      onBack={localInstallOpen() === "sheet" ? () => p.navigate("chats") : () => localInstallOpen.set(false)}
+      onSwitchRemote={() => localInstallOpen.set(false)}
       onDone={() => { localInstallOpen.set(false); p.navigate("chats"); }} />
   }>
     <Scroll testID="app-devices-page" keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}
@@ -189,7 +191,7 @@ export function MobileDevices(p: MobileDeviceProps) {
               <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>{t("或者在手机本地运行", "Or run locally on this device")}</Text>
               <Caption text={t("无需电脑，在这台手机上运行 DSH", "Run DSH on this phone without a computer")} />
             </View>
-            <Button variant="secondary" testID="mobile-devices-switch-local" disabled={busy()} onPress={() => localInstallOpen.set(true)} label={t("本机运行", "Use local")} />
+            <Button variant="secondary" testID="mobile-devices-switch-local" disabled={busy()} onPress={() => localInstallOpen.set("devices")} label={t("本机运行", "Use local")} />
           </View>
         </If>
         <If when={sshDialog()}><HostEditor store={store} initial={selected()} close={closeSsh} /></If>

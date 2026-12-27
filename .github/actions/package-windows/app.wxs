@@ -1,0 +1,33 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Both flavors upgrade the same installation, including switches at the same version. -->
+  <Package Name="DSH NSH" Manufacturer="DSH NSH" Version="$(Version)"
+           UpgradeCode="BF2440A5-7A6A-4CA4-A157-B89E32047BC0" Scope="perMachine">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of DSH NSH is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon.ico" SourceFile="$(App)\nsh\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="DSH NSH" />
+    </StandardDirectory>
+    <Feature Id="Application" Title="DSH NSH">
+      <ComponentGroupRef Id="Payload" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Component>
+        <File Id="Runner" Source="$(App)\dsh-nsh.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="DSH NSH" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.ico" />
+          <Shortcut Id="Desktop" Directory="DesktopFolder" Name="DSH NSH" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.ico" />
+        </File>
+      </Component>
+      <!-- Preserve NSH's whole tree, including nested assets, native DLLs and licenses. -->
+      <Files Include="$(App)\**">
+        <Exclude Files="$(App)\dsh-nsh.exe" />
+      </Files>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

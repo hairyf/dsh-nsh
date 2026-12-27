@@ -20,6 +20,11 @@ test("DS Bot: classic settings sidebar groups business pages and keeps the stand
   expect(app.shows("id:bot-search")).toBe(false);
   await app.press("id:settings-nav-ds-bot-workspace");
   await app.waitFor("id:bot-workspace");
+  expect(app.layout("id:bot-workspace")!.height).toBe(34);
+  await app.press("id:bot-workspace");
+  await app.waitFor("id:bot-workspace-backdrop");
+  expect(app.shows("role:switch[Multiple]")).toBe(false);
+  await app.press("text:Cancel");
   const workspace = app.layout("id:app-ds-bot-workspace-page")!;
   const sidebar = app.layout("id:settings-sidebar")!;
   expect(workspace.x >= sidebar.x + sidebar.width - 1).toBe(true);
@@ -51,7 +56,13 @@ test("DS Bot: compact settings return to the shared directory and reset on reent
     platform: "android",
     colorScheme: "dark",
   });
-  await app.waitFor("text:Atlas");
+  const reopenDrawer = async () => {
+    await app.waitFor("id:bot-empty-compose");
+    expect(app.shows("id:bot-mobile-drawer")).toBe(false);
+    await app.press("id:chat-open-drawer");
+    await app.waitFor("id:bot-mobile-drawer >> text:Atlas");
+  };
+  await app.waitFor("id:bot-mobile-drawer >> text:Atlas");
   await app.press("id:bot-open-search");
   await app.press("id:bot-search >> text:Settings");
   await app.waitFor("id:app-settings-page");
@@ -68,14 +79,19 @@ test("DS Bot: compact settings return to the shared directory and reset on reent
   await app.waitFor("id:app-settings-page");
   expect(app.shows("id:app-ds-bot-memory-page")).toBe(false);
   await app.back();
-  await app.waitFor("text:Atlas");
+  await reopenDrawer();
   await app.press("id:bot-open-search");
   await app.press("id:bot-search >> text:Settings");
   await app.waitFor("id:app-settings-page");
   await app.type("id:settings-search", "folder");
   await app.press("id:settings-entry-ds-bot-workspace");
   await app.waitFor("id:bot-workspace");
+  expect(app.layout("id:bot-workspace")!.height).toBe(34);
+  await app.press("id:bot-workspace");
+  await app.waitFor("id:bot-workspace-backdrop");
+  expect(app.shows("role:switch[Multiple]")).toBe(false);
+  await app.press("text:Cancel");
   await app.press("id:compact-page-back");
   await app.press("id:compact-page-back");
-  await app.waitFor("text:Atlas");
+  await reopenDrawer();
 });

@@ -13,6 +13,7 @@ export function SidebarItem(p: {
   renderIcon?: SidebarPluginItem["renderIcon"];
   label: string;
   selected?: boolean;
+  disabled?: boolean;
   rail: boolean;
   press?: () => void;
   chevronID?: string;
@@ -23,7 +24,7 @@ export function SidebarItem(p: {
       {p.renderIcon?.({ size, tint: tint() }) ?? <Icon name={p.icon} size={size} tint={tint()} />}
     </View>
   );
-  return <Button testID={p.testID} accessibilityLabel={p.label} selected={p.selected}
+  return <Button disabled={p.disabled} testID={p.testID} accessibilityLabel={p.label} selected={p.selected}
     tooltip={p.rail ? <Tip label={p.label} placement="right" /> : undefined} onPress={p.press}
     {...feedback(p.selected)}
     style={p.rail ? {

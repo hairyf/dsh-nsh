@@ -1,3 +1,6 @@
+import { displayPath } from "../../../shared/workspace-access";
+export { displayPath };
+
 export const NAME_FORMATS = [
   "lowerCase",
   "upperCase",
@@ -67,10 +70,6 @@ export function formatWorkspaceName(name: string, format: NameFormat | null): st
   }
 }
 
-export function displayPath(target: string): string {
-  return target.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
-}
-
 export function normalizePathKey(target: string): string {
   const unified = displayPath(target).replace(/\\/g, "/");
   if (/^[A-Z]:\/+$/i.test(unified)) return `${unified.slice(0, 2).toLowerCase()}/`;
@@ -99,7 +98,7 @@ export function parentPath(target: string): string {
 export function joinPath(base: string, child: string): string {
   const cleanBase = displayPath(base).replace(/[\\/]+$/, "");
   const cleanChild = child.replace(/^[\\/]+/, "");
-  if (!cleanBase) return cleanChild;
+  if (!cleanBase) return base.startsWith("/") ? `/${cleanChild}` : cleanChild;
   if (!cleanChild) return cleanBase;
   const sep = cleanBase.includes("\\") || /^[A-Z]:/i.test(cleanBase) ? "\\" : "/";
   return `${cleanBase}${sep}${cleanChild}`;

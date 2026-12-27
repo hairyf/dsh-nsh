@@ -62,3 +62,19 @@ for (const [width, platform, colorScheme] of [
     await app.press("id:settings-save");
     await app.waitFor("text:Not configured");
   });
+
+test("plugin folder selection is separate from npm and Git input", async () => {
+  const app = await open("./plugin-settings.fixture.tsx", { platform: "android", width: 390, height: 820, reducedMotion: true });
+  await app.press("id:plugins-manual-install");
+  await app.type("id:plugins-install-spec", "/packages");
+  await app.press("id:plugins-install-run");
+  await app.waitFor("text:Use the folder picker to choose a plugin folder.");
+  await app.press("id:plugins-install-folder");
+  await app.waitFor("id:file-picker-choose");
+  await app.press("id:file-picker-choose");
+  await app.waitFor("label:/packages");
+  expect(app.shows("id:plugins-install-spec")).toBe(false);
+  await app.press("label:Clear");
+  await app.waitFor("id:plugins-install-spec");
+  expect(app.value("id:plugins-install-spec")).toBe("");
+});

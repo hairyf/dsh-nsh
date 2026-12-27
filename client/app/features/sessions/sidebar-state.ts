@@ -1,11 +1,12 @@
 import { cleanup, computed, effect, linkedSignal, platform, signal, Storage } from "nsh";
 import type { RpcAction, RpcParams, RpcResult, SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
+import { defaultPinnedWorkspaces } from "../../../../plugins/adapt/catalog";
 import { tr } from "../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";
 import { requestArchive } from "./archive";
 import type { Prompt } from "./sidebar-dialog";
-import { pathKey, recentKey, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
+import { pathKey, recentKey, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
 
 // The desktop drawer remounts when leaving settings. Only Devices can rename the host.
 export function observeComputerName(store: SessionsDrawerProps["store"], page: SessionsDrawerProps["activePage"]) {
@@ -48,7 +49,7 @@ export function createSidebar(props: SessionsDrawerProps) {
   Storage.getItem(key).then((raw) => {
     if (!raw || options() !== defaults) return;
     const value = JSON.parse(raw) as TreeOptions;
-    if (Array.isArray(value.pinned) && Array.isArray(value.order)) options.set(value);
+    if (Array.isArray(value.pinned) && Array.isArray(value.order) && (value.unpinned === undefined || Array.isArray(value.unpinned))) options.set(value);
   }).catch(() => store.showNotice(t("工作区", "Workspace"), t("无法读取工作区视图偏好", "Could not read workspace preferences"), "warning"));
   function setOptions(patch: Partial<TreeOptions>) {
     options.set({ ...options(), ...patch });
@@ -56,7 +57,8 @@ export function createSidebar(props: SessionsDrawerProps) {
   }
 
   const sessions = computed(() => visibleSessions(store.sessions(), status(), options().archived));
-  const groups = computed(() => workspaceGroups(sessions(), store.workspaces(), store.folders(), options()));
+  const groups = computed(() => workspaceGroups(sessions(), store.workspaces(), store.folders(), options(),
+    t("默认工作区", "Default workspace"), defaultPinnedWorkspaces));
   const rows = computed(() => treeRows({
     id: recentKey, name: t("最近活动", "Recent activity"), sessions: sessions(), pinned: false,
   }, groups(), open(), expanded(), query().trim(), status() !== "all"));
@@ -78,8 +80,7 @@ export function createSidebar(props: SessionsDrawerProps) {
     if (id === recentKey && !value) expanded.set(false);
   }
   function pinGroup(group: Group) {
-    const pins = options().pinned;
-    setOptions({ pinned: group.pinned ? pins.filter((id) => id !== group.id) : [...pins, group.id] });
+    setOptions(toggleGroupPin(options(), group));
   }
   function move(group: Group, by: number) {
     const order = groups().map((g) => g.id);
@@ -137,7 +138,11 @@ export function createSidebar(props: SessionsDrawerProps) {
         if (await store.callAsync(group.folder ? "folders/delete" : "workspaces/delete", { id: group.id }) === null) return false;
         if (group.folder) store.folders.update((list) => list.filter((item) => item.id !== group.id));
         else store.workspaces.update((list) => list.filter((item) => item.id !== group.id));
-        setOptions({ pinned: options().pinned.filter((id) => id !== group.id), order: options().order.filter((id) => id !== group.id) });
+        setOptions({
+          pinned: options().pinned.filter((id) => id !== group.id),
+          unpinned: options().unpinned?.filter((id) => id !== group.id),
+          order: options().order.filter((id) => id !== group.id),
+        });
         return true;
       },
     });

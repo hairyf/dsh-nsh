@@ -15,7 +15,9 @@ const ink = () => colors.text;
 const active = () => colors.sidebarSelected;
 const hover = () => (isDark() ? "rgba(160,160,160,.12)" : "rgba(119,119,119,.09)");
 const row = { flexDirection: "row", alignItems: "center" } as const;
-function InboxTools(p: { sidebar: SidebarProps }) {
+type ToolbarProps = Pick<SidebarProps, "rail" | "compact" | "t"> &
+  Partial<Pick<SidebarProps, "openInbox" | "compose" | "inbox" | "count">>;
+function InboxTools(p: { sidebar: ToolbarProps }) {
   const side = () => (p.sidebar.rail ? RAIL_ITEM : p.sidebar.compact ? 44 : 30);
   const topButton = () =>
     ({
@@ -36,6 +38,7 @@ function InboxTools(p: { sidebar: SidebarProps }) {
     <>
       <Button
         testID="bot-inbox"
+        disabled={!p.sidebar.openInbox}
         accessibilityLabel={label()}
         tooltip={<Tip label={label()} />}
         selected={p.sidebar.inbox}
@@ -46,7 +49,7 @@ function InboxTools(p: { sidebar: SidebarProps }) {
         onPress={p.sidebar.openInbox}
       >
         <SidebarIcon name="inbox" size={p.sidebar.rail ? 22 : p.sidebar.compact ? 20 : 16} />
-        <If when={p.sidebar.count > 0}>
+        <If when={(p.sidebar.count ?? 0) > 0}>
           <View
             style={{
               position: "absolute",
@@ -60,7 +63,7 @@ function InboxTools(p: { sidebar: SidebarProps }) {
             }}
           >
             <Text style={{ fontSize: 10, fontWeight: "600", color: "#fff", lineHeight: 14 }}>
-              {p.sidebar.count > 99 ? "99+" : String(p.sidebar.count)}
+              {(p.sidebar.count ?? 0) > 99 ? "99+" : String(p.sidebar.count)}
             </Text>
           </View>
         </If>
@@ -257,6 +260,81 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
     </RowMenu>
   );
 }
+function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void }) {
+  const p = props.sidebar;
+  const side = () => (p.compact ? 44 : 30);
+  const topButton = () =>
+    ({
+      width: side(),
+      height: side(),
+      borderRadius: side() / 2,
+      alignItems: "center",
+      justifyContent: "center",
+    }) as const;
+  return (
+    <View style={{ ...row, height: 52, paddingLeft: 10, paddingRight: 2, gap: 2 }}>
+      <Text
+        style={{
+          flex: 1,
+          fontSize: p.compact ? 18 : 15,
+          fontWeight: "600",
+          lineHeight: 22,
+          color: ink(),
+          numberOfLines: 1,
+        }}
+      >
+        DS Bot
+      </Text>
+      <If when={!platform.desktop}>
+        <Button
+          testID="bot-open-search"
+          tooltip={<Tip label={p.t("搜索", "Search")} />}
+          accessibilityLabel={p.t("搜索", "Search")}
+          style={topButton()}
+          hoverStyle={{ backgroundColor: hover() }}
+          activeStyle={{ backgroundColor: active() }}
+          disabled={!props.openSearch}
+          onPress={props.openSearch}
+        >
+          <SidebarIcon name="search" size={p.compact ? 20 : 16} />
+        </Button>
+      </If>
+      <InboxTools sidebar={p} />
+    </View>
+  );
+}
+
+function sidebarStyle(p: Pick<ToolbarProps, "compact" | "rail">) {
+  return {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: colors.sidebar,
+    // The scroll viewport must fit the entire centered hit box, not just the avatar.
+    paddingHorizontal: p.rail ? 0 : p.compact ? 8 : 12,
+    paddingBottom: 6,
+  };
+}
+
+// No team, timers, API, keyboard listener or menu is constructed during startup.
+export function StartupSidebar(p: { compact: boolean; rail: boolean; zh: boolean }) {
+  const sidebar = {
+    get compact() { return p.compact; },
+    get rail() { return p.rail; },
+    t: (zh: string, en: string) => p.zh ? zh : en,
+  };
+  return (
+    <View style={{ ...sidebarStyle(p), flex: p.compact ? undefined : 1, flexShrink: 0 }}>
+      <If when={!p.rail} else={
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "flex-end", paddingVertical: 8, gap: 8 }}>
+          <InboxTools sidebar={sidebar} />
+        </View>
+      }>
+        <SidebarToolbar sidebar={sidebar} />
+      </If>
+    </View>
+  );
+}
+
 export function Sidebar(p: SidebarProps) {
   const search = p.search ?? signal<string | null>(null);
   const tiles = computed(() => {
@@ -272,25 +350,9 @@ export function Sidebar(p: SidebarProps) {
   const now = signal(Date.now());
   const minute = setInterval(() => now.set(Date.now()), 60000);
   cleanup(() => clearInterval(minute));
-  const side = () => (p.compact ? 44 : 30);
-  const topButton = () =>
-    ({
-      width: side(),
-      height: side(),
-      borderRadius: side() / 2,
-      alignItems: "center",
-      justifyContent: "center",
-    }) as const;
   return (
     <View
-      style={{
-        flex: 1,
-        minHeight: 0,
-        backgroundColor: colors.sidebar,
-        // The scroll viewport must fit the entire centered hit box, not just the avatar.
-        paddingHorizontal: p.rail ? 0 : p.compact ? 8 : 12,
-        paddingBottom: 6,
-      }}
+      style={sidebarStyle(p)}
       onKeyDown={(e) => {
         if (
           search() !== null ||
@@ -317,34 +379,7 @@ export function Sidebar(p: SidebarProps) {
           </View>
         }
       >
-        <View style={{ ...row, height: 52, paddingLeft: 10, paddingRight: 2, gap: 2 }}>
-          <Text
-            style={{
-              flex: 1,
-              fontSize: p.compact ? 18 : 15,
-              fontWeight: "600",
-              lineHeight: 22,
-              color: ink(),
-              numberOfLines: 1,
-            }}
-          >
-            DS Bot
-          </Text>
-          <If when={!platform.desktop}>
-            <Button
-              testID="bot-open-search"
-              tooltip={<Tip label={p.t("搜索", "Search")} />}
-              accessibilityLabel={p.t("搜索", "Search")}
-              style={topButton()}
-              hoverStyle={{ backgroundColor: hover() }}
-              activeStyle={{ backgroundColor: active() }}
-              onPress={() => search.set("")}
-            >
-              <SidebarIcon name="search" size={p.compact ? 20 : 16} />
-            </Button>
-          </If>
-          <InboxTools sidebar={p} />
-        </View>
+        <SidebarToolbar sidebar={p} openSearch={() => search.set("")} />
       </If>
       <Scroll onScroll={noteAvatarScroll} style={{ flex: 1, minHeight: 0 }}>
         <View

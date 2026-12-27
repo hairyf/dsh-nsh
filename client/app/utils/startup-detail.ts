@@ -5,14 +5,7 @@ export function startupDetail(raw: string | null | undefined) {
       ? "[redacted]" : line).join("\n").slice(0, 1200);
 }
 
-export function startupAdvice(message: string, remote: boolean, t: (zh:string, en:string)=>string) {
-  if (remote) {
-    if (/saved device unavailable|unauthorized|revoked|expired|401|403/i.test(message))
-      return t("设备记录或授权可能已失效。请返回设备列表，重新配对。", "The device or its authorization may no longer be valid. Return to Devices and pair again.");
-    if (/remote dsh not installed/i.test(message))
-      return t("远程主机上未检测到 DSH。请先在主机上安装，再重试。", "DSH was not detected on the remote host. Install it there and retry.");
-    return t("请确认远程设备在线、连接服务已开启，并检查两端的网络。", "Check that the device is online, its connection service is running and both devices have network access.");
-  }
+export function startupAdvice(message: string, t: (zh:string, en:string)=>string) {
   if (/--no-open/i.test(message))
     return t("当前 DSH 不支持启动参数 --no-open。请检查 CLI 版本，以及 headless 与 Web 应用插件是否冲突。可先尝试安全模式。", "DSH rejected --no-open. Check the CLI version and look for conflicts between headless and web app plugins. Try safe mode first.");
   if (/already running|in use|lock file|locked|another instance/i.test(message))

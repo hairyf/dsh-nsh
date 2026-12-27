@@ -1,5 +1,6 @@
 // Ported from references/nsh-longbridge-ai/app/markdown.tsx @ 9073405601b8314596bcfbd18c2982fd7b2c96bb
-import { computed, signal, Scroll, Text, View, Clipboard, openUrl, type JSX } from "nsh";
+import { computed, signal, Scroll, Text, View, Clipboard, type TextStyle } from "nsh";
+import { MarkdownView, markdownForDisplay } from "../markdown-link";
 import { WorkspaceImage } from "./workspace-image";
 import { splitWorkspaceImages } from "./markdown-images";
 import { ChartView } from "./visuals";
@@ -214,67 +215,16 @@ function tableSeparator(line: string): boolean {
     cells.every((cell) => /^:?-{3,}:?$/.test(cell.replace(/\s/g, "")))
   );
 }
-const safeOpen = (url: string) => {
-  void openUrl(url).catch((e) => console.warn(String(e)));
-};
-export function inline(
-  text: string,
-  references: any[] = [],
-  onSymbol?: (symbol: string) => void,
-  depth = 0,
-): JSX.Element[] {
-  if (depth > 8) return [<Text>{text}</Text>];
-  const parts = text.split(
-    /(\\[\\`*{}[\]()#+.!_>~-]|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\n]+\*|_[^_\n]+_|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|\[citation\s+\d+\]|\[stock\s+[^\]]+\]|<https?:\/\/[^>]+>)/,
-  );
-  return parts.filter(Boolean).map((part) => {
-    if (part.startsWith("\\")) return <Text>{part.slice(1)}</Text>;
-    if (part.startsWith("**") || part.startsWith("__"))
-      return (
-        <Text style={{ fontWeight: "600", color: c.text }}>
-          {inline(part.slice(2, -2), references, onSymbol, depth + 1)}
-        </Text>
-      );
-    if (part.startsWith("~~"))
-      return (
-        <Text style={{ textDecorationLine: "line-through", color: c.muted }}>
-          {inline(part.slice(2, -2), references, onSymbol, depth + 1)}
-        </Text>
-      );
-    if (part.startsWith("*") || part.startsWith("_"))
-      return (
-        <Text style={{ fontStyle: "italic" }}>
-          {inline(part.slice(1, -1), references, onSymbol, depth + 1)}
-        </Text>
-      );
-    if (part.startsWith("`"))
-      return (
-        <Text
-          style={{
-            fontFamily: "monospace",
-            color: isDark() ? "#d8c8ef" : "#704a91",
-            fontSize: 13.5,
-            backgroundColor: c.elevated,
-          }}
-        >
-          {part.slice(1, -1)}
-        </Text>
-      );
-    const link = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(part);
-    if (link || /^<https?:/.test(part)) {
-      const url = link ? link[2] : part.slice(1, -1);
-      return (
-        <Text
-          role="link"
-          onPress={() => safeOpen(url)}
-          style={{ color: c.blue, textDecorationLine: "underline" }}
-        >
-          {link ? inline(link[1], references, onSymbol, depth + 1) : url}
-        </Text>
-      );
-    }
-    return <Text>{part}</Text>;
-  });
+// Keep Longbridge's block layout and typography. NSH owns the inline grammar,
+// including escapes, nested emphasis, link destinations and inline code.
+function Inline(p: { text: string; style: TextStyle; streaming?: boolean }) {
+  return <MarkdownView selectable markdown={p.text}
+    options={{ math: false, html: false, images: false, preserveLineBreaks: true, streaming: p.streaming }}
+    styles={{
+      root: p.style,
+      code: { fontFamily: "monospace", color: isDark() ? "#d8c8ef" : "#704a91", fontSize: 13.5, backgroundColor: c.elevated },
+      link: { color: c.blue, textDecorationLine: "underline" },
+    }} />;
 }
 function CodeBlock(p: { block: Block }) {
   const { copied, confirm } = copyFeedback();
@@ -392,8 +342,7 @@ function CodeBlock(p: { block: Block }) {
 function DataTable(p: {
   block: Block;
   store: DshStore;
-  references?: any[];
-  onSymbol?: (symbol: string) => void;
+  streaming?: boolean;
 }) {
   const available = signal(640);
   const widths = computed(() => {
@@ -453,8 +402,7 @@ function DataTable(p: {
               >
                 <Each of={widths()} key={(_, i) => i}>
                   {(width, column) => (
-                    <Text
-                      style={{
+                    <Inline text={row()[column()] || ""} streaming={p.streaming} style={{
                         userSelect: "text",
                         width: width(),
                         paddingHorizontal: 15,
@@ -464,10 +412,7 @@ function DataTable(p: {
                         fontWeight: i() === 0 ? "600" : "400",
                         lineHeight: 23,
                         textAlign: p.block.align?.[column()] || "left",
-                      }}
-                    >
-                      {inline(row()[column()] || "", p.references, p.onSymbol)}
-                    </Text>
+                      }} />
                   )}
                 </Each>
               </View>
@@ -586,8 +531,7 @@ function MarkdownBlock(p: {
     return (
       <DataTable store={p.store}
         block={p.block}
-        references={p.references}
-        onSymbol={p.onSymbol}
+        streaming={p.streaming}
       />
     );
   if (kind === "list")
@@ -634,17 +578,13 @@ function MarkdownBlock(p: {
                   </View>
                 </If>
               </View>
-              <Text
-                style={{
+              <Inline text={item().text} streaming={p.streaming} style={{
                   userSelect: "text",
                   flex: 1,
                   fontSize: p.density === "detail" ? 13 : 15,
                   lineHeight: p.density === "detail" ? 24 : 28,
                   color: item().checked ? c.muted : c.text,
-                }}
-              >
-                {inline(item().text, p.references, p.onSymbol)}
-              </Text>
+                }} />
             </View>
           )}
         </Each>
@@ -663,21 +603,16 @@ function MarkdownBlock(p: {
           borderBottomRightRadius: 8,
         }}
       >
-        <Text
-          style={{ userSelect: "text", fontSize: p.density === "detail" ? 13 : 14, lineHeight: p.density === "detail" ? 24 : 26, color: c.muted }}
-        >
-          {inline(p.block.text, p.references, p.onSymbol)}
-        </Text>
+        <Inline text={p.block.text} streaming={p.streaming} style={{ userSelect: "text", fontSize: p.density === "detail" ? 13 : 14, lineHeight: p.density === "detail" ? 24 : 26, color: c.muted }} />
       </View>
     );
-  // Gallery handles image zoom and equations not implemented by Longbridge's inline parser.
+  // Gallery adds image zoom and equations.
   const math = () => p.store.settings().mathRendering !== "source";
   const rich = () => /!\[[^\]]*\]\(/.test(p.block.text) || (math() && /\$[^$]+\$/.test(p.block.text));
   const size = () => p.store.settings().chatTextSize;
   return (
-    <If when={rich()} else={<Text
+    <If when={rich()} else={<Inline text={p.block.text} streaming={p.streaming}
       style={{
-        userSelect: "text",
         color: p.secondary ? c.muted : c.text,
         fontSize: p.density === "detail" ? (kind === "heading" ? 14 : 13) :
           kind === "heading"
@@ -692,10 +627,7 @@ function MarkdownBlock(p: {
         letterSpacing: kind === "heading" ? -0.35 : 0.1,
         marginTop: kind === "heading" ? 14 : 0,
         marginBottom: kind === "heading" ? 1 : 0,
-      }}
-    >
-      {inline(p.block.text, p.references, p.onSymbol)}
-    </Text>}>
+      }} />}>
       <GalleryMarkdown md={p.block.text} id={kind} math={math()} streaming={p.streaming} />
     </If>
   );
@@ -711,7 +643,8 @@ export function Markdown(p: {
 }) {
   let previous: Block[] = [];
   const parsed = computed(() => {
-    const next = blocks(p.text, p.streaming).flatMap(splitWorkspaceImages).map((b, i) =>
+    const source = markdownForDisplay(p.text, p.streaming, p.store.settings().lang === "zh-CN" ? "链接不完整" : "Incomplete link");
+    const next = blocks(source, p.streaming).flatMap(splitWorkspaceImages).map((b, i) =>
       previous[i]?.kind === b.kind &&
       previous[i]?.text === b.text &&
       previous[i]?.label === b.label &&

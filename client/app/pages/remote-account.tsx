@@ -27,7 +27,7 @@ export function RemoteAccountCard(props: RemoteAccountProps) {
               <View testID="devices-remote-optional-badge"><Badge label={t("可选", "Optional")} /></View>
             </Actions>
           </If>
-          <If when={signedIn()}><View testID="devices-remote-status"><Badge label={t("已登录", "Signed in")} /></View></If>
+          <If when={signedIn()}><View testID="devices-remote-status" style={{ alignSelf: "flex-start" }}><Badge label={t("已登录", "Signed in")} /></View></If>
         </View>
         <If when={!signedIn() && busy() !== "oauth"}>
           <View testID="devices-remote-expand">

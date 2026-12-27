@@ -1,0 +1,31 @@
+name: Package native TUI for npm
+description: Build and pack the TUI on its native runner without publishing.
+inputs:
+  version:
+    description: Package version (X.Y.Z)
+    required: true
+  target:
+    description: Native Node platform-architecture pair
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup
+    - name: Test npm installation and launcher with a mock host
+      shell: bash
+      run: node npm/tui/smoke.mjs
+    - name: Build the Rust TUI host and pack its resources
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        TARGET: ${{ inputs.target }}
+      run: |
+        node "$GITHUB_ACTION_PATH/build.mjs" "$VERSION" "$TARGET"
+        git diff --exit-code -- nsh.json nsh.lock Cargo.lock bun.lock
+    - uses: actions/upload-artifact@v6
+      with:
+        name: npm-tui-${{ inputs.target }}
+        path: dist/tui-npm/*.tgz
+        compression-level: 0
+        if-no-files-found: error
+        overwrite: true

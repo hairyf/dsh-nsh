@@ -1,3 +1,4 @@
+import { localWorkspace } from "../../../shared/workspace-access";
 import { computed, effect, linkedSignal, Overlay, Scroll, signal, Text, View, windowSize, type InputRef, type KeyEvent } from "nsh";
 import { colors, finish, Icon, menuHighlight, Press, type IconName } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -43,10 +44,16 @@ export function composerSuggestions(
   });
 
   // Search returns workspace-relative paths. Keep results separate from the file browser.
-  const files = linkedSignal((): FileEntry[] => { query(); cwd(); return []; });
+  // files/search is served locally, even for a paired gateway. Never use a
+  // remote cwd as a client path or retain the previous device's matches.
+  const source = computed(() => {
+    const root = cwd();
+    return query() !== null && localWorkspace(store, root ?? "") ? store.deviceScope() : null;
+  });
+  const files = linkedSignal((): FileEntry[] => { query(); cwd(); source(); return []; });
   effect(() => {
     const value = query();
-    if (value === null) return;
+    if (value === null || !source()) return;
     const root = cwd();
     const timer = setTimeout(() => {
       const result = store.call<FileEntry[]>("files/search", { cwd: root, query: value, limit: 6 });

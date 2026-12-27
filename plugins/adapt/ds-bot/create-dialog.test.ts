@@ -194,3 +194,24 @@ test("创建 Bot：小屏软键盘弹出时输入框和固定底栏不被遮挡�
   await app.press("id:bot-create-cancel");
   await app.waitFor("id:bot-recipient");
 });
+
+test("创建 Bot：上传照片和图库批量导入使用系统图片选择器，取消不触发路径弹窗", async () => {
+  const app = await open(fixture, desktop);
+  await createFromRecipients(app);
+  app.onPick(() => null);
+  await app.press("id:bot-create-upload");
+  await app.press("id:bot-create-library");
+  await app.waitFor("text:导入照片");
+  await app.press("text:导入照片");
+  const picks = app.picks();
+  expect(picks.length).toBe(2);
+  expect(picks[0].multiple).toBe(false);
+  expect(picks[0].limit).toBe(1);
+  expect(picks[1].multiple).toBe(true);
+  for (const request of picks) {
+    expect(request.kind).toBe("images");
+    expect(request.maxDimension).toBe(160);
+  }
+  expect(app.shows("id:file-picker-dialog")).toBe(false);
+  await app.waitFor("text:头像库中还没有照片。");
+});

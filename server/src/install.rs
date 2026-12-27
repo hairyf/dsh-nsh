@@ -5,7 +5,6 @@ use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -344,6 +343,10 @@ pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
         return Some(managed);
     }
 
+    if let Some(seed) = crate::offline::BUNDLE.as_ref().and_then(|b| b.installed(dsh_home)) {
+        return Some(seed);
+    }
+
     if managed { return None; }
     for candidate in well_known_desktop_cli_paths() {
         if candidate.exists() && let Some(version) = probe_dsh_version(&candidate, dsh_home) {
@@ -597,6 +600,11 @@ pub async fn ensure_dsh_installed(
             return Ok(found);
         }
 
+        if let Some(bundle) = &crate::offline::BUNDLE {
+            progress("extract", 50, "installing bundled DSH runtime");
+            return bundle.install(dsh_home).await;
+        }
+
         progress("detect", 10, "dsh runtime not found locally; resolving official release");
 
         if let Some(target) = current_platform_target() {
@@ -686,15 +694,27 @@ pub fn extract_runtime_wheel(
     dest_dir: &Path,
     binary_name: &str,
 ) -> Result<PathBuf> {
-    fs::create_dir_all(dest_dir)?;
     let staging = dest_dir.with_file_name(format!("nsh-runtime-tmp-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&staging)?;
+    fs::create_dir_all(staging.parent().context("missing runtime parent")?)?;
+    fs::create_dir(&staging)?;
+    let result = unpack_wheel(wheel_bytes, &staging, binary_name).and_then(|()| {
+        if dest_dir.exists() {
+            fs::remove_dir_all(dest_dir)?;
+        }
+        fs::rename(&staging, dest_dir)?;
+        Ok(dest_dir.join(binary_name))
+    });
+    if result.is_err() {
+        let _ = fs::remove_dir_all(staging);
+    }
+    result
+}
 
+fn unpack_wheel(wheel_bytes: &[u8], staging: &Path, binary_name: &str) -> Result<()> {
     let cursor = std::io::Cursor::new(wheel_bytes);
     let mut archive = zip::ZipArchive::new(cursor).context("invalid wheel archive")?;
 
     let prefix = "deepseek_harness_runtime/runtime/";
-    let mut extracted_count = 0usize;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
         let name = entry.name().to_owned();
@@ -702,17 +722,16 @@ pub fn extract_runtime_wheel(
             continue;
         }
         let rel = &name[prefix.len()..];
-        if rel.is_empty() || rel.contains("..") || Path::new(rel).is_absolute() {
+        if !entry.is_file() || rel.contains([':', '\\'])
+            || rel.split('/').any(|part| matches!(part, "" | "." | ".."))
+        {
             bail!("unsafe archive entry path: {name}");
         }
         let out_path = staging.join(rel);
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut buf = Vec::new();
-        entry.read_to_end(&mut buf)?;
-        let mut file = fs::File::create(&out_path)?;
-        file.write_all(&buf)?;
+        std::io::copy(&mut entry, &mut fs::File::create_new(&out_path)?)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -727,25 +746,11 @@ pub fn extract_runtime_wheel(
                 fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755))?;
             }
         }
-        extracted_count += 1;
     }
-
-    if extracted_count == 0 {
-        let _ = fs::remove_dir_all(&staging);
-        bail!("wheel did not contain {prefix}");
-    }
-
-    let expected_staged = staging.join(binary_name);
-    if !expected_staged.exists() {
-        let _ = fs::remove_dir_all(&staging);
+    if !staging.join(binary_name).is_file() {
         bail!("wheel missing expected binary {binary_name}");
     }
-
-    if dest_dir.exists() {
-        fs::remove_dir_all(dest_dir)?;
-    }
-    fs::rename(&staging, dest_dir)?;
-    Ok(dest_dir.join(binary_name))
+    Ok(())
 }
 
 async fn install_from_npm(
@@ -787,6 +792,7 @@ pub fn extract_tar_gz_bytes(bytes: &[u8], dest_dir: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use axum::{Router, routing::get};
+    use std::io::Write;
     use tempfile::tempdir;
     use zip::write::SimpleFileOptions;
 
@@ -849,6 +855,31 @@ mod tests {
             "usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"
         );
         assert!(android_glibc_spec("riscv64").is_none());
+    }
+
+    #[test]
+    fn wheel_rejects_links_and_unsafe_paths_without_replacing_existing_files() -> Result<()> {
+        let home = tempdir()?;
+        let dest = home.path().join("runtime");
+        fs::create_dir(&dest)?;
+        fs::write(dest.join("dsh"), b"existing")?;
+        for name in ["../outside", "C:outside", "dir\\outside", "link"] {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let opts = SimpleFileOptions::default();
+            zip.start_file("deepseek_harness_runtime/runtime/dsh", opts)?;
+            zip.write_all(b"new")?;
+            let path = format!("deepseek_harness_runtime/runtime/{name}");
+            if name == "link" {
+                zip.add_symlink(path, "../outside", opts)?;
+            } else {
+                zip.start_file(path, opts)?;
+            }
+            let wheel = zip.finish()?.into_inner();
+            assert!(extract_runtime_wheel(&wheel, &dest, "dsh").is_err());
+            assert_eq!(fs::read(dest.join("dsh"))?, b"existing");
+            assert_eq!(fs::read_dir(home.path())?.count(), 1);
+        }
+        Ok(())
     }
 
     #[tokio::test]

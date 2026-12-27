@@ -1,8 +1,7 @@
-import { actionError } from "../../ui/action-error";
-import { batch, cleanup, computed, platform, signal, Storage } from "nsh";
-import { FileDialog } from "nsh/desktop";
+import { batch, cleanup, computed, effect, signal, Storage, untracked } from "nsh";
+import { createFilePicker, isLocalPickerDevice, storePickerSource } from "../../ui/file-picker";
 import type { DshStore } from "../../../shared/app-store";
-import type { FileEntry, TerminalSessionInfo, WorkspaceRecord } from "../../../shared/domain-types";
+import type { TerminalSessionInfo, WorkspaceRecord } from "../../../shared/domain-types";
 import {
   buildCloneCommand,
   extractGitError,
@@ -70,23 +69,20 @@ export function createWorkspaceCreator(
   const notice = signal<string | null>(null);
   const error = signal<string | null>(null);
 
-  const fallbackBaseDir = () => {
-    const first = store.transcript().cwd ?? store.workspaces()[0]?.path ?? "";
-    return first ? parentPath(first) : "";
+  const picker = createFilePicker(t);
+  const defaultDialogDir = () => storePickerSource(store).directory || undefined;
+  const fallbackBaseDir = () => parentPath(defaultDialogDir() ?? "");
+  const cloneBaseDir = signal("");
+  const storageKey = () => CLONE_DIR_STORAGE_KEY + ":" + store.deviceScope();
+  let generation = 0;
+  const cancelSelection = () => {
+    generation++;
+    picker.cancel();
+    loadingSubfolders.set(false);
   };
-  const cloneBaseDir = signal(fallbackBaseDir());
-  let baseDirEdited = false;
-
-  void Storage.getItem(CLONE_DIR_STORAGE_KEY).then((saved) => {
-    if (saved && !baseDirEdited) cloneBaseDir.set(saved);
-  }, () => {});
-
   const saveBaseDir = (dir: string) => {
-    const trimmed = dir.trim();
-    if (!trimmed) return;
-    baseDirEdited = true;
-    cloneBaseDir.set(trimmed);
-    void Storage.setItem(CLONE_DIR_STORAGE_KEY, trimmed).catch(() => {});
+    cloneBaseDir.set(dir);
+    if (isLocalPickerDevice(store)) void Storage.setItem(storageKey(), dir).catch(() => {});
   };
 
   let remoteSeq = 0;
@@ -103,7 +99,32 @@ export function createWorkspaceCreator(
     }
   };
 
+  let ownerKey = "";
+  effect(() => {
+    const key = storageKey(), local = isLocalPickerDevice(store);
+    const owner = JSON.stringify([key, local]);
+    if (ownerKey === owner) return;
+    const changed = !!ownerKey;
+    ownerKey = owner;
+    if (changed) untracked(() => {
+      cancelSelection();
+      open.set(false);
+      minimized.set(false);
+      localItems.set([]);
+      remoteItems.set([]);
+      cloneBaseDir.set("");
+      for (const timer of pollers.values()) clearInterval(timer);
+      pollers.clear();
+      activeJobs.clear();
+      pendingQueue.length = 0;
+    });
+    if (local) void Storage.getItem(key).then(saved => {
+      if (saved && ownerKey === owner && !cloneBaseDir()) cloneBaseDir.set(saved);
+    }, () => {});
+  });
+
   cleanup(() => {
+    cancelSelection();
     for (const timer of pollers.values()) clearInterval(timer);
     pollers.clear();
   });
@@ -226,69 +247,46 @@ export function createWorkspaceCreator(
     }
   };
 
-  const defaultDialogDir = () => store.transcript().cwd ?? store.workspaces()[0]?.path ?? undefined;
-
-  async function pickLocalFolders() {
-    if (!platform.desktop) return;
-    error.set(null);
-    notice.set(null);
-    try {
-      const picked = await FileDialog.openFolders({
-        title: t("选择目录", "Select folders"),
-        directory: defaultDialogDir(),
-      });
-      if (picked.length > 0) mergeLocalPaths(picked);
-    } catch {
-      actionError("folder-picker", t("无法打开系统文件夹选择器。", "Could not open the folder picker."), t);
-    }
+  function pickFailed() {
+    error.set(t("无法选择目录，请检查访问权限。", "Cannot choose a folder. Check access permissions."));
+    return [];
   }
 
-  async function pickLocalSubfolders() {
-    if (!platform.desktop) return;
+  async function pickLocalFolders(subfolders = false) {
+    if (submittingLocal() || loadingSubfolders()) return;
+    const token = ++generation;
+    const source = storePickerSource(store, undefined, () => token === generation && open() && tab() === "local");
+    const paths = await picker.pick({
+      ...source, mode: "directory", multiple: !subfolders,
+      title: subfolders ? t("选择父目录", "Select parent folder") : t("选择目录", "Select folders"),
+    }).catch(pickFailed);
+    const parent = paths[0];
+    if (!parent || !source.valid?.()) return;
     error.set(null);
     notice.set(null);
-    let picked: string | null = null;
-    try {
-      picked = await FileDialog.openFolder({
-        title: t("选择父目录", "Select parent folder"),
-        directory: defaultDialogDir(),
-      });
-    } catch {
-      actionError("folder-picker", t("无法打开系统文件夹选择器。", "Could not open the folder picker."), t);
+    if (!subfolders) {
+      mergeLocalPaths(paths);
       return;
     }
-    if (!picked) return;
     loadingSubfolders.set(true);
     try {
-      const entries = store.call<FileEntry[]>("files/list", { cwd: picked });
-      if (!entries) {
-        error.set(t("无法读取所选目录的子目录。", "Could not list subfolders in this directory."));
-        return;
-      }
+      const { entries, truncated } = await source.list(parent, false);
+      if (!source.valid?.()) return;
       const subdirs = entries
-        .filter((e) => e.isDir && !e.name.startsWith("."))
+        .filter(e => e.isDir !== false && !e.name.startsWith("."))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-      if (subdirs.length === 0) {
-        notice.set(t("所选目录下没有可添加的子目录。", "No subfolders found in the selected directory."));
-        return;
-      }
       const capped = subdirs.slice(0, MAX_SUBDIRECTORIES);
-      mergeLocalPaths(capped.map((e) => e.path));
-      if (subdirs.length > MAX_SUBDIRECTORIES) {
-        notice.set(t(`子目录较多，已加载前 ${MAX_SUBDIRECTORIES} 个目录。`, `Loaded the first ${MAX_SUBDIRECTORIES} subfolders.`));
+      mergeLocalPaths(capped.map(e => e.path));
+      if (truncated || subdirs.length > MAX_SUBDIRECTORIES) {
+        notice.set(t(`子目录较多，已加载前 ${capped.length} 个目录。`, `Loaded the first ${capped.length} subfolders.`));
+      } else if (!subdirs.length) {
+        notice.set(t("所选目录下没有可添加的子目录。", "No subfolders found in the selected directory."));
       }
+    } catch {
+      if (source.valid?.()) error.set(t("无法读取所选目录的子目录。", "Could not list subfolders in this directory."));
     } finally {
-      loadingSubfolders.set(false);
+      if (token === generation) loadingSubfolders.set(false);
     }
-  }
-
-  function addLocalPath(raw: string): boolean {
-    const cleaned = raw.trim();
-    if (!cleaned) return false;
-    error.set(null);
-    notice.set(null);
-    mergeLocalPaths([cleaned]);
-    return true;
   }
 
   function renameLocalItem(key: string, nextName: string) {
@@ -310,6 +308,7 @@ export function createWorkspaceCreator(
   function confirmLocal(): boolean {
     if (submittingLocal()) return false;
     const list = localItems();
+    const token = generation;
     if (list.length === 0 || localValidation().firstError) return false;
     submittingLocal.set(true);
     error.set(null);
@@ -318,6 +317,7 @@ export function createWorkspaceCreator(
       try {
         const existing = existingByPath();
         for (const item of list) {
+          if (token !== generation) return;
           const name = effectiveLocalName(item).trim();
           const found = existing.get(item.key);
           if (found) {
@@ -325,7 +325,7 @@ export function createWorkspaceCreator(
             continue;
           }
           const ws = await store.callAsync<WorkspaceRecord>("workspaces/create", { path: item.path, name });
-          if (!ws) return;
+          if (!ws || token !== generation) return;
           store.workspaces.update(prev => prev.some(w => w.id === ws.id) ? prev : [...prev, ws]);
           firstCreated ??= ws;
         }
@@ -402,34 +402,19 @@ export function createWorkspaceCreator(
     );
   }
 
-  function setRemoteTargetDir(id: string, dir: string) {
-    const trimmed = dir.trim();
-    if (!trimmed) return;
-    updateRemote(id, { targetDir: trimmed });
-  }
-
   async function pickRemoteTargetDir(id: string) {
-    if (!platform.desktop) return;
-    const item = remoteItems().find((i) => i.id === id);
-    if (!item || item.status === "cloning") return;
-    const startDir = parentPath(item.targetDir) || cloneBaseDir() || defaultDialogDir();
-    try {
-      const picked = await FileDialog.openFolder({
-        title: t("选择克隆目录", "Select clone directory"),
-        directory: startDir,
-      });
-      if (!picked) return;
-      const base = pathBasename(picked).toLowerCase() === item.repoName.toLowerCase()
-        ? parentPath(picked)
-        : picked;
-      if (base) saveBaseDir(base);
-      const target = pathBasename(picked).toLowerCase() === item.repoName.toLowerCase()
-        ? picked
-        : joinPath(picked, item.repoName);
-      updateRemote(id, { targetDir: target });
-    } catch {
-      actionError("folder-picker", t("无法打开系统文件夹选择器。", "Could not open the folder picker."), t);
-    }
+    const item = remoteItems().find(i => i.id === id);
+    if (!item || (item.status !== "pending" && item.status !== "error")) return;
+    const token = ++generation;
+    const parent = item.targetDir === item.repoName ? "" : parentPath(item.targetDir);
+    const source = storePickerSource(store, parent || cloneBaseDir(), () =>
+      token === generation && open() && tab() === "remote" && remoteItems().includes(item));
+    const [picked] = await picker.pick({ ...source, mode: "directory", title: t("选择克隆目录", "Select clone directory") }).catch(pickFailed);
+    if (!picked || !source.valid?.()) return;
+    error.set(null);
+    const exact = pathBasename(picked).toLowerCase() === item.repoName.toLowerCase();
+    saveBaseDir(exact ? parentPath(picked) : picked);
+    updateRemote(id, { targetDir: exact ? picked : joinPath(picked, item.repoName) });
   }
 
   function removeRemoteItem(id: string) {
@@ -457,6 +442,12 @@ export function createWorkspaceCreator(
 
   function runCloneJob(item: RemoteCloneItem) {
     const id = item.id;
+    // terminal/create runs on the service machine, not the paired computer.
+    if (!isLocalPickerDevice(store)) {
+      updateRemote(id, { status: "error", stage: "", error: t("当前设备不支持远程克隆。", "Remote cloning is unavailable on this device.") });
+      return;
+    }
+    const owner = store.deviceScope();
     activeJobs.add(id);
     const workspaceName = effectiveRemoteName(item).trim() || item.repoName;
     const cwd = defaultDialogDir();
@@ -529,6 +520,7 @@ export function createWorkspaceCreator(
           path: item.targetDir,
           name: workspaceName,
         });
+        if (owner !== store.deviceScope()) return;
         if (!ws) {
           updateRemote(id, {
             status: "error",
@@ -629,6 +621,7 @@ export function createWorkspaceCreator(
   }
 
   function minimize() {
+    cancelSelection();
     batch(() => {
       open.set(false);
       minimized.set(true);
@@ -644,6 +637,7 @@ export function createWorkspaceCreator(
   }
 
   function closeModal() {
+    cancelSelection();
     if (isCloning()) {
       minimize();
       return;
@@ -690,14 +684,13 @@ export function createWorkspaceCreator(
     doneRemoteCount,
     errorRemoteCount,
     pickLocalFolders,
-    pickLocalSubfolders,
-    addLocalPath,
+    picker,
+    pickLocalSubfolders: () => pickLocalFolders(true),
     renameLocalItem,
     removeLocalItem,
     confirmLocal,
     addRemoteUrls,
     renameRemoteItem,
-    setRemoteTargetDir,
     pickRemoteTargetDir,
     removeRemoteItem,
     startClones,

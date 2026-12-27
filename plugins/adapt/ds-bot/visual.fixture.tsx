@@ -77,7 +77,7 @@ const transcript = (id: string) => {
 mount(() => {
   const notification = signal<string[] | undefined>(windowSize().width >= 640 ? ['bot', 'chief'] : undefined);
   const agent = { id: 'writer', name: 'DSH Agent', sessions: ['session-writer'], createdAt: epoch };
-  let added = false, revision = 8;
+  let added = false, revision = 8, rejectSideOnce = true;
   const roster = bots.map(bot => ({ ...bot, effort: 'high', permission: 'workspace-write',
     instructions: '协调团队分工，汇总回归检查结果。' }));
   const groups = rooms.map(room => ({ ...room }));
@@ -147,12 +147,21 @@ mount(() => {
         (sideChats[payload.sessionId] ??= []).push({ id: chatId, createdAt: epoch + revision, entries: [] });
         return changed({ chatId });
       }
-      if (endpoint === 'side-ask' || endpoint === 'side-close') {
+      if (endpoint === 'side-ask' || endpoint === 'side-close' || endpoint === 'side-cancel') {
         const chats = Object.values(sideChats).find(list => list.some(chat => chat.id === payload.chatId));
         const chat = chats?.find(chat => chat.id === payload.chatId);
         if (!chat || !chats) throw Error('Unknown side chat');
         if (endpoint === 'side-close') chats.splice(chats.indexOf(chat), 1);
-        else chat.entries.push({ id: `q-${revision}`, question: payload.text,
+        else if (endpoint === 'side-cancel') {
+          const entry = chat.entries.find(q => q.id === payload.entryId && q.status === 'answering');
+          if (!entry) throw Error('No answer in progress');
+          entry.status = 'cancelled';
+        } else if (payload.text.endsWith('失败后重试') && rejectSideOnce) {
+          rejectSideOnce = false;
+          return { ok: false, error: { message: '侧聊暂时离线' } };
+        } else if (payload.text === '等待回答') {
+          chat.entries.push({ id: `q-${revision}`, question: payload.text, answer: '', status: 'answering' });
+        } else chat.entries.push({ id: `q-${revision}`, question: payload.text,
           answer: '已核对：' + payload.text, status: 'answered' });
         return changed();
       }
@@ -188,8 +197,9 @@ mount(() => {
       if (endpoint === 'notices') return ok({ boot: 'test', seq: 0, reset: true, notices: [] });
       if (endpoint === 'presets') return ok({ presets: [] });
       if (endpoint === 'schedules') return ok({ available: true, tasks: [] });
+      if (endpoint === 'avatar-library') return ok({ items: [], total: 0, next: 0 });
       if (endpoint === 'folders') return ok({ picker: 'browse', team: '/work/team' });
-      if (endpoint === 'folder-list') return ok({ path: payload.path, entries: payload.path === '/work/team'
+      if (endpoint === 'folder-list') return ok({ path: payload.path || '/work/team', entries: !payload.path || payload.path === '/work/team'
         ? [{ name: 'Project', path: '/work/team/Project' }] : [] });
       throw Error(`Unexpected visual fixture request: ${endpoint}`);
     },

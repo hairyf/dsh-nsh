@@ -18,7 +18,7 @@ export function createDshStore(backend: NativeBackendLike) {
   const runtime=signal(snapshot.runtime);
   const starting=signal(false);
   const engineReady=computed(()=>runtime().connected && !starting());
-  const management=createManagement(bridge,()=>runtime().connected?runtime():undefined);
+  const management=createManagement(bridge,()=>runtime().connected?runtime():undefined,engineReady);
   // Keep the failure while retrying; idle snapshots must not reopen it.
   const startupFailure=signal<{message:string; safeMode:boolean}|null>(null);
   let pendingStart:boolean|undefined;
@@ -132,7 +132,8 @@ export function createDshStore(backend: NativeBackendLike) {
     }
   });
   const slashContributions=computed(()=>{
-    const rows=allSlashContributions(hostCommands(),skills(),settings().lang);
+    const rows=allSlashContributions(hostCommands(),skills(),settings().lang)
+      .filter(row=>row.source!=="host" || extensions.commandVisible(row.name));
     rows.push(...extensions.commands());
     return rows;
   });
@@ -476,9 +477,10 @@ export function createDshStore(backend: NativeBackendLike) {
     }
     if(chat.quotedText() || !text.startsWith("/"))return chat.submit(text,mode);
     if(text==="/")return false;
-    const command=resolveSlashCommand(text.slice(1).split(/\s+/,1)[0],slashContributions());
+    const name=text.slice(1).split(/\s+/,1)[0];
+    const command=resolveSlashCommand(name,slashContributions());
     if(command?.source==="skill")return chat.submit(text,mode);
-    if(!command)return chat.submit(text,mode);
+    if(!command && extensions.commandVisible(name))return chat.submit(text,mode);
     const saved=chat.draft();
     const ok=executeSlashCommand(text,route);
     if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");

@@ -1,4 +1,5 @@
-import { computed, effect, platform, signal, Storage } from "nsh";
+import { batch, cleanup, computed, effect, lifecycle, platform, signal, Storage } from "nsh";
+import { remoteIssue } from "./remote-issue";
 import type { DshStore } from "../../shared/app-store";
 import type { PairedComputer, RuntimeStatus } from "../../shared/domain-types";
 
@@ -34,10 +35,11 @@ function parsePrefs(raw: string | null): MobileOnboardingPrefs {
   return { welcomeSeen, mode: null };
 }
 
-export function createMobileConnection(store: DshStore) {
+export function createMobileConnection(store: DshStore, choosingDevice: () => boolean = () => false) {
   const isMobile = !platform.desktop;
   const localAvailable = platform.desktop || platform.os === "android";
-  const localSetupOpen = signal(false);
+  // System back retraces the entry, unlike the explicit computer-setup action.
+  const localSetupOpen = signal<false | "sheet" | "devices">(false);
   const ready = signal(!isMobile);
   const busy = signal(false);
   const restoreError = signal<string | null>(null);
@@ -45,8 +47,12 @@ export function createMobileConnection(store: DshStore) {
   const prefs = signal<MobileOnboardingPrefs>(
     isMobile ? { welcomeSeen: false, mode: null } : { welcomeSeen: true, mode: { kind: "local" } },
   );
-  const forcingOnboarding = signal(false);
+  // Only an explicit visit from a live app can be dismissed. Required setup
+  // (including recovery and provider setup) has no previous app to reveal.
+  const forcingOnboarding = signal<false | "setup" | { scope: string; mode: MobileConnectionMode | null }>(false);
   const disconnectedByUser = signal(false);
+  const linkedScope = signal<string | null>(null);
+  let disposed = false;
   let mutated = false;
   let writes = Promise.resolve();
   const pendingLocal = signal<"restore" | "choice" | null>(null);
@@ -56,7 +62,7 @@ export function createMobileConnection(store: DshStore) {
   const welcomeSeen = computed(() => prefs().welcomeSeen);
   const resumeFailure = computed(() => {
     if (restoreError()) return restoreError();
-    if (!isMobile || !ready() || !mode() || forcingOnboarding() || localSetupOpen() || pendingLocal()) return null;
+    if (!isMobile || !ready() || !mode() || forcingOnboarding() === "setup" || localSetupOpen() || pendingLocal()) return null;
     const runtime = store.runtime();
     if (activeConnected() || disconnectedByUser()) return null;
     if (runtime.lastError) return runtime.lastError;
@@ -73,9 +79,19 @@ export function createMobileConnection(store: DshStore) {
     return disconnectedByUser() || (!mode() && !store.runtime().connected);
   });
 
+  // A remembered address alone is never authority to render an existing session.
+  // Only a previously verified link in this process can keep its conversation mounted.
+  const remoteOffline = computed(() => isMobile && ready() && mode()?.kind === "remote" &&
+    !activeConnected() && !disconnectedByUser() && forcingOnboarding() !== "setup");
+  const reconnecting = computed(() => remoteOffline() && !!activeComputer() && !store.runtime().connected &&
+    linkedScope() === store.deviceScope());
+  const awaitingRemote = computed(() => remoteOffline() && !reconnecting());
+  const issue = computed(() => remoteIssue(resumeFailure() || ""));
+
   function persist(next: MobileOnboardingPrefs) {
     mutated = true;
     prefs.set(next);
+    linkedScope.set(next.mode?.kind === "remote" ? store.deviceScope() : null);
     disconnectedByUser.set(false);
     restoreError.set(null);
     store.startupFailure.set(null);
@@ -99,7 +115,8 @@ export function createMobileConnection(store: DshStore) {
   }
 
   async function pairComputer(link: string): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
-    if (busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
+    if (disposed || busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
+    const origin = store.deviceScope();
     busy.set(true);
     lastError.set("");
     try {
@@ -108,8 +125,8 @@ export function createMobileConnection(store: DshStore) {
         deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
       });
       const expectedKey = new URL(link.trim()).searchParams.get("k");
-      if (!expectedKey || res.computer.publicKey !== expectedKey) throw new Error("Unexpected remote computer");
-      applyConnected(res.computer, res.status);
+      if (disposed || store.deviceScope() !== origin || !expectedKey || res.computer.publicKey !== expectedKey) throw new Error("Unexpected remote computer");
+      batch(() => applyConnected(res.computer, res.status));
       return { ok: true, computer: res.computer };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -121,7 +138,8 @@ export function createMobileConnection(store: DshStore) {
   }
 
   async function connectComputer(id: string): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
-    if (busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
+    if (disposed || busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
+    const origin = store.deviceScope();
     busy.set(true);
     lastError.set("");
     try {
@@ -129,8 +147,8 @@ export function createMobileConnection(store: DshStore) {
         id,
         deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
       });
-      if (res.computer.id !== id) throw new Error("Unexpected remote computer");
-      applyConnected(res.computer, res.status);
+      if (disposed || store.deviceScope() !== origin || res.computer.id !== id) throw new Error("Unexpected remote computer");
+      batch(() => applyConnected(res.computer, res.status));
       return { ok: true, computer: res.computer };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -148,6 +166,8 @@ export function createMobileConnection(store: DshStore) {
       if (status.connected) return false;
       // Disconnect affects this session only. Only forgetting removes the saved target.
       disconnectedByUser.set(true);
+      linkedScope.set(null);
+      restoreError.set(null);
       store.runtime.set(status);
       store.refreshBootstrap();
       return true;
@@ -173,18 +193,19 @@ export function createMobileConnection(store: DshStore) {
 
   async function resumeRemote() {
     const target = mode();
-    if (busy() || target?.kind !== "remote") return;
+    if (disposed || busy() || target?.kind !== "remote" || disconnectedByUser() || pendingLocal() || forcingOnboarding() === "setup") return;
     if (ready() && !activeComputer()) store.refreshBootstrap();
     if (!target.computerId || !activeComputer()) {
       restoreError.set("Saved device unavailable");
       return;
     }
     if (activeConnected()) {
+      linkedScope.set(store.deviceScope());
       restoreError.set(null);
       return;
     }
     const result = await connectComputer(target.computerId);
-    if (!result.ok && mode() === target) restoreError.set(result.error || "Remote runtime unavailable");
+    if (!disposed && !result.ok && mode() === target && forcingOnboarding() !== "setup") restoreError.set(result.error || "Remote runtime unavailable");
   }
 
   if (isMobile) {
@@ -208,6 +229,20 @@ export function createMobileConnection(store: DshStore) {
       });
     });
 
+    cleanup(() => { disposed = true; });
+    // Native gateway operations change the active transport. Never race a user's
+    // choice with a background dial, or schedule two retries for the same loss.
+    const mayRetry = () => !disposed && lifecycle() === "active" && remoteOffline() &&
+      !busy() && !choosingDevice() && !localSetupOpen() && !pendingLocal() && !store.starting() &&
+      !!activeComputer() && issue() === "network";
+    effect(() => {
+      if (!mayRetry()) return;
+      const target = mode();
+      const timer = setTimeout(() => {
+        if (mode() === target && mayRetry()) void resumeRemote();
+      }, restoreError() ? 2_000 : 0);
+      return () => clearTimeout(timer);
+    });
     void readDevice();
   }
 
@@ -216,13 +251,15 @@ export function createMobileConnection(store: DshStore) {
     restoreError.set(null);
     try {
       const loaded = parsePrefs(await Storage.getItem(STORAGE_KEY));
-      if (mutated || forcingOnboarding()) return;
+      if (disposed || mutated || forcingOnboarding()) return;
       prefs.set(loaded);
       // Welcome is presentation history, not a prerequisite for a saved target.
       if (loaded.mode?.kind === "local") {
         resumeLocal();
       } else if (loaded.mode?.computerId) {
-        await resumeRemote();
+        // Reading the preference, not opening the network, completes boot.
+        ready.set(true);
+        if (lifecycle() === "active") await resumeRemote();
       } else if (loaded.mode?.hostId) {
         // Legacy probes never authenticated a session. Keep the host, not the launch target.
         persist({ welcomeSeen: true, mode: null });
@@ -255,7 +292,7 @@ export function createMobileConnection(store: DshStore) {
       restoreError.set("Could not disconnect from computer");
       return;
     }
-    if (attempt === "choice" && !localSetupOpen()) forcingOnboarding.set(true);
+    if (attempt === "choice" && !localSetupOpen()) forcingOnboarding.set("setup");
     if (!store.runtime().connected && !store.starting()) store.ensureRuntime(safeMode);
     pendingLocal.set(attempt);
   }
@@ -273,9 +310,27 @@ export function createMobileConnection(store: DshStore) {
     else if (host?.hostId) void store.callAsync("remote/probe", { id: host.hostId });
   }
 
-  function reopenOnboarding() {
-    forcingOnboarding.set(true);
+  const liveTarget = () => mode() ? activeConnected() : store.runtime().connected;
+  const canReturnToApp = computed(() => {
+    const origin = forcingOnboarding();
+    return !!origin && origin !== "setup" && origin.scope === store.deviceScope() && origin.mode === mode()
+      && !disconnectedByUser() && !restoreError() && liveTarget();
+  });
+
+  function reopenOnboarding(from?: "app") {
+    if (from === "app") {
+      if (!isMobile || !ready() || busy() || pendingLocal() || needsOnboarding() || resumeFailure() || !liveTarget()) return;
+      forcingOnboarding.set({ scope: store.deviceScope(), mode: mode() });
+      return;
+    }
+    forcingOnboarding.set("setup");
     restoreError.set(null);
+  }
+
+  function returnToApp() {
+    if (busy() || pendingLocal() || !canReturnToApp()) return false;
+    forcingOnboarding.set(false);
+    return true;
   }
 
   function activeComputer() {
@@ -323,6 +378,10 @@ export function createMobileConnection(store: DshStore) {
 
   return {
     restoringLocal,
+    awaitingRemote,
+    reconnecting,
+    issue,
+    restoreError: computed(() => restoreError()),
     retryReadDevice: () => isMobile && ready() && !mode() && restoreError() ? readDevice() : undefined,
     resumeLocal,
     resumeRemote,
@@ -343,6 +402,8 @@ export function createMobileConnection(store: DshStore) {
     disconnectComputer,
     forgetComputer,
     reopenOnboarding,
+    canReturnToApp,
+    returnToApp,
     activeComputer,
     activeConnected,
     activeTitle,

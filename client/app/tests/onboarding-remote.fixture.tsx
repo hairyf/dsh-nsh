@@ -1,4 +1,4 @@
-import { mount, platform, signal, Storage, Text, View } from "nsh";
+import { locale, mount, platform, signal, Storage, Text, View } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { RemoteAccountSnapshot } from "../../shared/contracts/remote-account";
 import { RemoteAccountCard } from "../pages/remote-account";
@@ -20,13 +20,14 @@ mount(() => {
     return state;
   }
   const store = {
-    settings: () => ({ lang: "en-US" }),
+    settings: () => ({ lang: locale() }),
     async requestAsync(action: string) {
       if (action !== "remote/accountStatus") throw Error(action);
       if (initial) {
         initial = false;
         if (scenario() === "failure") throw Error("private-diagnostic");
         if (scenario() === "oauth") return update({ providers });
+        if (scenario() === "signed-in") return update({ signedIn: true, account: "demo", hosts: [host] });
       }
       switch (state.busy) {
         case "providers": {

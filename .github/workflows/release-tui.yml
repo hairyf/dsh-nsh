@@ -1,0 +1,111 @@
+name: Release TUI to npm
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Dry run only (X.Y.Z)
+        required: true
+        type: string
+        default: "0.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'hairyf/dsh-nsh' && github.event.created && !github.event.deleted && !github.event.forced)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.pack.outputs.matrix }}
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a tag on the default branch
+        if: github.event_name == 'push'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Validate version and pack launcher
+        id: pack
+        env:
+          DRY_VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          import { checkVersion, pack, runners } from './npm/tui/packages.mjs';
+          const env = process.env;
+          const version = checkVersion(env.GITHUB_EVENT_NAME === 'push' ? env.GITHUB_REF_NAME.slice(1) : env.DRY_VERSION);
+          const include = Object.entries(runners).map(([target, runner]) => ({ target, runner }));
+          pack('dist/tui-npm', version);
+          appendFileSync(env.GITHUB_OUTPUT, `version=${version}\nmatrix=${JSON.stringify({ include })}\n`);
+          NODE
+      - uses: actions/upload-artifact@v6
+        with:
+          name: npm-tui-cli
+          path: dist/tui-npm/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/tui
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          target: ${{ matrix.target }}
+
+  publish:
+    needs: [prepare, build]
+    if: github.event_name == 'push' && github.repository == 'hairyf/dsh-nsh' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: npm
+    concurrency: npm-tui-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a tag on the default branch
+        if: github.event_name == 'push'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: npm-tui-*
+          path: dist/tui-npm
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Publish native packages first, then the launcher (OIDC)
+        run: node .github/actions/tui/publish.mjs

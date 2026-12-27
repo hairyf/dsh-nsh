@@ -14,3 +14,17 @@ for (const width of [500, 1200]) test(`MCP ${width}: add without a list, refresh
   await app.waitFor("label:example");
   expect(app.shows("id:mcp-name")).toBe(false);
 });
+
+test("stdio working directory is chosen, cancelled and cleared without editing the path", async () => {
+  const app = await open("./mcp.fixture.tsx", { platform: "android", width: 390, height: 940, reducedMotion: true });
+  await app.press("id:mcp-add");
+  await app.press("text:stdio");
+  await app.press("id:mcp-cwd-choose");
+  await app.waitFor("id:file-picker-choose");
+  await app.press("id:file-picker-choose");
+  await app.waitFor("label:/projects");
+  await app.press("id:mcp-cwd-choose");
+  await app.press("id:file-picker-cancel");
+  await app.press("id:mcp-cwd-clear");
+  expect(app.shows("label:/projects")).toBe(false);
+});

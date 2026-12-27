@@ -1,5 +1,6 @@
 import { Button as BaseButton } from "nsh/base";
-import { cleanup, Picker, signal, Text, View, type InputRef, type PasteEvent } from "nsh";
+import { cleanup, computed, linkedSignal, Text, View, type InputRef, type PasteEvent } from "nsh";
+import { createFilePicker } from "../../ui/file-picker";
 import fs from "fs/promises";
 import { colors, Icon } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -12,27 +13,41 @@ async function pastedFile(uri: string) {
   const url = new URL(uri);
   if (url.protocol !== "file:" || url.host || url.search || url.hash) throw new Error("file/path");
   const path = decodeURIComponent(url.pathname).replace(/^\/([a-z]:\/)/i, "$1");
+  if (/^[/\\]{2}|\\|\0/.test(path)) throw new Error("file/path");
   const stat = await fs.stat(path);
   if (!stat.isFile() || stat.size > IMAGE_LIMIT) throw new Error("image/too-large");
   return new File([await fs.readFile(path)], path.split("/").pop()!);
 }
 
 export function composerFiles(store: DshStore, field: () => InputRef | undefined) {
-  const loading = signal(false);
+  const zh = () => store.settings().lang === "zh-CN";
+  const picker = createFilePicker((cn, en) => zh() ? cn : en);
+  // Switching drafts always replaces the transcript; streaming in the same
+  // generation must not cancel a pending attachment.
+  const generation = computed(() => {
+    store.transcript?.(); store.runtime?.(); store.starting?.();
+    return store.draftGeneration?.();
+  });
+  const pending = linkedSignal<number | null>(() => { generation(); store.deviceScope?.(); return null; });
+  const loading = () => pending() !== null;
+  let serial = 0;
   let disposed = false;
   cleanup(() => { disposed = true; });
-  const zh = () => store.settings().lang === "zh-CN";
-  async function add(get: (limit: number) => Promise<File[]>) {
-    if (disposed || loading() || store.sending()) return;
-    const generation = store.draftGeneration();
-    const current = () => !disposed && generation === store.draftGeneration();
-    loading.set(true);
+  async function add(get: (limit: number, valid: () => boolean) => Promise<File[]>) {
+    if (disposed || loading() || store.sending?.()) return;
+    const key = ++serial, draft = store.draftGeneration?.(), device = store.deviceScope?.();
+    if (draft === undefined || !device) return;
+    const current = () => !disposed && pending() === key && store.draftGeneration?.() === draft && store.deviceScope?.() === device;
+    pending.set(key);
     try {
       const limit = IMAGE_COUNT - store.draftImages().length;
-      if (!limit) throw new Error("image/count");
-      const files = await get(limit);
+      if (limit <= 0) throw new Error("image/count");
+      const files = await get(limit, current);
       if (!files.length || !current()) return;
-      const attachments = await readDraftFiles(files, store.draftImages(), data => store.request("clipboard/convertBitmap", { data }));
+      const attachments = await readDraftFiles(files, store.draftImages(), data => {
+        if (!current()) throw new Error("draft/expired");
+        return store.request("clipboard/convertBitmap", { data });
+      });
       if (current()) store.attachImages(attachments);
     } catch (error) {
       if (!current()) return;
@@ -43,12 +58,13 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
         : (zh() ? "无法读取附件，请重新选择文件。" : "Could not read the attachment. Choose the file again.");
       store.showNotice("DSH", message, "warning");
     } finally {
-      if (!disposed) loading.set(false);
-      if (current()) field()?.focus();
+      const refocus = current();
+      if (!disposed && pending() === key) pending.set(null);
+      if (refocus) field()?.focus();
     }
   }
-  const pick = () => void add(async limit => {
-    const picked = await Picker.pickFiles({ multiple: true, limit, maxSize: IMAGE_LIMIT });
+  const pick = () => void add(async (limit, valid) => {
+    const picked = await picker.pickFiles({ multiple: true, limit, maxSize: IMAGE_LIMIT }, { scope: store.deviceScope?.(), valid });
     return picked.map(({ file }) => {
       if (!file) throw new Error("image/too-large");
       return file;
@@ -66,7 +82,7 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
       return [...files, ...await Promise.all(uris.map(pastedFile))];
     });
   };
-  return { loading, pick, paste, pasteLimit: 16 * 1024 * 1024 };
+  return { picker, loading, pick, paste, pasteLimit: 16 * 1024 * 1024 };
 }
 
 export function DraftFiles(p: { store: DshStore }) {

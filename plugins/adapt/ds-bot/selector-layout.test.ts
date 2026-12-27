@@ -2,7 +2,7 @@ import { expect, open, test, type LayoutTreeNode } from "nsh/test";
 
 const fixture = "./visual.fixture.tsx";
 const desktop = { width: 1456, height: 1080, platform: "windows", reducedMotion: true } as const;
-const createFields = ["bot-model", "bot-thinking", "bot-create-preset"];
+const createFields = ["bot-folder", "bot-model", "bot-thinking", "bot-create-preset"];
 const search = "label:输入关键词筛选";
 type App = Awaited<ReturnType<typeof open>>;
 
@@ -69,12 +69,13 @@ async function create(app: App) {
   await app.waitFor("id:bot-create-preset");
 }
 
-test("创建 Bot：模型、思考、Agent 预设同宽，短标签和选择后箭头仍靠右对齐", async () => {
+test("创建 Bot：工作文件夹、模型、思考、Agent 预设同宽，短标签和选择后箭头仍靠右对齐", async () => {
   const app = await open(fixture, desktop);
   await create(app);
   const model = checkFields(app, createFields);
   expect(model.width < app.layout("id:bot-instructions")!.width).toBe(true);
   for (const id of createFields) {
+    const search = id === "bot-folder" ? "label:搜索文件夹或路径" : "label:输入关键词筛选";
     await app.press(`id:${id}`);
     await app.waitFor(search);
     expect(app.shows("id:model-group-provider")).toBe(id === "bot-model");
@@ -89,7 +90,7 @@ test("创建 Bot：模型、思考、Agent 预设同宽，短标签和选择后�
   }
 });
 
-test("创建 Bot：窄屏大字时三项一起收缩，不挤出表单或遮住箭头", async () => {
+test("创建 Bot：窄屏大字时四项一起收缩，不挤出表单或遮住箭头", async () => {
   const app = await open(fixture, {
     width: 292,
     height: 900,
@@ -117,6 +118,7 @@ test("Bot 详情设置和团队默认模型：同类选择器共用紧凑尺寸�
     "bot-model",
     "bot-thinking",
     "bot-permission",
+    "bot-folder",
     "bot-agent-preset",
     "bot-code-mode",
   ];
@@ -150,20 +152,138 @@ test("Bot 详情设置和团队默认模型：同类选择器共用紧凑尺寸�
   aligned(team.width, detail.width);
 });
 
-test("群设置：回答者与共享权限同宽，切换回答者后箭头保持靠右", async () => {
+test("群设置：回答者、群共享权限和工作文件夹共用同款触发器，直接打开命令选择器", async () => {
   const app = await open(fixture, desktop);
   await app.waitFor("id:bot-row-room:tauri");
   await app.press("id:bot-row-room:tauri");
   await app.waitFor("text:帮我核对一下这次更新的进度。");
+  await app.type("id:bot-input", "保留群草稿");
   await app.press("id:bot-details");
   await app.press("id:bot-edit-settings");
   await app.waitFor("id:bot-mode");
-  const mode = checkFields(app, ["bot-mode"]);
-  const permission = checkFields(app, ["bot-permission"]);
-  aligned(mode.x, permission.x);
-  aligned(mode.width, permission.width);
+  const ids = ["bot-mode", "bot-permission", "bot-folder"];
+  const mode = checkFields(app, ids);
+  aligned(mode.width, 250);
+  aligned(mode.height, 34);
   await app.press("id:bot-mode");
+  await app.waitFor(search);
+  await app.waitFor("text:管理员回答未点名的消息。");
+  expect(app.shows("id:model-group-provider")).toBe(false);
   await app.press("text:所有人");
   await app.waitFor("id:bot-mode >> text:所有人");
-  aligned(checkFields(app, ["bot-mode"]).arrow, mode.arrow);
+  await app.press("id:bot-folder");
+  await app.waitFor("label:搜索文件夹或路径");
+  expect(app.shows("id:model-group-provider")).toBe(false);
+  expect(app.shows("text:输入路径…")).toBe(false);
+  await app.press("id:bot-folder-browse");
+  await app.press("id:bot-folder-picker-entry-0");
+  await app.press("id:bot-folder-picker-choose");
+  await app.waitFor("id:bot-folder >> text:Project");
+  aligned(checkFields(app, ids).arrow, mode.arrow);
+  await app.press("id:bot-admin-chief");
+  await app.press("id:bot-mode");
+  await app.waitFor("text:先选一个管理员");
+  await expect(app.press("role:option[管理员主持]")).rejects.toMatchObject({
+    code: "ERR_NSH_TEST_DISABLED",
+  });
+  await app.keyboard.press("escape");
+  await app.waitFor(search, { state: "gone" });
+  await app.waitFor("id:bot-mode >> text:所有人");
+  await app.waitFor("id:bot-folder >> text:Project");
+  await app.press("id:bot-close-details");
+  expect(app.value("id:bot-input")).toBe("保留群草稿");
+});
+
+test("群设置：回答者保存失败保留旧选择，在对话框内重试更新", async () => {
+  const app = await open("./bot.fixture.tsx", {
+    width: 390,
+    height: 800,
+    platform: "android",
+    colorScheme: "dark",
+  });
+  await app.waitFor("text:Group");
+  await app.press("text:Group");
+  await app.waitFor("text:Group reply");
+  await app.press("id:bot-details");
+  await app.press("id:bot-edit-settings");
+  await app.press("id:bot-mode");
+  await app.press("role:option[Admin leads]");
+  await app.waitFor("text:Mode change failed");
+  await app.waitFor("id:bot-mode >> text:Everyone");
+  await app.press("id:bot-mode-retry");
+  await app.waitFor("id:bot-mode-backdrop", { state: "gone" });
+  await app.waitFor("id:bot-mode >> text:Admin leads");
+});
+
+for (const viewport of [desktop, { ...desktop, width: 720, colorScheme: "dark" as const }]) {
+  test(`单 Bot 详情 ${viewport.width}：工作文件夹与权限对齐，直接弹窗并保留完整路径`, async () => {
+    const app = await open(fixture, viewport);
+    await app.waitFor("id:bot-details");
+    await app.press("id:bot-details");
+    await app.waitFor("id:bot-folder");
+    const fields = ["bot-permission", "bot-folder"];
+    const frame = checkFields(app, fields);
+    aligned(frame.width, 250);
+    aligned(frame.height, 34);
+    expect(app.layout("id:bot-folder")!.clipped).toBe(false);
+    expect(app.texts()).not.toContain("/work/team");
+    await app.press("id:bot-folder");
+    await app.waitFor("id:bot-folder-backdrop");
+    expect(app.texts()).toContain("/work/team");
+    expect(app.shows("text:输入路径…")).toBe(false);
+    await app.press("id:bot-folder-browse");
+    await app.waitFor("id:bot-folder-picker-entry-0");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:bot-folder-backdrop");
+    await app.press("id:bot-folder-cancel");
+    await app.waitFor("id:bot-folder >> text:team");
+    await app.press("id:bot-folder");
+    await app.press("text:浏览文件夹…");
+    await app.press("text:Project");
+    await app.press("id:bot-folder-picker-choose");
+    await app.waitFor("id:bot-folder >> text:Project");
+    aligned(checkFields(app, fields).arrow, frame.arrow);
+    await app.press("id:bot-close-details");
+    await app.press("id:bot-details");
+    await app.waitFor("id:bot-folder >> text:Project");
+    await app.press("id:bot-folder");
+    expect(app.texts()).toContain("/work/team/Project");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:bot-folder-backdrop", { state: "gone" });
+  });
+}
+
+test("定时任务：模式、重复、间隔共用选择器，切换脚本模式应用默认间隔", async () => {
+  const app = await open("./bot.fixture.tsx", desktop);
+  await app.waitFor("text:Atlas");
+  await app.press("text:Atlas");
+  await app.waitFor("text:Hello");
+  await app.press("id:bot-details");
+  await app.press("text:No scheduled tasks yet. Add one");
+  await app.press("id:bot-schedule-new");
+  await app.press("id:bot-schedule-mode");
+  await app.waitFor("id:bot-schedule-mode-backdrop");
+  await app.press("role:option[Check script]");
+  await app.waitFor("id:bot-schedule-unit >> text:minutes");
+  checkFields(app, ["bot-schedule-mode", "bot-schedule-frequency", "bot-schedule-unit"]);
+  await app.press("id:bot-schedule-mode");
+  await app.press("role:option[Prompt]");
+  await app.waitFor("id:bot-schedule-unit", { state: "gone" });
+});
+
+test("定时任务：重复、间隔共享弹窗和触发器", async () => {
+  const app = await open(fixture, desktop);
+  await app.waitFor("id:bot-details");
+  await app.press("id:bot-details");
+  await app.press("text:还没有定时任务，去添加");
+  await app.press("id:bot-schedule-new");
+  await app.press("id:bot-schedule-frequency");
+  await app.waitFor("id:bot-schedule-frequency-backdrop");
+  await app.press("role:option[重复]");
+  await app.waitFor("id:bot-schedule-unit");
+  checkFields(app, ["bot-schedule-frequency", "bot-schedule-unit"]);
+  await app.press("id:bot-schedule-unit");
+  await app.waitFor("id:bot-schedule-unit-backdrop");
+  await app.press("role:option[分钟]");
+  await app.waitFor("id:bot-schedule-unit >> text:分钟");
 });

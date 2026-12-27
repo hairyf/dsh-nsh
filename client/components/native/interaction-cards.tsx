@@ -1,5 +1,6 @@
+import { MarkdownView, markdownForDisplay } from "../markdown-link";
 import { computed, keymap, signal, Text, View } from "nsh";
-import { Checkbox, Input, Radio, RadioGroup, TextView } from "nsh/base";
+import { Checkbox, Input, Radio, RadioGroup } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import type { ApprovalRequest, QuestionOption, UserQuestionItem, UserQuestionRequest } from "../../shared/domain-types";
 import { Button, CheckboxMark, checkboxLook, inputLook, RadioRing, terminal } from "../gallery-ui/index";
@@ -178,7 +179,7 @@ function Questions(props: CardProps<UserQuestionRequest>) {
   if (terminal) keymap.bind({ "ctrl+enter": submit, escape: cancel, "ctrl+c": cancel }, { when: "always" });
   return (
     <View testID="question-card" class={terminal ? "px-2" : "rounded-[16px] bg-card p-4 gap-3"}>
-      <If when={request().planMarkdown}><TextView selectable markdown={request().planMarkdown} /></If>
+      <If when={request().planMarkdown}><MarkdownView selectable markdown={markdownForDisplay(request().planMarkdown ?? "", false, t("Incomplete link", "链接不完整"))} /></If>
       <Each of={rows()} key={(q) => q.id}>
         {(q, i) => (
           <View class={terminal ? "" : "gap-2"}>
@@ -188,7 +189,7 @@ function Questions(props: CardProps<UserQuestionRequest>) {
               <If when={q().multiSelect}><Text class="text-xs text-muted-foreground">{t("Select all that apply", "可多选")}</Text></If>
             </View>
             <Text class="font-semibold text-foreground">{q().question}</Text>
-            <If when={detail(q())}><TextView selectable markdown={detail(q())} /></If>
+            <If when={detail(q())}><MarkdownView selectable markdown={markdownForDisplay(detail(q()) ?? "", false, t("Incomplete link", "链接不完整"))} /></If>
             <ChoiceRows options={q().options} multi={q().multiSelect} label={q().question} selected={draft()[i()].selected} disabled={busy()}
               change={(selected) => edit(i(), { selected, ...(plan(q()) ? { open: false } : {}) })} />
             <If when={!explicit(q())}>

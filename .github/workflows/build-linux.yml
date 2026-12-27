@@ -1,0 +1,35 @@
+name: Build Linux (standard)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Package version (X.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        with:
+          version: ${{ inputs.version }}
+          platform: linux
+          arch: ${{ matrix.arch }}
+          flavor: standard

@@ -328,10 +328,19 @@ export function revealEnd(text: string, visible: number) {
   return end < text.length && /[\udc00-\udfff]/.test(text[end]) ? end + 1 : end;
 }
 
-export function foldLines(text: string, marker: (hidden: number) => string) {
+export function foldLines(text: string, marker: (hidden: number) => string, markdown = false) {
   if (text.length <= 1000) return text;
   return text.replace(/[^\n]+/g, line => {
     if (line.length <= 1000) return line;
+    // A named URL can cost thousands of source characters but only a few
+    // painted cells. Cutting it makes GFM show the (now broken) destination.
+    if (markdown) {
+      const start = line.lastIndexOf("](", 1000);
+      if (start >= 0) {
+        const destination = /^\]\(\s*<?https?:\/\/\S+/i.exec(line.slice(start));
+        if (destination && start + destination[0].length > 1000) return line;
+      }
+    }
     const end = /[\udc00-\udfff]/.test(line[1000]) ? 999 : 1000;
     return `${line.slice(0, end)} ${marker(line.length - end)}`;
   });

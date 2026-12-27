@@ -1,10 +1,9 @@
-import { cleanup, effect, lifecycle, untracked } from "nsh";
+import { cleanup, effect, lifecycle, signal, untracked } from "nsh";
 
 import type { DshStore } from "../../../client/shared/app-store";
 import { keyOf, roster, type Team } from "./api";
 import { dsBotMeta } from "./meta";
 
-import {signal} from "nsh";
 import { setLang } from "./notice/i18n";
 import { pendingItemsOf } from "./notice/pending";
 import { reduceLiveActivity, type LiveActivitySnapshot } from "./notice/live-activity";
@@ -29,15 +28,18 @@ export const botNotifications: ModeNotifications = {
   subscribe(store, owner, publish) {
     const source = sourceFor(store);
     const api = botApi(store);
-    const snapshot = signal<Team | undefined>(undefined);
+    const mounted = () => {
+      const feed = source();
+      return feed?.owner === owner ? feed : undefined;
+    };
     const current = () => store.engineReady() && store.deviceScope() === owner && store.settings().notificationsEnabled;
-    observe(store, owner, snapshot, () => source()?.selected() ?? "", publish);
+    const observer = observe(store, owner, () => mounted()?.selected() ?? "", publish);
     effect(() => {
-      if (!current()) { snapshot.set(undefined); return; }
-      const mounted = source();
-      if (mounted?.owner === owner) {
-        const team = mounted.team();
-        if (team) snapshot.set(team);
+      if (!current()) { observer.accept(undefined); return; }
+      const feed = mounted();
+      if (feed) {
+        const team = feed.team();
+        if (team) observer.accept(team);
         return;
       }
       let stopped = false;
@@ -47,8 +49,8 @@ export const botNotifications: ModeNotifications = {
         if (stopped || !current()) return;
         let delay = 5000;
         try {
-          const next = await api.state(snapshot());
-          if (!stopped && current()) snapshot.set(next);
+          const next = await api.state(observer.snapshot());
+          if (!stopped && current()) observer.accept(next);
         } catch { delay = 15000; }
         if (!stopped && current()) timer = setTimeout(poll, delay);
       }
@@ -69,7 +71,8 @@ export function watchBotNotifications(
   cleanup(() => { if (binding() === feed) binding.set(null); });
 }
 
-function observe(store: DshStore, owner: string, team: () => Team | undefined, selected: () => string, publish: PublishNotification) {
+// Both sources advance the same delta baseline. Keep it while a newly mounted feed is loading.
+function observe(store: DshStore, owner: string, selected: () => string, publish: PublishNotification) {
   let disposed = false;
   let previous: Team | undefined;
   let activity: LiveActivitySnapshot | undefined;
@@ -87,12 +90,12 @@ function observe(store: DshStore, owner: string, team: () => Team | undefined, s
       isForeground:lifecycle()==='active',activeChat:current ? {kind:current.kind,id:current.id} : null});
     activity = result.nextSnapshot;
     if (result.settleDelayMs) expiry = setTimeout(()=>{
-      if (!disposed && team()===next && store.deviceScope()===owner) project(next);
+      if (!disposed && previous===next && store.deviceScope()===owner) project(next);
     }, result.settleDelayMs);
     return result.payload;
   }
-  effect(() => {
-    const next = team(), before = previous;
+  function accept(next: Team | undefined) {
+    const before = previous;
     previous = next;
     if (!next) { clearTimeout(expiry); activity=undefined; return; }
     if (next===before) return;
@@ -136,5 +139,6 @@ function observe(store: DshStore, owner: string, team: () => Team | undefined, s
         }
       }
     });
-  });
+  }
+  return { accept, snapshot: () => previous };
 }

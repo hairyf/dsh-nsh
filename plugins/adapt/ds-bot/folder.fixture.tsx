@@ -2,13 +2,19 @@ import { mount, signal, Text, View } from "nsh";
 import { botApi } from "./api";
 import type { Workspace } from "./creation";
 import { Folder } from "./app/folder";
+import { PickOne } from "./app/choices";
 import { WorkingFolder } from "./app/create-folder";
 
 mount(() => {
   const t = (_zh: string, en: string) => en;
   const api = botApi({
     requestAsync: async <T,>(_method: string, params?: unknown) => {
-      const { body } = params as { body: { endpoint: string; payload: { path: string } } };
+      const { body } = params as {
+        body: {
+          endpoint: string;
+          payload: { path: string; name?: string; includeHidden?: boolean };
+        };
+      };
       if (body.endpoint === "folders")
         return {
           ok: true,
@@ -21,12 +27,26 @@ mount(() => {
             ],
           },
         } as T;
+      if (body.endpoint === "folder-mkdir")
+        return { ok: true, value: { path: `${body.payload.path}/${body.payload.name}` } } as T;
       if (body.endpoint === "folder-list")
         return {
           ok: true,
           value: {
-            path: body.payload.path,
-            entries: [{ name: "Project", path: "/work/project" }],
+            path: body.payload.path || "/work",
+            crumbs:
+              body.payload.path && body.payload.path !== "/work"
+                ? [{ path: "/work" }, { path: body.payload.path }]
+                : [{ path: "/work" }],
+            entries:
+              body.payload.path && body.payload.path !== "/work"
+                ? []
+                : [
+                    { name: "Project", path: "/work/project" },
+                    ...(body.payload.includeHidden
+                      ? [{ name: ".hidden", path: "/work/.hidden" }]
+                      : []),
+                  ],
           },
         } as T;
       throw Error(body.endpoint);
@@ -35,6 +55,8 @@ mount(() => {
   const writes = signal(0);
   const saved = signal<Workspace>({ workDir: "", extraDirs: [] });
   const team = signal("/work");
+  const mode = signal("auto");
+  let failMode = true;
   const save = async (next: Workspace) => {
     writes.set(writes() + 1);
     if (next.workDir === "/work/beta" && writes() === 1) throw Error("Try saving again");
@@ -85,6 +107,24 @@ mount(() => {
       <Folder kind="bot" testID="locked" api={api} t={t} disabled pick={single} />
       <Text>{`writes:${writes()} primary:${saved().workDir} extras:${saved().extraDirs.join(",")}`}</Text>
       <Text>{`team:${team()}`}</Text>
+      <PickOne
+        id="mode"
+        t={t}
+        label="Who answers"
+        value={mode()}
+        disabled={false}
+        items={[
+          { value: "auto", title: "Auto" },
+          { value: "all", title: "Everyone" },
+        ]}
+        pick={async (value) => {
+          if (failMode) {
+            failMode = false;
+            return false;
+          }
+          mode.set(value);
+        }}
+      />
     </View>
   );
 });

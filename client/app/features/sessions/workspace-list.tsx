@@ -2,7 +2,7 @@ import {getActiveAppPlugins} from "../../../../plugins/adapt/app";
 import { computed, List, type ListRef, signal, Text, View } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
 import { Button as BaseButton, ContextMenu, Menu, Submenu } from "nsh/base";
-import { alpha, colors, menuPopup, SubmenuBack, SubmenuRow, Tip } from "../../../components/gallery-ui/index";
+import { alpha, colors, iconButtonLook, menuPopup, SubmenuBack, SubmenuRow, Tip } from "../../../components/gallery-ui/index";
 import type { SessionSummary } from "../../../shared/domain-types";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
 import type { Sidebar } from "./sidebar-state";
@@ -118,6 +118,9 @@ function GroupActions(props: { sidebar: Sidebar; group: Group }) {
   );
 }
 
+// Align the passive pin with the compact Tool replaced on hover and the sticky header action.
+const groupActionWidth = pointer ? 22 : iconButtonLook().style.width;
+
 function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "group" }> }) {
   const { t, text, newChat, showGroup } = props.sidebar;
   const group = () => props.row.group;
@@ -136,7 +139,13 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
         <If when={recent() || !group().folder && (hovered() || menu())}>
           <Tool compact name="compose" label={text("action.newChat")} testID={recent() ? "new-chat-btn" : undefined} onPress={() => newChat(group().workspace)} />
         </If>
-        <If when={!recent() && (hovered() || menu())} else={<If when={group().pinned}><Glyph name="pin" size={13} /></If>}>
+        <If when={!recent() && (hovered() || menu())} else={
+          <If when={group().pinned}>
+            <View testID={`workspace-pin-${group().id}`} style={{ width: groupActionWidth, flexShrink: 0, alignItems: "center", pointerEvents: "none" }}>
+              <Glyph name="pin" size={13} />
+            </View>
+          </If>
+        }>
           <Menu align="end" margin={8} {...menuPopup()} onOpenChange={({ open }) => menu.set(open)}
             trigger={<Tool compact name="ellipsis" label={t("分组操作", "Group actions")} />}>
             <GroupActions sidebar={props.sidebar} group={group()} />
@@ -178,7 +187,10 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
   const stride = rowHeight + 2;
   const recentTop = computed(() => Math.min(0, recentBodyCount() * stride - scrollY()));
   return (
-    <View class="flex-1" style={{ minHeight: 0, position: "relative", overflow: "hidden" }}>
+    // Keep a group and its first session reachable in short drawers. While searching,
+    // let the list shrink with the keyboard instead of pushing the footer offscreen.
+    <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 2 * stride, minHeight: props.sidebar.searching() ? 0 : 2 * stride,
+      position: "relative", overflow: "hidden" }}>
       <List ref={(r) => { listRef = r; }} testID="workspace-tree" role="tree" each={rows()} keyExtractor={(row) => row.key}
         estimatedItemSize={stride} class="flex-1" contentStyle={{ paddingHorizontal: 10, paddingBottom: 16, gap: 2 }}
         onScroll={(e) => scrollY.set(e.offset.y)}

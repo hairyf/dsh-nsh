@@ -21,7 +21,7 @@ mount(() => {
   const connection = {
     mode: () => connected() ? { kind: "local" } : null,
     localAvailable: true, chooseLocal: () => { connected.set(true); choosing.set(false); }, reopenOnboarding: () => choosing.set(true),
-    leaveLocalSetup() {}, busy: () => false,
+    leaveLocalSetup() {}, busy: () => false, canReturnToApp: () => false, returnToApp: () => false,
     async pairComputer(link: string) {
       // Native transport failures may echo a secret. Onboarding must never display them verbatim.
       return { ok: false, error: pairedComputers().length ? "gateway/approval-required" : `transport failed: ${link}` };

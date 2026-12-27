@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 
 let refresh, press, tracking;
+let effectWrites = 0;
 const cleanups=[];
 function dispose(){ for (const fn of cleanups.splice(0).reverse()) fn(); }
 let active = true;
@@ -10,7 +11,17 @@ mock.module('nsh', () => ({
   effect(fn) { const run = () => { const prev=tracking; tracking=run; fn(); tracking=prev; }; refresh=run; run(); },
   untracked(fn) { const prev=tracking; tracking=null; fn(); tracking=prev; },
   lifecycle: () => active ? 'active' : 'background',
-  signal(value) { let sub; return Object.assign(() => { if(tracking) sub=tracking; return value; }, {set(next) { if(next===value)return; value = next; sub?.(); }}); },
+  signal(value) {
+    let sub;
+    return Object.assign(() => { if (tracking) sub=tracking; return value; }, {
+      set(next) {
+        if (tracking) effectWrites++;
+        if (next===value) return;
+        value=next;
+        sub?.();
+      },
+    });
+  },
   Notifications: {
     permission: async () => 'granted',
     show: async notice => { shown.push(notice); return true; },
@@ -55,6 +66,44 @@ test('team deltas notify once and presses preserve room vs bot identity', async 
   press(shown[1]);
   expect(routes).toEqual([{owner:'one',mode:'ds-bot',path:['room','x']},{owner:'one',mode:'ds-bot',path:['bot','x']}]);
   stop();
+});
+
+test('handing off between poll and mounted feed keeps one baseline; disabling resets it', async () => {
+  const owner = 'handoff', calls = [], delivered = [];
+  const writesBefore = effectWrites;
+  let enabled = true, mounted;
+  const team = revision => ({revision, bots:[{id:'x',name:'X',lastAt:revision,preview:`reply-${revision}`}]});
+  const store = {
+    deviceScope: () => owner, engineReady: () => true,
+    settings: () => ({notificationsEnabled:enabled,lang:'en'}),
+    requestAsync: async (_, req) => {
+      calls.push(req.body.payload);
+      return {ok:true, value:team(calls.length === 1 ? 1 : 5)};
+    },
+  };
+  try {
+    botNotifications.subscribe(store, owner, event => delivered.push(event.eventId));
+    await Bun.sleep(0);
+    watchBotNotifications(store, owner, () => mounted, () => '');
+    const detach = cleanups.pop();
+    mounted = team(2);
+    refresh();
+    refresh();
+    expect(delivered).toEqual(['activity:2']);
+    enabled = false;
+    refresh();
+    mounted = team(3);
+    enabled = true;
+    refresh();
+    mounted = team(4);
+    refresh();
+    expect(calls).toHaveLength(1);
+    detach();
+    await Bun.sleep(0);
+    expect(calls[1].since).toBe(4);
+    expect(delivered).toEqual(['activity:2','activity:4','activity:5']);
+    expect(effectWrites).toBe(writesBefore);
+  } finally { dispose(); }
 });
 
 test('inactive mode polls incrementally without UI and ignores a late result after cleanup', async()=>{

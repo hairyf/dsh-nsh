@@ -1,7 +1,6 @@
-import { computed, effect, platform, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, effect, keymap, platform, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors, Meter } from "../../components/gallery-ui/index";
-import { connectionBackground } from "./devices/connection-layout";
 import type { DshStore } from "../../shared/app-store";
 import { readLocalFootprint, type LocalFootprint } from "../../shared/local-footprint";
 import { startupAdvice, startupDetail } from "../utils/startup-detail";
@@ -23,6 +22,7 @@ function Resource(p: { label: string; bytes?: number | null; unknown: string }) 
 
 export function LocalInstall(props: {
   store: DshStore;
+  topInsetHandled?: boolean;
   onStart?: () => void;
   onLeave?: () => void;
   onBack: () => void;
@@ -73,6 +73,7 @@ export function LocalInstall(props: {
     else if (store.starting() && !store.runtime().connected) store.stopRuntime();
     next();
   };
+  keymap.bind("escape", () => leave(props.onBack), { when: "always" });
   effect(() => {
     if (platform.os === "android") return BackHandler.on("press", () => {
       leave(props.onBack);
@@ -80,8 +81,8 @@ export function LocalInstall(props: {
     });
   });
 
-  return <Scroll testID="mobile-local-install" style={{ flex: 1, backgroundColor: connectionBackground() }}
-    contentStyle={{ paddingTop: safeArea().top + 16, paddingBottom: safeArea().bottom + 16,
+  return <Scroll testID="mobile-local-install" style={{ flex: 1, backgroundColor: colors.background }}
+    contentStyle={{ paddingTop: (props.topInsetHandled ? 0 : safeArea().top) + 16, paddingBottom: safeArea().bottom + 16,
       paddingHorizontal: Math.max(windowSize().width < 360 ? 16 : 24, safeArea().left, safeArea().right) }}>
     <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 16 }}>
       <View style={{ gap: 6 }}>
@@ -118,7 +119,7 @@ export function LocalInstall(props: {
             {launch() ? t("运行环境启动失败", "Runtime failed to start") : t("设置未完成", "Setup incomplete")}
           </Text>
           <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-            {remote() ? t("请先断开与电脑的连接，再重试。", "Disconnect from the computer and retry.") : startupAdvice(error(), false, t)}
+            {remote() ? t("请先断开与电脑的连接，再重试。", "Disconnect from the computer and retry.") : startupAdvice(error(), t)}
           </Text>
           <If when={!!error()}>
             <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>{startupDetail(error())}</Text>

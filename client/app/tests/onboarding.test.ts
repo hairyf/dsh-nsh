@@ -1,4 +1,5 @@
 import { type App, expect, open, test } from "nsh/test";
+import theme from "../../../theme.json";
 
 const fixture = "./onboarding.fixture.tsx";
 
@@ -8,6 +9,10 @@ test("phone: the local link opens setup, account login and provider cancellation
   await app.waitFor("text:在手机上运行");
   await app.press("id:onboarding-run-local");
   await app.waitFor("id:mobile-local-install");
+  for (const scheme of ["dark", "light"] as const) {
+    await app.setColorScheme(scheme);
+    expect(app.viewStyle("id:mobile-local-install")?.backgroundColor).toBe(`${theme.cssVars[scheme].background}ff`);
+  }
   expect(app.count("id:local-install-remote")).toBe(1);
   expect(app.shows("id:local-install-back")).toBe(false);
   await app.press("id:local-install-remote");
@@ -217,11 +222,15 @@ test("phone: the header, tabs and form origin stay put across methods, manual pa
   expect(app.shows("id:mobile-pair-input")).toBe(true);
   await app.press("id:mobile-pair-toggle");
   await check("mobile-scan-submit");
-  await app.press("id:mobile-method-lan");
-  await check("mobile-pair-card");
-  expect(app.shows("id:mobile-pair-input")).toBe(true);
   await app.press("id:mobile-method-remote");
   await check("mobile-remote-signed-in");
+  expect(app.accessibility("id:mobile-method-remote")?.selected).toBe(true);
+  await app.press("id:mobile-method-lan");
+  await check("mobile-pair-card");
+  expect(app.accessibility("id:mobile-method-lan")?.selected).toBe(true);
+  expect(app.accessibility("id:mobile-method-remote")?.selected).toBe(false);
+  expect(app.shows("id:mobile-remote-signed-in")).toBe(false);
+  expect(app.shows("id:mobile-pair-input")).toBe(true);
   await app.press("id:mobile-method-ssh");
   await check("mobile-ssh-form");
   await app.type("id:devices-ssh-address", "work.example.invalid");
@@ -253,10 +262,10 @@ function checkScanLayout(app: App, width: number, height: number, top: number, b
   const welcome = frame("mobile-connection-welcome"), logo = frame("mobile-connection-logo");
   const title = frame("mobile-connection-title"), description = frame("mobile-connection-description");
   expect(app.texts("id:mobile-connection-welcome")).toEqual(["欢迎使用"]);
-  expect(app.texts("id:mobile-connection-title")).toEqual(["DSH REMOTE"]);
+  expect(app.texts("id:mobile-connection-title")).toEqual(["DSH NSH"]);
   expect(app.texts("id:mobile-connection-description")).toEqual(["请选择与远端设备相同的登录方式"]);
-  expect(app.spanStyle("text:DSH REMOTE").fontWeight).toBe(500);
-  for (const [text, box] of [["欢迎使用", welcome], ["DSH REMOTE", title]] as const) {
+  expect(app.spanStyle("text:DSH NSH").fontWeight).toBe(500);
+  for (const [text, box] of [["欢迎使用", welcome], ["DSH NSH", title]] as const) {
     const style = app.spanStyle(`text:${text}`);
     expect(style.fontSize).toBeGreaterThan(app.spanStyle("text:请选择与远端设备相同的登录方式").fontSize);
     expect(box.height).toBeLessThanOrEqual((style.lineHeight ?? style.fontSize * 1.5) + 1);
@@ -270,7 +279,8 @@ function checkScanLayout(app: App, width: number, height: number, top: number, b
   expect(title.y + title.height).toBeLessThanOrEqual(description.y);
   expect(description.y + description.height).toBeLessThanOrEqual(tabs.y);
   let right = tabs.x;
-  for (const method of ["scan", "lan", "remote", "ssh"]) {
+  for (const [method, label] of [["scan", "扫码"], ["remote", "远程"], ["lan", "局域网"], ["ssh", "SSH"]]) {
+    expect(app.texts(`id:mobile-method-${method}`)).toEqual([label]);
     const tab = frame(`mobile-method-${method}`);
     expect(tab.x).toBeGreaterThanOrEqual(right - 1);
     right = tab.x + tab.width;
@@ -300,17 +310,17 @@ for (const [width, height] of [[390, 844], [320, 568]]) test(`phone: left-aligne
   const app = await open(fixture, { platform: "android", width, height, safeArea, colorScheme: "light", reducedMotion: true });
   await app.waitFor("id:mobile-scan-submit");
   expect(app.shows("id:mobile-paired-toggle")).toBe(false);
-  const background = () => app.viewStyle("id:mobile-onboarding-devices")?.backgroundColor;
-  const light = background();
-  // The whale and title share the same foreground in both schemes.
-  expect(app.spanStyle("text:DSH REMOTE").color).toBe("#000000ff");
-  expect(light).toMatch(/^#(?:[89a-f][\da-f]){3}ff$/i);
-  checkScanLayout(app, width, height, safeArea.top, safeArea.bottom);
-  await app.setColorScheme("dark");
-  await app.waitUntil(() => background() !== light);
-  expect(background()).toMatch(/^#(?:[0-7][\da-f]){3}ff$/i);
-  expect(app.spanStyle("text:DSH REMOTE").color).toBe("#ffffffff");
-  checkScanLayout(app, width, height, safeArea.top, safeArea.bottom);
+  for (const scheme of ["light", "dark"] as const) {
+    await app.setColorScheme(scheme);
+    const palette = theme.cssVars[scheme];
+    const background = `${palette.background}ff`;
+    expect(app.viewStyle("id:mobile-onboarding-devices")?.backgroundColor).toBe(background);
+    expect(app.viewStyle("id:app-devices-page")?.backgroundColor).toBe(background);
+    expect(app.spanStyle("text:DSH NSH").color).toBe(`${palette.foreground}ff`);
+    expect(app.spanStyle("text:欢迎使用").color).toBe(`${palette["muted-foreground"]}ff`);
+    expect(app.spanStyle("text:请选择与远端设备相同的登录方式").color).toBe(`${palette["muted-foreground"]}ff`);
+    checkScanLayout(app, width, height, safeArea.top, safeArea.bottom);
+  }
 });
 
 test("phone: landscape keeps the small header and connection tabs above scrollable actions", async () => {

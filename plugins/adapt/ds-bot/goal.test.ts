@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
 
 const fixture = "./goal.fixture.tsx";
 const desktop = { platform: "windows", width: 1024, height: 768, reducedMotion: true } as const;
@@ -28,11 +28,83 @@ test("群目标：当前阶段 2/2 并非已达成，阶段切换、验收、收
   await app.press("id:bot-goal-checks");
   await app.waitFor("text:刊发本月数据");
   expect(app.shows("text:全文复核")).toBe(true);
+  await app.press("id:bot-goal-stage-1");
+  await app.waitFor("text:通过的依据：已收齐");
+  await app.press(stop);
+  await app.waitFor("text:确认终止？");
   await app.press(toggle);
   await app.waitFor(panel, { state: "gone" });
   await app.press(toggle);
   await app.waitFor("text:完成标准：检查数字");
+  expect(app.shows("text:确认终止？")).toBe(false);
   expect(app.shows("text:全文复核")).toBe(false);
+});
+
+async function inspectAndArm(app: App) {
+  await app.waitFor("id:bot-goal-stage-1");
+  await app.press("id:bot-goal-stage-1");
+  await app.waitFor("text:通过的依据：已收齐");
+  await app.press("id:bot-goal-checks");
+  await app.waitFor("text:全文复核");
+  await app.press(stop);
+  await app.waitFor("text:确认终止？");
+}
+
+test("同目标刷新保留选择和确认，状态变化重置二者但保留验收", async () => {
+  const app = await open(fixture, desktop);
+  await app.waitFor(toggle);
+  await app.press(toggle);
+  await inspectAndArm(app);
+  await app.keyboard.press("mod+shift+u");
+  await app.waitFor("text:月报修订");
+  expect(app.shows("text:通过的依据：已收齐")).toBe(true);
+  expect(app.shows("text:确认终止？")).toBe(true);
+  expect(app.shows("text:全文复核")).toBe(true);
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("text:已暂停 · 审稿");
+  expect(app.shows("text:完成标准：检查数字")).toBe(true);
+  expect(app.shows("text:确认终止？")).toBe(false);
+  expect(app.shows("text:全文复核")).toBe(true);
+  expect(app.texts("id:fixture-events")).toEqual(["writes"]);
+});
+
+test("目标终止确认在三秒后失效，旧计时器不影响新确认", async () => {
+  const app = await open(fixture, { ...desktop, clock: { time: 0 } });
+  await app.waitFor(toggle);
+  await app.press(toggle);
+  await app.waitFor(stop);
+  await app.press(stop);
+  await app.waitFor("text:确认终止？");
+  await app.clock!.fastForward(1500);
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("text:已暂停 · 审稿");
+  await app.waitFor("text:确认终止？", { state: "gone" });
+  await app.press(stop);
+  await app.waitFor("text:确认终止？");
+  await app.clock!.fastForward(2000);
+  expect(app.shows("text:确认终止？")).toBe(true);
+  await app.clock!.fastForward(1000);
+  expect(app.shows("text:确认终止？")).toBe(false);
+  expect(app.texts("id:fixture-events")).toEqual(["writes"]);
+});
+
+test("同群替换目标重置所有临时状态，进入总验收只重置阶段与确认", async () => {
+  const app = await open(fixture, desktop);
+  await app.waitFor(toggle);
+  await app.press(toggle);
+  await inspectAndArm(app);
+  await app.keyboard.press("mod+shift+n");
+  await app.waitFor("text:下期月报");
+  expect(app.shows("text:完成标准：检查数字")).toBe(true);
+  expect(app.shows("text:确认终止？")).toBe(false);
+  expect(app.shows("text:全文复核")).toBe(false);
+  await inspectAndArm(app);
+  await app.keyboard.press("mod+shift+g");
+  await app.waitFor("text:总验收");
+  expect(app.shows("text:通过的依据：已收齐")).toBe(false);
+  expect(app.shows("text:确认终止？")).toBe(false);
+  expect(app.shows("text:全文复核")).toBe(true);
+  expect(app.texts("id:fixture-events")).toEqual(["writes"]);
 });
 
 test("总验收和已达成分开；切群、私聊不继承旧目标或展开状态", async () => {
@@ -62,6 +134,7 @@ test("目标操作走目标 ID，停止工作独立；二次确认终止后按�
   const app = await open(fixture, desktop);
   await app.waitFor(toggle);
   await app.press(toggle);
+  await app.waitFor(pause);
   await app.press(pause);
   await app.waitFor("text:已暂停 · 审稿");
   await app.press("id:bot-goal-stop-work");
@@ -102,6 +175,7 @@ test("目标操作被拒不误改状态，可重新提交", async () => {
   await app.waitFor(toggle);
   await app.keyboard.press("mod+shift+f");
   await app.press(toggle);
+  await app.waitFor(pause);
   await app.press(pause);
   await app.waitFor("text:目标已变化");
   expect(app.texts("id:bot-goal-status")).toEqual(["审稿"]);

@@ -32,6 +32,7 @@ test("Remote: password supersedes discovery, code retries do not repeat login an
   expect(app.shows("text:or")).toBe(false);
   expect(app.shows("text:discovery:1 login:1")).toBe(true);
   expect(app.shows("id:devices-remote-account-card")).toBe(false);
+  expect(app.shows(id("status"))).toBe(false);
   await app.press(id("refresh"));
   await app.waitFor("text:Offline");
   await app.press(id("logout"));
@@ -129,3 +130,47 @@ test("Remote: device management keeps its own disclosure and shares the challeng
   await app.waitFor(id("oauth-github"));
   expect(app.shows("text:discovery:1 login:1")).toBe(true);
 });
+
+function signedInBadge(app: App, label: string) {
+  const badge = app.layout(id("status"))!;
+  const title = app.layout("text:DSH Remote")!;
+  const text = app.layout(`${id("status")} >> text:${label}`)!;
+  expect(badge.clipped).toBe(false);
+  expect(badge.x).toBe(title.x);
+  expect(badge.y).toBeGreaterThan(title.y + title.height);
+  expect(badge.width).toBeLessThan(96);
+  expect(text.x - badge.x).toBe(8);
+  expect(badge.width - text.width).toBe(16);
+  return badge.width;
+}
+
+for (const [locale, label] of [["zh-CN", "已登录"], ["en-US", "Signed in"]] as const) {
+  test(`Remote: ${locale} signed-in badge stays compact under the title across widths and themes`, async () => {
+    const app = await open(fixture, { platform: "windows", width: 712, height: 780, locale, colorScheme: "light",
+      storage: { scenario: "signed-in" }, clock: {}, reducedMotion: true });
+    await app.waitFor(id("status"));
+    const width = signedInBadge(app, label);
+    await app.setColorScheme("dark");
+    for (const viewport of [372, 1024]) {
+      await app.setViewport(viewport, 780);
+      expect(signedInBadge(app, label)).toBe(width);
+    }
+    await app.press(id("logout"));
+    await app.waitFor(id("server-badge"));
+    expect(app.shows(id("optional-badge"))).toBe(true);
+    expect(app.shows(id("status"))).toBe(false);
+  });
+}
+
+for (const platform of ["android", "ios"] as const) {
+  test(`Remote: ${platform} device management keeps the signed-in badge compact`, async () => {
+    const app = await open("./device-restore.fixture.tsx", { platform, width: 390, height: 1000, reducedMotion: true,
+      colorScheme: platform === "android" ? "dark" : "light", storage: { "mobile.connection.v1": JSON.stringify({ mode: { kind: "remote", computerId: "saved" } }) } });
+    await app.waitFor("id:chat-open-drawer");
+    await app.press("id:chat-open-drawer");
+    await app.press("id:app-nav-devices");
+    await app.press("id:host-manage-devices");
+    await app.waitFor(id("status"));
+    signedInBadge(app, "Signed in");
+  });
+}

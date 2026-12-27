@@ -1,4 +1,4 @@
-import { mount, setColorScheme, signal, Text, View } from 'nsh';
+import { mount, setColorScheme, signal, Storage, Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Backend } from 'dsh-native';
 import { createDshStore } from '../../../client/shared/app-store';
@@ -14,11 +14,30 @@ mount(() => {
   let transcript: unknown;
   let enabled = false, ready = false, timeout = false, inactive = false;
   let conflict = false;
+  let holdInventory = false, failInventory = false;
+  let releaseInventory: (() => void) | undefined;
   const reads = signal('');
+  const premature = signal(false);
+  const preview = signal(false);
+  void Storage.getItem('fixture.preview').then(value => {
+    if (value === '1') {
+      store.updateSettings({ lang:'zh-CN' });
+      preview.set(true);
+    }
+  });
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
+    async dispatchAsync(action, args) {
+      if (action === 'plugins/list' && ready && holdInventory) {
+        reads.set('Checking inventory');
+        await new Promise<void>(resolve => { releaseInventory = resolve; });
+        if (failInventory) { failInventory = false; return JSON.stringify({ ok: false, error: 'Inventory unavailable' }); }
+      }
+      return this.dispatch(action, args);
+    },
     dispatch(action, args) {
+      if (action === 'dsh/http' && (!ready || holdInventory)) premature.set(true);
       if (action === 'settings/update') return ok({...snapshot.settings, ...JSON.parse(args)});
       if (action === 'plugins/toggleBundle') {
         const change = JSON.parse(args);
@@ -37,12 +56,14 @@ mount(() => {
         }
         return ok(ready ? rows : []);
       }
-      if (action === 'plugins/bundles') return ok(ready ? modeInventory(enabled).bundles : []);
+      if (action === 'plugins/bundles') return ok(modeInventory(enabled).bundles);
       return ok(action === 'sessions/get' ? transcript : null);
     },
     startRuntime:() => '', runtimeSnapshot:() => '', startServer:() => '', pollEventsJson:() => '[]',
     version:() => '', profile:() => '', defaultHome:() => '', serverUrl:() => '', port:() => 0,
   });
+  // App starts its runtime before mounting Shell; keep the engine busy until Ready.
+  store.starting.set(true);
   transcript = {...store.transcript(), sessionId:'demo', title:'Example'};
   const outcome = signal('');
   const toggle = (enabled: boolean) => {
@@ -51,6 +72,8 @@ mount(() => {
   };
   const on = switchLook(() => true), off = switchLook(() => false);
   return <View style={{flex:1}}>
+    <If when={!preview()}>
+    <If when={premature()}><Text>Premature RPC</Text></If>
     <View style={{flexDirection:'row',gap:8}}>
       <Button testID="connect" onPress={() => {store.starting.set(true); store.runtime.update(r => ({...r, connected:true}));}}><Text>Connect</Text></Button>
       <Button testID="ready" onPress={() => {ready = true; store.starting.set(false);}}><Text>Ready</Text></Button>
@@ -71,6 +94,21 @@ mount(() => {
       <Text>{`${on.thumbStyle.backgroundImage}/${off.thumbStyle.backgroundImage}`}</Text>
       <Text>{store.activeSessionId() || 'no-selection'}</Text>
     </View>
+    <View style={{flexDirection:'row',gap:8}}>
+      <Button testID="restore" onPress={() => {
+        enabled = holdInventory = true;
+        store.runtime.update(r => ({...r, connected:true}));
+      }}><Text>Restore</Text></Button>
+      <Button testID="release" onPress={() => {holdInventory = false; releaseInventory?.();}}><Text>Release</Text></Button>
+      <Button testID="fail" onPress={() => {failInventory = true; holdInventory = false; releaseInventory?.();}}><Text>Fail</Text></Button>
+      <Button testID="offline" onPress={() => store.runtime.update(r => ({...r, connected:false}))}><Text>Offline</Text></Button>
+      <Button testID="other-device" onPress={() => {
+        enabled = false;
+        holdInventory = true;
+        store.activateDevice('other');
+      }}><Text>Other</Text></Button>
+    </View>
+    </If>
     <Shell store={store}/>
   </View>;
 });

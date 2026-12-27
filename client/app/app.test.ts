@@ -191,7 +191,9 @@ test("phone: without a remembered device, launch offers scan or manual pairing",
   expect(app.shows("id:startup-recovery")).toBe(false);
   expect(app.count("id:app-devices-page")).toBe(1);
   expect(app.texts("id:mobile-connection-welcome")).toEqual(["Welcome to"]);
-  expect(app.texts("id:mobile-connection-title")).toEqual(["DSH REMOTE"]);
+  expect(app.texts("id:mobile-connection-title")).toEqual(["DSH NSH"]);
+  expect(app.texts("id:mobile-method-tabs")).toEqual(["ScanRemoteLANSSH"]);
+  expect(app.accessibility("id:mobile-method-scan")?.selected).toBe(true);
   expect(app.texts("id:mobile-connection-description")).toEqual(["Use the same sign-in method as on your remote device."]);
   expect(app.shows("id:mobile-pair-input")).toBe(false);
   expect(app.shows("id:mobile-pair-submit")).toBe(false);
@@ -277,6 +279,7 @@ test("phone: Remote always opens sign-in inline with providers and optional serv
     await app.press("id:mobile-method-remote");
     await app.waitFor("id:mobile-remote-form");
     expect(app.accessibility("id:mobile-method-remote")?.selected).toBe(true);
+    expect(app.texts("id:mobile-connection-title")).toEqual(["DSH NSH"]);
     expect(Math.abs(app.layout("id:mobile-connection-title")!.y - title.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(app.layout("id:mobile-method-tabs")!.y - tabs.y)).toBeLessThanOrEqual(1);
     const form = app.layout("id:mobile-remote-form")!;
@@ -353,15 +356,15 @@ test("phone: Remote fields remain reachable on a small screen with the keyboard 
   expect(app.shows("id:app-composer-input")).toBe(false);
 });
 
-test("phone: a missing saved computer stays in recovery until the user switches devices", async () => {
+test("phone: a missing saved computer keeps the shell and can open Devices without onboarding", async () => {
   const saved = JSON.stringify({ welcomeSeen: true, mode: { kind: "remote", computerId: "offline", label: "Work laptop" } });
   const app = await open("./tests/mobile-failure.fixture.tsx", {
     platform: "android", width: 390, height: 844, reducedMotion: true, storage: { "mobile.connection.v1": saved },
   });
   const checkRecovery = () => {
-    expect(app.shows("id:startup-recovery")).toBe(true);
+    expect(app.shows("id:remote-connection")).toBe(true);
     expect(app.shows("text:Work laptop")).toBe(true);
-    expect(app.shows("text:Automatic connection failed")).toBe(true);
+    expect(app.shows("id:startup-recovery")).toBe(false);
     expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
     expect(app.shows("id:mobile-connection-welcome")).toBe(false);
     expect(app.shows("id:mobile-method-lan")).toBe(false);
@@ -369,23 +372,24 @@ test("phone: a missing saved computer stays in recovery until the user switches 
     expect(app.shows("id:app-composer-input")).toBe(false);
     expect(app.storage()["mobile.connection.v1"]).toBe(saved);
   };
-  await app.waitFor("id:startup-recovery");
+  await app.waitFor("id:remote-retry");
   await app.waitFor("text:Work laptop");
   checkRecovery();
   await app.press("text:Retry");
-  await app.waitFor("text:Saved device unavailable");
+  await app.waitFor("text:Could not verify this computer. Check its pairing in Devices.");
   checkRecovery();
   await app.press("text:Switch device");
-  await app.waitFor("id:mobile-scan-submit");
-  expect(app.shows("id:mobile-onboarding-devices")).toBe(true);
+  await app.waitFor("id:app-devices-page");
+  expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
   expect(app.shows("id:startup-recovery")).toBe(false);
   expect(app.storage()["mobile.connection.v1"]).toBe(saved);
-  await app.press("id:onboarding-run-local");
+  await app.scroll("id:app-devices-page", 2000);
+  await app.press("id:mobile-devices-switch-local");
   await app.press("id:local-install-start");
   await app.waitFor("id:local-install-error");
   expect(app.storage()["mobile.connection.v1"]).toBe(saved);
   await app.press("id:local-install-remote");
-  await app.waitFor("id:mobile-scan-submit");
+  await app.waitFor("id:app-devices-page");
   expect(app.storage()["mobile.connection.v1"]).toBe(saved);
 });
 

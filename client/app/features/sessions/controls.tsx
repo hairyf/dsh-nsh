@@ -1,5 +1,6 @@
 import { Canvas, platform, Text, View, type ViewStyle } from "nsh";
 import { Button as BaseButton, MenuItem, MenuSeparator } from "nsh/base";
+import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
 import {
   alpha, colors, focusRing, Icon, type IconName, iconButtonLook, menuIndicator, menuItemLabel, menuItemLook,
   menuItemSize, MenuMark, menuSeparator, pressFade, pressTransition,
@@ -79,13 +80,18 @@ export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) 
   );
 }
 
-export function Tool(props: { compact?: boolean; name: GlyphName; label: string; testID?: string; onPress?: () => void; selected?: boolean }) {
+export function Tool(props: {
+  compact?: boolean; disabled?: boolean; name: GlyphName; label: string; testID?: string; onPress?: () => void; selected?: boolean;
+  renderIcon?: SidebarPluginItem["renderIcon"];
+}) {
   const look = iconButtonLook({ on: () => props.selected });
   const compact = pointer && props.compact;
+  const size = compact ? 14 : pointer ? 16 : 18;
+  const tint = () => props.selected ? colors.text : colors.muted;
   return (
-    <BaseButton testID={props.testID} accessibilityLabel={props.label} tooltip={<Tip label={props.label} />}
-      onPress={props.onPress} {...look} style={compact ? {...look.style,width:22,height:22,borderRadius:5} : look.style}>
-      <Glyph name={props.name} size={compact ? 14 : pointer ? 16 : 18} tint={props.selected ? colors.text : colors.muted} />
+    <BaseButton disabled={props.disabled} testID={props.testID} accessibilityLabel={props.label} tooltip={<Tip label={props.label} />}
+      onPress={props.onPress} selected={props.selected} {...look} style={compact ? {...look.style,width:22,height:22,borderRadius:5} : look.style}>
+      {props.renderIcon?.({ size, tint: tint() }) ?? <Glyph name={props.name} size={size} tint={tint()} />}
     </BaseButton>
   );
 }

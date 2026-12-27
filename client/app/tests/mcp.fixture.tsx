@@ -20,6 +20,10 @@ mount(() => {
       throw Error("Unexpected request");
     }, showNotice() {},
   } as unknown as Parameters<typeof createManagement>[0]);
-  const store = { settings, runtime: () => ({connected: true}), management } as unknown as DshStore;
+  const store = {
+    settings, runtime: () => ({connected: true}), management,
+    deviceScope: () => '["local","","default"]', workspaces: () => [],
+    transcript: () => ({ cwd: "/projects" }), requestAsync: async () => [],
+  } as unknown as DshStore;
   return <Mcp store={store} navigate={() => {}} compact={windowSize().width < 840} />;
 });

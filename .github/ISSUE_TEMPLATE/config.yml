@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: DSH NSH 中文使用说明
+    url: https://github.com/hairyf/dsh-nsh/blob/main/README.zh.md
+    about: 查看快速开始、运行方式和常用命令。
+  - name: DeepSeek Harness 官方反馈
+    url: https://trtgsjkv6r.feishu.cn/share/base/form/shrcnlCoGElW7MQznGy9r3YYXcg?hide_uid=1&hide_device_info=1&hide_harness_version=1
+    about: 若不使用 DSH NSH 也能在官方 Harness 中复现内核问题，请向官方反馈。客户端及插件适配问题请在本仓库报告。

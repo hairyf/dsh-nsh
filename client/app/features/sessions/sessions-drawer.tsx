@@ -1,4 +1,5 @@
-import { platform, safeArea, Text, View, type JSX } from "nsh";
+import { computed, Scroll, Text, View, type JSX } from "nsh";
+import { getSidebarPluginItems } from "../../../../plugins/adapt/app";
 import { Input, Menu } from "nsh/base";
 import { colors, fieldLook, fieldText, menuPopup } from "../../../components/gallery-ui/index";
 import { tr } from "../../../shared/i18n-catalog";
@@ -83,25 +84,27 @@ function WorkspaceBody(props: { sidebar: Sidebar; creator?: WorkspaceCreator }) 
 export function SessionsDrawer(props: SessionsDrawerProps & {
   rail: boolean;
   SidebarBody?: () => JSX.Element;
+  startupFooter?: boolean;
   newChat: () => void;
-  insetHandled?: boolean;
 }) {
   const { store, SidebarBody, onNavigate: navigate } = props;
   const sidebar = { store, navigate, t: translator(store), text: (key: string) => tr(store.settings().lang, key) };
+  const locked = props.startupFooter !== undefined;
+  const items = computed(() => locked ? [] : getSidebarPluginItems(store, sidebar.t));
+  const footerActions = () => !!SidebarBody && (props.startupFooter ?? props.modes?.active()?.modeSidebarActions === "footer");
   function Column(p: { workspace?: Sidebar }) {
     const classic = SidebarBody ? undefined : {
       newChat: () => p.workspace ? p.workspace.newChat() : props.newChat(),
       plugins: () => navigate("plugins"),
     };
+    const Header = () => <SidebarHeader store={store} modes={props.modes} disabled={locked} rail={props.rail} activePage={props.activePage}
+      navigate={navigate} classic={classic} items={items} footerActions={footerActions()} />;
     return (
       <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar, overflow: "hidden" }}>
-        <View style={{ paddingTop: platform.desktop || props.insetHandled ? 0 : safeArea().top }}>
-          <SidebarHeader store={store} modes={props.modes} rail={props.rail} activePage={props.activePage}
-            navigate={navigate} classic={classic} />
-        </View>
+        {p.workspace ? <Scroll testID="classic-navigation" style={{ flexShrink: 1, minHeight: 0 }}><Header /></Scroll> : <Header />}
         {SidebarBody ? <SidebarBody /> : p.workspace ? <WorkspaceBody sidebar={p.workspace} creator={props.workspaceCreator} /> : <View style={{ flex: 1 }} />}
-        <AccountFooter sidebar={sidebar} computerName={props.computerName} activePage={props.activePage}
-          rail={props.rail} bottomInsetHandled={props.insetHandled} mobileConnection={props.mobileConnection} onOpenHostSheet={props.onOpenHostSheet} />
+        <AccountFooter disabled={locked} sidebar={sidebar} computerName={props.computerName} activePage={props.activePage}
+          items={footerActions() ? items : undefined} rail={props.rail} mobileConnection={props.mobileConnection} onOpenHostSheet={props.onOpenHostSheet} />
       </View>
     );
   }

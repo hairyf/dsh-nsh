@@ -1,3 +1,4 @@
+import { localWorkspace } from "../../shared/workspace-access";
 import { panelCommandSlot } from "../../../plugins/adapt/panels";
 import { batch, cleanup, Clipboard, computed, effect, type InputRef, keymap, platform, signal, Storage, Text, untracked, View, windowSize } from "nsh";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
@@ -215,10 +216,10 @@ export function TuiComposer(props: ComposerProps) {
     const path = cwd();
     const needle = fileQuery();
     candidates.set([]);
-    if (needle === null) return;
+    if (needle === null || !localWorkspace(store, path)) return;
     // Search walks the workspace in Rust. Only request the last typed prefix.
     const timer = setTimeout(() => {
-      if (disposed || needle !== fileQuery() || path !== cwd()) return;
+      if (disposed || needle !== fileQuery() || path !== cwd() || !localWorkspace(store, path)) return;
       const files = store.call<FileCandidate[]>("files/search", { cwd: path, query: needle, limit: 50 });
       candidates.set(files ?? []);
     }, 75);

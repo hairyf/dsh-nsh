@@ -8,7 +8,8 @@ const schedules = "id:app-nav-schedules", plugin = "id:app-nav-plugin-supermesh"
 const center = (box: { x: number; width: number }) => box.x + box.width / 2;
 
 function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
-  const rows = [mode, ...(bot ? [] : ["id:app-nav-chats"]), schedules, plugin];
+  expect(app.shows(plugin)).toBe(!mobile);
+  const rows = bot ? [mode] : [mode, "id:app-nav-chats", schedules, ...(mobile ? [] : [plugin])];
   const first = app.layout(mode)!;
   const mark = app.layout(bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
   expect(app.shows("id:bot-mode-mark")).toBe(!bot);
@@ -37,6 +38,13 @@ function checkRail(app: App, bot: boolean) {
     expect(Math.abs(center(app.layout(id)!) - axis) <= 1).toBe(true);
   }
   if (!bot) return;
+  let previous = app.layout("id:app-nav-devices")!;
+  for (const id of [plugin, schedules, "id:app-nav-settings"]) {
+    const button = app.layout(id)!;
+    expect([button.width, button.height, button.clipped]).toEqual([42, 40, false]);
+    expect(button.y - previous.y - previous.height).toBe(4);
+    previous = button;
+  }
   const side = app.layout(pane)!;
   expect([side.x, side.width]).toEqual([0, chrome.sidebar.rail]);
   for (const id of ["id:sidebar-header-divider", main, "id:bot-avatar-bot:chief", "id:bot-main-divider",
@@ -170,7 +178,7 @@ for (const platform of ["windows", "android", "ios"] as const) {
     const app = await open(fixture, { platform, width: 390, height: 844, reducedMotion: true });
     await app.waitFor("id:chat-open-drawer");
     await app.press("id:chat-open-drawer");
-    await app.waitFor(plugin);
+    await app.waitFor(schedules);
     navigation(app, false, false, platform !== "windows");
     await app.press(mode);
     await app.waitFor(main);

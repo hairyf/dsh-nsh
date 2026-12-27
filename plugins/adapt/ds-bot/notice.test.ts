@@ -34,6 +34,10 @@ for (const platform of ['windows', 'android'] as const) {
     await app.press('id:mode-switch');
     await app.waitFor('id:ds-bot-root');
     await app.waitFor('id:app-nav-settings');
+    if (!desktop) {
+      await app.back();
+      await app.waitFor('id:bot-mobile-drawer', { state: 'gone' });
+    }
     await app.setColorScheme('dark');
     await app.press('id:warn');
     await check(app,'Preview','Playback failed');

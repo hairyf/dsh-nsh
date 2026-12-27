@@ -1,0 +1,11 @@
+name: Embed offline DSH runtime
+description: Verify and embed the native DSH CLI, Node with npm, and pnpm for the next NSH package.
+runs:
+  using: composite
+  steps:
+    - name: Verify official archives for the native Rust target
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/prepare.mjs"
+    - name: Check offline cold start and standard build isolation
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/verify.mjs"

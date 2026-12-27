@@ -15,6 +15,7 @@ export function speechOwner(store: DshStore) {
 }
 
 function canProbe(store: DshStore, name: string) {
+  if (!store.management) return false;
   const bundle = store.management.bundles().find((b) => b.name === name);
   if (!bundle) return isPluginInstalled(store, name);
   if (bundle.error || bundle.availability === "missing" || (bundle.installed && !bundle.enabled))
@@ -80,7 +81,10 @@ function state(store: DshStore) {
       owner,
       watch,
       refresh,
-      value: () => (result()?.owner === owner() ? result()?.value : undefined),
+      value: () => {
+        const current = result();
+        return current && current.owner === owner() ? current.value : undefined;
+      },
     };
   }
   const reader = probe(readBundle, () =>
@@ -98,7 +102,7 @@ function state(store: DshStore) {
   const status = () => reader.value()?.[0];
   const output = () => reader.value()?.[1] === true;
   const catalog = () => recorder.value()?.[0];
-  const input = () => enabled(store, inputBundle) && recorder.value()?.[1] === true;
+  const input = () => recorder.value()?.[1] === true && enabled(store, inputBundle);
   const provider = () => selectedProvider(catalog() ?? null);
   const language = () => {
     const saved = catalog()?.selection.language;
@@ -141,6 +145,7 @@ function state(store: DshStore) {
   return {
     readOwner: reader.owner,
     inputOwner: recorder.owner,
+    refreshInput: recorder.refresh,
     dictationOwner: () => (enabled(store, inputBundle) ? recorder.owner() : ""),
     watch,
     canPlay,
@@ -154,9 +159,12 @@ function state(store: DshStore) {
     refresh,
   };
 }
-const states = new WeakMap<DshStore, ReturnType<typeof state>>();
+// Child session stores project a separate transcript/draft, but share the
+// host's plugin inventory and the capability probes watched by the app.
+const states = new WeakMap<DshStore["management"] | DshStore, ReturnType<typeof state>>();
 export function speech(store: DshStore) {
-  let current = states.get(store);
-  if (!current) states.set(store, (current = state(store)));
+  const host = store.management ?? store;
+  let current = states.get(host);
+  if (!current) states.set(host, (current = state(store)));
   return current;
 }

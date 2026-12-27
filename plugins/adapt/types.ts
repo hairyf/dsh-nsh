@@ -11,6 +11,10 @@ export interface PluginMeta {
   packageName: string;
   installSpec?: string;
   hostRowId?: string;
+  /** Only expose the graphical UI on desktop; services and TUI are independent. */
+  desktopOnly?: boolean;
+  /** Exact host titles of durable workspaces initially pinned in the classic sidebar. */
+  defaultPinnedWorkspaces?: readonly string[];
   title: { zh: string; en: string };
   description: { zh: string; en: string };
   icon: IconName;
@@ -76,7 +80,6 @@ export interface ModeLayout {
   drawerOpen: () => boolean;
   setDrawer: (open: boolean) => void;
   drawerOnRail?: () => boolean;
-  inlineList?: () => boolean;
   insetContent?: boolean;
 }
 
@@ -97,6 +100,8 @@ export interface ModeProps {
   desktopSidebar: { folded: () => boolean; setFolded: (folded: boolean) => void };
   openSettings?: () => void;
   settingsOpen?: () => boolean;
+  /** The mode stays mounted under a host flow, but must not claim input or present overlays. */
+  suspended?: () => boolean;
   Frame: (props: ModeFrameProps) => JSX.Element;
   sidebarContent?: { active: () => boolean; close: () => void };
   notificationPath?: () => string[] | undefined;
@@ -125,6 +130,13 @@ export interface AppPluginAdapter {
   sessionBadge?: (props:{store:DshStore;sessionId:string;header:boolean})=>JSX.Element;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
+  /** Presentation only, before the host has verified any plugin capabilities. */
+  modeStartup?: {
+    sidebarId: string;
+    width: number;
+    SidebarBody: (props: { rail: boolean; compact: boolean; zh: boolean }) => JSX.Element;
+  };
+  modeSidebarActions?: "header" | "footer";
   settings?: (t: (zh: string, en: string) => string) => readonly PluginSettingsSection[];
   configuration?: {
     bundled?: boolean;

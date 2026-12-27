@@ -1,0 +1,12 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+  <Bundle Name="DSH NSH" Manufacturer="DSH NSH" Version="$(Version)"
+          UpgradeCode="CCEA6ECB-1A35-4833-B68D-A8BA42756155" Compressed="yes" IconSourceFile="$(App)\nsh\icon.ico">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" />
+    </BootstrapperApplication>
+    <Chain>
+      <MsiPackage SourceFile="$(Msi)" />
+    </Chain>
+  </Bundle>
+</Wix>

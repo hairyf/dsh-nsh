@@ -1,8 +1,10 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
-import { platform, safeArea, Text, View } from "nsh";
-import { Button as BaseButton, Dialog } from "nsh/base";
-import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Icon, Press, Tip } from "../../../components/gallery-ui/index";
+import { platform, Text, View } from "nsh";
+import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
+import { SidebarItem } from "./sidebar-item";
+import { Dialog } from "nsh/base";
+import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Press } from "../../../components/gallery-ui/index";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
 import { feedback, Glyph, rowStyle, Tool } from "./controls";
@@ -10,34 +12,38 @@ import { RuntimeUpdate } from "./runtime-update";
 import type { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
-export function AccountRail(props: {
-  activePage: () => AppPage;
-  navigate: Sidebar["navigate"];
-  t: Sidebar["t"];
-  deviceLabel?: string;
-}) {
-  const items = [
-    { id: "devices", icon: "system", label: () => props.deviceLabel || props.t("设备", "Devices") },
-    { id: "settings", icon: "sliders", label: () => props.t("设置", "Settings") },
-  ] as const;
-  return <View style={{ alignItems: "center", gap: 4, paddingBottom: 8 }}>
-    <Each of={items} key={r => r.id}>{r => <BaseButton testID={`app-nav-${r().id}`} accessibilityLabel={r().label()}
-      tooltip={<Tip label={r().label()} placement="right" />} selected={props.activePage() === r().id} onPress={() => props.navigate(r().id)}
-      style={{ width: 42, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: props.activePage() === r().id ? colors.sidebarSelected : "transparent" }}
-      hoverStyle={{ backgroundColor: colors.sidebarSelected }}><Icon name={r().icon} tint={colors.text} size={19} /></BaseButton>}</Each>
-  </View>;
-}
-
 export function AccountFooter(props: {
   sidebar: Pick<Sidebar, "store" | "navigate" | "text" | "t">;
   rail?: boolean;
-  bottomInsetHandled?: boolean;
+  disabled?: boolean;
+  items?: () => SidebarPluginItem[];
   computerName: () => string;
   activePage: () => AppPage;
   mobileConnection?: MobileConnection;
   onOpenHostSheet?: () => void;
 }) {
   const { store, navigate, text, t } = props.sidebar;
+  function Shortcut(p: Pick<SidebarPluginItem, "icon" | "label" | "renderIcon"> & { testID: string; page: AppPage }) {
+    const selected = () => props.activePage() === p.page;
+    const press = () => navigate(p.page);
+    return <If when={props.rail} else={
+      <Tool disabled={props.disabled} testID={p.testID} name={p.icon} renderIcon={p.renderIcon} label={p.label} selected={selected()} onPress={press} />
+    }>
+      <SidebarItem disabled={props.disabled} rail testID={p.testID} icon={p.icon} renderIcon={p.renderIcon} label={p.label} selected={selected()} press={press} />
+    </If>;
+  }
+  function Actions() {
+    return <>
+      <If when={!!props.items}>
+        <Each of={props.items!()} key={item => item.id}>{item =>
+          <Shortcut testID={`app-nav-plugin-${item().id}`} page={item().page} icon={item().icon}
+            renderIcon={item().renderIcon} label={item().label} />
+        }</Each>
+        <Shortcut testID="app-nav-schedules" page="schedules" icon="clock" label={text("nav.schedules")} />
+      </If>
+      <Shortcut testID="app-nav-settings" page="settings" icon="sliders" label={text("nav.settings")} />
+    </>;
+  }
   const mobile = platform.desktop ? undefined : props.mobileConnection;
   const title = () => mobile?.mode() ? mobile.activeTitle(store.settings().lang === "zh-CN")
     : platform.desktop ? props.computerName() || t("这台电脑", "This computer") : t("这台手机", "This phone");
@@ -47,19 +53,24 @@ export function AccountFooter(props: {
   const selected = () => props.activePage() === "devices";
   const deviceLabel = () => text("nav.devices") + ", " + title() + ", " + status();
   return (
-    <If when={!props.rail} else={<AccountRail activePage={props.activePage} navigate={navigate} t={t} deviceLabel={deviceLabel()} />}>
-    <View class="flex-row items-center" style={{ flexShrink: 0, paddingHorizontal: 10, paddingTop: 8, paddingBottom: (!platform.desktop && !props.bottomInsetHandled ? safeArea().bottom : 0) + 8, gap: 4 }}>
-      <Press testID="app-nav-devices" accessibilityLabel={deviceLabel()} accessibilityState={{ selected: selected() }}
+    <If when={!props.rail} else={
+      <View style={{ alignItems: "center", gap: 4, paddingBottom: 8 }}>
+        <Shortcut testID="app-nav-devices" page="devices" icon="system" label={deviceLabel()} />
+        <Actions />
+      </View>
+    }>
+    <View class="flex-row items-center" style={{ flexShrink: 0, paddingHorizontal: 10, paddingVertical: 8, gap: 4 }}>
+      <Press disabled={props.disabled} testID="app-nav-devices" accessibilityLabel={deviceLabel()} accessibilityState={{ selected: selected(), disabled: props.disabled }}
         style={{ ...rowStyle(selected()), flex: 1, minWidth: 0, height: 48, gap: 10 }} {...feedback(selected())}
         onPress={() => mobile && props.onOpenHostSheet ? props.onOpenHostSheet() : navigate("devices")}>
         <Glyph name={mobile && mobile.mode()?.kind !== "remote" ? "mobile" : "monitor"} size={19} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", numberOfLines: 1 }}>{title()}</Text>
+          <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{title()}</Text>
           <Text style={{ color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{status()}</Text>
         </View>
       </Press>
-      <If when={platform.desktop}><RuntimeUpdate store={store} t={t} /></If>
-      <Tool testID="app-nav-settings" name="sliders" label={text("nav.settings")} onPress={() => navigate("settings")} />
+      <If when={platform.desktop && !props.disabled}><RuntimeUpdate store={store} t={t} /></If>
+      <Actions />
     </View>
     </If>
   );

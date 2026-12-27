@@ -4,13 +4,22 @@ import type { DshStore } from "../../shared/app-store";
 let saved: string | null;
 let readFails = false;
 let observe: () => void;
+let releases: Array<() => void> = [];
 function signal<T>(initial: T) {
   let value = initial;
   return Object.assign(() => value, { set(next: T) { value = next; observe?.(); } });
 }
 mock.module("nsh", () => ({
-  platform: { desktop: false, os: "android" },
-  signal, computed: (read: Function) => read, effect(fn: () => void) { observe = fn; fn(); },
+  platform: { desktop: false, os: "android" }, lifecycle: () => "active",
+  batch: (fn: () => void) => fn(), cleanup(fn: () => void) { releases.push(fn); },
+  signal, computed: (read: Function) => read, effect(fn: () => void) {
+    const previous = observe;
+    let dispose: unknown;
+    const run = () => { if (typeof dispose === "function") dispose(); dispose = fn(); };
+    releases.push(() => { if (typeof dispose === "function") dispose(); });
+    observe = () => { previous?.(); run(); };
+    run();
+  },
   Storage: {
     async getItem() {
       if (readFails) throw new Error("Storage unavailable");
@@ -25,13 +34,15 @@ const laptop = { kind: "remote", computerId: "a", label: "Laptop" };
 const phone = { kind: "local" };
 
 async function launch(mode: object | null, connected = false, raw = JSON.stringify({ welcomeSeen: !!mode, mode }), failRead = false) {
+  for (const release of releases.splice(0)) release();
+  observe = () => {};
   readFails = failRead;
   saved = raw;
   const starts: boolean[] = [];
   const requests: string[] = [];
   const store = {
     runtime: signal<{ connected: boolean; lastError?: string }>({ connected }), starting: signal(false), settings: () => ({ safeMode: false }),
-    startupFailure: signal<{ message: string } | null>(null),
+    deviceScope: signal("current"), startupFailure: signal<{ message: string } | null>(null),
     pairedComputers: signal([{ id: "a", name: "Laptop", connected: false }]), remoteHosts: () => [],
     ensureRuntime(safe: boolean) { starts.push(safe); store.starting.set(true); },
     async requestAsync(_: string, { id }: { id: string }): Promise<{ computer: { id: string; name: string; connected?: boolean }; status: { connected: boolean } }> {
@@ -126,7 +137,7 @@ test("device setup stays visible while switching from a computer to the phone", 
     store.runtime.set({ connected: false });
     return { connected: false };
   };
-  connection.localSetupOpen.set(true);
+  connection.localSetupOpen.set("devices");
   connection.chooseLocal();
   expect(starts).toEqual([false]);
   expect(connection.needsOnboarding()).toBe(false);
@@ -319,4 +330,81 @@ test("a running runtime cannot substitute for a remembered computer on cold star
   expect(connection.resumeFailure()).toBe("gateway/approval-required");
   expect(connection.needsOnboarding()).toBe(false);
   expect(JSON.parse(saved!).mode).toEqual(laptop);
+});
+
+test("manual setup can return only to the same live device without starting, connecting or persisting", async () => {
+  for (const target of [laptop, phone, null]) {
+    const { connection, store, requests, starts } = await launch(target, target !== laptop);
+    if (target === laptop) await connection.resumeRemote();
+    await settle();
+    const original = saved, calls = [...requests];
+    expect(connection.returnToApp()).toBe(false);
+    connection.reopenOnboarding("app");
+    expect(connection.needsOnboarding()).toBe(true);
+    expect(connection.canReturnToApp()).toBe(true);
+    connection.busy.set(true);
+    expect(connection.returnToApp()).toBe(false);
+    expect(connection.needsOnboarding()).toBe(true);
+    connection.busy.set(false);
+    expect(connection.returnToApp()).toBe(true);
+    expect(connection.returnToApp()).toBe(false);
+    expect(connection.needsOnboarding()).toBe(false);
+    await settle();
+    expect(saved).toBe(original);
+    expect(requests).toEqual(calls);
+    expect(starts).toEqual([]);
+    connection.reopenOnboarding("app");
+    store.deviceScope.set("different");
+    expect(connection.returnToApp()).toBe(false);
+  }
+});
+
+test("setup cannot bypass a required first run, provider setup, recovery or a lost device", async () => {
+  for (const target of [null, phone, laptop]) {
+    const { connection } = await launch(target, target !== null);
+    if (target !== phone) connection.reopenOnboarding("app");
+    if (target === laptop) expect(connection.resumeFailure()).toBe("gateway/approval-required");
+    connection.reopenOnboarding();
+    expect(connection.returnToApp()).toBe(false);
+    expect(connection.needsOnboarding()).toBe(true);
+  }
+  const { connection, store } = await launch(laptop);
+  await connection.resumeRemote();
+  connection.reopenOnboarding("app");
+  store.runtime.set({ connected: false, lastError: "Tunnel closed" });
+  expect(connection.returnToApp()).toBe(false);
+  expect(connection.needsOnboarding()).toBe(false);
+  expect(connection.resumeFailure()).toBe("Tunnel closed");
+});
+
+test("late retry cannot replace a device after scope change or disposal", async () => {
+  for (const change of ["scope", "dispose"]) {
+    const { store, connection } = await launch(laptop);
+    let finish!: () => void;
+    store.requestAsync = () => new Promise(resolve => {
+      finish = () => resolve({ computer: { id: "a", name: "Laptop", connected: true }, status: { connected: true } });
+    });
+    const retry = connection.resumeRemote();
+    expect(connection.busy()).toBe(true);
+    expect((await connection.connectComputer("b")).ok).toBe(false);
+    if (change === "scope") store.deviceScope.set("other");
+    else for (const release of releases.splice(0)) release();
+    finish();
+    await retry;
+    expect(store.runtime().connected).toBe(false);
+    expect(connection.mode()).toEqual(laptop);
+  }
+});
+
+test("only the previously authenticated device can retain its conversation after a loss", async () => {
+  const { store, connection } = await launch(laptop);
+  expect(connection.awaitingRemote()).toBe(true);
+  expect(connection.reconnecting()).toBe(false);
+  await connection.resumeRemote();
+  store.runtime.set({ connected: false });
+  expect(connection.reconnecting()).toBe(true);
+  expect(connection.awaitingRemote()).toBe(false);
+  store.deviceScope.set("other");
+  expect(connection.reconnecting()).toBe(false);
+  expect(connection.awaitingRemote()).toBe(true);
 });

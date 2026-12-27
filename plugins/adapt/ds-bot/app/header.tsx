@@ -9,10 +9,11 @@ import { RAIL_ITEM } from "./frame-layout";
 import type { ChatProps, SidebarProps } from "./contracts";
 import type { Target } from "../api";
 
-export function NewMenu(p: { sidebar: SidebarProps }) {
+export function NewMenu(p: { sidebar: Pick<SidebarProps, "t" | "rail" | "compact"> & Partial<Pick<SidebarProps, "compose">> }) {
   return (
     <Button
       testID="bot-compose"
+      disabled={!p.sidebar.compose}
       accessibilityLabel={p.sidebar.t("新建聊天", "New chat")}
       tooltip={<Tip label={p.sidebar.t("新建聊天", "New chat")} />}
       onPress={p.sidebar.compose}
@@ -174,7 +175,7 @@ export function Recipients(p: {
           borderColor: colors.border,
           borderRadius: 12,
         }}
-        itemClass="rounded-lg highlighted:bg-black/5 dark:highlighted:bg-white/10"
+        itemClass="rounded-lg focus:bg-black/5 dark:focus:bg-white/10"
         itemStyle={{ paddingHorizontal: 8, paddingVertical: 7, minHeight: p.compact ? 44 : 36 }}
         empty={
           <Text style={{ padding: 12, color: colors.muted }}>{t("无匹配项", "No matches")}</Text>

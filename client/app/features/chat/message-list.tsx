@@ -15,6 +15,8 @@ export interface MessageSource {
   error: () => string;
   retry: () => void;
   waiting: () => boolean;
+  /** Own the entire row, or return undefined for the standard layout. Read row() for live updates. */
+  renderRow?: (row: () => ChatRow) => JSX.Element | undefined;
   speaker?: (row: ChatRow) => { name?: string; badge?: string; time?: string; avatar?: () => JSX.Element } | undefined;
   renderNotice?: (key: string) => JSX.Element | undefined;
   reveal?: () => { key: string } | undefined;
@@ -28,7 +30,6 @@ export interface MessageListProps {
   store: DshStore;
   compact: boolean;
   mobileConnection?: MobileConnection;
-  onOpenDevices?: () => void;
   bindReveal?: (reveal?: (sessionId: string, seq: number) => boolean) => void;
   empty?: JSX.Element;
   /** Reserve space inside the scrollable content for a floating header. */
@@ -161,6 +162,24 @@ function SessionMessages(props: MessageListProps) {
       return () => cancelAnimationFrame(frame);
     });
   }
+  const renderRow = (row: () => ChatRow) => {
+    const custom = source?.renderRow?.(row);
+    return (
+      <View style={custom === undefined ? { ...column, paddingHorizontal: props.compact ? 12 : 16,
+        paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4 } : undefined}>
+        <If when={!!source?.reveal && highlight() === row().key}>
+          <View style={{ position: "absolute", left: 2, right: 2, top: 0, bottom: 0,
+            pointerEvents: "none", borderRadius: 8, borderWidth: 2, borderColor: colors.accent }} />
+        </If>
+        {custom !== undefined ? custom : <>
+          {source?.speaker ? <Speaker row={row} speaker={source.speaker} /> : null}
+          {(row().kind === "notice" ? source?.renderNotice?.(row().key) : undefined) ??
+            <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />}
+          {props.renderRowExtra ? props.renderRowExtra(row) : null}
+        </>}
+      </View>
+    );
+  };
   let selection = "";
   const zh = () => store.settings().lang === "zh-CN";
   return (
@@ -191,19 +210,10 @@ function SessionMessages(props: MessageListProps) {
           keyboardDismissMode="interactive"
           onScroll={e => following.set(e.offset.y + e.size.height >= e.contentSize.height - 40)}
         >
-          {row => (
-            <View style={{ ...column, paddingHorizontal: props.compact ? 12 : 16,
-              paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4 }}>
-              <If when={!!source?.reveal && highlight() === row().key}>
-                <View style={{ position: "absolute", left: 2, right: 2, top: 0, bottom: 0,
-                  pointerEvents: "none", borderRadius: 8, borderWidth: 2, borderColor: colors.accent }} />
-              </If>
-              {source?.speaker ? <Speaker row={row} speaker={source.speaker} /> : null}
-              {(row().kind === "notice" ? source?.renderNotice?.(row().key) : undefined) ??
-                <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />}
-              {props.renderRowExtra ? props.renderRowExtra(row) : null}
-            </View>
-          )}
+          {/* Re-evaluate the override when a cell is recycled, not on each streaming update. */}
+          {row => source?.renderRow
+            ? <Each of={[row()]} key={r => `${r.kind}:${r.key}`}>{item => renderRow(item)}</Each>
+            : renderRow(row)}
         </List>
       </View>
       <If when={!following()}>
@@ -242,7 +252,7 @@ export function MessageList(props: MessageListProps) {
           )}
         </Each>
       }>
-        {props.empty ?? (source ? null : <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} onOpenDevices={props.onOpenDevices} />)}
+        {props.empty ?? (source ? null : <MessageEmpty store={props.store} compact={props.compact} mobileConnection={props.mobileConnection} />)}
       </If>
     </View>
   );

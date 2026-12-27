@@ -1,4 +1,4 @@
-import { keymap, mount } from "nsh";
+import { keymap, mount, platform } from "nsh";
 import { Backend } from "dsh-native";
 import { Shell } from "../../../client/app/shell/shell";
 import { createDshStore } from "../../../client/shared/app-store";
@@ -23,6 +23,15 @@ mount(() => {
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch(action, args) {
+      if (action === "bootstrap") return ok(snapshot);
+      if (platform.desktop && action === "remote/gatewayStatus") return ok({ name: "Development workstation with a deliberately long device name" });
+      if (action === "remote/connectComputer") {
+        const { id } = JSON.parse(args);
+        const computer = snapshot.pairedComputers.find((c: { id: string }) => c.id === id);
+        if (!computer || id === "pc-0") return JSON.stringify({ ok: false, error: "Offline" });
+        for (const c of snapshot.pairedComputers) c.connected = c === computer;
+        return ok({ computer, status: snapshot.runtime });
+      }
       if (action === "plugins/list") return ok([...inventory.plugins, entry]);
       if (action === "plugins/bundles") return ok(inventory.bundles);
       if (action === "schedules/list") return ok([]);
@@ -43,6 +52,13 @@ mount(() => {
   });
   // Simulate host inventory events while the adapter owns the content pane.
   keymap.bind({
+    "mod+shift+p": () => {
+      snapshot.pairedComputers = Array.from({ length: 9 }, (_, i) => ({
+        id: `pc-${i}`, name: `Computer ${i}`, publicKey: `test-${i}`, addresses: [],
+        platform: "windows", lastConnectedAt: 10 - i, connected: false,
+      }));
+      store.pairedComputers.set(snapshot.pairedComputers);
+    },
     "mod+shift+i": () => store.activateDevice("second"),
     "mod+shift+d": () => store.management.plugins.update(rows => rows.map(row =>
       row.entryId === "include:bot" ? { ...row, enabled: !row.enabled } : row)),

@@ -137,7 +137,7 @@ export function Details(p: DetailsProps) {
       return true;
     });
   });
-  async function saveFolders(patch: Parameters<typeof api.update>[1]) {
+  async function saveSelection(patch: Parameters<typeof api.update>[1]) {
     if (blocked() || closed) return false;
     working.set(true);
     try {
@@ -412,7 +412,12 @@ export function Details(p: DetailsProps) {
                     <GroupTodos chat={p.chat} disabled={blocked()} run={run} />
                     <GroupMembers chat={p.chat} disabled={blocked()} run={run} settings={false} />
                   </If>
-                  <GroupMode chat={p.chat} disabled={blocked()} run={run} settings={settings()} />
+                  <GroupMode
+                    chat={p.chat}
+                    disabled={blocked()}
+                    save={(mode) => saveSelection({ mode })}
+                    settings={settings()}
+                  />
                   <If when={!settings() && !!target().permission}>
                     <View style={{ gap: 6 }}>
                       <Note text={t("权限", "Permissions")} />
@@ -443,8 +448,8 @@ export function Details(p: DetailsProps) {
                       current={target().workDir}
                       extraDirs={target().extraDirs}
                       disabled={blocked()}
-                      pick={(workDir) => saveFolders({ workDir })}
-                      commit={room || !target().private ? (next) => saveFolders(next) : undefined}
+                      pick={(workDir) => saveSelection({ workDir })}
+                      commit={room || !target().private ? (next) => saveSelection(next) : undefined}
                     />
                   </If>
                   <If when={room && settings()}>

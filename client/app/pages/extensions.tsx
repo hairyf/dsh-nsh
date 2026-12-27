@@ -1,5 +1,6 @@
 import { mirrorUrl, normalizeRegistry } from "../../shared/plugin-inspection";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
+import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
 import { catalog } from "../../../plugins/adapt/catalog";
 import { PathLabel } from "../../components/native/path-label";
 import { Clipboard, computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
@@ -10,7 +11,7 @@ import {
 } from "../../components/gallery-ui/index";
 import type { Bundle, McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, mcpDraft } from "../../shared/management";
-import { appPlugins, getActiveAppPlugins } from "../../../plugins/adapt/app";
+import { appPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../../plugins/adapt/app";
 import { Action, Separator, Tool } from "../features/sessions/controls";
 import { Actions, Entry, Field, Note, type PageProps, Preference, Remove, Save, translator } from "./layout";
 
@@ -41,6 +42,8 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const detail = signal("");
   const installOpen = signal(false);
   const installSpec = signal("");
+  const directoryPicker = createFilePicker(t);
+  const localSpec = signal(false);
   const copiedError = signal(false);
   const expandedGroups = signal<Partial<Record<PluginGroupId, boolean>>>({});
   const scope = () => tab() === "market" ? "market" : "plugins";
@@ -66,6 +69,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const q = query().trim().toLowerCase();
     const f = filter();
     return source.filter(b => {
+      if (!isAppPackageVisible(b.name)) return false;
       if (f === "official" && !b.official) return false;
       if (f === "enabled" && !b.enabled) return false;
       if (!q) return true;
@@ -130,9 +134,30 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     copiedError.set(false);
     m.clearInstallState();
   };
+  const selectPluginDirectory = async () => {
+    const scope = activeScope();
+    const current = () => visible() && activeScope() === scope && !checking() && !target() && !recovering();
+    if (!current()) return;
+    const [path] = await directoryPicker.pick({
+      ...storePickerSource(s, localSpec() ? installSpec() : undefined, current),
+      title: t("选择插件目录", "Choose plugin folder"), mode: "directory",
+    }).catch(() => {
+      if (current()) inspectError.set(t("无法选择目录，请检查访问权限。", "Cannot choose a folder. Check access permissions."));
+      return [];
+    });
+    if (!path || !current()) return;
+    localSpec.set(true);
+    installSpec.set(path);
+    editInstall();
+  };
   const runInstall = async () => {
     const spec = installSpec().trim(), scope = activeScope(), selectedSource = source();
     if (!spec || !visible() || done() || installing() || checking() || selectedSource === undefined) return;
+    // Local specs accepted by plugins/inspect must originate in the directory picker.
+    if (!localSpec() && /^(?:file:|link:|[a-z]:[\\/]|[\\/]|\.{1,2}(?:[\\/]|$)|~[\\/])/i.test(spec)) {
+      inspectError.set(t("请使用目录选择器选择插件目录。", "Use the folder picker to choose a plugin folder."));
+      return;
+    }
     const isCurrent = () => visible() && scope === activeScope();
     const review = reviewed();
     if (review) {
@@ -161,6 +186,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   };
   const closeInstall = () => {
     if (!installOpen()) return;
+    directoryPicker.cancel();
     installOpen.set(false);
     if (installing()) m.cancelInstall();
   };
@@ -173,6 +199,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
       }
       const resumed = { current: pending.current };
       activeScope.set(resumed);
+      localSpec.set(pending.review.kind === "path");
       installSpec.set(pending.key);
       registry.set(pending.review.registry ?? "");
       reviewed.set({ ...pending.review, registry: pending.review.registry, current: pending.current });
@@ -193,6 +220,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const remember = !item && !target() && activeScope()?.current() ? registry() : undefined;
     activeScope.set(scope);
     recovering.set(false);
+    localSpec.set(false);
     installSpec.set(item?.installTarget?.spec ?? "");
     target.set(item?.installTarget ? { name: item.name, version: item.installTarget.version } : undefined);
     editInstall();
@@ -400,13 +428,23 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               <If when={!installing() && !done()}><Button variant="ghost" size="small" label={t("编辑", "Edit")} onPress={editInstall} /></If>
             </View>
           }>
-            <If when={!recovering()}><Text style={dialogText()}>{t("输入插件的包名、GitHub 仓库地址或本地目录路径。", "Enter the plugin's package name, GitHub repository address, or local directory path.")}</Text></If>
+            <If when={!recovering()}><Text style={dialogText()}>{t("输入插件包名或 GitHub 仓库地址，或选择本地目录。", "Enter a package name or GitHub repository, or choose a local folder.")}</Text></If>
+            <If when={!localSpec()} else={<PathLabel path={installSpec()} zh={lang() === "zh-CN"} />}>
             <Input {...inputLook({ invalid: () => !!inspectError() })} autoFocus autoCorrect={false} autoCapitalize="none"
               testID="plugins-install-spec" accessibilityLabel={recovering() ? t("插件包名", "Plugin package name") : t("包名或地址", "Package name or address")}
               value={installSpec()} readonly={checking() || !!target()}
               placeholder={t("例如 dsh-plugin-whale-pet", "for example dsh-plugin-whale-pet")}
               onKeyDown={event => { if (!event.isComposing && event.key === "Enter") void runInstall(); }}
               onChange={({ value }) => { if (!checking() && !target()) { installSpec.set(value); editInstall(); } }} />
+            </If>
+            <If when={!recovering() && !target()}>
+              <Actions>
+                <Button variant="secondary" icon="folder-open" size="small" testID="plugins-install-folder"
+                  label={t("选择本地目录", "Choose local folder")} disabled={checking()} onPress={() => void selectPluginDirectory()} />
+                <If when={localSpec()}><Button variant="ghost" size="small" disabled={checking()} label={t("清除", "Clear")}
+                  onPress={() => { localSpec.set(false); installSpec.set(""); editInstall(); }} /></If>
+              </Actions>
+            </If>
             <If when={!!inspectError()}><Note error text={inspectError()} /></If>
             <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 200 })} trigger={
               <NativeButton testID="plugins-registry" disabled={checking()} accessibilityLabel={t("安装源", "Registry")}
@@ -460,7 +498,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
             <Button variant="secondary" label={source() === mirrorUrl ? t("试试其他方式", "Try another way") : t("改用国内镜像", "Use the China mirror")}
               onPress={() => {
                 if (source() !== mirrorUrl) registry.set(mirrorUrl);
-                installSpec.set(""); recovering.set(true); editInstall();
+                localSpec.set(false); installSpec.set(""); recovering.set(true); editInstall();
               }} />
           </If>
           <If when={!done() && !installing()}><View style={{ gap: 4, paddingVertical: 10, paddingHorizontal: 12, backgroundColor: colors.raised, borderRadius: 8 }}>
@@ -474,6 +512,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           </View>
           <If when={visible()}><DialogNotice /></If>
         </Dialog>
+        <FilePickerDialog picker={directoryPicker} />
         <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
         <If when={!m.errors()[scope()] && !groups().length}>
           <View style={{ paddingVertical: 32, alignItems: "center" }}>
@@ -612,6 +651,17 @@ function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
   const draft = signal(mcpDraft(initial));
   const patch = (fields: Partial<McpDraft>) => draft.update(old => ({ ...old, ...fields }));
   const stdio = () => draft().transport === "stdio";
+  const picker = createFilePicker(t);
+  const selectCwd = async () => {
+    const [cwd] = await picker.pick({
+      ...storePickerSource(p.store, draft().cwd, stdio),
+      mode: "directory", title: t("选择工作目录", "Choose working directory"),
+    }).catch(() => {
+      showAppNotice(t("无法选择目录，请检查访问权限。", "Cannot choose a folder. Check access permissions."), "", "error");
+      return [];
+    });
+    if (cwd && stdio()) patch({ cwd });
+  };
   const duplicate = () => m.servers().some(row => row.id !== initial?.id && row.name === draft().name.trim());
   const save = async () => {
     const version = revision();
@@ -638,7 +688,13 @@ function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
     </View>}>
       <Field label={t("命令", "Command")} value={draft().command} change={command => patch({ command })} />
       <Field label={t("参数，每行一项", "Arguments, one per line")} multiline value={draft().args.join("\n")} change={v => patch({ args: v ? v.split(/\r?\n/) : [] })} />
-      <Field label={t("工作目录", "Working directory")} value={draft().cwd} change={cwd => patch({ cwd })} />
+      <Note text={t("工作目录", "Working directory")} />
+      <If when={draft().cwd}><PathLabel path={draft().cwd} zh={p.store.settings().lang === "zh-CN"} /></If>
+      <Actions>
+        <Button testID="mcp-cwd-choose" variant="secondary" icon="folder-open" label={t("选择目录", "Choose folder")} onPress={() => void selectCwd()} />
+        <If when={draft().cwd}><Button testID="mcp-cwd-clear" variant="ghost" label={t("清除", "Clear")} onPress={() => patch({ cwd: "" })} /></If>
+      </Actions>
+      <FilePickerDialog picker={picker} />
     </If>
     <Note text={stdio() ? t("环境变量", "Environment") : t("请求头", "Headers")} />
     <Each of={fields()} key="index">{(field, i) => <View style={{ gap: 6 }}>

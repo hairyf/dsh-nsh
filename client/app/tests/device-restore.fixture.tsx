@@ -1,11 +1,15 @@
-import { cleanup, mount, platform, signal, Text, View } from "nsh";
+import { cleanup, mount, platform, signal, Storage, Text, View } from "nsh";
 import { createDshStore } from "../../shared/app-store";
 import { Shell } from "../shell/shell";
+import { Button } from "../../components/gallery-ui";
 
 // Exercise the normal store, runtime poller and Shell with an in-memory transport only.
 mount(() => {
   const calls = signal<string[]>([]);
-  const computers = ["other", "saved", "approval", "waiting"].map((id, i) => ({
+  const preview = signal(false);
+  void Storage.getItem("fixture.preview").then(value => preview.set(value === "1"));
+  const fault = signal("");
+  const computers = ["other", "saved", "approval", "waiting", "offline", "recovery"].map((id, i) => ({
     id, name: id + " PC", publicKey: id, addresses: [], platform: "windows", lastConnectedAt: 10 - i, connected: false,
   }));
   const runtime = { connected: false, phase: "stopped", profile: "test", safeMode: false, lastError: null, startupLog: [] };
@@ -26,7 +30,7 @@ mount(() => {
     if (action === "sessions/list" || action === "sessions/cached" || action === "workspaces/list") return ok([]);
     if (action === "account/watch") return ok({ revision: 1, credentialsRevision: 0, state: { status: "signed-out" } });
     if (action === "remote/accountStatus") return ok({ signedIn: true, hosts: [], providers: [], serverUrl: "https://example.invalid" });
-    if (action === "account/startSignIn" || action === "remote/pairComputer") calls.update(list => [...list, action]);
+    if (["account/startSignIn", "remote/pairComputer", "remote/disconnectComputer", "remote/forgetComputer"].includes(action)) calls.update(list => [...list, action]);
     return ok(null);
   }
   const store = createDshStore({
@@ -38,7 +42,11 @@ mount(() => {
       calls.update(list => [...list, id]);
       if (id === "waiting") return new Promise<string>(() => {});
       if (!computer || (id === "approval" && calls().length === 1)) return JSON.stringify({ ok: false, error: "gateway/approval-required" });
-      computer.connected = runtime.connected = true;
+      if (fault() || id === "offline" || (id === "recovery" && calls().length === 1)) {
+        return JSON.stringify({ ok: false, error: fault() || "Network is unreachable: wss://private.invalid?token=secret" });
+      }
+      for (const item of computers) item.connected = item === computer;
+      runtime.connected = true;
       runtime.phase = "ready";
       return ok({ computer, status: runtime });
     },
@@ -52,8 +60,20 @@ mount(() => {
     defaultHome: () => "", serverUrl: () => "", port: () => 0,
   });
   cleanup(store.startRuntime(platform.desktop));
+  const drop = (error: string) => {
+    fault.set(error);
+    runtime.connected = false;
+    store.runtime.set({ ...store.runtime(), connected: false });
+  };
   return <View style={{ flex: 1 }}>
-    <Text testID="device-calls">{"calls:" + calls().join(",")}</Text>
+    <If when={!preview()}><Text testID="device-calls">{"calls:" + calls().join(",")}</Text></If>
+    <If when={!preview() && calls()[0] === "saved"}>
+      <View style={{ flexDirection: "row" }}>
+        <Button testID="drop-link" label="Drop" onPress={() => drop("Network is unreachable")} />
+        <Button testID="block-link" label="Block" onPress={() => drop("gateway/approval-required")} />
+        <Button testID="restore-link" label="Restore" onPress={() => fault.set("")} />
+      </View>
+    </If>
     <Shell store={store} />
   </View>;
 });

@@ -1,91 +1,85 @@
 import { signal, Text, View } from "nsh";
-import { Checkbox, Radio, RadioGroup, Select, type SelectItem } from "nsh/base";
+import { Checkbox, Radio, RadioGroup } from "nsh/base";
 import { Button, colors } from "../../../../client/components/gallery-ui";
-import { selectorFieldSize } from "../../../../client/app/ui/conversation-trigger";
-import {
-  listboxProps,
-  Picker,
-  OptionRow,
-} from "../../../../client/components/gallery-ui/look/listbox";
+import { DialogSelect } from "./dialog-select";
+import type { Translate } from "./contracts";
 import {
   checkboxLook,
   CheckboxMark,
   RadioRing,
 } from "../../../../client/components/gallery-ui/look/choice";
 
-type Translate = (zh: string, en: string) => string;
 export function PickOne(p: {
   id: string;
   t: Translate;
   label: string;
-  items: SelectItem[];
+  items: { value: string; title: string; disabled?: boolean; hint?: string }[];
   value: string;
   disabled: boolean;
-  pick: (value: string) => void;
-  search?: string;
-  pending?: boolean;
-  error?: string;
-  retry?: () => void;
-  reset?: () => void;
-  load?: () => void;
-  empty?: string;
+  pick: (value: string) => void | boolean | Promise<void | boolean>;
 }) {
-  const open = signal(false);
+  const open = signal(false),
+    saving = signal(false);
+  const failure = signal<{ value: string; message: string } | undefined>(undefined);
+  const enabled = (id: string) =>
+    !p.disabled && !saving() && p.items.some((item) => item.value === id && !item.disabled);
+  async function select(id: string) {
+    if (!enabled(id)) return;
+    failure.set(undefined);
+    saving.set(true);
+    try {
+      if (id !== p.value && (await p.pick(id)) === false)
+        throw Error(p.t("保存失败", "Save failed"));
+      open.set(false);
+    } catch (e) {
+      failure.set({
+        value: id,
+        message: (e instanceof Error ? e.message : String(e)) || p.t("保存失败", "Save failed"),
+      });
+    } finally {
+      saving.set(false);
+    }
+  }
   return (
-    <Select
-      {...listboxProps()}
-      style={selectorFieldSize}
-      testID={p.id}
-      items={p.items}
-      value={p.value}
+    <DialogSelect
+      id={p.id}
+      t={p.t}
       disabled={p.disabled}
+      busy={saving()}
+      open={open()}
+      label={p.items.find((item) => item.value === p.value)?.title || p.value || p.label}
       accessibilityLabel={p.label}
-      searchable={!!p.search}
-      searchPlaceholder={p.search}
-      searchAccessibilityLabel={p.search}
-      searchTestID={p.id + "-search"}
-      onChange={({ value }) => {
-        if (value !== null) p.pick(value);
+      items={p.items.map((item) => ({
+        id: item.value,
+        label: item.title,
+        detail: item.hint,
+        disabled: item.disabled,
+        checked: item.value === p.value,
+      }))}
+      show={() => {
+        failure.set(undefined);
+        open.set(true);
       }}
-      onOpenChange={(e) => {
-        open.set(e.open);
-        if (e.open) p.load?.();
-      }}
-      renderItem={(item) => <OptionRow item={item} />}
-      trigger={
-        <Picker
-          style={{ minWidth: 0 }}
-          title={p.items.find((x) => x.value === p.value)?.title || p.value || p.label}
-          open={open()}
-          disabled={p.disabled}
-        />
-      }
-      empty={
-        <View style={{ padding: 12, gap: 8 }}>
-          <Text style={{ color: colors.muted }}>
-            {p.pending
-              ? p.t("加载中…", "Loading…")
-              : p.error ||
-                (p.items.length
-                  ? p.t("无匹配项", "No matches")
-                  : p.empty || p.t("暂无选项", "No options"))}
-          </Text>
-          <If when={!!p.reset && !p.pending && !p.items.length}>
-            <Button
-              variant="ghost"
-              label={p.t("恢复 DSH 默认值", "Reset to DSH default")}
-              onPress={() => p.reset?.()}
-            />
-          </If>
-          <If when={!!p.retry && !p.pending && !p.items.length}>
-            <Button
-              testID={p.id + "-retry"}
-              label={p.t("重试", "Retry")}
-              onPress={() => p.retry?.()}
-            />
-          </If>
-        </View>
-      }
+      close={() => open.set(false)}
+      select={select}
+      footer={() => (
+        <If when={saving() || !!failure()}>
+          <View style={{ padding: 10, gap: 6 }}>
+            <Text style={{ color: colors.muted }}>
+              {saving() ? p.t("正在保存…", "Saving…") : failure()?.message}
+            </Text>
+            <If when={!!failure() && enabled(failure()!.value)}>
+              <Button
+                testID={p.id + "-retry"}
+                variant="ghost"
+                size="small"
+                label={p.t("重试", "Retry")}
+                onPress={() => select(failure()!.value)}
+              />
+            </If>
+          </View>
+        </If>
+      )}
     />
   );
 }

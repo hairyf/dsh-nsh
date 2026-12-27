@@ -1,0 +1,24 @@
+name: Package DSH NSH for Linux
+description: Build and verify a native Debian package and, for standard releases, an AppImage.
+
+inputs:
+  version:
+    description: Package version (X.Y.Z)
+    required: true
+  arch:
+    description: x64 or arm64
+    required: true
+  flavor:
+    description: standard or offline (x64 only)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Package and verify native Linux binaries
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        ARCH: ${{ inputs.arch }}
+        FLAVOR: ${{ inputs.flavor }}
+      run: bash "$GITHUB_ACTION_PATH/package.sh"

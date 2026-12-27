@@ -1,6 +1,7 @@
+import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
 import { ImageInspector } from "../prompt/image-inspector";
 import { linkedSignal, cleanup, Clipboard, computed, effect, Image, signal, Text, untracked, View } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Button } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import { attachmentSource, isSessionImage } from "../../shared/attachment-source";
 import type { AttachmentRef, TranscriptItem } from "../../shared/domain-types";
@@ -89,7 +90,7 @@ function Thinking(props: { row: RowProps; entry: () => Extract<FeedRow, { kind: 
       <If when={!count() && expanded()}>
         <View class="flex-row items-start">
           <Text class={muted}>  ⎿ </Text>
-          <TextView class="flex-1" markdown={visible()} options={{ streaming: live(), images: false }} classes={{ root: muted }} />
+          <MarkdownView class="flex-1" markdown={markdownForDisplay(visible(), live(), label("Incomplete link", "链接不完整"))} options={{ streaming: live(), images: false }} classes={{ root: muted }} />
         </View>
       </If>
     </View>
@@ -245,7 +246,7 @@ function AssistantMessage(props: { row: RowProps; item: () => TranscriptItem; te
       </If>
       <View class="flex-row items-start">
         <Text class={plain} style={indent}>●</Text>
-        <TextView class="flex-1" markdown={visible()}
+        <MarkdownView class="flex-1" markdown={markdownForDisplay(visible(), item().streaming, label("Incomplete link", "链接不完整"))}
           options={{ streaming: item().streaming, math: store.settings().mathRendering !== "source", images: false }}
           classes={{ root: plain, heading: "font-bold text-foreground", link: "text-foreground underline", code: "text-foreground font-mono" }}
           codeBlockActions={[{ id: "copy", label: label("Copy code", "复制代码") }]}
@@ -315,7 +316,7 @@ function ContentRow(props: { row: RowProps; entry: () => Extract<FeedRow, { kind
     if (next !== undefined) selected.set(next);
   };
   const text = computed(() => item().role === "assistant" ? assistantText(item()) : cleanText(item().text));
-  const folded = computed(() => foldLines(text(), n => foldMarker(store, n)));
+  const folded = computed(() => foldLines(text(), n => foldMarker(store, n), item().role === "assistant"));
   const expanded = () => store.verboseTranscript() || props.row.isExpanded(props.entry().id);
   const body = () => expanded() ? text() : folded();
   return (

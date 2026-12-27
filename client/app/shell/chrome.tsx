@@ -9,27 +9,29 @@ import { chrome } from "../config/layout";
 import { searchWidth } from "../utils/geometry";
 
 export function sidebarSheetStyle() {
-  return { ...sheetPanel("left"), backgroundColor: colors.sidebar, paddingHorizontal: 0, width: Math.min(windowSize().width - 44, 340) };
+  const { width } = windowSize();
+  return { ...sheetPanel("left"), backgroundColor: colors.sidebar, paddingHorizontal: 0,
+    width: Math.min(platform.desktop ? width - 44 : width * 0.85, 340) };
 }
 
-export function CompactTitleBar(props: { zh: boolean; onOpen?: () => void }) {
+export function CompactTitleBar(props: { zh: boolean; disabled?: boolean; onOpen?: () => void }) {
   return <View testID="desktop-title-drag" desktop={{ windowDrag: true }} style={{ height: titleBar().height || chrome.titleHeight,
     backgroundColor: colors.background, justifyContent: "center", alignItems: "flex-start", paddingLeft: titleBar().left + 10 }}>
     <If when={!!props.onOpen}>
-      <BaseButton testID="chat-open-drawer" accessibilityLabel={props.zh ? "对话" : "Chats"} onPress={props.onOpen}
+      <BaseButton disabled={props.disabled} testID="chat-open-drawer" accessibilityLabel={props.zh ? "对话" : "Chats"} onPress={props.onOpen}
         style={{ width: 36, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center" }}
         hoverStyle={{ backgroundColor: colors.sidebarSelected }}><Icon name="sidebar" size={18} tint={colors.text} /></BaseButton>
     </If>
   </View>;
 }
 
-export function TitleBar(props:{onFold:()=>void; onSearch:()=>void; zh:boolean; rail:boolean; settings?:boolean}) {
+export function TitleBar(props:{disabled?:boolean; onFold:()=>void; onSearch:()=>void; zh:boolean; rail:boolean; settings?:boolean}) {
   const search=()=>props.settings ? (props.zh?"搜索设置":"Search settings") : (props.zh?"搜索对话":"Search chats");
   return <View desktop={{windowDrag:true}} style={{height:titleBar().height || chrome.titleHeight, justifyContent:"center",alignItems:"center",backgroundColor:colors.sidebar}}>
-    <BaseButton testID="desktop-fold" accessibilityLabel={props.zh?"切换侧栏":"Toggle sidebar"} onPress={props.onFold}
+    <BaseButton disabled={props.disabled} testID="desktop-fold" accessibilityLabel={props.zh?"切换侧栏":"Toggle sidebar"} onPress={props.onFold}
       style={{position:"absolute", left:titleBar().left+(props.rail?(chrome.sidebar.rail-36)/2:10),width:36,height:30,borderRadius:8,alignItems:"center",justifyContent:"center"}}
       hoverStyle={{backgroundColor:colors.sidebarSelected}}><Icon name="sidebar" size={18} tint={colors.text}/></BaseButton>
-    <BaseButton accessibilityLabel={search()} testID="desktop-title-search" onPress={props.onSearch}
+    <BaseButton disabled={props.disabled} accessibilityLabel={search()} testID="desktop-title-search" onPress={props.onSearch}
       style={{height:28,width:searchWidth(windowSize().width),paddingHorizontal:10,flexDirection:"row",alignItems:"center",gap:8,
         backgroundColor:alpha(colors.surface,.75),borderColor:alpha(colors.text,.09),borderWidth:0.5,borderRadius:8,transitionProperty:"border-color",transitionDuration:120}}
       hoverStyle={{borderColor:alpha(colors.text,.26)}}>

@@ -62,6 +62,21 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         return Ok(bin);
     }
 
+    let bytes = match &crate::offline::BUNDLE {
+        Some(bundle) => std::borrow::Cow::Borrowed(bundle.pnpm),
+        None => std::borrow::Cow::Owned(download(home).await?),
+    };
+    tokio::task::spawn_blocking(move || {
+        // Keep the cross-process lock through publication even if the caller cancels.
+        let _lock = lock;
+        install(&root, &bytes)
+    })
+    .await?
+    .with_context(|| format!("install private pnpm {VERSION}"))?;
+    Ok(bin)
+}
+
+async fn download(home: &Path) -> Result<Vec<u8>> {
     let mut response = crate::environment::client(
         home,
         reqwest::Client::builder()
@@ -83,14 +98,7 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         );
         bytes.extend_from_slice(&chunk);
     }
-    tokio::task::spawn_blocking(move || {
-        // Keep the cross-process lock through publication even if the caller cancels.
-        let _lock = lock;
-        install(&root, &bytes)
-    })
-    .await?
-    .with_context(|| format!("install private pnpm {VERSION}"))?;
-    Ok(bin)
+    Ok(bytes)
 }
 
 fn install(root: &Path, bytes: &[u8]) -> Result<()> {

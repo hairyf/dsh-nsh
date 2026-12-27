@@ -291,7 +291,7 @@ mod tests {
         Ok(())
     }
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "requires network and stripped PATH, no global DSH"]
+    #[ignore = "requires stripped PATH, no global DSH and either network or an embedded bundle"]
     async fn clean_desktop_boot() -> Result<()> {
         let home = tempfile::tempdir()?;
         for name in ["node", "npm", "pnpm", "dsh"] {
@@ -307,6 +307,8 @@ mod tests {
             assert_eq!(tool["source"], "managed");
             assert_eq!(tool["compatible"], true);
         }
+        #[cfg(dsh_offline)]
+        crate::offline::check_boot(home.path(), &info)?;
         svc.stop_dsh().await?;
         assert!(svc.ensure_dsh_connected(false).await?.connected);
         svc.stop_dsh().await?;

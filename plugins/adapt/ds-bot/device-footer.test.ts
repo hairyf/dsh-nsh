@@ -7,12 +7,12 @@ for (const [platform, width, height, colorScheme] of [
   ["android", 840, 390, "dark"],
   ["ios", 390, 844, "dark"],
 ] as const) {
-  test(`${platform} ${width}: mode footer opens devices and shared settings directly`, async () => {
+  test(`${platform} ${width}: mode footer shares device navigation and keeps settings separate`, async () => {
     const app = await open("./mode.fixture.tsx", { platform, width, height, colorScheme, reducedMotion: true });
     const foldable = platform === "windows" && width >= 840;
-    const desktopDrawer = platform === "windows" && !foldable;
+    const drawer = !foldable;
     const reopen = async () => {
-      if (!desktopDrawer) return;
+      if (!drawer) return;
       await app.press("id:chat-open-drawer");
       await app.waitFor("id:bot-mobile-drawer");
     };
@@ -33,7 +33,7 @@ for (const [platform, width, height, colorScheme] of [
       for (const id of ["bot-settings", "bot-plugins", "bot-classic"]) {
         expect(app.shows(`id:${id}`)).toBe(false);
       }
-      const side = app.layout(desktopDrawer ? "id:bot-mobile-drawer" : "id:bot-sidebar-pane")!;
+      const side = app.layout(drawer ? "id:bot-mobile-drawer" : "id:bot-sidebar-pane")!;
       const device = app.layout(devices)!;
       const button = app.layout(settings)!;
       expect(device.x >= side.x && button.x + button.width <= side.x + side.width + 1).toBe(true);
@@ -57,6 +57,12 @@ for (const [platform, width, height, colorScheme] of [
     const actions = foldable ? ["system"] : platform === "ios" ? ["button"] : ["button", "system"];
     for (const action of actions) {
       await app.press(devices);
+      if (platform !== "windows") {
+        await app.waitFor("id:mobile-host-sheet");
+        expect(app.shows("id:bot-mobile-drawer")).toBe(false);
+        expect(app.shows("id:app-devices-page")).toBe(false);
+        await app.press("id:host-manage-devices");
+      }
       await app.waitFor("id:mode-sidebar-content >> id:app-devices-page");
       expect(app.count("id:app-devices-page")).toBe(1);
       expect(app.shows("id:mobile-host-sheet")).toBe(false);
@@ -71,7 +77,7 @@ for (const [platform, width, height, colorScheme] of [
         expect(Math.abs(content.width - surface.width) <= 1).toBe(true);
       }
       if (platform !== "windows") {
-        expect(app.shows("id:host-reopen-onboarding")).toBe(true);
+        expect(app.shows("id:host-reopen-onboarding")).toBe(false);
         await app.waitFor("id:mobile-pair-input");
         if (platform === "android" && action === "system") {
           const local = "id:mobile-devices-switch-local";
@@ -82,7 +88,7 @@ for (const [platform, width, height, colorScheme] of [
           expect(app.layout(local)!.clipped).toBe(false);
           await app.press(local);
           await app.waitFor("id:mobile-local-install");
-          expect(app.shows("id:compact-page-back")).toBe(false);
+          expect(app.count("id:compact-page-back")).toBe(1);
           expect(app.shows("id:host-reopen-onboarding")).toBe(false);
           await app.back();
           await app.waitFor("id:mobile-pair-input");
@@ -98,8 +104,8 @@ for (const [platform, width, height, colorScheme] of [
       else if (platform === "android") await app.back();
       else await app.keyboard.press("escape");
       await app.waitFor("id:app-devices-page", { state: "gone" });
-      // With no chat selected, returning to a narrow desktop reopens its drawer.
-      if (desktopDrawer) await app.waitFor("id:bot-mobile-drawer");
+      // With no chat selected, returning to a compact pane reopens its drawer.
+      if (drawer) await app.waitFor("id:bot-mobile-drawer");
       checkFooter(foldable);
     }
     if (foldable) await app.press(devices);
@@ -187,4 +193,208 @@ test("desktop: devices share one live pane with schedules and adapters, and pres
   await app.keyboard.press("mod+shift+i");
   await app.waitFor(pane, { state: "gone" });
   expect(app.shows(page)).toBe(false);
+});
+
+const hostSheet = "id:mobile-host-sheet";
+const botDrawer = "id:bot-mobile-drawer";
+const devices = "id:app-nav-devices";
+const mode = "id:mode-switch";
+const sidebarFixture = "./sidebar-header.fixture.tsx";
+const phone = { width: 390, height: 840, reducedMotion: true };
+
+for (const platform of ["android", "ios"] as const) {
+  test(`${platform}: cancelling the same device sheet keeps the chat and draft`, async () => {
+    const app = await open(sidebarFixture, {
+      ...phone, platform, colorScheme: platform === "android" ? "dark" : "light",
+    });
+    await app.waitFor("id:chat-open-drawer");
+    await app.press("id:chat-open-drawer");
+    await app.press(devices);
+    await app.waitFor(hostSheet);
+    const classic = app.texts(hostSheet);
+    await app.back();
+    await app.waitFor(hostSheet, { state: "gone" });
+    await app.press("id:chat-open-drawer");
+    await app.press(mode);
+    await app.waitFor("id:bot-row-bot:a");
+    await app.press("id:bot-row-bot:a");
+    await app.waitFor("text:Hello Atlas");
+    await app.type("id:bot-input", "keep this draft");
+    const openSheet = async () => {
+      await app.press("id:bot-back");
+      await app.waitFor(botDrawer);
+      await app.press(devices);
+      await app.waitFor(hostSheet);
+      expect(app.count(hostSheet)).toBe(1);
+      expect(app.texts(hostSheet)).toEqual(classic);
+      expect(app.shows(botDrawer)).toBe(false);
+      expect(app.shows("id:app-devices-page")).toBe(false);
+    };
+    for (const action of ["back", "escape", "pair"]) {
+      await openSheet();
+      if (action === "back") await app.back();
+      else if (action === "escape") await app.keyboard.press("escape");
+      else {
+        await app.press("id:host-option-remote");
+        await app.waitFor("id:mobile-pair-input");
+        await app.press("id:compact-page-back");
+      }
+      await app.waitFor(hostSheet, { state: "gone" });
+      expect(app.shows(botDrawer)).toBe(false);
+      expect(app.value("id:bot-input")).toBe("keep this draft");
+      expect(app.shows("text:Hello Atlas")).toBe(true);
+    }
+    await openSheet();
+    await app.press("id:host-reopen-onboarding");
+    await app.waitFor("id:mobile-onboarding-devices");
+    expect(app.shows(hostSheet)).toBe(false);
+  });
+}
+
+for (const platform of ["android", "ios"] as const) {
+  test(`${platform}: many paired computers and bottom actions stay reachable in landscape`, async () => {
+    const app = await open(sidebarFixture, {
+      platform, width: 840, height: 390, reducedMotion: true, safeArea: { top: 18, bottom: 18, left: 44, right: 44 },
+      storage: { "app.mode": "ds-bot" },
+    });
+    await app.waitFor(botDrawer);
+    await app.keyboard.press("mod+shift+p");
+    await app.press(devices);
+    await app.waitFor(hostSheet);
+    const last = "id:host-reopen-onboarding";
+    const first = app.layout("id:host-option-computer-pc-0")!;
+    expect(first.x >= 44 && first.x + first.width <= 840 - 44).toBe(true);
+    await app.scroll(hostSheet, 1200);
+    expect(app.layout("id:host-option-computer-pc-8")?.clipped).toBe(false);
+    expect(app.layout("id:host-manage-devices")?.clipped).toBe(false);
+    expect(app.layout(last)?.clipped).toBe(false);
+    await app.press(last);
+    await app.waitFor("id:mobile-onboarding-devices");
+  });
+}
+
+for (const [reason, shortcut] of [["disabled", "mod+shift+d"], ["removed", "mod+shift+x"], ["device changed", "mod+shift+i"]]) {
+  test(`Android: the host sheet closes on scope invalidation (${reason})`, async () => {
+    const app = await open(sidebarFixture, {
+      ...phone, platform: "android", storage: { "app.mode": "ds-bot" },
+    });
+    await app.waitFor(botDrawer);
+    await app.press(devices);
+    await app.waitFor(hostSheet);
+    await app.keyboard.press(shortcut);
+    await app.waitFor(hostSheet, { state: "gone" });
+    expect(app.shows("id:app-devices-page")).toBe(false);
+    if (reason !== "device changed") {
+      await app.waitFor("id:app-composer-input");
+      await app.press("id:chat-open-drawer");
+      await app.press(devices);
+      await app.waitFor(hostSheet);
+      await app.back();
+      expect(app.shows(hostSheet)).toBe(false);
+    }
+  });
+}
+
+test("Android: paired device failure keeps the current draft and success restores the new device", async () => {
+  const app = await open(sidebarFixture, {
+    ...phone, platform: "android", storage: { "app.mode": "ds-bot" },
+  });
+  await app.waitFor("id:bot-row-bot:a");
+  await app.press("id:bot-row-bot:a");
+  await app.waitFor("text:Hello Atlas");
+  await app.type("id:bot-input", "draft on this phone");
+  await app.keyboard.press("mod+shift+p");
+  for (const id of ["pc-0", "pc-1"]) {
+    await app.press("id:bot-back");
+    await app.press(devices);
+    await app.waitFor(hostSheet);
+    await app.press(`id:host-option-computer-${id}`);
+    await app.waitFor(hostSheet, { state: "gone" });
+    if (id === "pc-0") {
+      expect(app.value("id:bot-input")).toBe("draft on this phone");
+      expect(app.storage()["mobile.connection.v1"]).toBe(undefined);
+    }
+  }
+  await app.waitFor(`${devices} >> text:Computer 1`);
+  expect(JSON.parse(app.storage()["mobile.connection.v1"]).mode.computerId).toBe("pc-1");
+  await app.press("id:bot-row-bot:a");
+  await app.waitFor("text:Hello Atlas");
+  expect(app.value("id:bot-input")).toBe("");
+  await app.type("id:bot-input", "keep this device draft");
+  // The connection success toast owns Escape while visible.
+  await app.waitFor("text:Computer 1", { state: "gone", timeout: 8_000 });
+  const current = app.storage()["mobile.connection.v1"];
+  for (const exit of ["button", "system", "escape"]) {
+    await app.press("id:bot-back");
+    await app.press(devices);
+    await app.press("id:host-option-local");
+    await app.waitFor("id:mobile-local-install");
+    expect(app.count("id:compact-page-back")).toBe(1);
+    expect(app.shows("id:host-reopen-onboarding")).toBe(false);
+    if (exit === "button") await app.press("id:compact-page-back");
+    else if (exit === "system") await app.back();
+    else await app.keyboard.press("escape");
+    await app.waitFor("id:mobile-local-install", { state: "gone" });
+    await app.waitFor("text:Hello Atlas");
+    expect(app.shows("id:mobile-pair-input")).toBe(false);
+    expect(app.value("id:bot-input")).toBe("keep this device draft");
+    expect(app.storage()["mobile.connection.v1"]).toBe(current);
+  }
+});
+
+for (const platform of ["android", "ios"] as const) {
+  test(`${platform}: leaving setup from the sheet or returning from management preserves the Bot draft`, async () => {
+    const app = await open(sidebarFixture, {
+      ...phone, platform, colorScheme: platform === "android" ? "dark" : "light",
+      storage: { "app.mode": "ds-bot" },
+    });
+    await app.waitFor("id:bot-row-bot:a");
+    await app.press("id:bot-row-bot:a");
+    await app.waitFor("text:Hello Atlas");
+    await app.type("id:bot-input", "unsent before setup");
+    const current = app.storage()["mobile.connection.v1"];
+    for (const entry of ["sheet", "manager"]) {
+      for (const exit of platform === "android" ? ["button", "system"] : ["button"]) {
+        await app.press("id:bot-back");
+        await app.press(devices);
+        await app.waitFor(hostSheet);
+        expect(app.count("id:host-reopen-onboarding")).toBe(1);
+        const manager = entry === "manager";
+        await app.press(manager ? "id:host-manage-devices" : "id:host-reopen-onboarding");
+        const page = manager ? "id:app-devices-page" : "id:mobile-onboarding-devices";
+        const back = manager ? "id:compact-page-back" : "id:onboarding-back-to-app";
+        await app.waitFor(page);
+        expect(app.shows("id:host-reopen-onboarding")).toBe(false);
+        expect(app.count(back)).toBe(1);
+        if (exit === "system") await app.back();
+        else await app.press(back);
+        await app.waitFor(page, { state: "gone" });
+        await app.waitFor("text:Hello Atlas");
+        expect(app.value("id:bot-input")).toBe("unsent before setup");
+        expect(app.storage()["app.mode"]).toBe("ds-bot");
+        expect(app.storage()["mobile.connection.v1"]).toBe(current);
+        expect(app.shows(hostSheet)).toBe(false);
+        expect(app.shows(botDrawer)).toBe(false);
+      }
+    }
+  });
+}
+
+test("Android: leaving reopened setup keeps an empty Bot drawer dismissed", async () => {
+  const app = await open(sidebarFixture, {
+    ...phone, platform: "android", storage: { "app.mode": "ds-bot" },
+  });
+  await app.waitFor(botDrawer);
+  await app.back();
+  await app.waitFor(botDrawer, { state: "gone" });
+  await app.press("id:chat-open-drawer");
+  await app.press(devices);
+  await app.press("id:host-reopen-onboarding");
+  await app.waitFor("id:mobile-onboarding-devices");
+  await app.back();
+  await app.waitFor("id:bot-empty-compose");
+  expect(app.shows(botDrawer)).toBe(false);
+  expect(app.shows(hostSheet)).toBe(false);
+  await app.press("id:chat-open-drawer");
+  await app.waitFor(botDrawer);
 });

@@ -1,5 +1,8 @@
 import { cleanup, computed, Scroll, type ScrollRef, signal, Text, View } from "nsh";
 import { BreadcrumbItem } from "../../ui/breadcrumb";
+import { createFilePicker, FilePickerDialog, relative } from "../../ui/file-picker";
+import { localWorkspace } from "../../../shared/workspace-access";
+import { unavailable, workspacePicker } from "./workspace-picker";
 import { ResizablePanel, ResizablePanelGroup, Toolbar } from "nsh/base";
 import { colors, Spinner } from "../../../components/gallery-ui";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
@@ -12,8 +15,21 @@ type Props = { model:DetailData; active?:boolean; title?:(name:string)=>void; on
 type Preview = {path:string;content:string;truncated?:boolean;binary?:boolean};
 
 export function Files(p:Props) {
+  const { store } = p.model;
+  // Device switches can reuse both the session id and the workspace path.
+  const local = computed(() => {
+    const cwd = store.transcript().cwd;
+    return !!cwd && localWorkspace(store, cwd);
+  });
+  const source = computed(() => JSON.stringify([store.deviceScope?.(), local()]));
+  return <Each of={[source()]} key={key => key}>{() => <WorkspaceFiles {...p} local={local} />}</Each>;
+}
+
+function WorkspaceFiles(p:Props & { local: () => boolean }) {
   const {store,t}=p.model;
   const root=()=>store.transcript().cwd;
+  const picker = createFilePicker(t);
+  const local = p.local;
   const rootName=()=>root()?.split(/[\\/]/).filter(Boolean).at(-1) || t("工作区","Workspace");
   const file=signal<Preview|null>(null), directory=signal(""), selected=signal("");
   const loading=signal(false),error=signal("");
@@ -24,16 +40,33 @@ export function Files(p:Props) {
   let disposed=false,serial=0,crumbs:ScrollRef|undefined;
   cleanup(()=>{disposed=true;serial++;});
   const open=async(name:string)=>{
-    const key=++serial;
+    if (!local() || disposed) return;
+    const key = ++serial, cwd = root(), device = store.deviceScope(), generation = store.draftGeneration();
+    const current = () => !disposed && key === serial && local() && cwd === root() &&
+      device === store.deviceScope() && generation === store.draftGeneration();
     loading.set(true); error.set("");file.set(null);selected.set(name);
     directory.set(name.split("/").slice(0,-1).join("/"));
     if(narrow())requested.set(false);
     p.title?.(name);
     try {
-      const result=await store.requestAsync<Preview>("files/read",{cwd:root(),path:name});
-      if(!disposed && key===serial) file.set(result);
-    } catch(e){if(!disposed && key===serial)error.set(String(e));}
+      const result=await store.requestAsync<Preview>("files/read",{cwd,path:name});
+      if(current()) file.set(result);
+    } catch(e){if(current())error.set(String(e));}
     finally{if(!disposed && key===serial)loading.set(false);}
+  };
+  const choose = async () => {
+    const cwd = root(), key = serial;
+    if (!cwd) return;
+    const options = workspacePicker(store, t, cwd, directory(), () => !disposed && p.active !== false && key === serial);
+    try {
+      const [path] = await picker.pick(options);
+      if (!path || !options.valid?.()) return;
+      const name = relative(cwd, path);
+      if (!name) throw Error(t("请选择工作区内的文件", "Choose a file inside this workspace"));
+      await open(name);
+    } catch (reason) {
+      if (options.valid?.()) store.showNotice(t("选择文件", "Choose file"), reason instanceof Error ? reason.message : String(reason), "warning");
+    }
   };
   const navigate=(index:number)=>{
     if(selected() && index===path().length-1)return;
@@ -57,6 +90,7 @@ export function Files(p:Props) {
             }</Each>
           </View>
         </Scroll>
+        <Tool compact name="folder-open" testID="detail-choose-file" label={t("选择文件", "Choose file")} onPress={() => void choose()} />
         <If when={selected()}>
           <Tool compact name="undo" label={t("重新加载文件","Reload file")} onPress={()=>void open(selected())} />
           <Tool compact name="tree" selected={showTree()} label={t("文件树","File tree")} onPress={()=>requested.set(!showTree())} />
@@ -79,10 +113,13 @@ export function Files(p:Props) {
         <ResizablePanel visible={showTree()} minSize={narrow()?0:180} maxSize={narrow()?undefined:width()*.48}
           size={narrow()?undefined:Math.min(treeSize(),width()*.4)} onResize={e=>{if(!narrow())treeSize.set(e.size);}}>
           <View style={{flex:1,borderLeftWidth:narrow()?0:.5,borderLeftColor:colors.line,minWidth:0}}>
-            <FileTree model={p.model} selected={selected()} directory={directory()} open={name=>void open(name)} />
+            <If when={local()} else={<Empty icon="folder" title={unavailable(t)} />}>
+              <FileTree model={p.model} selected={selected()} directory={directory()} open={name=>void open(name)} />
+            </If>
           </View>
         </ResizablePanel>
       </ResizablePanelGroup>
+      <FilePickerDialog picker={picker} />
     </View>
   </If>;
 }

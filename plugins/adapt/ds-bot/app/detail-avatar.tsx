@@ -1,12 +1,13 @@
 // ds-bot/src/client/bot-settings.js AvatarEditor. CharacterGrid and the photo
 // import path are shared with create-bot.js just as in the original plugin.
-import { cleanup, Image, Picker, Scroll, signal, View, windowSize } from "nsh";
+import { cleanup, Image, Scroll, signal, View, windowSize } from "nsh";
+import { FilePickerDialog } from "../../../../client/app/ui/file-picker";
 import { pencil } from "./detail-data";
 import { Button as BaseButton, Popover } from "nsh/base";
 import { Button, colors, popupSurface, Segmented } from "../../../../client/components/gallery-ui";
 import type { JsonValue } from "../../../../client/shared/contracts/models";
 import { Avatar, lookOf } from "./avatar";
-import { CharacterGrid, AvatarLibraryPanel, avatarImage } from "./create-look";
+import { CharacterGrid, AvatarLibraryPanel, avatarImage, avatarPicker } from "./create-look";
 import type { ChatProps } from "./contracts";
 export function AvatarEditor(p: {
   chat: ChatProps;
@@ -14,6 +15,7 @@ export function AvatarEditor(p: {
   run: (action: () => Promise<unknown>) => void;
 }) {
   const { t, api } = p.chat;
+  const photosPicker = avatarPicker(api, t);
   const bot = () => p.chat.target,
     room = bot().kind === "room";
   const look = () => lookOf(bot());
@@ -30,12 +32,7 @@ export function AvatarEditor(p: {
   const remove = () =>
     room ? reset() : save({ avatar: bot().avatar?.shape ? { shape: bot().avatar!.shape! } : null });
   async function upload() {
-    const [file] = await Picker.pickImages({
-      multiple: false,
-      limit: 1,
-      maxDimension: 160,
-      quality: 0.9,
-    });
+    const [file] = await photosPicker.images(false, () => !closed && open() && !p.chat.readOnly);
     if (!file || closed || !open()) return;
     const image = await avatarImage(file.file, t);
     if (!closed && open() && !p.chat.readOnly) await savePhoto(image);
@@ -90,6 +87,7 @@ export function AvatarEditor(p: {
         contentStyle={{ padding: 10 }}
       >
         <View style={{ gap: 12 }}>
+          <FilePickerDialog picker={photosPicker.picker} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <Segmented
               options={[

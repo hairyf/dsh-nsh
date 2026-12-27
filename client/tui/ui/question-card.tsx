@@ -1,5 +1,6 @@
+import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
 import { cleanup, Clipboard, computed, effect, keymap, platform, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { Button, Checkbox, TextView } from "nsh/base";
+import { Button, Checkbox } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "./tui-input";
 import type { DshStore } from "../../shared/app-store";
 import type { UserQuestionRequest } from "../../shared/domain-types";
@@ -274,8 +275,8 @@ function QuestionPage(props: CardProps & {
       <View onLayout={({ bounds }) => bodyHeight.set(bounds.size.height)}>
         <Text class={bold}>{q.question}</Text>
         <If when={q.purpose}><Text class={muted}>{q.purpose}</Text></If>
-        <If when={plan}><TextView selectable markdown={plan} /></If>
-        <If when={detail}><TextView selectable markdown={detail} /></If>
+        <If when={plan}><MarkdownView selectable markdown={markdownForDisplay(plan ?? "", false, t("Incomplete link", "链接不完整"))} /></If>
+        <If when={detail}><MarkdownView selectable markdown={markdownForDisplay(detail ?? "", false, t("Incomplete link", "链接不完整"))} /></If>
         <If when={link}><View selectable><Text class={plain}>{link}</Text></View></If>
       </View>
     </Scroll>

@@ -1,6 +1,6 @@
 //! A versioned Node distribution private to the application home.
 use anyhow::{Context, Result, ensure};
-use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::{
     env::consts::{ARCH, OS},
     fs::{self, File},
@@ -106,34 +106,15 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         return Ok(binaries(&root));
     }
 
-    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let url = format!("https://nodejs.org/dist/v{VERSION}/{name}.{ext}");
-    let mut response = crate::environment::client(home, reqwest::Client::builder())
-        .https_only(true)
-        .timeout(Duration::from_secs(300))
-        .build()?
-        .get(url)
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut bytes = Vec::new();
-    let mut hash = Sha256::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            bytes.len() + chunk.len() <= 96 * 1024 * 1024,
-            "Oversized Node archive"
-        );
-        hash.update(&chunk);
-        bytes.extend_from_slice(&chunk);
-    }
-    ensure!(
-        format!("{:x}", hash.finalize()) == digest,
-        "SHA-256 mismatch for {name}.{ext}"
-    );
+    let bytes = match &crate::offline::BUNDLE {
+        Some(bundle) => Cow::Borrowed(bundle.node),
+        None => Cow::Owned(download(home, &name).await?),
+    };
 
     tokio::task::spawn_blocking(move || {
         // Retain the lock even if the caller cancels while extraction is running.
         let _lock = lock;
+        crate::install::verify_sha256(&bytes, digest).context("verify private Node archive")?;
         let stage = parent.join(format!(".node-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&stage)?;
         let result = (|| -> Result<PathBuf> {
@@ -151,6 +132,28 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         result
     })
     .await?
+}
+
+async fn download(home: &Path, name: &str) -> Result<Vec<u8>> {
+    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
+    let url = format!("https://nodejs.org/dist/v{VERSION}/{name}.{ext}");
+    let mut response = crate::environment::client(home, reqwest::Client::builder())
+        .https_only(true)
+        .timeout(Duration::from_secs(300))
+        .build()?
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        ensure!(
+            bytes.len() + chunk.len() <= 96 * 1024 * 1024,
+            "Oversized Node archive"
+        );
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 // Only regular files are copied. Never create links from archive-supplied targets.

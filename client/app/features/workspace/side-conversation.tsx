@@ -12,6 +12,7 @@ export function SideConversation(p: {
   embedded: NonNullable<ComposerProps["embedded"]>;
   empty: string | undefined;
   setup?: () => JSX.Element;
+  beforeComposer?: () => JSX.Element;
   caption?: string;
   waiting?: () => string;
   error: () => string;
@@ -78,7 +79,8 @@ export function SideConversation(p: {
           </If>
         </View>
       </If>
-      <Composer store={store} compact onOpenPage={() => {}} embedded={p.embedded} />
+      {p.beforeComposer?.()}
+      <Composer store={store} compact onOpenPage={() => {}} embedded={p.embedded} sessionId={p.source?.sessionId} />
       <If when={!!p.pickModel && !!store.overlay()}>
         <Palette store={store} close={() => store.overlay.set(null)} pickModel={p.pickModel} />
       </If>

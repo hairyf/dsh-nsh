@@ -5,6 +5,26 @@ const selection = "ds-bot.selected.one";
 const phone = { width: 390, height: 800, reducedMotion: true };
 
 for (const platform of ["android", "ios"] as const) {
+  test(`DS Bot: ${platform} footer schedules returns to the selected conversation and draft`, async () => {
+    const app = await open("./sidebar-header.fixture.tsx", { ...phone, width: 320, platform, safeArea: { top: 52, bottom: 24 } });
+    await app.press("id:chat-open-drawer");
+    await app.press("id:mode-switch");
+    await app.waitFor(atlas);
+    await app.press(atlas);
+    await app.waitFor("text:Hello Atlas");
+    await app.type("id:bot-input", "unfinished");
+    await app.press("id:bot-back");
+    await app.waitFor(drawer);
+    await app.press("id:app-nav-schedules");
+    await app.waitFor("id:schedules-list-pane");
+    expect(app.shows(drawer)).toBe(false);
+    if (platform === "android") await app.back();
+    else await app.press("id:compact-page-back");
+    await app.waitFor("text:Hello Atlas");
+    expect(app.storage()["app.mode"]).toBe("ds-bot");
+    expect(app.value("id:bot-input")).toBe("unfinished");
+  });
+
   test(`DS Bot: ${platform} drawer keeps the selected chat, draft and reading position`, async () => {
     const app = await open("./history-fill.fixture.tsx", { ...phone, platform });
     const target = "id:bot-row-bot:search", anchor = "text:Line 61";
@@ -131,6 +151,27 @@ test("DS Bot: the shell switches to a Windows sheet below either compact breakpo
   }
 });
 
+test("DS Bot: desktop drawer choices survive roster refresh until the pane changes", async () => {
+  const app = await open("./bot.fixture.tsx", {
+    ...phone, platform: "windows", width: 580, clock: {},
+  });
+  await app.waitFor(atlas);
+  await app.keyboard.press("escape");
+  await app.waitFor(drawer, { state: "gone" });
+  await app.wait(5100);
+  expect(app.shows(drawer)).toBe(false);
+  await app.setViewport(1100, 800);
+  await app.waitFor(atlas);
+  await app.setViewport(580, 800);
+  await app.waitFor(drawer);
+  await app.press(atlas);
+  await app.waitFor("text:Hello");
+  await app.press(openDrawer);
+  await app.waitFor(drawer);
+  await app.wait(5100);
+  expect(app.shows(drawer)).toBe(true);
+});
+
 test("DS Bot: closing the Windows sheet and resizing retain selection and draft", async () => {
   const app = await open("./bot.fixture.tsx", { ...phone, platform: "windows", width: 580 });
   await app.waitFor(atlas);
@@ -153,4 +194,78 @@ test("DS Bot: closing the Windows sheet and resizing retain selection and draft"
   expect(app.shows(drawer)).toBe(false);
   expect(app.shows(atlas)).toBe(false);
   expect(app.value("id:bot-input")).toBe("keep this draft");
+});
+
+for (const platform of ["android", "ios"] as const) {
+  test(`DS Bot: ${platform} empty pane uses the same sheet before and after selecting a chat`, async () => {
+    const safeArea = { top: 47, bottom: 34, left: 0, right: 0 };
+    const app = await open("./sidebar-header.fixture.tsx", {
+      ...phone, platform, safeArea, colorScheme: platform === "ios" ? "dark" : "light",
+    });
+    await app.waitFor(openDrawer);
+    const key = app.layout(openDrawer)!;
+    await app.press(openDrawer);
+    await app.waitFor("id:mode-switch");
+    const classic = app.layout("id:dsh-nsh-sidebar")!;
+    await app.press("id:mode-switch");
+    await app.waitFor(atlas);
+    expect(app.count(`${drawer} >> ${atlas}`)).toBe(1);
+    expect(app.count(atlas)).toBe(1);
+    const first = app.layout("id:dsh-nsh-sidebar")!;
+    for (const field of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(first[field] - classic[field]) <= 1).toBe(true);
+    }
+    expect(first.width < phone.width).toBe(true);
+    expect(app.layout("id:mode-switch")!.y >= safeArea.top).toBe(true);
+    if (platform === "android") await app.back();
+    else await app.keyboard.press("escape");
+    await app.waitFor(drawer, { state: "gone" });
+    expect(app.shows(atlas)).toBe(false);
+    expect(app.count(openDrawer)).toBe(1);
+    const button = app.layout(openDrawer)!;
+    for (const field of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(button[field] - key[field]) <= 1).toBe(true);
+    }
+    const surface = app.layout("id:app-main-surface")!;
+    expect(app.viewStyle("id:ds-bot-root")!.backgroundColor).toBe(app.viewStyle("id:app-main-surface")!.backgroundColor);
+    expect(surface.y).toBe(safeArea.top);
+    expect(surface.y + surface.height).toBe(phone.height - safeArea.bottom);
+    await app.press("id:bot-empty-compose");
+    await app.waitFor("id:bot-recipient");
+    await app.press("id:bot-compose-close");
+    await app.waitFor(drawer);
+    await app.keyboard.press("escape");
+    await app.waitFor(drawer, { state: "gone" });
+    await app.press(openDrawer);
+    await app.press(atlas);
+    await app.waitFor("text:Hello Atlas");
+    await app.press("id:bot-back");
+    await app.waitFor(drawer);
+    expect(app.layout("id:dsh-nsh-sidebar")!.width).toBe(first.width);
+    expect(app.count(atlas)).toBe(1);
+  });
+}
+
+test("DS Bot: restoring a valid chat skips the drawer; an obsolete chat opens it once", async () => {
+  for (const id of ["bot:a", "bot:gone"]) {
+    const app = await open("./bot.fixture.tsx", {
+      ...phone, platform: "android", clock: {}, storage: { [selection]: id },
+    });
+    if (id === "bot:a") {
+      await app.waitFor("text:Hello");
+      expect(app.shows(drawer)).toBe(false);
+      expect(app.shows("id:bot-empty-compose")).toBe(false);
+      await app.press("id:bot-back");
+      await app.waitFor(drawer);
+      await app.wait(5100);
+      expect(app.shows(drawer)).toBe(true);
+    } else {
+      await app.waitFor(drawer);
+      await app.back();
+      await app.waitFor(openDrawer);
+      await app.wait(5100);
+      expect(app.shows(drawer)).toBe(false);
+      expect(app.shows("id:bot-input")).toBe(false);
+    }
+  }
 });

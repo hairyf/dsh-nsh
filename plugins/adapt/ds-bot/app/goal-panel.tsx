@@ -1,6 +1,17 @@
 // DS-Bot e818174f1 src/client/goal.js: GoalPanel and TaskRow. Apache-2.0.
 // Copyright 2026 Fei2411 and the DS Bot contributors. NSH replaces DOM elements.
-import { cleanup, computed, effect, Scroll, signal, Text, View, windowSize } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  linkedSignal,
+  Scroll,
+  signal,
+  Text,
+  untracked,
+  View,
+  windowSize,
+} from "nsh";
 import { Button } from "nsh/base";
 import { alpha, colors, Icon, Tip } from "../../../../client/components/gallery-ui";
 import { feedback } from "../../../../client/app/features/sessions/controls";
@@ -162,33 +173,28 @@ function Stages(p: {
 export function GoalPanel(p: Props) {
   const { t } = p.chat;
   const goal = () => p.view.goal;
-  const selected = signal(-1),
-    checks = signal(false),
-    armed = signal(false),
-    busy = signal(false);
-  const stage = (): Stage | undefined => p.view.stages[selected()];
+  const busy = signal(false);
   const identity = computed(() => JSON.stringify([p.chat.scope, p.view.roomId, goal().id]));
   const position = computed(() =>
     JSON.stringify([identity(), p.open, p.view.status, goal().current]),
   );
-  let last = "",
-    disposed = false;
+  // A team refresh replaces the entire view. Only a new position resets a manual selection.
+  const selected = linkedSignal(() => {
+    position();
+    return untracked(() => p.view.at);
+  });
+  const armed = linkedSignal(() => {
+    position();
+    return false;
+  });
+  const checks = linkedSignal(() => {
+    if (p.open) identity();
+    return false;
+  });
+  const stage = (): Stage | undefined => p.view.stages[selected()];
+  let disposed = false;
   cleanup(() => {
     disposed = true;
-  });
-  effect(() => {
-    const next = position();
-    if (last === next) return;
-    last = next;
-    selected.set(p.view.at);
-    armed.set(false);
-  });
-  effect(() => {
-    identity();
-    checks.set(false);
-  });
-  effect(() => {
-    if (!p.open) checks.set(false);
   });
   effect(() => {
     if (!armed()) return;

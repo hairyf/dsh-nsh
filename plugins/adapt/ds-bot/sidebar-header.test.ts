@@ -8,20 +8,40 @@ const fixture = "./sidebar-header.fixture.tsx";
 for (const [platform, width, height, colorScheme] of [
   ["windows", 1280, 840, "light"], ["windows", 500, 840, "dark"],
   ["android", 390, 840, "dark"], ["ios", 390, 844, "light"],
+  ["android", 960, 480, "light"], ["ios", 1180, 820, "dark"],
 ] as const) {
   test(`${platform} ${width}: mode sidebar opens host pages and returns to the same mode`, async () => {
     const app = await open(fixture, { platform, width, height, colorScheme, reducedMotion: true });
-    const wide = width >= 840;
+    const desktop = platform === "windows";
+    const wide = desktop && width >= 840;
     if (!wide) await app.press("id:chat-open-drawer");
-    await app.waitFor(panel);
     await app.waitFor("text:Go to DS Bot");
+    expect(app.shows(panel)).toBe(desktop);
+    expect(app.shows(`${schedules}-label`)).toBe(true);
     await app.press(mode);
     await app.waitFor("id:bot-row-bot:a");
     for (const id of ["id:app-nav-chats", "id:app-nav-plugins"]) expect(app.shows(id)).toBe(false);
     const divider = app.layout("id:sidebar-header-divider")!;
-    expect(app.layout(mode)!.y < app.layout(schedules)!.y).toBe(true);
-    expect(app.layout(schedules)!.y < app.layout(panel)!.y).toBe(true);
-    expect(app.layout(panel)!.y + app.layout(panel)!.height <= divider.y).toBe(true);
+    const switcher = app.layout(mode)!;
+    expect(divider.y - switcher.y - switcher.height).toBe(10);
+    expect(app.count(schedules)).toBe(1);
+    expect(app.shows(`${schedules}-label`)).toBe(false);
+    expect(app.shows(panel)).toBe(desktop);
+    const device = app.layout("id:app-nav-devices")!;
+    let edge = device.x + device.width;
+    for (const id of [...(desktop ? [panel] : []), schedules, "id:app-nav-settings"]) {
+      const button = app.layout(id)!;
+      const size = desktop ? 28 : 40; // Gallery adds 2pt hit slop on each touch edge.
+      expect([button.width, button.height, button.clipped]).toEqual([size, size, false]);
+      expect(button.x - edge).toBe(4);
+      expect(button.y + size / 2).toBe(device.y + device.height / 2);
+      edge = button.x + size;
+    }
+    if (desktop) {
+      expect(app.texts("id:app-nav-devices").join(" ").includes("deliberately long device name")).toBe(true);
+      await app.hover(schedules);
+      await app.waitFor("text:Schedules");
+    }
     expect(divider.y < app.layout("id:bot-row-bot:a")!.y).toBe(true);
     if (wide) {
       await app.press("id:bot-row-bot:a");
@@ -43,15 +63,17 @@ for (const [platform, width, height, colorScheme] of [
       else await app.press("id:compact-page-back");
       await app.waitFor("id:schedules-list-pane", { state: "gone" });
     }
-    await app.press(panel);
-    await app.waitFor("id:supermesh-panel");
-    if (wide) {
-      const side = app.layout("id:bot-sidebar-pane")!;
-      expect(app.layout("id:supermesh-panel")!.x >= side.x + side.width - 1).toBe(true);
-      expect(app.accessibility(schedules)?.selected).toBe(false);
-      expect(app.accessibility(panel)?.selected).toBe(true);
-      await app.press("id:bot-row-bot:a");
-    } else await app.press("id:compact-page-back");
+    if (desktop) {
+      await app.press(panel);
+      await app.waitFor("id:supermesh-panel");
+      if (wide) {
+        const side = app.layout("id:bot-sidebar-pane")!;
+        expect(app.layout("id:supermesh-panel")!.x >= side.x + side.width - 1).toBe(true);
+        expect(app.accessibility(schedules)?.selected).toBe(false);
+        expect(app.accessibility(panel)?.selected).toBe(true);
+        await app.press("id:bot-row-bot:a");
+      } else await app.press("id:compact-page-back");
+    } else expect(app.shows(panel)).toBe(false);
     await app.waitFor("id:supermesh-panel", { state: "gone" });
     expect(app.storage()["app.mode"]).toBe("ds-bot");
     if (wide) {

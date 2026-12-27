@@ -1,3 +1,4 @@
+import type { ComposerEditor } from "../actions";
 import { speech, speechOwner } from "./speech-state";
 import { cleanup, effect, lifecycle, signal, Sound } from "nsh";
 import { Speech, type SpeechSession } from "nsh-extra";
@@ -167,14 +168,14 @@ export function audition(store: DshStore) {
   return { current, toggle, stop, loading: () => !!current() && !playing() };
 }
 
-export function recording(store: DshStore, blocked: () => boolean) {
+export function recording(store: DshStore, editor: ComposerEditor) {
   const audio = speech(store);
   const phase = signal<"idle" | "starting" | "recording" | "transcribing">("idle");
 
   const levels = signal<number[]>(Array(80).fill(0));
   const active = () => phase() !== "idle";
-  const eligible = () => !!speechOwner(store) && audio.input() && audio.ready() && !blocked();
-  const owner = () => JSON.stringify([audio.inputOwner(),audio.provider()?.id,audio.language(),store.transcript().sessionId,store.transcript().backend,store.draftGeneration()]);
+  const eligible = () => audio.input() && audio.ready() && !editor.blocked();
+  const owner = () => JSON.stringify([audio.inputOwner(), audio.provider()?.id, audio.language(), editor.owner()]);
   let requestId = "", target = "", timer: number;
   function abort(id:string) { void store.requestAsync("voice/cancel",{requestId:id}).catch(()=>{}); }
   function cancel() {
@@ -185,13 +186,18 @@ export function recording(store: DshStore, blocked: () => boolean) {
     phase.set("idle"); levels.set(Array(80).fill(0));
   }
   cleanup(cancel);
-  const invalid = () => owner() !== target || lifecycle()!=="active" || blocked() || !audio.ready() || !audio.input() || store.sending();
-  effect(() => { if (active() && invalid()) cancel(); });
+  const invalid = () => owner() !== target || lifecycle() !== "active" || !eligible();
+  effect(() => {
+    if (!active() || !invalid()) return;
+    const id = requestId;
+    queueMicrotask(() => { if (id === requestId) cancel(); });
+  });
   function failed(id:string) {
     if (id !== requestId) return;
     const transcribing=phase()==="transcribing";
     cancel();
-    if(invalid() || !eligible()) return;
+    if (invalid()) return;
+    if (!transcribing) void audio.refreshInput();
     const zh=store.settings().lang==="zh-CN";
     store.showNotice(zh?"语音输入":"Voice input", transcribing ? (zh?"转写失败，请重新录音":"Transcription failed. Record again.") : (zh?"请检查麦克风权限":"Check microphone access."),"warning");
   }
@@ -206,8 +212,8 @@ export function recording(store: DshStore, blocked: () => boolean) {
       const text=result.text.trim();
       if(!text) return failed(id);
       requestId=""; cancel();
-      const draft=store.draft();
-      store.draft.set(draft + (draft && !/\s$/.test(draft)?" ":"") + text);
+      const draft = editor.value();
+      editor.change(draft + (draft && !/\s$/.test(draft) ? " " : "") + text);
     } catch { failed(id); }
   }
   async function meter(id:string) {
@@ -229,8 +235,9 @@ export function recording(store: DshStore, blocked: () => boolean) {
     phase.set("starting");
     const providerId=catalog.selection.providerId, language=audio.language();
     try {
-      await store.requestAsync("voice/start",{requestId:id,providerId,language,maxAudioBytes:catalog.maxAudioBytes,maxDurationSeconds:catalog.maxDurationSeconds});
+      const started = await store.requestAsync<boolean>("voice/start",{requestId:id,providerId,language,maxAudioBytes:catalog.maxAudioBytes,maxDurationSeconds:catalog.maxDurationSeconds});
       if (id!==requestId || invalid()) return abort(id);
+      if (started !== true) return failed(id);
       phase.set("recording");
       void meter(id);
     } catch { failed(id); }

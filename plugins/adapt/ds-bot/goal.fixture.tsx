@@ -122,9 +122,21 @@ mount(() => {
   keymap.bind("mod+shift+f", () => {
     refuse = true;
   });
+  keymap.bind("mod+shift+u", () => {
+    goal = { ...live, title: "月报修订" };
+    refresh();
+  });
+  keymap.bind("mod+shift+p", () => {
+    goal = { ...live, status: "paused" };
+    refresh();
+  });
+  keymap.bind("mod+shift+n", () => {
+    goal = { ...live, id: "next", title: "下期月报" };
+    refresh();
+  });
   keymap.bind("mod+shift+g", () => {
     goal = {
-      ...live,
+      ...(goal ?? live),
       current: 2,
       stages: live.stages?.map((s) => ({
         ...s,

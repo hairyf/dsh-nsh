@@ -6,11 +6,15 @@ import { supermeshMeta } from "./supermesh/meta";
 import { thirdKernelMeta } from "./third-kernel/meta";
 
 // UI-free: both hosts can present adapters even when only one mounts their views.
-export const catalog = pluginCatalog([
+const metadata = [
   sidechatMeta,
   supermeshMeta,
   dsBotMeta,
   thirdKernelMeta,
   readAloudMeta,
   voiceInputMeta,
-]);
+];
+export const catalog = pluginCatalog(metadata);
+
+// Workspace registrations outlive the plugin's running process.
+export const defaultPinnedWorkspaces = new Set(metadata.flatMap(meta => meta.defaultPinnedWorkspaces ?? []));

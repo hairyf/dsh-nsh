@@ -1,5 +1,6 @@
 // DS-Bot e818174f1: create-bot.js, bot-settings.js CharacterGrid and avatar-library.js.
-import { cleanup, Image, Picker, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
+import { cleanup, Image, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
+import { createFilePicker, FilePickerDialog } from "../../../../client/app/ui/file-picker";
 import { Button as BaseButton, ColorSwatch } from "nsh/base";
 import { Actions, Note } from "../../../../client/app/pages/layout";
 import {
@@ -74,8 +75,21 @@ export async function avatarImage(file: File | null | undefined, t: Context["t"]
   if (url.length < 150000) return url;
   throw Error(t("这张图片太大了", "That image is too large"));
 }
+export function avatarPicker(api: Context["api"], t: Context["t"]) {
+  const picker = createFilePicker(t);
+  function images(multiple: boolean, valid: () => boolean) {
+    const scope = api.pickerDevice.deviceScope?.();
+    return picker.pickImages(
+      { multiple, ...(multiple ? {} : { limit: 1 }), maxDimension: 160, quality: 0.9 },
+      { scope, valid: () => valid() && api.pickerDevice.deviceScope?.() === scope },
+    );
+  }
+  return { picker, images };
+}
+
 export function AvatarLibraryPanel(p: Context & { onPick: (entry: Entry) => void }) {
   const { api, t } = p;
+  const photosPicker = avatarPicker(api, t);
   const actions: PhotoActions = {
     avatarLibrary: (args) => api.call("avatar-library", args),
     importAvatars: (items) => api.call("avatar-import", { items }),
@@ -112,7 +126,7 @@ export function AvatarLibraryPanel(p: Context & { onPick: (entry: Entry) => void
   }
   void run(() => load());
   async function importFiles() {
-    const files = await Picker.pickImages({ multiple: true, maxDimension: 160, quality: 0.9 });
+    const files = await photosPicker.images(true, () => live && !p.disabled);
     if (!live || files.length === 0) return;
     report.set(null);
     const photos: Photo[] = [],
@@ -142,6 +156,7 @@ export function AvatarLibraryPanel(p: Context & { onPick: (entry: Entry) => void
   }
   return (
     <View style={{ ...section(), gap: 8, padding: 12 }}>
+      <FilePickerDialog picker={photosPicker.picker} />
       <Actions>
         <Button
           size="small"
@@ -370,6 +385,7 @@ export function CharacterGrid(
 }
 export function CharacterPicker(p: Props) {
   const { t } = p;
+  const photosPicker = avatarPicker(p.api, t);
   const library = signal(false),
     uploading = signal(false);
   let live = true;
@@ -381,12 +397,7 @@ export function CharacterPicker(p: Props) {
     uploading.set(true);
     p.error("");
     try {
-      const [pick] = await Picker.pickImages({
-        multiple: false,
-        limit: 1,
-        maxDimension: 160,
-        quality: 0.9,
-      });
+      const [pick] = await photosPicker.images(false, () => live && !p.disabled);
       if (!pick || !live) return;
       const image = await avatarImage(pick.file, t);
       if (live) p.image(image);
@@ -398,6 +409,7 @@ export function CharacterPicker(p: Props) {
   }
   return (
     <View style={{ gap: 16 }}>
+      <FilePickerDialog picker={photosPicker.picker} />
       <View style={{ gap: 10, alignItems: "center" }}>
         <Avatar
           target={{

@@ -1,0 +1,107 @@
+name: Build DSH NSH desktop
+description: Check the native runner, package one desktop build and upload its release files.
+
+inputs:
+  version:
+    description: Package version (X.Y.Z)
+    required: true
+  platform:
+    description: linux, macos or windows
+    required: true
+  arch:
+    description: x64 or arm64
+    required: true
+  flavor:
+    description: standard or offline
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Validate version and native target
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        PLATFORM: ${{ inputs.platform }}
+        ARCH: ${{ inputs.arch }}
+        FLAVOR: ${{ inputs.flavor }}
+      run: |
+        if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          echo '::error::Expected a bare version X.Y.Z.'
+          exit 1
+        fi
+        case "$RUNNER_OS:$PLATFORM" in
+          Linux:linux|macOS:macos|Windows:windows) ;;
+          *) echo '::error::Build platform does not match the runner OS.'; exit 1 ;;
+        esac
+        case "$RUNNER_ARCH:$ARCH" in
+          X64:x64|ARM64:arm64) ;;
+          *) echo '::error::Build architecture does not match the native runner.'; exit 1 ;;
+        esac
+        if [[ "$FLAVOR" != standard && "$FLAVOR" != offline ]]; then
+          echo '::error::Expected standard or offline.'
+          exit 1
+        fi
+        if [[ "$FLAVOR" == offline && "$ARCH" == arm64 && "$PLATFORM" != macos ]]; then
+          echo '::error::Offline ARM64 builds require macOS.'
+          exit 1
+        fi
+
+    - uses: ./.github/actions/setup
+
+    - if: inputs.flavor == 'offline'
+      uses: ./.github/actions/offline
+
+    - name: Check offline resources before packaging
+      shell: bash
+      env:
+        FLAVOR: ${{ inputs.flavor }}
+      run: |
+        if [[ "$FLAVOR" == offline ]]; then
+          if [[ -z "${DSH_NSH_OFFLINE_DIR:-}" || ! -d "$DSH_NSH_OFFLINE_DIR" ]]; then
+            echo '::error::Offline builds require a directory in DSH_NSH_OFFLINE_DIR.'
+            exit 1
+          fi
+        elif [[ -n "${DSH_NSH_OFFLINE_DIR:-}" ]]; then
+          echo '::error::DSH_NSH_OFFLINE_DIR must be empty for standard builds.'
+          exit 1
+        fi
+
+    - if: inputs.platform == 'linux'
+      uses: ./.github/actions/package-linux
+      with:
+        version: ${{ inputs.version }}
+        arch: ${{ inputs.arch }}
+        flavor: ${{ inputs.flavor }}
+
+    - if: inputs.platform == 'macos'
+      uses: ./.github/actions/package-macos
+      with:
+        version: ${{ inputs.version }}
+        arch: ${{ inputs.arch }}
+        flavor: ${{ inputs.flavor }}
+
+    - if: inputs.platform == 'windows'
+      uses: ./.github/actions/package-windows
+      with:
+        version: ${{ inputs.version }}
+        arch: ${{ inputs.arch }}
+        flavor: ${{ inputs.flavor }}
+
+    - name: Check flat release files
+      shell: bash
+      run: |
+        for file in dist/release/*; do
+          if [[ ! -f "$file" || -L "$file" || ! -s "$file" ]]; then
+            echo '::error::Expected non-empty regular files directly under dist/release/.'
+            exit 1
+          fi
+        done
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: ${{ inputs.flavor }}-${{ inputs.platform }}-${{ inputs.arch }}
+        path: dist/release/*
+        if-no-files-found: error
+        compression-level: 0
+        overwrite: true

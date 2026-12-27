@@ -22,16 +22,13 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
   const checkError = signal("");
   const copyLabel = signal("");
   const unreadable = () => !platform.desktop && !connection.mode() && !!connection.resumeFailure();
-  const remote = () => !!connection.resumeFailure() && connection.mode()?.kind === "remote";
   const safe = () => !!store.startupFailure()?.safeMode;
   const message = () => connection.resumeFailure() || store.startupFailure()?.message || "";
-  const heading = () => unreadable() ? t("无法读取设备记录", "Could not read the saved device") : remote() ? t("自动连接失败", "Automatic connection failed") : safe()
+  const heading = () => unreadable() ? t("无法读取设备记录", "Could not read the saved device") : safe()
     ? t("安全模式启动失败", "Safe mode failed to start") : t("本地内核启动失败", "Local runtime failed to start");
   const advice = () => unreadable()
     ? t("请重试读取上次使用的设备，或切换设备。", "Retry reading the last device or switch devices.")
-    : message().includes("gateway/approval-required")
-    ? t("请在电脑的设备页为这台手机授权会话，然后重试。", "On your computer, open Devices and allow sessions for this phone, then retry.")
-    : startupAdvice(message(), remote(), t);
+    : startupAdvice(message(), t);
   const retrying = () => store.starting() || connection.busy();
   const busy = () => retrying() || checking();
   const leave = () => {
@@ -46,7 +43,6 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
     report.set(null);
     checkError.set("");
     if (unreadable()) void connection.retryReadDevice();
-    else if (remote()) void connection.resumeRemote();
     else if (platform.desktop) store.ensureRuntime(safeMode);
     else connection.resumeLocal(safeMode);
   };
@@ -103,12 +99,12 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
           </View>
           <Actions>
             <Button busy={retrying()} disabled={busy()} label={retrying()?t("正在重试…", "Retrying…"):t("重试", "Retry")} onPress={()=>retry(safe())} />
-            <If when={!remote() && !unreadable()}>
+            <If when={!unreadable()}>
               <Button variant="secondary" disabled={busy()} label={safe()?t("正常启动", "Start normally"):t("安全模式启动", "Start in safe mode")} onPress={()=>retry(!safe())} />
               <Button variant="secondary" busy={checking()} disabled={busy()} label={t("运行诊断", "Run diagnostics")} onPress={()=>void diagnose()} />
             </If>
           </Actions>
-          <If when={!remote() && !unreadable()}><Note text={t("安全模式使用独立的最小配置，不修改原配置。", "Safe mode uses a separate minimal profile and leaves your usual profile unchanged.")} /></If>
+          <If when={!unreadable()}><Note text={t("安全模式使用独立的最小配置，不修改原配置。", "Safe mode uses a separate minimal profile and leaves your usual profile unchanged.")} /></If>
           <If when={!!checkError()}><Note text={checkError()} error /></If>
           <Each of={report()?.checks ?? []} key={item=>item.id}>{item=>
             <View style={{gap:5}}>

@@ -62,7 +62,7 @@ test("draft bridge preserves bot look and optional unnamed group", async () => {
 import { nameProblem, nameError, createPayload } from "./creation.ts";
 import {
   applyFolderOp,
-  parsePathLines,
+  pickedFolders,
   folderName,
   mergeFolderEntries,
 } from "./app/create-folders.ts";
@@ -137,13 +137,23 @@ test("the selected local CLI owns the default badge but cannot override a picked
     image: "photo",
   });
 });
+test("folder picker keeps implicit roots, distinguishes cancellation and promotes a remaining folder", () => {
+  const first = { workDir: "A", extraDirs: ["B"] };
+  assert.deepEqual(pickedFolders(first, [], "team"), first);
+  assert.deepEqual(pickedFolders(first, ["B", "C"], "team"), { workDir: "B", extraDirs: ["C"] });
+  assert.deepEqual(pickedFolders(first, ["team", "C"], "team"), { workDir: "", extraDirs: ["C"] });
+  const own = { workDir: "", extraDirs: ["B"] };
+  assert.deepEqual(pickedFolders(own, ["C", "C"], ""), { workDir: "", extraDirs: ["C"] });
+  assert.deepEqual(pickedFolders(own, ["team"], "team"), { workDir: "", extraDirs: [] });
+});
+
 test("folder selection stages extras in order, promotes the first one and restores the implicit team root", () => {
   const teamPath = "C:\\team";
   const root = { workDir: "", extraDirs: [] };
   const add = applyFolderOp(root, {
     type: "addMany",
     teamPath,
-    paths: parsePathLines(" A \r\n B\nA\nC:\\team"),
+    paths: ["A", "B", "A", teamPath],
   });
   assert.deepEqual(add, { workDir: "", extraDirs: ["A", "B"] });
   const off = applyFolderOp(add, { type: "toggleDefault", teamPath });

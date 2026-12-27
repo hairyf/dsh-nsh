@@ -8,10 +8,18 @@ type MenuAction = (props: { icon: IconName; label: string; run: () => void }) =>
 type Action = { active(): boolean; render(): JSX.Element };
 type ComposerAction = Action & { width(): number; cancel(): void };
 type TerminalStyle = { bold: string; muted: string; line: TextStyle };
+// An editor can own a draft independently of the host's current transcript.
+export interface ComposerEditor {
+  testID: string;
+  blocked(): boolean;
+  owner(): string;
+  value(): string;
+  change(value: string): void;
+}
 export interface ActionExtension {
   watch?(store: DshStore): void;
   beforeSend?(): void;
-  composer?(store: DshStore, blocked: () => boolean): ComposerAction;
+  composer?(store: DshStore, editor: ComposerEditor): ComposerAction;
   message?(
     store: DshStore,
     item: () => TranscriptItem,
@@ -38,8 +46,8 @@ function group(actions: Action[]) {
     render: () => actions.map((a) => a.render()),
   };
 }
-export function composerActions(store: DshStore, blocked: () => boolean) {
-  const actions = extensions.flatMap((e) => e.composer?.(store, blocked) ?? []);
+export function composerActions(store: DshStore, editor: ComposerEditor) {
+  const actions = extensions.flatMap((e) => e.composer?.(store, editor) ?? []);
   return {
     ...group(actions),
     width: () => actions.reduce((width, action) => width + action.width(), 0),

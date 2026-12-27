@@ -16,9 +16,9 @@ import type { ActionExtension } from "../actions";
 export const speechActions: ActionExtension = {
   watch: (store) => speech(store).watch(),
   beforeSend: stopVoice,
-  composer(store, blocked) {
+  composer(store, editor) {
     const zh = () => store.settings().lang === "zh-CN";
-    const mic = recording(store, blocked);
+    const mic = recording(store, editor);
     const pending = () => mic.phase() === "starting" || mic.phase() === "transcribing";
     const progress = () =>
       mic.phase() === "starting"
@@ -70,7 +70,7 @@ export const speechActions: ActionExtension = {
           >
             <If when={mic.active()}>
               <Button
-                testID="voice-cancel"
+                testID={editor.testID === "app" ? "voice-cancel" : `${editor.testID}-voice-cancel`}
                 accessibilityLabel={zh() ? "取消" : "Cancel"}
                 onPress={mic.cancel}
                 style={{
@@ -118,7 +118,7 @@ export const speechActions: ActionExtension = {
             </If>
             <If when={!pending()}>
               <Button
-                testID="app-voice-input"
+                testID={`${editor.testID}-voice-input`}
                 accessibilityLabel={label()}
                 tooltip={<Tip label={label()} />}
                 onPress={() => void (mic.active() ? mic.finish() : mic.start())}

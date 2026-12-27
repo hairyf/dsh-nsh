@@ -30,7 +30,7 @@ export function ConversationBody(p: BodyProps) {
     <View class="flex-1 overflow-hidden">
       <MessageList store={p.store} compact={p.compact} source={p.source} mobileConnection={p.mobileConnection}
         topOverlay={p.topOverlay} listHeader={p.earlier ? Earlier : undefined}
-        onOpenDevices={() => onOpenPage("devices")} bindReveal={p.bindReveal} />
+        bindReveal={p.bindReveal} />
       {p.children}
       <If when={!!p.draftError}><Text style={{ padding: 12, color: colors.muted }}>{p.draftError}</Text></If>
       <If when={!!p.readOnly}><Text style={{ padding: 12, color: colors.muted }}>{p.readOnly}</Text></If>
@@ -41,7 +41,7 @@ export function ConversationBody(p: BodyProps) {
         </View>
       </If>
       <If when={!p.readOnly && (!p.source || !!p.source.sessionId())}>
-        <Composer store={p.store} compact={p.compact} embedded={p.embedded}
+        <Composer store={p.store} compact={p.compact} embedded={p.embedded} sessionId={p.source?.sessionId}
           bottomInsetHandled={p.bottomInsetHandled} onOpenPage={onOpenPage} />
       </If>
     </View>

@@ -1,45 +1,15 @@
-import { cleanup, computed, effect, linkedSignal, signal, Storage } from "nsh";
+import { cleanup, computed, effect, linkedSignal, platform, View, signal } from "nsh";
 import { ConversationBody } from "../../../../client/app/features/chat/conversation-body";
-import type { MessageSource } from "../../../../client/app/features/chat/message-list";
-import { approvals, keyOf, type Target } from "../api";
-import { chatRows, jumpKey, messageClock, messageJumpTarget, running } from "./conversation-rows";
-import { Avatar } from "./avatar";
+import { column, type MessageSource } from "../../../../client/app/features/chat/message-list";
+import { keyOf } from "../api";
+import { activityKey, activityRow, chatRows, jumpKey, messageJumpTarget, type Row } from "./conversation-rows";
+import { ReplyRow } from "./reply-row";
+import { createReplyActivity, ReplyActivity, ReplyActivityDialog } from "./reply-activity";
 import { SystemNotice } from "./system-notice";
-import type { ChatProps, ConversationProps } from "./contracts";
+import type { ConversationProps } from "./contracts";
 
-// A draft stays alive across navigation while an acknowledgement is in flight.
-function newDraft(key: string) {
-  const text = signal(""), sending = signal(false), saveFailed = signal(false);
-  let touched = false, attempt = "", destination = "", writes = Promise.resolve();
-  void Storage.getItem(key).then(
-    saved => { if (!touched && saved) text.set(saved); },
-    () => { if (!touched) saveFailed.set(true); },
-  );
-  function edit(value: string) {
-    touched = true;
-    if (text() === value) return;
-    attempt = "";
-    text.set(value);
-    writes = writes.then(() => Storage.setItem(key, value))
-      .then(() => { saveFailed.set(false); }, () => { saveFailed.set(true); });
-  }
-  async function send(api: ChatProps["api"], session: string) {
-    if (sending() || !text().trim()) return;
-    sending.set(true);
-    if (session !== destination) attempt = "";
-    destination = session;
-    attempt ||= `nsh-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const request = attempt;
-    try {
-      await api.send(session, text().trim(), request);
-      if (attempt === request) edit("");
-    } finally {
-      sending.set(false);
-    }
-  }
-  return { text, sending, saveFailed, send, edit };
-}
-const drafts = new Map<string, ReturnType<typeof newDraft>>();
+import { newDraft } from "./reply-draft";
+import { ReplyQuotes } from "./reply-quotes";
 
 // DS-Bot styles-dsh.js: the fade follows the bottom of the floating title,
 // including wrapped goal text. Native mobile headers already occupy their row.
@@ -52,32 +22,40 @@ function titleFade(height?: number) {
   };
 }
 
-export function Conversation(p: ConversationProps & { headerHeight?: number }) {
+export function Conversation(p: ConversationProps & { headerHeight?: number; hidden?: boolean }) {
   const { api, t } = p.chat;
   const topOverlay = computed(() => titleFade(p.headerHeight));
-  const key = "ds-bot.draft." + JSON.stringify([p.chat.scope, keyOf(p.chat.target)]);
-  const draft = drafts.get(key) ?? newDraft(key);
-  drafts.set(key, draft);
+  const owner = [p.chat.scope, keyOf(p.chat.target)];
+  const focusRequest = signal(0);
   const stopping = signal(false);
   const session = () => !p.page ? "" : p.page.sessionId || (p.chat.target.kind === "room"
     ? p.page.roomId ?? p.chat.target.id : p.chat.target.sessionId ?? "");
-  const active = () => running(p.chat.team, p.chat.target, p.page);
+  const currentSession = computed(session);
+  const draft = computed(() => {
+    const id = currentSession();
+    return newDraft("ds-bot.draft.v2." + JSON.stringify([...owner, id]),
+      id ? "ds-bot.draft." + JSON.stringify(owner) : undefined);
+  });
+  const hasContent = () => draft().quotes().length > 0;
+  const activity = createReplyActivity(p);
+  const active = activity.canStop;
   const blocked = () => !session() || p.chat.readOnly || p.busy || stopping();
   let disposed = false;
   cleanup(() => { disposed = true; });
   async function send(value: string) {
-    if (blocked() || draft.sending() || !value.trim()) return;
-    draft.edit(value);
+    const target = draft();
+    if (disposed || blocked() || target.sending() || (!value.trim() && !hasContent())) return;
+    target.edit(value);
     try {
-      await draft.send(api, session());
+      await target.send(api, session());
     } catch (e) {
-      if (!disposed) p.chat.report(e);
+      if (!disposed && draft() === target) p.chat.report(e);
     } finally {
-      if (!disposed) p.refresh();
+      if (!disposed && draft() === target) p.refresh();
     }
   }
   async function stop() {
-    if (blocked() || draft.sending() || !active()) return;
+    if (blocked() || draft().sending() || !active()) return;
     stopping.set(true);
     try {
       await api.stop(p.chat.target);
@@ -89,8 +67,12 @@ export function Conversation(p: ConversationProps & { headerHeight?: number }) {
     }
   }
 
-  const projection = computed(() => chatRows(p.page, t));
-  const currentSession = computed(session);
+  const projection = computed(() => chatRows(draft().project(p.page, session()), t, p.chat.team.prefs?.thinking === true));
+  function quote(text: string) {
+    if (disposed || p.chat.readOnly || !session() || !text.trim()) return;
+    draft().quote(text);
+    focusRequest.update(n => n + 1);
+  }
   const navigation = computed(() => p.chat.jump);
   const request = linkedSignal(() => {
     const jump = navigation();
@@ -129,33 +111,26 @@ export function Conversation(p: ConversationProps & { headerHeight?: number }) {
     alignment: "top",
     underfill: () => p.page?.cursor != null && !p.busy && !p.error && !p.historyPaused && !request()
       ? p.earlier : undefined,
-    rows: () => projection().rows,
+    rows: () => platform.desktop && activity.visible() ? [...projection().rows, activityRow] : projection().rows,
     loading: () => !p.page,
     error: () => p.error,
     retry: () => p.refresh(),
-    waiting: () => active() && !p.chat.team.questions?.[session()] && !approvals(p.chat.team, p.chat.target, session()).length,
+    waiting: () => false,
     reveal,
     renderNotice: key => {
       const notice = projection().notices.get(key);
       if (!notice) return;
       return <SystemNotice notice={projection().notices.get(key) ?? notice} t={t} />;
     },
-    speaker: row => {
-      if (row.kind !== "assistant" || p.chat.target.kind !== "room") return;
-      const item = projection().messages.get(row.key);
-      if (!item) return;
-      const author = item.botId ? p.chat.team.bots.find(b => b.id === item.botId) : undefined;
-      const name = item.name || author?.name || "";
-      const time = messageClock(item.time, t);
-      if (!item.botId && !name && !time) return;
-      const target: Target | undefined = item.botId ? {
-        ...author, kind: "bot", id: item.botId, name, color: author?.color ?? item.color,
-      } : undefined;
-      return {
-        name, time,
-        avatar: target ? () => <Avatar target={target} team={p.chat.team} size={22} main={false} /> : undefined,
-        badge: item.botId && item.botId === p.chat.target.admin ? t("管理员", "Admin") : undefined,
-      };
+    renderRow: row => {
+      if (row().key === activityKey) return (
+        <View style={{ ...column, paddingHorizontal: p.chat.compact ? 12 : 16 }}>
+          <ReplyActivity activity={activity} />
+        </View>
+      );
+      if (row().kind === "notice") return;
+      return <ReplyRow chat={p.chat} row={row as () => Row} projection={projection}
+        quote={quote} />;
     },
   };
   const embedded = {
@@ -164,15 +139,24 @@ export function Conversation(p: ConversationProps & { headerHeight?: number }) {
     blocked,
     send,
     stop,
-    textOnly: { value: draft.text, change: draft.edit, sending: () => draft.sending() || stopping(), running: active },
+    textOnly: { value: () => draft().text(), change: (text: string) => draft().edit(text), focusRequest, hasContent,
+      hidden: () => !!p.hidden, sending: () => draft().sending() || stopping(), running: active },
   };
   return (
-    <ConversationBody store={p.chat.store} compact={p.chat.compact} source={source} embedded={embedded}
+    <><ConversationBody store={p.chat.store} compact={p.chat.compact} source={source} embedded={embedded}
       topOverlay={topOverlay()} bottomInsetHandled busy={p.busy} earlier={p.page?.cursor != null ? () => p.earlier(true) : undefined}
       start={p.page && !session() && p.chat.target.kind === "agent" ? p.start : undefined}
       readOnly={p.chat.readOnly ? p.chat.team.readOnly || t("只读", "Read only") : undefined}
-      draftError={draft.saveFailed() ? t("草稿存储失败", "Draft storage unavailable") : undefined}>
+      draftError={draft().saveFailed() ? t("草稿存储失败", "Draft storage unavailable") : undefined}>
       {p.pending()}
+      <If when={!platform.desktop && activity.visible()}><ReplyActivity activity={activity} /></If>
+      <If when={!p.chat.readOnly && !!session() && hasContent()}>
+        <ReplyQuotes quotes={draft().quotes()} t={t} remove={index => {
+          draft().removeQuote(index);
+          focusRequest.update(n => n + 1);
+        }} />
+      </If>
     </ConversationBody>
+    <ReplyActivityDialog activity={activity} /></>
   );
 }

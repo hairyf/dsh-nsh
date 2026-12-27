@@ -100,7 +100,7 @@ function seats(room: Target, team: Team | undefined, size: number) {
     };
   });
 }
-type Props = { target: Target; size: number; team?: Team; main?: boolean; state?: string; live?: boolean; hovered?: boolean; testID?: string };
+type Props = { target: Target; size: number; team?: Team; main?: boolean; badge?: boolean; state?: string; live?: boolean; hovered?: boolean; testID?: string };
 function Cluster(p: Props) {
   const list = computed(() => seats(p.target, p.team, p.size));
   return (
@@ -220,7 +220,7 @@ export function Avatar(p: Props) {
   const badge = () => Math.max(14, Math.min(22, p.size * 0.36));
   const agent = () => p.target.kind === "agent";
   const badgeKind = () =>
-    avatarBadge(p.state ?? "idle", { main: !!main(), badge: p.target.kind === "bot" });
+    avatarBadge(p.state ?? "idle", { main: !!main(), badge: p.target.kind === "bot" && p.badge !== false });
   return (
     <Picture
       testID={p.testID}
