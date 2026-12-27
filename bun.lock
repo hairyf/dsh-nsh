@@ -13,6 +13,7 @@
       "name": "dsh-nsh",
       "version": "0.1.0-alpha.1",
       "bin": {
+        "dnsh": "bin/index.js",
         "dsh-nsh": "bin/index.js",
       },
     },

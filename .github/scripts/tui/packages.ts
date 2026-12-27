@@ -26,9 +26,8 @@ export const workspace: {
 } = JSON.parse(readFileSync(join(sourceDir, "package.json"), "utf8"));
 assert.equal(workspace.private, true, "Never publish the workspace directly");
 export const { name } = workspace;
-export const [command] = Object.keys(workspace.bin);
-const launcher = workspace.bin[command];
-assert.equal(launcher, "bin/index.js");
+const launcher = "bin/index.js";
+assert.deepEqual(workspace.bin, { dnsh: launcher, "dsh-nsh": launcher });
 export const runners = {
   "linux-x64": "ubuntu-24.04",
   "linux-arm64": "ubuntu-24.04-arm",
@@ -56,21 +55,34 @@ export function checkVersion(version: string | undefined) {
   return version;
 }
 
+export function platformName(key: string) {
+  assert(Object.hasOwn(runners, key), `Unsupported platform: ${key}`);
+  return `@${name}/${key}`;
+}
+
+export function tarballName(pkg: { name: string; version: string }) {
+  return `${pkg.name.replace(/^@/, "").replace("/", "-")}-${pkg.version}.tgz`;
+}
+
 export function manifest(version: string, platform?: string) {
   const base = {
-    name: platform ? `${name}-${platform}` : name,
+    name: platform === undefined ? name : platformName(platform),
     version: checkVersion(version),
     description: `DSH NSH terminal client${platform ? ` (${platform})` : ""}`,
     license: "MIT",
-    repository: { type: "git", url: repository, directory: "packages/tui" },
+    repository: {
+      type: "git",
+      url: repository,
+      directory: "packages/tui",
+    },
   };
-  if (platform) {
-    assert(Object.hasOwn(runners, platform), `Unsupported platform: ${platform}`);
+  if (platform !== undefined) {
     const [os, cpu] = platform.split("-");
     return {
       ...base,
       os: [os],
       cpu: [cpu],
+      ...(os === "linux" ? { libc: ["glibc"] } : {}),
       main: `app/${host}${os === "win32" ? ".exe" : ""}`,
       files: ["app"],
     };
@@ -82,7 +94,7 @@ export function manifest(version: string, platform?: string) {
     bin: workspace.bin,
     files: [launcher],
     optionalDependencies: Object.fromEntries(
-      Object.keys(runners).map((key) => [`${name}-${key}`, version]),
+      Object.keys(runners).map((key) => [platformName(key), version]),
     ),
   };
 }
@@ -126,7 +138,7 @@ function stage(work: string, pkg: ReturnType<typeof manifest>, bundle?: string) 
     writeFileSync(join(work, launcher), source.replaceAll("\r\n", "\n"));
     writeFileSync(
       join(work, "README.md"),
-      `# DSH NSH TUI\n\nInstall with \`npm install -g ${name}@${pkg.version} --include=optional\`, then run \`${command}\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
+      `# DSH NSH TUI\n\nInstall with \`npm install -g ${name}@${pkg.version} --include=optional\`, then run \`dnsh\` or \`dsh-nsh\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
     );
   }
   const entry = "main" in pkg ? pkg.main : launcher;
@@ -137,6 +149,7 @@ function stage(work: string, pkg: ReturnType<typeof manifest>, bundle?: string) 
     JSON.parse(
       npm(work, ["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination", ".."]),
     );
+  assert.equal(tarball.filename, tarballName(pkg));
   // Unix hosts must remain executable inside the tarball, not just in staging.
   if (process.platform !== "win32") {
     const program = tarball.files.find(({ path }) => path === entry);

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { manifest, runners } from "./packages.ts";
+import { manifest, runners, tarballName } from "./packages.ts";
 import { verifiedSource } from "./source.ts";
 
 const { version, distTag } = verifiedSource();
@@ -11,9 +11,7 @@ assert.equal(version, process.env.RELEASE_VERSION, "Build version does not match
 const registry = "https://registry.npmjs.org/";
 const dir = "dist/tui-npm";
 const packages = [...Object.keys(runners), undefined].map((key) => manifest(version, key));
-const files = packages.map(
-  ({ name }) => `${name.replace(/^@/, "").replace("/", "-")}-${version}.tgz`,
-);
+const files = packages.map(tarballName);
 assert.deepEqual(readdirSync(dir).sort(), [...files].sort(), "Expected all seven npm tarballs");
 
 // Inspect manifests without extracting or executing artifact contents. Never treat

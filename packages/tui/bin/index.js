@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 const { spawn } = require("node:child_process");
-const { name, version, optionalDependencies } = require("../package.json");
+const { name, version, optionalDependencies, private: workspace } = require("../package.json");
 const target = `${process.platform}-${process.arch}`;
-const dependency = `${name}-${target}`;
+const dependency = `@${name}/${target}`;
 
 function launch() {
-  if (!optionalDependencies) {
+  if (workspace) {
     console.error(`${name}: use the published npm package or run bun run dev:tui from source.`);
     return 1;
   }
@@ -14,9 +14,15 @@ function launch() {
     return 1;
   }
 
+  if (process.platform === "linux" && !process.report.getReport().header.glibcVersionRuntime) {
+    console.error(`${name}: Linux requires glibc; musl is not supported.`);
+    return 1;
+  }
+
   let host;
   try {
     const native = require(`${dependency}/package.json`);
+    if (native.name !== dependency) throw new Error(`found ${native.name}`);
     if (native.version !== version) throw new Error(`found ${native.version}`);
     host = require.resolve(`${dependency}/${native.main}`);
   } catch (error) {

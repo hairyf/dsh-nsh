@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   accessSync,
   constants,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -16,18 +17,19 @@ import { packNative } from "./build.ts";
 import {
   app,
   checkVersion,
-  command,
   executable,
   manifest,
   name,
   npm,
   pack,
   target,
+  tarballName,
+  platformName,
+  runners,
   workspace,
 } from "./packages.ts";
 
 assert.equal(workspace.name, "dsh-nsh");
-assert.deepEqual(workspace.bin, { "dsh-nsh": "bin/index.js" });
 const version = checkVersion(workspace.version);
 for (const invalid of ["v1.2.3", "01.0.0", "1.2.3-rc", "1.2", "1.2.3+meta"]) {
   assert.throws(() => checkVersion(invalid));
@@ -43,7 +45,7 @@ for (const os of ["linux", "darwin", "win32"]) {
     assert.deepEqual(native.os, [os]);
     assert.deepEqual(native.cpu, [cpu]);
     assert.equal(deps[native.name], version);
-    assert.equal(native.main.endsWith(".exe"), os === "win32");
+    assert.equal(native.main, os === "win32" ? "app/dshnsh.exe" : "app/dshnsh");
   }
 }
 
@@ -76,24 +78,53 @@ try {
   execFileSync("rustc", ["mock.rs", "-o", join(bundle, executable)], { cwd, stdio: "inherit" });
   const cli = pack(cwd, version);
   const native = packNative(cwd, version, bundle);
-  writeFileSync(join(cwd, "package.json"), '{"private":true}');
-  npm(cwd, [
-    "install",
-    "--offline",
-    "--no-audit",
-    "--no-fund",
-    "--ignore-scripts",
-    `./${native}`,
-    `./${cli}`,
-  ]);
+  // Give npm local tarballs for all optional packages. Only request the CLI;
+  // npm must filter mismatched OS, CPU and libc without a registry or scripts.
+  const others = Object.keys(runners).filter((key) => key !== target);
+  for (const key of others) {
+    mkdirSync(join(cwd, key));
+    writeFileSync(join(cwd, key, "package.json"), JSON.stringify(manifest(version, key)));
+  }
+  npm(cwd, ["pack", "--offline", "--ignore-scripts", "--json", ...others.map((key) => `./${key}`)]);
+  const overrides = Object.fromEntries(
+    Object.keys(runners).map((key) => [
+      platformName(key),
+      `file:./${tarballName(manifest(version, key))}`,
+    ]),
+  );
+  assert.equal(overrides[platformName(target)], `file:./${native}`);
+  const install = (expected: string[], ...flags: string[]) => {
+    rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ private: true, overrides }));
+    npm(cwd, [
+      "install",
+      "--offline",
+      "--no-audit",
+      "--no-fund",
+      "--no-save",
+      "--package-lock=false",
+      "--ignore-scripts",
+      "--include=optional",
+      ...flags,
+      `./${cli}`,
+    ]);
+    const scope = join(cwd, "node_modules", `@${name}`);
+    assert.deepEqual(existsSync(scope) ? readdirSync(scope) : [], expected);
+  };
+  install(["linux-arm64"], "--os=linux", "--cpu=arm64", "--libc=glibc");
+  install([], "--os=linux", "--cpu=arm64", "--libc=musl");
+  install([target]);
   const installed = join(cwd, "node_modules", name);
   const meta = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
   assert.equal(meta.private, undefined);
   assert.equal(meta.scripts, undefined);
   assert.match(readFileSync(join(installed, "bin/index.js"), "utf8"), /^#!\/usr\/bin\/env node\n/);
-  assert.deepEqual(meta, manifest(version));
-  const bin = join("node_modules", ".bin", command);
-  const installedApp = join(cwd, "node_modules", `${name}-${target}`, "app");
+  assert.deepEqual(meta, cliManifest);
+  assert.deepEqual(meta.bin, { dnsh: "bin/index.js", "dsh-nsh": "bin/index.js" });
+  const nativeDir = join(cwd, "node_modules", platformName(target));
+  const nativeMeta = join(nativeDir, "package.json");
+  assert.deepEqual(JSON.parse(readFileSync(nativeMeta, "utf8")), manifest(version, target));
+  const installedApp = join(nativeDir, "app");
   if (process.platform === "win32") {
     const dlls = readdirSync(bundle).filter((file) => /\.dll$/i.test(file));
     assert(dlls.includes("vcruntime140.dll"));
@@ -103,26 +134,36 @@ try {
     }
     console.log(`Verified ${dlls.length} app-local DLLs after npm install`);
   } else {
-    accessSync(join(cwd, bin), constants.X_OK);
     accessSync(join(installedApp, executable), constants.X_OK);
   }
-  const run = () => {
+  const run = (command: string) => {
+    const bin = join("node_modules", ".bin", command);
+    if (process.platform !== "win32") accessSync(join(cwd, bin), constants.X_OK);
     const opts = { cwd, encoding: "utf8" as const, input: "stdin\n", timeout: 15000 };
     return process.platform === "win32"
       ? spawnSync("cmd.exe", ["/d", "/c", `${bin}.cmd`, "--test", "two words"], opts)
       : spawnSync(bin, ["--test", "two words"], opts);
   };
-  const child = run();
-  assert.ifError(child.error);
-  assert.equal(child.status, 37, child.stderr);
-  assert.equal(child.stdout.trim(), "stdin:--test|two words");
-  assert.equal(child.stderr.trim(), "stderr");
-  rmSync(join(cwd, "node_modules", `${name}-${target}`), { recursive: true });
-  const missing = run();
+  for (const command of ["dnsh", "dsh-nsh"]) {
+    const child = run(command);
+    assert.ifError(child.error);
+    assert.equal(child.status, 37, child.stderr);
+    assert.equal(child.stdout.trim(), "stdin:--test|two words");
+    assert.equal(child.stderr.trim(), "stderr");
+  }
+  writeFileSync(
+    nativeMeta,
+    JSON.stringify({ ...manifest(version, target), version: "0.0.0-wrong" }),
+  );
+  const mismatch = run("dnsh");
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /found 0\.0\.0-wrong/);
+  rmSync(nativeDir, { recursive: true });
+  const missing = run("dsh-nsh");
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /--include=optional/);
   console.log(
-    `Passed ${target}: offline npm install, bin, resources, stdio, arguments, exit code and missing package`,
+    `Passed ${target}: optional dependencies, glibc/musl, dnsh and dsh-nsh, resources, stdio, arguments, exit code, mismatched and missing packages`,
   );
 } finally {
   rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
