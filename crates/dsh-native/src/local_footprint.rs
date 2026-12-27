@@ -18,7 +18,9 @@ pub(super) fn snapshot(home: &Path) -> Value {
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn memory() -> (Option<u64>, Option<u64>) {
-    let mut system = sysinfo::System::new();
+    let Ok(mut system) = sysinfo::System::new() else {
+        return (None, None);
+    };
     system.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_ram());
     let total = system.total_memory();
     (

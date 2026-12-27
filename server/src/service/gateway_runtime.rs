@@ -145,7 +145,7 @@ fn reserve(root: &Path) -> Result<File> {
     match descriptor(&path) {
         Ok(info) => {
             let pid = Pid::from_u32(info.pid);
-            let mut system = System::new();
+            let mut system = System::new()?;
             system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
             ensure!(system.process(pid).is_none(), BUSY);
             // Only an orphan with our explicit marker may be reclaimed.
