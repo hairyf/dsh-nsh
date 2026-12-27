@@ -6,6 +6,7 @@ import { matchSlashCommands, resolveSlashCommand } from "../../shared/slash-comm
 import { CELL_HEIGHT, CELL_WIDTH, LAUNCHPAD_FIRST_RUN, LAUNCHPAD_TIPS } from "../config";
 import { caret, erase, type Range } from "../prompt/editor";
 import { ImageStrip, promptPaste } from "../prompt/images";
+import { imageInspectorOpen } from "../prompt/image-inspector";
 import { IMAGE_LIMIT } from "../../shared/prompt-images";
 import { promptDocument } from "../status/prompt";
 import type { TuiScene } from "../types/navigation";
@@ -29,6 +30,7 @@ export function LaunchpadScreen(props: {
   onCommandRoute: (cmd: string, arg: string) => void;
 }) {
   const store = props.store;
+  const blocked = () => !!store.overlay() || imageInspectorOpen(store);
   const draft = store.draft;
   const lang = () => store.settings().lang;
   const label = (en: string, zh: string) => localized(lang(), en, zh);
@@ -170,7 +172,7 @@ export function LaunchpadScreen(props: {
     if (active(id)) focus.set("");
   }
   function focusInput() {
-    if (store.overlay()) return;
+    if (blocked()) return;
     focus.set("");
     (editor ?? input)?.focus();
   }
@@ -180,7 +182,7 @@ export function LaunchpadScreen(props: {
   let covered = false;
   let pasteRevision = 0;
   effect(() => {
-    if (store.overlay()) { covered = true; pasteRevision++; if (exitPending) clearNotice(); }
+    if (blocked()) { covered = true; pasteRevision++; if (exitPending) clearNotice(); }
     else if (covered) { covered = false; (editor ?? input)?.focus(); }
   });
   function edit(value: string) {
@@ -192,13 +194,13 @@ export function LaunchpadScreen(props: {
     draft.set(value);
   }
   function activate(id: string) {
-    if (store.overlay()) return;
+    if (blocked()) return;
     if (id === "tips") return rotateTip();
     if (id === "notice") return clearNotice();
     store.executeSlashCommand(`/${id}`, props.onCommandRoute);
   }
   function submit(value: string, fromInput = false) {
-    if (store.overlay() || composing() || clipboard.busy()) return;
+    if (blocked() || composing() || clipboard.busy()) return;
     if (fromInput && focus() && ring().includes(focus())) return activate(focus());
     // A mouse pick names the exact row even if the keyboard selection moved.
     const chosen = fromInput && value === draft() && matches()[selectedIndex()];
@@ -252,7 +254,7 @@ export function LaunchpadScreen(props: {
     if (editor) editor.insert(clean);
     else input?.insertText(clean);
   }
-  const clipboard = promptPaste(store, () => !store.overlay() && !composing(), pasteText, () => pasteRevision);
+  const clipboard = promptPaste(store, () => !blocked() && !composing(), pasteText, () => pasteRevision);
   effect(() => {
     if (!store.draftImages().length) return;
     focus.set("");
@@ -263,7 +265,7 @@ export function LaunchpadScreen(props: {
   // Unbind completely while an overlay is active so it owns its keyboard.
   const hasDraft = computed(() => !!draft());
   effect(() => {
-    if (store.overlay() || composing()) return;
+    if (blocked() || composing()) return;
     const keys: Record<string, () => void> = {
       up: () => navigate(-1), down: () => navigate(1),
       tab: () => {
@@ -323,13 +325,13 @@ export function LaunchpadScreen(props: {
             <If when={terminal} else={
               <Input testID="tui-launchpad-input" ref={node => { input = node; }} autoFocus autoCapitalize="none" autoCorrect={false}
                 placeholder={placeholder()} class="font-mono text-xs text-foreground placeholder:text-muted-foreground"
-                style={{ flex: 1, height: CELL_HEIGHT, padding: 0, lineHeight: CELL_HEIGHT }} value={draft()} submitBehavior="submit" readonly={!!store.overlay()}
+                style={{ flex: 1, height: CELL_HEIGHT, padding: 0, lineHeight: CELL_HEIGHT }} value={draft()} submitBehavior="submit" readonly={blocked()}
                 onTouchStart={() => focus.set("")} onCompositionChange={event => composing.set(event.composing)}
                 onChange={({ value }) => edit(value)} onSelectionChange={range => { selection = range; }}
                 pasteBehavior="report" pasteMaxSize={IMAGE_LIMIT} onPaste={clipboard.paste} onSubmit={({ text }) => submit(text, true)} />
             }>
               <Editor testID="tui-launchpad-input" ref={attach} autoFocus placeholder={placeholder()} accessibilityLabel={placeholder()}
-                defaultValue={draft()} readOnly={!!store.overlay()} lineNumbers={false} activeLine={false} softWrap={false}
+                defaultValue={draft()} readOnly={blocked()} lineNumbers={false} activeLine={false} softWrap={false}
                 folding={false} autoClose={false} autoIndent={false} highlighting={false} indentGuides={false}
                 minRows={1} maxRows={1} cursorSurroundingLines={0} scrollBeyondLastLine={false} lineHeight={CELL_HEIGHT}
                 style={{ flex: 1, minWidth: CELL_WIDTH, height: CELL_HEIGHT }} styles={{ content: { padding: 0 } }}

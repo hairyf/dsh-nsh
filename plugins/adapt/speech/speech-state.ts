@@ -1,4 +1,4 @@
-import { selectedProvider, canRecord } from "./guidance";
+import { selectedProvider, canRecord, speechCatalog } from "./guidance";
 import { isPluginInstalled } from "../types";
 import { computed, effect, lifecycle, signal, Sound } from "nsh";
 import type { DshStore } from "../../../client/shared/app-store";
@@ -95,7 +95,10 @@ function state(store: DshStore) {
   );
   const recorder = probe(inputBundle, () =>
     Promise.all([
-      store.requestAsync<SpeechCatalog>("voice/catalog").catch(() => undefined),
+      store
+        .requestAsync<SpeechCatalog>("voice/catalog")
+        .then(speechCatalog)
+        .catch(() => undefined),
       store.requestAsync<boolean>("voice/inputAvailable").catch(() => false),
     ]),
   );
@@ -119,7 +122,7 @@ function state(store: DshStore) {
       p.languages.includes(language()) &&
       Number.isSafeInteger(c.maxAudioBytes) &&
       c.maxAudioBytes >= 46 &&
-      Number.isSafeInteger(c.maxDurationSeconds) &&
+      Number.isFinite(c.maxDurationSeconds) &&
       c.maxDurationSeconds >= 1
     );
   };

@@ -9,6 +9,7 @@ import type { ChatProps } from "./contracts";
 import { Avatar } from "./avatar";
 import { drawerCopy } from "./detail-copy";
 import { memberWork } from "./detail-member";
+import { MemberTask } from "./task-board";
 
 type GroupProps = {
   chat: ChatProps;
@@ -190,6 +191,9 @@ export function GroupMembers(p: GroupProps & { settings: boolean }) {
                     <Note text={t("管理员", "Admin")} />
                   </If>
                 </View>
+                <If when={!p.settings && entry().state === "idle"}>
+                  <MemberTask chat={p.chat} bot={entry().member} />
+                </If>
                 <If when={!p.settings && entry().state !== "idle"}>
                   <Note
                     text={

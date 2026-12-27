@@ -13,6 +13,7 @@ struct Capture {
     heartbeat: Instant,
     connection: DshConnection,
     provider: String,
+    location: String,
     language: String,
 }
 static MIC: Mutex<Option<Capture>> = Mutex::new(None);
@@ -203,6 +204,16 @@ where
     )?)
 }
 
+fn sample_limit(params: &Value) -> Result<usize> {
+    let bytes = params["maxAudioBytes"].as_u64().unwrap_or_default();
+    let seconds = params["maxDurationSeconds"].as_f64().unwrap_or_default();
+    if bytes < 46 || seconds < 1.0 {
+        bail!("Invalid recording limits");
+    }
+    // The Host accepts fractional seconds. Truncate to complete PCM16 samples.
+    Ok(((bytes - 44) / 2).min((seconds.min(120.0) * 16000.0) as u64) as usize)
+}
+
 pub(super) fn start(opening: &Opening, params: Value, connection: DshConnection) -> Result<()> {
     let key = opening.0;
     if !opening.active() {
@@ -213,15 +224,10 @@ pub(super) fn start(opening: &Opening, params: Value, connection: DshConnection)
         bail!("Microphone not verified");
     }
     let (dev, config) = device()?;
-    let limit = params["maxAudioBytes"]
-        .as_u64()
-        .unwrap_or(0)
-        .saturating_sub(44)
-        / 2;
-    let limit =
-        limit.min(params["maxDurationSeconds"].as_u64().unwrap_or(0).min(120) * 16000) as usize;
-    if limit == 0 {
-        bail!("Invalid recording limits");
+    let limit = sample_limit(&params)?;
+    let location = require_str(&params, "location")?;
+    if !matches!(location.as_str(), "host-local" | "cloud") {
+        bail!("Invalid recognition location");
     }
     let capture = Capture {
         key,
@@ -231,6 +237,7 @@ pub(super) fn start(opening: &Opening, params: Value, connection: DshConnection)
         heartbeat: Instant::now(),
         connection,
         provider: require_str(&params, "providerId")?,
+        location,
         language: require_str(&params, "language")?,
     };
     let result = match config.sample_format() {
@@ -312,9 +319,27 @@ pub(super) fn level(key: Key) -> Result<Value> {
 fn take(key: Key) -> Option<Capture> {
     MIC.lock().unwrap().take_if(|m| m.key == key)
 }
+// After stop the microphone is free, but cancellation must still interrupt
+// the catalog check and the in-flight Host RPC, including on device changes.
+static TRANSCRIBING: Mutex<BTreeMap<Key, Option<oneshot::Sender<()>>>> =
+    Mutex::new(BTreeMap::new());
+struct Transcribing(Key);
+impl Drop for Transcribing {
+    fn drop(&mut self) {
+        TRANSCRIBING.lock().unwrap().remove(&self.0);
+    }
+}
 pub(super) fn cancel(key: Key) {
     OPENING.lock().unwrap().take_if(|id| *id == key);
     take(key);
+    if let Some(sender) = TRANSCRIBING
+        .lock()
+        .unwrap()
+        .get_mut(&key)
+        .and_then(Option::take)
+    {
+        let _ = sender.send(());
+    }
 }
 fn wav(samples: Vec<i16>) -> Vec<u8> {
     let len = samples.len() as u32 * 2;
@@ -327,8 +352,48 @@ fn wav(samples: Vec<i16>) -> Vec<u8> {
     bytes
 }
 pub(super) async fn finish(key: Key) -> Result<Value> {
+    let (tx, cancel) = oneshot::channel();
+    let mic = {
+        // No gap between releasing MIC and publishing the cancellation handle.
+        let mut pending = TRANSCRIBING.lock().unwrap();
+        if pending.contains_key(&key) {
+            bail!("Duplicate transcription");
+        }
+        let mic = take(key).ok_or_else(|| anyhow!("Recording expired"))?;
+        pending.insert(key, Some(tx));
+        mic
+    };
+    let _guard = Transcribing(key);
+    tokio::select! {
+        biased;
+        _ = cancel => bail!("Transcription cancelled"),
+        result = timeout(Duration::from_secs(120), transcribe(mic)) => result?,
+    }
+}
+
+fn accepts(catalog: &Value, id: &str, location: &str, language: &str) -> bool {
+    let mut matching = catalog["providers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| v["id"] == id);
+    let Some(provider) = matching.next() else {
+        return false;
+    };
+    matching.next().is_none()
+        && catalog["selection"]["providerId"] == id
+        && provider["location"] == location
+        && matches!(
+            provider["preparation"]["phase"].as_str(),
+            Some("ready" | "standby" | "waking")
+        )
+        && provider["languages"]
+            .as_array()
+            .is_some_and(|langs| langs.iter().any(|v| v == language))
+}
+
+async fn transcribe(mic: Capture) -> Result<Value> {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let mic = take(key).ok_or_else(|| anyhow!("Recording expired"))?;
     #[cfg(target_os = "android")]
     if !android::available() || mic.samples.iter().all(|&sample| sample == 0) {
         android::invalidate();
@@ -337,14 +402,142 @@ pub(super) async fn finish(key: Key) -> Result<Value> {
     if mic.samples.is_empty() {
         bail!("No speech recorded");
     }
+    // Never substitute a new automatic winner or send a local recording to
+    // a cloud route that re-registered the same id during recording.
+    let catalog = mic.connection.rpc_call("speech/catalog", json!({})).await?;
+    if !accepts(&catalog, &mic.provider, &mic.location, &mic.language)
+        || mic.samples.len() > sample_limit(&catalog)?
+    {
+        bail!("Speech provider changed or unavailable");
+    }
     let request = json!({"providerId":mic.provider,"language":mic.language,"audioBase64":STANDARD.encode(wav(mic.samples))});
-    timeout(
-        Duration::from_secs(120),
-        mic.connection
-            .rpc_call("speech/transcribe", json!({"request":request})),
-    )
-    .await?
+    mic.connection
+        .rpc_call("speech/transcribe", json!({"request":request}))
+        .await
 }
+#[test]
+fn duration_and_wav_byte_limits_bound_whole_samples() {
+    let limit = |bytes: u64, seconds: f64| {
+        sample_limit(&json!({"maxAudioBytes":bytes,"maxDurationSeconds":seconds}))
+    };
+    assert_eq!(limit(100000, 1.5).unwrap(), 24000);
+    assert_eq!(limit(47, 1.5).unwrap(), 1);
+    assert_eq!(limit(10000000, 180.).unwrap(), 120 * 16000);
+    assert!(limit(100000, 0.5).is_err());
+    assert!(limit(45, 1.0).is_err());
+}
+
+#[test]
+fn provider_must_still_be_registered_recordable_and_in_the_same_location() {
+    let mut host = json!({"selection":{"providerId":"studio"},"providers":[{
+        "id":"studio", "location":"host-local", "languages":["auto","zh"],"preparation":{"phase":"standby"}
+    }]});
+    let allowed = |catalog: &Value| accepts(catalog, "studio", "host-local", "zh");
+    assert!(allowed(&host));
+    assert!(!accepts(&host, "studio", "host-local", "en"));
+    host["providers"][0]["location"] = json!("cloud");
+    assert!(!allowed(&host));
+    host["providers"][0]["location"] = json!("host-local");
+    host["providers"][0]["preparation"]["phase"] = json!("failed");
+    assert!(!allowed(&host));
+    host["providers"][0]["preparation"]["phase"] = json!("ready");
+    host["selection"]["providerId"] = json!("cloud");
+    assert!(!allowed(&host));
+}
+
+#[tokio::test]
+async fn cancel_interrupts_only_the_matching_transcription_and_cleans_up() {
+    let key = (41, Uuid::new_v4());
+    let (sender, mut rx) = oneshot::channel();
+    TRANSCRIBING.lock().unwrap().insert(key, Some(sender));
+    let guard = Transcribing(key);
+    cancel((42, key.1));
+    assert!(matches!(
+        rx.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    cancel(key);
+    cancel(key);
+    rx.try_recv().unwrap();
+    drop(guard);
+    assert!(!TRANSCRIBING.lock().unwrap().contains_key(&key));
+}
+
+#[cfg(not(target_os = "android"))]
+#[tokio::test]
+async fn recorded_audio_only_reaches_the_registered_route() {
+    use axum::{
+        Json, Router,
+        routing::{get, post},
+    };
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let (tx, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                (
+                    axum::http::StatusCode::SEE_OTHER,
+                    [("set-cookie", "dsh-auth-test=local; Path=/")],
+                )
+            }),
+        )
+        .route(
+            "/api/speech/catalog",
+            post(|Json(req): Json<Value>| async move {
+                let value = json!({
+                    "maxAudioBytes":48, "maxDurationSeconds":1.5,
+                    "selection":{"mode":"auto", "providerId":"studio", "language":"zh"},
+                    "providers":[{"id":"studio", "name":"Studio", "location":"cloud",
+                      "languages":["auto", "zh"], "preparation":{"phase":"ready"}}]
+                });
+                Json(json!({"rpcId":req["rpcId"],"result":{"ok":true, "value":value}}))
+            }),
+        )
+        .route(
+            "/api/speech/transcribe",
+            post(move |Json(req): Json<Value>| async move {
+                tx.send(req["payload"]["args"].clone()).unwrap();
+                Json(json!({"rpcId":req["rpcId"],"result":{"ok":true,"value":{"text":"spoken"}}}))
+            }),
+        );
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = socket.local_addr().unwrap();
+    let host = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
+    let connection = DshConnection::connect(&format!("http://{address}"), "test", true)
+        .await
+        .unwrap();
+    let recording = |location: &str, samples: Vec<i16>| Capture {
+        key: (1, Uuid::new_v4()),
+        samples,
+        limit: 24000,
+        peak: 0.,
+        heartbeat: Instant::now(),
+        connection: connection.clone(),
+        provider: "studio".into(),
+        location: location.into(),
+        language: "zh".into(),
+    };
+    assert!(
+        transcribe(recording("host-local", vec![1, 2]))
+            .await
+            .is_err()
+    );
+    assert!(transcribe(recording("cloud", vec![1, 2, 3])).await.is_err());
+    assert!(requests.try_recv().is_err());
+    assert_eq!(
+        transcribe(recording("cloud", vec![1, 2])).await.unwrap()["text"],
+        "spoken"
+    );
+    assert_eq!(
+        requests.try_recv().unwrap(),
+        json!({"request":{
+            "providerId":"studio", "language":"zh", "audioBase64":STANDARD.encode(wav(vec![1,2]))
+        }})
+    );
+    host.abort();
+}
+
 #[test]
 fn encodes_mono_pcm16() {
     let bytes = wav(vec![-1, 256]);

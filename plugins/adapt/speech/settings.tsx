@@ -1,4 +1,4 @@
-import { computed } from "nsh";
+import { computed, linkedSignal } from "nsh";
 import { preparationCard, voicePreparation, providerLabel, voiceOptions } from "./guidance";
 import { ReadIcon, SpeechIcon, StepDot } from "./speech-icons";
 import { Select } from "nsh/base";
@@ -55,14 +55,16 @@ function MicrophoneCheck(p: Pick<Props, "store">) {
   const { store } = p,
     audio = speech(store),
     t = (zh: string, en: string) => (store.settings().lang === "zh-CN" ? zh : en);
-  const checking = signal(false);
   let generation = 0,
     pending = "";
   const owner = () =>
     platform.os === "android" && lifecycle() === "active" ? audio.dictationOwner() : "";
+  const checking = linkedSignal(() => {
+    owner();
+    return false;
+  });
   effect(() => {
     owner();
-    checking.set(false);
 
     return () => {
       generation++;
@@ -420,15 +422,9 @@ function PreparationCard(p: {
           <Hint text={c(origin() ? "sourceManualHelp" : "sourceAutoHelp")} />
         </View>
       </If>
-      <If
-        when={
-          canPrepare() ||
-          (preparing() && phase() !== "waking") ||
-          (phase() === "unavailable" && state().reason === "sign-in-required")
-        }
-      >
+      <If when={canPrepare() || (preparing() && phase() !== "waking") || card().requiresLogin}>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <If when={phase() === "unavailable" && state().reason === "sign-in-required"}>
+          <If when={card().requiresLogin}>
             <SignIn store={p.store} label={c("signIn")} />
           </If>
           <If when={canPrepare()}>
@@ -734,7 +730,9 @@ export function Settings(p: Props & { read: boolean }) {
               </Text>
             </If>
             <If when={automatic()}>
-              <Hint text={c("selection.autoHelp")} />
+              <Hint
+                text={c(preferences().officialOrder ? "selection.autoHelp" : "selection.hostOrder")}
+              />
             </If>
           </View>
           <Each of={cards()} key={(v) => v.id}>

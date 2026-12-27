@@ -6,6 +6,7 @@ import type { DshStore } from "../../shared/app-store";
 import type { UserQuestionRequest } from "../../shared/domain-types";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { CELL_HEIGHT } from "../config";
+import { imageInspectorOpen } from "../prompt/image-inspector";
 import { cellWidth, truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
 import {
@@ -56,7 +57,7 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
   const index = signal(batch.index);
   const sent = signal(false);
   const t = (en: string, zh: string) => localized(store.settings().lang, en, zh);
-  const visible = () => !store.overlay() && !store.transcript().approvals.length;
+  const visible = () => !store.overlay() && !imageInspectorOpen(store) && !store.transcript().approvals.length;
   const active = () => {
     const transcript = store.transcript();
     return store.activeSessionId() === transcript.sessionId && ownsInput(id, transcript.sessionId,

@@ -13,7 +13,7 @@ mount(() => {
   const read = signal(true);
   let signedIn = true;
   let voice = "stella",
-    providerId = "cloud",
+    providerId = "deepseek-asr",
     language = "auto";
   const store = {
     showNotice(title: string, description: string) {
@@ -53,8 +53,15 @@ mount(() => {
         return {
           providers: [
             {
-              id: "cloud",
+              id: "deepseek-asr",
               name: "DeepSeek",
+              location: "cloud",
+              languages: ["auto"],
+              preparation: { phase: "unavailable", reason: "sign-in-required" },
+            },
+            {
+              id: "external-route",
+              name: "Studio",
               location: "cloud",
               languages: ["auto"],
               preparation: { phase: "unavailable", reason: "sign-in-required" },

@@ -1,5 +1,5 @@
 import { Button } from "nsh/base";
-import { ImageInspector } from "./image-inspector";
+import { ImageInspector, imageInspectorOpen } from "./image-inspector";
 import { keymap, effect, linkedSignal, cleanup, Clipboard, computed, Image, platform, signal, Text, View, windowSize, type PasteEvent, type ViewProps } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import { IMAGE_COUNT, readDraftFiles, validateImages, type DraftImage } from "../../shared/prompt-images";
@@ -97,7 +97,7 @@ export function ImageStrip(props: { store: DshStore; focus: () => void; columns:
     if (next) selected.set(next);
   };
   effect(() => {
-    if (store.overlay() || selected() || !gallery().length) return;
+    if (store.overlay() || selected() || !gallery().length || imageInspectorOpen(store)) return;
     return keymap.bind("alt+i", () => selected.set(gallery()[0]), { when: "always", overFocused: true });
   });
   return <If when={store.draftImages().length > 0}>

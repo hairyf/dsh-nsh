@@ -17,6 +17,7 @@ import { createSidePanel, SplitSidePanel } from "./split-side-panel";
 import { canSplit } from "../side-panel/dimensions";
 import { TuiChatScreen } from "../pages/chat";
 import { TuiComposer } from "../ui/composer";
+import { imageInspectorOpen } from "../prompt/image-inspector";
 import { copyText, JobsScene, RecapPanel, SubagentDashboard, TuiOverlayHost, type Recap } from "../ui/overlays";
 import { assistantText } from "../messages/transcript-model";
 import { TuiStatusLine } from "../ui/status-line";
@@ -63,7 +64,7 @@ export function Shell(props: {store:DshStore}) {
   const toggleTodo = () => todoFolded.update(v => !v);
   const toggleEditor = () => expanded.update(v => !v);
   const pending = computed(() => store.transcript().questions.length > 0 || store.transcript().approvals.length > 0);
-  const chatEnabled = () => scene() === "chat" && !fullscreen() && !recap() && !pending() && store.overlay() === null;
+  const chatEnabled = () => scene() === "chat" && !fullscreen() && !recap() && !pending() && store.overlay() === null && !imageInspectorOpen(store);
   let promptKey: (key: string) => boolean = () => false;
   function closeShare() {
     store.overlay.set(null);
@@ -258,7 +259,7 @@ export function Shell(props: {store:DshStore}) {
     const overlay = store.overlay();
     const current = scene();
     const keys = store.settings().shortcuts;
-    if (panel.pending()) return;
+    if (panel.pending() || imageInspectorOpen(store)) return;
     if (fullscreen() || (recap() && !pending()) || (overlay !== null && !(overlay === "model" && current === "chat" && !pending()))) return;
     if (current === "terminal") return keymap.bind("escape", back);
     if (current !== "chat" && current !== "launchpad") return;
@@ -344,7 +345,7 @@ export function Shell(props: {store:DshStore}) {
                 showAll={showAll} onToggleShowAll={toggleShowAll} registerPage={fn => { page = fn; }}
                 registerEnd={fn => { end = fn; }} />
             </If>
-            <If when={recap() && !pending() && !store.overlay()}>
+            <If when={recap() && !pending() && !store.overlay() && !imageInspectorOpen(store)}>
               <RecapPanel store={store} rows={rows} recap={recap} onClose={() => { recap.set(null); focusPrompt(); }} />
             </If>
             <If when={!pending()}>

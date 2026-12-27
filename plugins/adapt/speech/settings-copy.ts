@@ -163,6 +163,10 @@ const copy: Record<string, [string, string]> = {
   providerCloud: ["{name} 云端识别", "{name} cloud recognition"],
   providerLocal: ["{name} 本地识别", "{name} local recognition"],
   "selection.current": ["当前使用：{name}", "Currently using: {name}"],
+  "selection.hostOrder": [
+    "自动：按 DSH 配置的顺序选择可用的识别服务。",
+    "Automatic uses the available recognition services in the order configured on DSH.",
+  ],
   "selection.autoHelp": [
     "自动：已登录 DeepSeek 或配置了 API Key 时使用云端识别，否则使用本地识别",
     "Automatic uses cloud recognition while you are signed in to DeepSeek or have an API key configured, and local recognition otherwise.",
@@ -175,6 +179,7 @@ const copy: Record<string, [string, string]> = {
     "云端识别会自动判断语言",
     "Cloud recognition detects the language automatically.",
   ],
+  providerSignIn: ["请在 {name} 中完成认证。", "Sign in to {name} to use this service."],
   "unavailable.sign-in-required": [
     "登录 DeepSeek 账号或配置 API Key 后即可使用，无需下载模型",
     "Sign in to DeepSeek or configure an API key to use it. No model download is needed.",

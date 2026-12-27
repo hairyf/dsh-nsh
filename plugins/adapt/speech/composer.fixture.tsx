@@ -61,14 +61,15 @@ mount(() => {
           providers: [
             {
               id: "local",
+              name: "Local ASR",
               location: "host-local",
               languages: ["auto", "zh"],
               preparation: { phase: prepared ? "ready" : "failed" },
             },
           ],
-          selection: { providerId: "local", language: "zh" },
+          selection: { mode: "explicit", providerId: "local", language: "zh" },
           maxAudioBytes: 64000,
-          maxDurationSeconds: 2,
+          maxDurationSeconds: 1.5,
         };
       if (method === "voice/inputAvailable") return permitted;
       if (method === "voice/start") {
@@ -79,6 +80,8 @@ mount(() => {
         if (
           !request.requestId ||
           request.language !== "zh" ||
+          request.location !== "host-local" ||
+          request.maxDurationSeconds !== 1.5 ||
           request.providerId !== "local" ||
           current
         )

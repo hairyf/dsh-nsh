@@ -11,13 +11,19 @@ async function screen(app: App) {
   return frame.rows as Cell[][];
 }
 
-async function expectLocalHover(app: App, target: string) {
-  const before = await screen(app);
-  await app.hover(target);
-  const after = await screen(app);
-  // The old and new controls can each have a single highlighted line.
-  const changed = after.filter((row, y) => row.some((cell, x) => cell.bg !== before[y][x].bg));
-  expect(changed.length <= 2).toBe(true);
+async function expectLocalHover(app: App, ...targets: string[]) {
+  // Each painted frame doubles as the baseline for the next pointer move.
+  const initial = await screen(app);
+  let before = initial;
+  for (const target of targets) {
+    await app.hover(target);
+    const after = await screen(app);
+    // The old and new controls can each have a single highlighted line.
+    const changed = after.filter((row, y) => row.some((cell, x) => cell.bg !== before[y][x].bg));
+    expect(changed.length <= 2).toBe(true);
+    before = after;
+  }
+  return initial;
 }
 
 for (const columns of [80, 120]) {
@@ -27,22 +33,20 @@ for (const columns of [80, 120]) {
     await app.waitFor("id:tui-launchpad-input");
     expect(app.shows("id:tui-wordmark")).toBe(true);
     expect(app.shows("id:tui-whale")).toBe(false);
-    await expectLocalHover(app, "id:tui-wordmark");
-    await expectLocalHover(app, "id:tui-launchpad-input");
+    await expectLocalHover(app, "id:tui-wordmark", "id:tui-launchpad-input");
     await app.type("id:tui-launchpad-input", "draft only");
     expect(app.value("id:tui-launchpad-input")).toBe("draft only");
     expect(app.shows("id:tui-split-panel")).toBe(false);
     await app.keyboard.press("ctrl+n");
     await app.waitFor("id:tui-welcome-tip");
     await app.waitFor("id:tui-welcome-more");
-    const rows = (await screen(app)).map(row => row.map(cell => cell.symbol).join(""));
+    const welcome = await expectLocalHover(app, "id:tui-chat-pane", "id:tui-welcome-tip");
+    const rows = welcome.map(row => row.map(cell => cell.symbol).join(""));
     // Each wide glyph can leave a blank continuation cell in the grid.
     const tip = rows.findIndex(row => /Tip: |提\s*示\s*：/.test(row));
     expect(tip >= 0).toBe(true);
     expect(rows.findIndex(row => row.includes("/tips "))).toBe(tip + 1);
-    await expectLocalHover(app, "id:tui-chat-pane");
-    await expectLocalHover(app, "id:tui-welcome-tip");
-  });
+  }, 60_000); // The first case also starts the native runtime on a cold profile.
 }
 
 test("terminal: command click opens help, Tab completes and Shift+Enter carries the draft", async () => {
@@ -214,21 +218,38 @@ test("terminal: image drop previews on launchpad and composer without sending", 
     expect(app.value(input)).toBe("");
     const box = app.layout("id:tui-draft-thumbnail-1")!;
     expect(box.height >= 32).toBe(true);
+    const zoom = "id:tui-image-zoom";
+    await app.keyboard.press("alt+i");
+    await app.waitFor(zoom);
+    // The preview owns the keyboard, even if the prompt binds the same keys.
+    await app.keyboard.press("alt+delete");
+    expect(app.shows(zoom)).toBe(true);
+    await app.keyboard.press("ctrl+n");
+    expect(app.shows(zoom)).toBe(true);
     if (input === "id:tui-launchpad-input") {
-      await app.keyboard.press("alt+i");
-      const zoom = "id:tui-image-zoom";
-      await app.waitFor(zoom);
       await app.keyboard.press("1");
       await app.waitUntil(() => app.layout(zoom)!.width === 64);
       await app.keyboard.press("2");
       await app.waitUntil(() => app.layout(zoom)!.width === 128);
-      await app.keyboard.press("escape");
-      await app.waitUntil(() => !app.shows(zoom));
-      expect(app.value(input)).toBe("");
     }
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows(zoom));
+    expect(app.value(input)).toBe("");
+    expect(app.shows("id:tui-draft-thumbnail-1")).toBe(true);
+    await app.press("id:tui-inspect-draft-1");
+    await app.waitFor(zoom);
+    await app.keyboard.press("ctrl+c");
+    await app.waitUntil(() => !app.shows(zoom));
+    expect(app.shows("id:tui-draft-thumbnail-1")).toBe(true);
     await app.press("id:tui-remove-image-1");
     await app.waitUntil(() => !app.shows("id:tui-draft-images"));
     if (input === "id:tui-launchpad-input") await app.keyboard.press("ctrl+n");
+    else {
+      await app.paste(input, { text: path });
+      await app.waitFor("id:tui-draft-thumbnail-1");
+      await app.keyboard.press("alt+delete");
+      await app.waitUntil(() => !app.shows("id:tui-draft-images"));
+    }
   }
   const editor = "id:tui-composer-input";
   await app.paste(editor, { text: "please review /tmp/example.png" });
@@ -242,6 +263,11 @@ test("terminal: image-only history expands and collapses, status commands never 
   const button = "id:tui-attachment-image-sunset";
   await app.waitFor(preview);
   const height = app.layout(preview)!.height;
+  await app.press("id:tui-inspect-image-sunset");
+  await app.waitFor("id:tui-image-zoom");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:tui-image-zoom"));
+  expect(app.layout(preview)!.height).toBe(height);
   await app.press(button);
   await app.waitUntil(() => app.layout(preview)!.height > height);
   await app.press(button);

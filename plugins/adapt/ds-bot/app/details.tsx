@@ -15,6 +15,7 @@ import { detailHeaderInset, NewTab, SideStrip, SideChat, sideChats } from "./det
 import { GroupMode, GroupMembers, GroupTodos, roomSubtitle } from "./detail-group";
 import { InlineText, EngineSettings, About, Privacy } from "./detail-settings";
 import { Schedules } from "./detail-schedules";
+import { TaskBoard } from "./task-board";
 import { gear, runStatsOf, usageOf, currentPart, type RunStats } from "./detail-data";
 import { RunMode } from "./detail-model";
 import { botEngineOf, permissionOptions } from "./selector-data";
@@ -411,6 +412,7 @@ export function Details(p: DetailsProps) {
                   <If when={!settings()}>
                     <GroupTodos chat={p.chat} disabled={blocked()} run={run} />
                     <GroupMembers chat={p.chat} disabled={blocked()} run={run} settings={false} />
+                    <TaskBoard chat={p.chat} disabled={blocked()} refreshChat={p.refresh} />
                   </If>
                   <GroupMode
                     chat={p.chat}
