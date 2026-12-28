@@ -1,4 +1,5 @@
-import { Image, type JSX, keyboardFrame, safeArea, Scroll, Text, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../../components/native/zoom";
+import { Image, type JSX, keyboardFrame, safeArea, Scroll, Text, View } from "nsh";
 import { Link, Tab, Tabs } from "nsh/base";
 import { colors } from "../../../components/gallery-ui/index";
 import { segmentedLook } from "../../../components/gallery-ui/look/tabs";

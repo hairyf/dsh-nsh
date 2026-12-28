@@ -56,7 +56,7 @@ export function highlight(source: string, language: string): CodeToken[] {
     const kind: CodeToken["kind"] = isComment?.test(value)
       ? "comment"
       : /^["'`]/.test(value)
-        ? /^"/.test(value) && /^\s*:/.test(tail)
+        ? value.startsWith('"') && /^\s*:/.test(tail)
           ? "property"
           : "string"
         : /^\d/.test(value)

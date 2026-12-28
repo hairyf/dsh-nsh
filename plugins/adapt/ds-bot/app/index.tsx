@@ -12,7 +12,6 @@ import {
   computed,
   effect,
   linkedSignal,
-  windowSize,
   platform,
   Scroll,
   signal,
@@ -20,6 +19,7 @@ import {
   Text,
   View,
 } from "nsh";
+import { viewport as windowSize } from "../../../../client/components/native/zoom";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";

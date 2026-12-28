@@ -54,7 +54,14 @@ function FileDiff(props: { file: () => DiffFileView; layout: Layout }) {
     diff?.goToHunk(to);
   }
   return (
-    <View ref={container} class="overflow-hidden rounded-[12px] bg-card" style={{ flexShrink: 0, minWidth: 0, maxWidth: "100%" }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View
+      ref={(node) => {
+        container = node;
+      }}
+      class="overflow-hidden rounded-[12px] bg-card"
+      style={{ flexShrink: 0, minWidth: 0, maxWidth: "100%" }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
       <View class="flex-row items-center gap-2 px-3">
         <BaseButton onPress={() => { if (!reduceMotion()) container?.animateLayout({ type: "easeInEaseOut", duration: 180 }); open.set(!open()); }} disabled={!patch().rows}
           expanded={open()} class="flex-1 flex-row items-center gap-2 py-2">

@@ -1,8 +1,9 @@
-import { platform, windowSize } from "nsh";
+import { platform } from "nsh";
+import { viewport } from "../../components/native/zoom";
 import { chrome } from "../config/layout";
 
 export function compactWindow() {
-  const { width, height } = windowSize();
+  const { width, height } = viewport();
   return !platform.desktop || width < chrome.wideWindow.width || height < chrome.wideWindow.height;
 }
 

@@ -1,4 +1,4 @@
-import { Canvas, platform, Text, View, type ViewStyle } from "nsh";
+import { Canvas, platform, Text, type ViewStyle } from "nsh";
 import { Button as BaseButton, MenuItem, MenuSeparator } from "nsh/base";
 import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
 import { LucideIcon } from "../../../components/gallery-ui/toast-icons";

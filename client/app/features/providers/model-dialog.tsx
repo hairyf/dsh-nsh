@@ -1,7 +1,8 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { InfoIcon } from "./ability-icons";
 import { computed, Scroll, signal, Text, View } from "nsh";
-import { Checkbox, Dialog, Input, Select } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
+import { Checkbox, Input, Select } from "nsh/base";
 import {
   backdrop,
   Button,

@@ -3,7 +3,15 @@ import { effect, signal, Text, View } from "nsh";
 import { createQuery } from "nsh-query";
 import { getApiSupermeshSessionRole } from "../../apis";
 import { AgentIcon, GitForkIcon, Layers2Icon } from "../../components/icons";
-import { colors, DropdownButton, Icon, Menu, MenuAction, menuPopup, smColor, Tag } from "../../components/primitives";
+import {
+  DropdownButton,
+  Icon,
+  Menu,
+  MenuAction,
+  menuPopup,
+  smColor,
+  Tag,
+} from "../../components/primitives";
 import { keys } from "../../config/query-keys";
 import { useTranslation } from "../../hooks/use-translation";
 import { resolveSessionRole, type SessionRole, sessionRoleCopy } from "../session-role/role";

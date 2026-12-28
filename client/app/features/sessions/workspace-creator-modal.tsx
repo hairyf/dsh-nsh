@@ -3,7 +3,8 @@ import { DialogNotice } from "../../ui/notice-toast";
 import { PathLabel } from "../../../components/native/path-label";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Canvas, Scroll, signal, Text, View } from "nsh";
-import { Button as BaseButton, Tab, Tabs, Dialog, Input, Menu, MenuItem } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
+import { Button as BaseButton, Tab, Tabs, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha,
   backdrop,

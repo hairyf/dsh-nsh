@@ -1,6 +1,6 @@
 import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
 import { ImageInspector } from "../prompt/image-inspector";
-import { linkedSignal, cleanup, Clipboard, computed, effect, Image, signal, Text, untracked, View } from "nsh";
+import { linkedSignal, Clipboard, computed, effect, Image, signal, Text, View } from "nsh";
 import { Button, Collapsible } from "nsh/base";
 import { buttonLabel, buttonLook } from "../../components/gallery-ui/look/button";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
@@ -126,11 +126,13 @@ function ToolMessage(props: { row: RowProps; entry: () => Extract<FeedRow, { kin
   const key = () => props.entry().id;
   const expanded = () => store.verboseTranscript() || isExpanded(key());
   const running = computed(() => tool().status === "running" && !props.entry().closed);
-  const start = computed(() => running() ? props.entry().startedAt : undefined);
-  const now = signal(Date.now());
+  const start = computed(() => (running() ? props.entry().startedAt : undefined));
+  const now = linkedSignal(() => {
+    start();
+    return Date.now();
+  });
   effect(() => {
     if (start() == null) return;
-    now.set(Date.now());
     const timer = setInterval(() => now.set(Date.now()), 1000);
     return () => clearInterval(timer);
   });
@@ -214,38 +216,32 @@ function ToolMessage(props: { row: RowProps; entry: () => Extract<FeedRow, { kin
 // Reveal only newly arrived suffixes. Loading history, editing an earlier
 // answer or switching sessions should never animate an entire old response.
 function displayStream(source: () => string, live: () => boolean, identity: () => string, enabled: () => boolean) {
-  const visible = signal(untracked(source));
-  let target = untracked(source);
-  let owner = untracked(identity);
-  let timer: number | undefined;
-  function stop() {
-    clearInterval(timer);
-    timer = undefined;
-  }
-  cleanup(stop);
-  effect(() => {
-    const next = source();
-    const replaced = !next.startsWith(target);
-    target = next;
+  type Frame = { target: string; id: string; at: number; tick: number };
+  const ticks = signal(0);
+  const frame = computed((previous: Frame | undefined): Frame => {
+    const target = source();
     const id = identity();
-    const streaming = live();
-    const previous = untracked(visible);
-    if (!enabled() || id !== owner || (!streaming && timer === undefined) || replaced || target === previous) {
-      owner = id;
-      stop();
-      visible.set(target);
-      return;
+    const tick = ticks();
+    if (
+      !enabled() ||
+      !previous ||
+      previous.id !== id ||
+      !target.startsWith(previous.target) ||
+      (!live() && previous.at === previous.target.length)
+    ) {
+      return { target, id, tick, at: target.length };
     }
-    // A fast stream must not postpone the next frame every time a token arrives.
-    if (timer !== undefined) return;
-    let at = previous.length;
-    timer = setInterval(() => {
-      at = revealEnd(target, at);
-      visible.set(target.slice(0, at));
-      if (at >= target.length) stop();
-    }, 1000 / 30);
+    const at = tick === previous.tick ? previous.at : revealEnd(target, previous.at);
+    return { target, id, tick, at };
   });
-  return visible;
+  // Keep a single clock running while tokens arrive faster than the display.
+  const revealing = computed(() => frame().at < frame().target.length);
+  effect(() => {
+    if (!revealing()) return;
+    const timer = setInterval(() => ticks.update((n) => n + 1), 1000 / 30);
+    return () => clearInterval(timer);
+  });
+  return computed(() => frame().target.slice(0, frame().at));
 }
 
 function AssistantMessage(props: { row: RowProps; item: () => TranscriptItem; text: () => string; body: () => string }) {

@@ -18,9 +18,10 @@ import {
   signal,
   Text,
   View,
-  windowSize,
 } from "nsh";
-import { Button as NativeButton, Dialog, Input, Menu, Tab, Tabs } from "nsh/base";
+import { viewport as windowSize } from "../../components/native/zoom";
+import { Dialog } from "../../components/native/dialog";
+import { Button as NativeButton, Input, Menu, Tab, Tabs } from "nsh/base";
 import {
   backdrop, Badge, Button, buttonLook, Card, colors, dialogCard, dialogText, dialogTitle,
   fieldLook, fieldText, Icon, iconButtonGlyph, inputLook, insetSurface, listRow, menuPopup,

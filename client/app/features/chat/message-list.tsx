@@ -205,7 +205,9 @@ function SessionMessages(props: MessageListProps) {
         ]}
       >
         <List
-          ref={list}
+          ref={(node) => {
+            list = node;
+          }}
           testID="app-message-list"
           each={rows()}
           keyExtractor={row => row.key}

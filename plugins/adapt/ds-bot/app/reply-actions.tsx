@@ -1,12 +1,22 @@
 // DS Bot e818174f1 cells.js MessageTools, user-message.js and mobile chat/items.tsx.
 // Copyright 2026 Fei2411 and the DS Bot contributors. Apache-2.0. NSH native controls.
 import { cleanup, Clipboard, platform, safeArea, Scroll, signal, Storage, Text, View, windowSize, type JSX } from 'nsh'
-import { Button, Dialog, Menu, Popover, Sheet } from 'nsh/base'
-import { FileDialog } from 'nsh/desktop'
-import { writeFile } from 'fs/promises'
-import { Action, feedback, Tool } from '../../../../client/app/features/sessions/controls'
-import { alpha, backdrop, colors, dialogCard, menuPopup, popupSurface, Press, sheetPanel } from '../../../../client/components/gallery-ui'
-import type { ChatProps } from './contracts'
+import { Dialog } from "../../../../client/components/native/dialog";
+import { Button, Menu, Popover, Sheet } from "nsh/base";
+import { FileDialog } from "nsh/desktop";
+import { writeFile } from "fs/promises";
+import { Action, feedback, Tool } from "../../../../client/app/features/sessions/controls";
+import {
+  alpha,
+  backdrop,
+  colors,
+  dialogCard,
+  menuPopup,
+  popupSurface,
+  Press,
+  sheetPanel,
+} from "../../../../client/components/gallery-ui";
+import type { ChatProps } from "./contracts";
 
 const faces = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 

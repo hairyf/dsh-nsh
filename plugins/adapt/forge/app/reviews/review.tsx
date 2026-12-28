@@ -1,5 +1,6 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
-import { Dialog, Input, Menu, Radio, RadioGroup } from "nsh/base";
+import { Dialog } from "../../../../../client/components/native/dialog";
+import { Input, Menu, Radio, RadioGroup } from "nsh/base";
 import { Action, Tool } from "../../../../../client/app/features/sessions/controls";
 import {
   backdrop, Button, buttonLabel, dialogCard, dialogText, dialogTitle, inputLook, listRow, menuPopup,

@@ -18,7 +18,7 @@ mount(() => {
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
-    dispatch(action, params) {
+    dispatch(action) {
       if (action === "git/review") return ok({files:[],fingerprint:"fixture"});
       if (action === "bootstrap") return ok(snapshot);
       if (action === "sessions/list") return ok(snapshot.sessions);

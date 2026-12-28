@@ -59,13 +59,33 @@ function action(store: DshStore, item: () => Target, button: () => ViewStyle) {
               <Button label={t("重试", "Retry")} variant="ghost" size="small" onPress={() => void load()} />
             </If>
             <If when={!pending() && !error()}>
-              <BaseButton ref={chat} onFocusIn={() => { onFiles = false; }} {...menuItemLook({ tall: true })} disabled={!plan() || blocked()} onPress={() => void run()}>
+              <BaseButton
+                ref={(node) => {
+                  chat = node;
+                }}
+                onFocusIn={() => {
+                  onFiles = false;
+                }}
+                {...menuItemLook({ tall: true })}
+                disabled={!plan() || blocked()}
+                onPress={() => void run()}
+              >
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={menuItemLabel()}>{t("仅撤回对话", "Rewind conversation only")}</Text>
                   <Text style={menuItemNote()}>{store.transcript().running ? t("停止当前回复并撤回后续对话", "Stop this reply and rewind the conversation") : t("撤回这条消息及之后的对话", "Remove this message and all replies after it")}</Text>
                 </View>
               </BaseButton>
-              <BaseButton ref={both} onFocusIn={() => { onFiles = true; }} {...menuItemLook({ tall: true })} disabled={!canRestore() || blocked()} onPress={() => impact.set(true)}>
+              <BaseButton
+                ref={(node) => {
+                  both = node;
+                }}
+                onFocusIn={() => {
+                  onFiles = true;
+                }}
+                {...menuItemLook({ tall: true })}
+                disabled={!canRestore() || blocked()}
+                onPress={() => impact.set(true)}
+              >
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={menuItemLabel()}>{t("撤回对话和文件", "Rewind conversation and files")}</Text>
                   <Text style={menuItemNote()}>{hint()}</Text>
@@ -84,7 +104,14 @@ function action(store: DshStore, item: () => Target, button: () => ViewStyle) {
           <If when={impact() || pending()}>
             <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
               <Button size="small" variant="ghost" label={pending() ? t("取消", "Cancel") : t("返回", "Back")} onPress={() => pending() ? close() : back()} />
-              <BaseButton ref={confirm} disabled={blocked()} {...buttonLook("primary", { size: "small" })} onPress={() => void run(impact())}>
+              <BaseButton
+                ref={(node) => {
+                  confirm = node;
+                }}
+                disabled={blocked()}
+                {...buttonLook("primary", { size: "small" })}
+                onPress={() => void run(impact())}
+              >
                 <Text style={buttonLabel("primary", { size: "small" })}>{t("确认撤回", "Confirm rewind")}</Text>
               </BaseButton>
             </View>

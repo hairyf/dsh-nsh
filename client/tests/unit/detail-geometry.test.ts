@@ -17,28 +17,29 @@ test("desktop panel uses the remaining workspace, including a folded rail", () =
   assert.deepEqual(resolve(1280), { mode: "panel", size: 360, rail: false });
   assert.equal(resolve(1280, { sidebar: 68 }).size, 364);
   assert.equal(resolve(1920).size, 420);
-  assert.equal(resolve(1084).size, 320);
-  assert.equal(resolve(1083).mode, "sheet");
-  assert.equal(resolve(1084, { inner: 1083 }).mode, "sheet");
+  assert.equal(resolve(916).size, 300);
+  assert.equal(resolve(915).mode, "sheet");
+  assert.equal(resolve(916, { inner: 915 }).mode, "sheet");
   assert.equal(resolve(1083, { sidebar: 68 }).mode, "panel");
 });
 
 test("desktop panels never force a rail and always leave space for chat", () => {
   for (const sidebar of [68, 232, 284, 400]) {
-    for (let width = 840; width <= 1920; width++) {
+    for (let width = 632; width <= 1920; width++) {
       const shown = resolve(width, { sidebar });
       assert.equal(shown.rail, false);
       if (shown.mode !== "panel") continue;
-      assert.ok(shown.size >= 320 && shown.size <= 420);
-      assert.ok(width - sidebar - shown.size >= 480);
+      assert.ok(shown.size >= 300 && shown.size <= 420);
+      assert.ok(width - (width < 900 ? 0 : sidebar) - shown.size >= 332);
     }
   }
 });
 
 test("narrow desktop windows retain the detail sheet or compact page", () => {
-  assert.equal(resolve(899, { sidebar: 68 }).mode, "sheet");
+  assert.equal(resolve(899, { sidebar: 68 }).mode, "panel");
   assert.equal(resolve(900, { sidebar: 68 }).mode, "panel");
-  assert.equal(resolve(720).mode, "sheet");
+  assert.equal(resolve(720).mode, "panel");
+  assert.equal(resolve(631).mode, "sheet");
   assert.equal(resolve(390).mode, "page");
   assert.equal(resolve(1280, { height: 479 }).mode, "page");
 });

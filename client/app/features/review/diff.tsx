@@ -28,8 +28,14 @@ export function Diff(p: Props) {
   const t = p.t;
   let view: DiffViewRef | undefined, disposed = false;
   const expanded = linkedSignal(() => contexts.get(p.file) ?? new Map<Hunk, string[]>());
-  const loading = linkedSignal<Hunk | null>(() => { p.file; return null; });
-  const error = linkedSignal(() => { p.file; return ""; });
+  const loading = linkedSignal<Hunk | null>(() => {
+    void p.file;
+    return null;
+  });
+  const error = linkedSignal(() => {
+    void p.file;
+    return "";
+  });
   const source = computed(() => model(p.file, expanded()));
   const selection = linkedSignal<DiffLineRange | null>(() => { source(); return null; });
   const editing = linkedSignal(() => { selection(); return false; });

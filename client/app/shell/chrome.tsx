@@ -31,6 +31,7 @@ import {
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
 import { searchWidth } from "../utils/geometry";
+import { interfaceScale, viewport } from "../../components/native/zoom";
 
 export function sidebarSheetStyle() {
   const { width } = windowSize();
@@ -54,7 +55,8 @@ export function TitleBar(props: {
 }) {
   const { Actions } = props;
   const actionsWidth = signal(0);
-  const available = () => windowSize().width - 2 * (titleBar().right + actionsWidth() + 20);
+  const rightInset = () => titleBar().right / interfaceScale();
+  const available = () => viewport().width - 2 * (rightInset() + actionsWidth() + 20);
   const iconOnly = () => props.compact || available() < chrome.search.min;
   const search = () =>
     props.settings
@@ -70,7 +72,7 @@ export function TitleBar(props: {
       desktop={{ windowDrag: true }}
       testID={props.compact ? "desktop-title-drag" : undefined}
       style={{
-        height: titleBar().height || chrome.titleHeight,
+        height: Math.max(chrome.titleHeight, titleBar().height / interfaceScale()),
         justifyContent: "center",
         alignItems: "center",
         backgroundColor: props.compact ? colors.background : colors.sidebar,
@@ -79,7 +81,9 @@ export function TitleBar(props: {
       <View
         style={{
           position: "absolute",
-          left: titleBar().left + (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10),
+          left:
+            titleBar().left / interfaceScale() +
+            (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10),
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
@@ -128,7 +132,7 @@ export function TitleBar(props: {
           onPress={props.onSearch}
           style={{
             height: 28,
-            width: Math.min(searchWidth(windowSize().width), available()),
+            width: Math.min(searchWidth(viewport().width), available()),
             paddingHorizontal: 10,
             flexDirection: "row",
             alignItems: "center",
@@ -152,7 +156,7 @@ export function TitleBar(props: {
         onLayout={({ bounds }) => actionsWidth.set(bounds.size.width)}
         style={{
           position: "absolute",
-          right: titleBar().right + 10,
+          right: rightInset() + 10,
           flexDirection: "row",
           alignItems: "center",
           gap: 6,

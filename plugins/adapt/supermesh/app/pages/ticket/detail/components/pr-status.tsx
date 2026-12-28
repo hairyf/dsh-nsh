@@ -1,5 +1,5 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/ticket/detail/components/pr-status.tsx */
-import { openUrl, Text, View } from 'nsh'
+import { openUrl, Text } from "nsh";
 import type { GetApiSupermeshTicketidResponse } from '../../../../apis/index.type'
 import { PullRequestClosedIcon, PullRequestIcon, PullRequestMergedIcon } from '../../../../components/icons'
 import { colors, Press, smColor } from '../../../../components/primitives'

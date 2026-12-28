@@ -1,7 +1,7 @@
 import { Actions } from "../../../../client/app/pages/layout";
 import { DialogNotice } from "../../../../client/app/ui/notice-toast";
 import { signal, Text, View } from "nsh";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../../../client/components/native/dialog";
 import {
   Button,
   backdrop,

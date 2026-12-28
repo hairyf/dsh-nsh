@@ -1,5 +1,6 @@
 // DS-Bot e818174f1: create-bot.js, bot-settings.js CharacterGrid and avatar-library.js.
-import { cleanup, Image, reduceMotion, Scroll, signal, Text, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../../../client/components/native/zoom";
+import { cleanup, Image, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { createFilePicker, FilePickerDialog } from "../../../../client/app/ui/file-picker";
 import { Button as BaseButton, ColorSwatch } from "nsh/base";
 import { Actions, Note } from "../../../../client/app/pages/layout";

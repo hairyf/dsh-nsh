@@ -7,11 +7,15 @@ export const ROW_CAP = 120;
 export const RAIL_COLUMNS = 2;
 
 export function cleanText(text: string): string {
-  return text
-    .replace(/(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)/g, "")
-    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\r\n/g, "\n")
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex -- OSC sequences end in BEL or ST, or a truncated stream.
+      .replace(/(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)/g, "")
+      // oxlint-disable-next-line no-control-regex -- accept both CSI encodings.
+      .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/\r\n/g, "\n")
+      .replace(/(?![\t\n])\p{Cc}/gu, "")
+  );
 }
 
 export function assistantText(item: TranscriptItem): string {

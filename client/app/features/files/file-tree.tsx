@@ -138,24 +138,84 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
       query.set(""); expanded.set(ancestors(id)); reveal.set(id);
     }
   };
-  const hint = () => listing()?.error || (!listing()?.entries ? t("加载中…", "Loading…") :
-    term() ? t("未找到匹配文件", "No matching files") : t("空目录", "Empty folder"));
-  return <View style={{ flex: 1, minHeight: 0, gap: 5 }}>
-    <View style={{ ...row, gap: 3, paddingHorizontal: 6, paddingTop: 6 }}>
-      <View style={{ ...row, gap: 4, flex: 1, paddingHorizontal: 7, backgroundColor: alpha(colors.text, .055), borderRadius: 7 }}>
-        <Icon name="search" tint={colors.muted} size={14} />
-        <Input value={query()} placeholder={t("搜索文件", "Search files")} accessibilityLabel={t("搜索文件", "Search files")}
-          onChange={({ value }) => query.set(value)} style={{ ...fieldText({ inWell: true }), height: 30, fontSize: 13, paddingHorizontal: 0 }} />
-        <If when={!!query()}><RoundButton label={t("清除搜索", "Clear search")} icon="close" onPress={() => query.set("")} size={22} variant="secondary" /></If>
+  const hint = () =>
+    listing()?.error ||
+    (!listing()?.entries
+      ? t("加载中…", "Loading…")
+      : term()
+        ? t("未找到匹配文件", "No matching files")
+        : t("空目录", "Empty folder"));
+  return (
+    <View style={{ flex: 1, minHeight: 0, gap: 5 }}>
+      <View style={{ ...row, gap: 3, paddingHorizontal: 6, paddingTop: 6 }}>
+        <View
+          style={{
+            ...row,
+            gap: 4,
+            flex: 1,
+            paddingHorizontal: 7,
+            backgroundColor: alpha(colors.text, 0.055),
+            borderRadius: 7,
+          }}
+        >
+          <Icon name="search" tint={colors.muted} size={14} />
+          <Input
+            value={query()}
+            placeholder={t("搜索文件", "Search files")}
+            accessibilityLabel={t("搜索文件", "Search files")}
+            onChange={({ value }) => query.set(value)}
+            style={{
+              ...fieldText({ inWell: true }),
+              height: 30,
+              fontSize: 13,
+              paddingHorizontal: 0,
+            }}
+          />
+          <If when={!!query()}>
+            <RoundButton
+              label={t("清除搜索", "Clear search")}
+              icon="close"
+              onPress={() => query.set("")}
+              size={22}
+              variant="secondary"
+            />
+          </If>
+        </View>
+        <Button
+          variant="ghost"
+          size="small"
+          label={t("刷新", "Refresh")}
+          onPress={() => revision.update((n) => n + 1)}
+        />
       </View>
-      <Button variant="ghost" size="small" label={t("刷新", "Refresh")} onPress={() => revision.update(n => n + 1)} />
+      <Tree
+        ref={(node) => {
+          tree = node;
+        }}
+        accessibilityLabel={t("工作区文件", "Workspace files")}
+        style={{ flex: 1 }}
+        items={rows().items}
+        listStyle={{ paddingHorizontal: 5, paddingBottom: 8 }}
+        itemClass="rounded-[5px] hover:bg-hover selected:bg-sidebar-accent focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-60"
+        selected={selection() || null}
+        onSelectedChange={({ selected }) => selection.set(selected)}
+        expanded={term() ? [] : expanded()}
+        onExpandedChange={(e) => {
+          if (!term()) expanded.set(e.expanded);
+        }}
+        onItemPress={(e) => {
+          if (e.clicks < 2) activate(e.id);
+        }}
+        onAction={(e) => activate(e.id)}
+        empty={<Text style={{ ...note(), margin: 10, userSelect: "text" }}>{hint()}</Text>}
+        renderItem={(entry) => (
+          <FileRow
+            entry={entry}
+            expanded={!term() && expanded().includes(entry.id)}
+            search={!!term()}
+          />
+        )}
+      />
     </View>
-    <Tree ref={tree} accessibilityLabel={t("工作区文件", "Workspace files")} style={{ flex: 1 }} items={rows().items}
-      listStyle={{ paddingHorizontal: 5, paddingBottom: 8 }} itemClass="rounded-[5px] hover:bg-hover selected:bg-sidebar-accent focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-60"
-      selected={selection() || null} onSelectedChange={({ selected }) => selection.set(selected)}
-      expanded={term() ? [] : expanded()} onExpandedChange={e => { if (!term()) expanded.set(e.expanded); }}
-      onItemPress={e => { if (e.clicks < 2) activate(e.id); }} onAction={e => activate(e.id)}
-      empty={<Text style={{ ...note(), margin: 10, userSelect: "text" }}>{hint()}</Text>}
-      renderItem={entry => <FileRow entry={entry} expanded={!term() && expanded().includes(entry.id)} search={!!term()} />} />
-  </View>;
+  );
 }

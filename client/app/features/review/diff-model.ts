@@ -25,7 +25,7 @@ export function hunks(file: ReviewFile) {
     const group = result.at(-1);
     if (!group) continue;
     if (raw.startsWith("\\") && group.lines.length) group.lines[group.lines.length - 1].noEol = true;
-    if (!/^[ +\-]/.test(raw)) continue;
+    if (!/^[ +-]/.test(raw)) continue;
     const line: Line = { text: raw.slice(1) };
     if (raw[0] !== "+") { line.old = old++; group.oldCount++; }
     if (raw[0] !== "-") { line.new = next++; group.newCount++; }

@@ -1,15 +1,4 @@
-import {
-  batch,
-  computed,
-  effect,
-  keymap,
-  linkedSignal,
-  openUrl,
-  signal,
-  Text,
-  untracked,
-  View,
-} from "nsh";
+import { batch, computed, effect, keymap, linkedSignal, openUrl, signal, Text, View } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { preferenceColumn, PreferenceRow } from "../ui/preference-row";
 import type { DshStore } from "../../shared/app-store";
@@ -25,13 +14,24 @@ type Choice = { id: string; title: string; value?: string | boolean; run: () => 
 // The local host owns OAuth, including callbacks and all credentials. Observe
 // its in-memory projection and only open attempts started from this wizard.
 function accountAccess(store: DshStore) {
-  const state = signal<AccountView | null>(null);
-  const problem = signal<AccountSnapshot["problem"]>(null);
-  const owned = signal("");
-  const browserError = signal(false);
-  const metadata = () => ({ locale: store.settings().lang, timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 });
-  const host = computed(() => store.runtime().connected && !store.starting()
-    ? `${store.runtime().profile}:${store.runtime().dshPid}:${store.runtime().dshUrl}` : "");
+  const metadata = () => ({
+    locale: store.settings().lang,
+    timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
+  });
+  const host = computed(() =>
+    store.runtime().connected && !store.starting()
+      ? `${store.runtime().profile}:${store.runtime().dshPid}:${store.runtime().dshUrl}`
+      : "",
+  );
+  const perHost = <T,>(initial: T) =>
+    linkedSignal(() => {
+      host();
+      return initial;
+    });
+  const state = perHost<AccountView | null>(null);
+  const problem = perHost<AccountSnapshot["problem"]>(null);
+  const owned = perHost("");
+  const browserError = perHost(false);
   const pending = () => ["initializing", "waiting-browser", "exchanging", "committing"].includes(state()?.attempt?.phase ?? "");
   const signedIn = () => state()?.status === "credential-stored";
   let opened = "";
@@ -75,9 +75,7 @@ function accountAccess(store: DshStore) {
     catch { problem.set("disconnected"); }
   }
   effect(() => {
-    const current = host();
-    state.set(null); problem.set(null); owned.set(""); browserError.set(false);
-    if (!current) return;
+    if (!host()) return;
     let subscription: string | undefined;
     let revision = -1;
     function read() {
@@ -88,9 +86,10 @@ function accountAccess(store: DshStore) {
         if (snap.state && (revision !== snap.revision || problem())) { revision = snap.revision; accept(snap.state); }
       } catch { problem.set("disconnected"); }
     }
-    untracked(read);
+    const first = setTimeout(read, 0);
     const timer = setInterval(read, 1000);
     return () => {
+      clearTimeout(first);
       clearInterval(timer);
       if (subscription) {
         try { store.request("account/unwatch", { subscription }); }

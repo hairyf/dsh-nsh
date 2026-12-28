@@ -5,7 +5,7 @@ import { createMutation, createQuery, useQueryClient } from "nsh-query";
 import { getApiSupermeshChannel, getApiSupermeshMainAgent, postApiSupermeshChannel } from "../../apis";
 import type { GetApiSupermeshChannelResponse } from "../../apis/index.type";
 import { InlineChoiceMenu } from "../../components/inline-choice-menu";
-import { Button, colors, Icon, Input, inputLook, Press, smColor } from "../../components/primitives";
+import { Button, colors, Input, inputLook, Press, smColor } from "../../components/primitives";
 import { type ChannelCategory, channelKindOf, channelKinds, CHANNELS } from "../../config/channels";
 import { keys } from "../../config/query-keys";
 import { useDshContext } from "../../hooks/use-dsh-context";

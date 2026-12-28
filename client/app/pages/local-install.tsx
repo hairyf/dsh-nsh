@@ -1,5 +1,6 @@
 import { engineRecovery } from "../../shared/engine-recovery";
-import { computed, effect, keymap, platform, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../components/native/zoom";
+import { computed, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors, Meter } from "../../components/gallery-ui/index";
 import type { DshStore } from "../../shared/app-store";

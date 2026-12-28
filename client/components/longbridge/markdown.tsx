@@ -354,9 +354,7 @@ function DataTable(p: {
         Math.min(
           280,
           Math.max(
-            ...rows.map(
-              (row) => (row[i] || "").replace(/[^\x00-\xff]/g, "aa").length,
-            ),
+            ...rows.map((row) => (row[i] || "").replace(/[\u0100-\uffff]/g, "aa").length),
             8,
           ) *
             7 +

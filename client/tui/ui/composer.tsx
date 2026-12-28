@@ -1,6 +1,23 @@
 import { localWorkspace } from "../../shared/workspace-access";
 import { panelCommandSlot } from "../../../plugins/adapt/panels";
-import { batch, cleanup, Clipboard, computed, effect, type InputRef, keymap, platform, signal, Storage, Text, untracked, View, windowSize } from "nsh";
+import {
+  batch,
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  type InputRef,
+  keymap,
+  linkedSignal,
+  platform,
+  signal,
+  Storage,
+  Text,
+  untracked,
+  View,
+  windowSize,
+} from "nsh";
+import { Tip } from "../../components/gallery-ui/tip";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
@@ -210,19 +227,37 @@ export function TuiComposer(props: ComposerProps) {
     }
   });
 
-  const inline = () => !searching() && !props.expanded() && !block() && !normal() && !composing() && selection().start === selection().end;
-  const mention = computed(() => inline() ? mentionAtCaret(store.draft(), selection().start, dismissedMention()) : null);
+  const inline = () =>
+    !searching() &&
+    !props.expanded() &&
+    !block() &&
+    !normal() &&
+    !composing() &&
+    selection().start === selection().end;
+  const mention = computed(() =>
+    inline() ? mentionAtCaret(store.draft(), selection().start, dismissedMention()) : null,
+  );
   const fileQuery = computed(() => mention()?.query.replace(/\\/gu, "/") ?? null);
-  const candidates = signal<FileCandidate[]>([]);
-  effect(() => {
+  const searchTarget = computed(() => {
     const path = cwd();
     const needle = fileQuery();
-    candidates.set([]);
-    if (needle === null || !localWorkspace(store, path)) return;
+    return needle !== null && localWorkspace(store, path) ? { path, needle } : null;
+  });
+  const candidates = linkedSignal<FileCandidate[]>(() => {
+    searchTarget();
+    return [];
+  });
+  effect(() => {
+    const target = searchTarget();
+    if (!target) return;
     // Search walks the workspace in Rust. Only request the last typed prefix.
     const timer = setTimeout(() => {
-      if (disposed || needle !== fileQuery() || path !== cwd() || !localWorkspace(store, path)) return;
-      const files = store.call<FileCandidate[]>("files/search", { cwd: path, query: needle, limit: 50 });
+      if (disposed || target !== searchTarget()) return;
+      const files = store.call<FileCandidate[]>("files/search", {
+        cwd: target.path,
+        query: target.needle,
+        limit: 50,
+      });
       candidates.set(files ?? []);
     }, 75);
     return () => clearTimeout(timer);
@@ -729,32 +764,90 @@ export function TuiComposer(props: ComposerProps) {
         {/* Input forces an accent band in terminals. Editor owns native text,
             selection, wrapping and the physical IME cursor without that band.
             Never remount the editor just because the user expanded it. */}
-        <If when={terminal} else={
-          <Input testID="tui-composer-input" ref={editor} autoFocus multiline autoCorrect={false} autoCapitalize="none"
-            class="text-xs font-mono text-foreground" accessibilityLabel={inputLabel()} readonly={readOnly()}
-            style={{ flex: 1, height: props.expanded() ? "100%" : height(), lineHeight: CELL_HEIGHT, padding: 0 }}
-            value={visibleText()} submitBehavior={props.expanded() ? "newline" : "submit"}
-            onFocus={promptFocused} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
-            onContentSizeChange={({ size }) => height.set(Math.min(6 * CELL_HEIGHT, Math.max(CELL_HEIGHT, size.height)))}
-            onSelectionChange={range => cursor.observe(draft(), range)} onChange={change}
-            pasteBehavior="report" pasteMaxSize={IMAGE_LIMIT} onPaste={clipboard.paste} onSubmit={enter} />
-        }>
-          <Editor testID="tui-composer-input" ref={attach} autoFocus softWrap accessibilityLabel={inputLabel()}
-            defaultValue={visibleText()} readOnly={readOnly()} lineNumbers={props.expanded()} activeLine={false}
-            folding={false} autoClose={false} autoIndent={false} highlighting={false} indentGuides={false}
-            cursorSurroundingLines={0} scrollBeyondLastLine={false} lineHeight={CELL_HEIGHT}
-            minRows={props.expanded() ? null : 1} maxRows={props.expanded() ? null : 6}
-            style={{ flex: 1, minWidth: CELL_WIDTH, minHeight: CELL_HEIGHT }} styles={{ content: { padding: 0 } }}
-            onFocus={promptFocused} onBlur={() => focused.set(false)} onCompositionChange={({ composing: active }) => composing.set(active)}
-            onChange={event => { nativeText = event.value; change(event); }} onSelectionChange={editorMoved} pasteBehavior="report" onPaste={clipboard.paste} />
+        <If
+          when={terminal}
+          else={
+            <Input
+              testID="tui-composer-input"
+              ref={(node) => {
+                editor = node;
+              }}
+              autoFocus
+              multiline
+              autoCorrect={false}
+              autoCapitalize="none"
+              class="text-xs font-mono text-foreground"
+              accessibilityLabel={inputLabel()}
+              readonly={readOnly()}
+              style={{
+                flex: 1,
+                height: props.expanded() ? "100%" : height(),
+                lineHeight: CELL_HEIGHT,
+                padding: 0,
+              }}
+              value={visibleText()}
+              submitBehavior={props.expanded() ? "newline" : "submit"}
+              onFocus={promptFocused}
+              onBlur={() => focused.set(false)}
+              onCompositionChange={({ composing: active }) => composing.set(active)}
+              onContentSizeChange={({ size }) =>
+                height.set(Math.min(6 * CELL_HEIGHT, Math.max(CELL_HEIGHT, size.height)))
+              }
+              onSelectionChange={(range) => cursor.observe(draft(), range)}
+              onChange={change}
+              pasteBehavior="report"
+              pasteMaxSize={IMAGE_LIMIT}
+              onPaste={clipboard.paste}
+              onSubmit={enter}
+            />
+          }
+        >
+          <Editor
+            testID="tui-composer-input"
+            ref={attach}
+            autoFocus
+            softWrap
+            accessibilityLabel={inputLabel()}
+            defaultValue={visibleText()}
+            readOnly={readOnly()}
+            lineNumbers={props.expanded()}
+            activeLine={false}
+            folding={false}
+            autoClose={false}
+            autoIndent={false}
+            highlighting={false}
+            indentGuides={false}
+            cursorSurroundingLines={0}
+            scrollBeyondLastLine={false}
+            lineHeight={CELL_HEIGHT}
+            minRows={props.expanded() ? null : 1}
+            maxRows={props.expanded() ? null : 6}
+            style={{ flex: 1, minWidth: CELL_WIDTH, minHeight: CELL_HEIGHT }}
+            styles={{ content: { padding: 0 } }}
+            onFocus={promptFocused}
+            onBlur={() => focused.set(false)}
+            onCompositionChange={({ composing: active }) => composing.set(active)}
+            onChange={(event) => {
+              nativeText = event.value;
+              change(event);
+            }}
+            onSelectionChange={editorMoved}
+            pasteBehavior="report"
+            onPaste={clipboard.paste}
+          />
         </If>
-        <If when={!readOnly() && !composing()}>
-          {tools}
-        </If>
+        <If when={!readOnly() && !composing()}>{tools}</If>
         <If when={!props.expanded()}>
           <If when={running() && hasText() && !menuOpen()}>
-            <Button testID="tui-composer-mode" focusable={false} onPress={cycleMode} tooltip={t("Change send mode", "切换发送模式")}>
-              <Text class={muted} style={line}>{sendLabel()}</Text>
+            <Button
+              testID="tui-composer-mode"
+              focusable={false}
+              onPress={cycleMode}
+              tooltip={<Tip label={t("Change send mode", "切换发送模式")} />}
+            >
+              <Text class={muted} style={line}>
+                {sendLabel()}
+              </Text>
             </Button>
           </If>
           <Button testID="tui-composer-expand" focusable={false} accessibilityLabel={t("Expand editor", "展开编辑器")} onPress={props.onToggleExpand}>

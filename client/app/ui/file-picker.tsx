@@ -1,5 +1,6 @@
 import { computed, List, Scroll, type ScrollRef, signal, Text, View } from "nsh";
-import { Button as BaseButton, Dialog, Input } from "nsh/base";
+import { Dialog } from "../../components/native/dialog";
+import { Button as BaseButton, Input } from "nsh/base";
 import {
   alpha,
   backdrop,

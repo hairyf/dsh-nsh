@@ -89,7 +89,7 @@ function __look(o?: ButtonOptions): ButtonLookOptions {
     disabled: () => !!__read<boolean | undefined>(o?.disabled),
     style: () => ({
       ...(desktop ? { alignSelf: o?.align ?? ("flex-start" as const) } : o?.align ? { alignSelf: o.align } : {}),
-      ...(__read<object | undefined>(o?.style) ?? {}),
+      ...__read<object | undefined>(o?.style),
     }),
   };
 }

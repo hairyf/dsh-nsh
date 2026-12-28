@@ -1,5 +1,7 @@
-import { openUrl, platform, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Checkbox, Dialog, Progress } from "nsh/base";
+import { viewport as windowSize } from "../../components/native/zoom";
+import { openUrl, platform, Scroll, signal, Text, View } from "nsh";
+import { Dialog } from "../../components/native/dialog";
+import { Checkbox, Progress } from "nsh/base";
 import {
   backdrop,
   Badge,

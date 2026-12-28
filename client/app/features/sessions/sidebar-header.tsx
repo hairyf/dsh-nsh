@@ -1,4 +1,5 @@
-import { computed, Scroll, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../../components/native/zoom";
+import { computed, Scroll, View } from "nsh";
 import { getSidebarPluginItems } from "../../../../plugins/adapt/app";
 import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
 import { colors } from "../../../components/gallery-ui";

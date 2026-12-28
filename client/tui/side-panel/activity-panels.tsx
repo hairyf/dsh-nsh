@@ -1,5 +1,15 @@
-import { computed, signal, View } from "nsh";
-import { action, bindSurface, cursorFor, Editor, Line, Meter, Press, Row, Section, type Surface } from "./surface";
+import { signal, View } from "nsh";
+import {
+  action,
+  bindSurface,
+  cursorFor,
+  Editor,
+  Line,
+  Meter,
+  Press,
+  Row,
+  type Surface,
+} from "./surface";
 
 export { TrajectoryPanel } from "./trace-panel";
 

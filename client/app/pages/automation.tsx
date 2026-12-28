@@ -1,9 +1,9 @@
+import { Dialog } from "../../components/native/dialog";
 import { DialogNotice } from "../ui/notice-toast";
 import { computed, effect, linkedSignal, Scroll, signal, Text, untracked, View } from "nsh";
 import {
   Button as NativeButton,
   DatePicker,
-  Dialog,
   Input,
   Menu,
   NumberInput,
@@ -18,7 +18,6 @@ import {
 import {
   alpha,
   backdrop,
-  Badge,
   Button,
   CalendarItem,
   Card,

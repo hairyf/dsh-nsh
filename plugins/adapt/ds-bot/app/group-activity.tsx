@@ -1,6 +1,6 @@
 // DS Bot e818174f1 client/group-activity.js (Apache-2.0). Copyright 2026 Fei2411 and contributors.
 import { cleanup, computed, Scroll, signal, Text, View, windowSize } from "nsh";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../../../client/components/native/dialog";
 import { backdrop, Button, colors, dialogCard, dialogTitle } from "../../../../client/components/gallery-ui";
 import { modalEscape } from "../../../../client/components/native/modal-escape";
 import { t, timeLabel } from "../notice/i18n";

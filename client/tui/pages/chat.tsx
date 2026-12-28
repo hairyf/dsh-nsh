@@ -200,9 +200,18 @@ function Conversation(props: ChatProps) {
       </View>
       <View class="flex-1 flex-row overflow-hidden">
         <View selectable class="flex-1">
-          <List ref={list} testID="tui-message-list" each={visible()} keyExtractor={(item) => item.id}
-            class="flex-1" contentStyle={{ gap: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}
-            header={heading} estimatedItemSize={estimate} initialScrollAtEnd
+          <List
+            ref={(node) => {
+              list = node;
+            }}
+            testID="tui-message-list"
+            each={visible()}
+            keyExtractor={(item) => item.id}
+            class="flex-1"
+            contentStyle={{ gap: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}
+            header={heading}
+            estimatedItemSize={estimate}
+            initialScrollAtEnd
             maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 1 }}
             scrollbar={settings().scrollGutter === "scrollbar"}
             onLayout={({ bounds }) => { viewport.set(bounds.size.height); measure(); }}

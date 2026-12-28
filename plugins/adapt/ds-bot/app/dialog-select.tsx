@@ -1,5 +1,6 @@
 import { computed, signal, type JSX } from "nsh";
-import { Command, Dialog, type CommandItem } from "nsh/base";
+import { Dialog } from "../../../../client/components/native/dialog";
+import { Command, type CommandItem } from "nsh/base";
 import { ModelTrigger } from "../../../../client/app/ui/conversation-trigger";
 import { DialogNotice } from "../../../../client/app/ui/notice-toast";
 import { modalEscape } from "../../../../client/components/native/modal-escape";

@@ -10,7 +10,8 @@ import {
 import { createAccount } from "../../../client/app/features/sessions/account-state";
 import { AccountDialog } from "../../../client/app/features/sessions/account-footer";
 import { Progress, Button } from "nsh/base";
-import { effect, lifecycle, platform, openUrl, windowSize, cleanup, signal, Text, View } from "nsh";
+import { viewport as windowSize } from "../../../client/components/native/zoom";
+import { effect, lifecycle, platform, openUrl, cleanup, signal, Text, View } from "nsh";
 import {
   Button as GalleryButton,
   alpha,

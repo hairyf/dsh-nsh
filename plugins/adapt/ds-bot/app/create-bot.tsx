@@ -1,4 +1,5 @@
-import { cleanup, keymap, platform, signal, Text, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../../../client/components/native/zoom";
+import { cleanup, keymap, platform, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Actions, Page } from "../../../../client/app/pages/layout";
