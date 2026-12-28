@@ -17,6 +17,31 @@ mount(() => {
     failedMode = false,
     notice = "";
   const toast = signal("");
+  let note = "",
+    refusedNote = false,
+    cancelled = false,
+    readOnly = false,
+    empty = false;
+  const startedAt = Date.now() - 60000;
+  const task = { id: "job", botId: "a", goal: "Review figures", startedAt };
+  const tasks = () => ({
+    job: {
+      ...task,
+      status: cancelled ? "cancelled" : "blocked",
+      progress: "Awaiting figures",
+      blocked: { cause: "stopped", at: startedAt + 10000 },
+      notes: note ? [{ text: "old" }, { text: note }] : [],
+    },
+    draft: { ...task, id: "draft", goal: "Draft report", status: "review", startedAt: startedAt - 30000 },
+    earlier: { ...task, id: "earlier", goal: "Research", result: "Sources ready", status: "done", startedAt: startedAt - 40000 },
+    old: { ...task, id: "old", goal: "Summarize", reason: "Superseded", status: "cancelled", startedAt: startedAt - 20000 },
+  });
+  keymap.bind("mod+shift+r", () => {
+    readOnly = true;
+  });
+  keymap.bind("mod+shift+e", () => {
+    empty = true;
+  });
   let created = "",
     group = false,
     pinned = signal(false);
@@ -86,15 +111,28 @@ mount(() => {
         return ok({ sessionId: "new", items: [{ kind: "bot", text: "Created " + created }] });
       if (endpoint === "room-chat" && payload.roomId === "new-room")
         return ok({ items: [{ kind: "bot", text: "Group created" }] });
+      if (endpoint === "task-note" || endpoint === "task-cancel") {
+        if (readOnly || cancelled || payload.roomId !== "g" || payload.id !== "job") throw Error("Unexpected task write");
+        if (endpoint === "task-note") {
+          if (payload.text !== "more detail") throw Error("Untrimmed or empty note");
+          if (!refusedNote) {
+            refusedNote = true;
+            return { ok: false, error: { message: "Note refused" } };
+          }
+          note = payload.text;
+        } else cancelled = true;
+        return ok({});
+      }
       if (endpoint === "state")
         return ok({
+          readOnly,
           bots: [
             { id: "a", name: "Atlas", role, workDir, pinned: pinned(), sessionId: session, running },
             ...(created ? [{ id: "new", name: created }] : []),
             ...(copied ? [{ id: "copy", name: "Atlas copy" }] : []),
           ],
           rooms: [
-            { id: "g", name: "Group", members: ["a"], admin: "a", mode, notice },
+            { id: "g", name: "Group", members: ["a"], admin: "a", mode, notice, tasks: empty ? undefined : tasks() },
             ...(group ? [{ id: "new-room", name: "Fresh group", members: ["new", "a"] }] : []),
           ],
           models: [{ name: "Cloud", ref: "cloud/default", reasoning: null }],

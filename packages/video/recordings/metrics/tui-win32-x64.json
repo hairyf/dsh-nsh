@@ -1,0 +1,135 @@
+{
+  "measuredUtc": "2026-12-27T09:04:11.485Z",
+  "bundle": {
+    "name": "dsh-nsh",
+    "version": "0.1.0-alpha.1",
+    "files": 14,
+    "bytes": 94645433,
+    "treeSha256": "c01ea14d7084599b23e06d1f14af9c3070437928f06ec99bb679ee5d6e415fea"
+  },
+  "runtime": {
+    "version": "0.3.0-rc.2",
+    "exeSha256": "6b8cc6498a7ba84b58d1042754ded337fab176374a2e4a4b6fe49775d38bdc39"
+  },
+  "environment": {
+    "os": "Windows 11 Pro for Workstations 10.0.26300 x64",
+    "cpu": "AMD Ryzen 7 9700X 8-Core Processor",
+    "logicalCpus": 16,
+    "usableRamBytes": 33157378048,
+    "bun": "1.5.0",
+    "conpty": {
+      "cols": 120,
+      "rows": 36
+    }
+  },
+  "installPackage": {
+    "version": "0.1.0-alpha.1",
+    "source": {
+      "kind": "GitHub Actions release build artifacts, not a registry download",
+      "repository": "hairyf/dsh-nsh",
+      "runId": 52089165827,
+      "tag": "tui-v0.1.0-alpha.1-retry.1",
+      "commit": "876ff009f41b1b8f2ab0bb5a7edc7eca1cb308cc",
+      "artifacts": {
+        "npm-tui-cli": 17967574139,
+        "npm-tui-win32-x64": 17969901966
+      }
+    },
+    "launcher": {
+      "name": "dsh-nsh",
+      "filename": "dsh-nsh-0.1.0-alpha.1.tgz",
+      "bytes": 1931,
+      "sha256": "b214f0fdc1cbb375e73145ddc8d93cd7cbb1d8d494e6f2bfdef3d87f3e700a96",
+      "integrity": "sha512-wF3B2bffwWR6MouoTP2Hq3mKsvsiOWWiCd4S7VKlNEF8T2/gOISuvwdpwe9H9/b3cAShG2EMAsHmEWjy8MZK7A=="
+    },
+    "platform": {
+      "name": "@dsh-nsh/win32-x64",
+      "filename": "dsh-nsh-win32-x64-0.1.0-alpha.1.tgz",
+      "bytes": 35520814,
+      "sha256": "1c5b1d5514edb820aaedc8781174c58f2272bc85cf0317e6c33f5af67e1e0711",
+      "integrity": "sha512-oJPaqJU5oNEFhiKpC1C3v5/Wc0IkAaaTQ+5cJryhSL0N9KCjbUnv7KqY+AC5n11IXv89EqzyuHk3Eo8nYIQa8Q=="
+    },
+    "bytes": 35522745
+  },
+  "protocol": {
+    "scope": "TUI only. Fresh isolated profile per process, local DSH, no account or model request. One warm-up excluded; 7 serial trials, warm filesystem cache.",
+    "firstScreenMs": "Immediately before spawning dshnsh.exe to ConPTY output with launchpad prompt, actions and version. Not npm, terminal paint, engine readiness or cold boot.",
+    "slashMenuMs": "Immediately write / on launchpad output; measure write to receipt of commands and the new candidate description. Then backspace.",
+    "startToMenuMs": "Same spawn to same candidate, including the initial prompt.",
+    "idleAtMs": [5000, 5500, 6000, 6500, 7000],
+    "refused": "Loopback proxy connections rejected, never forwarded.",
+    "bundleBytes": "Sum of unpacked platform app files, excluding npm launcher and separate DSH runtime. MB = 1000000 bytes.",
+    "installPackage": "Sum of the two compressed .tgz files inside the same release run's artifacts: launcher and Windows x64 platform. Excludes the Actions ZIP wrappers and separate DSH runtime. This is not a timing median. MB = 1000000 bytes."
+  },
+  "warmup": {
+    "firstScreenMs": 58.79,
+    "slashMenuMs": 45.88,
+    "startToMenuMs": 104.69,
+    "idleCpuMs": 15.625,
+    "systemBusyPct": 29.58,
+    "refused": 1
+  },
+  "samples": [
+    {
+      "firstScreenMs": 68.24,
+      "slashMenuMs": 32.11,
+      "startToMenuMs": 100.39,
+      "idleCpuMs": 0,
+      "systemBusyPct": 28.71,
+      "refused": 1
+    },
+    {
+      "firstScreenMs": 59.86,
+      "slashMenuMs": 32.06,
+      "startToMenuMs": 91.93,
+      "idleCpuMs": 0,
+      "systemBusyPct": 26.74,
+      "refused": 1
+    },
+    {
+      "firstScreenMs": 63.06,
+      "slashMenuMs": 46.93,
+      "startToMenuMs": 110,
+      "idleCpuMs": 0,
+      "systemBusyPct": 27.27,
+      "refused": 1
+    },
+    {
+      "firstScreenMs": 59.32,
+      "slashMenuMs": 46.91,
+      "startToMenuMs": 106.25,
+      "idleCpuMs": 0,
+      "systemBusyPct": 29.3,
+      "refused": 1
+    },
+    {
+      "firstScreenMs": 53.09,
+      "slashMenuMs": 46.23,
+      "startToMenuMs": 99.33,
+      "idleCpuMs": 15.625,
+      "systemBusyPct": 28.64,
+      "refused": 1
+    },
+    {
+      "firstScreenMs": 65.42,
+      "slashMenuMs": 45.55,
+      "startToMenuMs": 110.98,
+      "idleCpuMs": 0,
+      "systemBusyPct": 26.59,
+      "refused": 1
+    },
+    {
+      "firstScreenMs": 54.2,
+      "slashMenuMs": 46.34,
+      "startToMenuMs": 100.55,
+      "idleCpuMs": 15.625,
+      "systemBusyPct": 28.23,
+      "refused": 1
+    }
+  ],
+  "median": {
+    "firstScreenMs": 59.86,
+    "slashMenuMs": 46.23,
+    "startToMenuMs": 100.55
+  }
+}

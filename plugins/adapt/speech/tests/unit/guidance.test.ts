@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { SpeechCatalog } from "../../contracts";
-import { voicePreparation, preparationCard, voiceOptions, canRecord } from "../../guidance";
+import {
+  voicePreparation,
+  preparationCard,
+  voiceOptions,
+  canRecord,
+  recognitionConfigured,
+  speechCatalog,
+} from "../../guidance";
 import { settingsCopy } from "../../settings-copy";
 const t = settingsCopy(() => false);
 const local: SpeechCatalog["providers"][number] = {
@@ -11,7 +18,10 @@ const local: SpeechCatalog["providers"][number] = {
   preparation: { phase: "ready" },
 };
 const catalog: SpeechCatalog = {
-  providers: [local, { ...local, id: "cloud", location: "cloud", languages: ["en"] }],
+  providers: [
+    local,
+    { ...local, id: "deepseek-asr", location: "cloud", languages: ["auto", "en"] },
+  ],
   selection: { mode: "explicit", providerId: local.id, language: "en" },
   maxAudioBytes: 32000,
   maxDurationSeconds: 1,
@@ -33,7 +43,49 @@ test("auto lists cloud before local, even when the Host resolved to local", () =
   );
   expect(view.selected).toEqual(local);
   expect(view.cloudBilled).toBe(true);
-  expect(view.cards[0].id).toBe("cloud");
+  expect(view.cards[0].id).toBe("deepseek-asr");
+});
+test("only registered recognizers with unambiguous identities can be selected", () => {
+  expect(speechCatalog(catalog)).toBe(catalog);
+  for (const invalid of [
+    { id: "whisper-1", input: ["audio"], type: "asr" },
+    { ...local, id: "auto" },
+    { ...local, id: "other", languages: ["zh"] },
+    { ...local, location: "unspecified" },
+    local,
+  ]) {
+    expect(
+      speechCatalog({ ...catalog, providers: [local, invalid] } as SpeechCatalog),
+    ).toBeUndefined();
+  }
+  const studio = { ...local, id: "studio", location: "cloud" as const, name: "Studio" };
+  const external = {
+    ...catalog,
+    providers: [...catalog.providers, studio],
+    selection: { ...catalog.selection, providerId: studio.id },
+  };
+  const view = voicePreparation(speechCatalog(external)!, { t });
+  expect(view.selected).toBe(studio);
+  expect(view.cloudBilled).toBe(false);
+  expect(view.officialOrder).toBe(false);
+  expect(recognitionConfigured(external)).toBe(true);
+});
+test("only definite configuration states produce a positive or negative Chip", () => {
+  const config = (phase: string, reason?: string) =>
+    recognitionConfigured({
+      ...catalog,
+      providers: [{ ...local, preparation: { phase, reason } }],
+    });
+  for (const phase of ["ready", "standby", "waking"]) expect(config(phase)).toBe(true);
+  for (const phase of ["unprepared", "downloading", "cancelled"]) expect(config(phase)).toBe(false);
+  for (const phase of ["unknown", "checking", "loading", "failed", "unavailable"])
+    expect(config(phase)).toBeUndefined();
+  expect(config("unavailable", "sign-in-required")).toBe(false);
+  expect(recognitionConfigured(undefined)).toBeUndefined();
+  expect(recognitionConfigured({ ...catalog, providers: [] })).toBeUndefined();
+  expect(
+    recognitionConfigured({ ...catalog, providers: catalog.providers.slice(1) }),
+  ).toBeUndefined();
 });
 test("only current sources can be used and byte percentage is floored", () => {
   const provider = {

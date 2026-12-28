@@ -1,42 +1,97 @@
-import { cleanup, computed, reduceMotion, signal, untracked } from "nsh";
+import { cleanup, lifecycle, linkedSignal, reduceMotion, untracked } from "nsh";
 
-// Pace only appended text. History, corrections and completed messages are immediate.
-export function streamText(source: () => string, identity: () => string, enabled: () => boolean) {
-  let id = untracked(identity), target = untracked(source), shown = target;
-  const frame = signal(0);
-  let timer: ReturnType<typeof setInterval> | undefined;
+const segmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
+
+// Only segment the pending suffix. Native builds without Intl still need to
+// keep surrogate pairs, marks, emoji modifiers, flags and joiners together.
+function advance(text: string, at: number, step: number) {
+  if (at + step >= text.length) return text.length;
+  const tail = text.slice(at);
+  const parts =
+    segmenter?.segment(tail) ??
+    tail.matchAll(
+      /\r\n|\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu,
+    );
+  for (const part of parts) {
+    const end = part.index! + ("segment" in part ? part.segment : part[0]).length;
+    if (end >= step) return at + end;
+  }
+  return text.length;
+}
+
+// A stream is a sequence of cumulative snapshots. Pace only new text; a new
+// row, correction or restored history must never play back the conversation.
+export function streamText(
+  source: () => string,
+  identity: () => string,
+  enabled: () => boolean,
+  live = enabled,
+) {
+  let id = untracked(identity),
+    target = "",
+    at = 0;
+  let frame: number | undefined,
+    step = 0,
+    deadline = 0;
+  let streaming = false,
+    first = true;
   function stop() {
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+    step = 0;
   }
   cleanup(stop);
-  const display = computed(() => {
-    const next = source(), key = identity();
-    const smooth = enabled() && !reduceMotion();
-    frame();
-    if (smooth && id === key && next === target) return shown;
-    const append = smooth && key === id && next.startsWith(target);
-    target = next;
-    id = key;
-    if (!append) {
-      stop();
-      shown = next;
-      return shown;
+
+  function tick(now: number) {
+    const remaining = target.length - at;
+    at = now >= deadline ? target.length : advance(target, at, step);
+    if (at === target.length) stop();
+    else {
+      // Keep the current frame's speed; absorb coalesced arrivals on the next.
+      step = Math.max(step, Math.ceil(remaining / 8));
+      frame = requestAnimationFrame(tick);
     }
-    // Snapshots are cumulative. The unseen suffix is the queue; arrivals never
-    // reset the frame clock or trigger a Markdown render on their own.
-    if (timer !== undefined || shown === target) return shown;
-    timer = setInterval(() => {
-      const remaining = target.length - shown.length;
-      const step = Math.min(32, Math.ceil(remaining / 8));
-      // Bound backlog after a stall instead of typing through a whole replay.
-      let end = Math.max(shown.length + step, target.length - 256);
-      if (end < target.length && /[\uDC00-\uDFFF]/.test(target[end])) end++;
-      shown = target.slice(0, end);
-      frame.update(n => n + 1);
-      if (end >= target.length) stop();
-    }, 20);
-    return shown;
+    visible.set(target.slice(0, at));
+  }
+
+  const visible = linkedSignal(() => {
+    const next = source(),
+      key = identity(),
+      active = live();
+    const changed = next !== target;
+    const pending = next.length - at;
+    const initial = first;
+    const finishing = !active && streaming;
+    first = false;
+    streaming = active;
+    const smooth =
+      (active || finishing || frame !== undefined) &&
+      enabled() &&
+      !reduceMotion() &&
+      lifecycle() === "active";
+    const append =
+      smooth &&
+      id === key &&
+      (!changed || next.startsWith(target)) &&
+      !((initial || !active) && pending > 512);
+    id = key;
+    target = next;
+    if (!append || pending <= 0) {
+      stop();
+      at = next.length;
+      return next;
+    }
+    if (!changed && !finishing) return next.slice(0, at);
+    // The stream owns one display clock. No interval per packet, no fixed
+    // character cap and no slow one-character tail after a burst or commit.
+    if (finishing || frame === undefined) step = Math.ceil(pending / (active ? 8 : 3));
+    deadline = performance.now() + (active ? 160 : 60);
+    if (initial) at = advance(next, 0, step);
+    if (frame === undefined && at < next.length) frame = requestAnimationFrame(tick);
+    return next.slice(0, at);
   });
-  return display;
+  return visible;
 }

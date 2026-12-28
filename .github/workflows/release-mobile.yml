@@ -6,6 +6,15 @@ on:
       version:
         required: true
         type: string
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: true
+      ANDROID_KEYSTORE_PASSWORD:
+        required: true
+      ANDROID_KEY_ALIAS:
+        required: true
+      ANDROID_KEY_PASSWORD:
+        required: false
   # Dispatch on the published tag itself. No user-supplied target or artifact ID.
   workflow_dispatch:
     inputs:
@@ -53,6 +62,12 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       release: true
+    # Environment-only secrets still need a named mapping at every workflow_call.
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   ios:
     if: inputs.platform != 'android'

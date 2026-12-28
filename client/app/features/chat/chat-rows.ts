@@ -11,7 +11,10 @@ type Message = TranscriptItem & { rowKey?: string | null; noticeKind?: string };
 type Tool = ToolCallView;
 type Turn = Omit<TurnTrace, "turn" | "start">;
 type Command = { key: string; seq: number | null; text: string; done: boolean };
-type Snapshot = Pick<TranscriptState, "running" | "turnError" | "approvals" | "questions"> & {
+type Snapshot = Pick<
+  TranscriptState,
+  "sessionId" | "running" | "turnError" | "approvals" | "questions"
+> & {
   items: Message[]; artifacts: ArtifactItem[];
   turns?: Turn[]; commands?: Command[]; queue: QueuedMessage[]; autoAnswered?: string[];
   metrics?: Pick<TranscriptState["metrics"], "turnCount">;
@@ -264,9 +267,19 @@ function approvalOwners(items: Message[], approvals: ApprovalRequest[]) {
 }
 
 export function deriveRows(state: Snapshot, preferences: WorkPreferences = {}): ChatRow[] {
+  return projectRows(state, workPolicy(preferences));
+}
+
+type Draft = { piece: ChatRow[]; index: number; start: number; length: number };
+
+function projectRows(
+  state: Snapshot,
+  policy: Policy,
+  remember?: (draft: Draft) => void,
+): ChatRow[] {
   const { items, turns, commands = [], artifacts, running } = state;
   const ordinal = turns ? null : ordinalTurns(state);
-  const policy = workPolicy(preferences);
+  let draftIndex = -1;
   const rows: ChatRow[] = [];
   const approvals = new Map(state.approvals.map(a => [a.eventId, a]));
   for (const id of state.autoAnswered ?? []) approvals.delete(id);
@@ -333,6 +346,10 @@ export function deriveRows(state: Snapshot, preferences: WorkPreferences = {}): 
     const done = turn?.endSeq != null || turn?.endReason === "interrupted" ? turn : undefined;
     const deferred = !!done && policy.collapseTiming === "next-input" && !submitted && (latest == null || done.startSeq >= latest);
     const projected = projectTurn(piece, turnTools, done, live && !done, deferred, policy);
+    // Capture the actual pre-grouping position: splitReply and buffered calls
+    // can replace the message object and move the reply inside a step.
+    if (live && !done && draftIndex >= 0)
+      remember?.({ piece, index: draftIndex, start: rows.length, length: projected.length });
     rows.push(...projected);
     if (done && piece.length && !projected.some(r => (r.kind === "assistant" && r.footnote) ||
         (r.kind === "process" && r.scope === "turn" && r.rows.some(child => child.kind === "assistant" && child.footnote)))) {
@@ -400,6 +417,8 @@ export function deriveRows(state: Snapshot, preferences: WorkPreferences = {}): 
       if (buffered) addTools(item);
       if (hasBody(item) || hasReasoning(item) || hasReasoningCount(item)) {
         flushTools();
+        if (index === items.length - 1 && item.streaming && item.role === "assistant")
+          draftIndex = piece.length;
         piece.push(assistant(item));
       }
       if (!buffered) addTools(item);
@@ -423,22 +442,45 @@ export function deriveRows(state: Snapshot, preferences: WorkPreferences = {}): 
 // A matching tail ID alone cannot rule out a history edit or a settled tool.
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  // RPC arrays are dense. Avoid allocating two key lists for every empty
+  // attachments, tools and blocks array on every history comparison.
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) &&
-    same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const k of keys) {
+    const x = (a as Record<string, unknown>)[k],
+      y = (b as Record<string, unknown>)[k];
+    if (!Object.hasOwn(b, k) || (x !== y && !same(x, y))) return false;
+  }
+  return true;
 }
 
 function sameContext(a: Snapshot, b: Snapshot) {
-  return a.running === b.running && a.turnError === b.turnError && a.metrics?.turnCount === b.metrics?.turnCount &&
-    same(a.turns, b.turns) && same(a.commands, b.commands) && same(a.autoAnswered, b.autoAnswered) &&
-    same(a.approvals, b.approvals) && same(a.questions, b.questions) && same(a.queue, b.queue) && same(a.artifacts, b.artifacts);
+  return (
+    a.sessionId === b.sessionId &&
+    a.running === b.running &&
+    a.turnError === b.turnError &&
+    a.metrics?.turnCount === b.metrics?.turnCount &&
+    same(a.turns, b.turns) &&
+    same(a.commands, b.commands) &&
+    same(a.autoAnswered, b.autoAnswered) &&
+    same(a.approvals, b.approvals) &&
+    same(a.questions, b.questions) &&
+    same(a.queue, b.queue) &&
+    same(a.artifacts, b.artifacts)
+  );
 }
 
 export function createChatRowsCache() {
   let previous: Snapshot | undefined, policy: Policy | undefined;
   let rows: ChatRow[] = [];
-  let draftIndex = -1;
+  let draft: Draft | undefined;
   return (state: Snapshot, preferences: WorkPreferences = {}) => {
     const before = previous;
     previous = state;
@@ -452,19 +494,37 @@ export function createChatRowsCache() {
       if (unchanged) {
         const prior = before.items[last];
         if (!tail || (!tail.dshUiBlocks.length && same(tail, prior))) return rows;
-        const old = rows[draftIndex];
-        if (state.running && old?.kind === "assistant" && !old.showActions && prior.streaming && tail.streaming &&
-            tail.role === "assistant" && prior.id === tail.id && prior.turn === tail.turn && prior.rowKey === tail.rowKey &&
-            !prior.tools.length && !tail.tools.length && !hasReasoning(tail) && !hasReasoning(prior) && hasBody(tail)) {
+        if (
+          draft &&
+          tail.streaming &&
+          tail.role === "assistant" &&
+          prior.id === tail.id &&
+          prior.turn === tail.turn &&
+          prior.seq === tail.seq &&
+          prior.rowKey === tail.rowKey &&
+          prior.interrupted === tail.interrupted &&
+          prior.noticeKind === tail.noticeKind &&
+          prior.durationMs === tail.durationMs &&
+          same(prior.tools, tail.tools) &&
+          (hasBody(tail) || hasReasoning(tail) || hasReasoningCount(tail))
+        ) {
+          // Replay just the open turn. A reasoning delta can change both
+          // a step summary and the following reply, without mutating either.
+          const piece = draft.piece.slice();
+          piece[draft.index] = assistant(tail);
+          const projected = steps(piece, nextPolicy.stepGrouping === "collapsed", true, nextPolicy);
           rows = rows.slice();
-          rows[draftIndex] = assistant(tail);
+          rows.splice(draft.start, draft.length, ...projected);
+          draft.length = projected.length;
           return rows;
         }
       }
     }
     policy = nextPolicy;
-    rows = deriveRows(state, preferences);
-    draftIndex = tail?.streaming ? rows.findIndex(r => r.kind === "assistant" && r.item === tail) : -1;
+    draft = undefined;
+    rows = projectRows(state, nextPolicy, (value) => {
+      draft = value;
+    });
     return rows;
   };
 }

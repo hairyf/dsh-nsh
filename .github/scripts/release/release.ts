@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { mobileBuild } from "./mobile.ts";
+import { renderNotes } from "./notes.ts";
 import { appTag, appVersion, isAppAlpha } from "./version.ts";
 
 type ReleaseContext = { tag: string; version: string; sha: string; manual: boolean };
@@ -14,6 +15,8 @@ export type GitHubCLI = (
 ) => string;
 export type Release = {
   tagName: string;
+  name: string;
+  body: string;
   isDraft: boolean;
   isPrerelease: boolean;
   assets: { name: string; size: number; state: string }[];
@@ -130,8 +133,45 @@ export function installers(
   return files;
 }
 
+function desktopNotes(version: string, env: NodeJS.ProcessEnv, render: typeof renderNotes) {
+  if (!env.GITHUB_REPOSITORY) throw new Error("Missing GITHUB_REPOSITORY");
+  const notes = render(version, env.GITHUB_REPOSITORY, env.RELEASE_VISIBILITY === "public");
+  if (!notes.title.trim() || !notes.body.trim()) throw new Error("Empty release notes");
+  const expected = assetNames(desktop, version);
+  if (
+    notes.assets.length !== expected.size ||
+    [...expected].some((name) => !notes.assets.includes(name))
+  ) {
+    throw new Error("Release notes must cover exactly the desktop installers");
+  }
+  return notes;
+}
+
+export function prepare(
+  context: ReleaseContext,
+  gh: GitHubCLI,
+  env: NodeJS.ProcessEnv,
+  render = renderNotes,
+) {
+  verifyTag(context, gh);
+  // Only the main desktop workflow sets this key. An empty value is private.
+  // Offline builds and Android signing reuse this command just to verify the tag.
+  if (!context.manual && env.RELEASE_VISIBILITY !== undefined) {
+    desktopNotes(context.version, env, render);
+  }
+}
+
 function view(tag: string, gh: GitHubCLI): Release {
-  return JSON.parse(gh("release", "view", tag, "--json", "tagName,isDraft,isPrerelease,assets"));
+  return JSON.parse(
+    gh("release", "view", tag, "--json", "tagName,name,body,isDraft,isPrerelease,assets"),
+  );
+}
+
+function matchesNotes(release: Release, notes: ReturnType<typeof renderNotes>) {
+  return (
+    release.name === notes.title &&
+    release.body?.replaceAll("\r\n", "\n") === notes.body.replaceAll("\r\n", "\n")
+  );
 }
 
 // Drafts contain desktop installers only. After publication either mobile asset
@@ -141,11 +181,13 @@ function checkRelease(
   { tag, version }: ReleaseContext,
   {
     draft = false,
+    notes,
     replacing,
     uploaded,
     requiredMobile,
   }: {
     draft?: boolean;
+    notes?: ReturnType<typeof renderNotes>;
     replacing?: ReadonlySet<string>;
     uploaded?: ReadonlyMap<string, Installer>;
     requiredMobile?: ReadonlySet<string>;
@@ -155,6 +197,7 @@ function checkRelease(
     throw new Error(draft ? "Expected a release draft" : "Expected an existing published release");
   }
   if (release.isPrerelease !== isAppAlpha(version)) throw new Error("Wrong release channel");
+  if (notes && !matchesNotes(release, notes)) throw new Error("Release notes do not match");
   const expected = assetNames(desktop, version);
   const optional = draft ? new Set<string>() : assetNames(mobile, version);
   for (const { name, size, state } of release.assets) {
@@ -212,12 +255,20 @@ export function publishMobile(
   verifyTag(context, gh);
 }
 
-export function publish(root: string, context: ReleaseContext, gh: GitHubCLI) {
+export function publish(
+  root: string,
+  context: ReleaseContext,
+  gh: GitHubCLI,
+  env: NodeJS.ProcessEnv,
+  render = renderNotes,
+) {
   const { tag, sha, manual } = context;
   const files = installers(root, context);
+  const notes = manual ? undefined : desktopNotes(context.version, env, render);
+  const metadata = notes ? ["--title", notes.title, "--notes", notes.body] : [];
   const channel = isAppAlpha(context.version) ? ["--prerelease", "--latest=false"] : [];
   verifyTag(context, gh);
-  let release;
+  let release: Release | undefined;
   try {
     release = view(tag, gh);
   } catch (error) {
@@ -230,6 +281,9 @@ export function publish(root: string, context: ReleaseContext, gh: GitHubCLI) {
       error.stderr.trim() !== "release not found"
     )
       throw error;
+  }
+  const before = { draft: !manual, replacing: new Set(files.keys()) };
+  if (release === undefined) {
     gh(
       "release",
       "create",
@@ -239,24 +293,26 @@ export function publish(root: string, context: ReleaseContext, gh: GitHubCLI) {
       sha,
       "--draft",
       ...channel,
-      "--title",
-      tag,
-      "--generate-notes",
+      ...metadata,
     );
     release = view(tag, gh);
-  }
-  if (!manual && release.isDraft === false) {
-    // A successful automatic run may be retried after an independent Offline rebuild.
+  } else if (!manual && release.isDraft === false) {
+    // A retry must not overwrite edits made after publication.
     checkRelease(release, context);
     return;
+  } else if (notes && !matchesNotes(release, notes)) {
+    // Repair only an existing draft on the right tag and channel, then read it back.
+    checkRelease(release, context, before);
+    gh("release", "edit", tag, "--draft", ...channel, ...metadata);
+    release = view(tag, gh);
   }
-  checkRelease(release, context, { draft: !manual, replacing: new Set(files.keys()) });
+  checkRelease(release, context, { ...before, notes });
   gh("release", "upload", tag, "--clobber", ...Array.from(files.values(), (file) => file.path));
-  checkRelease(view(tag, gh), context, { draft: !manual, uploaded: files });
+  checkRelease(view(tag, gh), context, { draft: !manual, uploaded: files, notes });
   verifyTag(context, gh);
   if (!manual) {
-    gh("release", "edit", tag, "--draft=false", ...channel);
-    checkRelease(view(tag, gh), context, { uploaded: files });
+    gh("release", "edit", tag, "--draft=false", ...channel, ...metadata);
+    checkRelease(view(tag, gh), context, { uploaded: files, notes });
   }
 }
 
@@ -275,7 +331,7 @@ if (import.meta.main) {
   const command = process.argv[2];
   if (command === "prepare" || command === "prepare-mobile") {
     if (command === "prepare-mobile") prepareMobile(context, gh, requestedMobile(env));
-    else verifyTag(context, gh);
+    else prepare(context, gh, env);
     if (!env.GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT");
     appendFileSync(env.GITHUB_OUTPUT, `version=${context.version}\n`);
   } else if (command === "publish" || command === "publish-mobile") {
@@ -287,7 +343,7 @@ if (import.meta.main) {
       if (requested !== "mobile" && requested !== target)
         throw new Error("Unexpected artifact platform");
       publishMobile(root, context, gh, target);
-    } else publish(root, context, gh);
+    } else publish(root, context, gh, env);
   } else {
     throw new Error("Expected prepare, prepare-mobile, publish or publish-mobile");
   }

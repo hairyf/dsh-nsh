@@ -8,6 +8,7 @@ import type { TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
 import { projectFeed, RAIL_COLUMNS, ROW_CAP, timelineTargets, type Prompt } from "../messages/transcript-model";
 import { TranscriptRow } from "../messages/transcript-row";
+import { imageInspectorOpen } from "../prompt/image-inspector";
 import { Welcome } from "./welcome";
 import { TimelineRail } from "../ui/timeline-rail";
 import { WorkingLine } from "../ui/working-line";
@@ -232,7 +233,7 @@ function Conversation(props: ChatProps) {
         </Button>
       </If>
       <If when={!pending()}><GoalFooter {...props} rows={rows} /></If>
-      <If when={transcript().approvals.length && store.overlay() === null}>
+      <If when={transcript().approvals.length && store.overlay() === null && !imageInspectorOpen(store)}>
         <Scroll style={{ maxHeight: Math.max(CELL_HEIGHT * 2, Math.floor(rows() * 0.65) * CELL_HEIGHT), flexShrink: 0 }}>
           <If when={transcript().approvals[0]}>
             {(request) => <ApprovalCard store={store} request={request} />}

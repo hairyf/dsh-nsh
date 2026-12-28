@@ -1,131 +1,171 @@
 <p align="center">
-  <a href="README.md">English</a> · <b>简体中文</b> · <a href="docs/architecture.md">架构文档</a> · <a href="docs/commands.md">命令与快捷键</a> · <a href="docs/parity-matrix.md">功能对齐清单</a>
+  <img src="docs/assets/hero.gif" alt="DSH NSH" width="100%" />
 </p>
 
 <p align="center">
+  面向本地与远程会话的原生 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 客户端，支持 DS Bot 群聊和终端界面。
+</p>
+
+<p align="center">
+  <a href="#电脑端"><img src="docs/assets/platforms/windows.svg" alt="Windows" /></a>
+  <a href="#电脑端"><img src="docs/assets/platforms/macos.svg" alt="macOS" /></a>
+  <a href="#电脑端"><img src="docs/assets/platforms/linux.svg" alt="Linux" /></a>
+  <a href="#移动端"><img src="docs/assets/platforms/android.svg" alt="Android" /></a>
+  <a href="#移动端"><img src="docs/assets/platforms/ios.svg" alt="iOS" /></a>
+  <a href="#终端"><img src="docs/assets/platforms/tui.svg" alt="TUI" /></a>
+</p>
+
+<p align="center">
+  <a href="#下载">下载</a> · <a href="#文档">文档</a> · <a href="README.md">English</a> · <b>简体中文</b>
+</p>
+
+<p align="center">
+  <img src="docs/assets/showcase.webp" alt="电脑上的代码审查、手机会话、平板上的 Bot 群聊，以及 CMD 窗口中的代码差异与测试结果" width="100%" />
+</p>
+<p align="center"><sub>Atlas 演示数据。手机、平板为 Windows 下的响应式预览，终端为 Windows Terminal 的命令提示符标签页。</sub></p>
+
+## DS Bot 群聊
+
+<img src="docs/assets/gallery/bot.webp" alt="Atlas Search 群聊：Aria 请 Finn 分享测速结果，Nova 核查边界情况" width="100%" />
+
+在主机上启用 [DS Bot](plugins/adapt/ds-bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
+
+## 模型与提供商
+
+无论在本机运行还是连接已配对的电脑，都可以在「设置」中选择提供商，再按「模型」或「提供商」分组查找并切换模型。
+
+<img src="docs/assets/models.webp" alt="提供商设置与模型选择器" width="100%" />
+
+<details>
+<summary>新会话首页 · 桌面、手机与终端</summary>
+
+<img src="docs/assets/gallery/home.webp" alt="桌面和手机布局的新会话首页" width="100%" />
+
+<a href="docs/assets/screens/tui-home.png"><img src="docs/assets/gallery/terminal.webp" alt="Windows Terminal 中的新会话首页" width="100%" /></a>
+
+原图：[桌面](docs/assets/screens/desktop-home.png) · [手机](docs/assets/screens/phone-home.png) · [终端](docs/assets/screens/tui-home.png)
+
+</details>
+
+<details>
+<summary>操作示例 · 代码审查、群聊与测试</summary>
+
+### 审查改动
+
+在对话里提出修改要求，再打开「审查」。选中一个文件，就能对照会话查看代码差异，逐行添加评论。
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg" />
-    <img src="assets/logo-dark.svg" alt="dsh-nsh" width="420" />
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/workspace.png" />
+    <img src="docs/assets/workspace.webp" alt="在会话旁打开审查面板，查看文件改动" width="100%" />
   </picture>
 </p>
 
 <p align="center">
-  基于 NSH 混合模式与统一 Rust 后端打造的 DeepSeek Harness 原生客户端，覆盖 <b>Windows</b>、<b>macOS</b>、<b>Linux</b>、<b>Android</b> 与 <b>Terminal (TUI)</b>。
+  <a href="docs/assets/screens/chat.png"><img src="docs/assets/gallery/chat.webp" alt="打开审查前的对话" width="49%" /></a>
+  <a href="docs/assets/screens/desktop.png"><img src="docs/assets/gallery/desktop.webp" alt="会话旁的文件改动列表" width="49%" /></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/NSH-0.11.0-111111?style=flat-square" alt="NSH 0.11.0" />
-  <img src="https://img.shields.io/badge/Rust-2024-111111?style=flat-square" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/全平台-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20TUI-111111?style=flat-square" alt="全平台支持" />
-  <img src="https://img.shields.io/badge/License-MIT-111111?style=flat-square" alt="MIT 协议" />
+  <a href="docs/assets/screens/review.png"><img src="docs/assets/gallery/review.webp" alt="逐行查看代码差异" width="49%" /></a>
+  <a href="docs/assets/screens/bot.png"><img src="docs/assets/gallery/bot.webp" alt="DS Bot 中的 Atlas Search 群聊" width="49%" /></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.png" />
-    <img src="docs/assets/hero-dark.png" alt="dsh-nsh 桌面端运行截图" width="100%" />
-  </picture>
-</p>
+<img src="docs/assets/gallery/tests.webp" alt="手机会话与 Windows Terminal 中的测试结果" width="100%" />
 
-## 核心特性
+原图：[手机](docs/assets/screens/phone.png) · [平板](docs/assets/screens/tablet.png) · [终端](docs/assets/screens/cmd.png)
 
-- **统一 Rust 后端。** `server/` (`dsh-nsh-server`) 通过 `crates/dsh-native` 原生嵌入桌面与终端客户端，同时在 `4820` 端口提供 HTTP 与 WebSocket 服务供 Android 和远程设备连接。
-- **两套原生平台界面。** `client/app/app.tsx` 对齐 `dsh-go`，提供可折叠会话侧栏、居中阅读流、浮动输入框与 8 标签会话详情抽屉。`client/tui/app.tsx` 对齐 `dsh-tui`，提供终端启动台、底部锚定对话流、右侧 `TimelineRail`、三行状态栏与 `Ctrl+B` 九标签分栏。
-- **零配置启动 DeepSeek Harness。** 默认使用 `profile nsh`，自动检测本机 `dsh` 可执行文件，缺失时自动从 PyPI 下载并校验独立运行时包。
-- **原生黑白极简风格。** 通过 `theme.json` 保留 NSH 原生组件样式，仅将强调色切换为纯反色（暗色为白，亮色为黑），不包含宠物、动漫形象或自定义主题包。
+</details>
 
-## 快速开始
+<details>
+<summary>浏览器操控 · 站点授权与随时停止</summary>
+
+<img src="docs/assets/browser.webp" alt="站点授权提示、浏览器代理运行时的指针与停止按钮" width="100%" />
+
+</details>
+
+<details>
+<summary>超级代理 · 桌面端工单看板</summary>
+
+<img src="docs/assets/supermesh.webp" alt="超级代理的任务图表与工单进度" width="100%" />
+
+</details>
+
+终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/adapt/third-kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
+
+想用的插件还没适配？欢迎[提 Issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml)，附上插件链接和使用场景，或[提交 PR](https://github.com/hairyf/dsh-nsh/compare)。
+
+## 下载
+
+### 电脑端
+
+在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看安装包。一般选**普通版**，首次启动时会自动下载缺少的依赖。需要断网安装时选 **Offline 版**，内含 DeepSeek Harness、Node.js 和 pnpm。使用云端模型仍需联网。
+
+| 平台 | 普通版 · x64 和 ARM64 | Offline 版 |
+| --- | --- | --- |
+| Windows | `.exe` 或 `.msi` | `Offline.exe` · x64 |
+| macOS | `.dmg` | `Offline.x64.dmg` · Intel，`Offline.aarch64.dmg` · Apple 芯片 |
+| Linux | `.AppImage` 或 `.deb` | `Offline.deb` · x64 |
+
+### 移动端
+
+在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看对应版本的附件。
+
+- **Android** — `DSH.NSH_X.Y.Z.apk` 通用包覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机，不适用于模拟器。安装前须自行签名，安装后请配对电脑。iOS 不支持在本机运行 DeepSeek Harness。
+
+[从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。详见[移动端构建与签名](.github/README.md#移动端)。
+
+### 终端
+
+用 `bun run dev:tui` [从源码启动](#开发)。[TUI 包](packages/tui/README.md) `0.1.0-alpha.1` 发布后，可用以下命令安装。需要 Node.js 18+，适用于 Windows、macOS 和 Linux（glibc）的 x64 或 ARM64 环境：
 
 ```sh
-# 运行桌面端应用 (Windows / macOS / Linux)
-pnpm run dev
-
-# 运行终端客户端 (--target tui)
-pnpm run dev:tui
-
-# 启动独立统一后端服务 (默认 127.0.0.1:4820, profile nsh)
-cargo run -p dsh-nsh-server -- serve --auto-dsh
-
-# 运行环境诊断
-cargo run -p dsh-nsh-server -- doctor
+npm install -g dsh-nsh@alpha --include=optional
+dnsh # 或 dsh-nsh
 ```
 
-<h3 align="center">同源后端驱动的键盘优先终端界面</h3>
-<p align="center">
-  启动台、流式对话流、右侧 <code>TimelineRail</code>、<code>Ctrl+B</code> 九标签侧边分栏、<code>Alt+Z</code> 面板缩放、五段式上下文进度条与实时 TPS 曲线。
-</p>
+## 文档
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tui-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/tui-light.png" />
-    <img src="docs/assets/tui-dark.png" alt="dsh-nsh 终端运行截图" width="100%" />
-  </picture>
-</p>
+[命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
 
-<h3 align="center">远程设备、定时任务、MCP、插件与自定义提供商</h3>
-<p align="center">
-  集中管理 SSH 主机、移动端配对码、Cron 定时任务、MCP 连接器、插件市场、交互式终端与 OpenAI / Anthropic 自定义模型渠道。
-</p>
+## 开发
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/devices-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/features-light.png" />
-    <img src="docs/assets/devices-dark.png" alt="dsh-nsh 设备与功能中心" width="100%" />
-  </picture>
-</p>
-
-## 目录结构
-
-| 路径 | 职责 |
-| --- | --- |
-| `nsh.json` | 根目录统一 NSH 清单，由 `client/app` 与 `client/tui` 共同复用。 |
-| `client/app/` | 独立的 `dsh-go` 风格桌面端与 Android 应用（`client/app/app.tsx`）。 |
-| `client/tui/` | 独立的 `dsh-tui` 风格全屏终端客户端（`client/tui/app.tsx --target tui`）。 |
-| `client/components/` | 仅保留双方复用的底层内容区块（`diff-view-card.tsx`、`dsh-ui-card.tsx`、`interaction-cards.tsx`、`terminal-pane.tsx`）。 |
-| `client/shared/` | 响应式 Signal 状态管理、中英双语词典、斜杠命令匹配与快捷键校验。 |
-| `crates/dsh-native/` | NSH 原生模块（`#[native_module("dsh-native")]`），将 `server/` 直接嵌入进程。 |
-| `server/` | 统一 Rust 后端（`dsh-nsh-server`）、DSH 协议客户端、三协议转换网关与 CLI。 |
-| `theme.json` | 仅覆盖黑白反色强调色的 NSH 原生主题配置。 |
-
-## 验证命令
+安装 [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0)、[Rust](https://rustup.rs/) 和 [Bun](https://bun.sh/)，在仓库根目录运行：
 
 ```sh
-# Rust 后端与原生桥接单元测试
-cargo test --workspace
-
-# NSH 类型检查、无头测试、终端测试与 QuickJS 字节码构建
-pnpm run typecheck
-pnpm run test
-pnpm run test:tui
-pnpm run build
-
-# 代码静态检查
-pnpm run lint
+bun install --frozen-lockfile
+bun run typecheck
+bun run dev
 ```
 
 <details>
-<summary>全平台打包命令</summary>
+<summary>源码结构、独立服务与验证命令</summary>
+
+[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。安装包命名与发布流程见[构建与发布](.github/README.md)。
+
+运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
+
+运行 `bun scripts/check-provider-data.ts` 可离线校验[提供商数据](docs/provider-data.md)，无需预装 DSH 或克隆其他仓库。
 
 ```sh
-nsh package client/app/app.tsx --target windows --icon assets/icon.png
-nsh package client/app/app.tsx --target macos --icon assets/icon.png
-nsh package client/app/app.tsx --target linux --icon assets/icon.png
-nsh package client/app/app.tsx --target android --icon assets/icon.png
-nsh package client/tui/app.tsx --target tui
+# 独立服务（127.0.0.1:4820，配置档 nsh）
+cargo run -p dsh-nsh-server -- serve --auto-dsh
+
+# 环境诊断与验证
+cargo run -p dsh-nsh-server -- doctor
+cargo test --locked --workspace
+bun run test
+bun run lint
+bun run build
 ```
 
 </details>
 
-## 文档
+贡献代码前请先阅读 [AGENTS.md](AGENTS.md)。如何记录上游版本、注册入口及完成测试，见[插件适配指南](docs/adapt.md#中文)。
 
-- [架构设计](docs/architecture.md)
-- [命令与快捷键](docs/commands.md)
-- [功能对齐矩阵](docs/parity-matrix.md)
+## 致谢与许可
 
-## 许可协议
+DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户端。应用和终端界面分别参考了 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 和 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)，Bot 模式改编自 [DS Bot](https://github.com/Fei-Craft/DS-Bot)。感谢这些项目的贡献者。
 
-[MIT](LICENSE)
+[MIT](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

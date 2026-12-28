@@ -6,6 +6,7 @@ import type { DshStore } from "../../shared/app-store";
 import { terminalActions, beforeSend } from "../../../plugins/adapt/actions";
 import { IMAGE_LIMIT } from "../../shared/prompt-images";
 import { ImageStrip, promptPaste } from "../prompt/images";
+import { imageInspectorOpen } from "../prompt/image-inspector";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { searchSlashCommands } from "../../shared/slash-commands";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -52,7 +53,7 @@ export function TuiComposer(props: ComposerProps) {
   const store = props.store;
   const lang = () => store.settings().lang;
   const t = (en: string, zh: string) => localized(lang(), en, zh);
-  const enabled = () => props.enabled?.() ?? !store.overlay();
+  const enabled = () => props.enabled?.() ?? (!store.overlay() && !imageInspectorOpen(store));
   const running = () => store.transcript().running;
   const normal = () => store.settings().vimMode && props.vimNormal();
   const cwd = computed(() => store.transcript().cwd ?? store.workspaces()[0]?.path ?? "");

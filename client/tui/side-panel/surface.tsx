@@ -3,6 +3,7 @@ import { Button, Progress } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
+import { imageInspectorOpen } from "../prompt/image-inspector";
 import type { TuiScene } from "../types/navigation";
 import { cellWidth, truncateCells } from "../utils/cells";
 import type { SidePanel } from "./controller";
@@ -97,7 +98,7 @@ export function Editor(props: {
   const panel = props.ctx.panel;
   const selection = signal({ start: props.value.length, end: props.value.length });
   effect(() => {
-    if (!panel.editing() || !panel.focused() || props.ctx.store.overlay()) return;
+    if (!panel.editing() || !panel.focused() || props.ctx.store.overlay() || imageInspectorOpen(props.ctx.store)) return;
     const cycle = (delta: number) => { panel.leaveInput(); panel.cycle(delta); };
     const bindings: Record<string, () => void> = { "shift+left": () => cycle(-1), "shift+right": () => cycle(1) };
     const { start, end } = selection();

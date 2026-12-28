@@ -1,6 +1,7 @@
 import { Settings } from "./settings";
 export { Settings };
 import { speech } from "./speech-state";
+import { recognitionConfigured } from "./guidance";
 import { readAloudMeta, voiceInputMeta } from "./meta";
 import type { AppPluginAdapter } from "../types";
 export const readAloudAdapter: AppPluginAdapter = {
@@ -22,13 +23,7 @@ export const voiceInputAdapter: AppPluginAdapter = {
   configuration: {
     bundled: true,
     configured(store) {
-      const a = speech(store);
-      return a.catalog()
-        ? !!a.provider() &&
-            !["unavailable", "unprepared", "cancelled", "failed"].includes(
-              a.provider()!.preparation.phase,
-            )
-        : undefined;
+      return recognitionConfigured(speech(store).catalog());
     },
     render: (p) => <Settings {...p} read={false} />,
   },

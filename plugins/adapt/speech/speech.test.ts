@@ -65,12 +65,12 @@ for (const colorScheme of ["dark", "light"] as const)
       await choose();
       const modelError = "Could not save recognition service. Try again.";
       await failure(modelError);
-      await app.waitFor("id:speech-provider-cloud");
+      await app.waitFor("id:speech-provider-deepseek-asr");
       await choose();
       await app.waitFor("text:Configured true");
       await app.waitFor("text:Ready true auto");
       await app.waitFor("id:speech-provider-sensevoice-local");
-      expect(app.count("id:speech-provider-cloud")).toBe(0);
+      expect(app.count("id:speech-provider-deepseek-asr")).toBe(0);
       await app.press("label:Recognition language");
       await app.press("text:Chinese");
       await app.waitFor("text:Ready true zh");
@@ -82,6 +82,12 @@ for (const colorScheme of ["dark", "light"] as const)
       await app.press("text:Back to plugins");
       await app.waitFor("id:speech-provider-sensevoice-local");
       await app.waitFor("text:Ready true zh");
-      expect(app.count("id:speech-provider-cloud")).toBe(0);
+      expect(app.count("id:speech-provider-deepseek-asr")).toBe(0);
       await app.waitFor("text:Notices " + notices + " " + colorScheme);
+      await app.press("label:Recognition service");
+      await app.press("text:Studio cloud recognition");
+      await app.waitFor("text:Sign in to Studio to use this service.");
+      await app.waitFor("text:Configured false");
+      expect(app.count("text:Sign in to DeepSeek")).toBe(0);
+      expect(app.count("text:Speech recognition guide")).toBe(0);
     });

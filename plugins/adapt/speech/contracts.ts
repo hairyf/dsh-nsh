@@ -17,6 +17,7 @@ declare module "../../../client/shared/contracts/rpc" {
     "voice/start": [
       {
         providerId: string;
+        location: "host-local" | "cloud";
         language: string;
         requestId: string;
         maxAudioBytes: number;

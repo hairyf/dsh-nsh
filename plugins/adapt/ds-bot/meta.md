@@ -14,4 +14,4 @@ The NSH adapter posts `{endpoint, payload}` to `/api/bot` through `dsh/http`. It
 
 Run `nsh test plugins/adapt/ds-bot/bot.test.ts` from the repository root. The test mounts the native root against an isolated store, not a live team.
 
-Details supports bot names, labels, instructions, models and main status, group names, notices and membership, fresh bot parts and new DSH agent sessions. Chat supports earlier pages and answering questions. A changed head cursor resets older pages. The host supplies updates by polling, not token streaming. Relay pairing, file transfers, approval and rich view cards, and provider administration remain outside this adapter.
+Details supports bot names, labels, instructions, models and main status, group names, notices, membership and the group task board (member summaries, notes, cancellation and history), fresh bot parts and new DSH agent sessions. Chat supports earlier pages and answering questions. A changed head cursor resets older pages. The host supplies updates by polling, not token streaming. Relay pairing, file transfers, approval and rich view cards, and provider administration remain outside this adapter.

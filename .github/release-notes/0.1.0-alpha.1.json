@@ -1,0 +1,44 @@
+{
+  "version": "0.1.0-alpha.1",
+  "features": [
+    {
+      "scope": "models",
+      "zh": "按名称或提供商分组查找和切换模型",
+      "en": "Find and switch models grouped by name or provider"
+    },
+    {
+      "scope": "bot",
+      "zh": "DS Bot 单聊和群聊各自保留会话草稿",
+      "en": "Keep separate drafts for direct and group chats in DS Bot"
+    },
+    {
+      "scope": "browser",
+      "zh": "按站点授权浏览器代理，随时停止操作",
+      "en": "Grant the browser agent access by site and stop it at any time"
+    }
+  ],
+  "fixes": [
+    {
+      "scope": "sidebar",
+      "zh": "滚动或折叠列表时，最近活动标题不再跳动",
+      "en": "The Recent activity heading stays in place when you scroll or collapse the list"
+    },
+    {
+      "scope": "schedules",
+      "zh": "切换定时任务时不再误报执行记录加载失败",
+      "en": "Switching scheduled tasks no longer shows a false error when loading run history"
+    }
+  ],
+  "performance": [
+    {
+      "scope": "chat",
+      "zh": "流式显示纯文本回复时只更新当前消息",
+      "en": "Only the current message updates as a plain text reply streams in"
+    },
+    {
+      "scope": "review",
+      "zh": "在同一份代码差异中反复搜索时无需重新解析改动",
+      "en": "Searching the same diff again skips reparsing the changes"
+    }
+  ]
+}

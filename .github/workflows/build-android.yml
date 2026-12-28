@@ -11,6 +11,16 @@ on:
         description: Sign a verified release tag with the Android release key
         type: boolean
         default: false
+    # Test builds pass no credentials. Only the isolated release job reads and validates them.
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read

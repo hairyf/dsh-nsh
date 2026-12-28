@@ -1,4 +1,4 @@
-import { computed, openUrl } from "nsh";
+import { computed, openUrl, split } from "nsh";
 import { TextView, type TextViewBlock, type TextViewInline, type TextViewProps } from "nsh/base";
 
 // Validate the parsed destination but never round-trip the query through URL.
@@ -76,21 +76,89 @@ function filterLinks(content: TextViewInline[]) {
   }
 }
 
+type TextColor = { start: number; end: number; color: string };
+
+// Color text leaves only, never replace destinations or recreate the document
+// from an unfiltered source. Links, inline code and embeds keep their own ink.
+function colorText(
+  content: TextViewInline[],
+  ranges: TextColor[],
+  offset = { at: 0 },
+): TextViewInline[] {
+  return content.flatMap<TextViewInline>((span) => {
+    if (span.type !== "text") {
+      if ("content" in span && span.content && span.type !== "link")
+        return { ...span, content: colorText(span.content, ranges, offset) };
+      offset.at++;
+      return span;
+    }
+    const start = offset.at;
+    offset.at += span.text.length;
+    if (offset.at <= ranges[0].start) return span;
+    const out: TextViewInline[] = [];
+    let i = 0;
+    for (const range of ranges) {
+      const from = Math.max(i, range.start - start),
+        to = Math.min(span.text.length, range.end - start);
+      if (to <= from) continue;
+      if (i < from) out.push({ type: "text", text: span.text.slice(i, from) });
+      out.push({
+        type: "textStyle",
+        color: range.color,
+        content: [{ type: "text", text: span.text.slice(from, to) }],
+      });
+      i = to;
+    }
+    if (i < span.text.length) out.push({ type: "text", text: span.text.slice(i) });
+    return out;
+  });
+}
+
+function colorableText(content: TextViewInline[]): string {
+  return content
+    .map((span) =>
+      span.type === "text"
+        ? span.text
+        : "content" in span && span.content && span.type !== "link"
+          ? colorableText(span.content)
+          : "\uFFFC",
+    )
+    .join("");
+}
+
 export function MarkdownView(
-  props: Omit<TextViewProps, "links" | "onLinkPress" | "html" | "document">,
+  props: Omit<TextViewProps, "links" | "onLinkPress" | "html" | "document"> & {
+    /** Sorted, disjoint ranges in one paragraph. Atomic non-text nodes count as one placeholder. */
+    textColors?: (text: string) => TextColor[];
+  },
 ) {
-  const document = computed(() => {
+  const [own, rest] = split(props, ["textColors"]);
+  const parsed = computed(() => {
     const source = props.markdown ?? "";
     // Keep the incremental streaming path for documents without link syntax.
-    if (!/[[<@]|https?:\/\/|www\./i.test(source)) return null;
+    if (!own.textColors && !/[[<@]|https?:\/\/|www\./i.test(source)) return null;
     const doc = TextView.parse(source, props.options, props.extensions);
     visitInlines(doc.blocks, filterLinks);
     for (const note of doc.footnotes ?? []) visitInlines(note.children, filterLinks);
     return doc;
   });
+  const text = computed(() => {
+    const doc = parsed();
+    const block = doc?.blocks[0];
+    return own.textColors && doc?.blocks.length === 1 && block?.type === "paragraph"
+      ? colorableText(block.content)
+      : "";
+  });
+  const document = computed(() => {
+    const doc = parsed();
+    const block = doc?.blocks[0];
+    const ranges = own.textColors?.(text());
+    if (!doc || block?.type !== "paragraph" || !ranges?.length) return doc;
+    return { ...doc, blocks: [{ ...block, content: colorText(block.content, ranges) }] };
+  });
   return (
     <TextView
-      {...props}
+      {...rest}
       markdown={document() ? null : props.markdown}
       document={document()}
       onLinkPress={({ url }) => {

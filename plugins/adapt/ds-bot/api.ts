@@ -157,7 +157,21 @@ export type WorkDetail = {
   folder?: boolean;
   roomId?: string;
 };
-export type Room = Member & { goal?: Goal };
+// The group_task ledger is part of the room snapshot, separate from goal stages
+// and from scheduled runs. Only the Host creates tasks and records outcomes.
+export type GroupTask = {
+  id: string;
+  botId: string;
+  goal: string;
+  status: string;
+  startedAt: number;
+  progress?: string;
+  blocked?: { cause: string; code?: string; status?: number; at?: number };
+  result?: string;
+  reason?: string;
+  notes?: { text: string }[];
+};
+export type Room = Member & { goal?: Goal; tasks?: Record<string, GroupTask> };
 export type Team = Pick<
   TeamState,
   | "secretRequests"
