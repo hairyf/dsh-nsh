@@ -11,7 +11,7 @@ function TodoStrip(props: { store: DshStore }) {
   const { store } = props;
   const expanded = signal<string | null>(null);
   const open = () => !!store.activeSessionId() && expanded() === store.activeSessionId();
-  const todos = () => store.transcript().todos;
+  const todos = () => store.conversation().todos;
   const done = (status: string) => status === "completed" || status === "done";
   const current = (status: string) => status === "in_progress" || status === "active";
   const count = computed(() => todos().filter((t) => done(t.status)).length);
@@ -20,7 +20,7 @@ function TodoStrip(props: { store: DshStore }) {
     const zh = store.settings().lang === "zh-CN";
     const item = todos().find((t) => current(t.status)) ?? todos().find((t) => !done(t.status));
     if (!item) return zh ? "全部完成" : "All done";
-    const active = current(item.status) && store.transcript().running;
+    const active = current(item.status) && store.conversation().running;
     return (active ? (zh ? "正在：" : "Now: ") : (zh ? "下一步：" : "Next: ")) + item.title;
   });
   return (
@@ -53,7 +53,7 @@ function TodoStrip(props: { store: DshStore }) {
 
 export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string) => void; embedded?: string }) {
   const { store } = props;
-  const chat = store.transcript;
+  const chat = store.conversation ?? store.transcript;
   const zh = () => store.settings().lang === "zh-CN";
   const permission = computed(() => {
     const id = store.activeSessionId() ? chat().permission : store.settings().defaultPermission;
@@ -87,13 +87,19 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
         </If>
         </View>
         </If>
-        <If when={!props.embedded && chat().planMode}>
-          <Press onPress={() => store.executeSlashCommand("/plan off")} style={{ ...dockSurface(), ...row, height: 34, gap: 6 }}>
-            <Icon name="lists" size={16} tint={colors.text} />
-            <Text style={{ fontSize: 13, color: colors.text }}>{zh() ? "规划模式" : "Plan mode"}</Text>
-            <Icon name="close" size={14} tint={colors.muted} />
-          </Press>
-        </If>
+          <If when={!props.embedded && chat().planMode}>
+            <Press
+              disabled={store.syncing() || !!store.syncError()}
+              onPress={() => store.executeSlashCommand("/plan off")}
+              style={{ ...dockSurface(), ...row, height: 34, gap: 6 }}
+            >
+              <Icon name="lists" size={16} tint={colors.text} />
+              <Text style={{ fontSize: 13, color: colors.text }}>
+                {zh() ? "规划模式" : "Plan mode"}
+              </Text>
+              <Icon name="close" size={14} tint={colors.muted} />
+            </Press>
+          </If>
         </View>
         <Each of={actions()} key={p => p.meta.id}>{plugin => {
           const Action = plugin().composerEnd!;

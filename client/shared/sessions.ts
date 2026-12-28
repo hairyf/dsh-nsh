@@ -1,6 +1,6 @@
 import { formatComment, type DraftComment } from "./draft-comments";
 import { signal } from "nsh";
-import { createConversationCache, previewLimit } from "./conversation-cache";
+import { createPreviewCache, previewItems, previewLimit, previewValue } from "./conversation-cache";
 import type { AppSettings, BranchOutcome, SessionSummary, TranscriptState, RuntimeStatus } from "./domain-types";
 import type { connectBridge } from "./bridge";
 import { imageUploads, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
@@ -25,6 +25,34 @@ function blank(settings: AppSettings, cwd?: string): TranscriptState {
   };
 }
 
+function conversationPreview(state: TranscriptState) {
+  const items = previewItems(state.items);
+  const first = items[0]?.seq;
+  const files = state.artifacts?.slice(-previewLimit) ?? [];
+  return {
+    hasMessages: items.length > 0 || !state.items.length,
+    items,
+    turns: state.turns?.slice(-previewLimit) ?? [],
+    model: state.model,
+    effort: state.effort,
+    planMode: state.planMode,
+    todos: previewValue(state.todos ?? [], []),
+    goal: previewValue(state.goal, undefined),
+    timeline: state.timeline && previewValue({ ...state.timeline, reports: [] }, undefined),
+    artifacts: previewValue(
+      files.filter((file) => first != null && (file.endSeq == null || file.endSeq >= first)),
+      [],
+    ),
+    turnError: previewValue(state.turnError, undefined),
+    workingActivity: previewValue(state.workingActivity, ""),
+    running: state.running && !state.approvals?.length && !state.questions?.length,
+    jobs: previewValue(
+      state.jobs?.slice(-previewLimit).map((job) => ({ ...job, outputTail: "" })) ?? [],
+      [],
+    ),
+  };
+}
+
 export function createSessions(
   bridge: ReturnType<typeof connectBridge>,
   settings:()=>AppSettings,
@@ -39,7 +67,10 @@ export function createSessions(
   const sessions = signal(snapshot.sessions);
   const activeSessionId = signal<string|null>(null);
   const transcript = signal(blank(settings(), workspacePath()));
-  const previews = createConversationCache<Pick<TranscriptState, "items" | "turns">>();
+  const previews = createPreviewCache<ReturnType<typeof conversationPreview>>();
+  // Keep cached activity and failures out of command handling and notifications.
+  const previewState = signal<TranscriptState | null>(null);
+  const conversation = () => previewState() ?? transcript();
   const hasTranscript = signal(false);
   const draft = signal("");
   const draftImages = signal<readonly DraftImage[]>([]);
@@ -118,21 +149,18 @@ export function createSessions(
   }
   function invalidate() {
     previews.clear();
+    previewState.set(null);
     hasTranscript.set(false);
     resetSync();
   }
   const previewKey = (row: SessionSummary) => [owner, row.backend, row.id, row.createdAt];
   function switchTo(id:string|null, target:Destination, carry=false, nextOwner=owner) {
-    // Save only confirmed messages on departure, never on every streaming tick.
-    // Active approvals, queued requests and running state belong to the next live read.
+    // Save a confirmed snapshot only on departure, never on every streaming tick.
     const previous = transcript();
     if (hasTranscript() && !syncing() && !syncError() && owner === nextOwner) {
       const row = sessions().find((s) => s.id === previous.sessionId);
       if (row && previous.items) {
-        previews.save(previewKey(row), {
-          items: previous.items,
-          turns: previous.turns?.slice(-previewLimit) ?? [],
-        });
+        previews.save(previewKey(row), conversationPreview(previous));
       }
     }
     resetSync();
@@ -156,19 +184,37 @@ export function createSessions(
     const empty=blank(settings(),target.cwd ?? (target.workspaceId ? undefined : workspacePath()));
     const item=sessions().find(s=>s.id===id);
     const preview = item && previews.read(previewKey(item));
-    hasTranscript.set(!!preview);
+    hasTranscript.set(!!preview?.hasMessages);
     if (item) {
       transcript.set({
         ...empty,
-        ...preview,
+        items: preview?.items ?? [],
+        turns: preview?.turns ?? [],
         sessionId: item.id,
         title: item.title,
         backend: item.backend,
-        model: item.model ?? empty.model,
+        model: item.model ?? preview?.model ?? empty.model,
+        effort: item.effort ?? preview?.effort ?? empty.effort,
         permission: item.permission,
         preset: item.preset,
       });
     } else transcript.set(empty);
+    previewState.set(
+      preview
+        ? {
+            ...transcript(),
+            planMode: preview.planMode,
+            todos: preview.todos,
+            goal: preview.goal ?? empty.goal,
+            timeline: preview.timeline ?? empty.timeline,
+            artifacts: preview.artifacts,
+            turnError: preview.turnError,
+            running: preview.running && item.state === "running",
+            workingActivity: preview.workingActivity,
+            jobs: preview.jobs,
+          }
+        : null,
+    );
     if(id) refreshActiveTranscript();
   }
   function newDraft(cwd?:string,workspaceId?:string){ switchTo(null,{cwd,workspaceId}); }
@@ -345,6 +391,7 @@ export function createSessions(
         sessions.update(rows=>rows.map(row=>row.id===sessionId?{...row,state:"running",unread:false}:row));
       }
       transcript.set(value);
+      previewState.set(null);
       hasTranscript.set(true);
       const expired=deadline!==0 && Date.now()>=deadline;
       syncing.set(false); deadline=0; syncError.set("");
@@ -413,6 +460,7 @@ export function createSessions(
   }
   return {
     hasTranscript,
+    conversation,
     sessions,
     switchOwner,
     onSessionDone,

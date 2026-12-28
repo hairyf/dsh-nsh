@@ -1,4 +1,4 @@
-import { mount,View,Text } from 'nsh';
+import { keymap, mount, Text, View } from "nsh";
 import { Backend } from 'dsh-native';
 import { createDshStore } from '../../shared/app-store';
 import { Shell } from '../shell/shell';
@@ -42,6 +42,8 @@ mount(()=>{
     version:()=>'',profile:()=>'',defaultHome:()=>'',serverUrl:()=>'',port:()=>0,
   });
   store.activeSessionId.set('root');
+  keymap.bind("mod+shift+1", () => store.activeSessionId.set("root"));
+  keymap.bind("mod+shift+2", () => store.activeSessionId.set("other"));
   store.transcript.update(t=>({...t,sessionId:'root',title:'Browser stop'}));
   return <View style={{flex:1}}><View role="button" testID="toggle-reasoning" onPress={()=>{reasoning=!reasoning;}} style={{height:36}}><Text>Toggle reasoning event</Text></View><View style={{flex:1}}><Shell store={store}/></View></View>;
 });

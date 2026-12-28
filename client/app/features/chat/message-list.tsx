@@ -44,7 +44,7 @@ export const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as c
 function SessionStatus(props: MessageListProps) {
   const { store } = props;
   const { source } = props;
-  const state = store.transcript;
+  const state = store.conversation;
   const error = source ? source.error : store.syncError;
   const syncing = source ? source.loading : () => store.syncing() && !store.hasTranscript();
   const interruption = () => source ? "" : state().turnError;
@@ -111,8 +111,11 @@ function SessionMessages(props: MessageListProps) {
   const rows = computed(() => {
     if (source) return source.rows();
     const { transcriptView, collapseTiming, foldedReplies } = store.settings();
-    return project(store.transcript(), { transcriptView: store.verboseTranscript() ? "verbose" : transcriptView,
-      collapseTiming, foldedReplies });
+    return project(store.conversation(), {
+      transcriptView: store.verboseTranscript() ? "verbose" : transcriptView,
+      collapseTiming,
+      foldedReplies,
+    });
   });
   const following = signal(true);
   // NSH core-list-anchor: opting into start paging keeps the first visible
@@ -238,7 +241,7 @@ function SessionMessages(props: MessageListProps) {
 }
 
 export function MessageList(props: MessageListProps) {
-  const state = props.store.transcript;
+  const state = props.store.conversation;
   const { source } = props;
   const empty = () => source ? !source.rows().length && !source.loading() && !source.error() && !source.waiting()
     : !state().items.length && !state().approvals.length && !state().questions.length && !state().queue.length &&

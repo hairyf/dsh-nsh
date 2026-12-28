@@ -113,6 +113,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
   const open = signal(false);
   const naming = signal(false);
   const busy = signal("");
+  const disabled = () => source.stale() || !!busy();
   const error = signal("");
   const restoring = () => busy() === "restoreWorktree" || !!worktree()?.restoration;
   let disposed = false;
@@ -121,7 +122,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
   });
   async function run(method: string, args: Record<string, unknown> = {}) {
     const sessionId = source.session();
-    if (!sessionId || busy() || disposed) return;
+    if (!sessionId || disabled() || disposed) return;
     busy.set(method);
     error.set("");
     try {
@@ -193,14 +194,14 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
                     <Button
                       size="small"
                       label={t("missing.restore")}
-                      disabled={!!busy()}
+                      disabled={disabled()}
                       onPress={() => void run("restoreWorktree")}
                     />
                     <Button
                       size="small"
                       variant="ghost"
                       label={t("missing.leave")}
-                      disabled={!!busy()}
+                      disabled={disabled()}
                       onPress={() => void run("continueInProject")}
                     />
                   </View>
@@ -257,7 +258,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
                   <Button
                     size="small"
                     label={t("creation.rename")}
-                    disabled={!!busy()}
+                    disabled={disabled()}
                     onPress={() => naming.set(true)}
                   />
                 </If>
@@ -265,7 +266,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
                   size="small"
                   variant={renamable() ? "ghost" : "primary"}
                   label={t("creation.retry")}
-                  disabled={!!busy()}
+                  disabled={disabled()}
                   onPress={() => retry(true)}
                 />
                 <If when={failure()?.phase === "fetch"}>
@@ -273,7 +274,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
                     size="small"
                     variant="ghost"
                     label={t("creation.useFetched")}
-                    disabled={!!busy()}
+                    disabled={disabled()}
                     onPress={() => retry(false)}
                   />
                 </If>
@@ -281,7 +282,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
                   size="small"
                   variant="ghost"
                   label={t("creation.skip")}
-                  disabled={!!busy()}
+                  disabled={disabled()}
                   onPress={() => void source.change(null)}
                 />
               </>
@@ -301,7 +302,7 @@ export function WorktreeProgress(props: { source: WorktreeSource }) {
                 variant="ghost"
                 icon="close"
                 label={t("creation.cancel")}
-                disabled={!!busy()}
+                disabled={disabled()}
                 onPress={() => void run("stopCreation")}
               />
             </If>

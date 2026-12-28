@@ -26,6 +26,14 @@ test('stop during browser thinking interrupts the child and main turn once and l
   expect(Math.abs(column.width-820)<1).toBe(true);
   expect(Math.abs(row.x-column.x-16)<1).toBe(true);
   expect(app.layout('id:browser-history')!.x).toBe(row.x);
+  await app.keyboard.press("mod+shift+2");
+  await app.waitUntil(() => !app.shows("id:browser-activity-column"));
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("id:browser-last-step");
+  expect(app.shows("id:browser-stop")).toBe(false);
+  expect(app.shows("id:browser-progress")).toBe(false);
+  await app.press("id:browser-history-toggle");
+  await app.waitFor("id:browser-history >> text:Read the search results");
   await app.hover('role:treeitem[Browser stop]');
   await app.press('id:session-archive-inline');
   await app.waitUntil(()=>!app.shows('role:treeitem[Browser stop]'));

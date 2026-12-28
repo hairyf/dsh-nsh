@@ -5,7 +5,9 @@ import { working, workLine } from "../status/working";
 
 export function WorkingLine(props: { store: DshStore; columns: () => number }) {
   const { store } = props;
-  const work = computed(() => working(store.transcript(), store.sending(), store.syncing(), store.syncError()));
+  const work = computed(() =>
+    working(store.conversation(), store.sending(), store.syncing(), store.syncError()),
+  );
   const active = computed(() => !!work());
   const now = signal(Date.now());
   let since = Date.now();

@@ -35,7 +35,9 @@ function Todos(p: { title: string; items: (TodoItem & { note?: string; parentId?
 
 export function Progress(p: Props) {
   const { store, t } = p.model;
-  const chat = store.transcript, goal = () => chat().goal, plan = () => chat().timeline;
+  const chat = store.conversation;
+  const goal = () => chat().goal;
+  const plan = () => chat().timeline;
   const phase = () => goal().paused ? t("已暂停", "Paused") : goal().phase === "active" || (!goal().phase && goal().active) ? t("进行中", "In progress") : goal().phase;
   return <View style={{ gap: 24 }}>
     <If when={!goal().objective && !chat().planMode && !chat().todos.length && !plan().tasks.length && !plan().planTitle}>

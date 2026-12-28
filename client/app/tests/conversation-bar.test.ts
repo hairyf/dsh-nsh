@@ -3,32 +3,95 @@ import { type App, expect, open, test } from "nsh/test";
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
 for (const [platform, width, colorScheme] of [
+  ["windows", 1570, "dark"],
   ["windows", 1280, "light"],
   ["windows", 480, "dark"],
   ["android", 390, "dark"],
+  ["ios", 390, "light"],
 ] as const) {
   test(`classic: reopen a conversation during sync (${platform} ${width})`, async () => {
-    const app = await open(fixture, { ...desktop, platform, width, colorScheme });
+    const app = await open(fixture, { ...desktop, platform, width, height: 802, colorScheme });
     const syncing = "text:Syncing conversation…";
+    const progress = ["3/3", "All done", "Fix startup", "Run checks", "75%", "Plan mode", "Report"];
+    function checkProgress(visible: boolean) {
+      expect(app.shows("id:chat-effort")).toBe(visible);
+      for (const label of progress) expect(app.shows("text:" + label)).toBe(visible);
+    }
+    const layout = () => [
+      app.layout("id:app-message-list")!.height,
+      app.layout("text:All done")!.y,
+    ];
     await app.keyboard.press("mod+shift+1");
     await app.waitFor(syncing);
     await app.keyboard.press("mod+shift+3");
     await app.waitFor("text:Snapshot 1");
+    checkProgress(true);
+    const before = layout();
     await app.keyboard.press("mod+shift+2");
     await app.waitFor(syncing);
+    checkProgress(false);
     expect(app.shows("text:Snapshot 1")).toBe(false);
     await app.keyboard.press("mod+shift+1");
     await app.waitFor("text:Snapshot 1");
     expect(app.shows(syncing)).toBe(false);
+    checkProgress(true);
+    expect(layout()).toEqual(before);
+    await app.press("text:All done");
+    await app.waitFor("text:Verify startup");
+    await app.press("text:All done");
     await app.keyboard.press("mod+shift+3");
     await app.waitFor("text:Snapshot 2");
+    expect(layout()).toEqual(before);
     expect(app.shows("text:Snapshot 1")).toBe(false);
+    await app.keyboard.press("mod+shift+2");
+    await app.keyboard.press("mod+shift+1");
+    await app.waitFor("text:Snapshot 2");
+    checkProgress(true);
+    await app.keyboard.press("mod+shift+3");
+    await app.waitFor("text:Snapshot 3");
+    checkProgress(false);
     await app.keyboard.press("mod+shift+4");
     await app.keyboard.press("mod+shift+1");
     await app.waitFor(syncing);
-    expect(app.shows("text:Snapshot 2")).toBe(false);
+    expect(app.shows("text:Snapshot 3")).toBe(false);
+    checkProgress(false);
   });
 }
+test("classic: show cached turn status while waiting for the host", async () => {
+  const app = await open(fixture, desktop);
+  await app.keyboard.press("mod+shift+1");
+  await app.keyboard.press("mod+shift+3");
+  await app.waitFor("text:Snapshot 1");
+  await app.press("text:Interrupt");
+  await app.waitFor("text:Response interrupted");
+  const height = app.layout("id:app-message-list")!.height;
+  await app.keyboard.press("mod+shift+2");
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("text:Response interrupted");
+  expect(app.layout("id:app-message-list")!.height).toBe(height);
+  await app.keyboard.press("mod+shift+5");
+  await app.waitFor("text:Now: Run tests");
+  expect(app.shows("text:Response interrupted")).toBe(false);
+  await app.keyboard.press("mod+shift+2");
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("text:Now: Run tests");
+  expect(app.shows("text:Reviewing config")).toBe(true);
+  expect(app.enabled("id:app-composer-send")).toBe(false);
+  expect(app.shows("label:Stop generating")).toBe(false);
+});
+
+test("classic: oversized messages leave room for cached tasks", async () => {
+  const app = await open(fixture, desktop);
+  await app.keyboard.press("mod+shift+1");
+  await app.keyboard.press("mod+shift+3");
+  await app.waitFor("text:All done");
+  await app.keyboard.press("mod+shift+6");
+  await app.keyboard.press("mod+shift+2");
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("text:All done");
+  expect(app.shows("text:Syncing conversation…")).toBe(true);
+});
+
 const title = "id:chat-title-pill",
   dot = "id:chat-connection-dot";
 const create = "id:app-main-surface >> label:New chat",

@@ -610,7 +610,10 @@ export function TuiComposer(props: ComposerProps) {
   const at = computed(() => document().position(selection().end));
   const readOnly = () => !enabled() || normal() || searching();
   const tools = terminalActions(store, () => readOnly() || composing() || store.sending(), pasteText, { bold, muted, line });
-  const inputLabel = () => store.transcript().planMode ? t("Describe your plan", "描述你的计划") : t("Message", "输入消息");
+  const inputLabel = () =>
+    store.conversation().planMode
+      ? t("Describe your plan", "描述你的计划")
+      : t("Message", "输入消息");
   const prefix = computed(() => {
     const levels = store.currentModel()?.efforts;
     const tier = sid() ? store.transcript().effort : store.settings().defaultEffort;
@@ -619,7 +622,8 @@ export function TuiComposer(props: ComposerProps) {
   });
   const cycleMode = () => store.sendMode.set(store.sendMode() === "steer" ? "queue" : store.sendMode() === "queue" ? "interrupt" : "steer");
   const editorHint = () => t("Ctrl+Enter send · Esc collapse", "Ctrl+Enter 发送 · Esc 收起");
-  const edgeClass = () => store.transcript().planMode ? "text-xs font-mono text-foreground" : muted;
+  const edgeClass = () =>
+    store.conversation().planMode ? "text-xs font-mono text-foreground" : muted;
 
   return (
     <View onFileDrop={clipboard.drop} testID="tui-composer" class="bg-background" style={{ flexShrink: 0, flexGrow: props.expanded() ? 1 : 0 }} onLayout={({ bounds }) => width.set(bounds.size.width)}>

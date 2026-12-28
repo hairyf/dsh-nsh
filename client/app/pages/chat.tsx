@@ -1,8 +1,9 @@
-import { effect, linkedSignal, Text, View } from "nsh";
+import { computed, effect, linkedSignal, Text, View } from "nsh";
 import { Button as BaseButton, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { colors, Icon } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
 import type { DshStore } from "../../shared/app-store";
+import { createPreviewCache, previewValue } from "../../shared/conversation-cache";
 import { ConversationBar } from "../shell/chrome";
 import type { DetailLayout } from "../shell/detail-layout";
 import { ConversationBody } from "../features/chat/conversation-body";
@@ -20,13 +21,28 @@ export function Chat(p: Props) {
   const details = p.details;
   const browserSession = details.browserSession;
   const progress = details.browserProgress;
-  const recent=linkedSignal<string[]>(()=>{browserSession();return [];});
+  // Restore action labels only. A fresh browser event owns the live controls.
+  const history = computed(() => {
+    p.store.deviceScope();
+    return createPreviewCache<{ owner: string; actions: string[] }>();
+  });
+  effect(() => history().clear);
+  const createdAt = computed(() => {
+    const id = browserSession();
+    return id ? p.store.sessions().find((row) => row.id === id)?.createdAt : undefined;
+  });
+  const historyKey = computed(() => [browserSession(), createdAt()]);
+  const recent = linkedSignal<string[]>(() => history().read(historyKey())?.actions ?? []);
   const expanded=linkedSignal<boolean>(()=>{browserSession();return false;});
   const zh = () => p.store.settings().lang === "zh-CN";
   effect(() => {
     const sessionId = browserSession();
     if (!sessionId) return;
-    let disposed = false, last = '',owner='';
+    const key = historyKey();
+    const cache = history();
+    let owner = cache.read(key)?.owner ?? "";
+    let disposed = false;
+    let last = "";
     const check = async () => {
       let delay = p.store.transcript().running ? 120 : 500;
       try {
@@ -42,10 +58,18 @@ export function Chat(p: Props) {
         if(!id) { if(prev) progress.set(null); }
         else {
           if(activity?.childId&&owner!==activity.childId){
-            owner=activity.childId;recent.set([]);expanded.set(false);
+            owner = activity.childId;
+            cache.remove(key);
+            recent.set([]);
+            expanded.set(false);
           }
-          if(activity?.intention&&id!==activity.childId&&recent()[0]!==text)
-            recent.update(items=>[text,...items.slice(0,4)]);
+          if (activity?.intention && id !== activity.childId && recent()[0] !== text) {
+            const actions = [text, ...recent().slice(0, 4)];
+            recent.set(actions);
+            const preview = previewValue({ owner, actions }, null);
+            if (preview) cache.save(key, preview);
+            else cache.remove(key);
+          }
           delay = thinking ? 150 : 100;
           if(prev?.id!==id || prev.text!==text || prev.pending!==(pendingId||'') || prev.thinking!==thinking || prev.reasoning!==reasoning)
             progress.set({id,childId:activity?.childId ?? '',text,thinking,reasoning,pending:pendingId||''});

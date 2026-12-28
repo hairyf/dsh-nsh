@@ -201,6 +201,7 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   const child = {
     ...store,
     transcript,
+    conversation: transcript,
     activeSessionId: thread,
     draft,
     quotedText,

@@ -80,6 +80,34 @@ test("forge branch validation, failed reads, retry, readonly and cleanup", async
   expect(app.shows(toggle)).toBe(false);
 });
 
+test("forge reopens the cached worktree read-only until the new stream arrives", async () => {
+  const app = await open(fixture, { platform: "windows", width: 390, height: 840 });
+  await app.waitFor(toggle);
+  await app.press(toggle);
+  await app.waitFor("text:From main");
+  const before = app.layout(toggle)!.y;
+  await app.keyboard.press("mod+shift+2");
+  await app.waitFor("text:Closed 1");
+  expect(app.shows(toggle)).toBe(false);
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("text:From main");
+  expect(app.layout(toggle)!.y).toBe(before);
+  expect(app.enabled(toggle)).toBe(false);
+  expect(app.enabled(branch)).toBe(false);
+  await app.keyboard.press("mod+shift+3");
+  await app.waitUntil(() => app.enabled(toggle));
+  await app.keyboard.press("mod+shift+c");
+  await app.waitFor("text:Creating the worktree");
+  await app.keyboard.press("mod+shift+2");
+  await app.waitFor("text:Closed 2");
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("text:Creating the worktree");
+  await app.keyboard.press("mod+shift+m");
+  await app.keyboard.press("mod+shift+3");
+  await app.waitFor("text:The worktree is unavailable");
+  expect(app.shows("text:Creating the worktree")).toBe(false);
+});
+
 test("forge pending write cannot clear the new session's send lock", async () => {
   const app = await open(fixture, { platform: "windows", width: 900, height: 840 });
   await app.waitFor(toggle);

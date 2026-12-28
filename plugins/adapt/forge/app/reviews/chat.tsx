@@ -155,6 +155,7 @@ export function Chat(props: { remote: Panel; snapshot: Snapshot; state: Conversa
   // Scope the standard conversation's controls, transcript, and pending replies to this review.
   const child = {
     ...store, activeSessionId: id, transcript: linkedSignal(() => transcript()!), draft, quotedText: quote,
+    conversation: () => transcript()!,
     overlay, currentModel, sendMode, sending, syncing: loading, syncError: signal(""), executeSlashCommand,
     refreshActiveTranscript: () => { schedule(0); return transcript(); },
   };

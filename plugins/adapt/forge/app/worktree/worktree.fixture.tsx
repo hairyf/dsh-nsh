@@ -23,6 +23,7 @@ mount(() => {
   const settings = signal(false);
   const connected = signal(true);
   const activeSessionId = signal<string | null>(null);
+  const syncing = signal(false);
   const sending = signal(false);
   const last = signal("");
   const closed = signal(0);
@@ -94,7 +95,7 @@ mount(() => {
     activeSessionId,
     sending,
     draftGeneration: () => generation,
-    syncing: () => false,
+    syncing,
     syncError: () => "",
     createSession: (_: unknown, carry: boolean) => {
       if (!carry) throw Error("Draft lost");
@@ -210,6 +211,15 @@ mount(() => {
         unreadable = true;
       },
       "mod+shift+d": () => panel.set(!panel()),
+      "mod+shift+1": () => {
+        syncing.set(true);
+        activeSessionId.set("new");
+      },
+      "mod+shift+2": () => {
+        syncing.set(true);
+        activeSessionId.set("other");
+      },
+      "mod+shift+3": () => syncing.set(false),
       "mod+shift+w": () => {
         recording = true;
       },

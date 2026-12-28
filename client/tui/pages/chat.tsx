@@ -36,7 +36,7 @@ const one = { numberOfLines: 1 };
 const estimate = CELL_HEIGHT * 2;
 
 function GoalFooter(props: ChatProps & { rows: () => number }) {
-  const { transcript, settings } = props.store;
+  const { conversation: transcript, settings } = props.store;
   const todos = () => transcript().todos;
   const done = () => todos().filter((todo) => todo.status === "completed").length;
   const live = () => todos().find((todo) => todo.status === "in_progress");
@@ -81,7 +81,7 @@ function GoalFooter(props: ChatProps & { rows: () => number }) {
 
 function Conversation(props: ChatProps) {
   const { store } = props;
-  const { transcript, settings } = store;
+  const { conversation: transcript, settings } = store;
   const label = (en: string, zh: string) => localized(settings().lang, en, zh);
   const width = signal(windowSize().width);
   const height = signal(windowSize().height);

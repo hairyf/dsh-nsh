@@ -8,7 +8,10 @@ import { Shell } from "../shell/shell";
 mount(() => {
   const snapshot = JSON.parse(new Backend().bootstrapJson());
   Object.assign(snapshot.settings, { lang: "en", colorScheme: "system", defaultModel: "fixture/model" });
-  snapshot.models = [{ provider: "fixture", id: "model", label: "Model", efforts: [] }];
+  snapshot.models = [
+    { provider: "fixture", id: "model", label: "Model", efforts: [] },
+    { provider: "fixture", id: "reasoner", label: "Reasoner", efforts: ["high"] },
+  ];
   const catalog = { models: snapshot.models, skills: [], presets: [], errors: [], selection: null, defaultPreset: null };
   snapshot.runtime.connected = true;
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
@@ -51,6 +54,8 @@ mount(() => {
   store.activeSessionId.set("conversation");
   store.transcript.update(t => ({ ...t, sessionId: "conversation", title: "你好~" }));
   retrySnapshot = store.transcript();
+  let reads = 0;
+  let running = false;
   keymap.bind("mod+shift+1", () => {
     waiting = true;
     const summary = {
@@ -74,7 +79,7 @@ mount(() => {
       unread: false,
     };
     store.sessions.set([
-      { ...summary, id: "a", title: "First" },
+      { ...summary, id: "a", title: "First", state: running ? "running" : "idle" },
       { ...summary, id: "b", title: "Second" },
     ]);
     store.selectSession("a");
@@ -83,19 +88,58 @@ mount(() => {
     waiting = true;
     store.selectSession("b");
   });
-  let reads = 0;
+  keymap.bind("mod+shift+5", () => {
+    waiting = false;
+    running = true;
+    retrySnapshot = {
+      ...store.transcript(),
+      running,
+      workingActivity: "Reviewing config",
+      todos: [{ id: "test", title: "Run tests", status: "in_progress" }],
+    };
+    store.refreshActiveTranscript();
+  });
+  keymap.bind("mod+shift+6", () => {
+    waiting = false;
+    retrySnapshot = {
+      ...store.transcript(),
+      items: store.transcript().items.map((item) => ({ ...item, reasoning: "x".repeat(150_000) })),
+    };
+    store.refreshActiveTranscript();
+  });
   keymap.bind("mod+shift+3", () => {
     waiting = false;
     failSync = false;
+    reads++;
+    const progress = reads <= 2;
     retrySnapshot = {
       ...store.transcript(),
+      model: progress ? "fixture/reasoner" : "fixture/model",
+      effort: progress ? "high" : "",
+      planMode: progress,
+      todos: progress
+        ? ["Review config", "Apply changes", "Verify startup"].map((title) => ({
+            id: title,
+            title,
+            status: "completed",
+          }))
+        : [],
+      goal: { ...store.transcript().goal, active: progress, objective: "Fix startup" },
+      timeline: {
+        ...store.transcript().timeline,
+        activePlanId: progress ? "plan" : null,
+        planTitle: "Startup plan",
+        progressPercent: 75,
+        tasks: progress ? [{ id: "check", title: "Run checks", status: "active" }] : [],
+      },
+      artifacts: progress ? [{ id: "file", name: "Report", path: "report.md", endSeq: 1 }] : [],
       items: [
         {
           id: "reply",
           seq: 1,
           turn: 1,
           role: "user",
-          text: "Snapshot " + ++reads,
+          text: "Snapshot " + reads,
           tools: [],
           attachments: [],
           dshUiBlocks: [],

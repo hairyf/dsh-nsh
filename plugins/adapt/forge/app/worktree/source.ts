@@ -1,7 +1,17 @@
-import { cleanup, computed, effect, lifecycle, platform, signal, untracked } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  lifecycle,
+  linkedSignal,
+  platform,
+  signal,
+  untracked,
+} from "nsh";
 import { currentWindow } from "nsh/desktop";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import type { GitStatusInfo } from "../../../../../client/shared/domain-types";
+import { createPreviewCache, previewValue } from "../../../../../client/shared/conversation-cache";
 import { watchDsh } from "../../../../../client/shared/dsh-stream";
 import { localWorkspace, relative } from "../../../../../client/shared/workspace-access";
 import { worktreeText } from "./locale";
@@ -118,16 +128,26 @@ function archiveNotices(store: DshStore) {
 
 export function worktreeSource(store: DshStore) {
   const t = worktreeText(store);
-  const state = signal<WorktreeState | null>(null);
+  const previews = createPreviewCache<WorktreeState>();
   const draft = signal<Checkout | null>(null);
   const pending = signal<{
     sessionId: string;
     generation: number;
     request: WorktreeRequest | null;
   } | null>(null);
-  const session = computed(() =>
-    store.syncing() || store.syncError() ? null : store.activeSessionId(),
-  );
+  const session = store.activeSessionId;
+  const ready = computed(() => !store.syncing() && !store.syncError());
+  const createdAt = computed(() => {
+    const id = session();
+    return id ? store.sessions().find((entry) => entry.id === id)?.createdAt : undefined;
+  });
+  const key = computed(() => [session(), createdAt()]);
+  const state = linkedSignal((): WorktreeState | null => previews.read(key()) ?? null);
+  const stale = linkedSignal((): boolean => {
+    key();
+    ready();
+    return !!session();
+  });
   const draftInfo = computed(() => draftSource(store));
   const draftKey = computed(() => JSON.stringify(draftInfo()));
   const refresh = signal(0);
@@ -140,15 +160,32 @@ export function worktreeSource(store: DshStore) {
 
   effect(() => {
     const sessionId = session();
-    state.set(null);
-    if (sessionId)
-      return watchDsh<WorktreeState>(
-        store,
-        "worktreeUi/follow",
-        { sessionId },
-        (value) => state.set(value),
-        () => state.set(null),
-      );
+    if (!sessionId || !ready()) return;
+    const current = key();
+    let latest: WorktreeState | null | undefined;
+    const close = watchDsh<WorktreeState>(
+      store,
+      "worktreeUi/follow",
+      { sessionId },
+      (value) => {
+        latest = value;
+        state.set(value);
+        stale.set(false);
+      },
+      () => {
+        latest = null;
+        previews.remove(current);
+        state.set(null);
+        stale.set(true);
+      },
+    );
+    return () => {
+      close();
+      if (!latest || disposed) return;
+      const value = previewValue(latest, null);
+      if (value) previews.save(current, value);
+      else previews.remove(current);
+    };
   });
   effect(() => {
     draftKey();
@@ -175,7 +212,7 @@ export function worktreeSource(store: DshStore) {
     do {
       queued = false;
       const sessionId = session();
-      if (sessionId)
+      if (sessionId && ready())
         await store
           .requestAsync("dsh/rpc", { method: "worktreeUi/revisit", args: { sessionId } })
           .catch(() => {});
@@ -205,10 +242,11 @@ export function worktreeSource(store: DshStore) {
   }
   cleanup(() => {
     disposed = true;
+    previews.clear();
     release();
   });
   async function change(request: WorktreeRequest | null): Promise<RequestResult> {
-    if (disposed || store.sending() || store.syncing() || store.syncError()) return "failed";
+    if (disposed || store.sending() || !ready() || stale()) return "failed";
     const sessionId = store.activeSessionId() ?? (request && store.createSession({}, true)?.id);
     if (!sessionId || store.syncError()) return "failed";
     const operation = { sessionId, generation: store.draftGeneration(), request };
@@ -264,9 +302,9 @@ export function worktreeSource(store: DshStore) {
       blocker: w.blocker,
       request: operation && current(operation) ? operation.request : w.request,
       prefix: w.namePrefix,
-      held: !!w.creation,
+      held: stale() || !!w.creation,
     };
   });
-  return { store, t, session, state, change, option };
+  return { store, t, session, state, stale, change, option };
 }
 export type WorktreeSource = ReturnType<typeof worktreeSource>;
