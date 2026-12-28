@@ -248,7 +248,7 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
   const column = computed(() => {
     const labels = preferenceColumn(choices().map((item) => item.title));
     if (step() !== 1 && step() !== 3) return labels;
-    const values = choices().map(({ value }) => typeof value === "string" ? cellWidth(value) : 3);
+    const values = choices().map(({ value }) => (typeof value === "string" ? cellWidth(value) : 3));
     // Account for both page margins and the one-cell gap supplied by listRow.
     const spare = width() - 3 - labels - Math.max(...values);
     return labels + Math.max(0, Math.min(5, spare));
