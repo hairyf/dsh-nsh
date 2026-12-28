@@ -168,4 +168,4 @@ bun run build
 
 DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户端。应用和终端界面分别参考了 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 和 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)，Bot 模式改编自 [DS Bot](https://github.com/Fei-Craft/DS-Bot)。感谢这些项目的贡献者。
 
-[MIT](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。
+[GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

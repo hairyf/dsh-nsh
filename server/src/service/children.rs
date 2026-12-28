@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: Hairyf <wwu710632@gmail.com>
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
 // dsh-go agents_state.dart::buildLineage and agents_api.dart; dsh-tui
 // channel/subagent-projection.ts::onParentEvent (durable catalog rows).
 use crate::types::{SubagentNode, TranscriptState};

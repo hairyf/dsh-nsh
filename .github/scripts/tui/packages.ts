@@ -19,6 +19,7 @@ export const root = resolve(import.meta.dirname, "../../..");
 const sourceDir = join(root, "packages/tui");
 export const workspace: {
   name: string;
+  license: string;
   version: string;
   private: boolean;
   type: string;
@@ -70,7 +71,7 @@ export function manifest(version: string, platform?: string) {
     name: platform === undefined ? name : platformName(platform),
     version: checkVersion(version),
     description: `DSH NSH terminal client${platform ? ` (${platform})` : ""}`,
-    license: "MIT",
+    license: workspace.license,
     repository: {
       type: "git",
       url: repository,

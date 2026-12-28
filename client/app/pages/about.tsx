@@ -56,7 +56,7 @@ export function AboutPage(p: AboutProps) {
     { icon: "heart", label: credits(), section: "about-credits" },
     {
       icon: "document",
-      label: t("MIT 许可证", "MIT license"),
+      label: t("AGPL-3.0 许可证", "AGPL-3.0 license"),
       url: projectUrl + "/blob/main/LICENSE",
     },
     { icon: "file", label: licenses(), section: "about-licenses" },

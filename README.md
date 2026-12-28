@@ -168,4 +168,4 @@ Read [AGENTS.md](AGENTS.md) before contributing. The [plugin adaptation guide](d
 
 DSH NSH is an independent community client built with [NSH](https://github.com/longbridge/nsh). Thanks to [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) for the app and terminal designs, and [DS Bot](https://github.com/Fei-Craft/DS-Bot) for Bot mode.
 
-[MIT](LICENSE) © Hairyf. Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).
+[GNU Affero General Public License v3.0 only (AGPL-3.0-only)](LICENSE) © Hairyf. Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).
