@@ -8,8 +8,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const PYPI_RUNTIME_JSON_URL: &str = "https://pypi.org/pypi/deepseek-harness-runtime-bin/json";
+pub const DSH_VERSION: &str = env!("DSH_ENGINE_VERSION");
+pub const PYPI_RUNTIME_JSON_URL: &str = concat!(
+    "https://pypi.org/pypi/deepseek-harness-runtime-bin/",
+    env!("DSH_ENGINE_VERSION"),
+    "/json"
+);
 pub const NPM_DSH_PACKAGE: &str = "@deepseek-ai/dsh";
+
+fn wheel_version() -> String {
+    DSH_VERSION
+        .replace("-rc.", "rc")
+        .replace("-alpha.", "a")
+        .replace("-beta.", "b")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlatformRuntimeTarget {
@@ -48,7 +60,9 @@ pub fn platform_target_for(os: &str, arch: &str) -> Option<PlatformRuntimeTarget
 }
 
 pub fn managed_runtime_dir(dsh_home: &Path) -> PathBuf {
-    dsh_home.join("dsh-runtimes").join("nsh-runtime")
+    dsh_home
+        .join("dsh-runtimes")
+        .join(format!("nsh-runtime-{DSH_VERSION}"))
 }
 
 pub fn android_glibc_dir(dsh_home: &Path) -> PathBuf {
@@ -293,54 +307,47 @@ async fn download_with_progress(
     Ok(out)
 }
 
-pub(crate) fn updates_dir(home: &Path) -> PathBuf {
-    home.join("dsh-runtimes").join("nsh-updates")
-}
-
-pub(crate) fn update_entry(home: &Path, id: uuid::Uuid) -> PathBuf {
-    updates_dir(home).join(id.to_string()).join("node_modules/@deepseek-ai/dsh/lib/bin.js")
-}
-
-pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
-    let raw = fs::read_to_string(updates_dir(home).join("active")).ok()?;
-    let path = update_entry(home, uuid::Uuid::parse_str(raw.trim()).ok()?);
+pub(crate) fn explicit_dsh() -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var("DSH_BIN").ok()?.trim());
     path.is_file().then_some(path)
 }
 
-pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
-    if let Ok(explicit) = std::env::var("DSH_BIN")
-        && !explicit.trim().is_empty()
-    {
-        let path = PathBuf::from(explicit.trim());
-        if path.exists() {
-            return Some(DshBinaryInfo {
-                version: probe_dsh_version(&path, dsh_home),
-                path: path.to_string_lossy().into_owned(),
-                source: "env:DSH_BIN".to_owned(),
-            });
-        }
+pub(crate) fn pinned_binary(path: &Path, home: &Path, source: &str) -> Option<DshBinaryInfo> {
+    if !path.is_file() || probe_dsh_version(path, home)?.trim_start_matches('v') != DSH_VERSION {
+        return None;
     }
+    Some(DshBinaryInfo {
+        version: Some(DSH_VERSION.to_owned()),
+        path: path.to_string_lossy().into_owned(),
+        source: source.to_owned(),
+    })
+}
 
-    if let Some(path) = selected_update(dsh_home)
-        && let Some(version) = probe_dsh_version(&path, dsh_home)
-    {
+pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
+    if let Some(path) = explicit_dsh() {
         return Some(DshBinaryInfo {
-            version: Some(version), path: path.to_string_lossy().into_owned(),
-            source: "managed-update".to_owned(),
+            version: probe_dsh_version(&path, dsh_home),
+            path: path.to_string_lossy().into_owned(),
+            source: "env:DSH_BIN".to_owned(),
         });
     }
 
     let managed = crate::environment::load(dsh_home).mode == "managed";
-    if !managed && let Ok(found) = which::which("dsh") && let Some(version) = probe_dsh_version(&found, dsh_home) {
-        return Some(DshBinaryInfo {
-            version: Some(version),
-            path: found.to_string_lossy().into_owned(),
-            source: "path".to_owned(),
-        });
+    if !managed
+        && let Ok(found) = which::which("dsh")
+        && let Some(info) = pinned_binary(&found, dsh_home, "path")
+    {
+        return Some(info);
     }
 
-    if let Some(managed) = detect_managed_binary(dsh_home) {
-        return Some(managed);
+    // Reuse matching pre-pin installations without replacing a different, possibly live CLI.
+    for dir in [
+        managed_runtime_dir(dsh_home),
+        dsh_home.join("dsh-runtimes/nsh-runtime"),
+    ] {
+        if let Some(info) = detect_managed_binary(dsh_home, &dir) {
+            return Some(info);
+        }
     }
 
     if let Some(seed) = crate::offline::BUNDLE
@@ -352,29 +359,19 @@ pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
 
     if managed { return None; }
     for candidate in well_known_desktop_cli_paths() {
-        if candidate.exists() && let Some(version) = probe_dsh_version(&candidate, dsh_home) {
-            return Some(DshBinaryInfo {
-                version: Some(version),
-                path: candidate.to_string_lossy().into_owned(),
-                source: "desktop-cli".to_owned(),
-            });
+        if let Some(info) = pinned_binary(&candidate, dsh_home, "desktop-cli") {
+            return Some(info);
         }
     }
 
     None
 }
 
-fn detect_managed_binary(dsh_home: &Path) -> Option<DshBinaryInfo> {
-    let dir = managed_runtime_dir(dsh_home);
-    if let Some(target) = current_platform_target() {
-        let bin = dir.join(target.binary_name);
-        if bin.exists() {
-            return Some(DshBinaryInfo {
-                version: probe_dsh_version(&bin, dsh_home),
-                path: bin.to_string_lossy().into_owned(),
-                source: "managed-wheel".to_owned(),
-            });
-        }
+fn detect_managed_binary(dsh_home: &Path, dir: &Path) -> Option<DshBinaryInfo> {
+    if let Some(target) = current_platform_target()
+        && let Some(info) = pinned_binary(&dir.join(target.binary_name), dsh_home, "managed-wheel")
+    {
+        return Some(info);
     }
     let entry = dir.join("npm/node_modules/@deepseek-ai/dsh/lib/bin.js");
     let npm_bin = if entry.exists() { entry } else if cfg!(windows) {
@@ -382,14 +379,7 @@ fn detect_managed_binary(dsh_home: &Path) -> Option<DshBinaryInfo> {
     } else {
         dir.join("npm").join("node_modules").join(".bin").join("dsh")
     };
-    if npm_bin.exists() {
-        return Some(DshBinaryInfo {
-            version: probe_dsh_version(&npm_bin, dsh_home),
-            path: npm_bin.to_string_lossy().into_owned(),
-            source: "managed-npm".to_owned(),
-        });
-    }
-    None
+    pinned_binary(&npm_bin, dsh_home, "managed-npm")
 }
 
 pub fn well_known_desktop_cli_paths() -> Vec<PathBuf> {
@@ -594,7 +584,7 @@ pub async fn ensure_dsh_installed(
         }
         let target = current_platform_target()
             .ok_or_else(|| anyhow!("unsupported Android architecture: {}", std::env::consts::ARCH))?;
-        return install_from_pypi_json(PYPI_RUNTIME_JSON_URL, &target, dsh_home, &progress).await;
+        return install_pinned_wheel(&target, dsh_home, &progress).await;
     }
 
     #[cfg(not(target_os = "android"))]
@@ -611,7 +601,7 @@ pub async fn ensure_dsh_installed(
         progress("detect", 10, "dsh runtime not found locally; resolving official release");
 
         if let Some(target) = current_platform_target() {
-            match install_from_pypi_json(PYPI_RUNTIME_JSON_URL, &target, dsh_home, &progress).await {
+            match install_pinned_wheel(&target, dsh_home, &progress).await {
                 Ok(info) => return Ok(info),
                 Err(_) => {
                     progress(
@@ -627,7 +617,19 @@ pub async fn ensure_dsh_installed(
     }
 }
 
-pub async fn install_from_pypi_json(
+async fn install_pinned_wheel(
+    target: &PlatformRuntimeTarget,
+    dsh_home: &Path,
+    progress: &impl Fn(&str, u8, &str),
+) -> Result<DshBinaryInfo> {
+    let info = install_from_pypi_json(PYPI_RUNTIME_JSON_URL, target, dsh_home, progress).await?;
+    let verified = pinned_binary(Path::new(&info.path), dsh_home, &info.source)
+        .with_context(|| format!("expected DSH {DSH_VERSION} after wheel extraction"))?;
+    progress("ready", 100, "dsh runtime installed");
+    Ok(verified)
+}
+
+async fn install_from_pypi_json(
     metadata_url: &str,
     target: &PlatformRuntimeTarget,
     dsh_home: &Path,
@@ -648,11 +650,21 @@ pub async fn install_from_pypi_json(
         .json()
         .await?;
 
-    let expected_suffix = format!("-{}.whl", target.wheel_tag);
+    let wheel_version = wheel_version();
+    if meta.info.version != wheel_version {
+        bail!(
+            "unexpected DSH version {}, expected {wheel_version}",
+            meta.info.version
+        );
+    }
+    let filename = format!(
+        "deepseek_harness_runtime_bin-{wheel_version}-py3-none-{}.whl",
+        target.wheel_tag
+    );
     let wheel = meta
         .urls
         .iter()
-        .find(|u| u.filename.ends_with(&expected_suffix))
+        .find(|u| u.filename == filename)
         .ok_or_else(|| anyhow!("no wheel published for tag {}", target.wheel_tag))?;
 
     progress("download", 42, "downloading standalone DSH runtime");
@@ -674,11 +686,10 @@ pub async fn install_from_pypi_json(
     let dest = managed_runtime_dir(dsh_home);
     let binary = extract_runtime_wheel(&bytes, &dest, target.binary_name)?;
 
-    progress("ready", 100, "dsh runtime installed");
     Ok(DshBinaryInfo {
         path: binary.to_string_lossy().into_owned(),
         source: "managed-wheel".to_owned(),
-        version: Some(meta.info.version),
+        version: Some(DSH_VERSION.to_owned()),
     })
 }
 
@@ -773,16 +784,17 @@ async fn install_from_npm(
             "--no-fund",
             "--prefix",
             ".", "--ignore-scripts", "--global=false", "--registry=https://registry.npmjs.org",
-            NPM_DSH_PACKAGE,
+            "--save-exact",
         ])
+        .arg(format!("{NPM_DSH_PACKAGE}@{DSH_VERSION}"))
         .status().await
         .context("failed to run npm install")?;
     if !status.success() {
         bail!("npm install @deepseek-ai/dsh failed with {status}");
     }
 
-    detect_managed_binary(dsh_home)
-        .ok_or_else(|| anyhow!("npm install completed but dsh binary was not found"))
+    detect_managed_binary(dsh_home, &managed_runtime_dir(dsh_home))
+        .ok_or_else(|| anyhow!("npm install completed but DSH {DSH_VERSION} was not found"))
 }
 
 pub fn extract_tar_gz_bytes(bytes: &[u8], dest_dir: &Path) -> Result<()> {
@@ -908,9 +920,9 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let wheel_url = format!("http://{addr}/runtime.whl");
         let meta_json = serde_json::json!({
-            "info": { "version": "0.4.0a1" },
+            "info": { "version": wheel_version() },
             "urls": [{
-                "filename": "deepseek_harness_runtime_bin-0.4.0a1-py3-none-win_amd64.whl",
+                "filename": format!("deepseek_harness_runtime_bin-{}-py3-none-win_amd64.whl", wheel_version()),
                 "url": wheel_url,
                 "digests": { "sha256": digest }
             }]
@@ -918,7 +930,13 @@ mod tests {
 
         let mut invalid_meta = meta_json.clone();
         invalid_meta["urls"][0]["digests"]["sha256"] = serde_json::json!("0000");
+        let mut wrong_version = meta_json.clone();
+        wrong_version["info"]["version"] = serde_json::json!("9.9.9");
         let app = Router::new()
+            .route(
+                "/wrong-version.json",
+                get(move || async move { axum::Json(wrong_version) }),
+            )
             .route(
                 "/invalid.json",
                 get(move || {
@@ -947,6 +965,16 @@ mod tests {
         let dir = tempdir().unwrap();
         let target = platform_target_for("windows", "x86_64").unwrap();
         let error = install_from_pypi_json(
+            &format!("http://{addr}/wrong-version.json"),
+            &target,
+            dir.path(),
+            &|_, _, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("unexpected DSH version"));
+        assert!(!managed_runtime_dir(dir.path()).exists());
+        let error = install_from_pypi_json(
             &format!("http://{addr}/invalid.json"),
             &target,
             dir.path(),
@@ -967,7 +995,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(info.source, "managed-wheel");
-        assert_eq!(info.version.as_deref(), Some("0.4.0a1"));
+        assert_eq!(info.version.as_deref(), Some(DSH_VERSION));
         assert!(Path::new(&info.path).exists());
         assert_eq!(fs::read(&info.path).unwrap(), b"fake-dsh-binary");
 

@@ -8,7 +8,6 @@ import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Press } 
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
 import { feedback, Glyph, rowStyle, Tool } from "./controls";
-import { RuntimeUpdate } from "./runtime-update";
 import type { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
@@ -69,7 +68,6 @@ export function AccountFooter(props: {
           <Text style={{ color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{status()}</Text>
         </View>
       </Press>
-      <If when={platform.desktop && !props.disabled}><RuntimeUpdate store={store} t={t} /></If>
       <Actions />
     </View>
     </If>

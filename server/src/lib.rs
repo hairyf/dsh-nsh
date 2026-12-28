@@ -7,6 +7,7 @@ mod environment;
 mod toolchain;
 mod managed_pnpm;
 mod offline;
+mod plugin_guard;
 mod tools;
 pub mod migrate;
 pub mod pty;

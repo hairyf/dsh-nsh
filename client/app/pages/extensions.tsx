@@ -1,4 +1,6 @@
 import { mirrorUrl, normalizeRegistry } from "../../shared/plugin-inspection";
+import { PluginUpdateDialog } from "./plugin-update";
+import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
 import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
 import { catalog } from "../../../plugins/adapt/catalog";
@@ -40,6 +42,8 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const filter = signal<PluginFilter>("all");
   const query = signal("");
   const detail = signal("");
+  const update = signal<PluginUpdate | null>(null);
+  const listWidth = signal(960);
   const installOpen = signal(false);
   const installSpec = signal("");
   const directoryPicker = createFilePicker(t);
@@ -53,6 +57,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const installedSet = computed(() => new Set(m.bundles().filter(b => b.installed).map(b => b.name)));
   const iconFor = (name: string) => appPlugins.find(a => a.meta.packageName === name);
   function settingsFor(name: string) {
+    if (m.incompatiblePlugins()[name]) return;
     const config = iconFor(name)?.configuration;
     if (config?.bundled) return config;
     return config && installedSet().has(name) && getActiveAppPlugins(s).some(a => a.meta.packageName === name) ? config : undefined;
@@ -60,10 +65,15 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const selected = computed(() => settingsFor(p.configuration?.() ?? ""));
   const searchFocused = signal(false);
   effect(() => {
-    if (!searchFocused() || !query() || installOpen() || selected()) return;
+    if (!searchFocused() || !query() || installOpen() || selected() || update()) return;
     return keymap.bind("escape", () => query.set(""), { when: "always", overFocused: true });
   });
   const marketRows = computed(() => catalog.market(m.bundles(), m.market()));
+  const updateTitle = () => {
+    const name = update()?.name ?? "";
+    const row = marketRows().find((item) => item.name === name);
+    return row ? bundleTitle(row, lang()) : name;
+  };
   const allRows = computed(() => {
     const source = tab() === "market" ? marketRows() : m.bundles().filter(b => b.installed).map(catalog.display);
     const q = query().trim().toLowerCase();
@@ -192,6 +202,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   };
   const openInstallModal = async (item?: Bundle) => {
     const pending = m.pendingInstall();
+    if (pending?.update) {
+      update.set(pending.update);
+      return;
+    }
     if (pending) {
       if (activeScope()?.current() && installSpec().trim() === pending.key) {
         installOpen.set(true);
@@ -237,6 +251,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const renderCard = (item: () => Bundle) => {
     const activeItem = () => m.bundles().find(b => b.name === item().name) ?? item();
     const isInstalled = () => activeItem().installed || installedSet().has(item().name);
+    const incompatible = () => !!m.incompatiblePlugins()[item().name];
+    const offer = () => m.pluginUpdates()[item().name];
+    const dim = () => (incompatible() ? 0.48 : 1);
+    const reason = () => t("与当前 DSH 版本不兼容", "Incompatible with this DSH version");
     const config = computed(() => p.configure ? settingsFor(item().name) : undefined);
     const configured = computed(() => config()?.configured?.(s));
     const openSettings = () => p.configure?.(item().name);
@@ -244,11 +262,29 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const isBusy = () => m.busy(item().name) || (!!item().installTarget?.spec && m.busy(item().installTarget!.spec));
     return (
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-        <View style={{
-          flexDirection: "row", alignItems: "center", gap: 12,
-          paddingVertical: 10, paddingHorizontal: 10, borderRadius: 12,
-        }} hoverStyle={{ backgroundColor: alpha(colors.text, 0.04) }}>
-          <NativeButton style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0 }}
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            paddingVertical: 10,
+            paddingHorizontal: 10,
+            borderRadius: 12,
+          }}
+          hoverStyle={{ backgroundColor: alpha(colors.text, 0.04) }}
+        >
+          <NativeButton
+            style={{
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: 158,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+              minWidth: 0,
+              opacity: dim(),
+            }}
             testID={`plugin-item-${item().name}`} disabled={!config()}
             accessibilityLabel={bundleTitle(item(), lang())}
             onPress={config() ? openSettings : undefined}>
@@ -263,53 +299,128 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
                 {bundleTitle(item(), lang())}
               </Text>
-              <If when={isInstalled() && !activeItem().enabled}>
-                <Badge label={t("已禁用", "Disabled")} />
-              </If>
+                <If when={isInstalled() && !activeItem().enabled && !incompatible()}>
+                  <Badge label={t("已禁用", "Disabled")} />
+                </If>
             </View>
             <Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 1 }}>
-              {bundleSummary(item(), lang()) || item().version || item().installTarget?.version || item().name}
-            </Text>
-          </View>
-          </NativeButton>
-          <If when={!!config()?.configured}>
-            <NativeButton testID={`plugin-settings-${item().name}`} accessibilityLabel={`${bundleTitle(item(), lang())} · ${chipLabel()}`}
-              style={{ justifyContent: "center", minHeight: 36 }} onPress={openSettings}>
-              <Badge tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"} label={chipLabel()} />
-            </NativeButton>
-          </If>
-          <If when={isBusy()} else={
-            <If when={isInstalled()} else={
-              <If when={!!item().installTarget?.spec}>
-                <Tool name="plus" label={t("安装", "Install")}
-                  onPress={() => void openInstallModal(item())} />
-              </If>
-            }>
-              <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
-                <Tool testID={`plugin-menu-${item().name}`} name="more-vertical" label={t("操作", "Actions")} />
-              }>
-                <If when={!activeItem().readOnlyReason && !catalog.embedded(activeItem().name)}>
-                  <Action
-                    label={activeItem().enabled ? t("禁用", "Disable") : t("启用", "Enable")}
-                    onSelect={() => void m.pluginChange("plugins/toggleBundle", { name: activeItem().name, enabled: !activeItem().enabled }, activeItem().name)}
-                  />
-                </If>
-                <Action
-                  label={detail() === item().name ? t("收起详情", "Hide details") : t("查看详情", "View details")}
-                  onSelect={() => detail.set(detail() === item().name ? "" : item().name)}
-                />
-                <If when={activeItem().removable && !activeItem().readOnlyReason && !catalog.embedded(activeItem().name)}>
-                  <Separator />
-                  <Action danger label={t("移除", "Remove")}
-                    onSelect={() => void m.pluginChange("plugins/remove", { name: activeItem().name }, activeItem().name)} />
-                </If>
-              </Menu>
-            </If>
-          }>
-            <View style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
-              <Spinner size={16} tint={colors.muted} />
+                {incompatible()
+                  ? reason()
+                  : bundleSummary(item(), lang()) ||
+                    item().version ||
+                    item().installTarget?.version ||
+                    item().name}
+              </Text>
             </View>
-          </If>
+          </NativeButton>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+            <If when={!!offer()}>
+              <NativeButton
+                testID={`plugin-update-${item().name}`}
+                accessibilityLabel={bundleTitle(item(), lang()) + " · " + t("更新", "Update")}
+                style={{ justifyContent: "center", minHeight: 36 }}
+                onPress={() => update.set(offer())}
+              >
+                <Badge tone="accent" label={t("更新", "Update")} />
+              </NativeButton>
+            </If>
+            <If when={!!config()?.configured}>
+              <NativeButton
+                testID={`plugin-settings-${item().name}`}
+                accessibilityLabel={`${bundleTitle(item(), lang())} · ${chipLabel()}`}
+                style={{ justifyContent: "center", minHeight: 36 }}
+                onPress={openSettings}
+              >
+                <Badge
+                  tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"}
+                  label={chipLabel()}
+                />
+              </NativeButton>
+            </If>
+            <View style={{ opacity: dim() }}>
+              <If
+                when={isBusy()}
+                else={
+                  <If
+                    when={isInstalled()}
+                    else={
+                      <If when={!!item().installTarget?.spec}>
+                        <Tool
+                          name="plus"
+                          label={t("安装", "Install")}
+                          onPress={() => void openInstallModal(item())}
+                        />
+                      </If>
+                    }
+                  >
+                    <Menu
+                      align="end"
+                      margin={8}
+                      offset={4}
+                      {...menuPopup({ minWidth: 160 })}
+                      trigger={
+                        <Tool
+                          testID={`plugin-menu-${item().name}`}
+                          name="more-vertical"
+                          label={t("操作", "Actions")}
+                        />
+                      }
+                    >
+                      <If
+                        when={!activeItem().readOnlyReason && !catalog.embedded(activeItem().name)}
+                      >
+                        <Action
+                          label={activeItem().enabled ? t("禁用", "Disable") : t("启用", "Enable")}
+                          disabled={incompatible() && !activeItem().enabled}
+                          onSelect={() =>
+                            void m.pluginChange(
+                              "plugins/toggleBundle",
+                              { name: activeItem().name, enabled: !activeItem().enabled },
+                              activeItem().name,
+                            )
+                          }
+                        />
+                      </If>
+                      <Action
+                        label={
+                          detail() === item().name
+                            ? t("收起详情", "Hide details")
+                            : t("查看详情", "View details")
+                        }
+                        onSelect={() => detail.set(detail() === item().name ? "" : item().name)}
+                      />
+                      <If
+                        when={
+                          activeItem().removable &&
+                          !activeItem().readOnlyReason &&
+                          !catalog.embedded(activeItem().name)
+                        }
+                      >
+                        <Separator />
+                        <Action
+                          danger
+                          label={t("移除", "Remove")}
+                          onSelect={() =>
+                            void m.pluginChange(
+                              "plugins/remove",
+                              { name: activeItem().name },
+                              activeItem().name,
+                            )
+                          }
+                        />
+                      </If>
+                    </Menu>
+                  </If>
+                }
+              >
+                <View
+                  style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}
+                >
+                  <Spinner size={16} tint={colors.muted} />
+                </View>
+              </If>
+            </View>
+          </View>
         </View>
         <If when={detail() === item().name}>
           <View style={{
@@ -317,11 +428,21 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
             backgroundColor: alpha(colors.text, 0.04),
           }}>
             <Note text={activeItem().installTarget?.spec ?? activeItem().name} />
+            <If when={incompatible()}>
+              <Note text={reason()} />
+            </If>
             <If when={activeItem().readOnlyReason}><Note text={activeItem().readOnlyReason!} /></If>
             <If when={activeItem().error}><Note error text={[activeItem().error?.code, activeItem().error?.diagnostic].filter(Boolean).join(" · ")} /></If>
             <If when={isInstalled()}>
               <Each of={entries(activeItem().name)} key={row => row.entryId}>{row =>
-                <If when={!row().readOnlyReason && !activeItem().readOnlyReason && !catalog.embedded(row().moduleName)} else={
+                  <If
+                    when={
+                      !incompatible() &&
+                      !row().readOnlyReason &&
+                      !activeItem().readOnlyReason &&
+                      !catalog.embedded(row().moduleName)
+                    }
+                    else={
                   <Note text={[row().moduleName, row().readOnlyReason ?? activeItem().readOnlyReason ?? row().fiberPhase].filter(Boolean).join(" · ")} />
                 }>
                   <Preference label={[row().moduleName, row().fiberPhase].filter(Boolean).join(" · ")} value={row().enabled}
@@ -343,7 +464,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     }>
     <Scroll testID="plugins-page" style={{ flex: 1, backgroundColor: colors.background }}
       contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40 }}>
-      <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 18 }}>
+        <View
+          style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 18 }}
+          onLayout={({ bounds }) => listWidth.set(bounds.size.width)}
+        >
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text }}>{t("插件", "Plugins")}</Text>
           <View style={{
@@ -515,6 +639,14 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           <If when={visible()}><DialogNotice /></If>
         </Dialog>
         <FilePickerDialog picker={directoryPicker} />
+          <If when={!!update()}>
+            <PluginUpdateDialog
+              store={s}
+              update={update()!}
+              close={() => update.set(null)}
+              title={updateTitle()}
+            />
+          </If>
         <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
         <If when={!m.errors()[scope()] && !groups().length}>
           <View style={{ paddingVertical: 32, alignItems: "center" }}>
@@ -532,7 +664,9 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 <Text style={{ fontSize: 16, fontWeight: "700", color: colors.text }}>{meta().title()}</Text>
                 <Text style={{ fontSize: 13, color: colors.muted }}>{meta().desc()}</Text>
               </View>
-              <If when={p.compact} else={
+                  <If
+                    when={p.compact || listWidth() < 700}
+                    else={
                 <View style={{ gap: 4 }}>
                   <Each of={pairRows(shownItems())} key={pair => pair.map(x => x.name).join("|")}>{pair =>
                     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 20 }}>

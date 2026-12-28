@@ -1,0 +1,106 @@
+import { expect, mock, test } from "bun:test";
+
+mock.module("nsh", () => ({
+  signal<T>(value: T) {
+    return Object.assign(() => value, {
+      set(next: T) {
+        value = next;
+      },
+      update(fn: (v: T) => T) {
+        value = fn(value);
+      },
+    });
+  },
+  computed: (fn: () => unknown) => fn,
+  effect: (fn: () => void) => fn(),
+  batch: (fn: () => void) => fn(),
+  lifecycle: () => "active",
+}));
+const { createManagement } = await import("../../shared/management");
+mock.restore();
+
+const update = { name: "sample-plugin", current: "1.0.0", version: "1.2.0", engine: "0.3.0-rc.2" };
+
+function fixture() {
+  const state = { installed: update.current, hold: Promise.resolve(), fail: false };
+  const requests: string[] = [];
+  const management = createManagement({
+    snapshot: { settings: { lang: "en" } },
+    showNotice() {},
+    async requestAsync(action: string, params: Record<string, unknown>) {
+      requests.push(action);
+      if (action === "plugins/bundles")
+        return [
+          {
+            name: update.name,
+            version: state.installed,
+            enabled: false,
+            installed: true,
+            update: "registry",
+            incompatible: state.installed === update.current,
+            rows: [{ entryId: "entry" }],
+          },
+          { name: "local", installed: true, version: "1.0.0", rows: [] },
+        ];
+      if (action === "plugins/checkUpdate") {
+        await state.hold;
+        return params.current === update.current ? update : null;
+      }
+      if (action === "plugins/update") {
+        expect(params).toMatchObject(update);
+        if (state.fail) throw new Error("disconnected");
+        state.installed = update.version;
+        return { application: "applied" };
+      }
+      if (action === "plugins/release") return "## " + params.version;
+      return [];
+    },
+  } as unknown as Parameters<typeof createManagement>[0]);
+  return { management, state, requests };
+}
+
+test("incompatible bundles remain updateable without enabling them", async () => {
+  const { management: m, requests, state } = fixture();
+  await m.refresh("plugins");
+  await m.checkPluginUpdates();
+  expect(requests.filter((r) => r === "plugins/checkUpdate")).toHaveLength(1);
+  expect(m.incompatiblePlugins()[update.name]).toBe(true);
+  expect(await m.pluginChange("plugins/toggleBundle", { name: update.name, enabled: true })).toBe(
+    false,
+  );
+  expect(await m.pluginChange("plugins/toggle", { id: "entry", enabled: true })).toBe(false);
+  expect(requests).not.toContain("plugins/toggleBundle");
+  expect(requests).not.toContain("plugins/toggle");
+  expect(m.pluginUpdates()[update.name]).toEqual(update);
+  expect(await m.pluginRelease(update)).toBe("## 1.2.0");
+  state.fail = true;
+  expect(await m.updatePlugin(update)).toBe(false);
+  expect(m.installError()).toBe("disconnected");
+  expect(m.pluginUpdates()[update.name]).toEqual(update);
+  expect(requests.filter((r) => r === "plugins/update")).toHaveLength(1);
+  state.fail = false;
+  const pending = m.updatePlugin(update);
+  expect(m.pendingInstall()?.update).toEqual(update);
+  expect(await m.updatePlugin(update)).toBe(false);
+  expect(await pending).toBe(true);
+  expect(m.bundles()[0].enabled).toBe(false);
+  expect(m.pluginUpdates()).toEqual({});
+  expect(m.incompatiblePlugins()).toEqual({});
+  expect(await m.updatePlugin(update)).toBe(false);
+  expect(requests.filter((r) => r === "plugins/update")).toHaveLength(2);
+});
+
+test("late version checks cannot repopulate updates after a device switch", async () => {
+  const { management: m, state } = fixture();
+  let release!: () => void;
+  state.hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  await m.refresh("plugins");
+  const scan = m.checkPluginUpdates();
+  m.resetDevice();
+  release();
+  await scan;
+  expect(m.pluginUpdates()).toEqual({});
+  expect(m.incompatiblePlugins()).toEqual({});
+});

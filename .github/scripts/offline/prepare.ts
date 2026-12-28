@@ -19,8 +19,13 @@ type Release = {
   digest: string;
 };
 
-// Official SHASUMS256.txt (same pins as the private Node installer),
-// https://pypi.org/pypi/deepseek-harness-runtime-bin/0.3.0rc2/json
+const wheelVersion = readFileSync("server/dsh-version.txt", "utf8")
+  .trim()
+  .replace("-rc.", "rc")
+  .replace("-alpha.", "a")
+  .replace("-beta.", "b");
+
+// Official Node SHASUMS256.txt and the corresponding versioned PyPI wheel digests.
 const releases: Record<string, Release | undefined> = {
   "win32-x64": {
     target: "x86_64-pc-windows-msvc",
@@ -96,7 +101,7 @@ await download(
 );
 await download(
   "dsh.whl",
-  `https://files.pythonhosted.org/packages/${release.wheel}/deepseek_harness_runtime_bin-0.3.0rc2-py3-none-${release.tag}.whl`,
+  `https://files.pythonhosted.org/packages/${release.wheel}/deepseek_harness_runtime_bin-${wheelVersion}-py3-none-${release.tag}.whl`,
   release.digest,
 );
 writeFileSync(join(dir, "dsh.sha256"), release.digest);

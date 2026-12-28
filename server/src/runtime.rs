@@ -287,6 +287,13 @@ impl RuntimeSupervisor {
         if ep.profile != active_profile || ep.safe_mode != safe_mode {
             return None;
         }
+        if let Some(explicit) = crate::install::explicit_dsh() {
+            if explicit != Path::new(&ep.dsh_bin) {
+                return None;
+            }
+        } else if ep.dsh_version.as_deref() != Some(crate::install::DSH_VERSION) {
+            return None;
+        }
         let parsed = Url::parse(&ep.host_url).ok()?;
         if !is_loopback_url(&parsed) || ep.launch_token.trim().is_empty() || !is_pid_alive(ep.pid) {
             return None;
@@ -449,6 +456,11 @@ impl RuntimeSupervisor {
             }
         };
 
+        if !safe_mode && let Some(version) = binary.version.as_deref() {
+            let profile = self.dsh_home.join("profiles").join(&active_profile);
+            crate::plugin_guard::disable_incompatible(&profile, version).await?;
+        }
+
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path, &self.dsh_home);
         crate::tools::configure(&self.dsh_home, &mut cmd)?;
@@ -579,10 +591,6 @@ impl RuntimeSupervisor {
             pid,
             binary,
         })
-    }
-
-    pub(crate) fn owns_engine(&self) -> bool {
-        self.child.lock().unwrap().is_some()
     }
 
     pub fn stop(&self) -> Result<()> {
@@ -1241,13 +1249,25 @@ mod tests {
             host_url: format!("http://{addr}"),
             launch_token: "tok-shared-123".to_owned(),
             safe_mode: false,
-            dsh_bin: "dsh".to_owned(),
-            dsh_version: Some("0.3.0".to_owned()),
+            dsh_bin: crate::install::explicit_dsh()
+                .unwrap_or_else(|| PathBuf::from("dsh"))
+                .to_string_lossy()
+                .into_owned(),
+            dsh_version: Some(crate::install::DSH_VERSION.to_owned()),
             started_at: 1,
         };
         crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
 
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        if crate::install::explicit_dsh().is_none() {
+            let mut stale = ep.clone();
+            stale.dsh_version = Some("9.9.9".into());
+            crate::store::write_atomic(&secret_path, &serde_json::to_vec(&stale).unwrap(), true)
+                .unwrap();
+            assert!(runtime.try_attach_shared("nsh", false).await.is_none());
+            crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true)
+                .unwrap();
+        }
         let attached = runtime.try_attach_shared("nsh", false).await.unwrap();
         assert_eq!(attached.base_url, format!("http://{addr}"));
         assert_eq!(attached.launch_token, "tok-shared-123");

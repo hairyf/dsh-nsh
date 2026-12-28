@@ -31,11 +31,31 @@ export interface PluginRow {
   entryId: string; moduleName: string; meta?: PluginMeta; enabled: boolean; fiberPhase?: string; readOnlyReason?: string;
 }
 export interface Bundle {
-  name: string; enabled: boolean; installed: boolean; optional: boolean; removable: boolean; official: boolean;
-  availability: string; version?: string; description?: string; readOnlyReason?: string; error?: PluginError;
-  installTarget?: { spec: string; version: string }; meta?: PluginMeta;
-  rows: { entryId?: string; rowId: string; moduleName: string }[]; overrides?: string[];
+  name: string;
+  enabled: boolean;
+  installed: boolean;
+  optional: boolean;
+  removable: boolean;
+  official: boolean;
+  update?: "registry" | "git";
+  incompatible?: boolean;
+  availability: string;
+  version?: string;
+  description?: string;
+  readOnlyReason?: string;
+  error?: PluginError;
+  installTarget?: { spec: string; version: string };
+  meta?: PluginMeta;
+  rows: { entryId?: string; rowId: string; moduleName: string }[];
+  overrides?: string[];
 }
+export type PluginUpdate = {
+  name: string;
+  current: string;
+  version: string;
+  engine: string;
+  registry?: string | null;
+};
 export interface PluginResult {
   application: "applied" | "restart-required" | "overridden" | "cancelled" | "failed";
   restartReason?: string; error?: PluginError; pendingBuilds?: string[]; warnings?: string[];

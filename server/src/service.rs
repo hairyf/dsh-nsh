@@ -55,11 +55,12 @@ mod management;
 mod providers;
 mod markdown;
 mod plugin_install;
-mod engine_update;
 mod search;
 mod workspaces;
 #[cfg(test)]
 mod host_tests;
+
+pub(crate) use plugin_install::{compatible, installed_package};
 
 pub struct DshNshService {
     pub dsh_home: PathBuf,
@@ -84,7 +85,6 @@ pub struct DshNshService {
     gateway_process: gateway_runtime::GatewayProcess,
     active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
     plugin_install: Mutex<plugin_install::PluginInstallProgress>,
-    update_progress: Mutex<Value>,
     events_tx: broadcast::Sender<ServerEvent>,
 }
 
@@ -135,7 +135,6 @@ impl DshNshService {
             gateway_process: Default::default(),
             active_gateway: Mutex::new(None),
             plugin_install: Default::default(),
-            update_progress: Mutex::new(json!({"stage":"idle","percent":0})),
             events_tx,
         })
     }
@@ -297,9 +296,6 @@ impl DshNshService {
                 crate::tools::report(&self.dsh_home, self.runtime_status()).await
             }
             "runtime/proxyTest" => crate::environment::test_proxy(params).await,
-            "runtime/updateCheck" => self.check_engine_update().await,
-            "runtime/updateApply" => self.apply_engine_update(params).await,
-            "runtime/updateProgress" => Ok(self.update_progress.lock().unwrap().clone()),
             "runtime/ensure" => {
                 let safe = params.get("safeMode").and_then(Value::as_bool).unwrap_or(false);
                 let st = self.ensure_dsh_connected(safe).await?;
