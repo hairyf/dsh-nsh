@@ -48,57 +48,94 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     instances.update(list=>[...list,{tab,key,title:label(tab),initialValue,resourceId}]);
     selectedInstance.set(key);
   };
-  let lastRequest:ReturnType<typeof d.workspaceRequest>=null;
-  effect(()=>{
-    const request=d.workspaceRequest();
-    if(request===lastRequest)return;
-    lastRequest=request;
-    if(!request || !isPlugin(request.tab))return;
-    if(request.resourceId && slot(request.tab)?.resources){
-      const existing=instances().find(i=>i.tab===request.tab && i.resourceId===request.resourceId);
-      if(existing)selectedInstance.set(existing.key);
-      else newInstance(request.tab,undefined,request.resourceId);
-    }
-    else if(request.agentId)openAgent(request.agentId);
-    else if(!request.instanceKey || !instances().some(i=>i.tab===request.tab))newInstance(request.tab,request.initialValue);
+  let lastRequest: ReturnType<typeof d.workspaceRequest> = null;
+  effect(() => {
+    const request = d.workspaceRequest();
+    if (request === lastRequest) return;
+    lastRequest = request;
+    if (!request || !isPlugin(request.tab)) return;
+    if (request.resourceId && slot(request.tab)?.resources) {
+      const existing = instances().find(
+        (i) => i.tab === request.tab && i.resourceId === request.resourceId,
+      );
+      if (existing) selectedInstance.set(existing.key);
+      else newInstance(request.tab, undefined, request.resourceId);
+    } else if (request.agentId) {
+      if (request.instanceKey !== selectedInstance() || !request.instanceKey)
+        openAgent(request.agentId);
+    } else if (!request.instanceKey || !instances().some((i) => i.tab === request.tab))
+      newInstance(request.tab, request.initialValue);
   });
-  const terminals=store.terminals;
-  const activeTerminal=computed(()=>terminals().find(item=>item.id===store.selectedTerminalId()) ?? terminals()[0]);
-  const entries=computed(()=>visible().flatMap<{tab:LaunchTab;key:string;id:string}>(tab=>isPlugin(tab) ?
-    instances().filter(item=>item.tab===tab).map(item=>({tab,key:item.key,id:""})) : tab==="terminal" && terminals().length ?
-    terminals().map(item=>({tab,key:"terminal-"+item.id,id:item.id})) : [{tab,key:String(tab),id:""}]));
-  let scroller:ScrollRef|undefined;
-  const activate=(tab:LaunchTab)=>batch(()=>{
-    const list=visible().filter(id=>id!=="new" || tab==="new");
-    if(!list.includes(tab))list.push(tab);
-    opened.set(list);
-    d.desktopSection.set(tab);
-    if(tab==="terminal") {
-      if(!d.terminalMode()){store.ensureTerminal();d.openTerminal();}
-    } else {
-      d.terminalMode.set(false);
-    }
-    d.workspaceRequest.set({tab,instanceKey:isPlugin(tab)?selectedInstance():undefined});
+  const terminals = store.terminals;
+  const activeTerminal = computed(
+    () => terminals().find((item) => item.id === store.selectedTerminalId()) ?? terminals()[0],
+  );
+  const entries = computed(() =>
+    visible().flatMap<{ tab: LaunchTab; key: string; id: string }>((tab) =>
+      isPlugin(tab)
+        ? instances()
+            .filter((item) => item.tab === tab)
+            .map((item) => ({ tab, key: item.key, id: "" }))
+        : tab === "terminal" && terminals().length
+          ? terminals().map((item) => ({ tab, key: "terminal-" + item.id, id: item.id }))
+          : [{ tab, key: String(tab), id: "" }],
+    ),
+  );
+  let scroller: ScrollRef | undefined;
+  const activate = (tab: LaunchTab) =>
+    batch(() => {
+      const list = visible().filter((id) => id !== "new" || tab === "new");
+      if (!list.includes(tab)) list.push(tab);
+      opened.set(list);
+      d.desktopSection.set(tab);
+      if (tab === "terminal") {
+        if (!d.terminalMode()) {
+          store.ensureTerminal();
+          d.openTerminal();
+        }
+      } else {
+        d.terminalMode.set(false);
+      }
+      const instanceKey = isPlugin(tab) ? selectedInstance() : undefined;
+      const instance = instances().find((item) => item.key === instanceKey && item.tab === tab);
+      d.workspaceRequest.set({ tab, instanceKey, agentId: instance?.agent?.childSessionId });
 
-    if(list.at(-1)===tab)scroller?.scrollToEnd({animated:false});
-  });
-  const close=(tab:LaunchTab)=>{
-    const before=visible(), remaining=before.filter(id=>id!==tab);
-    if(!remaining.length){batch(()=>{d.close();opened.set([]);d.desktopSection.set("new");d.workspaceRequest.set(null);});return;}
-    batch(()=>{
-      if(current()===tab)activate(remaining[Math.min(before.indexOf(tab),remaining.length-1)]);
+      if (list.at(-1) === tab) scroller?.scrollToEnd({ animated: false });
+    });
+  const close = (tab: LaunchTab) => {
+    const before = visible(),
+      remaining = before.filter((id) => id !== tab);
+    if (!remaining.length) {
+      batch(() => {
+        d.close();
+        opened.set([]);
+        d.desktopSection.set("new");
+        d.workspaceRequest.set(null);
+      });
+      return;
+    }
+    batch(() => {
+      if (current() === tab)
+        activate(remaining[Math.min(before.indexOf(tab), remaining.length - 1)]);
       opened.set(remaining);
     });
-    if(tab==="files")filename.set("");
-    if(tab==="browser"){siteTitle.set("");url.set("");}
+    if (tab === "files") filename.set("");
+    if (tab === "browser") {
+      siteTitle.set("");
+      url.set("");
+    }
   };
-  const closeInstance=(tab:LaunchTab,key:string)=>batch(()=>{
-    const list=instances().filter(item=>item.key!==key);
-    const next=list.filter(item=>item.tab===tab).at(-1);
-    if(!next)close(tab);
-    else if(selectedInstance()===key)selectedInstance.set(next.key);
-    instances.set(list);
-  });
+  const closeInstance = (tab: LaunchTab, key: string) =>
+    batch(() => {
+      const list = instances().filter((item) => item.key !== key);
+      const next = list.filter((item) => item.tab === tab).at(-1);
+      if (!next) close(tab);
+      else if (selectedInstance() === key) {
+        selectedInstance.set(next.key);
+        if (current() === tab) activate(tab);
+      }
+      instances.set(list);
+    });
   effect(()=>{
     for(const item of instances())if(!slot(item.tab))closeInstance(item.tab,item.key);
   });

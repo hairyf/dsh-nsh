@@ -34,6 +34,8 @@ import { sidebarWidth } from "../utils/geometry";
 import { createMobileConnection } from "../utils/mobile-connection";
 import { listenForSessionNotifications, showNotification, type Banner, type PublishNotification, type NotificationTarget } from "../utils/session-notifications";
 import { createModes } from "./modes";
+import { Overview } from "../features/workspace/overview";
+import { DetailPanelKey } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
@@ -483,9 +485,31 @@ export function Shell(props:{store:DshStore}){
         <If when={workspaceCreator.open()}><WorkspaceCreatorModal creator={workspaceCreator}/></If>
       </>;
     }
-    return <WorkspaceFrame zh={zh()} compact={compact()} settings={desktopSettings() && showSettings()}
-      ids={mode?.ids} layout={layout()} hideDrawerButton={mode ? modeSettings() : page()!=="chats"}
-      onLayout={mode ? undefined : details.onLayout} Sidebar={Sidebar} Content={Content} Overlays={Overlays}/>;
+    function TitleActions() {
+      return (
+        <If when={!mode && page() === "chats" && !sidebarContent.active()}>
+          <Overview store={store} details={details} />
+          <If when={details.wide()}>
+            <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
+          </If>
+        </If>
+      );
+    }
+    return (
+      <WorkspaceFrame
+        zh={zh()}
+        compact={compact()}
+        settings={desktopSettings() && showSettings()}
+        TitleActions={TitleActions}
+        ids={mode?.ids}
+        layout={layout()}
+        hideDrawerButton={mode ? modeSettings() : page() !== "chats"}
+        onLayout={mode ? undefined : details.onLayout}
+        Sidebar={Sidebar}
+        Content={Content}
+        Overlays={Overlays}
+      />
+    );
   }
   const ModeFrame: ModeProps["Frame"] = slots => <AppFrame mode={slots} />;
   return <View style={{flex:1}}>

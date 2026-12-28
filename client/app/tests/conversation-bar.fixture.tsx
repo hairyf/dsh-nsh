@@ -76,9 +76,6 @@ mount(() => {
       <Button testID="fixture-zh" onPress={() => draft("zh-CN")}><Text>ZH</Text></Button>
       <Button testID="fixture-en" onPress={() => draft("en")}><Text>EN</Text></Button>
       <Button testID="fixture-long" onPress={longTitle}><Text>Long</Text></Button>
-      <Text testID="fixture-title-width" style={{fontSize:14, fontWeight:"600"}}>
-        {store.settings().lang === "zh-CN" ? "新对话" : "New chat"}
-      </Text>
     </View>
   </View>;
 });

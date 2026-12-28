@@ -84,34 +84,97 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
   const item=()=>({...row,height:33,gap:8,paddingHorizontal:9,borderRadius:7});
   const hover=()=>({backgroundColor:alpha(colors.text,.065)});
   const heading=()=>({...note(),fontWeight:"600" as const,paddingHorizontal:9,paddingVertical:6});
-  return <Popover open={open()} onOpenChange={e=>{stats.set(null);open.set(e.open);}} placement="bottom" align="end" offset={9} margin={10}
-    trigger={<GlassKey icon="overview" testID="desktop-overview" label={title()} />}
-    popupStyle={{width:324,maxHeight:Math.min(540,windowSize().height-78),borderRadius:14,borderWidth:.5,borderColor:alpha(colors.text,.14),backgroundColor:colors.surface,overflow:"hidden",boxShadow:"0 10px 32px rgba(0,0,0,0.24)"}}>
-    <Scroll style={{flexShrink:1,maxHeight:Math.min(536,windowSize().height-82)}} contentStyle={{padding:7}}>
-      <View style={{...row,justifyContent:"space-between"}}>
-        <Text style={heading()}>{title()}</Text>
-        <Tool compact name="more-vertical" label={t("更多工具","More tools")} onPress={()=>select("new")} />
-      </View>
-      <Each of={tools}>{tool=><Button onPress={()=>select(tool()[0])} style={item()} hoverStyle={hover()}>
-        <Icon name={tool()[1]} size={16} tint={colors.muted} />
-        <Text style={{color:colors.text,fontSize:13}}>{t(tool()[2],tool()[3])}</Text>
-        <If when={tool()[0]==="changes"}>
-          <Stats added={(stats()??fallback()).added} removed={(stats()??fallback()).removed} />
-          <If when={!stats()}><Text style={note()}>{t("会话","Session")}</Text></If>
-        </If>
-      </Button>}</Each>
-      <If when={open()}>
-        <Each of={[s.activeSessionId() ?? ""]} key={id=>id}>{()=> <>
-          <ActivityGroup title={t("子代理","Subagents")} entries={agents()} icon="person" showAll={()=>select("subagents")} allLabel={t("查看全部子代理","View all subagents")} />
-          <Each of={workspaceSlots(s).filter(slot=>slot.resources)} key={slot=>slot.tab}>
-            {slot=>slot().resources!.renderSection({store:s,
-              open:id=>{open.set(false);p.details.openWorkspace(slot().tab,undefined,undefined,id);},
-              close:id=>p.details.dismissedResource.set({tab:slot().tab,id}),
-            })}
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(e) => {
+        stats.set(null);
+        open.set(e.open);
+      }}
+      placement="bottom"
+      align="end"
+      offset={9}
+      margin={10}
+      trigger={<GlassKey titleBar icon="document" testID="desktop-overview" label={title()} />}
+      popupStyle={{
+        width: 324,
+        maxHeight: Math.min(540, windowSize().height - 78),
+        borderRadius: 14,
+        borderWidth: 0.5,
+        borderColor: alpha(colors.text, 0.14),
+        backgroundColor: colors.surface,
+        overflow: "hidden",
+        boxShadow: "0 10px 32px rgba(0,0,0,0.24)",
+      }}
+    >
+      <Scroll
+        style={{ flexShrink: 1, maxHeight: Math.min(536, windowSize().height - 82) }}
+        contentStyle={{ padding: 7 }}
+      >
+        <View style={{ ...row, justifyContent: "space-between" }}>
+          <Text style={heading()}>{title()}</Text>
+          <Tool
+            compact
+            name="more-vertical"
+            label={t("更多工具", "More tools")}
+            onPress={() => select("new")}
+          />
+        </View>
+        <Each of={tools}>
+          {(tool) => (
+            <Button onPress={() => select(tool()[0])} style={item()} hoverStyle={hover()}>
+              <Icon name={tool()[1]} size={16} tint={colors.muted} />
+              <Text style={{ color: colors.text, fontSize: 13 }}>{t(tool()[2], tool()[3])}</Text>
+              <If when={tool()[0] === "changes"}>
+                <Stats
+                  added={(stats() ?? fallback()).added}
+                  removed={(stats() ?? fallback()).removed}
+                />
+                <If when={!stats()}>
+                  <Text style={note()}>{t("会话", "Session")}</Text>
+                </If>
+              </If>
+            </Button>
+          )}
+        </Each>
+        <If when={open()}>
+          <Each of={[s.activeSessionId() ?? ""]} key={(id) => id}>
+            {() => (
+              <>
+                <ActivityGroup
+                  title={t("子代理", "Subagents")}
+                  entries={agents()}
+                  icon="person"
+                  showAll={() => select("subagents")}
+                  allLabel={t("查看全部子代理", "View all subagents")}
+                />
+                <Each
+                  of={workspaceSlots(s).filter((slot) => slot.resources)}
+                  key={(slot) => slot.tab}
+                >
+                  {(slot) =>
+                    slot().resources!.renderSection({
+                      store: s,
+                      open: (id) => {
+                        open.set(false);
+                        p.details.openWorkspace(slot().tab, undefined, undefined, id);
+                      },
+                      close: (id) => p.details.dismissedResource.set({ tab: slot().tab, id }),
+                    })
+                  }
+                </Each>
+                <ActivityGroup
+                  title={t("后台任务", "Background tasks")}
+                  entries={jobs()}
+                  icon="terminal"
+                  showAll={() => select("jobs")}
+                  allLabel={t("查看全部后台任务", "View all background tasks")}
+                />
+              </>
+            )}
           </Each>
-          <ActivityGroup title={t("后台任务","Background tasks")} entries={jobs()} icon="terminal" showAll={()=>select("jobs")} allLabel={t("查看全部后台任务","View all background tasks")} />
-        </>}</Each>
-      </If>
-    </Scroll>
-  </Popover>;
+        </If>
+      </Scroll>
+    </Popover>
+  );
 }

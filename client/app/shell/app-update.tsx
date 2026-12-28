@@ -1,7 +1,6 @@
 import { latestRelease, offlineBundle, releasesUrl } from "../../shared/app-releases";
 import { appInfo, openUrl, platform, signal, Text } from "nsh";
 import { Button } from "nsh/base";
-import { titleBar } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, type AppUpdate } from "nsh/updater";
 import { alpha, colors, focusRing, Icon, Spinner, Tip } from "../../components/gallery-ui";
 
@@ -135,7 +134,6 @@ export function UpdateAction(p: {
         tooltip={platform.desktop ? <Tip label={hint()} placement="bottom" /> : undefined}
         hoverStyle={{ backgroundColor: ready() ? colors.accentFill : alpha(colors.accent, 0.22) }}
         style={{
-          ...(p.settings ? {} : { position: "absolute" as const, right: titleBar().right + 10 }),
           height: platform.desktop ? 22 : 44,
           borderRadius: platform.desktop ? 6 : 12,
           paddingHorizontal: platform.desktop ? 7 : 12,

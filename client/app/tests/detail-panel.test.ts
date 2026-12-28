@@ -76,8 +76,8 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   await app.waitFor("id:detail-tab-progress");
   const position = app.layout(collapse);
   const workspace = app.layout("id:dsh-nsh-sidebar");
-  expect(position?.width).toBe(34);
-  expect(position?.height).toBe(34);
+  expect(position?.width).toBe(28);
+  expect(position?.height).toBe(28);
   const width = app.layout(panel)!.width;
   expect(width >= 360 && width <= desktop.width - 332).toBe(true);
   expect(app.accessibility(collapse)?.expanded).toBe(true);
@@ -224,7 +224,9 @@ test("compact terminal: accessory keys remain above the keyboard and Back return
   const app = await open(fixture, { platform: "android", width: 390, height: 844, reducedMotion: true });
   await app.waitFor("id:chat-title-pill");
   expect(app.count("id:chat-model")).toBe(1);
-  expect(app.layout("id:chat-model")!.y).toBe(app.layout("id:chat-title-pill")!.y);
+  const model = app.layout("id:chat-model")!;
+  const title = app.layout("id:chat-title-pill")!;
+  expect(model.y + model.height / 2).toBe(title.y + title.height / 2);
   await app.press("id:chat-title-pill");
   await app.waitFor("id:workspace-launcher");
   await app.press("text:New Terminal");
