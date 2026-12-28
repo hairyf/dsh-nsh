@@ -10,6 +10,16 @@ export function startupAdvice(message: string, t: (zh:string, en:string)=>string
     return t("当前 DSH 不支持启动参数 --no-open。请检查 CLI 版本，以及 headless 与 Web 应用插件是否冲突。可先尝试安全模式。", "DSH rejected --no-open. Check the CLI version and look for conflicts between headless and web app plugins. Try safe mode first.");
   if (/already running|in use|lock file|locked|another instance/i.test(message))
     return t("配置可能正被另一个实例使用。请关闭占用它的实例后重试。", "Another instance may be using this profile. Close that instance and retry.");
+  if (/timed out.*local launch url/i.test(message))
+    return t(
+      "本地内核启动超时，请重试。若仍然超时，请运行诊断。",
+      "The local runtime took too long to start. Retry, then run diagnostics if it times out again.",
+    );
+  if (/local launch url/i.test(message))
+    return t(
+      "未收到本地内核的启动地址，请重试或运行诊断。",
+      "The local runtime did not report its address. Retry or run diagnostics.",
+    );
   if (/download|timeout|timed out|network|dns|certificate/i.test(message))
     return t("请检查网络和下载源是否可用，然后重试。", "Check your network and access to the download source, then retry.");
   if (/permission denied|access is denied|os error 5/i.test(message))
