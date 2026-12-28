@@ -13,7 +13,10 @@ permissions:
 
 jobs:
   updates:
-    if: github.ref == 'refs/heads/main' && inputs.sha != ''
+    if: >-
+      inputs.sha != '' && (github.ref == 'refs/heads/main' ||
+      (github.event_name == 'workflow_dispatch' && github.ref_protected &&
+       github.ref == format('refs/tags/v{0}', inputs.version) && inputs.sha == github.sha))
     env:
       VERSION: ${{ inputs.version }}
       RELEASE_SHA: ${{ inputs.sha }}
@@ -23,7 +26,7 @@ jobs:
     permissions:
       contents: write
     concurrency:
-      group: desktop-release-v${{ inputs.version }}
+      group: desktop-release-refs/tags/v${{ inputs.version }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,7 +41,10 @@ jobs:
       - name: Download the draft archives and production APK
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/release/updates.ts download
+        run: |
+          node .github/scripts/release/updates.ts download
+          # NSH reads the version and updater identity from the app in the working directory.
+          git restore --source="$RELEASE_SHA" -- nsh.json
       - name: Sign with the NSH update identity
         env:
           NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}

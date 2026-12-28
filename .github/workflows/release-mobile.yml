@@ -139,3 +139,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/sign-updates.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      sha: ${{ github.sha }}

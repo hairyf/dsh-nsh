@@ -124,8 +124,15 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
   );
   const paths = [...writes.keys(), ...files, "packages/tui/package.json"];
   const originals = new Map(paths.filter((p) => existsSync(p)).map((p) => [p, readFileSync(p)]));
-  const title = "chore: release " + tag;
   const branch = "release/" + tag;
+  if (!direct) {
+    // bumpp cleans up the local branch on failure, including a pre-existing branch.
+    assert(!git("branch", "--list", branch), `Local branch ${branch} already exists`);
+    assert(
+      !git("ls-remote", "--heads", "origin", branch),
+      `Remote branch ${branch} already exists`,
+    );
+  }
   const body =
     "Release " +
     tag +
@@ -141,7 +148,7 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
       currentVersion: previous,
       release: version,
       push: !direct,
-      pr: direct ? false : { ...(configBump.pr as object), title, body: () => body },
+      pr: direct ? false : { ...(configBump.pr as object), body: () => body },
       execute(operation) {
         assert.equal(JSON.parse(read("packages/tui/package.json")).version, version);
         for (const [path, text] of writes) writeFileSync(path, text);
@@ -158,7 +165,7 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
         encoding: "utf8",
       }).trim();
       assert(url, "Pull request was not created");
-      console.log(url);
+      console.log("Release PR: " + url);
     }
   } catch (error) {
     if (git("rev-parse", "HEAD") === head && git("status", "--porcelain", "--", ...paths)) {

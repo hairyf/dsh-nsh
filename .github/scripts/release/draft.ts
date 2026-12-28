@@ -71,7 +71,7 @@ export function releaseSource(version: string) {
   return { tag, sha, app, version, changes, notes };
 }
 
-type Source = ReturnType<typeof releaseSource>;
+type Source = ReturnType<typeof releaseSource> & { repair?: boolean };
 type Asset = { id: number; name: string; size: number; state: string; digest: string };
 type Draft = {
   id: number;
@@ -86,12 +86,18 @@ export function valid(asset: Asset) {
 }
 export function inventory(source: Source, create = false): Draft {
   const { tag, version, sha, notes } = source;
-  const releases: Draft[][] = JSON.parse(
-    gh("api", "repos/{owner}/{repo}/releases?per_page=100", "--paginate", "--slurp"),
-  );
-  const matches = releases.flat().filter((r) => r.tag_name === tag);
+  const matches = gh(
+    "api",
+    "repos/{owner}/{repo}/releases?per_page=100",
+    "--paginate",
+    "--jq",
+    `.[] | select(.tag_name == "${tag}") | @json`,
+  )
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean);
   assert(matches.length <= 1, `Duplicate release ${tag}`);
-  const draft = matches[0];
+  const draft: Draft | undefined = matches[0] ? JSON.parse(matches[0]) : undefined;
   if (!draft && create) {
     gh(
       "release",
@@ -110,7 +116,8 @@ export function inventory(source: Source, create = false): Draft {
     return inventory(source);
   }
   assert(draft, `Missing draft ${tag}`);
-  assert(draft.draft, `${tag} has already been published`);
+  if (source.repair) assert(!draft.draft, "Repair requires a published release");
+  else assert(draft.draft, `${tag} has already been published`);
   assert.equal(draft.prerelease, isAppAlpha(version));
   assert.equal(draft.target_commitish, sha, "Draft must point at the exact tag commit");
   const expected = new Set([...groups(version).values()].flat().concat(archives(version).feed));
@@ -121,15 +128,20 @@ export function inventory(source: Source, create = false): Draft {
 
 export function upload(source: Source, files: string[]) {
   const draft = inventory(source);
+  const feed = archives(source.version).feed;
   const pending = new Map<string, string>();
   for (const path of files) {
     const name = path.split(/[\\/]/).at(-1)!;
+    if (source.repair) assert(feed.includes(name), "Only the signed feed can be refreshed");
     const existing = draft.assets.find((a) => a.name === name);
-    if (existing && valid(existing)) continue;
+    // Preserve finished builds. Reconcile a partially uploaded feed with the new signature.
+    if (existing && valid(existing) && !feed.includes(name)) continue;
     const stat = lstatSync(path);
     assert(stat.isFile() && stat.size > 0 && !pending.has(name), `Invalid file: ${name}`);
+    const digest = "sha256:" + createHash("sha256").update(readFileSync(path)).digest("hex");
+    if (existing && valid(existing) && existing.digest === digest) continue;
     if (existing) gh("api", `repos/{owner}/{repo}/releases/assets/${existing.id}`, "-X", "DELETE");
-    pending.set(name, "sha256:" + createHash("sha256").update(readFileSync(path)).digest("hex"));
+    pending.set(name, digest);
     gh("release", "upload", source.tag, path);
   }
   if (!pending.size) return;
@@ -197,6 +209,12 @@ function prepare() {
         env: { ...process.env, RELEASE_TO_MAIN: "true" },
       });
     } else {
+      // Validate the merged release PR before creating the protected tag.
+      fromLogs(
+        version,
+        git("show", "HEAD:CHANGELOG/CHANGELOG.md"),
+        git("show", "HEAD:CHANGELOG/CHANGELOG.EN.md"),
+      );
       git("push", "origin", `HEAD:refs/tags/${tag}`);
     }
     git("fetch", "origin", "main", `refs/tags/${tag}:refs/tags/${tag}`);

@@ -68,7 +68,8 @@ function sign() {
 }
 
 function publish(command: string) {
-  const source = releaseSource(version);
+  const repair = process.env.GITHUB_REF === "refs/tags/" + tag;
+  const source = { ...releaseSource(version), repair };
   assert.equal(source.sha, sha);
   const draft = inventory(source);
   const names = new Set(draft.assets.filter(valid).map((asset) => asset.name));
@@ -122,6 +123,7 @@ function publish(command: string) {
     }
   }
   assert.equal(after.assets.length, names.size + [...feed].filter((n) => !names.has(n)).length);
+  if (repair) return;
   const authors = contributors(source);
   const notes = source.notes(names);
   const body = notes.body + (authors ? "\n\nThanks to " + authors : "");
