@@ -125,22 +125,17 @@ for (const [platform, width, colorScheme] of [
     const spec = app.layout("id:plugins-install-spec")!;
     const registry = app.layout("id:plugins-registry")!;
     expect(registry.clipped).toBe(false);
-    if (width <= 430) {
-      expect(registry.y).toBeGreaterThanOrEqual(spec.y + spec.height + 8);
-      expect(Math.abs(registry.x + registry.width - spec.x - spec.width)).toBeLessThan(2);
-    } else {
-      expect(registry.x).toBeGreaterThanOrEqual(spec.x + spec.width + 8);
-    }
+    expect(registry.x).toBeGreaterThanOrEqual(spec.x + spec.width + 8);
+    expect(Math.abs(registry.y + registry.height / 2 - spec.y - spec.height / 2)).toBeLessThan(2);
     await app.press("id:plugins-registry");
     await app.press("text:Custom address");
     const address = app.layout("id:plugins-custom-registry")!;
     expect(address.clipped).toBe(false);
-    if (width <= 430) {
-      const custom = app.layout("id:plugins-registry")!;
-      const input = app.layout("id:plugins-install-spec")!;
-      expect(custom.y).toBeGreaterThanOrEqual(input.y + input.height + 8);
-      expect(address.width).toBe(input.width);
-    }
+    const custom = app.layout("id:plugins-registry")!;
+    const input = app.layout("id:plugins-install-spec")!;
+    expect(custom.x).toBeGreaterThanOrEqual(input.x + input.width + 8);
+    expect(Math.abs(custom.y + custom.height / 2 - input.y - input.height / 2)).toBeLessThan(2);
+    expect(address.y).toBeGreaterThanOrEqual(input.y + input.height);
     await app.press("id:plugins-registry");
     await app.press("text:Official npm registry");
     await app.press("id:plugins-install-run");

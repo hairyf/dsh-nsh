@@ -35,7 +35,7 @@ type PluginTab = "market" | "installed";
 type PluginFilter = "all" | "official" | "enabled";
 type PluginGroupId = "adapted" | "official" | "experimental" | "extra" | "base";
 const collapsedCount = 8;
-const installFieldLayout = { flexGrow: 1, flexShrink: 1, flexBasis: 270, minWidth: 0 };
+const installFieldLayout = { flex: 1, minWidth: 0 };
 
 function pluginGroupOf(b: Bundle): PluginGroupId {
   if (catalog.adapted(b.name)) return "adapted";
@@ -550,7 +550,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                     )}
                   </Text>
                 </If>
-                <View class="flex-row flex-wrap items-center justify-end gap-2">
+                <View class="flex-row items-center gap-2">
                   <If
                     when={!localSpec()}
                     else={
@@ -600,7 +600,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                         testID="plugins-registry"
                         disabled={checking() || !choices().length}
                         accessibilityLabel={t("安装源", "Registry")}
-                        {...buttonLook("secondary", { style: { maxWidth: 240, flexShrink: 1 } })}
+                        {...buttonLook("secondary", { style: { maxWidth: "48%" } })}
                       >
                         <Text style={{ ...dialogText(), flexShrink: 1, numberOfLines: 1 }}>
                           {registryTitle(registry())}
