@@ -46,6 +46,20 @@ async function chat(id: string, mobile = false) {
   return app;
 }
 
+test("DS Bot: returning shows the previous page until the new read completes", async () => {
+  const app = await chat("cached");
+  await app.waitFor("text:Previous reply");
+  await app.press("id:bot-row-bot:fill");
+  await app.waitFor("text:Latest");
+  await app.press("id:bot-row-bot:cached");
+  await app.waitFor("text:Previous reply");
+  expect(app.shows("text:Latest")).toBe(false);
+  expect(app.shows("text:Syncing conversation…")).toBe(false);
+  await app.press("id:release");
+  await app.waitFor("text:Updated reply");
+  expect(app.shows("text:Previous reply")).toBe(false);
+});
+
 test("DS Bot: fill from measured rows, keep the tail, resume on taller viewport", async () => {
   const app = await chat("fill");
   await app.waitFor("text:100,99,");

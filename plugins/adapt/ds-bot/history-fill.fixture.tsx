@@ -7,7 +7,7 @@ import { fixtureFrame } from "./settings-fixture";
 const row = (seq: number, text = `Line ${seq}`) => ({ kind: "user", seq, turn: seq, text });
 const rows = (start: number, count: number) => Array.from({ length: count }, (_, i) => row(start + i));
 const cursor = (beforeSeq: number) => ({ part: 0, beforeSeq });
-const ids = ["fill", "empty", "retry", "stalled", "slow", "search", "scan"];
+const ids = ["fill", "empty", "retry", "stalled", "slow", "search", "scan", "cached"];
 
 mount(() => {
   const scope = signal("first"), trace = signal(""), notice = signal("");
@@ -15,6 +15,7 @@ mount(() => {
   let session = "slow", release: (() => void) | undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let attempts = 0;
+  let cachedReads = 0;
   const store = {
     settings: () => ({ lang: "en" }),
     showNotice: (_title: string, detail: string) => notice.set(detail),
@@ -39,6 +40,11 @@ mount(() => {
         ok({ sessionId, items, cursor: before == null ? null : cursor(before) });
       const before = payload.cursor?.beforeSeq;
       if (before == null) {
+        if (id === "cached") {
+          if (++cachedReads === 1) return page([row(1, "Previous reply")]);
+          await gate;
+          return page([row(2, "Updated reply")]);
+        }
         if (id === "empty" || id === "scan") return page([], 100);
         if (id === "slow" && (scope() === "second" || sessionId !== "slow"))
           return page([row(100, "New context")], 100);

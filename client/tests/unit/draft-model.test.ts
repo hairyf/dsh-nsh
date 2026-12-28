@@ -1,3 +1,4 @@
+import "./mock-conversation-cache";
 import {expect, mock, test} from 'bun:test';
 import type {NativeBackendLike} from '../../shared/app-store';
 mock.module('nsh',()=>({

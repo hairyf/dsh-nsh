@@ -23,6 +23,7 @@ import {
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";
+import { createConversationCache } from "../../../../client/shared/conversation-cache";
 import type { ModeProps as Props } from "../../types";
 import { GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
 import { watchBotNotifications } from "../notifications";
@@ -32,6 +33,7 @@ import {
   pendingItems,
   inboxTarget,
   botApi,
+  currentPart,
   keyOf,
   roster,
   type Team,
@@ -189,6 +191,8 @@ function TeamHome(p: Props) {
     void Storage.setItem(selectionKey, id).catch(() => {});
   }
   const api = botApi(p.store);
+  const previews = createConversationCache<Page>();
+  cleanup(previews.clear);
   const t: Translate = (zh, en) => (p.store.settings().lang.startsWith("zh") ? zh : en);
   const team = signal<Team | undefined>(undefined),
     composing = signal(false),
@@ -589,6 +593,7 @@ function TeamHome(p: Props) {
             {(target) => (
               <ConversationPane
                 {...shared}
+                previews={previews}
                 compact={narrow()}
                 wide={frame().panel === "shown"}
                 initialSettings={initialSettings()}
@@ -648,6 +653,7 @@ function TeamHome(p: Props) {
 }
 function ConversationPane(
   p: ChatProps & {
+    previews: ReturnType<typeof createConversationCache<Page>>;
     wide: boolean;
     initialSettings: boolean;
     onJump: (message: MessageJump) => void;
@@ -655,13 +661,28 @@ function ConversationPane(
 ) {
   const searching = signal(false);
   const headerHeight = signal(60);
-  const { api, t, details } = p;
+  const { api, t, details, previews, scope } = p;
+  const targetKey = keyOf(p.target);
+  const part = currentPart(p.target);
+  const previewKey = (id: string) => [scope, targetKey, id];
+  const preview = signal(previews.read(previewKey(part)));
   const page = signal<Page | undefined>(undefined), pending = signal(false);
   const history = createHistory(p, page);
   let disposed = false;
   cleanup(() => {
     disposed = true;
     revision++;
+    const current = page();
+    if (current) {
+      // An empty head can still have a visible page of older messages.
+      // Only a fresh head can supply a cursor for subsequent pagination.
+      const earlier = history.earlier();
+      previews.save(previewKey(current.sessionId ?? part), {
+        sessionId: current.sessionId,
+        roomId: current.roomId,
+        items: current.items.length || !earlier ? current.items : earlier.items,
+      });
+    }
   });
   let revision = 0;
   const poll = polling(async () => {
@@ -677,6 +698,7 @@ function ConversationPane(
       history.reset();
     }
     if (JSON.stringify(next) !== JSON.stringify(page())) page.set(next);
+    preview.set(undefined);
   }, 1800);
   const session = () =>
     page()?.sessionId ?? (p.target.kind === "room" ? p.target.id : (p.target.sessionId ?? ""));
@@ -690,6 +712,8 @@ function ConversationPane(
       if (!started?.sessionId) throw Error(t("会话未创建", "Session was not created"));
       revision++;
       history.reset();
+      previews.remove(previewKey(page()?.sessionId ?? part));
+      preview.set(undefined);
       page.set(undefined);
       setDetails(details, false);
       p.refresh();
@@ -710,7 +734,7 @@ function ConversationPane(
           earlierCount: history.earlier()?.items.length ?? 0,
           items: [...(history.earlier()?.items ?? []), ...current.items],
         }
-      : undefined;
+      : preview();
   });
   const requests = computed(() => approvals(p.team, p.target, session()));
   const questions = computed(() => questionsForChat(p.team as TeamState, {
@@ -791,7 +815,7 @@ function ConversationPane(
           page={merged()}
           refresh={refresh}
           start={start}
-          busy={pending() || history.loading()}
+          busy={pending() || !!preview() || history.loading()}
           earlier={history.load}
           historyPaused={history.paused()}
           error={poll.error()}

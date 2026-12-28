@@ -1,3 +1,4 @@
+import "./mock-conversation-cache";
 import { expect, mock, test } from 'bun:test';
 import { isPluginInstalled } from '../../../plugins/adapt/types';
 mock.module('nsh', () => ({

@@ -46,7 +46,7 @@ function SessionStatus(props: MessageListProps) {
   const { source } = props;
   const state = store.transcript;
   const error = source ? source.error : store.syncError;
-  const syncing = source ? source.loading : store.syncing;
+  const syncing = source ? source.loading : () => store.syncing() && !store.hasTranscript();
   const interruption = () => source ? "" : state().turnError;
   const zh = () => store.settings().lang === "zh-CN";
   const waiting = () => {

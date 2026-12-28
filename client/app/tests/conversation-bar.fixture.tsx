@@ -1,4 +1,4 @@
-import { mount, Text, View } from "nsh";
+import { keymap, mount, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../shared/app-store";
@@ -14,10 +14,17 @@ mount(() => {
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
   let retrySnapshot: unknown;
   let failSync = false;
+  let waiting = false;
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
-    dispatch: (action, payload) =>
-      JSON.stringify(action === "sessions/get" && failSync ? { ok: false, error: "Connection lost" } : {
+    dispatch: (action, payload) => {
+      if (action === "sessions/get" && (waiting || failSync)) {
+        return JSON.stringify({
+          ok: false,
+          error: failSync ? "Connection lost" : "session/snapshot-pending",
+        });
+      }
+      return JSON.stringify({
         ok: true,
         value:
           action === "settings/update"
@@ -29,7 +36,8 @@ mount(() => {
                 : action === "sessions/get"
                   ? retrySnapshot
                   : null,
-      }),
+      });
+    },
     startRuntime: () => "",
     runtimeSnapshot: () => "",
     startServer: () => "",
@@ -43,6 +51,61 @@ mount(() => {
   store.activeSessionId.set("conversation");
   store.transcript.update(t => ({ ...t, sessionId: "conversation", title: "你好~" }));
   retrySnapshot = store.transcript();
+  keymap.bind("mod+shift+1", () => {
+    waiting = true;
+    const summary = {
+      backend: "dsh",
+      permission: "workspace-write",
+      preset: "standard",
+      state: "idle" as const,
+      model: null,
+      effort: null,
+      cwd: null,
+      workspaceId: null,
+      folderId: null,
+      parentSessionId: null,
+      heldByPid: null,
+      createdAt: 1,
+      updatedAt: 1,
+      preview: "",
+      messageCount: 1,
+      pinned: false,
+      archived: false,
+      unread: false,
+    };
+    store.sessions.set([
+      { ...summary, id: "a", title: "First" },
+      { ...summary, id: "b", title: "Second" },
+    ]);
+    store.selectSession("a");
+  });
+  keymap.bind("mod+shift+2", () => {
+    waiting = true;
+    store.selectSession("b");
+  });
+  let reads = 0;
+  keymap.bind("mod+shift+3", () => {
+    waiting = false;
+    failSync = false;
+    retrySnapshot = {
+      ...store.transcript(),
+      items: [
+        {
+          id: "reply",
+          seq: 1,
+          turn: 1,
+          role: "user",
+          text: "Snapshot " + ++reads,
+          tools: [],
+          attachments: [],
+          dshUiBlocks: [],
+          dshAppBlocks: [],
+        },
+      ],
+    };
+    store.refreshActiveTranscript();
+  });
+  keymap.bind("mod+shift+4", () => store.activateDevice("another"));
   const interrupt = () => {
     failSync = false;
     retrySnapshot = { ...store.transcript(), turnError: "AUTH: 403 denied" };

@@ -1,3 +1,4 @@
+import "./mock-conversation-cache";
 import { expect, mock, test } from 'bun:test';
 mock.module('nsh', () => ({signal<T>(value:T){return Object.assign(()=>value, {
   set(next:T){value=next;}, update(fn:(v:T)=>T){value=fn(value);},

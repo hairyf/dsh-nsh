@@ -1,5 +1,6 @@
 import { formatComment, type DraftComment } from "./draft-comments";
 import { signal } from "nsh";
+import { createConversationCache, previewLimit } from "./conversation-cache";
 import type { AppSettings, BranchOutcome, SessionSummary, TranscriptState, RuntimeStatus } from "./domain-types";
 import type { connectBridge } from "./bridge";
 import { imageUploads, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
@@ -38,6 +39,8 @@ export function createSessions(
   const sessions = signal(snapshot.sessions);
   const activeSessionId = signal<string|null>(null);
   const transcript = signal(blank(settings(), workspacePath()));
+  const previews = createConversationCache<Pick<TranscriptState, "items" | "turns">>();
+  const hasTranscript = signal(false);
   const draft = signal("");
   const draftImages = signal<readonly DraftImage[]>([]);
   const draftComments = signal<readonly DraftComment[]>([]);
@@ -78,6 +81,7 @@ export function createSessions(
   const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? ""]);
   function switchOwner(next: string) {
     if (owner === next) return false;
+    previews.clear();
     if (!owner) { owner = next; return false; }
     sessions.set([]);
     inputHistory.set([]);
@@ -103,7 +107,7 @@ export function createSessions(
     draftImages.set(images.filter((_, i) => i !== index));
     if (pending) { pending = undefined; sending.set(false); }
   }
-  function invalidate() {
+  function resetSync() {
     generation++;
     lastTurnError=undefined;
     pending = undefined;
@@ -112,8 +116,26 @@ export function createSessions(
     syncError.set("");
     deadline = 0;
   }
+  function invalidate() {
+    previews.clear();
+    hasTranscript.set(false);
+    resetSync();
+  }
+  const previewKey = (row: SessionSummary) => [owner, row.backend, row.id, row.createdAt];
   function switchTo(id:string|null, target:Destination, carry=false, nextOwner=owner) {
-    invalidate();
+    // Save only confirmed messages on departure, never on every streaming tick.
+    // Active approvals, queued requests and running state belong to the next live read.
+    const previous = transcript();
+    if (hasTranscript() && !syncing() && !syncError() && owner === nextOwner) {
+      const row = sessions().find((s) => s.id === previous.sessionId);
+      if (row && previous.items) {
+        previews.save(previewKey(row), {
+          items: previous.items,
+          turns: previous.turns?.slice(-previewLimit) ?? [],
+        });
+      }
+    }
+    resetSync();
     if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages(),comments:draftComments()});
     else drafts.delete(key());
     owner=nextOwner;
@@ -133,12 +155,29 @@ export function createSessions(
     }
     const empty=blank(settings(),target.cwd ?? (target.workspaceId ? undefined : workspacePath()));
     const item=sessions().find(s=>s.id===id);
-    transcript.set(item ? {...empty,sessionId:item.id,title:item.title,backend:item.backend,model:item.model ?? empty.model,permission:item.permission,preset:item.preset} : empty);
+    const preview = item && previews.read(previewKey(item));
+    hasTranscript.set(!!preview);
+    if (item) {
+      transcript.set({
+        ...empty,
+        ...preview,
+        sessionId: item.id,
+        title: item.title,
+        backend: item.backend,
+        model: item.model ?? empty.model,
+        permission: item.permission,
+        preset: item.preset,
+      });
+    } else transcript.set(empty);
     if(id) refreshActiveTranscript();
   }
   function newDraft(cwd?:string,workspaceId?:string){ switchTo(null,{cwd,workspaceId}); }
   function selectSession(id:string){
     if(!id) return;
+    if (id === activeSessionId()) {
+      refreshActiveTranscript();
+      return;
+    }
     const s=sessions().find(s=>s.id===id);
     switchTo(id,{cwd:s?.cwd ?? undefined,workspaceId:s?.workspaceId ?? undefined});
   }
@@ -306,6 +345,7 @@ export function createSessions(
         sessions.update(rows=>rows.map(row=>row.id===sessionId?{...row,state:"running",unread:false}:row));
       }
       transcript.set(value);
+      hasTranscript.set(true);
       const expired=deadline!==0 && Date.now()>=deadline;
       syncing.set(false); deadline=0; syncError.set("");
       // Follow text at the runtime tick rate; keep slower polling for tool-only work.
@@ -334,7 +374,9 @@ export function createSessions(
         reason=settings().lang==="zh-CN"?"对话同步超时":"Conversation sync timed out";
       }
       const repeat=syncError()===reason;
-      invalidate(); syncError.set(reason); nextRead=Date.now()+2000;
+      resetSync();
+      syncError.set(reason);
+      nextRead = Date.now() + 2000;
       if(!repeat)reportSessionError?.("DSH",reason);
       return null;
     }
@@ -369,7 +411,21 @@ export function createSessions(
     sending.set(true);
     try {return deliver(text,mode,quotedText());} finally {sending.set(false);}
   }
-  return {sessions,switchOwner,onSessionDone,replaceSessions,activeSessionId,transcript,draft,quotedText,sendMode,sending,syncing,syncError,inputHistory,
+  return {
+    hasTranscript,
+    sessions,
+    switchOwner,
+    onSessionDone,
+    replaceSessions,
+    activeSessionId,
+    transcript,
+    draft,
+    quotedText,
+    sendMode,
+    sending,
+    syncing,
+    syncError,
+    inputHistory,
     draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,
     selectSession,newDraft,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
 }

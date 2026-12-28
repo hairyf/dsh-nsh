@@ -2,6 +2,33 @@ import { type App, expect, open, test } from "nsh/test";
 
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
+for (const [platform, width, colorScheme] of [
+  ["windows", 1280, "light"],
+  ["windows", 480, "dark"],
+  ["android", 390, "dark"],
+] as const) {
+  test(`classic: reopen a conversation during sync (${platform} ${width})`, async () => {
+    const app = await open(fixture, { ...desktop, platform, width, colorScheme });
+    const syncing = "text:Syncing conversation…";
+    await app.keyboard.press("mod+shift+1");
+    await app.waitFor(syncing);
+    await app.keyboard.press("mod+shift+3");
+    await app.waitFor("text:Snapshot 1");
+    await app.keyboard.press("mod+shift+2");
+    await app.waitFor(syncing);
+    expect(app.shows("text:Snapshot 1")).toBe(false);
+    await app.keyboard.press("mod+shift+1");
+    await app.waitFor("text:Snapshot 1");
+    expect(app.shows(syncing)).toBe(false);
+    await app.keyboard.press("mod+shift+3");
+    await app.waitFor("text:Snapshot 2");
+    expect(app.shows("text:Snapshot 1")).toBe(false);
+    await app.keyboard.press("mod+shift+4");
+    await app.keyboard.press("mod+shift+1");
+    await app.waitFor(syncing);
+    expect(app.shows("text:Snapshot 2")).toBe(false);
+  });
+}
 const title = "id:chat-title-pill",
   dot = "id:chat-connection-dot";
 const create = "id:app-main-surface >> label:New chat",

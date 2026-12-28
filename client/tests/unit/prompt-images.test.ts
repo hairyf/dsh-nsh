@@ -1,3 +1,4 @@
+import "./mock-conversation-cache";
 import { test, expect, mock } from "bun:test";
 import { IMAGE_LIMIT, imageUploads, readDraftFiles, readPasteFiles, validateImages, type DraftImage } from "../../shared/prompt-images.ts";
 
