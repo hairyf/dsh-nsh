@@ -24,7 +24,7 @@ test("a cancelled TUI build and pending mobile builds do not rebuild desktop ins
   assert(plan.android && plan.ios);
   assert.deepEqual(
     plan.include.map((row) => row.runner),
-    ["macos-15"],
+    ["macos-26"],
   );
 });
 test("only finished assets with size and digest count", () => {

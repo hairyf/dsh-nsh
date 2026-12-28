@@ -233,7 +233,9 @@ export function matrix(version: string, present: ReadonlySet<string>) {
     .map((id) => {
       const [flavor, platform, arch] = id.split("-");
       const target = platform.replace("windows", "win32").replace("macos", "darwin") + "-" + arch;
-      const runner = runners[target as keyof typeof runners];
+      // Keep desktop packaging on its original image and spread ARM64 jobs across pools.
+      const runner =
+        id === "dnsh-darwin-arm64" ? "macos-26" : runners[target as keyof typeof runners];
       assert(runner);
       return { id, flavor, platform, arch, target, runner };
     });
