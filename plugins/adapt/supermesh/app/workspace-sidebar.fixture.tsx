@@ -6,7 +6,7 @@ import { createDshStore } from "../../../../client/shared/app-store";
 // A real classic drawer on an isolated store, without a running plugin or signed-in host.
 mount(() => {
   const snapshot = {
-    runtime: { connected: false, profile: "sidebar-test" },
+    runtime: { connected: true, profile: "sidebar-test" },
     settings: { lang: "zh-CN", profile: "sidebar-test", colorScheme: "system", shortcuts: {} },
     workspaces: [
       "普通项目",
@@ -17,9 +17,18 @@ mount(() => {
       id: `project-${order}`,
       name,
       order,
-      path: `/projects/${order}`,
+      path: order === 2 ? "C:\\home\\.supermesh\\workspace\\" : `/projects/${order}`,
     })),
-    sessions: [],
+    sessions: [
+      {
+        id: "visible",
+        workspaceId: "project-1",
+        title: "最近会话",
+        preview: "",
+        state: "idle",
+        updatedAt: 0,
+      },
+    ],
     folders: [],
     terminals: [],
     models: [],
@@ -33,6 +42,10 @@ mount(() => {
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch(action, args) {
+      if (action === "dsh/rpc" && JSON.parse(args).method === "workspace/initializeDefault")
+        return JSON.stringify({ ok: true, value: { workspace: { workspaceId: "project-1" } } });
+      if (action === "workspaces/list")
+        return JSON.stringify({ ok: true, value: snapshot.workspaces });
       const value =
         action === "settings/update" ? Object.assign(snapshot.settings, JSON.parse(args)) : null;
       return JSON.stringify({ ok: true, value });

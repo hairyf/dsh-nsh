@@ -4,6 +4,32 @@ const item = "id:plugin-item-@deepseek-ai/dsh-cua";
 const menu = "id:plugin-menu-@deepseek-ai/dsh-cua";
 const control = "role:switch[Show operation animations]";
 
+test("the eight desktop recommendations put the five official plugins first", async () => {
+  const app = await open("./settings.fixture.tsx", {
+    platform: "windows",
+    width: 1140,
+    height: 820,
+  });
+  await app.waitFor(item);
+  const titles = [
+    "Computer use",
+    "Side Question",
+    "Change requests & worktrees",
+    "Voice input",
+    "Read aloud",
+    "Supermesh",
+    "DS Bot",
+    "CLI kernels",
+  ];
+  expect(app.texts().filter((text) => titles.includes(text) || text === "Official")).toEqual(
+    titles.flatMap((title, index) => (index < 5 ? [title, "Official"] : [title])),
+  );
+  expect(app.shows("id:plugins-expand-adapted")).toBe(false);
+  await app.press("id:plugins-filter");
+  await app.press("text:Official only");
+  expect(app.texts().filter((text) => titles.includes(text))).toEqual(titles.slice(0, 5));
+});
+
 for (const [platform, width, colorScheme] of [
   ["windows", 1200, "light"],
   ["windows", 390, "dark"],

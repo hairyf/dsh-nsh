@@ -9,11 +9,26 @@ import type { Translate } from "./contracts";
 export function ReplyQuotes(p: { quotes: { text: string }[]; t: Translate; remove: (index: number) => void; prefix?: string }) {
   const prefix = p.prefix ?? "bot";
   return (
-    <Scroll keyboardShouldPersistTaps="handled" style={{ maxHeight: platform.desktop ? 108 : 96, flexShrink: 1 }}
-      contentStyle={{ paddingHorizontal: 16, gap: 4, paddingVertical: 2 }}>
-      <Each of={p.quotes}>{(quote, index) => (
-        <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%",
-          backgroundColor: alpha(colors.text, .06), borderRadius: 8, paddingHorizontal: 4, paddingVertical: 2 }}>
+    <Scroll
+      keyboardShouldPersistTaps="handled"
+      style={{ maxHeight: platform.desktop ? 108 : 96, flexShrink: 1 }}
+      contentStyle={{ gap: 4, paddingVertical: 2 }}
+    >
+      <Each of={p.quotes}>
+        {(quote, index) => (
+          <View
+            testID={`${prefix}-quote-chip-${index()}`}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              alignSelf: "flex-start",
+              maxWidth: "100%",
+              backgroundColor: alpha(colors.text, 0.06),
+              borderRadius: 8,
+              paddingHorizontal: 4,
+              paddingVertical: 2,
+            }}
+          >
           <Tool compact name="close" label={p.t("取消引用", "Remove quote")} testID={`${prefix}-remove-quote-${index()}`}
             onPress={() => p.remove(index())} />
           <HoverCard style={{ flexShrink: 1, minWidth: 0, maxWidth: 480 }} placement="top" align="start" margin={12} offset={6}

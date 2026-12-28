@@ -3,11 +3,22 @@ import { PluginUpdateDialog } from "./plugin-update";
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
 import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
-import { catalog } from "../../../plugins/adapt/catalog";
+import { adapterOrder, catalog, officialAdapters } from "../../../plugins/adapt/catalog";
 import { isBundlePresent } from "../../shared/plugin-catalog";
 import { PluginComponents, PluginDetails } from "./plugin-components";
 import { PathLabel } from "../../components/native/path-label";
-import { Clipboard, computed, effect, keymap, platform, Scroll, signal, Text, View } from "nsh";
+import {
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  keymap,
+  platform,
+  Scroll,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import { Button as NativeButton, Dialog, Input, Menu, Tab, Tabs } from "nsh/base";
 import {
   backdrop, Badge, Button, buttonLook, Card, colors, dialogCard, dialogText, dialogTitle,
@@ -23,7 +34,8 @@ import { Actions, Entry, Field, Note, type PageProps, Preference, Remove, Save, 
 type PluginTab = "market" | "installed";
 type PluginFilter = "all" | "official" | "enabled";
 type PluginGroupId = "adapted" | "official" | "experimental" | "extra" | "base";
-
+const collapsedCount = 8;
+const installFieldLayout = { flexGrow: 1, flexShrink: 1, flexBasis: 270, minWidth: 0 };
 
 function pluginGroupOf(b: Bundle): PluginGroupId {
   if (catalog.adapted(b.name)) return "adapted";
@@ -86,7 +98,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const f = filter();
     return source.filter(b => {
       if (!isAppPackageVisible(b.name)) return false;
-      if (f === "official" && !b.official) return false;
+      if (f === "official" && !b.official && !officialAdapters.has(b.name)) return false;
       if (f === "enabled" && !b.enabled) return false;
       if (!q) return true;
       return catalog.matches(b, q, bundleTitle(b, lang()), bundleSummary(b, lang()));
@@ -118,7 +130,13 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const groups = computed(() => {
     const rows = allRows();
     return groupOrder
-      .map(id => ({ id, items: rows.filter(b => pluginGroupOf(b) === id) }))
+      .map((id) => {
+        const items = rows.filter((b) => pluginGroupOf(b) === id);
+        if (id === "adapted") {
+          items.sort((a, b) => adapterOrder.indexOf(a.name) - adapterOrder.indexOf(b.name));
+        }
+        return { id, items };
+      })
       .filter(g => g.items.length > 0);
   });
   const refreshAll = () => {
@@ -130,17 +148,31 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   };
   const inspectError = signal(""), recovering = signal(false), done = signal(false);
   const checking = signal(false), registry = signal(""), custom = signal(""), choices = signal<string[]>([]);
-  const reviewed = signal<Awaited<ReturnType<typeof m.inspectPlugin>>>(null);
+  const installIdentity = signal("");
   const target = signal<{ name: string; version: string } | undefined>(undefined);
   const activeScope = signal<{ current: () => boolean } | null>(null);
+  cleanup(() => installOpen.set(false));
   const visible = () => installOpen() && !!activeScope()?.current();
   const installing = () => m.busy(installSpec().trim());
   const source = () => registry() === "custom" ? normalizeRegistry(custom().trim()) : registry();
+  const canInstall = () =>
+    !!installSpec().trim() &&
+    !!choices().length &&
+    source() !== undefined &&
+    !checking() &&
+    !installing() &&
+    !installIdentity();
+  const installTitle = () => {
+    if (done()) return t("已安装", "Installed");
+    if (installIdentity()) return t("插件安装中…", "Installing plugin…");
+    if (m.installError()) return t("插件安装失败", "Plugin installation failed");
+    return target() ? t("安装插件", "Install plugin") : t("添加插件", "Add plugin");
+  };
   const registryTitle = (url: string) => url === "custom" ? t("自定义地址", "Custom address") :
     url === "https://registry.npmmirror.com/" ? t("中国大陆镜像源", "Mainland China mirror") :
     url === "https://registry.npmjs.org/" ? t("npm 官方源", "Official npm registry") : url || t("默认安装源", "Default registry");
   const editInstall = () => {
-    reviewed.set(null);
+    installIdentity.set("");
     done.set(false);
     inspectError.set("");
     copiedError.set(false);
@@ -164,34 +196,38 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   };
   const runInstall = async () => {
     const spec = installSpec().trim(), scope = activeScope(), selectedSource = source();
-    if (!spec || !visible() || done() || installing() || checking() || selectedSource === undefined) return;
+    if (!visible() || !canInstall() || selectedSource === undefined) return;
     // Local specs accepted by plugins/inspect must originate in the directory picker.
     if (!localSpec() && /^(?:file:|link:|[a-z]:[\\/]|[\\/]|\.{1,2}(?:[\\/]|$)|~[\\/])/i.test(spec)) {
       inspectError.set(t("请使用目录选择器选择插件目录。", "Use the folder picker to choose a plugin folder."));
       return;
     }
     const isCurrent = () => visible() && scope === activeScope();
-    const review = reviewed();
-    if (review) {
-      if (!review.current()) return;
-      const ok = await m.installPlugin(review, spec);
-      if (!isCurrent()) return;
-      if (ok) done.set(true);
-      else {
-        reviewed.set(null);
-        if (m.installError()) showAppNotice(t("插件安装失败，请查看详细信息。", "Plugin installation failed. See details."), "", "error");
-      }
-      return;
-    }
     checking.set(true);
     editInstall();
     try {
       const result = await m.inspectPlugin(spec, selectedSource, target());
       if (!isCurrent()) return;
       if (!result) throw new Error(t("无法核对安装包或版本，未安装。", "Cannot verify package or version. Nothing was installed."));
-      reviewed.set(result);
+      installIdentity.set(result.identity || spec);
+      checking.set(false);
+      const ok = await m.installPlugin(result, spec);
+      if (!isCurrent()) return;
+      if (ok) done.set(true);
+      else {
+        installIdentity.set("");
+        if (m.installError())
+          showAppNotice(
+            t("插件安装失败，请查看详细信息。", "Plugin installation failed. See details."),
+            "",
+            "error",
+          );
+      }
     } catch (error) {
-      if (isCurrent()) inspectError.set(error instanceof Error ? error.message : String(error));
+      if (isCurrent()) {
+        installIdentity.set("");
+        inspectError.set(error instanceof Error ? error.message : String(error));
+      }
     } finally {
       if (isCurrent()) checking.set(false);
     }
@@ -215,16 +251,27 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
       }
       const resumed = { current: pending.current };
       activeScope.set(resumed);
+      done.set(false);
+      recovering.set(false);
+      // A catalog review pins the resolved package@version, including scoped names.
+      const pinned = pending.review.spec;
+      const separator = pinned.lastIndexOf("@");
+      target.set(
+        pending.review.fromCatalog
+          ? { name: pinned.slice(0, separator), version: pinned.slice(separator + 1) }
+          : undefined,
+      );
       localSpec.set(pending.review.kind === "path");
       installSpec.set(pending.key);
       registry.set(pending.review.registry ?? "");
-      reviewed.set({ ...pending.review, registry: pending.review.registry, current: pending.current });
+      choices.set(registry() ? [registry(), ""] : [""]);
+      installIdentity.set(pending.review.identity || pending.key);
       checking.set(false);
       installOpen.set(true);
       const ok = await pending.result;
       if (activeScope() === resumed && visible()) {
         done.set(ok);
-        if (!ok) reviewed.set(null);
+        if (!ok) installIdentity.set("");
       }
       return;
     }
@@ -242,13 +289,11 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     editInstall();
     registry.set(""); if (remember !== "custom") custom.set(""); choices.set([]);
     installOpen.set(true);
-    checking.set(true);
+    checking.set(false);
     const offered = await m.registries().catch(() => [""]);
     if (!visible() || scope !== activeScope()) return;
     choices.set(offered);
     registry.set(remember !== undefined && (remember === "custom" || offered.includes(remember)) ? remember : offered[0] ?? "");
-    checking.set(false);
-    if (item) void runInstall();
   };
   const renderCard = (item: () => Bundle, paired = false) => {
     const activeItem = () => m.bundles().find(b => b.name === item().name) ?? item();
@@ -296,6 +341,9 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               <Text style={{ ...toastTitle(), numberOfLines: 1, flexShrink: 1 }}>
                 {bundleTitle(item(), lang())}
               </Text>
+                <If when={officialAdapters.has(item().name)}>
+                  <Badge label={t("官方", "Official")} />
+                </If>
                 <If when={isInstalled() && !activeItem().enabled && !canEnable() && !incompatible()}>
                   <Badge label={t("已禁用", "Disabled")} />
                 </If>
@@ -339,7 +387,12 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                     <Tool testID={`plugin-enable-${item().name}`} name="plus" label={t("启用", "Enable")} onPress={enable} />
                   </If>
                   <If when={!isInstalled() && !!item().installTarget?.spec}>
-                    <Tool name="plus" label={t("安装", "Install")} onPress={() => void openInstallModal(item())} />
+                      <Tool
+                        testID={`plugin-install-${item().name}`}
+                        name="plus"
+                        label={t("安装", "Install")}
+                        onPress={() => void openInstallModal(item())}
+                      />
                   </If>
                   <If when={isInstalled() && !activeItem().readOnlyReason && (!canEnable() || activeItem().removable)}>
                     <Menu
@@ -474,26 +527,34 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
             backdropStyle={backdrop()}
             style={dialogCard(560)}
           >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={dialogTitle()}>{done() ? t("已安装", "Installed") : installing() ? t("插件安装中…", "Installing plugin…") : m.installError() ? t("插件安装失败", "Plugin installation failed") : reviewed() ? t("安装插件", "Install plugin") : t("添加插件", "Add plugin")}</Text>
-            <Tool compact name="close" label={t("关闭", "Close")} onPress={closeInstall} />
-          </View>
-          <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 12 }}>
-          <If when={!reviewed()} else={
-            <View style={{ gap: 8 }}>
-              <Text style={dialogTitle()}>{reviewed()?.identity || installSpec()}</Text>
-              <Text style={dialogText()}>{installSpec()}</Text>
-              <If when={!!reviewed()?.host}><Text style={dialogText()}>{reviewed()?.host}</Text></If>
-              <Text style={dialogText()}>{reviewed()?.registry || reviewed()?.kind || ""}</Text>
-              <If when={!installing() && !done()}><Button variant="ghost" size="small" label={t("编辑", "Edit")} onPress={editInstall} /></If>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text style={dialogTitle()}>{installTitle()}</Text>
+              <Tool compact name="close" label={t("关闭", "Close")} onPress={closeInstall} />
             </View>
-          }>
-            <If when={!recovering()}><Text style={dialogText()}>{t("输入插件包名或 GitHub 仓库地址，或选择本地目录。", "Enter a package name or GitHub repository, or choose a local folder.")}</Text></If>
-                <View class="flex-row items-center gap-2">
+            <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 12 }}>
+              <If
+                when={!installIdentity()}
+                else={<Text style={toastTitle()}>{installIdentity()}</Text>}
+              >
+                <If when={!recovering() && !target()}>
+                  <Text style={dialogText()}>
+                    {t(
+                      "输入插件包名或 GitHub 仓库地址，或选择本地目录。",
+                      "Enter a package name or GitHub repository, or choose a local folder.",
+                    )}
+                  </Text>
+                </If>
+                <View class="flex-row flex-wrap items-center justify-end gap-2">
                   <If
                     when={!localSpec()}
                     else={
-                      <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={installFieldLayout}>
                         <PathLabel path={installSpec()} zh={lang() === "zh-CN"} />
                       </View>
                     }
@@ -501,9 +562,9 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                     <Input
                       {...inputLook({
                         invalid: () => !!inspectError(),
-                        style: { flex: 1, minWidth: 0 },
+                        style: installFieldLayout,
                       })}
-                      autoFocus
+                      autoFocus={!target()}
                       autoCorrect={false}
                       autoCapitalize="none"
                       testID="plugins-install-spec"
@@ -537,9 +598,9 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                     trigger={
                       <NativeButton
                         testID="plugins-registry"
-                        disabled={checking()}
+                        disabled={checking() || !choices().length}
                         accessibilityLabel={t("安装源", "Registry")}
-                        {...buttonLook("secondary", { style: { maxWidth: "48%" } })}
+                        {...buttonLook("secondary", { style: { maxWidth: 240, flexShrink: 1 } })}
                       >
                         <Text style={{ ...dialogText(), flexShrink: 1, numberOfLines: 1 }}>
                           {registryTitle(registry())}
@@ -579,15 +640,17 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               <If when={!!custom() && !source()}><Note error text={t("请输入以 http:// 或 https:// 开头的地址", "Enter an address starting with http:// or https://")} /></If>
             </If>
           </If>
-          <If when={m.busy(installSpec().trim())}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Spinner {...iconButtonGlyph()} />
-              <Text style={{ ...toastText(), flex: 1, numberOfLines: 1 }}>
-                {m.installLine() || t("正在准备安装…", "Preparing install…")}
-              </Text>
-            </View>
-          </If>
-          <If when={!m.busy(installSpec().trim()) && !!m.installError()}>
+              <If when={installing()}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Spinner {...iconButtonGlyph()} />
+                  <Text style={{ ...toastText(), flex: 1, numberOfLines: 1 }}>
+                    {m.installLine() && m.installLine() !== installIdentity()
+                      ? m.installLine()
+                      : t("正在准备安装…", "Preparing install…")}
+                  </Text>
+                </View>
+              </If>
+              <If when={!installing() && !!m.installError()}>
             <View style={{ ...insetSurface(), padding: 10, gap: 6 }}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <Note error text={t("安装失败", "Install failed")} />
@@ -611,17 +674,44 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 localSpec.set(false); installSpec.set(""); recovering.set(true); editInstall();
               }} />
           </If>
-          <If when={!done() && !installing()}><View style={{ ...insetSurface(), gap: 4, paddingVertical: 10, paddingHorizontal: 12 }}>
-            <Text style={dialogText()}>{t("请确认插件来源可信。插件在本机以你的权限运行，来源不明的插件可能损坏 DeepSeek Harness，或读取和泄露你的数据。", "Install only plugins you trust: they run with your permissions and can damage DeepSeek Harness or leak your data.")}</Text>
-          </View></If>
-          </Scroll>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-            <If when={!!reviewed()}><Button variant="secondary" label={installing() ? t("取消", "Cancel") : t("关闭", "Close")} onPress={closeInstall} /></If>
-            <If when={!done() && !installing()}><Button testID="plugins-install-run" label={checking() ? t("正在检查…", "Checking…") : m.installError() || inspectError() ? t("重试", "Retry") : t("安装", "Install")}
-              disabled={!installSpec().trim() || source() === undefined || checking()} onPress={() => void runInstall()} /></If>
-          </View>
-          <If when={visible()}><DialogNotice /></If>
-        </Dialog>
+              <If when={!installIdentity()}>
+                <View
+                  style={{ ...insetSurface(), gap: 4, paddingVertical: 10, paddingHorizontal: 12 }}
+                >
+                  <Text style={dialogText()}>
+                    {t(
+                      "请确认插件来源可信。插件在本机以你的权限运行，来源不明的插件可能损坏 DeepSeek Harness，或读取和泄露你的数据。",
+                      "Install only plugins you trust: they run with your permissions and can damage DeepSeek Harness or leak your data.",
+                    )}
+                  </Text>
+                </View>
+              </If>
+            </Scroll>
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+              <Button
+                variant="secondary"
+                label={done() ? t("关闭", "Close") : t("取消", "Cancel")}
+                onPress={closeInstall}
+              />
+              <If when={!installIdentity()}>
+                <Button
+                  testID="plugins-install-run"
+                  label={
+                    checking()
+                      ? t("正在检查…", "Checking…")
+                      : m.installError() || inspectError()
+                        ? t("重试", "Retry")
+                        : t("安装", "Install")
+                  }
+                  disabled={!canInstall()}
+                  onPress={() => void runInstall()}
+                />
+              </If>
+            </View>
+            <If when={visible()}>
+              <DialogNotice />
+            </If>
+          </Dialog>
         <FilePickerDialog picker={directoryPicker} />
           <If when={!!update()}>
             <PluginUpdateDialog
@@ -639,8 +729,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
         </If>
         <Each of={groups()} key={g => g.id}>{group => {
           const isExpanded = () => !!query().trim() || !!expandedGroups()[group().id];
-          const shownItems = () => isExpanded() ? group().items : group().items.slice(0, 6);
-          const remaining = () => query().trim() ? 0 : Math.max(0, group().items.length - 6);
+              const shownItems = () =>
+                isExpanded() ? group().items : group().items.slice(0, collapsedCount);
+              const remaining = () =>
+                query().trim() ? 0 : Math.max(0, group().items.length - collapsedCount);
           const meta = () => groupMeta[group().id];
           return (
             <View style={{ gap: 8, paddingTop: 6 }}>

@@ -28,6 +28,9 @@ for (const [platform, width, colorScheme] of [
     const quote = 'id:bot-side-quote-0';
     await reply('assistant');
     await app.waitFor(quote);
+    expect(app.layout("id:bot-side-quote-chip-0")!.x).toBe(
+      app.layout("id:bot-side-composer-surface")!.x,
+    );
     expect(app.texts(quote)).toEqual(['已完成样本检查。']);
     expect(app.value('id:bot-side-input')).toBe('');
     await reply('user');

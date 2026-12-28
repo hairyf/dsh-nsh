@@ -135,6 +135,18 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
   };
   const embedded = {
     testID: "bot",
+    beforeInput: () => (
+      <If when={hasContent()}>
+        <ReplyQuotes
+          quotes={draft().quotes()}
+          t={t}
+          remove={(index) => {
+            draft().removeQuote(index);
+            focusRequest.update((n) => n + 1);
+          }}
+        />
+      </If>
+    ),
     placeholder: () => t(`发消息给 ${p.chat.target.name}`, `Message ${p.chat.target.name}`),
     blocked,
     send,
@@ -150,12 +162,6 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
       draftError={draft().saveFailed() ? t("草稿存储失败", "Draft storage unavailable") : undefined}>
       {p.pending()}
       <If when={!platform.desktop && activity.visible()}><ReplyActivity activity={activity} /></If>
-      <If when={!p.chat.readOnly && !!session() && hasContent()}>
-        <ReplyQuotes quotes={draft().quotes()} t={t} remove={index => {
-          draft().removeQuote(index);
-          focusRequest.update(n => n + 1);
-        }} />
-      </If>
     </ConversationBody>
     <ReplyActivityDialog activity={activity} /></>
   );

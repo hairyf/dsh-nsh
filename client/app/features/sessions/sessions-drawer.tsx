@@ -35,7 +35,7 @@ function WorkspaceBar(props: { sidebar: Sidebar }) {
   return (
     <View style={{ height: pointer ? 36 : 48, justifyContent: "center", paddingHorizontal: 10 }}>
       <If when={searching()} else={
-        <View role="toolbar" class="flex-row items-center gap-1" style={{ paddingLeft: 9 }}>
+          <View role="toolbar" class="flex-row items-center gap-1" style={{ paddingLeft: 6 }}>
           <Text style={{ ...label(), color: colors.muted }}>{text("nav.workspaces")}</Text>
           <Tool testID="app-search-toggle" name="search" label={t("搜索会话", "Search conversations")} onPress={() => searching.set(true)} />
           <Menu margin={8} offset={4} {...menuPopup()} trigger={

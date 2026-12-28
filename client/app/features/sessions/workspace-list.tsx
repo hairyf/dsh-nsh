@@ -2,8 +2,26 @@ import {getActiveAppPlugins} from "../../../../plugins/adapt/app";
 import type { SessionHoverItem } from "../../../../plugins/adapt/types";
 import { computed, List, type ListRef, signal, Text, View, windowSize } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
-import { Button as BaseButton, ContextMenu, Menu, Submenu, Tooltip } from "nsh/base";
-import { alpha, colors, createPresence, Icon, iconButtonLook, menuItemGlyph, menuPopup, SubmenuBack, SubmenuRow, tooltipLook, tooltipNote, tooltipText } from "../../../components/gallery-ui/index";
+import { Button as BaseButton, ContextMenu, Menu, MenuItem, Submenu, Tooltip } from "nsh/base";
+import {
+  alpha,
+  colors,
+  createPresence,
+  Icon,
+  iconButtonLook,
+  menuIndicator,
+  menuItemGlyph,
+  menuItemLabel,
+  menuItemLook,
+  menuItemSize,
+  MenuMark,
+  menuPopup,
+  SubmenuBack,
+  SubmenuRow,
+  tooltipLook,
+  tooltipNote,
+  tooltipText,
+} from "../../../components/gallery-ui/index";
 import type { SessionSummary } from "../../../shared/domain-types";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
 import type { Sidebar } from "./sidebar-state";
@@ -60,6 +78,9 @@ function SessionTip(props: { title: string; sections: (SessionHoverItem & { id: 
   );
 }
 
+const groupInset = 6;
+const groupLabelInset = groupInset + 16 + 6; // Folder glyph and row gap.
+
 function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "session" }> }) {
   const { store, t, now, selected, select } = props.sidebar;
   const session = () => props.row.session;
@@ -75,25 +96,43 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   }) : []);
   const running = () => runningSession(session());
   const unread = () => !active() && !session().archived && session().state === "idle" && session().unread;
-  const marker = () => {
+  const marker = (): "eye-off" | "bell" | "flag" | null => {
     const s = session();
     if (s.archived) return "eye-off";
     if (pending(s)) return "bell";
     if (s.state === "error") return "flag";
-    return "chat";
+    return null;
   };
+  // DSH sidebar.session.row.leading yields to status and takes no space when empty.
+  const leading = computed(() => {
+    if (!ready() || marker() || running() || unread() || session().projectionValues?.blank)
+      return [];
+    return plugins().filter((p) => p.mountPoints.includes("app.session.leading") && p.sessionBadge);
+  });
   const title = () => session().title || t("新会话", "New conversation");
   return (
     <ContextMenu disabled={!ready()} margin={8} {...menuPopup()} trigger={
       <BaseButton testID={`sidebar-session-${session().id}`} disabled={!ready()}
-        style={{ ...rowStyle(active() || menu()), paddingLeft: props.row.nested ? 23 : 9, opacity: ready() ? 1 : .5 }}
+          style={{
+            ...rowStyle(active() || menu()),
+            paddingLeft: props.row.nested ? groupLabelInset : groupInset,
+            opacity: ready() ? 1 : 0.5,
+          }}
         role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
         tooltip={<SessionTip sections={sections()} title={title()} />} onPress={() => select(session().id)}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} {...feedback(active())}>
-        <View class="items-center justify-center" style={{ width: 16, height: 16, flexShrink: 0 }}>
-          <Glyph name={marker()} size={14} tint={session().state === "error" ? colors.danger : colors.muted} />
-        </View>
-        <Each of={plugins().filter(p=>p.mountPoints.includes("app.session.leading")&&p.sessionBadge)} key={p=>p.meta.id}>{p=>p().sessionBadge!({store,sessionId:session().id,header:false})}</Each>
+          <If when={marker()}>
+            {(name) => (
+              <Glyph
+                name={name()}
+                size={14}
+                tint={session().state === "error" ? colors.danger : colors.muted}
+              />
+            )}
+          </If>
+          <Each of={leading()} key={(p) => p.meta.id}>
+            {(p) => p().sessionBadge!({ store, sessionId: session().id, session, header: false })}
+          </Each>
         <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>{title()}</Text>
         <If when={session().pinned && !session().archived}><Glyph name="pin" size={13} /></If>
         <If when={props.sidebar.archiving() !== session().id} else={
@@ -133,7 +172,30 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
 }
 
 function GroupActions(props: { sidebar: Sidebar; group: Group }) {
-  const { t, text, newChat, move, pinGroup, removeGroup, groups } = props.sidebar;
+  const { t, text, newChat, move, pinGroup, removeGroup, groups, options, setOptions } =
+    props.sidebar;
+  if (props.group.id === recentKey) {
+    const entries = [
+      { key: "hideOtherWorkspaces", label: () => t("隐藏其他工作区", "Hide other workspaces") },
+      { key: "hideDefaultWorkspace", label: () => t("隐藏默认工作区", "Hide default workspace") },
+    ] as const;
+    return (
+      <Each of={entries} key={(entry) => entry.key}>
+        {(entry) => (
+          <MenuItem
+            accessibilityLabel={entry().label()}
+            checked={!!options()[entry().key]}
+            onSelect={() => setOptions({ [entry().key]: !options()[entry().key] })}
+            indicatorClass={menuIndicator}
+            indicator={<MenuMark size={menuItemSize.icon} tint={colors.text} />}
+            {...menuItemLook({ style: { flexDirection: "row-reverse", minHeight: 34 } })}
+          >
+            <Text style={menuItemLabel()}>{entry().label()}</Text>
+          </MenuItem>
+        )}
+      </Each>
+    );
+  }
   const movable = (by: number) => groups()[groups().findIndex((g) => g.id === props.group.id) + by]?.pinned === props.group.pinned;
   return (
     <>
@@ -156,6 +218,7 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
   const { t, text, newChat, showGroup } = props.sidebar;
   const group = () => props.row.group;
   const recent = () => group().id === recentKey;
+  const popup = menuPopup({ minWidth: recent() ? 144 : undefined });
   const hovered = signal(false);
   const menu = signal(false);
   const change = () => showGroup(group().id, !props.row.open);
@@ -164,35 +227,67 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
       <BaseButton role="treeitem" accessibilityLevel={1} accessibilityState={{ expanded: props.row.open }}
         accessibilityLabel={group().name} accessibilityDescription={group().workspace?.path}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
-        onPress={change} style={rowStyle(menu())} {...feedback()}>
+        onPress={change}
+        style={{ ...rowStyle(menu()), paddingLeft: groupInset }}
+        {...feedback()}
+      >
         <Glyph name={hovered() ? (props.row.open ? "chevron-down" : "chevron") : recent() ? "history" : props.row.open ? "folder-open" : "folder"} />
         <Text style={{ ...label(), color: recent() ? colors.muted : colors.text }}>{group().name}</Text>
-        <If when={recent() || !group().folder && (hovered() || menu())}>
-          <Tool compact name="compose" label={text("action.newChat")} testID={recent() ? "new-chat-btn" : undefined} onPress={() => newChat(group().workspace)} />
-        </If>
-        <If when={!recent() && (hovered() || menu())} else={
-          <If when={group().pinned}>
-            <View testID={`workspace-pin-${group().id}`} style={{ width: groupActionWidth, flexShrink: 0, alignItems: "center", pointerEvents: "none" }}>
-              <Glyph name="pin" size={13} />
-            </View>
-          </If>
-        }>
-          <Menu align="end" margin={8} {...menuPopup()} onOpenChange={({ open }) => menu.set(open)}
-            trigger={<Tool compact name="ellipsis" label={t("分组操作", "Group actions")} />}>
+        <If
+          when={recent() || hovered() || menu()}
+          else={
+            <If when={group().pinned}>
+              <View
+                testID={`workspace-pin-${group().id}`}
+                style={{
+                  width: groupActionWidth,
+                  flexShrink: 0,
+                  alignItems: "center",
+                  pointerEvents: "none",
+                }}
+              >
+                <Glyph name="pin" size={13} />
+              </View>
+            </If>
+          }
+        >
+          <Menu
+            align="end"
+            margin={8}
+            {...popup}
+            onOpenChange={({ open }) => menu.set(open)}
+            trigger={
+              <Tool
+                compact
+                name="ellipsis"
+                testID={recent() ? "recent-actions" : undefined}
+                label={
+                  recent()
+                    ? t("最近活动操作", "Recent activity actions")
+                    : t("分组操作", "Group actions")
+                }
+              />
+            }
+          >
             <GroupActions sidebar={props.sidebar} group={group()} />
           </Menu>
+          <If when={!group().folder}>
+            <Tool
+              compact
+              name="compose"
+              label={text("action.newChat")}
+              testID={recent() ? "new-chat-btn" : `workspace-new-chat-${group().id}`}
+              onPress={() => newChat(group().workspace)}
+            />
+          </If>
         </If>
       </BaseButton>
     );
   }
   return (
-    <If when={recent()} else={
-      <ContextMenu margin={8} {...menuPopup()} trigger={<Header />}>
-        <GroupActions sidebar={props.sidebar} group={group()} />
-      </ContextMenu>
-    }>
-      <Header />
-    </If>
+    <ContextMenu margin={8} {...popup} trigger={<Header />}>
+      <GroupActions sidebar={props.sidebar} group={group()} />
+    </ContextMenu>
   );
 }
 

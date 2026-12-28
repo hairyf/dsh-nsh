@@ -27,6 +27,8 @@ export interface PluginMeta {
   desktopOnly?: boolean;
   /** Exact host titles of durable workspaces initially pinned in the classic sidebar. */
   defaultPinnedWorkspaces?: readonly string[];
+  /** A durable workspace managed by the adapter, also covered by Hide default workspace. */
+  defaultWorkspaceSuffix?: string;
   title: { zh: string; en: string };
   description: { zh: string; en: string };
   icon: IconName;
@@ -147,7 +149,13 @@ export interface AppPluginAdapter {
       icon?:()=>JSX.Element;run:()=>void;
     }>;
   };
-  sessionBadge?: (props:{store:DshStore;sessionId:string;header:boolean})=>JSX.Element;
+  sessionBadge?: (props: {
+    store: DshStore;
+    sessionId: string;
+    header: boolean;
+    /** Live list snapshot, available without opening the session. */
+    session?: () => SessionSummary;
+  }) => JSX.Element;
   /** Read the listed summary only. Hovering must never open a session. */
   sessionHover?: (store: DshStore, session: SessionSummary) => SessionHoverItem | null;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;

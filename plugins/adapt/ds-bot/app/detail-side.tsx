@@ -223,12 +223,18 @@ export function SideChat(p: { chat: ChatProps; id: string }) {
           quote={text => changeQuotes([...quotes(), { text }])} />,
       }}
       error={fail}
-      beforeComposer={() => <If when={!readOnly() && hasContent()}>
-        <ReplyQuotes prefix="bot-side" t={t} quotes={quotes()}
-          remove={index => changeQuotes(quotes().filter((_, i) => i !== index))} />
-      </If>}
       embedded={{
         testID: "bot-side",
+        beforeInput: () => (
+          <If when={!readOnly() && hasContent()}>
+            <ReplyQuotes
+              prefix="bot-side"
+              t={t}
+              quotes={quotes()}
+              remove={(index) => changeQuotes(quotes().filter((_, i) => i !== index))}
+            />
+          </If>
+        ),
         placeholder: () => t("问问目前做到哪了", "Ask about the work so far"),
         blocked: readOnly,
         send: value => void send(value),

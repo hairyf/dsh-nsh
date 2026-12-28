@@ -94,19 +94,70 @@ test("plugin search clears on Escape and manual install reopens empty", async ()
   const registry = app.layout("id:plugins-registry")!;
   expect(registry.x).toBeGreaterThanOrEqual(spec.x + spec.width + 8);
   expect(Math.abs(registry.y + registry.height / 2 - spec.y - spec.height / 2)).toBeLessThan(2);
-  await app.press("id:plugins-registry");
-  await app.press("text:Mainland China mirror");
-  await app.press("id:plugins-install-run");
-  await app.waitFor("text:example@1.2.3");
-  await app.waitFor("text:https://registry.npmmirror.com/");
-  await app.press("text:Edit");
-  expect(app.value("id:plugins-install-spec")).toBe("example");
-  await app.press("role:button[Close]");
+  await app.press("text:Cancel");
   await app.waitFor("id:plugins-install-spec", { state: "gone" });
   await app.press("id:plugins-manual-install");
   await app.waitFor("id:plugins-install-spec");
   expect(app.value("id:plugins-install-spec")).toBe("");
 });
+
+for (const [platform, width, colorScheme] of [
+  ["windows", 1140, "light"],
+  ["windows", 390, "dark"],
+  ["android", 360, "light"],
+  ["android", 320, "dark"],
+  ["ios", 430, "light"],
+  ["ios", 390, "dark"],
+] as const) {
+  test(`plugin installation waits for a click and installs the verified version on ${platform} ${width}`, async () => {
+    const app = await open("./plugin-settings.fixture.tsx", {
+      platform,
+      width,
+      height: 820,
+      colorScheme,
+      reducedMotion: true,
+    });
+    await app.type("id:plugins-search", "example");
+    await app.press("id:plugin-install-example");
+    await app.waitUntil(() => app.enabled("id:plugins-install-run"));
+    expect(app.value("id:plugins-install-spec")).toBe("example");
+    expect(app.texts("id:plugins-install-run")).toEqual(["Install"]);
+    const spec = app.layout("id:plugins-install-spec")!;
+    const registry = app.layout("id:plugins-registry")!;
+    expect(registry.clipped).toBe(false);
+    if (width <= 430) {
+      expect(registry.y).toBeGreaterThanOrEqual(spec.y + spec.height + 8);
+      expect(Math.abs(registry.x + registry.width - spec.x - spec.width)).toBeLessThan(2);
+    } else {
+      expect(registry.x).toBeGreaterThanOrEqual(spec.x + spec.width + 8);
+    }
+    await app.press("id:plugins-registry");
+    await app.press("text:Custom address");
+    const address = app.layout("id:plugins-custom-registry")!;
+    expect(address.clipped).toBe(false);
+    if (width <= 430) {
+      const custom = app.layout("id:plugins-registry")!;
+      const input = app.layout("id:plugins-install-spec")!;
+      expect(custom.y).toBeGreaterThanOrEqual(input.y + input.height + 8);
+      expect(address.width).toBe(input.width);
+    }
+    await app.press("id:plugins-registry");
+    await app.press("text:Official npm registry");
+    await app.press("id:plugins-install-run");
+    await app.waitFor("text:Cannot verify package or version. Nothing was installed.");
+    expect(app.shows("text:Unexpected install target")).toBe(false);
+    await app.press("id:plugins-registry");
+    await app.press("text:Mainland China mirror");
+    await app.press("id:plugins-install-run");
+    await app.waitFor("text:Installed");
+    await app.waitFor("text:example@1.2.3");
+    expect(app.shows("id:plugins-install-run")).toBe(false);
+    expect(app.shows("text:https://registry.npmmirror.com/")).toBe(false);
+    expect(app.shows("text:Edit")).toBe(false);
+    await app.press("text:Close");
+    await app.waitFor("text:example@1.2.3", { state: "gone" });
+  });
+}
 
 for (const [width, platform, colorScheme] of [
   [390, "windows", "dark"],

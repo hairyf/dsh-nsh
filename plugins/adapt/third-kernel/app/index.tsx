@@ -137,13 +137,19 @@ export const thirdKernelAppPlugin: AppPluginAdapter = {
     "app.session.header",
   ],
   sessionBadge: (p) => {
-    const id=()=>kernelIdFromProvider(p.store.sessionProvider(p.sessionId));
+    const id = () => {
+      const provider =
+        p.store.sessionProvider(p.sessionId) ?? p.session?.().projectionValues?.modelProvider;
+      return kernelIdFromProvider(typeof provider === "string" ? provider : undefined);
+    };
     if (!p.header)
       return (
-        <If when={!!id()}>
-          <View style={{ opacity: 0.8 }}>
-            <KernelIcon id={id()!} size={13} />
-          </View>
+        <If when={id()}>
+          {(kernel) => (
+            <View accessibilityLabel={brands[kernel()].name} style={{ opacity: 0.8 }}>
+              <KernelIcon id={kernel()} size={13} />
+            </View>
+          )}
         </If>
       );
     return (

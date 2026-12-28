@@ -1,6 +1,9 @@
 import { cleanup, computed, effect, linkedSignal, platform, signal, Storage } from "nsh";
 import type { RpcAction, RpcParams, RpcResult, SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
-import { defaultPinnedWorkspaces } from "../../../../plugins/adapt/catalog";
+import {
+  defaultPinnedWorkspaces,
+  isAdapterDefaultWorkspace,
+} from "../../../../plugins/adapt/catalog";
 import { tr } from "../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";
@@ -57,8 +60,58 @@ export function createSidebar(props: SessionsDrawerProps) {
   }
 
   const sessions = computed(() => visibleSessions(store.sessions(), status(), options().archived));
-  const groups = computed(() => workspaceGroups(sessions(), store.workspaces(), store.folders(), options(),
-    t("默认工作区", "Default workspace"), defaultPinnedWorkspaces));
+  const allGroups = computed(() =>
+    workspaceGroups(
+      sessions(),
+      store.workspaces(),
+      store.folders(),
+      options(),
+      t("默认工作区", "Default workspace"),
+      defaultPinnedWorkspaces,
+    ),
+  );
+  const defaultOwner = computed(() => {
+    // With existing workspaces DSH only looks up the registered default. On first use it can create one.
+    if (!options().hideDefaultWorkspace || !store.engineReady() || !store.workspaces().length)
+      return;
+    return JSON.stringify([store.deviceScope(), store.runtime().dshPid]);
+  });
+  const defaultId = linkedSignal((): string | undefined => {
+    defaultOwner();
+    return undefined;
+  });
+  effect(() => {
+    if (!defaultOwner()) return;
+    let current = true;
+    void store
+      .requestAsync<{ workspace?: { workspaceId: string } } | null>("dsh/rpc", {
+        method: "workspace/initializeDefault",
+      })
+      .then((result) => {
+        if (current) defaultId.set(result?.workspace?.workspaceId);
+      })
+      .catch(() => {
+        if (current)
+          store.showNotice(
+            t("工作区", "Workspace"),
+            t("无法识别默认工作区", "Could not identify the default workspace"),
+            "warning",
+          );
+      });
+    return () => {
+      current = false;
+    };
+  });
+  const groups = computed(() => {
+    if (query().trim()) return allGroups();
+    if (options().hideOtherWorkspaces) return [];
+    if (!options().hideDefaultWorkspace) return allGroups();
+    return allGroups().filter(
+      ({ workspace }) =>
+        !workspace ||
+        (workspace.id !== defaultId() && !isAdapterDefaultWorkspace(pathKey(workspace.path))),
+    );
+  });
   const rows = computed(() => treeRows({
     id: recentKey, name: t("最近活动", "Recent activity"), sessions: sessions(), pinned: false,
   }, groups(), open(), expanded(), query().trim(), status() !== "all"));
@@ -83,10 +136,13 @@ export function createSidebar(props: SessionsDrawerProps) {
     setOptions(toggleGroupPin(options(), group));
   }
   function move(group: Group, by: number) {
-    const order = groups().map((g) => g.id);
+    const index = groups().findIndex((item) => item.id === group.id);
+    const next = groups()[index + by];
+    if (index < 0 || next?.pinned !== group.pinned) return;
+    const order = allGroups().map((g) => g.id);
     const i = order.indexOf(group.id);
-    if (i < 0 || groups()[i + by]?.pinned !== group.pinned) return;
-    [order[i], order[i + by]] = [order[i + by], order[i]];
+    const j = order.indexOf(next.id);
+    [order[i], order[j]] = [order[j], order[i]];
     setOptions({ manual: true, order });
   }
   function update<A extends RpcAction>(action: A, args: RpcParams<A> & Record<string, unknown>) {

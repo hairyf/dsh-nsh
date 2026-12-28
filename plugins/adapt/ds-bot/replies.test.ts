@@ -177,6 +177,7 @@ for (const [platform, width, colorScheme] of [
     }
     await quote('post-1')
     await app.waitFor('id:bot-quote-0')
+    expect(app.layout("id:bot-quote-chip-0")!.x).toBe(app.layout("id:bot-composer-surface")!.x);
     expect(app.texts('id:bot-quote-0')).toEqual(['正在发布'])
     if (platform !== 'windows') {
       await app.press('id:bot-quote-0')

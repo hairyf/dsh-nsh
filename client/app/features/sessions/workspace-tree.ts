@@ -6,6 +6,8 @@ export type Translate = (zh: string, en: string) => string;
 export interface TreeOptions {
   archived: boolean;
   manual: boolean;
+  hideOtherWorkspaces?: boolean;
+  hideDefaultWorkspace?: boolean;
   pinned: string[];
   unpinned?: string[];
   order: string[];

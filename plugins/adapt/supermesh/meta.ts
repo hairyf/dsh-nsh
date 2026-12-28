@@ -6,6 +6,7 @@ export const supermeshMeta: PluginMeta = {
   installSpec: "dsh-supermesh",
   desktopOnly: true,
   defaultPinnedWorkspaces: ["代理工作区"],
+  defaultWorkspaceSuffix: "/.supermesh/workspace",
   title: { zh: "超级代理", en: "Supermesh" },
   description: {
     zh: "多代理编排、工单执行、渠道与项目协作工作台",

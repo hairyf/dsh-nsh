@@ -2,7 +2,20 @@ import { workspaceCommand } from "../../../../plugins/adapt/workspace";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel } from "./message-context";
 import { commentLabel } from "../../../shared/draft-comments";
-import { computed, effect, keyboardFrame, keymap, platform, safeAreaInsets, signal, Text, View, windowSize, type InputRef } from "nsh";
+import {
+  computed,
+  effect,
+  keyboardFrame,
+  keymap,
+  platform,
+  safeAreaInsets,
+  signal,
+  Text,
+  View,
+  windowSize,
+  type InputRef,
+  type JSX,
+} from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha, colors, focusRing, Icon, menuItemGlyph, menuItemLabel, menuItemLook, menuPopup,
@@ -24,6 +37,7 @@ export interface ComposerProps {
   sessionId?: () => string;
   embedded?: {
     testID: string;
+    beforeInput?: () => JSX.Element;
     placeholder: () => string;
     send: (text: string) => void;
     stop: () => void;
@@ -152,7 +166,11 @@ export function Composer(props: ComposerProps) {
       paddingBottom: (props.compact ? 8 : 16) + (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom) }}>
       <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 6 }}>
         <If when={!textOnly}><ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} /></If>
-        <View style={{ ...dockSurface(), padding: 6 }}>
+        {embedded?.beforeInput?.()}
+        <View
+          testID={embedded ? `${embedded.testID}-composer-surface` : undefined}
+          style={{ ...dockSurface(), padding: 6 }}
+        >
           <If when={!embedded}>
             <FilePickerDialog picker={files!.picker} />
             <DraftFiles store={store} />

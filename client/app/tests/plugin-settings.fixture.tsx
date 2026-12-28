@@ -49,8 +49,16 @@ mount(() => {
     callAsync: async () => [],
     requestAsync: async (
       action: string,
-      args?: { registry?: string; name?: string; version?: string; current?: string },
+      args?: {
+        spec?: string;
+        registry?: string;
+        name?: string;
+        version?: string;
+        current?: string;
+      },
     ) => {
+      if (action === "plugins/market")
+        return [{ name: "example", installTarget: { spec: "example", version: "1.2.3" } }];
       if (action === "plugins/registries")
         return {
           registry: "https://registry.npmjs.org/",
@@ -61,10 +69,15 @@ mount(() => {
           status: "accepted",
           kind: "registry",
           name: "example",
-          version: "1.2.3",
+          version: args?.registry === "https://registry.npmmirror.com/" ? "1.2.3" : "1.0.0",
           bundle: true,
           registry: args?.registry,
         };
+      if (action === "plugins/install") {
+        if (args?.spec === "example@1.2.3" && args.registry === "https://registry.npmmirror.com/")
+          return { application: "applied" };
+        return { application: "failed", error: { diagnostic: "Unexpected install target" } };
+      }
       if (action === "plugins/bundles")
         return [...names, "test-legacy"].map((name, index) => ({
           name,
