@@ -19,4 +19,5 @@
 
 - 每项用户可见的改动单独执行 `bun run changes --type feat --en "Add custom proxy support for remote sessions" --cn "支持远程会话的自定义代理配置"`。类型可选 `feat | fix | perf | refactor | breaking | chore`，双语各写一句简短的用户可见变化。
 - 命令只在 `CHANGELOG/unreleased/` 新建一个 Markdown 文件。保留 YAML 头的 `type` 以及 `## en`、`## cn` 两段纯文本。AI 检查记录后随对应代码一起提交并推送。仅在执行发版命令时写入两份历史日志，并在同一提交中删除已收录的原子文件。预览不修改文件。版本标题统一使用 `## vX.Y.Z`，下一行写日期，GitHub Release 与 NSH 更新说明按标签读取对应版本，日常 PR 只修改原子记录。
-- 使用 `bun run release --dry-run` 预览双语发布页。明确要求发版时在干净的 main 分支执行 `bun run release`（预发布期间默认递增 alpha 序号，stable 转正后默认递增 patch，也可指定完整版本），一次推送版本提交和版本标签，触发现有 App 和 TUI 工作流。
+- 使用 `pnpm release --dry-run` 或 `bun run release --dry-run` 预览。明确要求发版时，在干净且同步的 main 执行 `pnpm release`（等价于 `bun run release`，默认递增 alpha 序号，稳定版默认 patch，也可指定完整版本）。bumpp 将版本和双语变更提交到 release/vX.Y.Z 并创建 PR，合并到 main 后由 Release 工作流打标签和发布。
+- Actions → Release → Run workflow 在 main 输入版本号。新版本由 CI 一次提交版本并推送标签，已有版本按原标签补齐草稿中缺少的产物。发布前必须核验所有平台资产与 NSH 签名，alpha 设为 Pre-release。

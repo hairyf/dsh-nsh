@@ -1,7 +1,17 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { appTag, isAppAlpha } from "./version.ts";
 
 export function verifyMobileTag(env: NodeJS.ProcessEnv, version: string) {
+  if (env.RELEASE_SHA && env.GITHUB_REF === "refs/heads/main") {
+    assert(env.GITHUB_EVENT_NAME === "push" || env.GITHUB_EVENT_NAME === "workflow_dispatch");
+    const ref = "refs/tags/" + appTag(version) + "^{commit}";
+    assert.equal(
+      execFileSync("git", ["rev-parse", ref], { encoding: "utf8" }).trim(),
+      env.RELEASE_SHA,
+    );
+    return;
+  }
   assert.equal(env.GITHUB_REF_TYPE, "tag");
   assert.equal(
     env.GITHUB_REF,

@@ -1,3 +1,5 @@
+import { versionBump } from "bumpp";
+import configBump from "../bump.config";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -30,7 +32,7 @@ export function nextVersion(current: string, bump?: string) {
   return version;
 }
 
-function release() {
+async function release() {
   const { values, positionals } = parseArgs({
     options: { "dry-run": { type: "boolean" } },
     allowPositionals: true,
@@ -65,11 +67,18 @@ function release() {
     ]),
   );
   if (values["dry-run"]) return console.log(notes.body);
-  assert.equal(git("branch", "--show-current"), "main", "Release from main");
+  const direct = process.env.RELEASE_TO_MAIN === "true";
+  if (direct) {
+    assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
+    assert.equal(process.env.GITHUB_REF, "refs/heads/main");
+  } else {
+    assert.equal(git("branch", "--show-current"), "main", "Release from main");
+    execFileSync("gh", ["auth", "status", "--active"], { stdio: "ignore" });
+  }
   assert(!git("status", "--porcelain"), "Commit and push pending work first");
   git("fetch", "origin", "main", "--tags");
   const head = git("rev-parse", "HEAD");
-  git("merge-base", "--is-ancestor", "origin/main", head);
+  assert.equal(git("rev-parse", "origin/main"), head, "Sync main before releasing");
   assert(!git("tag", "--list", tag), `${tag} already exists`);
   const writes = new Map<string, string>();
   const notesByLang = groupNotes(version, data);
@@ -92,7 +101,7 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
   }
   replace("nsh.json", /^  "version": ".*",$/gm, `  "version": "${version}",`);
   replace("nsh.json", /^  "build": \d+,$/gm, `  "build": ${mobileBuild(version)},`);
-  replace("packages/tui/package.json", /^  "version": ".*",$/gm, `  "version": "${version}",`);
+  assert.equal(previous, config.version);
   const lock = read("bun.lock");
   const marker = `"name": "dsh-nsh",\n      "version": "${previous}"`;
   assert(lock.includes(marker), "Run bun install to sync the TUI workspace");
@@ -113,29 +122,52 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
     writes.get("CHANGELOG/CHANGELOG.md")!,
     writes.get("CHANGELOG/CHANGELOG.EN.md")!,
   );
-  const paths = [...writes.keys(), ...files];
+  const paths = [...writes.keys(), ...files, "packages/tui/package.json"];
   const originals = new Map(paths.filter((p) => existsSync(p)).map((p) => [p, readFileSync(p)]));
-  let committed = false;
+  const title = "chore: release " + tag;
+  const branch = "release/" + tag;
+  const body =
+    "Release " +
+    tag +
+    " (" +
+    previous +
+    " → " +
+    version +
+    ").\n\n" +
+    notes.body.split("**Download based on your OS:**")[0].trimEnd();
   try {
-    for (const [path, text] of writes) writeFileSync(path, text, { flag: "w" });
-    for (const path of files) unlinkSync(path);
-    git("add", "--", ...paths);
-    git("commit", "-m", `chore(release): ${tag}`);
-    committed = true;
-    git("tag", tag);
-    git("push", "--atomic", "origin", "HEAD:refs/heads/main", `refs/tags/${tag}`);
+    await versionBump({
+      ...configBump,
+      currentVersion: previous,
+      release: version,
+      push: !direct,
+      pr: direct ? false : { ...(configBump.pr as object), title, body: () => body },
+      execute(operation) {
+        assert.equal(JSON.parse(read("packages/tui/package.json")).version, version);
+        for (const [path, text] of writes) writeFileSync(path, text);
+        for (const path of files) unlinkSync(path);
+        git("add", "--", ...paths);
+        operation.update({ updatedFiles: paths });
+      },
+    });
+    if (direct) {
+      git("tag", tag);
+      git("push", "--atomic", "origin", "HEAD:refs/heads/main", "refs/tags/" + tag);
+    } else {
+      const url = execFileSync("gh", ["pr", "view", branch, "--json", "url", "--jq", ".url"], {
+        encoding: "utf8",
+      }).trim();
+      assert(url, "Pull request was not created");
+      console.log(url);
+    }
   } catch (error) {
-    if (!committed && git("rev-parse", "HEAD") === head) {
+    if (git("rev-parse", "HEAD") === head && git("status", "--porcelain", "--", ...paths)) {
       git("reset", "--quiet", "HEAD", "--", ...paths);
       for (const [path, bytes] of originals) writeFileSync(path, bytes);
       for (const path of writes.keys())
         if (!originals.has(path) && existsSync(path)) unlinkSync(path);
-    } else
-      console.error(
-        `Local release commit kept. Check ${tag} and retry git push --atomic origin main refs/tags/${tag}`,
-      );
+    }
     throw error;
   }
-  console.log(`https://github.com/${config.updater.github}/actions`);
 }
-if (import.meta.main) release();
+if (import.meta.main) await release();

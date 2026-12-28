@@ -120,12 +120,7 @@ export function groupNotes(version: string, data: unknown) {
       const items = entries.map((item) => `- ${item[lang]}`);
       sections.push(`## ${headings[type][lang]}\n\n${items.join("\n")}`);
     }
-    const count = [...groups.values()].flat().length;
-    const summary =
-      lang === "zh"
-        ? `本次更新包含 ${count} 项改动。`
-        : `This release includes ${count} change${count === 1 ? "" : "s"}.`;
-    return [summary, ...sections].join("\n\n");
+    return sections.join("\n\n");
   }
   return { zh: language("zh"), en: language("en") };
 }
@@ -194,18 +189,13 @@ export function formatNotes(
     terminals.push(badge(name, label, cpu, "42536B", "gnometerminal"));
   }
   if (terminals.length) rows.push(row("TUI", terminals));
-  const downloads =
-    isPublic === true
-      ? `github/downloads/${repository}/${tag}/total`
-      : `badge/Desktop%20packages-${assets.length}-0078D4`;
+  const anchored = (body: string, lang: string) =>
+    body.replace(/^## (.+)$/m, '<h2 id="' + lang + "-" + tag + '">$1</h2>');
   const sections = [
-    "[中文](#中文) | [English](#english)",
-    "## 中文",
-    zh,
+    "[中文](#cn-" + tag + ") | [English](#en-" + tag + ")",
+    anchored(zh, "cn"),
     "---",
-    "## English",
-    en,
-    `<div align="center">\n\n[![Release Downloads](https://img.shields.io/${downloads}?style=flat-square&logo=github)](${base}/releases/tag/${tag})\n\n</div>`,
+    anchored(en, "en"),
     "**Download based on your OS:**",
     `<div align="left">\n<table>\n<thead align="left"><tr><th>OS</th><th>Download</th></tr></thead>\n<tbody align="left">\n${rows.join("\n")}\n</tbody>\n</table>\n</div>`,
     ...(terminals.length
@@ -227,7 +217,14 @@ export function versionSection(text: string, version: string) {
   if (parts.length !== 1) throw Error(`Missing release notes or duplicate version: ${version}`);
   const [, date, ...lines] = parts[0].trim().split("\n");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error(`Invalid date: ${version}`);
-  return { date, body: lines.join("\n").trim().replace(/^### /gm, "## ") };
+  return {
+    date,
+    body: lines
+      .join("\n")
+      .trim()
+      .replace(/^(?:本次更新包含 \d+ 项改动。|This release includes \d+ changes?\.)\n\n/, "")
+      .replace(/^### /gm, "## "),
+  };
 }
 
 // Match the groups and counts across translations before rendering any download links.

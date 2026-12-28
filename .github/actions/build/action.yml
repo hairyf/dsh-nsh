@@ -110,7 +110,7 @@ runs:
         overwrite: true
 
     - uses: actions/upload-artifact@v6
-      if: inputs.flavor == 'standard' && startsWith(github.ref, 'refs/tags/v')
+      if: inputs.flavor == 'standard' && (startsWith(github.ref, 'refs/tags/v') || github.workflow == 'Release')
       with:
         name: update-${{ inputs.platform }}-${{ inputs.arch }}
         path: dist/updates/*

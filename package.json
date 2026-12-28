@@ -25,6 +25,7 @@
     "server": "cargo run -p dsh-nsh-server -- serve"
   },
   "devDependencies": {
+    "bumpp": "12.2.1",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "sharp": "^0.34.5"

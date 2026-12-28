@@ -20,7 +20,8 @@ const installers = {
 function checkDownloads(notes: ReturnType<typeof renderNotes>, version: string, tag: string) {
   const { title, body, assets } = notes;
   assert.equal(title, `v${version}`);
-  assert(body.startsWith("[中文](#中文) | [English](#english)"));
+  assert(body.startsWith("[中文](#cn-" + tag + ") | [English](#en-" + tag + ")"));
+  assert.doesNotMatch(body, /## 中文|## English|本次更新包含|This release includes/);
   assert(body.includes("**Download based on your OS:**"));
   const names = Object.values(installers)
     .flat()
@@ -58,36 +59,23 @@ test("stable notes preserve entry order, use bilingual sections, and skip empty 
   });
   checkDownloads(full, version, `v${version}`);
   const [zh, en] = full.body.split("\n\n---\n\n");
-  assert(zh.includes("## 新功能\n\n- 按名称查找模型\n- 修复终端闪烁"));
-  assert(en.includes("## Features\n\n- Find models by name\n- Fix terminal flicker"));
+  assert(zh.includes('<h2 id="cn-v1.20.0">新功能</h2>' + "\n\n- 按名称查找模型\n- 修复终端闪烁"));
+  assert(
+    en.includes(
+      '<h2 id="en-v1.20.0">Features</h2>' + "\n\n- Find models by name\n- Fix terminal flicker",
+    ),
+  );
   assert(!zh.includes(change.en));
   assert(!en.includes(change.zh));
   assert(!en.includes("## Maintenance"));
 });
 
-test("only explicitly public repositories send the tag and repository to Shields", () => {
-  const hidden = renderNotes(alpha, repository);
-  assert(hidden.body.includes("Desktop%20packages-14-"));
-  const badges = [...hidden.body.matchAll(/https:\/\/img\.shields\.io\/[^)"\s]+/g)];
-  assert.equal(badges.length, 15);
-  for (const [url] of badges) {
+test("release notes omit download counters on drafts and published releases", () => {
+  for (const visible of [true, false])
     assert.doesNotMatch(
-      decodeURIComponent(url),
-      /example-org|private\.app|github\/downloads|alpha/,
+      renderNotes(alpha, repository, visible).body,
+      /Release Downloads|github\/downloads|Desktop%20packages/,
     );
-  }
-  for (const [value, tag] of [
-    [version, `v${version}`],
-    [alpha, `v${alpha}`],
-  ]) {
-    const { body } = formatNotes(value, repository, { ...data, version: value }, true);
-    assert(
-      body.includes(
-        `https://img.shields.io/github/downloads/${repository}/${tag}/total?style=flat-square`,
-      ),
-    );
-    assert.doesNotMatch(body, /Desktop%20packages/);
-  }
 });
 
 test("invalid version or repository cannot create a path or change a release link", () => {
