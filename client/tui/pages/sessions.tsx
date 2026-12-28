@@ -244,7 +244,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
           <View class="border-r border-border" style={{ width: railWidth() * CELL_WIDTH }}>
             <Text class="font-mono text-xs font-bold text-foreground">{`${t("Workspaces", "工作区")}  ${rail().length}`}</Text>
             <Each of={windowOf(rail(), railIndex(), props.rows() - (menu() !== null ? 12 : 6))} key={e => e.id}>
-              {e => <Button focusable={false} onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
+              {e => <Button focusable={false} selected={railFocus() && e().id === selected()?.id} onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
                 onContextMenu={() => { if (!blocked()) { choose(e()); railFocus.set(true); menu.set(0); } }}>
                 <Text class={e().id === selected()?.id ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={{ numberOfLines: 1 }}>
                   {`${e().id === selected()?.id ? railFocus() ? "❯ " : "• " : "  "}${truncateCells(e().title || t("Unregistered", "未登记"), railWidth() - 9)}  ${e().sessions.length}`}
@@ -253,7 +253,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
             </Each>
             <If when={menu() !== null}>
               <View class="border border-border px-2">
-                <Each of={actions()} key={a => a}>{(action, i) => <Button focusable={false} onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
+                <Each of={actions()} key={a => a}>{(action, i) => <Button focusable={false} selected={menu() === i()} onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
                   <Text class="font-mono text-xs text-foreground">{`${menu() === i() ? "❯ " : "  "}${action()}`}</Text>
                 </Button>}</Each>
                 <If when={confirming()}><Text class="font-mono text-xs font-bold text-foreground">{t("Enter to remove from DSH · Esc to cancel", "回车从 DSH 移除 · Esc 取消")}</Text></If>
@@ -266,13 +266,14 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
             <Button focusable={false} onPress={() => { if (!blocked()) railFocus.set(true); }}><Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
               {`${wide() ? "" : "‹ "}${selected()?.path || t("Sessions", "会话")}  ${matches().length}`}
             </Text></Button>
-            <Button focusable={false} testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
+            <Button focusable={false} selected={!railFocus() && !focused()} testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
               <Text class="font-mono text-xs font-bold text-foreground">{`${!railFocus() && !focused() ? "❯ " : "  "}＋ ${t("New session", "新建会话")}    Ctrl+N`}</Text>
             </Button>
             <Each of={visible()} key={s => s.id}>{s => <View onContextMenu={() => openActions(s())}>
               <View class="flex-row">
-                <Button focusable={false} class="flex-1" onPress={() => { if (!blocked()) { if (s().archived) beginArchive(s()); else props.onSelect(s().id); } }}>
-                  <Text class={!railFocus() && s().id === focused()?.id ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"} style={{ numberOfLines: 1 }}>
+                <Button focusable={false} class="flex-1" selected={!railFocus() && s().id === focused()?.id}
+                  onPress={() => { if (!blocked()) { if (s().archived) beginArchive(s()); else props.onSelect(s().id); } }}>
+                  <Text style={{ numberOfLines: 1 }}>
                     {`${!railFocus() && s().id === focused()?.id ? "❯ " : "  "}${s().archived ? t("[Archived] ", "[归档] ") : s().unread ? "● " : ""}${truncateCells(s().title || s().preview || s().id, listWidth() - 12)}`}
                   </Text>
                 </Button>
@@ -306,8 +307,8 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
       </If>
       <If when={!!targetId() && rename() === null}>
         <View testID="tui-session-actions" class="px-2 bg-muted">
-          <Each of={sessionActions()} key="index">{(action, i) => <Button focusable={false} onPress={() => sessionAction(i())}>
-            <Text class={i() === actionIndex() ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"}>{`${i() === actionIndex() ? "❯ " : "  "}${action()}`}</Text>
+          <Each of={sessionActions()} key="index">{(action, i) => <Button focusable={false} selected={i() === actionIndex()} onPress={() => sessionAction(i())}>
+            <Text>{`${i() === actionIndex() ? "❯ " : "  "}${action()}`}</Text>
           </Button>}</Each>
         </View>
       </If>

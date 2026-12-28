@@ -10,7 +10,6 @@ import { filterEntries, previewColumns, sessionEntries, treeFilters, windowOf, t
 
 const plain = "font-mono text-xs text-foreground";
 const muted = "font-mono text-xs text-muted-foreground";
-const highlight = "font-mono text-xs text-background bg-foreground";
 const single = { numberOfLines: 1 };
 const flat = (text: string) => text.replace(/[\r\n\t]+/g, " ").trim();
 type Operation = "open" | "inspect" | "fork" | "adopt" | "cancel";
@@ -160,7 +159,7 @@ export function SessionTreeScene(props: SessionProps) {
     <View class="flex-1 flex-row overflow-hidden">
       <View class="flex-1 overflow-hidden" onWheel={e => move(Math.sign(e.delta.y))}>
         <Each of={windowOf(entries(), index(), size())} key={e => e.key}>{e => <Button focusable={false} selected={e().key === current()?.key} onPress={() => show(e())}>
-          <Text class={e().key === current()?.key ? highlight : e().item ? muted : plain} style={single}>
+          <Text class={e().item ? muted : plain} style={single}>
             {`${e().key === current()?.key ? "❯ " : "  "}${truncateCells(rowText(e()), props.columns() - preview() - 4)}`}
           </Text>
         </Button>}</Each>
@@ -176,8 +175,8 @@ export function SessionTreeScene(props: SessionProps) {
       <Text class={muted} style={{ numberOfLines: 2 }}>{previewBody()}</Text></View></If>
     <If when={!!menu() && !confirm()}>
       <View testID="tui-tree-menu" class="bg-muted px-2">
-        <Each of={actions()} key={a => a.op}>{(a, i) => <Button focusable={false} onPress={() => run(a().op)}>
-          <Text class={i() === actionIndex() ? highlight : plain} style={single}>{`${i() === actionIndex() ? "❯ " : "  "}${a().label}`}</Text>
+        <Each of={actions()} key={a => a.op}>{(a, i) => <Button focusable={false} selected={i() === actionIndex()} onPress={() => run(a().op)}>
+          <Text style={single}>{`${i() === actionIndex() ? "❯ " : "  "}${a().label}`}</Text>
         </Button>}</Each>
       </View>
     </If>

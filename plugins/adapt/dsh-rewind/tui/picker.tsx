@@ -14,7 +14,7 @@ function Option(props: {
   id: string; label: string; detail: string; focused: boolean; press: () => void; disabled?: boolean;
 }) {
   return <Button testID={"tui-rewind-" + props.id} focusable={false} selected={props.focused} disabled={props.disabled} onPress={props.press}>
-    <Text class={props.focused ? "font-mono text-xs text-background bg-foreground truncate" : "font-mono text-xs text-foreground truncate"}>
+    <Text style={{ numberOfLines: 1 }}>
       {(props.focused ? "❯ " : "  ") + props.label}
     </Text>
     <If when={!!props.detail}><Line dim text={"  " + props.detail} /></If>

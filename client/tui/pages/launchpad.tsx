@@ -1,4 +1,5 @@
 import { appInfo, cleanup, computed, effect, keymap, platform, signal, Text, View, windowSize, type InputRef } from "nsh";
+import { listRow } from "../../components/gallery-ui/look/surface";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
@@ -408,10 +409,10 @@ export function LaunchpadScreen(props: {
                 {(part, i) => (
                   <View style={{ flexDirection: "row" }}>
                     <If when={i() > 0}><Text class="font-mono text-xs text-muted-foreground">{PARAM_SEPARATOR}</Text></If>
-                    <Button testID={`tui-param-${part().command}`} focusable={false}
+                    <Button testID={`tui-param-${part().command}`} focusable={false} selected={active(part().command)}
                       tooltip={store.overlay() || !part().full ? undefined : <Text>{part().full}</Text>}
                       onPress={() => activate(part().command)} onMouseEnter={() => focus.set(part().command)} onMouseLeave={() => leave(part().command)}>
-                      <Text style={line} class={active(part().command) || part().command === "model" ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"}>
+                      <Text style={line} class={part().command === "model" ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"}>
                         {part().label}
                       </Text>
                     </Button>
@@ -426,8 +427,8 @@ export function LaunchpadScreen(props: {
               <Text class={border()} style={line}>{candidates().top}</Text>
               <Each of={candidates().rows} key={item => item.name}>
                 {item => (
-                  <Button testID={`tui-launchpad-command-${item().name}`} focusable={false} selected={item().selected} class="hover:bg-muted"
-                    style={{ flexDirection: "row", gap: CELL_WIDTH }} onPress={() => submit(`/${item().name}`)}>
+                  <Button testID={`tui-launchpad-command-${item().name}`} focusable={false} selected={item().selected}
+                    {...listRow()} onPress={() => submit(`/${item().name}`)}>
                     <Text class={border()} style={line}>│</Text>
                     <Text class="font-mono text-xs text-muted-foreground" style={{ ...line, flex: 1 }}>
                       {item().before}<Text class={item().selected ? "font-bold text-foreground" : "text-foreground"}>{item().match}</Text>{item().dim}
@@ -453,9 +454,9 @@ export function LaunchpadScreen(props: {
             marginTop: layout().actionGap * CELL_HEIGHT, width: actionRightEdge(columns()) * CELL_WIDTH }}>
             <Each of={actions()} key={a => a.command}>
               {item => (
-                <Button focusable={false} testID={`tui-btn-${item().command === "home" ? "sessions" : item().command}`}
+                <Button focusable={false} selected={active(item().command)} testID={`tui-btn-${item().command === "home" ? "sessions" : item().command}`}
                   onPress={() => activate(item().command)} onMouseEnter={() => focus.set(item().command)} onMouseLeave={() => leave(item().command)}>
-                  <Text class={active(item().command) ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={line}>
+                  <Text style={line}>
                     {` ${item().label} `}
                   </Text>
                 </Button>
@@ -465,11 +466,11 @@ export function LaunchpadScreen(props: {
         </If>
         <If when={layout().showTip}>
           <View style={{ height: layout().tipGap * CELL_HEIGHT }} />
-          <Button disabled={!tipTarget()} testID={notice() ? "tui-notice" : "tui-launchpad-tip"} focusable={false}
+          <Button disabled={!tipTarget()} selected={active("tips") || active("notice")} testID={notice() ? "tui-notice" : "tui-launchpad-tip"} focusable={false}
             tooltip={notice() ? <Text>{notice()}</Text> : undefined}
             onPress={() => activate(tipTarget())}
             onMouseEnter={tipTarget() ? () => focus.set(tipTarget()) : undefined} onMouseLeave={() => leave(tipTarget())}>
-            <Text class={active("tips") || active("notice") ? "font-mono text-xs font-bold text-foreground" : notice() ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"} style={line}>
+            <Text class={notice() ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"} style={line}>
               {truncateCells(notice() ? "● " + notice().replace(/[\r\n]+/g, " ") : label("● Tips: ", "● Tips：") + tip(), columns())}
             </Text>
           </Button>
@@ -477,10 +478,9 @@ export function LaunchpadScreen(props: {
       </View>
       <View style={{ flexDirection: "row", justifyContent: "space-between", height: CELL_HEIGHT, gap: CELL_WIDTH, marginTop: layout().footerGap * CELL_HEIGHT }}>
         <If when={cwd()}>
-          <Button focusable={false} testID="tui-launchpad-workspace" style={{ flexShrink: 1 }} onPress={() => activate("workspace")}
+          <Button focusable={false} testID="tui-launchpad-workspace" selected={active("workspace")} style={{ flexShrink: 1 }} onPress={() => activate("workspace")}
             onMouseEnter={() => focus.set("workspace")} onMouseLeave={() => leave("workspace")}>
-            <Text class={active("workspace") ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"}
-              style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{cwd()}</Text>
+            <Text style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>{cwd()}</Text>
           </Button>
         </If>
         <If when={runtimeStatus()}>

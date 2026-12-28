@@ -117,7 +117,7 @@ export function ForeignSessions(props: SessionProps & { source: () => string; cy
     <View class="flex-1 flex-row overflow-hidden" onWheel={e => move(Math.sign(e.delta.y))}>
       <If when={wide() || rail()}><View class="border-r border-border" style={{ width: width() * CELL_WIDTH }}>
         <Each of={windowOf(groups(), groupIndex(), height())} key={g => g.key}>{g =>
-          <Button focusable={false} onPress={() => { if (!review()) { choose(g().key); rail.set(false); } }}>
+          <Button focusable={false} selected={rail() && group()?.key === g().key} onPress={() => { if (!review()) { choose(g().key); rail.set(false); } }}>
             <Text class={group()?.key === g().key ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={{ numberOfLines: 1 }}>
               {`${group()?.key === g().key ? rail() ? "❯ " : "• " : "  "}${truncateCells(g().title || t("Unknown", "未知"), Math.max(1, width() - 9))} ${g().rows.length}`}
             </Text>
@@ -126,8 +126,8 @@ export function ForeignSessions(props: SessionProps & { source: () => string; cy
       </View></If>
       <If when={wide() || !rail()}><View class="flex-1 px-2">
         <Each of={windowOf(rows(), index(), Math.floor(height() / 2))} key={r => r.key}>{r =>
-          <Button focusable={false} onPress={() => select(r())}><View>
-            <Text class={!rail() && current()?.key === r().key ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"} style={{ numberOfLines: 1 }}>
+          <Button focusable={false} selected={!rail() && current()?.key === r().key} onPress={() => select(r())}><View>
+            <Text style={{ numberOfLines: 1 }}>
               {`${!rail() && current()?.key === r().key ? "❯ " : "  "}${r().title}`}
             </Text>
             <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{`  ${new Date(r().updatedAt).toLocaleString()} ${r().cwd && !r().present ? t("Missing directory", "目录不存在") : ""}`}</Text>
