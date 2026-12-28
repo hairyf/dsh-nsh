@@ -22,7 +22,7 @@ fn summary(value: &Value) -> Option<Value> {
 
 #[test]
 fn select_only_branch_and_base_from_both_list_shapes() {
-    use super::projection_values;
+    use crate::inject::session::projection_values;
     assert!(projection_values(&json!({"projections":{"values":{"title":"title"}}})).is_null());
     let legacy = json!({"sessionWorktree":{"branch":"dsh/topic","path":"private","repositoryRoot":"private","from":null,"baseCommit":"abcd0123456789"}});
     let current = json!({"sessionWorktree":{"branch":"dsh/now","path":"private","from":"refs/heads/main"},"unrelated":{"token":"hidden"}});

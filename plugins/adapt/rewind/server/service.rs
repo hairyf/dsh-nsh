@@ -206,7 +206,7 @@ impl DshNshService {
         self.check_follow(&live)?;
         let token = uuid::Uuid::new_v4().to_string();
         let result = json!({"token":token,"withdraw":withdraw,"files":files});
-        *self.rewind_plan.lock().unwrap() = Some(Plan {
+        *self.extensions.rewind_plan.lock().unwrap() = Some(Plan {
             token,
             live: Arc::downgrade(&live),
             endpoint,
@@ -228,6 +228,7 @@ impl DshNshService {
         );
         let _guard = self.lifecycle.lock().await;
         let plan = self
+            .extensions
             .rewind_plan
             .lock()
             .unwrap()

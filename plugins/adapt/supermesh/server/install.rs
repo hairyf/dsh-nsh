@@ -1,7 +1,7 @@
 use semver::Version;
 use std::{fs, io, path::Path};
 
-pub(super) fn configure_install(
+pub(in crate::service) fn configure_install(
     args: &mut Vec<String>,
     spec: &str,
     profile: &Path,
@@ -9,7 +9,8 @@ pub(super) fn configure_install(
 ) {
     // pnpm 11.26 fixed negated --allow-build selectors (#14067).
     if !pnpm.is_some_and(|v| v >= &Version::new(11, 26, 0))
-        || super::package_name_of_spec(spec).as_deref() != Some("dsh-supermesh")
+        || crate::service::plugin_install::package_name_of_spec(spec).as_deref()
+            != Some("dsh-supermesh")
     {
         return;
     }

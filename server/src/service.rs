@@ -35,6 +35,8 @@ mod clipboard_images;
 mod children;
 mod control;
 mod engine_update;
+#[path = "../../plugins/registry/service.rs"]
+mod extensions;
 mod feedback;
 mod follow;
 mod foreign;
@@ -42,18 +44,13 @@ mod gateway;
 mod gateway_runtime;
 mod remote_account;
 mod remote_stream;
-mod rewind;
-#[path = "../../plugins/adapt/session.rs"]
-mod session_adapters;
 mod catalog;
 mod branch;
-mod sidechat;
 mod subagents;
 mod commands;
 mod git_review;
 mod config_import;
 mod hosted_share;
-mod voice;
 mod image_viewer;
 mod host;
 mod management;
@@ -80,9 +77,8 @@ pub struct DshNshService {
     lifecycle: tokio::sync::Mutex<()>,
     active_host_sessions: Mutex<std::collections::BTreeSet<String>>,
     follow: Mutex<Option<follow::Follow>>,
-    rewind_plan: Mutex<Option<rewind::Plan>>,
+    extensions: extensions::State,
     subagent_watches: Mutex<BTreeMap<(String, String), Option<follow::Follow>>>,
-    side_sessions: Mutex<BTreeMap<String, sidechat::SideSession>>,
     search: search::SearchState,
     catalog: catalog::Cache,
     remote_account: remote_account::RemoteAccountState,
@@ -133,9 +129,8 @@ impl DshNshService {
             lifecycle: tokio::sync::Mutex::new(()),
             active_host_sessions: Mutex::default(),
             follow: Mutex::default(),
-            rewind_plan: Mutex::default(),
+            extensions: Default::default(),
             subagent_watches: Mutex::default(),
-            side_sessions: Mutex::default(),
             search: Default::default(),
             catalog: Default::default(),
             remote_account: Default::default(),
@@ -391,10 +386,6 @@ impl DshNshService {
             "sessions/archive" | "sessions/delete" | "sessions/searchArchive" => self.session_archive(action, params).await,
             "sessions/search" | "sessions/searchPoll" | "sessions/searchCancel" => self.session_search(action, params).await,
             "sessions/fork" => self.branch_session(params).await,
-            "sessions/rewindAvailable" => self.rewind_available().await,
-            "sessions/retractSteering" => self.retract_steering(params).await,
-            "sessions/rewindPreview" => self.preview_rewind(params).await,
-            "sessions/rewindCommit" => self.commit_rewind(params).await,
             "sessions/tree" => self.session_tree(params),
             "sessions/export" => self.export_session(params),
             "sessions/copyReply" => self.copy_reply(params),
@@ -411,7 +402,6 @@ impl DshNshService {
             a if a.starts_with("foreign/") => self.foreign_action(a, params).await,
             a if a.starts_with("share/config") => self.config_import_action(a, params).await,
             a if a.starts_with("share/hosted") => self.hosted_share_action(a, params).await,
-            a if a.starts_with("voice/") => self.voice_action(a, params).await,
             "sessions/recordFeedback" => self.record_feedback(params).await,
             "sessions/feedback" => self.message_feedback(params).await,
             "sessions/saveDraft" => self.save_draft(params),
@@ -423,11 +413,6 @@ impl DshNshService {
             "subagents/get" | "subagents/prompt" | "subagents/close" | "subagents/selectModel" => {
                 self.subagent_action(action, &params).await
             }
-            "btw/ask" => self.management(action, params).await,
-            "btw/list" => self.list_side_questions(&params).await,
-            "btw/status" => self.sidechat_status().await,
-            "btw/install" => self.install_sidechat().await,
-            "btw/close" => self.close_side_question(&params),
             "jobs/list" => self.list_jobs(params),
             "jobs/kill" => self.kill_job(params).await,
 
@@ -641,7 +626,7 @@ impl DshNshService {
                 conn.http_request(&method, &path, body).await
             }
 
-            other => bail!("unknown dispatch action: {other}"),
+            other => self.dispatch_extension(other, params).await,
         }
     }
 

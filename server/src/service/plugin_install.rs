@@ -10,9 +10,6 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
-#[path = "../../../plugins/adapt/supermesh/install.rs"]
-mod supermesh;
-
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -83,7 +80,7 @@ fn is_bare_package_spec(raw: &str) -> bool {
     }
 }
 
-fn package_name_of_spec(raw: &str) -> Option<String> {
+pub(super) fn package_name_of_spec(raw: &str) -> Option<String> {
     let trimmed = unquote(raw.trim());
     if trimmed.is_empty() || is_local_spec(trimmed) || trimmed.contains(':') || trimmed.contains('\\') {
         return None;
@@ -634,7 +631,7 @@ impl DshNshService {
                 registry.as_deref(),
                 params["saveExact"] == true,
             );
-            supermesh::configure_install(
+            super::extensions::configure_install(
                 &mut args,
                 &resolved_spec,
                 &self.dsh_home.join("profiles").join(profile),

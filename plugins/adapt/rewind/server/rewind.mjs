@@ -5,9 +5,9 @@ import { watchFiles } from "./rewind-files.mjs";
 export const name = "nsh-rewind";
 export const inject = ["connection", "agents", "workingDirectory"];
 
-const success = value => Response.json({ ok: true, value });
+const success = (value) => Response.json({ ok: true, value });
 const failure = (status, code) => Response.json({ ok: false, error: { code } }, { status });
-const validSeq = seq => Number.isSafeInteger(seq) && seq >= 0;
+const validSeq = (seq) => Number.isSafeInteger(seq) && seq >= 0;
 
 async function stopTurn(agent) {
   agent.cancel({ kind: "user" }, { keepInbox: true });
@@ -15,7 +15,9 @@ async function stopTurn(agent) {
   try {
     await Promise.race([
       agent.whenIdle(),
-      new Promise(resolve => { timer = setTimeout(resolve, 5000); }),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 5000);
+      }),
     ]);
   } finally {
     clearTimeout(timer);
@@ -24,20 +26,29 @@ async function stopTurn(agent) {
 
 export function apply(ctx) {
   const committing = new Set();
-  watchFiles(ctx, { home: process.env.DSH_HOME, isCommitting: id => committing.has(id) });
+  watchFiles(ctx, { home: process.env.DSH_HOME, isCommitting: (id) => committing.has(id) });
 
   async function handle(request, commit) {
     if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
       return failure(415, "bad-request");
     }
     const { sessionId, seq, headSeq } = (await request.json().catch(() => null)) ?? {};
-    if (typeof sessionId !== "string" || !sessionId || !validSeq(seq) || (commit && !validSeq(headSeq))) {
+    if (
+      typeof sessionId !== "string" ||
+      !sessionId ||
+      !validSeq(seq) ||
+      (commit && !validSeq(headSeq))
+    ) {
       return failure(400, "bad-request");
     }
     const agent = ctx.agents.get(sessionId);
     if (!agent) return failure(404, "session-not-found");
     const session = agent.session;
-    if (session.header.origin === "subagent" || session.header.delegationDepth > 0 || seq >= session.seq) {
+    if (
+      session.header.origin === "subagent" ||
+      session.header.delegationDepth > 0 ||
+      seq >= session.seq
+    ) {
       return failure(404, "target-missing");
     }
     const [event] = await session.readEvents(seq, seq + 1);
@@ -46,14 +57,21 @@ export function apply(ctx) {
     if (ctx.agents.get(sessionId) !== agent || (commit && session.seq - 1 !== headSeq)) {
       return failure(409, "head-changed");
     }
-    if (event?.type !== "user/message" || event.data.source.kind !== "user" || !session.surface.nodes.includes(seq)) {
+    if (
+      event?.type !== "user/message" ||
+      event.data.source.kind !== "user" ||
+      !session.surface.nodes.includes(seq)
+    ) {
       return failure(404, "target-missing");
     }
     if (!commit) {
       const cwd = ctx.workingDirectory.get(session) ?? session.header.cwd;
       const { id: messageId, content } = event.data;
-      const text = content.filter(block => block.type === "text").map(block => block.text).join("");
-      const attachments = content.filter(block => block.type !== "text");
+      const text = content
+        .filter((block) => block.type === "text")
+        .map((block) => block.text)
+        .join("");
+      const attachments = content.filter((block) => block.type !== "text");
       return success({ headSeq: session.seq - 1, withdraw: { text, attachments }, cwd, messageId });
     }
 
@@ -74,7 +92,8 @@ export function apply(ctx) {
         surfaceOp: { op: "replace", startSeq: seq, endSeq: surface.at(-1) },
         sourceEventSeqs: surface.slice(index),
       });
-      for (const pending of [...agent.inbox.nextStep]) agent.inbox.remove(pending.id);
+      const pendingSteps = [...agent.inbox.nextStep];
+      for (const pending of pendingSteps) agent.inbox.remove(pending.id);
       return success({ conversation: { rewound: true } });
     } finally {
       committing.delete(sessionId);
@@ -83,19 +102,23 @@ export function apply(ctx) {
 
   for (const route of ["health", "preview", "commit"]) {
     const path = "/api/nsh-rewind/" + route;
-    ctx.effect(() => ctx.connection.fetch.register({
+    ctx.effect(
+      () =>
+        ctx.connection.fetch.register({
+          path,
+          methods: [route === "health" ? "GET" : "POST"],
+          requestBody: "buffered",
+          async fetch(request) {
+            try {
+              if (route === "health") return success({ contract: 1 });
+              return await handle(request, route === "commit");
+            } catch (error) {
+              ctx.logger.warn(error);
+              return failure(500, "internal");
+            }
+          },
+        }),
       path,
-      methods: [route === "health" ? "GET" : "POST"],
-      requestBody: "buffered",
-      async fetch(request) {
-        try {
-          if (route === "health") return success({ contract: 1 });
-          return await handle(request, route === "commit");
-        } catch (error) {
-          ctx.logger.warn(error);
-          return failure(500, "internal");
-        }
-      },
-    }), path);
+    );
   }
 }

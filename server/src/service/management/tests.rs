@@ -21,7 +21,7 @@ async fn disconnected_management_and_unavailable_side_branch_never_mutate_local_
         assert!(err.to_string().contains("runtime/not-connected"));
     }
     let err = service
-        .management("btw/ask", json!({"sessionId":"s","question":"why?"}))
+        .dispatch("btw/ask", json!({"sessionId":"s","question":"why?"}))
         .await
         .unwrap_err();
     assert!(err.to_string().contains("btw/unsupported"));

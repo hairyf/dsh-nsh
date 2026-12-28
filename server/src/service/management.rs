@@ -9,9 +9,6 @@ mod tests;
 
 impl DshNshService {
     pub(super) async fn management(&self, action: &str, params: Value) -> Result<Value> {
-        if action == "btw/ask" {
-            return self.ask_side_question(&params).await;
-        }
         if action == "plugins/installProgress" {
             return Ok(self.plugin_install_progress());
         }

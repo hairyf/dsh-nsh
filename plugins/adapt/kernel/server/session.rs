@@ -13,7 +13,7 @@ pub(super) fn contribute<'a>(read: impl Fn(&str) -> &'a Value, selected: &mut Va
 
 #[test]
 fn list_badge_uses_next_or_last_used_provider_only() {
-    use super::projection_values;
+    use crate::inject::session::projection_values;
     use serde_json::json;
 
     let mut values = json!({"modelSelection": {

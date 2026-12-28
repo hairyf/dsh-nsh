@@ -4,7 +4,7 @@ use std::{path::Path, process::Command};
 
 const PATCH: &str = "- insert:\n    - id: nsh-rewind\n      name: './rewind.mjs'\n";
 
-pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: bool) -> Result<()> {
+pub(crate) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: bool) -> Result<()> {
     if safe {
         return Ok(());
     }

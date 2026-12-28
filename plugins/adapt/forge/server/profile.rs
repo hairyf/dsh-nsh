@@ -16,7 +16,7 @@ fn legacy_manifest() -> Result<Vec<u8>> {
     profile_manifest(crate::DEFAULT_PROFILE, &bundles)
 }
 
-pub(super) async fn migrate_default(profile: &Path) -> Result<()> {
+pub(crate) async fn migrate_default(profile: &Path) -> Result<()> {
     let path = profile.join("package.json");
     let legacy = legacy_manifest()?;
     if !path.symlink_metadata()?.is_file() || fs::read(&path)? != legacy {
@@ -43,12 +43,15 @@ mod tests {
     #[tokio::test]
     async fn only_the_untouched_legacy_selection_is_migrated() -> Result<()> {
         let home = tempfile::tempdir()?;
-        let dir = crate::runtime::ensure_nsh_profile_dir(home.path(), crate::DEFAULT_PROFILE, false)?;
+        let dir =
+            crate::runtime::ensure_nsh_profile_dir(home.path(), crate::DEFAULT_PROFILE, false)?;
         let path = dir.join("package.json");
         let patch = dir.join("cordis.patch.yml");
         let fresh = fs::read(&path)?;
         let mut manifest: Value = serde_json::from_slice(&fresh)?;
-        let bundles = manifest["dsh"]["profile"]["bundles"].as_array_mut().unwrap();
+        let bundles = manifest["dsh"]["profile"]["bundles"]
+            .as_array_mut()
+            .unwrap();
         assert!(!bundles.contains(&json!(FORGE)) && !bundles.contains(&json!(WORKTREE)));
 
         let legacy = legacy_manifest()?;

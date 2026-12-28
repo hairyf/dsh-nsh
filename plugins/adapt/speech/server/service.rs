@@ -1,4 +1,9 @@
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos", target_os = "android"))]
+#[cfg(any(
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+))]
 mod capture;
 use super::*;
 use crate::types::MessageRole;
@@ -79,7 +84,12 @@ impl DshNshService {
             let sender = pending.get_mut(&key).and_then(Option::take);
             return Ok(json!(sender.is_some_and(|tx| tx.send(()).is_ok())));
         }
-        #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos", target_os = "android"))]
+        #[cfg(any(
+            target_os = "windows",
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "android"
+        ))]
         match action {
             #[cfg(target_os = "android")]
             "voice/requestInput" => return Ok(json!(capture::request_input(key()?).await?)),
@@ -99,7 +109,12 @@ impl DshNshService {
             }
             _ => {}
         }
-        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos", target_os = "android")))]
+        #[cfg(not(any(
+            target_os = "windows",
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "android"
+        )))]
         match action {
             "voice/inputAvailable" | "voice/requestInput" => return Ok(json!(false)),
             "voice/cancel" => return Ok(Value::Null),
@@ -163,8 +178,7 @@ impl DshNshService {
                     );
                 }
                 target["voice"] = json!(require_str(&params, "voice")?);
-                synthesize(&conn, "readAloud/synthesize", target)
-                    .await?
+                synthesize(&conn, "readAloud/synthesize", target).await?
             }
             _ => bail!("voice: unknown action"),
         };
@@ -175,34 +189,58 @@ impl DshNshService {
 
 #[tokio::test]
 async fn speech_selection_uses_named_patch_and_accepts_void_success() {
-    use axum::{Json, Router, routing::{get, post}};
+    use axum::{
+        Json, Router,
+        routing::{get, post},
+    };
     let app = Router::new()
-        .route("/", get(|| async {
-            (axum::http::StatusCode::SEE_OTHER, [("set-cookie", "dsh-auth-test=local; Path=/")])
-        }))
-        .route("/api/speech/configure", post(|Json(req): Json<Value>| async move {
-            assert_eq!(req["method"], "speech/configure");
-            let args = &req["payload"]["args"];
-            let result = if *args == json!({"patch":{"providerId":"sensevoice-local"}})
-                || *args == json!({"patch":{"language":"zh"}}) {
-                json!({"ok":true})
-            } else {
-                json!({"ok":false,"error":{"message":"Speech provider is unavailable"}})
-            };
-            Json(json!({"rpcId":req["rpcId"],"result":result}))
-        }));
+        .route(
+            "/",
+            get(|| async {
+                (
+                    axum::http::StatusCode::SEE_OTHER,
+                    [("set-cookie", "dsh-auth-test=local; Path=/")],
+                )
+            }),
+        )
+        .route(
+            "/api/speech/configure",
+            post(|Json(req): Json<Value>| async move {
+                assert_eq!(req["method"], "speech/configure");
+                let args = &req["payload"]["args"];
+                let result = if *args == json!({"patch":{"providerId":"sensevoice-local"}})
+                    || *args == json!({"patch":{"language":"zh"}})
+                {
+                    json!({"ok":true})
+                } else {
+                    json!({"ok":false,"error":{"message":"Speech provider is unavailable"}})
+                };
+                Json(json!({"rpcId":req["rpcId"],"result":result}))
+            }),
+        );
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = socket.local_addr().unwrap();
     let host = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
     let home = tempfile::tempdir().unwrap();
     let service = DshNshService::new(home.path().to_owned(), "test".into(), 4820).unwrap();
     *service.connection.write().await = Some(
-        DshConnection::connect(&format!("http://{address}"), "test", true).await.unwrap(),
+        DshConnection::connect(&format!("http://{address}"), "test", true)
+            .await
+            .unwrap(),
     );
-    for patch in [json!({"providerId":"sensevoice-local"}), json!({"language":"zh"})] {
-        assert_eq!(service.dispatch("voice/select", patch).await.unwrap(), Value::Null);
+    for patch in [
+        json!({"providerId":"sensevoice-local"}),
+        json!({"language":"zh"}),
+    ] {
+        assert_eq!(
+            service.dispatch("voice/select", patch).await.unwrap(),
+            Value::Null
+        );
     }
-    let error = service.dispatch("voice/select", json!({"providerId":"missing"})).await.unwrap_err();
+    let error = service
+        .dispatch("voice/select", json!({"providerId":"missing"}))
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("Speech provider is unavailable"));
     host.abort();
 }
