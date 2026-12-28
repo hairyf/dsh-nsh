@@ -5,7 +5,17 @@ import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../../plugins/adapt/app";
 import { feedback, label, pointer, rowStyle, Tool } from "./controls";
 
-export type SettingsSection = "display" | "personal" | "providers" | "mcp" | "environment" | `plugin:${string}:${string}`;
+export type SettingsSection =
+  | "display"
+  | "personal"
+  | "providers"
+  | "mcp"
+  | "environment"
+  | "about"
+  | "about-credits"
+  | "about-licenses"
+  | `about-license:${number}`
+  | `plugin:${string}:${string}`;
 
 export function settingsKey(id: SettingsSection | "files" | "git" | "terminal") {
   return id.replace(/^plugin:/, "").replace(":", "-");
@@ -32,6 +42,13 @@ export function settingsItems(s: DshStore): SettingsNavItem[] {
       detail: t("通过 MCP 连接外部工具与服务", "Connect tools and services via MCP") },
     { id: "environment", icon: "terminal", title: t("环境", "Environment"), keywords: "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本",
       detail: t("运行状态、工具链与诊断", "Runtime, toolchain and diagnostics") },
+    {
+      id: "about",
+      icon: "heart",
+      title: t("关于 DSH NSH", "About DSH NSH"),
+      keywords: "updates preview license credits changelog 版本 更新 内部测试版 许可 致谢 日志",
+      detail: t("检查更新、内部测试版与开源许可", "Updates, preview releases and licenses"),
+    },
   ];
 }
 
@@ -124,7 +141,9 @@ export function SettingsSidebar(props: {
             </If>
             <Each of={group().rows} key={item => item.id}>
               {(item) => {
-                const selected = () => props.section() === item().id;
+                  const selected = () =>
+                    props.section() === item().id ||
+                    (item().id === "about" && props.section().startsWith("about-"));
                 return (
                   <BaseButton
                     testID={`settings-nav-${settingsKey(item().id)}`}

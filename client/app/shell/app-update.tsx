@@ -1,165 +1,281 @@
-import { latestRelease, offlineBundle, releasesUrl } from "../../shared/app-releases";
-import { appInfo, openUrl, platform, signal, Text } from "nsh";
-import { Button } from "nsh/base";
-import { checkForUpdate, downloadUpdate, installAndRestart, type AppUpdate } from "nsh/updater";
-import { alpha, colors, focusRing, Icon, Spinner, Tip } from "../../components/gallery-ui";
+import { openUrl, platform, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Checkbox, Dialog, Progress } from "nsh/base";
+import {
+  backdrop,
+  Badge,
+  Button,
+  Card,
+  checkboxLook,
+  CheckboxMark,
+  colors,
+  dialogCard,
+  dialogText,
+  dialogTitle,
+  Icon,
+  IconTile,
+  ghostOutdent,
+  listRow,
+  progressLook,
+  RowLabel,
+  Spinner,
+} from "../../components/gallery-ui";
+import { modalEscape } from "../../components/native/modal-escape";
+import { DialogNotice, showAppNotice } from "../ui/notice-toast";
+import { appUpdate, type UpdateState } from "./update-state";
 
-// NSH owns one pending download per process, even when the layout or device changes.
-async function checkAppUpdate(options: { locale: string }) {
-  if (!appInfo().version?.includes("-alpha.")) return checkForUpdate(options);
-  const release = await latestRelease();
-  if (!release) return null;
-  return checkForUpdate({
-    ...options,
-    url: releasesUrl + "/download/" + release.tag_name + "/latest.json",
-  });
-}
-export function createAppUpdate(
-  api = { checkForUpdate: checkAppUpdate, downloadUpdate, installAndRestart, openUrl },
-) {
-  const offer = signal<AppUpdate | null>(null);
-  const busy = signal(false);
-  const ready = signal(false);
-  const progress = signal("");
-  const failed = signal(false);
-  let notify: (message: string, error: boolean) => void = () => {};
-  let chinese = () => false;
-  function attach(zh: () => boolean, notice: typeof notify) {
-    chinese = zh;
-    notify = notice;
-    return () => {
-      notify = () => {};
-      chinese = () => false;
-    };
+export async function openProjectLink(url: string, zh: boolean) {
+  try {
+    if ((await openUrl(url)).opened) return;
+  } catch {
+    // The platform may reject the request before handing it to a browser.
   }
-  async function run(checkOnly = false, quiet = false) {
-    if (busy() || (quiet && offer())) return;
-    busy.set(true);
-    failed.set(false);
-    const zh = chinese();
-    try {
-      const found = offer();
-      if (!found) {
-        const update = await api.checkForUpdate({ locale: zh ? "zh-CN" : "en" });
-        offer.set(update);
-        if (!update && !quiet) notify(zh ? "已是最新版本" : "You're up to date", false);
-        if (!update || quiet) return;
-        if (checkOnly) notify(`v${update.version}\n${update.notes ?? ""}`, false);
-        return;
-      }
-      if (checkOnly) {
-        if (!quiet) notify(`v${found.version}\n${found.notes ?? ""}`, false);
-        return;
-      }
-      if (!found.canInstall || offlineBundle) {
-        // System-managed desktop installs need the installer, not the raw update archive.
-        const result = await api.openUrl(
-          platform.desktop ? `${releasesUrl}/tag/v${found.version}` : found.url,
-        );
-        if (!result.opened)
-          throw Error(zh ? "无法打开下载页面" : "Could not open the download page");
-      } else if (ready()) {
-        await api.installAndRestart();
-      } else {
-        progress.set("0%");
-        await api.downloadUpdate(({ received, total }) => {
-          const label = total
-            ? `${Math.min(100, Math.floor((100 * received) / total))}%`
-            : `${(received / 1048576).toFixed(1)} MB`;
-          progress.set(label);
-        });
-        ready.set(true);
-      }
-    } catch (error) {
-      if ((error as { code?: string }).code === "ERR_NSH_UPDATE_NOT_DOWNLOADED") ready.set(false);
-      if (!quiet) {
-        failed.set(true);
-        notify(error instanceof Error ? error.message : String(error), true);
-      }
-    } finally {
-      progress.set("");
-      busy.set(false);
-    }
-  }
-  return { offer, ready, progress, busy, failed, run, attach };
+  showAppNotice(zh ? "无法打开链接" : "Could not open link", url);
 }
 
-export const appUpdate = createAppUpdate();
+type UpdateProps = { zh: boolean; update?: UpdateState };
 
-export function watchUpdates(zh: () => boolean, notice: Parameters<typeof appUpdate.attach>[1]) {
-  const detach = appUpdate.attach(zh, notice);
-  if (appInfo().development) return detach;
-  const check = () => void appUpdate.run(true, true);
-  check();
-  const timer = setInterval(check, 6 * 60 * 60 * 1000);
-  return () => {
-    clearInterval(timer);
-    detach();
-  };
-}
-
-export function UpdateAction(p: {
-  zh: boolean;
-  disabled?: boolean;
-  settings?: boolean;
-  update?: typeof appUpdate;
-}) {
+export function UpdateAction(p: UpdateProps & { disabled?: boolean; settings?: boolean }) {
   const update = p.update ?? appUpdate;
-  const { offer, busy, progress, ready, failed } = update;
+  const { offer, progress, busy, ready, failure } = update;
+  const t = (zh: string, en: string) => (p.zh ? zh : en);
   const label = () => {
-    if (progress()) return progress();
-    if (busy()) return p.zh ? "请稍候" : "Please wait";
-    if (failed()) return p.zh ? "重试" : "Retry";
-    if (ready())
-      return platform.os === "android"
-        ? p.zh
-          ? "安装"
-          : "Install"
-        : p.zh
-          ? "重新启动"
-          : "Restart";
-    if (offer()) return p.zh ? "更新" : "Update";
-    return p.zh ? "检查更新" : "Check for updates";
+    if (progress()) return progress()!.label;
+    if (failure()) return t("重试", "Retry");
+    if (ready()) return platform.os === "android" ? t("安装", "Install") : t("重新启动", "Restart");
+    return t("更新", "Update");
   };
-  const tint = () => (ready() ? colors.onAccent : colors.accent);
-  const hint = () => (offer() ? `${label()} · v${offer()?.version}` : label());
-  return (
-    <If when={!!offer() || !!p.settings}>
+  if (p.settings)
+    return (
       <Button
-        testID={p.settings ? "settings-app-update" : "app-update"}
-        disabled={busy() || p.disabled}
-        accessibilityLabel={hint()}
-        onPress={() => void update.run(!offer())}
-        focusVisibleStyle={focusRing()}
-        tooltip={platform.desktop ? <Tip label={hint()} placement="bottom" /> : undefined}
-        hoverStyle={{ backgroundColor: ready() ? colors.accentFill : alpha(colors.accent, 0.22) }}
+        testID="settings-app-update"
+        icon={offer() ? "download" : "reload"}
+        disabled={!update.loaded() || update.saving()}
+        busy={busy()}
+        label={offer() ? t("有新版本更新", "Update available") : t("检查更新", "Check for updates")}
+        onPress={() => void update.check()}
+      />
+    );
+  return (
+    <If when={!!offer()}>
+      <Button
+        testID="app-update"
+        size="small"
+        variant={ready() ? "primary" : "secondary"}
+        disabled={p.disabled || update.saving()}
+        busy={busy()}
+        icon={ready() ? "reload" : "download"}
+        label={label()}
+        accessibilityLabel={label() + " · v" + offer()?.version}
+        onPress={() => void update.install()}
+      />
+    </If>
+  );
+}
+
+export function AppUpdateDialog(p: UpdateProps) {
+  const update = p.update ?? appUpdate;
+  return (
+    <If when={!!update.dialog() && !!update.offer()}>
+      <UpdatePrompt zh={p.zh} update={update} />
+    </If>
+  );
+}
+
+function UpdatePrompt(p: { zh: boolean; update: UpdateState }) {
+  const update = p.update;
+  const found = update.offer()!;
+  const { ready, progress, failure, busy, external } = update;
+  const t = (zh: string, en: string) => (p.zh ? zh : en);
+  const disableChecks = signal(false);
+  const title = () => {
+    if (progress()) return t("正在下载更新", "Downloading update");
+    if (ready())
+      return failure() ? t("安装失败", "Installation failed") : t("下载完成", "Download complete");
+    if (failure())
+      return external()
+        ? t("无法打开下载页面", "Could not open download page")
+        : t("下载失败", "Download failed");
+    return t("发现新版本", "New version available");
+  };
+  const confirmLabel = () => {
+    if (failure()) return t("重试", "Retry");
+    if (ready()) return t("立即安装", "Install now");
+    return external() ? t("前往下载", "Go to download") : t("更新", "Update");
+  };
+  const dismissLabel = () => {
+    if (progress()) return t("取消", "Cancel");
+    return ready() ? t("稍后安装", "Install later") : t("稍后", "Later");
+  };
+  function dismiss() {
+    if (!progress() && busy()) return;
+    update.close();
+    if (disableChecks()) void update.configure({ automatic: false });
+  }
+  async function confirm() {
+    if (disableChecks()) {
+      disableChecks.set(false);
+      await update.configure({ automatic: false });
+      if (!update.dialog()) return;
+    }
+    await update.install();
+  }
+  modalEscape(() => true, dismiss);
+  const wide = () => platform.desktop && windowSize().width >= 540;
+  const notesHeight = () =>
+    Math.max(96, Math.min(wide() ? 240 : 180, windowSize().height * (wide() ? 0.3 : 0.22)));
+  const percent = () => progress()?.percent ?? 0;
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel={title()}
+      onOpenChange={({ open }) => {
+        if (!open) dismiss();
+      }}
+      backdropStyle={backdrop()}
+      style={{
+        margin: "auto",
+        width: platform.desktop ? 560 : 440,
+        maxWidth: Math.max(0, windowSize().width - (windowSize().width < 480 ? 32 : 48)),
+        maxHeight: "90%",
+      }}
+    >
+      <View
+        testID="app-update-dialog"
         style={{
-          height: platform.desktop ? 22 : 44,
-          borderRadius: platform.desktop ? 6 : 12,
-          paddingHorizontal: platform.desktop ? 7 : 12,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 4,
-          backgroundColor: ready() ? colors.accentFill : alpha(colors.accent, 0.13),
+          ...dialogCard(),
+          padding: windowSize().width < 480 ? 18 : 24,
+          gap: 16,
+          maxHeight: "100%",
         }}
       >
-        <If
-          when={busy()}
-          else={<Icon name={ready() ? "reload" : "download"} size={14} tint={tint()} />}
+        <Scroll
+          smoothWheel
+          bounces={false}
+          style={{ flexShrink: 1, minHeight: 0 }}
+          contentStyle={{ gap: 16 }}
         >
-          <Spinner size={13} tint={tint()} />
-        </If>
-        <Text
-          style={{
-            fontSize: platform.desktop ? 12 : 14,
-            fontWeight: "600",
-            color: tint(),
-            numberOfLines: 1,
-          }}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <IconTile
+              name={ready() ? "check-circle" : external() ? "external" : "download"}
+              size={wide() ? 44 : 40}
+              tint={colors.accent}
+            />
+            <View
+              style={{
+                flex: 1,
+                flexDirection: wide() ? "row" : "column",
+                alignItems: wide() ? "center" : "flex-start",
+                gap: 4,
+              }}
+            >
+              <View style={{ flexGrow: 1, gap: 6 }}>
+                <Text style={dialogTitle()}>{title()}</Text>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                >
+                  <Badge label={found.version} />
+                  <If when={!!found.date}>
+                    <Text style={dialogText()}>{found.date}</Text>
+                  </If>
+                </View>
+              </View>
+              <If when={!progress() && !ready() && !external()}>
+                <View style={ghostOutdent(wide() ? "right" : "left")}>
+                  <Button
+                    testID="update-notes-link"
+                    variant="ghost"
+                    icon="external"
+                    label={t("更新日志", "Changelog")}
+                    onPress={() => void openProjectLink(update.releasePage(), p.zh)}
+                  />
+                </View>
+              </If>
+            </View>
+          </View>
+          <If when={!progress() && !ready() && !failure()}>
+            <If when={!!found.notes?.trim()}>
+              <Card>
+                <Scroll
+                  testID="app-update-notes"
+                  smoothWheel
+                  bounces={false}
+                  fadingEdgeLength={16}
+                  style={{ maxHeight: notesHeight() }}
+                  contentStyle={{ paddingRight: 8 }}
+                >
+                  <Text style={{ ...dialogText(), color: colors.text }}>
+                    {found.notes?.trim().replace(/^## /gm, "")}
+                  </Text>
+                </Scroll>
+              </Card>
+            </If>
+            <If when={!external()}>
+              <Card>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <Icon name="download" size={20} tint={colors.text} />
+                  <RowLabel label={t("下载源", "Source")} />
+                  <Text style={dialogText()}>GitHub</Text>
+                </View>
+              </Card>
+            </If>
+            <If when={update.dialog() === "automatic"}>
+              <Checkbox
+                {...checkboxLook()}
+                {...listRow({ first: true })}
+                testID="update-disable-checks"
+                checked={disableChecks()}
+                indicator={<CheckboxMark mark={disableChecks() ? "check" : null} />}
+                onChange={({ checked }) => disableChecks.set(checked)}
+              >
+                <RowLabel label={t("不再自动检查", "Don't check automatically")} />
+              </Checkbox>
+            </If>
+          </If>
+          <If when={!!progress()}>
+            <If
+              when={progress()?.percent !== undefined}
+              else={<Spinner size={18} tint={colors.muted} />}
+            >
+              <Progress value={percent()} {...progressLook(percent)} />
+            </If>
+            <Text style={dialogText()}>{progress()?.label}</Text>
+          </If>
+          <If when={ready()}>
+            <Text style={dialogText()}>
+              {platform.desktop
+                ? t("安装时应用将重新启动。", "The app will restart to install the update.")
+                : t("将在系统安装程序中继续。", "Continue in the system installer.")}
+            </Text>
+          </If>
+          <If when={!!failure()}>
+            <Text style={{ ...dialogText(), color: colors.danger }}>{failure()}</Text>
+          </If>
+        </Scroll>
+        <View
+          style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: 8 }}
         >
-          {label()}
-        </Text>
-      </Button>
-    </If>
+          <Button
+            testID="app-update-dismiss"
+            size="large"
+            variant="ghost"
+            label={dismissLabel()}
+            disabled={busy() && !progress()}
+            onPress={dismiss}
+          />
+          <If when={!progress()}>
+            <Button
+              testID="app-update-confirm"
+              size="large"
+              icon={ready() ? "check" : external() ? "external" : "download"}
+              label={confirmLabel()}
+              busy={busy() || update.saving()}
+              onPress={() => void confirm()}
+            />
+          </If>
+        </View>
+        <DialogNotice />
+      </View>
+    </Dialog>
   );
 }

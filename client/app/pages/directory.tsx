@@ -1,4 +1,3 @@
-import { UpdateAction } from "../shell/app-update";
 import { computed, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
 import { Button, buttonLabel, buttonLook, Card, colors, Icon, type IconName, menuPopup, Segmented } from "../../components/gallery-ui/index";
@@ -32,7 +31,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
       { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },
       { id: "terminal", icon: "terminal", title: t("终端", "Terminal"), detail: t("打开工作区终端", "Open a workspace shell") },
     ] },
-    group(t("应用", "Application"), "environment"),
+    group(t("应用", "Application"), "environment", "about"),
   ];
   const groups = (): { title: string; rows: Destination[] }[] => {
     const classic = classicGroups();
@@ -45,14 +44,11 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
     if (id === "files" || id === "git" || id === "terminal") p.navigate(id);
     else p.select(id);
   };
-  const updates = () =>
-    p.features ? undefined : <UpdateAction settings zh={s.settings().lang === "zh-CN"} />;
   return (
     <Page
       id={p.features ? "features" : "settings"}
       compact={p.compact}
       title={p.features ? t("全部功能", "All features") : t("设置", "Settings")}
-      actions={updates()}
     >
       <Field
         testID="settings-search"
@@ -93,9 +89,6 @@ export function DisplaySettingsPage(p: PageProps) {
       <Card>
         <Display {...p} />
       </Card>
-      <Actions>
-        <UpdateAction settings zh={p.store.settings().lang === "zh-CN"} />
-      </Actions>
     </Page>
   );
 }

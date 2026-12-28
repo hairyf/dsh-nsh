@@ -1,4 +1,5 @@
-import { appUpdate, watchUpdates } from "./app-update";
+import { AppUpdateDialog } from "./app-update";
+import { appUpdate, watchUpdates } from "./update-state";
 import { workspaceCommand } from "../../../plugins/adapt/workspace";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
 import { lifecycle, batch, cleanup, computed, effect, keymap, LayoutAnimation, linkedSignal, platform, reduceMotion, safeArea, signal, Storage, Text, View, windowSize, type InputRef } from "nsh";
@@ -253,6 +254,10 @@ export function Shell(props:{store:DshStore}){
   const back=()=>{
     if(modalOpen()){cancelModal();return;}
     if(configuration()){configuration.set("");return;}
+    if (directory() && settingsSection().startsWith("about-")) {
+      selectSection(settingsSection().startsWith("about-license:") ? "about-licenses" : "about");
+      return;
+    }
     const origin=workspaceOrigin();
     if(origin)navigate(origin);
     else if(directory() && !desktopSettings() && selected())selected.set(null);
@@ -261,7 +266,14 @@ export function Shell(props:{store:DshStore}){
     else if(page()!=="chats")navigate("chats");
   };
   const backToDirectory=()=>!!workspaceOrigin() || (directory() && !!selected());
-  const backLabel=()=>configuration() ? (zh()?"返回插件":"Back to plugins") : backToDirectory() ? (zh()?"返回设置":"Back to settings") : (zh()?"返回应用":"Back to app");
+  const backLabel = () => {
+    if (configuration()) return zh() ? "返回插件" : "Back to plugins";
+    if (settingsSection().startsWith("about-license:"))
+      return zh() ? "第三方许可证" : "Third-party licenses";
+    if (settingsSection().startsWith("about-")) return zh() ? "关于 DSH NSH" : "About DSH NSH";
+    if (backToDirectory()) return zh() ? "返回设置" : "Back to settings";
+    return zh() ? "返回应用" : "Back to app";
+  };
   effect(()=>{
     if((modes.active() && !modeSettings()) || modelSetup() || recovering() || mobileConnection.needsOnboarding() || platform.os!=="android" || !compact() || page()==="chats" || drawer() || store.overlay() || search())return;
     return BackHandler.on("press",()=>{back();return true;});
@@ -292,7 +304,7 @@ export function Shell(props:{store:DshStore}){
     const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git"};
     for(const item of getSidebarPluginItems(store,(zh,en)=>store.settings().lang==="zh-CN"?zh:en))routes[item.id]=item.page;
     if(cmd==="exit")Application.quit();
-    else if (cmd === "update") void appUpdate.run(true);
+    else if (cmd === "update") void appUpdate.check();
     else if(workspace)details.openWorkspace(workspace,arg);
     else if(commandTabs[cmd]||cmd==="panel"){
       if(!store.activeSessionId())store.showNotice(`/${cmd}`,zh()?"请先打开对话":"Open a conversation first","warning");
@@ -518,6 +530,7 @@ export function Shell(props:{store:DshStore}){
   }
   const ModeFrame: ModeProps["Frame"] = slots => <AppFrame mode={slots} />;
   return <View style={{flex:1}}>
+      <AppUpdateDialog zh={zh()} />
   <NoticeToast store={store} banner={banner} clearBanner={()=>banner.set(null)}/>
   <If when={platform.desktop || mobileConnection.ready() || (mobileConnection.restoringLocal() && modes.restoring())} else={
     <View testID="app-root" style={{flex:1,backgroundColor:colors.background,alignItems:"center",justifyContent:"center"}}>
