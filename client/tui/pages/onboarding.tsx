@@ -1,4 +1,15 @@
-import { batch, computed, effect, keymap, linkedSignal, openUrl, signal, Text, untracked, View } from "nsh";
+import {
+  batch,
+  computed,
+  effect,
+  keymap,
+  linkedSignal,
+  openUrl,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { preferenceColumn, PreferenceRow } from "../ui/preference-row";
 import type { DshStore } from "../../shared/app-store";
@@ -100,7 +111,9 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
   const stepBar = () => width() >= 76 && height() >= 10;
   const model = () => store.currentModel();
   const requested = linkedSignal((): boolean => {
-    step(); store.deviceScope(); store.engineReady();
+    step();
+    store.deviceScope();
+    store.engineReady();
     return false;
   });
   function retry() {
@@ -114,12 +127,21 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
     if (!store.runtime().connected) return t("Offline", "未连接");
     if (store.catalogPending()) return t("Refreshing…", "刷新中…");
     const count = store.models().length;
-    if (store.catalogErrors().length) return count ? t(`Issues · ${count}`, `有错误 · ${count} 个`) : t("Failed · retry", "失败 · 重试");
+    if (store.catalogErrors().length)
+      return count
+        ? t(`Issues · ${count}`, `有错误 · ${count} 个`)
+        : t("Failed · retry", "失败 · 重试");
     if (!count) return t("No models", "暂无模型");
     if (requested() && width() < 32) return t(`Done · ${count}`, `已刷新 ${count}`);
-    return requested() ? t(`Refreshed · ${count}`, `已刷新 · ${count} 个`) : t(`Models · ${count}`, `${count} 个模型`);
+    return requested()
+      ? t(`Refreshed · ${count}`, `已刷新 · ${count} 个`)
+      : t(`Models · ${count}`, `${count} 个模型`);
   }
-  const go = (i: number) => batch(() => { step.set(Math.max(0, Math.min(3, i))); cursor.set(""); });
+  const go = (i: number) =>
+    batch(() => {
+      step.set(Math.max(0, Math.min(3, i)));
+      cursor.set("");
+    });
   function finish() {
     if (account.owned()) { go(0); return; }
     if (store.updateSettings({ onboardingDone: true })) props.onBack();
@@ -140,14 +162,29 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
     return phase === "failed" || phase === "expired" ? t("Sign-in failed or expired. Retry.", "登录失败或已过期，请重试。") : t("Not signed in to DeepSeek", "未登录 DeepSeek");
   };
   const summary = () => {
-    if ((step() === 2 || (step() === 0 && requested() && !account.pending())) && !store.catalogPending()) {
+    if (
+      (step() === 2 || (step() === 0 && requested() && !account.pending())) &&
+      !store.catalogPending()
+    ) {
       if (!store.runtime().connected) return status();
       if (store.catalogErrors().length) return store.catalogErrors()[0];
-      if (!store.models().length) return t("No models returned. Check access or refresh.", "尚无可用模型，请检查接入或刷新。");
+      if (!store.models().length)
+        return t(
+          "No models returned. Check access or refresh.",
+          "尚无可用模型，请检查接入或刷新。",
+        );
     }
-    return [status(), t("Changes save immediately.", "更改会立即保存。"),
-      store.activeSessionId() ? t("Selections apply to the current session.", "选择将应用到当前会话。") : t("Selections apply to this draft.", "选择将应用到当前草稿。"),
-      t("Type / for commands. Esc interrupts a running turn in chat.", "输入 / 查看命令。聊天中按 Esc 中断运行中的轮次。")][step()];
+    return [
+      status(),
+      t("Changes save immediately.", "更改会立即保存。"),
+      store.activeSessionId()
+        ? t("Selections apply to the current session.", "选择将应用到当前会话。")
+        : t("Selections apply to this draft.", "选择将应用到当前草稿。"),
+      t(
+        "Type / for commands. Esc interrupts a running turn in chat.",
+        "输入 / 查看命令。聊天中按 Esc 中断运行中的轮次。",
+      ),
+    ][step()];
   };
   const choices = computed(() => {
     const items: Choice[] = [];
@@ -168,12 +205,23 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
     } else if (step() === 1) {
       add("language", t("Language", "语言"), () => store.overlay.set("lang"), settings.lang === "en" ? "English" : "简体中文");
       const modes = ["system", "light", "dark"] as const;
-      add("appearance", t("GUI appearance", "图形界面配色"), () => store.updateSettings({ colorScheme: modes[(modes.indexOf(settings.colorScheme) + 1) % modes.length] }),
-        `‹ ${[t("System", "跟随系统"), t("Light", "浅色"), t("Dark", "深色")][modes.indexOf(settings.colorScheme)]} ›`);
-      toggle("launchpad", t("Launchpad", "启动台")); toggle("minimal", t("Minimal interface", "极简界面"));
-      toggle("smoothStreaming", t("Smooth streaming", "平滑流式输出")); toggle("thinkingFold", t("Fold reasoning", "折叠思考过程"));
-      toggle("turnUsageRow", t("Show usage per turn", "显示每轮用量")); toggle("foldTerminalCommand", t("Fold commands", "折叠终端命令"));
-      toggle("jobGroupFold", t("Fold job groups", "折叠后台任务组")); toggle("notificationsEnabled", t("Notifications (preference only)", "通知（仅保存偏好）"));
+      add(
+        "appearance",
+        t("GUI appearance", "图形界面配色"),
+        () =>
+          store.updateSettings({
+            colorScheme: modes[(modes.indexOf(settings.colorScheme) + 1) % modes.length],
+          }),
+        `‹ ${[t("System", "跟随系统"), t("Light", "浅色"), t("Dark", "深色")][modes.indexOf(settings.colorScheme)]} ›`,
+      );
+      toggle("launchpad", t("Launchpad", "启动台"));
+      toggle("minimal", t("Minimal interface", "极简界面"));
+      toggle("smoothStreaming", t("Smooth streaming", "平滑流式输出"));
+      toggle("thinkingFold", t("Fold reasoning", "折叠思考过程"));
+      toggle("turnUsageRow", t("Show usage per turn", "显示每轮用量"));
+      toggle("foldTerminalCommand", t("Fold commands", "折叠终端命令"));
+      toggle("jobGroupFold", t("Fold job groups", "折叠后台任务组"));
+      toggle("notificationsEnabled", t("Notifications (preference only)", "通知（仅保存偏好）"));
     } else if (step() === 2) {
       const current = model();
       if (store.models().length) add("model", t("Choose model", "选择模型"), () => store.overlay.set("model"), current ? store.modelKey(current) : t("Not selected", "尚未选择"));
@@ -192,8 +240,12 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
     return items;
   });
   // A refresh can temporarily remove the model and effort rows above the cursor.
-  const index = () => Math.max(0, choices().findIndex(item => item.id === cursor()));
-  const column = computed(() => preferenceColumn(choices().map(item => item.title)));
+  const index = () =>
+    Math.max(
+      0,
+      choices().findIndex((item) => item.id === cursor()),
+    );
+  const column = computed(() => preferenceColumn(choices().map((item) => item.title)));
   const capacity = () => Math.max(1, height() - (stepBar() ? 6 : 5));
   const visible = computed(() => {
     const start = Math.max(0, Math.min(choices().length - capacity(), index() - Math.floor(capacity() / 2)));
@@ -203,34 +255,80 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
     cursor.set(choice.id);
     choice.run();
   }
-  const move = (delta: number) => cursor.set(choices()[Math.max(0, Math.min(choices().length - 1, index() + delta))].id);
+  const move = (delta: number) =>
+    cursor.set(choices()[Math.max(0, Math.min(choices().length - 1, index() + delta))].id);
   effect(() => {
     if (store.overlay()) return;
-    return keymap.bind({ escape, "ctrl+c": escape, up: () => move(-1), down: () => move(1),
-      tab: () => move(1), "shift+tab": () => move(-1), left: () => go(step() - 1), right: () => go(step() + 1),
-      home: () => cursor.set(""), end: () => move(choices().length), enter: () => choose(choices()[index()]),
-    }, { when: "always", overFocused: true, forFocus: true });
+    return keymap.bind(
+      {
+        escape,
+        "ctrl+c": escape,
+        up: () => move(-1),
+        down: () => move(1),
+        tab: () => move(1),
+        "shift+tab": () => move(-1),
+        left: () => go(step() - 1),
+        right: () => go(step() + 1),
+        home: () => cursor.set(""),
+        end: () => move(choices().length),
+        enter: () => choose(choices()[index()]),
+      },
+      { when: "always", overFocused: true, forFocus: true },
+    );
   });
-  return <View testID="tui-onboarding-scene" class="flex-1 bg-background px-2 overflow-hidden" onLayout={({ bounds }) => {
-    width.set(Math.floor(bounds.size.width / CELL_WIDTH)); height.set(Math.floor(bounds.size.height / CELL_HEIGHT));
-  }}>
-    <View class="flex-row justify-between">
-      <Text class="font-mono text-xs font-bold text-foreground" style={line}>{`${t("Setup", "初始设置")}  ›  ${steps()[step()]}`}</Text>
-      <Text testID="tui-setup-progress" class={dim} style={line}>{`${step() + 1}/4`}</Text>
+  return (
+    <View
+      testID="tui-onboarding-scene"
+      class="flex-1 bg-background px-2 overflow-hidden"
+      onLayout={({ bounds }) => {
+        width.set(Math.floor(bounds.size.width / CELL_WIDTH));
+        height.set(Math.floor(bounds.size.height / CELL_HEIGHT));
+      }}
+    >
+      <View class="flex-row justify-between">
+        <Text
+          class="font-mono text-xs font-bold text-foreground"
+          style={line}
+        >{`${t("Setup", "初始设置")}  ›  ${steps()[step()]}`}</Text>
+        <Text testID="tui-setup-progress" class={dim} style={line}>{`${step() + 1}/4`}</Text>
+      </View>
+      <If when={stepBar()}>
+        <Tabs orientation="horizontal" class="flex-row gap-2">
+          <Each of={steps()} key="index">
+            {(name, i) => (
+              <Tab focusable={false} selected={step() === i()} onPress={() => go(i())}>
+                <Text style={line}>{` ${i() + 1} ${name()} `}</Text>
+              </Tab>
+            )}
+          </Each>
+        </Tabs>
+      </If>
+      <Text class={dim} style={{ numberOfLines: 2, lineHeight: CELL_HEIGHT }}>
+        {summary()}
+      </Text>
+      <View class="flex-1 overflow-hidden" onWheel={(event) => move(Math.sign(event.delta.y))}>
+        <Each of={visible()} key={(choice) => choice.id}>
+          {(choice) => (
+            <PreferenceRow
+              testID={`tui-setup-${choice().id}`}
+              title={choice().title}
+              value={choice().value}
+              focused={choices()[index()] === choice()}
+              column={column()}
+              columns={width() - 2}
+              onPress={() => choose(choice())}
+            />
+          )}
+        </Each>
+      </View>
+      <Text class={dim} style={line}>
+        {width() < 48
+          ? "←→  ↑↓  Enter  Esc"
+          : t(
+              "←→ Step   ↑↓ Move   Enter Select   Esc Exit",
+              "←→ 换步骤   ↑↓ 移动   回车选择   Esc 退出",
+            )}
+      </Text>
     </View>
-    <If when={stepBar()}><Tabs orientation="horizontal" class="flex-row gap-2">
-      <Each of={steps()} key="index">{(name, i) => <Tab focusable={false} selected={step() === i()} onPress={() => go(i())}>
-        <Text style={line}>{` ${i() + 1} ${name()} `}</Text>
-      </Tab>}</Each>
-    </Tabs></If>
-    <Text class={dim} style={{ numberOfLines: 2, lineHeight: CELL_HEIGHT }}>{summary()}</Text>
-    <View class="flex-1 overflow-hidden" onWheel={event => move(Math.sign(event.delta.y))}>
-      <Each of={visible()} key={choice => choice.id}>{choice => (
-        <PreferenceRow testID={`tui-setup-${choice().id}`} title={choice().title} value={choice().value}
-          focused={choices()[index()] === choice()} column={column()} columns={width() - 2}
-          onPress={() => choose(choice())} />
-      )}</Each>
-    </View>
-    <Text class={dim} style={line}>{width() < 48 ? "←→  ↑↓  Enter  Esc" : t("←→ Step   ↑↓ Move   Enter Select   Esc Exit", "←→ 换步骤   ↑↓ 移动   回车选择   Esc 退出")}</Text>
-  </View>;
+  );
 }

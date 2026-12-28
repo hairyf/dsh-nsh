@@ -30,65 +30,152 @@ export function TimelinePanel(props: { ctx: Surface }) {
   const switchView = () => { cancel(); reports.update(v => !v); cursor.select(0); expanded.set(""); props.ctx.scroll(-Infinity); };
   const expand = () => expanded.set(expanded() === task()?.id ? "" : task()?.id ?? "");
   const loaded = () => !!plan().activePlanId || !!plan().tasks.length;
-  bindSurface(props.ctx, () => mode() !== "browse" ? props.ctx.t("Esc cancel", "Esc 取消") : props.ctx.t("Tab reports · a note · p priority", "Tab 报告 · a 备注 · p 优先级"), key => {
-    if (mode() !== "browse") {
-      if (mode() === "confirm" && key === "d") edit("remove");
-      else if (mode() === "priority" && /^[0-3]$/.test(key)) priority(Number(key));
-      else if (mode() === "confirm" || key === "escape") cancel();
+  bindSurface(
+    props.ctx,
+    () =>
+      mode() !== "browse"
+        ? props.ctx.t("Esc cancel", "Esc 取消")
+        : props.ctx.t("Tab reports · a note · p priority", "Tab 报告 · a 备注 · p 优先级"),
+    (key) => {
+      if (mode() !== "browse") {
+        if (mode() === "confirm" && key === "d") edit("remove");
+        else if (mode() === "priority" && /^[0-3]$/.test(key)) priority(Number(key));
+        else if (mode() === "confirm" || key === "escape") cancel();
+        return true;
+      }
+      if (cursor.move(key, Math.max(1, props.ctx.rows() - 3))) return true;
+      if (key === "tab") switchView();
+      else if (reports() || !loaded()) return false;
+      else if (key === "enter") expand();
+      else if (key === "a") choose("note");
+      else if (key === "p") choose("priority");
+      else if (key === "space") pause();
+      else if (key === "d") choose("confirm");
+      else return false;
       return true;
-    }
-    if (cursor.move(key, Math.max(1, props.ctx.rows() - 3))) return true;
-    if (key === "tab") switchView();
-    else if (reports() || !loaded()) return false;
-    else if (key === "enter") expand();
-    else if (key === "a") choose("note");
-    else if (key === "p") choose("priority");
-    else if (key === "space") pause();
-    else if (key === "d") choose("confirm");
-    else return false;
-    return true;
-  });
-  return <View>
-    <Line bold wrap text={plan().planTitle || props.ctx.t("Timeline", "时间线")} />
-    <Line dim text={`${plan().progressPercent}% · ${plan().tasks.length} ${props.ctx.t("tasks", "项任务")}`} />
-    <Meter value={plan().progressPercent} label={props.ctx.t("Progress", "进度")} />
-    <View class="flex-row flex-wrap">
-      <Press ctx={props.ctx} text={reports() ? props.ctx.t("Tasks", "任务") : props.ctx.t("Reports", "报告")} run={switchView} />
-      <If when={loaded() && !reports()}>
-        <Press ctx={props.ctx} text={plan().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")} run={pause} />
-        <Press ctx={props.ctx} danger text={props.ctx.t("Remove", "移除")} run={() => choose("confirm")} />
+    },
+  );
+  return (
+    <View>
+      <Line bold wrap text={plan().planTitle || props.ctx.t("Timeline", "时间线")} />
+      <Line
+        dim
+        text={`${plan().progressPercent}% · ${plan().tasks.length} ${props.ctx.t("tasks", "项任务")}`}
+      />
+      <Meter value={plan().progressPercent} label={props.ctx.t("Progress", "进度")} />
+      <View class="flex-row flex-wrap">
+        <Press
+          ctx={props.ctx}
+          text={reports() ? props.ctx.t("Tasks", "任务") : props.ctx.t("Reports", "报告")}
+          run={switchView}
+        />
+        <If when={loaded() && !reports()}>
+          <Press
+            ctx={props.ctx}
+            text={plan().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")}
+            run={pause}
+          />
+          <Press
+            ctx={props.ctx}
+            danger
+            text={props.ctx.t("Remove", "移除")}
+            run={() => choose("confirm")}
+          />
+        </If>
+      </View>
+      <If when={mode() === "confirm"}>
+        <Line
+          wrap
+          text={props.ctx.t(
+            "Remove the entire plan? Press d again.",
+            "确定移除整个计划？再次按 d。",
+          )}
+        />
+        <View class="flex-row">
+          <Press
+            ctx={props.ctx}
+            danger
+            text={props.ctx.t("Confirm", "确认")}
+            run={() => edit("remove")}
+          />
+          <Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={cancel} />
+        </View>
+      </If>
+      <If when={reports()}>
+        <If when={!plan().reports.length}>
+          <Line dim text={props.ctx.t("No reports yet.", "尚无报告。")} />
+        </If>
+        <Each of={plan().reports}>
+          {(report, i) => (
+            <View>
+              <Row
+                ctx={props.ctx}
+                label={`#${i() + 1}`}
+                selected={i() === cursor.current()}
+                run={() => cursor.select(i())}
+              />
+              <Line wrap text={report()} />
+            </View>
+          )}
+        </Each>
+      </If>
+      <If when={!reports()}>
+        <If when={!plan().tasks.length}>
+          <Line dim text={props.ctx.t("No tasks yet.", "尚无任务。")} />
+        </If>
+        <Each of={plan().tasks} key={(row) => row.id}>
+          {(row, i) => (
+            <View>
+              <Row
+                ctx={props.ctx}
+                label={`${row().parentId ? "└─ " : ""}${row().priority == null ? "" : `P${row().priority} `}[${row().status}] ${row().title}`}
+                selected={i() === cursor.current()}
+                run={() => {
+                  cancel();
+                  cursor.select(i());
+                  expand();
+                }}
+              />
+              <If when={expanded() === row().id}>
+                <Line wrap text={`${row().title}\n${row().note || "—"}`} />
+              </If>
+              <If when={cursor.current() === i() && mode() === "browse"}>
+                <View class="flex-row">
+                  <Press
+                    ctx={props.ctx}
+                    text={props.ctx.t("Note", "备注")}
+                    run={() => choose("note")}
+                  />
+                  <Press
+                    ctx={props.ctx}
+                    text={props.ctx.t("Priority", "优先级")}
+                    run={() => choose("priority")}
+                  />
+                </View>
+              </If>
+              <If when={target() === row().id && mode() === "priority"}>
+                <View class="flex-row">
+                  <Each of={[0, 1, 2, 3]}>
+                    {(p) => <Press ctx={props.ctx} text={`P${p()}`} run={() => priority(p())} />}
+                  </Each>
+                </View>
+              </If>
+              <If when={target() === row().id && mode() === "note"}>
+                <Editor
+                  ctx={props.ctx}
+                  testID="tui-panel-task-note"
+                  focus
+                  placeholder={props.ctx.t("Note", "备注")}
+                  value={note()}
+                  onChange={(v) => note.set(v)}
+                  submit={() => edit("annotate", { taskId: target(), note: note() })}
+                  label={props.ctx.t("Save", "保存")}
+                />
+              </If>
+            </View>
+          )}
+        </Each>
       </If>
     </View>
-    <If when={mode() === "confirm"}>
-      <Line wrap text={props.ctx.t("Remove the entire plan? Press d again.", "确定移除整个计划？再次按 d。")} />
-      <View class="flex-row"><Press ctx={props.ctx} danger text={props.ctx.t("Confirm", "确认")} run={() => edit("remove")} /><Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={cancel} /></View>
-    </If>
-    <If when={reports()}>
-      <If when={!plan().reports.length}><Line dim text={props.ctx.t("No reports yet.", "尚无报告。")} /></If>
-      <Each of={plan().reports}>{(report, i) => <View>
-        <Row ctx={props.ctx} label={`#${i() + 1}`} selected={i() === cursor.current()} run={() => cursor.select(i())} />
-        <Line wrap text={report()} />
-      </View>}</Each>
-    </If>
-    <If when={!reports()}>
-      <If when={!plan().tasks.length}><Line dim text={props.ctx.t("No tasks yet.", "尚无任务。")} /></If>
-      <Each of={plan().tasks} key={row => row.id}>{(row, i) => (
-        <View>
-          <Row ctx={props.ctx} label={`${row().parentId ? "└─ " : ""}${row().priority == null ? "" : `P${row().priority} `}[${row().status}] ${row().title}`}
-            selected={i() === cursor.current()} run={() => { cancel(); cursor.select(i()); expand(); }} />
-          <If when={expanded() === row().id}><Line wrap text={`${row().title}\n${row().note || "—"}`} /></If>
-          <If when={cursor.current() === i() && mode() === "browse"}>
-            <View class="flex-row"><Press ctx={props.ctx} text={props.ctx.t("Note", "备注")} run={() => choose("note")} /><Press ctx={props.ctx} text={props.ctx.t("Priority", "优先级")} run={() => choose("priority")} /></View>
-          </If>
-          <If when={target() === row().id && mode() === "priority"}>
-            <View class="flex-row"><Each of={[0, 1, 2, 3]}>{p => <Press ctx={props.ctx} text={`P${p()}`} run={() => priority(p())} />}</Each></View>
-          </If>
-          <If when={target() === row().id && mode() === "note"}>
-            <Editor ctx={props.ctx} testID="tui-panel-task-note" focus placeholder={props.ctx.t("Note", "备注")} value={note()} onChange={v => note.set(v)}
-              submit={() => edit("annotate", { taskId: target(), note: note() })} label={props.ctx.t("Save", "保存")} />
-          </If>
-        </View>
-      )}</Each>
-    </If>
-  </View>;
+  );
 }

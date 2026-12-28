@@ -62,7 +62,12 @@ export function TimelineRail(props: {
             {(tick, index) => (
               <Button focusable={false} style={rowStyle} onPress={() => seek(tick())} accessibilityLabel={tick().preview}
                 selected={active() === geo().start + index()}
-                tooltip={props.hoverEnabled?.() === false ? undefined : <Text style={{ numberOfLines: 2 }}>{tick().preview}</Text>}>
+                tooltip={
+                  props.hoverEnabled?.() === false ? undefined : (
+                    <Text style={{ numberOfLines: 2 }}>{tick().preview}</Text>
+                  )
+                }
+              >
                 <Text>{active() === geo().start + index() ? "━━" : " ─"}</Text>
               </Button>
             )}

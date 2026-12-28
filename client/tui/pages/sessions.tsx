@@ -243,53 +243,154 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
         <If when={wide() || railFocus()}>
           <View class="border-r border-border" style={{ width: railWidth() * CELL_WIDTH }}>
             <Text class="font-mono text-xs font-bold text-foreground">{`${t("Workspaces", "工作区")}  ${rail().length}`}</Text>
-            <Each of={windowOf(rail(), railIndex(), props.rows() - (menu() !== null ? 12 : 6))} key={e => e.id}>
-              {e => <Button focusable={false} selected={railFocus() && e().id === selected()?.id} onPress={() => { if (!blocked()) { choose(e()); railFocus.set(false); } }}
-                onContextMenu={() => { if (!blocked()) { choose(e()); railFocus.set(true); menu.set(0); } }}>
-                <Text class={e().id === selected()?.id ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={{ numberOfLines: 1 }}>
-                  {`${e().id === selected()?.id ? railFocus() ? "❯ " : "• " : "  "}${truncateCells(e().title || t("Unregistered", "未登记"), railWidth() - 9)}  ${e().sessions.length}`}
-                </Text>
-              </Button>}
+            <Each
+              of={windowOf(rail(), railIndex(), props.rows() - (menu() !== null ? 12 : 6))}
+              key={(e) => e.id}
+            >
+              {(e) => (
+                <Button
+                  focusable={false}
+                  selected={railFocus() && e().id === selected()?.id}
+                  onPress={() => {
+                    if (!blocked()) {
+                      choose(e());
+                      railFocus.set(false);
+                    }
+                  }}
+                  onContextMenu={() => {
+                    if (!blocked()) {
+                      choose(e());
+                      railFocus.set(true);
+                      menu.set(0);
+                    }
+                  }}
+                >
+                  <Text
+                    class={
+                      e().id === selected()?.id
+                        ? "font-mono text-xs font-bold text-foreground"
+                        : "font-mono text-xs text-muted-foreground"
+                    }
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {`${e().id === selected()?.id ? (railFocus() ? "❯ " : "• ") : "  "}${truncateCells(e().title || t("Unregistered", "未登记"), railWidth() - 9)}  ${e().sessions.length}`}
+                  </Text>
+                </Button>
+              )}
             </Each>
             <If when={menu() !== null}>
               <View class="border border-border px-2">
-                <Each of={actions()} key={a => a}>{(action, i) => <Button focusable={false} selected={menu() === i()} onPress={() => { if (!confirming()) { menu.set(i()); enter(); } }}>
-                  <Text class="font-mono text-xs text-foreground">{`${menu() === i() ? "❯ " : "  "}${action()}`}</Text>
-                </Button>}</Each>
-                <If when={confirming()}><Text class="font-mono text-xs font-bold text-foreground">{t("Enter to remove from DSH · Esc to cancel", "回车从 DSH 移除 · Esc 取消")}</Text></If>
+                <Each of={actions()} key={(a) => a}>
+                  {(action, i) => (
+                    <Button
+                      focusable={false}
+                      selected={menu() === i()}
+                      onPress={() => {
+                        if (!confirming()) {
+                          menu.set(i());
+                          enter();
+                        }
+                      }}
+                    >
+                      <Text class="font-mono text-xs text-foreground">{`${menu() === i() ? "❯ " : "  "}${action()}`}</Text>
+                    </Button>
+                  )}
+                </Each>
+                <If when={confirming()}>
+                  <Text class="font-mono text-xs font-bold text-foreground">
+                    {t("Enter to remove from DSH · Esc to cancel", "回车从 DSH 移除 · Esc 取消")}
+                  </Text>
+                </If>
               </View>
             </If>
           </View>
         </If>
         <If when={wide() || !railFocus()}>
           <View class="flex-1 px-2">
-            <Button focusable={false} onPress={() => { if (!blocked()) railFocus.set(true); }}><Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {`${wide() ? "" : "‹ "}${selected()?.path || t("Sessions", "会话")}  ${matches().length}`}
-            </Text></Button>
-            <Button focusable={false} selected={!railFocus() && !focused()} testID="tui-supervisor-new" onPress={() => { if (!blocked()) start(); }}>
+            <Button
+              focusable={false}
+              onPress={() => {
+                if (!blocked()) railFocus.set(true);
+              }}
+            >
+              <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {`${wide() ? "" : "‹ "}${selected()?.path || t("Sessions", "会话")}  ${matches().length}`}
+              </Text>
+            </Button>
+            <Button
+              focusable={false}
+              selected={!railFocus() && !focused()}
+              testID="tui-supervisor-new"
+              onPress={() => {
+                if (!blocked()) start();
+              }}
+            >
               <Text class="font-mono text-xs font-bold text-foreground">{`${!railFocus() && !focused() ? "❯ " : "  "}＋ ${t("New session", "新建会话")}    Ctrl+N`}</Text>
             </Button>
-            <Each of={visible()} key={s => s.id}>{s => <View onContextMenu={() => openActions(s())}>
-              <View class="flex-row">
-                <Button focusable={false} class="flex-1" selected={!railFocus() && s().id === focused()?.id}
-                  onPress={() => { if (!blocked()) { if (s().archived) beginArchive(s()); else props.onSelect(s().id); } }}>
-                  <Text style={{ numberOfLines: 1 }}>
-                    {`${!railFocus() && s().id === focused()?.id ? "❯ " : "  "}${s().archived ? t("[Archived] ", "[归档] ") : s().unread ? "● " : ""}${truncateCells(s().title || s().preview || s().id, listWidth() - 12)}`}
+            <Each of={visible()} key={(s) => s.id}>
+              {(s) => (
+                <View onContextMenu={() => openActions(s())}>
+                  <View class="flex-row">
+                    <Button
+                      focusable={false}
+                      class="flex-1"
+                      selected={!railFocus() && s().id === focused()?.id}
+                      onPress={() => {
+                        if (!blocked()) {
+                          if (s().archived) beginArchive(s());
+                          else props.onSelect(s().id);
+                        }
+                      }}
+                    >
+                      <Text style={{ numberOfLines: 1 }}>
+                        {`${!railFocus() && s().id === focused()?.id ? "❯ " : "  "}${s().archived ? t("[Archived] ", "[归档] ") : s().unread ? "● " : ""}${truncateCells(s().title || s().preview || s().id, listWidth() - 12)}`}
+                      </Text>
+                    </Button>
+                    <If
+                      when={!s().archived}
+                      else={
+                        <Button
+                          focusable={false}
+                          disabled={blocked()}
+                          onPress={() => {
+                            if (!blocked()) beginArchive(s());
+                          }}
+                        >
+                          <Text class="font-mono text-xs text-foreground">
+                            {t("Restore…", "恢复…")}
+                          </Text>
+                        </Button>
+                      }
+                    >
+                      <Toggle
+                        focusable={false}
+                        testID={`tui-pin-${s().id}`}
+                        pressed={s().pinned}
+                        disabled={blocked()}
+                        onChange={() => pin(s())}
+                      >
+                        <Text class="font-mono text-xs text-foreground">
+                          {s().pinned ? " ★ " : " ☆ "}
+                        </Text>
+                      </Toggle>
+                      <Button
+                        focusable={false}
+                        testID={`tui-actions-${s().id}`}
+                        onPress={() => openActions(s())}
+                      >
+                        <Text class="font-mono text-xs text-muted-foreground"> ⋯ </Text>
+                      </Button>
+                    </If>
+                  </View>
+                  <Text
+                    class="font-mono text-xs text-muted-foreground"
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {`  ${s().state}  ${s().model ?? ""}  ${s().messageCount} ${t("messages", "条消息")}  ${new Date(s().updatedAt).toISOString().slice(0, 16).replace("T", " ")}`}
                   </Text>
-                </Button>
-                <If when={!s().archived} else={<Button focusable={false} disabled={blocked()} onPress={() => { if (!blocked()) beginArchive(s()); }}>
-                  <Text class="font-mono text-xs text-foreground">{t("Restore…", "恢复…")}</Text>
-                </Button>}>
-                <Toggle focusable={false} testID={`tui-pin-${s().id}`} pressed={s().pinned} disabled={blocked()} onChange={() => pin(s())}>
-                  <Text class="font-mono text-xs text-foreground">{s().pinned ? " ★ " : " ☆ "}</Text>
-                </Toggle>
-                <Button focusable={false} testID={`tui-actions-${s().id}`} onPress={() => openActions(s())}><Text class="font-mono text-xs text-muted-foreground"> ⋯ </Text></Button>
-                </If>
-              </View>
-              <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {`  ${s().state}  ${s().model ?? ""}  ${s().messageCount} ${t("messages", "条消息")}  ${new Date(s().updatedAt).toISOString().slice(0, 16).replace("T", " ")}`}
-              </Text>
-            </View>}</Each>
+                </View>
+              )}
+            </Each>
           </View>
         </If>
       </View>
@@ -307,9 +408,17 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
       </If>
       <If when={!!targetId() && rename() === null}>
         <View testID="tui-session-actions" class="px-2 bg-muted">
-          <Each of={sessionActions()} key="index">{(action, i) => <Button focusable={false} selected={i() === actionIndex()} onPress={() => sessionAction(i())}>
-            <Text>{`${i() === actionIndex() ? "❯ " : "  "}${action()}`}</Text>
-          </Button>}</Each>
+          <Each of={sessionActions()} key="index">
+            {(action, i) => (
+              <Button
+                focusable={false}
+                selected={i() === actionIndex()}
+                onPress={() => sessionAction(i())}
+              >
+                <Text>{`${i() === actionIndex() ? "❯ " : "  "}${action()}`}</Text>
+              </Button>
+            )}
+          </Each>
         </View>
       </If>
       <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{blocked()

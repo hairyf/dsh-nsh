@@ -73,36 +73,86 @@ export function TodoPanel(props: { ctx: Surface }) {
       : action(props.ctx, "goal/set", { action: "create", objective }))) draft.set("");
   };
   let edit: (() => void) | undefined;
-  bindSurface(props.ctx, () => props.ctx.t("↵ fold · e edit", "↵ 折叠 · e 编辑"), key => {
-    if (key === "enter" || key === "space") toggle();
-    else if (key === "e") edit?.();
-    else if (key === "p" && goal().active) pause();
-    else return false;
-    return true;
-  });
-  return <View>
-    <Section ctx={props.ctx} title={props.ctx.t("Goal", "目标")} />
-    <Line wrap text={goal().active ? `${goal().paused ? "Ⅱ" : "◎"} ${goal().objective}` : props.ctx.t("No active goal.", "当前没有目标。")}/>
-    <If when={goal().active}>
-      <Line dim text={goal().phase} />
-      <View class="flex-row">
-        <Press ctx={props.ctx} text={goal().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")} run={pause} />
-        <Press ctx={props.ctx} danger text={props.ctx.t("Clear", "清除")} run={() => update({ active: false, paused: false, objective: "" })} />
-      </View>
-    </If>
-    <Editor ctx={props.ctx} testID="tui-panel-goal-input" placeholder={props.ctx.t("Session objective", "会话目标")} value={draft()} onChange={v => draft.set(v)}
-      submit={submit} label={props.ctx.t("Set", "设定")} register={focus => { edit = focus; }} />
-    <Collapsible open={!folded()} content={<View>
-      <If when={!todos().length}><Line dim text={props.ctx.t("No todos yet.", "尚无待办。")} /></If>
-      <Each of={todos()} key={row => row.id}>{(row, i) => (
-        <Line wrap dim={done(row().status)} text={`${i() + 1 === todos().length ? "└─" : "├─"} ${done(row().status) ? "✓" : row().status === "in-progress" || row().status === "in_progress" ? "◐" : "○"} ${row().title}`} />
-      )}</Each>
-    </View>}>
-      <Button focusable={false} expanded={!folded()} onPress={toggle} {...disclosureTriggerLook({ style: { marginTop: CELL_HEIGHT } })}>
-        <Text>{`${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`}</Text>
-      </Button>
-    </Collapsible>
-  </View>;
+  bindSurface(
+    props.ctx,
+    () => props.ctx.t("↵ fold · e edit", "↵ 折叠 · e 编辑"),
+    (key) => {
+      if (key === "enter" || key === "space") toggle();
+      else if (key === "e") edit?.();
+      else if (key === "p" && goal().active) pause();
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <Section ctx={props.ctx} title={props.ctx.t("Goal", "目标")} />
+      <Line
+        wrap
+        text={
+          goal().active
+            ? `${goal().paused ? "Ⅱ" : "◎"} ${goal().objective}`
+            : props.ctx.t("No active goal.", "当前没有目标。")
+        }
+      />
+      <If when={goal().active}>
+        <Line dim text={goal().phase} />
+        <View class="flex-row">
+          <Press
+            ctx={props.ctx}
+            text={goal().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")}
+            run={pause}
+          />
+          <Press
+            ctx={props.ctx}
+            danger
+            text={props.ctx.t("Clear", "清除")}
+            run={() => update({ active: false, paused: false, objective: "" })}
+          />
+        </View>
+      </If>
+      <Editor
+        ctx={props.ctx}
+        testID="tui-panel-goal-input"
+        placeholder={props.ctx.t("Session objective", "会话目标")}
+        value={draft()}
+        onChange={(v) => draft.set(v)}
+        submit={submit}
+        label={props.ctx.t("Set", "设定")}
+        register={(focus) => {
+          edit = focus;
+        }}
+      />
+      <Collapsible
+        open={!folded()}
+        content={
+          <View>
+            <If when={!todos().length}>
+              <Line dim text={props.ctx.t("No todos yet.", "尚无待办。")} />
+            </If>
+            <Each of={todos()} key={(row) => row.id}>
+              {(row, i) => (
+                <Line
+                  wrap
+                  dim={done(row().status)}
+                  text={`${i() + 1 === todos().length ? "└─" : "├─"} ${done(row().status) ? "✓" : row().status === "in-progress" || row().status === "in_progress" ? "◐" : "○"} ${row().title}`}
+                />
+              )}
+            </Each>
+          </View>
+        }
+      >
+        <Button
+          focusable={false}
+          expanded={!folded()}
+          onPress={toggle}
+          {...disclosureTriggerLook({ style: { marginTop: CELL_HEIGHT } })}
+        >
+          <Text>{`${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`}</Text>
+        </Button>
+      </Collapsible>
+    </View>
+  );
 }
 
 export function JobsPanel(props: { ctx: Surface }) {
@@ -124,34 +174,85 @@ export function JobsPanel(props: { ctx: Surface }) {
     props.ctx.store.quotedText.set([`#${item.id} · ${item.status}`, item.command, ...item.outputTail.split("\n").slice(-10)].join("\n"));
     props.ctx.panel.focusChat();
   };
-  bindSurface(props.ctx, () => pending() ? props.ctx.t("k confirm · Esc cancel", "k 确认 · Esc 取消") : props.ctx.t("s attach · k kill", "s 引用 · k 终止"), key => {
-    if (key === "k") { requestKill(); return true; }
-    if (pending()) { pending.set(""); if (key === "escape") return true; }
-    if (cursor.move(key)) return true;
-    if (key === "s") attach();
-    else if (key === "enter") expanded.update(v => !v);
-    else return false;
-    return true;
-  });
-  return <View>
-    <Section ctx={props.ctx} title={`${props.ctx.t("Jobs", "后台任务")} · ${jobs().length}`} />
-    <If when={!jobs().length}><Line dim text={props.ctx.t("No background jobs.", "尚无后台任务。")} /></If>
-    <Each of={jobs()} key={j => j.id}>{(j, i) => (
-      <View>
-        <Row ctx={props.ctx} label={j().command} selected={cursor.current() === i()} detail={`${j().status} · ${j().durationMs}ms · exit ${j().exitCode ?? "—"}`}
-          run={() => { pending.set(""); cursor.select(i()); }} />
-        <If when={cursor.current() === i()}>
-          <View class="flex-row">
-            <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={attach} />
-            <If when={j().status === "running"}><Press ctx={props.ctx} danger text={pending() === j().id ? props.ctx.t("Confirm kill", "确认终止") : props.ctx.t("Kill", "终止")} run={requestKill} /></If>
+  bindSurface(
+    props.ctx,
+    () =>
+      pending()
+        ? props.ctx.t("k confirm · Esc cancel", "k 确认 · Esc 取消")
+        : props.ctx.t("s attach · k kill", "s 引用 · k 终止"),
+    (key) => {
+      if (key === "k") {
+        requestKill();
+        return true;
+      }
+      if (pending()) {
+        pending.set("");
+        if (key === "escape") return true;
+      }
+      if (cursor.move(key)) return true;
+      if (key === "s") attach();
+      else if (key === "enter") expanded.update((v) => !v);
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <Section ctx={props.ctx} title={`${props.ctx.t("Jobs", "后台任务")} · ${jobs().length}`} />
+      <If when={!jobs().length}>
+        <Line dim text={props.ctx.t("No background jobs.", "尚无后台任务。")} />
+      </If>
+      <Each of={jobs()} key={(j) => j.id}>
+        {(j, i) => (
+          <View>
+            <Row
+              ctx={props.ctx}
+              label={j().command}
+              selected={cursor.current() === i()}
+              detail={`${j().status} · ${j().durationMs}ms · exit ${j().exitCode ?? "—"}`}
+              run={() => {
+                pending.set("");
+                cursor.select(i());
+              }}
+            />
+            <If when={cursor.current() === i()}>
+              <View class="flex-row">
+                <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={attach} />
+                <If when={j().status === "running"}>
+                  <Press
+                    ctx={props.ctx}
+                    danger
+                    text={
+                      pending() === j().id
+                        ? props.ctx.t("Confirm kill", "确认终止")
+                        : props.ctx.t("Kill", "终止")
+                    }
+                    run={requestKill}
+                  />
+                </If>
+              </View>
+              <Button
+                focusable={false}
+                expanded={expanded()}
+                onPress={() => expanded.update((v) => !v)}
+              >
+                <Line
+                  dim
+                  wrap
+                  text={
+                    (expanded()
+                      ? j().outputTail
+                      : j().outputTail.split("\n").slice(-10).join("\n")) ||
+                    props.ctx.t("No output", "无输出")
+                  }
+                />
+              </Button>
+            </If>
           </View>
-          <Button focusable={false} expanded={expanded()} onPress={() => expanded.update(v => !v)}>
-            <Line dim wrap text={(expanded() ? j().outputTail : j().outputTail.split("\n").slice(-10).join("\n")) || props.ctx.t("No output", "无输出")} />
-          </Button>
-        </If>
-      </View>
-    )}</Each>
-  </View>;
+        )}
+      </Each>
+    </View>
+  );
 }
 
 export function AgentsPanel(props: { ctx: Surface }) {
@@ -166,43 +267,82 @@ export function AgentsPanel(props: { ctx: Surface }) {
     props.ctx.store.quotedText.set(`${a.role} · ${a.status}\n${a.summary}`);
     props.ctx.panel.focusChat();
   };
-  bindSurface(props.ctx, () => detail() ? props.ctx.t("←→ agent · Esc back", "←→ 子代理 · Esc 返回") : props.ctx.t("↵ detail · s attach", "↵ 详情 · s 引用"), key => {
-    if (key === "s") send();
-    else if (key === "enter" && current()) detail.update(v => !v);
-    else if (detail() && key === "escape") detail.set(false);
-    else if (detail() && (key === "left" || key === "right")) cursor.move(key === "left" ? "up" : "down");
-    else if (!detail()) return cursor.move(key);
-    else return false;
-    return true;
-  });
-  return <View>
-    <If when={detail() && !!current()}>
-      <Press ctx={props.ctx} text={props.ctx.t("Back", "返回")} run={() => detail.set(false)} />
-      <Section ctx={props.ctx} title={current()?.role ?? ""} />
-      <Line text={`${current()?.model} · ${current()?.tokens} tok`} />
-      <Line dim text={`${current()?.id} · ${current()?.status}`} />
-      <Line wrap text={current()?.summary ?? ""} />
-      <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={send} />
-    </If>
-    <If when={!detail() || !current()}>
-      <Section ctx={props.ctx} title={`${props.ctx.t("Agents", "子代理")} · ${agents().length}`} />
-      <If when={!agents().length}><Line dim text={props.ctx.t("No subagents yet.", "尚无子代理。")} /></If>
-      <Each of={agents()} key={a => a.id}>{(a, i) => (
-        <Row ctx={props.ctx} selected={cursor.current() === i()} label={`${a().parentId ? "└─ " : "◆ "}${a().role} · ${a().status}`}
-          detail={`${a().tokens} tok · ${a().summary}`} run={() => { cursor.select(i()); detail.set(true); }} />
-      )}</Each>
-      <Section ctx={props.ctx} title={props.ctx.t("Team", "团队")} />
-      <Switch focusable={false} checked={team().enabled} {...listRow()} onChange={({ checked }) => {
-        props.ctx.panel.focusPanel();
-        action(props.ctx, "team/update", { enabled: checked });
-      }}>
-        <Text>{props.ctx.t("Enable team", "启用团队")}</Text>
-      </Switch>
-      <Each of={team().members} key={m => m.id}>{m => <Line text={`${m().name} · ${m().role} · ${m().status}`} />}</Each>
-      <Each of={team().tasks} key={task => task.id}>{task => (
-        <Line wrap text={`[${task().status}] ${task().title} ${task().assignee ?? ""}${task().conflictWarning ? ` ⚠ ${task().conflictWarning}` : ""}`} />
-      )}</Each>
-      <Each of={team().messages} key={msg => msg.id}>{msg => <Line dim wrap text={`${msg().from} → ${msg().to}: ${msg().content}`} />}</Each>
-    </If>
-  </View>;
+  bindSurface(
+    props.ctx,
+    () =>
+      detail()
+        ? props.ctx.t("←→ agent · Esc back", "←→ 子代理 · Esc 返回")
+        : props.ctx.t("↵ detail · s attach", "↵ 详情 · s 引用"),
+    (key) => {
+      if (key === "s") send();
+      else if (key === "enter" && current()) detail.update((v) => !v);
+      else if (detail() && key === "escape") detail.set(false);
+      else if (detail() && (key === "left" || key === "right"))
+        cursor.move(key === "left" ? "up" : "down");
+      else if (!detail()) return cursor.move(key);
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <If when={detail() && !!current()}>
+        <Press ctx={props.ctx} text={props.ctx.t("Back", "返回")} run={() => detail.set(false)} />
+        <Section ctx={props.ctx} title={current()?.role ?? ""} />
+        <Line text={`${current()?.model} · ${current()?.tokens} tok`} />
+        <Line dim text={`${current()?.id} · ${current()?.status}`} />
+        <Line wrap text={current()?.summary ?? ""} />
+        <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={send} />
+      </If>
+      <If when={!detail() || !current()}>
+        <Section
+          ctx={props.ctx}
+          title={`${props.ctx.t("Agents", "子代理")} · ${agents().length}`}
+        />
+        <If when={!agents().length}>
+          <Line dim text={props.ctx.t("No subagents yet.", "尚无子代理。")} />
+        </If>
+        <Each of={agents()} key={(a) => a.id}>
+          {(a, i) => (
+            <Row
+              ctx={props.ctx}
+              selected={cursor.current() === i()}
+              label={`${a().parentId ? "└─ " : "◆ "}${a().role} · ${a().status}`}
+              detail={`${a().tokens} tok · ${a().summary}`}
+              run={() => {
+                cursor.select(i());
+                detail.set(true);
+              }}
+            />
+          )}
+        </Each>
+        <Section ctx={props.ctx} title={props.ctx.t("Team", "团队")} />
+        <Switch
+          focusable={false}
+          checked={team().enabled}
+          {...listRow()}
+          onChange={({ checked }) => {
+            props.ctx.panel.focusPanel();
+            action(props.ctx, "team/update", { enabled: checked });
+          }}
+        >
+          <Text>{props.ctx.t("Enable team", "启用团队")}</Text>
+        </Switch>
+        <Each of={team().members} key={(m) => m.id}>
+          {(m) => <Line text={`${m().name} · ${m().role} · ${m().status}`} />}
+        </Each>
+        <Each of={team().tasks} key={(task) => task.id}>
+          {(task) => (
+            <Line
+              wrap
+              text={`[${task().status}] ${task().title} ${task().assignee ?? ""}${task().conflictWarning ? ` ⚠ ${task().conflictWarning}` : ""}`}
+            />
+          )}
+        </Each>
+        <Each of={team().messages} key={(msg) => msg.id}>
+          {(msg) => <Line dim wrap text={`${msg().from} → ${msg().to}: ${msg().content}`} />}
+        </Each>
+      </If>
+    </View>
+  );
 }

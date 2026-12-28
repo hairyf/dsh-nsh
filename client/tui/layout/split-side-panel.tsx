@@ -52,32 +52,56 @@ function PanelBar(props: { ctx: Surface }) {
     }
     return { visible: panel.panels().slice(0, count), hidden: panel.panels().slice(count) };
   });
-  const hidden = (id: TuiPanelId) => split().hidden.some(tab => tab.id === id);
-  return <View class="flex-row items-center shrink-0 overflow-hidden" style={{ height: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}>
-    <Tabs orientation="horizontal" style={{ height: CELL_HEIGHT, flexDirection: "row" }}>
-      <Each of={split().visible} key={tab => tab.id}>{tab => (
-        <Tab testID={`tui-panel-tab-${tab().id}`} selected={active() === tab().id} onPress={() => panel.openPanel(tab().id)}>
-          <Text>{label(tab().id)}</Text>
-        </Tab>
-      )}</Each>
-    </Tabs>
-    <If when={split().hidden.length > 0}>
-      <Menu align="end" {...menuPopup({ minWidth: 16 * CELL_WIDTH })} trigger={
-        <View testID="tui-panel-more" accessibilityLabel={more()}>
-          <Text class={`font-mono text-xs ${hidden(active()) ? "font-bold text-foreground" : "text-muted-foreground"}`}>
-            {`${hidden(active()) ? label(active()) : more()} ▾`}
-          </Text>
-        </View>
-      }>
-        <Each of={split().hidden} key={tab => tab.id}>{tab => (
-          <MenuItem testID={`tui-panel-tab-${tab().id}`} role="menuitemradio" checked={active() === tab().id}
-            {...menuItemLook({ style: { height: CELL_HEIGHT } })} onSelect={() => panel.openPanel(tab().id)}>
-            <Text style={menuItemLabel()}>{`${tab().num}  ${label(tab().id)}`}</Text>
-          </MenuItem>
-        )}</Each>
-      </Menu>
-    </If>
-  </View>;
+  const hidden = (id: TuiPanelId) => split().hidden.some((tab) => tab.id === id);
+  return (
+    <View
+      class="flex-row items-center shrink-0 overflow-hidden"
+      style={{ height: CELL_HEIGHT, paddingHorizontal: CELL_WIDTH }}
+    >
+      <Tabs orientation="horizontal" style={{ height: CELL_HEIGHT, flexDirection: "row" }}>
+        <Each of={split().visible} key={(tab) => tab.id}>
+          {(tab) => (
+            <Tab
+              testID={`tui-panel-tab-${tab().id}`}
+              selected={active() === tab().id}
+              onPress={() => panel.openPanel(tab().id)}
+            >
+              <Text>{label(tab().id)}</Text>
+            </Tab>
+          )}
+        </Each>
+      </Tabs>
+      <If when={split().hidden.length > 0}>
+        <Menu
+          align="end"
+          {...menuPopup({ minWidth: 16 * CELL_WIDTH })}
+          trigger={
+            <View testID="tui-panel-more" accessibilityLabel={more()}>
+              <Text
+                class={`font-mono text-xs ${hidden(active()) ? "font-bold text-foreground" : "text-muted-foreground"}`}
+              >
+                {`${hidden(active()) ? label(active()) : more()} ▾`}
+              </Text>
+            </View>
+          }
+        >
+          <Each of={split().hidden} key={(tab) => tab.id}>
+            {(tab) => (
+              <MenuItem
+                testID={`tui-panel-tab-${tab().id}`}
+                role="menuitemradio"
+                checked={active() === tab().id}
+                {...menuItemLook({ style: { height: CELL_HEIGHT } })}
+                onSelect={() => panel.openPanel(tab().id)}
+              >
+                <Text style={menuItemLabel()}>{`${tab().num}  ${label(tab().id)}`}</Text>
+              </MenuItem>
+            )}
+          </Each>
+        </Menu>
+      </If>
+    </View>
+  );
 }
 
 function Divider(props: { ctx: Surface; height: () => number }) {

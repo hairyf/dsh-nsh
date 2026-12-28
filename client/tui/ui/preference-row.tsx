@@ -10,26 +10,54 @@ export function preferenceColumn(labels: string[]) {
 }
 
 export function PreferenceRow(props: {
-  testID: string; title: string; value?: string | boolean; focused: boolean;
-  column: number; columns: number; onPress: () => void;
+  testID: string;
+  title: string;
+  value?: string | boolean;
+  focused: boolean;
+  column: number;
+  columns: number;
+  onPress: () => void;
 }) {
   const label = () => (props.focused ? "❯ " : "  ") + props.title;
   const available = () => Math.max(1, props.columns - 1);
-  const detail = () => truncateCells(String(props.value ?? ""), Math.max(
-    available() - cellWidth(label()), Math.floor(available() * .55),
-  ));
+  const detail = () =>
+    truncateCells(
+      String(props.value ?? ""),
+      Math.max(available() - cellWidth(label()), Math.floor(available() * 0.55)),
+    );
   const labelWidth = () => Math.max(1, Math.min(props.column, available() - cellWidth(detail())));
-  const toggleWidth = () => Math.min(props.columns * CELL_WIDTH,
-    (props.column + 1) * CELL_WIDTH + controlSize.gap + controlSize.control);
-  return <If when={typeof props.value === "boolean"} else={
-    <Button testID={props.testID} focusable={false} selected={props.focused} onPress={props.onPress} {...listRow()}>
-      <Text style={{ width: labelWidth() * CELL_WIDTH, numberOfLines: 1 }}>{truncateCells(label(), labelWidth())}</Text>
-      <Text style={{ numberOfLines: 1 }}>{detail()}</Text>
-    </Button>
-  }>
-    <Checkbox testID={props.testID} focusable={false} checked={props.value === true} onChange={props.onPress}
-      {...listRow({ style: () => ({ flexDirection: "row-reverse", width: toggleWidth() }) })}>
-      <Text style={{ flex: 1, numberOfLines: 1 }}>{truncateCells(label(), available() - 3)}</Text>
-    </Checkbox>
-  </If>;
+  const toggleWidth = () =>
+    Math.min(
+      props.columns * CELL_WIDTH,
+      (props.column + 1) * CELL_WIDTH + controlSize.gap + controlSize.control,
+    );
+  return (
+    <If
+      when={typeof props.value === "boolean"}
+      else={
+        <Button
+          testID={props.testID}
+          focusable={false}
+          selected={props.focused}
+          onPress={props.onPress}
+          {...listRow()}
+        >
+          <Text style={{ width: labelWidth() * CELL_WIDTH, numberOfLines: 1 }}>
+            {truncateCells(label(), labelWidth())}
+          </Text>
+          <Text style={{ numberOfLines: 1 }}>{detail()}</Text>
+        </Button>
+      }
+    >
+      <Checkbox
+        testID={props.testID}
+        focusable={false}
+        checked={props.value === true}
+        onChange={props.onPress}
+        {...listRow({ style: () => ({ flexDirection: "row-reverse", width: toggleWidth() }) })}
+      >
+        <Text style={{ flex: 1, numberOfLines: 1 }}>{truncateCells(label(), available() - 3)}</Text>
+      </Checkbox>
+    </If>
+  );
 }

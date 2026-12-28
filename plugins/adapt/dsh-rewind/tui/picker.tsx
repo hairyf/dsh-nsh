@@ -13,12 +13,20 @@ const keys = { when: "always", overFocused: true, forFocus: true } as const;
 function Option(props: {
   id: string; label: string; detail: string; focused: boolean; press: () => void; disabled?: boolean;
 }) {
-  return <Button testID={"tui-rewind-" + props.id} focusable={false} selected={props.focused} disabled={props.disabled} onPress={props.press}>
-    <Text style={{ numberOfLines: 1 }}>
-      {(props.focused ? "❯ " : "  ") + props.label}
-    </Text>
-    <If when={!!props.detail}><Line dim text={"  " + props.detail} /></If>
-  </Button>;
+  return (
+    <Button
+      testID={"tui-rewind-" + props.id}
+      focusable={false}
+      selected={props.focused}
+      disabled={props.disabled}
+      onPress={props.press}
+    >
+      <Text style={{ numberOfLines: 1 }}>{(props.focused ? "❯ " : "  ") + props.label}</Text>
+      <If when={!!props.detail}>
+        <Line dim text={"  " + props.detail} />
+      </If>
+    </Button>
+  );
 }
 
 export function RewindPicker(props: TerminalOverlayProps) {

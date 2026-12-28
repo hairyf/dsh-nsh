@@ -68,35 +68,98 @@ export function ImageInspector(props: { store: DshStore; src: () => string; clos
     } catch { if (!disposed) error.set(true); }
     finally { if (!disposed) pending.set(false); }
   }
-  const open = () => { void openOriginal(); };
-  keymap.bind({ escape: props.close, enter: props.close, "ctrl+c": props.close, o: open, "shift+o": open,
-    plus: more, "shift+plus": more, minus: less, "0": fit, f: fit,
-    "1": () => zoom(1), "2": () => zoom(2), "4": () => zoom(3), "8": () => zoom(4),
-    left: () => horizontal(-1), right: () => horizontal(1), up: () => pan(0, -1), down: () => pan(0, 1),
-  }, { when: "always", overFocused: true });
-  const control = (text: string, press: () => void) => <Button focusable={false} onPress={press}>
-    <Text>{text}</Text>
-  </Button>;
-  return <Dialog open animation="none" testID="tui-image-inspector" class="bg-background" backdropClass="bg-background"
-    accessibilityLabel={t("Image preview", "图片预览")} onOpenChange={({ open }) => { if (!open) props.close(); }}>
-    <View style={{ width: port().width }}>
-      <Button focusable={false} accessibilityLabel={t("Zoom image", "缩放图片")}
-        style={{ height: port().height, overflow: "hidden" }} onPress={() => view().level === 4 ? fit() : more()}>
-        <Image src={props.src()} testID="tui-image-zoom" onLoad={({ size: s }) => { if (s.width && s.height) size.set(s); }}
-          onError={() => failed.set(true)} style={{ position: "absolute", ...frame(), objectFit: "contain" }} />
-        <If when={failed()}><Text class="text-xs font-mono text-muted-foreground">{t("Preview unavailable", "无法预览")}</Text></If>
-      </Button>
-      <View style={{ flexDirection: "row", columnGap: CELL_WIDTH, flexWrap: "wrap" }}>
-        <Text class="text-xs font-mono text-muted-foreground">{view().level ? `${levels[view().level]}×` : t("Fit", "适应")}</Text>
-        {control("−", less)}{control("+", more)}{control("1:1", () => zoom(1))}{control(t("Fit [0]", "适应 [0]"), fit)}
-        {control("←", () => horizontal(-1))}{control("↑", () => pan(0, -1))}{control("↓", () => pan(0, 1))}{control("→", () => horizontal(1))}
-        <If when={!!props.step}>{control("‹", () => step(-1))}{control("›", () => step(1))}</If>
-        <Button testID="tui-image-original" focusable={false} onPress={open}>
-          <Text>{pending() ? "…" : t("Original [O]", "原图 [O]")}</Text>
+  const open = () => {
+    void openOriginal();
+  };
+  keymap.bind(
+    {
+      escape: props.close,
+      enter: props.close,
+      "ctrl+c": props.close,
+      o: open,
+      "shift+o": open,
+      plus: more,
+      "shift+plus": more,
+      minus: less,
+      "0": fit,
+      f: fit,
+      "1": () => zoom(1),
+      "2": () => zoom(2),
+      "4": () => zoom(3),
+      "8": () => zoom(4),
+      left: () => horizontal(-1),
+      right: () => horizontal(1),
+      up: () => pan(0, -1),
+      down: () => pan(0, 1),
+    },
+    { when: "always", overFocused: true },
+  );
+  const control = (text: string, press: () => void) => (
+    <Button focusable={false} onPress={press}>
+      <Text>{text}</Text>
+    </Button>
+  );
+  return (
+    <Dialog
+      open
+      animation="none"
+      testID="tui-image-inspector"
+      class="bg-background"
+      backdropClass="bg-background"
+      accessibilityLabel={t("Image preview", "图片预览")}
+      onOpenChange={({ open }) => {
+        if (!open) props.close();
+      }}
+    >
+      <View style={{ width: port().width }}>
+        <Button
+          focusable={false}
+          accessibilityLabel={t("Zoom image", "缩放图片")}
+          style={{ height: port().height, overflow: "hidden" }}
+          onPress={() => (view().level === 4 ? fit() : more())}
+        >
+          <Image
+            src={props.src()}
+            testID="tui-image-zoom"
+            onLoad={({ size: s }) => {
+              if (s.width && s.height) size.set(s);
+            }}
+            onError={() => failed.set(true)}
+            style={{ position: "absolute", ...frame(), objectFit: "contain" }}
+          />
+          <If when={failed()}>
+            <Text class="text-xs font-mono text-muted-foreground">
+              {t("Preview unavailable", "无法预览")}
+            </Text>
+          </If>
         </Button>
-        {control("Esc ×", props.close)}
+        <View style={{ flexDirection: "row", columnGap: CELL_WIDTH, flexWrap: "wrap" }}>
+          <Text class="text-xs font-mono text-muted-foreground">
+            {view().level ? `${levels[view().level]}×` : t("Fit", "适应")}
+          </Text>
+          {control("−", less)}
+          {control("+", more)}
+          {control("1:1", () => zoom(1))}
+          {control(t("Fit [0]", "适应 [0]"), fit)}
+          {control("←", () => horizontal(-1))}
+          {control("↑", () => pan(0, -1))}
+          {control("↓", () => pan(0, 1))}
+          {control("→", () => horizontal(1))}
+          <If when={!!props.step}>
+            {control("‹", () => step(-1))}
+            {control("›", () => step(1))}
+          </If>
+          <Button testID="tui-image-original" focusable={false} onPress={open}>
+            <Text>{pending() ? "…" : t("Original [O]", "原图 [O]")}</Text>
+          </Button>
+          {control("Esc ×", props.close)}
+        </View>
+        <If when={error()}>
+          <Text class="text-xs font-mono text-muted-foreground">
+            {t("Could not open original", "无法打开原图")}
+          </Text>
+        </If>
       </View>
-      <If when={error()}><Text class="text-xs font-mono text-muted-foreground">{t("Could not open original", "无法打开原图")}</Text></If>
-    </View>
-  </Dialog>;
+    </Dialog>
+  );
 }

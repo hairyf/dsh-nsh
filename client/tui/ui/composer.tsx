@@ -643,11 +643,22 @@ export function TuiComposer(props: ComposerProps) {
           </If>
           <Each of={shown()}>
             {(row, i) => (
-              <Button focusable={false} selected={index() === start() + i()} onPress={() => pick(row())} {...listRow()}>
-                <Text style={{ flex: 1, lineHeight: CELL_HEIGHT, numberOfLines: 1 }}>{(index() === start() + i() ? "› " : "  ") + row().title}</Text>
+              <Button
+                focusable={false}
+                selected={index() === start() + i()}
+                onPress={() => pick(row())}
+                {...listRow()}
+              >
+                <Text style={{ flex: 1, lineHeight: CELL_HEIGHT, numberOfLines: 1 }}>
+                  {(index() === start() + i() ? "› " : "  ") + row().title}
+                </Text>
                 <If when={!!row().detail && columns() > 35}>
-                  <Text class="text-muted-foreground"
-                    style={{ maxWidth: "56%", lineHeight: CELL_HEIGHT, numberOfLines: 1 }}>{row().detail}</Text>
+                  <Text
+                    class="text-muted-foreground"
+                    style={{ maxWidth: "56%", lineHeight: CELL_HEIGHT, numberOfLines: 1 }}
+                  >
+                    {row().detail}
+                  </Text>
                 </If>
               </Button>
             )}
@@ -660,8 +671,22 @@ export function TuiComposer(props: ComposerProps) {
           <Text class="text-xs font-mono text-muted-foreground" style={{ flex: 1 }}>{`${t("Queued", "排队")} · ${store.transcript().queue.length}`}</Text>
           <Button focusable={false} onPress={clearQueue}><Text class="text-xs font-mono text-foreground">{t("Clear", "清空")}</Text></Button>
         </View>
-        <Each of={store.transcript().queue.filter((item, i, list) => item.id === dock() || i >= list.length - 3)}>
-          {(item) => <Button focusable={false} selected={dock() === item().id} onPress={() => retract(item().id)}><Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>{(dock() === item().id ? "› " : "· ") + item().text}</Text></Button>}
+        <Each
+          of={store
+            .transcript()
+            .queue.filter((item, i, list) => item.id === dock() || i >= list.length - 3)}
+        >
+          {(item) => (
+            <Button
+              focusable={false}
+              selected={dock() === item().id}
+              onPress={() => retract(item().id)}
+            >
+              <Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>
+                {(dock() === item().id ? "› " : "· ") + item().text}
+              </Text>
+            </Button>
+          )}
         </Each>
       </If>
       <ImageStrip store={store} columns={frameColumns} focus={focus} readOnly={readOnly() || composing()}

@@ -143,48 +143,119 @@ export function SessionTreeScene(props: SessionProps) {
       "mod+f": () => run("fork"), "mod+b": () => run("adopt"),
     }, opts);
   });
-  const previewTitle = () => current() ? nodeLabel(current()) : "";
-  const previewBody = () => current() ? body(current()) : "";
-  return <View testID="tui-tree-scene" class="flex-1 bg-background px-2">
-    <View class="flex-row justify-between">
-      <Text class="font-mono text-xs font-bold text-foreground">{t("Session tree", "会话树")}</Text>
-      <Text class={muted} style={single}>{`${entries().length ? index() + 1 : 0}/${entries().length} · ${treeFilters[filter()]}`}</Text>
-      <Button focusable={false} onPress={escape}><Text class={muted}>Esc ↩</Text></Button>
-    </View>
-    <If when={!menu()} else={<Text class={muted} style={single}>{menu() ? `${title(menu()!)} · ${menu()?.item ? nodeLabel(menu()!) : menu()?.node.id}` : ""}</Text>}>
-      <TuiInput testID="tui-tree-filter" autoFocus class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }}
-        placeholder={t("Search sessions or loaded messages · #seq / Tturn", "搜索会话或已加载消息 · #序号 / T轮次")}
-        value={query()} onChange={({ value }) => query.set(value)} />
-    </If>
-    <View class="flex-1 flex-row overflow-hidden">
-      <View class="flex-1 overflow-hidden" onWheel={e => move(Math.sign(e.delta.y))}>
-        <Each of={windowOf(entries(), index(), size())} key={e => e.key}>{e => <Button focusable={false} selected={e().key === current()?.key} onPress={() => show(e())}>
-          <Text class={e().item ? muted : plain} style={single}>
-            {`${e().key === current()?.key ? "❯ " : "  "}${truncateCells(rowText(e()), props.columns() - preview() - 4)}`}
-          </Text>
-        </Button>}</Each>
-        <If when={!entries().length}><Text class={muted}>{t("No matching nodes", "无匹配节点")}</Text></If>
+  const previewTitle = () => (current() ? nodeLabel(current()) : "");
+  const previewBody = () => (current() ? body(current()) : "");
+  return (
+    <View testID="tui-tree-scene" class="flex-1 bg-background px-2">
+      <View class="flex-row justify-between">
+        <Text class="font-mono text-xs font-bold text-foreground">
+          {t("Session tree", "会话树")}
+        </Text>
+        <Text
+          class={muted}
+          style={single}
+        >{`${entries().length ? index() + 1 : 0}/${entries().length} · ${treeFilters[filter()]}`}</Text>
+        <Button focusable={false} onPress={escape}>
+          <Text class={muted}>Esc ↩</Text>
+        </Button>
       </View>
-      <If when={preview() > 0}>
-        <View testID="tui-tree-preview" class="border-l border-border pl-2 overflow-hidden" style={{ width: preview() * CELL_WIDTH }}>
-          <Text class={plain} style={single}>{previewTitle()}</Text><Text class={muted}>{previewBody()}</Text>
+      <If
+        when={!menu()}
+        else={
+          <Text class={muted} style={single}>
+            {menu()
+              ? `${title(menu()!)} · ${menu()?.item ? nodeLabel(menu()!) : menu()?.node.id}`
+              : ""}
+          </Text>
+        }
+      >
+        <TuiInput
+          testID="tui-tree-filter"
+          autoFocus
+          class="font-mono text-xs text-foreground"
+          style={{ height: CELL_HEIGHT }}
+          placeholder={t(
+            "Search sessions or loaded messages · #seq / Tturn",
+            "搜索会话或已加载消息 · #序号 / T轮次",
+          )}
+          value={query()}
+          onChange={({ value }) => query.set(value)}
+        />
+      </If>
+      <View class="flex-1 flex-row overflow-hidden">
+        <View class="flex-1 overflow-hidden" onWheel={(e) => move(Math.sign(e.delta.y))}>
+          <Each of={windowOf(entries(), index(), size())} key={(e) => e.key}>
+            {(e) => (
+              <Button
+                focusable={false}
+                selected={e().key === current()?.key}
+                onPress={() => show(e())}
+              >
+                <Text class={e().item ? muted : plain} style={single}>
+                  {`${e().key === current()?.key ? "❯ " : "  "}${truncateCells(rowText(e()), props.columns() - preview() - 4)}`}
+                </Text>
+              </Button>
+            )}
+          </Each>
+          <If when={!entries().length}>
+            <Text class={muted}>{t("No matching nodes", "无匹配节点")}</Text>
+          </If>
+        </View>
+        <If when={preview() > 0}>
+          <View
+            testID="tui-tree-preview"
+            class="border-l border-border pl-2 overflow-hidden"
+            style={{ width: preview() * CELL_WIDTH }}
+          >
+            <Text class={plain} style={single}>
+              {previewTitle()}
+            </Text>
+            <Text class={muted}>{previewBody()}</Text>
+          </View>
+        </If>
+      </View>
+      <If when={stacked()}>
+        <View class="bg-muted">
+          <Text class={plain} style={single}>
+            {previewTitle()}
+          </Text>
+          <Text class={muted} style={{ numberOfLines: 2 }}>
+            {previewBody()}
+          </Text>
         </View>
       </If>
+      <If when={!!menu() && !confirm()}>
+        <View testID="tui-tree-menu" class="bg-muted px-2">
+          <Each of={actions()} key={(a) => a.op}>
+            {(a, i) => (
+              <Button
+                focusable={false}
+                selected={i() === actionIndex()}
+                onPress={() => run(a().op)}
+              >
+                <Text style={single}>{`${i() === actionIndex() ? "❯ " : "  "}${a().label}`}</Text>
+              </Button>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={!!confirm()}>
+        <Button focusable={false} testID="tui-tree-confirm" class="bg-muted" onPress={enter}>
+          <Text
+            class={plain}
+          >{`${actions().find((a) => a.op === confirm())?.label}？ ${t("New branch only; original unchanged. Nothing will be sent.", "仅建新分支，不改原会话，不发送消息。")}`}</Text>
+        </Button>
+      </If>
+      <Text class={muted} style={single}>
+        {store.syncing()
+          ? t("Loading session…", "正在加载会话…")
+          : menu()
+            ? t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")
+            : t(
+                "↑↓ Move  Enter Actions  Ctrl+O Filter  Ctrl+F Fork  Ctrl+B Continue",
+                "↑↓ 移动  回车操作  Ctrl+O 筛选  Ctrl+F 分叉  Ctrl+B 接续",
+              )}
+      </Text>
     </View>
-    <If when={stacked()}><View class="bg-muted"><Text class={plain} style={single}>{previewTitle()}</Text>
-      <Text class={muted} style={{ numberOfLines: 2 }}>{previewBody()}</Text></View></If>
-    <If when={!!menu() && !confirm()}>
-      <View testID="tui-tree-menu" class="bg-muted px-2">
-        <Each of={actions()} key={a => a.op}>{(a, i) => <Button focusable={false} selected={i() === actionIndex()} onPress={() => run(a().op)}>
-          <Text style={single}>{`${i() === actionIndex() ? "❯ " : "  "}${a().label}`}</Text>
-        </Button>}</Each>
-      </View>
-    </If>
-    <If when={!!confirm()}><Button focusable={false} testID="tui-tree-confirm" class="bg-muted" onPress={enter}>
-      <Text class={plain}>{`${actions().find(a => a.op === confirm())?.label}？ ${t("New branch only; original unchanged. Nothing will be sent.", "仅建新分支，不改原会话，不发送消息。")}`}</Text>
-    </Button></If>
-    <Text class={muted} style={single}>{store.syncing() ? t("Loading session…", "正在加载会话…") : menu()
-      ? t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")
-      : t("↑↓ Move  Enter Actions  Ctrl+O Filter  Ctrl+F Fork  Ctrl+B Continue", "↑↓ 移动  回车操作  Ctrl+O 筛选  Ctrl+F 分叉  Ctrl+B 接续")}</Text>
-  </View>;
+  );
 }

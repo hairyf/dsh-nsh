@@ -103,21 +103,32 @@ export function TuiStatusLine(props: {
               tooltip={field().key === "title" ? field().text : undefined}
             >
               <If when={index() > 0}>
-                <Text class="text-xs font-mono text-muted-foreground" style={line}>{" · "}</Text>
-              </If>
-              <If when={clickTarget(field().key)} else={
-                <Text style={{ ...line, flexShrink: 1, minWidth: 0 }}>
-                  {field().key === "ctx" && hover() === "ctx" && !settings().minimal
-                    ? `ctx ${formatContextUsage(context(), bar().compact, true)}`
-                    : field().key === "starting" && runtimeLoading()
-                      ? `${spinnerFrames[spinFrame()]} ${field().text}`
-                      : field().text}
+                <Text class="text-xs font-mono text-muted-foreground" style={line}>
+                  {" · "}
                 </Text>
-              }>{target => (
-                <Button focusable={false} onPress={() => target()()} style={{ flexShrink: 1, minWidth: 0 }}>
-                  <Text style={line}>{field().text}</Text>
-                </Button>
-              )}</If>
+              </If>
+              <If
+                when={clickTarget(field().key)}
+                else={
+                  <Text style={{ ...line, flexShrink: 1, minWidth: 0 }}>
+                    {field().key === "ctx" && hover() === "ctx" && !settings().minimal
+                      ? `ctx ${formatContextUsage(context(), bar().compact, true)}`
+                      : field().key === "starting" && runtimeLoading()
+                        ? `${spinnerFrames[spinFrame()]} ${field().text}`
+                        : field().text}
+                  </Text>
+                }
+              >
+                {(target) => (
+                  <Button
+                    focusable={false}
+                    onPress={() => target()()}
+                    style={{ flexShrink: 1, minWidth: 0 }}
+                  >
+                    <Text style={line}>{field().text}</Text>
+                  </Button>
+                )}
+              </If>
             </View>
           )}
         </Each>
@@ -129,7 +140,12 @@ export function TuiStatusLine(props: {
     <View
       testID="tui-status-line"
       class="bg-background"
-      style={{ alignSelf: "stretch", paddingHorizontal: CELL_WIDTH, flexShrink: 0, overflow: "hidden" }}
+      style={{
+        alignSelf: "stretch",
+        paddingHorizontal: CELL_WIDTH,
+        flexShrink: 0,
+        overflow: "hidden",
+      }}
       onLayout={(event) => columns.set(Math.floor(event.bounds.size.width / CELL_WIDTH))}
     >
       <If when={showBar()}>

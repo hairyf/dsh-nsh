@@ -28,7 +28,10 @@ export function metricRow(selected: boolean, label: string, value: number, peak:
     label: columns(`${selected ? "▸" : " "}${label}`, "", room),
     meterColumns,
     // Retain a visible cell for a nonzero measurement even on short bars.
-    percent: value > 0 && meterColumns ? Math.max(100 / meterColumns, 100 * value / Math.max(peak, value)) : 0,
+    percent:
+      value > 0 && meterColumns
+        ? Math.max(100 / meterColumns, (100 * value) / Math.max(peak, value))
+        : 0,
     detail,
   };
 }

@@ -74,12 +74,28 @@ export function Meter(props: { value: number; label: string }) {
   return <Progress value={props.value} accessibilityLabel={props.label} />;
 }
 
-export function Press(props: { ctx: Surface; text: string; run: () => void; testID?: string; danger?: boolean }) {
-  const variant = () => props.danger ? "danger" : "ghost";
-  return <Button focusable={false} accessibilityLabel={props.text} testID={props.testID} {...buttonLook(variant)}
-    onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
-    <Text style={buttonLabel(variant)}>{props.text}</Text>
-  </Button>;
+export function Press(props: {
+  ctx: Surface;
+  text: string;
+  run: () => void;
+  testID?: string;
+  danger?: boolean;
+}) {
+  const variant = () => (props.danger ? "danger" : "ghost");
+  return (
+    <Button
+      focusable={false}
+      accessibilityLabel={props.text}
+      testID={props.testID}
+      {...buttonLook(variant)}
+      onPress={() => {
+        props.ctx.panel.focusPanel();
+        props.run();
+      }}
+    >
+      <Text style={buttonLabel(variant)}>{props.text}</Text>
+    </Button>
+  );
 }
 
 export function Row(props: { ctx: Surface; selected: boolean; label: string; detail?: string; run: () => void; testID?: string }) {
@@ -87,12 +103,28 @@ export function Row(props: { ctx: Surface; selected: boolean; label: string; det
   effect(() => {
     if (props.selected && props.ctx.panel.focused()) ref?.reveal({ vertical: "nearest", animated: false });
   });
-  return <Button focusable={false} selected={props.selected} ref={node => { ref = node; }} testID={props.testID}
-    {...listRow({ style: { flexDirection: "column", alignItems: "stretch", gap: 0 } })}
-    onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
-    <Line text={`${props.selected ? "› " : "  "}${truncateCells(props.label, props.ctx.width() - 2)}`} />
-    <If when={!!props.detail}><Line dim text={`  ${props.detail}`} /></If>
-  </Button>;
+  return (
+    <Button
+      focusable={false}
+      selected={props.selected}
+      ref={(node) => {
+        ref = node;
+      }}
+      testID={props.testID}
+      {...listRow({ style: { flexDirection: "column", alignItems: "stretch", gap: 0 } })}
+      onPress={() => {
+        props.ctx.panel.focusPanel();
+        props.run();
+      }}
+    >
+      <Line
+        text={`${props.selected ? "› " : "  "}${truncateCells(props.label, props.ctx.width() - 2)}`}
+      />
+      <If when={!!props.detail}>
+        <Line dim text={`  ${props.detail}`} />
+      </If>
+    </Button>
+  );
 }
 
 export function Editor(props: {
@@ -124,12 +156,34 @@ export function Editor(props: {
     return keymap.bind(bindings, { when: "always", overFocused: true });
   });
   props.register?.(() => ref?.focus());
-  cleanup(() => { if (ref) panel.detachInput(ref.node); });
-  return <View class="flex-row items-center" style={{ gap: CELL_WIDTH }}>
-    <TuiInput ref={node => { ref = node; }} testID={props.testID} autoFocus={props.focus} class="flex-1"
-      placeholder={props.placeholder} value={props.value} onChange={e => props.onChange(e.value)} onSelectionChange={range => selection.set(range)}
-      onSubmit={props.submit} onFocus={() => { if (ref) { panel.attachInput(ref.node); ref.reveal({ vertical: "nearest", animated: false }); } }}
-      onBlur={() => { if (ref) panel.detachInput(ref.node); }} />
-    <Press ctx={props.ctx} text={props.label} run={props.submit} />
-  </View>;
+  cleanup(() => {
+    if (ref) panel.detachInput(ref.node);
+  });
+  return (
+    <View class="flex-row items-center" style={{ gap: CELL_WIDTH }}>
+      <TuiInput
+        ref={(node) => {
+          ref = node;
+        }}
+        testID={props.testID}
+        autoFocus={props.focus}
+        class="flex-1"
+        placeholder={props.placeholder}
+        value={props.value}
+        onChange={(e) => props.onChange(e.value)}
+        onSelectionChange={(range) => selection.set(range)}
+        onSubmit={props.submit}
+        onFocus={() => {
+          if (ref) {
+            panel.attachInput(ref.node);
+            ref.reveal({ vertical: "nearest", animated: false });
+          }
+        }}
+        onBlur={() => {
+          if (ref) panel.detachInput(ref.node);
+        }}
+      />
+      <Press ctx={props.ctx} text={props.label} run={props.submit} />
+    </View>
+  );
 }

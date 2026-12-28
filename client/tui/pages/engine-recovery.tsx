@@ -52,12 +52,23 @@ export function EngineRecovery(props: { store: DshStore }) {
         else={
           <View class="flex-row flex-wrap gap-2">
             <If when={engine.canInstall()}>
-              <Button variant="primary" onPress={install} label={t("[I] Install compatible version", "[I] 安装兼容版本")} />
+              <Button
+                variant="primary"
+                onPress={install}
+                label={t("[I] Install compatible version", "[I] 安装兼容版本")}
+              />
             </If>
             <Button variant="secondary" onPress={check} label={t("[R] Retry", "[R] 重试")} />
             <If when={!engine.mismatch()}>
-              <Button variant="secondary" onPress={switchMode}
-                label={safe() ? t("[S] Start normally", "[S] 正常启动") : t("[S] Safe mode", "[S] 安全模式启动")} />
+              <Button
+                variant="secondary"
+                onPress={switchMode}
+                label={
+                  safe()
+                    ? t("[S] Start normally", "[S] 正常启动")
+                    : t("[S] Safe mode", "[S] 安全模式启动")
+                }
+              />
             </If>
             <Button variant="ghost" onPress={cancel} label={t("[Esc] Cancel", "[Esc] 取消")} />
           </View>

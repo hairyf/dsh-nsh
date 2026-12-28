@@ -1,5 +1,16 @@
 import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
-import { cleanup, Clipboard, computed, effect, keymap, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import {
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type ScrollRef,
+} from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { Button, Checkbox, Collapsible } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "./tui-input";
@@ -104,30 +115,63 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
     return keymap.bind({ escape: () => index() > 0 ? go(index() - 1) : cancel(), "ctrl+c": cancel },
       { when: "always", overFocused: true });
   });
-  return <If when={visible()}>
-    <View testID="question-card" class="px-2" style={{ flexShrink: 0 }}>
-      <If when={sent()}><Text class={muted}>{t("Reply confirmed", "已收到回执")}</Text></If>
-      <If when={!sent() && total() === 0}>
-        <Text class={muted}>{t("Empty question · Esc to decline", "空问卷 · Esc 取消")}</Text>
-      </If>
-      <If when={!sent() && total() > 0}>
-        <Collapsible open={!props.folded()} content={
-          <If when={!props.folded()}>
-            <Each of={[index()]}>{position => <QuestionPage {...props} batch={batch} index={position()} failed={failed}
-              active={() => active() && position() === index()} submit={submit} go={go} />}</Each>
-          </If>
-        }>
-          <Button focusable={false} expanded={!props.folded()} onPress={props.onToggleFold} testID="tui-question-fold">
-            <Text class={bold} style={one}>{(props.folded() ? "▸ " : "▾ ") + progress() + " · " +
-              (props.folded() ? request().questions[index()].question.split("\n")[0] : request().questions[index()].header || t("Answer", "回答"))}</Text>
-          </Button>
-        </Collapsible>
-        <If when={props.folded()}>
-          <Waiting hint={() => `${t("Answer pending", "等待回答")} — ${keys(store, "questionFold")[0]} ${t("expand", "展开")}`} />
+  return (
+    <If when={visible()}>
+      <View testID="question-card" class="px-2" style={{ flexShrink: 0 }}>
+        <If when={sent()}>
+          <Text class={muted}>{t("Reply confirmed", "已收到回执")}</Text>
         </If>
-      </If>
-    </View>
-  </If>;
+        <If when={!sent() && total() === 0}>
+          <Text class={muted}>{t("Empty question · Esc to decline", "空问卷 · Esc 取消")}</Text>
+        </If>
+        <If when={!sent() && total() > 0}>
+          <Collapsible
+            open={!props.folded()}
+            content={
+              <If when={!props.folded()}>
+                <Each of={[index()]}>
+                  {(position) => (
+                    <QuestionPage
+                      {...props}
+                      batch={batch}
+                      index={position()}
+                      failed={failed}
+                      active={() => active() && position() === index()}
+                      submit={submit}
+                      go={go}
+                    />
+                  )}
+                </Each>
+              </If>
+            }
+          >
+            <Button
+              focusable={false}
+              expanded={!props.folded()}
+              onPress={props.onToggleFold}
+              testID="tui-question-fold"
+            >
+              <Text class={bold} style={one}>
+                {(props.folded() ? "▸ " : "▾ ") +
+                  progress() +
+                  " · " +
+                  (props.folded()
+                    ? request().questions[index()].question.split("\n")[0]
+                    : request().questions[index()].header || t("Answer", "回答"))}
+              </Text>
+            </Button>
+          </Collapsible>
+          <If when={props.folded()}>
+            <Waiting
+              hint={() =>
+                `${t("Answer pending", "等待回答")} — ${keys(store, "questionFold")[0]} ${t("expand", "展开")}`
+              }
+            />
+          </If>
+        </If>
+      </View>
+    </If>
+  );
 }
 
 function Waiting(props: { hint: () => string }) {
@@ -273,63 +317,148 @@ function QuestionPage(props: CardProps & {
     const unbindMoves = keymap.bind(motions, { when: "always", overFocused: true, repeat: true });
     return () => { unbind(); unbindMoves(); };
   });
-  return <View>
-    <Scroll ref={body} testID="tui-question-body" style={{ maxHeight: bodyRows() * CELL_HEIGHT }}
-      onLayout={({ bounds }) => measured.set(Math.max(1, Math.ceil(bounds.size.height / CELL_HEIGHT)))}
-      onScroll={e => { offset = e.offset.y; }}>
-      <View onLayout={({ bounds }) => bodyHeight.set(bounds.size.height)}>
-        <Text class={bold}>{q.question}</Text>
-        <If when={q.purpose}><Text class={muted}>{q.purpose}</Text></If>
-        <If when={plan}><MarkdownView selectable markdown={markdownForDisplay(plan ?? "", false, t("Incomplete link", "链接不完整"))} /></If>
-        <If when={detail}><MarkdownView selectable markdown={markdownForDisplay(detail ?? "", false, t("Incomplete link", "链接不完整"))} /></If>
-        <If when={link}><View selectable><Text class={plain}>{link}</Text></View></If>
-      </View>
-    </Scroll>
-    <Each of={options()} key={o => o.index}>
-      {o => {
-        const content = () => <View style={{ flex: 1, minWidth: 0 }}>
-          <Text class={chosen(o().index) || draft().focus === o().index ? bold : plain} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>
-            {pointer(o().index) + (q.plan ? `${o().index + 1}. ` : " ") + label(o().label)}
-          </Text>
-          <If when={o().description && budget() - measured() > 1}>
-            <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>{(q.plan ? "    " : "  ") + label(o().description ?? "")}</Text>
+  return (
+    <View>
+      <Scroll
+        ref={body}
+        testID="tui-question-body"
+        style={{ maxHeight: bodyRows() * CELL_HEIGHT }}
+        onLayout={({ bounds }) =>
+          measured.set(Math.max(1, Math.ceil(bounds.size.height / CELL_HEIGHT)))
+        }
+        onScroll={(e) => {
+          offset = e.offset.y;
+        }}
+      >
+        <View onLayout={({ bounds }) => bodyHeight.set(bounds.size.height)}>
+          <Text class={bold}>{q.question}</Text>
+          <If when={q.purpose}>
+            <Text class={muted}>{q.purpose}</Text>
           </If>
-        </View>;
-        if (q.multiSelect) return <Checkbox focusable={false} {...listRow()} checked={chosen(o().index)}
-          onChange={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>{content()}</Checkbox>;
-        // Single choices submit even when already focused; a checked Radio ignores that press.
-        return <Button focusable={false} {...listRow()} selected={chosen(o().index)}
-          onPress={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>{content()}</Button>;
-      }}
-    </Each>
-    <If when={q.custom}>
-      <View class="flex-row items-center" onPress={() => focus(q.options.length)}>
-        <Text class={inputRow() ? bold : muted} style={one}>{(inputRow() ? "❯✎ " : " ✎ ") +
-          (draft().attached ? truncateCells(draft().attached!, Math.floor(props.columns() / 4)) + ": " : "")}</Text>
-        <TuiInput ref={node => { editor = node; }} testID={`answer-${q.id}`} autoFocus autoComplete="off" autoCorrect={false} autoCapitalize="none"
-          class={plain} style={{ height: CELL_HEIGHT, padding: 0, flex: 1 }} masked={q.secret === true}
-          value={draft().text} caret={inputRow()} submitBehavior="submit" onSubmit={submit}
-          placeholder={q.plan ? t("Feedback", "修改建议") : t("Type an answer", "输入回答")}
-          onFocus={() => {
-            if (!restored && draft().text) editor?.setSelection(initialRange.start, initialRange.end);
-            restored = true;
-          }}
-          onCompositionChange={({ composing: value }) => composing.set(value)}
-          onChange={({ value }) => edit(changeText(q, draft(), value, value.length))}
-          onSelectionChange={({ start, end }) => {
-            if (end <= draft().text.length && (draft().start !== start || draft().end !== end)) edit({ ...draft(), start, end });
-          }}
-          pasteBehavior="report" pasteMaxSize={0} onPaste={({ text }) => {
-            if (text) paste(text);
-            else error.set(t("Paste text only", "仅支持粘贴文本"));
-          }} />
+          <If when={plan}>
+            <MarkdownView
+              selectable
+              markdown={markdownForDisplay(plan ?? "", false, t("Incomplete link", "链接不完整"))}
+            />
+          </If>
+          <If when={detail}>
+            <MarkdownView
+              selectable
+              markdown={markdownForDisplay(detail ?? "", false, t("Incomplete link", "链接不完整"))}
+            />
+          </If>
+          <If when={link}>
+            <View selectable>
+              <Text class={plain}>{link}</Text>
+            </View>
+          </If>
+        </View>
+      </Scroll>
+      <Each of={options()} key={(o) => o.index}>
+        {(o) => {
+          const content = () => (
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                class={chosen(o().index) || draft().focus === o().index ? bold : plain}
+                style={compact() ? one : { lineHeight: CELL_HEIGHT }}
+              >
+                {pointer(o().index) + (q.plan ? `${o().index + 1}. ` : " ") + label(o().label)}
+              </Text>
+              <If when={o().description && budget() - measured() > 1}>
+                <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>
+                  {(q.plan ? "    " : "  ") + label(o().description ?? "")}
+                </Text>
+              </If>
+            </View>
+          );
+          if (q.multiSelect)
+            return (
+              <Checkbox
+                focusable={false}
+                {...listRow()}
+                checked={chosen(o().index)}
+                onChange={() => pick(o().index)}
+                testID={`tui-question-option-${o().index}`}
+              >
+                {content()}
+              </Checkbox>
+            );
+          // Single choices submit even when already focused; a checked Radio ignores that press.
+          return (
+            <Button
+              focusable={false}
+              {...listRow()}
+              selected={chosen(o().index)}
+              onPress={() => pick(o().index)}
+              testID={`tui-question-option-${o().index}`}
+            >
+              {content()}
+            </Button>
+          );
+        }}
+      </Each>
+      <If when={q.custom}>
+        <View class="flex-row items-center" onPress={() => focus(q.options.length)}>
+          <Text class={inputRow() ? bold : muted} style={one}>
+            {(inputRow() ? "❯✎ " : " ✎ ") +
+              (draft().attached
+                ? truncateCells(draft().attached!, Math.floor(props.columns() / 4)) + ": "
+                : "")}
+          </Text>
+          <TuiInput
+            ref={(node) => {
+              editor = node;
+            }}
+            testID={`answer-${q.id}`}
+            autoFocus
+            autoComplete="off"
+            autoCorrect={false}
+            autoCapitalize="none"
+            class={plain}
+            style={{ height: CELL_HEIGHT, padding: 0, flex: 1 }}
+            masked={q.secret === true}
+            value={draft().text}
+            caret={inputRow()}
+            submitBehavior="submit"
+            onSubmit={submit}
+            placeholder={q.plan ? t("Feedback", "修改建议") : t("Type an answer", "输入回答")}
+            onFocus={() => {
+              if (!restored && draft().text)
+                editor?.setSelection(initialRange.start, initialRange.end);
+              restored = true;
+            }}
+            onCompositionChange={({ composing: value }) => composing.set(value)}
+            onChange={({ value }) => edit(changeText(q, draft(), value, value.length))}
+            onSelectionChange={({ start, end }) => {
+              if (end <= draft().text.length && (draft().start !== start || draft().end !== end))
+                edit({ ...draft(), start, end });
+            }}
+            pasteBehavior="report"
+            pasteMaxSize={0}
+            onPaste={({ text }) => {
+              if (text) paste(text);
+              else error.set(t("Paste text only", "仅支持粘贴文本"));
+            }}
+          />
+        </View>
+      </If>
+      <If when={message()}>
+        <Text class={bold} style={one}>{`! ${message()}`}</Text>
+      </If>
+      <View class="flex-row">
+        <Button focusable={false} testID="tui-question-submit" onPress={submit}>
+          <Text class={bold} style={one}>
+            {t("Enter submit", "Enter 提交")}
+          </Text>
+        </Button>
+        <Text class={muted} style={{ ...one, flex: 1 }}>
+          {" · " +
+            (scrolling()
+              ? `${shortcut("questionDetailUp")}/${shortcut("questionDetailDown")} · `
+              : "") +
+            hint()}
+        </Text>
       </View>
-    </If>
-    <If when={message()}><Text class={bold} style={one}>{`! ${message()}`}</Text></If>
-    <View class="flex-row">
-      <Button focusable={false} testID="tui-question-submit" onPress={submit}><Text class={bold} style={one}>{t("Enter submit", "Enter 提交")}</Text></Button>
-      <Text class={muted} style={{ ...one, flex: 1 }}>{" · " +
-        (scrolling() ? `${shortcut("questionDetailUp")}/${shortcut("questionDetailDown")} · ` : "") + hint()}</Text>
     </View>
-  </View>;
+  );
 }

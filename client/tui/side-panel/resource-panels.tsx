@@ -56,67 +56,140 @@ export function WorkspacePanel(props: { ctx: Surface }) {
     if (item.isDir) { history.push(path()); load(item.path); }
     else props.ctx.store.openWorkspaceFile(item.path);
   };
-  bindSurface(props.ctx, () => props.ctx.t("↵ open · r refresh · Tab files", "↵ 打开 · r 刷新 · Tab 文件"), key => {
-    if (cursor.move(key)) return true;
-    if (key === "r") refresh();
-    else if (key === "tab") switchMode();
-    else if (key === "enter") open();
-    else if (key === "escape" && files() && props.ctx.store.filePreview()) props.ctx.store.filePreview.set(null);
-    else if (key === "escape" && files() && path()) up();
-    else return false;
-    return true;
-  });
-  return <View>
-    <Section ctx={props.ctx} title={props.ctx.t("Current workspace", "当前工作区")} />
-    <Line wrap text={cwd() || "—"} />
-    <If when={props.ctx.store.gitStatus().isRepo}><Line dim text={`⎇ ${props.ctx.store.gitStatus().branch} · ${props.ctx.store.gitStatus().headShort} · Δ${props.ctx.store.gitStatus().dirtyCount}`} /></If>
-    <View class="flex-row">
-      <Press ctx={props.ctx} text={files() ? props.ctx.t("Workspaces", "工作区") : props.ctx.t("Files", "文件")} run={switchMode} />
-      <Press ctx={props.ctx} text={props.ctx.t("Refresh", "刷新")} run={refresh} />
+  bindSurface(
+    props.ctx,
+    () => props.ctx.t("↵ open · r refresh · Tab files", "↵ 打开 · r 刷新 · Tab 文件"),
+    (key) => {
+      if (cursor.move(key)) return true;
+      if (key === "r") refresh();
+      else if (key === "tab") switchMode();
+      else if (key === "enter") open();
+      else if (key === "escape" && files() && props.ctx.store.filePreview())
+        props.ctx.store.filePreview.set(null);
+      else if (key === "escape" && files() && path()) up();
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <Section ctx={props.ctx} title={props.ctx.t("Current workspace", "当前工作区")} />
+      <Line wrap text={cwd() || "—"} />
+      <If when={props.ctx.store.gitStatus().isRepo}>
+        <Line
+          dim
+          text={`⎇ ${props.ctx.store.gitStatus().branch} · ${props.ctx.store.gitStatus().headShort} · Δ${props.ctx.store.gitStatus().dirtyCount}`}
+        />
+      </If>
+      <View class="flex-row">
+        <Press
+          ctx={props.ctx}
+          text={files() ? props.ctx.t("Workspaces", "工作区") : props.ctx.t("Files", "文件")}
+          run={switchMode}
+        />
+        <Press ctx={props.ctx} text={props.ctx.t("Refresh", "刷新")} run={refresh} />
+      </View>
+      <If when={!files()}>
+        <Section
+          ctx={props.ctx}
+          title={`${props.ctx.t("Workspaces", "工作区")} · ${registry().length}`}
+        />
+        <If when={!registry().length}>
+          <Line dim text={props.ctx.t("No registered workspaces.", "尚未登记工作区。")} />
+        </If>
+        <Each of={registry()} key={(w) => w.id}>
+          {(ws, i) => (
+            <View>
+              <Row
+                ctx={props.ctx}
+                selected={cursor.current() === i()}
+                label={`${pathKey(cwd()) === pathKey(ws().path) ? "● " : ""}${ws().name} · ${ws().sessions.length}`}
+                detail={ws().path}
+                run={() => cursor.select(i())}
+              />
+              <If when={cursor.current() === i()}>
+                <Each of={ws().sessions} key={(s) => s.id}>
+                  {(s) => (
+                    <Button
+                      focusable={false}
+                      onPress={() => {
+                        props.ctx.store.selectSession(s().id);
+                        props.ctx.panel.focusChat();
+                      }}
+                    >
+                      <Line dim text={`  └ ${s().title}`} />
+                    </Button>
+                  )}
+                </Each>
+              </If>
+            </View>
+          )}
+        </Each>
+      </If>
+      <If when={files()}>
+        <Section ctx={props.ctx} title={path() || "."} />
+        <If when={!!path()}>
+          <Press ctx={props.ctx} text=".." run={up} />
+        </If>
+        <Each of={props.ctx.store.filesList()} key={(entry) => entry.path}>
+          {(entry, i) => (
+            <View>
+              <Row
+                ctx={props.ctx}
+                selected={cursor.current() === i()}
+                label={`${entry().isDir ? "▸ " : "  "}${entry().name}`}
+                run={() => {
+                  cursor.select(i());
+                  open();
+                }}
+              />
+              <If when={entry().path === props.ctx.store.filePreview()?.path}>
+                <Line wrap text={props.ctx.store.filePreview()?.content ?? ""} />
+              </If>
+            </View>
+          )}
+        </Each>
+        <If when={!!changes().length}>
+          <Section ctx={props.ctx} title={props.ctx.t("Changes", "文件变更")} />
+        </If>
+        <Each of={changes()} key={(c) => c.path}>
+          {(file) => {
+            const shown = () => diff() === file().path;
+            const patch = computed(() => patchFor(file().lines));
+            return (
+              <Collapsible
+                open={shown()}
+                content={
+                  <If when={patch().rows > 0}>
+                    <DiffView
+                      patch={patch().text}
+                      language={file().path}
+                      layout="unified"
+                      indicators="classic"
+                      lineNumbers={false}
+                      highlighting={false}
+                      softWrap
+                      lineHeight={CELL_HEIGHT}
+                      style={{ height: Math.min(patch().rows, 15) * CELL_HEIGHT }}
+                    />
+                  </If>
+                }
+              >
+                <Button
+                  focusable={false}
+                  expanded={shown()}
+                  {...disclosureTriggerLook()}
+                  onPress={() => diff.set(shown() ? "" : file().path)}
+                >
+                  <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
+                </Button>
+              </Collapsible>
+            );
+          }}
+        </Each>
+      </If>
     </View>
-    <If when={!files()}>
-      <Section ctx={props.ctx} title={`${props.ctx.t("Workspaces", "工作区")} · ${registry().length}`} />
-      <If when={!registry().length}><Line dim text={props.ctx.t("No registered workspaces.", "尚未登记工作区。")} /></If>
-      <Each of={registry()} key={w => w.id}>{(ws, i) => (
-        <View>
-          <Row ctx={props.ctx} selected={cursor.current() === i()} label={`${pathKey(cwd()) === pathKey(ws().path) ? "● " : ""}${ws().name} · ${ws().sessions.length}`}
-            detail={ws().path} run={() => cursor.select(i())} />
-          <If when={cursor.current() === i()}>
-            <Each of={ws().sessions} key={s => s.id}>{s => (
-              <Button focusable={false} onPress={() => { props.ctx.store.selectSession(s().id); props.ctx.panel.focusChat(); }}><Line dim text={`  └ ${s().title}`} /></Button>
-            )}</Each>
-          </If>
-        </View>
-      )}</Each>
-    </If>
-    <If when={files()}>
-      <Section ctx={props.ctx} title={path() || "."} />
-      <If when={!!path()}><Press ctx={props.ctx} text=".." run={up} /></If>
-      <Each of={props.ctx.store.filesList()} key={entry => entry.path}>{(entry, i) => (
-        <View>
-          <Row ctx={props.ctx} selected={cursor.current() === i()} label={`${entry().isDir ? "▸ " : "  "}${entry().name}`} run={() => { cursor.select(i()); open(); }} />
-          <If when={entry().path === props.ctx.store.filePreview()?.path}>
-            <Line wrap text={props.ctx.store.filePreview()?.content ?? ""} />
-          </If>
-        </View>
-      )}</Each>
-      <If when={!!changes().length}><Section ctx={props.ctx} title={props.ctx.t("Changes", "文件变更")} /></If>
-      <Each of={changes()} key={c => c.path}>{file => {
-        const shown = () => diff() === file().path;
-        const patch = computed(() => patchFor(file().lines));
-        return <Collapsible open={shown()} content={
-          <If when={patch().rows > 0}>
-            <DiffView patch={patch().text} language={file().path} layout="unified" indicators="classic" lineNumbers={false}
-              highlighting={false} softWrap lineHeight={CELL_HEIGHT} style={{ height: Math.min(patch().rows, 15) * CELL_HEIGHT }} />
-          </If>
-        }>
-          <Button focusable={false} expanded={shown()} {...disclosureTriggerLook()} onPress={() => diff.set(shown() ? "" : file().path)}>
-            <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
-          </Button>
-        </Collapsible>;
-      }}</Each>
-    </If>
-  </View>;
+  );
 }
 
 export function PluginsPanel(props: { ctx: Surface }) {
@@ -182,56 +255,167 @@ export function PluginsPanel(props: { ctx: Surface }) {
     const ok = remove ? await m().pluginChange("plugins/remove", { name: p.name }) : await m().pluginChange("plugins/toggleBundle", { name: p.name, enabled: !p.enabled });
     if (ok) manage.set("");
   };
-  bindSurface(props.ctx, () => manage() ? props.ctx.t("↵ toggle · d remove", "↵ 启停 · d 移除") : props.ctx.t("Tab group · m manage · i install", "Tab 分组 · m 管理 · i 安装"), key => {
-    if (manage()) {
-      if (key === "escape") { pending.set(null); manage.set(""); }
-      else if (key === "d") write(true);
-      else if (key === "enter" || key === "space") write(pending() === "remove");
+  bindSurface(
+    props.ctx,
+    () =>
+      manage()
+        ? props.ctx.t("↵ toggle · d remove", "↵ 启停 · d 移除")
+        : props.ctx.t("Tab group · m manage · i install", "Tab 分组 · m 管理 · i 安装"),
+    (key) => {
+      if (manage()) {
+        if (key === "escape") {
+          pending.set(null);
+          manage.set("");
+        } else if (key === "d") write(true);
+        else if (key === "enter" || key === "space") write(pending() === "remove");
+        return true;
+      }
+      if (cursor.move(key)) return true;
+      if (key === "tab" || key === "shift+tab")
+        pick(groups[(groups.indexOf(group()) + (key === "tab" ? 1 : 2)) % groups.length]);
+      else if (key === "enter" || key === "space") toggle();
+      else if (key === "m") startManage();
+      else if (key === "i") props.ctx.onScene?.("plugins");
+      else if (key === "d") {
+        props.ctx.store.runDoctor();
+        props.ctx.store.overlay.set("doctor");
+      } else if (key === "escape" && open()) open.set("");
+      else return false;
       return true;
-    }
-    if (cursor.move(key)) return true;
-    if (key === "tab" || key === "shift+tab") pick(groups[(groups.indexOf(group()) + (key === "tab" ? 1 : 2)) % groups.length]);
-    else if (key === "enter" || key === "space") toggle();
-    else if (key === "m") startManage();
-    else if (key === "i") props.ctx.onScene?.("plugins");
-    else if (key === "d") { props.ctx.store.runDoctor(); props.ctx.store.overlay.set("doctor"); }
-    else if (key === "escape" && open()) open.set("");
-    else return false;
-    return true;
-  });
-  return <View>
-    <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
-      <Each of={[...groups]}>{g => (
-        <Tab testID={`tui-plugin-group-${g()}`} focusable={false} selected={group() === g()} onPress={() => { props.ctx.panel.focusPanel(); pick(g()); }}>
-          <Line text={names()[g()]} />
-        </Tab>
-      )}</Each>
-    </Tabs>
-    <Section ctx={props.ctx} title={`${names()[group()]} · ${entries().length}`} />
-    <If when={error()}><Line wrap text={error() ?? ""} /></If>
-    <If when={busy() && !entries().length}><Line dim text={props.ctx.t("Loading…", "加载中…")} /></If>
-    <If when={!busy() && !error() && !entries().length && (group() !== "plugins" || !m().bundles().length)}><Line dim text={props.ctx.t("No entries.", "暂无条目。")} /></If>
-    <Each of={entries()} key={e => e.id}>{(item, i) => (
-      <View>
-        <If when={!!section(i())}><Line dim text={section(i())} /></If>
-        <Row ctx={props.ctx} selected={cursor.current() === i()} label={item().label} run={() => { manage.set(""); cursor.select(i()); toggle(); }} />
-        <If when={open() === item().id}>
-          <Line dim wrap text={item().detail} />
-          <If when={group() === "plugins" && !manage() && !!manageable(item().id)}><Press ctx={props.ctx} text={props.ctx.t("Manage", "管理")} run={() => { cursor.select(i()); startManage(); }} /></If>
-          <If when={manage() === item().id}>
-            <View class="flex-row flex-wrap">
-              <Press ctx={props.ctx} text={pending() === "toggle" ? props.ctx.t("Confirm change", "确认修改") : plugin()?.enabled ? props.ctx.t("Disable", "禁用") : props.ctx.t("Enable", "启用")} run={() => write(false)} />
-              <If when={plugin()?.removable}><Press ctx={props.ctx} danger text={pending() === "remove" ? props.ctx.t("Confirm removal", "确认移除") : props.ctx.t("Remove", "移除")} run={() => write(true)} /></If>
-              <Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={() => manage.set("")} />
-            </View>
-          </If>
-        </If>
-      </View>
-    )}</Each>
-    <If when={group() === "plugins" && m().bundles().some(b => tuiGroup(b) === "base")}>
-      <Press ctx={props.ctx} text={expanded() ? props.ctx.t("Collapse base", "折叠基础组件") : props.ctx.t("Show base", "显示基础组件")} run={() => expanded.set(!expanded())} />
-    </If>
-    <If when={group() === "plugins"}><Press ctx={props.ctx} text={props.ctx.t("Install…", "安装…")} run={() => props.ctx.onScene?.("plugins")} /></If>
-    <If when={group() === "mcp"}><Press ctx={props.ctx} text={props.ctx.t("Configure MCP…", "配置 MCP…")} run={() => props.ctx.onScene?.("mcp")} /></If>
-  </View>;
+    },
+  );
+  return (
+    <View>
+      <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
+        <Each of={[...groups]}>
+          {(g) => (
+            <Tab
+              testID={`tui-plugin-group-${g()}`}
+              focusable={false}
+              selected={group() === g()}
+              onPress={() => {
+                props.ctx.panel.focusPanel();
+                pick(g());
+              }}
+            >
+              <Line text={names()[g()]} />
+            </Tab>
+          )}
+        </Each>
+      </Tabs>
+      <Section ctx={props.ctx} title={`${names()[group()]} · ${entries().length}`} />
+      <If when={error()}>
+        <Line wrap text={error() ?? ""} />
+      </If>
+      <If when={busy() && !entries().length}>
+        <Line dim text={props.ctx.t("Loading…", "加载中…")} />
+      </If>
+      <If
+        when={
+          !busy() &&
+          !error() &&
+          !entries().length &&
+          (group() !== "plugins" || !m().bundles().length)
+        }
+      >
+        <Line dim text={props.ctx.t("No entries.", "暂无条目。")} />
+      </If>
+      <Each of={entries()} key={(e) => e.id}>
+        {(item, i) => (
+          <View>
+            <If when={!!section(i())}>
+              <Line dim text={section(i())} />
+            </If>
+            <Row
+              ctx={props.ctx}
+              selected={cursor.current() === i()}
+              label={item().label}
+              run={() => {
+                manage.set("");
+                cursor.select(i());
+                toggle();
+              }}
+            />
+            <If when={open() === item().id}>
+              <Line dim wrap text={item().detail} />
+              <If when={group() === "plugins" && !manage() && !!manageable(item().id)}>
+                <Press
+                  ctx={props.ctx}
+                  text={props.ctx.t("Manage", "管理")}
+                  run={() => {
+                    cursor.select(i());
+                    startManage();
+                  }}
+                />
+              </If>
+              <If when={manage() === item().id}>
+                <View class="flex-row flex-wrap">
+                  <Press
+                    ctx={props.ctx}
+                    text={
+                      pending() === "toggle"
+                        ? props.ctx.t("Confirm change", "确认修改")
+                        : plugin()?.enabled
+                          ? props.ctx.t("Disable", "禁用")
+                          : props.ctx.t("Enable", "启用")
+                    }
+                    run={() => write(false)}
+                  />
+                  <If when={plugin()?.removable}>
+                    <Press
+                      ctx={props.ctx}
+                      danger
+                      text={
+                        pending() === "remove"
+                          ? props.ctx.t("Confirm removal", "确认移除")
+                          : props.ctx.t("Remove", "移除")
+                      }
+                      run={() => write(true)}
+                    />
+                  </If>
+                  <Press
+                    ctx={props.ctx}
+                    text={props.ctx.t("Cancel", "取消")}
+                    run={() => manage.set("")}
+                  />
+                </View>
+              </If>
+            </If>
+          </View>
+        )}
+      </Each>
+      <If
+        when={
+          group() === "plugins" &&
+          m()
+            .bundles()
+            .some((b) => tuiGroup(b) === "base")
+        }
+      >
+        <Press
+          ctx={props.ctx}
+          text={
+            expanded()
+              ? props.ctx.t("Collapse base", "折叠基础组件")
+              : props.ctx.t("Show base", "显示基础组件")
+          }
+          run={() => expanded.set(!expanded())}
+        />
+      </If>
+      <If when={group() === "plugins"}>
+        <Press
+          ctx={props.ctx}
+          text={props.ctx.t("Install…", "安装…")}
+          run={() => props.ctx.onScene?.("plugins")}
+        />
+      </If>
+      <If when={group() === "mcp"}>
+        <Press
+          ctx={props.ctx}
+          text={props.ctx.t("Configure MCP…", "配置 MCP…")}
+          run={() => props.ctx.onScene?.("mcp")}
+        />
+      </If>
+    </View>
+  );
 }
