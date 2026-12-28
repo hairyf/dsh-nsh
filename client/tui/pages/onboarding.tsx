@@ -15,6 +15,7 @@ import { preferenceColumn, PreferenceRow } from "../ui/preference-row";
 import type { DshStore } from "../../shared/app-store";
 import type { AccountSnapshot, AccountView } from "../../shared/contracts/account";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
+import { cellWidth } from "../utils/cells";
 import { localized } from "../utils/locale";
 
 const dim = "font-mono text-xs text-muted-foreground";
@@ -245,7 +246,14 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
       0,
       choices().findIndex((item) => item.id === cursor()),
     );
-  const column = computed(() => preferenceColumn(choices().map((item) => item.title)));
+  const column = computed(() => {
+    const labels = preferenceColumn(choices().map((item) => item.title));
+    if (step() !== 1 && step() !== 3) return labels;
+    const values = choices().map(({ value }) => typeof value === "string" ? cellWidth(value) : 3);
+    // Account for both page margins and the one-cell gap supplied by listRow.
+    const spare = width() - 3 - labels - Math.max(...values);
+    return labels + Math.max(0, Math.min(5, spare));
+  });
   const capacity = () => Math.max(1, height() - (stepBar() ? 6 : 5));
   const visible = computed(() => {
     const start = Math.max(0, Math.min(choices().length - capacity(), index() - Math.floor(capacity() / 2)));
@@ -313,6 +321,7 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
               testID={`tui-setup-${choice().id}`}
               title={choice().title}
               value={choice().value}
+              muted={step() === 3 && choice().id !== "next"}
               focused={choices()[index()] === choice()}
               column={column()}
               columns={width() - 2}

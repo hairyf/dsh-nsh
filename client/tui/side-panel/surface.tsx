@@ -1,6 +1,5 @@
 import { cleanup, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 import { Button, Progress } from "nsh/base";
-import { buttonLabel, buttonLook } from "../../components/gallery-ui/look/button";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
@@ -74,28 +73,10 @@ export function Meter(props: { value: number; label: string }) {
   return <Progress value={props.value} accessibilityLabel={props.label} />;
 }
 
-export function Press(props: {
-  ctx: Surface;
-  text: string;
-  run: () => void;
-  testID?: string;
-  danger?: boolean;
-}) {
-  const variant = () => (props.danger ? "danger" : "ghost");
-  return (
-    <Button
-      focusable={false}
-      accessibilityLabel={props.text}
-      testID={props.testID}
-      {...buttonLook(variant)}
-      onPress={() => {
-        props.ctx.panel.focusPanel();
-        props.run();
-      }}
-    >
-      <Text style={buttonLabel(variant)}>{props.text}</Text>
-    </Button>
-  );
+export function Press(props: { ctx: Surface; text: string; run: () => void; testID?: string }) {
+  return <Button focusable={false} accessibilityLabel={props.text} testID={props.testID} class="hover:bg-muted" onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
+    <Line text={`[${props.text}]`} />
+  </Button>;
 }
 
 export function Row(props: { ctx: Surface; selected: boolean; label: string; detail?: string; run: () => void; testID?: string }) {

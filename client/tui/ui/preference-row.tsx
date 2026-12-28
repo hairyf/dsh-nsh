@@ -14,6 +14,7 @@ export function PreferenceRow(props: {
   title: string;
   value?: string | boolean;
   focused: boolean;
+  muted?: boolean;
   column: number;
   columns: number;
   onPress: () => void;
@@ -45,7 +46,12 @@ export function PreferenceRow(props: {
           <Text style={{ width: labelWidth() * CELL_WIDTH, numberOfLines: 1 }}>
             {truncateCells(label(), labelWidth())}
           </Text>
-          <Text style={{ numberOfLines: 1 }}>{detail()}</Text>
+          <Text
+            class={props.muted && !props.focused ? "text-muted-foreground" : undefined}
+            style={{ numberOfLines: 1 }}
+          >
+            {detail()}
+          </Text>
         </Button>
       }
     >

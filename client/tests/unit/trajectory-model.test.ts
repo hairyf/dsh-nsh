@@ -79,13 +79,7 @@ test("inspector resolves reused call ids by sequence and wraps mixed-width outpu
   assert.deepEqual(preview(rows[1], trace, 20).slice(1), ["missing", "other output"]);
   assert.ok(preview(rows[2], trace, 20).includes("actual answer"));
   assert.equal(duration(59999), "1m00s");
-  for (const width of [14, 26, 47, 90]) {
-    const metric = metricRow(true, text, 2, 5, "20ms", width);
-    assert.equal(cellWidth(metric.label) + metric.meterColumns + cellWidth(metric.detail), width);
-    assert.equal(metric.percent, Math.max(40, 100 / metric.meterColumns));
-    assert.equal(metric.detail.trim(), "20ms");
-  }
-  assert.equal(metricRow(false, text, 0, 0, "0ms", 26).percent, 0);
+  for (const width of [14, 26, 47, 90]) assert.equal(cellWidth(metricRow(true, text, 2, 5, "20ms", width)), width);
 });
 
 test("agent scopes require actual roster identities and reject ambiguous parent links", () => {
