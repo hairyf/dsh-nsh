@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groups, matrix, missingTargets, valid } from "./draft.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { artifactFiles, groups, matrix, missingTargets, valid } from "./draft.ts";
 const version = "0.1.0-alpha.2";
 const all = groups(version);
 const complete = new Set([...all.values()].flat());
+test("single-artifact recovery handles flat downloads and rejects partial or mixed groups", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "dnsh-release-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [id, files] of all) {
+    const dir = join(root, id);
+    mkdirSync(dir);
+    const paths = files.map((name) => join(dir, name));
+    writeFileSync(paths[0], "test");
+    if (paths.length > 1) assert.throws(() => artifactFiles(version, dir));
+    for (const path of paths.slice(1)) writeFileSync(path, "test");
+    assert.deepEqual(artifactFiles(version, dir), paths);
+  }
+  assert.equal(artifactFiles(version, root).length, complete.size);
+  writeFileSync(join(root, "unexpected"), "test");
+  assert.throws(() => artifactFiles(version, root));
+});
 test("the draft accepts a complete set and resumes a missing platform or archive independently", () => {
   assert.equal(complete.size, 28);
   assert.deepEqual(missingTargets(version, complete), []);

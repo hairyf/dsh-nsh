@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       recover_run:
-        description: Optional previous tag build run ID to import verified artifacts
+        description: Optional completed Release run ID to recover verified artifacts
         type: string
 
 permissions:
@@ -36,6 +36,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       native: ${{ steps.plan.outputs.native }}
       android: ${{ steps.plan.outputs.android }}
+      staging: ${{ steps.recover.outputs.staging }}
       ios: ${{ steps.plan.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,7 +61,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           bun install --frozen-lockfile --ignore-scripts
           node .github/scripts/release/draft.ts prepare
-      - name: Verify the earlier tag workflow and commit
+      - name: Verify the earlier release workflow and commit
+        id: recover
         if: inputs.recover_run != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,7 +87,7 @@ jobs:
           VERSION: ${{ steps.source.outputs.version }}
           RECOVER_RUN: ${{ inputs.recover_run }}
         run: |
-          if [[ -n "$RECOVER_RUN" ]]; then
+          if [[ -n "$RECOVER_RUN" && -d "$RUNNER_TEMP/assets" && -n "$(ls -A "$RUNNER_TEMP/assets")" ]]; then
             node .github/scripts/release/draft.ts upload
           fi
           node .github/scripts/release/draft.ts plan
@@ -120,8 +122,12 @@ jobs:
   android:
     needs: prepare
     if: needs.prepare.outputs.android == 'true'
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/build-android.yml
     with:
+      staging: ${{ needs.prepare.outputs.staging }}
       version: ${{ needs.prepare.outputs.version }}
       sha: ${{ needs.prepare.outputs.sha }}
       release: true

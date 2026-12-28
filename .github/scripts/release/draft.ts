@@ -152,10 +152,18 @@ export function upload(source: Source, files: string[]) {
   }
 }
 
-function uploadArtifacts(source: Source, root: string) {
-  const allowed = groups(source.version);
+export function artifactFiles(version: string, root: string) {
+  const allowed = groups(version);
+  // download-artifact unpacks a single match directly into the destination.
+  const entries = readdirSync(root, { withFileTypes: true });
+  if (entries.some((entry) => entry.isFile())) {
+    const group = [...allowed.values()].find((names) => names.includes(entries[0].name));
+    assert(group, `Unexpected artifact ${entries[0].name}`);
+    exactEntries(root, group);
+    return group.map((name) => join(root, name));
+  }
   const files = [];
-  for (const group of readdirSync(root)) {
+  for (const { name: group } of entries) {
     const names = allowed.get(group);
     assert(names, `Unexpected artifact ${group}`);
     const dir = join(root, group);
@@ -163,7 +171,7 @@ function uploadArtifacts(source: Source, root: string) {
     files.push(...names.map((name) => join(dir, name)));
   }
   assert(files.length);
-  upload(source, files);
+  return files;
 }
 
 export function contributors(source: Source) {
@@ -253,20 +261,35 @@ if (import.meta.main) {
     const source = releaseSource(appVersion(process.env.VERSION));
     const { version, sha, tag } = source;
     assert.equal(sha, process.env.RELEASE_SHA);
-    if (command === "upload") uploadArtifacts(source, join(process.env.RUNNER_TEMP!, "assets"));
+    if (command === "upload")
+      upload(source, artifactFiles(version, join(process.env.RUNNER_TEMP!, "assets")));
     else if (command === "recover") {
       const runId = process.env.RECOVER_RUN;
       assert(runId && /^\d+$/.test(runId));
       const run = JSON.parse(gh("api", `repos/{owner}/{repo}/actions/runs/${runId}`));
-      assert(
-        run.head_sha === sha &&
-          run.path === ".github/workflows/release.yml" &&
-          run.event === "push" &&
-          run.head_branch === tag &&
-          run.status === "completed",
-        "Expected a completed release build of the same tag",
-      );
-    } else if (command === "verify") inventory(source);
+      assert.equal(run.path, ".github/workflows/release.yml");
+      assert.equal(run.status, "completed");
+      assert.equal(run.head_repository.full_name, process.env.GITHUB_REPOSITORY);
+      if (run.event === "workflow_dispatch") {
+        assert.equal(run.head_branch, "main");
+        assert.equal(run.display_title, "Release " + version);
+        git("merge-base", "--is-ancestor", sha, run.head_sha);
+        git("merge-base", "--is-ancestor", run.head_sha, "refs/remotes/origin/main");
+        const artifacts = JSON.parse(
+          gh("api", `repos/{owner}/{repo}/actions/runs/${runId}/artifacts?per_page=100`),
+        );
+        if (
+          artifacts.artifacts.some(
+            (a: { name: string; expired: boolean }) => a.name === "staging-android" && !a.expired,
+          )
+        )
+          output("staging", runId);
+      } else {
+        assert.equal(run.event, "push");
+        assert.equal(run.head_branch, tag);
+        assert.equal(run.head_sha, sha);
+      }
+    } else if (command === "verify") console.log("Verified release tag", tag, sha);
     else {
       const draft = inventory(source);
       const present = new Set(draft.assets.filter(valid).map((file) => file.name));
