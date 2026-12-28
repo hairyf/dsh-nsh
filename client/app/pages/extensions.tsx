@@ -18,6 +18,7 @@ import {
   signal,
   Text,
   View,
+  windowSize,
 } from "nsh";
 import { Button as NativeButton, Dialog, Input, Menu, Tab, Tabs } from "nsh/base";
 import {
@@ -35,7 +36,9 @@ type PluginTab = "market" | "installed";
 type PluginFilter = "all" | "official" | "enabled";
 type PluginGroupId = "adapted" | "official" | "experimental" | "extra" | "base";
 const collapsedCount = 8;
-const installFieldLayout = { flex: 1, minWidth: 0 };
+const installDialogWidth = 560;
+const installFieldLayout = () =>
+  windowSize().width < installDialogWidth ? { width: "100%" as const } : { flex: 1, minWidth: 0 };
 
 function pluginGroupOf(b: Bundle): PluginGroupId {
   if (catalog.adapted(b.name)) return "adapted";
@@ -525,7 +528,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               if (!open) closeInstall();
             }}
             backdropStyle={backdrop()}
-            style={dialogCard(560)}
+            style={dialogCard(installDialogWidth)}
           >
             <View
               style={{
@@ -550,11 +553,11 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                     )}
                   </Text>
                 </If>
-                <View class="flex-row items-center gap-2">
+                <View class="flex-row flex-wrap items-center justify-end gap-2">
                   <If
                     when={!localSpec()}
                     else={
-                      <View style={installFieldLayout}>
+                      <View style={installFieldLayout()}>
                         <PathLabel path={installSpec()} zh={lang() === "zh-CN"} />
                       </View>
                     }
@@ -600,7 +603,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                         testID="plugins-registry"
                         disabled={checking() || !choices().length}
                         accessibilityLabel={t("安装源", "Registry")}
-                        {...buttonLook("secondary", { style: { maxWidth: "48%" } })}
+                        {...buttonLook("secondary", { style: { maxWidth: 240, flexShrink: 1 } })}
                       >
                         <Text style={{ ...dialogText(), flexShrink: 1, numberOfLines: 1 }}>
                           {registryTitle(registry())}
