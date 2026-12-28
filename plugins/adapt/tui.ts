@@ -1,7 +1,7 @@
 import type { DshStore } from "../../client/shared/app-store";
 import { sidechatTuiPlugin } from "./sidechat/tui";
 import { supermeshTuiPlugin } from "./supermesh/tui";
-import { thirdKernelTuiPlugin } from "./third-kernel/tui";
+import { thirdKernelTuiPlugin } from "./kernel/tui";
 import { isPluginInstalled, type TuiPluginAdapter } from "./types";
 
 

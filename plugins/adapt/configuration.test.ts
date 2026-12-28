@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { inputBundle, readBundle } from "./speech/meta";
-import { thirdKernelMeta } from "./third-kernel/meta";
+import { thirdKernelMeta } from "./kernel/meta";
 
 for (const [platform, width, colorScheme] of [
   ["windows", 1100, "light"],

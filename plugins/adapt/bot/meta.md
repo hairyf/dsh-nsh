@@ -12,6 +12,6 @@ This is a modified port, not a standalone copy of the DS Bot apps. The adapter c
 
 The NSH adapter posts `{endpoint, payload}` to `/api/bot` through `dsh/http`. It uses the host’s `state` revision and `chat`, `agent-chat` or `room-chat` pages. Sends use the active session or the group ID for rooms. Text drafts use NSH Storage keyed by device/profile and conversation. An unchanged draft retries with the same request ID during this run.
 
-Run `nsh test plugins/adapt/ds-bot/bot.test.ts` from the repository root. The test mounts the native root against an isolated store, not a live team.
+Run `nsh test plugins/adapt/bot/bot.test.ts` from the repository root. The test mounts the native root against an isolated store, not a live team.
 
 Details supports bot names, labels, instructions, models and main status, group names, notices, membership and the group task board (member summaries, notes, cancellation and history), fresh bot parts and new DSH agent sessions. Chat supports earlier pages and answering questions. A changed head cursor resets older pages. The host supplies updates by polling, not token streaming. Relay pairing, file transfers, approval and rich view cards, and provider administration remain outside this adapter.

@@ -3,8 +3,8 @@ import { Plugins } from "../../client/app/pages/extensions";
 import type { DshStore } from "../../client/shared/app-store";
 import { createManagement } from "../../client/shared/management";
 import { inputBundle, readBundle } from "./speech/meta";
-import { thirdKernelMeta } from "./third-kernel/meta";
-import { createKernelPicker } from "./third-kernel/picker";
+import { thirdKernelMeta } from "./kernel/meta";
+import { createKernelPicker } from "./kernel/picker";
 
 mount(() => {
   const selected = signal("");

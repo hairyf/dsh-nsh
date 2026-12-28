@@ -28,7 +28,7 @@
 
 <img src="docs/assets/gallery/bot.webp" alt="Atlas Search group chat: Aria asks Finn to share the speed test results while Nova checks edge cases" width="100%" />
 
-With [DS Bot](plugins/adapt/ds-bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
+With [DS Bot](plugins/adapt/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
 
 ## Models and providers
 
@@ -91,7 +91,7 @@ Full size: [Phone](docs/assets/screens/phone.png) · [Tablet](docs/assets/screen
 
 </details>
 
-In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/adapt/third-kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
+In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/adapt/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
 
 Missing a plugin? [Open an issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml) with a link to the plugin and how you’d use it, or [submit a pull request](https://github.com/hairyf/dsh-nsh/compare).
 
@@ -168,4 +168,4 @@ Read [AGENTS.md](AGENTS.md) before contributing. The [plugin adaptation guide](d
 
 DSH NSH is an independent community client built with [NSH](https://github.com/longbridge/nsh). Thanks to [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) for the app and terminal designs, and [DS Bot](https://github.com/Fei-Craft/DS-Bot) for Bot mode.
 
-[GNU Affero General Public License v3.0 only (AGPL-3.0-only)](LICENSE) © Hairyf. Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).
+[GNU Affero General Public License v3.0 only (AGPL-3.0-only)](LICENSE) © Hairyf. Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).

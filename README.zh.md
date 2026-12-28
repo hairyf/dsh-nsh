@@ -28,7 +28,7 @@
 
 <img src="docs/assets/gallery/bot.webp" alt="Atlas Search 群聊：Aria 请 Finn 分享测速结果，Nova 核查边界情况" width="100%" />
 
-在主机上启用 [DS Bot](plugins/adapt/ds-bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
+在主机上启用 [DS Bot](plugins/adapt/bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
 
 ## 模型与提供商
 
@@ -91,7 +91,7 @@
 
 </details>
 
-终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/adapt/third-kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
+终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/adapt/kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
 
 想用的插件还没适配？欢迎[提 Issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml)，附上插件链接和使用场景，或[提交 PR](https://github.com/hairyf/dsh-nsh/compare)。
 
@@ -168,4 +168,4 @@ bun run build
 
 DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户端。应用和终端界面分别参考了 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 和 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)，Bot 模式改编自 [DS Bot](https://github.com/Fei-Craft/DS-Bot)。感谢这些项目的贡献者。
 
-[GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/ds-bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。
+[GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

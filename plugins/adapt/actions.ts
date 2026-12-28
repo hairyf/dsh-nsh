@@ -2,8 +2,8 @@ import type { IconName } from "../../client/components/gallery-ui";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import type { DshStore } from "../../client/shared/app-store";
 import type { OverlayKind, QueuedMessage, TranscriptItem } from "../../client/shared/domain-types";
-import { rewindActions } from "./dsh-rewind/action";
-import { RewindPicker } from "./dsh-rewind/tui/picker";
+import { rewindActions } from "./rewind/action";
+import { RewindPicker } from "./rewind/tui/picker";
 import { speechActions } from "./speech/actions";
 
 type MenuAction = (props: { icon: IconName; label: string; run: () => void }) => JSX.Element;

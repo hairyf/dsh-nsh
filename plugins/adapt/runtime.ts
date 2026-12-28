@@ -5,8 +5,8 @@ import type { createManagement } from '../../client/shared/management';
 import { isPluginInstalled } from './types';
 import { sidechatMeta } from './sidechat/meta';
 import { supermeshMeta } from './supermesh/meta';
-import { thirdKernelMeta } from './third-kernel/meta';
-import { createKernelPicker } from './third-kernel/picker';
+import { thirdKernelMeta } from './kernel/meta';
+import { createKernelPicker } from './kernel/picker';
 
 export function createExtensions(
   bridge: ReturnType<typeof connectBridge>, management: ReturnType<typeof createManagement>,
