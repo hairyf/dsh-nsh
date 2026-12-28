@@ -3,36 +3,7 @@
 import type { Member } from "../api";
 import type { ChatProps, Translate } from "./contracts";
 
-export type GoalAction = "pause" | "resume" | "stop" | "clear";
-type GoalTask = {
-  botId: string;
-  task: string;
-  status: "pending" | "working" | "reported" | "done";
-};
-type Stage = {
-  title: string;
-  acceptance?: string;
-  status: "active" | "pending" | "passed";
-  tasks?: GoalTask[];
-  evidence?: string;
-  reworks?: number;
-  feedback?: string;
-};
-export type Goal = {
-  id: string;
-  status: "drafting" | "active" | "paused" | "stopped" | "complete";
-  title?: string;
-  current: number;
-  stages?: Stage[];
-  idle?: boolean;
-  brief?: string;
-  summary?: string;
-  evidence?: string;
-  reason?: string;
-  objective?: string;
-  acceptance?: string;
-  constraints?: string[];
-};
+import type { Goal } from "../goal";
 
 const REPORTED = new Set(["reported", "done"]);
 const RUNNING = new Set(["active", "paused"]);

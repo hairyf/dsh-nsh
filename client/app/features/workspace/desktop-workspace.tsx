@@ -5,7 +5,7 @@ import { TerminalScreen } from "../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../shared/domain-types";
 import { GlassKey } from "../../shell/chrome";
 import type { DetailLayout, SessionTab } from "../../shell/detail-layout";
-import { agentTab, workspaceSlots } from "../../../../plugins/adapt/workspace";
+import { agentTab, workspaceSlots } from "../../../inject/workspace";
 import { Review } from "../review";
 import { Tool } from "../sessions/controls";
 import { FileGlyph } from "../files/file-tree";

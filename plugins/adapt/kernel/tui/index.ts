@@ -2,7 +2,7 @@ import type { DshStore } from "../../../../client/shared/app-store";
 import { thirdKernelMeta } from "../meta";
 import { chooseDraft } from "../draft";
 import { usable } from "../picker";
-import type { TuiOverlayChoice as Choice } from "../../types";
+import type { TuiOverlayChoice as Choice } from "../../../../client/inject/tui-types";
 
 function choices(store: DshStore, close: () => void): Choice[] {
   const picker = store.extensions.kernel;

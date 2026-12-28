@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { clientDifferences, firstOverlap, nativeJobs } from "./format.ts";
+import { clientDifferences, firstOverlap, nativeJobs, renamedPaths } from "./format.ts";
 
 test("select both sides of cross-host moves and every consumer of shared files", () => {
   const base = "a".repeat(40);
@@ -15,7 +15,9 @@ test("select both sides of cross-host moves and every consumer of shared files",
   assert.deepEqual(nativeJobs([app, tui], base), both);
   for (const path of [
     "client/shared/sessions.ts",
-    "plugins/adapt/actions.ts",
+    "plugins/adapt/speech/actions.tsx",
+    "client/inject/actions.ts",
+    "plugins/registry/app.ts",
     "client/app/tests/sunset.test.png",
   ]) {
     assert.deepEqual(nativeJobs([path], base), both);
@@ -34,6 +36,8 @@ test("native inputs, unknown paths and missing push ranges force full verificati
   const full = { app: true, tui: true, rust: true };
   for (const path of [
     "server/src/runtime.rs",
+    "plugins/registry/runtime.rs",
+    "plugins/adapt/rewind/server/rewind.mjs",
     "runtime/agent-host/index.js",
     "plugins/internal/browser-agent/index.mjs",
     "nsh.lock",
@@ -70,4 +74,16 @@ test("new file and edits to a legacy file fail only on overlapping formatting hu
 test("deletions add no lines; a missing separator touches its preceding line", () => {
   assert.equal(firstOverlap("@@ -1,2 +0,0 @@", "@@ -1 +1 @@"), undefined);
   assert.equal(firstOverlap("@@ -3 +3 @@", "@@ -4 +3,0 @@"), 3);
+});
+
+test("compare moved files against their original paths, including edits to a rename", () => {
+  const status = ["R100", "old/a.ts", "new/a.ts", "R089", "old/b.ts", "new/b.ts", ""].join("\0");
+  assert.deepEqual(
+    [...renamedPaths(status)],
+    [
+      ["new/a.ts", "old/a.ts"],
+      ["new/b.ts", "old/b.ts"],
+    ],
+  );
+  assert.equal(renamedPaths("").size, 0);
 });

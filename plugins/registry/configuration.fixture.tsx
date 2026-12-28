@@ -2,9 +2,9 @@ import { mount, signal, windowSize } from "nsh";
 import { Plugins } from "../../client/app/pages/extensions";
 import type { DshStore } from "../../client/shared/app-store";
 import { createManagement } from "../../client/shared/management";
-import { inputBundle, readBundle } from "./speech/meta";
-import { thirdKernelMeta } from "./kernel/meta";
-import { createKernelPicker } from "./kernel/picker";
+import { inputBundle, readBundle } from "../adapt/speech/meta";
+import { thirdKernelMeta } from "../adapt/kernel/meta";
+import { createKernelPicker } from "../adapt/kernel/picker";
 
 mount(() => {
   const selected = signal("");

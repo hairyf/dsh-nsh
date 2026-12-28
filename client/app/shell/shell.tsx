@@ -1,6 +1,6 @@
 import { AppUpdateDialog } from "./app-update";
 import { appUpdate, watchUpdates } from "./update-state";
-import { workspaceCommand } from "../../../plugins/adapt/workspace";
+import { workspaceCommand } from "../../inject/workspace";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
 import {
   lifecycle,
@@ -25,7 +25,7 @@ import { Application, currentWindow } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
-import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../../plugins/adapt/app";
+import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../inject/app";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
 import { PageHost, SettingsHost } from "../pages";
@@ -68,7 +68,7 @@ import { DetailPanelKey } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
-import type { ModeProps, ModeLayout, ModeFrameProps } from "../../../plugins/adapt/types";
+import type { ModeProps, ModeLayout, ModeFrameProps } from "../../inject/app-types";
 
 function CompactBack(p: { label: string; onPress: () => void }) {
   return (

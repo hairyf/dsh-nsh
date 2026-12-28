@@ -1,7 +1,7 @@
 import { computed } from "nsh";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import type { SessionSummary } from "../../../../../client/shared/domain-types";
-import type { SessionHoverItem } from "../../../types";
+import type { SessionHoverItem } from "../../../../../client/inject/app-types";
 import { isForgeRowActive } from "../../components";
 import { worktreeText } from "./locale";
 import { branchLabel } from "./model";

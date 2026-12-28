@@ -2,7 +2,7 @@ import { keymap, mount, signal, Text, View, windowSize } from "nsh";
 import type { DshStore } from "../../../client/shared/app-store";
 import { botApi, type Target, type Team } from "./api";
 import type { ChatProps } from "./app/contracts";
-import type { Goal } from "./app/goal-model";
+import type { Goal } from "./goal";
 import { Header } from "./app/header";
 
 // Only the Host is simulated: the production bridge, header and disclosure handle the UI.

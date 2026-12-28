@@ -1,7 +1,7 @@
 import { colorScheme, mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import type { DshStore } from "../../../../client/shared/app-store";
-import { PreviewOverlays, type PreviewOverlay } from "../../preview-overlays";
+import { PreviewOverlays, type PreviewOverlay } from "../../../../client/app/features/workspace/preview-overlays";
 import { cuaAnimationsMeta as meta } from "../meta";
 
 mount(() => {

@@ -1,20 +1,11 @@
 import { expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { adapterOrder, catalog } from "../../../plugins/registry/catalog";
 import { resolve } from "node:path";
 
 test("client uses the shared adapter registry, not individual plugin modules or ids", () => {
   const root = resolve(import.meta.dir, "../../..");
-  const plugins = readdirSync(resolve(root, "plugins/adapt"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name);
-  const ids = plugins.flatMap((plugin) => {
-    const meta = resolve(root, "plugins/adapt", plugin, "meta.ts");
-    if (!existsSync(meta)) return [];
-    return Array.from(
-      readFileSync(meta, "utf8").matchAll(/\bid:\s*["']([^"']+)["']/g),
-      (match) => match[1],
-    );
-  });
+  const ids = adapterOrder.map((name) => catalog.meta(name)!.id);
   const violations: string[] = [];
   for (const file of new Bun.Glob(
     "client/{app,shared,tui,inject,components,tests}/**/*.{ts,tsx}",
@@ -24,11 +15,7 @@ test("client uses the shared adapter registry, not individual plugin modules or 
       if (["'", '"', "`"].some((q) => source.includes(q + id + q)))
         violations.push(file + ": " + id);
     }
-    for (const plugin of plugins) {
-      const path = "plugins/adapt/" + plugin;
-      if (source.includes(path + "/") || ['"', "'"].some((q) => source.includes(path + q)))
-        violations.push(file);
-    }
+    if (/plugins\/adapt\//.test(source)) violations.push(file);
   }
   expect(violations).toEqual([]);
 });

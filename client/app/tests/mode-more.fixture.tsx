@@ -1,5 +1,5 @@
 import { computed, mount, signal, Text, View } from "nsh";
-import type { AppPluginAdapter } from "../../../plugins/adapt/types";
+import type { AppPluginAdapter } from "../../inject/app-types";
 import { ModeMenu, type Modes } from "../shell/modes";
 
 mount(() => {

@@ -6,7 +6,7 @@ import {
 } from "../../../components/gallery-ui/index";
 import { sharedMessageText } from "../../../shared/replay-message";
 import { splitQuote, withoutAppNotes } from "../../../shared/prompt-text";
-import { messageActions } from "../../../../plugins/adapt/actions";
+import { messageActions } from "../../../inject/actions";
 import type { DshStore } from "../../../shared/app-store";
 import type { MessageFeedback, RpcParams, RpcResult, TranscriptItem } from "../../../shared/domain-types";
 

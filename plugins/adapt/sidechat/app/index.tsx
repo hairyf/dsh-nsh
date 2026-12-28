@@ -1,6 +1,6 @@
 import { SideTab } from "./side-tab";
-import type { AppPluginAdapter } from "../../types";
-import { sidechatMeta } from "../meta";
+import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import { sidechatCommand, sidechatMeta } from "../meta";
 
 export const sidechatAppPlugin: AppPluginAdapter = {
   meta: sidechatMeta,
@@ -10,7 +10,7 @@ export const sidechatAppPlugin: AppPluginAdapter = {
     label: t(sidechatMeta.title.zh, sidechatMeta.title.en),
   }),
   workspaceSlot: {
-    tab: "plugin:side", commands: ["side", "btw"], agents: true,
+    tab: "plugin:side", commands: [...sidechatCommand.aliases, sidechatCommand.name], agents: true,
     display: ["chat", "新建旁问", "New Side Question"],
     render: ({ active, initialValue, ...props }) => <SideTab {...props} active={active()} initialQuestion={initialValue} />,
   },

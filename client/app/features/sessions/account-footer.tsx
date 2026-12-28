@@ -1,7 +1,7 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { platform, Text, View } from "nsh";
-import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
+import type { SidebarPluginItem } from "../../../inject/app-types";
 import { RuntimeUpdate } from "./runtime-update";
 import { SidebarItem } from "./sidebar-item";
 import { Dialog } from "../../../components/native/dialog";

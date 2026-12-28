@@ -1,6 +1,6 @@
 import { type JSX, Scroll, View, Text } from "nsh";
-import { Button, dialogTitle, toastTitle } from "../../client/components/gallery-ui";
-import { Actions, Note } from "../../client/app/pages/layout";
+import { Button, dialogTitle, toastTitle } from "../../components/gallery-ui";
+import { Actions, Note } from "./layout";
 export function ConfigurationPage(p: {
   id: string;
   compact: boolean;

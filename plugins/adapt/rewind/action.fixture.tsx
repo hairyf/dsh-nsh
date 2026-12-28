@@ -2,7 +2,7 @@ import { keymap, mount, signal, Text, View, windowSize } from "nsh";
 import type { DshStore } from "../../../client/shared/app-store";
 import type { TranscriptItem } from "../../../client/shared/domain-types";
 import { ChatMessage, UserMessage } from "../../../client/app/features/chat/message-row";
-import { watchActions } from "../actions";
+import { watchActions } from "../../../client/inject/actions";
 
 mount(() => {
   const calls = signal("");

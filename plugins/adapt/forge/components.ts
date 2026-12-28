@@ -1,5 +1,5 @@
 import type { DshStore } from "../../../client/shared/app-store";
-import { isPluginInstalled } from "../types";
+import { isPluginInstalled } from "../../../client/inject/activation";
 import { forgeMeta } from "./meta";
 
 export function isForgeRowActive(store: DshStore, rowId: string) {

@@ -1,4 +1,4 @@
-import type { AppPluginAdapter } from "../../types";
+import type { AppPluginAdapter } from "../../../../client/inject/app-types";
 import { reviewPanelActive } from "../components";
 import { forgeMeta } from "../meta";
 import { ReviewsPage } from "./reviews";

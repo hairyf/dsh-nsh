@@ -2,7 +2,7 @@ import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import { colors, fieldLook, fieldText, Icon, Tip } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
-import { getActiveAppPlugins } from "../../../../plugins/adapt/app";
+import { getActiveAppPlugins } from "../../../inject/app";
 import { feedback, Glyph, type GlyphName, label, pointer, rowStyle, Tool } from "./controls";
 
 export type SettingsSection =
@@ -68,8 +68,9 @@ export interface SettingsGroup {
 
 export function pluginSettingsGroups(store: DshStore) {
   const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
-  return (store.engineReady() ? getActiveAppPlugins(store) : []).flatMap(plugin => {
-    if (!plugin.settings || !plugin.mountPoints.includes("app.settings")) return [];
+  const plugins = store.engineReady() ? getActiveAppPlugins(store, "app.settings") : [];
+  return plugins.flatMap((plugin) => {
+    if (!plugin.settings) return [];
     const { id, title } = plugin.meta;
     const rows = plugin.settings(t).map(item => ({
       ...item, id: `plugin:${id}:${item.id}` as const, localId: item.id,

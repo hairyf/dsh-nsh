@@ -1,4 +1,4 @@
-import { agentTab, workspaceSlots } from "../../../../plugins/adapt/workspace";
+import { agentTab, workspaceSlots } from "../../../inject/workspace";
 import { computed, effect, reduceMotion, type ViewRef, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button, Popover } from "nsh/base";
 import { alpha, colors, Icon, type IconName } from "../../../components/gallery-ui";

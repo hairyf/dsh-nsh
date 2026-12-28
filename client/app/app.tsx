@@ -1,4 +1,4 @@
-import { watchActions } from "../../plugins/adapt/actions";
+import { watchActions } from "../inject/actions";
 import { cleanup, lifecycle, mount, platform } from "nsh";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../shared/app-store";

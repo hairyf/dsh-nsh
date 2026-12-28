@@ -1,6 +1,6 @@
 import { batch, computed, effect, signal } from "nsh";
 import { local, type PluginComponent, type PluginSettings } from "./plugin-catalog";
-import { catalog } from "../../plugins/adapt/catalog";
+import { catalog } from "../../plugins/registry/catalog";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";

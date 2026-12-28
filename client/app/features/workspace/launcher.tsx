@@ -13,7 +13,7 @@ import { alpha, Button, colors, fieldText, Icon, menuPopup, type IconName } from
 import { Action, Tool } from "../sessions/controls";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
-import { getLauncherPluginItems } from "../../../../plugins/adapt/app";
+import { getLauncherPluginItems } from "../../../inject/app";
 import { Empty, note, row, type DetailData } from "./parts";
 
 export type LaunchTab = WorkspaceTab;

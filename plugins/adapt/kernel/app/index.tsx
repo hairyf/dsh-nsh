@@ -2,7 +2,7 @@ import { computed, cleanup, signal, Text, View } from "nsh";
 import { buttonLook, colors } from "../../../../client/components/gallery-ui";
 import { breadcrumbText } from "../../../../client/app/ui/breadcrumb";
 import { Button } from "nsh/base";
-import type { AppPluginAdapter, ComposerEndProps } from "../../types";
+import type { AppPluginAdapter, ComposerEndProps } from "../../../../client/inject/app-types";
 import { thirdKernelMeta as meta } from "../meta";
 import {isInstallActive,isLoginActive} from '../picker';
 import {canUseKernel,KERNEL_META as brands,kernelIdFromProvider,isKernelId} from '../shared/constants';

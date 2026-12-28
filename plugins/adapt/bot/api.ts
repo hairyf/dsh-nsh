@@ -3,8 +3,8 @@
 import type { DshStore } from "../../../client/shared/app-store";
 import type { JsonValue } from "../../../client/shared/contracts/models";
 
-import type { Goal, GoalAction } from "./app/goal-model";
-import { createRoomFailureReader } from "./app/system-session.ts";
+import type { Goal, GoalAction } from "./goal";
+import { createRoomFailureReader } from "./system-session.ts";
 import { mergeTeamState } from "./notice/mark-state.ts";
 import { pendingItemsOf } from "./notice/pending.ts";
 import type { InboxItem as HostInboxItem, TeamState } from "./notice/connection.ts";

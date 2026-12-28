@@ -1,5 +1,5 @@
 import type { Bundle, PluginRow } from "./contracts/management";
-import type { PluginMeta } from "../../plugins/adapt/types";
+import type { PluginMeta } from "../inject/types";
 
 export interface PluginSettings {
   writable: boolean;

@@ -1,4 +1,5 @@
 // DS-Bot e818174f1: client/bot-draft.js and shared/mentions.js.
+import { badges } from "./badges.ts";
 import type { Team } from "./api";
 
 export function modelChoices(team: Team, engine = "") {
@@ -80,7 +81,6 @@ type BotPayload = Partial<Omit<BotDraft, "look" | "image" | "ownLook">> & {
   color: string;
   avatar: { shape: string; image?: string };
 };
-import { badges } from "./app/create-assets.ts";
 const isLocalRoute = (model: string) => model.startsWith("local-");
 export function agentAvatar(route: string) {
   const base = route.split("@")[0];

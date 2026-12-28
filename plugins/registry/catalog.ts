@@ -1,11 +1,11 @@
 import { pluginCatalog } from "../../client/shared/plugin-catalog";
-import { cuaAnimationsMeta } from "./cua-animations/meta";
-import { dsBotMeta } from "./bot/meta";
-import { forgeMeta } from "./forge/meta";
-import { sidechatMeta } from "./sidechat/meta";
-import { readAloudMeta, voiceInputMeta } from "./speech/meta";
-import { supermeshMeta } from "./supermesh/meta";
-import { thirdKernelMeta } from "./kernel/meta";
+import { cuaAnimationsMeta } from "../adapt/cua-animations/meta";
+import { dsBotMeta } from "../adapt/bot/meta";
+import { forgeMeta } from "../adapt/forge/meta";
+import { sidechatMeta } from "../adapt/sidechat/meta";
+import { readAloudMeta, voiceInputMeta } from "../adapt/speech/meta";
+import { supermeshMeta } from "../adapt/supermesh/meta";
+import { thirdKernelMeta } from "../adapt/kernel/meta";
 
 // UI-free: both hosts can present adapters even when only one mounts their views.
 const official = [cuaAnimationsMeta, sidechatMeta, forgeMeta, voiceInputMeta, readAloudMeta];

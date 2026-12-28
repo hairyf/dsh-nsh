@@ -17,7 +17,8 @@ import { alpha, colors, Icon, Tip } from "../../../../client/components/gallery-
 import { feedback } from "../../../../client/app/features/sessions/controls";
 import { Avatar } from "./avatar";
 import type { ChatProps } from "./contracts";
-import { isGoalRunning, isTaskReported, type GoalAction, type GoalView } from "./goal-model";
+import type { GoalAction } from "../goal";
+import { isGoalRunning, isTaskReported, type GoalView } from "./goal-model";
 
 const STOP_ARM_MS = 3000;
 const accent = "#4d6bfe",

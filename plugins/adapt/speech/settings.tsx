@@ -23,11 +23,11 @@ import {
   pressFade,
 } from "../../../client/components/gallery-ui";
 import { speech } from "./speech-state";
-import { ConfigurationPage } from "../configuration-page";
+import { ConfigurationPage } from "../../../client/app/pages/configuration-page";
 import { settingsCopy } from "./settings-copy";
 import type { SpeechCatalog } from "./contracts";
 import { audition } from "./voice";
-import type { AppPluginAdapter } from "../types";
+import type { AppPluginAdapter } from "../../../client/inject/app-types";
 
 type Props = Parameters<NonNullable<AppPluginAdapter["configuration"]>["render"]>[0];
 function SignIn(p: Pick<Props, "store"> & { label: string }) {

@@ -1,16 +1,20 @@
 import { computed, effect, signal, untracked, type JSX } from "nsh";
-import type { DshStore } from "../../client/shared/app-store";
-import { TUI_PANELS } from "../../client/tui/config/layout";
-import type { TuiPanelId, TuiPanelSpec } from "../../client/tui/types/navigation";
-import type { Surface } from "../../client/tui/side-panel/surface";
-import { getActiveTuiPlugins, tuiPlugins } from "./tui";
-import { isPluginInstalled } from "./types";
+import type { DshStore } from "../shared/app-store";
+import { TUI_PANELS } from "../tui/config/layout";
+import type { TuiPanelId, TuiPanelSpec } from "../tui/types/navigation";
+import type { Surface } from "../tui/side-panel/surface";
+import { tuiPlugins } from "../../plugins/registry/tui";
+import { getActiveTuiPlugins } from "./tui";
+import { isAdapterActive } from "./activation";
 
 export interface PanelSlot extends TuiPanelSpec {
   commands: string[];
   labels: [string, string];
   attachmentWarning: [string, string];
-  create(store: DshStore, visible: () => boolean): {
+  create(
+    store: DshStore,
+    visible: () => boolean,
+  ): {
     pending(): boolean;
     submit(text: string, available: boolean): void;
     render(ctx: Surface): JSX.Element;
@@ -26,16 +30,22 @@ export function tuiPanels(store: DshStore): TuiPanelSpec[] {
 }
 
 export function panelCommandSlot(store: DshStore, cmd?: string) {
-  if (cmd) return getActiveTuiPlugins(store).find(p => p.panelSlot?.commands.includes(cmd))?.panelSlot;
+  if (cmd)
+    return getActiveTuiPlugins(store).find((p) => p.panelSlot?.commands.includes(cmd))?.panelSlot;
 }
 
 export function createPanelSlots(store: DshStore, visible: (id: TuiPanelId) => boolean) {
-  const slots = signal(new Map<TuiPanelId, ReturnType<PanelSlot["create"]> & Pick<PanelSlot, "labels">>());
+  const slots = signal(
+    new Map<TuiPanelId, ReturnType<PanelSlot["create"]> & Pick<PanelSlot, "labels">>(),
+  );
   for (const { panelSlot, meta } of tuiPlugins) {
     if (!panelSlot) continue;
     const { id, labels } = panelSlot;
-    const installed = computed(() => isPluginInstalled(store, meta.packageName)
-      ? JSON.stringify([store.deviceScope(), store.runtime().dshPid]) : undefined);
+    const installed = computed(() =>
+      isAdapterActive(store, meta)
+        ? JSON.stringify([store.deviceScope(), store.runtime().dshPid])
+        : undefined,
+    );
     effect(() => {
       const enabled = installed();
       untracked(() => {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isPluginInstalled, pluginActivationIssue } from '../types.ts';
+import { isPluginInstalled } from "../../../client/inject/activation.ts";
+import { pluginActivationIssue } from "../../../client/inject/diagnostics.ts";
 import { dsBotMeta } from './meta.ts';
 import { modeInventory } from './mode-inventory.ts';
 

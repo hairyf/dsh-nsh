@@ -1,6 +1,6 @@
 import { Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
-import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
+import type { SidebarPluginItem } from "../../../inject/app-types";
 import { colors, Icon, Tip, type IconName } from "../../../components/gallery-ui";
 import { feedback, label, pointer, rowStyle } from "./controls";
 

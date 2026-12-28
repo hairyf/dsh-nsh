@@ -3,7 +3,7 @@ import { PluginUpdateDialog } from "./plugin-update";
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
 import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
-import { adapterOrder, catalog, officialAdapters } from "../../../plugins/adapt/catalog";
+import { adapterOrder, catalog, officialAdapters } from "../../../plugins/registry/catalog";
 import { isBundlePresent } from "../../shared/plugin-catalog";
 import { PluginComponents, PluginDetails } from "./plugin-components";
 import { PathLabel } from "../../components/native/path-label";
@@ -29,7 +29,7 @@ import {
 } from "../../components/gallery-ui/index";
 import type { Bundle, McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, mcpDraft } from "../../shared/management";
-import { appPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../../plugins/adapt/app";
+import { appPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../inject/app";
 import { Action, Separator, Tool } from "../features/sessions/controls";
 import { Actions, Entry, Field, Note, type PageProps, Preference, Remove, Save, translator } from "./layout";
 

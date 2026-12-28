@@ -1,15 +1,11 @@
-import type { IconName } from "../../client/components/gallery-ui";
-import type { JSX, TextStyle, ViewStyle } from "nsh";
-import type { DshStore } from "../../client/shared/app-store";
-import type { OverlayKind, QueuedMessage, TranscriptItem } from "../../client/shared/domain-types";
-import { rewindActions } from "./rewind/action";
-import { RewindPicker } from "./rewind/tui/picker";
-import { speechActions } from "./speech/actions";
-
+import type { IconName } from "../components/gallery-ui";
+import type { JSX, ViewStyle } from "nsh";
+import type { DshStore } from "../shared/app-store";
+import type { QueuedMessage, TranscriptItem } from "../shared/domain-types";
+import { extensions } from "../../plugins/registry/actions";
 type MenuAction = (props: { icon: IconName; label: string; run: () => void }) => JSX.Element;
 type Action = { active(): boolean; render(): JSX.Element };
 type ComposerAction = Action & { width(): number; cancel(): void };
-type TerminalStyle = { bold: string; muted: string; line: TextStyle };
 // An editor can own a draft independently of the host's current transcript.
 export interface ComposerEditor {
   testID: string;
@@ -28,23 +24,8 @@ export interface ActionExtension {
     button: () => ViewStyle,
   ): Action & { menu?(action: MenuAction): JSX.Element };
   pending?(store: DshStore, prompt: () => QueuedMessage): JSX.Element;
-  terminal?(
-    store: DshStore,
-    blocked: () => boolean,
-    insert: (text: string) => void,
-    style: TerminalStyle,
-  ): JSX.Element;
 }
 
-const extensions: readonly ActionExtension[] = [rewindActions, speechActions];
-export interface TerminalOverlayProps {
-  store: DshStore;
-  rows: () => number;
-  onClose: () => void;
-}
-export const terminalOverlays: Partial<Record<NonNullable<OverlayKind>, (props: TerminalOverlayProps) => JSX.Element>> = {
-  rewind: RewindPicker,
-};
 export function watchActions(store: DshStore) {
   for (const extension of extensions) extension.watch?.(store);
 }
@@ -75,12 +56,4 @@ export function messageActions(
 }
 export function pendingActions(store: DshStore, prompt: () => QueuedMessage) {
   return extensions.map((extension) => extension.pending?.(store, prompt));
-}
-export function terminalActions(
-  store: DshStore,
-  blocked: () => boolean,
-  insert: (text: string) => void,
-  style: TerminalStyle,
-) {
-  return extensions.map((e) => e.terminal?.(store, blocked, insert, style));
 }

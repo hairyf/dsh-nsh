@@ -1,4 +1,4 @@
-import type { PluginMeta } from "../types";
+import type { PluginMeta } from "../../../client/inject/types";
 
 export const supermeshMeta: PluginMeta = {
   id: "supermesh",

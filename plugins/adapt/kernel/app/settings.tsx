@@ -2,7 +2,7 @@ import { computed, effect, linkedSignal, signal, untracked, Text, View, type JSX
 import { KernelDialog, InstallProgress, messages, autoLogin } from "./dialog";
 export { KernelDialog };
 import { colors, Button } from "../../../../client/components/gallery-ui";
-import { ConfigurationPage } from "../../configuration-page";
+import { ConfigurationPage } from "../../../../client/app/pages/configuration-page";
 import { Note } from "../../../../client/app/pages/layout";
 import type { DshStore } from "../../../../client/shared/app-store";
 import { usable, type KernelStatus } from "../picker";

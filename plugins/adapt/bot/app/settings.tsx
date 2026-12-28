@@ -3,7 +3,7 @@ import { Button, Card } from "../../../../client/components/gallery-ui";
 import { Actions, Note, Page, translator } from "../../../../client/app/pages/layout";
 import { body, row } from "../../../../client/app/features/workspace/parts";
 import { Flag } from "../../../../client/app/features/providers/controls";
-import type { PluginSettingsPageProps, PluginSettingsSection } from "../../types";
+import type { PluginSettingsPageProps, PluginSettingsSection } from "../../../../client/inject/app-types";
 import { botApi, type Team } from "../api";
 import type { Translate } from "./contracts";
 import { Models } from "./bot-selectors";

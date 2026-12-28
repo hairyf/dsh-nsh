@@ -1,8 +1,8 @@
 import type { JSX } from "nsh";
-import type { WorkspaceTab } from "../../client/app/shell/detail-layout";
-import type { DetailData } from "../../client/app/features/workspace/parts";
-import type { DshStore } from "../../client/shared/app-store";
-import type { IconName } from "../../client/components/gallery-ui";
+import type { WorkspaceTab } from "../app/shell/detail-layout";
+import type { DetailData } from "../app/features/workspace/parts";
+import type { DshStore } from "../shared/app-store";
+import type { IconName } from "../components/gallery-ui";
 import { getActiveAppPlugins } from "./app";
 
 export interface WorkspaceActivity {
@@ -13,7 +13,11 @@ export interface WorkspaceActivity {
 }
 
 export interface WorkspaceResources {
-  renderSection(props: { store: DshStore; open(id: string): void; close(id: string): void }): JSX.Element;
+  renderSection(props: {
+    store: DshStore;
+    open(id: string): void;
+    close(id: string): void;
+  }): JSX.Element;
   renderIcon(props: { store: DshStore; id?: string; size: number; tint: string }): JSX.Element;
 }
 
@@ -37,13 +41,13 @@ export interface WorkspaceSlot {
 }
 
 export function workspaceSlots(store: DshStore) {
-  return getActiveAppPlugins(store).flatMap(p => p.workspaceSlot ? [p.workspaceSlot] : []);
+  return getActiveAppPlugins(store).flatMap((p) => (p.workspaceSlot ? [p.workspaceSlot] : []));
 }
 
 export function workspaceCommand(store: DshStore, cmd: string): WorkspaceTab | undefined {
-  return workspaceSlots(store).find(slot => slot.commands.includes(cmd))?.tab;
+  return workspaceSlots(store).find((slot) => slot.commands.includes(cmd))?.tab;
 }
 
 export function agentTab(store: DshStore) {
-  return workspaceSlots(store).find(slot => slot.agents)?.tab;
+  return workspaceSlots(store).find((slot) => slot.agents)?.tab;
 }

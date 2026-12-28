@@ -1,4 +1,4 @@
-import type { PluginMeta } from "../types";
+import type { PluginMeta } from "../../../client/inject/types";
 
 import { PLUGIN_ID } from './shared/constants';
 

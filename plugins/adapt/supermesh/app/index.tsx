@@ -1,7 +1,7 @@
 import { signal } from "nsh";
 import { SupermeshIcon } from "./icon";
 import { QueryClient, QueryClientProvider } from "nsh-query";
-import type { AppPluginAdapter, SidebarPluginPageProps } from "../../types";
+import type { AppPluginAdapter, SidebarPluginPageProps } from "../../../../client/inject/app-types";
 import { supermeshMeta } from "../meta";
 import { bindSupermeshStore } from "./apis";
 import { bindPluginContext, PluginContext } from "./config/context";

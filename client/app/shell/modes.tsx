@@ -3,8 +3,9 @@ import { Menu } from "nsh/base";
 import { menuPopup } from "../../components/gallery-ui";
 import { SidebarItem } from "../features/sessions/sidebar-item";
 import type { DshStore } from "../../shared/app-store";
-import { pluginActivationIssue, type PluginMeta } from "../../../plugins/adapt/types";
-import { appPlugins, getActiveAppPlugins } from "../../../plugins/adapt/app";
+import { pluginActivationIssue } from "../../inject/diagnostics";
+import type { PluginMeta } from "../../inject/types";
+import { getActiveAppPlugins, registeredModes } from "../../inject/app";
 import { Action, Tool } from "../features/sessions/controls";
 
 const preference = "app.mode";
@@ -16,7 +17,7 @@ export function createModes(store: DshStore, dismiss: () => void) {
   void Storage.getItem(preference).catch(() => null).then(id => {
     if (preferred() === null) preferred.set(id || "classic");
   });
-  const registered = appPlugins.filter(plugin => plugin.mode && plugin.mountPoints.includes("app.mode"));
+  const registered = registeredModes();
   const requested = computed(() => registered.find(plugin => plugin.meta.id === preferred()));
   // Disconnected and idle must still expose the host's reconnect controls.
   const restoring = computed(() => preferred() === null || (!!requested() && (store.starting() || store.engineReady()) &&

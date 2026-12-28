@@ -1,8 +1,8 @@
 import { Button } from "nsh/base";
 import { mount, signal, Text } from "nsh";
 import { compactWindow } from "../utils/geometry";
-import { appPlugins } from "../../../plugins/adapt/app";
-import type { AppPluginAdapter } from "../../../plugins/adapt/types";
+import { appPlugins } from "../../inject/app";
+import type { AppPluginAdapter } from "../../inject/app-types";
 import type { DshStore } from "../../shared/app-store";
 import { createManagement } from "../../shared/management";
 import { Plugins } from "../pages/extensions";

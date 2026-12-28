@@ -8,7 +8,7 @@ import {
 import { SettingsHost } from "../../../client/app/pages";
 import { Directory } from "../../../client/app/pages/directory";
 import { Button } from "../../../client/components/gallery-ui";
-import type { ModeProps } from "../types";
+import type { ModeProps } from "../../../client/inject/app-types";
 import { modeInventory } from "./mode-inventory";
 import { DsBotRoot } from "./app";
 import { WorkspaceFrame } from "../../../client/app/shell/workspace-frame";

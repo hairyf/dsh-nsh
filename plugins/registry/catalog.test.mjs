@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { catalog } from "./catalog.ts";
 import { pluginCatalog } from "../../client/shared/plugin-catalog.ts";
-import { dsBotMeta } from "./bot/meta.ts";
-import { thirdKernelMeta } from "./kernel/meta.ts";
+import { dsBotMeta } from "../adapt/bot/meta.ts";
+import { thirdKernelMeta } from "../adapt/kernel/meta.ts";
 
 const raw = {
   enabled: true,

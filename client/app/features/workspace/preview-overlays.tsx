@@ -1,6 +1,6 @@
 import { computed, View } from "nsh";
-import type { DshStore } from "../../client/shared/app-store";
-import { getActiveAppPlugins } from "./app";
+import type { DshStore } from "../../../shared/app-store";
+import { getActiveAppPlugins } from "../../../inject/app";
 
 interface Size {
   width: number;
@@ -25,8 +25,8 @@ export function PreviewOverlays(props: {
   overlays?: readonly PreviewOverlay[];
 }) {
   const { store } = props;
-  const providers = computed(() => getActiveAppPlugins(store).filter(p =>
-    p.mountPoints.includes("app.preview.overlay") && p.previewOverlay?.visible?.(store) !== false));
+  const providers = computed(() => getActiveAppPlugins(store, "app.preview.overlay").filter(p =>
+    p.previewOverlay?.visible?.(store) !== false));
   const layers = computed(() => {
     const source = props.source;
     if (!store.engineReady() || !validSize(source)) return [];

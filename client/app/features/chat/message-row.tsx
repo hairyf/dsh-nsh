@@ -24,7 +24,7 @@ import type { DshStore } from "../../../shared/app-store";
 import type { DiffFileView, JsonValue, ToolCallView, TranscriptItem } from "../../../shared/domain-types";
 import { elapsed, MessageActions, type MessageProps } from "./message-actions";
 import { splitQuote } from "../../../shared/prompt-text";
-import { pendingActions } from "../../../../plugins/adapt/actions";
+import { pendingActions } from "../../../inject/actions";
 import { Attachments } from "./attachments";
 import { reasoningText, workPolicy, workTitle, type Call, type ChatRow, type Process } from "./chat-rows";
 

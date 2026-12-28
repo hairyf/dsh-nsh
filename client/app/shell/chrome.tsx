@@ -3,7 +3,7 @@ import { BreadcrumbItem } from "../ui/breadcrumb";
 import { UpdateAction } from "./app-update";
 import { glass, ModelTrigger } from "../ui/conversation-trigger";
 import { Button as BaseButton } from "nsh/base";
-import { getActiveAppPlugins } from "../../../plugins/adapt/app";
+import { getActiveAppPlugins } from "../../inject/app";
 import {
   computed,
   platform,

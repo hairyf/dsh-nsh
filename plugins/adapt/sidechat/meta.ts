@@ -1,4 +1,4 @@
-import type { PluginMeta } from "../types";
+import type { PluginMeta } from "../../../client/inject/types";
 
 export const sidechatMeta: PluginMeta = {
   id: "sidechat",
@@ -9,4 +9,11 @@ export const sidechatMeta: PluginMeta = {
     en: "Ask side questions in an isolated thread without interrupting the main conversation",
   },
   icon: "chat-plus",
+};
+
+export const sidechatCommand = {
+  name: "btw",
+  aliases: ["side"],
+  usage: "<question>",
+  meta: sidechatMeta,
 };

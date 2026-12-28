@@ -1,6 +1,6 @@
 import { Canvas, platform, Text, type ViewStyle } from "nsh";
 import { Button as BaseButton, MenuItem, MenuSeparator } from "nsh/base";
-import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
+import type { SidebarPluginItem } from "../../../inject/app-types";
 import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
 import {
   alpha, colors, focusRing, Icon, type IconName, iconButtonLook, menuIndicator, menuItemLabel, menuItemLook,

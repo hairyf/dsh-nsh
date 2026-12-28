@@ -1,4 +1,4 @@
-import { catalog } from "../../../plugins/adapt/catalog";
+import { catalog } from "../../../plugins/registry/catalog";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
