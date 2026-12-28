@@ -10,7 +10,7 @@ export function TuiApp() {
   cleanup(store.startRuntime());
   return (
     <If
-      when={store.startupFailure() && store.runtime().engineMismatch}
+      when={!!store.startupFailure()}
       else={<Shell store={store} />}
     >
       <EngineRecovery store={store} />

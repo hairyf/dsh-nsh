@@ -6,6 +6,12 @@ export function startupDetail(raw: string | null | undefined) {
 }
 
 export function startupAdvice(message: string, t: (zh:string, en:string)=>string) {
+  if (/credential lock is incomplete/i.test(message))
+    return t("DSH 凭据锁尚未写入进程信息。请稍后重试，空锁保留满两分钟后，重试会自动将它移到备份。", "The DSH credential lock has no process ID yet. Retry shortly. Once the lock has been empty for two minutes, retrying moves it aside as a backup.");
+  if (/cannot access or move the DSH credential lock/i.test(message))
+    return t("无法处理 DSH 凭据锁。请检查 DSH 主目录的读写权限，关闭占用该文件的程序后重试。", "Cannot access the DSH credential lock. Check read and write access to the DSH home directory, close any app using the file, and retry.");
+  if (/\.credentials\.yaml\.lock/i.test(message))
+    return t("DSH 正在等待凭据锁。请等其他实例完成登录或保存后重试。若仍被占用，请关闭其他 DSH 实例再试。", "DSH is waiting for the credential lock. Retry after other instances finish signing in or saving. If it remains busy, close other DSH instances and retry.");
   if (/--no-open/i.test(message))
     return t("当前 DSH 不支持启动参数 --no-open。请检查 CLI 版本，以及 headless 与 Web 应用插件是否冲突。可先尝试安全模式。", "DSH rejected --no-open. Check the CLI version and look for conflicts between headless and web app plugins. Try safe mode first.");
   if (/already running|in use|lock file|locked|another instance/i.test(message))

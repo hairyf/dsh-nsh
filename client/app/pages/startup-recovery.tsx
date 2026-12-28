@@ -11,7 +11,7 @@ import type { DshStore } from "../../shared/app-store";
 import type { DoctorReport } from "../../shared/domain-types";
 import { chrome } from "../config/layout";
 import type { MobileConnection } from "../utils/mobile-connection";
-import { startupAdvice, startupDetail } from "../utils/startup-detail";
+import { startupAdvice, startupDetail } from "../../shared/startup-detail";
 import { Actions, Note, translator } from "./layout";
 
 export function StartupRecovery(props: {store:DshStore; connection:MobileConnection}) {

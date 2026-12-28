@@ -1,4 +1,5 @@
 mod browser_agent;
+mod credential_lock;
 mod oauth;
 mod rewind;
 #[path = "../../plugins/adapt/runtime.rs"]
@@ -528,6 +529,8 @@ impl RuntimeSupervisor {
             }
         }
 
+        self.prepare_credential_lock().await.inspect_err(|error| self.record_error(error))
+            .map_err(|message| anyhow!(message))?;
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path, &self.dsh_home);
         crate::tools::configure(&self.dsh_home, &mut cmd)?;
@@ -558,7 +561,7 @@ impl RuntimeSupervisor {
             .stdout
             .take()
             .ok_or_else(|| anyhow!("failed to capture dsh stdout"))?;
-        let mut stderr = child
+        let stderr = child
             .stderr
             .take()
             .ok_or_else(|| anyhow!("failed to capture dsh stderr"))?;
@@ -567,18 +570,7 @@ impl RuntimeSupervisor {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || read_login(stdout, tx));
         let (hint_tx, hint_rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            // Only a fixed diagnostic may leave this thread, never process output.
-            let mut prefix = Vec::new();
-            let _ = stderr.by_ref().take(16 * 1024).read_to_end(&mut prefix);
-            let text = String::from_utf8_lossy(&prefix);
-            if text.contains("unknown option") && text.contains("--no-open") {
-                let _ = hint_tx.send("DSH CLI rejected --no-open");
-            }
-            drop(hint_tx);
-            drop(prefix);
-            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
-        });
+        std::thread::spawn(move || read_launch_hint(stderr, hint_tx));
         let hint = || hint_rx.recv_timeout(Duration::from_millis(150)).ok();
 
         let launch_started = Instant::now();
@@ -595,7 +587,9 @@ impl RuntimeSupervisor {
                 self.record_error(&error.to_string());
                 return Err(error);
             }
-            if let Some(reason) = launch_wait_failure(receive_error, launch_started.elapsed()) {
+            let failure = hint_rx.try_recv().ok().map(String::from)
+                .or_else(|| launch_wait_failure(receive_error, launch_started.elapsed()));
+            if let Some(reason) = failure {
                 let _ = child.kill();
                 let _ = child.wait();
                 let msg = hint().map(String::from).unwrap_or(reason);
@@ -1035,6 +1029,26 @@ fn launch_wait_failure(error: mpsc::RecvTimeoutError, elapsed: Duration) -> Opti
         )),
         mpsc::RecvTimeoutError::Timeout => None,
     }
+}
+
+fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
+    let mut reader = BufReader::new(stderr);
+    // Watch for known fatal diagnostics while the process is still alive. Never
+    // propagate arbitrary plugin output, paths or credentials to the client.
+    for bytes in reader.by_ref().take(1024 * 1024).split(b'\n').map_while(Result::ok) {
+        let line = String::from_utf8_lossy(&bytes);
+        let message = if line.contains("unknown option") && line.contains("--no-open") {
+            "DSH CLI rejected --no-open"
+        } else if line.contains(".credentials.yaml.lock") && line.contains("timed out waiting for the writer lock") {
+            credential_lock::BUSY
+        } else {
+            continue;
+        };
+        let _ = tx.send(message);
+        break;
+    }
+    drop(tx);
+    let _ = std::io::copy(&mut reader, &mut std::io::sink());
 }
 
 fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {

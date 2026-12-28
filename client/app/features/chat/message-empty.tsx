@@ -1,4 +1,4 @@
-import { startupDetail } from "../../utils/startup-detail";
+import { startupDetail } from "../../../shared/startup-detail";
 import { platform, Scroll, signal, Text, View } from "nsh";
 import { alpha, Appear, Button, colors, Icon, type IconName, Press, Spinner } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";

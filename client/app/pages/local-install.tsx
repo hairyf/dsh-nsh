@@ -4,7 +4,7 @@ import { BackHandler } from "nsh/mobile";
 import { Button, colors, Meter } from "../../components/gallery-ui/index";
 import type { DshStore } from "../../shared/app-store";
 import { readLocalFootprint, type LocalFootprint } from "../../shared/local-footprint";
-import { startupAdvice, startupDetail } from "../utils/startup-detail";
+import { startupAdvice, startupDetail } from "../../shared/startup-detail";
 
 function capacity(bytes: number) {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
