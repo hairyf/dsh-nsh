@@ -20,6 +20,9 @@ export interface ToastContent {
   id?: string;
   title: string;
   description?: string;
+  /** Optional visual limits. Screen readers still receive the complete message. */
+  titleLines?: number;
+  descriptionLines?: number;
   /** The icon at its leading edge; `"loading"` spins until updated. */
   kind?: ToastKind;
   /** A bar under the text, 0 to 1: how far the work it reports is. */
@@ -239,10 +242,10 @@ function Item(props: { entry: ToastEntry }) {
       style={toastLook()}
     >
       {() => (kind() ? <KindIcon kind={kind()!} /> : null)}
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={toastTitle()}>{content().title}</Text>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={{ ...toastTitle(), numberOfLines: content().titleLines }}>{content().title}</Text>
         <If when={content().description}>
-          <Text style={toastText()}>{content().description}</Text>
+          <Text style={{ ...toastText(), numberOfLines: content().descriptionLines }}>{content().description}</Text>
         </If>
         <If when={content().progress !== undefined}>
           <View style={{ height: 4, marginTop: 6, borderRadius: 2, overflow: "hidden", backgroundColor: colors.track }}>

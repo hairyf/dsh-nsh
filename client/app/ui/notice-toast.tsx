@@ -40,6 +40,7 @@ export function NoticeToast(p: {
       const detail = "open" in item ? item.body : item.detail;
       const action = "open" in item ? (zh ? "打开" : "Open") : undefined;
       const choice = await toast({id, title:item.title, description:detail && detail !== item.title ? detail : undefined,
+        titleLines:1, descriptionLines:3,
         kind:"open" in item ? "info" : item.level, action, close:zh ? "关闭" : "Close"});
       if (cancelled) return;
       if ("open" in item) {

@@ -34,6 +34,29 @@ function aligned(app: App, left: 12 | 20, ...keys: string[]) {
   }
 }
 
+for (const [platform, width, colorScheme] of [
+  ["windows", 1280, "dark"], ["windows", 480, "light"], ["android", 390, "dark"], ["ios", 390, "light"],
+] as const) {
+  test(`session errors appear once and unrelated notices fit three lines on ${platform} ${width}`, async () => {
+    const app = await open(fixture, { ...desktop, platform, width, colorScheme });
+    await app.press("text:Interrupt");
+    await app.waitFor("text:Response interrupted");
+    await app.wait(300);
+    expect(app.count("text:AUTH: 403 denied")).toBe(1);
+    await app.press("text:Toast");
+    await app.waitFor("text:Upload failed");
+    const detail = app.layout("text:" + "Long detail ".repeat(50).trim());
+    expect(detail!.height).toBeGreaterThan(35);
+    expect(detail!.height).toBeLessThanOrEqual(60);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("text:Upload failed"));
+    expect(app.shows("text:AUTH: 403 denied")).toBe(true);
+    await app.press("text:Offline");
+    await app.waitFor("text:Retry sync");
+    expect(app.count("text:Connection lost")).toBe(1);
+  });
+}
+
 test("classic desktop: title bar actions stay aligned through hover, resize, collapse and a new draft", async () => {
   const app = await open(fixture, { ...desktop, colorScheme: "light" });
   await app.waitFor(collapse);

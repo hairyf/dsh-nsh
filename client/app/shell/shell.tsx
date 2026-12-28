@@ -210,7 +210,10 @@ export function Shell(props:{store:DshStore}){
     if(!item)return;
     if(item.target.owner!==scope() || !store.engineReady() || !store.settings().notificationsEnabled ||
         (item.target.mode!=="classic" && !modes.available().some(p=>p.meta.id===item.target.mode))){banner.set(null);return;}
-
+    if(item.target.mode==="classic" && item.sessionUpdate && isViewingSession(item.target.path[0])){
+      const chat=store.transcript();
+      if(chat.sessionId===item.target.path[0] && chat.turnError)banner.set(null);
+    }
   });
   for(const plugin of appPlugins){
     const subscription=plugin.notifications;

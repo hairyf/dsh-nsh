@@ -32,6 +32,7 @@ export function createSessions(
   workspacePath:()=>string|undefined = () => bridge.snapshot.workspaces[0]?.path,
   onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
   modelAvailable?:(provider:string)=>boolean,
+  reportSessionError?:(title:string,detail:string)=>void,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -315,7 +316,7 @@ export function createSessions(
         },row) : row));
         reloadSessions();
       }
-      if(value.turnError && lastTurnError!==value.turnError) showNotice(value.title,value.turnError,"error");
+      if(value.turnError && lastTurnError!==value.turnError) reportSessionError?.(value.title,value.turnError);
       lastTurnError=value.turnError;
       const wait=pending;
       if(wait){
@@ -334,7 +335,7 @@ export function createSessions(
       }
       const repeat=syncError()===reason;
       invalidate(); syncError.set(reason); nextRead=Date.now()+2000;
-      if(!repeat)showNotice("DSH",reason,"error");
+      if(!repeat)reportSessionError?.("DSH",reason);
       return null;
     }
   }

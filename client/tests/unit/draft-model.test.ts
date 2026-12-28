@@ -4,7 +4,7 @@ mock.module('nsh',()=>({
   signal<T>(value:T){return Object.assign(()=>value,{
     set(next:T){value=next;}, update(fn:(v:T)=>T){value=fn(value);},
   });},
-  computed:(read:()=>unknown)=>read, effect:()=>{}, platform:{idiom:'terminal'},
+  computed:(read:()=>unknown)=>read, effect:()=>{}, batch:(run:()=>void)=>run(), platform:{idiom:'terminal'},
   Storage:{getItem:async()=>null}, setColorScheme:()=>{},
 }));
 const {createDshStore}=await import('../../shared/app-store');
@@ -24,6 +24,23 @@ function fixture(){
   return {store:createDshStore(backend),calls};
 }
 const model={provider:'alternate',model:'default'};
+test('terminal reports interruption and sync errors once per failure',()=>{
+  const {store}=fixture();
+  store.activeSessionId.set('42');
+  store.backend.dispatch=()=>JSON.stringify({ok:true,value:{...store.transcript(),sessionId:'42',turnError:'denied'}});
+  store.refreshActiveTranscript();
+  expect(store.notice()?.detail).toBe('denied');
+  store.notice.set(null);
+  store.refreshActiveTranscript();
+  expect(store.notice()).toBeNull();
+  store.backend.dispatch=()=>JSON.stringify({ok:false,error:'offline'});
+  store.refreshActiveTranscript();
+  expect(store.notice()?.detail).toBe('offline');
+  store.notice.set(null);
+  store.refreshActiveTranscript();
+  expect(store.notice()).toBeNull();
+});
+
 test('first prompt sends the restored draft selection without borrowing a same-name catalog model',()=>{
   const {store,calls}=fixture();
   store.draft.set('hello');

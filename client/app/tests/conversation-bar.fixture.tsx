@@ -13,10 +13,11 @@ mount(() => {
   snapshot.runtime.connected = true;
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
   let retrySnapshot: unknown;
+  let failSync = false;
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch: (action, payload) =>
-      JSON.stringify({
+      JSON.stringify(action === "sessions/get" && failSync ? { ok: false, error: "Connection lost" } : {
         ok: true,
         value:
           action === "settings/update"
@@ -42,6 +43,11 @@ mount(() => {
   store.activeSessionId.set("conversation");
   store.transcript.update(t => ({ ...t, sessionId: "conversation", title: "你好~" }));
   retrySnapshot = store.transcript();
+  const interrupt = () => {
+    failSync = false;
+    retrySnapshot = { ...store.transcript(), turnError: "AUTH: 403 denied" };
+    store.refreshActiveTranscript();
+  };
   const draft = (lang: "zh-CN" | "en") => {
     store.updateSettings({ lang });
     store.newDraft();
@@ -76,6 +82,9 @@ mount(() => {
       <Button testID="fixture-zh" onPress={() => draft("zh-CN")}><Text>ZH</Text></Button>
       <Button testID="fixture-en" onPress={() => draft("en")}><Text>EN</Text></Button>
       <Button testID="fixture-long" onPress={longTitle}><Text>Long</Text></Button>
+      <Button onPress={interrupt}><Text>Interrupt</Text></Button>
+      <Button onPress={() => { failSync = true; store.refreshActiveTranscript(); }}><Text>Offline</Text></Button>
+      <Button onPress={() => store.showNotice("Upload failed", "Long detail ".repeat(50).trim(), "error")}><Text>Toast</Text></Button>
     </View>
   </View>;
 });

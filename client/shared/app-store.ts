@@ -30,6 +30,9 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   const progress=signal<Startup["progress"]>(undefined);
   const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
+  const terminal = platform.idiom === "terminal";
+  // The app renders interruption and sync errors inline with the conversation.
+  const reportSessionError = (title:string, detail:string) => showNotice(title,detail,"error");
   const chat=createSessions(bridge,preferences,runtime,()=>{
     const saved=savedModel(), host=hostModel();
     if(!saved) return undefined;
@@ -37,7 +40,7 @@ export function createDshStore(backend: NativeBackendLike) {
     return {model:saved};
   },()=>workspaces()[0]?.path,(id,model)=>{
     sessionProviders.update(previous=>({...previous,[id]:model.provider}));
-  },(provider):boolean=>extensions.modelAvailable(provider));
+  },(provider):boolean=>extensions.modelAvailable(provider),terminal ? reportSessionError : undefined);
   type Catalog=RpcResult<"catalog/read">;
   const hostModel=signal<Catalog["selection"]>(null);
   const hostPreset=signal<string|null>(null);
@@ -209,7 +212,6 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   // Terminal ink uses the emulator's default foreground. Its hover palette
   // must use that same terminal's appearance, never a GUI theme override.
-  const terminal = platform.idiom === "terminal";
   if (!terminal && settings().colorScheme!=="system") setColorScheme(settings().colorScheme);
   function refreshBootstrap() {
     const s=call<BootstrapSnapshot>("bootstrap");
