@@ -1,16 +1,13 @@
 import { batch, computed, effect, keymap, signal, Text, View } from "nsh";
-import { Button, Tab, Tabs } from "nsh/base";
-import { PreferenceCheckbox } from "./preference-checkbox";
+import { Tab, Tabs } from "nsh/base";
+import { preferenceColumn, PreferenceRow } from "../ui/preference-row";
 import { TuiInput } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { localized } from "../utils/locale";
-import { truncateCells } from "../utils/cells";
 import { filterSettings, settingLines, settingRows, windowStart } from "./settings-model";
 
-const plain = "font-mono text-xs text-foreground";
 const muted = "font-mono text-xs text-muted-foreground";
-const selected = "font-mono text-xs text-background bg-foreground font-bold";
 const line = { height: CELL_HEIGHT, flexShrink: 0, overflow: "hidden" } as const;
 const text = { lineHeight: CELL_HEIGHT, numberOfLines: 1 };
 
@@ -25,6 +22,7 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
   const columns = signal(80);
   const rows = computed(() => settingRows(store.settings(), store.runtime()));
   const matches = computed(() => filterSettings(rows(), query()));
+  const column = computed(() => preferenceColumn(matches().map(row => row.label)));
   const lines = computed(() => settingLines(matches()));
   const index = () => Math.min(cursor(), matches().length - 1);
   const current = () => matches()[index()];
@@ -95,22 +93,11 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
         const focused = () => item().index === index();
         const choose = () => { cursor.set(item().index); editing.set(false); activate(); };
         const row = () => matches()[item().index];
-        const title = () => `${focused() ? "❯ " : "  "}${item().title}`;
         return <If when={item().index >= 0} else={
           <Text class={muted} style={{ ...line, ...text }}>{`─ ${item().title}`}</Text>
         }>
-          <If when={row()?.kind === "toggle"} else={
-            <Button testID={`tui-setting-${item().key}`} focusable={false} selected={focused()}
-              onPress={choose} class={focused() ? "flex-row bg-foreground" : "flex-row"} style={line}>
-              <Text class={focused() ? selected : plain} style={{ ...text, flex: 1, minWidth: 0 }}>{title()}</Text>
-              <Text class={focused() ? selected : plain} style={{ ...text, flexShrink: 0 }}>
-                {truncateCells(String(row()?.value ?? ""), Math.max(3, Math.floor(columns() * .55)))}
-              </Text>
-            </Button>
-          }>
-            <PreferenceCheckbox testID={`tui-setting-${item().key}`} focused={focused()}
-              title={title()} checked={row()?.value === true} onChange={choose} />
-          </If>
+          <PreferenceRow testID={`tui-setting-${item().key}`} title={item().title} value={row()?.value}
+            focused={focused()} column={column()} columns={columns()} onPress={choose} />
         </If>;
       }}</Each>
     </View>
