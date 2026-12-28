@@ -79,7 +79,7 @@ function ChatDetailForm(props: {
 }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.contentWidth() < 780;
+  const compact = () => ctx.compact() || ctx.contentWidth() < 780;
   const { go } = useActions();
   const client = useQueryClient();
 

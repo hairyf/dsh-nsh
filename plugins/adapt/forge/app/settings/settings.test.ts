@@ -7,6 +7,30 @@ const add = "id:forge-host-add";
 const save = "id:forge-host-save";
 const back = "id:forge-settings-back";
 
+test("component status moves below the title in compact windows and back beside the switch", async () => {
+  const app = await open("./settings.fixture.tsx", { platform: "windows", width: 1122, height: 1000, reducedMotion: true });
+  await app.waitFor(github);
+  const toggle = "id:plugin-switch-forge-github";
+  await app.press(toggle);
+  await app.waitFor(github, { state: "gone" });
+  await app.keyboard.press("mod+shift+b");
+  await app.waitFor("id:forge-settings-worktree");
+  for (const width of [840, 899, 900, 390, 1122]) {
+    await app.setViewport(width, 1000);
+    expect(app.count("text:Off")).toBe(1);
+    const status = app.layout("text:Off")!;
+    const control = app.layout(toggle)!;
+    expect(control.clipped).toBe(false);
+    expect(status.clipped).toBe(false);
+    if (width < 900) {
+      expect(status.y >= control.y + control.height).toBe(true);
+    } else {
+      expect(status.x + status.width < control.x).toBe(true);
+      expect(Math.abs(status.y + status.height / 2 - control.y - control.height / 2) <= 1).toBe(true);
+    }
+  }
+});
+
 test("all eight component switches remain reachable when a provider is disabled", async () => {
   const app = await open("./settings.fixture.tsx", { platform: "windows", width: 390, height: 820 });
   const toggle = "id:plugin-switch-forge-github";

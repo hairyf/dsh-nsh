@@ -1,5 +1,6 @@
 import { Button } from "nsh/base";
-import { mount, signal, Text, windowSize } from "nsh";
+import { mount, signal, Text } from "nsh";
+import { compactWindow } from "../utils/geometry";
 import { appPlugins } from "../../../plugins/adapt/app";
 import type { AppPluginAdapter } from "../../../plugins/adapt/types";
 import type { DshStore } from "../../shared/app-store";
@@ -114,7 +115,7 @@ mount(() => {
   return (
     <Plugins
       store={store}
-      compact={windowSize().width < 840}
+      compact={compactWindow()}
       configuration={current}
       configure={(id) => current.set(id)}
       navigate={() => {}}

@@ -5,7 +5,7 @@ const summary = "id:forge-tab-summary";
 const changes = "id:forge-tab-changes";
 
 for (const [platform, width, colorScheme] of [
-  ["windows", 1122, "light"], ["windows", 390, "dark"], ["android", 360, "light"],
+  ["windows", 1122, "light"], ["windows", 899, "dark"], ["windows", 390, "dark"], ["android", 360, "light"],
 ] as const) {
   test("forge review " + platform + " " + width + " lists, reads, comments and opens changes", async () => {
     const app = await open("./review.fixture.tsx", { platform, width, height: 789, colorScheme, reducedMotion: true });
@@ -19,8 +19,9 @@ for (const [platform, width, colorScheme] of [
     await app.waitFor(summary);
     const detail = app.layout("id:forge-detail")!;
     expect(detail.x + detail.width <= width).toBe(true);
-    expect(detail.x > 0).toBe(width > 880);
-    if (width > 880) {
+    const wide = platform === "windows" && width >= 900;
+    expect(detail.x > 0).toBe(wide);
+    if (wide) {
       const merge = app.layout("id:forge-status-merge")!;
       const checks = app.layout("id:forge-status-checks")!;
       const reviews = app.layout("id:forge-status-reviews")!;
@@ -53,7 +54,7 @@ for (const [platform, width, colorScheme] of [
     await app.waitFor("text:open review");
     await app.press(summary);
     await app.press("id:forge-list-toggle");
-    if (width > 880) await app.press("id:forge-list-toggle");
+    if (wide) await app.press("id:forge-list-toggle");
     await app.waitFor(item);
   });
 }

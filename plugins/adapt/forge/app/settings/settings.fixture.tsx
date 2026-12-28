@@ -1,4 +1,5 @@
-import { keymap, mount, signal, Text, View, windowSize } from "nsh";
+import { keymap, mount, signal, Text, View } from "nsh";
+import { compactWindow } from "../../../../../client/app/utils/geometry";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import { forgeMeta } from "../../meta";
 import { ForgeSettings } from "./index";
@@ -111,7 +112,7 @@ mount(() => {
   return (
     <View style={{ flex: 1 }}>
       <If when={open()} else={<Text>Closed</Text>}>
-        <ForgeSettings store={store} compact={windowSize().width < 840} back={() => open.set(false)} />
+        <ForgeSettings store={store} compact={compactWindow()} back={() => open.set(false)} />
       </If>
     </View>
   );

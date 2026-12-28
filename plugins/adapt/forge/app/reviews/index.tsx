@@ -21,13 +21,14 @@ function Workspace(props: SidebarPluginPageProps & { providers: string[] }) {
   const reviews = new Map<string, ReviewState>();
   const selected = signal("");
   const hidden = signal(false);
-  const narrow = signal(props.compact);
+  const contentWidth = signal(0);
+  const narrow = () => props.compact || contentWidth() <= 880;
   const now = signal(Date.now());
   const timer = setInterval(() => now.set(Date.now()), 60000);
   cleanup(() => clearInterval(timer));
   const list = () => !selected() || (!hidden() && !narrow());
   return (
-    <View testID="forge-review-page" onLayout={({ bounds }) => narrow.set(bounds.size.width <= 880)}
+    <View testID="forge-review-page" onLayout={({ bounds }) => contentWidth.set(bounds.size.width)}
       style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
       <View style={{ display: list() ? "flex" : "none", flexDirection: "column", width: narrow() ? "100%" : 320 }}>
         <ReviewList remote={remote} providers={props.providers} selected={selected()} select={selected.set}

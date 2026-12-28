@@ -72,6 +72,7 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
       default: return { label: t("未运行", "Not running"), tone: "neutral" };
     }
   });
+  const ComponentStatus = () => <Status label={state().label} tone={state().tone} />;
   const Title = () => <>
     <If when={p.compact}><Icon name={p.icon} size={18} tint={iconButtonGlyph({ on: true }).tint} /></If>
     <Text style={{ ...toastTitle(), flexShrink: 1 }}>{p.row.title}</Text>
@@ -92,11 +93,12 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
             <Title />
           </NativeButton>}
         </If>
+        <If when={!p.compact}><ComponentStatus /></If>
         <Switch testID={"plugin-switch-" + p.row.rowId} accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
           checked={enabled()} disabled={toggle().disabled} onChange={({ checked }) => toggle().change(checked)} hitSlop={switchHitSlop()}
           trackClass={look.trackClass} trackStyle={look.trackStyle} thumbClass={look.thumbClass} thumbStyle={look.thumbStyle} />
       </View>
-      <Status label={state().label} tone={state().tone} />
+      <If when={p.compact}><ComponentStatus /></If>
       <If when={!!p.row.description}><Caption label={p.row.description} /></If>
       <ComponentIdentity row={p.row} />
     </View>

@@ -117,7 +117,7 @@ export function DsBotDetail(props: { channelId?: string }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
   const roomWidth = signal(0);
-  const compact = () => ctx.contentWidth() < 780;
+  const compact = () => ctx.compact() || ctx.contentWidth() < 780;
   const client = useQueryClient();
   const { go, setSettingSection } = useActions();
   const channelId = () => props.channelId ?? "ds-bot";

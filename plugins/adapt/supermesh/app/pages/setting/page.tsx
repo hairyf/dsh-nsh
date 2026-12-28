@@ -193,7 +193,7 @@ export function Setting() {
   };
 
   const notices = { saved: "settingSaved", refreshed: "settingRefreshed" } as const;
-  const compact = () => ctx.contentWidth() < 740;
+  const compact = () => ctx.compact() || ctx.contentWidth() < 740;
 
   return (
     <View style={{ minWidth: 0, gap: 20, paddingBottom: 40 }} accessibilityLabel={t("tabSettings")}>

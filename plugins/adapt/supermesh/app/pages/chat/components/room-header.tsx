@@ -7,7 +7,7 @@ import { channelKindOf, channelMeta, CHANNELS } from "../../../config/channels";
 import { useDshContext } from "../../../hooks/use-dsh-context";
 import { useTranslation } from "../../../hooks/use-translation";
 import type { ChatDetailSubTab } from "../../../store";
-import { type ChatRoomDetailData, formatChatRoomTitle, formatShortTime } from "../model";
+import { type ChatRoomDetailData, compactChat, formatChatRoomTitle, formatShortTime } from "../model";
 
 export function RoomHeader(props: {
   detail: ChatRoomDetailData;
@@ -26,7 +26,6 @@ export function RoomHeader(props: {
   const roomTitle = () => formatChatRoomTitle(room(), t);
   const canObserve = () =>
     room().scope === "group" && room().live.bufferedCount > 0 && !props.observing && room().live.phase !== "evaluating";
-  const isCompact = () => ctx.contentWidth() < 820;
 
   const subTabs = (): readonly { value: ChatDetailSubTab; label: string }[] => {
     const messagesTab = { value: "messages" as const, label: `${t("chatSubTabMessages")} (${props.detail.totalMessages})` };
@@ -49,7 +48,7 @@ export function RoomHeader(props: {
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-            <If when={isCompact()}>
+            <If when={compactChat(ctx)}>
               <Press
                 onPress={props.onBack}
                 accessibilityLabel={t("chatBackToList")}

@@ -1,4 +1,5 @@
-import { keymap, mount, signal, Text, View, windowSize } from "nsh";
+import { keymap, mount, signal, Text, View } from "nsh";
+import { compactWindow } from "../../../../../client/app/utils/geometry";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import { forgeMeta } from "../../meta";
 import { ReviewsPage } from "./index";
@@ -131,7 +132,7 @@ mount(() => {
     "mod+shift+p": () => panel.set(!panel()),
   }, { when: "always", overFocused: true });
   return <View style={{ flex: 1 }}>
-    <ReviewsPage store={store} compact={windowSize().width <= 880} navigate={() => {}} openSession={id => trace.set("open " + id)} openConfiguration={() => trace.set("configure")} />
+    <ReviewsPage store={store} compact={compactWindow()} navigate={() => {}} openSession={id => trace.set("open " + id)} openConfiguration={() => trace.set("configure")} />
     <If when={!!trace()}><Text>{trace()}</Text></If>
   </View>;
 });

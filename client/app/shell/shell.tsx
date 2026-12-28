@@ -31,7 +31,7 @@ import { WorkspaceCreatorModal } from "../features/sessions/workspace-creator-mo
 import { NoticeToast } from "../ui/notice-toast";
 import { Palette } from "../ui/palette";
 import { SessionSearch } from "../features/sessions/session-search";
-import { sidebarWidth } from "../utils/geometry";
+import { compactWindow, sidebarWidth } from "../utils/geometry";
 import { createMobileConnection } from "../utils/mobile-connection";
 import { listenForSessionNotifications, showNotification, type Banner, type PublishNotification, type NotificationTarget } from "../utils/session-notifications";
 import { createModes } from "./modes";
@@ -110,7 +110,7 @@ export function Shell(props:{store:DshStore}){
   });
   const settingsSection=():SettingsSection=>selected() ?? "display";
   const directory=()=>page()==="settings" || page()==="features";
-  const compact=computed(()=>!platform.desktop || windowSize().width<840 || windowSize().height<480);
+  const compact = computed(compactWindow);
   const desktopSettings=computed(()=>!compact() && (page()==="settings" || modeSettings()));
   const showDirectory=()=>directory() && !desktopSettings() && !selected();
   const zh=()=>store.settings().lang==="zh-CN";

@@ -1,4 +1,5 @@
-import { mount, windowSize } from "nsh";
+import { mount } from "nsh";
+import { compactWindow } from "../utils/geometry";
 import { createManagement } from "../../shared/management";
 import type { DshStore } from "../../shared/app-store";
 import { Mcp } from "../pages/extensions";
@@ -25,5 +26,5 @@ mount(() => {
     deviceScope: () => '["local","","default"]', workspaces: () => [],
     transcript: () => ({ cwd: "/projects" }), requestAsync: async () => [],
   } as unknown as DshStore;
-  return <Mcp store={store} navigate={() => {}} compact={windowSize().width < 840} />;
+  return <Mcp store={store} navigate={() => {}} compact={compactWindow()} />;
 });

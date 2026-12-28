@@ -22,7 +22,7 @@ import { ObserverHistory } from "./components/observer-history";
 import { ObserverRules } from "./components/observer-rules";
 import { RoomHeader } from "./components/room-header";
 import { RoomList } from "./components/room-list";
-import { type ChatMessageFilterStatus, suppressionReasonLabel } from "./model";
+import { type ChatMessageFilterStatus, compactChat, suppressionReasonLabel } from "./model";
 
 function ConnDot(props: { state: "done" | "ongoing" | "error" | "idle"; size?: number }) {
   const color = () =>
@@ -211,7 +211,7 @@ export function Chat() {
       ? list.find(item => item.channelId === sel.channelId && item.chatId === sel.chatId)
       : undefined) ?? list[0] ?? null;
   };
-  const isCompact = () => ctx.contentWidth() < 820;
+  const isCompact = () => compactChat(ctx);
 
   return (
     <View style={{ minWidth: 0, gap: 20, paddingBottom: 40 }} accessibilityLabel={t("tabChats")}>

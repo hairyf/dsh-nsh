@@ -1,4 +1,5 @@
 import { batch, LayoutAnimation, reduceMotion, computed, linkedSignal, platform, safeArea, signal, Storage, windowSize } from "nsh";
+import { compactWindow } from "../utils/geometry";
 import { detailGeometry } from "./detail-geometry";
 
 export type SessionTab = "trajectory" | "changes" | "files" | "progress" | "context" | "subagents" | "jobs";
@@ -35,13 +36,7 @@ export function createDetailLayout(
       sidebar: sidebar(),
       desktop: platform.desktop,
     });
-    if (
-      platform.desktop &&
-      terminalMode() &&
-      width >= 840 &&
-      height >= 480 &&
-      normal.mode !== "panel"
-    ) {
+    if (terminalMode() && !compactWindow() && normal.mode !== "panel") {
       return { mode: "panel", size: 340, rail: true } as const;
     }
     return normal;

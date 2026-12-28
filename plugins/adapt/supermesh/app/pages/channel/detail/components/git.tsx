@@ -44,7 +44,7 @@ function normalizeHost(value: string): string {
 export function GitDetail(props: { channelId: string }) {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.contentWidth() < 780;
+  const compact = () => ctx.compact() || ctx.contentWidth() < 780;
   const client = useQueryClient();
 
   const channels = createQuery(() => ({

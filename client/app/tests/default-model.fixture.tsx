@@ -1,4 +1,5 @@
-import { mount, signal, Text, View, windowSize } from "nsh";
+import { mount, signal, Text, View } from "nsh";
+import { compactWindow } from "../utils/geometry";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../shared/app-store";
 import { PersonalSettingsPage } from "../pages/directory";
@@ -22,6 +23,6 @@ mount(() => {
   },startRuntime:()=>'',runtimeSnapshot:()=>'',startServer:()=>'',pollEventsJson:()=>'[]',version:()=>'',profile:()=>'',defaultHome:()=>'',serverUrl:()=>'',port:()=>0});
   store.activeSessionId.set("existing");
   store.transcript.update(t=>({...t,model:"first"}));
-  return <View style={{flex:1}}><PersonalSettingsPage compact={windowSize().width<840} store={store} navigate={()=>{}}/>
+  return <View style={{flex:1}}><PersonalSettingsPage compact={compactWindow()} store={store} navigate={()=>{}}/>
     <Text>{result()}|{store.currentModel()?.id}</Text></View>;
 });

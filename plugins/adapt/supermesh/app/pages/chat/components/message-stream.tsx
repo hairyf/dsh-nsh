@@ -10,6 +10,7 @@ import { sanitizeChatText, sanitizeChatTitle } from "../../../utils/display";
 import {
   type ChatMessageFilterStatus,
   type ChatRoomDetailData,
+  compactChat,
   formatChatMessageSender,
   formatShortTime,
   messageStatusMeta,
@@ -102,7 +103,7 @@ export function MessageStream(props: {
         </View>
       </View>
 
-      <Scroll style={{ maxHeight: ctx.contentWidth() >= 820 ? 560 : undefined }}>
+      <Scroll style={{ maxHeight: compactChat(ctx) ? undefined : 560 }}>
         <If when={props.detail.messages.length > 0} else={
           <Empty
             style={{ minHeight: 0, gap: 10, paddingVertical: 40 }}

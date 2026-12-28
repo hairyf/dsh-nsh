@@ -8,6 +8,7 @@ import { useTranslation } from "../../../hooks/use-translation";
 import { sanitizeChatText, sanitizeChatTitle } from "../../../utils/display";
 import {
   type ChatRoomDetailData,
+  compactChat,
   formatShortTime,
   phaseMeta,
   runOutcomeMeta,
@@ -103,7 +104,7 @@ export function ObserverHistory(props: {
         </Text>
       </View>
 
-      <Scroll style={{ maxHeight: ctx.contentWidth() >= 820 ? 500 : undefined }}>
+      <Scroll style={{ maxHeight: compactChat(ctx) ? undefined : 500 }}>
         <If when={runs().length > 0} else={
           <Empty
             style={{ minHeight: 0, gap: 10, paddingVertical: 40 }}

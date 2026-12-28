@@ -1,4 +1,5 @@
-import { cleanup, mount, platform, signal, Text, View, windowSize } from "nsh";
+import { cleanup, mount, platform, signal, Text, View } from "nsh";
+import { compactWindow } from "../utils/geometry";
 import type { DshStore } from "../../shared/app-store";
 import type { SettingsSection } from "../features/sessions/settings-sidebar";
 import { AboutPage } from "../pages/about";
@@ -54,7 +55,7 @@ mount(() => {
         </View>
       </If>
       <AboutPage
-        compact={!platform.desktop || windowSize().width < 840}
+        compact={compactWindow()}
         store={store}
         section={section}
         select={section.set}
