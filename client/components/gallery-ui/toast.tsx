@@ -5,8 +5,9 @@
 // the toasts and their lifecycle, a `ToastStack` lays them out, a `Toast`
 // is each one's root.
 import { cleanup, computed, createMotion, Overlay, platform, signal, Text, View } from "nsh";
-import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
-import { safeArea } from "nsh";
+import { Toast, type ToastEntry, ToastManager, ToastStack, Tooltip } from "nsh/base";
+import { safeArea, windowSize } from "nsh";
+import { tooltipLook, tooltipText } from "./look/overlay";
 import { play, type SoundName } from "./sound";
 import { LucideIcon, type LucideIconName } from "./toast-icons";
 import { colors, TERMINAL_COLUMN, terminal, toastActionLabel, toastActionLook, toastCloseLook, toastLook, toastText, toastTitle } from "./index";
@@ -20,9 +21,8 @@ export interface ToastContent {
   id?: string;
   title: string;
   description?: string;
-  /** Optional visual limits. Screen readers still receive the complete message. */
-  titleLines?: number;
-  descriptionLines?: number;
+  /** Keep each field on one line and expose the full message on hover. */
+  singleLine?: boolean;
   /** The icon at its leading edge; `"loading"` spins until updated. */
   kind?: ToastKind;
   /** A bar under the text, 0 to 1: how far the work it reports is. */
@@ -229,8 +229,20 @@ function Item(props: { entry: ToastEntry }) {
   const content = () => contents()[props.entry.id] ?? { title: "" };
   const kind = computed(() => content().kind);
   const progress = () => Math.max(0, Math.min(1, content().progress ?? 0));
+  const lines = () => content().singleLine ? 1 : undefined;
+  const fullMessage = () => pointer && content().singleLine ? (
+    <Tooltip placement="top" align="end" offset={8}>
+      <View class={tooltipLook({ rich: true }).class} style={{ maxWidth: Math.min(480, windowSize().width - 32) }}>
+        <Text class={tooltipText}>{content().title}</Text>
+        <If when={content().description}>
+          <Text class={tooltipText}>{content().description}</Text>
+        </If>
+      </View>
+    </Tooltip>
+  ) : undefined;
   return (
     <Toast
+      tooltip={fullMessage()}
       transitionStatus={props.entry.status}
       accessibilityLabel={[content().title, content().description].filter(Boolean).join(". ")}
       onDismissRequest={() => dismissToast(props.entry.id)}
@@ -243,9 +255,9 @@ function Item(props: { entry: ToastEntry }) {
     >
       {() => (kind() ? <KindIcon kind={kind()!} /> : null)}
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ ...toastTitle(), numberOfLines: content().titleLines }}>{content().title}</Text>
+        <Text style={{ ...toastTitle(), numberOfLines: lines() }}>{content().title}</Text>
         <If when={content().description}>
-          <Text style={{ ...toastText(), numberOfLines: content().descriptionLines }}>{content().description}</Text>
+          <Text style={{ ...toastText(), numberOfLines: lines() }}>{content().description}</Text>
         </If>
         <If when={content().progress !== undefined}>
           <View style={{ height: 4, marginTop: 6, borderRadius: 2, overflow: "hidden", backgroundColor: colors.track }}>
