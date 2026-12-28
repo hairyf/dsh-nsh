@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, createReadStream, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  createReadStream,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 type Release = {
@@ -93,4 +100,13 @@ await download(
   release.digest,
 );
 writeFileSync(join(dir, "dsh.sha256"), release.digest);
+// Offline installations must use the matching offline installer on the release page.
+const channel = "client/shared/app-releases.ts";
+const source = readFileSync(channel, "utf8");
+if (!source.includes("export const offlineBundle = false;"))
+  throw Error("Expected standard release channel");
+writeFileSync(
+  channel,
+  source.replace("export const offlineBundle = false;", "export const offlineBundle = true;"),
+);
 appendFileSync(GITHUB_ENV, `DSH_NSH_OFFLINE_DIR=${dir}\n`);

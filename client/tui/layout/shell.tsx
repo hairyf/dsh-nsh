@@ -10,6 +10,7 @@ import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
+import { checkTuiUpdate } from "../utils/update";
 import { quitTui } from "../utils/quit";
 import { LaunchpadScreen } from "../pages/launchpad";
 import { startupScene } from "../pages/launchpad-model";
@@ -211,6 +212,7 @@ export function Shell(props: {store:DshStore}) {
     const tab = panelCommands.get(cmd);
     const slot = panelCommandSlot(store, cmd);
     if (cmd === "panel") panelCommand(arg);
+    else if (cmd === "update") void checkTuiUpdate(store);
     else if (cmd === "exit") quitTui();
     else if (cmd === "bg") navigate("supervisor");
     else if (cmd === "jobs") openView("jobs");

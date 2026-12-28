@@ -452,6 +452,10 @@ export function createDshStore(backend: NativeBackendLike) {
         showNotice("/team", zh ? `${team.enabled ? "已开启" : "已关闭"} · ${team.members.length} 位成员` : `${team.enabled ? "On" : "Off"} · ${team.members.length} members`);
         return true;
       }
+      case "update":
+        if (!route) return false;
+        route(cmd, arg);
+        return true;
       case "reload":if(!call("settings/reload"))return false;refreshBootstrap();return true;
       case "restart":if(!stopRuntime())return false;ensureRuntime();return true;
       case "rewind": case "skills":case "workspace":case "help":case "tips":return dialog(cmd);

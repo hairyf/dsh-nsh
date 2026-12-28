@@ -1,8 +1,13 @@
 {
   "name": "dsh-nsh",
   "id": "dev.dshnsh.app",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "build": 1,
+  "updater": {
+    "github": "hairyf/dsh-nsh",
+    "source": "runtime",
+    "publicKey": "DUw1I88rk30OaIzE7pWZaZ+K6fHQrPNRIKVIrPpd+jE="
+  },
   "entry": "client/entry.ts",
   "theme": "./theme.json",
   "capabilities": {
@@ -32,6 +37,11 @@
         "localhost"
       ],
       "http": [
+        {
+          "host": "api.github.com",
+          "methods": ["GET"],
+          "schemes": ["https"]
+        },
         {
           "host": "*.deepseek.com",
           "methods": [

@@ -27,3 +27,10 @@ runs:
         compression-level: 0
         if-no-files-found: error
         overwrite: true
+    - uses: actions/upload-artifact@v6
+      with:
+        name: dnsh-${{ inputs.target }}
+        path: dist/tui-github/*.tgz
+        compression-level: 0
+        if-no-files-found: error
+        overwrite: true

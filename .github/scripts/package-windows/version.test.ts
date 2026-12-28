@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { windowsVersions } from "./version.ts";
 
-test("only the first preview uses a distinct, lower WiX version", () => {
+test("the first preview uses a distinct, lower WiX version", () => {
   assert.deepEqual(windowsVersions("0.1.0-alpha.1"), {
     version: "0.1.0-alpha.1",
     installerVersion: "0.0.1",
@@ -15,7 +15,7 @@ test("only the first preview uses a distinct, lower WiX version", () => {
 test("Windows rejects other previews and versions outside MSI bounds", () => {
   for (const invalid of [
     undefined,
-    "0.1.0-alpha.2",
+    "0.1.0-alpha.0",
     "0.2.0-alpha.1",
     "256.0.0",
     "0.256.0",

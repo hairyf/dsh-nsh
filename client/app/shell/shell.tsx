@@ -1,3 +1,4 @@
+import { appUpdate, watchUpdates } from "./app-update";
 import { workspaceCommand } from "../../../plugins/adapt/workspace";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
 import { lifecycle, batch, cleanup, computed, effect, keymap, LayoutAnimation, linkedSignal, platform, reduceMotion, safeArea, signal, Storage, Text, View, windowSize, type InputRef } from "nsh";
@@ -110,6 +111,11 @@ export function Shell(props:{store:DshStore}){
   const desktopSettings=computed(()=>!compact() && (page()==="settings" || modeSettings()));
   const showDirectory=()=>directory() && !desktopSettings() && !selected();
   const zh=()=>store.settings().lang==="zh-CN";
+  cleanup(
+    watchUpdates(zh, (message, error) =>
+      store.showNotice("DSH NSH", message, error ? "warning" : "info"),
+    ),
+  );
   const folded=signal(false), search=signal(false);
   const width=signal<number>(chrome.sidebar.initial);
   const preferredWidth=()=>sidebarWidth(width(),windowSize().width);
@@ -281,6 +287,7 @@ export function Shell(props:{store:DshStore}){
     const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git"};
     for(const item of getSidebarPluginItems(store,(zh,en)=>store.settings().lang==="zh-CN"?zh:en))routes[item.id]=item.page;
     if(cmd==="exit")Application.quit();
+    else if (cmd === "update") void appUpdate.run(true);
     else if(workspace)details.openWorkspace(workspace,arg);
     else if(commandTabs[cmd]||cmd==="panel"){
       if(!store.activeSessionId())store.showNotice(`/${cmd}`,zh()?"请先打开对话":"Open a conversation first","warning");

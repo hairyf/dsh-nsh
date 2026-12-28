@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { runners, tuiAsset } from "../tui/packages.ts";
 import { mobileBuild } from "./mobile.ts";
 import { renderNotes } from "./notes.ts";
 import { appTag, appVersion, isAppAlpha } from "./version.ts";
@@ -42,6 +43,17 @@ const ios = { "mobile-ios": ["unsigned.ipa"] };
 const mobile = { ...android, ...ios };
 const targets = { android, ios, mobile };
 type MobileTarget = keyof typeof targets;
+
+export function archives(version: string) {
+  const desktop = ["x86_64", "aarch64"].flatMap((arch) => [
+    `DSH-NSH-${version}-linux-${arch}.tar.gz`,
+    `DSH-NSH-${version}-macos-${arch}.tar.gz`,
+    `dsh-nsh-${version}-windows-${arch}.zip`,
+  ]);
+  const tui = Object.keys(runners).map((key) => tuiAsset(version, key));
+  const feed = [`dsh-nsh-${version}-android.apk`, "notes.zh.md", "latest.json", "latest.json.sig"];
+  return { desktop, tui, feed };
+}
 
 export function requestedMobile(env: NodeJS.ProcessEnv): MobileTarget {
   const { GITHUB_EVENT_NAME: event, MOBILE_PLATFORM: platform } = env;
@@ -200,6 +212,7 @@ function checkRelease(
   if (notes && !matchesNotes(release, notes)) throw new Error("Release notes do not match");
   const expected = assetNames(desktop, version);
   const optional = draft ? new Set<string>() : assetNames(mobile, version);
+  if (!draft) for (const file of Object.values(archives(version)).flat()) optional.add(file);
   for (const { name, size, state } of release.assets) {
     if (!expected.delete(name) && !optional.delete(name))
       throw new Error("Unexpected or duplicate release asset");

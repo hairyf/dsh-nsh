@@ -183,7 +183,17 @@ try {
   mkdirSync(release, { recursive: true });
   assert.equal(readdirSync(release).length, 0, "Expected an empty dist/release directory");
   copyFileSync(exe, join(release, basename(exe)));
-  if (flavor === "standard") copyFileSync(msi, join(release, basename(msi)));
+  if (flavor === "standard") {
+    copyFileSync(msi, join(release, basename(msi)));
+    // Archive after copying the app-local VC++ runtime, with NSH's single root directory.
+    mkdirSync("dist/updates", { recursive: true });
+    const archive = `dsh-nsh-${version}-windows-${arch === "arm64" ? "aarch64" : "x86_64"}.zip`;
+    execFileSync(
+      join(SystemRoot, "System32/tar.exe"),
+      ["-acf", join("dist/updates", archive), "-C", out, basename(app)],
+      { stdio: "inherit" },
+    );
+  }
 } finally {
   rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
 }

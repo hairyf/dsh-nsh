@@ -46,7 +46,7 @@ test("both release entry points forward only the named environment secrets at ev
       assert.equal(declared[name].required, callee === mobile && name !== "ANDROID_KEY_PASSWORD");
     }
     for (const [job, spec] of Object.entries(caller.jobs)) {
-      if (job !== target) assert.doesNotMatch(JSON.stringify(spec), /\bsecrets\b|android-release/);
+      if (job !== target) assert.doesNotMatch(JSON.stringify(spec), /ANDROID_KEY|android-release/);
     }
   }
 });

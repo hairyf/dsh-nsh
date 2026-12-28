@@ -5,6 +5,8 @@
     "packages/*"
   ],
   "scripts": {
+    "changes": "bun scripts/changes.ts",
+    "release": "bun scripts/release.ts",
     "typecheck": "nsh check .",
     "test": "bun test && bun run test:plugins && bun run test:native",
     "test:plugins": "bun scripts/test-suites.ts plugins",

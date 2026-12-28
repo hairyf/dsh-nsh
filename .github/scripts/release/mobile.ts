@@ -14,7 +14,7 @@ export function verifyMobileTag(env: NodeJS.ProcessEnv, version: string) {
 // Android versionCode and iOS CFBundleVersion must advance together.
 export function mobileBuild(version: string): number {
   // Our first ever build is 0.1.0-alpha.1. Reserve 1001 for stable 0.1.0.
-  if (isAppAlpha(version)) return 1;
+  if (isAppAlpha(version)) return Number(version.split(".").at(-1));
   const [major, minor, patch] = version.split(".").map(Number);
   const build = major * 1_000_000 + minor * 1_000 + patch + 1;
   if (minor > 999 || patch > 999 || build > 2_100_000_000) {

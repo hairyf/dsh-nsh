@@ -1,3 +1,4 @@
+import { UpdateAction } from "./app-update";
 import { glass, ModelTrigger } from "../ui/conversation-trigger";
 import { Button as BaseButton } from "nsh/base";
 import {getActiveAppPlugins} from "../../../plugins/adapt/app";
@@ -22,6 +23,7 @@ export function CompactTitleBar(props: { zh: boolean; disabled?: boolean; onOpen
         style={{ width: 36, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center" }}
         hoverStyle={{ backgroundColor: colors.sidebarSelected }}><Icon name="sidebar" size={18} tint={colors.text} /></BaseButton>
     </If>
+      <UpdateAction zh={props.zh} disabled={props.disabled} />
   </View>;
 }
 
@@ -39,6 +41,7 @@ export function TitleBar(props:{disabled?:boolean; onFold:()=>void; onSearch:()=
       <Text style={{flex:1,fontSize:12,color:colors.muted}}>{search()}</Text>
       <CommandKeys label={platform.os==="macos"?"⌘ K":"Ctrl K"}/>
     </BaseButton>
+      <UpdateAction zh={props.zh} disabled={props.disabled} />
   </View>;
 }
 

@@ -133,3 +133,9 @@ jobs:
           (inputs.platform != 'ios' && steps.apk.outcome != 'success') ||
           (inputs.platform != 'android' && steps.ipa.outcome != 'success')
         run: exit 1
+
+  updates:
+    needs: [prepare, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/sign-updates.yml

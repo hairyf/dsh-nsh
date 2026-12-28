@@ -1,8 +1,7 @@
-name: Release TUI to npm
+name: Release TUI
 
 on:
-  push:
-    tags: ["v*.*.*", "tui-v*.*.*-alpha.*"]
+  workflow_call:
   workflow_dispatch:
     inputs:
       version:
@@ -62,7 +61,7 @@ jobs:
 
   publish:
     needs: [prepare, build]
-    if: github.event_name == 'push' && github.repository == 'hairyf/dsh-nsh' && github.ref_type == 'tag' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/tui-v')) && github.event.created && !github.event.deleted && !github.event.forced
+    if: vars.PUBLISH_TUI_NPM == 'true' && github.event_name == 'push' && github.repository == 'hairyf/dsh-nsh' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.event.created && !github.event.deleted && !github.event.forced
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: npm

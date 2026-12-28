@@ -54,7 +54,7 @@ test("the alpha IPA keeps its public name but requires numeric iOS versions", ()
   checkInfo(info, plan);
   assert.throws(() => checkInfo({ ...info, CFBundleShortVersionString: version }, plan));
   assert.throws(() => checkInfo({ ...info, CFBundleVersion: "1001" }, plan));
-  assert.throws(() => iosPlan("0.1.0-alpha.2"));
+  assert.throws(() => iosPlan("0.1.0-alpha.0"));
 });
 
 test("reject arm64 simulator, Catalyst, mixed architectures and missing build commands", () => {

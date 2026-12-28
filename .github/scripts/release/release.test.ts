@@ -32,7 +32,7 @@ test("only the triggering tag's checkout and exact bare caller version are accep
     "refs/tags/1.20.0",
     "refs/tags/v01.2.0",
     "refs/tags/v1.2.3-rc",
-    "refs/tags/v0.1.0-alpha.1",
+    "refs/tags/app-v0.1.0-alpha.1",
     "refs/tags/app-v0.1.0",
     "refs/tags/app-v0.1.0-alpha.2",
     "refs/tags/app-v0.1.0-alpha.1-retry.1",
@@ -524,7 +524,7 @@ test("mobile postflight requires 14 desktop assets plus both successful uploads"
   }
 });
 
-const alphaTag = "app-v0.1.0-alpha.1";
+const alphaTag = "v0.1.0-alpha.1";
 const alphaEnv = { ...env, GITHUB_REF: `refs/tags/${alphaTag}`, CALLER_VERSION: "0.1.0-alpha.1" };
 const alpha = source(alphaEnv, sha);
 const alphaNotes = renderNotes(alpha.version, repository);

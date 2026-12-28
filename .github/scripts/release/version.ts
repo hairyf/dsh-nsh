@@ -1,24 +1,19 @@
-// Only this App prerelease is approved. Stable tags keep their existing namespace.
-const alpha = "0.1.0-alpha.1";
-
+// The initial alpha series reserves native build numbers 1..1000 before 0.1.0.
 export function appVersion(value: unknown): string {
   if (
     typeof value !== "string" ||
-    (value !== alpha && !/^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$/.test(value))
+    !/^(?:(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}|0\.1\.0-alpha\.(?:[1-9]\d{0,2}|1000))$/.test(value)
   ) {
-    throw new Error(`Expected a bare App version X.Y.Z or ${alpha}`);
+    throw Error("Expected a bare App version X.Y.Z or 0.1.0-alpha.N");
   }
   return value;
 }
-
-export function isAppAlpha(version: string): boolean {
-  return appVersion(version) === alpha;
+export function isAppAlpha(version: string) {
+  return appVersion(version).includes("-alpha.");
 }
-
-export function appTag(version: string): string {
-  return isAppAlpha(version) ? `app-v${version}` : `v${version}`;
+export function appTag(version: string) {
+  return "v" + appVersion(version);
 }
-
-export function nativeVersion(version: string): string {
-  return isAppAlpha(version) ? version.slice(0, version.indexOf("-")) : version;
+export function nativeVersion(version: string) {
+  return appVersion(version).split("-")[0];
 }

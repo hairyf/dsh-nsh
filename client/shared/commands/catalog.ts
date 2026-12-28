@@ -270,6 +270,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   app("doctor", "诊断", "检查本地运行环境", "Check the local runtime environment"),
   app("help", "帮助", "查看快捷键和命令", "Show shortcuts and commands"),
   app("tips", "提示", "查看操作提示", "Show usage tips"),
+  app("update", "更新", "检查 DSH NSH 更新", "Check for DSH NSH updates"),
   app("restart", "重启", "重新启动 DSH 运行时", "Restart the DSH runtime"),
   app("exit", "退出", "退出应用", "Exit the application", undefined, ["quit", "q"]),
 ];

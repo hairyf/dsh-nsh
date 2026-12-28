@@ -199,6 +199,9 @@ if (import.meta.main) {
     mkdirSync("dist/release", { recursive: true });
     if (plan.image) {
       const image = buildImage(out, plan, args);
+      mkdirSync("dist/updates", { recursive: true });
+      const archive = `DSH-NSH-${plan.version}-linux-${plan.target.machine}.tar.gz`;
+      copyFileSync(join(out, archive), join("dist/updates", archive));
       const dest = join("dist/release", plan.image);
       copyFileSync(image, dest);
       chmodSync(dest, 0o755);

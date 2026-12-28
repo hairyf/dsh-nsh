@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  renameSync,
   readFileSync,
   readdirSync,
   statSync,
@@ -111,11 +112,28 @@ export function npm(cwd: string, args: string[]) {
     : execFileSync("npm", args, options);
 }
 
-export function pack(out: string, version: string, bundle?: string) {
+export function tuiAsset(version: string, platform: string) {
+  return "dnsh-" + version + "-" + platform + ".tgz";
+}
+
+export function pack(out: string, version: string, bundle?: string, standalone = false) {
   const pkg = manifest(version, bundle ? target : undefined);
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(resolve(out, "stage-"));
   try {
+    if (standalone && bundle && "main" in pkg) {
+      const combined = {
+        ...pkg,
+        name,
+        bin: workspace.bin,
+        engines: workspace.engines,
+        files: ["app", launcher],
+      };
+      const file = stage(work, combined, bundle);
+      const asset = tuiAsset(version, target);
+      renameSync(join(out, file), join(out, asset));
+      return asset;
+    }
     return stage(work, pkg, bundle);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -132,14 +150,17 @@ function stage(work: string, pkg: ReturnType<typeof manifest>, bundle?: string) 
       assert(stat.isFile() && stat.size, `Empty or invalid ${file}`);
     }
     cpSync(bundle, join(work, "app"), { recursive: true });
-  } else {
+  }
+  if (pkg.name === name) {
     const source = readFileSync(join(sourceDir, launcher), "utf8");
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, launcher), source.replaceAll("\r\n", "\n"));
-    writeFileSync(
-      join(work, "README.md"),
-      `# DSH NSH TUI\n\nInstall with \`npm install -g ${name}@${pkg.version} --include=optional\`, then run \`dnsh\` or \`dsh-nsh\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
-    );
+    chmodSync(join(work, launcher), 0o755);
+    if (!bundle)
+      writeFileSync(
+        join(work, "README.md"),
+        `# DSH NSH TUI\n\nInstall with \`npm install -g ${name}@${pkg.version} --include=optional\`, then run \`dnsh\` or \`dsh-nsh\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
+      );
   }
   const entry = "main" in pkg ? pkg.main : launcher;
   chmodSync(join(work, entry), 0o755);

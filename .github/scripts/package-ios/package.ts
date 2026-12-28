@@ -102,7 +102,7 @@ function verify(root: string, plan: Plan, staging: boolean) {
   assert.equal(inspectSignature(binary), "unsigned");
 }
 
-function build(out: string, plan: Plan) {
+function build(out: string, plan: Plan, version: string) {
   // NSH 0.11 produces a device .app without --sign and --profile. Reuse its
   // make_ipa layout and ditto flags without invoking the signed IPA path.
   execFileSync(
@@ -115,7 +115,7 @@ function build(out: string, plan: Plan) {
       "--name",
       "DSH NSH",
       "--app-version",
-      plan.version,
+      version,
       "--build",
       plan.build,
       "--icon",
@@ -129,6 +129,14 @@ function build(out: string, plan: Plan) {
   const payload = join(stage, "Payload");
   mkdirSync(payload, { recursive: true });
   renameSync(join(out, appName), join(payload, appName));
+  if (version !== plan.version)
+    execFileSync("plutil", [
+      "-replace",
+      "CFBundleShortVersionString",
+      "-string",
+      plan.version,
+      join(payload, appName, "Info.plist"),
+    ]);
   verify(stage, plan, true);
   const ipa = join(out, plan.file);
   const check = join(out, "check");
@@ -148,7 +156,7 @@ if (import.meta.main) {
   const plan = iosPlan(version);
   const out = mkdtempSync(join(process.env.RUNNER_TEMP, "dsh-ios-"));
   try {
-    build(out, plan);
+    build(out, plan, version);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
