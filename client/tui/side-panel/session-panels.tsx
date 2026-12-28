@@ -1,6 +1,7 @@
-import { computed, signal, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button, Collapsible } from "nsh/base";
-import { CELL_WIDTH } from "../config";
+import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
+import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { cellWidth, truncateCells } from "../utils/cells";
 import { action, bindSurface, cursorFor, Editor, Line, Meter, Press, Row, Section, type Surface } from "./surface";
 
@@ -71,36 +72,85 @@ export function TodoPanel(props: { ctx: Surface }) {
       : action(props.ctx, "goal/set", { action: "create", objective }))) draft.set("");
   };
   let edit: (() => void) | undefined;
-  bindSurface(props.ctx, () => props.ctx.t("↵ fold · e edit", "↵ 折叠 · e 编辑"), key => {
-    if (key === "enter" || key === "space") toggle();
-    else if (key === "e") edit?.();
-    else if (key === "p" && goal().active) pause();
-    else return false;
-    return true;
-  });
-  return <View>
-    <Section ctx={props.ctx} title={props.ctx.t("Goal", "目标")} />
-    <Line wrap text={goal().active ? `${goal().paused ? "Ⅱ" : "◎"} ${goal().objective}` : props.ctx.t("No active goal.", "当前没有目标。")}/>
-    <If when={goal().active}>
-      <Line dim text={goal().phase} />
-      <View class="flex-row">
-        <Press ctx={props.ctx} text={goal().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")} run={pause} />
-        <Press ctx={props.ctx} text={props.ctx.t("Clear", "清除")} run={() => update({ active: false, paused: false, objective: "" })} />
-      </View>
-    </If>
-    <Editor ctx={props.ctx} testID="tui-panel-goal-input" placeholder={props.ctx.t("Session objective", "会话目标")} value={draft()} onChange={v => draft.set(v)}
-      submit={submit} label={props.ctx.t("Set", "设定")} register={focus => { edit = focus; }} />
-    <Collapsible open={!folded()} content={<View>
-      <If when={!todos().length}><Line dim text={props.ctx.t("No todos yet.", "尚无待办。")} /></If>
-      <Each of={todos()} key={row => row.id}>{(row, i) => (
-        <Line wrap dim={done(row().status)} text={`${i() + 1 === todos().length ? "└─" : "├─"} ${done(row().status) ? "✓" : row().status === "in-progress" || row().status === "in_progress" ? "◐" : "○"} ${row().title}`} />
-      )}</Each>
-    </View>}>
-      <Button focusable={false} expanded={!folded()} onPress={toggle}>
-        <Section ctx={props.ctx} title={`${folded() ? "▸" : "▾"} ${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`} />
-      </Button>
-    </Collapsible>
-  </View>;
+  bindSurface(
+    props.ctx,
+    () => props.ctx.t("↵ fold · e edit", "↵ 折叠 · e 编辑"),
+    (key) => {
+      if (key === "enter" || key === "space") toggle();
+      else if (key === "e") edit?.();
+      else if (key === "p" && goal().active) pause();
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <Section ctx={props.ctx} title={props.ctx.t("Goal", "目标")} />
+      <Line
+        wrap
+        text={
+          goal().active
+            ? `${goal().paused ? "Ⅱ" : "◎"} ${goal().objective}`
+            : props.ctx.t("No active goal.", "当前没有目标。")
+        }
+      />
+      <If when={goal().active}>
+        <Line dim text={goal().phase} />
+        <View class="flex-row">
+          <Press
+            ctx={props.ctx}
+            text={goal().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")}
+            run={pause}
+          />
+          <Press
+            ctx={props.ctx}
+            text={props.ctx.t("Clear", "清除")}
+            run={() => update({ active: false, paused: false, objective: "" })}
+          />
+        </View>
+      </If>
+      <Editor
+        ctx={props.ctx}
+        testID="tui-panel-goal-input"
+        placeholder={props.ctx.t("Session objective", "会话目标")}
+        value={draft()}
+        onChange={(v) => draft.set(v)}
+        submit={submit}
+        label={props.ctx.t("Set", "设定")}
+        register={(focus) => {
+          edit = focus;
+        }}
+      />
+      <Collapsible
+        open={!folded()}
+        content={
+          <View>
+            <If when={!todos().length}>
+              <Line dim text={props.ctx.t("No todos yet.", "尚无待办。")} />
+            </If>
+            <Each of={todos()} key={(row) => row.id}>
+              {(row, i) => (
+                <Line
+                  wrap
+                  dim={done(row().status)}
+                  text={`${i() + 1 === todos().length ? "└─" : "├─"} ${done(row().status) ? "✓" : row().status === "in-progress" || row().status === "in_progress" ? "◐" : "○"} ${row().title}`}
+                />
+              )}
+            </Each>
+          </View>
+        }
+      >
+        <Button
+          focusable={false}
+          expanded={!folded()}
+          onPress={toggle}
+          {...disclosureTriggerLook({ style: { marginTop: CELL_HEIGHT } })}
+        >
+          <Text>{`${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`}</Text>
+        </Button>
+      </Collapsible>
+    </View>
+  );
 }
 
 export function JobsPanel(props: { ctx: Surface }) {

@@ -1,6 +1,18 @@
 import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
-import { cleanup, Clipboard, computed, effect, keymap, platform, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { Button, Checkbox } from "nsh/base";
+import {
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type ScrollRef,
+} from "nsh";
+import { listRow } from "../../components/gallery-ui/look/surface";
+import { Button, Checkbox, Collapsible } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "./tui-input";
 import type { DshStore } from "../../shared/app-store";
 import type { UserQuestionRequest } from "../../shared/domain-types";
@@ -10,8 +22,23 @@ import { imageInspectorOpen } from "../prompt/image-inspector";
 import { cellWidth, truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
 import {
-  answerFor, beginBatch, canNavigate, changeText, commitAnswer, moveFocus, optionWindow, ownsInput, pasteAnswer, pasteLimit,
-  questionAt, requestKey, respond, toggleOption, type Answer, type Batch, type Draft,
+  answerFor,
+  beginBatch,
+  canNavigate,
+  changeText,
+  commitAnswer,
+  moveFocus,
+  optionWindow,
+  ownsInput,
+  pasteAnswer,
+  pasteLimit,
+  questionAt,
+  requestKey,
+  respond,
+  toggleOption,
+  type Answer,
+  type Batch,
+  type Draft,
 } from "./question-model";
 
 interface CardProps {
@@ -26,17 +53,21 @@ const bold = `${plain} font-bold`;
 const muted = "font-mono text-xs text-muted-foreground";
 const one = { numberOfLines: 1, lineHeight: CELL_HEIGHT };
 const keys = (store: DshStore, id: string) =>
-  shortcutKeys(SHORTCUT_SPECS.find(s => s.id === id)!, store.settings().shortcuts)
-    .map(key => key === "ctrl+q" ? "alt+q" : key);
+  shortcutKeys(
+    SHORTCUT_SPECS.find((s) => s.id === id)!,
+    store.settings().shortcuts,
+  ).map((key) => (key === "ctrl+q" ? "alt+q" : key));
 
 // Retain ordinary drafts on scene changes, never park a password outside
 // the mounted batch. A fold, approval or overlay keeps the batch mounted.
 const parked = new WeakMap<DshStore, Map<string, Batch>>();
 
 export function QuestionCard(props: CardProps) {
-  return <Each of={props.store.transcript().questions.slice(0, 1)} key={requestKey}>
-    {request => <QuestionBatch {...props} request={request} />}
-  </Each>;
+  return (
+    <Each of={props.store.transcript().questions.slice(0, 1)} key={requestKey}>
+      {(request) => <QuestionBatch {...props} request={request} />}
+    </Each>
+  );
 }
 
 function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }) {
@@ -44,7 +75,7 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
   const id = requestKey(request());
   const cache = parked.get(store) ?? new Map<string, Batch>();
   parked.set(store, cache);
-  const secret = request().questions.some(q => q.secret);
+  const secret = request().questions.some((q) => q.secret);
   const batch = (!secret && cache.get(id)) || beginBatch(request());
   if (!secret) {
     cache.set(id, batch);
@@ -136,42 +167,48 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
           <Text class={muted}>{t("Empty question · Esc to decline", "空问卷 · Esc 取消")}</Text>
         </If>
         <If when={!sent() && total() > 0}>
-          <Button
-            focusable={false}
-            expanded={!props.folded()}
-            onPress={props.onToggleFold}
-            testID="tui-question-fold"
+          <Collapsible
+            open={!props.folded()}
+            content={
+              <If when={!props.folded()}>
+                <Each of={[index()]}>
+                  {(position) => (
+                    <QuestionPage
+                      {...props}
+                      batch={batch}
+                      index={position()}
+                      failed={failed}
+                      active={() => active() && position() === index()}
+                      submit={submit}
+                      go={go}
+                    />
+                  )}
+                </Each>
+              </If>
+            }
           >
-            <Text class={bold} style={one}>
-              {(props.folded() ? "▸ " : "▾ ") +
-                progress() +
-                " · " +
-                (props.folded()
-                  ? request().questions[index()].question.split("\n")[0]
-                  : request().questions[index()].header || t("Answer", "回答"))}
-            </Text>
-          </Button>
+            <Button
+              focusable={false}
+              expanded={!props.folded()}
+              onPress={props.onToggleFold}
+              testID="tui-question-fold"
+            >
+              <Text class={bold} style={one}>
+                {(props.folded() ? "▸ " : "▾ ") +
+                  progress() +
+                  " · " +
+                  (props.folded()
+                    ? request().questions[index()].question.split("\n")[0]
+                    : request().questions[index()].header || t("Answer", "回答"))}
+              </Text>
+            </Button>
+          </Collapsible>
           <If when={props.folded()}>
             <Waiting
               hint={() =>
                 `${t("Answer pending", "等待回答")} — ${keys(store, "questionFold")[0]} ${t("expand", "展开")}`
               }
             />
-          </If>
-          <If when={!props.folded()}>
-            <Each of={[index()]}>
-              {(position) => (
-                <QuestionPage
-                  {...props}
-                  batch={batch}
-                  index={position()}
-                  failed={failed}
-                  active={() => active() && position() === index()}
-                  submit={submit}
-                  go={go}
-                />
-              )}
-            </Each>
           </If>
         </If>
       </View>
@@ -318,7 +355,6 @@ function QuestionPage(
   }
   const chosen = (at: number) =>
     q.multiSelect ? draft().checked.includes(at) : draft().focus === at;
-  const marker = (at: number) => (q.plan ? `${at + 1}.` : chosen(at) ? "●" : "○");
   const shortcut = (name: string) => keys(store, name)[0];
   const hint = () =>
     [
@@ -416,13 +452,11 @@ function QuestionPage(
                 class={chosen(o().index) || draft().focus === o().index ? bold : plain}
                 style={compact() ? one : { lineHeight: CELL_HEIGHT }}
               >
-                {pointer(o().index) +
-                  (q.multiSelect ? "" : marker(o().index) + " ") +
-                  label(o().label)}
+                {pointer(o().index) + (q.plan ? `${o().index + 1}. ` : " ") + label(o().label)}
               </Text>
               <If when={o().description && budget() - measured() > 1}>
                 <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>
-                  {(q.multiSelect ? " " : "   ") + label(o().description ?? "")}
+                  {(q.plan ? "    " : "  ") + label(o().description ?? "")}
                 </Text>
               </If>
             </View>
@@ -431,13 +465,8 @@ function QuestionPage(
             return (
               <Checkbox
                 focusable={false}
-                class="flex-row hover:bg-muted"
+                {...listRow()}
                 checked={chosen(o().index)}
-                indicator={
-                  platform.idiom === "terminal" ? undefined : (
-                    <Text class={plain}>{chosen(o().index) ? "[x] " : "[ ] "}</Text>
-                  )
-                }
                 onChange={() => pick(o().index)}
                 testID={`tui-question-option-${o().index}`}
               >
@@ -448,7 +477,7 @@ function QuestionPage(
           return (
             <Button
               focusable={false}
-              class="flex-row hover:bg-muted"
+              {...listRow()}
               selected={chosen(o().index)}
               onPress={() => pick(o().index)}
               testID={`tui-question-option-${o().index}`}

@@ -1,5 +1,5 @@
 import { keymap, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { engineRecovery } from "../../shared/engine-recovery";
 import { startupAdvice, startupDetail } from "../../shared/startup-detail";
@@ -52,31 +52,25 @@ export function EngineRecovery(props: { store: DshStore }) {
         else={
           <View class="flex-row flex-wrap gap-2">
             <If when={engine.canInstall()}>
-              <Button onPress={install}>
-                <Text class="font-mono text-xs text-foreground hover:underline">
-                  {t("[I] Install compatible version", "[I] 安装兼容版本")}
-                </Text>
-              </Button>
+              <Button
+                variant="primary"
+                onPress={install}
+                label={t("[I] Install compatible version", "[I] 安装兼容版本")}
+              />
             </If>
-            <Button onPress={check}>
-              <Text class="font-mono text-xs text-foreground hover:underline">
-                {t("[R] Retry", "[R] 重试")}
-              </Text>
-            </Button>
+            <Button variant="secondary" onPress={check} label={t("[R] Retry", "[R] 重试")} />
             <If when={!engine.mismatch()}>
-              <Button onPress={switchMode}>
-                <Text class="font-mono text-xs text-foreground hover:underline">
-                  {safe()
+              <Button
+                variant="secondary"
+                onPress={switchMode}
+                label={
+                  safe()
                     ? t("[S] Start normally", "[S] 正常启动")
-                    : t("[S] Safe mode", "[S] 安全模式启动")}
-                </Text>
-              </Button>
+                    : t("[S] Safe mode", "[S] 安全模式启动")
+                }
+              />
             </If>
-            <Button onPress={cancel}>
-              <Text class="font-mono text-xs text-muted-foreground hover:underline">
-                {t("[Esc] Cancel", "[Esc] 取消")}
-              </Text>
-            </Button>
+            <Button variant="ghost" onPress={cancel} label={t("[Esc] Cancel", "[Esc] 取消")} />
           </View>
         }
       >

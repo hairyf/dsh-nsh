@@ -1,5 +1,6 @@
 import { cleanup, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 import { Button, Progress } from "nsh/base";
+import { listRow } from "../../components/gallery-ui/look/surface";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -69,7 +70,7 @@ export function Section(props: { ctx: Surface; title: string }) {
 }
 
 export function Meter(props: { value: number; label: string }) {
-  return <Progress class="w-full" indicatorClass="bg-foreground" trackClass="bg-muted" value={props.value} accessibilityLabel={props.label} />;
+  return <Progress value={props.value} accessibilityLabel={props.label} />;
 }
 
 export function Press(props: { ctx: Surface; text: string; run: () => void; testID?: string }) {
@@ -83,11 +84,28 @@ export function Row(props: { ctx: Surface; selected: boolean; label: string; det
   effect(() => {
     if (props.selected && props.ctx.panel.focused()) ref?.reveal({ vertical: "nearest", animated: false });
   });
-  return <Button focusable={false} selected={props.selected} ref={node => { ref = node; }} testID={props.testID} class={props.selected ? "bg-muted" : "hover:bg-muted"}
-    onPress={() => { props.ctx.panel.focusPanel(); props.run(); }}>
-    <Line bold={props.selected} text={`${props.selected ? "› " : "  "}${truncateCells(props.label, props.ctx.width() - 2)}`} />
-    <If when={!!props.detail}><Line dim text={`  ${props.detail}`} /></If>
-  </Button>;
+  return (
+    <Button
+      focusable={false}
+      selected={props.selected}
+      ref={(node) => {
+        ref = node;
+      }}
+      testID={props.testID}
+      {...listRow({ style: { flexDirection: "column", alignItems: "stretch", gap: 0 } })}
+      onPress={() => {
+        props.ctx.panel.focusPanel();
+        props.run();
+      }}
+    >
+      <Line
+        text={`${props.selected ? "› " : "  "}${truncateCells(props.label, props.ctx.width() - 2)}`}
+      />
+      <If when={!!props.detail}>
+        <Line dim text={`  ${props.detail}`} />
+      </If>
+    </Button>
+  );
 }
 
 export function Editor(props: {
@@ -119,12 +137,34 @@ export function Editor(props: {
     return keymap.bind(bindings, { when: "always", overFocused: true });
   });
   props.register?.(() => ref?.focus());
-  cleanup(() => { if (ref) panel.detachInput(ref.node); });
-  return <View class="flex-row items-center" style={{ gap: CELL_WIDTH }}>
-    <TuiInput ref={node => { ref = node; }} testID={props.testID} autoFocus={props.focus} class="flex-1 text-xs font-mono text-foreground bg-muted"
-      placeholder={props.placeholder} value={props.value} onChange={e => props.onChange(e.value)} onSelectionChange={range => selection.set(range)}
-      onSubmit={props.submit} onFocus={() => { if (ref) { panel.attachInput(ref.node); ref.reveal({ vertical: "nearest", animated: false }); } }}
-      onBlur={() => { if (ref) panel.detachInput(ref.node); }} />
-    <Press ctx={props.ctx} text={props.label} run={props.submit} />
-  </View>;
+  cleanup(() => {
+    if (ref) panel.detachInput(ref.node);
+  });
+  return (
+    <View class="flex-row items-center" style={{ gap: CELL_WIDTH }}>
+      <TuiInput
+        ref={(node) => {
+          ref = node;
+        }}
+        testID={props.testID}
+        autoFocus={props.focus}
+        class="flex-1"
+        placeholder={props.placeholder}
+        value={props.value}
+        onChange={(e) => props.onChange(e.value)}
+        onSelectionChange={(range) => selection.set(range)}
+        onSubmit={props.submit}
+        onFocus={() => {
+          if (ref) {
+            panel.attachInput(ref.node);
+            ref.reveal({ vertical: "nearest", animated: false });
+          }
+        }}
+        onBlur={() => {
+          if (ref) panel.detachInput(ref.node);
+        }}
+      />
+      <Press ctx={props.ctx} text={props.label} run={props.submit} />
+    </View>
+  );
 }

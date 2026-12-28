@@ -98,55 +98,164 @@ export function ForeignSessions(props: SessionProps & { source: () => string; cy
     else props.onBack();
   }
   reload();
-  keymap.bind({ escape, enter, tab: () => cycle(1), "shift+tab": () => cycle(-1), "mod+l": reload,
-    up: () => move(-1), down: () => move(1), left: () => { if (!review()) rail.set(true); },
-    right: () => { if (!review()) rail.set(false); } }, { when: "always", overFocused: true });
-  return <View testID="tui-foreign" class="flex-1 px-2 bg-background">
-    <View class="flex-row justify-between">
-      <Button focusable={false} onPress={() => cycle(1)}><Text class="font-mono text-xs font-bold text-foreground">{`${props.source()}  ⇥ Tab`}</Text></Button>
-      <Button focusable={false} onPress={reload}><Text class="font-mono text-xs text-foreground">{t("Rescan Ctrl+L", "重扫 Ctrl+L")}</Text></Button>
-      <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text></Button>
-    </View>
-    <TuiInput testID="tui-foreign-filter" class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }} autoFocus value={query()}
-      placeholder={t("Filter title or directory", "筛选标题或目录")} onChange={({ value }) => {
-        if (!review()) { query.set(value); choose(""); rail.set(false); }
-      }} />
-    <Button focusable={false} onPress={() => { if (!review()) rail.set(!rail()); }}>
-      <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{`${rail() ? "›" : "‹"} ${current()?.cwd || t("Unknown directory", "未知目录")}  ${rows().length}`}</Text>
-    </Button>
-    <View class="flex-1 flex-row overflow-hidden" onWheel={e => move(Math.sign(e.delta.y))}>
-      <If when={wide() || rail()}><View class="border-r border-border" style={{ width: width() * CELL_WIDTH }}>
-        <Each of={windowOf(groups(), groupIndex(), height())} key={g => g.key}>{g =>
-          <Button focusable={false} onPress={() => { if (!review()) { choose(g().key); rail.set(false); } }}>
-            <Text class={group()?.key === g().key ? "font-mono text-xs font-bold text-foreground" : "font-mono text-xs text-muted-foreground"} style={{ numberOfLines: 1 }}>
-              {`${group()?.key === g().key ? rail() ? "❯ " : "• " : "  "}${truncateCells(g().title || t("Unknown", "未知"), Math.max(1, width() - 9))} ${g().rows.length}`}
-            </Text>
-          </Button>}
-        </Each>
-      </View></If>
-      <If when={wide() || !rail()}><View class="flex-1 px-2">
-        <Each of={windowOf(rows(), index(), Math.floor(height() / 2))} key={r => r.key}>{r =>
-          <Button focusable={false} onPress={() => select(r())}><View>
-            <Text class={!rail() && current()?.key === r().key ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"} style={{ numberOfLines: 1 }}>
-              {`${!rail() && current()?.key === r().key ? "❯ " : "  "}${r().title}`}
-            </Text>
-            <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{`  ${new Date(r().updatedAt).toLocaleString()} ${r().cwd && !r().present ? t("Missing directory", "目录不存在") : ""}`}</Text>
-          </View></Button>}
-        </Each>
-      </View></If>
-    </View>
-    <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{importing() ? t("Importing…", "导入中…") : scanning() ? t("Scanning…", "扫描中…") : !listing() ? t("Scan failed", "扫描失败") :
-      (!groups().length ? t("No matching sessions  ", "无匹配会话  ") : "") + (listing()?.truncated ? t("Scan limited  ", "扫描已达上限  ") : "") +
-      (listing()?.skipped ? `${t("Skipped", "跳过")} ${listing()?.skipped}` : "")}</Text>
-    <If when={!!review()} else={<Text class="font-mono text-xs text-muted-foreground">{t("Tab source  ←→ pane  ↑↓ move  Enter import", "Tab 来源  ←→ 切栏  ↑↓ 选择  回车导入")}</Text>}>
-      <View testID="tui-foreign-review" class="px-2 bg-muted">
-        <Text class="font-mono text-xs font-bold text-foreground" style={{ numberOfLines: 1 }}>{t("Import and open in DSH? ", "确认导入并在 DSH 打开？")}{review()?.title}</Text>
-        <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>{t("Text only. Reopens existing copy without syncing.", "仅导入文本；已有副本直接打开，不同步更新。")}</Text>
-        <View class="flex-row">
-          <Button focusable={false} onPress={escape}><Text class="font-mono text-xs text-foreground">{t("Esc Cancel   ", "Esc 取消   ")}</Text></Button>
-          <Button testID="tui-foreign-confirm" focusable={false} onPress={enter}><Text class="font-mono text-xs text-foreground">{t("Enter Confirm", "回车确认")}</Text></Button>
-        </View>
+  keymap.bind(
+    {
+      escape,
+      enter,
+      tab: () => cycle(1),
+      "shift+tab": () => cycle(-1),
+      "mod+l": reload,
+      up: () => move(-1),
+      down: () => move(1),
+      left: () => {
+        if (!review()) rail.set(true);
+      },
+      right: () => {
+        if (!review()) rail.set(false);
+      },
+    },
+    { when: "always", overFocused: true },
+  );
+  return (
+    <View testID="tui-foreign" class="flex-1 px-2 bg-background">
+      <View class="flex-row justify-between">
+        <Button focusable={false} onPress={() => cycle(1)}>
+          <Text class="font-mono text-xs font-bold text-foreground">{`${props.source()}  ⇥ Tab`}</Text>
+        </Button>
+        <Button focusable={false} onPress={reload}>
+          <Text class="font-mono text-xs text-foreground">{t("Rescan Ctrl+L", "重扫 Ctrl+L")}</Text>
+        </Button>
+        <Button focusable={false} onPress={escape}>
+          <Text class="font-mono text-xs text-muted-foreground">Esc ↩</Text>
+        </Button>
       </View>
-    </If>
-  </View>;
+      <TuiInput
+        testID="tui-foreign-filter"
+        class="font-mono text-xs text-foreground"
+        style={{ height: CELL_HEIGHT }}
+        autoFocus
+        value={query()}
+        placeholder={t("Filter title or directory", "筛选标题或目录")}
+        onChange={({ value }) => {
+          if (!review()) {
+            query.set(value);
+            choose("");
+            rail.set(false);
+          }
+        }}
+      />
+      <Button
+        focusable={false}
+        onPress={() => {
+          if (!review()) rail.set(!rail());
+        }}
+      >
+        <Text
+          class="font-mono text-xs text-muted-foreground"
+          style={{ numberOfLines: 1 }}
+        >{`${rail() ? "›" : "‹"} ${current()?.cwd || t("Unknown directory", "未知目录")}  ${rows().length}`}</Text>
+      </Button>
+      <View class="flex-1 flex-row overflow-hidden" onWheel={(e) => move(Math.sign(e.delta.y))}>
+        <If when={wide() || rail()}>
+          <View class="border-r border-border" style={{ width: width() * CELL_WIDTH }}>
+            <Each of={windowOf(groups(), groupIndex(), height())} key={(g) => g.key}>
+              {(g) => (
+                <Button
+                  focusable={false}
+                  selected={rail() && group()?.key === g().key}
+                  onPress={() => {
+                    if (!review()) {
+                      choose(g().key);
+                      rail.set(false);
+                    }
+                  }}
+                >
+                  <Text
+                    class={
+                      group()?.key === g().key
+                        ? "font-mono text-xs font-bold text-foreground"
+                        : "font-mono text-xs text-muted-foreground"
+                    }
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {`${group()?.key === g().key ? (rail() ? "❯ " : "• ") : "  "}${truncateCells(g().title || t("Unknown", "未知"), Math.max(1, width() - 9))} ${g().rows.length}`}
+                  </Text>
+                </Button>
+              )}
+            </Each>
+          </View>
+        </If>
+        <If when={wide() || !rail()}>
+          <View class="flex-1 px-2">
+            <Each of={windowOf(rows(), index(), Math.floor(height() / 2))} key={(r) => r.key}>
+              {(r) => (
+                <Button
+                  focusable={false}
+                  selected={!rail() && current()?.key === r().key}
+                  onPress={() => select(r())}
+                >
+                  <View>
+                    <Text style={{ numberOfLines: 1 }}>
+                      {`${!rail() && current()?.key === r().key ? "❯ " : "  "}${r().title}`}
+                    </Text>
+                    <Text
+                      class="font-mono text-xs text-muted-foreground"
+                      style={{ numberOfLines: 1 }}
+                    >{`  ${new Date(r().updatedAt).toLocaleString()} ${r().cwd && !r().present ? t("Missing directory", "目录不存在") : ""}`}</Text>
+                  </View>
+                </Button>
+              )}
+            </Each>
+          </View>
+        </If>
+      </View>
+      <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {importing()
+          ? t("Importing…", "导入中…")
+          : scanning()
+            ? t("Scanning…", "扫描中…")
+            : !listing()
+              ? t("Scan failed", "扫描失败")
+              : (!groups().length ? t("No matching sessions  ", "无匹配会话  ") : "") +
+                (listing()?.truncated ? t("Scan limited  ", "扫描已达上限  ") : "") +
+                (listing()?.skipped ? `${t("Skipped", "跳过")} ${listing()?.skipped}` : "")}
+      </Text>
+      <If
+        when={!!review()}
+        else={
+          <Text class="font-mono text-xs text-muted-foreground">
+            {t(
+              "Tab source  ←→ pane  ↑↓ move  Enter import",
+              "Tab 来源  ←→ 切栏  ↑↓ 选择  回车导入",
+            )}
+          </Text>
+        }
+      >
+        <View testID="tui-foreign-review" class="px-2 bg-muted">
+          <Text class="font-mono text-xs font-bold text-foreground" style={{ numberOfLines: 1 }}>
+            {t("Import and open in DSH? ", "确认导入并在 DSH 打开？")}
+            {review()?.title}
+          </Text>
+          <Text class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {t(
+              "Text only. Reopens existing copy without syncing.",
+              "仅导入文本；已有副本直接打开，不同步更新。",
+            )}
+          </Text>
+          <View class="flex-row">
+            <Button focusable={false} onPress={escape}>
+              <Text class="font-mono text-xs text-foreground">
+                {t("Esc Cancel   ", "Esc 取消   ")}
+              </Text>
+            </Button>
+            <Button testID="tui-foreign-confirm" focusable={false} onPress={enter}>
+              <Text class="font-mono text-xs text-foreground">
+                {t("Enter Confirm", "回车确认")}
+              </Text>
+            </Button>
+          </View>
+        </View>
+      </If>
+    </View>
+  );
 }

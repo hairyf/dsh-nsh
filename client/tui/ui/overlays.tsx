@@ -1,5 +1,5 @@
 import { tuiPanels } from '../../../plugins/adapt/panels';
-import { Button } from "nsh/base";
+import { Button, Tab, Tabs } from "nsh/base";
 import { cleanup, Clipboard, computed, effect, keymap, linkedSignal, signal, Scroll, Text, View, type ScrollRef } from "nsh";
 import { TuiInput } from "./tui-input";
 import type { DshStore } from "../../shared/app-store";
@@ -154,35 +154,93 @@ export function JobsScene(props: SceneProps) {
     completed: t("completed", "已完成"), failed: t("failed", "失败"), killed: t("killed", "已停止") } as Record<string, string>)[s] ?? s;
   keymap.bind({ escape: close, "ctrl+c": close, e: () => toggle(focus()), k: kill, enter: () => {} }, navigation);
   keymap.bind({ up: () => move(-1), down: () => move(1) }, { ...navigation, repeat: true });
-  return <View testID="tui-jobs" class="flex-1 bg-background" style={inset}>
-    <RosterHeader title={t("Background Jobs", "后台任务")} summary={counts(jobs(), true)} onClose={props.onClose} />
-    <Scroll ref={attach} onScroll={track} class="flex-1">
-      <If when={!jobs().length}>
-        <View class="items-center" style={{ marginTop: empty() }}>
-          <Text class={dim}>○</Text>
-          <Text class={dim}>{props.store.transcript().jobsError || t("No background jobs in the current session", "当前会话暂无后台任务")}</Text>
-          <Text class={dim} style={{ marginTop: CELL_HEIGHT }}>{t("Commands the agent runs in the background appear here", "后台运行的命令（run_in_background）会出现在这里")}</Text>
-        </View>
-      </If>
-      <Each of={jobs()} key={job => job.id}>{(job, i) => (
-        <View>
-          <Button focusable={false} class="flex-row" onPress={() => select(i())}>
-            <Text class={i() === focus() ? `${plain} font-bold` : plain} style={{ width: CELL_WIDTH * 13 }}>{`${i() === focus() ? "❯" : " "}● ${truncateCells(job().id, 9)}`}</Text>
-            <Text class={`${plain} flex-1`} style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}>{job().command}</Text>
-            <Text class={armed() === job().id ? `${plain} font-bold` : dim}>{armed() === job().id ? t("press k again to confirm", "再按 k 确认停止") : ` ${jobDuration(job(), now())}  ${status(job().status)}`}</Text>
-          </Button>
-          <If when={i() === focus()}>
-            <View style={{ paddingLeft: CELL_WIDTH * 4 }}>
-              <Button focusable={false} onPress={() => toggle(i())}><Text class={plain} style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}>{job().command}</Text></Button>
-              <Text class={dim}>{`${t("started", "开始")} ${timeOf(job().startedAt)}${job().exitCode === null ? "" : ` · ${t("finished", "结束")} ${timeOf(job().startedAt + job().durationMs)} · exit ${job().exitCode}`}`}</Text>
-              <Text class={dim}>{job().outputTail || job().detail || job().progress || t("(no mirrored output yet — appears when the agent reads it)", "（暂无镜像输出——agent 读取后显示）")}</Text>
+  return (
+    <View testID="tui-jobs" class="flex-1 bg-background" style={inset}>
+      <RosterHeader
+        title={t("Background Jobs", "后台任务")}
+        summary={counts(jobs(), true)}
+        onClose={props.onClose}
+      />
+      <Scroll ref={attach} onScroll={track} class="flex-1">
+        <If when={!jobs().length}>
+          <View class="items-center" style={{ marginTop: empty() }}>
+            <Text class={dim}>○</Text>
+            <Text class={dim}>
+              {props.store.transcript().jobsError ||
+                t("No background jobs in the current session", "当前会话暂无后台任务")}
+            </Text>
+            <Text class={dim} style={{ marginTop: CELL_HEIGHT }}>
+              {t(
+                "Commands the agent runs in the background appear here",
+                "后台运行的命令（run_in_background）会出现在这里",
+              )}
+            </Text>
+          </View>
+        </If>
+        <Each of={jobs()} key={(job) => job.id}>
+          {(job, i) => (
+            <View>
+              <Button
+                focusable={false}
+                selected={i() === focus()}
+                class="flex-row"
+                onPress={() => select(i())}
+              >
+                <Text
+                  style={{ width: CELL_WIDTH * 13 }}
+                >{`${i() === focus() ? "❯" : " "}● ${truncateCells(job().id, 9)}`}</Text>
+                <Text
+                  class={`${plain} flex-1`}
+                  style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}
+                >
+                  {job().command}
+                </Text>
+                <Text class={armed() === job().id ? `${plain} font-bold` : dim}>
+                  {armed() === job().id
+                    ? t("press k again to confirm", "再按 k 确认停止")
+                    : ` ${jobDuration(job(), now())}  ${status(job().status)}`}
+                </Text>
+              </Button>
+              <If when={i() === focus()}>
+                <View style={{ paddingLeft: CELL_WIDTH * 4 }}>
+                  <Button
+                    focusable={false}
+                    expanded={expanded().has(job().id)}
+                    onPress={() => toggle(i())}
+                  >
+                    <Text
+                      class={plain}
+                      style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}
+                    >
+                      {job().command}
+                    </Text>
+                  </Button>
+                  <Text
+                    class={dim}
+                  >{`${t("started", "开始")} ${timeOf(job().startedAt)}${job().exitCode === null ? "" : ` · ${t("finished", "结束")} ${timeOf(job().startedAt + job().durationMs)} · exit ${job().exitCode}`}`}</Text>
+                  <Text class={dim}>
+                    {job().outputTail ||
+                      job().detail ||
+                      job().progress ||
+                      t(
+                        "(no mirrored output yet — appears when the agent reads it)",
+                        "（暂无镜像输出——agent 读取后显示）",
+                      )}
+                  </Text>
+                </View>
+              </If>
             </View>
-          </If>
-        </View>
-      )}</Each>
-    </Scroll>
-    <Text class={`${dim} border-t border-muted truncate`}>{t("↑/↓ select · e expand/fold · press k twice to stop · Esc close", "↑/↓ 选择 · e 展开/收起 · k 两次停止 · Esc 关闭")}</Text>
-  </View>;
+          )}
+        </Each>
+      </Scroll>
+      <Text class={`${dim} border-t border-muted truncate`}>
+        {t(
+          "↑/↓ select · e expand/fold · press k twice to stop · Esc close",
+          "↑/↓ 选择 · e 展开/收起 · k 两次停止 · Esc 关闭",
+        )}
+      </Text>
+    </View>
+  );
 }
 
 // src/components/SubagentDashboard.tsx: focus follows a stable roster key.
@@ -229,44 +287,89 @@ export function SubagentDashboard(props: SceneProps & { columns: () => number })
   };
   keymap.bind({ escape: back, "ctrl+c": back, enter: () => detail() ? back() : open(focus()) }, navigation);
   keymap.bind({ up: () => move(-1), down: () => move(1) }, { ...navigation, repeat: true });
-  return <View testID="tui-subagent-dashboard" class="flex-1 bg-background" style={inset}>
-    <RosterHeader title={detail()?.role ?? (team().enabled ? t("Agent Team", "代理团队") : t("Subagent Dashboard", "子代理面板"))}
-      summary={detail() ? `${detail()?.id} · ${detail()?.status}` : counts(agents())} onClose={back} />
-    <Scroll ref={attach} onScroll={track} class="flex-1">
-      <If when={detail()}>{agent => (
-        <View testID="tui-subagent-detail">
-          <Text class={plain}>{`${agent().model} · ${agent().tokens} tok`}</Text>
-          <Text class={dim}>{t("Summary", "摘要")}</Text>
-          <Text class={plain}>{agent().summary || t("No summary yet", "暂无摘要")}</Text>
-        </View>
-      )}</If>
-      <If when={!detail()}>
-        <If when={team().enabled}><Text class={dim}>{t("Members\n  ◆ lead · this session", "成员\n  ◆ lead · 当前会话")}</Text></If>
-        <If when={!entries().length && !team().enabled}>
-          <View class="items-center" style={{ marginTop: empty() }}>
-            <Text class={dim}>○</Text>
-            <Text class={dim}>{t("No subagents in the current session", "当前会话暂无子代理")}</Text>
-            <Text class={dim} style={{ marginTop: CELL_HEIGHT }}>{t("Subagents appear here once the main agent starts Task delegations", "让主代理发起 Task 后，子代理会出现在这里")}</Text>
-          </View>
+  return (
+    <View testID="tui-subagent-dashboard" class="flex-1 bg-background" style={inset}>
+      <RosterHeader
+        title={
+          detail()?.role ??
+          (team().enabled ? t("Agent Team", "代理团队") : t("Subagent Dashboard", "子代理面板"))
+        }
+        summary={detail() ? `${detail()?.id} · ${detail()?.status}` : counts(agents())}
+        onClose={back}
+      />
+      <Scroll ref={attach} onScroll={track} class="flex-1">
+        <If when={detail()}>
+          {(agent) => (
+            <View testID="tui-subagent-detail">
+              <Text class={plain}>{`${agent().model} · ${agent().tokens} tok`}</Text>
+              <Text class={dim}>{t("Summary", "摘要")}</Text>
+              <Text class={plain}>{agent().summary || t("No summary yet", "暂无摘要")}</Text>
+            </View>
+          )}
         </If>
-        <Each of={entries()} key={row => row.key}>{(row, i) => (
-          <Button focusable={false} onPress={() => open(i())}>
-            <Text class={focus() === i() ? `${plain} font-bold truncate` : `${plain} truncate`}>{`${focus() === i() ? "❯" : " "} ${row().agent?.parentId ? "↳ " : ""}${row().title} · ${row().status}`}</Text>
-            <If when={row().agent}><Text class={`${dim} truncate`}>{`  ${row().agent?.model} · ${row().agent?.tokens} tok · ${row().agent?.summary}`}</Text></If>
-            <If when={lastMessage(row().agent)}><Text class={`${dim} truncate`}>{lastMessage(row().agent)}</Text></If>
-            <If when={i() + 1 < entries().length}><Text class={`${dim} truncate`}>{"─".repeat(Math.max(20, Math.min(72, props.columns() - 6)))}</Text></If>
-          </Button>
-        )}</Each>
-        <If when={team().enabled}>
-          <Text class={dim}>{`${t("Tasks", "任务板")} · ${team().tasks.filter(task => task.status === "completed").length}/${team().tasks.length}`}</Text>
-          <Each of={team().tasks} key={task => task.id}>{task => (
-            <Text class={`${plain} truncate`}>{`${task().status === "completed" ? "●" : task().status === "in_progress" ? "◐" : "○"} ${task().title}${props.columns() >= 40 && task().assignee ? ` @${task().assignee}` : ""}${task().conflictWarning ? " ⚠" : ""}`}</Text>
-          )}</Each>
+        <If when={!detail()}>
+          <If when={team().enabled}>
+            <Text class={dim}>
+              {t("Members\n  ◆ lead · this session", "成员\n  ◆ lead · 当前会话")}
+            </Text>
+          </If>
+          <If when={!entries().length && !team().enabled}>
+            <View class="items-center" style={{ marginTop: empty() }}>
+              <Text class={dim}>○</Text>
+              <Text class={dim}>
+                {t("No subagents in the current session", "当前会话暂无子代理")}
+              </Text>
+              <Text class={dim} style={{ marginTop: CELL_HEIGHT }}>
+                {t(
+                  "Subagents appear here once the main agent starts Task delegations",
+                  "让主代理发起 Task 后，子代理会出现在这里",
+                )}
+              </Text>
+            </View>
+          </If>
+          <Each of={entries()} key={(row) => row.key}>
+            {(row, i) => (
+              <Button focusable={false} selected={focus() === i()} onPress={() => open(i())}>
+                <Text
+                  style={{ numberOfLines: 1 }}
+                >{`${focus() === i() ? "❯" : " "} ${row().agent?.parentId ? "↳ " : ""}${row().title} · ${row().status}`}</Text>
+                <If when={row().agent}>
+                  <Text
+                    class={`${dim} truncate`}
+                  >{`  ${row().agent?.model} · ${row().agent?.tokens} tok · ${row().agent?.summary}`}</Text>
+                </If>
+                <If when={lastMessage(row().agent)}>
+                  <Text class={`${dim} truncate`}>{lastMessage(row().agent)}</Text>
+                </If>
+                <If when={i() + 1 < entries().length}>
+                  <Text class={`${dim} truncate`}>
+                    {"─".repeat(Math.max(20, Math.min(72, props.columns() - 6)))}
+                  </Text>
+                </If>
+              </Button>
+            )}
+          </Each>
+          <If when={team().enabled}>
+            <Text
+              class={dim}
+            >{`${t("Tasks", "任务板")} · ${team().tasks.filter((task) => task.status === "completed").length}/${team().tasks.length}`}</Text>
+            <Each of={team().tasks} key={(task) => task.id}>
+              {(task) => (
+                <Text
+                  class={`${plain} truncate`}
+                >{`${task().status === "completed" ? "●" : task().status === "in_progress" ? "◐" : "○"} ${task().title}${props.columns() >= 40 && task().assignee ? ` @${task().assignee}` : ""}${task().conflictWarning ? " ⚠" : ""}`}</Text>
+              )}
+            </Each>
+          </If>
         </If>
-      </If>
-    </Scroll>
-    <Text class={`${dim} border-t border-muted truncate`}>{detail() ? t("↑/↓ scroll · Esc back", "↑/↓ 滚动 · Esc 返回") : t("↑/↓ select · Enter view detail · Esc close", "↑/↓ 选择 · Enter 查看详情 · Esc 关闭")}</Text>
-  </View>;
+      </Scroll>
+      <Text class={`${dim} border-t border-muted truncate`}>
+        {detail()
+          ? t("↑/↓ scroll · Esc back", "↑/↓ 滚动 · Esc 返回")
+          : t("↑/↓ select · Enter view detail · Esc close", "↑/↓ 选择 · Enter 查看详情 · Esc 关闭")}
+      </Text>
+    </View>
+  );
 }
 
 interface OverlayProps {
@@ -370,6 +473,13 @@ function ChoiceOverlay(props: OverlayProps) {
       default: return [];
     }
   });
+  const emptyCatalog = () => kind() === "model" && !props.store.models().length;
+  const busy = () => props.store.starting() || props.store.catalogPending();
+  function retryCatalog() {
+    if (busy()) return;
+    if (props.store.runtime().connected) props.store.readCatalog(true);
+    else props.store.ensureRuntime();
+  }
   const matches = computed(() => {
     if (commands() && kind() === "help") return choices();
     const term = filter().trim().toLowerCase();
@@ -402,6 +512,7 @@ function ChoiceOverlay(props: OverlayProps) {
       return;
     }
     const action = confirm() ?? row;
+    if (!action && emptyCatalog()) return retryCatalog();
     if (!action) return;
     if (action.confirm && !confirm()) { confirm.set(action); return; }
     confirm.set(null);
@@ -416,14 +527,31 @@ function ChoiceOverlay(props: OverlayProps) {
     }
     action.run?.();
   };
-  const tab = () => { if (kind() === "help") { commands.update(v => !v); cursor.set(0); filter.set(""); } };
+  function showCommands(next: boolean) {
+    if (kind() !== "help" || commands() === next) return;
+    commands.set(next);
+    cursor.set(0);
+    filter.set("");
+  }
+  const tab = () => showCommands(!commands());
   keymap.bind({ escape, tab, "shift+tab": tab, enter: () => select(matches()[current()]),
     up: () => move(-1), down: () => move(1), pageup: () => move(-size()), pagedown: () => move(size()),
   }, { when: "always", overFocused: true, forFocus: true });
   return (
     <View testID="tui-overlay" class="absolute inset-x-0 bottom-0 border border-foreground bg-background px-2" style={{ maxHeight: Math.max(5, props.rows() - 1) * CELL_HEIGHT }}>
       <View class="flex-row justify-between">
-        <Button focusable={false} onPress={tab}><Text class="font-bold font-mono text-xs text-foreground">{`/${kind()?.replace(/^plugin:/, "")}  ${kind() === "help" ? commands() ? t("Commands · Tab", "命令 · Tab") : t("Shortcuts · Tab", "快捷键 · Tab") : ""}`}</Text></Button>
+        <Text class={plain}>{`/${kind()?.replace(/^plugin:/, "")}`}</Text>
+        <If when={kind() === "help"}>
+          <Tabs orientation="horizontal" class="flex-row gap-2">
+            <Tab focusable={false} selected={!commands()} onPress={() => showCommands(false)}>
+              <Text>{t("Shortcuts", "快捷键")}</Text>
+            </Tab>
+            <Tab focusable={false} selected={commands()} onPress={() => showCommands(true)}>
+              <Text>{t("Commands", "命令")}</Text>
+            </Tab>
+          </Tabs>
+          <Text class={dim}>Tab</Text>
+        </If>
         <If when={kind() === "share"}>
           <Button testID="tui-share-copy" onPress={() => copyText(props.store, props.store.sharePayload())}>
             <Text class="font-mono text-xs text-foreground">{t("Copy", "复制")}</Text>
@@ -446,13 +574,35 @@ function ChoiceOverlay(props: OverlayProps) {
           <TuiInput testID="tui-overlay-filter" class="font-mono text-xs text-foreground" style={{ height: CELL_HEIGHT }} autoFocus placeholder={t("Filter…", "筛选…")} value={filter()}
             onChange={({ value }) => { filter.set(value); cursor.set(0); }} />
         </If>
-        <If when={!matches().length}><Text class="font-mono text-xs text-muted-foreground">{t("No entries", "暂无条目")}</Text></If>
-        <Each of={windowOf(matches(), current(), size())} key="index">{row =>
-          <Button focusable={false} onPress={() => select(row())}>
-            <Text style={{ numberOfLines: 1 }} class={matches()[current()] === row() ? "font-mono text-xs text-background bg-foreground" : "font-mono text-xs text-foreground"}>
-              {`${matches()[current()] === row() ? "❯ " : "  "}${row().active ? "● " : ""}${row().label}  ${row().detail ?? ""}`}
-            </Text>
-          </Button>}
+        <If when={!matches().length}>
+          <If when={emptyCatalog()} else={<Text class={dim}>{t("No entries", "暂无条目")}</Text>}>
+            <If
+              when={!busy()}
+              else={<Text class={dim}>{t("Loading models…", "正在加载模型…")}</Text>}
+            >
+              <Text class={dim} style={{ numberOfLines: 2 }}>
+                {props.store.runtime().connected
+                  ? props.store.catalogErrors()[0] || t("No models", "暂无模型")
+                  : t("Offline", "未连接")}
+              </Text>
+              <Button focusable={false} selected onPress={retryCatalog}>
+                <Text>{t("Enter to retry", "回车重试")}</Text>
+              </Button>
+            </If>
+          </If>
+        </If>
+        <Each of={windowOf(matches(), current(), size())} key="index">
+          {(row) => (
+            <Button
+              focusable={false}
+              selected={matches()[current()] === row()}
+              onPress={() => select(row())}
+            >
+              <Text style={{ numberOfLines: 1 }}>
+                {`${matches()[current()] === row() ? "❯ " : "  "}${row().active ? "● " : ""}${row().label}  ${row().detail ?? ""}`}
+              </Text>
+            </Button>
+          )}
         </Each>
       </If>
       <If when={!!confirm()}><Button focusable={false} onPress={() => select()}><Text class="font-mono text-xs text-foreground">{`${confirm()?.label}  ·  ${t("Enter to confirm · Esc to cancel", "回车确认 · Esc 取消")}`}</Text></Button></If>

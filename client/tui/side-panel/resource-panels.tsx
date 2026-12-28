@@ -1,6 +1,7 @@
 import { catalog } from "../../../plugins/adapt/catalog";
 import { computed, signal, untracked, View } from "nsh";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
+import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import { patchFor } from "../../components/native/diff-view-card";
 import { CELL_HEIGHT } from "../config";
 import { bundleSummary, bundleTitle, tuiBundles, tuiGroup } from "../../shared/management";
@@ -55,67 +56,140 @@ export function WorkspacePanel(props: { ctx: Surface }) {
     if (item.isDir) { history.push(path()); load(item.path); }
     else props.ctx.store.openWorkspaceFile(item.path);
   };
-  bindSurface(props.ctx, () => props.ctx.t("↵ open · r refresh · Tab files", "↵ 打开 · r 刷新 · Tab 文件"), key => {
-    if (cursor.move(key)) return true;
-    if (key === "r") refresh();
-    else if (key === "tab") switchMode();
-    else if (key === "enter") open();
-    else if (key === "escape" && files() && props.ctx.store.filePreview()) props.ctx.store.filePreview.set(null);
-    else if (key === "escape" && files() && path()) up();
-    else return false;
-    return true;
-  });
-  return <View>
-    <Section ctx={props.ctx} title={props.ctx.t("Current workspace", "当前工作区")} />
-    <Line wrap text={cwd() || "—"} />
-    <If when={props.ctx.store.gitStatus().isRepo}><Line dim text={`⎇ ${props.ctx.store.gitStatus().branch} · ${props.ctx.store.gitStatus().headShort} · Δ${props.ctx.store.gitStatus().dirtyCount}`} /></If>
-    <View class="flex-row">
-      <Press ctx={props.ctx} text={files() ? props.ctx.t("Workspaces", "工作区") : props.ctx.t("Files", "文件")} run={switchMode} />
-      <Press ctx={props.ctx} text={props.ctx.t("Refresh", "刷新")} run={refresh} />
+  bindSurface(
+    props.ctx,
+    () => props.ctx.t("↵ open · r refresh · Tab files", "↵ 打开 · r 刷新 · Tab 文件"),
+    (key) => {
+      if (cursor.move(key)) return true;
+      if (key === "r") refresh();
+      else if (key === "tab") switchMode();
+      else if (key === "enter") open();
+      else if (key === "escape" && files() && props.ctx.store.filePreview())
+        props.ctx.store.filePreview.set(null);
+      else if (key === "escape" && files() && path()) up();
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <Section ctx={props.ctx} title={props.ctx.t("Current workspace", "当前工作区")} />
+      <Line wrap text={cwd() || "—"} />
+      <If when={props.ctx.store.gitStatus().isRepo}>
+        <Line
+          dim
+          text={`⎇ ${props.ctx.store.gitStatus().branch} · ${props.ctx.store.gitStatus().headShort} · Δ${props.ctx.store.gitStatus().dirtyCount}`}
+        />
+      </If>
+      <View class="flex-row">
+        <Press
+          ctx={props.ctx}
+          text={files() ? props.ctx.t("Workspaces", "工作区") : props.ctx.t("Files", "文件")}
+          run={switchMode}
+        />
+        <Press ctx={props.ctx} text={props.ctx.t("Refresh", "刷新")} run={refresh} />
+      </View>
+      <If when={!files()}>
+        <Section
+          ctx={props.ctx}
+          title={`${props.ctx.t("Workspaces", "工作区")} · ${registry().length}`}
+        />
+        <If when={!registry().length}>
+          <Line dim text={props.ctx.t("No registered workspaces.", "尚未登记工作区。")} />
+        </If>
+        <Each of={registry()} key={(w) => w.id}>
+          {(ws, i) => (
+            <View>
+              <Row
+                ctx={props.ctx}
+                selected={cursor.current() === i()}
+                label={`${pathKey(cwd()) === pathKey(ws().path) ? "● " : ""}${ws().name} · ${ws().sessions.length}`}
+                detail={ws().path}
+                run={() => cursor.select(i())}
+              />
+              <If when={cursor.current() === i()}>
+                <Each of={ws().sessions} key={(s) => s.id}>
+                  {(s) => (
+                    <Button
+                      focusable={false}
+                      onPress={() => {
+                        props.ctx.store.selectSession(s().id);
+                        props.ctx.panel.focusChat();
+                      }}
+                    >
+                      <Line dim text={`  └ ${s().title}`} />
+                    </Button>
+                  )}
+                </Each>
+              </If>
+            </View>
+          )}
+        </Each>
+      </If>
+      <If when={files()}>
+        <Section ctx={props.ctx} title={path() || "."} />
+        <If when={!!path()}>
+          <Press ctx={props.ctx} text=".." run={up} />
+        </If>
+        <Each of={props.ctx.store.filesList()} key={(entry) => entry.path}>
+          {(entry, i) => (
+            <View>
+              <Row
+                ctx={props.ctx}
+                selected={cursor.current() === i()}
+                label={`${entry().isDir ? "▸ " : "  "}${entry().name}`}
+                run={() => {
+                  cursor.select(i());
+                  open();
+                }}
+              />
+              <If when={entry().path === props.ctx.store.filePreview()?.path}>
+                <Line wrap text={props.ctx.store.filePreview()?.content ?? ""} />
+              </If>
+            </View>
+          )}
+        </Each>
+        <If when={!!changes().length}>
+          <Section ctx={props.ctx} title={props.ctx.t("Changes", "文件变更")} />
+        </If>
+        <Each of={changes()} key={(c) => c.path}>
+          {(file) => {
+            const shown = () => diff() === file().path;
+            const patch = computed(() => patchFor(file().lines));
+            return (
+              <Collapsible
+                open={shown()}
+                content={
+                  <If when={patch().rows > 0}>
+                    <DiffView
+                      patch={patch().text}
+                      language={file().path}
+                      layout="unified"
+                      indicators="classic"
+                      lineNumbers={false}
+                      highlighting={false}
+                      softWrap
+                      lineHeight={CELL_HEIGHT}
+                      style={{ height: Math.min(patch().rows, 15) * CELL_HEIGHT }}
+                    />
+                  </If>
+                }
+              >
+                <Button
+                  focusable={false}
+                  expanded={shown()}
+                  {...disclosureTriggerLook()}
+                  onPress={() => diff.set(shown() ? "" : file().path)}
+                >
+                  <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
+                </Button>
+              </Collapsible>
+            );
+          }}
+        </Each>
+      </If>
     </View>
-    <If when={!files()}>
-      <Section ctx={props.ctx} title={`${props.ctx.t("Workspaces", "工作区")} · ${registry().length}`} />
-      <If when={!registry().length}><Line dim text={props.ctx.t("No registered workspaces.", "尚未登记工作区。")} /></If>
-      <Each of={registry()} key={w => w.id}>{(ws, i) => (
-        <View>
-          <Row ctx={props.ctx} selected={cursor.current() === i()} label={`${pathKey(cwd()) === pathKey(ws().path) ? "● " : ""}${ws().name} · ${ws().sessions.length}`}
-            detail={ws().path} run={() => cursor.select(i())} />
-          <If when={cursor.current() === i()}>
-            <Each of={ws().sessions} key={s => s.id}>{s => (
-              <Button focusable={false} onPress={() => { props.ctx.store.selectSession(s().id); props.ctx.panel.focusChat(); }}><Line dim text={`  └ ${s().title}`} /></Button>
-            )}</Each>
-          </If>
-        </View>
-      )}</Each>
-    </If>
-    <If when={files()}>
-      <Section ctx={props.ctx} title={path() || "."} />
-      <If when={!!path()}><Press ctx={props.ctx} text=".." run={up} /></If>
-      <Each of={props.ctx.store.filesList()} key={entry => entry.path}>{(entry, i) => (
-        <View>
-          <Row ctx={props.ctx} selected={cursor.current() === i()} label={`${entry().isDir ? "▸ " : "  "}${entry().name}`} run={() => { cursor.select(i()); open(); }} />
-          <If when={entry().path === props.ctx.store.filePreview()?.path}>
-            <Line wrap text={props.ctx.store.filePreview()?.content ?? ""} />
-          </If>
-        </View>
-      )}</Each>
-      <If when={!!changes().length}><Section ctx={props.ctx} title={props.ctx.t("Changes", "文件变更")} /></If>
-      <Each of={changes()} key={c => c.path}>{file => {
-        const shown = () => diff() === file().path;
-        const patch = computed(() => patchFor(file().lines));
-        return <Collapsible open={shown()} content={
-          <If when={patch().rows > 0}>
-            <DiffView patch={patch().text} language={file().path} layout="unified" indicators="classic" lineNumbers={false}
-              highlighting={false} softWrap lineHeight={CELL_HEIGHT} style={{ height: Math.min(patch().rows, 15) * CELL_HEIGHT }} />
-          </If>
-        }>
-          <Button focusable={false} expanded={shown()} onPress={() => diff.set(shown() ? "" : file().path)}>
-            <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
-          </Button>
-        </Collapsible>;
-      }}</Each>
-    </If>
-  </View>;
+  );
 }
 
 export function PluginsPanel(props: { ctx: Surface }) {

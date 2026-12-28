@@ -101,24 +101,35 @@ export function TuiStatusLine(props: {
               style={{ ...row, flexShrink: field().key === "model" ? 0 : field().key === "cwd" ? 2 : 1, minWidth: 0, maxWidth: "100%" }}
               onMouseEnter={() => hover.set(field().key)}
               onMouseLeave={() => leave(field().key)}
-              onPress={clickTarget(field().key)}
               tooltip={field().key === "title" ? <Tip label={field().text} /> : undefined}
             >
               <If when={index() > 0}>
-                <Text class="text-xs font-mono text-muted-foreground" style={line}>{" · "}</Text>
+                <Text class="text-xs font-mono text-muted-foreground" style={line}>
+                  {" · "}
+                </Text>
               </If>
-              <Text
-                class={hover() === field().key && !settings().minimal
-                  ? "text-xs font-mono bg-foreground text-background"
-                  : "text-xs font-mono text-foreground"}
-                style={{ ...line, flexShrink: 1, minWidth: 0 }}
+              <If
+                when={clickTarget(field().key)}
+                else={
+                  <Text style={{ ...line, flexShrink: 1, minWidth: 0 }}>
+                    {field().key === "ctx" && hover() === "ctx" && !settings().minimal
+                      ? `ctx ${formatContextUsage(context(), bar().compact, true)}`
+                      : field().key === "starting" && runtimeLoading()
+                        ? `${spinnerFrames[spinFrame()]} ${field().text}`
+                        : field().text}
+                  </Text>
+                }
               >
-                {field().key === "ctx" && hover() === "ctx" && !settings().minimal
-                  ? `ctx ${formatContextUsage(context(), bar().compact, true)}`
-                  : field().key === "starting" && runtimeLoading()
-                    ? `${spinnerFrames[spinFrame()]} ${field().text}`
-                    : field().text}
-              </Text>
+                {(target) => (
+                  <Button
+                    focusable={false}
+                    onPress={() => target()()}
+                    style={{ flexShrink: 1, minWidth: 0 }}
+                  >
+                    <Text style={line}>{field().text}</Text>
+                  </Button>
+                )}
+              </If>
             </View>
           )}
         </Each>
@@ -130,7 +141,12 @@ export function TuiStatusLine(props: {
     <View
       testID="tui-status-line"
       class="bg-background"
-      style={{ alignSelf: "stretch", paddingHorizontal: CELL_WIDTH, flexShrink: 0, overflow: "hidden" }}
+      style={{
+        alignSelf: "stretch",
+        paddingHorizontal: CELL_WIDTH,
+        flexShrink: 0,
+        overflow: "hidden",
+      }}
       onLayout={(event) => columns.set(Math.floor(event.bounds.size.width / CELL_WIDTH))}
     >
       <If when={showBar()}>

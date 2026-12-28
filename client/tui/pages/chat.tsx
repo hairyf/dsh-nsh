@@ -1,5 +1,5 @@
 import { batch, cleanup, computed, effect, List, Scroll, signal, Text, View, windowSize, type ListRef } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Collapsible } from "nsh/base";
 import { ApprovalCard } from "../../components/native/interaction-cards";
 import { QuestionCard } from "../ui/question-card";
 import type { DshStore } from "../../shared/app-store";
@@ -55,24 +55,37 @@ function GoalFooter(props: ChatProps & { rows: () => number }) {
           </Text>
         </If>
         <If when={todos().length && (transcript().running || done() < todos().length)}>
-          <Button focusable={false} expanded={!props.todoFolded()} onPress={props.onToggleTodoFold}>
-            <Text class={muted} style={one}>
-              {`${props.todoFolded() ? "▸" : "▾"} ✓ ${done()}/${todos().length}` +
-                (props.todoFolded() && live() ? `  ● ${live()?.title}` : "")}
-            </Text>
-          </Button>
-          <If when={!props.todoFolded()}>
-            <Each of={visible()} key={(todo) => todo.id}>
-              {(todo, index) => (
-                <Text class={todo().status === "completed" ? muted : plain} style={one}>
-                  {`${index() === visible().length - 1 ? "└─" : "├─"} ${todo().status === "completed" ? "✓" : todo().status === "in_progress" ? "●" : "○"} ${todo().title}`}
-                </Text>
-              )}
-            </Each>
-            <If when={todos().length > visible().length}>
-              <Text class={muted} style={one}>{`… ${todos().length - visible().length} ${localized(settings().lang, "more", "项未显示")}`}</Text>
-            </If>
-          </If>
+          <Collapsible
+            open={!props.todoFolded()}
+            content={
+              <View>
+                <Each of={visible()} key={(todo) => todo.id}>
+                  {(todo, index) => (
+                    <Text class={todo().status === "completed" ? muted : plain} style={one}>
+                      {`${index() === visible().length - 1 ? "└─" : "├─"} ${todo().status === "completed" ? "✓" : todo().status === "in_progress" ? "●" : "○"} ${todo().title}`}
+                    </Text>
+                  )}
+                </Each>
+                <If when={todos().length > visible().length}>
+                  <Text
+                    class={muted}
+                    style={one}
+                  >{`… ${todos().length - visible().length} ${localized(settings().lang, "more", "项未显示")}`}</Text>
+                </If>
+              </View>
+            }
+          >
+            <Button
+              focusable={false}
+              expanded={!props.todoFolded()}
+              onPress={props.onToggleTodoFold}
+            >
+              <Text class={muted} style={one}>
+                {`${props.todoFolded() ? "▸" : "▾"} ✓ ${done()}/${todos().length}` +
+                  (props.todoFolded() && live() ? `  ● ${live()?.title}` : "")}
+              </Text>
+            </Button>
+          </Collapsible>
         </If>
       </View>
     </If>
