@@ -465,8 +465,15 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           <Button testID="plugins-manual-install" accessibilityLabel={t("手动安装插件", "Install plugin")}
             icon="plus" variant="secondary" label={t("安装", "Install")} onPress={() => void openInstallModal()} />
         </View>
-        <Dialog open={visible()} onOpenChange={({ open }) => { if (!open) closeInstall(); }}
-          backdropStyle={backdrop()} style={dialogCard(560)}>
+          <Dialog
+            open={visible()}
+            animation="fade"
+            onOpenChange={({ open }) => {
+              if (!open) closeInstall();
+            }}
+            backdropStyle={backdrop()}
+            style={dialogCard(560)}
+          >
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={dialogTitle()}>{done() ? t("已安装", "Installed") : installing() ? t("插件安装中…", "Installing plugin…") : m.installError() ? t("插件安装失败", "Plugin installation failed") : reviewed() ? t("安装插件", "Install plugin") : t("添加插件", "Add plugin")}</Text>
             <Tool compact name="close" label={t("关闭", "Close")} onPress={closeInstall} />
@@ -482,14 +489,79 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
             </View>
           }>
             <If when={!recovering()}><Text style={dialogText()}>{t("输入插件包名或 GitHub 仓库地址，或选择本地目录。", "Enter a package name or GitHub repository, or choose a local folder.")}</Text></If>
-            <If when={!localSpec()} else={<PathLabel path={installSpec()} zh={lang() === "zh-CN"} />}>
-            <Input {...inputLook({ invalid: () => !!inspectError() })} autoFocus autoCorrect={false} autoCapitalize="none"
-              testID="plugins-install-spec" accessibilityLabel={recovering() ? t("插件包名", "Plugin package name") : t("包名或地址", "Package name or address")}
-              value={installSpec()} readonly={checking() || !!target()}
-              placeholder={t("例如 dsh-plugin-whale-pet", "for example dsh-plugin-whale-pet")}
-              onKeyDown={event => { if (!event.isComposing && event.key === "Enter") void runInstall(); }}
-              onChange={({ value }) => { if (!checking() && !target()) { installSpec.set(value); editInstall(); } }} />
-            </If>
+                <View class="flex-row items-center gap-2">
+                  <If
+                    when={!localSpec()}
+                    else={
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <PathLabel path={installSpec()} zh={lang() === "zh-CN"} />
+                      </View>
+                    }
+                  >
+                    <Input
+                      {...inputLook({
+                        invalid: () => !!inspectError(),
+                        style: { flex: 1, minWidth: 0 },
+                      })}
+                      autoFocus
+                      autoCorrect={false}
+                      autoCapitalize="none"
+                      testID="plugins-install-spec"
+                      accessibilityLabel={
+                        recovering()
+                          ? t("插件包名", "Plugin package name")
+                          : t("包名或地址", "Package name or address")
+                      }
+                      value={installSpec()}
+                      readonly={checking() || !!target()}
+                      placeholder={t(
+                        "例如 dsh-plugin-whale-pet",
+                        "for example dsh-plugin-whale-pet",
+                      )}
+                      onKeyDown={(event) => {
+                        if (!event.isComposing && event.key === "Enter") void runInstall();
+                      }}
+                      onChange={({ value }) => {
+                        if (!checking() && !target()) {
+                          installSpec.set(value);
+                          editInstall();
+                        }
+                      }}
+                    />
+                  </If>
+                  <Menu
+                    align="end"
+                    margin={8}
+                    offset={4}
+                    {...menuPopup({ minWidth: 200 })}
+                    trigger={
+                      <NativeButton
+                        testID="plugins-registry"
+                        disabled={checking()}
+                        accessibilityLabel={t("安装源", "Registry")}
+                        {...buttonLook("secondary", { style: { maxWidth: "48%" } })}
+                      >
+                        <Text style={{ ...dialogText(), flexShrink: 1, numberOfLines: 1 }}>
+                          {registryTitle(registry())}
+                        </Text>
+                        <Icon name="chevron-down" {...iconButtonGlyph()} />
+                      </NativeButton>
+                    }
+                  >
+                    <Each of={[...choices(), "custom"]} key={(url) => url || "default"}>
+                      {(url) => (
+                        <Action
+                          label={registryTitle(url())}
+                          checked={registry() === url()}
+                          onSelect={() => {
+                            registry.set(url());
+                            editInstall();
+                          }}
+                        />
+                      )}
+                    </Each>
+                  </Menu>
+                </View>
             <If when={!recovering() && !target()}>
               <Actions>
                 <Button variant="secondary" icon="folder-open" size="small" testID="plugins-install-folder"
@@ -499,16 +571,6 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               </Actions>
             </If>
             <If when={!!inspectError()}><Note error text={inspectError()} /></If>
-            <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 200 })} trigger={
-              <NativeButton testID="plugins-registry" disabled={checking()} accessibilityLabel={t("安装源", "Registry")}
-                {...buttonLook("ghost", { size: "small", style: { alignSelf: "flex-end", maxWidth: "100%" } })}>
-                <Text style={{ ...dialogText(), flexShrink: 1, numberOfLines: 1 }}>{registryTitle(registry())}</Text><Icon name="chevron-down" {...iconButtonGlyph()} />
-              </NativeButton>
-            }>
-              <Each of={[...choices(), "custom"]} key={url => url || "default"}>{url =>
-                <Action label={registryTitle(url())} checked={registry() === url()} onSelect={() => { registry.set(url()); editInstall(); }} />
-              }</Each>
-            </Menu>
             <If when={registry() === "custom"}>
               <Input {...inputLook({ invalid: () => !!custom() && !source() })} autoCorrect={false} autoCapitalize="none"
                 testID="plugins-custom-registry" accessibilityLabel={registryTitle("custom")} value={custom()} readonly={checking()}

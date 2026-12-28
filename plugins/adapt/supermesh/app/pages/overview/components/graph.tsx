@@ -154,11 +154,13 @@ export function Graph() {
       </If>
       <Dialog
         open={fullscreen()}
+        animation="fade"
         onOpenChange={({ open }) => {
           if (!open) setGraphFullscreen(false);
         }}
         backdropStyle={backdrop()}
         style={{
+          margin: "auto",
           width: "96%",
           maxWidth: 1400,
           height: "90%",

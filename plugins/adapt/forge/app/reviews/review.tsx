@@ -72,8 +72,18 @@ export function SubmitReview(props: {
   }
   return <>
     <Button testID="forge-submit-review" size="small" label={title() + (count() ? " (" + count() + ")" : "")} onPress={() => visible.set(true)} disabled={busy()} />
-    <Dialog open={visible()} accessibilityLabel={title()} backdropStyle={backdrop()} style={{ ...dialogCard(520), maxHeight: "90%" }}
-      closeOnEscape={!busy()} closeOnBackdropPress={!busy()} onOpenChange={({ open }) => { if (!open) close(); }}>
+      <Dialog
+        open={visible()}
+        animation="fade"
+        accessibilityLabel={title()}
+        backdropStyle={backdrop()}
+        style={{ ...dialogCard(520), maxHeight: "90%" }}
+        closeOnEscape={!busy()}
+        closeOnBackdropPress={!busy()}
+        onOpenChange={({ open }) => {
+          if (!open) close();
+        }}
+      >
       <View style={{ ...footer, justifyContent: "space-between" }}>
         <Text style={dialogTitle()}>{title()}</Text>
         <Tool name="close" label={t("关闭", "Close")} onPress={close} disabled={busy()} />

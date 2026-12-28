@@ -89,7 +89,7 @@ export function PluginUpdateDialog(p: {
       onOpenChange={({ open }) => {
         if (!open) p.close();
       }}
-      backdropStyle={backdrop()}
+      backdropStyle={platform.desktop ? backdrop() : undefined}
       style={
         platform.desktop
           ? { margin: "auto", width: 580, maxWidth: "94%", height: 500, maxHeight: "90%" }

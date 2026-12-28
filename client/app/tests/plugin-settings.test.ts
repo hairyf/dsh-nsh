@@ -90,6 +90,10 @@ test("plugin search clears on Escape and manual install reopens empty", async ()
   expect(app.value("id:plugins-search")).toBe("");
   await app.press("id:plugins-manual-install");
   await app.type("id:plugins-install-spec", "example");
+  const spec = app.layout("id:plugins-install-spec")!;
+  const registry = app.layout("id:plugins-registry")!;
+  expect(registry.x).toBeGreaterThanOrEqual(spec.x + spec.width + 8);
+  expect(Math.abs(registry.y + registry.height / 2 - spec.y - spec.height / 2)).toBeLessThan(2);
   await app.press("id:plugins-registry");
   await app.press("text:Mainland China mirror");
   await app.press("id:plugins-install-run");
