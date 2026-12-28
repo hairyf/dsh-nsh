@@ -279,6 +279,16 @@ impl DshNshService {
         Ok(())
     }
 
+    // Following a stored log is passive. Adopt the writer for session mutations.
+    pub(super) async fn adopt_writer(&self, conn: &DshConnection, sid: &str) -> Result<()> {
+        let result = conn.rpc_call("session/create", json!({"request":{"sessionId":sid}})).await?;
+        if require_str(&result, "sessionId")? != sid {
+            bail!("session/create returned a different sessionId");
+        }
+        self.active_host_sessions.lock().unwrap().insert(sid.to_owned());
+        Ok(())
+    }
+
     pub(super) async fn prompt_host_session(
         &self,
         s: SessionSummary,
@@ -298,18 +308,8 @@ impl DshNshService {
             bail!("session/snapshot-pending");
         }
         self.check_follow(&live)?;
-        // Reading a stored log is passive. Only adopt its writer for a real send.
         if !self.active_host_sessions.lock().unwrap().contains(sid) {
-            let result = conn
-                .rpc_call("session/create", json!({"request":{"sessionId":sid}}))
-                .await?;
-            if require_str(&result, "sessionId")? != *sid {
-                bail!("session/create returned a different sessionId");
-            }
-            self.active_host_sessions
-                .lock()
-                .unwrap()
-                .insert(sid.clone());
+            self.adopt_writer(&conn, sid).await?;
             self.check_follow(&live)?;
         }
         let request = request_id.map(str::to_owned).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());

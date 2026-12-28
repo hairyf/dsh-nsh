@@ -19,16 +19,7 @@ impl DshNshService {
         let conn = self.host_connection().await?;
         // A stored session can be followed without its agent having been adopted.
         if !self.active_host_sessions.lock().unwrap().contains(&sid) {
-            let receipt = conn
-                .rpc_call("session/create", json!({"request":{"sessionId":sid}}))
-                .await?;
-            if receipt["sessionId"] != sid {
-                bail!("session/create returned a different sessionId");
-            }
-            self.active_host_sessions
-                .lock()
-                .unwrap()
-                .insert(sid.clone());
+            self.adopt_writer(&conn, &sid).await?;
         }
         let live = self
             .follow

@@ -92,6 +92,7 @@ async fn dispatch_transport(svc: &DshNshService, action: &str, params: Value) ->
     .iter()
     .any(|prefix| action.starts_with(prefix))
         || matches!(action, "sessions/recordFeedback" | "btw/install")
+        || matches!(action, "sessions/rewindAvailable" | "sessions/rewindPreview" | "sessions/rewindCommit" | "sessions/retractSteering")
         || action.starts_with("clipboard/") || matches!(action, "sessions/uploadImage" | "sessions/uploadFile" | "sessions/attachment")
         || action.starts_with("remote/gateway") || action.starts_with("remote/account") || action.starts_with("account/") {
         anyhow::bail!("native-ui-required");
@@ -243,6 +244,10 @@ mod tests {
             "voice/start",
             "account/getBalance",
             "sessions/recordFeedback",
+            "sessions/rewindAvailable",
+            "sessions/retractSteering",
+            "sessions/rewindPreview",
+            "sessions/rewindCommit",
             "foreign/import",
             "share/configApply",
             "share/hostedPublish",

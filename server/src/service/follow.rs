@@ -66,6 +66,14 @@ fn queued(message: &Value, target: &str) -> Result<QueuedMessage> {
 }
 
 impl Inbox {
+    pub(super) fn steering_from(&self, id: &str) -> Vec<String> {
+        self.slots[0].iter()
+            .filter(|row| row.source_kind == "user")
+            .skip_while(|row| row.id != id)
+            .map(|row| row.id.clone())
+            .collect()
+    }
+
     fn held(&self, id: &str) -> Option<&QueuedMessage> {
         self.slots.iter().flatten().find(|q| q.source_kind == "user" && q.request_id == id)
     }

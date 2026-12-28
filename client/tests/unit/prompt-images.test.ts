@@ -1,6 +1,6 @@
 import "./mock-conversation-cache";
 import { test, expect, mock } from "bun:test";
-import { IMAGE_LIMIT, imageUploads, readDraftFiles, readPasteFiles, validateImages, type DraftImage } from "../../shared/prompt-images.ts";
+import { IMAGE_LIMIT, imageUploads, pastedTextFile, readDraftFiles, readPasteFiles, validateImages, type DraftImage } from "../../shared/prompt-images.ts";
 
 // No clipboard, network, model or persisted state. Exercise the same session
 // methods as the TUI with a memory-only signal and an explicit RPC recorder.
@@ -73,6 +73,43 @@ test("clipboard bytes are session-local and removable; only Send uploads, includ
   expect(sent()).toEqual([{ sessionId: "new", text: "", mode: "queue", requestId: "req-1", attachments: [{ type: "file", receiptId: "receipt-1" }] }]);
   expect(chat.draftImages()).toHaveLength(0);
   expect(chat.inputHistory()).toEqual([]);
+});
+
+test("long paste keeps original UTF-8 bytes in the draft and sends only its receipt and caption", () => {
+  const { chat, calls, sent } = fixture();
+  const text = "  中文\r\n🧪\t".repeat(1000);
+  const file = pastedTextFile(text);
+  expect(file.size).toBe(Buffer.byteLength(text));
+  expect(file.pasted?.preview.startsWith("中文 🧪 中文")).toBe(true);
+  expect(file.pasted?.text).toBe(text);
+  expect(pastedTextFile(text, [file]).name).toBe("Pasted text (2).txt");
+  chat.attachImages([file]);
+  expect(calls).toHaveLength(0);
+  chat.submit("caption", "steer", true);
+  expect(calls.find(c => c.action === "sessions/uploadFile")?.params).toEqual({
+    sessionId: "new", name: "Pasted text.txt", mediaType: "text/plain", data: Buffer.from(text).toString("base64"),
+  });
+  expect(sent()[0].text).toBe("caption");
+  expect(sent()[0].attachments).toEqual([{ type: "file", receiptId: "receipt-1" }]);
+  expect(chat.inputHistory()).toEqual(["caption"]);
+  expect(chat.draftImages()).toHaveLength(0);
+  expect(chat.recentFiles("req-1")).toEqual([file]);
+  chat.selectSession("other");
+  expect(chat.recentFiles("req-1")).toEqual([]);
+  chat.selectSession("new");
+  chat.switchOwner("another-device");
+  expect(chat.recentFiles("req-1")).toEqual([]);
+});
+
+test("pasted text previews respect code point boundaries and the editor length limit", () => {
+  const text = "x".repeat(78) + "🧪" + "y".repeat(24920);
+  const paste = pastedTextFile(text);
+  expect(paste.pasted?.preview).toBe("x".repeat(78) + "…");
+  expect(paste.pasted?.text).toBe(text);
+  const larger = pastedTextFile(text + "z");
+  expect(larger.pasted?.text).toBeUndefined();
+  expect(Buffer.from(larger.data, "base64").toString()).toBe(text + "z");
+  expect(() => pastedTextFile("文".repeat(Math.ceil(IMAGE_LIMIT / 3)))).toThrow("image/too-large");
 });
 
 test("mixed file drafts use typed uploads and only receipts reach the prompt", async () => {

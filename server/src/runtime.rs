@@ -1,5 +1,6 @@
 mod browser_agent;
 mod oauth;
+mod rewind;
 #[path = "../../plugins/adapt/runtime.rs"]
 mod adapters;
 
@@ -535,6 +536,7 @@ impl RuntimeSupervisor {
             .env("DSH_HOME", &self.dsh_home)
             .args(["--profile", &active_profile]);
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        rewind::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         adapters::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode, binary.version.as_deref());
         cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])

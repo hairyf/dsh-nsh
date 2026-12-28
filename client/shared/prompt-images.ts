@@ -3,8 +3,18 @@
 export const IMAGE_LIMIT = 5 * 1024 * 1024;
 export const IMAGE_COUNT = 4;
 export const MESSAGE_LIMIT = 10 * 1024 * 1024;
+// The ChatGPT composer compares UTF-16 lengths before trimming or normalizing line breaks.
+export const PASTE_ATTACHMENT_MIN = 5000;
+const PASTE_INLINE_MAX = 25000;
 const types = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-export type DraftImage = { mediaType: string; size: number; data: string; name?: string; kind?: "file" };
+export type DraftImage = {
+  mediaType: string;
+  size: number;
+  data: string;
+  name?: string;
+  kind?: "file";
+  pasted?: { preview: string; text?: string };
+};
 export type ImageReceipt = { type: "file"; receiptId: string };
 export type Upload = (image: DraftImage) => ImageReceipt;
 
@@ -55,18 +65,35 @@ export async function readDraftFiles(files: readonly File[], existing: readonly 
   return result;
 }
 
+export function pastedTextFile(text: string, existing: readonly DraftImage[] = []): DraftImage {
+  let name = "Pasted text.txt";
+  let number = 2;
+  while (existing.some(file => file.name === name)) name = `Pasted text (${number++}).txt`;
+  if (text.length > IMAGE_LIMIT) throw new Error("image/too-large");
+  const bytes = new TextEncoder().encode(text);
+  const file = { kind: "file" as const, mediaType: "text/plain", name, size: bytes.length };
+  validateAttachments([...existing, file]);
+  const title = text.trim().replace(/\s+/g, " ");
+  const preview = title.length <= 80 ? title : title.slice(0, 79).replace(/[\uD800-\uDBFF]$/, "") + "…";
+  return { ...file, data: encodeBytes(bytes), pasted: { preview, text: text.length <= PASTE_INLINE_MAX ? text : undefined } };
+}
+
+function encodeBytes(bytes: Uint8Array) {
+  // A multiple of three keeps padding confined to the final chunk. Keep
+  // each call well below the JS VM's argument/stack limits.
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 3072) {
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 3072))));
+  }
+  return chunks.join("");
+}
+
 async function encodeFiles(files: readonly File[], metadata: Metadata[]) {
   const result: DraftImage[] = [];
   for (const file of files) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (bytes.length !== file.size) throw new Error("image/invalid");
-    // A multiple of three keeps padding confined to the final chunk. Keep
-    // each call well below the JS VM's argument/stack limits.
-    const chunks: string[] = [];
-    for (let i = 0; i < bytes.length; i += 3072) {
-      chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 3072))));
-    }
-    result.push({ data: chunks.join(""), ...metadata[result.length] });
+    result.push({ data: encodeBytes(bytes), ...metadata[result.length] });
   }
   return result;
 }

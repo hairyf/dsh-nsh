@@ -1,7 +1,8 @@
 import type { IconName } from "../../client/components/gallery-ui";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import type { DshStore } from "../../client/shared/app-store";
-import type { TranscriptItem } from "../../client/shared/domain-types";
+import type { QueuedMessage, TranscriptItem } from "../../client/shared/domain-types";
+import { rewindActions } from "./dsh-rewind/action";
 import { speechActions } from "./speech/actions";
 
 type MenuAction = (props: { icon: IconName; label: string; run: () => void }) => JSX.Element;
@@ -24,7 +25,8 @@ export interface ActionExtension {
     store: DshStore,
     item: () => TranscriptItem,
     button: () => ViewStyle,
-  ): Action & { menu(action: MenuAction): JSX.Element };
+  ): Action & { menu?(action: MenuAction): JSX.Element };
+  pending?(store: DshStore, prompt: () => QueuedMessage): JSX.Element;
   terminal?(
     store: DshStore,
     blocked: () => boolean,
@@ -33,7 +35,7 @@ export interface ActionExtension {
   ): JSX.Element;
 }
 
-const extensions: readonly ActionExtension[] = [speechActions];
+const extensions: readonly ActionExtension[] = [rewindActions, speechActions];
 export function watchActions(store: DshStore) {
   for (const extension of extensions) extension.watch?.(store);
 }
@@ -60,7 +62,10 @@ export function messageActions(
   button: () => ViewStyle,
 ) {
   const actions = extensions.flatMap((e) => e.message?.(store, item, button) ?? []);
-  return { ...group(actions), menu: (action: MenuAction) => actions.map((a) => a.menu(action)) };
+  return { ...group(actions), menu: (action: MenuAction) => actions.map((a) => a.menu?.(action)) };
+}
+export function pendingActions(store: DshStore, prompt: () => QueuedMessage) {
+  return extensions.map((extension) => extension.pending?.(store, prompt));
 }
 export function terminalActions(
   store: DshStore,

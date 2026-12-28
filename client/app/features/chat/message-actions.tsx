@@ -5,6 +5,7 @@ import {
   menuPopup, menuPressed, Tip,
 } from "../../../components/gallery-ui/index";
 import { sharedMessageText } from "../../../shared/replay-message";
+import { splitQuote, withoutAppNotes } from "../../../shared/prompt-text";
 import { messageActions } from "../../../../plugins/adapt/actions";
 import type { DshStore } from "../../../shared/app-store";
 import type { MessageFeedback, RpcParams, RpcResult, TranscriptItem } from "../../../shared/domain-types";
@@ -23,14 +24,6 @@ function Action(props: { icon: IconName; label: string; run: () => void }) {
       <Text style={menuItemLabel()}>{props.label}</Text>
     </MenuItem>
   );
-}
-
-const withoutAppNotes = (text: string) => text.replace(/<dsh-note>[\s\S]*?<\/dsh-note>\n?/g, "");
-
-export function splitQuote(original: string) {
-  const text = withoutAppNotes(original);
-  const end = text.startsWith("> ") ? text.indexOf("\n\n") : -1;
-  return end < 0 ? { quote: "", body: text } : { quote: text.slice(2, end).replace(/\n> /g, "\n"), body: text.slice(end + 2) };
 }
 
 export function elapsed(ms: number, zh: boolean) {
@@ -108,14 +101,6 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     store.overlay.set("share");
   };
   const quote = () => store.quotedText.set(user() ? splitQuote(item().text).body : item().text);
-  const edit = () => {
-    const { quote, body } = splitQuote(item().text);
-    const attachments = item().attachments.length;
-    if (!store.branchSession(store.transcript().sessionId, item().seq, true)) return;
-    store.quotedText.set(quote || null);
-    store.draft.set(body);
-    if (attachments) store.showNotice("DSH", zh() ? "请重新添加原消息中的附件。" : "Please reattach the files from the original message.", "warning");
-  };
   const size = () => props.compact ? 38 : 32;
   const button = (): ViewStyle => ({ width: size(), height: size(), borderRadius: 8, alignItems: "center", justifyContent: "center" });
   const copyLabel = () => copied() === item().id ? (zh() ? "已复制" : "Copied") : (zh() ? "复制" : "Copy");
@@ -154,9 +139,6 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
         <Action icon="copy" label={copyLabel()} run={copy} />
         {actions?.menu(Action)}
         <Action icon="chat" label={zh() ? "引用" : "Quote"} run={quote} />
-        <If when={user() && item().forkAtSeq != null && !store.transcript().running && !store.draft() && !store.quotedText()}>
-          <Action icon="text" label={zh() ? "编辑后重发" : "Edit and resend"} run={edit} />
-        </If>
         <If when={!user()}>
           <Action icon="share" label={shareLabel()} run={share} />
         </If>

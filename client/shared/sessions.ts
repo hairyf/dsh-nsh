@@ -3,7 +3,7 @@ import { signal } from "nsh";
 import { createPreviewCache, previewItems, previewLimit, previewValue } from "./conversation-cache";
 import type { AppSettings, BranchOutcome, SessionSummary, TranscriptState, RuntimeStatus } from "./domain-types";
 import type { connectBridge } from "./bridge";
-import { imageUploads, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
+import { imageUploads, MESSAGE_LIMIT, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
 
 export type Delivery = "steer" | "queue" | "interrupt";
 type Destination = {cwd?: string; workspaceId?: string};
@@ -86,6 +86,23 @@ export function createSessions(
     draftComments.update(list => list.filter(entry => entry !== item));
   }
   const uploads = imageUploads();
+  // Pending images and generic documents only have single-use receipts.
+  // Retain recent attachments in this device's memory for draft restoration.
+  const sentFiles = new Map<string, DraftImage[]>();
+  function rememberFiles(sessionId: string, requestId: string, images: readonly DraftImage[]) {
+    if (!images.length) return;
+    sentFiles.set(JSON.stringify([sessionId, requestId]), [...images]);
+    let remaining = MESSAGE_LIMIT;
+    let count = 0;
+    for (const [id, batch] of [...sentFiles].reverse()) {
+      for (const file of batch) remaining -= file.size;
+      if (remaining < 0 || ++count > 100) sentFiles.delete(id);
+    }
+  }
+  function recentFiles(requestId: string | null) {
+    return sentFiles.get(JSON.stringify([activeSessionId(), requestId])) ?? [];
+  }
+  const focusRequest = signal(0);
   const quotedText = signal<string|null>(null);
   const sendMode = signal<Delivery>("steer");
   const sending = signal(false);
@@ -112,6 +129,7 @@ export function createSessions(
   const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? ""]);
   function switchOwner(next: string) {
     if (owner === next) return false;
+    sentFiles.clear();
     previews.clear();
     if (!owner) { owner = next; return false; }
     sessions.set([]);
@@ -148,6 +166,7 @@ export function createSessions(
     deadline = 0;
   }
   function invalidate() {
+    sentFiles.clear();
     previews.clear();
     previewState.set(null);
     hasTranscript.set(false);
@@ -368,6 +387,7 @@ export function createSessions(
       showNotice("DSH",reason,"error");return null;
     }
     if(value){
+      rememberFiles(sessionId, requestId, images);
       uploads.forget(images);
       if(images.length) draftImages.set([]);
       if(comments.length) draftComments.set([]);
@@ -474,6 +494,6 @@ export function createSessions(
     syncing,
     syncError,
     inputHistory,
-    draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,
+    draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,recentFiles,focusRequest,
     selectSession,newDraft,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
 }

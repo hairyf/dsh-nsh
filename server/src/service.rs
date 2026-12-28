@@ -42,6 +42,7 @@ mod gateway;
 mod gateway_runtime;
 mod remote_account;
 mod remote_stream;
+mod rewind;
 #[path = "../../plugins/adapt/session.rs"]
 mod session_adapters;
 mod catalog;
@@ -79,6 +80,7 @@ pub struct DshNshService {
     lifecycle: tokio::sync::Mutex<()>,
     active_host_sessions: Mutex<std::collections::BTreeSet<String>>,
     follow: Mutex<Option<follow::Follow>>,
+    rewind_plan: Mutex<Option<rewind::Plan>>,
     subagent_watches: Mutex<BTreeMap<(String, String), Option<follow::Follow>>>,
     side_sessions: Mutex<BTreeMap<String, sidechat::SideSession>>,
     search: search::SearchState,
@@ -131,6 +133,7 @@ impl DshNshService {
             lifecycle: tokio::sync::Mutex::new(()),
             active_host_sessions: Mutex::default(),
             follow: Mutex::default(),
+            rewind_plan: Mutex::default(),
             subagent_watches: Mutex::default(),
             side_sessions: Mutex::default(),
             search: Default::default(),
@@ -389,6 +392,10 @@ impl DshNshService {
             "sessions/search" | "sessions/searchPoll" | "sessions/searchCancel" => self.session_search(action, params).await,
             "sessions/fork" => self.branch_session(params, false).await,
             "sessions/rewind" => self.branch_session(params, true).await,
+            "sessions/rewindAvailable" => self.rewind_available().await,
+            "sessions/retractSteering" => self.retract_steering(params).await,
+            "sessions/rewindPreview" => self.preview_rewind(params).await,
+            "sessions/rewindCommit" => self.commit_rewind(params).await,
             "sessions/tree" => self.session_tree(params),
             "sessions/export" => self.export_session(params),
             "sessions/copyReply" => self.copy_reply(params),

@@ -89,7 +89,7 @@ export function Composer(props: ComposerProps) {
   let input: InputRef | undefined;
 
   const readOnly = () => textOnly?.readOnly?.() ?? false;
-  const focusRequest = textOnly?.focusRequest;
+  const focusRequest = embedded ? textOnly?.focusRequest : store.focusRequest;
   if (focusRequest) {
     let last = focusRequest();
     effect(() => {
@@ -173,7 +173,7 @@ export function Composer(props: ComposerProps) {
         >
           <If when={!embedded}>
             <FilePickerDialog picker={files!.picker} />
-            <DraftFiles store={store} />
+            <DraftFiles store={store} showText={files!.showText} />
           </If>
           <If when={!embedded && store.draftComments().length > 0}>
             <ContextSummary identity={String(store.draftGeneration())} zh={zh()} comments={comments()}

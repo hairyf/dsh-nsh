@@ -30,6 +30,53 @@ test("desktop: preview, paste, remove and send attachments without touching the 
   await app.waitUntil(() => app.value(input) === "once");
 });
 
+test("desktop: paste at 5000 UTF-16 units preserves the draft and restores at the caret", async () => {
+  const app = await open("./attachments.fixture.tsx", { ...desktop, colorScheme: "light", reducedMotion: true });
+  await app.waitFor(input);
+  const short = "文".repeat(4999);
+  await app.paste(input, { text: short });
+  await app.waitUntil(() => app.value(input) === short);
+  expect(app.shows("id:draft-files")).toBe(false);
+  await app.clear(input);
+  await app.type(input, "ABC");
+  const text = "🧪".repeat(2500);
+  await app.paste(input, { text });
+  await app.waitFor("text:在文本框中显示");
+  expect(app.value(input)).toBe("ABC");
+  await app.press("id:draft-pasted-text-0");
+  await app.waitUntil(() => !app.shows("id:draft-files"));
+  expect(app.value(input) === "ABC" + text).toBe(true);
+});
+
+test("desktop: paste falls back to the editor when all four attachment slots are taken", async () => {
+  const app = await open("./attachments.fixture.tsx", { ...desktop, reducedMotion: true });
+  await app.waitFor(input);
+  const text = "abcde".repeat(1000);
+  for (let i = 0; i < 4; i++) {
+    await app.paste(input, { text });
+    await app.waitFor("id:draft-pasted-text-" + i);
+  }
+  await app.paste(input, { text });
+  await app.waitUntil(() => app.value(input) === text);
+  expect(app.shows("id:draft-pasted-text-4")).toBe(false);
+});
+
+for (const platform of ["windows", "android"] as const) test(platform + ": dark narrow composer sends and removes pasted text files", async () => {
+  const app = await open("./attachments.fixture.tsx", { platform, width: 390, height: 844, colorScheme: "dark", reducedMotion: true });
+  await app.waitFor(input);
+  await app.paste(input, { text: "a".repeat(25001) });
+  await app.waitFor("text:粘贴的文本");
+  expect(app.shows("text:在文本框中显示")).toBe(false);
+  await app.paste(input, { text: "test\n".repeat(1000) });
+  await app.waitFor("text:在文本框中显示");
+  await app.press("id:draft-remove-0");
+  await app.waitUntil(() => !app.shows("id:draft-file-1"));
+  expect(app.shows("text:在文本框中显示")).toBe(true);
+  expect(app.value(input)).toBe("");
+  await app.press("id:app-composer-send");
+  await app.waitUntil(() => !app.shows("id:draft-files"));
+});
+
 test("desktop: one click reveals a recorded thought and counts are not fabricated", async () => {
   const app = await open("./reasoning.fixture.tsx", { ...desktop, height: 940, reducedMotion: true });
   await app.waitFor("id:work-tp10");

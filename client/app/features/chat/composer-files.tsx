@@ -2,9 +2,9 @@ import { Button as BaseButton } from "nsh/base";
 import { cleanup, computed, linkedSignal, Text, View, type InputRef, type PasteEvent } from "nsh";
 import { createFilePicker } from "../../ui/file-picker";
 import fs from "fs/promises";
-import { colors, Icon } from "../../../components/gallery-ui/index";
+import { buttonLook, colors, Icon, toastText, toastTitle } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
-import { IMAGE_COUNT, IMAGE_LIMIT, readDraftFiles } from "../../../shared/prompt-images";
+import { IMAGE_COUNT, IMAGE_LIMIT, PASTE_ATTACHMENT_MIN, pastedTextFile, readDraftFiles } from "../../../shared/prompt-images";
 import { Thumbnail } from "./attachments";
 
 // Only the native paste event grants access to these exact local files.
@@ -73,6 +73,14 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
   const paste = (event: PasteEvent) => {
     const { files, uris, tooLarge, text } = event;
     if (!files.length && !uris.length && !tooLarge.length) {
+      if (text.length >= PASTE_ATTACHMENT_MIN && !store.sending() && store.draftImages().length < IMAGE_COUNT) {
+        try {
+          store.attachImages([pastedTextFile(text, store.draftImages())]);
+          return;
+        } catch {
+          // A full attachment budget still permits an ordinary text paste.
+        }
+      }
       if (text) field()?.insertText(text);
       return;
     }
@@ -82,11 +90,22 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
       return [...files, ...await Promise.all(uris.map(pastedFile))];
     });
   };
-  return { picker, loading, pick, paste, pasteLimit: 16 * 1024 * 1024 };
+  function showText(index: number) {
+    const text = store.draftImages()[index]?.pasted?.text;
+    const input = field();
+    if (!text || !input) return;
+    input.insertText(text);
+    store.removeImage(index);
+    input.focus();
+  }
+  return { picker, loading, pick, paste, showText, pasteLimit: 16 * 1024 * 1024 };
 }
 
-export function DraftFiles(p: { store: DshStore }) {
+export function DraftFiles(p: { store: DshStore; showText?: (index: number) => void }) {
   const { store } = p;
+  const zh = () => store.settings().lang === "zh-CN";
+  const showLabel = () => zh() ? "在文本框中显示" : "Show in text box";
+  const textLabel = () => zh() ? "粘贴的文本" : "Pasted text";
   return <If when={store.draftImages().length > 0}>
     <View testID="draft-files" style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 8 }}>
       <Each of={store.draftImages()} key="index">{(file, index) => (
@@ -95,11 +114,27 @@ export function DraftFiles(p: { store: DshStore }) {
             <Thumbnail src={`data:${file().mediaType};base64,${file().data}`} name={file().name || file().mediaType}
               width={76} height={64} testID={`draft-thumbnail-${index()}`} />
           }>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 190, height: 64,
-              paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
-              <Icon name="file" size={20} tint={colors.muted} />
-              <Text style={{ flexShrink: 1, fontSize: 13, color: colors.text, numberOfLines: 2 }}>{file().name}</Text>
-            </View>
+            <If when={file().pasted} else={
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 190, height: 64,
+                paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
+                <Icon name="file" size={20} tint={colors.muted} />
+                <Text style={{ flexShrink: 1, fontSize: 13, color: colors.text, numberOfLines: 2 }}>{file().name}</Text>
+              </View>
+            }>
+              <BaseButton testID={`draft-pasted-text-${index()}`}
+                accessibilityLabel={file().pasted?.text ? showLabel() : textLabel()}
+                disabled={!file().pasted?.text}
+                {...buttonLook("secondary", { style: { width: 190, height: 56 } })} onPress={() => p.showText?.(index())}>
+                <Icon name="document" size={20} tint={colors.muted} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ ...toastTitle(), numberOfLines: 1 }}>{file().pasted?.preview || file().name}</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                    <Text style={toastText()}>{file().pasted?.text ? showLabel() : textLabel()}</Text>
+                    <If when={file().pasted?.text}><Icon name="chevron" size={12} tint={colors.muted} /></If>
+                  </View>
+                </View>
+              </BaseButton>
+            </If>
           </If>
           <BaseButton testID={`draft-remove-${index()}`} hitSlop={5}
             accessibilityLabel={store.settings().lang === "zh-CN" ? "移除附件" : "Remove attachment"}

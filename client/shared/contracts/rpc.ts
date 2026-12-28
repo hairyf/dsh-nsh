@@ -34,6 +34,21 @@ export interface ArchiveActivity {
   items?: Array<{ id: string; label?: string }>;
 }
 
+type RewindSkip = { path: string; reason: string };
+type RewindPreview = {
+  token: string;
+  withdraw: { text: string; attachments: unknown[] };
+  files: { available: false; reason: string } | {
+    available: true;
+    changes: { path: string; action: "restore" | "delete" }[];
+    skipped: RewindSkip[];
+  };
+};
+type RewindOutcome = {
+  conversation: { rewound: true };
+  files?: { applied: false } | { applied: true; skipped: RewindSkip[]; failed: { path: string }[] };
+};
+
 export interface CatalogOption {
   id: string;
   label: string;
@@ -226,6 +241,10 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "sessions/searchCancel": [ById, true];
   "sessions/fork": [Session & { seq?: number }, BranchOutcome];
   "sessions/rewind": [Session & { seq: number; scope?: "message" | "turn" }, BranchOutcome & {restoredPrompt:string}];
+  "sessions/rewindAvailable": [NoParams, boolean];
+  "sessions/retractSteering": [Session & { id: string }, { complete: boolean }];
+  "sessions/rewindPreview": [Session & { seq: number }, RewindPreview];
+  "sessions/rewindCommit": [Session & { token: string; mode: "conversation" | "both" }, RewindOutcome];
   "sessions/tree": [Partial<Session>, SessionTreeNode[]];
   "sessions/export": [Session, Session & { markdown: string }];
   "sessions/copyReply": [Session & { index?: number }, { text: string }];

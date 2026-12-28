@@ -11,7 +11,9 @@ import { DshUiCard } from "../../../components/native/dsh-ui-card";
 import { ApprovalCard, QuestionCard } from "../../../components/native/interaction-cards";
 import type { DshStore } from "../../../shared/app-store";
 import type { DiffFileView, JsonValue, ToolCallView, TranscriptItem } from "../../../shared/domain-types";
-import { elapsed, MessageActions, type MessageProps, splitQuote } from "./message-actions";
+import { elapsed, MessageActions, type MessageProps } from "./message-actions";
+import { splitQuote } from "../../../shared/prompt-text";
+import { pendingActions } from "../../../../plugins/adapt/actions";
 import { Attachments } from "./attachments";
 import { reasoningText, workPolicy, workTitle, type Call, type ChatRow, type Process } from "./chat-rows";
 
@@ -53,7 +55,9 @@ export function UserMessage(props: MessageProps) {
             <Text style={{ userSelect: "text", fontSize: textSize(store), lineHeight: textSize(store) + 8, color: colors.text }}>{content().body}</Text>
           </If>
         </BaseButton>
-        <MessageActions item={item} store={store} compact={props.compact} copyOnly={props.copyOnly} visible={hover() || revealed() === item().id} />
+      </If>
+      <If when={item().text || item().attachments.length}>
+        <MessageActions item={item} store={store} compact={props.compact} copyOnly={props.copyOnly} visible={!item().text || hover() || revealed() === item().id} />
       </If>
     </View>
   );
@@ -441,6 +445,7 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
         <Icon name={prompt().failed ? "diagnostics" : "clock"} size={14} tint={colors.muted} />
         <Text style={{ fontSize: 13, color: colors.muted }}>{status()}</Text>
         <If when={!!prompt().inboxId && prompt().sourceKind !== "tool-jobs"}>
+          {pendingActions(store, prompt)}
           <Press accessibilityLabel={zh() ? "移出队列" : "Remove from queue"} hitSlop={6} onPress={remove}>
             <Icon name="close" size={16} tint={colors.muted} />
           </Press>
