@@ -58,17 +58,25 @@ pub async fn ensure_node(home: &Path) -> Result<()> {
     toolchain::ensure(home).await?;
     Ok(())
 }
-pub async fn ensure(home: &Path) -> Result<()> {
-    if !toolchain::available() {
-        return Ok(());
-    }
-    if !auto(home) || usable("node").is_none() || usable("npm").is_none() {
+// Return the selected pnpm version so installs can use version-specific flags.
+pub async fn ensure(home: &Path) -> Result<Option<semver::Version>> {
+    let managed = toolchain::available();
+    let use_system = !managed || auto(home);
+    if managed && (!use_system || usable("node").is_none() || usable("npm").is_none()) {
         toolchain::ensure(home).await?;
     }
-    if !auto(home) || usable("pnpm").is_none() {
-        managed_pnpm::ensure(home).await?;
+    if use_system
+        && let Some(path) = system("pnpm")
+        && let Some(v) = version(&path)
+        && compatible("pnpm", &v)
+    {
+        return Ok(Some(semver::Version::parse(&v)?));
     }
-    Ok(())
+    if !managed {
+        return Ok(None);
+    }
+    managed_pnpm::ensure(home).await?;
+    Ok(Some(semver::Version::parse(managed_pnpm::VERSION)?))
 }
 fn private_npm(home: &Path) -> PathBuf {
     toolchain::bin_dir(home).join(if cfg!(windows) {

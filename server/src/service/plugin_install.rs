@@ -10,6 +10,9 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
+#[path = "../../../plugins/adapt/supermesh/install.rs"]
+mod supermesh;
+
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -599,10 +602,16 @@ impl DshNshService {
             "plugins/runtime-unavailable"
         );
         if let Some(dsh_bin) = binary {
-            if let Err(err) = crate::tools::ensure(&self.dsh_home).await {
-                self.set_install_progress(&raw_spec, false, err.to_string(), Some(err.to_string()));
-                return Err(err);
-            }
+            let pnpm = crate::tools::ensure(&self.dsh_home)
+                .await
+                .inspect_err(|err| {
+                    self.set_install_progress(
+                        &raw_spec,
+                        false,
+                        err.to_string(),
+                        Some(err.to_string()),
+                    );
+                })?;
             if let Some(bundle) = updating {
                 let status = self.runtime.status();
                 ensure!(
@@ -619,7 +628,18 @@ impl DshNshService {
                 verify_installed(&self.dsh_home.join("profiles").join(profile), &original)
                     .map_err(|_| anyhow!("plugins/stale-update"))?;
             }
-            let args = plugin_add_args(profile, &resolved_spec, registry.as_deref(), params["saveExact"] == true);
+            let mut args = plugin_add_args(
+                profile,
+                &resolved_spec,
+                registry.as_deref(),
+                params["saveExact"] == true,
+            );
+            supermesh::configure_install(
+                &mut args,
+                &resolved_spec,
+                &self.dsh_home.join("profiles").join(profile),
+                pnpm.as_ref(),
+            );
             self.update_install_line(format!("dsh {}", args.join(" ")));
             let mut launch = crate::install::build_dsh_command(&dsh_bin, &self.dsh_home);
             crate::tools::configure(&self.dsh_home, &mut launch)?;

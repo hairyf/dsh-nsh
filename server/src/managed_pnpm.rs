@@ -11,7 +11,7 @@ use flate2::read::GzDecoder;
 use sha2::{Digest, Sha512};
 
 // Match deepseek-harness's packageManager; pin npm dist.integrity independently of downloads.
-const VERSION: &str = "11.28.5";
+pub(crate) const VERSION: &str = "11.28.5";
 const SHA512: &str =
     "SEVj0wtMKtJ8tIqpT/KzAtvOvI/2vyiBbCWJiG4UbOf3bzVPO8GkOOb16XaMMCqgpvet2CMpA81M+BQmy8FNng==";
 #[cfg(windows)]
