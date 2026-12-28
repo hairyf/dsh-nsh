@@ -79,7 +79,7 @@ function SessionTip(props: { title: string; sections: (SessionHoverItem & { id: 
 }
 
 const groupInset = 6;
-const groupLabelInset = groupInset + 16 + 6; // Folder glyph and row gap.
+const groupIconSize = 16;
 
 function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "session" }> }) {
   const { store, t, now, selected, select } = props.sidebar;
@@ -103,7 +103,7 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
     if (s.state === "error") return "flag";
     return null;
   };
-  // DSH sidebar.session.row.leading yields to status and takes no space when empty.
+  // DSH sidebar.session.row.leading shares the status column in every group.
   const leading = computed(() => {
     if (!ready() || marker() || running() || unread() || session().projectionValues?.blank)
       return [];
@@ -115,24 +115,26 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
       <BaseButton testID={`sidebar-session-${session().id}`} disabled={!ready()}
           style={{
             ...rowStyle(active() || menu()),
-            paddingLeft: props.row.nested ? groupLabelInset : groupInset,
+            paddingLeft: groupInset,
             opacity: ready() ? 1 : 0.5,
           }}
         role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
         tooltip={<SessionTip sections={sections()} title={title()} />} onPress={() => select(session().id)}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} {...feedback(active())}>
-          <If when={marker()}>
-            {(name) => (
-              <Glyph
-                name={name()}
-                size={14}
-                tint={session().state === "error" ? colors.danger : colors.muted}
-              />
-            )}
-          </If>
-          <Each of={leading()} key={(p) => p.meta.id}>
-            {(p) => p().sessionBadge!({ store, sessionId: session().id, session, header: false })}
-          </Each>
+          <View class="items-center justify-center" style={{ width: groupIconSize, flexShrink: 0 }}>
+            <If when={marker()}>
+              {(name) => (
+                <Glyph
+                  name={name()}
+                  size={14}
+                  tint={session().state === "error" ? colors.danger : colors.muted}
+                />
+              )}
+            </If>
+            <Each of={leading()} key={(p) => p.meta.id}>
+              {(p) => p().sessionBadge!({ store, sessionId: session().id, session, header: false })}
+            </Each>
+          </View>
         <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>{title()}</Text>
         <If when={session().pinned && !session().archived}><Glyph name="pin" size={13} /></If>
         <If when={props.sidebar.archiving() !== session().id} else={
@@ -221,6 +223,7 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
   const popup = menuPopup({ minWidth: recent() ? 144 : undefined });
   const hovered = signal(false);
   const menu = signal(false);
+  const showActions = () => hovered() || menu();
   const change = () => showGroup(group().id, !props.row.open);
   function Header() {
     return (
@@ -231,10 +234,23 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
         style={{ ...rowStyle(menu()), paddingLeft: groupInset }}
         {...feedback()}
       >
-        <Glyph name={hovered() ? (props.row.open ? "chevron-down" : "chevron") : recent() ? "history" : props.row.open ? "folder-open" : "folder"} />
+        <Glyph
+          size={groupIconSize}
+          name={
+            hovered()
+              ? props.row.open
+                ? "chevron-down"
+                : "chevron"
+              : recent()
+                ? "history"
+                : props.row.open
+                  ? "folder-open"
+                  : "folder"
+          }
+        />
         <Text style={{ ...label(), color: recent() ? colors.muted : colors.text }}>{group().name}</Text>
         <If
-          when={recent() || hovered() || menu()}
+          when={showActions()}
           else={
             <If when={group().pinned}>
               <View
@@ -271,15 +287,15 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
           >
             <GroupActions sidebar={props.sidebar} group={group()} />
           </Menu>
-          <If when={!group().folder}>
-            <Tool
-              compact
-              name="compose"
-              label={text("action.newChat")}
-              testID={recent() ? "new-chat-btn" : `workspace-new-chat-${group().id}`}
-              onPress={() => newChat(group().workspace)}
-            />
-          </If>
+        </If>
+        <If when={recent() || (!group().folder && showActions())}>
+          <Tool
+            compact
+            name="compose"
+            label={text("action.newChat")}
+            testID={recent() ? "new-chat-btn" : `workspace-new-chat-${group().id}`}
+            onPress={() => newChat(group().workspace)}
+          />
         </If>
       </BaseButton>
     );

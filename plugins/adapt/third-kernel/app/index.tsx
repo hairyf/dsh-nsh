@@ -1,5 +1,6 @@
 import { computed, cleanup, signal, Text, View } from "nsh";
 import { buttonLook, colors } from "../../../../client/components/gallery-ui";
+import { breadcrumbText } from "../../../../client/app/ui/breadcrumb";
 import { Button } from "nsh/base";
 import type { AppPluginAdapter, ComposerEndProps } from "../../types";
 import { thirdKernelMeta as meta } from "../meta";
@@ -74,13 +75,11 @@ function HeaderDetail(p: { store: Store; id: keyof typeof brands; sessionId: str
         onPress={show}
         {...buttonLook("ghost", {
           size: "small",
-          style: { flexDirection: "row", alignItems: "center", gap: 6 },
+          style: { paddingHorizontal: 0, gap: 4 },
         })}
       >
         <KernelIcon id={p.id} size={13} />
-        <Text style={{ fontSize: 12, lineHeight: 16, color: colors.text }}>
-          {brands[p.id].shortName}
-        </Text>
+        <Text style={{ ...breadcrumbText, color: colors.text }}>{brands[p.id].shortName}</Text>
       </Button>
       <If when={open() && !!current()}>
         <KernelDialog store={p.store} current={current} close={() => open.set(false)} />

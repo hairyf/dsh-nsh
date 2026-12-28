@@ -15,10 +15,13 @@ for (const [platform, width, colorScheme] of [
       reducedMotion: true,
     });
     await app.waitFor("label:Codex");
-    expect(app.layout("text:plain")?.x).toBe(16);
-    expect(app.layout("label:Codex")?.x).toBe(16);
-    expect(app.layout("text:history")?.x).toBe(35);
-    expect(app.shows("id:sidebar-session-nested >> label:Antigravity")).toBe(true);
+    for (const title of ["plain", "history", "nested", "running", "unread", "archived", "blank"]) {
+      expect(app.layout("text:" + title)?.x).toBe(38);
+    }
+    for (const icon of ["label:Codex", "id:sidebar-session-nested >> label:Antigravity"]) {
+      const bounds = app.layout(icon)!;
+      expect(Math.abs(bounds.x + bounds.width / 2 - 24)).toBeLessThanOrEqual(0.5);
+    }
     for (const id of ["running", "unread", "archived", "blank"]) {
       expect(app.shows("id:sidebar-session-" + id + " >> label:Antigravity")).toBe(false);
     }
@@ -28,11 +31,12 @@ for (const [platform, width, colorScheme] of [
     await app.waitFor("label:Claude Code");
     await app.press("id:sidebar-session-plain");
     expect(app.shows("label:Claude Code")).toBe(false);
-    expect(app.layout("text:history")?.x).toBe(16);
+    expect(app.layout("text:history")?.x).toBe(38);
     await app.press("id:sidebar-session-nested");
     expect(app.shows("label:Antigravity")).toBe(false);
     expect(app.layout("text:nested")?.x).toBe(38);
     await app.press("id:sidebar-session-nested");
     await app.waitFor("label:Antigravity");
+    expect(app.layout("text:nested")?.x).toBe(38);
   });
 }

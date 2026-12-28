@@ -18,22 +18,35 @@ for (const [platform, width, height, colorScheme] of [
     const session = "text:最近会话";
     const others = "text:隐藏其他工作区";
     const defaults = "text:隐藏默认工作区";
-    await app.waitFor(recent);
-    expect(app.layout(recent)!.x).toBeLessThan(app.layout("id:new-chat-btn")!.x);
+    const header = "role:treeitem[最近活动]";
+    await app.waitFor(header);
+    expect(app.shows(recent)).toBe(false);
+    const create = app.layout("id:new-chat-btn")!;
+    async function openMenu() {
+      if (platform === "windows") {
+        await app.hover(header);
+        await app.waitFor(recent);
+        expect(app.layout(recent)!.x).toBeLessThan(create.x);
+        expect(app.layout("id:new-chat-btn")).toEqual(create);
+        await app.press(recent);
+      } else {
+        await app.longPress(header);
+      }
+      await app.waitFor(defaults);
+    }
     if (platform === "windows") {
-      await app.rightClick("role:treeitem[最近活动]");
+      await app.rightClick(header);
       await app.waitFor(others);
       await app.keyboard.press("escape");
     }
-    await app.press(recent);
-    await app.waitFor(defaults);
+    await openMenu();
     expect(app.layout(others)!.y).toBeLessThan(app.layout(defaults)!.y);
     await app.press(defaults);
     await app.waitFor(initial, { state: "gone" });
     expect(app.shows(agent)).toBe(false);
     expect(app.shows(ordinary)).toBe(true);
     expect(app.shows(session)).toBe(true);
-    await app.press(recent);
+    await openMenu();
     await app.press(others);
     await app.waitFor(ordinary, { state: "gone" });
     expect(app.shows(session)).toBe(true);
@@ -43,11 +56,11 @@ for (const [platform, width, height, colorScheme] of [
     await app.type("id:app-session-search", "default-workspace");
     await app.waitFor(session);
     await app.press("id:app-search-close");
-    await app.press(recent);
+    await openMenu();
     await app.press(others);
     await app.waitFor(ordinary);
     expect(app.shows(initial)).toBe(false);
-    await app.press(recent);
+    await openMenu();
     await app.press(defaults);
     await app.waitFor(initial);
     expect(app.shows(agent)).toBe(true);
@@ -75,11 +88,15 @@ test("classic sidebar: both registered workspaces start pinned; unpin survives l
   const above = (a: string, b: string) => app.layout(a)!.y < app.layout(b)!.y;
   expect(above(initial, ordinary)).toBe(true);
   expect(above(agent, ordinary)).toBe(true);
+  await app.hover("role:treeitem[最近活动]");
+  await app.waitFor("id:recent-actions");
+  const recentActionX = center("id:recent-actions");
   await app.hover(initial);
   await app.waitFor("label:分组操作");
+  expect(app.shows("id:recent-actions")).toBe(false);
   expect(app.shows("id:workspace-pin-project-1")).toBe(false);
   expect(center("label:分组操作")).toBeLessThan(actionX);
-  expect(center("label:分组操作")).toBe(center("id:recent-actions"));
+  expect(center("label:分组操作")).toBe(recentActionX);
   expect(center("id:workspace-new-chat-project-1")).toBe(actionX);
   await app.hover("id:new-chat-btn");
   await app.waitFor("id:workspace-pin-project-1");

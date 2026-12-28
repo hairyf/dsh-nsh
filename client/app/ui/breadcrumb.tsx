@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { alpha, colors, Icon, Tip } from "../../components/gallery-ui";
 
 const row = { flexDirection: "row", alignItems: "center" } as const;
+export const breadcrumbText = { fontSize: 12, lineHeight: 16 };
 export function BreadcrumbItem(p: {
   label: string;
   testID: string;
@@ -27,7 +28,7 @@ export function BreadcrumbItem(p: {
             {p.icon}
             <Text
               style={{
-                fontSize: 12,
+                ...breadcrumbText,
                 color: colors.text,
                 flexShrink: 1,
                 numberOfLines: 1,
@@ -51,7 +52,7 @@ export function BreadcrumbItem(p: {
           {p.icon}
           <Text
             style={{
-              fontSize: 12,
+              ...breadcrumbText,
               color: p.current ? colors.text : colors.muted,
               ...(p.truncate
                 ? {
