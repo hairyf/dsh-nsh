@@ -223,12 +223,18 @@ impl DshNshService {
             self.reset_session_watches();
             self.active_host_sessions.lock().unwrap().clear();
             let handshake = async {
-                let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true).await?;
+                let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true)
+                    .await?;
                 // A cookie alone does not prove the Gateway accepts it.
-                self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
+                self.initial_inventory(&conn, std::time::Duration::from_secs(30))
+                    .await?;
                 Ok(conn)
-            }.await;
-            let conn = self.runtime.check_handshake(launched.pid, handshake).await?;
+            }
+            .await;
+            let conn = self
+                .runtime
+                .check_handshake(launched.pid, handshake)
+                .await?;
             self.catalog.refresh(conn.clone());
             *current = Some(conn);
         }

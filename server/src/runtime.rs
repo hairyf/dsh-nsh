@@ -1196,8 +1196,16 @@ mod tests {
         *runtime.child.lock().unwrap() = Some(child);
         runtime.update_phase(RuntimePhase::Ready, false, None);
 
-        let error = runtime.check_handshake::<()>(pid, Err(anyhow!("private"))).await.unwrap_err();
-        assert!(error.downcast_ref::<StartupExit>().unwrap().is_access_violation());
+        let error = runtime
+            .check_handshake::<()>(pid, Err(anyhow!("private")))
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .downcast_ref::<StartupExit>()
+                .unwrap()
+                .is_access_violation()
+        );
         runtime.record_startup_failure(); // The native worker also reports failure.
         let status = runtime.status();
         assert_eq!(status.phase, RuntimePhase::Error);
