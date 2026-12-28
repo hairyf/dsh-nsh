@@ -1,6 +1,8 @@
-import { computed, signal, View } from "nsh";
-import { Button, Collapsible } from "nsh/base";
-import { CELL_WIDTH } from "../config";
+import { computed, signal, Text, View } from "nsh";
+import { Button, Collapsible, Switch } from "nsh/base";
+import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
+import { listRow } from "../../components/gallery-ui/look/surface";
+import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { cellWidth, truncateCells } from "../utils/cells";
 import { action, bindSurface, cursorFor, Editor, Line, Meter, Press, Row, Section, type Surface } from "./surface";
 
@@ -85,7 +87,7 @@ export function TodoPanel(props: { ctx: Surface }) {
       <Line dim text={goal().phase} />
       <View class="flex-row">
         <Press ctx={props.ctx} text={goal().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")} run={pause} />
-        <Press ctx={props.ctx} text={props.ctx.t("Clear", "清除")} run={() => update({ active: false, paused: false, objective: "" })} />
+        <Press ctx={props.ctx} danger text={props.ctx.t("Clear", "清除")} run={() => update({ active: false, paused: false, objective: "" })} />
       </View>
     </If>
     <Editor ctx={props.ctx} testID="tui-panel-goal-input" placeholder={props.ctx.t("Session objective", "会话目标")} value={draft()} onChange={v => draft.set(v)}
@@ -96,8 +98,8 @@ export function TodoPanel(props: { ctx: Surface }) {
         <Line wrap dim={done(row().status)} text={`${i() + 1 === todos().length ? "└─" : "├─"} ${done(row().status) ? "✓" : row().status === "in-progress" || row().status === "in_progress" ? "◐" : "○"} ${row().title}`} />
       )}</Each>
     </View>}>
-      <Button focusable={false} expanded={!folded()} onPress={toggle}>
-        <Section ctx={props.ctx} title={`${folded() ? "▸" : "▾"} ${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`} />
+      <Button focusable={false} expanded={!folded()} onPress={toggle} {...disclosureTriggerLook({ style: { marginTop: CELL_HEIGHT } })}>
+        <Text>{`${props.ctx.t("Todos", "待办")} ${completed()}/${todos().length}`}</Text>
       </Button>
     </Collapsible>
   </View>;
@@ -141,7 +143,7 @@ export function JobsPanel(props: { ctx: Surface }) {
         <If when={cursor.current() === i()}>
           <View class="flex-row">
             <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={attach} />
-            <If when={j().status === "running"}><Press ctx={props.ctx} text={pending() === j().id ? props.ctx.t("Confirm kill", "确认终止") : props.ctx.t("Kill", "终止")} run={requestKill} /></If>
+            <If when={j().status === "running"}><Press ctx={props.ctx} danger text={pending() === j().id ? props.ctx.t("Confirm kill", "确认终止") : props.ctx.t("Kill", "终止")} run={requestKill} /></If>
           </View>
           <Button focusable={false} expanded={expanded()} onPress={() => expanded.update(v => !v)}>
             <Line dim wrap text={(expanded() ? j().outputTail : j().outputTail.split("\n").slice(-10).join("\n")) || props.ctx.t("No output", "无输出")} />
@@ -158,7 +160,6 @@ export function AgentsPanel(props: { ctx: Surface }) {
   const cursor = cursorFor(() => agents().length);
   const detail = signal(false);
   const current = () => agents()[cursor.current()];
-  const toggle = () => action(props.ctx, "team/update", { enabled: !team().enabled });
   const send = () => {
     const a = current();
     if (!a) return;
@@ -191,7 +192,12 @@ export function AgentsPanel(props: { ctx: Surface }) {
           detail={`${a().tokens} tok · ${a().summary}`} run={() => { cursor.select(i()); detail.set(true); }} />
       )}</Each>
       <Section ctx={props.ctx} title={props.ctx.t("Team", "团队")} />
-      <Press ctx={props.ctx} text={team().enabled ? props.ctx.t("Disable team", "停用团队") : props.ctx.t("Enable team", "启用团队")} run={toggle} />
+      <Switch focusable={false} checked={team().enabled} {...listRow()} onChange={({ checked }) => {
+        props.ctx.panel.focusPanel();
+        action(props.ctx, "team/update", { enabled: checked });
+      }}>
+        <Text>{props.ctx.t("Enable team", "启用团队")}</Text>
+      </Switch>
       <Each of={team().members} key={m => m.id}>{m => <Line text={`${m().name} · ${m().role} · ${m().status}`} />}</Each>
       <Each of={team().tasks} key={task => task.id}>{task => (
         <Line wrap text={`[${task().status}] ${task().title} ${task().assignee ?? ""}${task().conflictWarning ? ` ⚠ ${task().conflictWarning}` : ""}`} />

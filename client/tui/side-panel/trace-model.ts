@@ -21,10 +21,16 @@ export function columns(label: string, right: string, width: number, fill = " ")
 }
 
 export function metricRow(selected: boolean, label: string, value: number, peak: number, right: string, width: number) {
-  const size = Math.min(14, Math.max(1, Math.floor((width - 19) / 3)));
-  const filled = value > 0 ? Math.max(1, Math.round(size * value / Math.max(peak, value))) : 0;
-  const meter = "█".repeat(filled) + "░".repeat(size - filled);
-  return columns(`${selected ? "▸" : " "}${label}`, `${meter} ${right.padStart(6)}`, width);
+  const meterColumns = Math.min(width, 14, Math.max(1, Math.floor((width - 19) / 3)));
+  const detail = truncateCells(` ${right.padStart(6)}`, width - meterColumns);
+  const room = width - meterColumns - cellWidth(detail);
+  return {
+    label: columns(`${selected ? "▸" : " "}${label}`, "", room),
+    meterColumns,
+    // Retain a visible cell for a nonzero measurement even on short bars.
+    percent: value > 0 && meterColumns ? Math.max(100 / meterColumns, 100 * value / Math.max(peak, value)) : 0,
+    detail,
+  };
 }
 
 export function indexTrace(state: TranscriptState) {

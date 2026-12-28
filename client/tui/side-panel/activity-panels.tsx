@@ -56,12 +56,12 @@ export function TimelinePanel(props: { ctx: Surface }) {
       <Press ctx={props.ctx} text={reports() ? props.ctx.t("Tasks", "任务") : props.ctx.t("Reports", "报告")} run={switchView} />
       <If when={loaded() && !reports()}>
         <Press ctx={props.ctx} text={plan().paused ? props.ctx.t("Resume", "继续") : props.ctx.t("Pause", "暂停")} run={pause} />
-        <Press ctx={props.ctx} text={props.ctx.t("Remove", "移除")} run={() => choose("confirm")} />
+        <Press ctx={props.ctx} danger text={props.ctx.t("Remove", "移除")} run={() => choose("confirm")} />
       </If>
     </View>
     <If when={mode() === "confirm"}>
       <Line wrap text={props.ctx.t("Remove the entire plan? Press d again.", "确定移除整个计划？再次按 d。")} />
-      <View class="flex-row"><Press ctx={props.ctx} text={props.ctx.t("Confirm", "确认")} run={() => edit("remove")} /><Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={cancel} /></View>
+      <View class="flex-row"><Press ctx={props.ctx} danger text={props.ctx.t("Confirm", "确认")} run={() => edit("remove")} /><Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={cancel} /></View>
     </If>
     <If when={reports()}>
       <If when={!plan().reports.length}><Line dim text={props.ctx.t("No reports yet.", "尚无报告。")} /></If>

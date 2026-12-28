@@ -1,6 +1,7 @@
 import { catalog } from "../../../plugins/adapt/catalog";
 import { computed, signal, untracked, View } from "nsh";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
+import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import { patchFor } from "../../components/native/diff-view-card";
 import { CELL_HEIGHT } from "../config";
 import { bundleSummary, bundleTitle, tuiBundles, tuiGroup } from "../../shared/management";
@@ -109,7 +110,7 @@ export function WorkspacePanel(props: { ctx: Surface }) {
               highlighting={false} softWrap lineHeight={CELL_HEIGHT} style={{ height: Math.min(patch().rows, 15) * CELL_HEIGHT }} />
           </If>
         }>
-          <Button focusable={false} expanded={shown()} onPress={() => diff.set(shown() ? "" : file().path)}>
+          <Button focusable={false} expanded={shown()} {...disclosureTriggerLook()} onPress={() => diff.set(shown() ? "" : file().path)}>
             <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
           </Button>
         </Collapsible>;
@@ -220,7 +221,7 @@ export function PluginsPanel(props: { ctx: Surface }) {
           <If when={manage() === item().id}>
             <View class="flex-row flex-wrap">
               <Press ctx={props.ctx} text={pending() === "toggle" ? props.ctx.t("Confirm change", "确认修改") : plugin()?.enabled ? props.ctx.t("Disable", "禁用") : props.ctx.t("Enable", "启用")} run={() => write(false)} />
-              <If when={plugin()?.removable}><Press ctx={props.ctx} text={pending() === "remove" ? props.ctx.t("Confirm removal", "确认移除") : props.ctx.t("Remove", "移除")} run={() => write(true)} /></If>
+              <If when={plugin()?.removable}><Press ctx={props.ctx} danger text={pending() === "remove" ? props.ctx.t("Confirm removal", "确认移除") : props.ctx.t("Remove", "移除")} run={() => write(true)} /></If>
               <Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={() => manage.set("")} />
             </View>
           </If>
