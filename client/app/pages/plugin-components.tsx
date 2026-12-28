@@ -78,14 +78,16 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
     <If when={!!p.link}><Icon name="chevron" {...iconButtonGlyph()} /></If>
   </>;
   const layout = { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6,
-    minHeight: controlSize.row, paddingTop: 0, paddingBottom: 0 } as const;
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingTop: 4, paddingBottom: 12 }}>
+    minHeight: controlSize.control, paddingTop: 0, paddingBottom: 0 } as const;
+  const hitPadding = (controlSize.row - controlSize.control) / 2;
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 12 }}>
     <RowDivider show={!p.first} />
     <If when={!p.compact}><IconTile name={p.icon} /></If>
-    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
         <If when={p.link} else={<View style={layout}><Title /></View>}>
           {link => <NativeButton {...listRow({ first: p.first, style: layout })} testID={link().testID}
+            hitSlop={{ top: hitPadding, bottom: hitPadding }}
             accessibilityLabel={t("配置 ", "Configure ") + p.row.title} onPress={() => link().open()}>
             <Title />
           </NativeButton>}
