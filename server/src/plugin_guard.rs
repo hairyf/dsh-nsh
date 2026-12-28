@@ -45,10 +45,10 @@ pub(crate) fn incompatible(profile: &Path, version: &str) -> Result<Vec<String>>
 }
 
 // DSH's dsh-atomic-write uses exclusive creation and a PID record for package.json writers.
-struct ProfileLock(PathBuf);
+pub(crate) struct ProfileLock(PathBuf);
 
 impl ProfileLock {
-    async fn acquire(profile: &Path) -> Result<Self> {
+    pub(crate) async fn acquire(profile: &Path) -> Result<Self> {
         let path = profile.join("package.json.lock");
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {

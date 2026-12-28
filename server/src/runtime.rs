@@ -47,8 +47,6 @@ pub const OFFICIAL_NSH_BUNDLES: &[&str] = &[
     "@deepseek-ai/dsh-base",
     "@deepseek-ai/dsh-web-app",
     "@deepseek-ai/dsh-timeline",
-    "@deepseek-ai/dsh-experimental-forge-bundle",
-    "@deepseek-ai/dsh-experimental-tool-worktree",
     "@deepseek-ai/dsh-client-ui-connectors",
     "@deepseek-ai/dsh-experimental-terminal-bundle",
     "@deepseek-ai/dsh-experimental-session-search",
@@ -458,9 +456,14 @@ impl RuntimeSupervisor {
             }
         };
 
-        if !safe_mode && let Some(version) = binary.version.as_deref() {
+        if !safe_mode {
             let profile = self.dsh_home.join("profiles").join(&active_profile);
-            crate::plugin_guard::disable_incompatible(&profile, version).await?;
+            if is_shared_owner && active_profile == crate::DEFAULT_PROFILE {
+                adapters::migrate_profile(&profile).await?;
+            }
+            if let Some(version) = binary.version.as_deref() {
+                crate::plugin_guard::disable_incompatible(&profile, version).await?;
+            }
         }
 
         let bin_path = PathBuf::from(&binary.path);
@@ -717,27 +720,26 @@ impl Drop for RuntimeSupervisor {
     }
 }
 
+fn profile_manifest(profile: &str, bundles: &[&str]) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec_pretty(&serde_json::json!({
+        "name": format!("dsh-profile-{profile}"),
+        "private": true,
+        "dsh": { "profile": { "bundles": bundles } }
+    }))?)
+}
+
 pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -> Result<PathBuf> {
     let dir = dsh_home.join("profiles").join(profile);
     fs::create_dir_all(&dir)?;
 
     let pkg_path = dir.join("package.json");
     if safe_mode || !pkg_path.exists() {
-        let bundles: Vec<&str> = if safe_mode {
-            vec!["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"]
+        let bundles = if safe_mode {
+            &["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"][..]
         } else {
-            OFFICIAL_NSH_BUNDLES.to_vec()
+            OFFICIAL_NSH_BUNDLES
         };
-        let pkg = serde_json::json!({
-            "name": format!("dsh-profile-{profile}"),
-            "private": true,
-            "dsh": {
-                "profile": {
-                    "bundles": bundles
-                }
-            }
-        });
-        crate::store::write_atomic(&pkg_path, &serde_json::to_vec_pretty(&pkg)?, false)?;
+        crate::store::write_atomic(&pkg_path, &profile_manifest(profile, bundles)?, false)?;
     }
 
     let patch_path = dir.join("cordis.patch.yml");
@@ -1205,9 +1207,7 @@ mod tests {
                 .unwrap();
         let bundles = pkg["dsh"]["profile"]["bundles"].as_array().unwrap();
         assert!(bundles.iter().any(|b| b == "@deepseek-ai/dsh-timeline"));
-        assert!(bundles
-            .iter()
-            .any(|b| b == "@deepseek-ai/dsh-experimental-forge-bundle"));
+        assert_eq!(pkg["dsh"]["profile"]["bundles"], serde_json::json!(OFFICIAL_NSH_BUNDLES));
     }
 
     #[test]

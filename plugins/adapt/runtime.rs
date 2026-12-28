@@ -6,6 +6,13 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "forge/profile.rs"]
+mod forge;
+
+pub(super) async fn migrate_profile(profile: &Path) -> Result<()> {
+    forge::migrate_default(profile).await
+}
+
 struct Companion {
     id: &'static str,
     module: &'static [u8],
