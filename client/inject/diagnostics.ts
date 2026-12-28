@@ -1,8 +1,8 @@
-import type { DshStore } from "../shared/app-store";
+import type { PluginInventory } from "./activation";
 import type { PluginMeta } from "./types";
 
 export function pluginActivationIssue(
-  store: Pick<DshStore, "management">,
+  store: PluginInventory,
   meta: PluginMeta,
   zh: boolean,
   steps = false,

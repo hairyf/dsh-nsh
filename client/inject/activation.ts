@@ -1,10 +1,14 @@
-import type { DshStore } from "../shared/app-store";
+import type { createManagement } from "../shared/management";
 import type { PluginMeta } from "./types";
+
+export type PluginInventory = {
+  management: Pick<ReturnType<typeof createManagement>, "bundles" | "plugins">;
+};
 
 const INACTIVE_PHASES = new Set(["failed", "disposed", "inactive"]);
 
 export function isPluginInstalled(
-  store: Pick<DshStore, "management">,
+  store: PluginInventory,
   packageName: string,
   hostRowId?: string,
   embeddedIn?: string,
@@ -53,7 +57,7 @@ export function isPluginInstalled(
     : !!bundle;
 }
 
-export function isAdapterActive(store: Pick<DshStore, "management">, meta: PluginMeta) {
+export function isAdapterActive(store: PluginInventory, meta: PluginMeta) {
   if (!isPluginInstalled(store, meta.packageName, meta.hostRowId, meta.embeddedIn)) return false;
   if (!meta.requiredRows) return true;
   const bundle = store.management.bundles().find((b) => b.name === meta.packageName);

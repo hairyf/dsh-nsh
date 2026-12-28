@@ -10,7 +10,9 @@ export const sidechatAppPlugin: AppPluginAdapter = {
     label: t(sidechatMeta.title.zh, sidechatMeta.title.en),
   }),
   workspaceSlot: {
-    tab: "plugin:side", commands: [...sidechatCommand.aliases, sidechatCommand.name], agents: true,
+    tab: "plugin:side",
+    commands: [...sidechatCommand.aliases, sidechatCommand.name],
+    agents: true,
     display: ["chat", "新建旁问", "New Side Question"],
     render: ({ active, initialValue, ...props }) => <SideTab {...props} active={active()} initialQuestion={initialValue} />,
   },

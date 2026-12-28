@@ -5,7 +5,7 @@ import {mount,signal,Text,View} from 'nsh';
 import {ComposerDock} from '../../../../client/app/features/chat/composer-dock';
 import type {DshStore} from '../../../../client/shared/app-store';
 import {createKernelPicker} from '../picker';
-import {getSidebarPluginItems} from "../../../../client/inject/app";
+import { getSidebarPluginItems } from "../../../../client/inject/app";
 
 mount(()=>{
   const model=signal('original');

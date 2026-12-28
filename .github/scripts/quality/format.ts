@@ -148,6 +148,7 @@ function check(): void {
     const changes = previous
       ? git("diff", "-U0", base + ":" + previous, "HEAD:" + file)
       : git("diff", "--no-renames", "-U0", base, "HEAD", "--", file);
+    if (!changes) continue;
     const input = readFileSync(file);
     const formatted = file.endsWith(".rs")
       ? execFileSync("rustfmt", ["--edition", "2024"], { ...options, input })

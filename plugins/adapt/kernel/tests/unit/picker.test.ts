@@ -135,7 +135,7 @@ test('detection failures and stale executable paths cannot authorize an uninstal
 });
 
 test('repeated offline snapshots are inert; disable invalidates before a same-turn reopen',async()=>{
-  const {createExtensions}=await import("../../../../registry/runtime");
+  const { createExtensions } = await import("../../../../registry/runtime");
   let enabled=false;
   let finish!:()=>void;
   const late=new Promise<void>(resolve=>{finish=resolve});

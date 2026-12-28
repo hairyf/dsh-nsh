@@ -9,7 +9,7 @@ import { pendingItemsOf } from "./notice/pending";
 import { reduceLiveActivity, type LiveActivitySnapshot } from "./notice/live-activity";
 import { classifyNotice, formatNoticeNotification, parseOpenChatUrl, readNotifyPrefsFromRecord } from "./notice/notifications";
 import type { TeamState } from "./notice/connection";
-import type {ModeNotifications} from "../../../client/inject/app-types";
+import type { ModeNotifications } from "../../../client/inject/app-types";
 import type {PublishNotification} from "../../../client/app/utils/session-notifications";
 import {botApi} from "./api";
 

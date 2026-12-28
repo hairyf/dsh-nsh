@@ -2,9 +2,9 @@
 // Copyright 2026 Fei2411 and the DS Bot contributors (Apache-2.0).
 // Turn endings follow DSH 22f5e5ba5f ui-chat/conversation-nodes/turn-error.ts,
 // Copyright (c) 2026 DeepSeek (MIT, see ./NOTICE.txt).
-import type { JsonValue } from "../../../client/shared/contracts/models"
-import type { Message, Page } from "./api.ts"
-import { isAuthLikeFailure } from "./notice/i18n.ts"
+import type { JsonValue } from "../../../client/shared/contracts/models";
+import type { Message, Page } from "./api.ts";
+import { isAuthLikeFailure } from "./notice/i18n.ts";
 
 type EndReason = {
   kind: string

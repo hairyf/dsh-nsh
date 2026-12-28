@@ -8,7 +8,8 @@ export const sidechatTuiPlugin: TuiPluginAdapter = {
   mountPoints: ["tui.side-panel"],
   panelSlot: {
     id: "plugin:btw", num: "4", short: "btw", label: "BTW",
-    labels: ["BTW", "旁问"], commands: [sidechatCommand.name, ...sidechatCommand.aliases],
+    labels: ["BTW", "旁问"],
+    commands: [sidechatCommand.name, ...sidechatCommand.aliases],
     attachmentWarning: ["Remove images and quotes before starting side chat.", "请先移除图片与引用，再发起旁问。"],
     create(store, visible) {
       const chat = createSideChat(store, visible);

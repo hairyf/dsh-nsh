@@ -35,7 +35,8 @@ All source files use `kebab-case` names.
 ### Client and plugin boundaries
 
 - `client/app/shell/` owns window layout and navigation. `client/app/features/` groups chat, sessions, browser, side-chat, files, review and workspace. Native integration tests and their fixtures live in `client/app/tests/`; shared Bun tests live in `client/tests/unit/`.
-- `plugins/adapt/` registers client integrations for Sidechat and Supermesh. `plugins/internal/` contains bundled host plugins, including the browser agent embedded by the Rust runtime. These paths are distinct from the host's `plugins/*` RPC names.
+- [Client extension points](../client/inject/) and [native hooks](../server/src/inject/) define the host contracts. The [registry](../plugins/registry/) selects adapters for each host.
+- [Adapters](../plugins/adapt/) own their metadata, shared logic, views, services and tests. `plugins/internal/` contains bundled host plugins, including the browser agent embedded by the Rust runtime. These paths are distinct from the host's `plugins/*` RPC names.
 
 ## Zero-config runtime lifecycle
 

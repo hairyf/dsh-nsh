@@ -1,4 +1,4 @@
-import {getActiveAppPlugins} from "../../../inject/app";
+import { getActiveAppPlugins } from "../../../inject/app";
 import type { SessionHoverItem } from "../../../inject/app-types";
 import { computed, List, type ListRef, signal, Text, View, windowSize } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
