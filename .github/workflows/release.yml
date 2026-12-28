@@ -185,6 +185,8 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/sign-updates.yml
+    secrets:
+      NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
     with:
       version: ${{ needs.prepare.outputs.version }}
       sha: ${{ needs.prepare.outputs.sha }}

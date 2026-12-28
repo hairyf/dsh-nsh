@@ -7,6 +7,8 @@ on:
         required: true
         type: string
     secrets:
+      NSH_UPDATE_KEY:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: true
       ANDROID_KEYSTORE_PASSWORD:
@@ -142,6 +144,8 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/sign-updates.yml
+    secrets:
+      NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
     with:
       version: ${{ needs.prepare.outputs.version }}
       sha: ${{ github.sha }}

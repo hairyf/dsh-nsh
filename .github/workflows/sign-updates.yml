@@ -2,6 +2,9 @@ name: Sign application updates
 
 on:
   workflow_call:
+    secrets:
+      NSH_UPDATE_KEY:
+        required: false
     inputs:
       version:
         type: string
