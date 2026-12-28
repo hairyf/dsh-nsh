@@ -1,5 +1,7 @@
 import { catalog } from "../../../plugins/adapt/catalog";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { listRow } from "../../components/gallery-ui/look/surface";
+import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
 import { Button, Checkbox } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
@@ -278,12 +280,13 @@ function CatalogScene(props: ManagementProps) {
           <Text class="font-mono text-xs text-foreground">{item().bundle ? t("Bundle declared", "已声明插件包") : t("Package identity not fully known until fetched", "下载前无法完整确认包身份")}</Text>
           <Text class="font-mono text-xs text-foreground">{t("The plugin can run code in this profile. Publisher and permissions are not verified by this client. No new build approvals or permission grants will be sent.", "插件可在此配置中运行代码。客户端未核验发布者，接口未提供权限声明；本次不新增构建脚本批准或权限授权。")}</Text>
         </Scroll>
-        <Checkbox focusable={false} testID="tui-plugin-trust" class="flex-row" checked={trusted()}
-          onChange={({ checked }) => trusted.set(checked)}
-          indicator={<Text class="font-mono text-xs text-foreground">{trusted() ? "[✓]" : "[ ]"}</Text>}>
-          <Text class="font-mono text-xs text-foreground">{t(" Space · I trust this source", " 空格 · 我信任此来源")}</Text>
+        <Checkbox focusable={false} testID="tui-plugin-trust" checked={trusted()} {...listRow()}
+          onChange={({ checked }) => trusted.set(checked)}>
+          <Text>{t("Space · I trust this source", "空格 · 我信任此来源")}</Text>
         </Checkbox>
-        <Button focusable={false} onPress={install} disabled={!trusted()}><Text class={trusted() ? "font-mono text-xs bg-foreground text-background" : "font-mono text-xs text-muted-foreground"}>{t("Enter Install   Esc Cancel", "回车安装   Esc 取消")}</Text></Button>
+        <Button focusable={false} onPress={install} disabled={!trusted()} selected={trusted()}>
+          <Text>{t("Enter Install   Esc Cancel", "回车安装   Esc 取消")}</Text>
+        </Button>
       </View>}</If>
       <If when={!!pending()}>
         <Button focusable={false} onPress={confirm}><Text class="text-xs font-mono text-foreground">{`${pending()?.action.label} ${pending()?.title}?  ${t("Enter confirm · Esc cancel", "回车确认 · Esc 取消")}`}</Text></Button>
@@ -297,7 +300,9 @@ function CatalogScene(props: ManagementProps) {
               class="flex-1 text-xs font-mono text-foreground" style={{ height: CELL_HEIGHT }} autoFocus={index() === 0} masked={key() === "apiKey"}
               value={values()[key()] ?? ""} onChange={({ value }) => values.update(prev => ({ ...prev, [key()]: value }))} />
           </View>}</Each>
-          <Button focusable={false} onPress={save}><Text class="text-xs font-mono font-bold text-foreground">{props.scene() === "plugins" ? t("[Inspect source]", "[核对来源]") : t("[Save]", "[保存]")}</Text></Button>
+          <Button focusable={false} onPress={save} {...buttonLook("primary", { style: { alignSelf: "flex-start" } })}>
+            <Text style={buttonLabel("primary")}>{props.scene() === "plugins" ? t("Inspect source", "核对来源") : t("Save", "保存")}</Text>
+          </Button>
           <Text class="text-xs font-mono text-muted-foreground">{t("Tab Next   Ctrl+S Submit   Esc Cancel", "Tab 下一项   Ctrl+S 提交   Esc 取消")}</Text>
         </Scroll>
       </If>
@@ -318,9 +323,13 @@ function CatalogScene(props: ManagementProps) {
           <If when={!busy() && !error() && entries().length === 0}><Text class="text-xs font-mono text-muted-foreground">{t("No entries", "暂无条目")}</Text></If>
           <Each of={visible()} key="index">{entry => <View style={{ height: 2 * CELL_HEIGHT, flexShrink: 0 }}>
             <View class="flex-row gap-2">
-              <Button focusable={false} class="flex-1" selected={entry() === current()} onPress={() => select(entry())}><Text style={{ numberOfLines: 1 }} class={entry() === current() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`${entry() === current() ? "❯ " : "  "}${entry().title}`}</Text></Button>
-              <Each of={entry().actions} key="index">{(action, i) => <Button focusable={false} onPress={() => select(entry(), action())}>
-                <Text class={entry() === current() && actionIndex() === i() ? "text-xs font-mono text-background bg-foreground" : "text-xs font-mono text-foreground"}>{`[${action().label}]`}</Text>
+              <Button focusable={false} class="flex-1" selected={entry() === current()} onPress={() => select(entry())}>
+                <Text style={{ numberOfLines: 1 }}>{(entry() === current() ? "❯ " : "  ") + entry().title}</Text>
+              </Button>
+              <Each of={entry().actions} key="index">{(action, i) => <Button focusable={false}
+                selected={entry() === current() && actionIndex() === i()} onPress={() => select(entry(), action())}
+                {...buttonLook("ghost", { selected: () => entry() === current() && actionIndex() === i() })}>
+                <Text style={buttonLabel("ghost")}>{action().label}</Text>
               </Button>}</Each>
             </View>
             <Text style={{ numberOfLines: 1 }} class="text-xs font-mono text-muted-foreground">{`  ${entry().detail ?? ""}`}</Text>

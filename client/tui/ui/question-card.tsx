@@ -1,6 +1,7 @@
 import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
-import { cleanup, Clipboard, computed, effect, keymap, platform, Scroll, signal, Text, View, type ScrollRef } from "nsh";
-import { Button, Checkbox } from "nsh/base";
+import { cleanup, Clipboard, computed, effect, keymap, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import { listRow } from "../../components/gallery-ui/look/surface";
+import { Button, Checkbox, Collapsible } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "./tui-input";
 import type { DshStore } from "../../shared/app-store";
 import type { UserQuestionRequest } from "../../shared/domain-types";
@@ -110,16 +111,19 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
         <Text class={muted}>{t("Empty question · Esc to decline", "空问卷 · Esc 取消")}</Text>
       </If>
       <If when={!sent() && total() > 0}>
-        <Button focusable={false} expanded={!props.folded()} onPress={props.onToggleFold} testID="tui-question-fold">
-          <Text class={bold} style={one}>{(props.folded() ? "▸ " : "▾ ") + progress() + " · " +
-            (props.folded() ? request().questions[index()].question.split("\n")[0] : request().questions[index()].header || t("Answer", "回答"))}</Text>
-        </Button>
+        <Collapsible open={!props.folded()} content={
+          <If when={!props.folded()}>
+            <Each of={[index()]}>{position => <QuestionPage {...props} batch={batch} index={position()} failed={failed}
+              active={() => active() && position() === index()} submit={submit} go={go} />}</Each>
+          </If>
+        }>
+          <Button focusable={false} expanded={!props.folded()} onPress={props.onToggleFold} testID="tui-question-fold">
+            <Text class={bold} style={one}>{(props.folded() ? "▸ " : "▾ ") + progress() + " · " +
+              (props.folded() ? request().questions[index()].question.split("\n")[0] : request().questions[index()].header || t("Answer", "回答"))}</Text>
+          </Button>
+        </Collapsible>
         <If when={props.folded()}>
           <Waiting hint={() => `${t("Answer pending", "等待回答")} — ${keys(store, "questionFold")[0]} ${t("expand", "展开")}`} />
-        </If>
-        <If when={!props.folded()}>
-          <Each of={[index()]}>{position => <QuestionPage {...props} batch={batch} index={position()} failed={failed}
-            active={() => active() && position() === index()} submit={submit} go={go} />}</Each>
         </If>
       </If>
     </View>
@@ -234,7 +238,6 @@ function QuestionPage(props: CardProps & {
     return " ";
   }
   const chosen = (at: number) => q.multiSelect ? draft().checked.includes(at) : draft().focus === at;
-  const marker = (at: number) => q.plan ? `${at + 1}.` : chosen(at) ? "●" : "○";
   const shortcut = (name: string) => keys(store, name)[0];
   const hint = () => [
     q.options.length ? "↑↓" : "", q.multiSelect ? `Space (${draft().checked.length})` : "",
@@ -286,17 +289,16 @@ function QuestionPage(props: CardProps & {
       {o => {
         const content = () => <View style={{ flex: 1, minWidth: 0 }}>
           <Text class={chosen(o().index) || draft().focus === o().index ? bold : plain} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>
-            {pointer(o().index) + (q.multiSelect ? "" : marker(o().index) + " ") + label(o().label)}
+            {pointer(o().index) + (q.plan ? `${o().index + 1}. ` : " ") + label(o().label)}
           </Text>
           <If when={o().description && budget() - measured() > 1}>
-            <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>{(q.multiSelect ? " " : "   ") + label(o().description ?? "")}</Text>
+            <Text class={muted} style={compact() ? one : { lineHeight: CELL_HEIGHT }}>{(q.plan ? "    " : "  ") + label(o().description ?? "")}</Text>
           </If>
         </View>;
-        if (q.multiSelect) return <Checkbox focusable={false} class="flex-row hover:bg-muted" checked={chosen(o().index)}
-          indicator={platform.idiom === "terminal" ? undefined : <Text class={plain}>{chosen(o().index) ? "[x] " : "[ ] "}</Text>}
+        if (q.multiSelect) return <Checkbox focusable={false} {...listRow()} checked={chosen(o().index)}
           onChange={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>{content()}</Checkbox>;
         // Single choices submit even when already focused; a checked Radio ignores that press.
-        return <Button focusable={false} class="flex-row hover:bg-muted" selected={chosen(o().index)}
+        return <Button focusable={false} {...listRow()} selected={chosen(o().index)}
           onPress={() => pick(o().index)} testID={`tui-question-option-${o().index}`}>{content()}</Button>;
       }}
     </Each>

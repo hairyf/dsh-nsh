@@ -1,8 +1,7 @@
 import { Button } from "nsh/base";
-import { cleanup, computed, effect, signal, Text, View, windowSize } from "nsh";
+import { computed, Text, View, windowSize } from "nsh";
 import type { TranscriptItem } from "../../shared/domain-types";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
-import { cellWidth } from "../utils/cells";
 import { prompts, RAIL_COLUMNS, railWindow, type Prompt, type timelineTargets } from "../messages/transcript-model";
 
 export function TimelineRail(props: {
@@ -37,28 +36,8 @@ export function TimelineRail(props: {
     const geo = geometry();
     return geo ? turns().slice(geo.start, geo.end) : [];
   });
-  const hover = signal<string | null>(null);
-  const preview = signal<string | null>(null);
-  let dwell: number | undefined;
-  function clear() {
-    clearTimeout(dwell);
-    hover.set(null);
-    preview.set(null);
-  }
-  function enter(id: string) {
-    clear();
-    hover.set(id);
-    dwell = setTimeout(() => preview.set(id), 120);
-  }
-  cleanup(() => clearTimeout(dwell));
-  effect(() => {
-    props.scrollTop?.();
-    props.hoverEnabled?.();
-    clear();
-  });
   function seek(turn?: Prompt) {
     if (!turn) return;
-    clear();
     if (props.onSeek) props.onSeek(turn);
     else props.onSelectTurn(turn.turn);
   }
@@ -66,27 +45,10 @@ export function TimelineRail(props: {
     if (props.targets) return props.targets()[direction];
     return turns()[active() + (direction === "up" ? -1 : 1)];
   }
-  const card = computed(() => {
-    const id = preview();
-    const geo = geometry();
-    if (!id || !geo || props.hoverEnabled?.() === false) return null;
-    const index = ticks().findIndex((t) => t.id === id);
-    const text = ticks()[index]?.preview;
-    if (!text) return null;
-    const budget = Math.min(32, Math.max(16, Math.floor((columns() - RAIL_COLUMNS) / 2)));
-    const width = cellWidth(text);
-    const height = width > budget ? 4 : 3;
-    if (height > rows()) return null;
-    return {
-      text,
-      width: (Math.min(width, budget) + 4) * CELL_WIDTH,
-      top: Math.max(0, Math.min(geo.top + 1 + index - Math.floor(height / 2), rows() - height)) * CELL_HEIGHT,
-    };
-  });
   const rowStyle = { height: CELL_HEIGHT, flexShrink: 0 };
   const arrow = (direction: "up" | "down") => (
     <Button focusable={false} style={rowStyle} onPress={() => seek(step(direction))} disabled={!step(direction)}>
-      <Text class="text-xs font-mono text-muted-foreground hover:text-foreground">{direction === "up" ? " ▴" : " ▾"}</Text>
+      <Text class="text-muted-foreground">{direction === "up" ? " ▴" : " ▾"}</Text>
     </Button>
   );
   return (
@@ -99,24 +61,13 @@ export function TimelineRail(props: {
           <Each of={ticks()} key={(tick) => tick.id}>
             {(tick, index) => (
               <Button focusable={false} style={rowStyle} onPress={() => seek(tick())} accessibilityLabel={tick().preview}
-                onMouseEnter={() => enter(tick().id)} onMouseLeave={clear}>
-                <Text class={active() === geo().start + index() || hover() === tick().id
-                  ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"}>
-                  {active() === geo().start + index() ? "━━" : hover() === tick().id ? "──" : " ─"}
-                </Text>
+                selected={active() === geo().start + index()}
+                tooltip={props.hoverEnabled?.() === false ? undefined : <Text style={{ numberOfLines: 2 }}>{tick().preview}</Text>}>
+                <Text>{active() === geo().start + index() ? "━━" : " ─"}</Text>
               </Button>
             )}
           </Each>
           {arrow("down")}
-          <If when={card()}>
-            {(value) => (
-              <View class="absolute rounded border border-border bg-background px-2" style={{
-                right: (RAIL_COLUMNS + 1) * CELL_WIDTH, width: value().width, top: value().top, pointerEvents: "none",
-              }}>
-                <Text style={{ numberOfLines: 2 }} class="text-xs font-mono text-foreground">{value().text}</Text>
-              </View>
-            )}
-          </If>
         </View>
       )}
     </If>
