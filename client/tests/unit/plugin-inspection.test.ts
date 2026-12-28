@@ -20,6 +20,17 @@ test("registry review pins the inspected version without promoting a typed spec 
   assert.equal(reviewInstall("@example/tools@1.2.3", pkg, pkg).fromCatalog, true);
   assert.equal(reviewInstall("@example/tools", pkg, { ...pkg, version: "1.2.4" }), null);
 });
+test("unversioned adapter entries require the selected name and pin the inspected bundle", () => {
+  const catalog = { name: "example", version: "" };
+  const inspected = { ...pkg, name: catalog.name, version: "0.4.16-alpha.14", registry: null };
+  const review = reviewInstall(catalog.name, inspected, catalog);
+  assert.equal(review?.spec, "example@0.4.16-alpha.14");
+  assert.equal(review?.fromCatalog, true);
+  assert.equal(reviewInstall(catalog.name, { ...inspected, name: "other" }, catalog), null);
+  assert.equal(reviewInstall(catalog.name, { ...inspected, bundle: null }, catalog), null);
+  assert.equal(reviewInstall("example@0.4.15", inspected, catalog), null);
+});
+
 test("registry names match the host package grammar and length limit", () => {
   for (const name of ["@a~b/c~d", "x".repeat(214)]) {
     assert.equal(reviewInstall(name, { ...pkg, name })?.spec, `${name}@1.2.3`);

@@ -34,6 +34,10 @@ mod account;
 mod clipboard_images;
 mod children;
 mod control;
+mod engine_update;
+mod feedback;
+mod follow;
+mod foreign;
 mod gateway;
 mod gateway_runtime;
 mod remote_account;
@@ -46,14 +50,11 @@ mod sidechat;
 mod subagents;
 mod commands;
 mod git_review;
-mod feedback;
 mod config_import;
-mod foreign;
 mod hosted_share;
 mod voice;
 mod image_viewer;
 mod host;
-mod follow;
 mod management;
 mod providers;
 mod markdown;
@@ -88,6 +89,7 @@ pub struct DshNshService {
     children: children::ChildIndex,
     gateway_process: gateway_runtime::GatewayProcess,
     active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
+    update_progress: Mutex<Value>,
     plugin_install: Mutex<plugin_install::PluginInstallProgress>,
     events_tx: broadcast::Sender<ServerEvent>,
 }
@@ -139,6 +141,7 @@ impl DshNshService {
             children: Default::default(),
             gateway_process: Default::default(),
             active_gateway: Mutex::new(None),
+            update_progress: Mutex::new(json!({"stage":"idle","percent":0})),
             plugin_install: Default::default(),
             events_tx,
         })
@@ -179,6 +182,10 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        self.connect_with_retry_locked(safe_mode).await
+    }
+
+    async fn connect_with_retry_locked(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let attempt = self.connect_locked(safe_mode).await;
         // A Windows host can crash just as it starts accepting logins. Retry once
         // under the same lifecycle lock, with the same profile and launch mode.
@@ -322,6 +329,10 @@ impl DshNshService {
                 crate::tools::report(&self.dsh_home, self.runtime_status()).await
             }
             "runtime/proxyTest" => crate::environment::test_proxy(params).await,
+            "runtime/updateCheck" => self.check_engine_update().await,
+            "runtime/updateApply" => self.apply_engine_update(params).await,
+            "runtime/updateProgress" => Ok(self.update_progress.lock().unwrap().clone()),
+            "runtime/updateUseBaseline" => self.use_engine_baseline().await,
             "runtime/ensure" => {
                 let safe = params.get("safeMode").and_then(Value::as_bool).unwrap_or(false);
                 let st = self.ensure_dsh_connected(safe).await?;

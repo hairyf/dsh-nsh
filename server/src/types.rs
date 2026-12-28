@@ -28,8 +28,37 @@ pub struct RuntimeStatus {
     pub safe_mode: bool,
     pub connected: bool,
     pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_mismatch: Option<EngineMismatch>,
     pub startup_log: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineMismatch {
+    pub installed: Option<String>,
+    pub required: String,
+    pub baseline: String,
+    pub explicit: bool,
+}
+
+impl std::fmt::Display for EngineMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let version = self.installed.as_deref().unwrap_or("unknown");
+        let source = if self.explicit {
+            "DSH_BIN"
+        } else {
+            "local DSH"
+        };
+        write!(
+            f,
+            "Detected {source} {version}. Switch to DSH {} (e.g. {}) and retry.",
+            self.required, self.baseline
+        )
+    }
+}
+
+impl std::error::Error for EngineMismatch {}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

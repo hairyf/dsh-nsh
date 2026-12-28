@@ -459,7 +459,24 @@ impl Drop for TerminalManager {
 pub fn run_doctor(dsh_home: &Path, profile: &str) -> DoctorReport {
     let mut checks = Vec::new();
 
-    match crate::install::detect_dsh(dsh_home) {
+    match crate::install::installed_candidate(dsh_home) {
+        Some(bin)
+            if !bin
+                .version
+                .as_deref()
+                .is_some_and(crate::install::supported_engine) =>
+        {
+            checks.push(DoctorCheck {
+                id: "dsh-cli".to_owned(),
+                label: "DeepSeek Harness runtime".to_owned(),
+                ok: false,
+                detail: crate::types::EngineMismatch::new(&bin).to_string(),
+                remediation: Some(format!(
+                    "Select DSH {} and retry.",
+                    crate::install::DSH_VERSION
+                )),
+            });
+        }
         Some(bin) => checks.push(DoctorCheck {
             id: "dsh-cli".to_owned(),
             label: "DeepSeek Harness runtime".to_owned(),

@@ -1,3 +1,4 @@
+import { engineRecovery } from "../../shared/engine-recovery";
 import { computed, effect, keymap, platform, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors, Meter } from "../../components/gallery-ui/index";
@@ -68,6 +69,7 @@ export function LocalInstall(props: {
     if (props.onStart) props.onStart();
     else store.ensureRuntime(store.settings().safeMode);
   };
+  const engine = engineRecovery(store, start);
   const leave = (next: () => void) => {
     if (props.onLeave) props.onLeave();
     else if (store.starting() && !store.runtime().connected) store.stopRuntime();
@@ -81,64 +83,158 @@ export function LocalInstall(props: {
     });
   });
 
-  return <Scroll testID="mobile-local-install" style={{ flex: 1, backgroundColor: colors.background }}
-    contentStyle={{ paddingTop: (props.topInsetHandled ? 0 : safeArea().top) + 16, paddingBottom: safeArea().bottom + 16,
-      paddingHorizontal: Math.max(windowSize().width < 360 ? 16 : 24, safeArea().left, safeArea().right) }}>
-    <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 16 }}>
-      <View style={{ gap: 6 }}>
-        <Text testID="local-install-title" style={{ color: colors.text, fontSize: 24, lineHeight: 32, fontWeight: "700", textAlign: "left" }}>
-          {t("在手机上运行", "Run on this phone")}
-        </Text>
-        <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
-          {t("无需连接电脑，在手机上运行 DeepSeek Harness。使用云端模型仍需联网。",
-            "Run DeepSeek Harness without a computer. Cloud models still need an internet connection.")}
-        </Text>
-      </View>
-      <View testID="local-install-resources" style={{ paddingVertical: 12, gap: 10, borderColor: colors.border, borderTopWidth: 1, borderBottomWidth: 1 }}>
-        <Resource label={t("可用存储空间", "Free storage")} bytes={footprint()?.freeStorageBytes} unknown={unknown()} />
-        <If when={footprint()?.unpackedBytes != null}>
-          <Resource label={t("运行环境文件占用", "Runtime files")} bytes={footprint()?.unpackedBytes} unknown={unknown()} />
-        </If>
-        <Resource label={t("可用内存", "Available memory")} bytes={footprint()?.availableMemoryBytes} unknown={unknown()} />
-        <Resource label={t("总内存", "Total memory")} bytes={footprint()?.totalMemoryBytes} unknown={unknown()} />
-        <If when={!ready() && !!spaceAdvice()}>
-          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>{spaceAdvice()}</Text>
-        </If>
-      </View>
-      <If when={busy() && !!progress()}>
-        <View testID="local-install-progress" style={{ gap: 8 }}>
-          <Meter value={(progress()?.percent ?? 0) / 100} />
-          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-            {`${progress()?.percent}% · ${startupDetail(progress()?.message)}`}
+  return (
+    <Scroll
+      testID="mobile-local-install"
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentStyle={{
+        paddingTop: (props.topInsetHandled ? 0 : safeArea().top) + 16,
+        paddingBottom: safeArea().bottom + 16,
+        paddingHorizontal: Math.max(
+          windowSize().width < 360 ? 16 : 24,
+          safeArea().left,
+          safeArea().right,
+        ),
+      }}
+    >
+      <View style={{ width: "100%", maxWidth: 420, alignSelf: "center", gap: 16 }}>
+        <View style={{ gap: 6 }}>
+          <Text
+            testID="local-install-title"
+            style={{
+              color: colors.text,
+              fontSize: 24,
+              lineHeight: 32,
+              fontWeight: "700",
+              textAlign: "left",
+            }}
+          >
+            {t("在手机上运行", "Run on this phone")}
+          </Text>
+          <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+            {t(
+              "无需连接电脑，在手机上运行 DeepSeek Harness。使用云端模型仍需联网。",
+              "Run DeepSeek Harness without a computer. Cloud models still need an internet connection.",
+            )}
           </Text>
         </View>
-      </If>
-      <If when={failed()}>
-        <View testID="local-install-error" style={{ gap: 6 }}>
-          <Text style={{ color: colors.danger, fontSize: 15, lineHeight: 21, fontWeight: "600" }}>
-            {launch() ? t("运行环境启动失败", "Runtime failed to start") : t("设置未完成", "Setup incomplete")}
-          </Text>
-          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-            {remote() ? t("请先断开与电脑的连接，再重试。", "Disconnect from the computer and retry.") : startupAdvice(error(), t)}
-          </Text>
-          <If when={!!error()}>
-            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>{startupDetail(error())}</Text>
+        <View
+          testID="local-install-resources"
+          style={{
+            paddingVertical: 12,
+            gap: 10,
+            borderColor: colors.border,
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+          }}
+        >
+          <Resource
+            label={t("可用存储空间", "Free storage")}
+            bytes={footprint()?.freeStorageBytes}
+            unknown={unknown()}
+          />
+          <If when={footprint()?.unpackedBytes != null}>
+            <Resource
+              label={t("运行环境文件占用", "Runtime files")}
+              bytes={footprint()?.unpackedBytes}
+              unknown={unknown()}
+            />
+          </If>
+          <Resource
+            label={t("可用内存", "Available memory")}
+            bytes={footprint()?.availableMemoryBytes}
+            unknown={unknown()}
+          />
+          <Resource
+            label={t("总内存", "Total memory")}
+            bytes={footprint()?.totalMemoryBytes}
+            unknown={unknown()}
+          />
+          <If when={!ready() && !!spaceAdvice()}>
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+              {spaceAdvice()}
+            </Text>
           </If>
         </View>
-      </If>
-      <If when={!busy() && !failed()}>
-        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-          {ready() ? t("本机运行环境已就绪。", "The local runtime is ready.") :
-            t("按需下载并解压运行环境。启动后即可选择模型服务。",
-              "Setup downloads and unpacks missing files. Choose a model provider after startup.")}
-        </Text>
-      </If>
-      <View style={{ gap: 12 }}>
-        <Button size="large" busy={busy()} label={action()} onPress={start}
-          testID={busy() ? "local-install-busy" : ready() ? "local-install-done" : failed() ? "local-install-retry" : "local-install-start"} />
-        <Button size="large" variant="secondary" testID="local-install-remote" onPress={() => leave(props.onSwitchRemote)}
-          label={busy() ? t("取消并返回", "Cancel and go back") : t("返回连接电脑", "Back to computer setup")} />
+        <If when={busy() && !!progress()}>
+          <View testID="local-install-progress" style={{ gap: 8 }}>
+            <Meter value={(progress()?.percent ?? 0) / 100} />
+            <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+              {`${progress()?.percent}% · ${startupDetail(progress()?.message)}`}
+            </Text>
+          </View>
+        </If>
+        <If when={failed()}>
+          <View testID="local-install-error" style={{ gap: 6 }}>
+            <Text style={{ color: colors.danger, fontSize: 15, lineHeight: 21, fontWeight: "600" }}>
+              {launch()
+                ? t("运行环境启动失败", "Runtime failed to start")
+                : t("设置未完成", "Setup incomplete")}
+            </Text>
+            <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+              {remote()
+                ? t("请先断开与电脑的连接，再重试。", "Disconnect from the computer and retry.")
+                : engine.advice() || startupAdvice(error(), t)}
+            </Text>
+            <If when={engine.error()}>
+              <Text style={{ color: colors.danger }}>{engine.error()}</Text>
+            </If>
+            <If when={!!error() && !engine.mismatch()}>
+              <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+                {startupDetail(error())}
+              </Text>
+            </If>
+          </View>
+        </If>
+        <If when={!busy() && !failed()}>
+          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+            {ready()
+              ? t("本机运行环境已就绪。", "The local runtime is ready.")
+              : t(
+                  "按需下载并解压运行环境。启动后即可选择模型服务。",
+                  "Setup downloads and unpacks missing files. Choose a model provider after startup.",
+                )}
+          </Text>
+        </If>
+        <View style={{ gap: 12 }}>
+          <If when={failed() && !remote() && engine.canInstall()}>
+            <Button
+              size="large"
+              busy={engine.pending()}
+              label={t("安装兼容版本", "Install compatible version")}
+              onPress={() => void engine.install()}
+            />
+          </If>
+          <Button
+            size="large"
+            variant={failed() && engine.canInstall() ? "secondary" : "primary"}
+            busy={busy()}
+            disabled={engine.pending()}
+            label={action()}
+            onPress={start}
+            testID={
+              busy()
+                ? "local-install-busy"
+                : ready()
+                  ? "local-install-done"
+                  : failed()
+                    ? "local-install-retry"
+                    : "local-install-start"
+            }
+          />
+          <Button
+            size="large"
+            variant="secondary"
+            testID="local-install-remote"
+            onPress={() => leave(props.onSwitchRemote)}
+            label={
+              busy()
+                ? t("取消并返回", "Cancel and go back")
+                : t("返回连接电脑", "Back to computer setup")
+            }
+          />
+        </View>
       </View>
-    </View>
-  </Scroll>;
+    </Scroll>
+  );
 }

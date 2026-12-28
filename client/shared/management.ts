@@ -596,6 +596,14 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
           "Already installed. Check the plugin list for compatible updates.",
         ),
         "not-found": t("未找到相关插件", "Plugin not found"),
+        "incompatible-version": t(
+          "没有与当前 DSH 兼容的插件版本",
+          "No plugin version is compatible with this DSH version.",
+        ),
+        "unknown-engine": t(
+          "无法读取 DSH 版本，请重连设备后重试",
+          "Reconnect to check the DSH version.",
+        ),
         "not-a-package": t("该路径不存在或不是有效的插件包", "The path does not exist or is not a valid package"),
         "not-a-bundle": t("这个包没有声明组合包，无法作为插件安装", "This package does not declare a plugin bundle"),
         network: t("无法连接插件源，请检查网络后重试", "Cannot reach the plugin registry. Check the network and retry."),

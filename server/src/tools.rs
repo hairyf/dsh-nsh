@@ -163,12 +163,13 @@ fn report_sync(home: PathBuf, status: RuntimeStatus) -> Value {
     };
     let (bin, ver) = if status.connected {
         (status.dsh_bin.map(PathBuf::from), status.dsh_version)
-    } else if let Some(info) = install::detect_dsh(&home) {
+    } else if let Some(info) = install::installed_candidate(&home) {
         (Some(info.path.into()), info.version)
     } else {
         (None, None)
     };
-    add("DSH", bin, ver.clone(), ver.is_some());
+    let supported = ver.as_deref().is_some_and(install::supported_engine);
+    add("DSH", bin, ver, supported);
     let selected_node = node(&home);
     for (key, name, private) in [
         ("node", "Node.js", private_node(&home)),

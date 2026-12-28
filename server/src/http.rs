@@ -83,6 +83,7 @@ async fn dispatch_transport(svc: &DshNshService, action: &str, params: Value) ->
     if [
         "runtime/environment",
         "runtime/proxyTest",
+        "runtime/update",
         "foreign/",
         "share/config",
         "share/hosted",
@@ -235,6 +236,10 @@ mod tests {
             "runtime/environment",
             "runtime/environmentSave",
             "runtime/proxyTest",
+            "runtime/updateCheck",
+            "runtime/updateApply",
+            "runtime/updateProgress",
+            "runtime/updateUseBaseline",
             "voice/start",
             "account/getBalance",
             "sessions/recordFeedback",

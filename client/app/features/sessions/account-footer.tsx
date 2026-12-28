@@ -2,6 +2,7 @@ import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { platform, Text, View } from "nsh";
 import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
+import { RuntimeUpdate } from "./runtime-update";
 import { SidebarItem } from "./sidebar-item";
 import { Dialog } from "nsh/base";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Press } from "../../../components/gallery-ui/index";
@@ -52,24 +53,54 @@ export function AccountFooter(props: {
   const selected = () => props.activePage() === "devices";
   const deviceLabel = () => text("nav.devices") + ", " + title() + ", " + status();
   return (
-    <If when={!props.rail} else={
-      <View style={{ alignItems: "center", gap: 4, paddingBottom: 8 }}>
-        <Shortcut testID="app-nav-devices" page="devices" icon="system" label={deviceLabel()} />
+    <If
+      when={!props.rail}
+      else={
+        <View style={{ alignItems: "center", gap: 4, paddingBottom: 8 }}>
+          <Shortcut testID="app-nav-devices" page="devices" icon="system" label={deviceLabel()} />
+          <Actions />
+        </View>
+      }
+    >
+      <View
+        class="flex-row items-center"
+        style={{ flexShrink: 0, paddingHorizontal: 10, paddingVertical: 8, gap: 4 }}
+      >
+        <Press
+          disabled={props.disabled}
+          testID="app-nav-devices"
+          accessibilityLabel={deviceLabel()}
+          accessibilityState={{ selected: selected(), disabled: props.disabled }}
+          style={{ ...rowStyle(selected()), flex: 1, minWidth: 0, height: 48, gap: 10 }}
+          {...feedback(selected())}
+          onPress={() =>
+            mobile && props.onOpenHostSheet ? props.onOpenHostSheet() : navigate("devices")
+          }
+        >
+          <Glyph
+            name={mobile && mobile.mode()?.kind !== "remote" ? "mobile" : "monitor"}
+            size={19}
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text
+              style={{
+                color: colors.text,
+                fontSize: 14,
+                fontWeight: "600",
+                numberOfLines: 1,
+                textOverflow: "ellipsis",
+              }}
+            >
+              {title()}
+            </Text>
+            <Text style={{ color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{status()}</Text>
+          </View>
+        </Press>
+        <If when={platform.desktop && !props.disabled}>
+          <RuntimeUpdate store={store} t={t} />
+        </If>
         <Actions />
       </View>
-    }>
-    <View class="flex-row items-center" style={{ flexShrink: 0, paddingHorizontal: 10, paddingVertical: 8, gap: 4 }}>
-      <Press disabled={props.disabled} testID="app-nav-devices" accessibilityLabel={deviceLabel()} accessibilityState={{ selected: selected(), disabled: props.disabled }}
-        style={{ ...rowStyle(selected()), flex: 1, minWidth: 0, height: 48, gap: 10 }} {...feedback(selected())}
-        onPress={() => mobile && props.onOpenHostSheet ? props.onOpenHostSheet() : navigate("devices")}>
-        <Glyph name={mobile && mobile.mode()?.kind !== "remote" ? "mobile" : "monitor"} size={19} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>{title()}</Text>
-          <Text style={{ color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{status()}</Text>
-        </View>
-      </Press>
-      <Actions />
-    </View>
     </If>
   );
 }

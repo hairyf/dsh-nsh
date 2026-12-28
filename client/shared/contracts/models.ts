@@ -16,6 +16,12 @@ export interface RuntimeStatus {
   safeMode: boolean;
   connected: boolean;
   lastError: string | null;
+  engineMismatch?: {
+    installed: string | null;
+    required: string;
+    baseline: string;
+    explicit: boolean;
+  };
   startupLog: string[];
 }
 

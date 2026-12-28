@@ -312,74 +312,194 @@ pub(crate) fn explicit_dsh() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-pub(crate) fn pinned_binary(path: &Path, home: &Path, source: &str) -> Option<DshBinaryInfo> {
-    if !path.is_file() || probe_dsh_version(path, home)?.trim_start_matches('v') != DSH_VERSION {
+// Wheel builds may print the Python spelling (0.3.0rc2) of an npm semver.
+pub(crate) fn engine_version(raw: &str) -> Option<Version> {
+    let raw = raw.trim().trim_start_matches('v');
+    if let Ok(version) = Version::parse(raw) {
+        return Some(version);
+    }
+    for (suffix, tag) in [("rc", "rc"), ("a", "alpha"), ("b", "beta")] {
+        if let Some((base, number)) = raw.rsplit_once(suffix)
+            && Version::parse(base).is_ok_and(|v| v.pre.is_empty() && v.build.is_empty())
+            && let Ok(number) = number.parse::<u64>()
+        {
+            return Version::parse(&format!("{base}-{tag}.{number}")).ok();
+        }
+    }
+    None
+}
+
+// Only the final numeric component can vary: 0.3.x or 0.3.0-rc.x.
+fn numbered_prerelease(version: &Version) -> Option<&str> {
+    let (prefix, number) = version.pre.as_str().rsplit_once('.')?;
+    number.bytes().all(|b| b.is_ascii_digit()).then_some(prefix)
+}
+
+fn prerelease_prefix(base: &Version) -> &str {
+    numbered_prerelease(base).unwrap_or(base.pre.as_str())
+}
+
+fn engine_range(base: &Version) -> String {
+    if base.pre.is_empty() {
+        format!("{}.{}.x", base.major, base.minor)
+    } else {
+        format!(
+            "{}.{}.{}-{}.x",
+            base.major,
+            base.minor,
+            base.patch,
+            prerelease_prefix(base)
+        )
+    }
+}
+
+pub(crate) fn same_engine_line(version: &Version, baseline: &Version) -> bool {
+    if version.major != baseline.major || version.minor != baseline.minor {
+        return false;
+    }
+    if baseline.pre.is_empty() {
+        return version.pre.is_empty();
+    }
+    version.patch == baseline.patch
+        && (version.pre == baseline.pre
+            || numbered_prerelease(version) == Some(prerelease_prefix(baseline)))
+}
+
+pub(crate) fn baseline() -> Version {
+    Version::parse(DSH_VERSION).expect("server/dsh-version.txt must contain a semver")
+}
+
+pub(crate) fn supported_engine(raw: &str) -> bool {
+    engine_version(raw).is_some_and(|v| same_engine_line(&v, &baseline()))
+}
+
+impl crate::types::EngineMismatch {
+    pub(crate) fn new(found: &DshBinaryInfo) -> Self {
+        Self {
+            installed: found.version.clone(),
+            required: engine_range(&baseline()),
+            baseline: DSH_VERSION.into(),
+            explicit: found.source == "env:DSH_BIN",
+        }
+    }
+}
+
+pub(crate) fn updates_dir(home: &Path) -> PathBuf {
+    home.join("dsh-runtimes/nsh-updates")
+}
+
+pub(crate) fn update_entry(home: &Path, id: uuid::Uuid) -> PathBuf {
+    updates_dir(home)
+        .join(id.to_string())
+        .join("node_modules/@deepseek-ai/dsh/lib/bin.js")
+}
+
+pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
+    let raw = fs::read_to_string(updates_dir(home).join("active")).ok()?;
+    let path = update_entry(home, uuid::Uuid::parse_str(raw.trim()).ok()?);
+    path.is_file().then_some(path)
+}
+
+fn binary(path: &Path, home: &Path, source: &str) -> Option<DshBinaryInfo> {
+    if !path.is_file() {
         return None;
     }
+    let version = probe_dsh_version(path, home)
+        .as_deref()
+        .and_then(engine_version);
     Some(DshBinaryInfo {
-        version: Some(DSH_VERSION.to_owned()),
+        version: version.map(|v| v.to_string()),
         path: path.to_string_lossy().into_owned(),
         source: source.to_owned(),
     })
 }
 
-pub fn detect_dsh(dsh_home: &Path) -> Option<DshBinaryInfo> {
+pub(crate) fn pinned_binary(path: &Path, home: &Path, source: &str) -> Option<DshBinaryInfo> {
+    binary(path, home, source).filter(|info| info.version.as_deref() == Some(DSH_VERSION))
+}
+
+pub(crate) fn installed_candidate(home: &Path) -> Option<DshBinaryInfo> {
     if let Some(path) = explicit_dsh() {
-        return Some(DshBinaryInfo {
-            version: probe_dsh_version(&path, dsh_home),
-            path: path.to_string_lossy().into_owned(),
-            source: "env:DSH_BIN".to_owned(),
-        });
+        return binary(&path, home, "env:DSH_BIN");
+    }
+    if let Some(path) = selected_update(home) {
+        return binary(&path, home, "managed-update");
     }
 
-    let managed = crate::environment::load(dsh_home).mode == "managed";
+    let managed = crate::environment::load(home).mode == "managed";
+    // Consent to use the app's private installation applies to this baseline only.
+    let private = fs::read_to_string(updates_dir(home).join("active"))
+        .is_ok_and(|choice| choice.trim() == DSH_VERSION);
     if !managed
-        && let Ok(found) = which::which("dsh")
-        && let Some(info) = pinned_binary(&found, dsh_home, "path")
+        && !private
+        && let Ok(path) = which::which("dsh")
+    {
+        return binary(&path, home, "path");
+    }
+    if let Some(info) = detect_managed_binary(home, &managed_runtime_dir(home))
+        && (!private || info.version.as_deref().is_some_and(supported_engine))
     {
         return Some(info);
     }
-
-    // Reuse matching pre-pin installations without replacing a different, possibly live CLI.
-    for dir in [
-        managed_runtime_dir(dsh_home),
-        dsh_home.join("dsh-runtimes/nsh-runtime"),
-    ] {
-        if let Some(info) = detect_managed_binary(dsh_home, &dir) {
-            return Some(info);
-        }
-    }
-
     if let Some(seed) = crate::offline::BUNDLE
         .as_ref()
-        .and_then(|b| b.installed(dsh_home))
+        .and_then(|b| b.installed(home))
     {
         return Some(seed);
     }
-
-    if managed { return None; }
-    for candidate in well_known_desktop_cli_paths() {
-        if let Some(info) = pinned_binary(&candidate, dsh_home, "desktop-cli") {
-            return Some(info);
+    if private {
+        return None;
+    }
+    if let Some(info) = detect_managed_binary(home, &home.join("dsh-runtimes/nsh-runtime")) {
+        return Some(info);
+    }
+    // A baseline change can leave a previous versioned installation on disk.
+    let mut previous: Vec<_> = fs::read_dir(home.join("dsh-runtimes"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let raw = name.to_str()?.strip_prefix("nsh-runtime-")?;
+            let version = Version::parse(raw).ok()?;
+            (raw != DSH_VERSION).then_some((version, entry.path()))
+        })
+        .collect();
+    previous.sort_unstable_by(|a, b| b.0.cmp_precedence(&a.0));
+    if let Some(info) = previous
+        .iter()
+        .find_map(|(_, dir)| detect_managed_binary(home, dir))
+    {
+        return Some(info);
+    }
+    if !managed {
+        for path in well_known_desktop_cli_paths() {
+            if let Some(info) = binary(&path, home, "desktop-cli") {
+                return Some(info);
+            }
         }
     }
-
     None
 }
 
-fn detect_managed_binary(dsh_home: &Path, dir: &Path) -> Option<DshBinaryInfo> {
+pub fn detect_dsh(home: &Path) -> Option<DshBinaryInfo> {
+    installed_candidate(home).filter(|info| info.version.as_deref().is_some_and(supported_engine))
+}
+
+fn detect_managed_binary(home: &Path, dir: &Path) -> Option<DshBinaryInfo> {
     if let Some(target) = current_platform_target()
-        && let Some(info) = pinned_binary(&dir.join(target.binary_name), dsh_home, "managed-wheel")
+        && let Some(info) = binary(&dir.join(target.binary_name), home, "managed-wheel")
     {
         return Some(info);
     }
     let entry = dir.join("npm/node_modules/@deepseek-ai/dsh/lib/bin.js");
-    let npm_bin = if entry.exists() { entry } else if cfg!(windows) {
-        dir.join("npm").join("node_modules").join(".bin").join("dsh.cmd")
+    let shim = if cfg!(windows) { "dsh.cmd" } else { "dsh" };
+    let entry = if entry.exists() {
+        entry
     } else {
-        dir.join("npm").join("node_modules").join(".bin").join("dsh")
+        dir.join("npm/node_modules/.bin").join(shim)
     };
-    pinned_binary(&npm_bin, dsh_home, "managed-npm")
+    binary(&entry, home, "managed-npm")
 }
 
 pub fn well_known_desktop_cli_paths() -> Vec<PathBuf> {
@@ -579,20 +699,21 @@ pub async fn ensure_dsh_installed(
     {
         progress("detect", 5, "preparing Android runtime environment");
         ensure_android_glibc(dsh_home, &progress).await?;
-        if let Some(found) = detect_dsh(dsh_home) {
+    }
+    if let Some(found) = installed_candidate(dsh_home) {
+        if found.version.as_deref().is_some_and(supported_engine) {
             return Ok(found);
         }
+        bail!(crate::types::EngineMismatch::new(&found));
+    }
+    #[cfg(target_os = "android")]
+    {
         let target = current_platform_target()
             .ok_or_else(|| anyhow!("unsupported Android architecture: {}", std::env::consts::ARCH))?;
-        return install_pinned_wheel(&target, dsh_home, &progress).await;
+        install_pinned_wheel(&target, dsh_home, &progress).await
     }
-
     #[cfg(not(target_os = "android"))]
     {
-        if let Some(found) = detect_dsh(dsh_home) {
-            return Ok(found);
-        }
-
         if let Some(bundle) = &crate::offline::BUNDLE {
             progress("extract", 50, "installing bundled DSH runtime");
             return bundle.install(dsh_home).await;
@@ -794,6 +915,7 @@ async fn install_from_npm(
     }
 
     detect_managed_binary(dsh_home, &managed_runtime_dir(dsh_home))
+        .filter(|info| info.version.as_deref() == Some(DSH_VERSION))
         .ok_or_else(|| anyhow!("npm install completed but DSH {DSH_VERSION} was not found"))
 }
 
@@ -811,6 +933,26 @@ mod tests {
     use std::io::Write;
     use tempfile::tempdir;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn only_the_last_numeric_component_can_vary() {
+        for (base, range, accepted, rejected) in [
+            ("0.3.0", "0.3.x", "0.3.7", "0.4.0"),
+            ("0.3.2", "0.3.x", "0.3.0+build", "0.3.2-rc.1"),
+            ("0.3.0-rc", "0.3.0-rc.x", "v0.3.0rc1", "0.3.1-rc.1"),
+            ("0.3.0-rc.2", "0.3.0-rc.x", "0.3.0-rc.5", "0.3.0-rc.5.1"),
+            ("0.3.0-rc.2", "0.3.0-rc.x", "0.3.0-rc.1", "0.3.0-rc.next"),
+            ("0.3.0-alpha.1", "0.3.0-alpha.x", "0.3.0a7", "0.3.0-rc.1"),
+            ("0.3.2-rc.2", "0.3.2-rc.x", "0.3.2rc1", "0.3.2"),
+        ] {
+            let baseline = Version::parse(base).unwrap();
+            assert_eq!(engine_range(&baseline), range);
+            let matches = |raw| same_engine_line(&engine_version(raw).unwrap(), &baseline);
+            assert!(matches(accepted), "{accepted} should match {range}");
+            assert!(!matches(rejected), "{rejected} should not match {range}");
+        }
+        assert!(engine_version("not a version").is_none());
+    }
 
     #[test]
     fn validates_supported_node_versions() {

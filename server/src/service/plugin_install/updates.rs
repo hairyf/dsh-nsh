@@ -1,4 +1,7 @@
-use super::{DshConnection, DshNshService, INSPECT_TIMEOUT, encode_registry_name, pinned_package};
+use super::{
+    DshConnection, DshNshService, INSPECT_TIMEOUT, encode_registry_name, host_engine,
+    pinned_package, public_registry, read_host,
+};
 use crate::service::require_str;
 use anyhow::{Result, anyhow, ensure};
 use semver::Version;
@@ -197,10 +200,6 @@ mod tests {
     }
 }
 
-async fn read_host(conn: &DshConnection, endpoint: &str, args: Value) -> Result<Value> {
-    Ok(timeout(Duration::from_secs(30), conn.rpc_call(endpoint, args)).await??)
-}
-
 fn missing_root(result: &Value) -> bool {
     result["application"] == "failed"
         && result["error"]["code"] == "operation-error"
@@ -334,13 +333,7 @@ impl DshNshService {
         // A paired computer owns its runtime. The local runtime can have a
         // completely different version, or might never have been started.
         let engine = if remote {
-            items
-                .iter()
-                .find(|b| {
-                    b["name"] == "@deepseek-ai/dsh-base" && b["availability"] == "installation"
-                })
-                .and_then(|b| b["version"].as_str())
-                .map(str::to_owned)
+            host_engine(items)
         } else {
             self.runtime.status().dsh_version
         }
@@ -454,19 +447,9 @@ impl DshNshService {
         version: &str,
         registry: &Value,
     ) -> Result<Value> {
-        // Do not send private package names to npm or access arbitrary registry URLs.
-        let registry = if registry.is_null() {
-            read_host(conn, "pluginManager/registries", json!({})).await?["resolved"].clone()
-        } else {
-            registry.clone()
-        };
-        let origin = registry.as_str().unwrap_or_default().trim_end_matches('/');
-        if !matches!(
-            origin,
-            "https://registry.npmjs.org" | "https://registry.npmmirror.com"
-        ) {
+        let Some(origin) = public_registry(conn, registry).await? else {
             return Ok(json!(""));
-        }
+        };
         let client = crate::environment::client(&self.dsh_home, reqwest::Client::builder())
             .timeout(INSPECT_TIMEOUT)
             .user_agent("dsh-nsh")

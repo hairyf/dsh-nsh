@@ -8,6 +8,7 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
+use tokio::time::timeout;
 
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -107,7 +108,7 @@ fn encode_registry_name(name: &str) -> String {
 
 fn parse_runtime_version(raw: &str) -> Option<Version> {
     let trimmed = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
-    if let Ok(v) = Version::parse(trimmed) {
+    if let Some(v) = crate::install::engine_version(trimmed) {
         return Some(v);
     }
     // Extract first semver-like token if surrounded by label text (e.g. "dsh 0.3.0-rc.4")
@@ -122,6 +123,34 @@ fn parse_runtime_version(raw: &str) -> Option<Version> {
 
 mod range;
 mod updates;
+
+async fn read_host(conn: &DshConnection, endpoint: &str, args: Value) -> Result<Value> {
+    Ok(timeout(Duration::from_secs(30), conn.rpc_call(endpoint, args)).await??)
+}
+
+// Private registries keep their package names and authentication on the Host.
+async fn public_registry(conn: &DshConnection, registry: &Value) -> Result<Option<&'static str>> {
+    let registry = if registry.is_null() {
+        read_host(conn, "pluginManager/registries", json!({})).await?["resolved"].clone()
+    } else {
+        registry.clone()
+    };
+    let origin = registry.as_str().unwrap_or_default().trim_end_matches('/');
+    Ok([
+        "https://registry.npmjs.org",
+        "https://registry.npmmirror.com",
+    ]
+    .into_iter()
+    .find(|&url| origin == url))
+}
+
+fn host_engine(items: &[Value]) -> Option<String> {
+    items
+        .iter()
+        .find(|b| b["name"] == "@deepseek-ai/dsh-base" && b["availability"] == "installation")
+        .and_then(|b| b["version"].as_str())
+        .map(str::to_owned)
+}
 
 fn satisfies_npm_range(version: &Version, range: &str) -> Option<bool> {
     Some(range::matches(&range::parse_range(range)?, version))
@@ -162,32 +191,19 @@ fn manifest_compatible(manifest: &Value, runtime: &Version) -> Option<bool> {
     Some(true)
 }
 
-fn select_compatible_version(packument: &Value, runtime_raw: &str) -> Result<Option<String>> {
-    let Some(runtime) = parse_runtime_version(runtime_raw) else {
-        return Ok(None);
-    };
-    let Some(versions) = packument.get("versions").and_then(Value::as_object) else {
-        return Ok(None);
-    };
-    if versions.is_empty() {
-        return Ok(None);
-    }
-    let mut best: Option<Version> = None;
-    for (ver_str, manifest) in versions {
-        if is_deprecated(manifest) {
-            continue;
-        }
-        let Ok(ver) = Version::parse(ver_str.trim()) else {
-            continue;
-        };
-        if manifest_compatible(manifest, &runtime) != Some(true) {
-            continue;
-        }
-        if best.as_ref().is_none_or(|b| &ver > b) {
-            best = Some(ver);
-        }
-    }
-    Ok(best.map(|v| v.to_string()))
+fn select_compatible_version(packument: &Value, name: &str, runtime: &Version) -> Option<Version> {
+    packument["versions"]
+        .as_object()?
+        .iter()
+        .filter(|(raw, manifest)| {
+            manifest["name"] == name
+                && manifest["version"] == raw.as_str()
+                && manifest["dsh"]["bundle"].is_object()
+                && !is_deprecated(manifest)
+                && manifest_compatible(manifest, runtime) == Some(true)
+        })
+        .filter_map(|(raw, _)| Version::parse(raw).ok())
+        .max_by(Version::cmp_precedence)
 }
 
 fn strip_ansi(s: &str) -> String {
@@ -336,19 +352,24 @@ pub(super) struct ExpectedPackage<'a> {
 // refs or tarballs containing '@' as package versions (DSH install-spec.ts).
 fn pinned_package(spec: &str) -> Option<ExpectedPackage<'_>> {
     let (name, version) = spec.rsplit_once('@')?;
+    (registry_name(name) && Version::parse(version).is_ok())
+        .then_some(ExpectedPackage { name, version })
+}
+
+fn registry_name(name: &str) -> bool {
     let valid_part = |part: &str| {
         let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
         part.bytes().next().is_some_and(alnum)
             && part.bytes().all(|b| alnum(b) || b"._~-".contains(&b))
     };
     let valid = if let Some(scoped) = name.strip_prefix('@') {
-        let (scope, package) = scoped.split_once('/')?;
-        valid_part(scope) && valid_part(package)
+        scoped
+            .split_once('/')
+            .is_some_and(|(scope, package)| valid_part(scope) && valid_part(package))
     } else {
         valid_part(name)
     };
-    (name.len() <= 214 && valid && Version::parse(version).is_ok())
-        .then_some(ExpectedPackage { name, version })
+    name.len() <= 214 && valid
 }
 
 pub(super) fn expected_package<'a>(spec: &'a str, params: &Value) -> Result<Option<ExpectedPackage<'a>>> {
@@ -359,6 +380,20 @@ pub(super) fn expected_package<'a>(spec: &'a str, params: &Value) -> Result<Opti
         ensure!(pinned.is_some() && params["expected"] == json!(pinned), "plugins/unexpected-package");
     }
     Ok(pinned)
+}
+
+pub(super) fn verify_inspection(params: &Value, result: &Value) -> Result<()> {
+    let spec = super::require_str(params, "spec")?;
+    if let Some(expected) = expected_package(&spec, params)? {
+        ensure!(
+            result["kind"] == "registry"
+                && result["name"] == expected.name
+                && result["version"] == expected.version
+                && result["bundle"] == true,
+            "plugins/unexpected-package"
+        );
+    }
+    Ok(())
 }
 
 // The CLI has already released DSH's lock. Check the active direct dependency
@@ -447,60 +482,57 @@ impl DshNshService {
         guard.line = line;
     }
 
-    async fn resolve_compatible_spec(&self, raw_spec: &str, registry: Option<&str>) -> Result<String> {
-        let trimmed = unquote(raw_spec.trim());
-        if trimmed.is_empty() {
-            return Err(anyhow!("Plugin spec is empty"));
+    pub(super) async fn resolve_compatible_spec(
+        &self,
+        conn: &DshConnection,
+        spec: &str,
+        registry: &Value,
+        remote: bool,
+    ) -> Result<String> {
+        // Keep tags, ranges, exact versions, paths and Git specs under Host control.
+        if !registry_name(spec) {
+            return Ok(spec.to_owned());
         }
-        if is_local_spec(trimmed) {
-            return Ok(normalize_local_spec(trimmed));
-        }
-        // A private registry must never send its package name to public npm.
-        // Let DSH/pnpm apply that registry's auth and compatibility checks.
-        if registry.is_some() || !is_bare_package_spec(trimmed) {
-            return Ok(trimmed.to_owned());
-        }
-        let runtime_ver = self.runtime.status().dsh_version;
-        let Some(runtime_ver) = runtime_ver.filter(|v| !v.trim().is_empty()) else {
-            return Ok(trimmed.to_owned());
+        let Some(origin) = public_registry(conn, registry).await? else {
+            return Ok(spec.to_owned());
         };
-        let url = format!("https://registry.npmjs.org/{}", encode_registry_name(trimmed));
-        let client = crate::environment::client(&self.dsh_home, reqwest::Client::builder())
+        let engine = if remote {
+            let rows = read_host(
+                conn,
+                "pluginManager/listBundles",
+                json!({"options":{"names":["@deepseek-ai/dsh-base"]}}),
+            )
+            .await?;
+            rows.as_array().and_then(|items| host_engine(items))
+        } else {
+            self.runtime.status().dsh_version
+        };
+        let runtime = engine
+            .as_deref()
+            .and_then(parse_runtime_version)
+            .ok_or_else(|| anyhow!("plugins/unknown-engine"))?;
+        // The abbreviated npm packument omits dsh.bundle, so read full manifests.
+        let response = crate::environment::client(&self.dsh_home, reqwest::Client::builder())
             .timeout(INSPECT_TIMEOUT)
-            .build()
-            .ok();
-        let Some(client) = client else {
-            return Ok(trimmed.to_owned());
-        };
-        let Ok(resp) = client
-            .get(&url)
-            .header("accept", "application/vnd.npm.install-v1+json")
-            .header("user-agent", "dsh-nsh")
+            .user_agent("dsh-nsh")
+            .build()?
+            .get(format!("{origin}/{}", encode_registry_name(spec)))
             .send()
             .await
-        else {
-            return Ok(trimmed.to_owned());
-        };
-        if !resp.status().is_success() {
-            return Ok(trimmed.to_owned());
+            .map_err(|_| anyhow!("plugins/registry-unavailable"))?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            // Preserve the Host's fallback registry and package-not-found handling.
+            return Ok(spec.to_owned());
         }
-        let Ok(packument) = resp.json::<Value>().await else {
-            return Ok(trimmed.to_owned());
-        };
-        match select_compatible_version(&packument, &runtime_ver)? {
-            Some(ver) => {
-                let pinned = format!("{trimmed}@{ver}");
-                self.update_install_line(format!("Resolved {pinned} (for DSH {runtime_ver})"));
-                Ok(pinned)
-            }
-            None => {
-                if packument.get("versions").and_then(Value::as_object).is_some_and(|m| !m.is_empty()) {
-                    Err(anyhow!("没有与当前 DSH ({runtime_ver}) 兼容的 {trimmed} 版本"))
-                } else {
-                    Ok(trimmed.to_owned())
-                }
-            }
-        }
+        let packument = response
+            .error_for_status()
+            .map_err(|_| anyhow!("plugins/registry-unavailable"))?
+            .json::<Value>()
+            .await
+            .map_err(|_| anyhow!("plugins/registry-unavailable"))?;
+        let version = select_compatible_version(&packument, spec, &runtime)
+            .ok_or_else(|| anyhow!("plugins/no-compatible-version"))?;
+        Ok(format!("{spec}@{version}"))
     }
 
     fn local_dsh_bin(&self) -> Option<PathBuf> {
@@ -539,11 +571,16 @@ impl DshNshService {
             }));
         }
 
-        let expected = expected_package(&raw_spec, params)?;
+        expected_package(&raw_spec, params)?;
         let registry = cli_registry(&params["registry"])?;
         self.set_install_progress(&raw_spec, true, "正在解析兼容版本…".to_owned(), None);
 
-        let resolved_spec = match self.resolve_compatible_spec(&raw_spec, registry.as_deref()).await {
+        let spec = unquote(&raw_spec);
+        let resolved_spec = match self
+            .resolve_compatible_spec(conn, spec, &params["registry"], false)
+            .await
+        {
+            Ok(s) if is_local_spec(&s) => normalize_local_spec(&s),
             Ok(s) => s,
             Err(e) => {
                 let msg = e.to_string();
@@ -555,6 +592,7 @@ impl DshNshService {
             }
         };
 
+        let expected = pinned_package(&resolved_spec);
         let binary = self.local_dsh_bin();
         ensure!(
             updating.is_none() || binary.is_some(),
@@ -786,6 +824,41 @@ fn plugin_registry_is_one_safe_argument_and_does_not_override_peer_or_build_poli
         "https://example.org/#token", "https://host/ --save-exact", "https://host/&cmd", "https://host/%PATH%"] {
         assert!(cli_registry(&json!(invalid)).is_err());
     }
+}
+
+#[test]
+fn installation_selects_the_highest_compatible_bundle_and_verifies_the_inspection() {
+    let runtime = parse_runtime_version("0.3.0rc2").unwrap();
+    let bundle = |version: &str| {
+        json!({"name":"pkg","version":version,"dsh":{"bundle":{}},
+            "peerDependencies":{"@deepseek-ai/dsh-llm":">=0.2.2-rc.5"}})
+    };
+    let mut registry = json!({"versions":{},"dist-tags":{"latest":"1.2.0"}});
+    for version in [
+        "1.0.0",
+        "1.1.0-alpha.9",
+        "1.1.0-alpha.10",
+        "1.2.0",
+        "1.3.0",
+        "1.4.0",
+    ] {
+        registry["versions"][version] = bundle(version);
+    }
+    registry["versions"]["1.2.0"]["engines"] = json!({"dsh":"^0.4.0-rc.1"});
+    registry["versions"]["1.3.0"]["deprecated"] = json!("retired");
+    registry["versions"]["1.4.0"]["dsh"] = Value::Null;
+    let selected = select_compatible_version(&registry, "pkg", &runtime).unwrap();
+    assert_eq!(selected.to_string(), "1.1.0-alpha.10");
+    assert!(select_compatible_version(&registry, "other", &runtime).is_none());
+    let old = parse_runtime_version("0.2.2-rc.4").unwrap();
+    assert!(select_compatible_version(&registry, "pkg", &old).is_none());
+
+    let params = json!({"spec":format!("pkg@{selected}")});
+    let mut inspection =
+        json!({"name":"pkg","kind":"registry","bundle":true,"version":selected.to_string()});
+    verify_inspection(&params, &inspection).unwrap();
+    inspection["version"] = json!("1.2.0");
+    assert!(verify_inspection(&params, &inspection).is_err());
 }
 
 #[test]

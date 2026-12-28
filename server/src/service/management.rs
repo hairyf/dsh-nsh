@@ -83,6 +83,26 @@ impl DshNshService {
                 .await
                 .map_err(|_| anyhow!("{endpoint}: timed out waiting for a snapshot"))?;
         }
+        let mut params = params;
+        // Review the compatible exact target before the UI asks for consent.
+        if action == "plugins/inspect" {
+            let spec = require_str(&params, "spec")?;
+            let resolved = self
+                .resolve_compatible_spec(&conn, spec.trim(), &params["registry"], remote)
+                .await;
+            match resolved {
+                Ok(target) => params["spec"] = target.into(),
+                Err(error) => {
+                    let problem = match error.to_string().as_str() {
+                        "plugins/registry-unavailable" => "network",
+                        "plugins/unknown-engine" => "unknown-engine",
+                        "plugins/no-compatible-version" => "incompatible-version",
+                        _ => return Err(error),
+                    };
+                    return Ok(json!({"status":"refused", "problem":problem}));
+                }
+            }
+        }
         let (endpoint, args) = request(action, &params)?;
         let seconds = match endpoint {
             "pluginManager/installBundle" | "pluginManager/waitForInstall" => 30 * 60,
@@ -93,6 +113,9 @@ impl DshNshService {
         let mut value = timeout(Duration::from_secs(seconds), conn.rpc_call(endpoint, args))
             .await
             .map_err(|_| anyhow!("{endpoint}: timed out waiting for the Host"))??;
+        if action == "plugins/inspect" && value["status"] == "accepted" {
+            super::plugin_install::verify_inspection(&params, &value)?;
+        }
         if local_plugin_write && action == "plugins/toggleBundle" && params["enabled"] == true {
             self.diagnose_activation(&require_str(&params, "name")?, &mut value);
         }

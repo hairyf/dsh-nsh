@@ -186,6 +186,10 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "runtime/environment": [NoParams, EnvironmentReport];
   "runtime/environmentSave": [EnvironmentSettings, EnvironmentReport];
   "runtime/proxyTest": [{ proxy: string }, { ok: true }];
+  "runtime/updateCheck": [NoParams, { current: string; latest: string } | null];
+  "runtime/updateApply": [{ current: string; latest: string }, RuntimeStatus];
+  "runtime/updateProgress": [NoParams, { stage: string; percent: number }];
+  "runtime/updateUseBaseline": [NoParams, true];
   "runtime/ensure": [{ safeMode?: boolean }, RuntimeStatus];
   "runtime/stop": [NoParams, RuntimeStatus];
   "runtime/doctor": [NoParams, DoctorReport];

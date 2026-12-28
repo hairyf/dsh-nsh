@@ -19,7 +19,11 @@ export function reviewInstall(spec: string, data: unknown, catalog?: { name: str
   if (d.kind === "registry" && (!safe(d.name) || d.name.length > 214
     || !/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u.test(d.name)
     || !safe(d.version) || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(d.version))) return null;
-  if (catalog && (d.kind !== "registry" || catalog.name !== d.name || catalog.version !== d.version)) return null;
+  // Adapter entries supply only the registry name. The Host catalog pins a version as well.
+  if (catalog) {
+    if (d.kind !== "registry" || d.name !== catalog.name || d.bundle !== true) return null;
+    if (catalog.version === "" ? spec !== catalog.name : catalog.version !== d.version) return null;
+  }
   return { spec: d.kind === "registry" ? identity! : spec, kind: d.kind, identity, bundle: d.bundle,
     host: safe(d.host) ? d.host : undefined, registry: safe(d.registry) ? d.registry : undefined, fromCatalog: !!catalog };
 }

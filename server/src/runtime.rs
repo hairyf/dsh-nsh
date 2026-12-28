@@ -187,6 +187,7 @@ impl RuntimeSupervisor {
                 safe_mode: false,
                 connected: false,
                 last_error: None,
+                engine_mismatch: None,
                 startup_log: Vec::new(),
             }),
         }
@@ -241,6 +242,7 @@ impl RuntimeSupervisor {
         if connected {
             st.phase = if st.safe_mode { RuntimePhase::SafeMode } else { RuntimePhase::Ready };
             st.last_error = None;
+            st.engine_mismatch = None;
             *self.progress.lock().unwrap() = None;
         }
     }
@@ -323,6 +325,12 @@ impl RuntimeSupervisor {
         }).await;
         if let Err(ref err) = result {
             eprintln!("[dsh-nsh] local runtime startup failed: {err:#}");
+            if let Some(mismatch) = err.downcast_ref::<crate::types::EngineMismatch>() {
+                let mut st = self.status.lock().unwrap();
+                st.phase = RuntimePhase::Error;
+                st.engine_mismatch = Some(mismatch.clone());
+                st.last_error = Some(mismatch.to_string());
+            }
             self.record_startup_failure();
         }
         result
@@ -335,11 +343,16 @@ impl RuntimeSupervisor {
         if ep.profile != active_profile || ep.safe_mode != safe_mode {
             return None;
         }
-        if let Some(explicit) = crate::install::explicit_dsh() {
-            if explicit != Path::new(&ep.dsh_bin) {
-                return None;
-            }
-        } else if ep.dsh_version.as_deref() != Some(crate::install::DSH_VERSION) {
+        if !ep
+            .dsh_version
+            .as_deref()
+            .is_some_and(crate::install::supported_engine)
+        {
+            return None;
+        }
+        let selected = crate::install::explicit_dsh()
+            .or_else(|| crate::install::selected_update(&self.dsh_home));
+        if selected.is_some_and(|path| path != Path::new(&ep.dsh_bin)) {
             return None;
         }
         let parsed = Url::parse(&ep.host_url).ok()?;
@@ -650,6 +663,14 @@ impl RuntimeSupervisor {
         })
     }
 
+    pub(crate) fn owns_engine(&self, pid: Option<u32>) -> bool {
+        self.child
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|child| Some(child.id()) == pid)
+    }
+
     pub fn stop(&self) -> Result<()> {
         #[cfg(windows)]
         self.job.lock().unwrap().take();
@@ -675,6 +696,7 @@ impl RuntimeSupervisor {
         *self.progress.lock().unwrap() = None;
         let mut st = self.status.lock().unwrap();
         st.phase = RuntimePhase::Stopped;
+        st.engine_mismatch = None;
         st.last_error = None;
         st.dsh_url = None;
         st.dsh_pid = None;
