@@ -182,8 +182,14 @@ export function LaunchpadScreen(props: {
   let covered = false;
   let pasteRevision = 0;
   effect(() => {
-    if (blocked()) { covered = true; pasteRevision++; if (exitPending) clearNotice(); }
-    else if (covered) { covered = false; (editor ?? input)?.focus(); }
+    if (blocked()) {
+      covered = true;
+      pasteRevision++;
+      if (exitPending) clearNotice();
+    } else if (covered) {
+      covered = false;
+      (editor ?? input)?.focus();
+    }
   });
   function edit(value: string) {
     pasteRevision++;
@@ -254,7 +260,12 @@ export function LaunchpadScreen(props: {
     if (editor) editor.insert(clean);
     else input?.insertText(clean);
   }
-  const clipboard = promptPaste(store, () => !blocked() && !composing(), pasteText, () => pasteRevision);
+  const clipboard = promptPaste(
+    store,
+    () => !blocked() && !composing(),
+    pasteText,
+    () => pasteRevision,
+  );
   effect(() => {
     if (!store.draftImages().length) return;
     focus.set("");
@@ -322,21 +333,69 @@ export function LaunchpadScreen(props: {
             <Text class={border()} style={line}>│</Text>
             <Text class="font-mono text-xs font-bold text-foreground" style={line}>{draft().startsWith("/") ? "⌘" : "❯"}</Text>
             {/* A terminal Input paints a full-width accent band on focus. */}
-            <If when={terminal} else={
-              <Input testID="tui-launchpad-input" ref={node => { input = node; }} autoFocus autoCapitalize="none" autoCorrect={false}
-                placeholder={placeholder()} class="font-mono text-xs text-foreground placeholder:text-muted-foreground"
-                style={{ flex: 1, height: CELL_HEIGHT, padding: 0, lineHeight: CELL_HEIGHT }} value={draft()} submitBehavior="submit" readonly={blocked()}
-                onTouchStart={() => focus.set("")} onCompositionChange={event => composing.set(event.composing)}
-                onChange={({ value }) => edit(value)} onSelectionChange={range => { selection = range; }}
-                pasteBehavior="report" pasteMaxSize={IMAGE_LIMIT} onPaste={clipboard.paste} onSubmit={({ text }) => submit(text, true)} />
-            }>
-              <Editor testID="tui-launchpad-input" ref={attach} autoFocus placeholder={placeholder()} accessibilityLabel={placeholder()}
-                defaultValue={draft()} readOnly={blocked()} lineNumbers={false} activeLine={false} softWrap={false}
-                folding={false} autoClose={false} autoIndent={false} highlighting={false} indentGuides={false}
-                minRows={1} maxRows={1} cursorSurroundingLines={0} scrollBeyondLastLine={false} lineHeight={CELL_HEIGHT}
-                style={{ flex: 1, minWidth: CELL_WIDTH, height: CELL_HEIGHT }} styles={{ content: { padding: 0 } }}
-                onTextPress={() => focus.set("")} onCompositionChange={event => composing.set(event.composing)}
-                onChange={({ value }) => { nativeText = value; edit(value); }} onSelectionChange={editorMoved} pasteBehavior="report" onPaste={clipboard.paste} />
+            <If
+              when={terminal}
+              else={
+                <Input
+                  testID="tui-launchpad-input"
+                  ref={(node) => {
+                    input = node;
+                  }}
+                  autoFocus
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={placeholder()}
+                  class="font-mono text-xs text-foreground placeholder:text-muted-foreground"
+                  style={{ flex: 1, height: CELL_HEIGHT, padding: 0, lineHeight: CELL_HEIGHT }}
+                  value={draft()}
+                  submitBehavior="submit"
+                  readonly={blocked()}
+                  onTouchStart={() => focus.set("")}
+                  onCompositionChange={(event) => composing.set(event.composing)}
+                  onChange={({ value }) => edit(value)}
+                  onSelectionChange={(range) => {
+                    selection = range;
+                  }}
+                  pasteBehavior="report"
+                  pasteMaxSize={IMAGE_LIMIT}
+                  onPaste={clipboard.paste}
+                  onSubmit={({ text }) => submit(text, true)}
+                />
+              }
+            >
+              <Editor
+                testID="tui-launchpad-input"
+                ref={attach}
+                autoFocus
+                placeholder={placeholder()}
+                accessibilityLabel={placeholder()}
+                defaultValue={draft()}
+                readOnly={blocked()}
+                lineNumbers={false}
+                activeLine={false}
+                softWrap={false}
+                folding={false}
+                autoClose={false}
+                autoIndent={false}
+                highlighting={false}
+                indentGuides={false}
+                minRows={1}
+                maxRows={1}
+                cursorSurroundingLines={0}
+                scrollBeyondLastLine={false}
+                lineHeight={CELL_HEIGHT}
+                style={{ flex: 1, minWidth: CELL_WIDTH, height: CELL_HEIGHT }}
+                styles={{ content: { padding: 0 } }}
+                onTextPress={() => focus.set("")}
+                onCompositionChange={(event) => composing.set(event.composing)}
+                onChange={({ value }) => {
+                  nativeText = value;
+                  edit(value);
+                }}
+                onSelectionChange={editorMoved}
+                pasteBehavior="report"
+                onPaste={clipboard.paste}
+              />
             </If>
             <Text class={border()} style={line}>│</Text>
           </View>

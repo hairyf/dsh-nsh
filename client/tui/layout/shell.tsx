@@ -60,11 +60,19 @@ export function Shell(props: {store:DshStore}) {
   const questionFolded = linkedSignal((): boolean => { store.activeSessionId(); questionId(); return false; });
   const toggleQuestionFold = () => questionFolded.update(v => !v);
   const showAll = sessionFlag();
-  const toggleShowAll = () => showAll.update(v => !v);
-  const toggleTodo = () => todoFolded.update(v => !v);
-  const toggleEditor = () => expanded.update(v => !v);
-  const pending = computed(() => store.transcript().questions.length > 0 || store.transcript().approvals.length > 0);
-  const chatEnabled = () => scene() === "chat" && !fullscreen() && !recap() && !pending() && store.overlay() === null && !imageInspectorOpen(store);
+  const toggleShowAll = () => showAll.update((v) => !v);
+  const toggleTodo = () => todoFolded.update((v) => !v);
+  const toggleEditor = () => expanded.update((v) => !v);
+  const pending = computed(
+    () => store.transcript().questions.length > 0 || store.transcript().approvals.length > 0,
+  );
+  const chatEnabled = () =>
+    scene() === "chat" &&
+    !fullscreen() &&
+    !recap() &&
+    !pending() &&
+    store.overlay() === null &&
+    !imageInspectorOpen(store);
   let promptKey: (key: string) => boolean = () => false;
   function closeShare() {
     store.overlay.set(null);

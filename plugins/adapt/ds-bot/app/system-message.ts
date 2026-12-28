@@ -164,12 +164,18 @@ export function systemMessage(item: Message): SystemMessage | undefined {
     return { kind: 'failure', text, detail: detail !== text ? detail : '', facts }
   }
   // diagnostics.js failureLabelWithStatus, turn-error.js GroupFailureEvent.
-  const reason = failureLabelWithStatus(code, status, detail)
-  const text = t('{name} stopped: {reason}. {hint}', { name: data.name ?? t('a Bot'), reason, hint: groupFailureHint(code) })
-  return { kind: 'group-failure', text, detail: detail !== reason ? detail : '', facts }
+  const reason = failureLabelWithStatus(code, status, detail);
+  const text = t("{name} stopped: {reason}. {hint}", {
+    name: data.name ?? t("a Bot"),
+    reason,
+    hint: groupFailureHint(code),
+  });
+  return { kind: "group-failure", text, detail: detail !== reason ? detail : "", facts };
 }
 
-export function failureLabelWithStatus(code?: string, status?: number, detail = '') {
-  const base = knownFailure(isAuthLikeFailure(code, status) ? 'AUTH' : code) ?? (detail || code || t('Unknown error'))
-  return status == null || base.includes(`(${status})`) ? base : `${base} (${status})`
+export function failureLabelWithStatus(code?: string, status?: number, detail = "") {
+  const base =
+    knownFailure(isAuthLikeFailure(code, status) ? "AUTH" : code) ??
+    (detail || code || t("Unknown error"));
+  return status == null || base.includes(`(${status})`) ? base : `${base} (${status})`;
 }

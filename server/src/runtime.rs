@@ -805,7 +805,9 @@ fn workspace_storage_v2_from_v3(doc: &Value) -> Option<Value> {
     }
 
     let tables = doc.get("tables")?.as_object()?;
-    if tables.len() != 2 || !tables.contains_key("workspaces") || !tables.contains_key("environments")
+    if tables.len() != 2
+        || !tables.contains_key("workspaces")
+        || !tables.contains_key("environments")
     {
         return None;
     }
@@ -844,9 +846,7 @@ fn workspace_storage_v2_from_v3(doc: &Value) -> Option<Value> {
             return None;
         }
         let resource = resources[0].as_object()?;
-        if !keys_allowed(resource, &["kind", "path"])
-            || resource.get("kind")?.as_str()? != "dir"
-        {
+        if !keys_allowed(resource, &["kind", "path"]) || resource.get("kind")?.as_str()? != "dir" {
             return None;
         }
         let path = resource.get("path")?.as_str()?;
@@ -1267,8 +1267,14 @@ mod tests {
         let converted: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(converted["unit"]["version"], 2);
         assert_eq!(converted["global"], original["global"]);
-        assert_eq!(converted["tables"]["workspaces"]["ws-a"]["path"], "C:\\work\\a");
-        assert_eq!(converted["tables"]["workspaces"]["ws-b"]["path"], "C:\\work\\b");
+        assert_eq!(
+            converted["tables"]["workspaces"]["ws-a"]["path"],
+            "C:\\work\\a"
+        );
+        assert_eq!(
+            converted["tables"]["workspaces"]["ws-b"]["path"],
+            "C:\\work\\b"
+        );
         assert_eq!(
             converted["tables"]["workspaces"]["ws-a"]["sessionIds"],
             serde_json::json!(["s-1"])

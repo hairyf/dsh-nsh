@@ -232,9 +232,20 @@ function Conversation(props: ChatProps) {
           <Text class={muted} style={one}>{`${transcript().timeline.paused ? "Ⅱ" : "▸"} ${Math.round(transcript().timeline.progressPercent)}% · ${transcript().timeline.planTitle}`}</Text>
         </Button>
       </If>
-      <If when={!pending()}><GoalFooter {...props} rows={rows} /></If>
-      <If when={transcript().approvals.length && store.overlay() === null && !imageInspectorOpen(store)}>
-        <Scroll style={{ maxHeight: Math.max(CELL_HEIGHT * 2, Math.floor(rows() * 0.65) * CELL_HEIGHT), flexShrink: 0 }}>
+      <If when={!pending()}>
+        <GoalFooter {...props} rows={rows} />
+      </If>
+      <If
+        when={
+          transcript().approvals.length && store.overlay() === null && !imageInspectorOpen(store)
+        }
+      >
+        <Scroll
+          style={{
+            maxHeight: Math.max(CELL_HEIGHT * 2, Math.floor(rows() * 0.65) * CELL_HEIGHT),
+            flexShrink: 0,
+          }}
+        >
           <If when={transcript().approvals[0]}>
             {(request) => <ApprovalCard store={store} request={request} />}
           </If>

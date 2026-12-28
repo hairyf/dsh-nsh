@@ -65,9 +65,20 @@ export function Elapsed(p: { since: number; dot?: boolean; memberColor?: string 
     const timer = setTimeout(() => now.set(Date.now()), 1000 - ((delta % 1000) + 1000) % 1000);
     return () => clearTimeout(timer);
   });
-  return <Text testID={p.memberColor ? undefined : "bot-reply-elapsed"} style={{ marginLeft: p.memberColor ? 4 : p.dot ? 6 : 0, fontSize: 12, lineHeight: p.memberColor ? 16 : 22, color: p.memberColor ?? alpha(ink(), 0.36), numberOfLines: 1 }}>
-    {`${p.dot ? "· " : ""}${elapsedLabel(Math.max(1000, now() - p.since))}`}
-  </Text>;
+  return (
+    <Text
+      testID={p.memberColor ? undefined : "bot-reply-elapsed"}
+      style={{
+        marginLeft: p.memberColor ? 4 : p.dot ? 6 : 0,
+        fontSize: 12,
+        lineHeight: p.memberColor ? 16 : 22,
+        color: p.memberColor ?? alpha(ink(), 0.36),
+        numberOfLines: 1,
+      }}
+    >
+      {`${p.dot ? "· " : ""}${elapsedLabel(Math.max(1000, now() - p.since))}`}
+    </Text>
+  );
 }
 function Shimmer(p: { text: string; fading?: boolean }) {
   const desktop = platform.desktop;
