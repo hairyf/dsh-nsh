@@ -104,7 +104,8 @@ function publish(command: string) {
   assert(
     verify(
       null,
-      readFileSync(path("latest.json")),
+      // Match nsh-updater 0.11's framed(manifest) signing input.
+      Buffer.concat([Buffer.from("nsh-updater-manifest\0"), readFileSync(path("latest.json"))]),
       key,
       Buffer.from(readFileSync(path("latest.json.sig"), "utf8").trim(), "base64"),
     ),
