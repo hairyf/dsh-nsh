@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -97,6 +97,28 @@ struct SharedRuntimeEndpoint {
 }
 
 static SLOT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug)]
+pub(crate) struct StartupExit(ExitStatus);
+
+impl std::fmt::Display for StartupExit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        #[cfg(windows)]
+        if self.is_access_violation() {
+            return f.write_str("DSH exited early with an access violation (0xC0000005)");
+        }
+        write!(f, "dsh exited early with {}", self.0)
+    }
+}
+
+impl std::error::Error for StartupExit {}
+
+#[cfg(windows)]
+impl StartupExit {
+    pub(crate) fn is_access_violation(&self) -> bool {
+        self.0.code() == Some(windows_sys::Win32::Foundation::STATUS_ACCESS_VIOLATION)
+    }
+}
 
 pub struct RuntimeSupervisor {
     dsh_home: PathBuf,
@@ -225,6 +247,32 @@ impl RuntimeSupervisor {
 
     pub fn startup_progress(&self) -> Option<RuntimeProgress> {
         self.progress.lock().unwrap().clone()
+    }
+
+    // Windows can close the socket before the process handle signals exit.
+    // Only wait on failure, and only for the child that supplied this URL.
+    pub(crate) async fn check_handshake<T>(&self, pid: u32, result: Result<T>) -> Result<T> {
+        let deadline = Instant::now() + Duration::from_millis(250);
+        loop {
+            let exit = {
+                let mut guard = self.child.lock().unwrap();
+                let Some(child) = guard.as_mut().filter(|child| child.id() == pid) else {
+                    break;
+                };
+                child.try_wait().ok().flatten()
+            };
+            if let Some(status) = exit {
+                let exit = StartupExit(status);
+                self.stop()?;
+                self.record_error(&exit.to_string());
+                return Err(exit.into());
+            }
+            if !cfg!(windows) || result.is_ok() || Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        result.inspect_err(|_| self.record_startup_failure())
     }
 
     // Never forward raw HTTP errors, process output or registry URLs to a client.
@@ -525,9 +573,12 @@ impl RuntimeSupervisor {
                 Err(err) => err,
             };
             if let Some(exit) = child.try_wait()? {
-                let msg = hint().map(String::from).unwrap_or_else(|| format!("dsh exited early with {exit}"));
-                self.record_error(&msg);
-                bail!("{msg}");
+                let error = match hint() {
+                    Some(message) => anyhow!(message),
+                    None => anyhow!(StartupExit(exit)),
+                };
+                self.record_error(&error.to_string());
+                return Err(error);
             }
             if let Some(reason) = launch_wait_failure(receive_error, launch_started.elapsed()) {
                 let _ = child.kill();
@@ -1123,6 +1174,39 @@ mod tests {
         assert!(runtime.acquire_slot("nsh").is_err());
         fs::remove_file(&blocked).unwrap();
         assert!(runtime.acquire_slot("nsh").is_ok());
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn handshake_crash_releases_the_slot_and_keeps_the_exit_code() -> Result<()> {
+        let dir = tempdir()?;
+        let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".into(), 0);
+        let (lock, record) = runtime.acquire_slot("nsh")?;
+        let secret = shared_endpoint_path(dir.path(), "nsh");
+        fs::write(&record, b"runtime")?;
+        fs::write(&secret, b"private")?;
+        *runtime.lock_file.lock().unwrap() = Some(lock);
+        *runtime.record_path.lock().unwrap() = Some(record.clone());
+        *runtime.shared_secret_path.lock().unwrap() = Some(secret.clone());
+        *runtime.launch_token.lock().unwrap() = Some("private".into());
+        let child = crate::install::background_command("cmd")
+            .args(["/d", "/c", "exit /b -1073741819"])
+            .spawn()?;
+        let pid = child.id();
+        *runtime.child.lock().unwrap() = Some(child);
+        runtime.update_phase(RuntimePhase::Ready, false, None);
+
+        let error = runtime.check_handshake::<()>(pid, Err(anyhow!("private"))).await.unwrap_err();
+        assert!(error.downcast_ref::<StartupExit>().unwrap().is_access_violation());
+        runtime.record_startup_failure(); // The native worker also reports failure.
+        let status = runtime.status();
+        assert_eq!(status.phase, RuntimePhase::Error);
+        assert!(!status.connected);
+        assert!(status.last_error.unwrap().contains("0xC0000005"));
+        assert!(runtime.launch_token().is_none());
+        assert!(!record.exists() && !secret.exists());
+        assert!(runtime.acquire_runtime_lock("nsh")?.is_some());
+        Ok(())
     }
 
     #[test]

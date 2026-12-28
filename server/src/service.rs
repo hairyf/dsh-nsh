@@ -179,7 +179,18 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
-        self.connect_locked(safe_mode).await
+        let attempt = self.connect_locked(safe_mode).await;
+        // A Windows host can crash just as it starts accepting logins. Retry once
+        // under the same lifecycle lock, with the same profile and launch mode.
+        #[cfg(windows)]
+        if let Err(error) = &attempt
+            && let Some(exit) = error.downcast_ref::<crate::runtime::StartupExit>()
+            && exit.is_access_violation()
+        {
+            eprintln!("[dsh-nsh] {exit}; restarting once");
+            return self.connect_locked(safe_mode).await;
+        }
+        attempt
     }
 
     async fn connect_locked(&self, safe_mode: bool) -> Result<RuntimeStatus> {
@@ -211,11 +222,13 @@ impl DshNshService {
             self.account_feed.clear();
             self.reset_session_watches();
             self.active_host_sessions.lock().unwrap().clear();
-            let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true)
-                .await.inspect_err(|_| self.runtime.record_startup_failure())?;
-            // A cookie alone does not prove the Gateway accepts it. Read the
-            // initial inventory on the launch worker, before publishing readiness.
-            self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await.inspect_err(|_| self.runtime.record_startup_failure())?;
+            let handshake = async {
+                let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true).await?;
+                // A cookie alone does not prove the Gateway accepts it.
+                self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
+                Ok(conn)
+            }.await;
+            let conn = self.runtime.check_handshake(launched.pid, handshake).await?;
             self.catalog.refresh(conn.clone());
             *current = Some(conn);
         }
