@@ -2,9 +2,7 @@ import { Image, type JSX, keyboardFrame, safeArea, Scroll, Text, View, windowSiz
 import { Link, Tab, Tabs } from "nsh/base";
 import { colors } from "../../../components/gallery-ui/index";
 import { segmentedLook } from "../../../components/gallery-ui/look/tabs";
-import { assets } from "../../features/providers/brand-assets";
-
-const whale = "data:image/svg+xml," + encodeURIComponent(assets.DeepSeekColor);
+import { appIconUri } from "../../ui/app-icon";
 
 const methods = ["scan", "remote", "lan", "ssh"] as const;
 export type ConnectionMethod = typeof methods[number];
@@ -42,8 +40,8 @@ export function ConnectionLayout(p: {
               lineHeight: logo() + 8, letterSpacing: -0.7, color: colors.muted }}>
               {p.zh ? "欢迎使用" : "Welcome to"}
             </Text>
-            <Image testID="mobile-connection-logo" src={whale}
-              style={{ width: logo(), height: logo(), objectFit: "contain", tintColor: colors.text }} />
+            <Image testID="mobile-connection-logo" src={appIconUri}
+              style={{ width: logo(), height: logo(), objectFit: "contain" }} />
           </View>
         </If>
         <Text testID="mobile-connection-title" style={{ fontSize: title(), lineHeight: title() + 8,

@@ -4,21 +4,17 @@ import { Particles } from "./Particles";
 import { OpeningTagline } from "./OpeningTagline";
 import { desktopStart } from "./timeline";
 
-// The first reveal follows the chevron-shaped negative space of icon.svg.
+// The first reveal follows the rounded chevron negative space of icon.svg.
 export const openingOverlap = 4;
 export function aperture(frame: number) {
   const amount = move(frame, desktopStart - openingOverlap, desktopStart + 10);
   const size = mix(240, 28_300, amount ** 2);
-  return `polygon(${[
-    [448, 256],
-    [704, 512],
-    [448, 768],
-    [352, 672],
-    [512, 512],
-    [352, 352],
-  ]
-    .map(([x, y]) => `${960 + ((x - 568) * size) / 1024}px ${540 + ((y - 512) * size) / 1024}px`)
-    .join(",")})`;
+  const scale = size / 1024;
+  const px = (x: number) => 960 + (x - 568) * scale;
+  const py = (y: number) => 540 + (y - 512) * scale;
+  const point = (x: number, y: number) => `${px(x)} ${py(y)}`;
+  const radius = (value: number) => value * scale;
+  return `path("M ${point(484, 292)} A ${radius(67.882)} ${radius(67.882)} 0 0 0 ${point(388, 388)} L ${point(476, 476)} A ${radius(50.912)} ${radius(50.912)} 0 0 1 ${point(476, 548)} L ${point(388, 636)} A ${radius(67.882)} ${radius(67.882)} 0 0 0 ${point(484, 732)} L ${point(656, 560)} A ${radius(67.882)} ${radius(67.882)} 0 0 0 ${point(656, 464)} Z")`;
 }
 
 export function Opening() {
@@ -62,10 +58,12 @@ export function Opening() {
         >
           <path
             transform={`translate(${x + 128 * follow} 540) scale(${size / 1024 + follow * 1.2})`}
-            d="M-112 -208 L96 0 L-112 208"
+            d="M-76 -172 L96 0 L-76 172"
             fill="none"
             stroke="#e8e8e8"
             strokeWidth="4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
             pathLength={1}
             strokeDasharray={`${stroke} 1`}
