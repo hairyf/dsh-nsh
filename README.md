@@ -114,11 +114,11 @@ Check the assets for your version on [GitHub Releases](https://github.com/hairyf
 - **Android** — `DSH.NSH_X.Y.Z.apk` covers both `arm64-v8a` and `x86_64`. Choose **Run on this phone** or paste a pairing link from **Devices** on your computer.
 - **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices, not the simulator. Sign it yourself before installing, then pair with a computer. Harness doesn’t run locally on iOS.
 
-[Run from source](#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). See [mobile builds and signing](.github/README.md#移动端).
+[Run from source](#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). See the [mobile release workflow](.github/workflows/release-mobile.yml).
 
 ### Terminal
 
-Run `bun run dev:tui` [from source](#development). Once [the TUI package](packages/tui/README.md) `0.1.0-alpha.1` is published, you can install it with Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64:
+Run `bun run dev:tui` [from source](#development). Once [the TUI package](https://www.npmjs.com/package/dsh-nsh) is available on the `alpha` channel, you can install it with Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64:
 
 ```sh
 npm install -g dsh-nsh@alpha --include=optional
@@ -142,7 +142,7 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See [builds and releases](.github/README.md) for installer names and release workflows.
+The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/tui/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 

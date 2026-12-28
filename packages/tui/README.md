@@ -1,26 +1,171 @@
-# DSH NSH TUI · npm
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/hero.gif" alt="DSH NSH" width="100%" />
+</p>
 
-预发布安装：`npm install -g dsh-nsh@alpha --include=optional`（可将 `alpha` 换成 `0.1.0-alpha.1`）。稳定版发布后安装：`npm install -g dsh-nsh@latest --include=optional`，运行 `dnsh` 或 `dsh-nsh`。需要 Node.js 18+。平台按 Node 的 `platform`/`arch` 选择，覆盖 Linux（glibc）、macOS、Windows 的 x64/arm64。无需安装 NSH 或 Rust，无安装脚本或额外下载。Windows 包随宿主附带对应架构的 Visual C++ 运行库，无需全局安装。其他系统动态库由操作系统提供。
+<p align="center">
+  A native <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> client for local and remote sessions, with DS Bot group chats and a terminal UI.
+</p>
 
-仓库只保留一个私有 TUI 工作区：[package.json](package.json) 将 `dnsh` 和 `dsh-nsh` 指向同一入口 [bin/index.js](bin/index.js)。打包时，[packages.ts](../../.github/scripts/tui/packages.ts) 按同一张平台表在临时目录生成六个平台包的清单，并将它们以精确同版号写入公开主包的 `optionalDependencies`。打包后删除临时目录，源码无需平台占位包。
+<p align="center">
+  <a href="https://github.com/hairyf/dsh-nsh#desktop"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/platforms/windows.svg" alt="Windows" /></a>
+  <a href="https://github.com/hairyf/dsh-nsh#desktop"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/platforms/macos.svg" alt="macOS" /></a>
+  <a href="https://github.com/hairyf/dsh-nsh#desktop"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/platforms/linux.svg" alt="Linux" /></a>
+  <a href="https://github.com/hairyf/dsh-nsh#mobile"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/platforms/android.svg" alt="Android" /></a>
+  <a href="https://github.com/hairyf/dsh-nsh#mobile"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/platforms/ios.svg" alt="iOS" /></a>
+  <a href="https://github.com/hairyf/dsh-nsh#terminal"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/platforms/tui.svg" alt="TUI" /></a>
+</p>
 
-这种分发方式参考了 tsdown 所依赖的 Rolldown。用户只需安装主包，npm 会依据 `os`、`cpu` 和 Linux 的 `libc: ["glibc"]` 选择匹配的平台包，不支持 musl。
+<p align="center">
+  <a href="https://github.com/hairyf/dsh-nsh#download">Download</a> · <a href="https://github.com/hairyf/dsh-nsh#documentation">Documentation</a> · <b>English</b> · <a href="https://github.com/hairyf/dsh-nsh/blob/main/README.zh.md">简体中文</a>
+</p>
 
-| 操作系统      | x64                   | arm64                   |
-| ------------- | --------------------- | ----------------------- |
-| Linux (glibc) | `@dsh-nsh/linux-x64`  | `@dsh-nsh/linux-arm64`  |
-| macOS         | `@dsh-nsh/darwin-x64` | `@dsh-nsh/darwin-arm64` |
-| Windows       | `@dsh-nsh/win32-x64`  | `@dsh-nsh/win32-arm64`  |
+<p align="center">
+  <img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/showcase.webp" alt="Code review on desktop, a phone conversation, a Bot group chat on a tablet, and a diff with test results in Windows Command Prompt" width="100%" />
+</p>
+<p align="center"><sub>Atlas demo data. The phone and tablet views are responsive previews on Windows. The terminal is a Command Prompt tab in Windows Terminal.</sub></p>
 
-## 验证
+## DS Bot
 
-- 在仓库根目录运行 `bun run --filter dsh-nsh test`（Node ≥24.2、npm 11、rustc，Windows 还需 MSVC 可再发行库）。用模拟 Rust 宿主执行 `npm pack`。从本地 tarball 离线安装主包，验证 npm 自动选择平台、排除 musl、`.bin`/`.cmd` 启动、参数与标准流、退出码、资源、权限、错版及缺包提示，不发布。
-- 手动运行 **Release TUI to npm** 并填写 `X.Y.Z` 或 `X.Y.Z-alpha.N`：只构建和上传 7 个 Actions artifacts，不申请 OIDC、不发布。NSH 0.11.0 只从匹配入口的上级配置读取发布信息，故构建时临时将根 `nsh.json` 的 `entry` 指向 `client/tui/app.tsx`，保留 Rust 依赖和权限，执行 `nsh package client/tui/app.tsx --target tui` 后恢复。平台包包含 `dshnsh[.exe]` 和完整相邻 `nsh/`；外层源映射和归档不入包。
+<img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/bot.webp" alt="Atlas Search group chat: Aria asks Finn to share the speed test results while Nova checks edge cases" width="100%" />
 
-## 首次发布与重试
+With [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/ds-bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
 
-1. 确认拥有 `dsh-nsh` 和 `@dsh-nsh` scope 中的六个包名及公开发布权限。若 npm 需要先创建包，从可信默认分支手动构建一个独立的初始版本（如 `0.0.0`），核验并解压 Actions artifacts，用维护者交互登录及 2FA 对各 `.tgz` 执行 `npm publish ./<包>.tgz --access public --tag bootstrap --ignore-scripts`，先平台包后主包。不要在 CI 保存登录令牌。
-2. 为 **每个** 包在 npm 设置 GitHub Actions Trusted Publisher：`hairyf` / `dsh-nsh`，工作流文件名 `release-tui.yml`，环境 `npm`。GitHub 中创建同名 environment，限制为 `v*` 和 `tui-v*` 标签并启用审批，设置标签规则限制创建、移动和删除。使用 GitHub 托管 runner、npm ≥11.5.1；OIDC 仅授予发布作业。公开和私有源仓库均使用 OIDC 可信发布。根据 GitHub push 事件，公开仓库启用 `--provenance`；[npm 不支持私有源仓库生成来源证明](https://docs.npmjs.com/trusted-publishers/)，因此私有仓库使用 `--provenance=false`。仓库身份或可见性校验失败时停止发布，不自动降级。
-3. 在默认分支已包含的提交上新建标签。预发布用 `tui-vX.Y.Z-alpha.N`（例如 `tui-v0.1.0-alpha.1`），只更新 npm 的 `alpha`，不触发桌面发布；稳定版用 `vX.Y.Z`，更新 `latest`。验证 7 份清单后，先发平台包，最后发主包。此工作流不写 GitHub Release。若部分失败，选择 **Re-run failed jobs** 复用原始产物；已发布且 SHA-512 相同则跳过，内容冲突时停止并使用新版本，勿移动旧标签。
+## Models and providers
 
-**仅限 `0.1.0-alpha.1` 首发修复**：不要移动、删除或重建原标签 `tui-v0.1.0-alpha.1`。它必须仍指向提交 `4d4eb192250c2de0d0e7aae31513ed1885a54be6`。修复合入默认分支后，只能在该提交的严格后代上新建不可变标签 `tui-v0.1.0-alpha.1-retry.1`。这次重试仍以 `0.1.0-alpha.1` 发布全部七个包，只使用 `alpha`，不更新 `latest`。已发布的同版包若完整性不符，立即停止；手动运行工作流仍只做试构建。
+Whether you run locally or on a paired computer, choose a provider in **Settings**, then group the picker by **Model** or **Provider** to find and switch models.
+
+<img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/models.webp" alt="Provider settings and the model picker" width="100%" />
+
+<details>
+<summary>New session · desktop, phone and terminal</summary>
+
+<img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/home.webp" alt="New session on desktop and in the phone layout" width="100%" />
+
+<a href="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/tui-home.png"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/terminal.webp" alt="New session in Windows Terminal" width="100%" /></a>
+
+Full size: [Desktop](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/desktop-home.png) · [Phone](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/phone-home.png) · [Terminal](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/tui-home.png)
+
+</details>
+
+<details>
+<summary>In session · code review, group chat and tests</summary>
+
+### Review a change
+
+Ask for a change, then open **Review** alongside the conversation. Select a file to inspect the diff and comment on individual lines.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/workspace.png" />
+    <img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/workspace.webp" alt="Opening Review and inspecting a file beside the conversation" width="100%" />
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/chat.png"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/chat.webp" alt="Conversation before review" width="49%" /></a>
+  <a href="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/desktop.png"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/desktop.webp" alt="Changed files beside the conversation" width="49%" /></a>
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/review.png"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/review.webp" alt="Line-by-line diff" width="49%" /></a>
+  <a href="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/bot.png"><img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/bot.webp" alt="Atlas Search group chat in DS Bot" width="49%" /></a>
+</p>
+
+<img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/tests.webp" alt="Phone conversation and test results in Windows Terminal" width="100%" />
+
+Full size: [Phone](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/phone.png) · [Tablet](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/tablet.png) · [Terminal](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/screens/cmd.png)
+
+</details>
+
+<details>
+<summary>Browser control · approve each site and stop at any time</summary>
+
+<img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/browser.webp" alt="Site permission prompt, the browser agent’s pointer in action and the Stop button" width="100%" />
+
+</details>
+
+<details>
+<summary>Supermesh · desktop ticket board</summary>
+
+<img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/supermesh.webp" alt="Supermesh dashboard showing task charts and ticket progress" width="100%" />
+
+</details>
+
+In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/third-kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
+
+Missing a plugin? [Open an issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml) with a link to the plugin and how you’d use it, or [submit a pull request](https://github.com/hairyf/dsh-nsh/compare).
+
+## Download
+
+### Desktop
+
+Check [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) for installers. **Standard** downloads missing dependencies on first run. For setup without internet access, choose **Offline**. It bundles DeepSeek Harness, Node.js and pnpm. Cloud models still need a connection.
+
+| Platform | Standard · x64 and ARM64 | Offline |
+| --- | --- | --- |
+| Windows | `.exe` or `.msi` | `Offline.exe` · x64 |
+| macOS | `.dmg` | `Offline.x64.dmg` · Intel, `Offline.aarch64.dmg` · Apple silicon |
+| Linux | `.AppImage` or `.deb` | `Offline.deb` · x64 |
+
+### Mobile
+
+Check the assets for your version on [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases).
+
+- **Android** — `DSH.NSH_X.Y.Z.apk` covers both `arm64-v8a` and `x86_64`. Choose **Run on this phone** or paste a pairing link from **Devices** on your computer.
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices, not the simulator. Sign it yourself before installing, then pair with a computer. Harness doesn’t run locally on iOS.
+
+[Run from source](https://github.com/hairyf/dsh-nsh#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). See the [mobile release workflow](https://github.com/hairyf/dsh-nsh/blob/main/.github/workflows/release-mobile.yml).
+
+### Terminal
+
+Run `bun run dev:tui` [from source](https://github.com/hairyf/dsh-nsh#development). Once [the TUI package](https://www.npmjs.com/package/dsh-nsh) is available on the `alpha` channel, you can install it with Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64:
+
+```sh
+npm install -g dsh-nsh@alpha --include=optional
+dnsh # or dsh-nsh
+```
+
+## Documentation
+
+[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
+
+## Development
+
+Install [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
+
+```sh
+bun install --frozen-lockfile
+bun run typecheck
+bun run dev
+```
+
+<details>
+<summary>Source layout, server and checks</summary>
+
+The [app](https://github.com/hairyf/dsh-nsh/tree/main/client/app/) and [TUI](https://github.com/hairyf/dsh-nsh/tree/main/client/tui/) share a [Rust backend](https://github.com/hairyf/dsh-nsh/tree/main/server/) through the [native bridge](https://github.com/hairyf/dsh-nsh/tree/main/crates/dsh-native/). Keep plugin code in [plugins/adapt/](https://github.com/hairyf/dsh-nsh/tree/main/plugins/adapt/). See the [release workflow](https://github.com/hairyf/dsh-nsh/blob/main/.github/workflows/release.yml) and [TUI packaging guide](https://github.com/hairyf/dsh-nsh/blob/main/packages/tui/packaging.md).
+
+Run `bun run screenshots` to refresh the [README screenshots](https://github.com/hairyf/dsh-nsh/blob/main/docs/screenshots.md).
+
+Run `bun scripts/check-provider-data.ts` to verify [provider data](https://github.com/hairyf/dsh-nsh/blob/main/docs/provider-data.md) offline. No DSH installation or separate repository checkout is required.
+
+```sh
+# Standalone server (127.0.0.1:4820, profile nsh)
+cargo run -p dsh-nsh-server -- serve --auto-dsh
+
+# Diagnostics and checks
+cargo run -p dsh-nsh-server -- doctor
+cargo test --locked --workspace
+bun run test
+bun run lint
+bun run build
+```
+
+</details>
+
+Read [AGENTS.md](https://github.com/hairyf/dsh-nsh/blob/main/AGENTS.md) before contributing. The [plugin adaptation guide](https://github.com/hairyf/dsh-nsh/blob/main/docs/adapt.md#english) explains how to record the upstream version, register entry points and test your adapter.
+
+## Credits and license
+
+DSH NSH is an independent community client built with [NSH](https://github.com/longbridge/nsh). Thanks to [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) for the app and terminal designs, and [DS Bot](https://github.com/Fei-Craft/DS-Bot) for Bot mode.
+
+[GNU Affero General Public License v3.0 only (AGPL-3.0-only)](https://github.com/hairyf/dsh-nsh/blob/main/LICENSE) © Hairyf. Third-party terms: [NSH Gallery](https://github.com/hairyf/dsh-nsh/blob/main/client/components/gallery-ui/NOTICE.md) · [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/ds-bot/NOTICE.txt) · [Provider icons](https://github.com/hairyf/dsh-nsh/blob/main/client/app/features/providers/brand-NOTICES.txt).

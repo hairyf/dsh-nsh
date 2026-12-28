@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { manifest, runners, tarballName, workspace } from "./packages.ts";
+import { renderReadme, tuiReadme } from "./readme.ts";
 import { provenanceFlag, releaseSource, verifiedSource } from "./source.ts";
 
 const push = {
@@ -46,6 +47,18 @@ test("choose provenance only from the matching GitHub push payload", () => {
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("TUI README mirrors the root README with remote links and images", () => {
+  const readme = renderReadme();
+  assert.equal(
+    readFileSync(tuiReadme, "utf8").replaceAll("\r\n", "\n"),
+    readme,
+    "Run node .github/scripts/tui/readme.ts to sync packages/tui/README.md",
+  );
+  for (const [_, url] of readme.matchAll(/(?:\b(?:href|src|srcset)=["']|\]\()([^"')\s]+)/g)) {
+    assert.match(url, /^https:\/\//);
   }
 });
 

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packNative } from "./build.ts";
+import { renderReadme } from "./readme.ts";
 import {
   app,
   checkVersion,
@@ -115,6 +116,7 @@ try {
   install([], "--os=linux", "--cpu=arm64", "--libc=musl");
   install([target]);
   const installed = join(cwd, "node_modules", name);
+  assert.equal(readFileSync(join(installed, "README.md"), "utf8"), renderReadme());
   const meta = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
   assert.equal(meta.private, undefined);
   assert.equal(meta.scripts, undefined);
@@ -173,6 +175,7 @@ try {
     "./standalone/" + standalone,
   ]);
   const portable = run("dnsh");
+  assert.equal(readFileSync(join(installed, "README.md"), "utf8"), renderReadme());
   assert.equal(portable.status, 37, portable.stderr);
   assert.equal(portable.stdout.trim(), "stdin:--test|two words");
   console.log(

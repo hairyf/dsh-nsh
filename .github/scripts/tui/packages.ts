@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { github, renderReadme } from "./readme.ts";
 
 export const root = resolve(import.meta.dirname, "../../..");
 const sourceDir = join(root, "packages/tui");
@@ -38,7 +39,7 @@ export const runners = {
   "win32-x64": "windows-2025",
   "win32-arm64": "windows-11-arm",
 };
-export const repository = "git+https://github.com/hairyf/dsh-nsh.git";
+export const repository = "git+" + github + ".git";
 export const target = `${process.platform}-${process.arch}`;
 export const app: { name: string; id: string; dependencies: Record<string, { path?: string }> } =
   JSON.parse(readFileSync(join(root, "nsh.json"), "utf8"));
@@ -157,11 +158,7 @@ function stage(work: string, pkg: ReturnType<typeof manifest>, bundle?: string) 
     mkdirSync(join(work, "bin"));
     writeFileSync(join(work, launcher), source.replaceAll("\r\n", "\n"));
     chmodSync(join(work, launcher), 0o755);
-    if (!bundle)
-      writeFileSync(
-        join(work, "README.md"),
-        `# DSH NSH TUI\n\nInstall with \`npm install -g ${name}@${pkg.version} --include=optional\`, then run \`dnsh\` or \`dsh-nsh\`. Supports Linux (glibc), macOS and Windows on x64 and arm64.\n`,
-      );
+    writeFileSync(join(work, "README.md"), renderReadme());
   }
   const entry = "main" in pkg ? pkg.main : launcher;
   chmodSync(join(work, entry), 0o755);

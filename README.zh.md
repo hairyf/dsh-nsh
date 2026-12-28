@@ -114,11 +114,11 @@
 - **Android** — `DSH.NSH_X.Y.Z.apk` 通用包覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
 - **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机，不适用于模拟器。安装前须自行签名，安装后请配对电脑。iOS 不支持在本机运行 DeepSeek Harness。
 
-[从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。详见[移动端构建与签名](.github/README.md#移动端)。
+[从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。详见[移动端发布工作流](.github/workflows/release-mobile.yml)。
 
 ### 终端
 
-用 `bun run dev:tui` [从源码启动](#开发)。[TUI 包](packages/tui/README.md) `0.1.0-alpha.1` 发布后，可用以下命令安装。需要 Node.js 18+，适用于 Windows、macOS 和 Linux（glibc）的 x64 或 ARM64 环境：
+用 `bun run dev:tui` [从源码启动](#开发)。[TUI 包](https://www.npmjs.com/package/dsh-nsh) 发布到 `alpha` 频道后，可用以下命令安装。需要 Node.js 18+，适用于 Windows、macOS 和 Linux（glibc）的 x64 或 ARM64 环境：
 
 ```sh
 npm install -g dsh-nsh@alpha --include=optional
@@ -142,7 +142,7 @@ bun run dev
 <details>
 <summary>源码结构、独立服务与验证命令</summary>
 
-[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。安装包命名与发布流程见[构建与发布](.github/README.md)。
+[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/tui/packaging.md)。
 
 运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
 
