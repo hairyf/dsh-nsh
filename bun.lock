@@ -12,7 +12,7 @@
     },
     "packages/tui": {
       "name": "dsh-nsh",
-      "version": "0.1.0-alpha.1",
+      "version": "0.1.0-alpha.2",
       "bin": {
         "dnsh": "bin/index.js",
         "dsh-nsh": "bin/index.js",
