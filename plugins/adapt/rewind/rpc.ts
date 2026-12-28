@@ -20,6 +20,7 @@ type RewindOutcome = {
 declare module "../../../client/shared/contracts/rpc" {
   interface RpcMap {
     "sessions/rewindAvailable": [Record<string, never>, boolean];
+    "sessions/retractSteering": [{ sessionId: string; id: string }, { complete: boolean }];
     "sessions/rewindPreview": [{ sessionId: string; seq: number }, RewindPreview];
     "sessions/rewindCommit": [
       { sessionId: string; token: string; mode: "conversation" | "both" },

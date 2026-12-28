@@ -225,7 +225,6 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "sessions/searchPoll": [ById, SearchPage];
   "sessions/searchCancel": [ById, true];
   "sessions/fork": [Session & { seq?: number }, BranchOutcome];
-  "sessions/retractSteering": [Session & { id: string }, { complete: boolean }];
   "sessions/tree": [Partial<Session>, SessionTreeNode[]];
   "sessions/export": [Session, Session & { markdown: string }];
   "sessions/copyReply": [Session & { index?: number }, { text: string }];
