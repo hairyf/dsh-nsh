@@ -13,7 +13,7 @@ const muted = "font-mono text-xs text-muted-foreground";
 const highlight = "font-mono text-xs text-background bg-foreground";
 const single = { numberOfLines: 1 };
 const flat = (text: string) => text.replace(/[\r\n\t]+/g, " ").trim();
-type Operation = "open" | "inspect" | "rewind" | "fork" | "adopt" | "cancel";
+type Operation = "open" | "inspect" | "fork" | "adopt" | "cancel";
 
 export function SessionTreeScene(props: SessionProps) {
   const { store } = props;
@@ -51,10 +51,7 @@ export function SessionTreeScene(props: SessionProps) {
       if (other) list.push({ op: "adopt", label: store.draft() || store.quotedText()
         ? t("Copy draft and quote to a new branch", "复制当前草稿和引用到新分支接续")
         : t("Continue from this tip on a new branch", "从此会话末尾新建分支接续") });
-    } else if (entry.mode === "reply") list.push({ op: "fork", label: t("Fork after reply", "保留这条回复后分叉") });
-    else if (entry.mode) list.push({ op: "rewind", label: entry.mode === "turn"
-      ? t("Branch before turn and restore prompt", "回退到本轮前，分叉并恢复提问")
-      : t("Branch before message and restore prompt", "回退到消息前，分叉并恢复提问") });
+    } else if (entry.canFork) list.push({ op: "fork", label: t("Fork after reply", "保留这条回复后分叉") });
     list.push({ op: "cancel", label: t("Cancel", "取消") });
     return list;
   });
@@ -86,7 +83,7 @@ export function SessionTreeScene(props: SessionProps) {
   function show(entry?: SessionEntry) {
     if (!entry || menu()) return;
     selected.set(entry.key);
-    if (entry.item && !entry.mode) {
+    if (entry.item && !entry.canFork) {
       warn("This node has no branch boundary.", "此节点没有可用的分叉边界。");
       return;
     }
@@ -102,7 +99,7 @@ export function SessionTreeScene(props: SessionProps) {
     if (busy()) { warn("Wait for synchronization to finish.", "请等待同步结束。"); return; }
     // A filter refresh or a new turn must never retarget a pending confirmation.
     const entry = all().find(e => e.key === target.key);
-    if (!entry || entry.mode !== target.mode || entry.item?.forkAtSeq !== target.item?.forkAtSeq || entry.item?.text !== target.item?.text) {
+    if (!entry || entry.canFork !== target.canFork || entry.item?.forkAtSeq !== target.item?.forkAtSeq || entry.item?.text !== target.item?.text) {
       closeMenu(); warn("The node changed. Select it again.", "节点发生变化，请重新选择。"); return;
     }
     const sid = entry.node.id;
@@ -120,9 +117,7 @@ export function SessionTreeScene(props: SessionProps) {
     if (confirm() !== op) { show(entry); confirm.set(op); return; }
     const draft = op === "adopt" ? store.draft() : "";
     const quote = op === "adopt" ? store.quotedText() : null;
-    // The host only supports rewind before a user prompt and fork after a
-    // completed assistant reply. Neither operation rewrites the source log.
-    const child = store.branchSession(sid, entry.item?.seq, entry.mode === "turn" ? "turn" : entry.mode === "message");
+    const child = store.branchSession(sid, entry.item?.seq);
     closeMenu();
     if (!child || store.activeSessionId() !== child.id || child.id === sid) return;
     if (op === "adopt") {
@@ -142,7 +137,7 @@ export function SessionTreeScene(props: SessionProps) {
   effect(() => {
     if (confirm()) return;
     if (menu()) return keymap.bind({ up: () => move(-1), down: () => move(1),
-      r: () => run("rewind"), f: () => run("fork"), a: () => run("adopt") }, opts);
+      f: () => run("fork"), a: () => run("adopt") }, opts);
     return keymap.bind({ up: () => move(-1), down: () => move(1), left: () => page(-1), right: () => page(1),
       pageup: () => page(-1), pagedown: () => page(1), "mod+l": refresh,
       "mod+o": () => filter.update(i => (i + 1) % treeFilters.length),

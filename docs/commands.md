@@ -6,7 +6,7 @@ Both `client/app/app.tsx` and `client/tui/app.tsx` share the slash-command match
 
 | Group | Commands |
 | --- | --- |
-| Session | `/new`, `/clear`, `/compact`, `/resume`, `/bg`, `/continue`, `/rename <title>`, `/recap`, `/rewind`, `/tree`, `/fork`, `/export`, `/copy [N]`, `/btw <question>` |
+| Session | `/new`, `/clear`, `/compact`, `/resume`, `/bg`, `/continue`, `/rename <title>`, `/recap`, `/rewind` (TUI), `/tree`, `/fork`, `/export`, `/copy [N]`, `/btw <question>` |
 | Control | `/model [id]`, `/effort [level]`, `/thinking`, `/preset [id]`, `/permission [preset]`, `/plan [on\|off]`, `/goal [objective\|pause\|resume\|clear]`, `/timeline`, `/team [on\|off]`, `/vim`, `/lang [en\|zh-CN]` |
 | Workspace | `/workspace`, `/terminal`, `/jobs`, `/panel [toggle\|zoom\|id]`, `/schedules`, `/devices`, `/init` |
 | Diagnostics | `/trace`, `/context`, `/status`, `/cost`, `/tokens`, `/balance`, `/config`, `/doctor` |

@@ -117,7 +117,6 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
       case "lang":return [{id:"zh-CN",label:"简体中文"},{id:"en",label:"English"}];
       case "plan":return [{id:"on",label:zh()?"开启计划模式":"Enable plan mode"},{id:"off",label:zh()?"关闭计划模式":"Disable plan mode"}];
-      case "rewind":return current.items.filter(x=>x.role==="user" && x.forkAtSeq!=null).map(x=>({id:String(x.seq),label:x.text}));
       case "help": case "tips":return SHORTCUT_SPECS.filter(x=>x.scope!=="tui").map(x=>({id:x.id,label:zh()?x.labelZh:x.labelEn,shortcut:x.defaultKey,disabled:true}));
       default:return [];
     }
@@ -141,7 +140,6 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
     p.close();
     if(k==="workspace")s.newDraft(s.workspaces().find(w=>w.id===id)?.path,id);
     else if(k==="skills")s.draft.set(`/${id} `);
-    else if(k==="rewind"){const sid=s.activeSessionId();if(sid)s.branchSession(sid,Number(id),true);}
     else if(k)s.executeSlashCommand(`/${k} ${id}`);
   }
   const text=()=>kind()==="share"?s.sharePayload():kind()==="doctor"?s.doctorReport()?.checks.map(x=>`${x.label} · ${x.detail}`).join("\n"):null;

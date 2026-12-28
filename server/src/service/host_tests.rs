@@ -402,26 +402,27 @@ async fn native_rewind_binds_the_loaded_user_message_and_consumes_the_preview_on
 }
 
 #[tokio::test]
-async fn rewind_forks_before_delivery_and_never_mutates_the_source() {
+async fn fork_at_tip_or_after_reply_never_mutates_the_source() {
     let (_dir, svc) = service();
     let app = create_route()
         .route("/api/session/fork",post(|Json(req):Json<Value>|async move {
             let args=&req["payload"]["args"]["request"];
             assert_eq!(args["sessionId"],"real");
-            let child=match args["atSeq"].as_u64().unwrap() {
-                1 => "edit", 2 => "whole-turn", 8 => "branch", _ => panic!("wrong prefix"),
+            let child=match args.get("atSeq") {
+                None => "tip",
+                Some(seq) if seq == 8 => "branch",
+                _ => panic!("wrong prefix"),
             };
             response(&req,json!({"ok":true,"value":{"sessionId":child}}))
         }))
         .route("/api/session/projections",post(|Json(req):Json<Value>|async move {
             let id=&req["payload"]["args"]["request"]["sessionId"];
             if id=="branch" {return response(&req,json!({"ok":true,"value":null}));}
-            if id=="whole-turn" {return response(&req,json!({"ok":true,"value":{"values":{}}}));}
-            assert_eq!(id,"edit");
+            assert_eq!(id,"tip");
             response(&req,json!({"ok":true,"value":{"values":{"inbox":{"next-turn":[message("queued", "q")]}}}}))
         }))
         .route("/api/session/updateQueue",post(|Json(req):Json<Value>|async move {
-            assert_eq!(req["payload"]["args"]["request"],json!({"sessionId":"edit","itemId":"queued","action":{"kind":"remove"}}));
+            assert_eq!(req["payload"]["args"]["request"],json!({"sessionId":"tip","itemId":"queued","action":{"kind":"remove"}}));
             response(&req,json!({"ok":false,"error":{"code":"busy","message":"still queued"}}))
         }));
     let snapshot=json!({"type":"snapshot","cursor":8,"records":[
@@ -441,19 +442,13 @@ async fn rewind_forks_before_delivery_and_never_mutates_the_source() {
     timeout(Duration::from_secs(5),async {
         loop { if let ServerEvent::TranscriptUpdated {transcript}=events.recv().await.unwrap() && transcript.cursor==8 {break;} }
     }).await.unwrap();
-    let result=svc.dispatch("sessions/rewind",json!({"sessionId":"real","seq":6})).await.unwrap();
-    assert_eq!(result["id"],"edit");
-    assert_eq!(result["restoredPrompt"],"hello");
+    let result=svc.dispatch("sessions/fork",json!({"sessionId":"real"})).await.unwrap();
+    assert_eq!(result["id"],"tip");
     assert_eq!(result["leftQueued"],1);
-    let rewind=svc.dispatch("sessions/rewind",json!({"sessionId":"real","seq":6,"scope":"turn"})).await.unwrap();
-    assert_eq!(rewind["id"],"whole-turn");
-    assert_eq!(rewind["restoredPrompt"],"hello");
-    assert_eq!(rewind["leftQueued"],0);
-    assert!(svc.dispatch("sessions/rewind",json!({"sessionId":"real","seq":6,"scope":"invalid"})).await.is_err());
+    assert!(svc.dispatch("sessions/fork",json!({"sessionId":"real","seq":6})).await.is_err());
     let branch=svc.dispatch("sessions/fork",json!({"sessionId":"real","seq":7})).await.unwrap();
     assert_eq!(branch["id"],"branch");
     assert_eq!(branch["queueStateUnknown"],true);
-    assert!(svc.dispatch("sessions/rewind",json!({"sessionId":"real","seq":7})).await.is_err());
     let tr=svc.load_session("real").await.unwrap();
     assert_eq!(tr["items"][1]["text"],"ok");
     assert_eq!(tr["items"][0]["turn"],17);

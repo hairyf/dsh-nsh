@@ -93,7 +93,7 @@ export function composerSuggestions(
     if (!isSlashMode()) return [];
     const draft = store.draft();
     const lang = store.settings().lang;
-    const matched = searchSlashCommands(draft, lang, store.slashContributions());
+    const matched = searchSlashCommands(draft, lang, store.slashContributions()).filter(command => !command.terminalOnly);
     const grouped = groupSlashCommands(matched, lang);
     let flatIndex = 0;
     return grouped.map((g) => ({

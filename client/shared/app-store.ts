@@ -320,7 +320,9 @@ export function createDshStore(backend: NativeBackendLike) {
   function executeSlashCommand(line:string,route?:Route):boolean {
     const [,name,arg=""]=line.trim().match(/^\/?(\S+)(?:\s+([\s\S]+))?$/) ?? [];
     if(!name)return false;
-    const cmd=resolveSlashCommand(name,slashContributions())?.name ?? name.toLowerCase();
+    const command=resolveSlashCommand(name,slashContributions());
+    if(command?.terminalOnly && !terminal)return false;
+    const cmd=command?.name ?? name.toLowerCase();
     const sessionId=chat.activeSessionId();
     const dialog=(kind:OverlayKind)=>{overlay.set(kind);return true;};
     const zh=settings().lang==="zh-CN";

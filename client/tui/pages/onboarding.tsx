@@ -163,7 +163,7 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
       add("tips", t("Usage tips", "使用技巧"), () => store.overlay.set("tips"), "/tips");
       if (store.models().length) add("model", t("Model picker", "切换模型"), () => store.overlay.set("model"), "/model");
       if (store.activeSessionId() && store.transcript().turns.some(turn => turn.endSeq != null))
-        add("rewind", t("Review rewind points", "查看回退位置"), () => store.overlay.set("rewind"), "/rewind");
+        add("rewind", t("Rewind messages and files", "撤回消息与恢复文件"), () => store.overlay.set("rewind"), "/rewind");
     }
     add("next", step() !== 3 ? t("Continue", "下一步") : account.owned() ? t("Check pending authorization", "查看进行中的授权") : t("Finish setup", "完成引导"),
       () => step() === 3 ? finish() : go(step() + 1), "›");

@@ -4,7 +4,7 @@ import { createFilePicker } from "../../ui/file-picker";
 import fs from "fs/promises";
 import { buttonLook, colors, Icon, toastText, toastTitle } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
-import { IMAGE_COUNT, IMAGE_LIMIT, PASTE_ATTACHMENT_MIN, pastedTextFile, readDraftFiles } from "../../../shared/prompt-images";
+import { attachPastedText, IMAGE_COUNT, IMAGE_LIMIT, readDraftFiles } from "../../../shared/prompt-images";
 import { Thumbnail } from "./attachments";
 
 // Only the native paste event grants access to these exact local files.
@@ -73,15 +73,7 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
   const paste = (event: PasteEvent) => {
     const { files, uris, tooLarge, text } = event;
     if (!files.length && !uris.length && !tooLarge.length) {
-      if (text.length >= PASTE_ATTACHMENT_MIN && !store.sending() && store.draftImages().length < IMAGE_COUNT) {
-        try {
-          store.attachImages([pastedTextFile(text, store.draftImages())]);
-          return;
-        } catch {
-          // A full attachment budget still permits an ordinary text paste.
-        }
-      }
-      if (text) field()?.insertText(text);
+      if (text && !attachPastedText(store, text)) field()?.insertText(text);
       return;
     }
     void add(async limit => {

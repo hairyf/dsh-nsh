@@ -127,7 +127,7 @@ export interface PromptParams {
 }
 
 type Session = { sessionId: string };
-export type BranchOutcome = { id: string; leftQueued: number; queueStateUnknown: boolean; restoredPrompt?: string | null };
+export type BranchOutcome = { id: string; leftQueued: number; queueStateUnknown: boolean };
 type ById = { id: string };
 type ReviewTarget = { cwd: string; sessionId?: string | null };
 type ReviewScope = "all" | "staged" | "unstaged";
@@ -240,7 +240,6 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "sessions/searchPoll": [ById, SearchPage];
   "sessions/searchCancel": [ById, true];
   "sessions/fork": [Session & { seq?: number }, BranchOutcome];
-  "sessions/rewind": [Session & { seq: number; scope?: "message" | "turn" }, BranchOutcome & {restoredPrompt:string}];
   "sessions/rewindAvailable": [NoParams, boolean];
   "sessions/retractSteering": [Session & { id: string }, { complete: boolean }];
   "sessions/rewindPreview": [Session & { seq: number }, RewindPreview];

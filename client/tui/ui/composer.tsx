@@ -364,7 +364,7 @@ export function TuiComposer(props: ComposerProps) {
     const prior = store.inputHistory();
     editor?.commitComposition();
     const result = hasImages ? store.submit(text, mode, true) : store.sendPrompt(text, mode, props.onCommandRoute);
-    if (!result && hasImages && !store.notice()) store.showNotice("DSH", t("Could not send. Your images and draft were kept.", "发送失败，已保留图片与草稿。"), "warning");
+    if (!result && hasImages && !store.notice()) store.showNotice("DSH", t("Could not send. Your attachments and draft were kept.", "发送失败，已保留附件与草稿。"), "warning");
     if (!result || store.sending()) return;
     if (text.startsWith("/") && !/^\/(?:feedback|share|hosted-share|config-import)(?:\s|$)/i.test(text) && store.inputHistory() === prior) remember(text, project);
     if (disposed) return;
@@ -443,7 +443,7 @@ export function TuiComposer(props: ComposerProps) {
       store.overlay.set("rewind");
     } else {
       lastEscape = Date.now();
-      store.showNotice("Esc", t("Press Esc again to rewind", "再按一次 Esc 回溯对话"));
+      store.showNotice("Esc", t("Press Esc again to rewind", "再按一次 Esc 选择要撤回的消息"));
     }
     return true;
   }
@@ -665,7 +665,8 @@ export function TuiComposer(props: ComposerProps) {
           {(item) => <Button focusable={false} onPress={() => retract(item().id)}><Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>{(dock() === item().id ? "› " : "· ") + item().text}</Text></Button>}
         </Each>
       </If>
-      <ImageStrip store={store} columns={frameColumns} focus={focus} />
+      <ImageStrip store={store} columns={frameColumns} focus={focus} readOnly={readOnly() || composing()}
+        showText={text => { apply(replaceSelection(draft(), text)); focus(); }} />
       <If when={!!store.quotedText()}>
         <View style={{ flexDirection: "row", gap: CELL_WIDTH }}>
           <Text class="text-xs font-mono text-muted-foreground" style={{ flex: 1, numberOfLines: 1 }}>{"> " + store.quotedText()}</Text>

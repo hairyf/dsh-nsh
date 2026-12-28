@@ -4,7 +4,7 @@ export const IMAGE_LIMIT = 5 * 1024 * 1024;
 export const IMAGE_COUNT = 4;
 export const MESSAGE_LIMIT = 10 * 1024 * 1024;
 // The ChatGPT composer compares UTF-16 lengths before trimming or normalizing line breaks.
-export const PASTE_ATTACHMENT_MIN = 5000;
+const PASTE_ATTACHMENT_MIN = 5000;
 const PASTE_INLINE_MAX = 25000;
 const types = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 export type DraftImage = {
@@ -63,6 +63,24 @@ export async function readDraftFiles(files: readonly File[], existing: readonly 
   }
   validateAttachments([...existing, ...result]);
   return result;
+}
+
+export function attachPastedText(store: {
+  sending(): boolean;
+  draftImages(): readonly DraftImage[];
+  attachImages(files: DraftImage[]): void;
+}, text: string): boolean {
+  if (text.length < PASTE_ATTACHMENT_MIN || store.sending()) return false;
+  const files = store.draftImages();
+  if (files.length >= IMAGE_COUNT) return false;
+  try {
+    store.attachImages([pastedTextFile(text, files)]);
+    return true;
+  } catch (error) {
+    // A full attachment budget still permits an ordinary text paste.
+    if (error instanceof Error && error.message.startsWith("image/")) return false;
+    throw error;
+  }
 }
 
 export function pastedTextFile(text: string, existing: readonly DraftImage[] = []): DraftImage {

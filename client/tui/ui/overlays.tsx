@@ -12,6 +12,7 @@ import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
 import { getActiveTuiPlugins } from "../../../plugins/adapt/tui";
+import { terminalOverlays } from "../../../plugins/adapt/actions";
 import { windowOf } from "../pages/session-model";
 
 import type { TuiOverlayChoice } from "../../../plugins/adapt/types";
@@ -268,10 +269,20 @@ export function SubagentDashboard(props: SceneProps & { columns: () => number })
   </View>;
 }
 
-export function TuiOverlayHost(props: {
+interface OverlayProps {
   store: DshStore; rows: () => number; onScene: (scene: TuiScene) => void;
   onSelectPanel: (panel: TuiPanelId) => void; activePanel?: () => TuiPanelId; onClose: () => void;
-}) {
+}
+
+export function TuiOverlayHost(props: OverlayProps) {
+  const extension = () => {
+    const kind = props.store.overlay();
+    return kind && terminalOverlays[kind];
+  };
+  return <If when={extension()} else={<ChoiceOverlay {...props} />}>{render => render()(props)}</If>;
+}
+
+function ChoiceOverlay(props: OverlayProps) {
   const kind = () => props.store.overlay();
   const lang = () => props.store.settings().lang;
   const t = (en: string, zh: string) => localized(lang(), en, zh);
@@ -341,12 +352,6 @@ export function TuiOverlayHost(props: {
       case "workspace": return [{ label: t("Manage workspaces", "管理工作区"), run: () => { props.onClose(); props.onScene("supervisor"); } },
         ...props.store.workspaces().map(ws => ({ label: ws.name, detail: ws.path, active: current.cwd === ws.path,
           run: () => { props.store.newDraft(ws.path, ws.id); props.onClose(); props.onScene("chat"); } }))];
-      case "rewind": return current.items.filter(item => item.role === "user" && current.turns.some(turn =>
-        turn.turn === item.turn && turn.startSeq > 0 && turn.startSeq < item.seq && turn.endSeq != null && turn.endSeq > item.seq)).reverse().map(item => ({
-        label: `#${item.turn}`, detail: item.text, confirm: true, run: () => {
-          if (sessionId && props.store.branchSession(sessionId, item.seq, "turn")) props.onClose();
-        },
-      }));
       case "doctor": return (props.store.doctorReport()?.checks ?? []).map(check => ({ label: `${check.ok ? "✓" : "×"} ${check.label}`, detail: `${check.detail} ${check.remediation ?? ""}` }));
       case "migrate": return props.store.migrations().map(entry => ({ label: entry.source, detail: `${entry.sessionsFound} · ${entry.sourceDir}`, confirm: true,
         run: () => { if (props.store.call("migrate/run", { source: entry.source, dryRun: false })) { props.store.refreshBootstrap(); props.onClose(); } } }));

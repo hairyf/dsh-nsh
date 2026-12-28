@@ -214,7 +214,7 @@ export function LaunchpadScreen(props: {
     const command = text.startsWith("/") ? resolveSlashCommand(text.split(/\s/, 1)[0], contributions()) : undefined;
     if (store.draftImages().length) {
       if (store.submit(text, undefined, true)) props.onScene("chat");
-      else if (!store.notice()) warn(label("Could not send. Your draft is still here.", "发送失败，已保留图片与草稿。"));
+      else if (!store.notice()) warn(label("Could not send. Your draft is still here.", "发送失败，已保留附件与草稿。"));
     } else if (!text) {
       edit("");
       props.onScene("chat");
@@ -240,13 +240,15 @@ export function LaunchpadScreen(props: {
       (editor ?? input)?.focus();
     }
   }
-  function newline() {
-    if (focus()) return;
+  function continueDraft(text: string) {
     const value = draft();
     const { start, end } = selection;
-    draft.set(value.slice(0, start) + "\n" + value.slice(end));
-    if (props.onContinueDraft) props.onContinueDraft(start + 1);
+    draft.set(value.slice(0, start) + text + value.slice(end));
+    if (props.onContinueDraft) props.onContinueDraft(start + text.length);
     else props.onScene("chat");
+  }
+  function newline() {
+    if (!focus()) continueDraft("\n");
   }
   function deleteTo(target: "start" | "word") {
     const next = erase({ text: draft(), selection, block: null }, target);
@@ -327,7 +329,7 @@ export function LaunchpadScreen(props: {
           <View style={{ height: layout().heroGap * CELL_HEIGHT }} />
         </If>
         <View style={{ width: card() * CELL_WIDTH }}>
-          <ImageStrip store={store} columns={card} focus={focusInput} />
+          <ImageStrip store={store} columns={card} focus={focusInput} showText={continueDraft} readOnly={blocked() || composing()} />
           <Text class={border()} style={line}>{edges().top}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", height: CELL_HEIGHT, gap: CELL_WIDTH }}>
             <Text class={border()} style={line}>│</Text>

@@ -27,10 +27,9 @@ const transcript = {
 
 test("node actions require a real anchor from the currently followed DSH log", () => {
   const entries = sessionEntries(nodes, "a", transcript);
-  assert.deepEqual(entries.filter(e => e.mode).map(e => [e.item.seq, e.mode]), [[2, "turn"], [5, "reply"], [7, "message"]]);
+  assert.deepEqual(entries.filter(e => e.canFork).map(e => e.item.seq), [5]);
   assert.equal(sessionEntries(nodes, "b", transcript).length, 2);
-  assert.equal(sessionEntries(nodes, "a", { ...transcript, backend: "shell" }).some(e => e.mode), false);
-  assert.equal(sessionEntries(nodes, "a", { ...transcript, turns: [] }).find(e => e.item?.seq === 2).mode, undefined);
+  assert.equal(sessionEntries(nodes, "a", { ...transcript, backend: "shell" }).some(e => e.canFork), false);
   assert.equal(entries.at(-1).node.id, "b");
   assert.equal(entries.at(-1).item, undefined);
 });

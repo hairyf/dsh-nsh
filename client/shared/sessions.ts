@@ -302,15 +302,14 @@ export function createSessions(
     if(rows) replaceSessions(rows);
     return rows;
   }
-  function branchSession(sessionId:string, seq?:number, rewind:boolean | "turn"=false) {
+  function branchSession(sessionId:string, seq?:number) {
     const zh=settings().lang==="zh-CN";
     if(seq!=null && (activeSessionId()!==sessionId || transcript().running || syncing() || sending())) {
       showNotice("DSH",zh?"请等当前轮次和同步结束再试。":"Wait for the turn and sync to finish.","warning");
       return null;
     }
-    const branch=call<BranchOutcome>(rewind?"sessions/rewind":"sessions/fork",{sessionId,seq,scope:rewind==="turn"?"turn":undefined});
+    const branch=call<BranchOutcome>("sessions/fork",{sessionId,seq});
     if(!branch?.id) return null;
-    if(rewind && branch.restoredPrompt!=null) drafts.set(key(branch.id),{text:branch.restoredPrompt,quote:null});
     const rows=reloadSessions();
     if(!rows?.some(row=>row.id===branch.id)) {
       showNotice("DSH",zh?`已创建分支 ${branch.id}，请刷新会话列表。`:`Branch ${branch.id} was created. Refresh the session list.`,"warning");

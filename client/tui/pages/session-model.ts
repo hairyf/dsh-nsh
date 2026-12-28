@@ -72,33 +72,25 @@ export interface SessionEntry {
   node: SessionTreeNode;
   prefix: string;
   item?: TranscriptItem;
-  mode?: "turn" | "message" | "reply";
+  canFork?: boolean;
 }
 
 // sessions/tree only describes parent sessions. We have actual event anchors
 // for the followed transcript, not invented fork positions in unloaded logs.
 export function sessionEntries(nodes: SessionTreeNode[], activeId: string | null,
-  transcript: Pick<TranscriptState, "sessionId" | "backend" | "items" | "turns">): SessionEntry[] {
+  transcript: Pick<TranscriptState, "sessionId" | "backend" | "items">): SessionEntry[] {
   const entries: SessionEntry[] = [];
-  const turns = new Map(transcript.turns.map(t => [t.turn, t]));
   for (const { id, node, prefix } of treeRows(nodes)) {
     entries.push({ key: `session:${id}`, node, prefix });
     if (id !== activeId || id !== transcript.sessionId) continue;
     const seen = new Set<number>();
     for (const item of transcript.items) {
       const seq = item.seq;
-      const turn = turns.get(item.turn);
       const anchored = Number.isSafeInteger(seq) && seq >= 0 && !seen.has(seq);
       seen.add(seq);
-      let mode: SessionEntry["mode"];
-      if (transcript.backend === "dsh" && !item.streaming && anchored) {
-        const boundary = item.forkAtSeq != null && Number.isSafeInteger(item.forkAtSeq) && item.forkAtSeq >= 0;
-        if (item.role === "user") {
-          if (turn && turn.startSeq > 0 && turn.startSeq < seq && turn.endSeq != null && turn.endSeq > seq) mode = "turn";
-          else if (boundary) mode = "message";
-        } else if (item.role === "assistant" && boundary) mode = "reply";
-      }
-      entries.push({ key: JSON.stringify([id, seq, item.id]), node, prefix: "  │ ", item, mode });
+      const canFork = transcript.backend === "dsh" && item.role === "assistant" && !item.streaming && anchored
+        && item.forkAtSeq != null && Number.isSafeInteger(item.forkAtSeq) && item.forkAtSeq >= 0;
+      entries.push({ key: JSON.stringify([id, seq, item.id]), node, prefix: "  │ ", item, canFork });
     }
   }
   return entries;

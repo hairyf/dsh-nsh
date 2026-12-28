@@ -30,25 +30,21 @@ fn bumped(title: &str) -> String {
     format!("{title} (1)")
 }
 
-fn desired_title(source: &str, inherited: Option<&str>, editing: bool) -> Option<String> {
+fn desired_title(source: &str, inherited: Option<&str>) -> Option<String> {
     let source = (!source.trim().is_empty()).then_some(source);
-    if editing {
-        return source.filter(|s| Some(*s) != inherited).map(str::to_owned);
-    }
     let title = inherited.filter(|s| !s.trim().is_empty())?;
     Some(bumped(source.unwrap_or(title)))
 }
 
 impl DshNshService {
-    pub(super) async fn branch_session(&self, params: Value, rewind: bool) -> Result<Value> {
+    pub(super) async fn branch_session(&self, params: Value) -> Result<Value> {
         let sid = require_str(&params, "sessionId")?;
         let source = self.session_summary(&sid)?;
         if source.backend != "dsh" || params.get("turn").is_some() {
             bail!("session/fork-unavailable");
         }
         let mut request = json!({"sessionId":sid});
-        let mut prompt = None;
-        if rewind || params.get("seq").is_some() {
+        if params.get("seq").is_some() {
             let seq = params["seq"]
                 .as_u64()
                 .ok_or_else(|| anyhow!("session/fork-missing-seq"))?;
@@ -67,28 +63,13 @@ impl DshNshService {
                 .iter()
                 .find(|m| m.seq == seq && !m.streaming)
                 .ok_or_else(|| anyhow!("session/fork-row-not-loaded"))?;
-            if rewind {
-                if row.role != MessageRole::User {
-                    bail!("session/rewind-not-user");
-                }
-                prompt = Some(row.text.clone());
-            } else if row.role != MessageRole::Assistant {
+            if row.role != MessageRole::Assistant {
                 bail!("session/fork-not-reply");
             }
-            // session-rewind.ts cuts before the entire turn, including earlier
-            // steps before a steer. Desktop editing cuts before delivery only.
-            let boundary = match params.get("scope").and_then(Value::as_str) {
-                Some("turn") if rewind => tr
-                    .turns
-                    .iter()
-                    .rev()
-                    .find(|t| t.start_seq <= seq)
-                    .filter(|t| t.turn == row.turn && t.end_seq.is_some_and(|end| seq < end))
-                    .and_then(|t| t.start_seq.checked_sub(1)),
-                None | Some("message") => row.fork_at_seq,
-                _ => bail!("session/invalid-fork-scope"),
+            if params["scope"].as_str().is_some_and(|s| s != "message") {
+                bail!("session/invalid-fork-scope");
             }
-            .ok_or_else(|| anyhow!("session/fork-unavailable"))?;
+            let boundary = row.fork_at_seq.ok_or_else(|| anyhow!("session/fork-unavailable"))?;
             request["atSeq"] = boundary.into();
         }
         let conn = self.host_connection().await?;
@@ -141,9 +122,8 @@ impl DshNshService {
                 }
             }
         }
-        let editing = rewind && params["scope"] != "turn";
         let inherited = values.and_then(|v| v["title"].as_str());
-        if let Some(title) = desired_title(&source.title, inherited, editing) {
+        if let Some(title) = desired_title(&source.title, inherited) {
             let _ = conn
                 .rpc_call(
                     "session/rename",
@@ -151,9 +131,7 @@ impl DshNshService {
                 )
                 .await;
         }
-        Ok(
-            json!({"id":child,"restoredPrompt":prompt,"leftQueued":left,"queueStateUnknown":unknown}),
-        )
+        Ok(json!({"id":child,"leftQueued":left,"queueStateUnknown":unknown}))
     }
 }
 
@@ -162,8 +140,7 @@ fn branch_title_preserves_delimiters() {
     assert_eq!(bumped("Fix (09)"), "Fix (10)");
     assert_eq!(bumped("任务（99）"), "任务（100）");
     assert_eq!(bumped("Notes"), "Notes (1)");
-    assert_eq!(desired_title("Notes", Some("Notes"), true), None);
-    assert_eq!(desired_title("Notes", None, true).as_deref(), Some("Notes"));
-    assert_eq!(desired_title("Notes", Some(""), false), None);
-    assert_eq!(desired_title("", Some("A"), false).as_deref(), Some("A (1)"));
+    assert_eq!(desired_title("Notes", None), None);
+    assert_eq!(desired_title("Notes", Some("")), None);
+    assert_eq!(desired_title("", Some("A")).as_deref(), Some("A (1)"));
 }

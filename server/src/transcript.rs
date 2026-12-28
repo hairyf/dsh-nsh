@@ -18,7 +18,6 @@ pub struct TranscriptReducer {
     last_event_ms: u64,
     attempt_first: BTreeMap<u64, u64>,
     declarations: BTreeMap<u32, Vec<ArtifactItem>>,
-    prompt_boundary: Option<u64>,
     reply_candidate: Option<u64>,
     previous_seq: Option<u64>,
     live_start_ms: Option<u64>,
@@ -42,7 +41,6 @@ impl TranscriptReducer {
             last_event_ms: 0,
             attempt_first: BTreeMap::new(),
             declarations: BTreeMap::new(),
-            prompt_boundary: None,
             reply_candidate: None,
             previous_seq: None,
             live_start_ms: None,
@@ -66,7 +64,6 @@ impl TranscriptReducer {
         self.state.changes.clear();
         self.state.artifacts.clear();
         self.declarations.clear();
-        self.prompt_boundary = None;
         self.reply_candidate = None;
         self.previous_seq = None;
         self.live_item_index = None;
@@ -118,9 +115,8 @@ impl TranscriptReducer {
         let data = event.get("data").unwrap_or(&Value::Null);
         let step = data["step"].as_u64().unwrap_or_default();
         let turn = data["turn"].as_u64().and_then(|n| u32::try_from(n).ok());
-        // A truncated snapshot cannot prove the edit point across a missing event.
+        // A truncated snapshot cannot prove a reply boundary across a missing event.
         if self.previous_seq.and_then(|last| last.checked_add(1)) != Some(seq) {
-            self.prompt_boundary = None;
             self.reply_candidate = None;
         }
         self.previous_seq = Some(seq);
@@ -248,7 +244,7 @@ impl TranscriptReducer {
                     id: format!("msg-{seq}"),
                     feedback_message_id: None,
                     request_id: data["source"]["rpcId"].as_str().map(str::to_owned),
-                    fork_at_seq: self.prompt_boundary,
+                    fork_at_seq: None,
                     interrupted: false,
                     is_final_answer: false,
                     seq,
@@ -513,9 +509,6 @@ impl TranscriptReducer {
         }
 
         self.state.cursor = seq;
-        if !matches!(kind, "agent/inbox/spliced" | "turn/start" | "step/start" | "system/message") {
-            self.prompt_boundary = Some(seq);
-        }
         self.last_event_ms = ts;
         self.recompute_analytics();
         Ok(())
