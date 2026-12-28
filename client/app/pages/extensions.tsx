@@ -313,6 +313,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
       flexGrow: 1, flexShrink: 1, flexBasis: 158, gap: 12, minWidth: 0,
     } });
     const icon = () => ({ size: iconSize, tint: iconButtonGlyph({ on: true }).tint });
+    const hasChip = () => !!config()?.configured;
     const configured = computed(() => config()?.configured?.(s));
     const openSettings = () => p.configure?.(item().name);
     const chipLabel = () => configured() === undefined ? t("设置", "Settings") : configured() ? t("已配置", "Configured") : t("未配置", "Not configured");
@@ -332,7 +333,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           <NativeButton
             {...row} disabledStyle={undefined}
             testID={`plugin-item-${item().name}`} disabled={!canOpen()}
-            accessibilityLabel={bundleTitle(item(), lang())}
+            accessibilityLabel={hasChip() ? `${bundleTitle(item(), lang())} · ${chipLabel()}` : bundleTitle(item(), lang())}
             onPress={canOpen() ? openSettings : undefined}>
           <View style={{
             ...insetSurface(), width: 36, height: 36, flexShrink: 0, alignItems: "center", justifyContent: "center",
@@ -356,6 +357,14 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 {summary => <Text style={{ ...toastText(), numberOfLines: 1 }}>{summary()}</Text>}
               </If>
             </View>
+            <If when={hasChip()}>
+              <View testID={`plugin-settings-${item().name}`} style={{ flexShrink: 0 }}>
+                <Badge
+                  tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"}
+                  label={chipLabel()}
+                />
+              </View>
+            </If>
           </NativeButton>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
             <If when={!!offer()}>
@@ -366,19 +375,6 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 onPress={() => update.set(offer())}
               >
                 <Badge tone="accent" label={t("更新", "Update")} />
-              </NativeButton>
-            </If>
-            <If when={!!config()?.configured}>
-              <NativeButton
-                testID={`plugin-settings-${item().name}`}
-                accessibilityLabel={`${bundleTitle(item(), lang())} · ${chipLabel()}`}
-                style={{ justifyContent: "center", minHeight: 36 }}
-                onPress={openSettings}
-              >
-                <Badge
-                  tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"}
-                  label={chipLabel()}
-                />
               </NativeButton>
             </If>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4, ...(incompatible() ? row.disabledStyle : {}) }}>

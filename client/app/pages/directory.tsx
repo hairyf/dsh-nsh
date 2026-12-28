@@ -1,17 +1,17 @@
 import { computed, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
-import { Button, buttonLabel, buttonLook, Card, colors, Icon, type IconName, menuPopup, Segmented } from "../../components/gallery-ui/index";
+import { Button, buttonLabel, buttonLook, Card, colors, Icon, menuPopup, Segmented } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
 import { providerTitle } from "../ui/model-groups";
 import { ProviderIcon } from "../features/providers/brand";
-import { Action } from "../features/sessions/controls";
+import { Action, type GlyphName } from "../features/sessions/controls";
 import { settingsItems, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
 import { Actions, Entry, Field, Note, Page, type PageProps, Preference, translator } from "./layout";
 
 interface Destination {
   id: "files" | "git" | "terminal" | SettingsSection;
-  icon: IconName;
+  icon: GlyphName;
   title: string;
   detail: string;
   keywords?: string;
@@ -31,7 +31,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
       { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },
       { id: "terminal", icon: "terminal", title: t("终端", "Terminal"), detail: t("打开工作区终端", "Open a workspace shell") },
     ] },
-    group(t("应用", "Application"), "environment", "about"),
+    group(t("应用", "Application"), "environment", "updates", "about"),
   ];
   const groups = (): { title: string; rows: Destination[] }[] => {
     const classic = classicGroups();

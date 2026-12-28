@@ -4,6 +4,7 @@ import { findSidebarPlugin } from "../../../plugins/adapt/app";
 import type { AppPage } from "../types/navigation";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { AboutPage } from "./about";
+import { UpdatesPage } from "./updates";
 import { Schedules } from "./automation";
 import { Devices } from "./devices";
 import { DisplaySettingsPage, PersonalSettingsPage } from "./directory";
@@ -24,9 +25,8 @@ export function SettingsHost(p: PageProps & {
   const active = () => p.plugins().flatMap(group => group.rows.filter(row => row.id === p.section()).map(row => ({ group, row })));
   return <View style={{ flex: 1 }}>
     <If when={p.section() === "environment"}><EnvironmentPage {...p} /></If>
-      <If when={p.section().startsWith("about")}>
-        <AboutPage {...p} />
-      </If>
+    <If when={p.section() === "updates"}><UpdatesPage {...p} /></If>
+    <If when={p.section().startsWith("about")}><AboutPage {...p} /></If>
     <If when={p.section() === "providers"}><Providers {...p} /></If>
     <If when={p.section() === "personal"}><PersonalSettingsPage {...p} /></If>
     <If when={p.section() === "mcp"}><Mcp {...p} /></If>

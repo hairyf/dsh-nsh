@@ -270,7 +270,7 @@ export function Shell(props:{store:DshStore}){
     if (configuration()) return zh() ? "返回插件" : "Back to plugins";
     if (settingsSection().startsWith("about-license:"))
       return zh() ? "第三方许可证" : "Third-party licenses";
-    if (settingsSection().startsWith("about-")) return zh() ? "关于 DSH NSH" : "About DSH NSH";
+    if (settingsSection().startsWith("about-")) return zh() ? "关于" : "About";
     if (backToDirectory()) return zh() ? "返回设置" : "Back to settings";
     return zh() ? "返回应用" : "Back to app";
   };

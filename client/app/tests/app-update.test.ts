@@ -81,7 +81,7 @@ test("preview preference updates the available build even with automatic checks 
     height: 900,
     clock: {},
     reducedMotion: true,
-    storage: { "app.updates": JSON.stringify({ automatic: false, preview: false }) },
+    storage: { "fixture.updates": "1", "app.updates": JSON.stringify({ automatic: false, preview: false }) },
   });
   await app.wait(800);
   expect(app.shows("id:app-update-dialog")).toBe(false);

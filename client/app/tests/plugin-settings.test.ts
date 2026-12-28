@@ -175,6 +175,12 @@ for (const [width, platform, colorScheme] of [
       reducedMotion: true,
     });
     await app.waitFor("text:Not configured");
+    const item = app.layout("id:plugin-item-test-config")!;
+    const chip = app.layout("id:plugin-settings-test-config")!;
+    expect(chip.x + chip.width).toBeLessThan(item.x + item.width);
+    expect(chip.y).toBeGreaterThanOrEqual(item.y);
+    expect(chip.y + chip.height).toBeLessThanOrEqual(item.y + item.height);
+    expect(app.layout("id:plugin-menu-test-config")!.x).toBeGreaterThanOrEqual(item.x + item.width);
     expect(app.shows("id:plugin-settings-test-optional")).toBe(false);
     await app.press("id:plugin-item-test-optional");
     await app.waitFor("text:Save test-optional");

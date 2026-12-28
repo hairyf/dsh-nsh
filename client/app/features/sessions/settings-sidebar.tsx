@@ -1,9 +1,9 @@
 import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
-import { colors, fieldLook, fieldText, Icon, Tip, type IconName } from "../../../components/gallery-ui/index";
+import { colors, fieldLook, fieldText, Icon, Tip } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../../plugins/adapt/app";
-import { feedback, label, pointer, rowStyle, Tool } from "./controls";
+import { feedback, Glyph, type GlyphName, label, pointer, rowStyle, Tool } from "./controls";
 
 export type SettingsSection =
   | "display"
@@ -11,6 +11,7 @@ export type SettingsSection =
   | "providers"
   | "mcp"
   | "environment"
+  | "updates"
   | "about"
   | "about-credits"
   | "about-licenses"
@@ -23,7 +24,7 @@ export function settingsKey(id: SettingsSection | "files" | "git" | "terminal") 
 
 export interface SettingsNavItem {
   id: SettingsSection;
-  icon: IconName;
+  icon: GlyphName;
   title: string;
   keywords: string;
   detail: string;
@@ -43,11 +44,18 @@ export function settingsItems(s: DshStore): SettingsNavItem[] {
     { id: "environment", icon: "terminal", title: t("环境", "Environment"), keywords: "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本",
       detail: t("运行状态、工具链与诊断", "Runtime, toolchain and diagnostics") },
     {
+      id: "updates",
+      icon: "reload",
+      title: t("更新", "Updates"),
+      keywords: "automatic updates preview releases beta 自动检查更新 内部测试版 预览版",
+      detail: t("自动检查更新与内部测试版", "Automatic checks and preview releases"),
+    },
+    {
       id: "about",
-      icon: "heart",
-      title: t("关于 DSH NSH", "About DSH NSH"),
-      keywords: "updates preview license credits changelog 版本 更新 内部测试版 许可 致谢 日志",
-      detail: t("检查更新、内部测试版与开源许可", "Updates, preview releases and licenses"),
+      icon: "info",
+      title: t("关于", "About"),
+      keywords: "DSH NSH license credits changelog 版本 更新 许可 致谢 日志",
+      detail: t("版本、更新日志与开源许可", "Version, changelog and licenses"),
     },
   ];
 }
@@ -155,7 +163,7 @@ export function SettingsSidebar(props: {
                     style={props.collapsed ? { ...railButton, backgroundColor: selected() ? colors.sidebarSelected : "transparent" }
                       : { ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }}
                   >
-                    <Icon name={item().icon} size={props.collapsed ? 19 : 18} tint={props.collapsed || selected() ? colors.text : colors.muted} />
+                    <Glyph name={item().icon} size={props.collapsed ? 19 : 18} tint={props.collapsed || selected() ? colors.text : colors.muted} />
                     <If when={!props.collapsed}>
                       <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{item().title}</Text>
                     </If>

@@ -1,14 +1,18 @@
-import { cleanup, mount, platform, signal, Text, View } from "nsh";
+import { cleanup, mount, platform, signal, Storage, Text, View } from "nsh";
 import { compactWindow } from "../utils/geometry";
 import type { DshStore } from "../../shared/app-store";
 import type { SettingsSection } from "../features/sessions/settings-sidebar";
 import { AboutPage } from "../pages/about";
+import { UpdatesPage } from "../pages/updates";
 import { AppUpdateDialog, UpdateAction } from "../shell/app-update";
 import { createAppUpdate, watchUpdates } from "../shell/update-state";
 
 mount(() => {
   const event = signal("");
   const section = signal<SettingsSection>("about");
+  void Storage.getItem("fixture.updates").then((value) => {
+    if (value === "1") section.set("updates");
+  });
   const store = { settings: () => ({ lang: "zh-CN" }) } as DshStore;
   let attempts = 0;
   const update = createAppUpdate({
@@ -54,15 +58,22 @@ mount(() => {
           <UpdateAction zh update={update} />
         </View>
       </If>
-      <AboutPage
-        compact={compactWindow()}
-        store={store}
-        section={section}
-        select={section.set}
-        navigate={() => {}}
-        back={() => section.set("about")}
-        update={update}
-      />
+      <If
+        when={section() === "updates"}
+        else={
+          <AboutPage
+            compact={compactWindow()}
+            store={store}
+            section={section}
+            select={section.set}
+            navigate={() => {}}
+            back={() => section.set("about")}
+            update={update}
+          />
+        }
+      >
+        <UpdatesPage compact={compactWindow()} store={store} navigate={() => {}} update={update} />
+      </If>
       <Text>{event()}</Text>
       <AppUpdateDialog zh update={update} />
     </View>

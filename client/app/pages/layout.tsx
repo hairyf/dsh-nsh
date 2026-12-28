@@ -1,6 +1,7 @@
 import { type JSX, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import { Button, colors, Icon, type IconName, inputLook, Press, Toggle } from "../../components/gallery-ui/index";
+import { Input, Switch } from "nsh/base";
+import { Button, colors, focusRing, Icon, inputLook, Press, pressFade, pressTransition, switchLook, Toggle } from "../../components/gallery-ui/index";
+import { Glyph, type GlyphName } from "../features/sessions/controls";
 import type { DshStore } from "../../shared/app-store";
 import type { AppPage } from "../types/navigation";
 
@@ -49,20 +50,34 @@ export function Actions(p: { children: JSX.Element }) {
   return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>{p.children}</View>;
 }
 
-export function Entry(p: { icon: IconName; title: string; detail?: string; onPress: () => void; trailing?: JSX.Element; expanded?: boolean; testID?: string }) {
+const entryStyle = { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 8 } as const;
+const entryHover = () => ({ backgroundColor: colors.raised });
+
+export function Entry(p: { icon: GlyphName; title: string; detail?: string; onPress: () => void; trailing?: JSX.Element; expanded?: boolean; external?: boolean; testID?: string }) {
   return (
     <View>
-      <Press testID={p.testID} accessibilityLabel={p.title} onPress={p.onPress} hoverStyle={{ backgroundColor: colors.raised }}
-        style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 8 }}>
-        <Icon name={p.icon} size={18} tint={colors.text} />
+      <Press testID={p.testID} accessibilityLabel={p.title} onPress={p.onPress} hoverStyle={entryHover()} style={entryStyle}>
+        <Glyph name={p.icon} size={18} tint={colors.text} />
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={{ fontSize: 14, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>{p.title}</Text>
           <If when={p.detail}><Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 2 }}>{p.detail}</Text></If>
         </View>
         {p.trailing}
-        <Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.faint} />
+        <Icon name={p.external ? "external" : p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.faint} />
       </Press>
     </View>
+  );
+}
+
+export function SwitchEntry(p: { icon: GlyphName; title: string; checked: boolean; disabled: boolean; change: (checked: boolean) => void; testID: string }) {
+  return (
+    <Switch {...switchLook(() => p.checked)} testID={p.testID} accessibilityLabel={p.title}
+      checked={p.checked} disabled={p.disabled} onChange={({ checked }) => p.change(checked)}
+      style={{ ...entryStyle, flexDirection: "row-reverse", ...pressTransition("background-color, border-color"), cursor: p.disabled ? "default" : "pointer" }}
+      hoverStyle={p.disabled ? undefined : entryHover()} activeStyle={pressFade} focusVisibleStyle={focusRing()} disabledStyle={{ opacity: 0.4 }}>
+      <Text style={{ flex: 1, fontSize: 14, fontWeight: "500", color: colors.text }}>{p.title}</Text>
+      <Glyph name={p.icon} size={18} tint={colors.text} />
+    </Switch>
   );
 }
 
