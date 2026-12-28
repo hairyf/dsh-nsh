@@ -32,9 +32,29 @@ mount(() => {
       blocked: { cause: "stopped", at: startedAt + 10000 },
       notes: note ? [{ text: "old" }, { text: note }] : [],
     },
-    draft: { ...task, id: "draft", goal: "Draft report", status: "review", startedAt: startedAt - 30000 },
-    earlier: { ...task, id: "earlier", goal: "Research", result: "Sources ready", status: "done", startedAt: startedAt - 40000 },
-    old: { ...task, id: "old", goal: "Summarize", reason: "Superseded", status: "cancelled", startedAt: startedAt - 20000 },
+    draft: {
+      ...task,
+      id: "draft",
+      goal: "Draft report",
+      status: "review",
+      startedAt: startedAt - 30000,
+    },
+    earlier: {
+      ...task,
+      id: "earlier",
+      goal: "Research",
+      result: "Sources ready",
+      status: "done",
+      startedAt: startedAt - 40000,
+    },
+    old: {
+      ...task,
+      id: "old",
+      goal: "Summarize",
+      reason: "Superseded",
+      status: "cancelled",
+      startedAt: startedAt - 20000,
+    },
   });
   keymap.bind("mod+shift+r", () => {
     readOnly = true;
@@ -112,7 +132,8 @@ mount(() => {
       if (endpoint === "room-chat" && payload.roomId === "new-room")
         return ok({ items: [{ kind: "bot", text: "Group created" }] });
       if (endpoint === "task-note" || endpoint === "task-cancel") {
-        if (readOnly || cancelled || payload.roomId !== "g" || payload.id !== "job") throw Error("Unexpected task write");
+        if (readOnly || cancelled || payload.roomId !== "g" || payload.id !== "job")
+          throw Error("Unexpected task write");
         if (endpoint === "task-note") {
           if (payload.text !== "more detail") throw Error("Untrimmed or empty note");
           if (!refusedNote) {
@@ -132,7 +153,15 @@ mount(() => {
             ...(copied ? [{ id: "copy", name: "Atlas copy" }] : []),
           ],
           rooms: [
-            { id: "g", name: "Group", members: ["a"], admin: "a", mode, notice, tasks: empty ? undefined : tasks() },
+            {
+              id: "g",
+              name: "Group",
+              members: ["a"],
+              admin: "a",
+              mode,
+              notice,
+              tasks: empty ? undefined : tasks(),
+            },
             ...(group ? [{ id: "new-room", name: "Fresh group", members: ["new", "a"] }] : []),
           ],
           models: [{ name: "Cloud", ref: "cloud/default", reasoning: null }],

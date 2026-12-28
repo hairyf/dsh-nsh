@@ -10,6 +10,7 @@ import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
+import { checkTuiUpdate } from "../utils/update";
 import { quitTui } from "../utils/quit";
 import { LaunchpadScreen } from "../pages/launchpad";
 import { startupScene } from "../pages/launchpad-model";
@@ -60,11 +61,19 @@ export function Shell(props: {store:DshStore}) {
   const questionFolded = linkedSignal((): boolean => { store.activeSessionId(); questionId(); return false; });
   const toggleQuestionFold = () => questionFolded.update(v => !v);
   const showAll = sessionFlag();
-  const toggleShowAll = () => showAll.update(v => !v);
-  const toggleTodo = () => todoFolded.update(v => !v);
-  const toggleEditor = () => expanded.update(v => !v);
-  const pending = computed(() => store.transcript().questions.length > 0 || store.transcript().approvals.length > 0);
-  const chatEnabled = () => scene() === "chat" && !fullscreen() && !recap() && !pending() && store.overlay() === null && !imageInspectorOpen(store);
+  const toggleShowAll = () => showAll.update((v) => !v);
+  const toggleTodo = () => todoFolded.update((v) => !v);
+  const toggleEditor = () => expanded.update((v) => !v);
+  const pending = computed(
+    () => store.transcript().questions.length > 0 || store.transcript().approvals.length > 0,
+  );
+  const chatEnabled = () =>
+    scene() === "chat" &&
+    !fullscreen() &&
+    !recap() &&
+    !pending() &&
+    store.overlay() === null &&
+    !imageInspectorOpen(store);
   let promptKey: (key: string) => boolean = () => false;
   function closeShare() {
     store.overlay.set(null);
@@ -203,6 +212,7 @@ export function Shell(props: {store:DshStore}) {
     const tab = panelCommands.get(cmd);
     const slot = panelCommandSlot(store, cmd);
     if (cmd === "panel") panelCommand(arg);
+    else if (cmd === "update") void checkTuiUpdate(store);
     else if (cmd === "exit") quitTui();
     else if (cmd === "bg") navigate("supervisor");
     else if (cmd === "jobs") openView("jobs");

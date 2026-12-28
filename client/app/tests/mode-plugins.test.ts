@@ -1,9 +1,9 @@
 import { expect, open, test } from 'nsh/test';
 
-for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',500,'dark'],['android',390,'light']] as const)
+for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',899,'light'],['windows',500,'dark'],['android',390,'light']] as const)
   test(`${platform} ${width}: shared settings preserve the mode draft and only classic manages plugins`, async () => {
     const app = await open('./mode-plugins.fixture.tsx',{platform,width,height:840,colorScheme,reducedMotion:true});
-    const compact = width < 840;
+    const compact = platform !== 'windows' || width < 900;
     const entry = compact ? 'id:settings-entry-sample-mode-options' : 'id:settings-nav-sample-mode-options';
     const first = compact ? 'id:app-settings-page' : 'id:app-settings-display-page';
     const back = compact ? 'id:compact-page-back' : 'id:settings-back-to-app';
@@ -59,7 +59,7 @@ for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',
     await app.press('id:plugins-tab-installed');
     await app.press('id:plugin-menu-sample-mode');
     await app.press('text:Disable');
-    await app.waitFor('id:plugin-menu-sample-mode');
+    await app.waitFor('id:plugin-enable-sample-mode');
     if (compact) {
       await app.press('id:compact-page-back');
       await app.press('id:chat-open-drawer');

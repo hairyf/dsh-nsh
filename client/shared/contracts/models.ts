@@ -46,6 +46,7 @@ export type SessionStateKind = "idle" | "running" | "waiting-approval" | "waitin
 
 export interface SessionSummary {
   id: string;
+  projectionValues?: Record<string, unknown>;
   title: string;
   cwd: string | null;
   workspaceId: string | null;

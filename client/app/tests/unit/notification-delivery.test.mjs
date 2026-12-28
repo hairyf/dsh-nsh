@@ -1,19 +1,37 @@
 import { expect, mock, test } from "bun:test";
 
-const checks = [], posted = [];
+const checks = [],
+  posted = [];
 mock.module("nsh", () => ({
-  effect() {}, signal() {}, untracked(fn) { return fn(); },
+  effect() {},
+  signal() {},
+  untracked(fn) {
+    return fn();
+  },
   Notifications: {
-    permission: () => new Promise(resolve => checks.push(resolve)),
-    show: async ({title}) => { posted.push(title); return true; },
+    permission: () => new Promise((resolve) => checks.push(resolve)),
+    show: async ({ title }) => {
+      posted.push(title);
+      return true;
+    },
   },
 }));
-const {showNotification} = await import("../../utils/session-notifications");
+const { showNotification } = await import("../../utils/session-notifications");
 mock.restore();
 
 test("a stale permission lookup cannot suppress a live duplicate or release its reservation", async () => {
-  const event = {target:{owner:"device", mode:"classic", path:["chat"]}, title:"old", body:"", eventId:"end", sessionUpdate:["chat",31]};
-  const next = {...event, title:"new", target:{owner:"device", mode:"sample", path:["room","chat"]}};
+  const event = {
+    target: { owner: "device", mode: "classic", path: ["chat"] },
+    title: "old",
+    body: "",
+    eventId: "end",
+    sessionUpdate: ["chat", 31],
+  };
+  const next = {
+    ...event,
+    title: "new",
+    target: { owner: "device", mode: "sample", path: ["room", "chat"] },
+  };
   let current = true;
   const old = showNotification(event, () => current);
   current = false;

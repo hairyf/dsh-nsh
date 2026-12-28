@@ -36,6 +36,8 @@ test("desktop panels never force a rail and always leave space for chat", () => 
 });
 
 test("narrow desktop windows retain the detail sheet or compact page", () => {
+  assert.equal(resolve(899, { sidebar: 68 }).mode, "sheet");
+  assert.equal(resolve(900, { sidebar: 68 }).mode, "panel");
   assert.equal(resolve(720).mode, "sheet");
   assert.equal(resolve(390).mode, "page");
   assert.equal(resolve(1280, { height: 479 }).mode, "page");

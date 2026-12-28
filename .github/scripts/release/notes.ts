@@ -1,11 +1,17 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { runners, tuiAsset } from "../tui/packages.ts";
 import { appTag, appVersion } from "./version.ts";
 
-const headings = {
-  features: "新功能 / Features",
-  fixes: "问题修复 / Bug Fixes",
-  performance: "性能优化 / Performance",
+export const headings = {
+  breaking: { zh: "破坏性变更", en: "Breaking Changes" },
+  feat: { zh: "新功能", en: "Features" },
+  fix: { zh: "问题修复", en: "Bug Fixes" },
+  perf: { zh: "性能优化", en: "Performance" },
+  refactor: { zh: "重构", en: "Refactoring" },
+  chore: { zh: "其他改动", en: "Maintenance" },
 };
+export type ChangeType = keyof typeof headings;
+export type Change = ReturnType<typeof validateEntry> & { type: ChangeType };
 
 // Standard and Offline installers, in display order. The release gate compares
 // the actual filenames against the links returned by this renderer.
@@ -44,17 +50,9 @@ const markup = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<>|\\[\]`*_~$@#]|&\w+;|https?:\/\
 const placeholder =
   /\b(?:todo|tbd|fixme|wip|xxx)\b|^(?:placeholder|coming soon|to be (?:added|confirmed|determined))\b|^(?:待定|待补充|待填|待完善|待翻译|占位|暂无)/i;
 
-function entry(value: unknown, path: string) {
-  fields(value, ["scope", "zh", "en"], path);
-  const { scope, zh, en } = value;
-  if (
-    typeof scope !== "string" ||
-    scope.length > 24 ||
-    !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(scope) ||
-    placeholder.test(scope)
-  ) {
-    throw new Error(`${path}.scope: expected a short lowercase scope`);
-  }
+export function validateEntry(value: unknown, path: string) {
+  fields(value, ["zh", "en"], path);
+  const { zh, en } = value;
   for (const [lang, text] of Object.entries({ zh, en })) {
     if (
       typeof text !== "string" ||
@@ -77,7 +75,54 @@ function entry(value: unknown, path: string) {
   ) {
     throw new Error(`${path}.en: expected an English translation`);
   }
-  return `- **${scope}** ${zh}<br>${en}`;
+  return { zh, en };
+}
+
+export function groupNotes(version: string, data: unknown) {
+  const groups = new Map<ChangeType, ReturnType<typeof validateEntry>[]>();
+  function add(type: ChangeType, value: unknown, path: string) {
+    const items = groups.get(type) ?? [];
+    items.push(validateEntry(value, path));
+    groups.set(type, items);
+  }
+  if (data && typeof data === "object" && "changes" in data) {
+    fields(data, ["version", "changes"], "Release notes");
+    if (!Array.isArray(data.changes)) throw Error("Expected a changes array");
+    for (const [i, change] of data.changes.entries()) {
+      const path = `changes[${i}]`;
+      fields(change, ["type", "zh", "en"], path);
+      const { type, ...entry } = change;
+      if (typeof type !== "string" || !Object.hasOwn(headings, type))
+        throw Error(`${path}: invalid type`);
+      add(type as ChangeType, entry, path);
+    }
+  } else {
+    // Original App alpha snapshot.
+    const legacy = { features: "feat", fixes: "fix", performance: "perf" } as const;
+    fields(data, ["version", ...Object.keys(legacy)], "Release notes");
+    for (const [key, type] of Object.entries(legacy)) {
+      const items = data[key];
+      if (!Array.isArray(items)) throw Error(`${key}: expected an array`);
+      items.forEach((item, i) => {
+        const path = `${key}[${i}]`;
+        fields(item, ["scope", "zh", "en"], path);
+        add(type, { zh: item.zh, en: item.en }, path);
+      });
+    }
+  }
+  if (data.version !== version) throw Error(`Expected release notes for version ${version}`);
+  if (!groups.size) throw Error("Expected at least one release note");
+  function language(lang: "zh" | "en") {
+    const sections: string[] = [];
+    for (const type of Object.keys(headings) as ChangeType[]) {
+      const entries = groups.get(type);
+      if (!entries) continue;
+      const items = entries.map((item) => `- ${item[lang]}`);
+      sections.push(`## ${headings[type][lang]}\n\n${items.join("\n")}`);
+    }
+    return sections.join("\n\n");
+  }
+  return { zh: language("zh"), en: language("en") };
 }
 
 export function formatNotes(
@@ -85,6 +130,7 @@ export function formatNotes(
   repository: string,
   data: unknown,
   isPublic = false,
+  available: ReadonlySet<string> = new Set(),
 ): Notes {
   const tag = appTag(version);
   if (
@@ -93,68 +139,136 @@ export function formatNotes(
   ) {
     throw new Error("Expected a GitHub repository in owner/repo form");
   }
-  fields(data, ["version", ...Object.keys(headings)], "Release notes");
-  if (data.version !== version) throw new Error(`Expected release notes for version ${version}`);
-  const sections: string[] = [];
-  for (const [key, heading] of Object.entries(headings)) {
-    const changes = data[key];
-    if (!Array.isArray(changes)) throw new Error(`${key}: expected an array`);
-    if (!changes.length) continue;
-    const items = changes.map((change, i) => entry(change, `${key}[${i}]`));
-    sections.push(`### ${heading}\n\n${items.join("\n")}`);
-  }
-  if (!sections.length) throw new Error("Expected at least one release note");
-
+  const { zh, en } = groupNotes(version, data);
   const base = `https://github.com/${repository}`;
   const assets: string[] = [];
-  const rows = desktop.map(([os, color, standard, offline]) => {
-    function link(suffix: string) {
+  const rows: string[] = [];
+  const row = (os: string, links: string[]) =>
+    `<tr><td>${os}</td><td>${links.join("<br>\n")}</td></tr>`;
+  const badge = (file: string, format: string, arch: string, color: string, logo: string) => {
+    const url = `${base}/releases/download/${tag}/${file}`;
+    return `<a href="${url}"><img alt="${format} ${arch}" src="https://img.shields.io/badge/${encodeURIComponent(format)}-${encodeURIComponent(arch)}-${color}.svg?logo=${logo}"></a>`;
+  };
+  if (available.has(`DSH.NSH_${version}.apk`))
+    rows.push(
+      row("Android", [badge(`DSH.NSH_${version}.apk`, "APK", "ARM64 + x64", "168039", "android")]),
+    );
+  if (available.has(`DSH.NSH_${version}.unsigned.ipa`))
+    rows.push(
+      row("iOS", [badge(`DSH.NSH_${version}.unsigned.ipa`, "IPA", "Unsigned", "000000", "apple")]),
+    );
+  for (const [os, color, standard, offline] of desktop) {
+    const links = [...standard, ...offline].map((suffix) => {
       const name = `DSH.NSH_${version}.${suffix}`;
       assets.push(name);
-      // The two Offline files with no architecture in the filename are x64.
-      const arch = /arm64|aarch64/.test(suffix) ? "ARM64" : "x64";
-      const extension = suffix.split(".").at(-1)!;
-      const format = extension === "AppImage" ? extension : extension.toUpperCase();
+      const arm = /arm64|aarch64/.test(suffix);
+      const arch = os === "macOS" ? (arm ? "Apple Silicon" : "Intel X64") : arm ? "ARM64" : "x64";
+      const ext = suffix.split(".").at(-1)!;
+      const format =
+        ({ exe: "Setup", deb: "DebPackage" } as Record<string, string>)[ext] ??
+        (ext === "AppImage" ? ext : ext.toUpperCase());
       const bundled = suffix.startsWith("Offline.");
-      const label = bundled ? `Offline ${format}` : format;
-      const badge = `https://img.shields.io/badge/${arch}-${encodeURIComponent(label)}-${bundled ? "218644" : color}?style=flat-square`;
-      return `[![${os} ${arch} ${label}](${badge})](${base}/releases/download/${tag}/${name})`;
-    }
-    return `| ${os} | ${standard.map(link).join(" ")}<br>${offline.map(link).join(" ")} |`;
-  });
-
-  // Private repository names must never be sent to an external badge service.
-  const [alt, badge] =
-    isPublic === true
-      ? ["下载量 / Downloads", `github/downloads/${repository}/${tag}/total`]
-      : [
-          `桌面安装包 / Desktop packages: ${assets.length}`,
-          `badge/Desktop%20packages-${assets.length}-0078D4`,
-        ];
-  sections.push(
-    `<p align="center"><img alt="${alt}" src="https://img.shields.io/${badge}?style=flat-square&amp;logo=github"></p>`,
-    "**按系统下载 / Download by OS**",
-    ["| 操作系统 / OS | 下载 / Download |", "| --- | --- |", ...rows].join("\n"),
-    "Android 签名 APK 和 iOS 未签名 IPA 可能稍后单独上传，请以下方 **Assets** 为准。<br>Check **Assets** below for a signed Android APK or an unsigned iOS IPA. Either may be added later or be unavailable.",
-    `**完整更新记录 / Full changelog**: [ChangeLog](${base}/commits/${tag}/)`,
-  );
+      return badge(
+        name,
+        bundled ? `Offline ${format}` : format,
+        arch,
+        bundled ? "218644" : color,
+        os === "macOS" ? "apple" : ext === "deb" ? "debian" : os.toLowerCase(),
+      );
+    });
+    rows.push(row(os, links));
+  }
+  const terminals = [];
+  for (const key of Object.keys(runners)) {
+    const name = tuiAsset(version, key);
+    if (!available.has(name)) continue;
+    const [os, cpu] = key.split("-");
+    const label = ({ win32: "Windows", darwin: "macOS", linux: "Linux" } as Record<string, string>)[
+      os
+    ];
+    terminals.push(badge(name, label, cpu, "42536B", "gnometerminal"));
+  }
+  if (terminals.length) rows.push(row("TUI", terminals));
+  const anchored = (body: string, lang: string) =>
+    body.replace(/^## (.+)$/m, '<h2 id="' + lang + "-" + tag + '">$1</h2>');
+  const sections = [
+    "[中文](#cn-" + tag + ") | [English](#en-" + tag + ")",
+    anchored(zh, "cn"),
+    "---",
+    anchored(en, "en"),
+    "**Download based on your OS:**",
+    `<div align="left">\n<table>\n<thead align="left"><tr><th>OS</th><th>Download</th></tr></thead>\n<tbody align="left">\n${rows.join("\n")}\n</tbody>\n</table>\n</div>`,
+    ...(terminals.length
+      ? [
+          "TUI · Download the package for your system, then run `npm install -g ./<filename>.tgz` and `dnsh`. Use `dnsh update` to upgrade.",
+        ]
+      : []),
+    `**List of all changes:** [中文](${base}/blob/${tag}/CHANGELOG/CHANGELOG.md) | [English](${base}/blob/${tag}/CHANGELOG/CHANGELOG.EN.md)`,
+  ];
   return { title: `v${version}`, body: sections.join("\n\n"), assets };
 }
 
-export function renderNotes(version: string, repository: string, isPublic = false): Notes {
-  const path = `release-notes/${appVersion(version)}.json`;
-  const file = new URL(`../../${path}`, import.meta.url);
-  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
-    throw new Error(`Missing release notes: .github/${path}`);
+export function versionSection(text: string, version: string) {
+  const parts = text
+    .replaceAll("\r\n", "\n")
+    .split(/^## /m)
+    .slice(1)
+    .filter((section) => section.split("\n", 1)[0] === appTag(version));
+  if (parts.length !== 1) throw Error(`Missing release notes or duplicate version: ${version}`);
+  const [, date, ...lines] = parts[0].trim().split("\n");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error(`Invalid date: ${version}`);
+  return {
+    date,
+    body: lines
+      .join("\n")
+      .trim()
+      .replace(/^(?:本次更新包含 \d+ 项改动。|This release includes \d+ changes?\.)\n\n/, "")
+      .replace(/^### /gm, "## "),
+  };
+}
+
+// Match the groups and counts across translations before rendering any download links.
+export function fromLogs(version: string, zhText: string, enText: string) {
+  const zh = versionSection(zhText, version),
+    en = versionSection(enText, version);
+  if (zh.date !== en.date) throw Error("Mismatched release dates");
+  const changes: Change[] = [];
+  const entries = (body: string, title: string) => {
+    const block = body.split("\n\n");
+    const index = block.indexOf(`## ${title}`);
+    return index < 0 ? [] : block[index + 1].split("\n").map((line) => line.slice(2));
+  };
+  for (const type of Object.keys(headings) as ChangeType[]) {
+    const cn = entries(zh.body, headings[type].zh),
+      english = entries(en.body, headings[type].en);
+    if (cn.length !== english.length) throw Error(`Mismatched translations for ${type}`);
+    cn.forEach((text, i) => changes.push({ type, zh: text, en: english[i] }));
   }
-  const source = readFileSync(file, "utf8");
-  let data: unknown;
-  try {
-    data = JSON.parse(source);
-  } catch {
-    throw new Error(`Invalid JSON: .github/${path}`);
-  }
-  return formatNotes(version, repository, data, isPublic);
+  const data = { version, changes };
+  const expected = groupNotes(version, data);
+  if (zh.body !== expected.zh || en.body !== expected.en)
+    throw Error(`Invalid changelog layout: ${version}`);
+  return data;
+}
+
+export function readNotes(version: string) {
+  appVersion(version);
+  if (version === "0.1.0-alpha.1")
+    return JSON.parse(
+      readFileSync(new URL(`../../release-notes/${version}.json`, import.meta.url), "utf8"),
+    );
+  const log = (suffix: string) =>
+    readFileSync(new URL(`../../../CHANGELOG/CHANGELOG${suffix}.md`, import.meta.url), "utf8");
+  return fromLogs(version, log(""), log(".EN"));
+}
+
+export function renderNotes(
+  version: string,
+  repository: string,
+  isPublic = false,
+  available?: ReadonlySet<string>,
+): Notes {
+  return formatNotes(version, repository, readNotes(version), isPublic, available);
 }
 
 if (import.meta.main) {

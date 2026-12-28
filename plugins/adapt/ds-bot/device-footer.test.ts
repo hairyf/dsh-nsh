@@ -9,7 +9,7 @@ for (const [platform, width, height, colorScheme] of [
 ] as const) {
   test(`${platform} ${width}: mode footer shares device navigation and keeps settings separate`, async () => {
     const app = await open("./mode.fixture.tsx", { platform, width, height, colorScheme, reducedMotion: true });
-    const foldable = platform === "windows" && width >= 840;
+    const foldable = platform === "windows" && width >= 900;
     const drawer = !foldable;
     const reopen = async () => {
       if (!drawer) return;

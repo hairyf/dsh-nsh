@@ -742,6 +742,7 @@ export function Settings(p: Props & { read: boolean }) {
           </Each>
         </If>
       </View>
+      {p.components}
     </ConfigurationPage>
   );
 }

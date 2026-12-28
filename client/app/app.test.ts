@@ -109,7 +109,7 @@ test("desktop: settings switches left sidebar into settings navigation without b
   expect(app.shows("id:settings-nav-display")).toBe(true);
   expect(app.texts().some((t) => t.includes("机器人") || t === "Bots")).toBe(false);
   expect(app.shows("id:settings-nav-language")).toBe(false);
-  const entries = ["display", "personal", "providers", "mcp", "environment"];
+  const entries = ["display", "personal", "providers", "mcp", "environment", "about"];
   const positions = entries.map(id => app.layout(`id:settings-nav-${id}`)!.y);
   expect(positions.every((y,i) => !i || positions[i-1] < y)).toBe(true);
   for (const id of ["models", "system", "runtime", "agents", "plugins", "features", "devices", "schedules"]) expect(app.shows(`id:settings-nav-${id}`)).toBe(false);
@@ -131,6 +131,12 @@ test("desktop: settings switches left sidebar into settings navigation without b
   await app.waitFor("id:app-environment-page");
   expect(app.shows("id:agent-controls")).toBe(false);
   expect(app.shows("text:运行诊断")).toBe(true);
+  await app.press("id:settings-nav-about");
+  await app.waitFor("id:app-about-page");
+  await app.press("text:致谢");
+  await app.waitFor("id:app-about-credits-page");
+  await app.press("id:about-back");
+  await app.waitFor("id:settings-app-update");
   await app.type("id:settings-sidebar-search", "language");
   expect(app.shows("id:settings-nav-providers")).toBe(false);
   await app.press("id:settings-nav-display");
@@ -163,6 +169,16 @@ for (const platform of ["windows", "android"] as const) test(`compact ${platform
   await app.waitFor("id:settings-entry-display");
   expect(app.shows("id:settings-entry-files")).toBe(true);
   for (const id of ["features", "devices", "schedules"]) expect(app.shows(`id:settings-entry-${id}`)).toBe(false);
+    await app.type("id:settings-search", "about");
+    await app.press("id:settings-entry-about");
+    await app.press("text:Third-party licenses");
+    await app.press("id:license-1");
+    await app.waitFor("id:license-text");
+    await app.press("id:compact-page-back");
+    await app.waitFor("id:license-1");
+    await app.press("id:compact-page-back");
+    await app.waitFor("id:app-about-page");
+    await app.press("id:compact-page-back");
   await app.press("id:settings-entry-display");
   await app.waitFor("id:settings-segment-appearance");
   expect(app.shows("id:settings-segment-size")).toBe(true);

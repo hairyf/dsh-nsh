@@ -49,7 +49,7 @@ test("the signed APK must match the exact alpha tag, versionName and versionCode
   const alpha = {
     ...env,
     VERSION: "0.1.0-alpha.1",
-    GITHUB_REF: "refs/tags/app-v0.1.0-alpha.1",
+    GITHUB_REF: "refs/tags/v0.1.0-alpha.1",
     GITHUB_REF_TYPE: "tag",
     GITHUB_EVENT_NAME: "push",
   };
@@ -60,7 +60,7 @@ test("the signed APK must match the exact alpha tag, versionName and versionCode
   verifyContents(release, identity, listing);
   assert.throws(() => verifyContents(release, identity.replace("-alpha.1", ""), listing));
   assert.throws(() => verifyContents(release, identity.replace("'1'", "'1001'"), listing));
-  for (const tag of ["v0.1.0", "v0.1.0-alpha.1", "tui-v0.1.0-alpha.1", "app-v0.1.0-alpha.2"]) {
+  for (const tag of ["v0.1.0", "app-v0.1.0-alpha.1", "tui-v0.1.0-alpha.1", "app-v0.1.0-alpha.0"]) {
     assert.throws(() => androidPlan({ ...alpha, GITHUB_REF: `refs/tags/${tag}` }, true));
   }
 });

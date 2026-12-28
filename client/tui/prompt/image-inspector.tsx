@@ -1,4 +1,15 @@
-import { cleanup, computed, Image, keymap, linkedSignal, signal, Text, View, windowSize, type Signal } from "nsh";
+import {
+  cleanup,
+  computed,
+  Image,
+  keymap,
+  linkedSignal,
+  signal,
+  Text,
+  View,
+  windowSize,
+  type Signal,
+} from "nsh";
 import { Button, Dialog } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -22,8 +33,8 @@ export function imageInspectorOpen(store: DshStore) {
 
 export function ImageInspector(props: { store: DshStore; src: () => string; close: () => void; step?: (delta: number) => void }) {
   const count = inspectorCount(props.store);
-  count.update(n => n + 1);
-  cleanup(() => count.update(n => n - 1));
+  count.update((n) => n + 1);
+  cleanup(() => count.update((n) => n - 1));
   const t = (en: string, zh: string) => localized(props.store.settings().lang, en, zh);
   const size = linkedSignal((): Size | null => { props.src(); return null; });
   const view = linkedSignal(() => { props.src(); return initialView; });

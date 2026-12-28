@@ -1,0 +1,59 @@
+name: Sign application updates
+
+on:
+  workflow_call:
+    secrets:
+      NSH_UPDATE_KEY:
+        required: false
+    inputs:
+      version:
+        type: string
+      sha:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  updates:
+    if: >-
+      inputs.sha != '' && (github.ref == 'refs/heads/main' ||
+      (github.event_name == 'workflow_dispatch' && github.ref_protected &&
+       github.ref == format('refs/tags/v{0}', inputs.version) && inputs.sha == github.sha))
+    env:
+      VERSION: ${{ inputs.version }}
+      RELEASE_SHA: ${{ inputs.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: update-release
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-refs/tags/v${{ inputs.version }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - run: node .github/scripts/setup/install-nsh.ts --cli-only
+      - name: Download the draft archives and production APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/release/updates.ts download
+          # NSH reads the version and updater identity from the app in the working directory.
+          git restore --source="$RELEASE_SHA" -- nsh.json
+      - name: Sign with the NSH update identity
+        env:
+          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+        run: node .github/scripts/release/updates.ts sign
+      - name: Publish the verified feed and complete download table
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: node .github/scripts/release/updates.ts publish

@@ -13,7 +13,7 @@ for (const [platform, width, height, colorScheme] of [
   test(`${platform} ${width}: mode sidebar opens host pages and returns to the same mode`, async () => {
     const app = await open(fixture, { platform, width, height, colorScheme, reducedMotion: true });
     const desktop = platform === "windows";
-    const wide = desktop && width >= 840;
+    const wide = desktop && width >= 900;
     if (!wide) await app.press("id:chat-open-drawer");
     await app.waitFor("text:Go to DS Bot");
     expect(app.shows(panel)).toBe(desktop);

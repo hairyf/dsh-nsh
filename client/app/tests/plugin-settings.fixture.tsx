@@ -1,5 +1,6 @@
 import { Button } from "nsh/base";
-import { mount, signal, Text, windowSize } from "nsh";
+import { mount, signal, Text } from "nsh";
+import { compactWindow } from "../utils/geometry";
 import { appPlugins } from "../../../plugins/adapt/app";
 import type { AppPluginAdapter } from "../../../plugins/adapt/types";
 import type { DshStore } from "../../shared/app-store";
@@ -23,7 +24,7 @@ mount(() => {
       ...(index === 0
         ? { configured }
         : index === 2
-          ? { bundled: true, configured: () => undefined }
+          ? { configured: () => undefined }
           : {}),
       render: (p) => (
         <Button
@@ -40,33 +41,81 @@ mount(() => {
   }));
   (appPlugins as AppPluginAdapter[]).splice(0, appPlugins.length, ...plugins);
   const settings = () => ({ lang: "en" });
+  let updated = false,
+    releaseAttempts = 0,
+    updateAttempts = 0;
   const management = createManagement({
     snapshot: { settings: settings() },
     callAsync: async () => [],
-    requestAsync: async (action: string, args?: { registry?: string }) =>
-      action === "plugins/registries" ? { registry: "https://registry.npmjs.org/", fallbackRegistries: ["https://registry.npmmirror.com/"] } :
-      action === "plugins/inspect" ? { status: "accepted", kind: "registry", name: "example", version: "1.2.3", bundle: true, registry: args?.registry } :
-      action === "plugins/bundles"
-        ? names.map((name, index) => ({
-            name,
-            rows: [],
-            installed: index !== 2,
-            enabled: index !== 2,
-            official: index === 2,
-          }))
-        : [],
+    requestAsync: async (
+      action: string,
+      args?: { registry?: string; name?: string; version?: string; current?: string },
+    ) => {
+      if (action === "plugins/registries")
+        return {
+          registry: "https://registry.npmjs.org/",
+          fallbackRegistries: ["https://registry.npmmirror.com/"],
+        };
+      if (action === "plugins/inspect")
+        return {
+          status: "accepted",
+          kind: "registry",
+          name: "example",
+          version: "1.2.3",
+          bundle: true,
+          registry: args?.registry,
+        };
+      if (action === "plugins/bundles")
+        return [...names, "test-legacy"].map((name, index) => ({
+          name,
+          rows: [],
+          installed: index !== 2,
+          enabled: index < 3,
+          official: index === 2,
+          version: index === 3 && updated ? "1.1.0" : "1.0.0",
+          incompatible: index === 3 && !updated,
+          update: "registry",
+        }));
+      if (action === "plugins/checkUpdate") {
+        if (
+          !args?.name ||
+          !["test-config", "test-legacy"].includes(args.name) ||
+          args.current !== "1.0.0"
+        )
+          return null;
+        return { name: args.name, current: args.current, version: "1.1.0", engine: "0.3.0-rc.2" };
+      }
+      if (action === "plugins/release") {
+        if (!releaseAttempts++) throw new Error("offline");
+        return (
+          "## Changes in " +
+          args?.version +
+          "\n\n" +
+          "- **Improved** compatibility.\n".repeat(55) +
+          "\n## End of notes"
+        );
+      }
+      if (action === "plugins/update") {
+        if (!updateAttempts++) return { application: "failed", error: { diagnostic: "Offline" } };
+        updated = args?.version === "1.1.0" && args?.name === "test-legacy";
+        return { application: "applied" };
+      }
+      return [];
+    },
   } as unknown as Parameters<typeof createManagement>[0]);
   const store = {
     settings,
     runtime: () => ({ connected: true }),
-    deviceScope: () => '["local","","default"]', workspaces: () => [],
-    transcript: () => ({ cwd: "/packages" }), requestAsync: async () => [],
+    deviceScope: () => '["local","","default"]',
+    workspaces: () => [],
+    transcript: () => ({ cwd: "/packages" }),
+    requestAsync: async () => [],
     management,
   } as unknown as DshStore;
   return (
     <Plugins
       store={store}
-      compact={windowSize().width < 840}
+      compact={compactWindow()}
       configuration={current}
       configure={(id) => current.set(id)}
       navigate={() => {}}

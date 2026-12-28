@@ -20,7 +20,11 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
+    outputs:
+      rust: ${{ steps.changes.outputs.rust }}
+      app: ${{ steps.changes.outputs.app }}
+      tui: ${{ steps.changes.outputs.tui }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,25 +32,25 @@ jobs:
           # Compare the whole PR or push, including multi-commit pushes.
           fetch-depth: 0
       - uses: ./.github/actions/setup
+        with:
+          profile: quality
 
       - name: Lint GitHub workflows
         run: node .github/scripts/quality/actionlint.ts
 
-      - name: Check CI scripts and incremental Rust / client formatting
-        env:
-          FORMAT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Check CI scripts
         run: |
           bun run oxfmt --check .github/package.json .github/workflows/ci.yml .github/scripts
           node --test '.github/scripts/**/*.test.ts'
-          node .github/scripts/quality/format.ts
+
+      - name: Check changed lines and select native tests
+        id: changes
+        env:
+          FORMAT_BASE: ${{ github.event.before }}
+        run: node .github/scripts/quality/format.ts
 
       - name: Lint client and plugins
         run: bun run lint
-
-      - name: Check and test the Rust workspace
-        run: |
-          cargo check --locked --workspace --all-targets
-          cargo test --locked --workspace
 
       - name: Bun unit and plugin tests
         run: |
@@ -54,39 +58,97 @@ jobs:
           bun run test:plugins
 
   # Keep the Rust workspace and both native NSH test hosts on separate disks.
+  rust:
+    needs: validate
+    if: needs.validate.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          profile: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check and test the Rust workspace
+        run: |
+          cargo check --locked --workspace --all-targets
+          cargo test --locked --workspace
+
   app:
+    needs: validate
+    if: needs.validate.outputs.app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      # NSH generates separate Cargo workspaces under .nsh, all using target/.
+      # Keep only dependency builds, excluding local crates and host binaries.
+      - &restore-native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref != 'refs/heads/main'
+        with: &native-cache
+          key: native-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', 'nsh.lock', 'nsh.json', '.github/actions/setup/action.yml', '.github/scripts/setup/*.ts', '.github/workflows/ci.yml') }}
+          path: |
+            target/debug/.fingerprint/*
+            target/debug/build
+            target/debug/deps/*
+            !target/debug/.fingerprint/dsh-*
+            !target/debug/.fingerprint/nsh-app-*
+            !target/debug/deps/*dsh_*
+      - &cache-native
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main'
+        with: *native-cache
       - uses: ./.github/actions/setup
-      - name: NSH headless App and plugin tests
-        run: bun scripts/test-suites.ts app --jobs 6
-
-  tui:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - name: NSH in-memory terminal tests
-        run: bun run test:tui
-
       - name: Build App and TUI bytecode
         run: bun run build
+      - name: NSH headless App and plugin tests
+        run: bun scripts/test-suites.ts app --jobs 6
+      - run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
+
+  tui:
+    needs: validate
+    if: needs.validate.outputs.tui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - *restore-native
+      - *cache-native
+      - uses: ./.github/actions/setup
+        with:
+          check: ${{ needs.validate.outputs.app == 'false' }}
+      - name: Build App and TUI bytecode
+        if: needs.validate.outputs.app == 'false'
+        run: bun run build
+      - name: NSH in-memory terminal tests
+        run: bun run test:tui
+      - run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
 
   verify:
-    needs: [validate, app, tui]
-    if: always()
+    needs: [validate, rust, app, tui]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require all jobs to succeed
+      - name: Require all selected jobs to succeed
         run: |
           test "${{ needs.validate.result }}" = success
-          test "${{ needs.app.result }}" = success
-          test "${{ needs.tui.result }}" = success
+          require_job() {
+            case "$2-$3" in
+              true-success|false-skipped) return 0 ;;
+              *) echo "::error::$1 selected=$2 result=$3"; exit 1 ;;
+            esac
+          }
+          require_job rust "${{ needs.validate.outputs.rust }}" "${{ needs.rust.result }}"
+          require_job app "${{ needs.validate.outputs.app }}" "${{ needs.app.result }}"
+          require_job tui "${{ needs.validate.outputs.tui }}" "${{ needs.tui.result }}"

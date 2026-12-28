@@ -1,9 +1,8 @@
-import { effect, linkedSignal, platform, Text, View } from "nsh";
+import { effect, linkedSignal, Text, View } from "nsh";
 import { Button as BaseButton, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { colors, Icon } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
 import type { DshStore } from "../../shared/app-store";
-import { Overview } from "../features/workspace/overview";
 import { ConversationBar } from "../shell/chrome";
 import type { DetailLayout } from "../shell/detail-layout";
 import { ConversationBody } from "../features/chat/conversation-body";
@@ -67,49 +66,131 @@ export function Chat(p: Props) {
     if (!reveal?.(p.store.transcript().sessionId, seq)) return;
     if (!details.wide()) details.close();
   };
-  return <View class="flex-1" style={{ position: "relative" }}>
-    <ResizablePanelGroup axis="horizontal" handleClass="h-full w-1 bg-transparent" handleThumbClass={handleThumb}
-      handleAccessibilityLabel={zh() ? "调整详情栏宽度" : "Resize details panel"}>
-      <ResizablePanel visible={!zoomed()} minSize={p.compact ? 0 : 320}>
-        <View class="flex-1 overflow-hidden">
-          <ConversationBar store={p.store} compact={p.compact} create={p.create} menu={p.menu} details={details.toggle}
-            overview={platform.desktop ? <Overview store={p.store} details={details} /> : undefined}
-            showPanelKey={details.wide() && !details.shown()} />
-          <ConversationBody store={p.store} compact={p.compact} mobileConnection={p.mobileConnection}
-            onOpenPage={p.onOpenPage} bindReveal={fn => { reveal = fn; }}>
-          <If when={!!browserSession()&&(!!progress()||recent().length>0)}>
-            <View testID="browser-activity-column" style={{...chatColumn,paddingHorizontal:p.compact?12:16,flexShrink:0}}>
-            <If when={expanded()&&recent().length>0}>
-              <View testID="browser-history" style={{gap:4,paddingVertical:6}}>
-                <Each of={recent()}>{item=><Text style={{fontSize:13,color:colors.text,numberOfLines:3}}>{item()}</Text>}</Each>
-              </View>
-            </If>
-            <View testID={progress()?'browser-progress':'browser-last-step'}
-              style={{flexDirection:'row',alignItems:'center',gap:7,height:34,flexShrink:0,cursor:'pointer'}}>
-              <BaseButton style={{flex:1,flexDirection:'row',alignItems:'center',gap:7}} onPress={()=>progress()?details.openWorkspace('browser'):expanded.set(!expanded())}>
-              <Icon name="globe" size={15} tint={colors.muted}/>
-              <Text style={{flexShrink:1,fontSize:13,color:colors.muted,numberOfLines:1}}>{!progress()?(zh()?'最近操作 · ':'Last action · ')+recent()[0]:(zh()?'正在使用浏览器':'Using browser')+(progress()?.reasoning ? (zh()?' · 思考中':' · Thinking') : progress()?.thinking&&!progress()?.pending?(recent().length?' · '+recent()[0]:''):' · '+progress()?.text)}</Text>
-              </BaseButton>
-              <If when={recent().length>0}>
-                <BaseButton testID="browser-history-toggle" onPress={()=>expanded.set(!expanded())} style={{paddingHorizontal:6,paddingVertical:5,cursor:'pointer'}}>
-                  <Text style={{fontSize:12,color:colors.muted}}>{expanded()?(zh()?'收起':'Hide'):(zh()?'查看记录':'History')}</Text>
-                </BaseButton>
+  return (
+    <View class="flex-1" style={{ position: "relative" }}>
+      <ResizablePanelGroup
+        axis="horizontal"
+        handleClass="h-full w-1 bg-transparent"
+        handleThumbClass={handleThumb}
+        handleAccessibilityLabel={zh() ? "调整详情栏宽度" : "Resize details panel"}
+      >
+        <ResizablePanel visible={!zoomed()} minSize={p.compact ? 0 : 320}>
+          <View class="flex-1 overflow-hidden">
+            <ConversationBar
+              store={p.store}
+              compact={p.compact}
+              create={p.create}
+              menu={p.menu}
+              details={details}
+            />
+            <ConversationBody
+              store={p.store}
+              compact={p.compact}
+              mobileConnection={p.mobileConnection}
+              onOpenPage={p.onOpenPage}
+              bindReveal={(fn) => {
+                reveal = fn;
+              }}
+            >
+              <If when={!!browserSession() && (!!progress() || recent().length > 0)}>
+                <View
+                  testID="browser-activity-column"
+                  style={{ ...chatColumn, paddingHorizontal: p.compact ? 12 : 16, flexShrink: 0 }}
+                >
+                  <If when={expanded() && recent().length > 0}>
+                    <View testID="browser-history" style={{ gap: 4, paddingVertical: 6 }}>
+                      <Each of={recent()}>
+                        {(item) => (
+                          <Text style={{ fontSize: 13, color: colors.text, numberOfLines: 3 }}>
+                            {item()}
+                          </Text>
+                        )}
+                      </Each>
+                    </View>
+                  </If>
+                  <View
+                    testID={progress() ? "browser-progress" : "browser-last-step"}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 7,
+                      height: 34,
+                      flexShrink: 0,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <BaseButton
+                      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7 }}
+                      onPress={() =>
+                        progress() ? details.openWorkspace("browser") : expanded.set(!expanded())
+                      }
+                    >
+                      <Icon name="globe" size={15} tint={colors.muted} />
+                      <Text
+                        style={{
+                          flexShrink: 1,
+                          fontSize: 13,
+                          color: colors.muted,
+                          numberOfLines: 1,
+                        }}
+                      >
+                        {!progress()
+                          ? (zh() ? "最近操作 · " : "Last action · ") + recent()[0]
+                          : (zh() ? "正在使用浏览器" : "Using browser") +
+                            (progress()?.reasoning
+                              ? zh()
+                                ? " · 思考中"
+                                : " · Thinking"
+                              : progress()?.thinking && !progress()?.pending
+                                ? recent().length
+                                  ? " · " + recent()[0]
+                                  : ""
+                                : " · " + progress()?.text)}
+                      </Text>
+                    </BaseButton>
+                    <If when={recent().length > 0}>
+                      <BaseButton
+                        testID="browser-history-toggle"
+                        onPress={() => expanded.set(!expanded())}
+                        style={{ paddingHorizontal: 6, paddingVertical: 5, cursor: "pointer" }}
+                      >
+                        <Text style={{ fontSize: 12, color: colors.muted }}>
+                          {expanded() ? (zh() ? "收起" : "Hide") : zh() ? "查看记录" : "History"}
+                        </Text>
+                      </BaseButton>
+                    </If>
+                  </View>
+                </View>
               </If>
-            </View>
-            </View>
-          </If>
-          </ConversationBody>
-        </View>
-      </ResizablePanel>
-      <ResizablePanel visible={details.wide() && details.shown()} size={zoomed()?undefined:details.panelWidth()} minSize={details.minPanelWidth} maxSize={zoomed()?undefined:details.maxPanelWidth()}
-        onResize={({ size }) => {if(!zoomed())details.setPanelWidth(size);}}>
-        <View testID="session-detail-panel" style={{ flex: 1, minWidth: 0, overflow: "hidden", borderLeftWidth: 0.5, borderLeftColor: colors.line }}>
+            </ConversationBody>
+          </View>
+        </ResizablePanel>
+        <ResizablePanel
+          visible={details.wide() && details.shown()}
+          size={zoomed() ? undefined : details.panelWidth()}
+          minSize={details.minPanelWidth}
+          maxSize={zoomed() ? undefined : details.maxPanelWidth()}
+          onResize={({ size }) => {
+            if (!zoomed()) details.setPanelWidth(size);
+          }}
+        >
+          <View
+            testID="session-detail-panel"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              overflow: "hidden",
+              borderLeftWidth: 0.5,
+              borderLeftColor: colors.line,
+            }}
+          >
             <If when={details.wide() && (details.shown() || details.desktopTabs().length > 0)}>
               <DetailContent store={p.store} details={details} showPrompt={showPrompt} />
             </If>
-        </View>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+          </View>
+        </ResizablePanel>
+      </ResizablePanelGroup>
       <SessionDetail store={p.store} details={details} showPrompt={showPrompt} />
-  </View>;
+    </View>
+  );
 }

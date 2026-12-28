@@ -23,10 +23,15 @@ impl DshNshService {
     async fn management_request(
         &self, conn: DshConnection, action: &str, params: Value, remote: bool,
     ) -> Result<Value> {
-        let local_plugin_write = !remote && matches!(
-            action,
-            "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove"
-        );
+        let local_plugin_write = !remote
+            && matches!(
+                action,
+                "plugins/install"
+                    | "plugins/update"
+                    | "plugins/toggle"
+                    | "plugins/toggleBundle"
+                    | "plugins/remove"
+            );
         if local_plugin_write {
             let profile = self.runtime.status().profile;
             let lock = self.dsh_home.join("profiles").join(&profile).join("package.json.lock");
@@ -34,6 +39,39 @@ impl DshNshService {
             if action == "plugins/install" {
                 return self.install_plugin_smart(&conn, &profile, &params).await;
             }
+        }
+        if matches!(
+            action,
+            "plugins/checkUpdate" | "plugins/release" | "plugins/update"
+        ) {
+            return self.plugin_update(&conn, action, &params, remote).await;
+        }
+        if matches!(action, "plugins/toggle" | "plugins/toggleBundle") && params["enabled"] == true
+        {
+            let rows = timeout(
+                Duration::from_secs(30),
+                conn.rpc_call("pluginManager/listBundles", json!({})),
+            )
+            .await??;
+            let blocked = self.incompatible_plugins(remote)?;
+            let rows = rows
+                .as_array()
+                .ok_or_else(|| anyhow!("plugins/invalid-inventory"))?;
+            ensure!(
+                !rows.iter().any(|bundle| {
+                    let target = if action == "plugins/toggleBundle" {
+                        bundle["name"] == params["name"]
+                    } else {
+                        bundle["rows"].as_array().is_some_and(|entries| {
+                            entries.iter().any(|r| r["entryId"] == params["id"])
+                        })
+                    };
+                    target
+                        && (bundle["error"]["code"] == "incompatible-version"
+                            || blocked.iter().any(|name| bundle["name"] == *name))
+                }),
+                "plugins/incompatible-version"
+            );
         }
         let watch = match action {
             "mcp/list" => Some("connectors/watchServers"),
@@ -58,7 +96,29 @@ impl DshNshService {
         if local_plugin_write && action == "plugins/toggleBundle" && params["enabled"] == true {
             self.diagnose_activation(&require_str(&params, "name")?, &mut value);
         }
+        if action == "plugins/bundles"
+            && !remote
+            && let Some(rows) = value.as_array_mut()
+        {
+            let blocked = self.incompatible_plugins(false).unwrap_or_default();
+            for row in rows {
+                if blocked.iter().any(|name| row["name"] == *name) {
+                    row["incompatible"] = true.into();
+                }
+            }
+        }
         response(action, endpoint, &params, value)
+    }
+
+    fn incompatible_plugins(&self, remote: bool) -> Result<Vec<String>> {
+        let status = self.runtime.status();
+        if !remote && let Some(version) = status.dsh_version {
+            return crate::plugin_guard::incompatible(
+                &self.dsh_home.join("profiles").join(status.profile),
+                &version,
+            );
+        }
+        Ok(Vec::new())
     }
 }
 

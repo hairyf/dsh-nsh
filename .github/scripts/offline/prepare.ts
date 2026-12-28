@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, createReadStream, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  createReadStream,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 type Release = {
@@ -12,8 +19,13 @@ type Release = {
   digest: string;
 };
 
-// Official SHASUMS256.txt (same pins as the private Node installer),
-// https://pypi.org/pypi/deepseek-harness-runtime-bin/0.3.0rc2/json
+const wheelVersion = readFileSync("server/dsh-version.txt", "utf8")
+  .trim()
+  .replace("-rc.", "rc")
+  .replace("-alpha.", "a")
+  .replace("-beta.", "b");
+
+// Official Node SHASUMS256.txt and the corresponding versioned PyPI wheel digests.
 const releases: Record<string, Release | undefined> = {
   "win32-x64": {
     target: "x86_64-pc-windows-msvc",
@@ -89,8 +101,17 @@ await download(
 );
 await download(
   "dsh.whl",
-  `https://files.pythonhosted.org/packages/${release.wheel}/deepseek_harness_runtime_bin-0.3.0rc2-py3-none-${release.tag}.whl`,
+  `https://files.pythonhosted.org/packages/${release.wheel}/deepseek_harness_runtime_bin-${wheelVersion}-py3-none-${release.tag}.whl`,
   release.digest,
 );
 writeFileSync(join(dir, "dsh.sha256"), release.digest);
+// Offline installations must use the matching offline installer on the release page.
+const channel = "client/shared/app-releases.ts";
+const source = readFileSync(channel, "utf8");
+if (!source.includes("export const offlineBundle = false;"))
+  throw Error("Expected standard release channel");
+writeFileSync(
+  channel,
+  source.replace("export const offlineBundle = false;", "export const offlineBundle = true;"),
+);
 appendFileSync(GITHUB_ENV, `DSH_NSH_OFFLINE_DIR=${dir}\n`);

@@ -14,3 +14,10 @@
 - 朗读和语音输入按真实能力显示。录音展示真实音量，取消即丢弃，转写只回填原会话草稿，不覆盖新增内容、不自动发送、不擅自切换云端。通知按设备、模式和业务对象定位并去重；分别验收应用内提示、系统通知、实时活动和远程推送。
 - `/sweep` 从复现和根因出发，搜索全项目同类实现及全部调用入口，修复所有确认受影响的场景。只删除已被替代且无调用的旧实现，不做无关重构。
 - 交付前核对插件边界，并验证桌面、窄窗、移动端、深浅主题和相关 TUI 交互。检查实际渲染、遮挡、裁切、键盘与触控、加载和异常状态。分别报告模拟测试、真机结果及未验证项，不以类型检查、静态页面或模拟数据代替功能验收。
+
+## 变更记录与发版
+
+- 每项用户可见的改动单独执行 `bun run changes --type feat --en "Add custom proxy support for remote sessions" --cn "支持远程会话的自定义代理配置"`。类型可选 `feat | fix | perf | refactor | breaking | chore`，双语各写一句简短的用户可见变化。
+- 命令只在 `CHANGELOG/unreleased/` 新建一个 Markdown 文件。保留 YAML 头的 `type` 以及 `## en`、`## cn` 两段纯文本。AI 检查记录后随对应代码一起提交并推送。仅在执行发版命令时写入两份历史日志，并在同一提交中删除已收录的原子文件。预览不修改文件。版本标题统一使用 `## vX.Y.Z`，下一行写日期，GitHub Release 与 NSH 更新说明按标签读取对应版本，日常 PR 只修改原子记录。
+- 使用 `pnpm release --dry-run` 或 `bun run release --dry-run` 预览。明确要求发版时，在干净且同步的 main 执行 `pnpm release`（等价于 `bun run release`，默认递增 alpha 序号，稳定版默认 patch，也可指定完整版本）。bumpp 将版本和双语变更提交到 release/vX.Y.Z 并创建 PR，合并到 main 后由 Release 工作流打标签和发布。
+- Actions → Release → Run workflow 在 main 输入版本号。新版本由 CI 一次提交版本并推送标签，已有版本按原标签补齐草稿中缺少的产物。发布前必须核验所有平台资产与 NSH 签名，alpha 设为 Pre-release。

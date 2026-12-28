@@ -33,17 +33,18 @@ const asset = `nsh-${os.toLowerCase()}-${arch}.${windows ? "zip" : "tar.gz"}`;
 const expectedDigest = digests[asset];
 if (!expectedDigest) throw new Error(`Unsupported NSH platform: ${asset}`);
 
-const bunArch = execFileSync("bun", ["-p", "process.arch"], { encoding: "utf8" }).trim();
-const rust = execFileSync("rustc", ["-vV"], { encoding: "utf8" });
-console.log(`Node ${process.version} (${process.arch}), Bun ${bunArch}\n${rust}`);
-if (
-  process.arch !== runnerArch.toLowerCase() ||
-  bunArch !== process.arch ||
-  !rust.includes(`host: ${arch === "arm64" ? "aarch64" : arch}-`)
-) {
-  throw new Error(`Expected native ${runnerArch} toolchains`);
+if (!process.argv.includes("--cli-only")) {
+  const bunArch = execFileSync("bun", ["-p", "process.arch"], { encoding: "utf8" }).trim();
+  const rust = execFileSync("rustc", ["-vV"], { encoding: "utf8" });
+  console.log(`Node ${process.version} (${process.arch}), Bun ${bunArch}\n${rust}`);
+  if (
+    process.arch !== runnerArch.toLowerCase() ||
+    bunArch !== process.arch ||
+    !rust.includes(`host: ${arch === "arm64" ? "aarch64" : arch}-`)
+  ) {
+    throw new Error(`Expected native ${runnerArch} toolchains`);
+  }
 }
-
 const downloads = join(temp, "nsh-downloads");
 const archive = join(downloads, asset);
 if (!existsSync(archive)) {

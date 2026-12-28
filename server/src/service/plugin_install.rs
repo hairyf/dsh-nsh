@@ -120,137 +120,15 @@ fn parse_runtime_version(raw: &str) -> Option<Version> {
     None
 }
 
-fn parse_partial_version(raw: &str) -> (u64, u64, u64, Option<semver::Prerelease>) {
-    let s = raw.trim().strip_prefix('v').unwrap_or(raw.trim());
-    let (core, pre) = match s.split_once('-') {
-        Some((c, p)) => (c, semver::Prerelease::new(p).ok()),
-        None => (s, None),
-    };
-    let mut parts = core.split('.');
-    let major = parts.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-    let minor = parts.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-    let patch = parts.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-    (major, minor, patch, pre)
+mod range;
+mod updates;
+
+fn satisfies_npm_range(version: &Version, range: &str) -> Option<bool> {
+    Some(range::matches(&range::parse_range(range)?, version))
 }
 
-fn compare_core(a: &Version, b: (u64, u64, u64, &Option<semver::Prerelease>)) -> std::cmp::Ordering {
-    let b_ver = Version {
-        major: b.0,
-        minor: b.1,
-        patch: b.2,
-        pre: b.3.clone().unwrap_or(semver::Prerelease::EMPTY),
-        build: semver::BuildMetadata::EMPTY,
-    };
-    a.cmp(&b_ver)
-}
-
-fn matches_comparator(ver: &Version, comp: &str) -> bool {
-    let c = comp.trim();
-    if c.is_empty() || c == "*" || c.eq_ignore_ascii_case("x") || c == "latest" {
-        return true;
-    }
-    if c.starts_with("workspace:") {
-        return true;
-    }
-    if let Some(rest) = c.strip_prefix(">=") {
-        let (maj, min, pat, pre) = parse_partial_version(rest);
-        return compare_core(ver, (maj, min, pat, &pre)).is_ge();
-    }
-    if let Some(rest) = c.strip_prefix("<=") {
-        let (maj, min, pat, pre) = parse_partial_version(rest);
-        return compare_core(ver, (maj, min, pat, &pre)).is_le();
-    }
-    if let Some(rest) = c.strip_prefix('>') {
-        let (maj, min, pat, pre) = parse_partial_version(rest);
-        return compare_core(ver, (maj, min, pat, &pre)).is_gt();
-    }
-    if let Some(rest) = c.strip_prefix('<') {
-        let (maj, min, pat, pre) = parse_partial_version(rest);
-        return compare_core(ver, (maj, min, pat, &pre)).is_lt();
-    }
-    if let Some(rest) = c.strip_prefix('^') {
-        let (maj, min, pat, pre) = parse_partial_version(rest);
-        let lower_ok = compare_core(ver, (maj, min, pat, &pre)).is_ge();
-        if !lower_ok {
-            return false;
-        }
-        // npm prerelease rule: ^0.3.0-rc.1 allows 0.3.x prereleases or >=0.3.0 <0.4.0
-        let upper = if maj > 0 {
-            (maj + 1, 0, 0)
-        } else if min > 0 {
-            (0, min + 1, 0)
-        } else {
-            (0, 0, pat + 1)
-        };
-        let upper_ver = Version::new(upper.0, upper.1, upper.2);
-        return ver < &upper_ver;
-    }
-    if let Some(rest) = c.strip_prefix('~') {
-        let (maj, min, pat, pre) = parse_partial_version(rest);
-        let lower_ok = compare_core(ver, (maj, min, pat, &pre)).is_ge();
-        let upper = Version::new(maj, min + 1, 0);
-        return lower_ok && ver < &upper;
-    }
-    let clean = c.strip_prefix('=').unwrap_or(c);
-    // Support x-ranges like 0.3.x or 1.x
-    if clean.contains('x') || clean.contains('X') || clean.contains('*') {
-        let mut parts = clean.split('.');
-        let p0 = parts.next();
-        let p1 = parts.next();
-        if let Some(m) = p0.and_then(|x| x.parse::<u64>().ok()) {
-            if ver.major != m {
-                return false;
-            }
-            if let Some(n) = p1.and_then(|x| x.parse::<u64>().ok()) {
-                return ver.minor == n;
-            }
-            return true;
-        }
-        return true;
-    }
-    let (maj, min, pat, pre) = parse_partial_version(clean);
-    compare_core(ver, (maj, min, pat, &pre)).is_eq()
-}
-
-fn satisfies_npm_range(ver: &Version, raw_range: &str) -> bool {
-    let trimmed = raw_range.trim();
-    if trimmed.is_empty() || trimmed == "*" || trimmed.starts_with("workspace:") {
-        return true;
-    }
-    for alt in trimmed.split("||") {
-        let alt = alt.trim();
-        if alt.is_empty() {
-            continue;
-        }
-        // Check prerelease compatibility: if runtime is prerelease, comparator set matches
-        // if all comparators match (handles ^0.3.0-rc.1 matching 0.3.0-rc.4 and >=0.3.0-rc.1 <0.4.0)
-        if let Some((left, right)) = alt.split_once(" - ") {
-            if matches_comparator(ver, &format!(">={}", left.trim()))
-                && matches_comparator(ver, &format!("<={}", right.trim()))
-            {
-                return true;
-            }
-            continue;
-        }
-        let tokens: Vec<&str> = alt.split_whitespace().collect();
-        if tokens.is_empty() {
-            continue;
-        }
-        // If runtime is prerelease and range does not mention prerelease, still reject unless exact/caret match
-        let any_pre = !ver.pre.is_empty();
-        let range_has_pre = alt.contains('-');
-        if any_pre && !range_has_pre {
-            // Allow wildcard or explicit >=/< bounds that still cover core version
-            let stripped = alt.trim();
-            if stripped != "*" && !stripped.starts_with(">=") && !stripped.starts_with("<=") && !stripped.starts_with('<') && !stripped.starts_with('>') {
-                continue;
-            }
-        }
-        if tokens.iter().all(|t| matches_comparator(ver, t)) {
-            return true;
-        }
-    }
-    false
+pub(crate) fn compatible(manifest: &Value, version: &str) -> Option<bool> {
+    manifest_compatible(manifest, &parse_runtime_version(version)?)
 }
 
 fn is_deprecated(manifest: &Value) -> bool {
@@ -260,32 +138,28 @@ fn is_deprecated(manifest: &Value) -> bool {
         .is_some_and(|s| !s.is_empty())
 }
 
-fn manifest_compatible(manifest: &Value, runtime: &Version) -> bool {
-    if let Some(dsh_engine) = manifest
-        .pointer("/engines/dsh")
-        .and_then(Value::as_str)
-    {
-        return satisfies_npm_range(runtime, dsh_engine);
+// Mirrors dsh-app-boot/plugin-compatibility.ts. An explicit engine range
+// supersedes all peers, and every DSH peer must otherwise match.
+fn manifest_compatible(manifest: &Value, runtime: &Version) -> Option<bool> {
+    if !manifest.is_object() || manifest.get("engines").is_some_and(|v| !v.is_object()) {
+        return None;
     }
-    if let Some(peers) = manifest.get("peerDependencies").and_then(Value::as_object) {
-        let mut saw_dsh = false;
-        for (name, raw) in peers {
-            if !is_dsh_package(name) {
-                continue;
-            }
-            let Some(range) = raw.as_str() else {
-                return false;
-            };
-            saw_dsh = true;
-            if !satisfies_npm_range(runtime, range) {
-                return false;
-            }
-        }
-        if saw_dsh {
-            return true;
+    if let Some(engine) = manifest.pointer("/engines/dsh") {
+        return satisfies_npm_range(runtime, engine.as_str()?);
+    }
+    let Some(peers) = manifest.get("peerDependencies") else {
+        return Some(true);
+    };
+    for (name, peer) in peers.as_object()? {
+        let range = peer.as_str()?;
+        if is_dsh_package(name)
+            && !matches!(range, "workspace:^" | "workspace:~" | "workspace:*")
+            && !satisfies_npm_range(runtime, range)?
+        {
+            return Some(false);
         }
     }
-    true
+    Some(true)
 }
 
 fn select_compatible_version(packument: &Value, runtime_raw: &str) -> Result<Option<String>> {
@@ -306,7 +180,7 @@ fn select_compatible_version(packument: &Value, runtime_raw: &str) -> Result<Opt
         let Ok(ver) = Version::parse(ver_str.trim()) else {
             continue;
         };
-        if !manifest_compatible(manifest, &runtime) {
+        if manifest_compatible(manifest, &runtime) != Some(true) {
             continue;
         }
         if best.as_ref().is_none_or(|b| &ver > b) {
@@ -365,7 +239,7 @@ fn read_manifest(dir: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(file).ok()?).ok()
 }
 
-fn installed_package(root: &Path, base: &Path, name: &str) -> Option<(PathBuf, Value)> {
+pub(crate) fn installed_package(root: &Path, base: &Path, name: &str) -> Option<(PathBuf, Value)> {
     if !is_bare_package_spec(name) || name.split('/').any(|s| s.starts_with('.')) {
         return None;
     }
@@ -643,6 +517,16 @@ impl DshNshService {
     pub(super) async fn install_plugin_smart(
         &self, conn: &DshConnection, profile: &str, params: &Value,
     ) -> Result<Value> {
+        self.install_plugin(conn, profile, params, None).await
+    }
+
+    async fn install_plugin(
+        &self,
+        conn: &DshConnection,
+        profile: &str,
+        params: &Value,
+        updating: Option<&Value>,
+    ) -> Result<Value> {
         let raw_spec = params["spec"]
             .as_str()
             .ok_or_else(|| anyhow!("missing required string `spec`"))?
@@ -671,10 +555,31 @@ impl DshNshService {
             }
         };
 
-        if let Some(dsh_bin) = self.local_dsh_bin() {
+        let binary = self.local_dsh_bin();
+        ensure!(
+            updating.is_none() || binary.is_some(),
+            "plugins/runtime-unavailable"
+        );
+        if let Some(dsh_bin) = binary {
             if let Err(err) = crate::tools::ensure(&self.dsh_home).await {
                 self.set_install_progress(&raw_spec, false, err.to_string(), Some(err.to_string()));
                 return Err(err);
+            }
+            if let Some(bundle) = updating {
+                let status = self.runtime.status();
+                ensure!(
+                    status.connected
+                        && status.profile == profile
+                        && self.active_gateway.lock().unwrap().is_none()
+                        && status.dsh_version.as_deref() == params["engine"].as_str(),
+                    "plugins/stale-update"
+                );
+                let original = ExpectedPackage {
+                    name: bundle["name"].as_str().unwrap_or_default(),
+                    version: bundle["version"].as_str().unwrap_or_default(),
+                };
+                verify_installed(&self.dsh_home.join("profiles").join(profile), &original)
+                    .map_err(|_| anyhow!("plugins/stale-update"))?;
             }
             let args = plugin_add_args(profile, &resolved_spec, registry.as_deref(), params["saveExact"] == true);
             self.update_install_line(format!("dsh {}", args.join(" ")));
@@ -757,6 +662,16 @@ impl DshNshService {
                     let msg = format!("安装后未能核实插件包 {resolved_spec}（{code}），未请求启用。请检查本机安装结果，配置未自动回滚。");
                     self.set_install_progress(&raw_spec, false, msg.clone(), Some(msg.clone()));
                     return Ok(json!({"application":"failed", "error":{"code":code,"diagnostic":msg}}));
+                }
+                if let Some(bundle) = updating {
+                    // The DSH CLI retains the selection for existing dependencies.
+                    // Never enable a disabled bundle as a side effect of updating.
+                    self.set_install_progress(&raw_spec, false, String::new(), None);
+                    return Ok(if bundle["enabled"] == true {
+                        json!({"application":"restart-required", "restartReason":"plugin-updated"})
+                    } else {
+                        json!({"application":"applied"})
+                    });
                 }
                 if let Some(pkg_name) = package_name_of_spec(&resolved_spec)
                     .or_else(|| package_name_of_spec(&raw_spec))

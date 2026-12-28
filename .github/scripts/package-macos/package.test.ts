@@ -26,7 +26,7 @@ test("DMGs retain the release version while the signed app uses a numeric versio
 
 test("macOS rejects unsupported prereleases, flavors and cross builds", () => {
   const env = { VERSION: alpha, ARCH: "arm64", FLAVOR: "standard" };
-  assert.throws(() => macPlan({ ...env, VERSION: "0.1.0-alpha.2" }, "arm64"));
+  assert.throws(() => macPlan({ ...env, VERSION: "0.1.0-alpha.0" }, "arm64"));
   assert.throws(() => macPlan({ ...env, FLAVOR: "beta" }, "arm64"));
   assert.throws(() => macPlan(env, "x86_64"));
 });

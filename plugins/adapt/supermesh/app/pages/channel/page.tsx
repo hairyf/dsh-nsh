@@ -40,7 +40,7 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
 export function Channel() {
   const { t } = useTranslation();
   const ctx = useDshContext();
-  const compact = () => ctx.contentWidth() < 880;
+  const compact = () => ctx.compact() || ctx.contentWidth() < 880;
   const client = useQueryClient();
   const { openChannel } = useActions();
 

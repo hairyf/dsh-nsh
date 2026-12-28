@@ -1,5 +1,7 @@
 mod browser_agent;
 mod oauth;
+#[path = "../../plugins/adapt/runtime.rs"]
+mod adapters;
 
 use crate::install::{build_dsh_command, ensure_dsh_installed};
 use crate::types::{DshBinaryInfo, RuntimePhase, RuntimeStatus};
@@ -45,8 +47,6 @@ pub const OFFICIAL_NSH_BUNDLES: &[&str] = &[
     "@deepseek-ai/dsh-base",
     "@deepseek-ai/dsh-web-app",
     "@deepseek-ai/dsh-timeline",
-    "@deepseek-ai/dsh-experimental-forge-bundle",
-    "@deepseek-ai/dsh-experimental-tool-worktree",
     "@deepseek-ai/dsh-client-ui-connectors",
     "@deepseek-ai/dsh-experimental-terminal-bundle",
     "@deepseek-ai/dsh-experimental-session-search",
@@ -287,6 +287,13 @@ impl RuntimeSupervisor {
         if ep.profile != active_profile || ep.safe_mode != safe_mode {
             return None;
         }
+        if let Some(explicit) = crate::install::explicit_dsh() {
+            if explicit != Path::new(&ep.dsh_bin) {
+                return None;
+            }
+        } else if ep.dsh_version.as_deref() != Some(crate::install::DSH_VERSION) {
+            return None;
+        }
         let parsed = Url::parse(&ep.host_url).ok()?;
         if !is_loopback_url(&parsed) || ep.launch_token.trim().is_empty() || !is_pid_alive(ep.pid) {
             return None;
@@ -449,6 +456,16 @@ impl RuntimeSupervisor {
             }
         };
 
+        if !safe_mode {
+            let profile = self.dsh_home.join("profiles").join(&active_profile);
+            if is_shared_owner && active_profile == crate::DEFAULT_PROFILE {
+                adapters::migrate_profile(&profile).await?;
+            }
+            if let Some(version) = binary.version.as_deref() {
+                crate::plugin_guard::disable_incompatible(&profile, version).await?;
+            }
+        }
+
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path, &self.dsh_home);
         crate::tools::configure(&self.dsh_home, &mut cmd)?;
@@ -458,6 +475,7 @@ impl RuntimeSupervisor {
             .args(["--profile", &active_profile]);
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        adapters::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode, binary.version.as_deref());
         cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -500,7 +518,7 @@ impl RuntimeSupervisor {
         });
         let hint = || hint_rx.recv_timeout(Duration::from_millis(150)).ok();
 
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let launch_started = Instant::now();
         let (base_url, launch_token) = loop {
             let receive_error = match rx.recv_timeout(Duration::from_millis(120)) {
                 Ok(found) => break found,
@@ -511,11 +529,11 @@ impl RuntimeSupervisor {
                 self.record_error(&msg);
                 bail!("{msg}");
             }
-            if receive_error == mpsc::RecvTimeoutError::Disconnected || Instant::now() >= deadline {
+            if let Some(reason) = launch_wait_failure(receive_error, launch_started.elapsed()) {
                 let _ = child.kill();
                 let _ = child.wait();
-                let msg = hint().unwrap_or("dsh did not provide a local launch URL");
-                self.record_error(msg);
+                let msg = hint().map(String::from).unwrap_or(reason);
+                self.record_error(&msg);
                 bail!("{msg}");
             }
         };
@@ -579,10 +597,6 @@ impl RuntimeSupervisor {
             pid,
             binary,
         })
-    }
-
-    pub(crate) fn owns_engine(&self) -> bool {
-        self.child.lock().unwrap().is_some()
     }
 
     pub fn stop(&self) -> Result<()> {
@@ -706,27 +720,26 @@ impl Drop for RuntimeSupervisor {
     }
 }
 
+fn profile_manifest(profile: &str, bundles: &[&str]) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec_pretty(&serde_json::json!({
+        "name": format!("dsh-profile-{profile}"),
+        "private": true,
+        "dsh": { "profile": { "bundles": bundles } }
+    }))?)
+}
+
 pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -> Result<PathBuf> {
     let dir = dsh_home.join("profiles").join(profile);
     fs::create_dir_all(&dir)?;
 
     let pkg_path = dir.join("package.json");
     if safe_mode || !pkg_path.exists() {
-        let bundles: Vec<&str> = if safe_mode {
-            vec!["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"]
+        let bundles = if safe_mode {
+            &["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app"][..]
         } else {
-            OFFICIAL_NSH_BUNDLES.to_vec()
+            OFFICIAL_NSH_BUNDLES
         };
-        let pkg = serde_json::json!({
-            "name": format!("dsh-profile-{profile}"),
-            "private": true,
-            "dsh": {
-                "profile": {
-                    "bundles": bundles
-                }
-            }
-        });
-        crate::store::write_atomic(&pkg_path, &serde_json::to_vec_pretty(&pkg)?, false)?;
+        crate::store::write_atomic(&pkg_path, &profile_manifest(profile, bundles)?, false)?;
     }
 
     let patch_path = dir.join("cordis.patch.yml");
@@ -805,7 +818,9 @@ fn workspace_storage_v2_from_v3(doc: &Value) -> Option<Value> {
     }
 
     let tables = doc.get("tables")?.as_object()?;
-    if tables.len() != 2 || !tables.contains_key("workspaces") || !tables.contains_key("environments")
+    if tables.len() != 2
+        || !tables.contains_key("workspaces")
+        || !tables.contains_key("environments")
     {
         return None;
     }
@@ -844,9 +859,7 @@ fn workspace_storage_v2_from_v3(doc: &Value) -> Option<Value> {
             return None;
         }
         let resource = resources[0].as_object()?;
-        if !keys_allowed(resource, &["kind", "path"])
-            || resource.get("kind")?.as_str()? != "dir"
-        {
+        if !keys_allowed(resource, &["kind", "path"]) || resource.get("kind")?.as_str()? != "dir" {
             return None;
         }
         let path = resource.get("path")?.as_str()?;
@@ -932,10 +945,32 @@ fn downgrade_workspace_storage_v3(dsh_home: &Path) -> Result<bool> {
     Ok(true)
 }
 
+// A cold profile can take over 30 seconds to initialize. Process exit and
+// closed output still fail immediately without waiting for the full budget.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
+
+fn launch_wait_failure(error: mpsc::RecvTimeoutError, elapsed: Duration) -> Option<String> {
+    match error {
+        mpsc::RecvTimeoutError::Disconnected => {
+            Some("dsh closed stdout before providing a local launch URL".into())
+        }
+        mpsc::RecvTimeoutError::Timeout if elapsed >= LAUNCH_TIMEOUT => Some(format!(
+            "dsh timed out after {}s waiting for a local launch URL",
+            LAUNCH_TIMEOUT.as_secs()
+        )),
+        mpsc::RecvTimeoutError::Timeout => None,
+    }
+}
+
 fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
     let mut reader = BufReader::new(stdout);
-    for line in reader.by_ref().lines().map_while(Result::ok) {
-        if let Some(parsed) = parse_login_line(&line) {
+    // A plugin may print diagnostics in the Windows system encoding. Skip
+    // that line, but never decode a malformed credential with substitutions.
+    for bytes in reader.by_ref().split(b'\n').map_while(Result::ok) {
+        let Ok(line) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        if let Some(parsed) = parse_login_line(line) {
             let _ = tx.send(parsed);
             break;
         }
@@ -1030,6 +1065,31 @@ mod tests {
         assert!(parse_login_line("dsh web: https://evil.example/?token=bad").is_none());
         assert!(parse_login_line("dsh web: http://127.0.0.1:4123/").is_none());
         assert!(parse_login_line("http://name:secret@127.0.0.1:4123/?token=bad").is_none());
+    }
+
+    #[test]
+    fn slow_launch_is_distinct_from_closed_output() {
+        use mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        assert!(launch_wait_failure(Timeout, Duration::from_secs(31)).is_none());
+        assert!(
+            launch_wait_failure(Timeout, LAUNCH_TIMEOUT)
+                .unwrap()
+                .contains("timed out")
+        );
+        assert!(
+            launch_wait_failure(Disconnected, Duration::ZERO)
+                .unwrap()
+                .contains("closed stdout")
+        );
+    }
+
+    #[test]
+    fn invalid_diagnostic_does_not_hide_a_later_login_line() {
+        let (tx, rx) = mpsc::channel();
+        read_login(&b"plugin \xff\xfe\r\nhttp://127.0.0.1:3123/?token=bad\xff\nhttp://127.0.0.1:4123/?token=valid\r\n"[..], tx);
+        let (url, token) = rx.recv().unwrap();
+        assert_eq!(url, "http://127.0.0.1:4123");
+        assert_eq!(token, "valid");
     }
 
     #[test]
@@ -1147,9 +1207,7 @@ mod tests {
                 .unwrap();
         let bundles = pkg["dsh"]["profile"]["bundles"].as_array().unwrap();
         assert!(bundles.iter().any(|b| b == "@deepseek-ai/dsh-timeline"));
-        assert!(bundles
-            .iter()
-            .any(|b| b == "@deepseek-ai/dsh-experimental-forge-bundle"));
+        assert_eq!(pkg["dsh"]["profile"]["bundles"], serde_json::json!(OFFICIAL_NSH_BUNDLES));
     }
 
     #[test]
@@ -1194,13 +1252,25 @@ mod tests {
             host_url: format!("http://{addr}"),
             launch_token: "tok-shared-123".to_owned(),
             safe_mode: false,
-            dsh_bin: "dsh".to_owned(),
-            dsh_version: Some("0.3.0".to_owned()),
+            dsh_bin: crate::install::explicit_dsh()
+                .unwrap_or_else(|| PathBuf::from("dsh"))
+                .to_string_lossy()
+                .into_owned(),
+            dsh_version: Some(crate::install::DSH_VERSION.to_owned()),
             started_at: 1,
         };
         crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
 
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        if crate::install::explicit_dsh().is_none() {
+            let mut stale = ep.clone();
+            stale.dsh_version = Some("9.9.9".into());
+            crate::store::write_atomic(&secret_path, &serde_json::to_vec(&stale).unwrap(), true)
+                .unwrap();
+            assert!(runtime.try_attach_shared("nsh", false).await.is_none());
+            crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true)
+                .unwrap();
+        }
         let attached = runtime.try_attach_shared("nsh", false).await.unwrap();
         assert_eq!(attached.base_url, format!("http://{addr}"));
         assert_eq!(attached.launch_token, "tok-shared-123");
@@ -1267,8 +1337,14 @@ mod tests {
         let converted: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(converted["unit"]["version"], 2);
         assert_eq!(converted["global"], original["global"]);
-        assert_eq!(converted["tables"]["workspaces"]["ws-a"]["path"], "C:\\work\\a");
-        assert_eq!(converted["tables"]["workspaces"]["ws-b"]["path"], "C:\\work\\b");
+        assert_eq!(
+            converted["tables"]["workspaces"]["ws-a"]["path"],
+            "C:\\work\\a"
+        );
+        assert_eq!(
+            converted["tables"]["workspaces"]["ws-b"]["path"],
+            "C:\\work\\b"
+        );
         assert_eq!(
             converted["tables"]["workspaces"]["ws-a"]["sessionIds"],
             serde_json::json!(["s-1"])

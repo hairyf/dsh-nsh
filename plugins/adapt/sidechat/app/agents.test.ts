@@ -9,6 +9,7 @@ test('agent tabs keep separate drafts and route follow-ups to the selected child
   await app.waitFor('id:agent-status-completed');
   await app.press('id:overview-group-person >> text:Researcher');
   await app.waitFor(composer);
+  await app.waitFor("id:chat-agent-title >> text:Researcher");
   await app.waitFor('id:side-effort >> text:Effort · Medium');
   await app.press('id:side-effort');
   await app.press('text:High');
@@ -19,9 +20,15 @@ test('agent tabs keep separate drafts and route follow-ups to the selected child
   await app.press(menu);
   await app.press('id:overview-group-person >> text:Reviewer');
   await app.waitFor('id:detail-tab-agent:second');
+  await app.waitFor("id:chat-agent-title >> text:Reviewer");
   await app.waitUntil(()=>app.value(composer)==='');
   await app.waitFor('id:side-effort >> text:Effort · Medium');
   await app.press('id:detail-tab-agent:first');
+  await app.waitFor("id:chat-agent-title >> text:Researcher");
+  await app.press("id:chat-title-pill");
+  await app.waitFor("id:chat-agent-title", { state: "gone" });
+  await app.press("id:chat-panel-key");
+  await app.waitFor("id:chat-agent-title >> text:Researcher");
   await app.waitFor('id:side-effort >> text:Effort · High');
   await app.waitUntil(()=>app.value(composer)==='follow up');
   await app.press('id:side-composer-send');

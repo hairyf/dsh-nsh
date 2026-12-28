@@ -3,6 +3,7 @@ import type { GetApiSupermeshChatRoomchannelIdchatIdResponse, GetApiSupermeshCha
 import type { SmTone } from "../../components/primitives";
 import { channelMeta } from "../../config/channels";
 import type { DshSupermeshKey, T } from "../../locale";
+import type { ClientContext } from "../../types/context";
 import { formatActorDisplay, isOpaqueIdentifier, middleEllipsis, sanitizeChatText, sanitizeChatTitle } from "../../utils/display";
 
 export type ChatRoomItem = GetApiSupermeshChatRoomResponse["rooms"][number];
@@ -13,6 +14,10 @@ export type ChatObserverRun = ChatRoomDetailData["runs"][number];
 export type ChatCriteriaChange = ChatRoomDetailData["rules"]["changes"][number];
 export type ChatLivePhase = ChatRoomItem["live"]["phase"];
 export type ChatMessageFilterStatus = "all" | ChatRoomMessage["status"];
+
+export function compactChat(ctx: ClientContext) {
+  return ctx.compact() || ctx.contentWidth() < 820;
+}
 
 export function formatShortTime(iso: string | undefined | null): string {
   if (!iso)

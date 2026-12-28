@@ -4,7 +4,7 @@ import type { ModeFrameProps, ModeLayout } from "../../../plugins/adapt/types";
 import { backdrop, colors } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
 import { chrome } from "../config/layout";
-import { CompactTitleBar, sidebarSheetStyle, TitleBar } from "./chrome";
+import { sidebarSheetStyle, TitleBar } from "./chrome";
 
 // Both modes use the same native panels and title bar. Only the active layout
 // decides which column yields to the inspector or occupies the mobile viewport.
@@ -18,6 +18,7 @@ export function WorkspaceFrame(p: {
   ids?: ModeFrameProps["ids"];
   Sidebar: (props: { rail: boolean }) => JSX.Element;
   Content: () => JSX.Element;
+  TitleActions?: () => JSX.Element;
   Overlays?: () => JSX.Element;
   onLayout?: () => void;
 }) {
@@ -35,11 +36,16 @@ export function WorkspaceFrame(p: {
       paddingLeft: inset() ? safeArea().left : 0, paddingRight: inset() ? safeArea().right : 0,
     }}>
       <If when={platform.desktop}>
-        <If when={p.compact} else={
-          <TitleBar disabled={p.locked} zh={p.zh} rail={rail()} settings={p.settings} onFold={fold} onSearch={() => p.layout.search()} />
-        }>
-          <CompactTitleBar disabled={p.locked} zh={p.zh} onOpen={p.hideDrawerButton ? undefined : fold} />
-        </If>
+        <TitleBar
+          compact={p.compact}
+          disabled={p.locked}
+          zh={p.zh}
+          rail={rail()}
+          settings={p.settings}
+          onFold={p.compact && p.hideDrawerButton ? undefined : fold}
+          onSearch={() => p.layout.search()}
+          Actions={p.TitleActions}
+        />
       </If>
       <View style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
         <ResizablePanelGroup axis="horizontal" disabled={p.locked || p.compact || rail()}

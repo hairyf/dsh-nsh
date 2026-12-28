@@ -146,7 +146,7 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
           <If when={expanded()}>
             <Each of={diagnostics()?.checks ?? []} key={item => item.id}>{item =>
               <View style={row}>
-                <Icon name={item().ok ? "check" : "close"} size={14} tint={item().ok ? colors.muted : colors.danger} />
+                <Icon name={item().ok ? "check" : "close"} size={14} tint={item().ok ? colors.up : colors.danger} />
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={heading}>{item().label}</Text>
                   <DiagnosticDetail detail={item().detail} zh={zh()} writeText={p.writeText} />

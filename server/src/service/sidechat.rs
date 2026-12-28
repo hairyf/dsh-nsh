@@ -219,6 +219,7 @@ impl DshNshService {
             ensure!(id != parent && !self.state.lock().unwrap().local_sessions.iter().any(|s| s.id == id),
                 "btw/invalid-fork-id");
             let summary = SessionSummary {
+                projection_values: Value::Null,
                 id: id.clone(), title: "Side conversation".into(), parent_session_id: Some(parent.clone()),
                 state: SessionStateKind::Idle, message_count: 0, unread: false, pinned: false,
                 archived: false, preview: String::new(), created_at: now_ms(), updated_at: now_ms(),

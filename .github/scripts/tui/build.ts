@@ -37,4 +37,5 @@ if (import.meta.main) {
     { stdio: "inherit" },
   );
   packNative("dist/tui-npm", version, join(out, app.name));
+  pack("dist/tui-github", version, join(out, app.name), true);
 }

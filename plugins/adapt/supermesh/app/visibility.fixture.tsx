@@ -1,4 +1,5 @@
-import { keymap, mount, platform, signal, Text, View, windowSize } from "nsh";
+import { keymap, mount, signal, Text, View } from "nsh";
+import { compactWindow } from "../../../../client/app/utils/geometry";
 import { Backend } from "dsh-native";
 import { Plugins } from "../../../../client/app/pages/extensions";
 import { createDshStore } from "../../../../client/shared/app-store";
@@ -43,6 +44,6 @@ mount(() => {
     <Text testID="state">{state()}</Text>
     <Text testID="draft">{store.draft() || "empty"}</Text>
     <Text testID="notice">{store.notice()?.detail ?? "none"}</Text>
-    <Plugins store={store} compact={!platform.desktop || windowSize().width < 840} navigate={() => {}} />
+    <Plugins store={store} compact={compactWindow()} navigate={() => {}} />
   </View>;
 });

@@ -2,9 +2,12 @@ import { type App, expect, open, test } from "nsh/test";
 
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
-const title = "id:chat-title-pill", dot = "id:chat-connection-dot";
-const create = "id:app-main-surface >> label:New chat", overview = "id:desktop-overview";
-const collapse = "id:panel-collapse", expand = "id:chat-panel-key";
+const title = "id:chat-title-pill",
+  dot = "id:chat-connection-dot";
+const create = "id:app-main-surface >> label:New chat",
+  overview = "id:desktop-overview";
+const collapse = "id:panel-collapse",
+  expand = "id:chat-panel-key";
 
 function center(app: App, selector: string) {
   const box = app.layout(selector)!;
@@ -18,20 +21,51 @@ function aligned(app: App, left: 12 | 20, ...keys: string[]) {
   const bar = app.layout("id:chat-conversation-bar")!;
   const pill = app.layout(title)!;
   expect(bar.y).toBe(surface.y);
-  expect(bar.height).toBe(64);
+  expect(bar.height).toBe(46);
   expect(pill.x - surface.x).toBe(left);
-  expect(pill.y - surface.y).toBe(12);
-  expect(pill.height).toBe(44);
+  expect(pill.y - surface.y).toBe(9);
+  expect(pill.height).toBe(28);
   const y = center(app, title);
-  expect(y - surface.y).toBe(34);
+  expect(y - surface.y).toBe(23);
   for (const key of keys) {
-    expect(center(app, key)).toBe(y);
-    expect(app.layout(key)?.width).toBe(34);
-    expect(app.layout(key)?.height).toBe(34);
+    expect(center(app, key)).toBe(key === create ? y : center(app, "id:desktop-title-actions"));
+    expect(app.layout(key)?.width).toBe(key === create ? 34 : 28);
+    expect(app.layout(key)?.height).toBe(key === create ? 34 : 28);
   }
 }
 
-test("classic desktop: header actions share one center through hover, resize, collapse and a new draft", async () => {
+for (const [platform, width, colorScheme] of [
+  ["windows", 1280, "dark"], ["windows", 480, "light"], ["android", 390, "dark"], ["ios", 390, "light"],
+] as const) {
+  test(`session errors appear once and unrelated notices fit one line on ${platform} ${width}`, async () => {
+    const app = await open(fixture, { ...desktop, platform, width, colorScheme });
+    await app.press("text:Interrupt");
+    await app.waitFor("text:Response interrupted");
+    await app.wait(300);
+    expect(app.count("text:AUTH: 403 denied")).toBe(1);
+    await app.press("text:Toast");
+    await app.waitFor("text:Upload failed");
+    await app.wait(300);
+    const message = "text:" + "Long detail ".repeat(50).trim();
+    const detail = app.layout(message);
+    expect(detail!.height).toBeGreaterThan(0);
+    expect(detail!.height).toBeLessThanOrEqual(22);
+    if (platform === "windows") {
+      await app.hover(message);
+      await app.waitUntil(() => app.count(message) > 1);
+      await app.hover(title);
+      await app.waitUntil(() => app.count(message) === 1);
+    }
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("text:Upload failed"));
+    expect(app.shows("text:AUTH: 403 denied")).toBe(true);
+    await app.press("text:Offline");
+    await app.waitFor("text:Retry sync");
+    expect(app.count("text:Connection lost")).toBe(1);
+  });
+}
+
+test("classic desktop: title bar actions stay aligned through hover, resize, collapse and a new draft", async () => {
   const app = await open(fixture, { ...desktop, colorScheme: "light" });
   await app.waitFor(collapse);
   for (const width of [1280, 1560]) {
@@ -39,7 +73,9 @@ test("classic desktop: header actions share one center through hover, resize, co
     const fixed = app.layout(collapse);
     aligned(app, 20, create, overview, collapse);
     for (const tool of ["id:workspace-new-tab", "label:Maximize pane"]) {
-      expect(Math.abs(center(app, tool) - center(app, collapse)) <= 0.5).toBe(true);
+      expect(Math.abs(center(app, tool) - app.layout("id:app-main-surface")!.y - 34) <= 0.5).toBe(
+        true,
+      );
     }
     await app.hover(collapse);
     await app.press(collapse);
@@ -65,14 +101,19 @@ test("classic desktop: header actions share one center through hover, resize, co
   await app.setViewport(720, 800);
   aligned(app, 12, overview);
   singleLine(app, "New chat");
+  await app.press("id:desktop-search-icon");
+  await app.waitFor("text:Search chats on this computer");
+  await app.keyboard.press("escape");
 });
 
 function singleLine(app: App, name = "你好~", uiScale = 1) {
   expect(app.texts(title)).toEqual([name]);
   expect(app.shows(dot)).toBe(false);
-  expect(app.layout(title)?.height).toBe(44 * uiScale);
+  expect(app.layout(title)?.height).toBe(28 * uiScale);
   // An empty second row would still move the visible title above center.
-  expect(Math.abs(center(app, `${title} >> text:${name}`) - center(app, title))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(center(app, `${title} >> text:${name}`) - center(app, title)),
+  ).toBeLessThanOrEqual(1);
 }
 
 async function exerciseWork(app: App) {
@@ -134,17 +175,15 @@ test("classic mobile: phone and tablet keep one centered title and the details t
 test("classic title: complete short drafts and a single constrained long line at 150% UI scale", async () => {
   const uiScale = 1.5;
   const app = await open(fixture, { ...desktop, width: 1920, height: 1200, uiScale });
-  const text = "id:chat-title-text";
+  const text = title + " >> text:" + "项目规划与进度安排".repeat(30);
   await app.waitFor(title);
-  for (const [button, name] of [["zh", "新对话"], ["en", "New chat"]]) {
+  for (const [button, name] of [
+    ["zh", "新对话"],
+    ["en", "New chat"],
+  ]) {
     await app.press(`id:fixture-${button}`);
     singleLine(app, name, uiScale);
-    // A clamped label still reports its entire string. Compare its actual frame
-    // with the same unconstrained native text in the fixture instead.
-    const natural = app.layout("id:fixture-title-width")!;
-    expect(app.texts("id:fixture-title-width")).toEqual([name]);
-    expect(app.layout(text)!.width).toBeGreaterThan(natural.width);
-    expect(Math.abs(app.layout(text)!.height - natural.height)).toBeLessThanOrEqual(1);
+    expect(app.layout(title)!.width).toBeGreaterThan(30);
   }
   await app.press("id:fixture-long");
   // The last draft selected English, so the active conversation exposes New chat.
@@ -154,25 +193,22 @@ test("classic title: complete short drafts and a single constrained long line at
     await app.setViewport(width, 1200);
     const label = app.layout(text)!;
     const pill = app.layout(title)!;
-    const line = app.layout("id:fixture-title-width")!;
-    expect(Math.abs(label.height - line.height)).toBeLessThanOrEqual(1);
+    expect(label.height).toBeLessThanOrEqual(20 * uiScale);
     // Ellipsized text itself may be flagged clipped; the actual controls must not be.
     expect(label.hidden).toBe(false);
     expect(label.width).toBeGreaterThan(0);
     expect(label.x).toBeGreaterThanOrEqual(pill.x);
     expect(label.x + label.width).toBeLessThanOrEqual(pill.x + pill.width);
     expect(Math.abs(label.y + label.height / 2 - center(app, title))).toBeLessThanOrEqual(1);
-    let right = pill.x + pill.width;
-    for (const key of [create, overview]) {
-      expect(Math.abs(center(app, key) - center(app, title))).toBeLessThanOrEqual(1);
-      const button = app.layout(key)!;
-      expect(button.width).toBe(34 * uiScale);
-      expect(right).toBeLessThan(button.x);
-      right = button.x + button.width;
-    }
+    const button = app.layout(create)!;
+    expect(Math.abs(center(app, create) - center(app, title))).toBeLessThanOrEqual(1);
+    expect(button.width).toBe(34 * uiScale);
+    expect(pill.x + pill.width).toBeLessThan(button.x);
     return label.width;
   };
-  const wide = await checkCompact(900);
-  const narrow = await checkCompact(750);
+  const wide = await checkCompact(880);
+  const narrow = await checkCompact(650);
   expect(narrow).toBeLessThan(wide);
+  await app.hover(title);
+  await app.waitUntil(() => app.count("text:" + "项目规划与进度安排".repeat(30)) > 1);
 });

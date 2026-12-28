@@ -5,8 +5,19 @@ import type { DraftImage, ImageReceipt } from "../prompt-images";
 import type { GatewayRpcMap } from "./gateway";
 import type { RemoteAccountRpc } from "./remote-account";
 import type {
-  Bundle, McpDraft, McpImport, McpImportResult, McpList, McpSource, McpStatus,
-  PluginResult, PluginRow, Task, TaskHistory, TaskSave,
+  Bundle,
+  McpDraft,
+  McpImport,
+  McpImportResult,
+  McpList,
+  McpSource,
+  McpStatus,
+  PluginResult,
+  PluginRow,
+  PluginUpdate,
+  Task,
+  TaskHistory,
+  TaskSave,
 } from "./management";
 import type {
   AppSettings, BackgroundJob, ChannelTestResult,
@@ -175,9 +186,6 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "runtime/environment": [NoParams, EnvironmentReport];
   "runtime/environmentSave": [EnvironmentSettings, EnvironmentReport];
   "runtime/proxyTest": [{ proxy: string }, { ok: true }];
-  "runtime/updateCheck": [NoParams, { current: string; latest: string } | null];
-  "runtime/updateApply": [{ current: string; latest: string }, RuntimeStatus];
-  "runtime/updateProgress": [NoParams, { stage: string; percent: number }];
   "runtime/ensure": [{ safeMode?: boolean }, RuntimeStatus];
   "runtime/stop": [NoParams, RuntimeStatus];
   "runtime/doctor": [NoParams, DoctorReport];
@@ -320,6 +328,9 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "plugins/list": [NoParams, PluginRow[]];
   "plugins/bundles": [NoParams, Bundle[]];
   "plugins/market": [NoParams, Bundle[]];
+  "plugins/checkUpdate": [Pick<PluginUpdate, "name" | "current">, PluginUpdate | null];
+  "plugins/release": [PluginUpdate, string];
+  "plugins/update": [PluginUpdate & { requestId: string }, PluginResult];
   "plugins/toggle": [ById & { enabled: boolean }, PluginResult];
   "plugins/toggleBundle": [{ name: string; enabled: boolean }, PluginResult];
   "plugins/inspect": [PluginSpec, JsonValue];
@@ -333,6 +344,9 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "migrate/preview": [NoParams, MigrationPreview[]];
   "migrate/run": [{ source: string; dryRun?: boolean }, MigrationResult];
   "dsh/rpc": [{ method: string; args?: JsonValue }, JsonValue];
+  "dsh/streamOpen": [{ method: string; args: JsonValue }, string];
+  "dsh/streamRead": [{ id: string }, { items: JsonValue[] }];
+  "dsh/streamClose": [{ id: string }, null];
   "dsh/http": [{ method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body?: JsonValue }, JsonValue];
 }
 

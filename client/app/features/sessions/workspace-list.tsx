@@ -1,8 +1,9 @@
 import {getActiveAppPlugins} from "../../../../plugins/adapt/app";
-import { computed, List, type ListRef, signal, Text, View } from "nsh";
+import type { SessionHoverItem } from "../../../../plugins/adapt/types";
+import { computed, List, type ListRef, signal, Text, View, windowSize } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
-import { Button as BaseButton, ContextMenu, Menu, Submenu } from "nsh/base";
-import { alpha, colors, iconButtonLook, menuPopup, SubmenuBack, SubmenuRow, Tip } from "../../../components/gallery-ui/index";
+import { Button as BaseButton, ContextMenu, Menu, Submenu, Tooltip } from "nsh/base";
+import { alpha, colors, createPresence, Icon, iconButtonLook, menuItemGlyph, menuPopup, SubmenuBack, SubmenuRow, tooltipLook, tooltipNote, tooltipText } from "../../../components/gallery-ui/index";
 import type { SessionSummary } from "../../../shared/domain-types";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
 import type { Sidebar } from "./sidebar-state";
@@ -35,13 +36,43 @@ function SessionActions(props: { sidebar: Sidebar; session: SessionSummary; inli
   );
 }
 
+function SessionTip(props: { title: string; sections: (SessionHoverItem & { id: string })[] }) {
+  const rich = () => props.sections.length > 0;
+  const side = () => rich() && windowSize().width < 700 ? "bottom" : "right";
+  const presence = createPresence(side());
+  return (
+    <Tooltip placement={side()} align={rich() ? "start" : "center"} onOpen={presence.show} onClose={presence.hide}>
+      <View class={tooltipLook({ rich: rich() }).class} style={{ ...presence.style, maxWidth: rich() ? Math.min(320, windowSize().width - 24) : undefined }}>
+        <Text class={tooltipText}>{props.title}</Text>
+        <Each of={props.sections} key={item => item.id}>
+          {item => (
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+              <Icon name={item().icon} {...menuItemGlyph()} />
+              <View style={{ minWidth: 0, flexShrink: 1 }}>
+                <Text class={tooltipText} style={{ numberOfLines: 1 }}>{item().label}</Text>
+                <Text class={tooltipNote}>{item().note}</Text>
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+    </Tooltip>
+  );
+}
+
 function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "session" }> }) {
-  const { t, now, selected, select } = props.sidebar;
+  const { store, t, now, selected, select } = props.sidebar;
   const session = () => props.row.session;
   const hovered = signal(false);
   const menu = signal(false);
   const active = () => selected(session().id);
-  const ready = props.sidebar.store.engineReady;
+  const ready = store.engineReady;
+  const plugins = computed(() => session().id ? getActiveAppPlugins(store) : []);
+  const sections = computed(() => ready() ? plugins().flatMap(plugin => {
+    if (!plugin.mountPoints.includes("app.session.hover")) return [];
+    const item = plugin.sessionHover?.(store, session());
+    return item ? [{ id: plugin.meta.id, ...item }] : [];
+  }) : []);
   const running = () => runningSession(session());
   const unread = () => !active() && !session().archived && session().state === "idle" && session().unread;
   const marker = () => {
@@ -57,12 +88,12 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
       <BaseButton testID={`sidebar-session-${session().id}`} disabled={!ready()}
         style={{ ...rowStyle(active() || menu()), paddingLeft: props.row.nested ? 23 : 9, opacity: ready() ? 1 : .5 }}
         role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
-        tooltip={<Tip label={title()} placement="right" />} onPress={() => select(session().id)}
+        tooltip={<SessionTip sections={sections()} title={title()} />} onPress={() => select(session().id)}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} {...feedback(active())}>
         <View class="items-center justify-center" style={{ width: 16, height: 16, flexShrink: 0 }}>
           <Glyph name={marker()} size={14} tint={session().state === "error" ? colors.danger : colors.muted} />
         </View>
-        <Each of={session().id ? getActiveAppPlugins(props.sidebar.store).filter(p=>p.mountPoints.includes("app.session.leading")&&p.sessionBadge):[]} key={p=>p.meta.id}>{p=>p().sessionBadge!({store:props.sidebar.store,sessionId:session().id!,header:false})}</Each>
+        <Each of={plugins().filter(p=>p.mountPoints.includes("app.session.leading")&&p.sessionBadge)} key={p=>p.meta.id}>{p=>p().sessionBadge!({store,sessionId:session().id,header:false})}</Each>
         <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>{title()}</Text>
         <If when={session().pinned && !session().archived}><Glyph name="pin" size={13} /></If>
         <If when={props.sidebar.archiving() !== session().id} else={

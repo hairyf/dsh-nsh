@@ -9,7 +9,7 @@ test("the first App alpha precedes the unchanged stable 0.1.0 build", () => {
 
 test("mobile release jobs require the exact App tag and a permitted event", () => {
   for (const [version, tag] of [
-    ["0.1.0-alpha.1", "app-v0.1.0-alpha.1"],
+    ["0.1.0-alpha.1", "v0.1.0-alpha.1"],
     ["0.1.0", "v0.1.0"],
   ]) {
     const env = {
@@ -24,9 +24,9 @@ test("mobile release jobs require the exact App tag and a permitted event", () =
       { GITHUB_REF_TYPE: "branch" },
       { GITHUB_REF: `refs/heads/${tag}` },
       { GITHUB_REF: `refs/tags/tui-v${version}` },
-      { GITHUB_REF: "refs/tags/v0.1.0-alpha.1" },
+      { GITHUB_REF: "refs/tags/app-v0.1.0-alpha.1" },
       { GITHUB_REF: "refs/tags/app-v0.1.0" },
-      { GITHUB_REF: "refs/tags/app-v0.1.0-alpha.2" },
+      { GITHUB_REF: "refs/tags/app-v0.1.0-alpha.0" },
       { GITHUB_REF: `refs/tags/${tag.toUpperCase()}` },
     ])
       assert.throws(() => verifyMobileTag({ ...env, ...changed }, version));
@@ -52,7 +52,7 @@ test("mobile versions reject non-canonical numbers and overflow", () => {
     "1.2.3.4",
     "1.2.-3",
     "1.2.3-rc",
-    "0.1.0-alpha.2",
+    "0.1.0-alpha.0",
     "0.1.0-alpha.01",
     "0.1.0-alpha.1+build",
     "0.1.0-alpha.1\n",

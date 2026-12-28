@@ -175,9 +175,20 @@ export function recording(store: DshStore, editor: ComposerEditor) {
   const levels = signal<number[]>(Array(80).fill(0));
   const active = () => phase() !== "idle";
   const eligible = () => audio.input() && audio.ready() && !editor.blocked();
-  const owner = () => JSON.stringify([audio.inputOwner(), audio.provider()?.id, audio.provider()?.location, audio.language(), editor.owner()]);
-  let requestId = "", target = "", timer: number;
-  function abort(id:string) { void store.requestAsync("voice/cancel",{requestId:id}).catch(()=>{}); }
+  const owner = () =>
+    JSON.stringify([
+      audio.inputOwner(),
+      audio.provider()?.id,
+      audio.provider()?.location,
+      audio.language(),
+      editor.owner(),
+    ]);
+  let requestId = "",
+    target = "",
+    timer: number;
+  function abort(id: string) {
+    void store.requestAsync("voice/cancel", { requestId: id }).catch(() => {});
+  }
   function cancel() {
     if (requestId) abort(requestId);
     requestId = "";
@@ -226,8 +237,9 @@ export function recording(store: DshStore, editor: ComposerEditor) {
     } catch { if(phase()==="recording") failed(id); }
   }
   async function start() {
-    const catalog=audio.catalog(), provider=audio.provider();
-    if (!catalog || !provider || active() || !eligible() || lifecycle()!=="active") return;
+    const catalog = audio.catalog(),
+      provider = audio.provider();
+    if (!catalog || !provider || active() || !eligible() || lifecycle() !== "active") return;
     stopVoice();
     target=owner();
     const id=requestId=crypto.randomUUID();
@@ -235,8 +247,15 @@ export function recording(store: DshStore, editor: ComposerEditor) {
     phase.set("starting");
     const providerId=catalog.selection.providerId, language=audio.language();
     try {
-      const started = await store.requestAsync<boolean>("voice/start",{requestId:id,providerId,location:provider.location,language,maxAudioBytes:catalog.maxAudioBytes,maxDurationSeconds:catalog.maxDurationSeconds});
-      if (id!==requestId || invalid()) return abort(id);
+      const started = await store.requestAsync<boolean>("voice/start", {
+        requestId: id,
+        providerId,
+        location: provider.location,
+        language,
+        maxAudioBytes: catalog.maxAudioBytes,
+        maxDurationSeconds: catalog.maxDurationSeconds,
+      });
+      if (id !== requestId || invalid()) return abort(id);
       if (started !== true) return failed(id);
       phase.set("recording");
       void meter(id);

@@ -3,7 +3,6 @@ import { Dialog, Sheet } from "nsh/base";
 import { backdrop, colors, sheetGrabber, sheetPanel } from "../../../components/gallery-ui";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { DshStore } from "../../../shared/app-store";
-import { DetailPanelKey } from "../../shell/chrome";
 import type { DetailLayout } from "../../shell/detail-layout";
 import { DialogNotice } from "../../ui/notice-toast";
 import { DesktopWorkspace } from "./desktop-workspace";
@@ -18,7 +17,6 @@ export function SessionDetail(p: Props) {
   modalEscape(() => d.shown() && !d.wide(), () => d.dismiss());
   const dismiss = ({open}: {open: boolean}) => { if (!open && !d.wide()) d.dismiss(); };
   return <>
-    <If when={d.wide()}><DetailPanelKey open={d.shown()} zh={zh()} action={d.toggle} bind={() => {}} /></If>
       <If when={d.layout().mode === "drawer"}>
         <Sheet
           open={d.shown()}

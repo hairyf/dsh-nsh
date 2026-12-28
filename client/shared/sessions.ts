@@ -32,6 +32,7 @@ export function createSessions(
   workspacePath:()=>string|undefined = () => bridge.snapshot.workspaces[0]?.path,
   onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
   modelAvailable?:(provider:string)=>boolean,
+  reportSessionError?:(title:string,detail:string)=>void,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -177,9 +178,14 @@ export function createSessions(
       const updated=sessions().map(row=>{
         if(!watched.has(row) || row.id===activeSessionId())return row;
         const next=latest.get(row.id);
-        if(!next || next.state===row.state)return row;
+        if(!next)return row;
+        if(next.state===row.state){
+          if(JSON.stringify(next.projectionValues)===JSON.stringify(row.projectionValues))return row;
+          changed=true;
+          return {...row,projectionValues:next.projectionValues};
+        }
         changed=true;
-        return mergeUnread({...row,state:next.state,updatedAt:next.updatedAt,title:next.title},row);
+        return mergeUnread({...row,state:next.state,updatedAt:next.updatedAt,title:next.title,projectionValues:next.projectionValues},row);
       });
       if(changed)sessions.set(updated);
     } catch {
@@ -310,7 +316,7 @@ export function createSessions(
         },row) : row));
         reloadSessions();
       }
-      if(value.turnError && lastTurnError!==value.turnError) showNotice(value.title,value.turnError,"error");
+      if(value.turnError && lastTurnError!==value.turnError) reportSessionError?.(value.title,value.turnError);
       lastTurnError=value.turnError;
       const wait=pending;
       if(wait){
@@ -329,7 +335,7 @@ export function createSessions(
       }
       const repeat=syncError()===reason;
       invalidate(); syncError.set(reason); nextRead=Date.now()+2000;
-      if(!repeat)showNotice("DSH",reason,"error");
+      if(!repeat)reportSessionError?.("DSH",reason);
       return null;
     }
   }

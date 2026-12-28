@@ -31,7 +31,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
       { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },
       { id: "terminal", icon: "terminal", title: t("终端", "Terminal"), detail: t("打开工作区终端", "Open a workspace shell") },
     ] },
-    group(t("应用", "Application"), "environment"),
+    group(t("应用", "Application"), "environment", "about"),
   ];
   const groups = (): { title: string; rows: Destination[] }[] => {
     const classic = classicGroups();
@@ -44,27 +44,53 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
     if (id === "files" || id === "git" || id === "terminal") p.navigate(id);
     else p.select(id);
   };
-  return <Page id={p.features ? "features" : "settings"} compact={p.compact} title={p.features ? t("全部功能", "All features") : t("设置", "Settings")}>
-    <Field testID="settings-search" hint={p.features ? t("搜索功能", "Search features") : t("搜索设置", "Search settings")}
-      value={query()} change={value => query.set(value)} />
-    <Each of={filtered()} key={group => group.title}>{group =>
-      <Card title={group().title} flush>
-        <View style={{ padding: 6 }}>
-          <Each of={group().rows} key={row => row.id}>{row =>
-            <Entry testID={`settings-entry-${settingsKey(row().id)}`} icon={row().icon} title={row().title} detail={row().detail} onPress={() => open(row().id)} />
-          }</Each>
-        </View>
-      </Card>
-    }</Each>
-    <If when={!filtered().length}><Note text={t("没有匹配项，试试其他关键词。", "No matches. Try another search.")} /></If>
-  </Page>;
+  return (
+    <Page
+      id={p.features ? "features" : "settings"}
+      compact={p.compact}
+      title={p.features ? t("全部功能", "All features") : t("设置", "Settings")}
+    >
+      <Field
+        testID="settings-search"
+        hint={p.features ? t("搜索功能", "Search features") : t("搜索设置", "Search settings")}
+        value={query()}
+        change={(value) => query.set(value)}
+      />
+      <Each of={filtered()} key={(group) => group.title}>
+        {(group) => (
+          <Card title={group().title} flush>
+            <View style={{ padding: 6 }}>
+              <Each of={group().rows} key={(row) => row.id}>
+                {(row) => (
+                  <Entry
+                    testID={`settings-entry-${settingsKey(row().id)}`}
+                    icon={row().icon}
+                    title={row().title}
+                    detail={row().detail}
+                    onPress={() => open(row().id)}
+                  />
+                )}
+              </Each>
+            </View>
+          </Card>
+        )}
+      </Each>
+      <If when={!filtered().length}>
+        <Note text={t("没有匹配项，试试其他关键词。", "No matches. Try another search.")} />
+      </If>
+    </Page>
+  );
 }
 
 export function DisplaySettingsPage(p: PageProps) {
   const t = translator(p.store);
-  return <Page id="settings-display" compact={p.compact} title={t("界面与聊天", "Interface & chat")}>
-    <Card><Display {...p} /></Card>
-  </Page>;
+  return (
+    <Page id="settings-display" compact={p.compact} title={t("界面与聊天", "Interface & chat")}>
+      <Card>
+        <Display {...p} />
+      </Card>
+    </Page>
+  );
 }
 
 export function PersonalSettingsPage(p: PageProps) {

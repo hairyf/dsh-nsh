@@ -1,5 +1,5 @@
 import { type JSX, Scroll, View, Text } from "nsh";
-import { Button, colors } from "../../client/components/gallery-ui";
+import { Button, dialogTitle, toastTitle } from "../../client/components/gallery-ui";
 import { Actions, Note } from "../../client/app/pages/layout";
 export function ConfigurationPage(p: {
   id: string;
@@ -17,7 +17,7 @@ export function ConfigurationPage(p: {
     <Scroll
       testID={`app-${p.id}-page`}
       keyboardShouldPersistTaps="handled"
-      style={{ flex: 1, backgroundColor: colors.background }}
+      class="bg-background" style={{ flex: 1 }}
     >
       <View
         style={{
@@ -41,7 +41,7 @@ export function ConfigurationPage(p: {
           }}
         >
           <View style={{ gap: 6, maxWidth: "100%" }}>
-            <Text style={{ fontSize: p.description ? 18 : 14, lineHeight: p.description ? 26 : 20, fontWeight: p.description ? "500" : "600", color: colors.text }}>
+            <Text style={p.description ? dialogTitle() : toastTitle()}>
               {p.title}
             </Text>
             <If when={!!p.description}><Note text={p.description} /></If>

@@ -141,6 +141,14 @@ pub fn client(home: &Path, builder: ClientBuilder) -> ClientBuilder {
     builder
 }
 
+pub(crate) fn node_options(cmd: &Command) -> std::ffi::OsString {
+    match cmd.get_envs().find(|(key, _)| *key == "NODE_OPTIONS") {
+        Some((_, value)) => value.map(ToOwned::to_owned),
+        None => std::env::var_os("NODE_OPTIONS"),
+    }
+    .unwrap_or_default()
+}
+
 pub fn configure(home: &Path, cmd: &mut Command) {
     let prefs = load(home);
     if !prefs.proxy.is_empty() {
@@ -151,11 +159,7 @@ pub fn configure(home: &Path, cmd: &mut Command) {
     }
     if let Some(mb) = prefs.memory_mb {
         // Keep quoted arguments intact. Node takes the last singleton flag.
-        let mut options = match cmd.get_envs().find(|(key, _)| *key == "NODE_OPTIONS") {
-            Some((_, value)) => value.map(ToOwned::to_owned),
-            None => std::env::var_os("NODE_OPTIONS"),
-        }
-        .unwrap_or_default();
+        let mut options = node_options(cmd);
         if !options.is_empty() {
             options.push(" ");
         }

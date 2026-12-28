@@ -108,3 +108,12 @@ runs:
         if-no-files-found: error
         compression-level: 0
         overwrite: true
+
+    - uses: actions/upload-artifact@v6
+      if: inputs.flavor == 'standard' && (startsWith(github.ref, 'refs/tags/v') || github.workflow == 'Release')
+      with:
+        name: update-${{ inputs.platform }}-${{ inputs.arch }}
+        path: dist/updates/*
+        if-no-files-found: error
+        compression-level: 0
+        overwrite: true

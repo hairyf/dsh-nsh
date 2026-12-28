@@ -30,13 +30,13 @@ const names = [
 const mappings = Object.fromEntries(names.map((name) => [name, `\${{ secrets.${name} }}`]));
 
 test("both release entry points forward only the named environment secrets at every call", () => {
-  assert.equal(desktop.jobs.mobile.uses, "./.github/workflows/release-mobile.yml");
+  assert.equal(desktop.jobs.android.uses, "./.github/workflows/build-android.yml");
   assert.equal(mobile.jobs.android.uses, "./.github/workflows/build-android.yml");
   assert.equal(mobile.jobs.android.with.release, true);
   assert.equal(mobile.jobs.android.if, "inputs.platform != 'ios'");
   assert.ok(mobile.on.workflow_dispatch.inputs.platform.options.includes("android"));
   for (const [caller, callee, target] of [
-    [desktop, mobile, "mobile"],
+    [desktop, android, "android"],
     [mobile, android, "android"],
   ]) {
     assert.deepEqual(caller.jobs[target].secrets, mappings);
@@ -46,7 +46,7 @@ test("both release entry points forward only the named environment secrets at ev
       assert.equal(declared[name].required, callee === mobile && name !== "ANDROID_KEY_PASSWORD");
     }
     for (const [job, spec] of Object.entries(caller.jobs)) {
-      if (job !== target) assert.doesNotMatch(JSON.stringify(spec), /\bsecrets\b|android-release/);
+      if (job !== target) assert.doesNotMatch(JSON.stringify(spec), /ANDROID_KEY|android-release/);
     }
   }
 });
@@ -61,7 +61,17 @@ test("only the isolated release signing step reads the Android credentials and c
   const { steps, ...sign } = android.jobs.sign;
   assert.equal(sign.needs, "build");
   assert.equal(sign.environment, "android-release");
-  assert.match(sign.if, /inputs\.release && github\.ref_type == 'tag'/);
+  assert.match(sign.if, /inputs[.]release &&/);
+  assert.ok(sign.if.includes("inputs.sha != '' && github.ref == 'refs/heads/main'"));
+  assert.ok(
+    sign.if.includes("!inputs.sha && github.ref == format('refs/tags/v{0}', inputs.version)"),
+  );
+  const guard = steps.findIndex((step: { run?: string }) => step.run?.includes("draft.ts verify"));
+  assert.ok(
+    guard >= 0 &&
+      guard < steps.findIndex((step: { run?: string }) => step.run?.includes("sign.ts")),
+  );
+  assert.equal(desktop.jobs.android.with.sha, "${{ needs.prepare.outputs.sha }}");
   assert.doesNotMatch(JSON.stringify(sign), /\bsecrets\b/);
   const allowed = steps.filter(
     (step: { run?: string }) => step.run === "node .github/scripts/package-android/sign.ts",

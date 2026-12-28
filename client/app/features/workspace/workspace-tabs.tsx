@@ -1,13 +1,12 @@
 import { platform, Scroll, signal, Text, View, type JSX, type ScrollRef } from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
 import { alpha, colors, Icon } from "../../../components/gallery-ui";
-import { panelKeyInset, workspaceHeader } from "../../shell/chrome";
+import { workspaceHeader } from "../../shell/chrome";
 import { row } from "./parts";
 
 export function WorkspaceTabStrip<T extends { key: string }>(p: {
   label: string;
   wide: boolean;
-  // By default only wide strips reserve room for the external panel key.
   endInset?: number;
   entries: T[];
   renderTab: (entry: () => T) => JSX.Element;
@@ -16,10 +15,24 @@ export function WorkspaceTabStrip<T extends { key: string }>(p: {
   trailing: JSX.Element;
 }) {
   return (
-    <View style={{ ...row, ...(p.wide ? workspaceHeader : { height: 48 }), paddingLeft: 8,
-      paddingRight: p.endInset ?? (p.wide ? panelKeyInset : 8), gap: 4, borderBottomWidth: .5, borderBottomColor: colors.line }}>
-      <Scroll horizontal ref={ref => p.bindScroll?.(ref)} scrollbar={false}
-        style={{ flexShrink: 1, minWidth: 0 }} contentStyle={{ alignItems: "center" }}>
+    <View
+      style={{
+        ...row,
+        ...(p.wide ? workspaceHeader : { height: 48 }),
+        paddingLeft: 8,
+        paddingRight: p.endInset ?? 8,
+        gap: 4,
+        borderBottomWidth: 0.5,
+        borderBottomColor: colors.line,
+      }}
+    >
+      <Scroll
+        horizontal
+        ref={(ref) => p.bindScroll?.(ref)}
+        scrollbar={false}
+        style={{ flexShrink: 1, minWidth: 0 }}
+        contentStyle={{ alignItems: "center" }}
+      >
         <Tabs accessibilityLabel={p.label} style={{ ...row, gap: 3 }}>
           <Each of={p.entries} key={entry => entry.key}>{entry => p.renderTab(entry)}</Each>
         </Tabs>

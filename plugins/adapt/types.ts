@@ -1,16 +1,28 @@
 import type { JSX } from "nsh";
 import type { IconName } from "../../client/components/gallery-ui";
 import type { DshStore } from "../../client/shared/app-store";
+import type { SessionSummary } from "../../client/shared/domain-types";
 import type { WorkspaceTab } from "../../client/app/shell/detail-layout";
 import type { Navigation } from "../../client/app/types/navigation";
 
-export type PluginMountPoint = "app.palette" | "app.session.leading" | "app.session.header" | "app.composer.end" | "app.mode" | "app.settings" | "app.configuration" | "app.launcher" | "app.workspace.tab" | "app.sidebar" | "tui.side-panel";
+export type PluginMountPoint = "app.palette" | "app.session.leading" | "app.session.header" | "app.session.hover" | "app.composer.end" | "app.composer.dock" | "app.mode" | "app.settings" | "app.configuration" | "app.launcher" | "app.workspace.tab" | "app.sidebar" | "app.preview.overlay" | "tui.side-panel";
+
+export interface SessionHoverItem {
+  icon: IconName;
+  label: string;
+  note: string;
+}
 
 export interface PluginMeta {
   id: string;
   packageName: string;
   installSpec?: string;
   hostRowId?: string;
+  requiredRows?: readonly string[];
+  componentRows?: readonly string[];
+  enabledSetting?: { ns: string; key: string };
+  /** A module supplied and managed by this bundle, with no independent install. */
+  embeddedIn?: string;
   /** Only expose the graphical UI on desktop; services and TUI are independent. */
   desktopOnly?: boolean;
   /** Exact host titles of durable workspaces initially pinned in the classic sidebar. */
@@ -18,6 +30,7 @@ export interface PluginMeta {
   title: { zh: string; en: string };
   description: { zh: string; en: string };
   icon: IconName;
+  cardIconSize?: number;
 }
 
 export interface LauncherPluginItem {
@@ -30,6 +43,7 @@ export interface LauncherPluginItem {
 type PluginIcon = (props:{size:number;tint:string})=>JSX.Element;
 export interface SidebarPluginItem {
   renderIcon?: PluginIcon;
+  trailing?: (props: { store: DshStore; rail: boolean }) => JSX.Element;
   id: string;
   page: `plugin:${string}`;
   icon: IconName;
@@ -42,6 +56,7 @@ export interface SidebarPluginPageProps {
   compact: boolean;
   navigate: Navigation;
   openSession?: (id: string) => void;
+  openConfiguration?: () => void;
 }
 
 
@@ -114,6 +129,11 @@ export interface ModeNotifications {
 }
 
 export interface AppPluginAdapter {
+  previewOverlay?: {
+    key: string;
+    visible?: (store: DshStore) => boolean;
+    render: (props: { data: unknown; width: number; height: number; frameRate: number }) => JSX.Element;
+  };
   notifications?: ModeNotifications;
   renderIcon?: PluginIcon;
   workspaceSlot?: import('./workspace').WorkspaceSlot;
@@ -128,7 +148,10 @@ export interface AppPluginAdapter {
     }>;
   };
   sessionBadge?: (props:{store:DshStore;sessionId:string;header:boolean})=>JSX.Element;
+  /** Read the listed summary only. Hovering must never open a session. */
+  sessionHover?: (store: DshStore, session: SessionSummary) => SessionHoverItem | null;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
+  composerDock?: (props: { store: DshStore }) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
   /** Presentation only, before the host has verified any plugin capabilities. */
   modeStartup?: {
@@ -139,13 +162,14 @@ export interface AppPluginAdapter {
   modeSidebarActions?: "header" | "footer";
   settings?: (t: (zh: string, en: string) => string) => readonly PluginSettingsSection[];
   configuration?: {
-    bundled?: boolean;
+    visible?: (store: DshStore) => boolean;
     configured?: (store: DshStore) => boolean | undefined;
-    render: (props: { store: DshStore; compact: boolean; back: () => void }) => JSX.Element;
+    render: (props: { store: DshStore; compact: boolean; back: () => void; components?: JSX.Element }) => JSX.Element;
   };
   launcherItem?: (t: (zh: string, en: string) => string) => LauncherPluginItem;
   sidebarItem?: (t: (zh: string, en: string) => string) => SidebarPluginItem;
   sidebarPage?: {
+    visible?: (store: DshStore) => boolean;
     page: `plugin:${string}`;
     render: (props: SidebarPluginPageProps) => JSX.Element;
   };
@@ -195,18 +219,34 @@ export function pluginActivationIssue(store: Pick<DshStore, "management">, meta:
 
 const INACTIVE_PHASES = new Set(["failed", "disposed", "inactive"]);
 
-export function isPluginInstalled(store: Pick<DshStore, "management">, packageName: string, hostRowId?: string): boolean {
-  const bundle = store.management.bundles().find(b => b.name === packageName);
+export function isPluginInstalled(store: Pick<DshStore, "management">, packageName: string, hostRowId?: string, embeddedIn?: string): boolean {
+  const bundles = store.management.bundles();
+  const parent = embeddedIn ? bundles.find(b => b.name === embeddedIn) : undefined;
+  const bundle = bundles.find(b => b.name === packageName) ?? parent;
+  if (bundle && (!bundle.enabled || bundle.error || bundle.availability === "missing")) return false;
+  // Older profiles may leave an entry in the last list after removing its dependency.
+  if (bundle && !bundle.installed && !bundle.availability && !bundle.official && !bundle.rows?.length) return false;
+  const entries = store.management.plugins();
   if (hostRowId) {
     // installed denotes a profile dependency, not whether the installation supplies a live host.
-    if (bundle && (!bundle.enabled || bundle.error || bundle.availability === "missing")) return false;
-    const host = bundle?.rows.find(row => row.rowId === hostRowId);
+    const host = bundle?.rows?.find(row => row.rowId === hostRowId && (!embeddedIn || row.moduleName === packageName));
     if (bundle && !host?.entryId) return false;
-    return store.management.plugins().some(row =>
+    return entries.some(row =>
       (host ? row.entryId === host.entryId : row.moduleName === packageName) &&
+      (!embeddedIn || row.moduleName === packageName) &&
       row.enabled && row.fiberPhase === "active");
   }
-  if (bundle && (!bundle.installed || !bundle.enabled)) return false;
-  const rows = store.management.plugins().filter(p => p.moduleName === packageName);
+  const rows = entries.filter(p => p.moduleName === packageName &&
+    (!bundle?.rows?.length || bundle.rows.some(r => r.entryId === p.entryId)));
+  if (!rows.length && bundle?.rows?.length) {
+    return bundle.rows.some(r => entries.some(p => p.entryId === r.entryId && p.enabled && p.fiberPhase === "active"));
+  }
   return rows.length ? rows.some(p => p.enabled && !INACTIVE_PHASES.has(p.fiberPhase ?? "")) : !!bundle;
+}
+
+export function isAdapterActive(store: Pick<DshStore, "management">, meta: PluginMeta) {
+  if (!isPluginInstalled(store, meta.packageName, meta.hostRowId, meta.embeddedIn)) return false;
+  if (!meta.requiredRows) return true;
+  const bundle = store.management.bundles().find(b => b.name === meta.packageName);
+  return !bundle?.rows?.length || meta.requiredRows.every(id => isPluginInstalled(store, meta.packageName, id));
 }

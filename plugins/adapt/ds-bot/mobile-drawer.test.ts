@@ -137,14 +137,14 @@ test("DS Bot: the shell switches to a Windows sheet below either compact breakpo
   await app.waitFor(atlas);
   await app.press(atlas);
   await app.waitFor("text:Hello Atlas");
-  for (const [width, height] of [[839, 800], [1100, 479]] as const) {
+  for (const [width, height] of [[840, 800], [899, 800], [1100, 479]] as const) {
     await app.setViewport(width, height);
     await app.waitFor(openDrawer);
     expect(app.shows("id:desktop-title-search")).toBe(false);
     await app.press(openDrawer);
     await app.waitFor(drawer);
     expect(Math.abs(app.layout(drawer)!.width - 340) <= 1).toBe(true);
-    await app.setViewport(840, 480);
+    await app.setViewport(900, 480);
     await app.waitFor("id:desktop-title-search");
     expect(app.shows(drawer)).toBe(false);
     expect(app.shows("text:Hello Atlas")).toBe(true);

@@ -1,8 +1,86 @@
 import { expect, open, test } from "nsh/test";
 
+for (const [platform, width, colorScheme] of [
+  ["windows", 1140, "light"],
+  ["windows", 390, "dark"],
+  ["android", 360, "light"],
+  ["ios", 390, "dark"],
+] as const) {
+  test(`plugin updates on ${platform} ${width}`, async () => {
+    const app = await open("./plugin-settings.fixture.tsx", {
+      platform,
+      width,
+      height: 820,
+      colorScheme,
+      reducedMotion: true,
+    });
+    const chip = "id:plugin-update-test-legacy";
+    const dialog = "id:plugin-update-dialog";
+    const run = "id:plugin-update-run";
+    await app.waitFor(chip);
+    if (app.layout(chip)?.clipped) await app.scroll("id:plugins-page", 1200);
+    expect(app.enabled("id:plugin-item-test-legacy")).toBe(true);
+    expect(app.viewStyle(chip)?.effectiveOpacity).toBe(1);
+    expect(app.shows("id:plugin-update-test-optional")).toBe(false);
+    expect(app.shows("id:plugin-update-test-bundled")).toBe(false);
+    for (const selector of [
+      chip,
+      "id:plugin-update-test-config",
+      "id:plugin-settings-test-config",
+      "id:plugin-menu-test-config",
+    ]) {
+      expect(app.layout(selector)?.clipped).toBe(false);
+      expect(app.enabled(selector)).toBe(true);
+    }
+    await app.press("id:plugin-menu-test-legacy");
+    await app.waitFor("text:Enable");
+    expect(app.accessibility("label:Enable")?.disabled).toBe(true);
+    expect(app.shows("text:View details")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.press("id:plugin-item-test-legacy");
+    await app.waitFor("id:plugin-details");
+    await app.waitFor("text:Incompatible with this DSH version");
+    await app.press("id:plugin-details-back");
+    await app.press(chip);
+    await app.waitFor("id:plugin-release-retry");
+    expect(app.shows("id:settings-save")).toBe(false);
+    await app.press("id:plugin-release-retry");
+    await app.waitFor("text:Changes in 1.1.0");
+    const bounds = app.layout(dialog)!;
+    const button = app.layout(run)!;
+    expect(button.clipped).toBe(false);
+    if (platform === "windows") {
+      expect(bounds.height).toBeLessThanOrEqual(500);
+      expect(bounds.width).toBeLessThanOrEqual(580);
+    } else {
+      expect(bounds.width).toBe(width);
+      expect(bounds.height).toBe(820);
+    }
+    await app.scroll("id:plugin-release-notes", 2400);
+    await app.waitFor("text:End of notes");
+    expect(app.layout(run)).toEqual(button);
+    if (platform === "windows") await app.keyboard.press("escape");
+    else await app.press("id:plugin-update-close");
+    await app.waitFor(dialog, { state: "gone" });
+    await app.press("id:plugins-tab-installed");
+    await app.press(chip);
+    await app.waitFor("text:Changes in 1.1.0");
+    await app.press(run);
+    await app.waitFor("text:Offline");
+    await app.press(run);
+    await app.waitFor(dialog, { state: "gone" });
+    await app.waitFor(chip, { state: "gone" });
+    expect(app.viewStyle("id:plugin-item-test-legacy")?.opacity ?? 1).toBe(1);
+    expect(app.shows("id:plugin-update-test-config")).toBe(true);
+  });
+}
+
 test("plugin search clears on Escape and manual install reopens empty", async () => {
   const app = await open("./plugin-settings.fixture.tsx", {
-    platform: "windows", width: 900, height: 820, reducedMotion: true,
+    platform: "windows",
+    width: 900,
+    height: 820,
+    reducedMotion: true,
   });
   await app.waitFor("id:plugin-item-test-config");
   await app.type("id:plugins-search", "no-such-plugin");
@@ -54,7 +132,8 @@ for (const [width, platform, colorScheme] of [
     await app.press("id:plugin-menu-test-config");
     await app.waitFor("text:Disable");
     expect(app.shows("id:settings-save")).toBe(false);
-    await app.press("text:View details");
+    expect(app.shows("text:View details")).toBe(false);
+    await app.keyboard.press("escape");
     await app.press("id:plugin-item-test-config");
     await app.press("id:settings-save");
     await app.waitFor("text:Configured");
@@ -64,7 +143,12 @@ for (const [width, platform, colorScheme] of [
   });
 
 test("plugin folder selection is separate from npm and Git input", async () => {
-  const app = await open("./plugin-settings.fixture.tsx", { platform: "android", width: 390, height: 820, reducedMotion: true });
+  const app = await open("./plugin-settings.fixture.tsx", {
+    platform: "android",
+    width: 390,
+    height: 820,
+    reducedMotion: true,
+  });
   await app.press("id:plugins-manual-install");
   await app.type("id:plugins-install-spec", "/packages");
   await app.press("id:plugins-install-run");

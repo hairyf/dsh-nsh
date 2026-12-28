@@ -25,7 +25,7 @@ mount(() => {
         [inputBundle, readBundle].map((name) => ({
           name,
           installed: name === inputBundle && platform.os === "android",
-          enabled: name === inputBundle && platform.os === "android",
+          enabled: true,
           official: true,
           availability: name === inputBundle ? "profile" : "installation",
           rows: [],

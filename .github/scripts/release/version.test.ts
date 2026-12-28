@@ -14,7 +14,7 @@ test("stable App releases preserve canonical versions and v tags", () => {
 test("the approved App alpha uses its own tag and a numeric native version", () => {
   const version = "0.1.0-alpha.1";
   assert.equal(appVersion(version), version);
-  assert.equal(appTag(version), "app-v0.1.0-alpha.1");
+  assert.equal(appTag(version), "v0.1.0-alpha.1");
   assert.equal(nativeVersion(version), "0.1.0");
   assert.equal(isAppAlpha(version), true);
 });
@@ -32,7 +32,7 @@ test("every App version helper rejects malformed versions, tags and other prerel
     " 0.1.0",
     "0.1.0\n",
     "1.0.0+build",
-    "0.1.0-alpha.2",
+    "0.1.0-alpha.0",
     "0.1.0-alpha.01",
     "1.0.0-alpha.1",
     "0.1.0-beta.1",

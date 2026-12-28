@@ -98,9 +98,21 @@ export function Editor(props: {
   const panel = props.ctx.panel;
   const selection = signal({ start: props.value.length, end: props.value.length });
   effect(() => {
-    if (!panel.editing() || !panel.focused() || props.ctx.store.overlay() || imageInspectorOpen(props.ctx.store)) return;
-    const cycle = (delta: number) => { panel.leaveInput(); panel.cycle(delta); };
-    const bindings: Record<string, () => void> = { "shift+left": () => cycle(-1), "shift+right": () => cycle(1) };
+    if (
+      !panel.editing() ||
+      !panel.focused() ||
+      props.ctx.store.overlay() ||
+      imageInspectorOpen(props.ctx.store)
+    )
+      return;
+    const cycle = (delta: number) => {
+      panel.leaveInput();
+      panel.cycle(delta);
+    };
+    const bindings: Record<string, () => void> = {
+      "shift+left": () => cycle(-1),
+      "shift+right": () => cycle(1),
+    };
     const { start, end } = selection();
     if (start === end && start === 0) bindings.left = bindings["shift+left"];
     if (start === end && end === props.value.length) bindings.right = bindings["shift+right"];

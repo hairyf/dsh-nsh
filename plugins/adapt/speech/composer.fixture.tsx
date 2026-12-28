@@ -51,6 +51,8 @@ mount(() => {
       timeline: { tasks: [] },
     }),
     activeSessionId: () => "s",
+    sessions: () => [{ id: "s" }],
+    workspaces: () => [],
     currentModel: () => null,
     quotedText: () => null,
     choiceName: () => "Default",

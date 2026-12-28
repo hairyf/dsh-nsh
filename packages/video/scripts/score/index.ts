@@ -9,18 +9,16 @@ import {
   terminal,
   terminalStart,
 } from "../../src/timeline";
-import { interline } from "./music";
-import { decode, excerpt, musicSource, videoRoot } from "./recording";
+import { decode, excerpt, videoRoot } from "./recording";
 import { click, encodeWave, rate } from "./synth";
 
-function soundtrack(seconds: number, input?: string) {
+function soundtrack(seconds: number, root: string) {
   if (!(seconds > 0 && seconds < 30)) throw new Error("Expected a film under 30 seconds");
-  const track = musicSource(input);
-  return track === "interline" ? interline(seconds) : excerpt(decode(track), seconds);
+  return excerpt(decode(join(root, "recordings/film-music.mp3")), seconds);
 }
 
-export function renderMusic(seconds = durationInFrames / fps, input?: string) {
-  return encodeWave(soundtrack(seconds, input));
+export function renderMusic(seconds = durationInFrames / fps) {
+  return encodeWave(soundtrack(seconds, videoRoot));
 }
 
 // Each take has its own source clock. Text edits follow their first visible
@@ -45,8 +43,8 @@ export function* terminalKeys() {
   yield* edits(session, sessionStart, question, 84);
 }
 
-export function renderScore(seconds = durationInFrames / fps, input?: string) {
-  const samples = soundtrack(seconds, input);
+export function renderScore(seconds = durationInFrames / fps, root = videoRoot) {
+  const samples = soundtrack(seconds, root);
   // The desktop request has six edits (发布 arrives together). Send was
   // clicked, so there is no seventh key or synthetic confirmation sound.
   const request = edits(desktop, desktopStart, [172, 179, 184, 190, 195, 201]);
@@ -56,24 +54,8 @@ export function renderScore(seconds = durationInFrames / fps, input?: string) {
   return encodeWave(samples);
 }
 
-export async function writeScore(
-  seconds = durationInFrames / fps,
-  input = process.env.FILM_MUSIC,
-  root = videoRoot,
-) {
-  const output = Bun.file(join(root, "public/score.wav"));
-  const track = musicSource(input, root);
-  const wav = renderScore(seconds, track);
-  if (track === "interline" && input === undefined) {
-    // A clean checkout has no private MP3. Never silently replace an existing
-    // custom mix when that file is missing on a subsequent build.
-    if ((await output.exists()) && !wav.equals(await output.bytes())) {
-      throw new Error(
-        "Missing film music. Restore .cache/film-music.mp3 or set FILM_MUSIC explicitly.",
-      );
-    }
-  }
-  await Bun.write(output, wav);
+export async function writeScore(root = videoRoot) {
+  await Bun.write(join(root, "public/score.wav"), renderScore(durationInFrames / fps, root));
 }
 
-if (import.meta.main) await writeScore(undefined, process.argv[2]);
+if (import.meta.main) await writeScore();

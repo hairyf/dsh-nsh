@@ -1,78 +1,165 @@
-name: Release desktop
+name: Release
+run-name: Release ${{ inputs.version || github.event.head_commit.message }}
 
 on:
   push:
-    tags: ["v*.*.*", "app-v0.1.0-alpha.1"]
+    branches: [main]
+    paths: [nsh.json]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release or resume (e.g. 0.1.0-alpha.2)
+        required: true
+        type: string
+      recover_run:
+        description: Optional completed Release run ID to recover verified artifacts
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   prepare:
-    if: github.event.created && !github.event.deleted && !github.event.forced
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
     outputs:
+      sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      native: ${{ steps.plan.outputs.native }}
+      android: ${{ steps.plan.outputs.android }}
+      staging: ${{ steps.recover.outputs.staging }}
+      ios: ${{ steps.plan.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
           fetch-depth: 0
-      - name: Require a commit on the default branch
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
           package-manager-cache: false
-      - id: source
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Prepare the release commit, tag and draft
+        id: source
         env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
           RELEASE_VISIBILITY: ${{ github.event.repository.visibility }}
-        run: node .github/scripts/release/release.ts prepare
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          bun install --frozen-lockfile --ignore-scripts
+          node .github/scripts/release/draft.ts prepare
+      - name: Verify the earlier release workflow and commit
+        id: recover
+        if: inputs.recover_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+          VERSION: ${{ steps.source.outputs.version }}
+          RECOVER_RUN: ${{ inputs.recover_run }}
+        run: node .github/scripts/release/draft.ts recover
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.recover_run != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.recover_run }}
+          pattern: "@(standard|offline|update|dnsh|mobile)-*"
+          path: ${{ runner.temp }}/assets
+          digest-mismatch: error
+      - name: Import completed artifacts and plan only missing targets
+        id: plan
+        if: steps.source.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ steps.source.outputs.sha }}
+          VERSION: ${{ steps.source.outputs.version }}
+          RECOVER_RUN: ${{ inputs.recover_run }}
+        run: |
+          if [[ -n "$RECOVER_RUN" && -d "$RUNNER_TEMP/assets" && -n "$(ls -A "$RUNNER_TEMP/assets")" ]]; then
+            node .github/scripts/release/draft.ts upload
+          fi
+          node .github/scripts/release/draft.ts plan
 
-  linux:
+  native:
     needs: prepare
-    uses: ./.github/workflows/build-linux.yml
-    with:
-      version: ${{ needs.prepare.outputs.version }}
+    if: needs.prepare.outputs.native == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    name: Build ${{ matrix.id }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        if: matrix.flavor != 'dnsh'
+        with:
+          platform: ${{ matrix.platform }}
+          arch: ${{ matrix.arch }}
+          flavor: ${{ matrix.flavor }}
+          version: ${{ needs.prepare.outputs.version }}
+      - uses: ./.github/actions/tui
+        if: matrix.flavor == 'dnsh'
+        with:
+          target: ${{ matrix.target }}
+          version: ${{ needs.prepare.outputs.version }}
 
-  macos:
+  android:
     needs: prepare
-    uses: ./.github/workflows/build-macos.yml
-    with:
-      version: ${{ needs.prepare.outputs.version }}
-
-  windows:
-    needs: prepare
-    uses: ./.github/workflows/build-windows.yml
-    with:
-      version: ${{ needs.prepare.outputs.version }}
-
-  offline:
-    needs: prepare
-    # Permission ceiling for the called workflow's dispatch-only writer.
-    # All jobs that actually run on push in that workflow use contents: read.
+    if: needs.prepare.outputs.android == 'true'
     permissions:
-      contents: write
-    uses: ./.github/workflows/release-offline.yml
+      contents: read
+      actions: read
+    uses: ./.github/workflows/build-android.yml
+    with:
+      staging: ${{ needs.prepare.outputs.staging }}
+      version: ${{ needs.prepare.outputs.version }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      release: true
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  ios:
+    needs: prepare
+    if: needs.prepare.outputs.ios == 'true'
+    uses: ./.github/workflows/build-ios.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      release: true
 
-  publish:
-    needs: [linux, macos, windows, offline]
+  collect:
+    needs: [prepare, native, android, ios]
+    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.sha != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: write
-    concurrency:
-      group: desktop-release-${{ github.ref }}
-      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -80,26 +167,26 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # A rerun may already contain mobile builds and Android signing intermediates.
-          pattern: "@(standard|offline)-*"
-          path: ${{ runner.temp }}/installers
-          merge-multiple: false
+          pattern: "@(standard|offline|update|dnsh|mobile)-*"
+          path: ${{ runner.temp }}/assets
           digest-mismatch: error
-      - name: Verify and publish 10 standard and 4 offline installers
+      - name: Preserve successful builds even when a sibling was cancelled
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VISIBILITY: ${{ github.event.repository.visibility }}
-        run: node .github/scripts/release/release.ts publish
+        run: |
+          if [[ -d "$RUNNER_TEMP/assets" && -n "$(ls -A "$RUNNER_TEMP/assets")" ]]; then
+            node .github/scripts/release/draft.ts upload
+          fi
+          node .github/scripts/release/draft.ts ready
 
-  mobile:
-    needs: [prepare, publish]
+  publish:
+    needs: [prepare, collect]
+    if: always() && needs.collect.result == 'success'
     permissions:
       contents: write
-    uses: ./.github/workflows/release-mobile.yml
+    uses: ./.github/workflows/sign-updates.yml
+    secrets:
+      NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
     with:
       version: ${{ needs.prepare.outputs.version }}
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      sha: ${{ needs.prepare.outputs.sha }}

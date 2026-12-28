@@ -162,6 +162,19 @@ try {
   const missing = run("dsh-nsh");
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /--include=optional/);
+  const standalone = pack(join(cwd, "standalone"), version, bundle, true);
+  rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
+  npm(cwd, [
+    "install",
+    "--offline",
+    "--ignore-scripts",
+    "--no-save",
+    "--package-lock=false",
+    "./standalone/" + standalone,
+  ]);
+  const portable = run("dnsh");
+  assert.equal(portable.status, 37, portable.stderr);
+  assert.equal(portable.stdout.trim(), "stdin:--test|two words");
   console.log(
     `Passed ${target}: optional dependencies, glibc/musl, dnsh and dsh-nsh, resources, stdio, arguments, exit code, mismatched and missing packages`,
   );

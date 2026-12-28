@@ -9,7 +9,7 @@ import { provenanceFlag, releaseSource, verifiedSource } from "./source.ts";
 const push = {
   GITHUB_EVENT_NAME: "push",
   GITHUB_REPOSITORY: "hairyf/dsh-nsh",
-  GITHUB_REF: "refs/tags/tui-v0.1.0-alpha.1",
+  GITHUB_REF: "refs/tags/v0.1.0-alpha.1",
 };
 
 test("choose provenance only from the matching GitHub push payload", () => {
@@ -58,8 +58,7 @@ test("only generate platform dependencies at pack time for supported runners", (
 
 test("select the npm channel and pin every optional package to the same version", () => {
   for (const [ref, version, distTag] of [
-    ["tui-v0.1.0-alpha.1", "0.1.0-alpha.1", "alpha"],
-    ["tui-v0.1.0-alpha.1-retry.1", "0.1.0-alpha.1", "alpha"],
+    ["v0.1.0-alpha.1", "0.1.0-alpha.1", "alpha"],
     ["v1.2.3", "1.2.3", "latest"],
   ]) {
     const source = releaseSource({ ...push, GITHUB_REF: `refs/tags/${ref}` });
@@ -93,7 +92,7 @@ test("reject manual dispatch, forks, branches, mixed channels and malformed vers
   assert.throws(() => releaseSource({ ...push, GITHUB_REPOSITORY: "fork/dsh-nsh" }));
   assert.throws(() => releaseSource({ ...push, GITHUB_REF: "refs/heads/tui-v0.1.0-alpha.1" }));
   for (const ref of [
-    "v0.1.0-alpha.1",
+    "tui-v0.1.0-alpha.1",
     "tui-v0.1.0",
     "tui-v0.1.0-beta.1",
     "tui-v0.1.0-alpha",
@@ -119,55 +118,18 @@ test("reject manual dispatch, forks, branches, mixed channels and malformed vers
   }
 });
 
-const original = "4d4eb192250c2de0d0e7aae31513ed1885a54be6";
-const retry = Object.freeze({
-  ...push,
-  GITHUB_REF: `${push.GITHUB_REF}-retry.1`,
-  GITHUB_SHA: "a".repeat(40),
-  DEFAULT_BRANCH: "main",
-});
-
-test("verify the actual retry ref and both ancestry checks without changing the npm channel", () => {
+test("verify the exact tag and default branch ancestry", () => {
+  const env = { ...push, GITHUB_SHA: "a".repeat(40), DEFAULT_BRANCH: "main" };
   const calls: string[][] = [];
-  const result = verifiedSource(retry, (...args) => {
+  verifiedSource(env, (...args) => {
     calls.push(args);
-    return args[1] === `${push.GITHUB_REF}^{commit}` ? original : retry.GITHUB_SHA;
+    return env.GITHUB_SHA;
   });
-  assert.deepEqual(result, { version: "0.1.0-alpha.1", distTag: "alpha" });
   assert.deepEqual(calls, [
     ["rev-parse", "HEAD"],
-    ["rev-parse", `${retry.GITHUB_REF}^{commit}`],
+    ["rev-parse", env.GITHUB_REF + "^{commit}"],
     ["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"],
-    ["rev-parse", `${push.GITHUB_REF}^{commit}`],
-    ["merge-base", "--is-ancestor", original, "HEAD"],
   ]);
-});
-
-test("retry rejects untrusted events, mismatched refs and non-descendants", () => {
-  assert.throws(() => releaseSource({ ...retry, GITHUB_EVENT_NAME: "workflow_dispatch" }));
-  assert.throws(() => releaseSource({ ...retry, GITHUB_REPOSITORY: "fork/dsh-nsh" }));
-  assert.throws(() =>
-    releaseSource({ ...retry, GITHUB_REF: retry.GITHUB_REF.replace("tags", "heads") }),
-  );
-  assert.throws(
-    () => verifiedSource({ ...retry, GITHUB_SHA: original }, () => original),
-    /newer commit/,
-  );
-  assert.throws(() => verifiedSource(retry, () => retry.GITHUB_SHA), /Original tag moved/);
-  for (const ref of ["HEAD", `${retry.GITHUB_REF}^{commit}`]) {
-    assert.throws(
-      () => verifiedSource(retry, (_, value) => (value === ref ? original : retry.GITHUB_SHA)),
-      { code: "ERR_ASSERTION" },
-    );
-  }
-  for (const failure of [`${push.GITHUB_REF}^{commit}`, "refs/remotes/origin/main", original]) {
-    assert.throws(
-      () =>
-        verifiedSource(retry, (...args) => {
-          if (args.includes(failure)) throw new Error("Git rejected source");
-          return args[1] === `${push.GITHUB_REF}^{commit}` ? original : retry.GITHUB_SHA;
-        }),
-      /Git rejected source/,
-    );
-  }
+  for (const ref of ["HEAD", env.GITHUB_REF + "^{commit}"])
+    assert.throws(() => verifiedSource(env, (_, key) => (key === ref ? "bad" : env.GITHUB_SHA)));
 });

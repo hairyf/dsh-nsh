@@ -1,6 +1,8 @@
-import { useCurrentFrame } from "remotion";
+import { Img, staticFile, useCurrentFrame } from "remotion";
 import { move, sans, settle } from "./motion";
 import { desktopStart } from "./timeline";
+
+const platforms = ["windows", "macos", "linux", "android", "ios", "tui"];
 
 export function OpeningTagline() {
   const frame = useCurrentFrame();
@@ -46,6 +48,22 @@ export function OpeningTagline() {
         }}
       >
         轻装启动，流畅每一步
+      </div>
+      <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 36 }}>
+        {platforms.map((platform, index) => {
+          const reveal = settle(frame, 8 + index, 19 + index);
+          return (
+            <Img
+              key={platform}
+              src={staticFile(`platforms/${platform}.svg`)}
+              style={{
+                height: 40,
+                opacity: reveal,
+                transform: `translateY(${14 * (1 - reveal)}px)`,
+              }}
+            />
+          );
+        })}
       </div>
     </div>
   );

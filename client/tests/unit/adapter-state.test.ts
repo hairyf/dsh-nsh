@@ -1,6 +1,28 @@
 import { expect, test } from 'bun:test';
 import { isPluginInstalled } from '../../../plugins/adapt/types';
 import type { DshStore } from '../../shared/app-store';
+import { pluginComponents } from '../../shared/plugin-catalog';
+import type { Bundle } from '../../shared/contracts/management';
+
+test('localized component metadata follows Host order, preserving brand names and entry identifiers', () => {
+  const entries = [
+    {entryId:'other', moduleName:'provider', enabled:true},
+    {entryId:'main', moduleName:'provider', enabled:false, meta:{ description:{zh:'提供方说明', en:'Provider description'} }},
+  ];
+  const bundle = {rows:[
+    {rowId:'one', entryId:'main', moduleName:'provider', meta:{title:{zh:'GitHub 变更请求',en:'GitHub change requests'}}},
+    {rowId:'two', entryId:'other', moduleName:'provider', meta:{title:'API access',description:'Original description'}},
+    {rowId:'unmounted', moduleName:'provider'},
+  ]} as Bundle;
+  const zh = pluginComponents(bundle, entries, 'zh-CN');
+  expect(zh.map(row => [row.entryId,row.title,row.description,row.enabled])).toEqual([
+    ['main','GitHub 变更请求','提供方说明',false],['other','API access','Original description',true],
+    [undefined,'unmounted',undefined,false],
+  ]);
+  const en = pluginComponents(bundle, entries, 'en');
+  expect(en.map(row => row.title)).toEqual(['GitHub Change Requests','API Access','Unmounted']);
+  expect(en[0].description).toBe('Provider description');
+});
 
 test('disabled, removed and failed plugins cannot mount through a stale route', () => {
   const bundle = {name:'test', installed:true, enabled:true};
@@ -14,5 +36,9 @@ test('disabled, removed and failed plugins cannot mount through a stale route', 
   expect(isPluginInstalled(store, 'test')).toBe(false);
   row.fiberPhase = 'active';
   bundle.installed = false;
+  expect(isPluginInstalled(store, 'test')).toBe(false);
+  Object.assign(bundle, {availability: 'installation'});
+  expect(isPluginInstalled(store, 'test')).toBe(true);
+  Object.assign(bundle, {availability: 'missing'});
   expect(isPluginInstalled(store, 'test')).toBe(false);
 });

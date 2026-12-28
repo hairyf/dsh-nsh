@@ -24,7 +24,7 @@ test("Linux keeps SemVer except in NSH's Debian source and control version", () 
   }
 });
 
-test("Linux offline remains x64 deb only; reject other alphas and cross builds", () => {
+test("Linux offline remains x64 deb only; reject invalid alphas and cross builds", () => {
   const env = { VERSION: alpha, ARCH: "x64", FLAVOR: "offline" };
   const plan = linuxPlan(env, "x86_64");
   assert.equal(plan.debSource, "dsh-nsh_0.1.0~alpha.1_amd64.deb");
@@ -32,5 +32,5 @@ test("Linux offline remains x64 deb only; reject other alphas and cross builds",
   assert.equal(plan.image, undefined);
   assert.throws(() => linuxPlan({ ...env, ARCH: "arm64" }, "aarch64"));
   assert.throws(() => linuxPlan(env, "aarch64"));
-  assert.throws(() => linuxPlan({ ...env, VERSION: "0.1.0-alpha.2" }, "x86_64"));
+  assert.throws(() => linuxPlan({ ...env, VERSION: "0.1.0-alpha.0" }, "x86_64"));
 });

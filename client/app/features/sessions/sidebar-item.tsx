@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
 import { colors, Icon, Tip, type IconName } from "../../../components/gallery-ui";
@@ -11,6 +11,7 @@ export function SidebarItem(p: {
   icon: IconName;
   iconID?: string;
   renderIcon?: SidebarPluginItem["renderIcon"];
+  trailing?: JSX.Element;
   label: string;
   selected?: boolean;
   disabled?: boolean;
@@ -41,5 +42,6 @@ export function SidebarItem(p: {
         <View testID={p.chevronID}><Icon name="chevron" size={16} tint={colors.muted} /></View>
       </If>
     </If>
+    {p.trailing}
   </Button>;
 }

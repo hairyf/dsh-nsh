@@ -22,7 +22,7 @@ pub(crate) static BUNDLE: Option<Bundle> = Some(Bundle {
 });
 
 impl Bundle {
-    // Keep the seed separate from both online installs and user-selected upgrades.
+    // Keep each embedded seed separate from online installs.
     fn dir(&self, home: &Path) -> std::path::PathBuf {
         home.join("dsh-runtimes")
             .join(format!("nsh-seed-{}", &self.digest[..16]))
@@ -34,11 +34,7 @@ impl Bundle {
         if !dir.symlink_metadata().ok()?.is_dir() || !path.symlink_metadata().ok()?.is_file() {
             return None;
         }
-        Some(DshBinaryInfo {
-            version: install::probe_dsh_version(&path, home),
-            path: path.to_string_lossy().into_owned(),
-            source: "managed-wheel".into(),
-        })
+        install::pinned_binary(&path, home, "managed-wheel")
     }
 
     pub async fn install(&'static self, home: &Path) -> Result<DshBinaryInfo> {
@@ -70,7 +66,7 @@ impl Bundle {
 pub(crate) fn check_boot(home: &Path, report: &serde_json::Value) -> Result<()> {
     let tools = report["tools"].as_array().unwrap();
     for (name, version) in [
-        ("DSH", "0.3.0-rc.2"),
+        ("DSH", install::DSH_VERSION),
         ("Node.js", "v24.24.0"),
         ("npm", "11.21.3"),
         ("pnpm", "11.28.5"),

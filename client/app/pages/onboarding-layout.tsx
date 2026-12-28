@@ -1,15 +1,40 @@
-import { type JSX, Scroll, Text, View, windowSize } from "nsh";
+import { type JSX, platform, Scroll, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { colors, Spinner } from "../../components/gallery-ui/index";
 import { buttonGlyph, buttonLabel, buttonLook, type ButtonLookOptions } from "../../components/gallery-ui/look/button";
 
 // .next-onboarding-next uses a 42px action on either side of the breakpoint.
-export function SlideAction(p: { testID: string; label: string; busy?: boolean; onPress: () => void }) {
-  const options: ButtonLookOptions = { size: "large", busy: () => p.busy, style: { height: 42, paddingHorizontal: 20 } };
-  return <Button testID={p.testID} accessibilityLabel={p.label} onPress={() => !p.busy && p.onPress()} {...buttonLook("primary", options)}>
-    <If when={p.busy}><Spinner {...buttonGlyph("primary", options)} /></If>
-    <Text style={buttonLabel("primary", options)}>{p.label}</Text>
-  </Button>;
+export function SlideAction(p: {
+  testID: string;
+  label: string;
+  busy?: boolean;
+  onPress: () => void;
+}) {
+  const options: ButtonLookOptions = {
+    size: "large",
+    busy: () => p.busy,
+    style: { height: 42, paddingHorizontal: 20 },
+  };
+  return (
+    <Button
+      testID={p.testID}
+      accessibilityLabel={p.label}
+      onPress={() => !p.busy && p.onPress()}
+      {...buttonLook("primary", options)}
+    >
+      <If when={p.busy}>
+        <Spinner {...buttonGlyph("primary", options)} />
+      </If>
+      <Text
+        style={{
+          ...buttonLabel("primary", options),
+          paddingBottom: platform.os === "windows" ? 2 : 0,
+        }}
+      >
+        {p.label}
+      </Text>
+    </Button>
+  );
 }
 
 // dsh-desktop-next/native-ui/onboarding.css: .next-onboarding-main, slide and copy.

@@ -3,7 +3,47 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { clientDifferences, firstOverlap } from "./format.ts";
+import { clientDifferences, firstOverlap, nativeJobs } from "./format.ts";
+
+test("select both sides of cross-host moves and every consumer of shared files", () => {
+  const base = "a".repeat(40);
+  const app = "client/app/app.tsx";
+  const tui = "client/tui/app.tsx";
+  const both = { app: true, tui: true, rust: false };
+  assert.deepEqual(nativeJobs([app], base), { ...both, tui: false });
+  assert.deepEqual(nativeJobs([tui, "docs/commands.md"], base), { ...both, app: false });
+  assert.deepEqual(nativeJobs([app, tui], base), both);
+  for (const path of [
+    "client/shared/sessions.ts",
+    "plugins/adapt/actions.ts",
+    "client/app/tests/sunset.test.png",
+  ]) {
+    assert.deepEqual(nativeJobs([path], base), both);
+  }
+  assert.deepEqual(
+    nativeJobs([".github/README.md", "plugins/adapt/speech/tests/unit/guidance.test.ts"], base),
+    {
+      app: false,
+      tui: false,
+      rust: false,
+    },
+  );
+});
+
+test("native inputs, unknown paths and missing push ranges force full verification", () => {
+  const full = { app: true, tui: true, rust: true };
+  for (const path of [
+    "server/src/runtime.rs",
+    "runtime/agent-host/index.js",
+    "plugins/internal/browser-agent/index.mjs",
+    "nsh.lock",
+    "new-input",
+  ]) {
+    assert.deepEqual(nativeJobs(["client/app/app.tsx", path], "a".repeat(40)), full);
+  }
+  assert.deepEqual(nativeJobs(["README.md"]), full);
+  assert.deepEqual(nativeJobs([], "0".repeat(40)), full);
+});
 
 test("Oxfmt lists differences without mistaking diagnostics for paths", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "quality-"));

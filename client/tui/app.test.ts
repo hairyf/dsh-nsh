@@ -41,7 +41,7 @@ for (const columns of [80, 120]) {
     await app.waitFor("id:tui-welcome-tip");
     await app.waitFor("id:tui-welcome-more");
     const welcome = await expectLocalHover(app, "id:tui-chat-pane", "id:tui-welcome-tip");
-    const rows = welcome.map(row => row.map(cell => cell.symbol).join(""));
+    const rows = welcome.map((row) => row.map((cell) => cell.symbol).join(""));
     // Each wide glyph can leave a blank continuation cell in the grid.
     const tip = rows.findIndex(row => /Tip: |提\s*示\s*：/.test(row));
     expect(tip >= 0).toBe(true);

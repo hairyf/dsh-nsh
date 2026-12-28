@@ -7,6 +7,8 @@ on:
         required: true
         type: string
     secrets:
+      NSH_UPDATE_KEY:
+        required: false
       ANDROID_KEYSTORE_BASE64:
         required: true
       ANDROID_KEYSTORE_PASSWORD:
@@ -58,6 +60,9 @@ jobs:
   android:
     if: inputs.platform != 'ios'
     needs: prepare
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/build-android.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
@@ -133,3 +138,14 @@ jobs:
           (inputs.platform != 'ios' && steps.apk.outcome != 'success') ||
           (inputs.platform != 'android' && steps.ipa.outcome != 'success')
         run: exit 1
+
+  updates:
+    needs: [prepare, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/sign-updates.yml
+    secrets:
+      NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      sha: ${{ github.sha }}

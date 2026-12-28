@@ -8,7 +8,7 @@ import { channelKindOf, channelMeta, CHANNELS } from "../../../config/channels";
 import { useTranslation } from "../../../hooks/use-translation";
 import type { MessagingChannelId } from "../../../types/chat";
 import { middleEllipsis } from "../../../utils/display";
-import { type ChatRoomItem, formatChatRoomPreview, formatChatRoomTitle, formatShortTime, phaseMeta } from "../model";
+import { type ChatRoomItem, compactChat, formatChatRoomPreview, formatChatRoomTitle, formatShortTime, phaseMeta } from "../model";
 
 function PhaseDot(props: { state: "done" | "ongoing" | "error" | "idle"; size?: number }) {
   const color = () =>
@@ -93,7 +93,7 @@ export function RoomList(props: {
         </Text>
       </View>
 
-      <Scroll style={{ maxHeight: ctx.contentWidth() >= 820 ? 680 : undefined }}>
+      <Scroll style={{ maxHeight: compactChat(ctx) ? undefined : 680 }}>
         <If when={!props.error} else={
           <Text style={{ paddingHorizontal: 14, paddingVertical: 20, fontSize: 12, lineHeight: 18, color: smColor("red") }}>
             {t("chatRoomsLoadFailed", { error: props.error! })}

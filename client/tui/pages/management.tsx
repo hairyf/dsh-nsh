@@ -4,7 +4,8 @@ import { Button, Checkbox } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
 import type { ChannelTestResult } from "../../shared/domain-types";
-import { bundleSummary, bundleTitle, mcpDraft, taskRule, taskTitle, tuiBundles, tuiGroup, type Manager } from "../../shared/management";
+import { bundleSummary, bundleTitle, componentSwitch, mcpDraft, taskRule, taskTitle, tuiBundles, tuiGroup, type Manager } from "../../shared/management";
+import { pluginComponents } from "../../shared/plugin-catalog";
 import type { TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
 import { TuiSettingsScene } from "./settings";
@@ -15,7 +16,7 @@ export { SessionSupervisorScene, SessionTreeScene } from "./sessions";
 export { TrajectoryScene } from "./trajectory";
 
 type Action = { label: string; run: () => void; confirm?: boolean };
-type Entry = { title: string; detail?: string; actions: Action[] };
+type Entry = { title: string; detail?: string; actions: Action[]; bundle?: string };
 
 // Managers share keyboard navigation and confirmation, but not a local copy
 // of service state. A successful mutation always refreshes the native catalog.
@@ -39,6 +40,11 @@ function CatalogScene(props: ManagementProps) {
   const m = () => props.store.management;
   // The same scene host can remain mounted when switching managers.
   const market = linkedSignal((): boolean => { props.scene(); return false; });
+  const selectedBundle = linkedSignal(() => { props.scene(); market(); props.store.deviceScope(); return ""; });
+  const details = computed(() => selectedBundle() ? m().bundles().find(b => b.name === selectedBundle() && b.enabled) : undefined);
+  effect(() => {
+    if (selectedBundle() && !details()) selectedBundle.set("");
+  });
   const manager = (): Manager | null => {
     const page = props.scene();
     if (page === "plugins") return market() ? "market" : "plugins";
@@ -48,7 +54,9 @@ function CatalogScene(props: ManagementProps) {
   const error = () => manager() ? m().errors()[manager()!] : undefined;
   const busy = () => manager() ? !!m().loading()[manager()!] : false;
   const refresh = () => { const page = manager(); if (page) m().refresh(page); else props.store.refreshBootstrap(); };
-  const pending = linkedSignal((): { title: string; action: Action } | null => { props.scene(); return null; });
+  const pending = linkedSignal((): { title: string; action: Action } | null => {
+    props.scene(); props.store.deviceScope(); selectedBundle(); return null;
+  });
   const review = linkedSignal((): InstallReview | null => { props.scene(); return null; });
   const trusted = signal(false);
   const host = () => `${props.store.runtime().profile}:${props.store.runtime().dshPid}:${props.store.runtime().dshUrl}`;
@@ -57,14 +65,14 @@ function CatalogScene(props: ManagementProps) {
   const scrollReview = (n: number) => reviewBody?.scrollTo({ y: Math.max(0, reviewOffset + n * CELL_HEIGHT), animated: false });
   const values = linkedSignal((): Record<string, string> => { props.scene(); return {}; });
   const form = linkedSignal((): boolean => { props.scene(); return false; });
-  const title = () => ({
+  const title = () => details() ? bundleTitle(catalog.display(details()!), props.store.settings().lang) : ({
     schedules: t("Schedules", "定时任务"),
     devices: t("Devices", "设备"), providers: t("Providers", "提供商"),
     mcp: "MCP", plugins: market() ? t("Plugin market", "插件市场") : t("Plugins", "插件"),
   } as Partial<Record<TuiScene, string>>)[props.scene()] ?? "";
   const fields = () => ({ devices: ["name", "address"],
     schedules: error() ? [] : ["title", "expression", "timeZone", "prompt"], providers: ["name", "baseUrl", "apiKey", "models"],
-    mcp: m().revision() ? ["name", "transport", "commandOrUrl"] : [], plugins: error() ? [] : ["spec"],
+    mcp: m().revision() ? ["name", "transport", "commandOrUrl"] : [], plugins: error() || details() ? [] : ["spec"],
   } as Partial<Record<TuiScene, string[]>>)[props.scene()] ?? [];
   const mutate = (method: string, params: Record<string, unknown>) => {
     if (props.store.call(method, params) === null) return false;
@@ -143,11 +151,30 @@ function CatalogScene(props: ManagementProps) {
         if (market()) return m().market().map(catalog.display).map(item => ({ title: bundleTitle(item, settings.lang), detail: `${item.installTarget?.spec ?? item.name}  ${bundleSummary(item, settings.lang)}`,
           actions: !item.installTarget?.spec ? [] : [{ label: t("Review", "核对来源"),
             run: () => inspect(item.installTarget!.spec, { name: item.name, version: item.installTarget!.version }) }] }));
-        return tuiBundles(m().bundles()).map(catalog.display).map(b => ({ title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
-          detail: [tuiGroup(b), b.name, state(b.enabled), b.readOnlyReason, b.error?.code, bundleSummary(b, settings.lang)].filter(Boolean).join("  "),
-          actions: tuiGroup(b) === "base" || b.readOnlyReason ? [] : [
-            { label: flip(b.enabled), confirm: true, run: () => void m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) },
-            ...(b.removable ? [{ label: t("Remove", "移除"), confirm: true, run: () => void m().pluginChange("plugins/remove", { name: b.name }) }] : [])] }));
+        const bundle = details();
+        if (bundle) return pluginComponents(bundle, m().plugins(), settings.lang).map(component => {
+          const toggle = componentSwitch(m(), bundle, component);
+          return {
+            title: `${component.title}  ${state(toggle.enabled)}`,
+            detail: component.description ?? component.moduleName,
+            actions: toggle.disabled ? [] : [{ label: flip(toggle.enabled), confirm: true, run: () => toggle.change(!toggle.enabled) }],
+          };
+        });
+        return tuiBundles(m().bundles()).map(catalog.display).map((b): Entry => {
+          const writable = tuiGroup(b) !== "base" && !b.readOnlyReason;
+          const actions: Action[] = [];
+          if (b.enabled && b.rows?.length) actions.push({ label: t("Components", "组件"), run: () => selectedBundle.set(b.name) });
+          if (writable) actions.push({ label: flip(b.enabled), confirm: true,
+            run: () => void m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) });
+          if (writable && b.removable) actions.push({ label: t("Remove", "移除"), confirm: true,
+            run: () => void m().pluginChange("plugins/remove", { name: b.name }) });
+          return {
+            bundle: b.name,
+            title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
+            detail: [tuiGroup(b), b.name, state(b.enabled), b.readOnlyReason, b.error?.code, bundleSummary(b, settings.lang)].filter(Boolean).join("  "),
+            actions,
+          };
+        });
       }
       case "providers": return props.store.channels().map(c => ({ title: c.name, detail: `${c.protocol}  ${c.baseUrl}  ${c.models.join(", ")}`,
         actions: [{ label: t("Test", "测试"), run: () => {
@@ -174,12 +201,17 @@ function CatalogScene(props: ManagementProps) {
     if (review()) { review.set(null); trusted.set(false); }
     else if (pending()) pending.set(null);
     else if (form()) { form.set(false); values.set({}); }
+    else if (details()) {
+      const name = selectedBundle();
+      selectedBundle.set("");
+      row.set(Math.max(0, entries().findIndex(entry => entry.bundle === name)));
+    }
     else if (market()) market.set(false);
     else if (props.store.pairingCode() && props.scene() === "devices") { props.store.pairingCode.set(""); props.store.pairingUri.set(""); }
     else props.onBack();
   };
-  const row = linkedSignal((): number => { props.scene(); market(); return 0; });
-  const column = linkedSignal((): number => { row(); props.scene(); market(); return 0; });
+  const row = linkedSignal((): number => { props.scene(); market(); selectedBundle(); return 0; });
+  const column = linkedSignal((): number => { row(); props.scene(); market(); selectedBundle(); return 0; });
   const index = () => Math.min(row(), entries().length - 1);
   const current = () => entries()[index()];
   const actionIndex = () => Math.min(column(), (current()?.actions.length ?? 0) - 1);

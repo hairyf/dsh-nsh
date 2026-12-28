@@ -8,7 +8,6 @@ export const readAloudAdapter: AppPluginAdapter = {
   meta: readAloudMeta,
   mountPoints: ["app.configuration"],
   configuration: {
-    bundled: true,
     configured(store) {
       const s = speech(store).status();
       if (s?.state === "sign-in-required") return false;
@@ -21,7 +20,6 @@ export const voiceInputAdapter: AppPluginAdapter = {
   meta: voiceInputMeta,
   mountPoints: ["app.configuration"],
   configuration: {
-    bundled: true,
     configured(store) {
       return recognitionConfigured(speech(store).catalog());
     },

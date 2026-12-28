@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { runners, tuiAsset } from "../tui/packages.ts";
 import { mobileBuild } from "./mobile.ts";
 import { renderNotes } from "./notes.ts";
 import { appTag, appVersion, isAppAlpha } from "./version.ts";
@@ -19,7 +20,7 @@ export type Release = {
   body: string;
   isDraft: boolean;
   isPrerelease: boolean;
-  assets: { name: string; size: number; state: string }[];
+  assets: { name: string; size: number; state: string; digest?: string; id?: number }[];
 };
 
 const standard = {
@@ -36,12 +37,23 @@ const offline = {
   "offline-macos-arm64": ["Offline.aarch64.dmg"],
   "offline-windows-x64": ["Offline.exe"],
 };
-const desktop = { ...standard, ...offline };
+export const desktop = { ...standard, ...offline };
 const android = { "mobile-android": ["apk"] };
 const ios = { "mobile-ios": ["unsigned.ipa"] };
-const mobile = { ...android, ...ios };
+export const mobile = { ...android, ...ios };
 const targets = { android, ios, mobile };
 type MobileTarget = keyof typeof targets;
+
+export function archives(version: string) {
+  const desktop = ["x86_64", "aarch64"].flatMap((arch) => [
+    `DSH-NSH-${version}-linux-${arch}.tar.gz`,
+    `DSH-NSH-${version}-macos-${arch}.tar.gz`,
+    `dsh-nsh-${version}-windows-${arch}.zip`,
+  ]);
+  const tui = Object.keys(runners).map((key) => tuiAsset(version, key));
+  const feed = [`dsh-nsh-${version}-android.apk`, "notes.zh.md", "latest.json", "latest.json.sig"];
+  return { desktop, tui, feed };
+}
 
 export function requestedMobile(env: NodeJS.ProcessEnv): MobileTarget {
   const { GITHUB_EVENT_NAME: event, MOBILE_PLATFORM: platform } = env;
@@ -67,7 +79,7 @@ export function mobileTarget(env: NodeJS.ProcessEnv): MobileTarget {
 }
 type Groups = Record<string, string[]>;
 
-function assetNames(groups: Groups, version: string) {
+export function assetNames(groups: Groups, version: string) {
   return new Set(
     Object.values(groups)
       .flat()
@@ -101,7 +113,7 @@ export function verifyTag({ tag, sha }: ReleaseContext, gh: GitHubCLI) {
   if (object.type !== "commit" || object.sha !== sha) throw new Error("Release tag moved");
 }
 
-function exactEntries(dir: string, expected: string[]) {
+export function exactEntries(dir: string, expected: string[]) {
   if (!lstatSync(dir).isDirectory()) throw new Error(`Expected directory: ${dir}`);
   const entries = readdirSync(dir);
   if (entries.length !== expected.length || expected.some((name) => !entries.includes(name))) {
@@ -200,6 +212,7 @@ function checkRelease(
   if (notes && !matchesNotes(release, notes)) throw new Error("Release notes do not match");
   const expected = assetNames(desktop, version);
   const optional = draft ? new Set<string>() : assetNames(mobile, version);
+  if (!draft) for (const file of Object.values(archives(version)).flat()) optional.add(file);
   for (const { name, size, state } of release.assets) {
     if (!expected.delete(name) && !optional.delete(name))
       throw new Error("Unexpected or duplicate release asset");

@@ -1,9 +1,28 @@
 import { batch, computed, effect, signal } from "nsh";
+import { local, type PluginComponent, type PluginSettings } from "./plugin-catalog";
+import { catalog } from "../../plugins/adapt/catalog";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
-import type { Bundle, McpDraft, McpField, McpImport, McpImportResult, McpList, McpServer,
-  McpSource, McpStatus, PluginResult, PluginRow, Task, TaskHistory, TaskSave } from "./contracts/management";
+import type {
+  Bundle,
+  McpDraft,
+  McpField,
+  McpImport,
+  McpImportResult,
+  McpList,
+  McpServer,
+  McpSource,
+  McpStatus,
+  PluginResult,
+  PluginRow,
+  PluginUpdate,
+  Task,
+  TaskHistory,
+  TaskSave,
+} from "./contracts/management";
+
+export type { PluginUpdate } from "./contracts/management";
 
 export type Manager = "schedules" | "plugins" | "market" | "mcp";
 export const taskTitle = (task: Task) => task.title?.trim() || task.prompt.split("\n")[0].trim();
@@ -12,20 +31,29 @@ export const taskRule = (task: Task) => [task.kind, task.expression, task.time, 
   task.everySeconds && `${task.everySeconds}s`, task.timeZone, task.scheduledAt].filter(Boolean).join(" · ");
 export const taskKey = (task: Task) => `${task.target ? "" : task.sessionId}:${task.id}`;
 
-function local(text: string | Record<string, string> | undefined, lang: string) {
-  return typeof text === "string" ? text : text?.[lang] ?? text?.[lang.split("-")[0]] ?? text?.en ?? text?.zh;
-}
 export const bundleTitle = (b: Bundle, lang: string) => local(b.meta?.title, lang) || b.name;
 export const bundleSummary = (b: Bundle, lang: string) => local(b.meta?.description, lang) || b.description || "";
-const experimental = ["@deepseek-ai/dsh-experimental-auto-review", "@deepseek-ai/dsh-experimental-session-search",
-  "@deepseek-ai/dsh-experimental-tool-worktree", "@deepseek-ai/dsh-timeline"];
 export function tuiGroup(b: Bundle) {
-  if (b.installed && !b.name.startsWith("@deepseek-ai/") && b.name !== "@deepseek-harness-tui/dsh-tui") return "extra";
-  return !b.installed && b.optional && experimental.includes(b.name) ? "experimental" : "base";
+  if (catalog.adapted(b.name) || b.removable || (b.installed && !b.official)) return "extra";
+  return b.optional && !b.readOnlyReason ? "experimental" : "base";
 }
 export function tuiBundles(bundles: Bundle[]) {
   const group = (kind: string) => bundles.filter(b => tuiGroup(b) === kind);
-  return [...group("extra"), ...group("experimental").sort((a, b) => experimental.indexOf(a.name) - experimental.indexOf(b.name)), ...group("base")];
+  return [...group("extra"), ...group("experimental"), ...group("base")];
+}
+
+export function componentSwitch(manager: ReturnType<typeof createManagement>, bundle: Bundle, row: PluginComponent) {
+  const name = row.moduleName;
+  const embedded = catalog.embedded(name) ? manager.bundles().find(b => b.name === name) : undefined;
+  const enabled = embedded?.enabled ?? row.enabled;
+  const disabled = !bundle.enabled || !row.entryId || !!row.readOnlyReason || !!embedded?.readOnlyReason ||
+    !!manager.incompatiblePlugins()[bundle.name] || manager.busy(bundle.name) || manager.busy(name);
+  function change(next: boolean) {
+    if (disabled || next === enabled) return;
+    if (embedded) void manager.pluginChange("plugins/toggleBundle", { name, enabled: next });
+    else void manager.pluginChange("plugins/toggle", { id: row.entryId, enabled: next }, bundle.name);
+  }
+  return { enabled, disabled, change };
 }
 
 // Keep credential references, not their resolved values, on a round trip.
@@ -57,7 +85,32 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   const installError = signal("");
   const mirrorRecovery = signal(false);
   type InstallResult = PluginResult & { failedAt?: string; packageResult?: { kind?: string } };
-  const pendingInstall = signal<{ requestId: string; current: () => boolean; key: string; review: InstallReview; result: Promise<boolean> } | null>(null);
+  const pendingInstall = signal<{
+    requestId: string;
+    current: () => boolean;
+    key: string;
+    review: InstallReview;
+    result: Promise<boolean>;
+    update?: PluginUpdate;
+  } | null>(null);
+  const incompatiblePlugins = computed<Record<string, boolean>>(() =>
+    Object.fromEntries(
+      bundles()
+        .filter((b) => b.incompatible || b.error?.code === "incompatible-version")
+        .map((b) => [b.name, true]),
+    ),
+  );
+  const pluginUpdates = signal<Record<string, PluginUpdate>>({});
+  const updateRequiresRestart = signal(false);
+  const checked = new Map<string, number>();
+  let checking: Promise<void> | undefined;
+  let updateScope = "";
+  function clearUpdates() {
+    checked.clear();
+    checking = undefined;
+    pluginUpdates.set({});
+    updateRequiresRestart.set(false);
+  }
   const busy = (key: string) => !!pending()[key];
   async function track<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
     if (pending()[key]) return undefined;
@@ -85,6 +138,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   function resetDevice() {
     for (const scope of ["plugins", "market", "schedules", "mcp"] as const) seq[scope] = (seq[scope] ?? 0) + 1;
     pluginDiscovery.set("pending");
+    clearUpdates();
     bundles.set([]); plugins.set([]); market.set([]); tasks.set([]);
     revision.set(null); servers.set([]); status.set([]); errors.set({}); loading.set({});
     pendingInstall.set(null); mirrorRecovery.set(false);
@@ -95,26 +149,181 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
 
+  function describeSettings() {
+    return requestAsync<PluginSettings>("dsh/rpc", { method: "settings/describe", args: {} });
+  }
   async function readPlugins() {
     const [rows, entries] = await Promise.all([
       requestAsync<Bundle[]>("plugins/bundles"), requestAsync<PluginRow[]>("plugins/list"),
     ]);
     if (!Array.isArray(rows) || !Array.isArray(entries)) throw new Error(t("插件列表不可用", "Plugin list unavailable"));
-    return { rows: rows.filter(b => b.availability !== "missing" || b.installed), entries };
+    const settings = catalog.needsSettings(entries) ? await describeSettings().catch(() => undefined) : undefined;
+    const present = rows.filter(b => b.availability !== "missing" || b.installed);
+    return { rows: catalog.inventory(present, entries, settings), entries };
   }
   function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>, discover: boolean) {
     batch(() => {
       bundles.set(rows);
       plugins.set(entries);
+      void checkPluginUpdates();
       if (discover) pluginDiscovery.set("ready");
+    });
+  }
+  // One observer per store, shared by the shell and any open management views.
+  // An external patch can change a component without changing the Host PID.
+  function watchPlugins(foreground = () => true) {
+    const owner = computed(() => {
+      if (!engineReady() || !foreground()) return "";
+      const status = runtime?.();
+      return JSON.stringify([deviceEpoch(), status?.profile, status?.dshPid, status?.dshVersion]);
+    });
+    effect(() => {
+      const source = owner();
+      if (!source) return;
+      const live = () => owner() === source;
+      let cancelled = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const poll = async () => {
+        if (cancelled || !live()) return;
+        const token = seq.plugins;
+        try {
+          if (loading().plugins || Object.keys(pending()).length) return;
+          const snapshot = await readPlugins();
+          if (cancelled || !live() || token !== seq.plugins || Object.keys(pending()).length) return;
+          if (pluginDiscovery() !== "ready" || JSON.stringify(snapshot.entries) !== JSON.stringify(plugins()) || JSON.stringify(snapshot.rows) !== JSON.stringify(bundles())) {
+            publishPlugins(snapshot, true);
+          }
+          if (errors().plugins) errors.update(old => ({ ...old, plugins: "" }));
+        } catch {
+          // Keep the last confirmed snapshot through a transient disconnect.
+        } finally {
+          if (!cancelled && live()) timer = setTimeout(poll, 8000);
+        }
+      };
+      timer = setTimeout(poll, 8000);
+      return () => { cancelled = true; clearTimeout(timer); };
     });
   }
   function pluginGuard() {
     const epoch = deviceEpoch(), source = runtime?.();
     return () => {
       const now = runtime?.();
-      return epoch === deviceEpoch() && (!runtime || (!!now && !!source && now.profile === source.profile && now.dshPid === source.dshPid));
+      return (
+        epoch === deviceEpoch() &&
+        (!runtime ||
+          (!!now &&
+            !!source &&
+            now.profile === source.profile &&
+            now.dshPid === source.dshPid &&
+            now.dshVersion === source.dshVersion))
+      );
     };
+  }
+  function checkPluginUpdates(): Promise<void> {
+    const source = runtime?.();
+    const scope = JSON.stringify([
+      deviceEpoch(),
+      source?.profile,
+      source?.dshPid,
+      source?.dshVersion,
+    ]);
+    if (scope !== updateScope) {
+      clearUpdates();
+      updateScope = scope;
+    }
+    const targets = bundles().filter(
+      (b) => b.installed && b.update === "registry" && b.version && !b.readOnlyReason,
+    );
+    const valid = (name: string, version: string) =>
+      targets.some((b) => b.name === name && b.version === version);
+    pluginUpdates.update((old) =>
+      Object.fromEntries(Object.entries(old).filter(([name, item]) => valid(name, item.current))),
+    );
+    const keys = new Set(targets.map((b) => b.name + "@" + b.version));
+    for (const key of checked.keys()) if (!keys.has(key)) checked.delete(key);
+    if (checking) return checking;
+    const live = pluginGuard();
+    // Each Host lookup may itself spawn several pnpm processes. Run one at
+    // a time and consult the latest inventory between requests.
+    const scan = async () => {
+      while (live() && checking === job) {
+        const target = bundles().find(
+          (b) =>
+            b.installed &&
+            b.update === "registry" &&
+            b.version &&
+            !b.readOnlyReason &&
+            (checked.get(b.name + "@" + b.version) ?? 0) <= Date.now() &&
+            pendingInstall()?.update?.name !== b.name,
+        );
+        if (!target?.version) break;
+        const { name, version: current } = target;
+        const key = name + "@" + current;
+        try {
+          const update = await requestAsync<PluginUpdate | null>("plugins/checkUpdate", {
+            name,
+            current,
+          });
+          if (!live() || checking !== job) return;
+          if (
+            !bundles().some(
+              (b) =>
+                b.installed && b.update === "registry" && b.name === name && b.version === current,
+            )
+          )
+            continue;
+          checked.set(key, Date.now() + 30 * 60_000);
+          if (pendingInstall()?.update?.name === name) continue;
+          pluginUpdates.update((old) => {
+            const next = { ...old };
+            if (
+              update?.name === name &&
+              update.current === current &&
+              update.version &&
+              update.engine
+            )
+              next[name] = update;
+            else delete next[name];
+            return next;
+          });
+        } catch {
+          if (live() && checking === job) checked.set(key, Date.now() + 60_000);
+        }
+      }
+    };
+    const job = Promise.resolve()
+      .then(scan)
+      .finally(() => {
+        if (checking === job) checking = undefined;
+      });
+    checking = job;
+    return job;
+  }
+  function pluginRelease(update: PluginUpdate) {
+    return requestAsync<string>("plugins/release", update);
+  }
+  async function updatePlugin(update: PluginUpdate) {
+    const offered = pluginUpdates()[update.name];
+    if (
+      !offered ||
+      offered.version !== update.version ||
+      offered.current !== update.current ||
+      offered.engine !== update.engine
+    )
+      return false;
+    const spec = offered.name + "@" + offered.version;
+    return installPlugin(
+      {
+        spec,
+        identity: spec,
+        kind: "registry",
+        bundle: true,
+        fromCatalog: false,
+        current: installScope(),
+      },
+      offered.name,
+      offered,
+    );
   }
   async function refresh(scope: Manager, connected = true) {
     const token = (seq[scope] ?? 0) + 1;
@@ -165,8 +374,16 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       if (scope === "plugins" && !message) message = t("插件列表不可用", "Plugin list unavailable");
       if (scope === "schedules") tasks.set([]);
       if (scope === "market") market.set([]);
-      if (scope === "plugins" && !connected) { bundles.set([]); plugins.set([]); }
-      if (scope === "mcp") { revision.set(null); servers.set([]); if (!connected) status.set([]); }
+      if (scope === "plugins" && !connected) {
+        bundles.set([]);
+        plugins.set([]);
+        clearUpdates();
+      }
+      if (scope === "mcp") {
+        revision.set(null);
+        servers.set([]);
+        if (!connected) status.set([]);
+      }
     } finally {
       // A finished read is only authoritative when it also succeeded. Never expose
       // loading=false with the preceding result's error to pending deep links.
@@ -177,12 +394,34 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       });
     }
   }
-  function observe(store: { runtime: () => RuntimeStatus; settings: () => { lang: string } }, scope: () => Manager | null) {
-    const target = computed(() => {
-      const { profile, dshPid, connected } = store.runtime();
-      return { epoch: deviceEpoch(), scope: scope(), profile, dshPid, connected, lang: store.settings().lang };
-    }, { equals: (a, b) => a.epoch === b.epoch && a.scope === b.scope && a.profile === b.profile && a.dshPid === b.dshPid
-      && a.connected === b.connected && a.lang === b.lang });
+  function observe(
+    store: { runtime: () => RuntimeStatus; settings: () => { lang: string } },
+    scope: () => Manager | null,
+  ) {
+    const target = computed(
+      () => {
+        const { profile, dshPid, dshVersion, connected } = store.runtime();
+        return {
+          epoch: deviceEpoch(),
+          scope: scope(),
+          profile,
+          dshPid,
+          dshVersion,
+          connected,
+          lang: store.settings().lang,
+        };
+      },
+      {
+        equals: (a, b) =>
+          a.epoch === b.epoch &&
+          a.scope === b.scope &&
+          a.profile === b.profile &&
+          a.dshPid === b.dshPid &&
+          a.connected === b.connected &&
+          a.dshVersion === b.dshVersion &&
+          a.lang === b.lang,
+      },
+    );
     effect(() => {
       const next = target(), current = next.scope;
       lang = next.lang;
@@ -214,8 +453,28 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     });
     return ok ?? false;
   }
-  async function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>, busyKey?: string) {
+  async function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>, busyKey?: string): Promise<boolean> {
     const key = busyKey ?? String(args.name ?? args.spec ?? args.id ?? action);
+    if (
+      args.enabled === true &&
+      (action === "plugins/toggleBundle" || action === "plugins/toggle")
+    ) {
+      const name =
+        action === "plugins/toggleBundle"
+          ? String(args.name)
+          : (bundles().find((b) => b.rows?.some((row) => row.entryId === args.id))?.name ?? key);
+      if (incompatiblePlugins()[name] === true) {
+        showNotice(
+          name,
+          t("此版本与当前 DSH 不兼容", "This version is incompatible with the current DSH runtime"),
+          "warning",
+        );
+        return false;
+      }
+    }
+    if (action === "plugins/toggleBundle" && typeof args.enabled === "boolean" && catalog.embedded(key)) {
+      return toggleEmbedded(key, args.enabled);
+    }
     const ok = await track(key, async () => {
       const live = pluginGuard();
       if (!live()) return false;
@@ -263,6 +522,42 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     });
     return ok ?? false;
   }
+  async function toggleEmbedded(name: string, enabled: boolean): Promise<boolean> {
+    const meta = catalog.meta(name);
+    const bundle = bundles().find(b => b.name === name);
+    const hostId = bundle?.rows.find(row => row.rowId === meta?.hostRowId)?.entryId;
+    const entry = plugins().find(row => row.entryId === hostId);
+    if (!meta || !entry || entry.readOnlyReason || bundle?.readOnlyReason) return false;
+    const setting = meta.enabledSetting;
+    if (!entry.enabled || !setting) {
+      const live = pluginGuard();
+      const changed = await pluginChange("plugins/toggle", { id: entry.entryId, enabled }, name);
+      if (!changed || !live() || !setting || !enabled) return changed;
+    }
+    const live = pluginGuard();
+    const ok = await track(name, async () => {
+      try {
+        const description = await describeSettings();
+        if (!live()) return false;
+        const view = description.namespaces.find(v => v.ns === setting.ns);
+        if (!description.writable || !view || typeof view.value[setting.key] !== "boolean")
+          throw new Error(t("无法修改当前设备的插件设置", "Cannot edit plugin settings on this device"));
+        if (view.value[setting.key] !== enabled) {
+          const result = await requestAsync<typeof view>("dsh/rpc", { method: "settings/mutate", args: {
+            ns: setting.ns, expectedRevision: view.revision, ops: [{ op: "set", path: [setting.key], value: enabled }],
+          } });
+          if (result?.value?.[setting.key] !== enabled) throw new Error(t("设置未保存", "Settings were not saved"));
+        }
+        return live();
+      } catch (error) {
+        if (live()) showNotice(name, error instanceof Error ? error.message : String(error), "error");
+        return false;
+      } finally {
+        if (live()) await refresh("plugins");
+      }
+    });
+    return ok ?? false;
+  }
   async function deleteTask(task: Task) {
     let deleted = false;
     await write("schedules", "schedules/delete", async () => {
@@ -296,7 +591,10 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     if (data && typeof data === "object" && "status" in data && data.status === "refused" && "problem" in data) {
       const messages: Record<string, string> = {
         "invalid-spec": t("无法识别这个包名或地址", "Unrecognized package name or address"),
-        "already-installed": t("该插件已安装。如需升级，请卸载后重新安装", "Already installed. To upgrade, uninstall it and then reinstall."),
+        "already-installed": t(
+          "该插件已安装，可在插件列表查看兼容更新",
+          "Already installed. Check the plugin list for compatible updates.",
+        ),
         "not-found": t("未找到相关插件", "Plugin not found"),
         "not-a-package": t("该路径不存在或不是有效的插件包", "The path does not exist or is not a valid package"),
         "not-a-bundle": t("这个包没有声明组合包，无法作为插件安装", "This package does not declare a plugin bundle"),
@@ -307,13 +605,17 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     if (!review || (review.registry && !normalizeRegistry(review.registry))) return null;
     return { ...review, registry: review.registry ?? (registry || undefined), current };
   }
-  async function installPlugin(review: InstallReview & { current: () => boolean }, key: string): Promise<boolean> {
+  async function installPlugin(
+    review: InstallReview & { current: () => boolean },
+    key: string,
+    update?: PluginUpdate,
+  ): Promise<boolean> {
     const { spec: clean, registry, current } = review;
     if (!current() || !clean || busy(key) || pendingInstall()?.current()) return false;
     const requestId = crypto.randomUUID();
     let finish!: (ok: boolean) => void;
     const result = new Promise<boolean>(resolve => { finish = resolve; });
-    pendingInstall.set({ requestId, current, key, review, result });
+    pendingInstall.set({ requestId, current, key, review, result, update });
     mirrorRecovery.set(false);
     let active = true;
     installError.set("");
@@ -329,8 +631,15 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       try {
         let result: InstallResult | null;
         try {
-          result = await requestAsync<InstallResult>("plugins/install", { requestId, spec: clean, ...(registry ? { registry } : {}) });
+          result = update
+            ? await requestAsync<InstallResult>("plugins/update", { ...update, requestId })
+            : await requestAsync<InstallResult>("plugins/install", {
+                requestId,
+                spec: clean,
+                ...(registry ? { registry } : {}),
+              });
         } catch (error) {
+          if (update) throw error;
           if (!current()) return false;
           // Reconcile the original host request; never replay an install after a lost reply.
           result = await requestAsync<InstallResult | null>("plugins/waitForInstall", { requestId });
@@ -348,12 +657,26 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
         }
         installError.set("");
         installLine.set("");
-        void refresh("plugins");
-        void refresh("market");
-        return result.application === "applied" || result.application === "restart-required" || result.application === "overridden";
+        if (update) updateRequiresRestart.set(result.application === "restart-required");
+        if (!update) {
+          void refresh("plugins");
+          void refresh("market");
+        }
+        return (
+          result.application === "applied" ||
+          result.application === "restart-required" ||
+          result.application === "overridden"
+        );
       } catch (e) {
         if (current()) installError.set(e instanceof Error ? e.message : String(e));
         return false;
+      } finally {
+        if (update && current()) {
+          // The Host may have restored the old version or failed during
+          // removal. Refresh even when the reply was lost, without replaying.
+          await refresh("plugins");
+          if (current()) void refresh("market");
+        }
       }
     });
     active = false;
@@ -362,9 +685,39 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     clearInterval(timer);
     return ok ?? false;
   }
-  return { resetDevice, tasks, bundles, plugins, pluginDiscovery, market, servers, revision, status, errors, loading, busy, refresh, observe, pluginChange,
-    installScope, registries, inspectPlugin, installLine, installError, mirrorRecovery,
-    pendingInstall: () => { const item = pendingInstall(); return item?.current() ? item : null; },
+  return {
+    resetDevice,
+    tasks,
+    bundles,
+    plugins,
+    pluginDiscovery,
+    market,
+    servers,
+    revision,
+    status,
+    errors,
+    loading,
+    busy,
+    refresh,
+    observe,
+    watchPlugins,
+    pluginChange,
+    incompatiblePlugins,
+    pluginUpdates,
+    checkPluginUpdates,
+    pluginRelease,
+    updatePlugin,
+    updateRequiresRestart,
+    installScope,
+    registries,
+    inspectPlugin,
+    installLine,
+    installError,
+    mirrorRecovery,
+    pendingInstall: () => {
+      const item = pendingInstall();
+      return item?.current() ? item : null;
+    },
     cancelInstall: () => {
       const item = pendingInstall();
       if (item?.current()) void callAsync("plugins/cancelInstall", { requestId: item.requestId });

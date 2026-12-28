@@ -26,6 +26,7 @@ export function macPlan(env: NodeJS.ProcessEnv, native: string) {
   const suffix = arch === "arm64" ? "aarch64" : "x64";
   return {
     machine,
+    version,
     bundleVersion: nativeVersion(version),
     dmg: `DSH.NSH_${version}.${flavor === "offline" ? "Offline." : ""}${suffix}.dmg`,
   };
@@ -88,7 +89,7 @@ async function buildDmg(out: string, plan: Plan) {
       "--name",
       "DSH NSH",
       "--app-version",
-      plan.bundleVersion,
+      plan.version,
       "--icon",
       resolve("assets/icon.png"),
       "--arch",
@@ -100,7 +101,26 @@ async function buildDmg(out: string, plan: Plan) {
     ],
     { stdio: "inherit" },
   );
+  if (plan.bundleVersion !== plan.version) {
+    // Keep SemVer in NSH's updater, and Apple's numeric version in Info.plist.
+    execFileSync("plutil", [
+      "-replace",
+      "CFBundleShortVersionString",
+      "-string",
+      plan.bundleVersion,
+      join(out, app, "Contents/Info.plist"),
+    ]);
+    execFileSync("codesign", ["--force", "--sign", "-", join(out, app)]);
+  }
   verifyApp(join(out, app), plan);
+  if (process.env.FLAVOR === "standard") {
+    mkdirSync("dist/updates", { recursive: true });
+    const arch = plan.machine === "arm64" ? "aarch64" : "x86_64";
+    const archive = "DSH-NSH-" + plan.version + "-macos-" + arch + ".tar.gz";
+    execFileSync("tar", ["-czf", join("dist/updates", archive), "-C", out, app], {
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+    });
+  }
   const volume = join(out, "volume");
   const mount = join(out, "mount");
   const dmg = join(out, plan.dmg);

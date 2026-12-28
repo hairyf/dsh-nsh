@@ -1,12 +1,12 @@
 import { OnboardingSlide, SlideAction, SlideDescription, wideSlide } from "./onboarding-layout";
-import { computed, effect, platform, safeArea, signal, linkedSignal, Text, View } from "nsh";
+import { computed, effect, Image, platform, safeArea, signal, linkedSignal, Text, View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Link } from "nsh/base";
-import { Button, colors } from "../../components/gallery-ui/index";
+import { Button, colors, isDark } from "../../components/gallery-ui/index";
 import { cancelModal, modalOpen } from "../../components/native/modal-escape";
 import type { DshStore } from "../../shared/app-store";
-import { ProviderIcon } from "../features/providers/brand";
+import { assets } from "../features/providers/brand-assets";
 import { AccountDialog } from "../features/sessions/account-footer";
 import { createAccount } from "../features/sessions/account-state";
 import type { MobileConnection } from "../utils/mobile-connection";
@@ -48,27 +48,75 @@ export function createModelSetup(store: DshStore, connection: MobileConnection) 
 function Login(p: { store: DshStore; onOther: () => void }) {
   const { store } = p, t = translator(store);
   const account = createAccount({ store, t });
+  const whale = "data:image/svg+xml," + encodeURIComponent(assets.DeepSeekColor);
+  const logoSize = () => (wideSlide() ? 136 : 112);
   const retry = () => account.signedIn() || store.catalogErrors().length > 0;
-  const label = () => store.catalogPending() ? t("正在检查模型…", "Checking models…")
-    : retry() ? t("重新检查模型", "Check models again") : t("登录 DeepSeek", "Sign in to DeepSeek");
-  return <View style={{ flex: 1 }}>
-    <OnboardingSlide title={t("连接模型服务", "Connect a model provider")}
-      panel={<ProviderIcon id="deepseek" name="DeepSeek" size={wideSlide() ? 136 : 112} />}
-      actions={<View style={{ alignItems: "flex-start", gap: 8 }}>
-        <SlideAction testID="onboarding-login" label={label()} busy={store.catalogPending()}
-          onPress={() => retry() ? store.readCatalog(true) : account.start()} />
-      <Link testID="onboarding-other-providers" href="/providers" openWith="app" onOpen={p.onOther} accessibilityLabel={t("选择其他提供商", "Choose another provider")}
-        style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 0 }}>
-        <Text style={{ color: colors.accent, fontSize: 15, fontWeight: "500" }}>{t("选择其他提供商", "Choose another provider")}</Text>
-      </Link>
-      </View>}>
-      <SlideDescription text={store.catalogPending() ? t("正在获取可用模型，请稍候。", "Loading available models. Please wait.")
-          : store.catalogErrors().length ? t("暂时无法获取模型，请重试。", "Could not load models. Try again.")
-          : account.signedIn() ? t("已登录，但没有可用模型。请检查提供商设置。", "Signed in, but no models are available. Check provider settings.")
-          : t("登录 DeepSeek 开始对话，或使用你已有的模型服务。", "Sign in to DeepSeek to start chatting, or use your existing provider.")} />
-    </OnboardingSlide>
-    <AccountDialog account={account} store={store} t={t} />
-  </View>;
+  const label = () =>
+    store.catalogPending()
+      ? t("正在检查模型…", "Checking models…")
+      : retry()
+        ? t("重新检查模型", "Check models again")
+        : t("登录 DeepSeek", "Sign in to DeepSeek");
+  return (
+    <View style={{ flex: 1 }}>
+      <OnboardingSlide
+        title={t("连接模型服务", "Connect a model provider")}
+        panel={
+          <Image
+            testID="onboarding-whale"
+            src={whale}
+            style={{
+              width: logoSize(),
+              height: logoSize(),
+              objectFit: "contain",
+              tintColor: isDark() ? "#ffffff" : "#000000",
+            }}
+          />
+        }
+        actions={
+          <View style={{ alignItems: "flex-start", gap: 8 }}>
+            <SlideAction
+              testID="onboarding-login"
+              label={label()}
+              busy={store.catalogPending()}
+              onPress={() => (retry() ? store.readCatalog(true) : account.start())}
+            />
+            <Link
+              testID="onboarding-other-providers"
+              href="/providers"
+              openWith="app"
+              onOpen={p.onOther}
+              accessibilityLabel={t("选择其他提供商", "Choose another provider")}
+              style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 0 }}
+            >
+              <Text style={{ color: colors.accent, fontSize: 15, fontWeight: "500" }}>
+                {t("选择其他提供商", "Choose another provider")}
+              </Text>
+            </Link>
+          </View>
+        }
+      >
+        <SlideDescription
+          text={
+            store.catalogPending()
+              ? t("正在获取可用模型，请稍候。", "Loading available models. Please wait.")
+              : store.catalogErrors().length
+                ? t("暂时无法获取模型，请重试。", "Could not load models. Try again.")
+                : account.signedIn()
+                  ? t(
+                      "已登录，但没有可用模型。请检查提供商设置。",
+                      "Signed in, but no models are available. Check provider settings.",
+                    )
+                  : t(
+                      "登录 DeepSeek 开始对话，或使用你已有的模型服务。",
+                      "Sign in to DeepSeek to start chatting, or use your existing provider.",
+                    )
+          }
+        />
+      </OnboardingSlide>
+      <AccountDialog account={account} store={store} t={t} />
+    </View>
+  );
 }
 
 export function ModelSetup(p: { store: DshStore; compact: boolean; connection: MobileConnection }) {
