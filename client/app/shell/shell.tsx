@@ -453,7 +453,9 @@ export function Shell(props:{store:DshStore}){
             <If when={compact() && route()!=="terminal"}>
               <View style={{flexDirection:"row",alignItems:"center",flexWrap:"wrap",flexShrink:0,
                 paddingTop:mode ? 0 : safeArea().top,paddingLeft:mode ? 0 : 8}}>
-                <CompactBack label={mode ? (zh()?"返回应用":"Back to app") : backLabel()} onPress={goBack}/>
+                <If when={!configuration()}>
+                  <CompactBack label={mode ? (zh()?"返回应用":"Back to app") : backLabel()} onPress={goBack}/>
+                </If>
               </View>
             </If>
             <HostedPage />

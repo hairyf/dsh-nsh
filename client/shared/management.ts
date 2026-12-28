@@ -1,4 +1,5 @@
 import { batch, computed, effect, signal } from "nsh";
+import { local, type PluginComponent, type PluginSettings } from "./plugin-catalog";
 import { catalog } from "../../plugins/adapt/catalog";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
@@ -30,21 +31,29 @@ export const taskRule = (task: Task) => [task.kind, task.expression, task.time, 
   task.everySeconds && `${task.everySeconds}s`, task.timeZone, task.scheduledAt].filter(Boolean).join(" · ");
 export const taskKey = (task: Task) => `${task.target ? "" : task.sessionId}:${task.id}`;
 
-function local(text: string | Record<string, string> | undefined, lang: string) {
-  return typeof text === "string" ? text : text?.[lang] ?? text?.[lang.split("-")[0]] ?? text?.en ?? text?.zh;
-}
 export const bundleTitle = (b: Bundle, lang: string) => local(b.meta?.title, lang) || b.name;
 export const bundleSummary = (b: Bundle, lang: string) => local(b.meta?.description, lang) || b.description || "";
-const experimental = ["@deepseek-ai/dsh-experimental-auto-review", "@deepseek-ai/dsh-experimental-session-search",
-  "@deepseek-ai/dsh-experimental-tool-worktree", "@deepseek-ai/dsh-timeline"];
 export function tuiGroup(b: Bundle) {
-  if (catalog.embedded(b.name)) return "base";
-  if (b.installed && !b.name.startsWith("@deepseek-ai/") && b.name !== "@deepseek-harness-tui/dsh-tui") return "extra";
-  return !b.installed && b.optional && experimental.includes(b.name) ? "experimental" : "base";
+  if (catalog.adapted(b.name) || b.removable || (b.installed && !b.official)) return "extra";
+  return b.optional && !b.readOnlyReason ? "experimental" : "base";
 }
 export function tuiBundles(bundles: Bundle[]) {
   const group = (kind: string) => bundles.filter(b => tuiGroup(b) === kind);
-  return [...group("extra"), ...group("experimental").sort((a, b) => experimental.indexOf(a.name) - experimental.indexOf(b.name)), ...group("base")];
+  return [...group("extra"), ...group("experimental"), ...group("base")];
+}
+
+export function componentSwitch(manager: ReturnType<typeof createManagement>, bundle: Bundle, row: PluginComponent) {
+  const name = row.moduleName;
+  const embedded = catalog.embedded(name) ? manager.bundles().find(b => b.name === name) : undefined;
+  const enabled = embedded?.enabled ?? row.enabled;
+  const disabled = !bundle.enabled || !row.entryId || !!row.readOnlyReason || !!embedded?.readOnlyReason ||
+    !!manager.incompatiblePlugins()[bundle.name] || manager.busy(bundle.name) || manager.busy(name);
+  function change(next: boolean) {
+    if (disabled || next === enabled) return;
+    if (embedded) void manager.pluginChange("plugins/toggleBundle", { name, enabled: next });
+    else void manager.pluginChange("plugins/toggle", { id: row.entryId, enabled: next }, bundle.name);
+  }
+  return { enabled, disabled, change };
 }
 
 // Keep credential references, not their resolved values, on a round trip.
@@ -140,19 +149,59 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
 
+  function describeSettings() {
+    return requestAsync<PluginSettings>("dsh/rpc", { method: "settings/describe", args: {} });
+  }
   async function readPlugins() {
     const [rows, entries] = await Promise.all([
       requestAsync<Bundle[]>("plugins/bundles"), requestAsync<PluginRow[]>("plugins/list"),
     ]);
     if (!Array.isArray(rows) || !Array.isArray(entries)) throw new Error(t("插件列表不可用", "Plugin list unavailable"));
-    return { rows: rows.filter(b => b.availability !== "missing" || b.installed), entries };
+    const settings = catalog.needsSettings(entries) ? await describeSettings().catch(() => undefined) : undefined;
+    const present = rows.filter(b => b.availability !== "missing" || b.installed);
+    return { rows: catalog.inventory(present, entries, settings), entries };
   }
   function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>, discover: boolean) {
     batch(() => {
-      bundles.set(catalog.inventory(rows, entries));
+      bundles.set(rows);
       plugins.set(entries);
       void checkPluginUpdates();
       if (discover) pluginDiscovery.set("ready");
+    });
+  }
+  // One observer per store, shared by the shell and any open management views.
+  // An external patch can change a component without changing the Host PID.
+  function watchPlugins(foreground = () => true) {
+    const owner = computed(() => {
+      if (!engineReady() || !foreground()) return "";
+      const status = runtime?.();
+      return JSON.stringify([deviceEpoch(), status?.profile, status?.dshPid, status?.dshVersion]);
+    });
+    effect(() => {
+      const source = owner();
+      if (!source) return;
+      const live = () => owner() === source;
+      let cancelled = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const poll = async () => {
+        if (cancelled || !live()) return;
+        const token = seq.plugins;
+        try {
+          if (loading().plugins || Object.keys(pending()).length) return;
+          const snapshot = await readPlugins();
+          if (cancelled || !live() || token !== seq.plugins || Object.keys(pending()).length) return;
+          if (pluginDiscovery() !== "ready" || JSON.stringify(snapshot.entries) !== JSON.stringify(plugins()) || JSON.stringify(snapshot.rows) !== JSON.stringify(bundles())) {
+            publishPlugins(snapshot, true);
+          }
+          if (errors().plugins) errors.update(old => ({ ...old, plugins: "" }));
+        } catch {
+          // Keep the last confirmed snapshot through a transient disconnect.
+        } finally {
+          if (!cancelled && live()) timer = setTimeout(poll, 8000);
+        }
+      };
+      timer = setTimeout(poll, 8000);
+      return () => { cancelled = true; clearTimeout(timer); };
     });
   }
   function pluginGuard() {
@@ -404,7 +453,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     });
     return ok ?? false;
   }
-  async function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>, busyKey?: string) {
+  async function pluginChange(action: "plugins/install" | "plugins/toggle" | "plugins/toggleBundle" | "plugins/remove", args: Record<string, unknown>, busyKey?: string): Promise<boolean> {
     const key = busyKey ?? String(args.name ?? args.spec ?? args.id ?? action);
     if (
       args.enabled === true &&
@@ -422,6 +471,9 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
         );
         return false;
       }
+    }
+    if (action === "plugins/toggleBundle" && typeof args.enabled === "boolean" && catalog.embedded(key)) {
+      return toggleEmbedded(key, args.enabled);
     }
     const ok = await track(key, async () => {
       const live = pluginGuard();
@@ -467,6 +519,42 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       if (!live()) return false;
       if (action === "plugins/install" || action === "plugins/remove") void refresh("market");
       return applied || result.application === "restart-required" || result.application === "overridden";
+    });
+    return ok ?? false;
+  }
+  async function toggleEmbedded(name: string, enabled: boolean): Promise<boolean> {
+    const meta = catalog.meta(name);
+    const bundle = bundles().find(b => b.name === name);
+    const hostId = bundle?.rows.find(row => row.rowId === meta?.hostRowId)?.entryId;
+    const entry = plugins().find(row => row.entryId === hostId);
+    if (!meta || !entry || entry.readOnlyReason || bundle?.readOnlyReason) return false;
+    const setting = meta.enabledSetting;
+    if (!entry.enabled || !setting) {
+      const live = pluginGuard();
+      const changed = await pluginChange("plugins/toggle", { id: entry.entryId, enabled }, name);
+      if (!changed || !live() || !setting || !enabled) return changed;
+    }
+    const live = pluginGuard();
+    const ok = await track(name, async () => {
+      try {
+        const description = await describeSettings();
+        if (!live()) return false;
+        const view = description.namespaces.find(v => v.ns === setting.ns);
+        if (!description.writable || !view || typeof view.value[setting.key] !== "boolean")
+          throw new Error(t("无法修改当前设备的插件设置", "Cannot edit plugin settings on this device"));
+        if (view.value[setting.key] !== enabled) {
+          const result = await requestAsync<typeof view>("dsh/rpc", { method: "settings/mutate", args: {
+            ns: setting.ns, expectedRevision: view.revision, ops: [{ op: "set", path: [setting.key], value: enabled }],
+          } });
+          if (result?.value?.[setting.key] !== enabled) throw new Error(t("设置未保存", "Settings were not saved"));
+        }
+        return live();
+      } catch (error) {
+        if (live()) showNotice(name, error instanceof Error ? error.message : String(error), "error");
+        return false;
+      } finally {
+        if (live()) await refresh("plugins");
+      }
     });
     return ok ?? false;
   }
@@ -612,6 +700,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
     busy,
     refresh,
     observe,
+    watchPlugins,
     pluginChange,
     incompatiblePlugins,
     pluginUpdates,

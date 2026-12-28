@@ -129,6 +129,7 @@ impl DshNshService {
                 .or_else(|| workspaces::unique_path(&st.workspaces, cwd.as_deref()?));
             let summary = SessionSummary {
                 id: id.clone(),
+                projection_values: session_adapters::projection_values(row),
                 title: values["title"]
                     .as_str()
                     .map(str::to_owned)
@@ -202,6 +203,7 @@ impl DshNshService {
                             let mut st = self.state.lock().unwrap();
                             let s = SessionSummary {
                                 id: sid.to_owned(),
+                                projection_values: Value::Null,
                                 title: st
                                     .session_titles
                                     .get(sid)

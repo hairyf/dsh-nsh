@@ -1,10 +1,10 @@
 import { selectedProvider, canRecord, speechCatalog } from "./guidance";
-import { isPluginInstalled } from "../types";
+import { isAdapterActive } from "../types";
 import { computed, effect, lifecycle, signal, Sound } from "nsh";
 import type { DshStore } from "../../../client/shared/app-store";
 import type { SpeechCatalog, SpeechStatus } from "./contracts";
 
-import { readBundle, inputBundle } from "./meta";
+import { readBundle, inputBundle, readAloudMeta, voiceInputMeta } from "./meta";
 export { readBundle, inputBundle } from "./meta";
 
 export function speechOwner(store: DshStore) {
@@ -14,37 +14,13 @@ export function speechOwner(store: DshStore) {
     : "";
 }
 
-function canProbe(store: DshStore, name: string) {
-  if (!store.management) return false;
-  const bundle = store.management.bundles().find((b) => b.name === name);
-  if (!bundle) return isPluginInstalled(store, name);
-  if (bundle.error || bundle.availability === "missing" || (bundle.installed && !bundle.enabled))
-    return false;
-  if (
-    !bundle.installed &&
-    (!bundle.official || !["installation", "profile"].includes(bundle.availability))
-  )
-    return false;
-  return !store.management
-    .plugins()
-    .some(
-      (row) =>
-        (row.moduleName === name ||
-          bundle.rows?.some((r) => r.entryId === row.entryId || r.moduleName === row.moduleName)) &&
-        (!row.enabled || ["failed", "disposed", "inactive"].includes(row.fiberPhase ?? "")),
-    );
-}
-
 function enabled(store: DshStore, name: string) {
-  return (
-    store.management.bundles().find((b) => b.name === name)?.enabled ??
-    isPluginInstalled(store, name)
-  );
+  return !!store.management && isAdapterActive(store, name === inputBundle ? voiceInputMeta : readAloudMeta);
 }
 
 function state(store: DshStore) {
   function probe<T>(bundle: string, load: () => Promise<T>) {
-    const owner = computed(() => (canProbe(store, bundle) ? speechOwner(store) : ""));
+    const owner = computed(() => (enabled(store, bundle) ? speechOwner(store) : ""));
     const result = signal<{ owner: string; value: T } | undefined>(undefined);
     let generation = 0;
     async function refresh() {

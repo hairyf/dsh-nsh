@@ -1,6 +1,7 @@
 import { pluginCatalog } from "../../client/shared/plugin-catalog";
 import { cuaAnimationsMeta } from "./cua-animations/meta";
 import { dsBotMeta } from "./ds-bot/meta";
+import { forgeMeta } from "./forge/meta";
 import { sidechatMeta } from "./sidechat/meta";
 import { readAloudMeta, voiceInputMeta } from "./speech/meta";
 import { supermeshMeta } from "./supermesh/meta";
@@ -15,6 +16,7 @@ const metadata = [
   readAloudMeta,
   voiceInputMeta,
   cuaAnimationsMeta,
+  forgeMeta,
 ];
 export const catalog = pluginCatalog(metadata);
 

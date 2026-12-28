@@ -1,4 +1,4 @@
-import { computed, effect, linkedSignal, signal, untracked, Text, View } from "nsh";
+import { computed, effect, linkedSignal, signal, untracked, Text, View, type JSX } from "nsh";
 import { KernelDialog, InstallProgress, messages, autoLogin } from "./dialog";
 export { KernelDialog };
 import { colors, Button } from "../../../../client/components/gallery-ui";
@@ -240,7 +240,7 @@ function KernelRow(p: { store: DshStore; item: KernelStatus; revision: number; f
     </View>
   );
 }
-export function KernelSettings(p: { store: DshStore; compact: boolean; back: () => void }) {
+export function KernelSettings(p: { store: DshStore; compact: boolean; back: () => void; components?: JSX.Element }) {
   const picker = p.store.extensions.kernel,
     t = translate(p.store),
     revision = signal(0);
@@ -274,6 +274,7 @@ export function KernelSettings(p: { store: DshStore; compact: boolean; back: () 
           </Each>
         </View>
       </If>
+      {p.components}
     </ConfigurationPage>
   );
 }

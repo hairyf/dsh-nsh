@@ -64,8 +64,10 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
     const value = store.activeSessionId() ? chat().effort : store.settings().defaultEffort;
     return value && efforts().includes(value) ? store.choiceName('effort', value) : zh() ? '默认' : 'Default';
   });
-  const actions = computed(() => !props.embedded && store.engineReady() && chat().backend === 'dsh'
-    ? getActiveAppPlugins(store).filter(p => p.mountPoints.includes('app.composer.end') && p.composerEnd) : []);
+  const plugins = computed(() => !props.embedded && store.engineReady() && chat().backend === 'dsh'
+    ? getActiveAppPlugins(store) : []);
+  const actions = computed(() => plugins().filter(p => p.mountPoints.includes('app.composer.end') && p.composerEnd));
+  const docks = computed(() => plugins().filter(p => p.mountPoints.includes('app.composer.dock') && p.composerDock));
   const timeline = () => chat().timeline;
   const working = () => timeline().tasks.find((t) => t.status === "active" || t.status === "in_progress")?.title;
   return (
@@ -98,6 +100,10 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
           return <Action store={store} Trigger={DockChoice} />;
         }}</Each>
       </View>
+      <Each of={docks()} key={p => p.meta.id}>{plugin => {
+        const Dock = plugin().composerDock!;
+        return <Dock store={store} />;
+      }}</Each>
       <If when={!props.embedded && chat().goal.active && !!chat().goal.objective}>
         <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("todo")}>
           <Icon name={chat().goal.paused ? "pause" : "flag"} size={18} tint={colors.muted} />

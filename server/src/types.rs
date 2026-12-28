@@ -74,6 +74,8 @@ pub enum SessionStateKind {
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub projection_values: Value,
     pub title: String,
     pub cwd: Option<String>,
     pub workspace_id: Option<String>,
@@ -888,9 +890,34 @@ pub enum CollapseTiming { #[default] Completion, NextInput }
 #[serde(rename_all = "kebab-case")]
 pub enum FoldedReplies { #[default] All, Final }
 
+// NSH's terminal host supplies en-US even on a Chinese system. Resolve the
+// user's ordered UI languages once, at the same point for every client.
+fn preferred_language(locales: impl IntoIterator<Item = impl AsRef<str>>) -> &'static str {
+    for locale in locales {
+        let language = locale.as_ref().split(['-', '_']).next().unwrap_or_default();
+        if language.eq_ignore_ascii_case("zh") { return "zh-CN"; }
+        if language.eq_ignore_ascii_case("en") { return "en"; }
+    }
+    "en"
+}
+
+fn system_language() -> String {
+    preferred_language(sys_locale::get_locales()).to_owned()
+}
+
+#[cfg(test)]
+#[test]
+fn first_supported_ui_language_wins() {
+    assert_eq!(preferred_language(["zh-Hans-CN", "en-US"]), "zh-CN");
+    assert_eq!(preferred_language(["ja", "ZH_TW", "en"]), "zh-CN");
+    assert_eq!(preferred_language(["en-GB", "zh-CN"]), "en");
+    assert_eq!(preferred_language(["de-DE"]), "en");
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default = "system_language")]
     pub lang: String,
     pub color_scheme: String,
     pub profile: String,
@@ -956,7 +983,7 @@ impl Default for AppSettings {
         shortcuts.insert("help".to_owned(), "mod+/".to_owned());
 
         Self {
-            lang: "en".to_owned(),
+            lang: system_language(),
             color_scheme: "system".to_owned(),
             profile: crate::DEFAULT_PROFILE.to_owned(),
             server_port: crate::DEFAULT_PORT,

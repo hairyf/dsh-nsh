@@ -177,9 +177,14 @@ export function createSessions(
       const updated=sessions().map(row=>{
         if(!watched.has(row) || row.id===activeSessionId())return row;
         const next=latest.get(row.id);
-        if(!next || next.state===row.state)return row;
+        if(!next)return row;
+        if(next.state===row.state){
+          if(JSON.stringify(next.projectionValues)===JSON.stringify(row.projectionValues))return row;
+          changed=true;
+          return {...row,projectionValues:next.projectionValues};
+        }
         changed=true;
-        return mergeUnread({...row,state:next.state,updatedAt:next.updatedAt,title:next.title},row);
+        return mergeUnread({...row,state:next.state,updatedAt:next.updatedAt,title:next.title,projectionValues:next.projectionValues},row);
       });
       if(changed)sessions.set(updated);
     } catch {

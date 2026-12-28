@@ -19,7 +19,7 @@ for (const [platform, width, colorScheme] of [
     const run = "id:plugin-update-run";
     await app.waitFor(chip);
     if (app.layout(chip)?.clipped) await app.scroll("id:plugins-page", 1200);
-    expect(app.viewStyle("id:plugin-item-test-legacy")?.opacity).toBeLessThan(1);
+    expect(app.enabled("id:plugin-item-test-legacy")).toBe(true);
     expect(app.viewStyle(chip)?.effectiveOpacity).toBe(1);
     expect(app.shows("id:plugin-update-test-optional")).toBe(false);
     expect(app.shows("id:plugin-update-test-bundled")).toBe(false);
@@ -35,8 +35,12 @@ for (const [platform, width, colorScheme] of [
     await app.press("id:plugin-menu-test-legacy");
     await app.waitFor("text:Enable");
     expect(app.accessibility("label:Enable")?.disabled).toBe(true);
-    await app.press("text:View details");
+    expect(app.shows("text:View details")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.press("id:plugin-item-test-legacy");
+    await app.waitFor("id:plugin-details");
     await app.waitFor("text:Incompatible with this DSH version");
+    await app.press("id:plugin-details-back");
     await app.press(chip);
     await app.waitFor("id:plugin-release-retry");
     expect(app.shows("id:settings-save")).toBe(false);
@@ -128,7 +132,8 @@ for (const [width, platform, colorScheme] of [
     await app.press("id:plugin-menu-test-config");
     await app.waitFor("text:Disable");
     expect(app.shows("id:settings-save")).toBe(false);
-    await app.press("text:View details");
+    expect(app.shows("text:View details")).toBe(false);
+    await app.keyboard.press("escape");
     await app.press("id:plugin-item-test-config");
     await app.press("id:settings-save");
     await app.waitFor("text:Configured");

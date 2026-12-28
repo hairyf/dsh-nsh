@@ -61,7 +61,12 @@ export function PageHost(p: PageProps & {
       <Each of={(() => { const plugin = findSidebarPlugin(p.store, p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => plugin.meta.id}>
         {plugin => {
           const Page = plugin().sidebarPage!.render;
-          return <Page store={p.store} compact={p.compact} navigate={p.navigate} openSession={p.openSession} />;
+          const configure = () => {
+            p.navigate("plugins");
+            p.configure?.(plugin().meta.packageName);
+          };
+          return <Page store={p.store} compact={p.compact} navigate={p.navigate} openSession={p.openSession}
+            openConfiguration={p.configure && plugin().configuration && plugin().configuration?.visible?.(p.store) !== false ? configure : undefined} />;
         }}
       </Each>
     </If>

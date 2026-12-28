@@ -11,12 +11,13 @@ mount(() => {
   const target = signal<PreviewOverlay["rect"]>(undefined);
   const enabled = signal(true);
   const online = signal(true);
-  const row = { rowId: meta.hostRowId, moduleName: meta.packageName, entryId: "include:cua-animations" };
+  const row = { rowId: meta.hostRowId, moduleName: meta.packageName, entryId: "include:ui-cua" };
+  const animation = { rowId: "cua-animations", moduleName: "@deepseek-ai/dsh-cua-animations", entryId: "include:cua-animations" };
   const store = {
     engineReady: online, runtime: () => ({ dshPid: 1 }), deviceScope: () => "test",
     management: {
-      bundles: () => [{ name: meta.embeddedIn, enabled: true, installed: false, rows: [row] }],
-      plugins: () => [{ ...row, enabled: enabled(), fiberPhase: "active" }],
+      bundles: () => [{ name: meta.embeddedIn, enabled: true, installed: false, rows: [row, animation] }],
+      plugins: () => [{ ...row, enabled: true, fiberPhase: "active" }, { ...animation, enabled: enabled(), fiberPhase: "active" }],
     },
   } as unknown as DshStore;
   const move = (x: number) => target.set({ x, y: 60, width: 640, height: 400 });

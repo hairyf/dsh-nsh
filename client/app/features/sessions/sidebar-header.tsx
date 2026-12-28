@@ -50,11 +50,13 @@ export function SidebarHeader(p: {
         <If when={items().length > 0}>
           <Scroll testID="sidebar-plugin-items" style={{ height: pluginHeight(), alignSelf: "stretch" }}>
             <View style={{ gap: gap(), alignItems: p.rail ? "center" : "stretch" }}>
-              <Each of={items()} key={item => item.id}>{item =>
-                <SidebarItem testID={`app-nav-plugin-${item().id}`} icon={item().icon} renderIcon={item().renderIcon}
+              <Each of={items()} key={item => item.id}>{item => {
+                const Trailing = item().trailing;
+                return <SidebarItem testID={`app-nav-plugin-${item().id}`} icon={item().icon} renderIcon={item().renderIcon}
+                  trailing={Trailing ? <Trailing store={p.store} rail={p.rail} /> : undefined}
                   label={item().label} rail={p.rail} selected={p.activePage() === item().page}
-                  press={() => p.navigate(item().page)} />
-              }</Each>
+                  press={() => p.navigate(item().page)} />;
+              }}</Each>
             </View>
           </Scroll>
         </If>

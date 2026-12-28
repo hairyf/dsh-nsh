@@ -32,12 +32,11 @@ function decode(view: Namespace, writable: boolean): AnimationPreference {
 }
 
 export async function loadAnimationPreference(host: Host): Promise<AnimationPreference | null> {
-  const [available, settings] = await Promise.all([
-    host.requestAsync<boolean>("dsh/rpc", { method: "cuaAccess/animationsAvailable", args: {} }),
-    host.requestAsync<Settings>("dsh/rpc", { method: "settings/describe", args: {} }),
-  ]);
+  const settings = await host.requestAsync<Settings>("dsh/rpc", { method: "settings/describe", args: {} });
   const view = settings.namespaces.find((item) => item.ns === namespace);
-  if (available !== true || !view?.value?.enabled) return null;
+  if (!view?.value?.enabled) return null;
+  const available = await host.requestAsync<boolean>("dsh/rpc", { method: "cuaAccess/animationsAvailable", args: {} });
+  if (available !== true) return null;
   return decode(view, settings.writable === true);
 }
 

@@ -2,13 +2,16 @@ import type { PluginMeta } from "../types";
 
 export const cuaAnimationsMeta: PluginMeta = {
   id: "cua-animations",
-  packageName: "@deepseek-ai/dsh-cua-animations",
-  hostRowId: "cua-animations",
+  packageName: "@deepseek-ai/dsh-cua",
+  hostRowId: "ui-cua",
+  componentRows: ["cua-animations"],
+  enabledSetting: { ns: "ui-cua", key: "enabled" },
   embeddedIn: "@deepseek-ai/dsh-web-app",
-  title: { zh: "自动电脑操作动画", en: "Computer use animations" },
+  title: { zh: "电脑操作", en: "Computer use" },
   description: {
-    zh: "在智能体操作的窗口上显示高亮边框与虚拟指针。",
-    en: "Show a border and virtual pointer on the windows that computer use operates.",
+    zh: "允许智能体操作电脑，并用边框和虚拟指针显示操作位置。",
+    en: "Let the agent control your computer and show its actions with a border and virtual pointer.",
   },
   icon: "browser-pointer",
+  cardIconSize: 17,
 };

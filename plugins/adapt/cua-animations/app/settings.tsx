@@ -1,7 +1,7 @@
 import { computed, effect, signal, Text, View, type ViewRef } from "nsh";
 import { Switch } from "nsh/base";
 import { Note, translator } from "../../../../client/app/pages/layout";
-import { colors } from "../../../../client/components/gallery-ui";
+import { buttonLabel, Card, dialogText } from "../../../../client/components/gallery-ui";
 import { switchHitSlop, switchLook } from "../../../../client/components/gallery-ui/look/switch";
 import { ConfigurationPage } from "../../configuration-page";
 import type { AppPluginAdapter } from "../../types";
@@ -107,24 +107,17 @@ export function AnimationSettings(props: Props) {
       <If when={!!owner() && !pending() && !preference() && !failure()}>
         <Note
           text={t(
-            "当前设备未提供自动电脑操作动画。",
-            "Computer use animations are unavailable on this device.",
+            "电脑操作已启用，当前设备的 DSH 未提供原生动画服务。",
+            "Computer use is enabled. The DSH host on this device has no native animator available.",
           )}
         />
       </If>
-      <If when={!!preference() || pending()}>
+      <If when={!!preference()}>
         <View style={{ gap: 12 }}>
-          <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: "500", color: colors.text }}>
+          <Text style={buttonLabel()}>
             {t("偏好设置", "Preferences")}
           </Text>
-          <View
-            style={{
-              borderWidth: 0.5,
-              borderRadius: 12,
-              borderColor: colors.line,
-              backgroundColor: colors.surface,
-            }}
-          >
+          <Card flush>
             <View
               style={{
                 flexDirection: "row",
@@ -136,12 +129,12 @@ export function AnimationSettings(props: Props) {
               }}
             >
               <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
-                <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text }}>
+                <Text style={buttonLabel()}>
                   {label()}
                 </Text>
                 <Text
                   ref={description.set}
-                  style={{ fontSize: 13, lineHeight: 21, color: colors.muted }}
+                  style={dialogText()}
                 >
                   {t(
                     "为虚拟指针显示动画效果。这会给指针操作增加一定延迟并占用额外性能开销，关闭可获得更快的执行速度。",
@@ -157,7 +150,6 @@ export function AnimationSettings(props: Props) {
                 disabled={pending() || !preference()?.writable}
                 onChange={({ checked }) => void change(checked)}
                 hitSlop={switchHitSlop()}
-                style={{ opacity: preference() ? 1 : 0 }}
                 trackClass={look.trackClass}
                 trackStyle={look.trackStyle}
                 thumbClass={look.thumbClass}
@@ -175,9 +167,10 @@ export function AnimationSettings(props: Props) {
                 />
               </View>
             </If>
-          </View>
+          </Card>
         </View>
       </If>
+      {props.components}
     </ConfigurationPage>
   );
 }

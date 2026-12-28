@@ -23,7 +23,7 @@ mount(() => {
       ...(index === 0
         ? { configured }
         : index === 2
-          ? { bundled: true, configured: () => undefined }
+          ? { configured: () => undefined }
           : {}),
       render: (p) => (
         <Button
@@ -69,7 +69,7 @@ mount(() => {
           name,
           rows: [],
           installed: index !== 2,
-          enabled: index < 2,
+          enabled: index < 3,
           official: index === 2,
           version: index === 3 && updated ? "1.1.0" : "1.0.0",
           incompatible: index === 3 && !updated,

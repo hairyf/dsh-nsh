@@ -46,7 +46,7 @@ export interface Bundle {
   error?: PluginError;
   installTarget?: { spec: string; version: string };
   meta?: PluginMeta;
-  rows: { entryId?: string; rowId: string; moduleName: string }[];
+  rows: { entryId?: string; rowId: string; moduleName: string; meta?: PluginMeta }[];
   overrides?: string[];
 }
 export type PluginUpdate = {

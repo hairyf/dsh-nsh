@@ -18,14 +18,25 @@ mount(() => {
   const runtime = () => ({ connected: true, profile: "web", dshPid: device() });
   const management = createManagement({
     snapshot: { settings: settings() },
-    requestAsync: async (action: string) => {
-      const row = { moduleName: meta.packageName, entryId: "include:cua-animations" };
-      if (action === "plugins/list") return [{ ...row, enabled: true, fiberPhase: "active" }];
+    requestAsync: async (action: string, request: { method: string; args: SettingsWrite }) => {
+      const row = { moduleName: meta.packageName, entryId: "include:ui-cua", rowId: "ui-cua" };
+      const animations = { rowId: "cua-animations", moduleName: "@deepseek-ai/dsh-cua-animations", entryId: "include:cua-animations" };
+      if (action === "dsh/rpc") {
+        if (request.method === "settings/describe") return { writable, namespaces: [view()] };
+        const { args } = request;
+        if (request.method !== "settings/mutate" || args.ns !== "ui-cua" || args.expectedRevision !== revision ||
+          args.ops[0].path.join(".") !== "enabled") throw Error("Unexpected feature write");
+        enabled = args.ops[0].value;
+        revision++;
+        return view();
+      }
+      if (action === "plugins/list") return (enabled ? [row, animations] : [row]).map(r => ({ ...r, enabled: true, fiberPhase: "active" }));
       if (action === "plugins/bundles")
         return [
           {
             name: meta.embeddedIn,
-            rows: [{ ...row, rowId: meta.hostRowId }],
+            rows: enabled ? [row, animations] : [row],
+            readOnlyReason: "management-required",
             enabled: true,
             installed: false,
           },
@@ -35,6 +46,7 @@ mount(() => {
   } as unknown as Parameters<typeof createManagement>[0]);
   const status = signal("");
   let available = true,
+    enabled = true,
     writable = true,
     revision = 1,
     blocked = false,
@@ -43,7 +55,7 @@ mount(() => {
   const view = () => ({
     ns: "ui-cua",
     revision,
-    value: { enabled: true, blockAnimations: blocked },
+    value: { enabled, blockAnimations: blocked },
   });
   const store = {
     management,

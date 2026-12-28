@@ -59,7 +59,7 @@ for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',
     await app.press('id:plugins-tab-installed');
     await app.press('id:plugin-menu-sample-mode');
     await app.press('text:Disable');
-    await app.waitFor('id:plugin-menu-sample-mode');
+    await app.waitFor('id:plugin-enable-sample-mode');
     if (compact) {
       await app.press('id:compact-page-back');
       await app.press('id:chat-open-drawer');

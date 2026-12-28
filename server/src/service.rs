@@ -37,6 +37,9 @@ mod control;
 mod gateway;
 mod gateway_runtime;
 mod remote_account;
+mod remote_stream;
+#[path = "../../plugins/adapt/session.rs"]
+mod session_adapters;
 mod catalog;
 mod branch;
 mod sidechat;
@@ -71,6 +74,7 @@ pub struct DshNshService {
     state: Mutex<PersistedState>,
     reducers: Mutex<BTreeMap<String, TranscriptReducer>>,
     connection: RwLock<Option<DshConnection>>,
+    streams: Mutex<BTreeMap<String, remote_stream::Subscription>>,
     lifecycle: tokio::sync::Mutex<()>,
     active_host_sessions: Mutex<std::collections::BTreeSet<String>>,
     follow: Mutex<Option<follow::Follow>>,
@@ -121,6 +125,7 @@ impl DshNshService {
             state: Mutex::new(persisted),
             reducers: Mutex::new(BTreeMap::new()),
             connection: RwLock::new(None),
+            streams: Mutex::default(),
             lifecycle: tokio::sync::Mutex::new(()),
             active_host_sessions: Mutex::default(),
             follow: Mutex::default(),
@@ -201,6 +206,7 @@ impl DshNshService {
             }
             self.active_gateway.lock().unwrap().take();
             *current = None;
+            self.streams.lock().unwrap().clear();
             self.children.clear();
             self.account_feed.clear();
             self.reset_session_watches();
@@ -227,6 +233,7 @@ impl DshNshService {
     async fn stop_locked(&self) -> Result<RuntimeStatus> {
         self.active_gateway.lock().unwrap().take();
         *self.connection.write().await = None;
+        self.streams.lock().unwrap().clear();
         self.catalog.clear();
         self.children.clear();
         self.account_feed.clear();
@@ -572,6 +579,12 @@ impl DshNshService {
                 Ok(serde_json::to_value(result)?)
             }
 
+            "dsh/streamOpen" => self.open_stream(params).await,
+            "dsh/streamRead" => self.read_stream(params).await,
+            "dsh/streamClose" => {
+                self.streams.lock().unwrap().remove(&require_str(&params, "id")?);
+                Ok(Value::Null)
+            }
             "dsh/rpc" => {
                 let method = require_str(&params, "method")?;
                 let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
@@ -653,6 +666,7 @@ impl DshNshService {
         let ts = now_ms();
         let summary = SessionSummary {
             id: session_id.clone(),
+            projection_values: Value::Null,
             title: title.clone(),
             cwd: Some(cwd.clone()),
             workspace_id,
@@ -1190,6 +1204,7 @@ impl DshNshService {
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
         *self.connection.write().await = Some(conn);
+        self.streams.lock().unwrap().clear();
         self.runtime.set_connected(true);
 
         let status = self.runtime.status();
@@ -1246,6 +1261,7 @@ impl DshNshService {
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
         *self.connection.write().await = Some(conn);
+        self.streams.lock().unwrap().clear();
         self.runtime.set_connected(true);
 
         let mut updated = existing;
@@ -1276,6 +1292,7 @@ impl DshNshService {
         let _guard = self.lifecycle.lock().await;
         self.active_gateway.lock().unwrap().take();
         *self.connection.write().await = None;
+        self.streams.lock().unwrap().clear();
         self.catalog.clear();
         self.children.clear();
         self.account_feed.clear();
@@ -1459,6 +1476,26 @@ mod tests {
         }
         svc.dispatch("terminal/close", json!({"id":id})).await?;
         assert!(svc.dispatch("terminal/read", json!({"id":id})).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn initialize_language_only_when_no_choice_was_saved() -> Result<()> {
+        let dir = tempdir()?;
+        let open = || DshNshService::new(dir.path().to_path_buf(), "nsh".to_owned(), 4820);
+        let svc = open()?;
+        let initial = svc.settings().lang;
+        assert!(["zh-CN", "en"].contains(&initial.as_str()));
+        for lang in ["zh-CN", "en"] {
+            svc.dispatch("settings/update", json!({ "lang": lang })).await?;
+            let boot = open()?.bootstrap_snapshot();
+            assert_eq!(boot["settings"]["lang"], lang);
+        }
+        let path = svc.store.state_path();
+        let mut old: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        old["settings"].as_object_mut().unwrap().remove("lang");
+        std::fs::write(path, serde_json::to_vec(&old)?)?;
+        assert_eq!(open()?.settings().lang, initial);
         Ok(())
     }
 

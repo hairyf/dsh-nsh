@@ -258,6 +258,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = StateStore::new(dir.path());
         let mut state = store.load().unwrap();
+        state.settings.lang = "en".into();
         state.channels[0].api_key = Some("fixture-secret-key".into());
         state.channels[0].headers.insert("Authorization".into(), "fixture-secret-header".into());
         state.channels[0].extra_env.insert("TOKEN".into(), "fixture-secret-env".into());

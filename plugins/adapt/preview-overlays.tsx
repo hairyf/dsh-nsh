@@ -25,7 +25,8 @@ export function PreviewOverlays(props: {
   overlays?: readonly PreviewOverlay[];
 }) {
   const { store } = props;
-  const providers = computed(() => getActiveAppPlugins(store).filter(p => p.mountPoints.includes("app.preview.overlay")));
+  const providers = computed(() => getActiveAppPlugins(store).filter(p =>
+    p.mountPoints.includes("app.preview.overlay") && p.previewOverlay?.visible?.(store) !== false));
   const layers = computed(() => {
     const source = props.source;
     if (!store.engineReady() || !validSize(source)) return [];

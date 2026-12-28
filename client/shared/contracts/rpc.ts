@@ -344,6 +344,9 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "migrate/preview": [NoParams, MigrationPreview[]];
   "migrate/run": [{ source: string; dryRun?: boolean }, MigrationResult];
   "dsh/rpc": [{ method: string; args?: JsonValue }, JsonValue];
+  "dsh/streamOpen": [{ method: string; args: JsonValue }, string];
+  "dsh/streamRead": [{ id: string }, { items: JsonValue[] }];
+  "dsh/streamClose": [{ id: string }, null];
   "dsh/http": [{ method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body?: JsonValue }, JsonValue];
 }
 
