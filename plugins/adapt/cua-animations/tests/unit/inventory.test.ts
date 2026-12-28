@@ -1,0 +1,50 @@
+import { expect, test } from "bun:test";
+import { catalog } from "../../../catalog";
+import { isPluginInstalled } from "../../../types";
+import { cuaAnimationsMeta as meta } from "../../meta";
+import type { Bundle, PluginRow } from "../../../../../client/shared/contracts/management";
+import type { DshStore } from "../../../../../client/shared/app-store";
+
+const moduleName = meta.packageName;
+const row = { rowId: "cua-animations", entryId: "include:cua-animations", moduleName };
+const entry: PluginRow = { entryId: row.entryId, moduleName, enabled: true, fiberPhase: "active" };
+const parent: Bundle = {
+  name: "@deepseek-ai/dsh-web-app",
+  rows: [row],
+  installed: false,
+  enabled: true,
+  availability: "installation",
+  optional: false,
+  removable: false,
+  official: false,
+};
+
+function active(bundles: Bundle[], plugins: PluginRow[]) {
+  const management = { bundles: () => catalog.inventory(bundles, plugins), plugins: () => plugins };
+  return isPluginInstalled({ management } as DshStore, moduleName, meta.hostRowId, meta.embeddedIn);
+}
+
+test("the built-in animator has its own card, never an install target for the parent bundle", () => {
+  expect(catalog.market([], []).some((item) => item.name === moduleName)).toBe(false);
+  const inventory = catalog.inventory([parent], [entry]);
+  expect(inventory[0]).toBe(parent);
+  const cards = catalog.market(inventory, []).filter((item) => item.name === moduleName);
+  expect(cards).toHaveLength(1);
+  expect(cards[0].installTarget).toBeUndefined();
+  expect(cards[0].removable).toBe(false);
+  expect(cards[0].meta?.title).toEqual(meta.title);
+  expect(catalog.adapted(moduleName)).toBe(true);
+  expect(active([parent], [entry])).toBe(true);
+  expect(active([], [entry])).toBe(true);
+});
+
+test("the matching live module and its parent must both be enabled", () => {
+  expect(active([parent], [])).toBe(false);
+  expect(active([{ ...parent, enabled: false }], [entry])).toBe(false);
+  expect(active([{ ...parent, rows: [] }], [entry])).toBe(false);
+  expect(active([{ ...parent, error: { code: "load-failed" } }], [entry])).toBe(false);
+  expect(active([parent], [{ ...entry, entryId: "previous" }])).toBe(false);
+  expect(active([parent], [{ ...entry, moduleName: "different-module" }])).toBe(false);
+  expect(active([parent], [{ ...entry, enabled: false }])).toBe(false);
+  expect(active([parent], [{ ...entry, fiberPhase: "failed" }])).toBe(false);
+});

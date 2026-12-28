@@ -78,7 +78,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   });
   const groupMeta: Record<PluginGroupId, { title: () => string; desc: () => string }> = {
     adapted: {
-      title: () => t("原生适配", "DSH NSH Adapted"),
+      title: () => t("DSH NSH 适配", "DSH NSH Adapted"),
       desc: () => t("已内置原生界面适配的推荐插件，安装后自动挂载对应入口。", "Recommended plugins with built-in native UI adapters."),
     },
     official: {
@@ -288,7 +288,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
                 <Tool testID={`plugin-menu-${item().name}`} name="more-vertical" label={t("操作", "Actions")} />
               }>
-                <If when={!activeItem().readOnlyReason}>
+                <If when={!activeItem().readOnlyReason && !catalog.embedded(activeItem().name)}>
                   <Action
                     label={activeItem().enabled ? t("禁用", "Disable") : t("启用", "Enable")}
                     onSelect={() => void m.pluginChange("plugins/toggleBundle", { name: activeItem().name, enabled: !activeItem().enabled }, activeItem().name)}
@@ -298,7 +298,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                   label={detail() === item().name ? t("收起详情", "Hide details") : t("查看详情", "View details")}
                   onSelect={() => detail.set(detail() === item().name ? "" : item().name)}
                 />
-                <If when={activeItem().removable && !activeItem().readOnlyReason}>
+                <If when={activeItem().removable && !activeItem().readOnlyReason && !catalog.embedded(activeItem().name)}>
                   <Separator />
                   <Action danger label={t("移除", "Remove")}
                     onSelect={() => void m.pluginChange("plugins/remove", { name: activeItem().name }, activeItem().name)} />
@@ -321,7 +321,9 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
             <If when={activeItem().error}><Note error text={[activeItem().error?.code, activeItem().error?.diagnostic].filter(Boolean).join(" · ")} /></If>
             <If when={isInstalled()}>
               <Each of={entries(activeItem().name)} key={row => row.entryId}>{row =>
-                <If when={!row().readOnlyReason && !activeItem().readOnlyReason} else={<Note text={`${row().moduleName} · ${row().readOnlyReason ?? activeItem().readOnlyReason}`} />}>
+                <If when={!row().readOnlyReason && !activeItem().readOnlyReason && !catalog.embedded(row().moduleName)} else={
+                  <Note text={[row().moduleName, row().readOnlyReason ?? activeItem().readOnlyReason ?? row().fiberPhase].filter(Boolean).join(" · ")} />
+                }>
                   <Preference label={[row().moduleName, row().fiberPhase].filter(Boolean).join(" · ")} value={row().enabled}
                     change={enabled => void m.pluginChange("plugins/toggle", { id: row().entryId, enabled }, activeItem().name)} />
                 </If>

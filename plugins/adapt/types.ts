@@ -4,13 +4,15 @@ import type { DshStore } from "../../client/shared/app-store";
 import type { WorkspaceTab } from "../../client/app/shell/detail-layout";
 import type { Navigation } from "../../client/app/types/navigation";
 
-export type PluginMountPoint = "app.palette" | "app.session.leading" | "app.session.header" | "app.composer.end" | "app.mode" | "app.settings" | "app.configuration" | "app.launcher" | "app.workspace.tab" | "app.sidebar" | "tui.side-panel";
+export type PluginMountPoint = "app.palette" | "app.session.leading" | "app.session.header" | "app.composer.end" | "app.mode" | "app.settings" | "app.configuration" | "app.launcher" | "app.workspace.tab" | "app.sidebar" | "app.preview.overlay" | "tui.side-panel";
 
 export interface PluginMeta {
   id: string;
   packageName: string;
   installSpec?: string;
   hostRowId?: string;
+  /** A module supplied and managed by this bundle, with no independent install. */
+  embeddedIn?: string;
   /** Only expose the graphical UI on desktop; services and TUI are independent. */
   desktopOnly?: boolean;
   /** Exact host titles of durable workspaces initially pinned in the classic sidebar. */
@@ -114,6 +116,10 @@ export interface ModeNotifications {
 }
 
 export interface AppPluginAdapter {
+  previewOverlay?: {
+    key: string;
+    render: (props: { data: unknown; width: number; height: number; frameRate: number }) => JSX.Element;
+  };
   notifications?: ModeNotifications;
   renderIcon?: PluginIcon;
   workspaceSlot?: import('./workspace').WorkspaceSlot;
@@ -195,15 +201,18 @@ export function pluginActivationIssue(store: Pick<DshStore, "management">, meta:
 
 const INACTIVE_PHASES = new Set(["failed", "disposed", "inactive"]);
 
-export function isPluginInstalled(store: Pick<DshStore, "management">, packageName: string, hostRowId?: string): boolean {
-  const bundle = store.management.bundles().find(b => b.name === packageName);
+export function isPluginInstalled(store: Pick<DshStore, "management">, packageName: string, hostRowId?: string, embeddedIn?: string): boolean {
+  const bundles = store.management.bundles();
+  const parent = embeddedIn && bundles.find(b => b.name === embeddedIn);
+  const bundle = parent || bundles.find(b => b.name === packageName);
   if (hostRowId) {
     // installed denotes a profile dependency, not whether the installation supplies a live host.
     if (bundle && (!bundle.enabled || bundle.error || bundle.availability === "missing")) return false;
-    const host = bundle?.rows.find(row => row.rowId === hostRowId);
+    const host = bundle?.rows.find(row => row.rowId === hostRowId && (!embeddedIn || row.moduleName === packageName));
     if (bundle && !host?.entryId) return false;
     return store.management.plugins().some(row =>
       (host ? row.entryId === host.entryId : row.moduleName === packageName) &&
+      (!embeddedIn || row.moduleName === packageName) &&
       row.enabled && row.fiberPhase === "active");
   }
   if (bundle && (!bundle.installed || !bundle.enabled)) return false;

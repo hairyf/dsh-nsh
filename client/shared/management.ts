@@ -1,4 +1,5 @@
 import { batch, computed, effect, signal } from "nsh";
+import { catalog } from "../../plugins/adapt/catalog";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
@@ -20,6 +21,7 @@ export const bundleSummary = (b: Bundle, lang: string) => local(b.meta?.descript
 const experimental = ["@deepseek-ai/dsh-experimental-auto-review", "@deepseek-ai/dsh-experimental-session-search",
   "@deepseek-ai/dsh-experimental-tool-worktree", "@deepseek-ai/dsh-timeline"];
 export function tuiGroup(b: Bundle) {
+  if (catalog.embedded(b.name)) return "base";
   if (b.installed && !b.name.startsWith("@deepseek-ai/") && b.name !== "@deepseek-harness-tui/dsh-tui") return "extra";
   return !b.installed && b.optional && experimental.includes(b.name) ? "experimental" : "base";
 }
@@ -104,7 +106,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   }
   function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>, discover: boolean) {
     batch(() => {
-      bundles.set(rows);
+      bundles.set(catalog.inventory(rows, entries));
       plugins.set(entries);
       if (discover) pluginDiscovery.set("ready");
     });
