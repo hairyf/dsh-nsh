@@ -11,7 +11,7 @@ bun run preview
 
 From the repository root, use `bun run screenshots` to recapture the UI or `bun run screenshots --compose` to rebuild images from existing captures. See the [screenshot guide](../../docs/screenshots.md).
 
-Use the Bun version pinned in the root manifest and a current Node.js LTS for the Remotion CLI. The first render downloads Chrome Headless Shell. For the film's Chinese type, install Microsoft YaHei, PingFang SC or Noto Sans CJK SC on the render host. Fonts and film media are local. To reproduce the selected soundtrack, place the supplied MP3 in `.cache/film-music.mp3` before previewing or rendering. Do not commit it.
+Use the Bun version pinned in the root manifest and a current Node.js LTS for the Remotion CLI. The first render downloads Chrome Headless Shell. For the film's Chinese type, install Microsoft YaHei, PingFang SC or Noto Sans CJK SC on the render host. Fonts and film media are local.
 
 | Command             | Output                                                                               |
 | ------------------- | ------------------------------------------------------------------------------------ |
@@ -36,9 +36,7 @@ After replacing a take, check the cuts in Studio. `scripts/assets.ts` checks the
 
 ### Film soundtrack
 
-The picture is locked at 873 frames (29.1 seconds). The supplied local MP3 replaces the original music. The mix starts 10,000 samples into the 48 kHz audio (about 208 ms), aligning the music to the existing cuts without moving the picture. Keep the MP3 and the generated stereo mix (`public/score.wav`) local.
-
-`FILM_MUSIC` can point to a different local MP3 and takes precedence over `.cache/film-music.mp3`. An invalid, unreadable or too-short file stops the build. Set `FILM_MUSIC=interline` to select the original _Interline_ (行间) score instead. If neither the variable nor the cached file is present, a clean build warns and uses _Interline_, but the script refuses to overwrite an existing custom mix.
+The film uses `recordings/film-music.mp3`. The mix starts 10,000 samples into the 48 kHz recording (about 208 ms) and follows the existing 873-frame edit (29.1 seconds). The asset script adds the timed keystrokes and writes the stereo mix to `public/score.wav`. A missing, unreadable or too-short recording stops the build.
 
 ### Recording a new TUI take
 

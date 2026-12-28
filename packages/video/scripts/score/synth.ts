@@ -21,7 +21,7 @@ export function click(samples: Float32Array, first: number, enter: boolean) {
   }
 }
 
-// Interleaved 16-bit stereo PCM. Neither master is normalised on export.
+// Interleaved 16-bit stereo PCM without normalisation on export.
 export function encodeWave(samples: Float32Array) {
   const wav = Buffer.alloc(44 + samples.length * 2);
   wav.write("RIFF");

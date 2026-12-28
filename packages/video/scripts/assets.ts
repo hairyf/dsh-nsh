@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, cp, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { $ } from "bun";
 import { desktop, durationInFrames, fps, session } from "../src/timeline";
@@ -15,6 +15,7 @@ if (!id || id === "Workspace") {
 }
 if (!id || id === "Film") {
   if (durationInFrames >= 30 * fps) throw new Error("The film must be under 30 seconds");
+  await cp("../../docs/assets/platforms", "public/platforms", { recursive: true });
   await copyFile("../../docs/assets/screens/bot.png", "public/bot.png");
   for (const { file, ranges } of [desktop, session]) {
     const source = `recordings/${file}`;

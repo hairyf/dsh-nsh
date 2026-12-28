@@ -1,26 +1,7 @@
-import { lstatSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { rate } from "./synth";
 
 export const videoRoot = resolve(import.meta.dir, "../..");
-
-// Never fall through to a different track if an explicit file is invalid.
-export function musicSource(input = process.env.FILM_MUSIC, root = videoRoot) {
-  if (input === "interline") return input;
-  const cache = join(root, ".cache/film-music.mp3");
-  if (input === undefined && !lstatSync(cache, { throwIfNoEntry: false })) {
-    console.warn("No local film music; Interline is the clean-build default.");
-    return "interline";
-  }
-  const source = resolve(input ?? cache);
-  if (
-    !source.toLowerCase().endsWith(".mp3") ||
-    !statSync(source, { throwIfNoEntry: false })?.isFile()
-  ) {
-    throw new Error(`Expected a local MP3: ${source}`);
-  }
-  return source;
-}
 
 // Read only local MP3 audio through the same bundled Remotion tool as the
 // rest of the film. Stripping tags produces a 44-byte PCM header on stdout.
