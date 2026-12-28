@@ -15,6 +15,8 @@ for (const [platform, width, height, zh] of [
     await app.waitFor("id:app-composer-input");
     await app.type("id:app-composer-input", "draft preserved");
     await app.press("id:enable-mode");
+    // The drawer uses window coordinates. Give the shell the full viewport before measuring it.
+    await app.press("id:hide-controls");
     if (width !== 1280) await app.press("id:chat-open-drawer");
     const roundTrip = async (rail: boolean) => {
       if (rail) {

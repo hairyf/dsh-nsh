@@ -95,6 +95,9 @@ mount(() => {
       <Text>{store.activeSessionId() || 'no-selection'}</Text>
     </View>
     <View style={{flexDirection:'row',gap:8}}>
+          <Button testID="hide-controls" onPress={() => preview.set(true)}>
+            <Text>Hide</Text>
+          </Button>
       <Button testID="restore" onPress={() => {
         enabled = holdInventory = true;
         store.runtime.update(r => ({...r, connected:true}));
