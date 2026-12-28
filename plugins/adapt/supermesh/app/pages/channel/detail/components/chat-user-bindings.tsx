@@ -1,6 +1,6 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/channel/detail/components/chat-user-bindings.tsx */
 import { Text, View } from "nsh";
-import { Button, colors, Icon, Input, inputLook } from "../../../../components/primitives";
+import { Button, colors, Input, inputLook } from "../../../../components/primitives";
 import { useTranslation } from "../../../../hooks/use-translation";
 import type { ChatUserBinding } from "../../../../types/chat";
 import { type ChatMemberOption, ChatUserList, isValidChatUserId } from "./chat-user-list";

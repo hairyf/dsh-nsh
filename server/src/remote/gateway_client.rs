@@ -131,9 +131,7 @@ impl GatewayIdentity {
 #[derive(Clone)]
 pub struct GatewayHostInfo {
     pub name: String,
-    pub id: String,
     pub platform: String,
-    pub version: String,
     pub token: String,
     session_token: Option<String>,
     approval_required: bool,
@@ -142,7 +140,7 @@ pub struct GatewayHostInfo {
 enum StreamEvent {
     Data(Vec<u8>),
     End,
-    Reset(String),
+    Reset,
     Credit(u32),
 }
 
@@ -249,9 +247,7 @@ impl GatewayClientSession {
         );
         let host = GatewayHostInfo {
             name: info.get("name").and_then(Value::as_str).unwrap_or("Desktop").to_owned(),
-            id: info.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
             platform: info.get("platform").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            version: info.get("version").and_then(Value::as_str).unwrap_or_default().to_owned(),
             session_token: info.get("sessionToken").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
             approval_required: info["sessionApprovalRequired"] == true,
             token: info.get("token").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -321,9 +317,8 @@ impl GatewayClientSession {
                         }
                     }
                     FRAME_RESET => {
-                        let msg = String::from_utf8_lossy(body).into_owned();
                         if let Some(tx) = streams_r.lock().unwrap().remove(&id) {
-                            let _ = tx.send(StreamEvent::Reset(msg));
+                            let _ = tx.send(StreamEvent::Reset);
                         }
                     }
                     FRAME_CREDIT => {
@@ -437,9 +432,7 @@ async fn pipe_tcp_to_stream(session: GatewayClientSession, service: &str, socket
                     let _ = tcp_wr.shutdown().await;
                     break;
                 }
-                StreamEvent::Reset(_) => {
-                    break;
-                }
+                StreamEvent::Reset => break,
                 StreamEvent::Credit(delta) => {
                     let _ = credit_tx.send(delta as usize);
                 }

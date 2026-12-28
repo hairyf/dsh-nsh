@@ -4,7 +4,8 @@ import { DialogNotice } from "../../ui/notice-toast";
 // dsh-go: session_search.dart / session_search_page.dart. Command: NSH gallery CommandDemo.
 import { modalEscape } from "../../../components/native/modal-escape";
 import { computed, effect, linkedSignal, Text, untracked, View } from "nsh";
-import { Command, type CommandItem, Dialog } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
+import { Command, type CommandItem } from "nsh/base";
 import { backdrop, Button, colors, commandClasses, CommandEmpty, CommandHeading, Icon } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
 import type { SessionSummary } from "../../../shared/domain-types";

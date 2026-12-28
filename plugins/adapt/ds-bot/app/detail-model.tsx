@@ -1,5 +1,5 @@
 import { cleanup, signal, Text, View } from "nsh";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../../../client/components/native/dialog";
 import { modalEscape } from "../../../../client/components/native/modal-escape";
 import { Actions, Note } from "../../../../client/app/pages/layout";
 import {

@@ -7,7 +7,7 @@ import { QuestionCard } from "../../../../client/tui/ui/question-card";
 import { bindSurface, Editor, Line, Press, Row, Section, type Surface } from "../../../../client/tui/side-panel/surface";
 
 function Pending(props: Props) {
-  const { panel, store, width, rows } = props.ctx;
+  const { store, width, rows } = props.ctx;
   const { running, refresh } = props.chat;
   const id = running()!.id;
   const transcript = signal(running()!.state);

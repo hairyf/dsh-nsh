@@ -56,7 +56,10 @@ export function createReview(store: DshStore, t: Translate) {
       if (disposed || token !== serial) return;
       const fresh = !snapshot();
       snapshot.set(result);
-      const first = result.files.find(f=>!f.binary && f.patch && !f.truncated && !/lock$/.test(f.path)) ?? result.files[0];
+      const first =
+        result.files.find(
+          (f) => !f.binary && f.patch && !f.truncated && !f.path.endsWith("lock"),
+        ) ?? result.files[0];
       if (fresh) expanded.set(new Set(first ? [first.path] : []));
       else expanded.set(new Set(result.files.filter(f=>expanded().has(f.path)).map(f=>f.path)));
     } catch (e) {

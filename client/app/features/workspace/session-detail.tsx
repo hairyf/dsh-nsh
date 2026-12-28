@@ -1,5 +1,6 @@
 import { computed, effect, linkedSignal, safeArea, windowSize } from "nsh";
-import { Dialog, Sheet } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
+import { Sheet } from "nsh/base";
 import { backdrop, colors, sheetGrabber, sheetPanel } from "../../../components/gallery-ui";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { DshStore } from "../../../shared/app-store";

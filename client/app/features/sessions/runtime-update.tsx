@@ -1,7 +1,8 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { actionError } from "../../ui/action-error";
 import { effect, linkedSignal, signal, Text, View } from "nsh";
-import { Dialog, Progress } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
+import { Progress } from "nsh/base";
 import {
   backdrop,
   Button,

@@ -73,8 +73,11 @@ export function changeText(q: Question, draft: Draft, text: string, caret: numbe
 export const pasteLimit = 8000;
 export function pasteAnswer(q: Question, draft: Draft, raw: string): Draft | "too-long" {
   if (!q.custom) return draft;
+  // oxlint-disable-next-line no-control-regex -- OSC sequences end in BEL or ST.
   const text = raw.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/gu, "")
-    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/gu, "").replace(/[\x00-\x1f\x7f-\x9f]/gu, " ");
+    // oxlint-disable-next-line no-control-regex -- accept both CSI encodings.
+    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/gu, "")
+    .replace(/\p{Cc}/gu, " ");
   if (!text.trim()) return draft;
   if ([...text].length > pasteLimit) return "too-long";
   const input = draft.focus === q.options.length;

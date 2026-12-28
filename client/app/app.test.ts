@@ -13,7 +13,8 @@ test("Markdown: workspace screenshot links and inline images share a preview", (
 });
 
 test("Markdown: code, web images and unfinished links are not workspace reads", () => {
-  const source = "\`![example](a.png)\` ![remote](https://example.org/b.png) [doc](notes.md) [pending](c.png";
+  const source =
+    "`![example](a.png)` ![remote](https://example.org/b.png) [doc](notes.md) [pending](c.png";
   const original = blocks(source);
   expect(original.flatMap(splitWorkspaceImages)).toEqual(original);
 });

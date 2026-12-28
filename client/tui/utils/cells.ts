@@ -4,12 +4,16 @@ function clusters(value: string): [string, number][] {
   const out: [string, number][] = [];
   let join = false;
   let regional = false;
+  // oxlint-disable-next-line no-control-regex -- ANSI styling has no cell width.
   for (const glyph of value.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")) {
     const cp = glyph.codePointAt(0)!;
     if (cp < 32 || (cp >= 127 && cp < 160)) continue;
     const flag = cp >= 0x1f1e6 && cp <= 0x1f1ff;
     const prev = out[out.length - 1];
-    if (prev && (join || (regional && flag) || /[\p{Mark}\u200b-\u200f\u{1f3fb}-\u{1f3ff}]/u.test(glyph))) {
+    if (
+      prev &&
+      (join || (regional && flag) || /[\p{Mark}\u200b-\u200f\p{Emoji_Modifier}]/u.test(glyph))
+    ) {
       prev[0] += glyph;
       if (flag || cp === 0xfe0f) prev[1] = 2;
       join = cp === 0x200d;

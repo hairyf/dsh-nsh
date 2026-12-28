@@ -1,6 +1,7 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { Scroll, signal, Text, View } from "nsh";
-import { Dialog, Input, Select } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
+import { Input, Select } from "nsh/base";
 import {
   backdrop,
   Button,

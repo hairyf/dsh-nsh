@@ -12,10 +12,10 @@ import {
   signal,
   Text,
   View,
-  windowSize,
   type InputRef,
   type JSX,
 } from "nsh";
+import { viewport as windowSize } from "../../../components/native/zoom";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha, colors, focusRing, Icon, menuItemGlyph, menuItemLabel, menuItemLook, menuPopup,
@@ -199,8 +199,16 @@ export function Composer(props: ComposerProps) {
           <View onLayout={({ bounds }) => width.set(bounds.size.width)}
             style={{ paddingLeft: stacked() ? 12 : 52, paddingRight: stacked() ? 12 : 52 + toolWidth(), paddingBottom: stacked() ? 40 : 0 }}>
             <Input
-              ref={input}
-              testID={textOnly ? `${embedded!.testID}-input` : embedded ? embedded.testID+"-composer" : "app-composer-input"}
+              ref={(node) => {
+                input = node;
+              }}
+              testID={
+                textOnly
+                  ? `${embedded!.testID}-input`
+                  : embedded
+                    ? embedded.testID + "-composer"
+                    : "app-composer-input"
+              }
               value={draft()}
               readonly={readOnly()}
               multiline

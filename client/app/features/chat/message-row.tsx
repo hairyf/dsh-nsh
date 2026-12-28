@@ -3,7 +3,18 @@ import { PathLabel } from "../../../components/native/path-label";
 import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel, splitComments } from "./message-context";
-import { computed, effect, reduceMotion, Scroll, windowSize, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { viewport as windowSize } from "../../../components/native/zoom";
+import {
+  computed,
+  effect,
+  reduceMotion,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type JSX,
+  type ViewRef,
+} from "nsh";
 import { ChatMarkdown } from "./chat-markdown";
 import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../components/gallery-ui/index";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
@@ -256,9 +267,23 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         </Text>
       </If>
       <If when={reasoning()}>
-        <Disclosure compact={props.compact} live={thinking()} title={thoughtLabel()} testID={`app-thought-toggle-${item().id}`}
-          open={open()} toggle={() => { if (!reduceMotion()) body?.animateLayout({ type: "easeInEaseOut", duration: 180 }); manual.set(!open()); }} />
-        <View ref={body} style={{ overflow: "hidden", minHeight: 0 }}>
+        <Disclosure
+          compact={props.compact}
+          live={thinking()}
+          title={thoughtLabel()}
+          testID={`app-thought-toggle-${item().id}`}
+          open={open()}
+          toggle={() => {
+            if (!reduceMotion()) body?.animateLayout({ type: "easeInEaseOut", duration: 180 });
+            manual.set(!open());
+          }}
+        />
+        <View
+          ref={(node) => {
+            body = node;
+          }}
+          style={{ overflow: "hidden", minHeight: 0 }}
+        >
           <If when={open()}>
             <WorkViewport nested={props.nested}>
               <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
@@ -398,7 +423,12 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
         <Disclosure testID={`work-${row().key}`} title={shown()} live={live()} compact={props.compact} open={open()} toggle={toggle}
           icon={turn() ? "clock" : workIcon(process()?.activity ?? "")} />
       </If>
-      <View ref={group} style={{ overflow: "hidden", minHeight: 0, paddingTop: open() || steps().length ? 4 : 0 }}>
+      <View
+        ref={(node) => {
+          group = node;
+        }}
+        style={{ overflow: "hidden", minHeight: 0, paddingTop: open() || steps().length ? 4 : 0 }}
+      >
         <If when={open() && singleThought()}>
           <WorkViewport nested={props.nested}>
             <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>

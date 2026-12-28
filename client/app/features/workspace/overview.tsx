@@ -13,33 +13,101 @@ import { note, row } from "./parts";
 import { AgentStatus } from './agent-status';
 import { projectTurns } from "./session-data";
 
-type Activity = { title:string; status:string; select?:()=>void };
-function ActivityGroup(p:{ title:string; icon:IconName; entries:Activity[]; showAll:()=>void; allLabel:string }) {
-  const expanded=signal(false);
-  const running=computed(()=>p.entries.filter(entry=>entry.status==="running"));
-  const shown=computed(()=>expanded()?p.entries:p.icon==='person'?p.entries.slice(0,Math.max(5,running().length)):running());
-  const hover=()=>({backgroundColor:alpha(colors.text,.065)});
-  let group:ViewRef|undefined;
-  return <View testID={'overview-group-'+p.icon} ref={group} style={{borderTopWidth:.5,borderTopColor:colors.line,marginTop:4,paddingTop:4}}>
-    <Button disabled={!p.entries.length} accessibilityLabel={p.title} accessibilityState={{expanded:expanded()}}
-      onPress={()=>{if(!reduceMotion())group?.animateLayout({type:"easeInEaseOut",duration:160});expanded.update(v=>!v);}}
-      style={{...row,height:32,paddingHorizontal:9,gap:7,borderRadius:7}} hoverStyle={hover()}>
-      <Text style={{...note(),fontWeight:"600",color:expanded()?colors.text:colors.muted}}>{p.title}</Text>
-      <View style={{paddingHorizontal:6,borderRadius:9,backgroundColor:alpha(colors.text,.075)}}>
-        <Text style={{...note(),fontSize:11,fontWeight:"600"}}>{p.entries.length}</Text>
-      </View>
-      <If when={p.entries.length}><Icon name={expanded()?"chevron-down":"chevron"} size={16} tint={colors.muted}/></If>
-    </Button>
-    <Each of={shown()} key="index">{entry=><Button onPress={()=> (entry().select ?? p.showAll)()} hoverStyle={hover()}
-      style={{...row,height:33,paddingHorizontal:9,gap:8,borderRadius:7}}>
-      <If when={p.icon==='person'} else={<Icon name={p.icon} size={14} tint={entry().status==="running"?colors.accent:colors.muted}/>}><AgentStatus status={entry().status}/></If>
-      <Text style={{color:colors.text,flex:1,numberOfLines:1,fontSize:13}}>{entry().title}</Text>
-      <If when={expanded() && p.icon!=='person'}><Text style={note()}>{entry().status}</Text></If>
-    </Button>}</Each>
-    <If when={expanded() || shown().length<p.entries.length}><Button onPress={p.showAll} style={{...row,height:28,paddingHorizontal:9,borderRadius:7}} hoverStyle={hover()}>
-      <Text style={{...note(),color:colors.accent}}>{p.allLabel}</Text>
-    </Button></If>
-  </View>;
+type Activity = { title: string; status: string; select?: () => void };
+function ActivityGroup(p: {
+  title: string;
+  icon: IconName;
+  entries: Activity[];
+  showAll: () => void;
+  allLabel: string;
+}) {
+  const expanded = signal(false);
+  const running = computed(() => p.entries.filter((entry) => entry.status === "running"));
+  const shown = computed(() =>
+    expanded()
+      ? p.entries
+      : p.icon === "person"
+        ? p.entries.slice(0, Math.max(5, running().length))
+        : running(),
+  );
+  const hover = () => ({ backgroundColor: alpha(colors.text, 0.065) });
+  let group: ViewRef | undefined;
+  return (
+    <View
+      testID={"overview-group-" + p.icon}
+      ref={(node) => {
+        group = node;
+      }}
+      style={{ borderTopWidth: 0.5, borderTopColor: colors.line, marginTop: 4, paddingTop: 4 }}
+    >
+      <Button
+        disabled={!p.entries.length}
+        accessibilityLabel={p.title}
+        accessibilityState={{ expanded: expanded() }}
+        onPress={() => {
+          if (!reduceMotion()) group?.animateLayout({ type: "easeInEaseOut", duration: 160 });
+          expanded.update((v) => !v);
+        }}
+        style={{ ...row, height: 32, paddingHorizontal: 9, gap: 7, borderRadius: 7 }}
+        hoverStyle={hover()}
+      >
+        <Text
+          style={{ ...note(), fontWeight: "600", color: expanded() ? colors.text : colors.muted }}
+        >
+          {p.title}
+        </Text>
+        <View
+          style={{
+            paddingHorizontal: 6,
+            borderRadius: 9,
+            backgroundColor: alpha(colors.text, 0.075),
+          }}
+        >
+          <Text style={{ ...note(), fontSize: 11, fontWeight: "600" }}>{p.entries.length}</Text>
+        </View>
+        <If when={p.entries.length}>
+          <Icon name={expanded() ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
+        </If>
+      </Button>
+      <Each of={shown()} key="index">
+        {(entry) => (
+          <Button
+            onPress={() => (entry().select ?? p.showAll)()}
+            hoverStyle={hover()}
+            style={{ ...row, height: 33, paddingHorizontal: 9, gap: 8, borderRadius: 7 }}
+          >
+            <If
+              when={p.icon === "person"}
+              else={
+                <Icon
+                  name={p.icon}
+                  size={14}
+                  tint={entry().status === "running" ? colors.accent : colors.muted}
+                />
+              }
+            >
+              <AgentStatus status={entry().status} />
+            </If>
+            <Text style={{ color: colors.text, flex: 1, numberOfLines: 1, fontSize: 13 }}>
+              {entry().title}
+            </Text>
+            <If when={expanded() && p.icon !== "person"}>
+              <Text style={note()}>{entry().status}</Text>
+            </If>
+          </Button>
+        )}
+      </Each>
+      <If when={expanded() || shown().length < p.entries.length}>
+        <Button
+          onPress={p.showAll}
+          style={{ ...row, height: 28, paddingHorizontal: 9, borderRadius: 7 }}
+          hoverStyle={hover()}
+        >
+          <Text style={{ ...note(), color: colors.accent }}>{p.allLabel}</Text>
+        </Button>
+      </If>
+    </View>
+  );
 }
 
 export function Overview(p:{store:DshStore;details:DetailLayout}) {

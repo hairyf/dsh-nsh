@@ -12,7 +12,8 @@ import {
   Text,
   View,
 } from "nsh";
-import { Button as NativeButton, Dialog, Input, Progress } from "nsh/base";
+import { Dialog } from "../../../../client/components/native/dialog";
+import { Button as NativeButton, Input, Progress } from "nsh/base";
 import {
   alpha,
   backdrop,

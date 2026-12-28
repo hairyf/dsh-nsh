@@ -1,5 +1,5 @@
 import { cleanup, effect, platform, safeArea, Scroll, signal, Text, View } from "nsh";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../components/native/dialog";
 import {
   backdrop,
   Button,

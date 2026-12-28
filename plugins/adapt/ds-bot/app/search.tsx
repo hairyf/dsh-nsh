@@ -9,9 +9,10 @@ import {
   Text,
   untracked,
   View,
-  windowSize,
 } from "nsh";
-import { Button, Command, Dialog, Input, type CommandItem } from "nsh/base";
+import { viewport as windowSize } from "../../../../client/components/native/zoom";
+import { Dialog } from "../../../../client/components/native/dialog";
+import { Button, Command, Input, type CommandItem } from "nsh/base";
 import {
   alpha,
   backdrop,

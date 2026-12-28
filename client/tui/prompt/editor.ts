@@ -10,17 +10,28 @@ export const caret = (at: number): Range => ({ start: at, end: at });
 export const draftOf = (text: string, at = text.length): Draft => ({ text, selection: caret(at), block: null });
 export const isBigInput = (text: string) => text.length >= 600 || text.split("\n").length >= 6;
 
+// oxlint-disable-next-line no-control-regex -- Win32 input records start with ESC [.
 const winRecord = /\x1b\[\d*(?:;\d*){5}_/gu;
+// oxlint-disable-next-line no-control-regex -- exclude complete records when cleaning a partial tail.
 const winTail = /(?<![\x1b\p{L}\p{N}])\[\d*(?:;\d*){5}_/gu;
+// oxlint-disable-next-line no-control-regex -- strip OSC, CSI, and character set selectors as complete sequences.
 const controlSequence = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|\x1b[()][0-9A-Za-z]/gu;
 
 export function sanitizeEditableText(text: string): string {
-  if (!/[\x00-\x09\x0b-\x1f\x7f\x9b]/u.test(text)) return text;
-  return text.replace(winRecord, "").replace(controlSequence, "")
-    .replace(/\r\n?/gu, "\n").replace(/\t/gu, "        ").replace(/[\x00-\x08\x0b-\x1f\x7f\x9b]/gu, "");
+  if (!/(?!\n)\p{Cc}/u.test(text)) return text;
+  return (
+    text
+      .replace(winRecord, "")
+      .replace(controlSequence, "")
+      .replace(/\r\n?/gu, "\n")
+      .replace(/\t/gu, "        ")
+      // oxlint-disable-next-line no-control-regex -- strip C0 except LF, DEL and CSI, preserving other C1 bytes.
+      .replace(/[\x00-\x08\x0b-\x1f\x7f\x9b]/gu, "")
+  );
 }
 
 export function sanitizePastedText(text: string): string {
+  // oxlint-disable-next-line no-control-regex -- bracketed paste markers are ESC [ 200 ~ and ESC [ 201 ~.
   const raw = text.replace(/\x1b\[20[01]~/gu, "");
   // A printable record-shaped tail is user data unless this same paste carried
   // a full Win32 input record. Remove complete records before examining tails.

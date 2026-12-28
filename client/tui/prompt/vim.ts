@@ -7,7 +7,7 @@ function boundaries(text: string) {
   let regional = false;
   for (const c of text) {
     const flag = /[\u{1f1e6}-\u{1f1ff}]/u.test(c);
-    const combining = /[\p{M}\u200d\u{1f3fb}-\u{1f3ff}]/u.test(c);
+    const combining = /[\p{M}\u200d\p{Emoji_Modifier}]/u.test(c);
     if (index && !joined && !combining && !(flag && regional)) points.push(index);
     joined = c === "\u200d";
     regional = flag && !regional;

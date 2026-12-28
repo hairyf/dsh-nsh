@@ -86,7 +86,8 @@ export function EnvironmentPage(p: PageProps & { writeText?: (value: string) => 
 
   const width = signal(p.compact ? 360 : 760);
   const narrow = () => width() < 600;
-  const setting = () => ({ ...(narrow() ? { gap: 8 } : { ...row, justifyContent: "space-between" as const }) });
+  const setting = () =>
+    narrow() ? { gap: 8 } : { ...row, justifyContent: "space-between" as const };
   const muted = () => ({ color: colors.muted, fontSize: 12, lineHeight: 17 });
   const modeOpen = signal(false);
   const auto = () => t("自动（优先用户环境）", "Auto (prefer user environment)");

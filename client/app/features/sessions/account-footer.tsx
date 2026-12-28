@@ -4,7 +4,7 @@ import { platform, Text, View } from "nsh";
 import type { SidebarPluginItem } from "../../../../plugins/adapt/types";
 import { RuntimeUpdate } from "./runtime-update";
 import { SidebarItem } from "./sidebar-item";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Press } from "../../../components/gallery-ui/index";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";

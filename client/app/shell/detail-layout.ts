@@ -1,6 +1,17 @@
-import { batch, LayoutAnimation, reduceMotion, computed, linkedSignal, platform, safeArea, signal, Storage, windowSize } from "nsh";
+import {
+  batch,
+  LayoutAnimation,
+  reduceMotion,
+  computed,
+  linkedSignal,
+  platform,
+  safeArea,
+  signal,
+  Storage,
+} from "nsh";
+import { viewport } from "../../components/native/zoom";
 import { compactWindow } from "../utils/geometry";
-import { detailGeometry } from "./detail-geometry";
+import { chatReserve, detailGeometry, minDetailWidth } from "./detail-geometry";
 
 export type SessionTab = "trajectory" | "changes" | "files" | "progress" | "context" | "subagents" | "jobs";
 
@@ -27,7 +38,7 @@ export function createDetailLayout(
   const draftOpen = linkedSignal((): boolean => { session(); return false; });
   const overlay = linkedSignal((): boolean => { session(); return false; });
   const layout = computed(() => {
-    const { width, height } = windowSize();
+    const { width, height } = viewport();
     const inner = width - safeArea().left - safeArea().right;
     const normal = detailGeometry({
       width,
@@ -132,12 +143,20 @@ export function createDetailLayout(
       } else overlay.set(true);
     });
   };
-  // A visible sheet grows into the docked panel on a window resize.
+  // Only carry an existing desktop panel into a narrow window, never open a
+  // modal over the conversation on an initial compact launch.
+  let docked = wide();
   const onLayout = () => {
-    if (wide() && overlay()) { if (session() || terminalMode()) setPanel(true, false); else setDraft(true, false); overlay.set(false); }
-    else if (!wide() && terminalMode() && panel()) overlay.set(true);
+    if (wide() && overlay()) {
+      if (session() || terminalMode()) setPanel(true, false);
+      else setDraft(true, false);
+      overlay.set(false);
+    } else if (!wide() && docked && (session() || terminalMode() ? panel() : draftOpen()))
+      overlay.set(true);
+    docked = wide();
   };
-  const DETAIL_MIN = 300;
+  const available = () =>
+    viewport().width - safeArea().left - safeArea().right - (compactWindow() ? 0 : sidebar());
   const customWidth = signal<number | null>(null);
   let widthEdited = false;
   void Storage.getItem("desktop.detail.width").then(raw => {
@@ -145,15 +164,14 @@ export function createDetailLayout(
     const parsed = Number(raw);
     if (Number.isFinite(parsed)) customWidth.set(parsed);
   }, () => {});
-  const maxPanelWidth = computed(() => Math.max(360, windowSize().width - sidebar() - 332));
+  const maxPanelWidth = computed(() => Math.max(minDetailWidth, available() - chatReserve));
   const panelWidth = computed(() => {
-    const base =
-      customWidth() ?? Math.max(layout().size, Math.round((windowSize().width - sidebar()) * 0.52));
-    return Math.max(DETAIL_MIN, Math.min(base, maxPanelWidth()));
+    const base = customWidth() ?? Math.max(layout().size, Math.round(available() * 0.52));
+    return Math.max(minDetailWidth, Math.min(base, maxPanelWidth()));
   });
   const setPanelWidth = (size: number) => {
     widthEdited = true;
-    const clamped = Math.max(DETAIL_MIN, Math.min(Math.round(size), maxPanelWidth()));
+    const clamped = Math.max(minDetailWidth, Math.min(Math.round(size), maxPanelWidth()));
     customWidth.set(clamped);
     void Storage.setItem("desktop.detail.width", String(clamped)).catch(() => {});
   };
@@ -178,7 +196,7 @@ export function createDetailLayout(
     onLayout,
     panelWidth,
     maxPanelWidth,
-    minPanelWidth: DETAIL_MIN,
+    minPanelWidth: minDetailWidth,
     setPanelWidth,
     toggle: () => (shown() ? close() : open()),
   };

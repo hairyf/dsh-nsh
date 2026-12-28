@@ -24,10 +24,15 @@ type ExpandPanel = (id: "jobs" | "agents" | "trace" | "workspace") => void;
 function PanelBar(props: { ctx: Surface }) {
   const { panel, t } = props.ctx;
   const active = panel.activePanel;
-  const seenFailures = signal<string[]>([]);
-  const failed = () => props.ctx.store.transcript().jobs.filter(j => j.status === "failed").map(j => j.id);
-  effect(() => { if (active() === "jobs") seenFailures.set(failed()); });
-  const unread = computed(() => failed().filter(id => !seenFailures().includes(id)).length);
+  const failed = () =>
+    props.ctx.store
+      .transcript()
+      .jobs.filter((j) => j.status === "failed")
+      .map((j) => j.id);
+  const seenFailures = computed((previous: string[] | undefined) =>
+    active() === "jobs" ? failed() : (previous ?? []),
+  );
+  const unread = computed(() => failed().filter((id) => !seenFailures().includes(id)).length);
   const title = (id: TuiPanelId) => {
     const pair = panel.slots().get(id)?.labels ?? labels[id];
     return pair ? t(...pair) : panel.panels().find(item => item.id === id)?.label ?? '';
@@ -116,7 +121,7 @@ export function SplitSidePanel(props: Props) {
   const height = signal(Math.max(1, Math.floor(windowSize().height / CELL_HEIGHT)));
   const rule = () => "─".repeat(panel.panelColumns());
   const color = () => panel.focused() ? "text-foreground" : "text-muted-foreground";
-  const hint = signal("");
+  const hint = signal<() => string>(() => "");
   let scroll: ScrollRef;
   let offset = 0;
   const t = (en: string, zh: string) => localized(props.store.settings().lang, en, zh);
@@ -124,7 +129,7 @@ export function SplitSidePanel(props: Props) {
     panel, t,
     get store() { return props.store; },
     width: () => panel.panelColumns() - 2, rows: () => Math.max(1, height() - 4),
-    hint: text => hint.set(text),
+    hint: hint.set,
     get onScene() { return props.onScene; },
     onOpenTrajectory: () => props.onOpenTrajectory(),
     scroll: by => {
@@ -141,10 +146,16 @@ export function SplitSidePanel(props: Props) {
     if (id === "trace") props.onOpenTrajectory();
     else if (id === "workspace" || id === "agents" || id === "jobs") props.onExpand?.(id);
   };
-  const mountedPlugin = () => { const slot = panel.pluginPanel(); return slot ? [slot] : []; };
-  const footer = () => !panel.focused() ? t("Ctrl+B focus panel", "Ctrl+B 聚焦侧栏")
-    : panel.editing() ? t("↑ list · Enter submit", "↑ 列表 · Enter 提交")
-    : `←→ 1–${Math.min(panel.panels().length, 9)}${panel.panels().length >= 10 ? ",0" : ""} · ${hint()} · ${t("Esc chat · ± width", "Esc 对话 · ± 宽度")}`;
+  const mountedPlugin = () => {
+    const slot = panel.pluginPanel();
+    return slot ? [slot] : [];
+  };
+  const footer = () =>
+    !panel.focused()
+      ? t("Ctrl+B focus panel", "Ctrl+B 聚焦侧栏")
+      : panel.editing()
+        ? t("↑ list · Enter submit", "↑ 列表 · Enter 提交")
+        : `←→ 1–${Math.min(panel.panels().length, 9)}${panel.panels().length >= 10 ? ",0" : ""} · ${hint()()} · ${t("Esc chat · ± width", "Esc 对话 · ± 宽度")}`;
   const active = () => panel.activePanel();
   effect(() => {
     active();

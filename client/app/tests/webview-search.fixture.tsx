@@ -88,8 +88,28 @@ mount(()=>{
       documentHtml.set(html.replace('Next','Next page'));
     }catch(e){status.set(String(e));}
   };
-  return <View style={{flex:1}}><Text>{status()}</Text><RunningDots size="sm"/><RunningDots/><RunningDots size="lg"/>
-    <WebView ref={page} html={documentHtml()} injectedJavaScriptBeforeContentLoaded={browserPage} injectedJavaScript={browserPage}
-      onMessage={e=>{const item=JSON.parse(e.data);if(item.kind==='dsh-target')cursor.move(item);}}
-      style={{flex:1}} onLoad={()=>void run()} onError={e=>status.set(JSON.stringify(e))}/><BrowserHud cursor={cursor} text={caption()}/></View>;
+  return (
+    <View style={{ flex: 1 }}>
+      <Text>{status()}</Text>
+      <RunningDots size="sm" />
+      <RunningDots />
+      <RunningDots size="lg" />
+      <WebView
+        ref={(node) => {
+          page = node;
+        }}
+        html={documentHtml()}
+        injectedJavaScriptBeforeContentLoaded={browserPage}
+        injectedJavaScript={browserPage}
+        onMessage={(e) => {
+          const item = JSON.parse(e.data);
+          if (item.kind === "dsh-target") cursor.move(item);
+        }}
+        style={{ flex: 1 }}
+        onLoad={() => void run()}
+        onError={(e) => status.set(JSON.stringify(e))}
+      />
+      <BrowserHud cursor={cursor} text={caption()} />
+    </View>
+  );
 });

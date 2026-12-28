@@ -1,4 +1,5 @@
-import { computed, platform, Scroll, signal, Text, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../../components/native/zoom";
+import { computed, platform, Scroll, signal, Text, View } from "nsh";
 import { Progress } from "nsh/base";
 import { colors, Icon, Press, progressLook } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -73,20 +74,49 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <View style={{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6}}>
-        <If when={!props.embedded}>
-        <PermissionTrigger testID="chat-permission" label={permission()} onPress={() => store.overlay.set("permission")} />
-        </If>
-        <If when={platform.desktop || (chat().backend==='dsh' && efforts().length>0)}>
-        <View style={{flexDirection:'row',alignItems:'center',maxWidth:'100%',flexShrink:1,gap:6}}>
-        <If when={platform.desktop}><ModelSelector store={store} dock /></If>
-        <If when={chat().backend==='dsh' && efforts().length>0}>
-          <DockChoice testID={props.embedded?props.embedded+'-effort':'chat-effort'}
-            accessibilityLabel={zh()?'选择思考强度':'Choose reasoning effort'}
-            label={(zh()?'思考 · ':'Effort · ')+effort()} onPress={()=>store.overlay.set('effort')}/>
-        </If>
-        </View>
-        </If>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 6,
+          }}
+        >
+          <If when={!props.embedded}>
+            <PermissionTrigger
+              testID="chat-permission"
+              label={permission()}
+              onPress={() => store.overlay.set("permission")}
+            />
+          </If>
+          <If when={platform.desktop || (chat().backend === "dsh" && efforts().length > 0)}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                maxWidth: "100%",
+                flexShrink: 1,
+                gap: 6,
+                ...(platform.desktop && !props.embedded && !efforts().length
+                  ? { flexBasis: 54, flexGrow: 1 }
+                  : {}),
+              }}
+            >
+              <If when={platform.desktop}>
+                <ModelSelector store={store} dock />
+              </If>
+              <If when={chat().backend === "dsh" && efforts().length > 0}>
+                <DockChoice
+                  testID={props.embedded ? props.embedded + "-effort" : "chat-effort"}
+                  accessibilityLabel={zh() ? "选择思考强度" : "Choose reasoning effort"}
+                  label={(zh() ? "思考 · " : "Effort · ") + effort()}
+                  onPress={() => store.overlay.set("effort")}
+                />
+              </If>
+            </View>
+          </If>
           <If when={!props.embedded && chat().planMode}>
             <Press
               disabled={store.syncing() || !!store.syncError()}

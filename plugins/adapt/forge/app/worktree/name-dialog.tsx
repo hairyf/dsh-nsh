@@ -1,5 +1,6 @@
 import { computed, platform, Scroll, signal, Storage, Text, View, windowSize } from "nsh";
-import { Button as BaseButton, Checkbox, Dialog, Input } from "nsh/base";
+import { Dialog } from "../../../../../client/components/native/dialog";
+import { Button as BaseButton, Checkbox, Input } from "nsh/base";
 import { DialogNotice } from "../../../../../client/app/ui/notice-toast";
 import {
   backdrop,

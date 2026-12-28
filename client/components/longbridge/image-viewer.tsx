@@ -2,7 +2,8 @@
 import { modalEscape } from "../native/modal-escape";
 import { computed, effect, Image, linkedSignal, signal, Text, View } from "nsh";
 import { createAnimatedValue } from "nsh";
-import { Dialog, type TextViewImage } from "nsh/base";
+import { Dialog } from "../native/dialog";
+import { type TextViewImage } from "nsh/base";
 import { platform, safeArea } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { alpha, colors, Icon, motion, Press } from "../gallery-ui/index";

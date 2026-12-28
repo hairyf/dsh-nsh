@@ -15,7 +15,7 @@ export interface Surface {
   width: () => number;
   rows: () => number;
   scroll: (by: number) => void;
-  hint: (text: string) => void;
+  hint: (read: () => string) => void;
   onScene?: (scene: TuiScene) => void;
   onOpenTrajectory: () => void;
 }
@@ -32,7 +32,7 @@ export function action(ctx: Surface, name: string, args: Record<string, unknown>
 }
 
 export function bindSurface(ctx: Surface, hint: () => string, keys: (key: string) => boolean) {
-  effect(() => { ctx.hint(hint()); });
+  ctx.hint(hint);
   ctx.panel.bind(key => {
     if (keys(key)) return true;
     if (key === "up" || key === "down") ctx.scroll(key === "up" ? -1 : 1);

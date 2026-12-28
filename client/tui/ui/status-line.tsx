@@ -1,4 +1,5 @@
 import { Button } from "nsh/base";
+import { Tip } from "../../components/gallery-ui/tip";
 import { computed, effect, signal, Text, View } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -101,7 +102,7 @@ export function TuiStatusLine(props: {
               onMouseEnter={() => hover.set(field().key)}
               onMouseLeave={() => leave(field().key)}
               onPress={clickTarget(field().key)}
-              tooltip={field().key === "title" ? field().text : undefined}
+              tooltip={field().key === "title" ? <Tip label={field().text} /> : undefined}
             >
               <If when={index() > 0}>
                 <Text class="text-xs font-mono text-muted-foreground" style={line}>{" · "}</Text>

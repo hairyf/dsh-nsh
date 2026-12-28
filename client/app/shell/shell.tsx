@@ -2,7 +2,25 @@ import { AppUpdateDialog } from "./app-update";
 import { appUpdate, watchUpdates } from "./update-state";
 import { workspaceCommand } from "../../../plugins/adapt/workspace";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
-import { lifecycle, batch, cleanup, computed, effect, keymap, LayoutAnimation, linkedSignal, platform, reduceMotion, safeArea, signal, Storage, Text, View, windowSize, type InputRef } from "nsh";
+import {
+  lifecycle,
+  batch,
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  LayoutAnimation,
+  linkedSignal,
+  platform,
+  reduceMotion,
+  safeArea,
+  signal,
+  Storage,
+  Text,
+  View,
+  type InputRef,
+} from "nsh";
+import { ZoomRoot, bindZoom, viewport } from "../../components/native/zoom";
 import { Application, currentWindow } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
@@ -25,7 +43,11 @@ import { observeComputerName } from "../features/sessions/sidebar-state";
 import type { SidebarDestination } from "../features/sessions/sidebar-header";
 import { SessionsDrawer } from "../features/sessions/sessions-drawer";
 import { createSchedulesState } from "../features/sessions/schedules-state";
-import { pluginSettingsGroups, SettingsSidebar, type SettingsSection } from "../features/sessions/settings-sidebar";
+import {
+  pluginSettingsGroups,
+  SettingsSidebar,
+  type SettingsSection,
+} from "../features/sessions/settings-sidebar";
 import { createWorkspaceCreator } from "../features/sessions/workspace-creator-state";
 import { WorkspaceCreatorModal } from "../features/sessions/workspace-creator-modal";
 import { NoticeToast } from "../ui/notice-toast";
@@ -33,7 +55,13 @@ import { Palette } from "../ui/palette";
 import { SessionSearch } from "../features/sessions/session-search";
 import { compactWindow, sidebarWidth } from "../utils/geometry";
 import { createMobileConnection } from "../utils/mobile-connection";
-import { listenForSessionNotifications, showNotification, type Banner, type PublishNotification, type NotificationTarget } from "../utils/session-notifications";
+import {
+  listenForSessionNotifications,
+  showNotification,
+  type Banner,
+  type PublishNotification,
+  type NotificationTarget,
+} from "../utils/session-notifications";
 import { createModes } from "./modes";
 import { Overview } from "../features/workspace/overview";
 import { DetailPanelKey } from "./chrome";
@@ -42,185 +70,311 @@ import { commandTabs, createDetailLayout } from "./detail-layout";
 
 import type { ModeProps, ModeLayout, ModeFrameProps } from "../../../plugins/adapt/types";
 
-function CompactBack(p:{label:string;onPress:()=>void}){
-  return <Button testID="compact-page-back" accessibilityLabel={p.label} onPress={p.onPress}
-    style={{height:44,alignSelf:"flex-start",flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:8,borderRadius:8}}
-    hoverStyle={{backgroundColor:colors.raised}}>
-    <Icon name="back" size={18} tint={colors.text}/><Text style={{fontSize:14,color:colors.text}}>{p.label}</Text>
-  </Button>;
+function CompactBack(p: { label: string; onPress: () => void }) {
+  return (
+    <Button
+      testID="compact-page-back"
+      accessibilityLabel={p.label}
+      onPress={p.onPress}
+      style={{
+        height: 44,
+        alignSelf: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 8,
+        borderRadius: 8,
+      }}
+      hoverStyle={{ backgroundColor: colors.raised }}
+    >
+      <Icon name="back" size={18} tint={colors.text} />
+      <Text style={{ fontSize: 14, color: colors.text }}>{p.label}</Text>
+    </Button>
+  );
 }
 
-export function Shell(props:{store:DshStore}){
+export function Shell(props: { store: DshStore }) {
   if (platform.desktop) {
+    bindZoom();
     currentWindow().set({
       title: "DeepSeek Harness",
       titleBar: { style: "hidden", height: chrome.titleHeight },
       minSize: chrome.minWindow,
     });
   }
-  const store=props.store;
-  const mobileConnection=createMobileConnection(store,()=>hostSheet() || activePage()==="devices");
-  const modelSetup=createModelSetup(store,mobileConnection);
-  const schedulesState=createSchedulesState();
-  const scope=store.deviceScope;
-  const configuration=linkedSignal(()=>{scope();return "";});
-  const modes=createModes(store,()=>{
-    if(modeSettings())exitSettings();
-    drawer.set(false);search.set(false);store.overlay.set(null);modePane.set(null);
+  const store = props.store;
+  const mobileConnection = createMobileConnection(
+    store,
+    () => hostSheet() || activePage() === "devices",
+  );
+  const modelSetup = createModelSetup(store, mobileConnection);
+  const schedulesState = createSchedulesState();
+  const scope = store.deviceScope;
+  const configuration = linkedSignal(() => {
+    scope();
+    return "";
   });
-  const modePane=linkedSignal(():SidebarDestination|"devices"|null=>{scope();modes.active();return null;});
-  const hostSheet=linkedSignal(()=>{scope();modes.active();mobileConnection.awaitingRemote();return false;});
-  const recovering=computed(()=>platform.desktop ? !!store.startupFailure() : mobileConnection.mode()?.kind!=="remote" && !!mobileConnection.resumeFailure());
+  const modes = createModes(store, () => {
+    if (modeSettings()) exitSettings();
+    drawer.set(false);
+    search.set(false);
+    store.overlay.set(null);
+    modePane.set(null);
+  });
+  const modePane = linkedSignal((): SidebarDestination | "devices" | null => {
+    scope();
+    modes.active();
+    return null;
+  });
+  const hostSheet = linkedSignal(() => {
+    scope();
+    modes.active();
+    mobileConnection.awaitingRemote();
+    return false;
+  });
+  const recovering = computed(() =>
+    platform.desktop
+      ? !!store.startupFailure()
+      : mobileConnection.mode()?.kind !== "remote" && !!mobileConnection.resumeFailure(),
+  );
   // Device management during verification belongs to the connection screen;
   // never carry it into a newly authenticated workspace (or back out of one).
-  const page=linkedSignal<AppPage>(()=>{mobileConnection.awaitingRemote();return "chats";});
-  const modeSettings=linkedSignal(()=>{scope();modes.active();return false;});
-  const activePage=():AppPage=>modes.active() && !modeSettings()?modePane() ?? "chats":page();
-  const computerName=observeComputerName(store,activePage);
-  const lastAppPage=signal<AppPage>("chats");
-  const workspaceOrigin=signal<"settings" | "features" | null>(null);
-  const plugins=computed(()=>pluginSettingsGroups(store));
-  const selected=linkedSignal(():SettingsSection|null=>{scope();return null;});
-  const selectSection=(id:SettingsSection)=>batch(()=>{
-    if(workspaceOrigin()){
-      page.set(workspaceOrigin()!);
-      workspaceOrigin.set(null);
-    }
-    selected.set(id);
+  const page = linkedSignal<AppPage>(() => {
+    mobileConnection.awaitingRemote();
+    return "chats";
   });
+  const modeSettings = linkedSignal(() => {
+    scope();
+    modes.active();
+    return false;
+  });
+  const activePage = (): AppPage =>
+    modes.active() && !modeSettings() ? (modePane() ?? "chats") : page();
+  const computerName = observeComputerName(store, activePage);
+  const lastAppPage = signal<AppPage>("chats");
+  const workspaceOrigin = signal<"settings" | "features" | null>(null);
+  const plugins = computed(() => pluginSettingsGroups(store));
+  const selected = linkedSignal((): SettingsSection | null => {
+    scope();
+    return null;
+  });
+  const selectSection = (id: SettingsSection) =>
+    batch(() => {
+      if (workspaceOrigin()) {
+        page.set(workspaceOrigin()!);
+        workspaceOrigin.set(null);
+      }
+      selected.set(id);
+    });
   // Clear invalid routes outside the reactive render pass, including the
   // return target behind settings. Recheck identity before each reset.
-  effect(()=>{
-    const invalid=(route:AppPage|null)=>!!route && route.startsWith("plugin:") && !findSidebarPlugin(store,route);
-    const current=page(), previous=lastAppPage(), pane=modePane(), section=selected();
-    const staleCurrent=invalid(current), stalePrevious=invalid(previous), stalePane=invalid(pane);
-    const staleSection=section?.startsWith("plugin:") && !plugins().some(group=>group.rows.some(row=>row.id===section));
-    if(!staleCurrent && !stalePrevious && !stalePane && !staleSection)return;
-    let disposed=false;
-    queueMicrotask(()=>{
-      if(disposed)return;
-      batch(()=>{
-        if(staleCurrent && page()===current)page.set("chats");
-        if(stalePrevious && lastAppPage()===previous)lastAppPage.set("chats");
-        if(stalePane && modePane()===pane)modePane.set(null);
-        if(staleSection && selected()===section)selected.set(null);
+  effect(() => {
+    const invalid = (route: AppPage | null) =>
+      !!route && route.startsWith("plugin:") && !findSidebarPlugin(store, route);
+    const current = page(),
+      previous = lastAppPage(),
+      pane = modePane(),
+      section = selected();
+    const staleCurrent = invalid(current),
+      stalePrevious = invalid(previous),
+      stalePane = invalid(pane);
+    const staleSection =
+      section?.startsWith("plugin:") &&
+      !plugins().some((group) => group.rows.some((row) => row.id === section));
+    if (!staleCurrent && !stalePrevious && !stalePane && !staleSection) return;
+    let disposed = false;
+    queueMicrotask(() => {
+      if (disposed) return;
+      batch(() => {
+        if (staleCurrent && page() === current) page.set("chats");
+        if (stalePrevious && lastAppPage() === previous) lastAppPage.set("chats");
+        if (stalePane && modePane() === pane) modePane.set(null);
+        if (staleSection && selected() === section) selected.set(null);
       });
     });
-    return ()=>{disposed=true;};
+    return () => {
+      disposed = true;
+    };
   });
-  const settingsSection=():SettingsSection=>selected() ?? "display";
-  const directory=()=>page()==="settings" || page()==="features";
+  const settingsSection = (): SettingsSection => selected() ?? "display";
+  const directory = () => page() === "settings" || page() === "features";
   const compact = computed(compactWindow);
-  const desktopSettings=computed(()=>!compact() && (page()==="settings" || modeSettings()));
-  const showDirectory=()=>directory() && !desktopSettings() && !selected();
-  const zh=()=>store.settings().lang==="zh-CN";
+  const desktopSettings = computed(() => !compact() && (page() === "settings" || modeSettings()));
+  const showDirectory = () => directory() && !desktopSettings() && !selected();
+  const zh = () => store.settings().lang === "zh-CN";
   cleanup(
     watchUpdates(zh, (message, error) =>
       store.showNotice("DSH NSH", message, error ? "warning" : "info"),
     ),
   );
-  const folded=signal(false), search=signal(false);
-  const width=signal<number>(chrome.sidebar.initial);
-  const preferredWidth=()=>sidebarWidth(width(),windowSize().width);
-  const chatSession=computed(()=>page()==="chats"?store.activeSessionId():null);
-  const browserSession=computed(()=>{
-    const id=platform.desktop && store.runtime().connected ? chatSession() : null;
-    return id && !store.sessions().some(s=>s.id===id && s.archived) ? id : null;
+  const folded = signal(false),
+    search = signal(false);
+  const width = signal<number>(chrome.sidebar.initial);
+  const preferredWidth = () => sidebarWidth(width(), viewport().width);
+  const chatSession = computed(() => (page() === "chats" ? store.activeSessionId() : null));
+  const browserSession = computed(() => {
+    const id = platform.desktop && store.runtime().connected ? chatSession() : null;
+    return id && !store.sessions().some((s) => s.id === id && s.archived) ? id : null;
   });
-  const details=createDetailLayout(chatSession,
-    ()=>folded()?chrome.sidebar.rail:preferredWidth(),browserSession);
-  const forcedRail=()=>!desktopSettings()&&details.layout().rail;
-  const railOnly=()=>folded()||forcedRail();
-  const useDrawer=computed(()=>compact()||forcedRail());
-  const drawer=linkedSignal(():boolean=>{useDrawer();return false;});
-  const actualWidth=()=>railOnly()?chrome.sidebar.rail:preferredWidth();
-  let edited=false;
-  const save=()=>{
-    edited=true;
-    void Storage.setItem("desktop.sidebar",JSON.stringify({width:width(),folded:folded()}));
+  const details = createDetailLayout(
+    chatSession,
+    () => (folded() ? chrome.sidebar.rail : preferredWidth()),
+    browserSession,
+  );
+  const forcedRail = () => !desktopSettings() && details.layout().rail;
+  const railOnly = () => folded() || forcedRail();
+  const useDrawer = computed(() => compact() || forcedRail());
+  const drawer = linkedSignal((): boolean => {
+    useDrawer();
+    return false;
+  });
+  const actualWidth = () => (railOnly() ? chrome.sidebar.rail : preferredWidth());
+  let edited = false;
+  const save = () => {
+    edited = true;
+    void Storage.setItem("desktop.sidebar", JSON.stringify({ width: width(), folded: folded() }));
   };
-  void Storage.getItem("desktop.sidebar").then(raw=>{
-    if(!raw||edited)return;
-    const value=JSON.parse(raw);
-    if(Number.isFinite(value.width)) width.set(value.width);
-    folded.set(value.folded===true);
+  void Storage.getItem("desktop.sidebar").then((raw) => {
+    if (!raw || edited) return;
+    const value = JSON.parse(raw);
+    if (Number.isFinite(value.width)) width.set(value.width);
+    folded.set(value.folded === true);
   });
-  const desktopSidebar:ModeProps["desktopSidebar"]={
+  const desktopSidebar: ModeProps["desktopSidebar"] = {
     folded,
-    setFolded(value){
-      if(compact()||value===folded())return;
+    setFolded(value) {
+      if (compact() || value === folded()) return;
       folded.set(value);
       save();
     },
   };
-  const fold=()=>{
-    if(useDrawer()){drawer.update(v=>!v);return;}
-    if(!reduceMotion()) LayoutAnimation.configureNext({
-      duration:210, update:{type:"easeInEaseOut"},
-      create:{type:"easeOut",property:"opacity",duration:160},
-      delete:{type:"easeIn",property:"opacity",duration:110},
-    });
-    desktopSidebar.setFolded(!folded());
-  };
-  const exitSettings=()=>batch(()=>{modeSettings.set(false);page.set(lastAppPage());selected.set(null);workspaceOrigin.set(null);});
-  const navigate=(to:AppPage)=>batch(()=>{
-    if(modes.active() && to==="plugins")return;
-    if(modeSettings() && to==="chats"){exitSettings();return;}
-    configuration.set("");
-    if(to==="settings" || to==="features"){
-      if(!directory() && !workspaceOrigin())lastAppPage.set(page());
-      selected.set(null);
-    }
-    workspaceOrigin.set(null);
-    if(to==="terminal"&&!compact()){
-      page.set("chats");drawer.set(false);store.overlay.set(null);search.set(false);
-      store.ensureTerminal();
-      details.openTerminal();
+  const fold = () => {
+    if (useDrawer()) {
+      drawer.update((v) => !v);
       return;
     }
-    page.set(to);drawer.set(false);store.overlay.set(null);search.set(false);details.dismiss();
-    if(to==="terminal")store.ensureTerminal();
-  });
-  const openSettings=()=>batch(()=>{
-    if(modeSettings())return;
-    modeSettings.set(true);
-    navigate("settings");
-  });
-  const fromSettings=(to:AppPage)=>{
-    if(to==="providers" || to==="mcp"){selected.set(to);return;}
-    const origin=page();
+    if (!reduceMotion())
+      LayoutAnimation.configureNext({
+        duration: 210,
+        update: { type: "easeInEaseOut" },
+        create: { type: "easeOut", property: "opacity", duration: 160 },
+        delete: { type: "easeIn", property: "opacity", duration: 110 },
+      });
+    desktopSidebar.setFolded(!folded());
+  };
+  const exitSettings = () =>
+    batch(() => {
+      modeSettings.set(false);
+      page.set(lastAppPage());
+      selected.set(null);
+      workspaceOrigin.set(null);
+    });
+  const navigate = (to: AppPage) =>
+    batch(() => {
+      if (modes.active() && to === "plugins") return;
+      if (modeSettings() && to === "chats") {
+        exitSettings();
+        return;
+      }
+      configuration.set("");
+      if (to === "settings" || to === "features") {
+        if (!directory() && !workspaceOrigin()) lastAppPage.set(page());
+        selected.set(null);
+      }
+      workspaceOrigin.set(null);
+      if (to === "terminal" && !compact()) {
+        page.set("chats");
+        drawer.set(false);
+        store.overlay.set(null);
+        search.set(false);
+        store.ensureTerminal();
+        details.openTerminal();
+        return;
+      }
+      page.set(to);
+      drawer.set(false);
+      store.overlay.set(null);
+      search.set(false);
+      details.dismiss();
+      if (to === "terminal") store.ensureTerminal();
+    });
+  const openSettings = () =>
+    batch(() => {
+      if (modeSettings()) return;
+      modeSettings.set(true);
+      navigate("settings");
+    });
+  const fromSettings = (to: AppPage) => {
+    if (to === "providers" || to === "mcp") {
+      selected.set(to);
+      return;
+    }
+    const origin = page();
     navigate(to);
-    if(compact() && (origin==="settings" || origin==="features") && (to==="files" || to==="git" || to==="terminal"))workspaceOrigin.set(origin);
+    if (
+      compact() &&
+      (origin === "settings" || origin === "features") &&
+      (to === "files" || to === "git" || to === "terminal")
+    )
+      workspaceOrigin.set(origin);
   };
   const chatWindow = platform.desktop ? currentWindow() : null;
   const foreground = () => {
-    if (!chatWindow) return lifecycle()==="active";
+    if (!chatWindow) return lifecycle() === "active";
     const state = chatWindow.state();
     return !!state?.focused && state.visible && !state.minimized;
   };
-  const isViewingSession = (id:string) => !modes.restoring() && !modes.active() && page()==="chats" && !drawer() && !search() &&
-    !store.overlay() && store.activeSessionId()===id && foreground();
-  const banner=signal<Banner|null>(null);
-  const publish:PublishNotification=(event,eligible)=>showNotification(event,eligible,notice=>{
-    if(!foreground())return false;
-    banner.set({...notice,open:()=>{banner.set(null);listener.route(notice.target);}});
-    return true;
-  });
-  effect(()=>{
-    const item=banner();
-    if(!item)return;
-    if(item.target.owner!==scope() || !store.engineReady() || !store.settings().notificationsEnabled ||
-        (item.target.mode!=="classic" && !modes.available().some(p=>p.meta.id===item.target.mode))){banner.set(null);return;}
-    if(item.target.mode==="classic" && item.sessionUpdate && isViewingSession(item.target.path[0])){
-      const chat=store.transcript();
-      if(chat.sessionId===item.target.path[0] && chat.turnError)banner.set(null);
+  const isViewingSession = (id: string) =>
+    !modes.restoring() &&
+    !modes.active() &&
+    page() === "chats" &&
+    !drawer() &&
+    !search() &&
+    !store.overlay() &&
+    store.activeSessionId() === id &&
+    foreground();
+  const banner = signal<Banner | null>(null);
+  const publish: PublishNotification = (event, eligible) =>
+    showNotification(event, eligible, (notice) => {
+      if (!foreground()) return false;
+      banner.set({
+        ...notice,
+        open: () => {
+          banner.set(null);
+          listener.route(notice.target);
+        },
+      });
+      return true;
+    });
+  effect(() => {
+    const item = banner();
+    if (!item) return;
+    if (
+      item.target.owner !== scope() ||
+      !store.engineReady() ||
+      !store.settings().notificationsEnabled ||
+      (item.target.mode !== "classic" &&
+        !modes.available().some((p) => p.meta.id === item.target.mode))
+    ) {
+      banner.set(null);
+      return;
+    }
+    if (
+      item.target.mode === "classic" &&
+      item.sessionUpdate &&
+      isViewingSession(item.target.path[0])
+    ) {
+      const chat = store.transcript();
+      if (chat.sessionId === item.target.path[0] && chat.turnError) banner.set(null);
     }
   });
-  for(const plugin of appPlugins){
-    const subscription=plugin.notifications;
-    if(!subscription)continue;
-    const enabled=computed(()=>modes.available().includes(plugin));
-    effect(()=>{if(enabled())subscription.subscribe(store,scope(),publish);});
+  for (const plugin of appPlugins) {
+    const subscription = plugin.notifications;
+    if (!subscription) continue;
+    const enabled = computed(() => modes.available().includes(plugin));
+    effect(() => {
+      if (enabled()) subscription.subscribe(store, scope(), publish);
+    });
   }
   const openSession=(id:string)=>{
     if(!store.engineReady())return;
@@ -258,14 +412,14 @@ export function Shell(props:{store:DshStore}){
       selectSection(settingsSection().startsWith("about-license:") ? "about-licenses" : "about");
       return;
     }
-    const origin=workspaceOrigin();
-    if(origin)navigate(origin);
-    else if(directory() && !desktopSettings() && selected())selected.set(null);
-    else if(directory())exitSettings();
-    else if(details.shown())details.close();
-    else if(page()!=="chats")navigate("chats");
+    const origin = workspaceOrigin();
+    if (origin) navigate(origin);
+    else if (directory() && !desktopSettings() && selected()) selected.set(null);
+    else if (directory()) exitSettings();
+    else if (details.shown()) details.close();
+    else if (page() !== "chats") navigate("chats");
   };
-  const backToDirectory=()=>!!workspaceOrigin() || (directory() && !!selected());
+  const backToDirectory = () => !!workspaceOrigin() || (directory() && !!selected());
   const backLabel = () => {
     if (configuration()) return zh() ? "返回插件" : "Back to plugins";
     if (settingsSection().startsWith("about-license:"))
@@ -274,241 +428,529 @@ export function Shell(props:{store:DshStore}){
     if (backToDirectory()) return zh() ? "返回设置" : "Back to settings";
     return zh() ? "返回应用" : "Back to app";
   };
-  effect(()=>{
-    if((modes.active() && !modeSettings()) || modelSetup() || recovering() || mobileConnection.needsOnboarding() || platform.os!=="android" || !compact() || page()==="chats" || drawer() || store.overlay() || search())return;
-    return BackHandler.on("press",()=>{back();return true;});
+  effect(() => {
+    if (
+      (modes.active() && !modeSettings()) ||
+      modelSetup() ||
+      recovering() ||
+      mobileConnection.needsOnboarding() ||
+      platform.os !== "android" ||
+      !compact() ||
+      page() === "chats" ||
+      drawer() ||
+      store.overlay() ||
+      search()
+    )
+      return;
+    return BackHandler.on("press", () => {
+      back();
+      return true;
+    });
   });
-  const create=()=>{store.newDraft(store.transcript().cwd ?? undefined);navigate("chats");};
+  const create = () => {
+    store.newDraft(store.transcript().cwd ?? undefined);
+    navigate("chats");
+  };
 
-  const startChat=(prompt?:string)=>{store.newDraft(store.transcript().cwd ?? undefined);if(prompt)store.draft.set(prompt);navigate("chats");};
-  const workspaceCreator=createWorkspaceCreator(store,ws=>{store.newDraft(ws.path,ws.id);navigate("chats");});
-  let settingsInput:InputRef|undefined;
-  let focusOnExpand=false;
-  const bindSearch=(input?:InputRef)=>{
-    settingsInput=input;
-    if(input && focusOnExpand){
-      focusOnExpand=false;
-      queueMicrotask(()=>{if(desktopSettings() && input===settingsInput)input.focus();});
+  const startChat = (prompt?: string) => {
+    store.newDraft(store.transcript().cwd ?? undefined);
+    if (prompt) store.draft.set(prompt);
+    navigate("chats");
+  };
+  const workspaceCreator = createWorkspaceCreator(store, (ws) => {
+    store.newDraft(ws.path, ws.id);
+    navigate("chats");
+  });
+  let settingsInput: InputRef | undefined;
+  let focusOnExpand = false;
+  const bindSearch = (input?: InputRef) => {
+    settingsInput = input;
+    if (input && focusOnExpand) {
+      focusOnExpand = false;
+      queueMicrotask(() => {
+        if (desktopSettings() && input === settingsInput) input.focus();
+      });
     }
   };
-  const openSearch=()=>{
-    if(desktopSettings()){
-      if(folded()){focusOnExpand=true;fold();}
-      else settingsInput?.focus();
+  const openSearch = () => {
+    if (desktopSettings()) {
+      if (folded()) {
+        focusOnExpand = true;
+        fold();
+      } else settingsInput?.focus();
       return;
     }
-    store.overlay.set(null);search.set(true);
+    store.overlay.set(null);
+    search.set(true);
   };
-  const openCommand=(cmd:string,arg?:string)=>{
-    const workspace=platform.desktop && workspaceCommand(store,cmd);
-    const routes:Record<string,AppPage>={chat:"chats",terminal:"terminal",devices:"devices",connect:"devices",plugin:"plugins",plugins:"plugins",mcp:"mcp",schedule:"schedules",schedules:"schedules",provider:"providers",settings:"settings",features:"features",files:"files",git:"git"};
-    for(const item of getSidebarPluginItems(store,(zh,en)=>store.settings().lang==="zh-CN"?zh:en))routes[item.id]=item.page;
-    if(cmd==="exit")Application.quit();
-    else if (cmd === "update") void appUpdate.check();
-    else if(workspace)details.openWorkspace(workspace,arg);
-    else if(commandTabs[cmd]||cmd==="panel"){
-      if(!store.activeSessionId())store.showNotice(`/${cmd}`,zh()?"请先打开对话":"Open a conversation first","warning");
-      else if(cmd==="panel")details.toggle();
-      else details.open(commandTabs[cmd]);
-    } else if(routes[cmd]) navigate(routes[cmd]);
-    else if(cmd==="continue"||cmd==="resume")openSearch();
-    else store.showNotice(`/${cmd}`,zh()?"此命令在当前页面不可用":"Command unavailable on this page","warning");
-  };
-  effect(()=>{
-    if(modes.restoring()||recovering()||modelSetup()||mobileConnection.needsOnboarding()||search()||store.overlay()||drawer())return;
-    if(mobileConnection.awaitingRemote())return keymap.bind({escape:back,"mod+b":fold},{when:"always"});
-    if(modes.active()){
-      const shortcuts:Record<string,()=>void>={"mod+shift+m":()=>{if(!modalOpen())modes.cycle();}};
-      if(modeSettings()){
-        shortcuts.escape=back;
-        if(desktopSettings())shortcuts[store.settings().shortcuts.search||"mod+k"]=()=>{if(!modalOpen())openSearch();};
-      }
-      else if(modePane())shortcuts.escape=()=>{if(modalOpen())cancelModal();else closePane();};
-      return keymap.bind(shortcuts,{when:"always"});
-    }
-    if(details.terminalMode()||page()==="terminal")return;
-    const shortcut=store.settings().shortcuts;
-    const bindings:Record<string,()=>void> = {[shortcut.search||"mod+k"]:openSearch,[shortcut.newChat||"mod+n"]:create,
-      [shortcut.sidebar||"mod+b"]:fold,[shortcut.settings||"mod+,"]:()=>navigate("settings"),
-      "mod+shift+m":modes.cycle,
-      "mod+1":()=>navigate("chats"),"mod+2":()=>navigate("devices"),
-      "mod+4":()=>navigate("features"),"mod+/":()=>store.overlay.set("help"),
+  const openCommand = (cmd: string, arg?: string) => {
+    const workspace = platform.desktop && workspaceCommand(store, cmd);
+    const routes: Record<string, AppPage> = {
+      chat: "chats",
+      terminal: "terminal",
+      devices: "devices",
+      connect: "devices",
+      plugin: "plugins",
+      plugins: "plugins",
+      mcp: "mcp",
+      schedule: "schedules",
+      schedules: "schedules",
+      provider: "providers",
+      settings: "settings",
+      features: "features",
+      files: "files",
+      git: "git",
     };
-    const guarded:Record<string,()=>void> = {};
-    for(const [key,action] of Object.entries(bindings)) guarded[key]=()=>{if(!modalOpen())action();};
-    return keymap.bind({...guarded,escape:back},{when:"always"});
+    for (const item of getSidebarPluginItems(store, (zh, en) =>
+      store.settings().lang === "zh-CN" ? zh : en,
+    ))
+      routes[item.id] = item.page;
+    if (cmd === "exit") Application.quit();
+    else if (cmd === "update") void appUpdate.check();
+    else if (workspace) details.openWorkspace(workspace, arg);
+    else if (commandTabs[cmd] || cmd === "panel") {
+      if (!store.activeSessionId())
+        store.showNotice(`/${cmd}`, zh() ? "请先打开对话" : "Open a conversation first", "warning");
+      else if (cmd === "panel") details.toggle();
+      else details.open(commandTabs[cmd]);
+    } else if (routes[cmd]) navigate(routes[cmd]);
+    else if (cmd === "continue" || cmd === "resume") openSearch();
+    else
+      store.showNotice(
+        `/${cmd}`,
+        zh() ? "此命令在当前页面不可用" : "Command unavailable on this page",
+        "warning",
+      );
+  };
+  effect(() => {
+    if (
+      modes.restoring() ||
+      recovering() ||
+      modelSetup() ||
+      mobileConnection.needsOnboarding() ||
+      search() ||
+      store.overlay() ||
+      drawer()
+    )
+      return;
+    if (mobileConnection.awaitingRemote())
+      return keymap.bind({ escape: back, "mod+b": fold }, { when: "always" });
+    if (modes.active()) {
+      const shortcuts: Record<string, () => void> = {
+        "mod+shift+m": () => {
+          if (!modalOpen()) modes.cycle();
+        },
+      };
+      if (modeSettings()) {
+        shortcuts.escape = back;
+        if (desktopSettings())
+          shortcuts[store.settings().shortcuts.search || "mod+k"] = () => {
+            if (!modalOpen()) openSearch();
+          };
+      } else if (modePane())
+        shortcuts.escape = () => {
+          if (modalOpen()) cancelModal();
+          else closePane();
+        };
+      return keymap.bind(shortcuts, { when: "always" });
+    }
+    if (details.terminalMode() || page() === "terminal") return;
+    const shortcut = store.settings().shortcuts;
+    const bindings: Record<string, () => void> = {
+      [shortcut.search || "mod+k"]: openSearch,
+      [shortcut.newChat || "mod+n"]: create,
+      [shortcut.sidebar || "mod+b"]: fold,
+      [shortcut.settings || "mod+,"]: () => navigate("settings"),
+      "mod+shift+m": modes.cycle,
+      "mod+1": () => navigate("chats"),
+      "mod+2": () => navigate("devices"),
+      "mod+4": () => navigate("features"),
+      "mod+/": () => store.overlay.set("help"),
+    };
+    const guarded: Record<string, () => void> = {};
+    for (const [key, action] of Object.entries(bindings))
+      guarded[key] = () => {
+        if (!modalOpen()) action();
+      };
+    return keymap.bind({ ...guarded, escape: back }, { when: "always" });
   });
-  store.management.observe(store,()=>store.runtime().connected ? "plugins" : null);
-  const closePane=()=>{
-    if(modePane()==="devices" && mobileConnection.localSetupOpen()){
-      const nested=mobileConnection.localSetupOpen()==="devices";
+  store.management.observe(store, () => (store.runtime().connected ? "plugins" : null));
+  const closePane = () => {
+    if (modePane() === "devices" && mobileConnection.localSetupOpen()) {
+      const nested = mobileConnection.localSetupOpen() === "devices";
       mobileConnection.leaveLocalSetup();
-      if(nested)return;
+      if (nested) return;
     }
     modePane.set(null);
   };
-  const navigatePane=(to:AppPage)=>{
-    if(to==="schedules" || to==="devices")modePane.set(to);
-    else if(to.startsWith("plugin:")){
-      const plugin=findSidebarPlugin(store,to);
-      if(plugin?.sidebarPage)modePane.set(plugin.sidebarPage.page);
-    }else if(to==="settings")openSettings();
-    else if(to==="chats")closePane();
+  const navigatePane = (to: AppPage) => {
+    if (to === "schedules" || to === "devices") modePane.set(to);
+    else if (to.startsWith("plugin:")) {
+      const plugin = findSidebarPlugin(store, to);
+      if (plugin?.sidebarPage) modePane.set(plugin.sidebarPage.page);
+    } else if (to === "settings") openSettings();
+    else if (to === "chats") closePane();
   };
   const sidebarContent = { active: () => !!modePane(), close: closePane };
   const classicLayout: ModeLayout = {
-    rail: railOnly, width: actualWidth, minWidth: chrome.sidebar.min, maxWidth: chrome.sidebar.max, minContentWidth: 320,
-    resize(size) { width.set(sidebarWidth(size, windowSize().width)); save(); },
-    fold, search: openSearch, drawerOpen: drawer, setDrawer: open => drawer.set(open), drawerOnRail: forcedRail,
+    rail: railOnly,
+    width: actualWidth,
+    minWidth: chrome.sidebar.min,
+    maxWidth: chrome.sidebar.max,
+    minContentWidth: 320,
+    resize(size) {
+      width.set(sidebarWidth(size, viewport().width));
+      save();
+    },
+    fold,
+    search: openSearch,
+    drawerOpen: drawer,
+    setDrawer: (open) => drawer.set(open),
+    drawerOnRail: forcedRail,
   };
   // Before verification the shell exposes device management, never another
   // runtime's workspace list, composer, plugin capabilities or settings.
   function ConnectionFrame() {
-    const devices=()=>navigate("devices");
-    const managing=()=>page()==="devices";
-    function Sidebar(p:{rail:boolean}) {
-      return <View style={{flex:1,paddingTop:safeArea().top+12,paddingHorizontal:8,gap:12}}>
-        <If when={!p.rail}><Text style={{fontSize:13,color:colors.muted,textAlign:"center"}}>{zh()?"正在连接…":"Connecting…"}</Text></If>
-        <View style={{flex:1}}/>
-        <SidebarItem rail={p.rail} testID="app-nav-devices" icon="system" label={mobileConnection.activeTitle(zh())} press={devices} selected={managing()}/>
-        <View style={{height:safeArea().bottom+8}}/>
-      </View>;
+    const devices = () => navigate("devices");
+    const managing = () => page() === "devices";
+    function Sidebar(p: { rail: boolean }) {
+      return (
+        <View style={{ flex: 1, paddingTop: safeArea().top + 12, paddingHorizontal: 8, gap: 12 }}>
+          <If when={!p.rail}>
+            <Text style={{ fontSize: 13, color: colors.muted, textAlign: "center" }}>
+              {zh() ? "正在连接…" : "Connecting…"}
+            </Text>
+          </If>
+          <View style={{ flex: 1 }} />
+          <SidebarItem
+            rail={p.rail}
+            testID="app-nav-devices"
+            icon="system"
+            label={mobileConnection.activeTitle(zh())}
+            press={devices}
+            selected={managing()}
+          />
+          <View style={{ height: safeArea().bottom + 8 }} />
+        </View>
+      );
     }
     function Content() {
-      return <If when={managing()} else={<RemoteConnection connection={mobileConnection} zh={zh()} compact={compact()} menu={fold} devices={devices}/>}>
-        <If when={!mobileConnection.localSetupOpen()}>
-          <View style={{paddingTop:safeArea().top,paddingLeft:8}}><CompactBack label={backLabel()} onPress={back}/></View>
+      return (
+        <If
+          when={managing()}
+          else={
+            <RemoteConnection
+              connection={mobileConnection}
+              zh={zh()}
+              compact={compact()}
+              menu={fold}
+              devices={devices}
+            />
+          }
+        >
+          <If when={!mobileConnection.localSetupOpen()}>
+            <View style={{ paddingTop: safeArea().top, paddingLeft: 8 }}>
+              <CompactBack label={backLabel()} onPress={back} />
+            </View>
+          </If>
+          <PageHost
+            page={page}
+            store={store}
+            compact={compact()}
+            navigate={navigate}
+            back={back}
+            mobileConnection={mobileConnection}
+          />
         </If>
-        <PageHost page={page} store={store} compact={compact()} navigate={navigate} back={back} mobileConnection={mobileConnection}/>
-      </If>;
+      );
     }
-    return <WorkspaceFrame zh={zh()} compact={compact()} layout={classicLayout} Sidebar={Sidebar} Content={Content}/>;
+    return (
+      <WorkspaceFrame
+        zh={zh()}
+        compact={compact()}
+        layout={classicLayout}
+        Sidebar={Sidebar}
+        Content={Content}
+      />
+    );
   }
   function StartupFrame() {
     const startup = modes.preview()?.modeStartup;
     const Body = startup?.SidebarBody;
     const ignore = () => {};
     const layout: ModeLayout = {
-      ...classicLayout, rail: folded, width: () => startup?.width ?? preferredWidth(),
-      fold: ignore, search: ignore, resize: ignore, setDrawer: ignore, drawerOpen: () => false,
+      ...classicLayout,
+      rail: folded,
+      width: () => startup?.width ?? preferredWidth(),
+      fold: ignore,
+      search: ignore,
+      resize: ignore,
+      setDrawer: ignore,
+      drawerOpen: () => false,
       insetContent: true,
     };
     function Sidebar(p: { rail: boolean }) {
-      const SidebarBody = () => Body ? <Body rail={p.rail} compact={false} zh={zh()} /> : <View style={{flex:1}}/>;
-      return <SessionsDrawer store={store} computerName={computerName} modes={modes.preview() ? modes : undefined} activePage={()=>"chats"}
-        rail={p.rail} SidebarBody={SidebarBody} startupFooter={modes.preview()?.modeSidebarActions==="footer"}
-        newChat={ignore} onNavigate={ignore} mobileConnection={mobileConnection}/>;
+      const SidebarBody = () =>
+        Body ? <Body rail={p.rail} compact={false} zh={zh()} /> : <View style={{ flex: 1 }} />;
+      return (
+        <SessionsDrawer
+          store={store}
+          computerName={computerName}
+          modes={modes.preview() ? modes : undefined}
+          activePage={() => "chats"}
+          rail={p.rail}
+          SidebarBody={SidebarBody}
+          startupFooter={modes.preview()?.modeSidebarActions === "footer"}
+          newChat={ignore}
+          onNavigate={ignore}
+          mobileConnection={mobileConnection}
+        />
+      );
     }
     function Content() {
-      return <>
-        <If when={compact() && !!Body}>{Body && <Body rail={false} compact zh={zh()} />}</If>
-        <MessageEmpty store={store} compact={compact()} startingOnly/>
-      </>;
+      return (
+        <>
+          <If when={compact() && !!Body}>{Body && <Body rail={false} compact zh={zh()} />}</If>
+          <MessageEmpty store={store} compact={compact()} startingOnly />
+        </>
+      );
     }
-    return <WorkspaceFrame locked zh={zh()} compact={compact()} layout={layout} Sidebar={Sidebar} Content={Content}
-      ids={{root:"mode-restoring",sidebar:startup?.sidebarId ?? "mode-sidebar",drawer:"mode-drawer"}}/>;
+    return (
+      <WorkspaceFrame
+        locked
+        zh={zh()}
+        compact={compact()}
+        layout={layout}
+        Sidebar={Sidebar}
+        Content={Content}
+        ids={{
+          root: "mode-restoring",
+          sidebar: startup?.sidebarId ?? "mode-sidebar",
+          drawer: "mode-drawer",
+        }}
+      />
+    );
   }
   function AppFrame(p: { mode?: ModeFrameProps }) {
     const mode = p.mode;
     const Conversation = mode?.Content;
     const ModeOverlays = mode?.Overlays;
-    const layout = () => mode && !modeSettings() ? mode.layout : classicLayout;
-    const route = (): AppPage => mode ? modePane() ?? "chats" : page();
-    const showSettings = () => mode ? modeSettings() : directory();
-    const go = mode ? (to: AppPage) => batch(() => {
-      navigatePane(to);
-      mode.layout.setDrawer(false);
-    }) : navigate;
-    const goBack = () => batch(() => {
-      // The header always returns to the conversation, even from a nested setup.
-      if (route() === "devices" && mobileConnection.localSetupOpen()) mobileConnection.leaveLocalSetup();
-      if (mode) closePane();
-      else back();
-    });
-    const openHostSheet = () => batch(() => {
-      layout().setDrawer(false);
-      hostSheet.set(true);
-    });
+    const layout = () => (mode && !modeSettings() ? mode.layout : classicLayout);
+    const route = (): AppPage => (mode ? (modePane() ?? "chats") : page());
+    const showSettings = () => (mode ? modeSettings() : directory());
+    const go = mode
+      ? (to: AppPage) =>
+          batch(() => {
+            navigatePane(to);
+            mode.layout.setDrawer(false);
+          })
+      : navigate;
+    const goBack = () =>
+      batch(() => {
+        // The header always returns to the conversation, even from a nested setup.
+        if (route() === "devices" && mobileConnection.localSetupOpen())
+          mobileConnection.leaveLocalSetup();
+        if (mode) closePane();
+        else back();
+      });
+    const openHostSheet = () =>
+      batch(() => {
+        layout().setDrawer(false);
+        hostSheet.set(true);
+      });
     function Sidebar(props: { rail: boolean }) {
-      return <If when={desktopSettings() && showSettings()} else={
-        <SessionsDrawer store={store} computerName={computerName} modes={modes} activePage={route}
-          rail={props.rail} SidebarBody={mode?.SidebarBody} newChat={create}
-          onNavigate={go} mobileConnection={mobileConnection} onOpenHostSheet={openHostSheet}
-          workspaceCreator={mode ? undefined : workspaceCreator} />
-      }>
-        <SettingsSidebar store={store} bindSearch={bindSearch} plugins={plugins} collapsed={folded()}
-          section={settingsSection} onSelect={selectSection} onBack={exitSettings} />
-      </If>;
+      return (
+        <If
+          when={desktopSettings() && showSettings()}
+          else={
+            <SessionsDrawer
+              store={store}
+              computerName={computerName}
+              modes={modes}
+              activePage={route}
+              rail={props.rail}
+              SidebarBody={mode?.SidebarBody}
+              newChat={create}
+              onNavigate={go}
+              mobileConnection={mobileConnection}
+              onOpenHostSheet={openHostSheet}
+              workspaceCreator={mode ? undefined : workspaceCreator}
+            />
+          }
+        >
+          <SettingsSidebar
+            store={store}
+            bindSearch={bindSearch}
+            plugins={plugins}
+            collapsed={folded()}
+            section={settingsSection}
+            onSelect={selectSection}
+            onBack={exitSettings}
+          />
+        </If>
+      );
     }
     function HostedPage(props: { workspace?: boolean }) {
       const fromMode = !!mode && !props.workspace;
-      return <PageHost page={props.workspace ? page : route} store={store} compact={compact()}
-        navigate={fromMode ? go : navigate} back={fromMode ? closePane : back} mobileConnection={mobileConnection}
-        configuration={mode ? undefined : configuration} configure={mode ? undefined : name=>configuration.set(name)}
-        schedulesState={mode ? undefined : schedulesState} openSession={mode ? undefined : openSession} startChat={mode ? undefined : startChat}/>;
+      return (
+        <PageHost
+          page={props.workspace ? page : route}
+          store={store}
+          compact={compact()}
+          navigate={fromMode ? go : navigate}
+          back={fromMode ? closePane : back}
+          mobileConnection={mobileConnection}
+          configuration={mode ? undefined : configuration}
+          configure={mode ? undefined : (name) => configuration.set(name)}
+          schedulesState={mode ? undefined : schedulesState}
+          openSession={mode ? undefined : openSession}
+          startChat={mode ? undefined : startChat}
+        />
+      );
     }
     function Content() {
       // A mode owns its live conversation and draft. Settings replace the visible
       // pane, but neither that conversation nor a mode's public page is disposed.
-      return <>
-        <If when={compact() && showSettings() && page()!=="terminal"}>
-          <View style={{paddingTop:safeArea().top,paddingLeft:8,flexShrink:0}}>
-            <CompactBack label={backLabel()} onPress={back}/>
-          </View>
-        </If>
-        <If when={showSettings() && !directory()}><HostedPage workspace /></If>
-        <If when={showSettings() && directory()}>
-          <If when={showDirectory()} else={<SettingsHost section={settingsSection} plugins={plugins} select={selectSection} back={back} store={store} compact={compact()} navigate={fromSettings}/>}>
-            <Directory store={store} plugins={plugins} compact={compact()} features={page()==="features"} navigate={fromSettings} select={selectSection}/>
+      return (
+        <>
+          <If when={compact() && showSettings() && page() !== "terminal"}>
+            <View style={{ paddingTop: safeArea().top, paddingLeft: 8, flexShrink: 0 }}>
+              <CompactBack label={backLabel()} onPress={back} />
+            </View>
           </If>
-        </If>
-        <If when={route()!=="chats" && (!!mode || !showSettings())}>
-          <View testID={mode ? "mode-sidebar-content" : "app-page-content"}
-            style={{flex:1,flexDirection:"column",minHeight:0,minWidth:0,display:showSettings()?"none":"flex"}}>
-            <If when={compact() && route()!=="terminal"}>
-              <View style={{flexDirection:"row",alignItems:"center",flexWrap:"wrap",flexShrink:0,
-                paddingTop:mode ? 0 : safeArea().top,paddingLeft:mode ? 0 : 8}}>
-                <If when={!configuration()}>
-                  <CompactBack label={mode ? (zh()?"返回应用":"Back to app") : backLabel()} onPress={goBack}/>
-                </If>
-              </View>
+          <If when={showSettings() && !directory()}>
+            <HostedPage workspace />
+          </If>
+          <If when={showSettings() && directory()}>
+            <If
+              when={showDirectory()}
+              else={
+                <SettingsHost
+                  section={settingsSection}
+                  plugins={plugins}
+                  select={selectSection}
+                  back={back}
+                  store={store}
+                  compact={compact()}
+                  navigate={fromSettings}
+                />
+              }
+            >
+              <Directory
+                store={store}
+                plugins={plugins}
+                compact={compact()}
+                features={page() === "features"}
+                navigate={fromSettings}
+                select={selectSection}
+              />
             </If>
-            <HostedPage />
-          </View>
-        </If>
-        {Conversation ?
-          <View style={{flex:1,flexDirection:"column",minHeight:0,display:showSettings() || sidebarContent.active()?"none":"flex"}}><Conversation /></View> :
-          <If when={page()==="chats"}>
-            <Chat store={store} compact={compact()} menu={()=>drawer.set(true)} create={create} onOpenPage={openCommand}
-              details={details} mobileConnection={mobileConnection}/>
-          </If>}
-        <If when={!platform.desktop && !showSettings() && route()==="chats"}>
-          <ReconnectNotice connection={mobileConnection} zh={zh()} devices={()=>go("devices")} inset={layout().insetContent?0:safeArea().top}/>
-        </If>
-      </>;
+          </If>
+          <If when={route() !== "chats" && (!!mode || !showSettings())}>
+            <View
+              testID={mode ? "mode-sidebar-content" : "app-page-content"}
+              style={{
+                flex: 1,
+                flexDirection: "column",
+                minHeight: 0,
+                minWidth: 0,
+                display: showSettings() ? "none" : "flex",
+              }}
+            >
+              <If when={compact() && route() !== "terminal"}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    flexShrink: 0,
+                    paddingTop: mode ? 0 : safeArea().top,
+                    paddingLeft: mode ? 0 : 8,
+                  }}
+                >
+                  <If when={!configuration()}>
+                    <CompactBack
+                      label={mode ? (zh() ? "返回应用" : "Back to app") : backLabel()}
+                      onPress={goBack}
+                    />
+                  </If>
+                </View>
+              </If>
+              <HostedPage />
+            </View>
+          </If>
+          {Conversation ? (
+            <View
+              style={{
+                flex: 1,
+                flexDirection: "column",
+                minHeight: 0,
+                display: showSettings() || sidebarContent.active() ? "none" : "flex",
+              }}
+            >
+              <Conversation />
+            </View>
+          ) : (
+            <If when={page() === "chats"}>
+              <Chat
+                store={store}
+                compact={compact()}
+                menu={() => drawer.set(true)}
+                create={create}
+                onOpenPage={openCommand}
+                details={details}
+                mobileConnection={mobileConnection}
+              />
+            </If>
+          )}
+          <If when={!platform.desktop && !showSettings() && route() === "chats"}>
+            <ReconnectNotice
+              connection={mobileConnection}
+              zh={zh()}
+              devices={() => go("devices")}
+              inset={layout().insetContent ? 0 : safeArea().top}
+            />
+          </If>
+        </>
+      );
     }
     function Overlays() {
-      return <>
-        <If when={!platform.desktop}>
-          <MobileHostSheet open={hostSheet} onClose={()=>hostSheet.set(false)} store={store} connection={mobileConnection} onNavigate={go}/>
-        </If>
-        {mode ? ModeOverlays && <ModeOverlays /> : <ClassicOverlays />}
-      </>;
+      return (
+        <>
+          <If when={!platform.desktop}>
+            <MobileHostSheet
+              open={hostSheet}
+              onClose={() => hostSheet.set(false)}
+              store={store}
+              connection={mobileConnection}
+              onNavigate={go}
+            />
+          </If>
+          {mode ? ModeOverlays && <ModeOverlays /> : <ClassicOverlays />}
+        </>
+      );
     }
     function ClassicOverlays() {
-      return <>
-        <SessionSearch store={store} open={search()} close={()=>search.set(false)} navigate={navigate}/>
-        <Palette store={store} close={()=>store.overlay.set(null)}/>
-        <If when={workspaceCreator.open()}><WorkspaceCreatorModal creator={workspaceCreator}/></If>
-      </>;
+      return (
+        <>
+          <SessionSearch
+            store={store}
+            open={search()}
+            close={() => search.set(false)}
+            navigate={navigate}
+          />
+          <Palette store={store} close={() => store.overlay.set(null)} />
+          <If when={workspaceCreator.open()}>
+            <WorkspaceCreatorModal creator={workspaceCreator} />
+          </If>
+        </>
+      );
     }
     function TitleActions() {
       return (
         <If when={!mode && page() === "chats" && !sidebarContent.active()}>
           <Overview store={store} details={details} />
-          <If when={details.wide()}>
-            <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
-          </If>
+          <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
         </If>
       );
     }
@@ -528,43 +970,106 @@ export function Shell(props:{store:DshStore}){
       />
     );
   }
-  const ModeFrame: ModeProps["Frame"] = slots => <AppFrame mode={slots} />;
-  return <View style={{flex:1}}>
+  const ModeFrame: ModeProps["Frame"] = (slots) => <AppFrame mode={slots} />;
+  return (
+    <ZoomRoot>
       <AppUpdateDialog zh={zh()} />
-  <NoticeToast store={store} banner={banner} clearBanner={()=>banner.set(null)}/>
-  <If when={platform.desktop || mobileConnection.ready() || (mobileConnection.restoringLocal() && modes.restoring())} else={
-    <View testID="app-root" style={{flex:1,backgroundColor:colors.background,alignItems:"center",justifyContent:"center"}}>
-      <If when={mobileConnection.restoringLocal()}><Text style={{fontSize:15,color:colors.muted}}>{zh()?"正在启动本地内核…":"Starting local runtime…"}</Text></If>
-      <If when={!mobileConnection.restoringLocal()}><Spinner size={18} tint={colors.accent}/></If>
-    </View>
-  }>
-    <If when={!recovering()} else={<StartupRecovery store={store} connection={mobileConnection} />}>
-    <If when={mobileConnection.needsOnboarding()}>
-      <Onboarding store={store} connection={mobileConnection} onDone={target=>navigate(target)} />
-    </If>
-    {/* A voluntary setup visit hides, rather than disposes, the current mode and its draft. */}
-    <If when={!mobileConnection.needsOnboarding() || mobileConnection.canReturnToApp()}>
-    <View style={{flex:1,display:mobileConnection.needsOnboarding()?"none":"flex"}}>
-    <If when={!mobileConnection.awaitingRemote()} else={<ConnectionFrame/>}>
-    <If when={!modelSetup()} else={<ModelSetup store={store} compact={compact()} connection={mobileConnection} />}>
-      <Each of={modes.active() ? [modes.active()!] : []} key={plugin=>JSON.stringify([scope(),plugin.meta.id])}>{plugin=>{
-        const Root=plugin().mode!;
-        const notificationPath=()=>{
-          const target=modeNotification();
-          return target?.mode===plugin().meta.id && target.owner===scope()?target.path:undefined;
-        };
-        return <Root store={store} compact={compact()} scope={scope()} switchMode={()=>modes.select("classic")}
-          desktopSidebar={desktopSidebar} Frame={ModeFrame} sidebarContent={sidebarContent}
-          openSettings={openSettings} settingsOpen={modeSettings} suspended={mobileConnection.needsOnboarding}
-          notificationPath={notificationPath} consumeNotification={()=>modeNotification.set(null)} />;
-      }}</Each>
-      <Each of={modes.restoring() ? [modes.preview()] : []} key={plugin=>plugin?.meta.id ?? "pending"}>{()=><StartupFrame/>}</Each>
-      <If when={!modes.restoring() && !modes.active()}><AppFrame /></If>
-    </If>
-  </If>
-    </View>
-  </If>
-  </If>
-  </If>
-  </View>;
+      <NoticeToast store={store} banner={banner} clearBanner={() => banner.set(null)} />
+      <If
+        when={
+          platform.desktop ||
+          mobileConnection.ready() ||
+          (mobileConnection.restoringLocal() && modes.restoring())
+        }
+        else={
+          <View
+            testID="app-root"
+            style={{
+              flex: 1,
+              backgroundColor: colors.background,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <If when={mobileConnection.restoringLocal()}>
+              <Text style={{ fontSize: 15, color: colors.muted }}>
+                {zh() ? "正在启动本地内核…" : "Starting local runtime…"}
+              </Text>
+            </If>
+            <If when={!mobileConnection.restoringLocal()}>
+              <Spinner size={18} tint={colors.accent} />
+            </If>
+          </View>
+        }
+      >
+        <If
+          when={!recovering()}
+          else={<StartupRecovery store={store} connection={mobileConnection} />}
+        >
+          <If when={mobileConnection.needsOnboarding()}>
+            <Onboarding
+              store={store}
+              connection={mobileConnection}
+              onDone={(target) => navigate(target)}
+            />
+          </If>
+          {/* A voluntary setup visit hides, rather than disposes, the current mode and its draft. */}
+          <If when={!mobileConnection.needsOnboarding() || mobileConnection.canReturnToApp()}>
+            <View
+              style={{ flex: 1, display: mobileConnection.needsOnboarding() ? "none" : "flex" }}
+            >
+              <If when={!mobileConnection.awaitingRemote()} else={<ConnectionFrame />}>
+                <If
+                  when={!modelSetup()}
+                  else={
+                    <ModelSetup store={store} compact={compact()} connection={mobileConnection} />
+                  }
+                >
+                  <Each
+                    of={modes.active() ? [modes.active()!] : []}
+                    key={(plugin) => JSON.stringify([scope(), plugin.meta.id])}
+                  >
+                    {(plugin) => {
+                      const Root = plugin().mode!;
+                      const notificationPath = () => {
+                        const target = modeNotification();
+                        return target?.mode === plugin().meta.id && target.owner === scope()
+                          ? target.path
+                          : undefined;
+                      };
+                      return (
+                        <Root
+                          store={store}
+                          compact={compact()}
+                          scope={scope()}
+                          switchMode={() => modes.select("classic")}
+                          desktopSidebar={desktopSidebar}
+                          Frame={ModeFrame}
+                          sidebarContent={sidebarContent}
+                          openSettings={openSettings}
+                          settingsOpen={modeSettings}
+                          suspended={mobileConnection.needsOnboarding}
+                          notificationPath={notificationPath}
+                          consumeNotification={() => modeNotification.set(null)}
+                        />
+                      );
+                    }}
+                  </Each>
+                  <Each
+                    of={modes.restoring() ? [modes.preview()] : []}
+                    key={(plugin) => plugin?.meta.id ?? "pending"}
+                  >
+                    {() => <StartupFrame />}
+                  </Each>
+                  <If when={!modes.restoring() && !modes.active()}>
+                    <AppFrame />
+                  </If>
+                </If>
+              </If>
+            </View>
+          </If>
+        </If>
+      </If>
+    </ZoomRoot>
+  );
 }

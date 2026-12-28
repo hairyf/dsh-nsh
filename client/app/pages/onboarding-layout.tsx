@@ -1,4 +1,5 @@
-import { type JSX, platform, Scroll, Text, View, windowSize } from "nsh";
+import { viewport as windowSize } from "../../components/native/zoom";
+import { type JSX, platform, Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { colors, Spinner } from "../../components/gallery-ui/index";
 import { buttonGlyph, buttonLabel, buttonLook, type ButtonLookOptions } from "../../components/gallery-ui/look/button";

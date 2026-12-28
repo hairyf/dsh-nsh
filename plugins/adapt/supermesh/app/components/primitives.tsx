@@ -2,8 +2,10 @@ import { CloseIcon, ChevrondownIcon } from "./icons";
 import { DialogNotice } from "../../../../../client/app/ui/notice-toast";
 import { PaletteDialog } from "../../../../../client/app/ui/palette";
 import { useTranslation } from "../hooks/use-translation";
-import { Canvas, computed, Image, signal, Text, View, windowSize, type JSX, type ViewStyle } from "nsh";
-import { Button as BaseButton, Checkbox, Dialog, Input, Menu } from "nsh/base";
+import { viewport as windowSize } from "../../../../../client/components/native/zoom";
+import { Canvas, computed, Image, signal, Text, View, type JSX, type ViewStyle } from "nsh";
+import { Dialog } from "../../../../../client/components/native/dialog";
+import { Button as BaseButton, Checkbox, Input, Menu } from "nsh/base";
 import { createQuery } from "nsh-query";
 import {
   alpha,
@@ -382,7 +384,7 @@ export function SupermeshImage(props: { url: string; caption?: string; height?: 
           height: props.height ?? 140,
           justifyContent: "center",
           alignItems: "center",
-          ...(props.style ?? {}),
+          ...props.style,
         }}
       >
         <If when={!!src()} else={

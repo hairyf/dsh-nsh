@@ -1,7 +1,7 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Canvas, type JSX, platform, Text, View, type ViewStyle } from "nsh";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../../components/native/dialog";
 import { backdrop, Button, colors, dialogCard, dialogTitle, finish, type IconName } from "../../../components/gallery-ui/index";
 
 export function pane(): ViewStyle {

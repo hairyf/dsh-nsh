@@ -3,7 +3,7 @@ import { DialogNotice } from "../ui/notice-toast";
 import { DiagnosticDetail } from "./environment";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
-import { Dialog } from "nsh/base";
+import { Dialog } from "../../components/native/dialog";
 import { titleBar } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle } from "../../components/gallery-ui";
