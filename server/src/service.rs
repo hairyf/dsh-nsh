@@ -576,9 +576,7 @@ impl DshNshService {
             "remote/disconnectComputer" => self.disconnect_computer().await,
             "remote/forgetComputer" => self.forget_computer(params).await,
             a if a.starts_with("account/") => self.account(a, params).await,
-            "remote/gatewaySessionAccess" => self.set_session_access(params).await,
-            "remote/gatewayStart" => self.start_gateway().await,
-            a if a.starts_with("remote/gateway") => self.gateway(a, params).await,
+            a if a.starts_with("remote/gateway") => self.gateway_action(a, params).await,
             a if a.starts_with("remote/account") => self.remote_account(a, params).await,
             "share/exportReplay" => {
                 let sid = require_str(&params, "sessionId")?;
@@ -1182,6 +1180,9 @@ impl DshNshService {
             .to_owned();
         let platform = std::env::consts::OS.to_owned();
         let identity = GatewayIdentity::load_or_create(self.store.root())?;
+        let iroh_secret =
+            crate::remote::gateway_client::tunnel::load_or_create_iroh_secret(self.store.root())
+                .ok();
         let computer_id = computer_id_from_key(&parsed.key);
 
         let _guard = self.lifecycle.lock().await;
@@ -1193,6 +1194,7 @@ impl DshNshService {
             &device_name,
             &platform,
             Some(&parsed.secret),
+            iroh_secret,
         )
         .await?;
 
@@ -1271,6 +1273,9 @@ impl DshNshService {
             .to_owned();
         let platform = std::env::consts::OS.to_owned();
         let identity = GatewayIdentity::load_or_create(self.store.root())?;
+        let iroh_secret =
+            crate::remote::gateway_client::tunnel::load_or_create_iroh_secret(self.store.root())
+                .ok();
 
         let _guard = self.lifecycle.lock().await;
         let (mut tunnel, agents_port, winning_addr) = connect_paired_computer(
@@ -1281,6 +1286,7 @@ impl DshNshService {
             &device_name,
             &platform,
             None,
+            iroh_secret,
         )
         .await?;
 

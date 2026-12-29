@@ -128,3 +128,37 @@ fn projects_only_public_state_and_qr_modules_for_the_unmodified_link() {
     assert!(state(reply).is_err());
     assert!(state(json!({"ok":true})).is_err());
 }
+
+#[test]
+fn validates_iroh_and_custom_tunnel_links() {
+    let endpoint_id = "0123456789abcdef".repeat(4);
+    let iroh = format!("iroh://{endpoint_id}");
+    assert_eq!(tunnel_url(&format!("iroh://{}", endpoint_id.to_uppercase())).unwrap(), iroh);
+    assert!(custom_tunnel_url(&iroh).is_err());
+    assert_eq!(custom_tunnel_url("https://desk.example.com").unwrap(), "wss://desk.example.com/");
+    assert_eq!(custom_tunnel_url("tcp://desk.example.com:9443").unwrap(), "tcp://desk.example.com:9443");
+    for bad in [
+        "iroh://short",
+        &format!("iroh://{endpoint_id}:1234"),
+        &format!("iroh://{endpoint_id}/path"),
+        &format!("iroh://{}g", &endpoint_id[..63]),
+        &format!("iroh://{endpoint_id}?relay=https://example.com"),
+    ] {
+        assert!(tunnel_url(bad).is_err(), "expected invalid: {bad}");
+    }
+
+    let base = json!({"link": link(), "expires": now_ms() + 60_000});
+    let paired = tunnel_pairing(&base, &iroh).unwrap();
+    let paired_link = paired["link"].as_str().unwrap();
+    assert!(valid_link(paired_link));
+    assert!(paired["qrRows"].as_array().is_some_and(|rows| !rows.is_empty()));
+    // Desktop-to-desktop join rejects iroh links (mobile-only).
+    assert!(
+        command("remote/gatewayJoin", &json!({"link": paired_link}))
+            .unwrap_err()
+            .to_string()
+            .starts_with("gateway/iroh-mobile-only:")
+    );
+    // Mixed LAN + iroh link is invalid.
+    assert!(!valid_link(&format!("{paired_link}&a=192.168.1.5:9000")));
+}

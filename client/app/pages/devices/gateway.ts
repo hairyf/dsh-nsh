@@ -1,6 +1,11 @@
 import { batch, cleanup, signal } from "nsh";
 import type { DshStore } from "../../../shared/app-store";
-import type { GatewayDevice, GatewayRpcMap, GatewayState } from "../../../shared/contracts/gateway";
+import type {
+  GatewayDevice,
+  GatewayRpcMap,
+  GatewayState,
+  TunnelCommand,
+} from "../../../shared/contracts/gateway";
 
 // A link only exists while this host has a live gateway. In particular, never
 // substitute the embedded server URL or its bearer token for the one-time link.
@@ -11,6 +16,7 @@ export function observeGateway(store: DshStore) {
   const starting = signal(false);
   const failure = signal("");
   const pairFailed = signal(false);
+  const tunnelBusy = signal(false);
   let known: Set<string> | undefined;
   let requested = false;
   let disposed = false;
@@ -30,7 +36,10 @@ export function observeGateway(store: DshStore) {
     return queue;
   }
 
-  async function dispatch<K extends keyof GatewayRpcMap>(action: K, params: GatewayRpcMap[K][0]): Promise<boolean> {
+  async function dispatch<K extends keyof GatewayRpcMap>(
+    action: K,
+    params: GatewayRpcMap[K][0],
+  ): Promise<boolean> {
     if (disposed) return false;
     let next: GatewayState;
     try {
@@ -41,10 +50,21 @@ export function observeGateway(store: DshStore) {
       if (disposed) return false;
       const reason = error instanceof Error ? error.message : String(error);
       // Only expose stable host error codes, never an echoed URL or token.
-      failure.set(reason.match(/gateway\/[a-z-]+/)?.[0] ?? (action === "remote/gatewayStart" ? "gateway/start-failed" : "gateway/error"));
+      failure.set(
+        reason.match(/gateway\/[a-z-]+/)?.[0] ??
+          (action === "remote/gatewayStart" ? "gateway/start-failed" : "gateway/error"),
+      );
       if (action === "remote/gatewayPair") pairFailed.set(true);
-      if (action === "remote/gatewayStatus" || action === "remote/gatewayStart" || failure() === "gateway/unavailable") {
-        batch(() => { reset(); gateway.set(null); unavailable.set(true); });
+      if (
+        action === "remote/gatewayStatus" ||
+        action === "remote/gatewayStart" ||
+        failure() === "gateway/unavailable"
+      ) {
+        batch(() => {
+          reset();
+          gateway.set(null);
+          unavailable.set(true);
+        });
         clearTimeout(timer);
       }
       return false;
@@ -60,25 +80,33 @@ export function observeGateway(store: DshStore) {
       if (next.pairing && previous?.pairing?.link === next.pairing.link) {
         next = { ...next, pairing: { ...next.pairing, qrRows: previous.pairing.qrRows } };
       }
-      if (action === "remote/gatewayPair") {
+      if (next.tunnel?.pairing && previous?.tunnel?.pairing?.link === next.tunnel.pairing.link) {
+        next.tunnel.pairing.qrRows = previous.tunnel.pairing.qrRows;
+      }
+      if (action === "remote/gatewayPair" || action === "remote/gatewayTunnel") {
         reset();
         requested = true;
       }
-      if (arrived() && !next.devices.some(d => d.id === arrived()?.id)) reset();
+      if (arrived() && !next.devices.some((d) => d.id === arrived()?.id)) reset();
       const baseline = known;
       if (baseline && !arrived() && action !== "remote/gatewayJoin") {
-        const fresh = next.devices.find(device => !baseline.has(device.id));
+        const fresh = next.devices.find((device) => !baseline.has(device.id));
         if (fresh) arrived.set(fresh);
       }
       if (next.pairing && next.pairing.expires > Date.now()) {
         if (!known || action === "remote/gatewayJoin" || action === "remote/gatewayForget") {
-          known = new Set(next.devices.map(d => d.id));
+          known = new Set(next.devices.map((d) => d.id));
         }
         if (next.pairing.link !== previous?.pairing?.link) pairFailed.set(false);
         requested = true;
       } else {
         known = undefined;
-        ask = !arrived() && !requested && (action === "remote/gatewayStatus" || action === "remote/gatewayStart" || action === "remote/gatewayForget");
+        ask =
+          !arrived() &&
+          !requested &&
+          (action === "remote/gatewayStatus" ||
+            action === "remote/gatewayStart" ||
+            action === "remote/gatewayForget");
       }
       gateway.set(next);
     });
@@ -88,26 +116,59 @@ export function observeGateway(store: DshStore) {
 
   function renew() {
     requested = true;
-    return run("remote/gatewayPair", {});
+    return run("remote/gatewayPair", { renew: true });
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    const phase = gateway()?.tunnel?.status;
+    const pending = phase === "downloading" || phase === "verifying" || phase === "starting";
+    if (!disposed && !unavailable()) timer = setTimeout(refresh, pending ? 350 : 3000);
+  }
+
+  async function configureTunnel(command: TunnelCommand) {
+    if (disposed || tunnelBusy()) return;
+    tunnelBusy.set(true);
+    clearTimeout(timer);
+    await run("remote/gatewayTunnel", command);
+    if (disposed) return;
+    tunnelBusy.set(false);
+    schedule();
   }
 
   async function refresh() {
     clearTimeout(timer);
-    if (await run("remote/gatewayStatus", {}) && !disposed && !unavailable()) timer = setTimeout(refresh, 3000);
+    if (await run("remote/gatewayStatus", {})) schedule();
   }
 
   async function start() {
     if (!unavailable() || starting()) return;
     clearTimeout(timer);
     starting.set(true);
-    if (await run("remote/gatewayStart", {}) && !disposed && !unavailable()) timer = setTimeout(refresh, 3000);
+    if (await run("remote/gatewayStart", {})) schedule();
     if (!disposed) starting.set(false);
   }
 
   // Wait for the page's first frame, and stop querying as soon as it closes.
   timer = setTimeout(refresh, 0);
-  cleanup(() => { disposed = true; clearTimeout(timer); });
-  return { gateway, arrived, unavailable, failure, pairFailed, starting, start, run, renew, retry: refresh };
+  cleanup(() => {
+    disposed = true;
+    clearTimeout(timer);
+  });
+  return {
+    gateway,
+    arrived,
+    unavailable,
+    failure,
+    pairFailed,
+    starting,
+    start,
+    run,
+    renew,
+    retry: refresh,
+    configureTunnel,
+    tunnelBusy,
+  };
 }
 
 export type GatewayController = ReturnType<typeof observeGateway>;
@@ -124,13 +185,23 @@ function privateHost(host: string): boolean {
   if (host === "localhost" || (host.endsWith(".local") && !host.startsWith("."))) return true;
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
   const [a, b] = host.split(".").map(Number);
-  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
 }
 
 export function normalizedRelayUrl(raw: string): string | null {
   const text = raw.trim();
-  if (!/^(?:https?|wss?):\/\/[^/@\s]/i.test(text) || /[\p{Cc}?#\\]/u.test(text) ||
-      text.split("://")[1].split("/")[0].includes("@")) return null;
+  if (
+    !/^(?:https?|wss?):\/\/[^/@\s]/i.test(text) ||
+    /[\p{Cc}?#\\]/u.test(text) ||
+    text.split("://")[1].split("/")[0].includes("@")
+  )
+    return null;
   try {
     const url = new URL(text);
     if (!url.hostname || url.username || url.password || url.port === "0") return null;
@@ -142,14 +213,46 @@ export function normalizedRelayUrl(raw: string): string | null {
   }
 }
 
+export function normalizedIrohUrl(raw: string): string | null {
+  const match = /^iroh:\/\/([0-9a-f]{64})$/i.exec(raw.trim());
+  return match ? `iroh://${match[1].toLowerCase()}` : null;
+}
+
+export function formatIrohId(url: string): string {
+  const id = url.startsWith("iroh://") ? url.slice(7) : url;
+  return id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
+}
+
+export function normalizedTunnelUrl(raw: string): string | null {
+  const text = raw.trim();
+  const parts = /^(https|wss|tcp):\/\/([^/]+)(\/.*)?$/i.exec(text);
+  if (!parts || text.length > 512 || /[?#\\\s\p{Cc}]/u.test(text) || /[@%,]|:$/.test(parts[2]))
+    return null;
+  try {
+    const url = new URL(text);
+    if (!url.hostname || url.port === "0") return null;
+    if (url.protocol === "tcp:") return url.port && !parts[3] ? url.href : null;
+    url.protocol = "wss:";
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 function canonicalBase64Url(text: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(text)) return false;
-  const last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(text.slice(-1));
+  const last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(
+    text.slice(-1),
+  );
   switch (text.length % 4) {
-    case 1: return false;
-    case 2: return (last & 15) === 0;
-    case 3: return (last & 3) === 0;
-    default: return true;
+    case 1:
+      return false;
+    case 2:
+      return (last & 15) === 0;
+    case 3:
+      return (last & 3) === 0;
+    default:
+      return true;
   }
 }
 
@@ -157,20 +260,44 @@ function canonicalBase64Url(text: string) {
 export function parsePairLink(text: string) {
   try {
     const url = new URL(text.trim());
-    if (url.protocol !== "dshgo:" || url.hostname.toLowerCase() !== "pair" || url.username || url.password || url.port ||
-        (url.pathname && url.pathname !== "/") || /[\p{Cc}#]/u.test(text.trim())) return null;
+    if (
+      url.protocol !== "dshgo:" ||
+      url.hostname.toLowerCase() !== "pair" ||
+      url.username ||
+      url.password ||
+      url.port ||
+      (url.pathname && url.pathname !== "/") ||
+      /[\p{Cc}#]/u.test(text.trim())
+    )
+      return null;
     const args = url.searchParams;
     const seen = new Set<string>();
     for (const name of args.keys()) {
-      if (!/^[vksnar]$/.test(name) || seen.has(name)) return null;
+      if (!/^[vksnart]$/.test(name) || seen.has(name)) return null;
       seen.add(name);
     }
     const key = args.get("k") ?? "";
-    if (args.get("v") !== "1" || key.length !== 43 || !canonicalBase64Url(key) || !canonicalBase64Url(args.get("s") ?? "")) return null;
-    const addresses = (args.get("a") ?? "").split(",").some(value => {
+    if (
+      args.get("v") !== "1" ||
+      key.length !== 43 ||
+      !canonicalBase64Url(key) ||
+      !canonicalBase64Url(args.get("s") ?? "")
+    )
+      return null;
+    const addresses = (args.get("a") ?? "").split(",").some((value) => {
       const match = /^(?:\[[^\]]+\]|[^:[\]]+):(\d{1,5})$/.exec(value.trim());
       return !!match && Number(match[1]) > 0 && Number(match[1]) <= 65535;
     });
+    const tunnel = args.get("t");
+    if (tunnel !== null) {
+      if (
+        args.has("a") ||
+        args.has("r") ||
+        (normalizedTunnelUrl(tunnel) !== tunnel && normalizedIrohUrl(tunnel) !== tunnel)
+      )
+        return null;
+      return { relay: null, tunnel };
+    }
     const relay = args.get("r");
     if (relay !== null && !normalizedRelayUrl(relay)) return null;
     return addresses || relay ? { relay } : null;

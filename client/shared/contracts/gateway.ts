@@ -13,7 +13,7 @@ export interface GatewayDevice {
   computer: boolean;
   online: boolean;
   sessionAccess?: boolean;
-  path: "lan" | "p2p" | "relay" | null;
+  path: "lan" | "p2p" | "relay" | "tunnel" | null;
   lastSeen: number | null;
 }
 
@@ -25,6 +25,20 @@ export interface GatewayRelay {
   error: string | null;
 }
 
+export type TunnelCommand = { mode: "iroh" | "quick" | "stop" } | { mode: "custom"; url: string };
+
+export interface GatewayTunnel {
+  mode: "iroh" | "quick" | "custom";
+  localPort: number;
+  customUrl: string | null;
+  installed: boolean;
+  status: "off" | "downloading" | "verifying" | "starting" | "ready" | "error";
+  error?: "download" | "verify" | "bind" | "start" | "unsupported" | "disconnected" | "rate-limit";
+  percent?: number;
+  url?: string;
+  pairing?: GatewayPairing | null;
+}
+
 export interface GatewayState {
   id: string;
   name: string;
@@ -33,6 +47,7 @@ export interface GatewayState {
   addresses: string[];
   firewall: string | null;
   pairing: GatewayPairing | null;
+  tunnel?: GatewayTunnel;
   relay: GatewayRelay | null;
   devices: GatewayDevice[];
 }
@@ -43,7 +58,8 @@ type NoParams = Record<string, never>;
 export interface GatewayRpcMap {
   "remote/gatewayStart": [NoParams, GatewayState];
   "remote/gatewayStatus": [NoParams, GatewayState];
-  "remote/gatewayPair": [NoParams, GatewayState];
+  "remote/gatewayPair": [{ renew?: boolean }, GatewayState];
+  "remote/gatewayTunnel": [TunnelCommand, GatewayState];
   "remote/gatewayCancel": [NoParams, GatewayState];
   "remote/gatewayJoin": [{ link: string; relayToken?: string }, GatewayState];
   "remote/gatewayRename": [{ name: string }, GatewayState];

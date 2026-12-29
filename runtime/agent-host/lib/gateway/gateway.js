@@ -7,7 +7,7 @@ import net from 'node:net';
 import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { generateKey, NoiseSession } from './noise.js';
-import { dialRelay, normalizeRelayUrl, RelayClient } from './relay.js';
+import { dialRelay, normalizeRelayUrl, RelayClient, wsToDuplex } from './relay.js';
 import { frame, Messages, PING, Wire } from './wire.js';
 
 export const DISCOVERY_PORT = 47115;
@@ -83,7 +83,18 @@ export async function dialGateway({
 }
 
 async function dial(address, { connectMs = 3000, ...options }) {
-  const socket = net.connect(addressOf(address));
+  if (address.startsWith('wss://')) {
+    const ws = new WebSocket(address);
+    try {
+      await once(ws, 'open', { signal: AbortSignal.timeout(15000) });
+      return dialSocket(wsToDuplex(ws), 'tunnel', options);
+    } catch {
+      ws.close();
+      throw new GatewayError('unreachable');
+    }
+  }
+  const tunneled = address.startsWith('tcp://');
+  const socket = net.connect(addressOf(tunneled ? address.slice(6) : address));
   const timer = setTimeout(() => socket.destroy(new Error('timeout')), connectMs);
   try {
     await once(socket, 'connect');
@@ -93,7 +104,7 @@ async function dial(address, { connectMs = 3000, ...options }) {
     throw failure;
   }
   clearTimeout(timer);
-  return dialSocket(socket, 'lan', options);
+  return dialSocket(socket, tunneled ? 'tunnel' : 'lan', options);
 }
 
 async function dialSocket(socket, path, { hostKey, identity, hello, pingMs, handshakeMs = 10_000 }) {
@@ -132,6 +143,15 @@ export function parseLink(link) {
     throw new GatewayError('bad-link', 'not a pairing link');
   }
   const addresses = a ? a.split(',').filter(Boolean) : [];
+  const tunnel = url.searchParams.get('t');
+  if (tunnel !== null) {
+    if (a !== null || r !== null || url.searchParams.getAll('t').length !== 1 ||
+        !/^(?:wss|tcp):\/\/[^/@\s]+/u.test(tunnel) || /[?#\\\s]/u.test(tunnel)) throw new GatewayError('bad-link');
+    const target = URL.parse(tunnel);
+    if (!target?.hostname || target.username || target.password || target.port === '0' ||
+        (target.protocol === 'tcp:' && (!target.port || target.pathname))) throw new GatewayError('bad-link');
+    addresses.push(tunnel);
+  }
   let relay = null;
   if (r !== null && r !== '') {
     try { relay = normalizeRelayUrl(r); }
@@ -428,8 +448,8 @@ export class Gateway extends EventEmitter {
     return this.state();
   }
 
-  async pair() {
-    if (this.#pairing && this.#pairing.expires - Date.now() > this.renewMs) {
+  async pair(renew = false) {
+    if (!renew && this.#pairing && this.#pairing.expires - Date.now() > this.renewMs) {
       this.#sync();
       await Promise.all([
         this.#whenListening(),
@@ -545,6 +565,10 @@ export class Gateway extends EventEmitter {
   }
 
   // ── the host side of a connection ──────────────────────────────────────────
+
+  acceptTunnel(socket) {
+    this.#accept(socket, { path: 'tunnel' });
+  }
 
   #accept(socket, { path = 'lan' } = {}) {
     socket.on('error', () => {});
@@ -723,7 +747,7 @@ export class Gateway extends EventEmitter {
         let result;
         if (addresses.length) {
           try { result = await connectLan(addresses); } catch (failure) {
-            if (refused(failure)) throw failure;
+            if (refused(failure) || addresses.some(address => address.includes('://'))) throw failure;
             // Its address may have changed: ask the network, and believe the answer once the handshake there works.
             const found = (await this.#find(device)).filter(address => !addresses.includes(address));
             if (found.length && !this.#closed && this.#devices.has(device.id)) {
@@ -802,9 +826,9 @@ export class Gateway extends EventEmitter {
       return push();
     }
     if (req.method !== 'POST') return error(res, 405, 'method-not-allowed', 'method not allowed');
-    const { action, link, name, id, enabled, url: relayUrl, token, relayToken } = await readJson(req);
+    const { action, link, name, id, enabled, url: relayUrl, token, relayToken, renew } = await readJson(req);
     try {
-      if (action === 'pair') return send(res, 200, await this.pair());
+      if (action === 'pair') return send(res, 200, await this.pair(renew === true));
       if (action === 'cancel') return send(res, 200, this.cancel());
       if (action === 'join') return send(res, 200, await this.join(link, { relayToken }));
       if (action === 'rename') return send(res, 200, this.rename(name));

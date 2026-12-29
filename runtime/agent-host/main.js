@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { Gateway } from './lib/gateway/gateway.js';
 import { deviceHandler, managementHandler } from './host.js';
 
@@ -53,7 +54,13 @@ async function main() {
     } catch { process.stdout.write('denied\n'); }
   });
   const port = await listen(managementHandler(token, gateway));
-  const text = JSON.stringify({ v: 1, pid: process.pid, url: `http://${host}:${port}`, token, owner: 'dsh-nsh-pairing' });
+  // Only the Noise receiver is a tunnel target. It outlives LAN pairing expiry.
+  const tunnel = createTcpServer(socket => gateway.acceptTunnel(socket));
+  servers.push(tunnel);
+  tunnel.listen(0, host);
+  await once(tunnel, 'listening');
+  const tunnelPort = tunnel.address().port;
+  const text = JSON.stringify({ v: 1, pid: process.pid, url: `http://${host}:${port}`, token, tunnelPort, owner: 'dsh-nsh-pairing' });
   const tmp = `host.${randomUUID()}.tmp`;
   writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
   try {
