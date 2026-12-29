@@ -146,7 +146,7 @@ type QueueEdit = Session & (
   | { op: "steer"; id: string }
   | { op: "remove"; id: string }
   | { op: "edit"; id: string; text: string }
-  | { op: "clear" }
+  | { op: "clear" | "resume" }
 );
 type GoalRef = { id: string; revision: number };
 type GoalChange = Session & Partial<Omit<GoalState, "updatedAt">> & {

@@ -569,6 +569,9 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
             assert_eq!(edit["action"], json!({"kind":"edit","content":[{"type":"text","text":"new"}]}));
             response(&req, json!({"ok":true}))
         }
+    })).route("/api/session/resumeQueue", post(|Json(req): Json<Value>| async move {
+        assert_eq!(req["payload"]["args"]["request"], json!({"sessionId":"real"}));
+        response(&req, json!({"ok":true,"value":{"accepted":true}}))
     }));
     let mut note = message("note", "source");
     note["source"]["kind"] = "goal".into();
@@ -587,6 +590,8 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
     assert_eq!(queue.as_array().unwrap().len(), 1);
     assert_eq!(queue[0]["text"], "hello");
     assert_eq!(queue[0]["requestId"], "rpc");
+    let resumed = svc.update_host_queue(json!({"sessionId":"real","op":"resume"})).await.unwrap();
+    assert_eq!(resumed, queue);
     handle.abort();
 }
 

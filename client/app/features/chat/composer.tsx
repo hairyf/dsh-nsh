@@ -129,7 +129,8 @@ export function Composer(props: ComposerProps) {
   const empty = () => !draft().trim() && !attachments();
   const stop = () => (textOnly ? textOnly.running() : chat().running) && (textOnly?.stopWhileDrafting || empty());
   const busy = () => embedded ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked()) : files?.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
-  const disabled = () => tools.active() || busy() || (empty() && !stop());
+  const resume = () => !embedded && store.canResumeQueue();
+  const disabled = () => tools.active() || busy() || (empty() && !stop() && !resume());
   const hint = () => {
     if (embedded) return embedded.placeholder();
     if (!store.runtime().connected) return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
@@ -138,7 +139,11 @@ export function Composer(props: ComposerProps) {
     return zh() ? "给 DSH 发消息…" : "Message DSH…";
   };
   const submit = (value: string) => {
-    if (tools.active() || busy() || (!value.trim() && !attachments())) return;
+    if (tools.active() || busy()) return;
+    if (!value.trim() && !attachments()) {
+      if (resume()) store.resumeQueue();
+      return;
+    }
     beforeSend();
     input?.commitComposition();
     if (embedded) { if (!stop()) embedded.send(value); return; }
@@ -277,13 +282,13 @@ export function Composer(props: ComposerProps) {
             </If>
             {tools.render()}
             <BaseButton testID={textOnly ? `${embedded!.testID}-${stop() ? "stop" : "send"}` : embedded ? embedded.testID+"-composer-send" : "app-composer-send"} disabled={disabled()} onPress={pressSend}
-              accessibilityLabel={stop() ? (zh() ? "停止生成" : "Stop generating") : (zh() ? "发送" : "Send")}
+              accessibilityLabel={resume() ? (zh() ? "继续队列" : "Resume queue") : stop() ? (zh() ? "停止生成" : "Stop generating") : (zh() ? "发送" : "Send")}
               accessibilityState={{ disabled: disabled() }} focusVisibleStyle={focusRing()} activeStyle={pressFade}
               hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
               style={{ position: "absolute", bottom: 0, right: 0, width: 36, height: 36, borderRadius: chrome.composerRadius, borderCurve: "continuous",
                 alignItems: "center", justifyContent: "center", backgroundColor: disabled() ? alpha(colors.text, 0.065) : colors.text }}>
               <If when={sending() || files?.loading()} else={
-                <If when={stop()} else={<Icon name="arrow-up" size={21} weight={2} tint={disabled() ? colors.faint : colors.surface} />}>
+                <If when={stop()} else={<Icon name={resume() ? "play" : "arrow-up"} size={21} weight={2} tint={disabled() ? colors.faint : colors.surface} />}>
                   <View style={{ width: 13, height: 13, borderRadius: 3, backgroundColor: disabled() ? colors.faint : colors.surface }} />
                 </If>
               }>
