@@ -118,9 +118,11 @@ for (const width of [360, 500] as const) {
     }
     expect(Math.abs(app.layout("id:mode-switch")!.y - classicKey.y) <= 1).toBe(true);
     expect(app.shows("id:desktop-title-search")).toBe(false);
-    for (const id of ["app-nav-schedules", "app-nav-plugin-supermesh", "app-nav-devices", "app-nav-settings"]) {
+    for (const id of ["app-nav-devices", "app-nav-more", "app-nav-schedules", "app-nav-settings"]) {
       expect(app.shows(`${drawer} >> id:${id}`)).toBe(true);
     }
+    expect(app.shows("id:app-nav-plugin-supermesh")).toBe(false);
+    expect(app.shows("id:app-nav-plugin-memory")).toBe(false);
     await app.keyboard.press("escape");
     await app.waitFor(drawer, { state: "gone" });
     expect(app.shows(atlas)).toBe(false);

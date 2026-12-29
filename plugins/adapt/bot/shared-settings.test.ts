@@ -159,13 +159,15 @@ test("Bot footer and search share classic settings without losing the draft or p
     expect(app.shows("text:Hello Atlas")).toBe(true);
     expect(app.storage()["app.mode"]).toBe("ds-bot");
   }
+  await app.press("id:app-nav-more");
+  await app.waitFor("id:app-nav-plugin-memory");
   await app.press("id:app-nav-plugin-supermesh");
   await app.waitFor("id:supermesh-panel");
   await app.press(settings);
   await app.waitFor(general);
   await app.keyboard.press("escape");
   await app.waitFor("id:supermesh-panel");
-  expect(app.accessibility("id:app-nav-plugin-supermesh")?.selected).toBe(true);
+  expect(app.accessibility("id:app-nav-more")?.selected).toBe(true);
 });
 
 for (const platform of ["android", "ios"] as const) {

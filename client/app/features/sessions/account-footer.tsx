@@ -1,14 +1,15 @@
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { platform, Text, View } from "nsh";
+import { Menu } from "nsh/base";
 import type { SidebarPluginItem } from "../../../inject/app-types";
 import { RuntimeUpdate } from "./runtime-update";
 import { SidebarItem } from "./sidebar-item";
 import { Dialog } from "../../../components/native/dialog";
-import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Press } from "../../../components/gallery-ui/index";
+import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, menuPopup, Press } from "../../../components/gallery-ui/index";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
-import { feedback, Glyph, rowStyle, Tool } from "./controls";
+import { Action, feedback, Glyph, rowStyle, Tool } from "./controls";
 import type { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
@@ -23,6 +24,26 @@ export function AccountFooter(props: {
   onOpenHostSheet?: () => void;
 }) {
   const { store, navigate, text, t } = props.sidebar;
+  const plugins = () => props.items?.() ?? [];
+  function MorePlugins() {
+    const active = () => plugins().some(item => item.page === props.activePage());
+    const label = () => t("更多插件", "More plugins");
+    const placement = props.rail ? "right" : "top";
+    return (
+      <Menu placement={placement} align="end" margin={8} offset={4} {...menuPopup({ side: placement })} trigger={
+        <If when={props.rail} else={
+          <Tool testID="app-nav-more" name="ellipsis" label={label()} selected={active()} disabled={props.disabled} />
+        }>
+          <SidebarItem rail testID="app-nav-more" icon="ellipsis" label={label()} selected={active()} disabled={props.disabled} />
+        </If>
+      }>
+        <Each of={plugins()} key={item => item.id}>{item =>
+          <Action testID={`app-nav-plugin-${item().id}`} label={item().label} checked={props.activePage() === item().page}
+            onSelect={() => navigate(item().page)} />
+        }</Each>
+      </Menu>
+    );
+  }
   function Shortcut(p: Pick<SidebarPluginItem, "icon" | "label" | "renderIcon"> & { testID: string; page: AppPage }) {
     const selected = () => props.activePage() === p.page;
     const press = () => navigate(p.page);
@@ -35,10 +56,15 @@ export function AccountFooter(props: {
   function Actions() {
     return <>
       <If when={!!props.items}>
-        <Each of={props.items!()} key={item => item.id}>{item =>
-          <Shortcut testID={`app-nav-plugin-${item().id}`} page={item().page} icon={item().icon}
-            renderIcon={item().renderIcon} label={item().label} />
-        }</Each>
+        {/* Schedules always takes one of the two direct shortcut slots. */}
+        <If when={plugins().length > 1} else={
+          <Each of={plugins()} key={item => item.id}>{item =>
+            <Shortcut testID={`app-nav-plugin-${item().id}`} page={item().page} icon={item().icon}
+              renderIcon={item().renderIcon} label={item().label} />
+          }</Each>
+        }>
+          <MorePlugins />
+        </If>
         <Shortcut testID="app-nav-schedules" page="schedules" icon="clock" label={text("nav.schedules")} />
       </If>
       <Shortcut testID="app-nav-settings" page="settings" icon="sliders" label={text("nav.settings")} />

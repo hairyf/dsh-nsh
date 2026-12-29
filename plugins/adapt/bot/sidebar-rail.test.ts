@@ -5,10 +5,13 @@ const fixture = "./sidebar-header.fixture.tsx";
 const mode = "id:mode-switch", fold = "id:desktop-fold", surface = "id:app-main-surface";
 const atlas = "id:bot-row-bot:a", main = "id:bot-main", pane = "id:bot-sidebar-pane";
 const schedules = "id:app-nav-schedules", plugin = "id:app-nav-plugin-supermesh";
+const more = "id:app-nav-more", memory = "id:app-nav-plugin-memory";
 const center = (box: { x: number; width: number }) => box.x + box.width / 2;
 
 function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
-  expect(app.shows(plugin)).toBe(!mobile);
+  expect(app.shows(plugin)).toBe(!bot && !mobile);
+  expect(app.shows(more)).toBe(bot && !mobile);
+  expect(app.shows(memory)).toBe(!bot || mobile);
   const chip = !mobile && !app.shows(bot ? "id:bot-mobile-drawer" : "id:app-mobile-drawer");
   expect(app.shows("id:desktop-mode-switch")).toBe(chip);
   expect(app.shows("id:bot-mode-mark")).toBe(!bot);
@@ -22,7 +25,7 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
     expect(app.shows("id:sidebar-header-divider")).toBe(!bot && !rail);
     if (bot) return;
   }
-  const rows = bot ? [mode] : ["id:app-nav-chats", schedules, ...(mobile ? [] : [plugin]), "id:app-nav-plugin-memory"];
+  const rows = bot ? [mode] : ["id:app-nav-chats", schedules, ...(mobile ? [] : [plugin]), memory];
   if (!chip && !bot) rows.unshift(mode);
   const first = app.layout(rows[0])!;
   const mark = app.layout(chip ? "id:app-nav-chats-icon" : bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
@@ -46,12 +49,12 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
 function checkRail(app: App, bot: boolean) {
   navigation(app, bot, true);
   const axis = chrome.sidebar.rail / 2;
-  for (const id of [fold, schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
+  for (const id of [fold, schedules, bot ? more : plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
     expect(Math.abs(center(app.layout(id)!) - axis) <= 1).toBe(true);
   }
   if (!bot) return;
   let previous = app.layout("id:app-nav-devices")!;
-  for (const id of [plugin, "id:app-nav-plugin-memory", schedules, "id:app-nav-settings"]) {
+  for (const id of [more, schedules, "id:app-nav-settings"]) {
     const button = app.layout(id)!;
     expect([button.width, button.height, button.clipped]).toEqual([42, 40, false]);
     expect(button.y - previous.y - previous.height).toBe(4);

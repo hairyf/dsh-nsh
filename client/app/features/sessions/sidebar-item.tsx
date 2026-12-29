@@ -1,14 +1,14 @@
 import { Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import type { SidebarPluginItem } from "../../../inject/app-types";
-import { colors, Icon, Tip, type IconName } from "../../../components/gallery-ui";
-import { feedback, label, pointer, rowStyle } from "./controls";
+import { colors, Icon, Tip } from "../../../components/gallery-ui";
+import { feedback, Glyph, type GlyphName, label, pointer, rowStyle } from "./controls";
 
 export const sidebarItemHeight = (rail: boolean) => rail ? 40 : pointer ? 36 : 44;
 
 export function SidebarItem(p: {
   testID: string;
-  icon: IconName;
+  icon: GlyphName;
   iconID?: string;
   renderIcon?: SidebarPluginItem["renderIcon"];
   trailing?: JSX.Element;
@@ -22,7 +22,7 @@ export function SidebarItem(p: {
   const tint = () => p.selected || p.rail ? colors.text : colors.muted;
   const mark = (size: number) => (
     <View testID={p.iconID ?? `${p.testID}-icon`} style={{ width: size, height: size, flexShrink: 0 }}>
-      {p.renderIcon?.({ size, tint: tint() }) ?? <Icon name={p.icon} size={size} tint={tint()} />}
+      {p.renderIcon?.({ size, tint: tint() }) ?? <Glyph name={p.icon} size={size} tint={tint()} />}
     </View>
   );
   return <Button disabled={p.disabled} testID={p.testID} accessibilityLabel={p.label} selected={p.selected}
