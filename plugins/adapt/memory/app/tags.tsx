@@ -88,6 +88,8 @@ export function tagDraft(initial: string[]) {
 
 export function TagField(p: { state: ReturnType<typeof tagDraft>; t: Translate }) {
   const { tags, draft, editing, commit } = p.state;
+  // Keep the localized chip's footprint when its inline editor takes focus.
+  let addWidth: number | undefined;
   let selection = { start: 0, end: 0 };
   const add = () => p.t("添加标签", "Add tag");
   const size = height - (platform.desktop ? 8 : 4);
@@ -117,6 +119,9 @@ export function TagField(p: { state: ReturnType<typeof tagDraft>; t: Translate }
             style={chip()}
             testID="memory-tag-add"
             accessibilityLabel={add()}
+            onLayout={({ bounds }) => {
+              addWidth = bounds.size.width;
+            }}
             onPress={() => editing.set(true)}
           >
             <Icon name="plus" size={platform.desktop ? 12 : 14} tint={colors.muted} />
@@ -125,7 +130,9 @@ export function TagField(p: { state: ReturnType<typeof tagDraft>; t: Translate }
         }
       >
         <Input
-          {...inputLook({ style: { width: 146, maxWidth: "100%" } })}
+          {...inputLook({
+            style: { width: addWidth, maxWidth: "100%", height, fontSize: label().fontSize },
+          })}
           testID="memory-tags"
           accessibilityLabel={add()}
           placeholder={add()}

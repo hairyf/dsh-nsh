@@ -37,6 +37,19 @@ for (const [platform, width, colorScheme] of [
     await app.type("id:memory-tags", "交流，中文");
     await app.submit("id:memory-tags");
     await app.waitFor("id:memory-tag-remove-1");
+    const bounds = (id: string) => {
+      const { x, y, width, height } = app.layout("id:memory-" + id)!;
+      return [x, y, width, height];
+    };
+    const add = bounds("tag-add");
+    const tag = bounds("tag-remove-1");
+    const body = bounds("text");
+    await app.press("id:memory-tag-add");
+    expect(bounds("tags")).toEqual(add);
+    expect(bounds("tag-remove-1")).toEqual(tag);
+    expect(bounds("text")).toEqual(body);
+    await app.submit("id:memory-tags");
+    expect(bounds("tag-add")).toEqual(add);
     await app.press("id:memory-tag-remove-0");
     await app.press("id:memory-save");
     await app.waitFor("id:memory-open-new");
