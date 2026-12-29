@@ -1,0 +1,44 @@
+name: Test native App
+description: Exercise the App on the desktop host or mobile simulator for the selected platform.
+
+inputs:
+  target:
+    description: linux, macos, windows, android or ios
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare the Android emulator
+      if: inputs.target == 'android'
+      shell: bash
+      run: |
+        VERSION=$(node -p 'require("./nsh.json").version') node .github/scripts/package-android/package.ts prepare
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "system-images;android-35;google_apis;x86_64"
+        sudo chgrp "$(id -gn)" /dev/kvm
+        sudo chmod g+rw /dev/kvm
+
+    - name: Prepare the iOS simulator
+      if: inputs.target == 'ios'
+      shell: bash
+      run: |
+        xcrun --sdk iphonesimulator --show-sdk-version
+        rustup target add aarch64-apple-ios-sim
+
+    - name: Verify the draft after desktop zoom or mobile setup
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        report="$RUNNER_TEMP/native-smoke.json"
+        nsh test --target "$TARGET" --headless --filter "$TARGET:" --reporter json client/app/tests/native-smoke.test.ts | tee "$report"
+        node -e 'require("node:assert")(require(process.argv[1]).summary.passed > 0, "No native test ran")' "$report"
+
+    - name: Test Windows WebView2
+      if: inputs.target == 'windows'
+      shell: bash
+      run: bun run test:windows
+
+    - name: Verify lockfiles after native tests
+      shell: bash
+      run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock

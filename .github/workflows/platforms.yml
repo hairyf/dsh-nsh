@@ -1,0 +1,84 @@
+name: Platforms
+
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Product
+        type: choice
+        options: [all, app, tui]
+      platform:
+        description: Target system (Android and iOS support App only)
+        type: choice
+        options: [all, linux, macos, windows, android, ios]
+  workflow_call:
+    inputs:
+      selection:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    name: Targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Check for a successful nightly run of this commit
+        id: nightly
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/platforms.yml/runs"
+          count=$(gh api "$runs?event=schedule&status=success&head_sha=$GITHUB_SHA&per_page=1" --jq '.total_count')
+          if (( count > 0 )); then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Already verified $GITHUB_SHA in a successful nightly run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.nightly.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.nightly.outputs.skip != 'true'
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: targets
+        if: steps.nightly.outputs.skip != 'true'
+        env:
+          SELECTION: ${{ inputs.selection }}
+          PLATFORM: ${{ inputs.platform }}
+          FLAVOR: ${{ inputs.product }}
+        run: node .github/scripts/quality/targets.ts platforms
+
+  test:
+    name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.matrix != ''
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          check: "false"
+      - uses: ./.github/actions/test-app
+        if: matrix.product == 'App'
+        with:
+          target: ${{ matrix.platform }}
+      - uses: ./.github/actions/test-tui
+        if: matrix.product == 'TUI'

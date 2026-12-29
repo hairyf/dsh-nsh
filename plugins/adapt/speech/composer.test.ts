@@ -160,9 +160,9 @@ test("a narrow detail panel cancels the covered main editor", async () => {
   await transcribe(app);
   await app.press("id:bot-details");
   await app.waitFor("text:Cancel 1 Finish 1 Meter true");
-  await app.press("id:finish");
   await app.press("id:bot-close-details");
   await app.waitFor(mic);
+  await app.press("id:finish");
   expect(app.value(input)).toBe("");
 });
 

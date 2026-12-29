@@ -9,6 +9,7 @@ import {
   colors,
   inputLook,
 } from "../../../../client/components/gallery-ui";
+import { modalEscape } from "../../../../client/components/native/modal-escape";
 import type { GroupTask, Member } from "../api";
 import { clockLabel, t } from "../notice/i18n";
 import { Avatar } from "./avatar";
@@ -100,9 +101,15 @@ function TaskRow(p: BoardProps & { task: GroupTask; open: boolean }) {
   const copy = (key: string, params?: Record<string, string>) =>
     withLocale(locale(p.chat), () => t(key, params));
   const writing = signal(false),
+    focused = signal(false),
     text = signal(""),
     busy = signal(false),
     confirming = signal(false);
+  modalEscape(
+    () => writing() && focused(),
+    () => writing.set(false),
+    true,
+  );
   let disposed = false,
     timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => {
@@ -254,9 +261,8 @@ function TaskRow(p: BoardProps & { task: GroupTask; open: boolean }) {
               disabled={disabled()}
               onChange={(e) => text.set(e.value)}
               onSubmit={() => change("task-note")}
-              onKeyPress={(e) => {
-                if (e.key === "Escape") writing.set(false);
-              }}
+              onFocus={() => focused.set(true)}
+              onBlur={() => focused.set(false)}
               {...inputLook({ style: { flex: 1, minWidth: 0, height: 28, fontSize: 13 } })}
             />
             <Button

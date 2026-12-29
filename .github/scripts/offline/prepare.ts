@@ -97,10 +97,11 @@ const actual = execFileSync(process.execPath, [entry, "--version"], {
   encoding: "utf8",
 });
 if (actual.trim() !== version) throw Error("Unexpected DSH runtime version");
-const archive = join(dir, "dsh.tgz");
+// GNU tar treats a drive letter in the archive name as a remote host.
+const archive = "../dsh.tgz";
 execFileSync("tar", ["-czf", archive, "--exclude=.bin", "node_modules"], { cwd: runtime });
 const digest = createHash("sha256");
-for await (const chunk of createReadStream(archive)) digest.update(chunk);
+for await (const chunk of createReadStream(join(runtime, archive))) digest.update(chunk);
 writeFileSync(join(dir, "dsh.sha256"), digest.digest("hex"));
 // Offline installations must use the matching offline installer on the release page.
 const channel = "client/shared/app-releases.ts";
