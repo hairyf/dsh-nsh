@@ -135,7 +135,12 @@ type EnvironmentReport = EnvironmentSettings & {
 type CommandResult = Session & Ok & { commandId: string | null; text: string | null };
 type SearchPage =
   | { status: "pending" | "retired" | "failed" | "unsupported" }
-  | { status: "ready"; items: (Session & { snippet: string })[]; hasMore: boolean };
+  | {
+      status: "ready";
+      items: (Session & { snippet: string })[];
+      hasMore: boolean;
+      indexing?: boolean;
+    };
 type PendingRequest = Session & { eventId: string; clientId?: string };
 type Decision = "allowed-once" | "rejected" | "next";
 type QuestionResponse = PendingRequest &
@@ -223,7 +228,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "sessions/searchArchive": [Session, { owner: string; canDelete: boolean }];
   "sessions/search":
     | [{ inventory: true }, { titles: [string, string][] }]
-    | [{ query: string; han?: boolean; inventory?: false }, ById];
+    | [{ query: string; han?: boolean; continuation?: boolean; inventory?: false }, ById];
   "sessions/searchPoll": [ById, SearchPage];
   "sessions/searchCancel": [ById, true];
   "sessions/fork": [Session & { seq?: number }, BranchOutcome];
@@ -256,7 +261,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "todos/set": [Session & { todos?: TodoItem[] }, never];
   "timeline/edit": [TimelineEdit, TimelineReceipt];
   "trajectory/query": [Session & { query?: string }, TrajectoryState];
-  "team/update": [Session & { enabled: boolean }, { ok: true }];
+  "team/update": [Session & { enabled: boolean }, { ok: true; defaultSaved: boolean }];
   "jobs/list": [Session, BackgroundJob[]];
   "jobs/kill": [Session & { jobId: string }, boolean];
 

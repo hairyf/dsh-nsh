@@ -267,7 +267,8 @@ export function AgentsPanel(props: { ctx: Surface }) {
   const cursor = cursorFor(() => agents().length);
   const detail = signal(false);
   const current = () => agents()[cursor.current()];
-  const toggle = () => action(props.ctx, "team/update", { enabled: !team().enabled });
+  const toggle = () =>
+    props.ctx.store.executeSlashCommand(team().enabled ? "/team off" : "/team on");
   const send = () => {
     const a = current();
     if (!a) return;

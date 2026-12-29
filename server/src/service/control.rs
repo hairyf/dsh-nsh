@@ -49,11 +49,35 @@ impl DshNshService {
                 if !result.is_null() {
                     bail!("invalid agentTeams/setEnabled response");
                 }
-                Ok(json!({"ok":true}))
+                let saved = save_team_default(&conn, enabled).await.is_ok();
+                Ok(json!({"ok":true,"defaultSaved":saved}))
             }
             _ => bail!("unsupported control: {action}"),
         }
     }
+}
+
+async fn save_team_default(conn: &DshConnection, enabled: bool) -> Result<()> {
+    let settings = conn.rpc_call("settings/describe", json!({})).await?;
+    let view = settings["namespaces"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["ns"] == "agent-team"))
+        .ok_or_else(|| anyhow!("agent-team settings unavailable"))?;
+    if view["value"]["defaultEnabled"] == enabled {
+        return Ok(());
+    }
+    let revision = view["revision"]
+        .as_u64()
+        .ok_or_else(|| anyhow!("missing agent-team settings revision"))?;
+    let result = conn
+        .rpc_call(
+            "settings/mutate",
+            json!({"ns":"agent-team","expectedRevision":revision,
+                "ops":[{"op":"set","path":["defaultEnabled"],"value":enabled}]}),
+        )
+        .await?;
+    anyhow::ensure!(result["value"]["defaultEnabled"] == enabled);
+    Ok(())
 }
 
 fn goal_ref(value: &Value) -> Result<Value> {

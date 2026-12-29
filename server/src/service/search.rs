@@ -98,8 +98,9 @@ impl DshNshService {
         let id = uuid::Uuid::new_v4().to_string();
         let path = self.dsh_home.join("storages/session_projcache/sessions");
         let han = params["han"] == true;
+        let continuation = params["continuation"] == true;
         let task = tokio::spawn(async move {
-            match content_search(conn, cache, path, query, han).await {
+            match content_search(conn, cache, path, query, han, continuation).await {
                 Ok(page) => page,
                 Err(_) => json!({"status":"failed"}),
             }
@@ -348,10 +349,23 @@ fn unsupported(error: &str) -> bool {
     .any(|s| lower.contains(*s))
 }
 
-async fn search_stream(conn: &DshConnection, query: &str) -> Result<Option<(Vec<Value>, bool)>> {
+struct SearchPage {
+    items: Vec<Value>,
+    more: bool,
+    indexing: bool,
+}
+
+async fn search_stream(
+    conn: &DshConnection,
+    query: &str,
+    continuation: bool,
+) -> Result<Option<SearchPage>> {
     let mut items = Vec::new();
     let mut page = None;
-    let args = json!({"request":{"query":query,"archived":"include"}});
+    let mut args = json!({"request":{"query":query,"archived":"include"}});
+    if continuation {
+        args["request"]["continuation"] = true.into();
+    }
     remote_stream::consume(conn, "search", "session/searchStream", args, |mut frame| {
         match frame["type"].as_str() {
             Some("matches") => {
@@ -363,7 +377,13 @@ async fn search_stream(conn: &DshConnection, query: &str) -> Result<Option<(Vec<
             }
             Some("done") => {
                 if frame["available"] == true {
-                    page = Some((std::mem::take(&mut items), frame["hasMore"] == true));
+                    page = Some(SearchPage {
+                        items: std::mem::take(&mut items),
+                        more: frame["hasMore"] == true,
+                        indexing: frame["complete"] == false
+                            && (frame["progress"].is_null()
+                                || frame["progress"]["state"] == "indexing"),
+                    });
                 }
                 Ok(true)
             }
@@ -380,16 +400,20 @@ async fn content_search(
     path: PathBuf,
     query: String,
     han: bool,
+    continuation: bool,
 ) -> Result<Value> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let disabled = cache.lock().unwrap().disabled;
     let mut host = None;
     if !disabled {
-        match timeout_at(deadline, search_stream(&conn, &query)).await? {
+        match timeout_at(deadline, search_stream(&conn, &query, continuation)).await? {
             Ok(None) => (),
-            Ok(Some((hits, more))) => {
-                if !han || more || hits.len() >= LIMIT {
-                    return Ok(json!({"status":"ready","items":hits,"hasMore":more}));
+            Ok(Some(page)) => {
+                let hits = page.items;
+                if page.indexing || !han || page.more || hits.len() >= LIMIT {
+                    return Ok(
+                        json!({"status":"ready","items":hits,"hasMore":page.more,"indexing":page.indexing}),
+                    );
                 }
                 host = Some(hits);
             }
@@ -780,7 +804,7 @@ mod tests {
                             vec![
                                 json!({"type":"matches","items":[{"sessionId":"b"}]}),
                                 json!({"type":"matches","items":[{"sessionId":"a"}]}),
-                                json!({"type":"done","available":true,"hasMore":true}),
+                                json!({"type":"done","available":true,"hasMore":true,"complete":false,"progress":{"state":"indexing"}}),
                             ]
                         };
                         for value in frames {
@@ -797,12 +821,13 @@ mod tests {
         );
         let handle = host_tests::attach(&service, app).await;
         let conn = service.host_connection().await.unwrap();
-        let result = search_stream(&conn, "test").await.unwrap().unwrap();
+        let result = search_stream(&conn, "test", false).await.unwrap().unwrap();
         assert_eq!(
-            result.0,
+            result.items,
             [json!({"sessionId":"b"}), json!({"sessionId":"a"})]
         );
-        assert!(result.1);
+        assert!(result.more);
+        assert!(result.indexing);
         handle.abort();
     }
 

@@ -12,7 +12,13 @@ import type { SessionSummary } from "../../../shared/domain-types";
 import type { Navigation } from "../../types/navigation";
 
 type Hit = { sessionId: string; snippet: string };
-type Page = { status: "idle" | "pending" | "ready" | "failed" | "unsupported" | "retired"; items?: Hit[]; hasMore?: boolean; key?: string };
+type Page = {
+  status: "idle" | "pending" | "ready" | "failed" | "unsupported" | "retired";
+  items?: Hit[];
+  hasMore?: boolean;
+  indexing?: boolean;
+  key?: string;
+};
 type Archive = { session: SessionSummary; canDelete: boolean; owner: string };
 type Result = { session: SessionSummary; snippet?: string; folder?: string };
 
@@ -210,21 +216,33 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     const text = untracked(query).trim();
     if (text.length > 500) return;
     let id = "", retired = false;
+    let delay = 500;
     function poll() {
       if (retired) return;
       const next = s.call<Page>("sessions/searchPoll", { id });
       if (next?.status === "pending") { timer = setTimeout(poll, 80); return; }
       id = "";
+      if (next?.indexing) {
+        page.set({ ...next, key: phrase, status: "pending" });
+        timer = setTimeout(() => search(true), delay);
+        delay = Math.min(delay * 2, 5000);
+        return;
+      }
       if (next?.status === "unsupported") titlesOnly.set(true);
       page.set(!next || next.status === "retired" ? { status: "failed" } : { ...next, key: phrase });
     }
-    let timer = setTimeout(() => {
+    function search(continuation: boolean) {
       if (retired) return;
-      const job = s.call<{ id: string }>("sessions/search", { query: text, han: /\p{Script=Han}/u.test(text) });
+      const job = s.call<{ id: string }>("sessions/search", {
+        query: text,
+        han: /\p{Script=Han}/u.test(text),
+        continuation,
+      });
       if (!job) { page.set({ status: "failed" }); return; }
       id = job.id;
       poll();
-    }, force ? 0 : 250);
+    }
+    let timer = setTimeout(() => search(false), force ? 0 : 250);
     return () => {
       retired = true;
       clearTimeout(timer);
@@ -266,6 +284,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
   const empty = () => {
     if (!connected() && !rows().length) return t("引擎未运行，连接后即可搜索对话", "Engine not running. Connect to search chats.");
     if (listError()) return t("对话加载失败", "Couldn’t load chats");
+    if (page().indexing) return t("正在为会话建立索引…", "Indexing sessions…");
     if (!key()) {
       if (p.archivedOnly) return t("暂无已归档的对话", "No archived chats yet");
       return titlesOnly() ? t("按标题查找，含已归档的对话", "Search titles, including archived chats")
