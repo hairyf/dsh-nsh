@@ -1,4 +1,4 @@
-import { computed, effect, signal, View } from "nsh";
+import { computed, effect, linkedSignal, signal, View } from "nsh";
 import { Button } from "../../../components/gallery-ui/index";
 import {
   auxiliaryRows,
@@ -12,31 +12,34 @@ import { Choice } from "./controls";
 export function AuxiliaryModels(props: Pick<PageProps, "store">) {
   const { store } = props;
   const t = translator(store);
-  const data = signal<{ catalog: AuxiliaryCatalog; settings: AuxiliarySettings } | null>(null);
-  const error = signal("");
-  const busy = signal(false);
   const retry = signal(0);
   let generation = 0;
+  const rpc = <T,>(method: string, args: object = {}) =>
+    store.requestAsync<T>("dsh/rpc", { method, args });
+  const owner = computed(() =>
+    store.runtime().connected ? JSON.stringify([store.deviceScope(), store.runtime().dshPid]) : "",
+  );
+  const request = computed(() => ({ active: owner(), attempt: retry() }));
+  const data = linkedSignal<{ catalog: AuxiliaryCatalog; settings: AuxiliarySettings } | null>(
+    () => {
+      request();
+      return null;
+    },
+  );
+  const error = linkedSignal((): string => {
+    request();
+    return "";
+  });
+  const busy = linkedSignal(() => !!request().active);
   const rows = computed(() => {
     const current = data();
     return current
       ? auxiliaryRows(current.catalog, current.settings, store.settings().lang === "zh-CN")
       : [];
   });
-  const rpc = <T,>(method: string, args: object = {}) =>
-    store.requestAsync<T>("dsh/rpc", { method, args });
-  const owner = computed(() =>
-    store.runtime().connected ? JSON.stringify([store.deviceScope(), store.runtime().dshPid]) : "",
-  );
   effect(() => {
-    retry();
-    const active = owner();
+    if (!request().active) return;
     const token = ++generation;
-    data.set(null);
-    error.set("");
-    busy.set(false);
-    if (!active) return;
-    busy.set(true);
     void Promise.all([
       rpc<AuxiliaryCatalog>("models/catalog"),
       rpc<AuxiliarySettings>("settings/describe"),

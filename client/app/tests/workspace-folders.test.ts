@@ -18,7 +18,7 @@ for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
     await app.press("id:edit");
     await app.press("text:Make main");
     await app.press("id:save-project");
-    await app.waitFor("text:/work|/projects");
+    await app.waitFor("text:/^[/]work[|][/]projects$/");
     expect(app.shows("id:edit-project")).toBe(false);
   });
 
