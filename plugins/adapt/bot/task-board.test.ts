@@ -71,6 +71,12 @@ test("Group tasks: Escape drafts, retry a rejected note through /api/bot and ref
   expect(app.shows(input)).toBe(false);
   await app.press(add);
   expect(app.value(input)).toBe("");
+  await app.type(input, "draft");
+  await app.keyboard.press("escape");
+  await app.waitFor(input, { state: "gone" });
+  await app.waitFor(add);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:bot-detail-pane", { state: "gone" });
 });
 
 test("Group tasks: touch cancellation expires in 3s and moves the task to history on confirmation", async () => {
