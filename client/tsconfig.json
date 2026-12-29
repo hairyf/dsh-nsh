@@ -1,5 +1,18 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "include": ["**/*.ts", "**/*.tsx", "../plugins/adapt/**/*.ts", "../plugins/adapt/**/*.tsx"],
-  "exclude": ["**/target", "**/.nsh", "tests/unit", "../plugins/adapt/**/tests/unit"]
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../plugins/adapt/**/*.ts",
+    "../plugins/adapt/**/*.tsx",
+    "../plugins/registry/**/*.ts",
+    "../plugins/registry/**/*.tsx"
+  ],
+  "exclude": [
+    "**/target",
+    "**/.nsh",
+    "tests/unit",
+    "../plugins/adapt/**/tests/unit",
+    "../plugins/registry/**/tests/unit"
+  ]
 }

@@ -252,12 +252,26 @@ impl Inbox {
 }
 
 impl DshNshService {
+    pub(super) fn reset_session_watches(&self) {
+        self.follow.lock().unwrap().take();
+        self.reset_side_sessions();
+        self.subagent_watches.lock().unwrap().clear();
+    }
+
+    pub(super) fn session_watch(&self, sid: &str) -> Option<Arc<Mutex<Live>>> {
+        let side = self.side_watch(sid);
+        let slot = side.as_deref().unwrap_or(&self.follow).lock().unwrap();
+        slot.as_ref()
+            .filter(|f| f.sid == sid)
+            .map(|f| f.live.clone())
+    }
+
     pub(super) fn watch_session(
         &self,
         conn: DshConnection,
         s: &SessionSummary,
     ) -> Arc<Mutex<Live>> {
-        let side = self.side_sessions.lock().unwrap().get(&s.id).map(|side| side.watch.clone());
+        let side = self.side_watch(&s.id);
         let mut slot = side.as_deref().unwrap_or(&self.follow).lock().unwrap();
         self.watch_address(conn, &mut slot, host::from_summary(s), json!({"kind":"session","sessionId":s.id}))
     }

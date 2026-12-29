@@ -3,7 +3,7 @@ export { Settings };
 import { speech } from "./speech-state";
 import { recognitionConfigured } from "./guidance";
 import { readAloudMeta, voiceInputMeta } from "./meta";
-import type { AppPluginAdapter } from "../types";
+import type { AppPluginAdapter } from "../../../client/inject/app-types";
 export const readAloudAdapter: AppPluginAdapter = {
   meta: readAloudMeta,
   mountPoints: ["app.configuration"],

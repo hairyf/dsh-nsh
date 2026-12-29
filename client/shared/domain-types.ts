@@ -1,3 +1,4 @@
+import type { TerminalCommand } from "../../plugins/registry/terminal";
 export type * from "./contracts/models";
 export type * from "./contracts/rpc";
 
@@ -7,4 +8,10 @@ export type OverlayKind =
   | "config-import" | "hosted-share"
   | `plugin:${string}` | "model" | "effort" | "permission" | "preset" | "plan"
   | "skills" | "mcp" | "plugin" | "migrate" | "workspace" | "panel"
-  | "lang" | "rewind" | "help" | "tips" | "doctor" | "share" | "provider";
+  | "lang"
+  | TerminalCommand
+  | "help"
+  | "tips"
+  | "doctor"
+  | "share"
+  | "provider";

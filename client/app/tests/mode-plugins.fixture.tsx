@@ -1,8 +1,8 @@
 import { mount, signal, Text, View } from 'nsh';
 import { Button, Input } from 'nsh/base';
 import { Backend } from 'dsh-native';
-import { appPlugins } from '../../../plugins/adapt/app';
-import type { AppPluginAdapter } from '../../../plugins/adapt/types';
+import { appPlugins } from "../../inject/app";
+import type { AppPluginAdapter } from "../../inject/app-types";
 import { createDshStore } from '../../shared/app-store';
 import { Shell } from '../shell/shell';
 

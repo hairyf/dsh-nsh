@@ -1,10 +1,8 @@
 mod browser_agent;
 mod credential_lock;
 mod oauth;
-mod rewind;
-#[path = "../../plugins/adapt/runtime.rs"]
-mod adapters;
 
+use crate::inject;
 use crate::install::{build_dsh_command, ensure_dsh_installed};
 use crate::types::{DshBinaryInfo, RuntimePhase, RuntimeStatus};
 use anyhow::{Context, Result, anyhow, bail};
@@ -522,7 +520,7 @@ impl RuntimeSupervisor {
         if !safe_mode {
             let profile = self.dsh_home.join("profiles").join(&active_profile);
             if is_shared_owner && active_profile == crate::DEFAULT_PROFILE {
-                adapters::migrate_profile(&profile).await?;
+                inject::registry::migrate_profile(&profile).await?;
             }
             if let Some(version) = binary.version.as_deref() {
                 crate::plugin_guard::disable_incompatible(&profile, version).await?;
@@ -539,9 +537,15 @@ impl RuntimeSupervisor {
             .env("DSH_HOME", &self.dsh_home)
             .args(["--profile", &active_profile]);
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        rewind::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        inject::registry::configure_host(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        adapters::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode, binary.version.as_deref());
+        inject::runtime::configure(
+            &mut cmd,
+            &self.dsh_home,
+            &active_profile,
+            safe_mode,
+            binary.version.as_deref(),
+        );
         cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -789,7 +793,7 @@ impl Drop for RuntimeSupervisor {
     }
 }
 
-fn profile_manifest(profile: &str, bundles: &[&str]) -> Result<Vec<u8>> {
+pub(crate) fn profile_manifest(profile: &str, bundles: &[&str]) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec_pretty(&serde_json::json!({
         "name": format!("dsh-profile-{profile}"),
         "private": true,

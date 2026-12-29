@@ -2,8 +2,8 @@ import { mount, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Composer } from "../../../client/app/features/chat/composer";
 import type { DshStore } from "../../../client/shared/app-store";
-import { FixtureRoot } from "../ds-bot/settings-fixture";
-import { watchActions } from "../actions";
+import { FixtureRoot } from "../bot/settings-fixture";
+import { watchActions } from "../../../client/inject/actions";
 import { inputBundle, speech } from "./speech-state";
 
 // Both transports stay in memory. Finish deliberately resolves even after cancel.

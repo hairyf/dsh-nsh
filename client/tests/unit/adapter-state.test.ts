@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { isPluginInstalled } from '../../../plugins/adapt/types';
+import { isPluginInstalled } from "../../inject/activation";
 import type { DshStore } from '../../shared/app-store';
 import { pluginComponents } from '../../shared/plugin-catalog';
 import type { Bundle } from '../../shared/contracts/management';

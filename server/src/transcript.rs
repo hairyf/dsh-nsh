@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-mod rewind;
+mod replacement;
 
 #[derive(Debug, Clone)]
 pub struct TranscriptReducer {
@@ -228,7 +228,7 @@ impl TranscriptReducer {
             "plugin:timeline/update" | "plugin:timeline/tree" => {
                 self.apply_timeline_data(data, ts);
             }
-            "user/message" if rewind::apply_replacement(self, event) => {}
+            "user/message" if replacement::apply_replacement(self, event) => {}
             // The Host also logs model-only context as user/message. Only the
             // source distinguishes human text from injected notes. Always
             // consume the sequence below, including for hidden messages.

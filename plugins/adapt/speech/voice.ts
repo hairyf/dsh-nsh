@@ -1,4 +1,4 @@
-import type { ComposerEditor } from "../actions";
+import type { ComposerEditor } from "../../../client/inject/actions";
 import { speech, speechOwner } from "./speech-state";
 import { cleanup, effect, lifecycle, signal, Sound } from "nsh";
 import { Speech, type SpeechSession } from "nsh-extra";

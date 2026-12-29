@@ -1,4 +1,4 @@
-import { panelCommandSlot } from "../../../plugins/adapt/panels";
+import { panelCommandSlot } from "../../inject/panels";
 import { ConfigImport } from "../../components/native/config-import";
 import { HostedShare } from "../../components/native/hosted-share";
 import { Button, Toast } from "nsh/base";

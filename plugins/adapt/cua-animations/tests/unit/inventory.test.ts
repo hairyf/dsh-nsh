@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { catalog } from "../../../catalog";
-import { isPluginInstalled } from "../../../types";
+import { catalog } from "../../../../registry/catalog";
+import { isPluginInstalled } from "../../../../../client/inject/activation";
 import { cuaAnimationsMeta as meta } from "../../meta";
 import type { Bundle, PluginRow } from "../../../../../client/shared/contracts/management";
 import type { DshStore } from "../../../../../client/shared/app-store";

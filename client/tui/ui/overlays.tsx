@@ -1,4 +1,4 @@
-import { tuiPanels } from '../../../plugins/adapt/panels';
+import { tuiPanels } from "../../inject/panels";
 import { Button, Tab, Tabs } from "nsh/base";
 import { cleanup, Clipboard, computed, effect, keymap, linkedSignal, signal, Scroll, Text, View, type ScrollRef } from "nsh";
 import { TuiInput } from "./tui-input";
@@ -11,11 +11,11 @@ import { CELL_HEIGHT, CELL_WIDTH, tuiTips } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
-import { getActiveTuiPlugins } from "../../../plugins/adapt/tui";
-import { terminalOverlays } from "../../../plugins/adapt/actions";
+import { getActiveTuiPlugins } from "../../inject/tui";
+import { terminalOverlays } from "../../../plugins/registry/tui";
 import { windowOf } from "../pages/session-model";
 
-import type { TuiOverlayChoice } from "../../../plugins/adapt/types";
+import type { TuiOverlayChoice } from "../../inject/tui-types";
 
 type Choice = TuiOverlayChoice & { detail?: string; keywords?: string[]; active?: boolean };
 

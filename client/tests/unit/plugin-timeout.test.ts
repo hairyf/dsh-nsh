@@ -1,6 +1,6 @@
 import "./mock-conversation-cache";
 import { expect, mock, test } from 'bun:test';
-import { isPluginInstalled } from '../../../plugins/adapt/types';
+import { isPluginInstalled } from "../../inject/activation";
 mock.module('nsh', () => ({
   signal<T>(value:T) { return Object.assign(()=>value, {set(next:T){value=next;}, update(fn:(v:T)=>T){value=fn(value);}}); },
   computed: (fn:()=>unknown)=>fn, effect: (fn:()=>void)=>fn(), batch: (fn:()=>void)=>fn(),

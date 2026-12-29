@@ -1,4 +1,4 @@
-import { createPanelSlots, tuiPanels } from "../../../plugins/adapt/panels";
+import { createPanelSlots, tuiPanels } from "../../inject/panels";
 import { cleanup, computed, effect, keymap, signal, type ViewRef } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { TuiPanelId } from "../types/navigation";

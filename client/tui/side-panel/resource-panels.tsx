@@ -1,4 +1,4 @@
-import { catalog } from "../../../plugins/adapt/catalog";
+import { catalog } from "../../../plugins/registry/catalog";
 import { computed, signal, untracked, View } from "nsh";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";

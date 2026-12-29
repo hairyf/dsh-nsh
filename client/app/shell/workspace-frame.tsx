@@ -1,6 +1,6 @@
 import { keyboardFrame, platform, safeArea, View, type JSX } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, Sheet } from "nsh/base";
-import type { ModeFrameProps, ModeLayout } from "../../../plugins/adapt/types";
+import type { ModeFrameProps, ModeLayout } from "../../inject/app-types";
 import { backdrop, colors } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
 import { chrome } from "../config/layout";

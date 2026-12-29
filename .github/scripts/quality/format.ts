@@ -74,7 +74,11 @@ export function nativeJobs(paths: string[], base?: string) {
     if (/^(docs|\.agents|\.github\/ISSUE_TEMPLATE|\.github\/release-notes)\//.test(path)) continue;
     if (["README.md", "README.zh.md", ".github/README.md", "AGENTS.md", "LICENSE"].includes(path))
       continue;
-    const client = path.startsWith("client/") || path.startsWith("plugins/adapt/");
+    if (path.endsWith(".rs") || path.includes("/server/")) return full;
+    const client =
+      path.startsWith("client/") ||
+      path.startsWith("plugins/adapt/") ||
+      path.startsWith("plugins/registry/");
     if (client && path.includes("/tests/unit/")) continue;
     // Both hosts load the same image fixture from the App tests.
     if (path.startsWith("client/app/") && path !== "client/app/tests/sunset.test.png") {
@@ -96,6 +100,15 @@ export function nativeJobs(paths: string[], base?: string) {
   return { app, tui, rust: false };
 }
 
+export function renamedPaths(status: string) {
+  const fields = status.split("\0");
+  const originals = new Map<string, string>();
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    originals.set(fields[i + 2], fields[i + 1]);
+  }
+  return originals;
+}
+
 function check(): void {
   // PRs check out GitHub's merge commit. Its first parent is the actual base
   // used for that merge, even when the payload still names an older base SHA.
@@ -114,8 +127,11 @@ function check(): void {
       appendFileSync(process.env.GITHUB_OUTPUT, name + "=" + run + "\n");
     }
   }
+  const renames = renamedPaths(
+    git("diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", base, "HEAD"),
+  );
   const rust = differences("cargo", "fmt", "--all", "--", "--check", "--files-with-diff");
-  const client = clientDifferences("client", "plugins/adapt");
+  const client = clientDifferences("client", "plugins/adapt", "plugins/registry");
   const debt = new Set(
     [...rust, ...client].map((file) =>
       relative(toNamespacedPath(process.cwd()), toNamespacedPath(file)).replaceAll("\\", "/"),
@@ -128,7 +144,11 @@ function check(): void {
     `Enforcing new files and added/modified lines since ${base}; ci.yml and CI scripts are checked in full.`,
   );
   for (const file of changed.filter((path) => debt.has(path))) {
-    const changes = git("diff", "--no-renames", "-U0", base, "HEAD", "--", file);
+    const previous = renames.get(file);
+    const changes = previous
+      ? git("diff", "-U0", base + ":" + previous, "HEAD:" + file)
+      : git("diff", "--no-renames", "-U0", base, "HEAD", "--", file);
+    if (!changes) continue;
     const input = readFileSync(file);
     const formatted = file.endsWith(".rs")
       ? execFileSync("rustfmt", ["--edition", "2024"], { ...options, input })

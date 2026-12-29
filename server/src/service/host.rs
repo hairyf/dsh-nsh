@@ -60,7 +60,7 @@ impl DshNshService {
             .iter()
             .find(|s| s.id == sid)
             .cloned()
-            .or_else(|| self.side_sessions.lock().unwrap().get(sid).map(|s| s.summary.clone()))
+            .or_else(|| self.side_summary(sid))
             .ok_or_else(|| anyhow!("session/not-found: {sid}"))
     }
 
@@ -129,7 +129,7 @@ impl DshNshService {
                 .or_else(|| workspaces::unique_path(&st.workspaces, cwd.as_deref()?));
             let summary = SessionSummary {
                 id: id.clone(),
-                projection_values: session_adapters::projection_values(row),
+                projection_values: crate::inject::session::projection_values(row),
                 title: values["title"]
                     .as_str()
                     .map(str::to_owned)

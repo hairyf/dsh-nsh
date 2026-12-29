@@ -3,8 +3,8 @@ import { Switch } from "nsh/base";
 import { Note, translator } from "../../../../client/app/pages/layout";
 import { buttonLabel, Card, dialogText } from "../../../../client/components/gallery-ui";
 import { switchHitSlop, switchLook } from "../../../../client/components/gallery-ui/look/switch";
-import { ConfigurationPage } from "../../configuration-page";
-import type { AppPluginAdapter } from "../../types";
+import { ConfigurationPage } from "../../../../client/app/pages/configuration-page";
+import type { AppPluginAdapter } from "../../../../client/inject/app-types";
 import { cuaAnimationsMeta as meta } from "../meta";
 import {
   loadAnimationPreference,

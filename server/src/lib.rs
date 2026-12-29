@@ -2,6 +2,7 @@ pub mod agents;
 pub mod channels;
 pub mod connection;
 pub mod http;
+mod inject;
 pub mod install;
 mod environment;
 mod toolchain;

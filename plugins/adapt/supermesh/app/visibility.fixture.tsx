@@ -3,7 +3,7 @@ import { compactWindow } from "../../../../client/app/utils/geometry";
 import { Backend } from "dsh-native";
 import { Plugins } from "../../../../client/app/pages/extensions";
 import { createDshStore } from "../../../../client/shared/app-store";
-import { findSidebarPlugin } from "../../app";
+import { findSidebarPlugin } from "../../../../client/inject/app";
 import { sidechatMeta } from "../../sidechat/meta";
 import { supermeshMeta } from "../meta";
 

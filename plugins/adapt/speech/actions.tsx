@@ -10,8 +10,8 @@ import {
   menuPressed,
 } from "../../../client/components/gallery-ui";
 import { speech } from "./speech-state";
-import { dictation, recording, readReply, stopVoice } from "./voice";
-import type { ActionExtension } from "../actions";
+import { recording, readReply, stopVoice } from "./voice";
+import type { ActionExtension } from "../../../client/inject/actions";
 
 export const speechActions: ActionExtension = {
   watch: (store) => speech(store).watch(),
@@ -174,23 +174,5 @@ export const speechActions: ActionExtension = {
         </If>
       ),
     };
-  },
-  terminal(store, blocked, insert, { bold, muted, line }) {
-    const mic = dictation(store, blocked, insert);
-    return (
-      <If when={!!mic.enabled()}>
-        <Button
-          testID="tui-composer-dictate"
-          focusable={false}
-          accessibilityLabel={mic.label()}
-          tooltip={<Text>{mic.label()}</Text>}
-          onPress={mic.toggle}
-        >
-          <Text class={mic.active() ? bold : muted} style={line}>
-            {mic.active() ? "■" : store.settings().lang === "zh-CN" ? "听写" : "Mic"}
-          </Text>
-        </Button>
-      </If>
-    );
   },
 };

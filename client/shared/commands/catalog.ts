@@ -1,3 +1,5 @@
+import { terminalCommands } from "../../../plugins/registry/terminal";
+
 // Names are the wire spelling. A usage string is only a hint, never part of the completion.
 export type CommandSource = "local" | "host" | "plugin" | "skill";
 
@@ -225,7 +227,10 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   space("config-import", "导入配置", "预览并选择要导入的项目", "Preview and select configuration changes"),
   chat("rename", "重命名", "更改当前会话的标题", "Rename this session", "<title>"),
   chat("recap", "回顾", "概括会话的近期进展", "Recap recent session activity"),
-  { ...chat("rewind", "撤回", "撤回消息或插话，可同时恢复文件", "Rewind messages or queued prompts, optionally restoring files"), terminalOnly: true },
+  ...terminalCommands.map(({ name, label, descriptionZh, descriptionEn }) => ({
+    ...chat(name, label, descriptionZh, descriptionEn),
+    terminalOnly: true,
+  })),
   chat("tree", "会话树", "浏览会话分支与来源", "Browse the session family tree"),
   chat("fork", "分支", "从当前对话建立分支", "Fork the current conversation"),
   chat("copy", "复制", "复制最近或倒数第 N 条助手回复", "Copy the latest or Nth most recent reply", "[N]"),

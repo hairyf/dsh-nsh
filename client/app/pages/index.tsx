@@ -1,6 +1,6 @@
 import { View } from "nsh";
 import { TerminalPane } from "../../components/terminal";
-import { findSidebarPlugin } from "../../../plugins/adapt/app";
+import { findSidebarPlugin } from "../../inject/app";
 import type { AppPage } from "../types/navigation";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { AboutPage } from "./about";

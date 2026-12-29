@@ -1,6 +1,6 @@
 import { computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button as NativeButton, Input, Switch } from "nsh/base";
-import { catalog } from "../../../plugins/adapt/catalog";
+import { catalog } from "../../../plugins/registry/catalog";
 import {
   Button, buttonLabel, Caption, controlSize, dialogTitle, Icon, iconButtonGlyph, IconTile, inputLook,
   listRow, RowDivider, Status, switchHitSlop, switchLook, toastTitle, type IconName, type Tone,

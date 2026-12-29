@@ -1,5 +1,6 @@
+import { emptyPromptAction } from "../../../plugins/registry/terminal";
 import { localWorkspace } from "../../shared/workspace-access";
-import { panelCommandSlot } from "../../../plugins/adapt/panels";
+import { panelCommandSlot } from "../../inject/panels";
 import {
   batch,
   cleanup,
@@ -21,7 +22,7 @@ import { Tip } from "../../components/gallery-ui/tip";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
-import { terminalActions, beforeSend } from "../../../plugins/adapt/actions";
+import { terminalActions, beforeSend } from "../../inject/terminal-actions";
 import { IMAGE_LIMIT } from "../../shared/prompt-images";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { imageInspectorOpen } from "../prompt/image-inspector";
@@ -476,10 +477,10 @@ export function TuiComposer(props: ComposerProps) {
     else if (store.draft()) apply(draftOf(""));
     else if (Date.now() - lastEscape <= 3000) {
       lastEscape = 0;
-      store.overlay.set("rewind");
+      store.overlay.set(emptyPromptAction.name);
     } else {
       lastEscape = Date.now();
-      store.showNotice("Esc", t("Press Esc again to rewind", "再按一次 Esc 选择要撤回的消息"));
+      store.showNotice("Esc", t(...emptyPromptAction.shortcut));
     }
     return true;
   }

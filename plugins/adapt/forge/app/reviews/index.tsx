@@ -1,6 +1,6 @@
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { dialogText, resizableHandle, toastTitle } from "../../../../../client/components/gallery-ui";
-import type { SidebarPluginPageProps } from "../../../types";
+import type { SidebarPluginPageProps } from "../../../../../client/inject/app-types";
 import { isForgeRowActive, reviewPanelActive } from "../../components";
 import { panel } from "./remote";
 import { ReviewList } from "./list";

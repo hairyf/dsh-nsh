@@ -1,5 +1,5 @@
-import {getActiveAppPlugins} from "../../../../plugins/adapt/app";
-import type { SessionHoverItem } from "../../../../plugins/adapt/types";
+import { getActiveAppPlugins } from "../../../inject/app";
+import type { SessionHoverItem } from "../../../inject/app-types";
 import { computed, List, type ListRef, signal, Text, View, windowSize } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
 import { Button as BaseButton, ContextMenu, Menu, MenuItem, Submenu, Tooltip } from "nsh/base";
@@ -88,12 +88,13 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   const menu = signal(false);
   const active = () => selected(session().id);
   const ready = store.engineReady;
-  const plugins = computed(() => session().id ? getActiveAppPlugins(store) : []);
-  const sections = computed(() => ready() ? plugins().flatMap(plugin => {
-    if (!plugin.mountPoints.includes("app.session.hover")) return [];
-    const item = plugin.sessionHover?.(store, session());
-    return item ? [{ id: plugin.meta.id, ...item }] : [];
-  }) : []);
+  const sections = computed(() => {
+    if (!ready() || !session().id) return [];
+    return getActiveAppPlugins(store, "app.session.hover").flatMap((plugin) => {
+      const item = plugin.sessionHover?.(store, session());
+      return item ? [{ id: plugin.meta.id, ...item }] : [];
+    });
+  });
   const running = () => runningSession(session());
   const unread = () => !active() && !session().archived && session().state === "idle" && session().unread;
   const marker = (): "eye-off" | "bell" | "flag" | null => {
@@ -107,7 +108,8 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   const leading = computed(() => {
     if (!ready() || marker() || running() || unread() || session().projectionValues?.blank)
       return [];
-    return plugins().filter((p) => p.mountPoints.includes("app.session.leading") && p.sessionBadge);
+    if (!session().id) return [];
+    return getActiveAppPlugins(store, "app.session.leading").filter((p) => p.sessionBadge);
   });
   const title = () => session().title || t("新会话", "New conversation");
   return (

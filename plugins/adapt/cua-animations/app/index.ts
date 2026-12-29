@@ -1,4 +1,5 @@
-import { isPluginInstalled, type AppPluginAdapter } from "../../types";
+import { isPluginInstalled } from "../../../../client/inject/activation";
+import type { AppPluginAdapter } from "../../../../client/inject/app-types";
 import { cuaAnimationsMeta } from "../meta";
 import { Pointer } from "./pointer";
 import { AnimationSettings } from "./settings";

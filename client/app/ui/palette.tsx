@@ -1,4 +1,4 @@
-import { getActiveAppPlugins } from "../../../plugins/adapt/app";
+import { getActiveAppPlugins } from "../../inject/app";
 import { ConfigImport } from "../../components/native/config-import";
 import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
@@ -96,7 +96,11 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
   const special=()=>kind()==="hosted-share"||kind()==="config-import";
 
   const confirmSource=linkedSignal(():string=>{kind();return "";});
-  const extension=computed(()=>kind()?.startsWith('plugin:')?getActiveAppPlugins(s).find(p=>p.mountPoints.includes('app.palette')&&p.palette?.kind===kind())?.palette:undefined);
+  const extension = computed(() =>
+    kind()?.startsWith("plugin:")
+      ? getActiveAppPlugins(s, "app.palette").find((p) => p.palette?.kind === kind())?.palette
+      : undefined,
+  );
   const pluginRows=computed(()=>extension()?.rows(s,p.close)??[]);
   const pluginRow=(id:string)=>pluginRows().find(row=>row.id===id);
   const items=computed<PaletteRow[]>(()=>{

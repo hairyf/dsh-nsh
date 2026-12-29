@@ -3,7 +3,7 @@ import { computed, platform, Scroll, signal, Text, View } from "nsh";
 import { Progress } from "nsh/base";
 import { colors, Icon, Press, progressLook } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
-import { getActiveAppPlugins } from "../../../../plugins/adapt/app";
+import { getActiveAppPlugins } from "../../../inject/app";
 import { ModelSelector } from "../../shell/chrome";
 import { DockChoice, dockRow as row, dockSurface, PermissionTrigger } from "../../ui/conversation-trigger";
 export { dockSurface } from "../../ui/conversation-trigger";
@@ -65,10 +65,13 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
     const value = store.activeSessionId() ? chat().effort : store.settings().defaultEffort;
     return value && efforts().includes(value) ? store.choiceName('effort', value) : zh() ? '默认' : 'Default';
   });
-  const plugins = computed(() => !props.embedded && store.engineReady() && chat().backend === 'dsh'
-    ? getActiveAppPlugins(store) : []);
-  const actions = computed(() => plugins().filter(p => p.mountPoints.includes('app.composer.end') && p.composerEnd));
-  const docks = computed(() => plugins().filter(p => p.mountPoints.includes('app.composer.dock') && p.composerDock));
+  const enabled = () => !props.embedded && store.engineReady() && chat().backend === "dsh";
+  const actions = computed(() =>
+    enabled() ? getActiveAppPlugins(store, "app.composer.end").filter((p) => p.composerEnd) : [],
+  );
+  const docks = computed(() =>
+    enabled() ? getActiveAppPlugins(store, "app.composer.dock").filter((p) => p.composerDock) : [],
+  );
   const timeline = () => chat().timeline;
   const working = () => timeline().tasks.find((t) => t.status === "active" || t.status === "in_progress")?.title;
   return (

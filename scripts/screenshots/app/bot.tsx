@@ -1,9 +1,9 @@
 import { host, mount, signal, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { colors } from "../../../client/components/gallery-ui";
-import { DsBotRoot } from "../../../plugins/adapt/ds-bot/app";
-import { fixtureFrame } from "../../../plugins/adapt/ds-bot/settings-fixture";
-import type { ModeFrameProps } from "../../../plugins/adapt/types";
+import { DsBotRoot } from "../../../plugins/adapt/bot/app";
+import { fixtureFrame } from "../../../plugins/adapt/bot/settings-fixture";
+import type { ModeFrameProps } from "../../../client/inject/app-types";
 import { atlasStore } from "./atlas";
 
 function TabletFrame(props: ModeFrameProps) {

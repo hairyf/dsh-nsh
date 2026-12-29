@@ -1,4 +1,5 @@
-import { createExtensions } from "../../plugins/adapt/runtime";
+import { terminalCommands } from "../../plugins/registry/terminal";
+import { createExtensions } from "../../plugins/registry/runtime";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
@@ -334,6 +335,8 @@ export function createDshStore(backend: NativeBackendLike) {
     };
     const handled=extensions.dispatch(cmd,chat.transcript().backend,dialog,needSession,route,arg);
     if(handled!==undefined)return handled;
+    const terminalCommand = terminalCommands.find((entry) => entry.name === cmd);
+    if (terminalCommand) return dialog(terminalCommand.name);
     switch(cmd){
       case "config-import": case "hosted-share":return dialog(cmd);
       case "balance":case "hooks":void inspectHost(cmd,zh);return true;
@@ -462,7 +465,11 @@ export function createDshStore(backend: NativeBackendLike) {
         return true;
       case "reload":if(!call("settings/reload"))return false;refreshBootstrap();return true;
       case "restart":if(!stopRuntime())return false;ensureRuntime();return true;
-      case "rewind": case "skills":case "workspace":case "help":case "tips":return dialog(cmd);
+      case "skills":
+      case "workspace":
+      case "help":
+      case "tips":
+        return dialog(cmd);
       default:{
         if(skills().some(s=>s.name.toLowerCase()===cmd))return !!chat.submit(line);
         if(hostCommands().some(c=>c.name.toLowerCase()===cmd)){

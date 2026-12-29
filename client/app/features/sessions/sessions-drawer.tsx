@@ -1,5 +1,5 @@
 import { computed, Scroll, Text, View, type JSX } from "nsh";
-import { getSidebarPluginItems } from "../../../../plugins/adapt/app";
+import { getSidebarPluginItems } from "../../../inject/app";
 import { Input, Menu } from "nsh/base";
 import { colors, fieldLook, fieldText, menuPopup } from "../../../components/gallery-ui/index";
 import { tr } from "../../../shared/i18n-catalog";

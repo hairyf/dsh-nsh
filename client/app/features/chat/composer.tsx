@@ -1,4 +1,4 @@
-import { workspaceCommand } from "../../../../plugins/adapt/workspace";
+import { workspaceCommand } from "../../../inject/workspace";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel } from "./message-context";
 import { commentLabel } from "../../../shared/draft-comments";
@@ -25,7 +25,7 @@ import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
 import { ComposerDock, dockSurface } from "./composer-dock";
 import { chrome } from "../../config/layout";
-import { composerActions, beforeSend } from "../../../../plugins/adapt/actions";
+import { composerActions, beforeSend } from "../../../inject/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles } from "./composer-files";
 import { FilePickerDialog } from "../../ui/file-picker";
