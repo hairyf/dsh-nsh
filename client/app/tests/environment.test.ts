@@ -60,7 +60,7 @@ test("the runtime address appears only while hovering the connected badge", asyn
   expect(app.texts("id:environment-runtime").join("")).not.toContain("127.0.0.1");
   await app.hover("text:Connected");
   await app.waitFor(address);
-  await app.hover("text:DeepSeek Harness");
+  await app.hover("text:DeepSeek Harness DSH");
   await app.waitFor(address, { state: "gone" });
 });
 
@@ -81,13 +81,16 @@ for (const [platform, width, colorScheme] of [["windows", 960, "dark"], ["window
         expect(control.x).toBeGreaterThan(title.x + 100);
       }
     }
-    const name = app.layout("text:DSH")!;
+    const toolName = "id:environment-tool-DSH >> text:DSH";
+    const name = app.layout(toolName)!;
     const version = app.layout("text:1.2.3")!;
     const path = app.layout("text:C:/private/dsh")!;
     const status = app.layout("id:environment-tool-DSH >> text:Compatible")!;
     const connected = app.layout("text:Connected")!;
-    expect(connected.x).toBeGreaterThan(app.layout("text:DeepSeek Harness")!.x + 120);
-    expect(app.spanStyle("text:DSH").color).toBe(app.spanStyle("text:DeepSeek Harness").color);
+    const runtimeTitle = "text:DeepSeek Harness DSH";
+    expect(app.texts("id:environment-runtime")).not.toContain("nsh");
+    expect(connected.x).toBeGreaterThan(app.layout(runtimeTitle)!.x + 120);
+    expect(app.spanStyle(toolName).color).toBe(app.spanStyle(runtimeTitle).color);
     expect(version.x - name.x - name.width).toBeLessThan(16);
     expect(Math.abs(version.y - name.y)).toBeLessThan(8);
     expect(status.y).toBeGreaterThan(name.y);

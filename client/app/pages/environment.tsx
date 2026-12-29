@@ -128,7 +128,7 @@ function DeviceEnvironment(p: EnvironmentProps) {
         onPress={() => { expanded.set(true); void diagnose(); }} />
     }>
       <View testID="environment-runtime">
-        <SettingsRow first inline label="DeepSeek Harness" detail={runtime().profile}>
+        <SettingsRow first inline label="DeepSeek Harness DSH">
           <View tooltip={runtime().connected && runtime().serverUrl
             ? <Tip label={runtime().serverUrl} placement="bottom" delay={350} /> : undefined}>
             <Badge label={runtime().connected ? t("已连接", "Connected") : runtime().phase} />
