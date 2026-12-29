@@ -106,7 +106,7 @@ jobs:
         if: failure()
         run: |
           if ! git diff --quiet -- Cargo.lock bun.lock nsh.lock; then
-            echo 'Reproduce with the pinned NSH CLI and `nsh check .`. Review the dependency diff below.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Run nsh check . with the pinned NSH CLI to reproduce this dependency change.' >> "$GITHUB_STEP_SUMMARY"
             git diff -- Cargo.lock bun.lock nsh.lock | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
           fi
 
