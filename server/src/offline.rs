@@ -50,7 +50,7 @@ impl Bundle {
                 .write(true)
                 .open(dir.with_extension("lock"))?;
             fs2::FileExt::lock_exclusive(&lock)?;
-            if let Some(info) = install::detect_dsh(&home) {
+            if let Some(info) = self.installed(&home) {
                 return Ok(info);
             }
             install::verify_sha256(self.runtime, self.digest)?;

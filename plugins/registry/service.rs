@@ -1,7 +1,12 @@
 use super::*;
 
+#[path = "../internal/archive/server/service.rs"]
+mod archive;
+pub(super) use archive::ARCHIVE_API;
 #[path = "../adapt/bot/server/compatibility.rs"]
 mod bot;
+#[path = "../adapt/connectors/server/service.rs"]
+mod connectors;
 #[path = "../adapt/rewind/server/service.rs"]
 mod rewind;
 #[cfg(test)]
@@ -23,13 +28,21 @@ pub(super) fn incompatible_version(name: &str, version: &str, runtime: &semver::
 
 #[derive(Default)]
 pub(super) struct State {
+    connector_accounts: Mutex<BTreeMap<String, connectors::Watch>>,
     rewind_plan: Mutex<Option<rewind::Plan>>,
     side_sessions: Mutex<BTreeMap<String, sidechat::SideSession>>,
+}
+
+impl State {
+    pub(super) fn reset_watches(&self) {
+        self.connector_accounts.lock().unwrap().clear();
+    }
 }
 
 impl DshNshService {
     pub(super) async fn dispatch_extension(&self, action: &str, params: Value) -> Result<Value> {
         match action {
+            a if a.starts_with("connectorAccounts/") => self.connector_accounts(a, &params).await,
             "sessions/rewindAvailable" => self.rewind_available().await,
             "sessions/retractSteering" => self.retract_steering(params).await,
             "sessions/rewindPreview" => self.preview_rewind(params).await,

@@ -254,6 +254,7 @@ impl Inbox {
 impl DshNshService {
     pub(super) fn reset_session_watches(&self) {
         self.follow.lock().unwrap().take();
+        self.extensions.reset_watches();
         self.reset_side_sessions();
         self.subagent_watches.lock().unwrap().clear();
     }

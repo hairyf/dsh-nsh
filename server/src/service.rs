@@ -61,6 +61,7 @@ mod markdown;
 mod plugin_install;
 mod search;
 mod skills;
+mod usage;
 mod workspaces;
 #[cfg(test)]
 mod host_tests;
@@ -186,7 +187,12 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
-        self.connect_with_retry_locked(safe_mode).await
+        let before = self.runtime.status();
+        let status = self.connect_with_retry_locked(safe_mode).await?;
+        if !before.connected || before.dsh_pid != status.dsh_pid {
+            self.cleanup_after_start(&status);
+        }
+        Ok(status)
     }
 
     async fn connect_with_retry_locked(&self, safe_mode: bool) -> Result<RuntimeStatus> {
@@ -331,8 +337,8 @@ impl DshNshService {
             "runtime/status" => Ok(serde_json::to_value(self.runtime_status())?),
             "runtime/environment" => crate::tools::report(&self.dsh_home, self.runtime_status()).await,
             "runtime/environmentSave" => {
-                crate::environment::save(&self.dsh_home, params)?;
-                crate::tools::report(&self.dsh_home, self.runtime_status()).await
+                Box::pin(crate::environment::apply(&self.dsh_home, params)).await?;
+                crate::tools::report_current(&self.dsh_home, self.runtime_status()).await
             }
             "runtime/proxyTest" => crate::environment::test_proxy(params).await,
             "runtime/updateCheck" => self.check_engine_update().await,
@@ -391,7 +397,7 @@ impl DshNshService {
             "sessions/cancel" => self.cancel_session(params).await,
             "sessions/rename" => self.rename_session(params).await,
             "sessions/pin" => self.toggle_session_flag(params, "pin"),
-            "sessions/archive" | "sessions/delete" | "sessions/searchArchive" => self.session_archive(action, params).await,
+            "sessions/archive" | "sessions/delete" | "sessions/searchArchive" | "sessions/openArchiveDirectory" => self.session_archive(action, params).await,
             "sessions/search" | "sessions/searchPoll" | "sessions/searchCancel" => self.session_search(action, params).await,
             "sessions/fork" => self.branch_session(params).await,
             "sessions/tree" => self.session_tree(params),
@@ -606,6 +612,7 @@ impl DshNshService {
                 self.streams.lock().unwrap().remove(&require_str(&params, "id")?);
                 Ok(Value::Null)
             }
+            "usage/recent" => self.recent_sessions(params).await,
             "dsh/rpc" => {
                 let method = require_str(&params, "method")?;
                 let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
@@ -632,10 +639,14 @@ impl DshNshService {
 
     async fn list_sessions(&self, params: Value) -> Result<Value> {
         let cwd = params.get("cwd").and_then(Value::as_str);
-        if let Some(conn) = self.connection.read().await.as_ref() {
+        let lease = self.connection.read().await;
+        if let Some(conn) = lease.as_ref() {
             self.sync_host_sessions(conn).await?;
         }
         let mut list = self.state.lock().unwrap().local_sessions.clone();
+        if params["archivedMetadata"] == true && let Some(conn) = lease.as_ref() {
+            self.archive_dates(conn, &mut list).await;
+        }
         if let Some(dir) = cwd {
             list.retain(|s| s.cwd.as_deref() == Some(dir));
         }
@@ -831,7 +842,11 @@ impl DshNshService {
             .unwrap_or_default();
         let mut st = self.state.lock().unwrap();
         st.local_sessions.retain(|s| !ids.contains(&s.id));
+        for folder in &mut st.folders {
+            folder.session_ids.retain(|id| !ids.contains(id));
+        }
         for id in &ids {
+            st.workspace_membership.remove(id);
             st.pinned_sessions.remove(id);
             st.archived_sessions.remove(id);
             st.session_titles.remove(id);

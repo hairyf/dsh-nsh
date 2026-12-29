@@ -128,11 +128,7 @@ fn install(root: &Path, bytes: &[u8]) -> Result<()> {
         }
         fs::write(stage.join(".integrity"), SHA512)?;
         ensure!(ready(&stage), "incomplete pnpm package");
-        if root.try_exists()? {
-            fs::remove_dir_all(root)?;
-        }
-        fs::rename(&stage, root)?;
-        Ok(())
+        crate::toolchain::publish(&stage, root)
     })();
     if result.is_err() {
         let _ = fs::remove_dir_all(stage);

@@ -202,20 +202,22 @@ impl DshNshService {
             .as_ref()
             .ok_or_else(|| anyhow!("runtime/not-connected"))?;
         let (owner, _) = self.search.client(conn);
-        if (deleting || params.get("owner").is_some()) && params["owner"] != owner
+        let opening = action == "sessions/openArchiveDirectory";
+        if (deleting || opening || params.get("owner").is_some()) && params["owner"] != owner
         {
             bail!("session/host-changed");
         }
         if action == "sessions/searchArchive" {
-            let can_delete = deletion_supported(conn).await.unwrap_or(false);
+            let can_delete = self.deletion_api(conn, &session, params["archivedOnly"] == true).await.is_ok();
             return Ok(json!({"owner":owner, "canDelete":can_delete}));
         }
         let _guard = self.search.registry.lock().await;
+        if opening {
+            return self.open_archive_directory(conn, &self.session_summary(&sid)?).await;
+        }
         if deleting {
-            if !deletion_supported(conn).await? {
-                bail!("unavailable: session deletion is not supported");
-            }
-            delete_confirmed(conn, &sid).await?;
+            let api = self.deletion_api(conn, &self.session_summary(&sid)?, params["archivedOnly"] == true).await?;
+            delete_confirmed(conn, api, &sid).await?;
             return self.delete_sessions(params);
         }
         let archive = params["value"].as_bool().unwrap_or(!session.archived);
@@ -271,9 +273,22 @@ fn deletion_http() -> Result<reqwest::Client> {
         .build()?)
 }
 
-async fn deletion_supported(conn: &DshConnection) -> Result<bool> {
+impl DshNshService {
+    async fn deletion_api(&self, conn: &DshConnection, session: &SessionSummary, archived_only: bool) -> Result<&'static str> {
+        const LEGACY: &str = "/dsh-go/v1/sessions";
+        if session.archived && self.local_archive_host(conn) && deletion_supported(conn, extensions::ARCHIVE_API).await? {
+            return Ok(extensions::ARCHIVE_API);
+        }
+        if !archived_only && deletion_supported(conn, LEGACY).await? {
+            return Ok(LEGACY);
+        }
+        bail!("unavailable: session deletion is not supported")
+    }
+}
+
+async fn deletion_supported(conn: &DshConnection, api: &str) -> Result<bool> {
     let response = deletion_http()?
-        .get(format!("{}/dsh-go/v1/sessions/deletion", conn.base_url))
+        .get(format!("{}{api}/deletion", conn.base_url))
         .header(reqwest::header::COOKIE, &conn.cookie)
         .timeout(Duration::from_secs(8))
         .send()
@@ -307,13 +322,13 @@ async fn deletion_body(mut response: reqwest::Response) -> Result<Value> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-async fn delete_confirmed(conn: &DshConnection, id: &str) -> Result<()> {
+async fn delete_confirmed(conn: &DshConnection, api: &str, id: &str) -> Result<()> {
     if id.is_empty() || id.encode_utf16().count() > 256 || id.bytes().any(|b| b < 32 || b == 127) {
         bail!("session/delete: invalid id");
     }
     // No retries: a lost response does not mean the Host declined the deletion.
     let response = deletion_http()?
-        .post(format!("{}/dsh-go/v1/sessions/delete", conn.base_url))
+        .post(format!("{}{api}/delete", conn.base_url))
         .header(reqwest::header::COOKIE, &conn.cookie)
         .json(&json!({"sessionId":id}))
         .timeout(Duration::from_secs(30))

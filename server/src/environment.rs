@@ -59,6 +59,10 @@ fn proxy_url(value: &Value) -> Result<String> {
 }
 
 impl Preferences {
+    pub(crate) fn managed(&self, name: &str) -> bool {
+        self.mode == "managed" || self.commands.get(name) == Some(&true)
+    }
+
     fn update(mut self, params: &Value) -> Result<Self> {
         ensure!(params.is_object(), "Expected environment settings");
         if let Some(proxy) = params.get("proxy") {
@@ -106,9 +110,26 @@ pub fn load(home: &Path) -> Preferences {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
 pub fn save(home: &Path, params: Value) -> Result<()> {
     let prefs = load(home).update(&params)?;
     crate::store::write_atomic(&path(home), &serde_json::to_vec_pretty(&prefs)?, true)
+}
+
+pub async fn apply(home: &Path, params: Value) -> Result<()> {
+    let path = path(home);
+    fs::create_dir_all(path.parent().unwrap())?;
+    let lock = fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    fs2::FileExt::try_lock_exclusive(&lock).context("Environment settings are being updated")?;
+    let prefs = load(home).update(&params)?;
+    if params.get("mode").is_some() || params.get("commands").is_some() {
+        crate::tools::prepare_selection(home, &prefs, &params).await?;
+    }
+    crate::store::write_atomic(&path, &serde_json::to_vec_pretty(&prefs)?, true)
 }
 
 pub async fn test_proxy(params: Value) -> Result<Value> {

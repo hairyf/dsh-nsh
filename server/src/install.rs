@@ -390,16 +390,41 @@ pub(crate) fn updates_dir(home: &Path) -> PathBuf {
     home.join("dsh-runtimes/nsh-updates")
 }
 
-pub(crate) fn update_entry(home: &Path, id: uuid::Uuid) -> PathBuf {
-    updates_dir(home)
-        .join(id.to_string())
-        .join("node_modules/@deepseek-ai/dsh/lib/bin.js")
+pub(crate) fn active_file(home: &Path) -> PathBuf {
+    home.join("dsh-nsh/active-runtime")
+}
+
+pub(crate) fn active_selection(home: &Path) -> Option<String> {
+    match fs::read_to_string(active_file(home)) {
+        Ok(raw) => Some(raw),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::read_to_string(updates_dir(home).join("active")).ok()
+        }
+        Err(_) => None,
+    }
+}
+
+pub(crate) fn version_dir(home: &Path, version: &Version) -> PathBuf {
+    managed_runtime_dir(home).with_file_name(format!("nsh-runtime-{version}"))
 }
 
 pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
-    let raw = fs::read_to_string(updates_dir(home).join("active")).ok()?;
-    let path = update_entry(home, uuid::Uuid::parse_str(raw.trim()).ok()?);
-    path.is_file().then_some(path)
+    use crate::runtime::managed;
+    let raw = active_selection(home)?;
+    // Bare version numbers are baseline consent. Older builds stored an update UUID.
+    let (dir, installed) = if let Some(version) = raw.trim().strip_prefix("npm:") {
+        let version = Version::parse(version).ok()?;
+        let npm = version_dir(home, &version).join("npm");
+        if managed::npm_version(&npm)? != version {
+            return None;
+        }
+        (npm, version)
+    } else {
+        let npm = updates_dir(home).join(uuid::Uuid::parse_str(raw.trim()).ok()?.to_string());
+        let installed = managed::npm_version(&npm)?;
+        (npm, installed)
+    };
+    same_engine_line(&installed, &baseline()).then(|| dir.join(managed::ENTRY))
 }
 
 fn binary(path: &Path, home: &Path, source: &str) -> Option<DshBinaryInfo> {
@@ -420,7 +445,53 @@ pub(crate) fn pinned_binary(path: &Path, home: &Path, source: &str) -> Option<Ds
     binary(path, home, source).filter(|info| info.version.as_deref() == Some(DSH_VERSION))
 }
 
+pub(crate) fn system_candidate(home: &Path) -> Option<DshBinaryInfo> {
+    let mut seen = std::collections::HashSet::new();
+    let private = home.join("dsh-runtimes");
+    let paths = which::which_all_global("dsh")
+        .into_iter()
+        .flatten()
+        .map(|path| (path, "path"))
+        .chain(well_known_desktop_cli_paths().into_iter().map(|path| (path, "desktop-cli")));
+    paths
+        .filter(|(path, _)| path.is_absolute() && path.is_file() && !path.starts_with(&private))
+        .filter(|(path, _)| {
+            // Windows PATH can return DSH.CMD with a different case. Desktop's
+            // generated PowerShell and cmd shims refer to the same executable.
+            #[cfg(windows)]
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ps1"))
+                && desktop_command(&path.with_extension("cmd")).is_some()
+            {
+                return false;
+            }
+            let mut key = path.clone();
+            if cfg!(windows) {
+                key.as_mut_os_string().make_ascii_lowercase();
+            }
+            seen.insert(key)
+        })
+        .find_map(|(path, source)| {
+            let version = crate::tools::system_version(&path, build_dsh_command(&path, home))?;
+            let version = engine_version(&version)?;
+            same_engine_line(&version, &baseline()).then(|| DshBinaryInfo {
+                path: path.to_string_lossy().into_owned(),
+                source: source.to_owned(),
+                version: Some(version.to_string()),
+            })
+        })
+}
+
 pub(crate) fn installed_candidate(home: &Path) -> Option<DshBinaryInfo> {
+    selected_candidate(home, crate::environment::load(home).managed("DSH"), || {
+        system_candidate(home)
+    })
+}
+
+pub(crate) fn selected_candidate(
+    home: &Path,
+    managed: bool,
+    system: impl FnOnce() -> Option<DshBinaryInfo>,
+) -> Option<DshBinaryInfo> {
     if let Some(path) = explicit_dsh() {
         return binary(&path, home, "env:DSH_BIN");
     }
@@ -428,18 +499,15 @@ pub(crate) fn installed_candidate(home: &Path) -> Option<DshBinaryInfo> {
         return binary(&path, home, "managed-update");
     }
 
-    let managed = crate::environment::load(home).mode == "managed";
-    // Consent to use the app's private installation applies to this baseline only.
-    let private = fs::read_to_string(updates_dir(home).join("active"))
-        .is_ok_and(|choice| choice.trim() == DSH_VERSION);
-    if !managed
-        && !private
-        && let Ok(path) = which::which("dsh")
-    {
-        return binary(&path, home, "path");
+    if !managed && let Some(info) = system() {
+        return Some(info);
     }
+    managed_candidate(home)
+}
+
+fn managed_candidate(home: &Path) -> Option<DshBinaryInfo> {
     if let Some(info) = detect_managed_binary(home, &managed_runtime_dir(home))
-        && (!private || info.version.as_deref().is_some_and(supported_engine))
+        && info.version.as_deref().is_some_and(supported_engine)
     {
         return Some(info);
     }
@@ -449,10 +517,12 @@ pub(crate) fn installed_candidate(home: &Path) -> Option<DshBinaryInfo> {
     {
         return Some(seed);
     }
-    if private {
+    if active_selection(home).is_some_and(|choice| choice.trim() == DSH_VERSION) {
         return None;
     }
-    if let Some(info) = detect_managed_binary(home, &home.join("dsh-runtimes/nsh-runtime")) {
+    if let Some(info) = detect_managed_binary(home, &home.join("dsh-runtimes/nsh-runtime"))
+        && info.version.as_deref().is_some_and(supported_engine)
+    {
         return Some(info);
     }
     // A baseline change can leave a previous versioned installation on disk.
@@ -464,24 +534,14 @@ pub(crate) fn installed_candidate(home: &Path) -> Option<DshBinaryInfo> {
             let name = entry.file_name();
             let raw = name.to_str()?.strip_prefix("nsh-runtime-")?;
             let version = Version::parse(raw).ok()?;
-            (raw != DSH_VERSION).then_some((version, entry.path()))
+            (raw != DSH_VERSION && supported_engine(raw)).then_some((version, entry.path()))
         })
         .collect();
     previous.sort_unstable_by(|a, b| b.0.cmp_precedence(&a.0));
-    if let Some(info) = previous
+    previous
         .iter()
-        .find_map(|(_, dir)| detect_managed_binary(home, dir))
-    {
-        return Some(info);
-    }
-    if !managed {
-        for path in well_known_desktop_cli_paths() {
-            if let Some(info) = binary(&path, home, "desktop-cli") {
-                return Some(info);
-            }
-        }
-    }
-    None
+        .filter_map(|(_, dir)| detect_managed_binary(home, dir))
+        .find(|info| info.version.as_deref().is_some_and(supported_engine))
 }
 
 pub fn detect_dsh(home: &Path) -> Option<DshBinaryInfo> {
@@ -700,6 +760,21 @@ pub async fn ensure_dsh_installed(
         }
         bail!(crate::types::EngineMismatch::new(&found));
     }
+    install_managed_dsh(dsh_home, progress).await
+}
+
+pub(crate) async fn ensure_managed_dsh(home: &Path) -> Result<DshBinaryInfo> {
+    if let Some(info) = managed_candidate(home) {
+        return Ok(info);
+    }
+    install_managed_dsh(home, |_, _, _| {}).await
+}
+
+async fn install_managed_dsh(
+    dsh_home: &Path,
+    progress: impl Fn(&str, u8, &str),
+) -> Result<DshBinaryInfo> {
+    let _lease = crate::runtime::managed::lease(dsh_home, &managed_runtime_dir(dsh_home))?;
     if let Some(bundle) = &crate::offline::BUNDLE {
         progress("extract", 50, "installing bundled DSH runtime");
         return bundle.install(dsh_home).await;

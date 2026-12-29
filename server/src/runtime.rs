@@ -1,6 +1,7 @@
 mod browser_agent;
 mod bundled_skills;
 mod credential_lock;
+pub(crate) mod managed;
 mod oauth;
 
 use crate::inject;
@@ -133,6 +134,7 @@ pub struct RuntimeSupervisor {
     #[cfg(windows)]
     job: Mutex<Option<std::os::windows::io::OwnedHandle>>,
     lock_file: Mutex<Option<File>>,
+    runtime_lease: Mutex<Option<File>>,
     record_path: Mutex<Option<PathBuf>>,
     shared_secret_path: Mutex<Option<PathBuf>>,
     bundled_skill_dir: Mutex<Option<PathBuf>>,
@@ -175,6 +177,7 @@ impl RuntimeSupervisor {
             #[cfg(windows)]
             job: Mutex::new(None),
             lock_file: Mutex::new(None),
+            runtime_lease: Mutex::new(None),
             record_path: Mutex::new(None),
             shared_secret_path: Mutex::new(None),
             bundled_skill_dir: Mutex::new(None),
@@ -484,6 +487,7 @@ impl RuntimeSupervisor {
         .await?;
 
         self.update_phase(RuntimePhase::Starting, safe_mode, None);
+        let lease = managed::binary_lease(&self.dsh_home, Path::new(&binary.path))?;
         on_progress("start", 95, "starting local DSH runtime");
 
         // Coordinate a single shared DSH host per profile across processes.
@@ -646,6 +650,7 @@ impl RuntimeSupervisor {
 
         *self.attached_pid.lock().unwrap() = None;
         *self.lock_file.lock().unwrap() = Some(lock);
+        *self.runtime_lease.lock().unwrap() = lease;
         *self.record_path.lock().unwrap() = Some(rec_path);
         #[cfg(windows)]
         { *self.job.lock().unwrap() = Some(job); }
@@ -699,6 +704,7 @@ impl RuntimeSupervisor {
         }
         *self.attached_pid.lock().unwrap() = None;
         *self.launch_token.lock().unwrap() = None;
+        self.runtime_lease.lock().unwrap().take();
         *self.bundled_skill_dir.lock().unwrap() = None;
         let saved_path = self.record_path.lock().unwrap().take();
         if let Some(_lock) = self.lock_file.lock().unwrap().take() {

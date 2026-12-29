@@ -118,12 +118,7 @@ impl Stage {
             }
         }
         let original = manifest(dir.path())?;
-        let pnpm = if crate::tools::prefer_profile_pnpm(home) {
-            crate::tools::ensure_node(home).await?;
-            Some(Version::parse(crate::managed_pnpm::VERSION)?)
-        } else {
-            crate::tools::ensure(home).await?
-        };
+        let pnpm = crate::tools::ensure(home).await?;
         if let Some(deps) = original["dependencies"]
             .as_object()
             .filter(|d| !d.is_empty())
@@ -361,10 +356,11 @@ impl DshNshService {
     }
 
     async fn run_cli(&self, binary: &Path, mut args: Vec<String>) -> Result<()> {
+        let _lease = crate::runtime::managed::binary_lease(&self.dsh_home, binary)?;
         args.push(LINKER.into());
         self.update_install_line(format!("dsh {}", args.join(" ")));
         let mut launch = crate::install::build_dsh_command(binary, &self.dsh_home);
-        crate::tools::configure_plugin(&self.dsh_home, &mut launch)?;
+        crate::tools::configure(&self.dsh_home, &mut launch)?;
         let mut cmd = Command::from(launch);
         cmd.args(args)
             .env("DSH_HOME", &self.dsh_home)

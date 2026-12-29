@@ -309,7 +309,7 @@ pub(crate) fn foreign_listing(source: &str, root: &Path) -> Result<Value> {
 }
 
 // Same UTF-16 slug as session-persistence-jsonl's projectKey.
-fn project_dir(cwd: &str) -> String {
+pub(crate) fn project_dir(cwd: &str) -> String {
     if cwd.is_empty() { return "_no-cwd".into(); }
     let mut slug = String::new();
     let mut separator = false;

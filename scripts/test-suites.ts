@@ -22,7 +22,7 @@ if (options.length) {
   suites.app.push(flag, jobs);
 }
 const glob = new Glob("**/*.test.{ts,mjs}");
-const files = ["client/app", "client/tui", "client/inject", "plugins/adapt", "plugins/registry"]
+const files = ["client/app", "client/tui", "client/inject", "plugins/adapt", "plugins/internal/archive", "plugins/registry"]
   .flatMap((dir) => [...glob.scanSync(dir)].map((file) => `./${dir}/${file.replaceAll("\\", "/")}`))
   .filter((file) => {
     if (file.includes("/tests/unit/") || file.endsWith(".mjs")) return target === "plugins";

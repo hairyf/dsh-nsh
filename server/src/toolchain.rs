@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-const VERSION: &str = "24.24.0";
+pub(crate) const VERSION: &str = "24.24.0";
 
 // https://nodejs.org/dist/v24.24.0/SHASUMS256.txt
 fn release() -> Option<(&'static str, &'static str)> {
@@ -61,6 +61,26 @@ fn binaries(root: &Path) -> PathBuf {
 
 pub fn bin_dir(home: &Path) -> PathBuf {
     binaries(&home.join("dsh-runtimes").join(distribution()))
+}
+
+// The caller holds the distribution's install lock. Roll back a failed rename
+// before releasing it so concurrent readers can still use the previous copy.
+pub(crate) fn publish(stage: &Path, root: &Path) -> Result<()> {
+    let previous = stage.with_file_name(format!(".previous-{}", uuid::Uuid::new_v4()));
+    let replace = root.try_exists()?;
+    if replace {
+        fs::rename(root, &previous)?;
+    }
+    if let Err(error) = fs::rename(stage, root) {
+        if replace {
+            fs::rename(&previous, root).context("Restore previous managed tool")?;
+        }
+        return Err(error.into());
+    }
+    if replace {
+        let _ = fs::remove_dir_all(previous);
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "android")]
@@ -160,14 +180,10 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
             android_shims(&stage)?;
             fs::write(stage.join(".sha256"), digest)?;
             ensure!(complete(&stage, digest), "Incomplete Node/npm distribution");
-            if root.try_exists()? {
-                fs::rename(&root, stage.with_extension("old"))?;
-            }
-            fs::rename(&stage, &root)?;
+            publish(&stage, &root)?;
             Ok(binaries(&root))
         })();
         let _ = fs::remove_dir_all(&stage);
-        let _ = fs::remove_dir_all(stage.with_extension("old"));
         result
     })
     .await?
