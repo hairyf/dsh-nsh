@@ -2,6 +2,14 @@ import { type App, expect, open, test } from "nsh/test";
 
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
+test("empty composer resumes a stopped queue without sending another prompt", async () => {
+  const app = await open(fixture, desktop);
+  await app.keyboard.press("mod+shift+7");
+  await app.waitFor("label:Resume queue");
+  await app.press("id:app-composer-send");
+  await app.waitFor("label:Stop generating");
+});
+
 for (const [platform, width, colorScheme] of [
   ["windows", 1570, "dark"],
   ["windows", 1280, "light"],
