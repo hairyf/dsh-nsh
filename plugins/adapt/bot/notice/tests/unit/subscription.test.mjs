@@ -53,13 +53,28 @@ test('team deltas notify once and presses preserve room vs bot identity', async 
   active=false;
   await update({questions:{s:{id:'later'}}});
   await update({rooms:[{id:'x',name:'Room',preview:'private',lastAt:10}]});
+  await update({
+    inbox: {
+      items: [
+        { id: "update", kind: "secret", need: "replace", group: "decide", botId: "x", text: "KEY" },
+        { id: "alert", kind: "event-alert", group: "fix", botId: "x", text: "private" },
+      ],
+    },
+  });
+  await update({});
   host='two';
   await update({questions:{s:{id:'wrong-host'}}});
   host='one';
   const late = update({questions:{s:{id:'after-unmount'}}});
   dispose();
   await late;
-  expect(shown.map(n=>n.body)).toEqual(['Needs your approval','Waiting for your answer','New group message']);
+  expect(shown.map((n) => n.body)).toEqual([
+    "Needs your approval",
+    "Waiting for your answer",
+    "New group message",
+    "Waiting for a secret update",
+    "Waiting for you",
+  ]);
   const routes=[];
   const stop=listenForSessionNotifications(store,()=>{},()=>false,store.deviceScope,()=>{},route=>routes.push(route));
   press(shown[0]);

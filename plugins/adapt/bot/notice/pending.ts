@@ -9,6 +9,7 @@ export type PendingGroup = 'decide' | 'fix' | 'suggest'
 
 /** One thing that waits for the user, in the order the Inbox lists it. */
 export interface PendingItem {
+  need?: InboxItem["need"];
   key: string
   kind: string
   group: PendingGroup
@@ -66,6 +67,7 @@ function fromInbox(team: TeamState, items: InboxItem[]): PendingItem[] {
       return {
         key: item.id,
         kind: item.kind,
+        ...(item.need ? { need: item.need } : {}),
         group: item.group,
         at: typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0,
         ...(ref !== undefined ? { ref } : {}),
@@ -115,13 +117,16 @@ function fromTeam(team: TeamState): PendingItem[] {
         const inboxOnly = req.roomId !== undefined
         items.push({
           kind: 'secret',
+          need: req.kind,
           group: 'decide',
           key: `s-${req.id}`,
           at: 0,
           ref: req.id,
           botId,
           ...(inboxOnly ? { inboxOnly: true } : req.sessionId !== undefined ? { sessionId: req.sessionId } : {}),
-          summary: req.name ? t('Asks for the secret {name}', { name: req.name }) : t('A secret is needed'),
+          summary: req.name
+            ? inboxSummary({ kind: "secret", need: req.kind, text: req.name }, t)
+            : t("A secret is needed"),
         })
       }
     }

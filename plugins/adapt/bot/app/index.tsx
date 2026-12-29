@@ -43,6 +43,9 @@ import {
 import { ApprovalCard, QuestionCard, type PendingProps } from "./reply-pending";
 import type { TeamState, Room } from "../notice/connection";
 import { questionsForChat } from "../notice/pending";
+import { inboxSummary } from "../notice/shared/inbox-text.js";
+import { t as noticeText } from "../notice/i18n";
+import { withLocale } from "./conversation-text";
 import { replyStatus } from "./reply-status";
 import { Creation } from "./create";
 import { keymap, LayoutAnimation, reduceMotion } from "nsh";
@@ -853,6 +856,28 @@ function InboxRow(
   },
 ) {
   const { t } = p;
+  const alert = () => p.item.kind === "event-alert" && !!p.item.ref;
+  const dismissing = signal(false);
+  async function dismiss() {
+    const { ref, at } = p.item;
+    if (!ref || p.readOnly || dismissing()) return;
+    dismissing.set(true);
+    try {
+      await p.api.call("dismiss-event-alert", { ref, ...(at !== undefined ? { at } : {}) });
+      await p.refresh();
+    } catch (e) {
+      p.report(e);
+    } finally {
+      dismissing.set(false);
+    }
+  }
+  function summary() {
+    if (alert() || (p.item.kind === "secret" && p.team.inbox?.items))
+      return withLocale(t("zh", "en") === "zh" ? "zh" : "en", () =>
+        inboxSummary(p.item, noticeText),
+      );
+    return [p.item.kind, p.item.taskTitle, p.item.tool, p.item.text].filter(Boolean).join(" · ");
+  }
   const requests = () =>
     p.item.kind === "approval"
       ? (p.team.work?.approvals ?? []).filter((a) => a.id === p.item.ref)
@@ -872,9 +897,7 @@ function InboxRow(
             : t("建议", "Suggestions")}
       </Text>
       <If when={!requests().length && !questions().length}>
-        <Text style={{ color: colors.text }}>
-          {[p.item.kind, p.item.taskTitle, p.item.tool, p.item.text].filter(Boolean).join(" · ")}
-        </Text>
+        <Text style={{ color: colors.text }}>{summary()}</Text>
       </If>
       <Each of={requests()} key={(a) => a.id}>
         {(a) => <ApprovalCard chat={p} request={a()} />}
@@ -882,7 +905,18 @@ function InboxRow(
       <Each of={questions()} key={(q) => q.id}>
         {(q) => <QuestionCard chat={p} session={p.item.sessionId!} question={q()} />}
       </Each>
-      <If when={!!p.target} else={<Note text={t("请在电脑上处理", "Handle on the computer.")} />}>
+      <If when={alert()}>
+        <Action
+          id={"bot-dismiss-" + p.item.id}
+          label={t("关闭", "Dismiss")}
+          disabled={p.readOnly || dismissing()}
+          press={dismiss}
+        />
+      </If>
+      <If when={!p.target && !alert()}>
+        <Note text={t("请在电脑上处理", "Handle on the computer.")} />
+      </If>
+      <If when={!!p.target}>
         <Action
           id={"bot-open-" + p.item.id}
           label={t("打开会话 · ", "Open chat · ") + (p.target?.name ?? "")}

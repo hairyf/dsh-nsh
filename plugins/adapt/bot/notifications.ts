@@ -8,7 +8,7 @@ import { setLang } from "./notice/i18n";
 import { pendingItemsOf } from "./notice/pending";
 import { reduceLiveActivity, type LiveActivitySnapshot } from "./notice/live-activity";
 import { classifyNotice, formatNoticeNotification, parseOpenChatUrl, readNotifyPrefsFromRecord } from "./notice/notifications";
-import type { TeamState } from "./notice/connection";
+import type { InboxItem, TeamState } from "./notice/connection";
 import type { ModeNotifications } from "../../../client/inject/app-types";
 import type {PublishNotification} from "../../../client/app/utils/session-notifications";
 import {botApi} from "./api";
@@ -113,10 +113,22 @@ function observe(store: DshStore, owner: string, selected: () => string, publish
         pending.push({kind:'approval',key:`a-${a.id}`,roomId:a.roomId,sessionId:a.sessionId,at:0,summary:'',group:'decide'});
       }
       for (const row of roster(next)) {
-        const key = keyOf(row), prior = old.get(key);
-        const notify = (kind:string,eventId:string,botId?:string) => {
-          const notice = {kind,botId:botId ?? row.id,roomId:row.kind==='room'?row.id:undefined,
-            name:row.kind==='room'?next.bots.find(bot=>bot.id===botId)?.name:row.name,title:row.kind==='room'?row.name:undefined};
+        const key = keyOf(row),
+          prior = old.get(key);
+        const notify = (
+          kind: string,
+          eventId: string,
+          botId?: string,
+          need?: InboxItem["need"],
+        ) => {
+          const notice = {
+            kind,
+            need,
+            botId: botId ?? row.id,
+            roomId: row.kind === "room" ? row.id : undefined,
+            name: row.kind === "room" ? next.bots.find((bot) => bot.id === botId)?.name : row.name,
+            title: row.kind === "room" ? row.name : undefined,
+          };
           const info = classifyNotice(notice,owner);
           if (!info) return;
           const content = formatNoticeNotification(notice,{preview:prefs.preview});
@@ -128,7 +140,13 @@ function observe(store: DshStore, owner: string, selected: () => string, publish
         };
         const requests = pending.filter(item=>item.roomId ? row.kind==='room' && item.roomId===row.id :
           item.botId ? row.kind==='bot' && item.botId===row.id : !!item.sessionId && item.sessionId===row.sessionId);
-        for (const item of requests) notify(item.kind,item.key,item.botId);
+        for (const item of requests)
+          notify(
+            item.kind === "event-alert" ? "alert" : item.kind,
+            item.key,
+            item.botId,
+            item.need,
+          );
         if (requests.length || !prior) continue;
         if (settled?.kind===row.kind && settled.id===row.id && payload.eventId && payload.eventId!==lastSettle) {
           lastSettle=payload.eventId;

@@ -64,6 +64,17 @@ test('中文桌面：主 Bot、会话预览、长 Markdown 及多人群聊', asy
   expect(app.value('id:bot-input')).toBe('未发送的主对话草稿');
 });
 
+test("收件箱区分密钥更新，按提醒引用和时间关闭提醒", async () => {
+  const app = await open(fixture, { ...desktop, host: { params: { inbox: true } } });
+  await app.waitFor("id:bot-inbox");
+  await app.press("id:bot-inbox");
+  await app.waitFor("text:请求更新密钥 KEY");
+  await app.waitFor("text:Watch paused");
+  await app.press("id:bot-dismiss-event-alert:watch");
+  await app.waitFor("text:Watch paused", { state: "gone" });
+  expect(app.shows("text:请求更新密钥 KEY")).toBe(true);
+});
+
 test('中文桌面：空收件箱和搜索', async () => {
   const app = await open(fixture, { ...desktop, width: 1587, height: 687 });
   await app.waitFor('id:bot-input');
