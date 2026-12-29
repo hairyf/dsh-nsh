@@ -15,6 +15,7 @@ mount(() => {
   const files = new Map([
     ["hello.py", "print(42)\r\n"],
     ["other.py", "print(43)\n"],
+    ["photo.png", "\0binary"],
   ]);
   const log = signal<string[]>([]);
   const quotedText = signal("");
@@ -54,7 +55,14 @@ mount(() => {
       closed: () => false,
       async call(
         op: string,
-        args: { path: string; query: string; version?: string; text: string; to: string },
+        args: {
+          path: string;
+          query: string;
+          version?: string;
+          versionOnly?: boolean;
+          text: string;
+          to: string;
+        },
       ) {
         const { path } = args;
         await Promise.resolve();
@@ -78,6 +86,9 @@ mount(() => {
               truncated: false,
             };
           case "read":
+            if (args.versionOnly) return { version: String(version) };
+            if (files.get(path)?.includes("\0"))
+              throw Error("binary: cannot open binary data as text");
             return { text: files.get(path), version: String(version) };
           case "write":
             if (args.version !== (files.has(path) ? String(version) : null))

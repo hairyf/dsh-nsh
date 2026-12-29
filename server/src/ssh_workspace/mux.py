@@ -11,10 +11,43 @@ import sys
 
 HEADER = struct.Struct("!IBI")
 STATUS = struct.Struct("!i")
-OPEN, DATA, END, CANCEL, STDERR, EXIT = range(1, 7)
+OPEN, DATA, END, CANCEL, STDERR, EXIT, PREVIEW = range(1, 8)
 MAX_FRAME = 1024 * 1024
 MAX_EXECS = 16
 CHUNK = 65536
+
+
+# A raw TCP bridge for a user-selected server loopback port. Run separately
+# from the selector so slow services cannot stall the editor or the terminal.
+PREVIEW_SOURCE = r"""
+import os, socket, sys, threading
+port, family = int(sys.argv[1]), int(sys.argv[2])
+try:
+    conn = socket.create_connection(("::1" if family == 6 else "127.0.0.1", port), 5)
+except OSError:
+    if family:
+        raise
+    conn = socket.create_connection(("::1", port), 5)
+conn.settimeout(180)
+def send():
+    try:
+        while True:
+            block = os.read(0, 65536)
+            if not block:
+                conn.shutdown(socket.SHUT_WR)
+                return
+            conn.sendall(block)
+    except OSError:
+        conn.close()
+threading.Thread(target=send, daemon=True).start()
+while True:
+    block = conn.recv(65536)
+    if not block:
+        break
+    view = memoryview(block)
+    while view:
+        view = view[os.write(1, view):]
+"""
 
 
 class ProtocolError(Exception):
@@ -22,13 +55,20 @@ class ProtocolError(Exception):
 
 
 class Channel:
-    def __init__(self, mux, number, payload):
+    def __init__(self, mux, number, payload, preview=False):
         self.mux = mux
         self.number = number
         self.pending = bytearray()
         self.ended = False
-        source = payload.decode("utf-8")
-        args = [sys.executable, "-I", "-B", "-u", "-c", source] if number == 0 else ["/bin/sh", "-c", source]
+        if preview:
+            family = payload[2] if len(payload) == 3 else 0
+            port = int.from_bytes(payload[:2], "big")
+            if not number or len(payload) not in (2, 3) or not port or family not in (0, 4, 6):
+                raise ValueError("invalid preview port")
+            args = [sys.executable, "-I", "-B", "-u", "-c", PREVIEW_SOURCE, str(port), str(family)]
+        else:
+            source = payload.decode("utf-8")
+            args = [sys.executable, "-I", "-B", "-u", "-c", source] if number == 0 else ["/bin/sh", "-c", source]
         self.proc = subprocess.Popen(
             args, cwd=os.path.expanduser("~"), start_new_session=True,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
@@ -123,13 +163,13 @@ class Mux:
 
     def dispatch(self, number, opcode, data):
         channel = self.channels.get(number)
-        if opcode == OPEN:
+        if opcode in (OPEN, PREVIEW):
             if channel is not None:
                 raise ProtocolError("duplicate channel")
             try:
-                if number and sum(n != 0 for n in self.channels) >= MAX_EXECS:
+                if number and sum(n != 0 and (n >> 31) == (number >> 31) for n in self.channels) >= MAX_EXECS:
                     raise ValueError("too many exec channels")
-                self.channels[number] = Channel(self, number, data)
+                self.channels[number] = Channel(self, number, data, opcode == PREVIEW)
             except (ValueError, OSError) as exc:
                 self.send(number, STDERR, (str(exc) + "\n").encode("utf-8", "replace"))
                 self.send(number, EXIT, STATUS.pack(126))

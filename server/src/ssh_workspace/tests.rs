@@ -390,7 +390,7 @@ async fn password_loopback() -> Result<()> {
     cmd.env_remove("DSH_SSH_FIXTURE_PASSWORD")
         .env_remove("DSH_HOST_TOKEN");
     let login = password::prepare(&mut cmd, &host, Some(&file), password, &node, &dir).await?;
-    let (mut conn, info) = Connection::start(cmd, &root, true).await?;
+    let (mut conn, info) = Connection::start(cmd, &root).await?;
     assert_eq!(info["root"], root);
     let destination = login.destination.clone();
     drop(login);
@@ -458,5 +458,101 @@ async fn password_loopback() -> Result<()> {
     );
     drop(conn);
     assert!(!route.exists());
+    Ok(())
+}
+
+// Use the real bundled scripts and local pipes, without credentials or sshd.
+// Windows runs this explicitly on a developer machine with WSL Ubuntu installed.
+#[tokio::test]
+#[cfg_attr(windows, ignore = "requires WSL Ubuntu")]
+async fn ssh_binary_transfer_through_mux() -> Result<()> {
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = Command::from(crate::install::background_command("wsl.exe"));
+        c.args(["-d", "Ubuntu", "--exec", "python3"]);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = Command::new("python3");
+    let loader = format!(
+        r#"import os, sys, tempfile, threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+temp = tempfile.TemporaryDirectory()
+os.environ['HOME'] = temp.name
+class Echo(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(self.path.encode())
+    def log_message(self, *args):
+        pass
+server = HTTPServer(('127.0.0.1', 0), Echo)
+with open(os.path.join(temp.name, 'port.txt'), 'w') as f:
+    f.write(str(server.server_port))
+threading.Thread(target=server.handle_request, daemon=True).start()
+exec(compile(sys.stdin.buffer.read({}), '<fixture>', 'exec'))"#,
+        mux::SCRIPT.len()
+    );
+    cmd.args(["-I", "-B", "-u", "-c", &loader]);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let (mut conn, _) = Connection::start(cmd, "~").await?;
+    let reply = unpack(
+        conn.exchange(&json!({"op":"read","path":"port.txt"}))
+            .await?,
+    )?;
+    let port = reply["text"].as_str().unwrap().parse::<u16>()?;
+    let mux = conn.mux.as_mut().unwrap();
+    let preview = mux.preview(port, 4).await?;
+    let local = preview["localPort"].as_u64().unwrap() as u16;
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", local)).await?;
+    stream
+        .write_all(b"GET /project/test?preview=1 HTTP/1.0\r\n\r\n")
+        .await?;
+    let mut response = String::new();
+    timeout(
+        Duration::from_secs(10),
+        stream.read_to_string(&mut response),
+    )
+    .await??;
+    assert!(response.starts_with("HTTP/1.0 200"));
+    assert!(response.ends_with("/project/test?preview=1"));
+    mux.stop_preview(preview["id"].as_str().unwrap());
+    let id = conn.id.clone();
+    let workspace = Workspace::default();
+    workspace
+        .0
+        .lock()
+        .await
+        .insert(id.clone(), Arc::new(Mutex::new(Some(conn))));
+    let status = workspace
+        .request("status", &mut json!({"connectionId":id}))
+        .await?;
+    assert!(status["latencyMs"].is_u64());
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("sample.bin");
+    let copy = dir.path().join("copy.bin");
+    let data: Vec<u8> = (0..1_240_000).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&source, &data)?;
+    let upload = json!({"connectionId":id,"path":"文件 01.bin","local":source});
+    let download = json!({"connectionId":id,"path":"文件 01.bin","local":copy});
+    assert_eq!(
+        workspace.transfer("upload", &upload).await?["bytes"],
+        data.len()
+    );
+    assert!(workspace.transfer("upload", &upload).await.is_err());
+    assert_eq!(
+        workspace.transfer("download", &download).await?["bytes"],
+        data.len()
+    );
+    assert_eq!(std::fs::read(&copy)?, data);
+    std::fs::write(&copy, b"keep")?;
+    assert!(workspace.transfer("download", &download).await.is_err());
+    assert_eq!(std::fs::read(&copy)?, b"keep");
+    workspace
+        .request("close", &mut json!({"connectionId":id}))
+        .await?;
     Ok(())
 }

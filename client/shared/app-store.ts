@@ -34,28 +34,52 @@ export function createDshStore(backend: NativeBackendLike) {
   const progress=signal<StartupProgress | undefined>(undefined);
   let npmStartedAt: number | undefined;
   const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
+  const deviceId = signal<string | null>(
+    snapshot.pairedComputers?.find((c) => c.connected)?.id ?? null,
+  );
+  const deviceScope = computed(() =>
+    JSON.stringify([deviceId() ? "remote" : "local", deviceId(), runtime().profile]),
+  );
+  let providerOwner = deviceScope();
   const terminal = platform.idiom === "terminal";
   // The app renders interruption and sync errors inline with the conversation.
-  const reportSessionError = (title:string, detail:string) => showNotice(title,detail,"error");
-  const chat=createSessions(bridge,preferences,runtime,()=>{
-    const saved=savedModel(), host=hostModel();
-    if(!saved) return undefined;
-    if(host && host.provider===saved.provider && host.model===saved.model && (host.reasoningEffort ?? "")===(saved.reasoningEffort ?? "")) return undefined;
-    return {model:saved};
+  const reportSessionError = (title: string, detail: string) => showNotice(title, detail, "error");
+  const chat = createSessions(
+    bridge,
+    preferences,
+    runtime,
+    () => {
+      const saved = savedModel(),
+        host = hostModel();
+      if (!saved) return undefined;
+      if (
+        host &&
+        host.provider === saved.provider &&
+        host.model === saved.model &&
+        (host.reasoningEffort ?? "") === (saved.reasoningEffort ?? "")
+      )
+        return undefined;
+      return { model: saved };
     },
     workspaces,
     (id, model) => {
-    sessionProviders.update(previous=>({...previous,[id]:model.provider}));
-  },(provider):boolean=>extensions.modelAvailable(provider),terminal ? reportSessionError : undefined);
-  type Catalog=RpcResult<"catalog/read">;
-  const hostModel=signal<Catalog["selection"]>(null);
-  const hostPreset=signal<string|null>(null);
-  const sessionProviders=signal<Record<string,string>>({});
-  const models=signal(snapshot.models);
-  const modelKey=(m:BootstrapSnapshot["models"][number])=>`${m.provider}/${m.id}`;
-  function findModel(id:string,provider?:string){
-    const matches=models().filter(m=>provider?m.id===id&&m.provider===provider:modelKey(m)===id||m.id===id);
-    return matches.length===1?matches[0]:undefined;
+      sessionProviders.update((previous) => ({ ...previous, [id]: model.provider }));
+    },
+    (provider): boolean => extensions.modelAvailable(provider),
+    terminal ? reportSessionError : undefined,
+    { storage: Storage, owner: providerOwner },
+  );
+  type Catalog = RpcResult<"catalog/read">;
+  const hostModel = signal<Catalog["selection"]>(null);
+  const hostPreset = signal<string | null>(null);
+  const sessionProviders = signal<Record<string, string>>({});
+  const models = signal(snapshot.models);
+  const modelKey = (m: BootstrapSnapshot["models"][number]) => `${m.provider}/${m.id}`;
+  function findModel(id: string, provider?: string) {
+    const matches = models().filter((m) =>
+      provider ? m.id === id && m.provider === provider : modelKey(m) === id || m.id === id,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   }
   const savedModel=computed(()=>{
     const local=preferences();
@@ -84,14 +108,12 @@ export function createDshStore(backend: NativeBackendLike) {
   const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
   let workspaceEpoch=0, nextWorkspaceRead=0, readingWorkspaces=false;
-  const deviceId=signal<string | null>(snapshot.pairedComputers?.find(c=>c.connected)?.id ?? null);
-  const deviceScope=computed(()=>JSON.stringify([deviceId() ? "remote" : "local",deviceId(),runtime().profile]));
   const providersByDevice=new Map<string,Record<string,string>>();
-  let providerOwner=deviceScope();
-  chat.switchOwner(providerOwner);
   function activateDevice(id:string | null) {
     deviceId.set(id);
-    if (!chat.switchOwner(deviceScope())) return;
+    if (providerOwner === deviceScope()) return;
+    workspaces.set([]);
+    chat.switchOwner(deviceScope());
     providersByDevice.set(providerOwner,sessionProviders());
     providerOwner=deviceScope();
     sessionProviders.set(providersByDevice.get(providerOwner) ?? {});
@@ -99,7 +121,9 @@ export function createDshStore(backend: NativeBackendLike) {
     extensions.reset();
     management.resetDevice();
     invalidateWorkspaces();
-    workspaces.set([]);folders.set([]);terminals.set([]);selectedTerminalId.set(null);
+    folders.set([]);
+    terminals.set([]);
+    selectedTerminalId.set(null);
     resetCatalog();
   }
   const workspaceOwner=()=>JSON.stringify([deviceScope(),runtime().dshPid]);
@@ -113,11 +137,20 @@ export function createDshStore(backend: NativeBackendLike) {
     const epoch=workspaceEpoch, owner=workspaceOwner(), before=workspaces();
     readingWorkspaces=true;
     try {
-      const rows=await bridge.requestAsync<BootstrapSnapshot["workspaces"]>("workspaces/list");
-      if(epoch!==workspaceEpoch || !engineReady() || owner!==workspaceOwner() || before!==workspaces())return;
-      if(!Array.isArray(rows))throw new Error("workspaces/list: invalid response");
-      workspaceFailure="";
-      if(JSON.stringify(rows)!==JSON.stringify(before))workspaces.set(rows);
+      const rows = await bridge.requestAsync<BootstrapSnapshot["workspaces"]>("workspaces/list");
+      if (
+        epoch !== workspaceEpoch ||
+        !engineReady() ||
+        owner !== workspaceOwner() ||
+        before !== workspaces()
+      )
+        return;
+      if (!Array.isArray(rows)) throw new Error("workspaces/list: invalid response");
+      workspaceFailure = "";
+      if (JSON.stringify(rows) !== JSON.stringify(before)) {
+        workspaces.set(rows);
+        chat.bindDefaultWorkspace();
+      }
     } catch(error) {
       if(epoch!==workspaceEpoch || owner!==workspaceOwner() || !engineReady())return;
       const message=String(error);
@@ -223,10 +256,17 @@ export function createDshStore(backend: NativeBackendLike) {
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
     if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
     invalidateWorkspaces();
-    workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
-    channels.set(s.channels); readCatalog(true);
-    permissions.set(s.permissions); remoteHosts.set(s.remoteHosts); pairedComputers.set(s.pairedComputers ?? []); shells.set(s.shells);
-    if(!s.runtime.connected || !chat.reloadSessions()) chat.replaceSessions(s.sessions,false);
+    workspaces.set(s.workspaces);
+    chat.bindDefaultWorkspace();
+    folders.set(s.folders);
+    terminals.set(visibleTerminals(s.terminals));
+    channels.set(s.channels);
+    readCatalog(true);
+    permissions.set(s.permissions);
+    remoteHosts.set(s.remoteHosts);
+    pairedComputers.set(s.pairedComputers ?? []);
+    shells.set(s.shells);
+    if (!s.runtime.connected || !chat.reloadSessions()) chat.replaceSessions(s.sessions, false);
   }
   function updateSettings(patch:Partial<AppSettings>){
     const next=call<AppSettings>("settings/update",patch);
@@ -547,16 +587,13 @@ export function createDshStore(backend: NativeBackendLike) {
     if(chat.quotedText() && /^\/(feedback|hosted-share|config-import|share)(?:\s|$)/i.test(text)){
       showNotice("DSH",settings().lang==="zh-CN"?"请取消引用后再运行此命令。":"Clear the quote before running this command.","warning");return false;
     }
-    if(chat.quotedText() || !text.startsWith("/"))return chat.submit(text,mode);
-    if(text==="/")return false;
-    const name=text.slice(1).split(/\s+/,1)[0];
-    const command=resolveSlashCommand(name,slashContributions());
-    if(command?.source==="skill")return chat.submit(text,mode);
-    if(!command && extensions.commandVisible(name))return chat.submit(text,mode);
-    const saved=chat.draft();
-    const ok=executeSlashCommand(text,route);
-    if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");
-    return ok;
+    if (chat.quotedText() || !text.startsWith("/")) return chat.submit(text, mode);
+    if (text === "/") return false;
+    const name = text.slice(1).split(/\s+/, 1)[0];
+    const command = resolveSlashCommand(name, slashContributions());
+    if (command?.source === "skill") return chat.submit(text, mode);
+    if (!command && extensions.commandVisible(name)) return chat.submit(text, mode);
+    return chat.runDraftCommand(() => executeSlashCommand(text, route));
   }
   return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,

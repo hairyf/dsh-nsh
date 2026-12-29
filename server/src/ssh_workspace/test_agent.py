@@ -1,5 +1,6 @@
 """Run with python3 test_agent.py on POSIX. Never connects to an SSH host."""
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -98,6 +99,103 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["root"], str(self.root))
         self.assertTrue(result["user"])
         self.assertTrue(result["hostname"])
+
+    def test_binary_transfer_chunks_are_atomic_and_never_clobber(self):
+        self.open()
+        payload = bytes(range(256)) * 5000
+        name = "文 档.bin"
+        def xfer(action, **kwargs):
+            return self.call("transfer", token="stream", action=action, **kwargs)
+        xfer("upload", path=name, size=len(payload))
+        for i in range(0, len(payload), 320000):
+            self.assertFalse((self.root / name).exists())
+            xfer("write", offset=i, data=base64.b64encode(payload[i:i + 320000]).decode())
+        xfer("finish")
+        self.assertEqual((self.root / name).read_bytes(), payload)
+        self.fails("transfer", "already-exists", token="stream", action="upload", path=name, size=0)
+        size = xfer("download", path=name)["size"]
+        downloaded = bytearray()
+        while len(downloaded) < size:
+            data = xfer("read", offset=len(downloaded))["data"]
+            self.assertTrue(data)
+            downloaded.extend(base64.b64decode(data))
+        xfer("finish")
+        self.assertEqual(downloaded, payload)
+        stamp = self.call("read", path=name, versionOnly=True)["version"]
+        (self.root / name).write_bytes(b"new\0data")
+        self.fails("delete", "conflict", path=name, version=stamp)
+        self.assertEqual((self.root / name).read_bytes(), b"new\0data")
+        stamp = self.call("read", path=name, versionOnly=True)["version"]
+        self.call("delete", path=name, version=stamp)
+        self.assertFalse((self.root / name).exists())
+        xfer("upload", path="empty", size=0)
+        xfer("finish")
+        self.assertEqual((self.root / "empty").read_bytes(), b"")
+        xfer("upload", path="cancelled", size=120)
+        xfer("cancel")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["empty"])
+
+    @unittest.skipUnless(shutil.which("git"), "Git required for this test")
+    def test_upload_visibility_and_review_fingerprint(self):
+        self.fixture_git("init", "-q")
+        agent = runpy.run_path(str(Path(__file__).with_name("agent.py")))
+        self.addCleanup(os.chdir, os.getcwd())
+        workspace = agent["Workspace"]()
+        self.addCleanup(workspace.close)
+        workspace.open(str(self.root))
+        payload = b"payload-in-progress" * 1024
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            for fallback in (False, True):
+                folder = "named" if fallback else "default"
+                directory = self.root / folder
+                directory.mkdir()
+                visible = ".nsh-upload-" + "a" * 32
+                (directory / visible).write_text("user file")
+                before = agent["git_status"](workspace.root)
+
+                def transfer(action, **kwargs):
+                    workspace.request(dict(op="transfer", token="stream", action=action, **kwargs))
+
+                flags = 0 if fallback else getattr(os, "O_TMPFILE", 0)
+                with mock.patch.object(os, "O_TMPFILE", flags, create=True):
+                    transfer("upload", path=folder + "/final", size=len(payload))
+                if workspace.transfers["stream"].tmp is None:
+                    self.assertFalse(fallback)
+                    self.assertEqual(list(directory.iterdir()), [directory / visible])
+                else:
+                    self.assertEqual(len(list(directory.iterdir())), 2)
+                transfer("write", offset=0, data=base64.b64encode(payload).decode())
+                listing = workspace.request(dict(op="list", path=folder))
+                self.assertEqual([entry["name"] for entry in listing["entries"]], [visible])
+                found = workspace.request(dict(op="findFiles", query=folder + "/.nsh-upload-"))
+                self.assertEqual(found["paths"], [folder + "/" + visible])
+                hits = workspace.request(dict(op="search", query="payload-in-progress"))
+                self.assertEqual(hits["matches"], [])
+                self.assertEqual(agent["git_status"](workspace.root), before)
+                transfer("finish")
+                self.assertEqual((directory / "final").read_bytes(), payload)
+                self.assertNotEqual(agent["git_status"](workspace.root)["fingerprint"],
+                                    before["fingerprint"])
+                (directory / "final").unlink()
+                with mock.patch.object(os, "O_TMPFILE", flags, create=True):
+                    transfer("upload", path=folder + "/cancel", size=10)
+                transfer("cancel")
+                self.assertEqual(list(directory.iterdir()), [directory / visible])
+
+    def test_transfer_blocks_escape_and_concurrent_edits(self):
+        self.open()
+        (self.root / "link").symlink_to(self.home)
+        for path in ("../outside", "link/file", "/tmp/path"):
+            self.assertFalse(self.send("transfer", token="t", action="upload", path=path, size=0)["ok"])
+        self.call("transfer", token="t", action="upload", path="f", size=0)
+        (self.root / "f").write_bytes(b"just created")
+        self.fails("transfer", "already-exists", token="t", action="finish")
+        self.assertEqual((self.root / "f").read_bytes(), b"just created")
+        self.call("transfer", token="t", action="download", path="f")
+        self.call("transfer", token="t", action="read", offset=0)
+        (self.root / "f").write_bytes(b"different")
+        self.fails("transfer", "conflict", token="t", action="finish")
+        self.assertFalse(list(self.root.glob(".nsh-upload-*")))
 
     def test_root_and_protocol(self):
         self.fails("list", "not-open", path="")
@@ -274,6 +372,204 @@ class AgentTests(unittest.TestCase):
         self.assertIn("-gone", self.call("diff", path="gone/deleted")["text"])
         self.assertFalse((self.home / "ran").exists())
         self.assertFalse((self.root / "marker").exists())
+        self.assertFalse(result["writable"])
+        self.fails("gitCommit", "git-root", expected=result["fingerprint"], message="outside")
+
+    def fixture_git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, env=self.env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              check=True).stdout.decode().strip()
+
+    def init_repo(self):
+        self.open()
+        self.fixture_git("init", "-q")
+        self.fixture_git("symbolic-ref", "HEAD", "refs/heads/topic")
+        self.fixture_git("config", "user.name", "Fixture")
+        self.fixture_git("config", "user.email", "fixture@example.invalid")
+
+    def git_action(self, op, **kwargs):
+        return self.call(op, expected=self.call("git")["fingerprint"], **kwargs)
+
+    @unittest.skipUnless(shutil.which("git"), "Git required for this test")
+    def test_git_stage_restore_and_commit(self):
+        self.init_repo()
+        path = "-new [ab] *.txt"
+        tracked = self.root / path
+        tracked.write_text("first\n")
+        self.git_action("gitStage", path=path, stage=True)
+        initial = self.call("git")["changes"][0]
+        self.assertTrue(initial["staged"])
+        self.assertFalse(initial["unstaged"])
+        self.git_action("gitStage", path=path, stage=False)
+        self.assertFalse(self.call("git")["changes"][0]["staged"])
+        self.assertEqual(tracked.read_text(), "first\n")
+        self.git_action("gitStage", path=path, stage=True)
+        self.git_action("gitCommit", message="initial")
+        tracked.write_text("staged \U0001f344\n")
+        self.git_action("gitStage", path=path, stage=True)
+        tracked.write_text("working\n")
+        mixed = self.call("git")["changes"][0]
+        self.assertTrue(mixed["staged"] and mixed["unstaged"] and mixed["discardable"])
+        self.assertNotIn("working", self.call("diff", path=path, scope="staged")["text"])
+        self.assertNotIn("first", self.call("diff", path=path, scope="unstaged")["text"])
+        expected = self.call("git")["fingerprint"]
+        self.fails("gitDiscard", "request", path=path, expected=expected)
+        self.fails("gitCommit", "git-message", message=" ", expected=expected)
+        tracked.write_text("changed during confirmation\n")
+        self.fails("gitDiscard", "conflict", path=path, expected=expected, confirmed=True)
+        self.assertEqual(tracked.read_text(), "changed during confirmation\n")
+        self.git_action("gitDiscard", path=path, confirmed=True)
+        self.assertEqual(tracked.read_text(), "staged \U0001f344\n")
+        tracked.write_text("keep working\n")
+        self.fixture_git("config", "core.hooksPath", ".git/hooks")
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\ntouch marker\nexit 1\n")
+        hook.chmod(0o700)
+        result = self.git_action("gitCommit", message="-m; touch marker")
+        self.assertEqual(result["hash"], self.fixture_git("rev-parse", "HEAD"))
+        self.assertEqual(self.fixture_git("log", "-1", "--format=%s"), "-m; touch marker")
+        self.assertEqual(self.fixture_git("show", "HEAD:" + path), "staged \U0001f344")
+        self.assertFalse((self.root / "marker").exists())
+        self.assertEqual(tracked.read_text(), "keep working\n")
+        tracked.unlink()
+        self.git_action("gitDiscard", path=path, confirmed=True)
+        self.assertEqual(tracked.read_text(), "staged \U0001f344\n")
+        self.assertEqual(self.call("git")["changes"], [])
+
+    @unittest.skipUnless(shutil.which("git"), "Git required for this test")
+    def test_git_paths_and_untracked_replacements(self):
+        self.init_repo()
+        (self.root / "file").write_text("original\n")
+        self.git_action("gitStage", path="file", stage=True)
+        self.git_action("gitCommit", message="initial")
+        self.fixture_git("rm", "-q", "file")
+        (self.root / "file").write_text("replacement\n")
+        (self.root / "folder").mkdir()
+        (self.root / "folder/new").write_text("untracked")
+        (self.root / "link").symlink_to(self.home)
+        state = self.call("git")
+        changes = [item for item in state["changes"] if item["path"] == "file"]
+        self.assertEqual(len(changes), 1)
+        self.assertTrue(changes[0]["staged"] and changes[0]["unstaged"])
+        self.assertIn("+replacement", self.call("diff", path="file", scope="unstaged")["text"])
+        for path in ("file", "folder/new"):
+            self.fails("gitDiscard", "request", expected=state["fingerprint"],
+                       path=path, confirmed=True)
+        for path in ("folder", "link", "../file", "*", ".", ".git/config", "/file"):
+            self.fails("gitStage", "invalid-path", expected=state["fingerprint"],
+                       path=path, stage=True)
+        self.assertEqual((self.root / "file").read_text(), "replacement\n")
+        self.assertTrue((self.root / "folder/new").exists())
+        self.git_action("gitStage", path="file", stage=False)
+        self.assertEqual(self.fixture_git("diff", "--cached", "--name-only"), "")
+
+    @unittest.skipUnless(shutil.which("git"), "Git required for this test")
+    def test_git_push_pins_one_branch_and_never_forces(self):
+        self.init_repo()
+        bare = str(self.home / "fixture.git")
+        self.fixture_git("init", "-q", "--bare", bare)
+        self.fixture_git("remote", "add", "origin", bare)
+        (self.root / "a").write_text("first")
+        self.git_action("gitStage", path="a", stage=True)
+        first = self.git_action("gitCommit", message="first")["hash"]
+        self.fixture_git("branch", "unrelated")
+        self.fixture_git("tag", "-m", "tag", "unrelated-tag")
+        self.fixture_git("config", "push.followTags", "true")
+        self.fixture_git("config", "remote.origin.push", "+refs/heads/*:refs/heads/*")
+        state = self.call("git")
+        self.assertNotIn(bare, json.dumps(state))
+        self.assertEqual(state["push"], {"remote": "origin", "branch": "topic"})
+        self.fails("gitPush", "git-push-target", expected=state["fingerprint"],
+                   target={"remote": "origin", "branch": "unrelated"})
+        self.assertEqual(self.fixture_git("--git-dir", bare, "for-each-ref"), "")
+        self.git_action("gitPush", target=state["push"])
+        self.assertEqual(self.fixture_git("--git-dir", bare, "for-each-ref", "--format=%(refname)"),
+                         "refs/heads/topic")
+        (self.root / "a").write_text("second")
+        self.git_action("gitStage", path="a", stage=True)
+        second = self.git_action("gitCommit", message="second")["hash"]
+        self.fails("gitPush", "conflict", expected=state["fingerprint"], target=state["push"])
+        self.git_action("gitPush", target=state["push"])
+        self.fixture_git("reset", "--soft", first)
+        self.fails("gitPush", "git", expected=self.call("git")["fingerprint"], target=state["push"])
+        self.assertEqual(self.fixture_git("--git-dir", bare, "rev-parse", "topic"), second)
+
+    @unittest.skipUnless(shutil.which("git"), "Git required for this test")
+    def test_git_refuses_stale_index_and_changed_push_destination(self):
+        self.init_repo()
+        (self.root / "new").write_text("reviewed")
+        self.git_action("gitStage", path="new", stage=True)
+        expected = self.call("git")["fingerprint"]
+        (self.root / "new").write_text("updated")
+        self.fixture_git("add", "new")
+        self.fails("gitCommit", "conflict", expected=expected, message="out of date")
+        self.fixture_git("config", "--unset", "user.name")
+        self.fails("gitCommit", "git-identity", expected=self.call("git")["fingerprint"],
+                   message="missing author")
+        self.fixture_git("config", "--global", "user.name", "Temporary user")
+        self.git_action("gitCommit", message="updated")
+        self.assertEqual(self.fixture_git("log", "-1", "--format=%an"), "Temporary user")
+        self.fixture_git("remote", "add", "other", str(self.home / "one.git"))
+        self.fixture_git("config", "branch.topic.remote", "other")
+        self.fixture_git("config", "branch.topic.merge", "refs/heads/qa/topic")
+        old = self.call("git")
+        self.assertEqual(old["push"], {"remote": "other", "branch": "qa/topic"})
+        self.fixture_git("remote", "set-url", "--push", "other", str(self.home / "two.git"))
+        self.fails("gitPush", "conflict", expected=old["fingerprint"], target=old["push"])
+        self.fixture_git("checkout", "-q", "--detach")
+        self.assertIsNone(self.call("git")["push"])
+
+    @unittest.skipUnless(shutil.which("git"), "Git required for this test")
+    def test_git_never_bypasses_filters_or_signing(self):
+        self.init_repo()
+        (self.root / "asset").write_text("pointer")
+        self.git_action("gitStage", path="asset", stage=True)
+        self.fixture_git("config", "--global", "commit.gpgSign", "true")
+        self.fails("gitCommit", "git-signing", expected=self.call("git")["fingerprint"],
+                   message="must be signed")
+        self.fixture_git("config", "commit.gpgSign", "false")
+        self.git_action("gitCommit", message="unsigned is allowed")
+        (self.root / ".gitattributes").write_text("asset filter=lfs\n")
+        (self.root / "asset").write_text("file contents")
+        self.fixture_git("config", "filter.lfs.clean", "touch marker")
+        self.fixture_git("config", "filter.lfs.smudge", "touch marker")
+        self.fixture_git("config", "filter.lfs.required", "true")
+        expected = self.call("git")["fingerprint"]
+        self.fails("gitStage", "git-filter", path="asset", stage=True, expected=expected)
+        self.fails("gitDiscard", "git-filter", path="asset", confirmed=True, expected=expected)
+        self.assertEqual((self.root / "asset").read_text(), "file contents")
+        self.assertFalse((self.root / "marker").exists())
+        self.fixture_git("remote", "add", "origin", str(self.home / "bare.git"))
+        self.fixture_git("config", "push.gpgSign", "if-asked")
+        status = self.call("git")
+        self.fails("gitPush", "git-signing", expected=status["fingerprint"], target=status["push"])
+        self.fixture_git("config", "--unset", "push.gpgSign")
+        self.fixture_git("config", "core.hooksPath", "local-hooks")
+        hooks = self.root / "local-hooks"
+        hooks.mkdir()
+        push_hook = hooks / "pre-push"
+        push_hook.write_text("#!/bin/sh\ntouch marker\n")
+        push_hook.chmod(0o700)
+        status = self.call("git")
+        self.fails("gitPush", "git-push-hook", expected=status["fingerprint"], target=status["push"])
+        self.assertFalse((self.root / "marker").exists())
+
+    def test_git_push_timeout_and_disabled_prompts(self):
+        agent = runpy.run_path(str(Path(__file__).with_name("agent.py")))
+        # Isolate PATH to an inert stand-in, never a network transport.
+        fake = self.home / "git"
+        fake.write_text(
+            '#!/bin/sh\n'
+            'test "$GIT_TERMINAL_PROMPT" = 0 && test "$SSH_ASKPASS_REQUIRE" = never || exit 1\n'
+            'case "$GIT_SSH_COMMAND" in *BatchMode=yes*) ;; *) exit 1 ;; esac\n'
+            'exec /bin/sleep 10\n'
+        )
+        fake.chmod(0o700)
+        started = time.monotonic()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home), "PATH": str(self.home)}, clear=True):
+            with self.assertRaisesRegex(agent["Error"], "git-timeout:"):
+                agent["git"]("push", timeout=.2)
+        self.assertLess(time.monotonic() - started, 3)
 
     def read_until(self, key, predicate):
         output = ""

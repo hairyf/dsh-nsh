@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import select
+import socket
 import signal
 import struct
 import subprocess
@@ -93,6 +94,37 @@ class MuxTests(unittest.TestCase):
                 streams = self.output if opcode == DATA else self.errors
                 streams.setdefault(number, bytearray()).extend(payload)
 
+    def test_preview_is_an_independent_loopback_byte_stream(self):
+        preview = 1 << 31
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(6)
+            port = listener.getsockname()[1]
+            self.send(frame(preview, 7, struct.pack("!H", port)) +
+                      frame(preview, DATA, b"GET /game HTTP/1.1\r\n\r\n") +
+                      frame(1, OPEN, b"printf live"))
+            conn, addr = listener.accept()
+            with conn:
+                conn.settimeout(6)
+                self.assertEqual(addr[0], "127.0.0.1")
+                self.until(lambda: 1 in self.codes)
+                self.assertEqual(self.output[1], b"live")
+                request = b""
+                while len(request) < 22:
+                    block = conn.recv(128)
+                    self.assertTrue(block)
+                    request += block
+                self.assertEqual(request, b"GET /game HTTP/1.1\r\n\r\n")
+                body = b"HTTP/1.1 200 OK\r\n\r\n" + bytes(range(256)) * 512
+                conn.sendall(body)
+            self.until(lambda: preview in self.codes)
+            self.assertEqual(self.output[preview], body)
+            self.assertEqual(self.codes[preview], 0)
+        self.send(frame(preview + 1, 7, b"\x00\x00"))
+        self.until(lambda: preview + 1 in self.codes)
+        self.assertEqual(self.codes[preview + 1], 126)
+
     def test_agent_and_commands_share_connection(self):
         self.send(frame(0, OPEN, AGENT) + frame(0, DATA, b'{"op":"open","path":"~"}\n')
                   + frame(1, OPEN, b'pwd; printf error >&2; exit 17') + frame(2, OPEN, b'cat'))
@@ -107,6 +139,24 @@ class MuxTests(unittest.TestCase):
         self.assertEqual(self.codes, {0: 0, 1: 17, 2: 0, 3: 0})
         self.assertEqual(self.output[2], b"after agent")
         self.assertEqual(self.output[3], "\u6587\u4ef6".encode())
+
+    @unittest.skipUnless(socket.has_ipv6, "needs IPv6")
+    def test_preview_on_ipv6_loopback(self):
+        with socket.socket(socket.AF_INET6) as listener:
+            try:
+                listener.bind(("::1", 0))
+            except OSError:
+                self.skipTest("IPv6 loopback not configured")
+            listener.listen(2)
+            listener.settimeout(5)
+            for i, family in enumerate([6, 0]):
+                number = (1 << 31) + i
+                self.send(frame(number, 7, struct.pack("!HB", listener.getsockname()[1], family)))
+                conn, _ = listener.accept()
+                with conn:
+                    conn.sendall(b"IPv6")
+                self.until(lambda: number in self.codes)
+                self.assertEqual(self.output[number], b"IPv6")
 
     def test_fragmented_header_binary_and_backpressure(self):
         first = frame(42, OPEN, b"cat")

@@ -22,6 +22,8 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "preview.rs"]
+mod preview;
 const OPEN: u8 = 1;
 const DATA: u8 = 2;
 const EOF: u8 = 3;
@@ -43,6 +45,7 @@ type Routes = Arc<Mutex<HashMap<u32, Tx>>>;
 pub(super) struct Mux {
     tx: Tx,
     routes: Routes,
+    previews: preview::Previews,
     tasks: JoinSet<Result<()>>,
     relay: Arc<Mutex<Option<Relay>>>,
 }
@@ -249,6 +252,7 @@ impl Mux {
             Self {
                 tx,
                 routes,
+                previews: preview::Previews::default(),
                 tasks,
                 relay,
             },
@@ -293,7 +297,7 @@ impl Mux {
                     _=clients.join_next(), if !clients.is_empty()=>{},
                     next=listener.accept(), if clients.len()<16=>{
                         let (socket,_)=next?;
-                        id=id.checked_add(1).context("ssh/channel-limit")?;
+                        id=id.checked_add(1).filter(|v| *v < preview::FIRST_ID).context("ssh/channel-limit")?;
                         clients.spawn(accept(socket,id,token.clone(),tx.clone(),routes.clone()));
                     }
                 }

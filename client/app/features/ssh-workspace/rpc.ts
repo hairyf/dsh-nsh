@@ -24,6 +24,26 @@ export interface RemoteInfo {
 export interface GitChange {
   path: string;
   status: string;
+  staged: boolean;
+  unstaged: boolean;
+  discardable: boolean;
+  indexStatus?: string;
+  worktreeStatus?: string;
+  unsupported?: boolean;
+}
+export interface GitPushTarget {
+  remote: string;
+  branch: string;
+}
+interface GitStatus {
+  branch: string;
+  changes: GitChange[];
+  isRepo: boolean;
+  truncated: boolean;
+  writable?: boolean;
+  fingerprint?: string;
+  head?: string;
+  push?: GitPushTarget | null;
 }
 export interface SearchMatch {
   path: string;
@@ -36,14 +56,25 @@ type Term = { id: string };
 type Size = { cols: number; rows: number };
 export interface Operations {
   status: [Empty, SshStatus];
+  forward: [{ port: number; family?: 4 | 6 }, { id: string; localPort: number }];
+  unforward: [{ id: string }, Empty];
+  upload: [Path & { local: string }, { bytes: number }];
+  download: [Path & { local: string }, { bytes: number }];
   list: [Path, { entries: RemoteEntry[]; truncated: boolean }];
-  read: [Path, { text: string; version: string }];
+  read: [Path & { versionOnly?: boolean }, { text: string; version: string }];
   write: [Path & { text: string; version: string | null }, { version: string }];
   mkdir: [Path, Empty];
   rename: [Path & { to: string }, Empty];
   delete: [Path & { version?: string }, Empty];
-  git: [Empty, { branch: string; changes: GitChange[]; isRepo: boolean; truncated: boolean }];
-  diff: [Path, { text: string; truncated: boolean }];
+  git: [Empty, GitStatus];
+  gitStage: [Path & { stage: boolean; expected: string }, Empty];
+  gitDiscard: [Path & { expected: string; confirmed: true }, Empty];
+  gitCommit: [{ message: string; expected: string }, { hash: string }];
+  gitPush: [{ target: GitPushTarget; expected: string }, Empty];
+  diff: [
+    Path & { scope?: "all" | "staged" | "unstaged" },
+    { text: string; truncated: boolean; split?: number },
+  ];
   search: [{ query: string }, { matches: SearchMatch[]; truncated: boolean }];
   findFiles: [{ query: string }, { paths: string[] }];
   termOpen: [Size, Term];

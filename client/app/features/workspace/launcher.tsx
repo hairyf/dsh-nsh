@@ -7,11 +7,30 @@ import { browserPage } from "../browser/browser-page";
 import { capture, destination, webUrl } from "../browser/browser-driver";
 import { browserBridge } from "../browser/browser-bridge";
 import { addBrowserComment } from "../chat/draft-comments";
-import { computed, effect, linkedSignal, openUrl, signal, Text, View, WebView, type WebViewNavigation, type WebViewRef } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  linkedSignal,
+  openUrl,
+  signal,
+  Text,
+  View,
+  WebView,
+  type WebViewNavigation,
+  type WebViewRef,
+} from "nsh";
 import { Button as BaseButton, Command, Menu, type CommandItem } from "nsh/base";
 import { alpha, Button, colors, fieldText, Icon, menuPopup, type IconName } from "../../../components/gallery-ui";
 import { Action, Tool } from "../sessions/controls";
-import { isSshPath, workspacePath } from "../ssh-workspace/active";
+import { activeRemote, isSshPath, workspacePath } from "../ssh-workspace/active";
+import { PreviewForm } from "../ssh-workspace/preview-form";
+import {
+  createPreview,
+  invalidPreviewPort,
+  previewTarget,
+  suggestedPort,
+} from "../ssh-workspace/preview";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
 import { getLauncherPluginItems } from "../../../inject/app";
@@ -20,6 +39,14 @@ import { Empty, note, row, type DetailData } from "./parts";
 export type LaunchTab = WorkspaceTab;
 
 type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
+
+// The workspace can switch before its transcript arrives.
+function sessionPort(store: DetailData["store"]) {
+  const transcript = store.transcript();
+  return transcript.sessionId === store.activeSessionId()
+    ? suggestedPort(transcript.items ?? [])
+    : "";
+}
 
 export function Launcher(p: {
   model: DetailData;
@@ -31,7 +58,15 @@ export function Launcher(p: {
 }) {
   const { t, store, data } = p.model;
   const query = signal("");
-  const hint = () => t("搜索或输入网址", "Search or enter a URL");
+  const ssh = () => isSshPath(workspacePath(store));
+  const hint = () =>
+    ssh()
+      ? t("搜索或输入网址、端口", "Search or enter a URL or port")
+      : t("搜索或输入网址", "Search or enter a URL");
+  const suggestion = computed(() =>
+    !query().trim() && activeRemote(workspacePath(store)) ? sessionPort(store) : "",
+  );
+  const badPort = () => ssh() && invalidPreviewPort(query());
   const heading = (group: string) => group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
   const count = (group: string) => group === "subagents" ? store.transcript().subagents.length || data().dispatches.length : store.transcript().jobs.length;
   const options = computed(() => {
@@ -44,6 +79,15 @@ export function Launcher(p: {
     add("changes", "review-files", t("审查", "Review"));
     add("files", "file", t("文件", "Files"));
     add("terminal", "terminal", t("新建终端", "New Terminal"));
+    if (ssh()) {
+      const port = previewTarget(text)?.port;
+      add(
+        "browser",
+        "link",
+        t("预览远程端口", "Preview remote port") + (port ? " " + text : ""),
+        "port",
+      );
+    }
     add("browser", "globe", t("浏览器", "Browser"));
     for (const pluginItem of getLauncherPluginItems(store, t)) {
       add(pluginItem.tab, pluginItem.icon, pluginItem.label, pluginItem.id);
@@ -62,7 +106,8 @@ export function Launcher(p: {
       add("jobs", "terminal", job.description ?? job.command, "job:" + job.id, "jobs");
     }
     if (jobs.length) add("jobs", undefined, t("查看全部", "See all"), "all-jobs", "jobs");
-    if (text && destination(text)) add("browser", "search", text, "navigate");
+    if (text && !badPort() && !(ssh() && previewTarget(text)) && destination(text))
+      add("browser", "search", text, "navigate");
     return items;
   });
   const option = (id: string) => options().find((item) => item.id === id);
@@ -93,7 +138,11 @@ export function Launcher(p: {
           listStyle={{ flex: 1 }}
           empty={
             <CommandEmpty
-              label={t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")}
+              label={
+                badPort()
+                  ? t("请输入 1 到 65535 之间的端口号。", "Enter a port between 1 and 65535.")
+                  : t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")
+              }
             />
           }
           itemClass="rounded-[8px] hover:bg-hover focus:bg-hover active:opacity-70"
@@ -152,6 +201,19 @@ export function Launcher(p: {
                 >
                   {entry.label}
                 </Text>
+                <If when={entry.id === "port" && suggestion()}>
+                  <Button
+                    testID="launcher-preview-suggestion"
+                    label={t("打开 ", "Open ") + suggestion()}
+                    accessibilityLabel={t("预览远程端口 ", "Preview remote port ") + suggestion()}
+                    size="small"
+                    variant="secondary"
+                    onPress={() => {
+                      const port = suggestion();
+                      if (port) p.browse(port);
+                    }}
+                  />
+                </If>
                 {terminal && p.localShells ? (
                   <ShellMenu
                     store={store}
@@ -177,6 +239,7 @@ export function Launcher(p: {
             const item = option(id);
             if (id.startsWith("agent:")) p.openAgent(id.slice(6));
             else if (id === "terminal") p.spawn(p.localShells ? store.preferredShell() : undefined);
+            else if (id === "port") p.browse(previewTarget(query()) ? query().trim() : "");
             else if (id === "navigate") {
               const url = destination(query());
               if (url) p.browse(url);
@@ -203,13 +266,26 @@ export function BrowserTab(p: {
   progress: ReturnType<DetailLayout["browserProgress"]>;
   model: DetailData;
   url: string;
+  connection: string;
+  showPreview: boolean;
   active: boolean;
   onAttach: () => void;
   title: (title: string) => void;
 }) {
   const { t } = p.model;
-  const src = linkedSignal(() => destination(p.url));
+  const remote = () => activeRemote(workspacePath(p.model.store));
+  const hostLabel = () => remote()?.hostName;
+  const ssh = () => isSshPath(workspacePath(p.model.store));
+  const preview = createPreview(remote);
+  const port = signal(ssh() ? sessionPort(p.model.store) : "");
+  const opening = signal(false);
+  const forwarded = signal<{ port: number; connection: string; localPort: string } | null>(null);
+  const showPort = signal(p.showPreview);
+  const initial = ssh() ? previewTarget(p.url) : null;
+  if (initial) port.set(p.url);
+  const src = signal(initial ? "" : destination(p.url));
   const address = linkedSignal(() => src());
+  const pickingPort = () => ssh() && showPort() && !src();
   const state = signal<WebViewNavigation | null>(null);
   const error = signal("");
   const available = signal<boolean | null>(null);
@@ -298,10 +374,99 @@ export function BrowserTab(p: {
       p.onAttach();
     } catch { if (p.active && generation === store.draftGeneration() && url === currentUrl()) store.showNotice("DSH", t("截图失败，请重试。", "Screenshot failed. Try again."), "error"); }
   }
+  let revision = 0;
+  function stopPreview() {
+    ++revision;
+    preview.close();
+    showPort.set(true);
+    forwarded.set(null);
+    opening.set(false);
+    state.set(null);
+    src.set("");
+    page = undefined;
+    address.set("");
+    error.set("");
+    p.title("");
+  }
+  cleanup(() => {
+    ++revision;
+    preview.close();
+  });
+  effect(() => {
+    const item = forwarded();
+    if (item && remote()?.id !== item.connection) {
+      queueMicrotask(() => {
+        if (forwarded() === item) stopPreview();
+      });
+    }
+  });
+  async function openPort(text: string) {
+    if (opening()) return;
+    const target = previewTarget(text);
+    if (!target)
+      return error.set(t("请输入 1 到 65535 之间的端口号。", "Enter a port between 1 and 65535."));
+    const host = remote();
+    if (!host) return error.set(t("请先重新连接工作区。", "Reconnect to the workspace first."));
+    const key = ++revision;
+    port.set(text.trim());
+    showPort.set(true);
+    opening.set(true);
+    error.set("");
+    try {
+      const result = await preview.open(target);
+      if (key !== revision || !result || host !== remote()) return;
+      state.set(null);
+      forwarded.set({
+        port: result.port,
+        connection: host.id,
+        localPort: webUrl(result.url)!.port,
+      });
+      address.set(result.url);
+      p.title(hostLabel() + ":" + result.port);
+      if (src() === result.url) page?.load({ src: result.url });
+      else src.set(result.url);
+    } catch {
+      if (key === revision)
+        error.set(
+          t("无法转发端口，请检查 SSH 连接后重试。", "Check the SSH connection and try again."),
+        );
+    } finally {
+      if (key === revision) opening.set(false);
+    }
+  }
+  if (initial) {
+    if (p.connection && p.connection === remote()?.id) void openPort(p.url);
+    else {
+      showPort.set(true);
+      port.set(p.url);
+    }
+  }
   function navigate(text: string) {
+    const target = ssh() ? previewTarget(text) : null;
+    if (ssh() && invalidPreviewPort(text)) {
+      return error.set(t("请输入 1 到 65535 之间的端口号。", "Enter a port between 1 and 65535."));
+    }
+    if (
+      target &&
+      !(webUrl(text)?.hostname === "127.0.0.1" && String(target.port) === forwarded()?.localPort)
+    ) {
+      void openPort(text);
+      return;
+    }
     const url = destination(text);
     if (!url) return error.set(t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL"));
     error.set("");
+    const current = forwarded();
+    const next = webUrl(url);
+    if (
+      opening() ||
+      (current && (next?.hostname !== "127.0.0.1" || next.port !== current.localPort))
+    ) {
+      ++revision;
+      opening.set(false);
+      preview.close();
+      forwarded.set(null);
+    }
     address.set(url);
     if (!src() || !page) src.set(url);
     else page.load({ src: url });
@@ -310,8 +475,21 @@ export function BrowserTab(p: {
     const previous = state()?.url;
     state.set(event);
     if (!/^https?:\/\//i.test(event.url)) return;
+    const current = forwarded();
+    const next = webUrl(event.url);
+    if (
+      current &&
+      !opening() &&
+      (next?.hostname !== "127.0.0.1" || next.port !== current.localPort)
+    ) {
+      preview.close();
+      forwarded.set(null);
+    }
     if (event.url !== previous) address.set(event.url);
-    p.title(event.title || URL.parse(event.url)?.hostname || t("浏览器", "Browser"));
+    const previewTitle = forwarded() && hostLabel() ? hostLabel() + ":" + forwarded()!.port : "";
+    p.title(
+      event.title || previewTitle || URL.parse(event.url)?.hostname || t("浏览器", "Browser"),
+    );
   }
   async function external() {
     const url = destination(address());
@@ -321,21 +499,39 @@ export function BrowserTab(p: {
   }
   return (
     <View style={{ flex: 1 }}>
-      <BrowserToolbar
-        t={t}
-        address={address()}
-        onChange={(v) => address.set(v)}
-        navigate={navigate}
-        state={state()}
-        page={() => page}
-        enabled={!!src()}
-        inspecting={inspecting()}
-        inspect={inspect}
-        sending={store.sending()}
-        screenshot={screenshot}
-        external={external}
-        downloads={downloads()}
-      />
+      <If when={!pickingPort()}>
+        <BrowserToolbar
+          t={t}
+          address={address()}
+          onChange={(v) => {
+            error.set("");
+            address.set(v);
+          }}
+          navigate={navigate}
+          state={state()}
+          page={() => page}
+          enabled={!!src()}
+          inspecting={inspecting()}
+          inspect={inspect}
+          sending={store.sending()}
+          screenshot={screenshot}
+          external={external}
+          downloads={downloads()}
+        />
+      </If>
+      <If when={forwarded()}>
+        <View style={{ ...row, paddingHorizontal: 10, gap: 8 }}>
+          <Text style={{ ...note(), flex: 1, numberOfLines: 1 }}>
+            {hostLabel()}:{forwarded()?.port}
+          </Text>
+          <Button
+            size="small"
+            variant="ghost"
+            label={t("停止转发", "Stop forwarding")}
+            onPress={stopPreview}
+          />
+        </View>
+      </If>
       <If when={bridge.question()}>
         <View style={{ ...row, flexWrap: "wrap", gap: 6, padding: 8 }}>
           <Text style={{ ...note(), flexShrink: 1 }}>
@@ -362,8 +558,10 @@ export function BrowserTab(p: {
         </View>
       </If>
 
-      <If when={error()}>
-        <Text style={{ ...note(), padding: 10, userSelect: "text" }}>{error()}</Text>
+      <If when={error() && !pickingPort()}>
+        <Text style={{ ...note(), padding: 10, color: colors.danger, userSelect: "text" }}>
+          {error()}
+        </Text>
       </If>
       <If when={available() === false}>
         <Empty icon="link" title={t("内嵌浏览器不可用", "Embedded browser unavailable")} />
@@ -371,8 +569,26 @@ export function BrowserTab(p: {
       <View style={{ flex: 1, position: "relative", minHeight: 0 }}>
         <If when={available() && !src()}>
           <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 8 }}>
-            <If when={!bridge.status()}>
-              <Text style={note()}>{t("搜索或输入网址", "Search or enter URL")}</Text>
+            <If
+              when={ssh() && showPort()}
+              else={
+                <If when={!bridge.status()}>
+                  <Text style={note()}>{t("搜索或输入网址", "Search or enter URL")}</Text>
+                </If>
+              }
+            >
+              <PreviewForm
+                t={t}
+                host={hostLabel()}
+                value={port()}
+                busy={opening()}
+                error={error()}
+                change={(value) => {
+                  error.set("");
+                  port.set(value);
+                }}
+                open={() => void openPort(port())}
+              />
             </If>
           </View>
         </If>
@@ -411,6 +627,16 @@ export function BrowserTab(p: {
               changed(event);
             }}
             onError={(e) => {
+              if (forwarded() && !opening()) {
+                stopPreview();
+                error.set(
+                  t(
+                    "无法访问此端口，请确认服务已启动。",
+                    "Can't reach this port. Check that the service is running.",
+                  ),
+                );
+                return;
+              }
               const last = state();
               if (last) state.set({ ...last, loading: false });
               error.set(e.message || e.code || t("网页加载失败", "Page load failed"));

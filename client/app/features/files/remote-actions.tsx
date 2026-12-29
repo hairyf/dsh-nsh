@@ -64,6 +64,12 @@ export function DocumentActions(p: { s: RemoteFiles }) {
               onSelect={() => s.copy(current()!)}
             />
             <Action
+              testID="ssh-download-open"
+              label={t("下载服务器文件", "Download server file")}
+              disabled={s.busy()}
+              onSelect={() => s.transfer("download", current()!.path)}
+            />
+            <Action
               testID="ssh-server-version"
               label={t("查看服务器版本", "View server version")}
               disabled={s.busy()}

@@ -8,6 +8,7 @@ mod mux;
 mod password;
 pub(crate) mod project;
 mod ssh_config;
+mod transfer;
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -158,11 +159,7 @@ fn ssh_command(
             r#"import io,sys;sys.version_info >= (3,6) or sys.exit("python3 >= 3.6 required");"#,
             r#"exec(compile(io.BufferedReader(io.FileIO(0,closefd=False),1).read({}),"<dsh-ssh>","exec"))'"#,
         ),
-        if password {
-            mux::SCRIPT.len()
-        } else {
-            AGENT.len()
-        }
+        mux::SCRIPT.len()
     ));
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -172,7 +169,7 @@ fn ssh_command(
 }
 
 impl Connection {
-    async fn start(mut cmd: Command, path: &str, password: bool) -> Result<(Self, Value)> {
+    async fn start(mut cmd: Command, path: &str) -> Result<(Self, Value)> {
         let mut child = cmd
             .spawn()
             .context("ssh/unavailable: cannot start OpenSSH")?;
@@ -205,37 +202,22 @@ impl Connection {
                 .take(512)
                 .collect()
         });
-        let mut conn = if password {
-            let (mux, stream) = mux::Mux::start(input, output);
-            let (rx, tx) = tokio::io::split(stream);
-            Self {
-                project: None,
-                mux: Some(mux),
-                id: uuid::Uuid::new_v4().to_string(),
-                child,
-                input: Box::new(tx),
-                output: BufReader::new(Box::new(rx)),
-                diagnostics,
-            }
-        } else {
-            Self {
-                project: None,
-                mux: None,
-                id: uuid::Uuid::new_v4().to_string(),
-                child,
-                input: Box::new(input),
-                output: BufReader::new(Box::new(output)),
-                diagnostics,
-            }
+        // Key and password workspaces share the same editor and preview transport.
+        // Only password workspaces publish the authenticated DSH exec relay.
+        let (mux, stream) = mux::Mux::start(input, output);
+        let (rx, tx) = tokio::io::split(stream);
+        let mut conn = Self {
+            project: None,
+            mux: Some(mux),
+            id: uuid::Uuid::new_v4().to_string(),
+            child,
+            input: Box::new(tx),
+            output: BufReader::new(Box::new(rx)),
+            diagnostics,
         };
-        let result = timeout(TIMEOUT, async {
-            if !password {
-                conn.input.write_all(AGENT).await?;
-            }
-            conn.exchange(&json!({"op":"open", "path":path})).await
-        })
-        .await
-        .map_err(|_| anyhow!("ssh/timeout: opening workspace"))?;
+        let result = timeout(TIMEOUT, conn.exchange(&json!({"op":"open", "path":path})))
+            .await
+            .map_err(|_| anyhow!("ssh/timeout: opening workspace"))?;
         let info = match result {
             Ok(reply) => unpack(reply)?,
             Err(_) => {
@@ -356,7 +338,11 @@ impl Workspace {
             let binding = (params["browseOnly"] != true).then_some((service, target));
             return self.open(&host, cmd, &params, binding, login).await;
         }
-        self.request(op, &mut params).await
+        match op {
+            "upload" | "download" => self.transfer(op, &params).await,
+            "transfer" => bail!("ssh/unknown-action"),
+            _ => self.request(op, &mut params).await,
+        }
     }
 
     async fn open(
@@ -374,7 +360,7 @@ impl Workspace {
                 && (path == "~" || path.starts_with("~/") || path.starts_with('/')),
             "ssh/invalid-path"
         );
-        let (mut conn, mut info) = Connection::start(cmd, path, login.is_some()).await?;
+        let (mut conn, mut info) = Connection::start(cmd, path).await?;
         let destination = login.as_ref().map(|l| l.destination.clone());
         drop(login);
         if let Some((service, target)) = binding {
@@ -414,6 +400,13 @@ impl Workspace {
                     | "findFiles"
                     | "git"
                     | "diff"
+                    | "gitStage"
+                    | "gitDiscard"
+                    | "gitCommit"
+                    | "gitPush"
+                    | "transfer"
+                    | "forward"
+                    | "unforward"
                     | "termOpen"
                     | "termRead"
                     | "termWrite"
@@ -454,6 +447,26 @@ impl Workspace {
             channel.lock().await
         };
         let mut conn = slot.take().context("ssh/disconnected: expired workspace")?;
+        if matches!(op, "forward" | "unforward") {
+            let active = slot.insert(conn);
+            ensure!(active.project.is_some(), "ssh/invalid-workspace");
+            let mux = active.mux.as_mut().context("ssh/disconnected")?;
+            if op == "unforward" {
+                mux.stop_preview(params["id"].as_str().context("ssh/invalid-preview")?);
+                return Ok(json!({}));
+            }
+            let port = params["port"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .filter(|p| *p != 0)
+                .context("ssh/invalid-port")?;
+            let family = match params["family"].as_u64() {
+                Some(4) => 4,
+                Some(6) => 6,
+                _ => 0,
+            };
+            return mux.preview(port, family).await;
+        }
         if status {
             ensure!(
                 matches!(conn.child.try_wait(), Ok(None))
