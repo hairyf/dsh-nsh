@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { changes } from "./changes.ts";
 import { plan } from "./plan.ts";
 import { packages, platforms, selectTargets } from "./targets.ts";
 
@@ -7,6 +8,15 @@ const notes = "CHANGELOG/unreleased/1798509550941-6e215165.md";
 const app = "client/app/app.tsx";
 const tui = "client/tui/pages/sessions.tsx";
 const empty = { app: false, tui: false, rust: false, platforms: [], packages: [] };
+
+test("an unreachable push base selects the full suites even with a formatting fallback", () => {
+  for (const before of ["0".repeat(40), "f".repeat(40)]) {
+    const { base, complete } = changes("push", before);
+    assert.ok(base);
+    assert.equal(complete, false);
+  }
+  assert.throws(() => changes("push", "--all"), /Invalid format base/);
+});
 
 test("release notes do not expand a code change into a full native run", () => {
   assert.deepEqual(
@@ -46,6 +56,15 @@ test("cross-host moves and shared inputs select both suites", () => {
     "tui-macos",
     "tui-windows",
   ]);
+  assert.deepEqual(plan(["client/components/native/zoom.tsx"]).platforms, [
+    "app-linux",
+    "app-macos",
+    "app-windows",
+  ]);
+  assert.deepEqual(plan(["client/app/tests/device-restore.test.ts"]).platforms, [
+    "app-android",
+    "app-ios",
+  ]);
 });
 
 test("unknown inputs, native code and absent ranges cover all platforms", () => {
@@ -80,7 +99,24 @@ test("package selection preserves all affected architectures and products", () =
     "standard-windows-arm64",
     "offline-windows-x64",
   ]);
-  assert.equal(plan([".github/scripts/offline/prepare.ts"]).packages.length, 4);
+  assert.deepEqual(plan([".github/scripts/package-windows/runtime.ts"]), {
+    app: true,
+    tui: true,
+    rust: false,
+    platforms: ["app-windows", "tui-windows"],
+    packages: [
+      "standard-windows-x64",
+      "standard-windows-arm64",
+      "offline-windows-x64",
+      "dnsh-win32-x64",
+      "dnsh-win32-arm64",
+    ],
+  });
+  const offline = plan([".github/scripts/offline/prepare.ts"]).packages;
+  assert.equal(offline.length, 4);
+  for (const pin of ["server/dsh.lock", "server/dsh-version.txt"]) {
+    assert.deepEqual(plan([pin]), { ...plan(), packages: offline });
+  }
   assert.equal(plan(["packages/tui/bin/index.js"]).packages.length, 6);
   const mixed = plan([
     "nsh.lock",

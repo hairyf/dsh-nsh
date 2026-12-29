@@ -25,11 +25,14 @@ runs:
         xcrun --sdk iphonesimulator --show-sdk-version
         rustup target add aarch64-apple-ios-sim
 
-    - name: Test draft editing with native input
+    - name: Verify the draft after desktop zoom or mobile setup
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
-      run: nsh test --target "$TARGET" --headless client/app/tests/native-smoke.test.ts
+      run: |
+        report="$RUNNER_TEMP/native-smoke.json"
+        nsh test --target "$TARGET" --headless --filter "$TARGET:" --reporter json client/app/tests/native-smoke.test.ts | tee "$report"
+        node -e 'require("node:assert")(require(process.argv[1]).summary.passed > 0, "No native test ran")' "$report"
 
     - name: Test Windows WebView2
       if: inputs.target == 'windows'

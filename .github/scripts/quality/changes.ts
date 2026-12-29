@@ -9,8 +9,7 @@ function baseline(base?: string): string {
   // The rollout commit establishes the legacy debt. Subsequent commits in
   // that same PR/push are gated too. Manual runs compare the last commit.
   const workflow = ".github/workflows/ci.yml";
-  if (base && !/^0+$/.test(base)) {
-    if (!/^[0-9a-f]{40}$/.test(base)) throw new Error("Invalid format base");
+  if (base) {
     if (git("ls-tree", base, "--", workflow)) return base;
   } else if (
     git("rev-list", "--count", "-2", "HEAD").trim() === "2" &&
@@ -26,19 +25,19 @@ function baseline(base?: string): string {
   return first;
 }
 
-export function changes() {
+export function changes(event = process.env.GITHUB_EVENT_NAME, previous = process.env.FORMAT_BASE) {
   // PRs check out GitHub's merge commit. Its first parent is the actual base
   // used for that merge, even when the payload still names an older base SHA.
-  const before =
-    process.env.GITHUB_EVENT_NAME === "pull_request"
-      ? git("rev-parse", "HEAD^1").trim()
-      : process.env.FORMAT_BASE;
-  const base = baseline(before);
+  const before = event === "pull_request" ? git("rev-parse", "HEAD^1").trim() : previous;
+  if (before && !/^[0-9a-f]{40}$/.test(before)) throw new Error("Invalid format base");
+  // A force-push can leave the old head unreachable even with fetch-depth: 0.
+  const available = before && git("rev-list", "-1", "--ignore-missing", before, "--").trim();
+  const base = baseline(available);
   // Include deletions and both sides of renames in job selection.
   const changed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD")
     .split("\0")
     .filter(Boolean);
-  return { base, changed, complete: !!before && !/^0+$/.test(before) };
+  return { base, changed, complete: !!available && base === available };
 }
 
 if (import.meta.main) {

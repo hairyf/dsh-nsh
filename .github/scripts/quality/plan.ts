@@ -47,18 +47,25 @@ export function plan(paths?: string[]) {
       for (const row of packages) builds.add(row.id);
       continue;
     }
+    const offlineRuntime = path === "server/dsh-version.txt" || path === "server/dsh.lock";
+    if (offlineRuntime) all();
     const packaging = path.match(
       /^\.github\/(?:(?:scripts|actions)\/(?:package-)?|workflows\/build-(?:test-)?)(android|ios|linux|macos|windows|offline)(?:\/|[.-])/,
     );
-    if (packaging) {
+    const platform = offlineRuntime ? "offline" : packaging?.[1];
+    if (platform) {
       app = true;
-      const platform = packaging[1];
+      const sharedRuntime = path === ".github/scripts/package-windows/runtime.ts";
       for (const row of packages) {
-        if (row.flavor === "dnsh") continue;
-        if (platform === "offline" ? row.flavor === "offline" : row.platform === platform) {
-          builds.add(row.id);
+        if (platform === "offline" ? row.flavor !== "offline" : row.platform !== platform) continue;
+        if (row.flavor === "dnsh") {
+          if (!sharedRuntime) continue;
+          tui = true;
+          hosts.add("tui-" + row.platform);
+        } else {
           hosts.add("app-" + row.platform);
         }
+        builds.add(row.id);
       }
       continue;
     }
@@ -88,9 +95,14 @@ export function plan(paths?: string[]) {
     ) {
       for (const row of platforms) if (row.product === "App") hosts.add(row.id);
     } else {
+      if (path.endsWith("/zoom.tsx") || path.endsWith("/zoom.test.ts")) {
+        hosts.add("app-linux");
+        hosts.add("app-macos");
+        hosts.add("app-windows");
+      }
       if (/\/browser\/|webview|\.windows\./.test(path)) hosts.add("app-windows");
       if (
-        /mobile|onboarding|avatar|create-look|photo|notification|speech|camera|\.ios\.|\.android\./.test(
+        /mobile|onboarding|device-restore|remote-connection|avatar|create-look|photo|notification|speech|camera|\.ios\.|\.android\./.test(
           path,
         )
       ) {
