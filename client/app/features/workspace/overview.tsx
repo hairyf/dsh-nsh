@@ -146,7 +146,7 @@ export function Overview(p: OverviewProps) {
       else={
         <GlassKey
           titleBar
-          icon="document"
+          icon="panel-bottom"
           testID="desktop-overview"
           label={label()}
           expanded={open()}
@@ -161,7 +161,7 @@ export function Overview(p: OverviewProps) {
         align="end"
         offset={9}
         margin={10}
-        trigger={<GlassKey titleBar icon="document" testID="desktop-overview" label={label()} />}
+        trigger={<GlassKey titleBar icon="panel-bottom" testID="desktop-overview" label={label()} />}
         popupStyle={{
           ...popupSurface(),
           width: 324,
