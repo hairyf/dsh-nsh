@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
+import { computed, platform, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import { colors, fieldLook, fieldText, Icon, Tip } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -33,7 +33,8 @@ export interface SettingsNavItem {
 export function settingsItems(s: DshStore): SettingsNavItem[] {
   const t = (zh: string, en: string) => s.settings().lang === "zh-CN" ? zh : en;
   return [
-    { id: "display", icon: "sliders", title: t("界面与聊天", "Interface & chat"), keywords: "language locale english chinese display appearance theme dark light font streaming work details 语言 中文 英文 外观 界面 聊天 字号",
+    { id: "display", icon: "sliders", title: t("界面与聊天", "Interface & chat"), keywords: "language locale english chinese display appearance theme dark light font streaming work details 语言 中文 英文 外观 界面 聊天 字号" +
+      (platform.desktop ? " file link preview external office pdf 文件 链接 预览 系统默认应用" : ""),
       detail: t("语言、外观、字号、工作步骤与输入", "Language, appearance, text size, work details and input") },
     { id: "personal", icon: "controls", title: t("运行", "Run"), keywords: "personal permissions instructions default model 默认模型 个性化与权限 个人指令",
       detail: s.choiceName("permission", s.settings().defaultPermission) },

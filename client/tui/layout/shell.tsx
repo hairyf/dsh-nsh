@@ -5,6 +5,7 @@ import { Button, Toast } from "nsh/base";
 import { batch, computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { TerminalPane } from "../../components/terminal";
 import type { DshStore } from "../../shared/app-store";
+import type { DraftImage } from "../../shared/prompt-images";
 import type { AccountView, ProfileResult } from "../../shared/contracts/account";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -87,6 +88,13 @@ export function Shell(props: {store:DshStore}) {
     if (pending() || expanded() || scene() !== "chat") panel.closeFile();
   });
   const splitAvailable = () => store.settings().sidePanel.splitEnabled && !expanded() && canSplit(columns());
+
+  function previewDraft(file: DraftImage) {
+    if (!file.name || pending() || store.overlay() || !store.draftImages().includes(file)) return;
+    expanded.set(false);
+    navigate("chat");
+    panel.openFile(file.name, { name: file.name, mediaType: file.mediaType, data: file.data }, file);
+  }
 
   function navigate(next: TuiScene) {
     if (scene() === next) return;
@@ -339,7 +347,7 @@ export function Shell(props: {store:DshStore}) {
       <If when={fullscreen() === "jobs"}><JobsScene store={store} rows={rows} onClose={() => fullscreen.set(null)} /></If>
       <If when={fullscreen() === "agents"}><SubagentDashboard store={store} rows={rows} columns={columns} onClose={() => fullscreen.set(null)} /></If>
       <If when={!fullscreen() && scene() === "launchpad"}>
-        <LaunchpadScreen store={store} onScene={navigate} onCommandRoute={route}
+        <LaunchpadScreen store={store} onScene={navigate} onCommandRoute={route} onPreview={previewDraft}
           onContinueDraft={at => { initialCaret = at; navigate("chat"); }} />
       </If>
       <If when={!fullscreen() && scene() === "chat"}>
@@ -363,7 +371,7 @@ export function Shell(props: {store:DshStore}) {
               <RecapPanel store={store} rows={rows} recap={recap} onClose={() => { recap.set(null); focusPrompt(); }} />
             </If>
             <If when={!pending()}>
-              <TuiComposer store={store} expanded={expanded} vimNormal={vimNormal} onToggleExpand={toggleEditor}
+              <TuiComposer store={store} expanded={expanded} vimNormal={vimNormal} onToggleExpand={toggleEditor} onPreview={previewDraft}
                 takeInitialCaret={() => { const at = initialCaret; initialCaret = undefined; return at; }}
                 onToggleVimNormal={() => vimNormal.update(v => !v)} onCommandRoute={route}
                 enabled={() => chatEnabled() && !panel.focused()} registerPromptKey={fn => { promptKey = fn; }}

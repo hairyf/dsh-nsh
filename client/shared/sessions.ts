@@ -3,7 +3,7 @@ import { signal } from "nsh";
 import { createPreviewCache, previewItems, previewLimit, previewValue } from "./conversation-cache";
 import type { AppSettings, BranchOutcome, SessionSummary, TranscriptState, RuntimeStatus } from "./domain-types";
 import type { connectBridge } from "./bridge";
-import { imageUploads, MESSAGE_LIMIT, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
+import { imageUploads, MESSAGE_LIMIT, pathToken, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
 
 export type Delivery = "steer" | "queue" | "interrupt";
 type Destination = {cwd?: string; workspaceId?: string};
@@ -360,7 +360,8 @@ export function createSessions(
       return null;
     }
     const prompt=quote ? `> ${quote.replace(/\n/g,"\n> ")}\n\n${text}` : text;
-    const body = [...comments.map(formatComment), prompt].filter(Boolean).join("\n\n");
+    const folders = images.flatMap(file => file.directory ? [pathToken(file.directory)] : []);
+    const body = [...comments.map(formatComment), prompt, ...folders].filter(Boolean).join("\n\n");
     const draftKey=key(sessionId);
     const retry=retries.get(draftKey);
     const same = retry?.text===body && retry.mode===mode && (retry.images===images || !retry.images.length && !images.length);
@@ -386,7 +387,7 @@ export function createSessions(
       showNotice("DSH",reason,"error");return null;
     }
     if(value){
-      rememberFiles(sessionId, requestId, images);
+      rememberFiles(sessionId, requestId, images.filter(file => !file.directory));
       uploads.forget(images);
       if(images.length) draftImages.set([]);
       if(comments.length) draftComments.set([]);

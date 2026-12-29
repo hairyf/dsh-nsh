@@ -1,24 +1,12 @@
 import { Button as BaseButton } from "nsh/base";
 import { cleanup, computed, linkedSignal, Text, View, type InputRef, type PasteEvent, type ViewProps } from "nsh";
 import { createFilePicker } from "../../ui/file-picker";
-import fs from "fs/promises";
-import { buttonLook, colors, Icon, toastText, toastTitle } from "../../../components/gallery-ui/index";
+import { buttonLook, colors, Icon, Tip, toastText, toastTitle } from "../../../components/gallery-ui/index";
+import { readDroppedFiles } from "../../../shared/file-drop";
 import type { DshStore } from "../../../shared/app-store";
-import { attachPastedText, IMAGE_COUNT, IMAGE_LIMIT, readDraftFiles, type DraftImage } from "../../../shared/prompt-images";
+import { attachPastedText, IMAGE_COUNT, IMAGE_LIMIT, type DraftImage } from "../../../shared/prompt-images";
 import { Thumbnail } from "./attachments";
 import { fileOpener } from "../../../components/file-opener";
-
-// Only native paste and drop events grant access to these exact local files.
-// Never interpret text, HTML, or remote transcript content as a path.
-async function localFile(uri: string) {
-  const url = new URL(uri);
-  if (url.protocol !== "file:" || url.host || url.search || url.hash) throw new Error("file/path");
-  const path = decodeURIComponent(url.pathname).replace(/^\/([a-z]:\/)/i, "$1");
-  if (/^[/\\]{2}|\\|\0/.test(path)) throw new Error("file/path");
-  const stat = await fs.stat(path);
-  if (!stat.isFile() || stat.size > IMAGE_LIMIT) throw new Error("image/too-large");
-  return new File([await fs.readFile(path)], path.split("/").pop()!);
-}
 
 export function composerFiles(store: DshStore, field: () => InputRef | undefined) {
   const zh = () => store.settings().lang === "zh-CN";
@@ -34,7 +22,7 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
   let serial = 0;
   let disposed = false;
   cleanup(() => { disposed = true; });
-  async function add(get: (limit: number, valid: () => boolean) => Promise<File[]>) {
+  async function add(get: (limit: number, valid: () => boolean) => Promise<File[]>, uris: string[] = []) {
     if (disposed || loading() || store.sending?.()) return;
     const key = ++serial, draft = store.draftGeneration?.(), device = store.deviceScope?.();
     if (draft === undefined || !device) return;
@@ -44,16 +32,14 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
       const limit = IMAGE_COUNT - store.draftImages().length;
       if (limit <= 0) throw new Error("image/count");
       const files = await get(limit, current);
-      if (!files.length || !current()) return;
-      const attachments = await readDraftFiles(files, store.draftImages(), data => {
-        if (!current()) throw new Error("draft/expired");
-        return store.request("clipboard/convertBitmap", { data });
-      });
+      if ((!files.length && !uris.length) || !current()) return;
+      const attachments = await readDroppedFiles(store, files, uris, current);
       if (current()) store.attachImages(attachments);
     } catch (error) {
       if (!current()) return;
       const reason = error instanceof Error ? error.message : "";
-      const message = reason === "image/unsupported" ? (zh() ? "图片请使用 PNG、JPEG、GIF 或 WebP 格式。" : "Use PNG, JPEG, GIF or WebP images.")
+      const message = reason === "file/remote-folder" ? (zh() ? "只能在本机工作区引用本地文件夹。" : "Local folders can only be referenced in a local workspace.")
+        : reason === "image/unsupported" ? (zh() ? "图片请使用 PNG、JPEG、GIF 或 WebP 格式。" : "Use PNG, JPEG, GIF or WebP images.")
         : reason === "image/memory" ? (zh() ? "草稿附件过多，请先移除其他会话的附件。" : "Remove attachments from other drafts to free space.")
         : reason.startsWith("image/") ? (zh() ? "最多 4 个附件，每个不超过 5 MB，合计不超过 10 MB，不能是空文件。" : "Up to 4 non-empty files, 5 MB each and 10 MB total.")
         : (zh() ? "无法读取附件，请重新选择文件。" : "Could not read the attachment. Choose the file again.");
@@ -72,17 +58,20 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
     });
   });
   function attach(files: File[], uris: string[], tooLarge: boolean) {
-    void add(async limit => {
+    void add(async () => {
       if (tooLarge) throw new Error("image/too-large");
-      if (files.length + uris.length > limit) throw new Error("image/count");
-      return [...files, ...await Promise.all(uris.map(localFile))];
-    });
+      return files;
+    }, uris);
   }
   const paste = ({ files, uris, tooLarge, text }: PasteEvent) => {
     if (files.length || uris.length || tooLarge.length) attach(files, uris, !!tooLarge.length);
     else if (text && !attachPastedText(store, text)) field()?.insertText(text);
   };
-  const drop: NonNullable<ViewProps["onFileDrop"]> = ({ files, uris }) => {
+  const drop: NonNullable<ViewProps["onFileDrop"]> = ({ files = [], uris = [], links = [] }) => {
+    if (links.length) {
+      field()?.insertText(links.join(" "));
+      field()?.focus();
+    }
     if (!files.length && !uris.length) return;
     const readable = files.flatMap(entry => entry.file ? [entry.file] : []);
     attach(readable, uris, readable.length !== files.length);
@@ -117,10 +106,11 @@ export function DraftFiles(p: { store: DshStore; showText?: (index: number) => v
               width={76} height={64} testID={`draft-thumbnail-${index()}`} />
           }>
             <If when={file().pasted} else={
-              <BaseButton testID={"draft-preview-" + index()} accessibilityLabel={file().name}
+              <BaseButton testID={(file().directory ? "draft-folder-" : "draft-preview-") + index()}
+                accessibilityLabel={file().directory || file().name} tooltip={<Tip label={file().directory || file().name || ""} />}
                 {...buttonLook("secondary", { style: { maxWidth: 190, height: 64 } })}
-                disabled={!opener} onPress={() => preview(file())}>
-                <Icon name="file" size={20} tint={colors.muted} />
+                disabled={!opener || !!file().directory} onPress={() => preview(file())}>
+                <Icon name={file().directory ? "folder" : "file"} size={20} tint={colors.muted} />
                 <Text style={{ flexShrink: 1, fontSize: 13, color: colors.text, numberOfLines: 2 }}>{file().name}</Text>
               </BaseButton>
             }>

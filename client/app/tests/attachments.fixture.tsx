@@ -12,6 +12,11 @@ mount(() => {
   const snapshot: BootstrapSnapshot = JSON.parse(native.bootstrapJson());
   Object.assign(snapshot.settings, { lang: "zh-CN", transcriptView: "standard", colorScheme: "system" });
   snapshot.runtime.connected = true;
+  if (host.params.documents) {
+    snapshot.workspaces = [{ id: "project", name: "project", path: "/project", execHostId: null, gitBranch: null, order: 0 }];
+    if (host.params.autoOpen) delete snapshot.settings.fileLinkOpenBehavior;
+    else snapshot.settings.fileLinkOpenBehavior = "inline_preview";
+  }
   snapshot.sessions = [{ title: "附件预览", id: "demo", state: "running", createdAt: 10, updatedAt: Date.now(), unread: false, pinned: false,
     archived: false, heldByPid: null, preview: "", backend: "dsh", model: null, effort: null, preset: "standard", permission: "workspace-write",
     folderId: null, parentSessionId: null, workspaceId: null, cwd: "/project", messageCount: 1 }];
@@ -23,6 +28,19 @@ mount(() => {
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     async dispatchAsync(action, args) {
+      if (action === "files/open") {
+        const { sessionId, cwd, preference } = JSON.parse(args);
+        if (sessionId !== "demo" || cwd !== "/project") throw Error("wrong workspace");
+        if (host.params.autoOpen) {
+          if (preference !== "auto") throw Error("missing default preference");
+          if (host.params.autoOpen === "legacy") return JSON.stringify({ ok: false, error: "unknown dispatch action: files/open" });
+          if (host.params.autoOpen === "failure") return JSON.stringify({ ok: false, error: "files/open-failed" });
+          return ok({ action: "opened_external" });
+        }
+        if (preference === "external_app") return ok({ action: "revealed_in_file_manager" });
+        if (preference !== "inline_preview") throw Error("unexpected preference");
+        return ok({ action: "inline_preview" });
+      }
       if (action === "files/preview") {
         const { sessionId, attachmentId, path, data, cwd } = JSON.parse(args);
         if (data) return native.dispatchAsync(action, args);
@@ -46,6 +64,8 @@ mount(() => {
     },
     dispatch(action, args) {
       const params = JSON.parse(args);
+      if (action === "settings/update") return ok(Object.assign(snapshot.settings, params));
+      if (action === "workspaces/list") return ok(snapshot.workspaces);
       if (action === "files/list" || action === "files/search") return ok([]);
       if (action.startsWith("remote/gateway")) return ok({ id: "local", name: "Windows", listening: false,
         port: null, addresses: [], firewall: null, pairing: null, devices: [],

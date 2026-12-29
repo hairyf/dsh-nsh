@@ -68,6 +68,51 @@ test("assistant workspace links and artifacts use the same Files tab", async () 
   expect(app.openedUrls()).toEqual([]);
 });
 
+test("desktop settings apply the default app choice only to workspace links", async () => {
+  const app = await open(fixture, { ...desktop, height: 1080, host });
+  await app.waitFor(input);
+  await app.press("id:app-nav-settings");
+  const behavior = "id:work-pref-fileLinkOpenBehavior";
+  await app.press(behavior);
+  await app.waitFor("id:work-option-auto");
+  await app.waitFor("id:work-option-inline_preview");
+  await app.press("id:work-option-external_app");
+  await app.waitFor(behavior + " >> text:始终用系统默认应用打开");
+  await app.press("id:settings-back-to-app");
+  await app.press("text:预算表");
+  await app.waitFor("text:已在系统文件管理器中显示。");
+  expect(app.shows("id:file-preview-table")).toBe(false);
+  await app.press("id:attachment-file-resume");
+  await app.waitFor(preview);
+});
+
+for (const [autoOpen, expected] of [
+  ["legacy", "id:file-preview-table"],
+  ["success", "text:已用系统默认应用打开。"],
+  ["failure", "text:无法使用系统默认应用打开文件。"],
+] as const) {
+  test("missing preference defaults to automatic routing on desktop: " + autoOpen, async () => {
+    const app = await open(fixture, { ...desktop, host: { params: { documents: true, autoOpen } } });
+    await app.press("text:预算表");
+    await app.waitFor(expected);
+    expect(app.shows("id:file-preview-table")).toBe(autoOpen === "legacy");
+  });
+}
+
+test("mobile keeps workspace links in the panel and omits desktop opening preferences", async () => {
+  const app = await open(fixture, { ...desktop, platform: "android", width: 390, height: 844,
+    host: { params: { documents: true, autoOpen: "success" } } });
+  await app.press("text:预算表");
+  await app.waitFor("id:file-preview-table");
+  await app.press("id:workspace-close");
+  await app.waitFor(input);
+  await app.press("id:chat-open-drawer");
+  await app.press("id:app-nav-settings");
+  await app.press("id:settings-entry-display");
+  await app.waitFor("id:work-preferences");
+  expect(app.shows("id:work-pref-fileLinkOpenBehavior")).toBe(false);
+});
+
 test("draft files use the native preview bridge and release the preview on removal", async () => {
   const app = await open(fixture, desktop);
   await app.waitFor(input);

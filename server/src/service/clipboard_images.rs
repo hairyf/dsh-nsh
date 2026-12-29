@@ -72,7 +72,7 @@ fn local_volume(file: &std::fs::File) -> bool {
 }
 
 #[cfg(unix)]
-fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
+pub(super) fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
     use std::{ffi::CString, fs::File, os::{fd::{AsRawFd, FromRawFd}, unix::ffi::OsStrExt}};
     // Anchor every lookup to the preceding directory descriptor, so even a
     // concurrent rename cannot substitute a symlink in an ancestor.
@@ -93,9 +93,18 @@ fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
+pub(super) fn valid_windows_name(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    !name.contains(':') && !name.ends_with(['.', ' '])
+        && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        && !base.strip_prefix("COM").or_else(|| base.strip_prefix("LPT"))
+            .is_some_and(|s| s.chars().count() == 1 && "0123456789¹²³".contains(s))
+}
+
+#[cfg(windows)]
+pub(super) fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
     use std::{fs, os::windows::fs::{MetadataExt, OpenOptionsExt}, path::{Component, Prefix}};
-    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, GetDriveTypeW};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, GetDriveTypeW};
     let mut parts = path.components();
     let Component::Prefix(prefix) = parts.next()? else { return None };
     let Prefix::Disk(drive) = prefix.kind() else { return None };
@@ -105,12 +114,7 @@ fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
     if !matches!(unsafe { GetDriveTypeW(root.as_ptr()) }, 2 | 3 | 5 | 6) { return None; }
     for part in parts {
         let Component::Normal(name) = part else { continue };
-        let name = name.to_str()?;
-        let base = name.split('.').next()?.trim_end().to_ascii_uppercase();
-        if name.contains(':') || name.ends_with(['.', ' '])
-            || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-            || base.strip_prefix("COM").or_else(|| base.strip_prefix("LPT"))
-                .is_some_and(|s| s.chars().count() == 1 && "0123456789¹²³".contains(s)) { return None; }
+        if !valid_windows_name(name.to_str()?) { return None; }
     }
     let mut current = std::path::PathBuf::new();
     for part in path.components() {
@@ -118,12 +122,12 @@ fn open_drop(path: &std::path::Path) -> Option<std::fs::File> {
         if matches!(part, Component::Normal(_)) &&
             fs::symlink_metadata(&current).ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 { return None; }
     }
-    let file = fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    let file = fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(path).ok()?;
     (file.metadata().ok()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0).then_some(file)
 }
 
 #[cfg(not(any(windows, unix)))]
-fn open_drop(_: &std::path::Path) -> Option<std::fs::File> { None }
+pub(super) fn open_drop(_: &std::path::Path) -> Option<std::fs::File> { None }
 
 // Windows may supply CF_DIB instead of PNG. Convert only the bytes delivered
 // with the paste event, never re-read the system clipboard after the gesture.

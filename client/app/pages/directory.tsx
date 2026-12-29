@@ -1,4 +1,4 @@
-import { computed, signal, Text, View } from "nsh";
+import { computed, platform, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
 import { Button, buttonLabel, buttonLook, Card, colors, Icon, menuPopup, Segmented } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
@@ -109,9 +109,9 @@ function Language(p: PageProps & { lang: "en" | "zh-CN"; label: string }) {
   </BaseButton>;
 }
 
-type WorkField = "transcriptView" | "collapseTiming" | "foldedReplies";
+type WorkField = "transcriptView" | "collapseTiming" | "foldedReplies" | "fileLinkOpenBehavior";
 function WorkChoice(p: { store: PageProps["store"]; field: WorkField; label: string; hint: string; options: [string, string][] }) {
-  const current = () => p.store.settings()[p.field];
+  const current = () => p.store.settings()[p.field] ?? "auto";
   return <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 }}>
     <View style={{ flex: 1, gap: 4 }}>
       <Text style={{ fontSize: 14, color: colors.text }}>{p.label}</Text>
@@ -167,6 +167,13 @@ function Display(p: PageProps) {
     <Note text={t("聊天字号", "Chat text size")} />
     <DisplayChoice id="size" compact={p.compact} options={[{ value: "compact", label: t("小", "Small") }, { value: "normal", label: t("标准", "Normal") }, { value: "large", label: t("大", "Large") }]} value={s.settings().chatTextSize} change={chatTextSize => s.updateSettings({ chatTextSize })} />
     <WorkPreferences store={s} />
+    <If when={platform.desktop}>
+      <WorkChoice store={s} field="fileLinkOpenBehavior" label={t("会话文件链接打开方式", "Session file links")}
+        hint={t("自动模式会预览小文件，用默认应用打开 Office 等文件。超过预览上限的文件会在系统文件管理器中显示。",
+          "Auto previews small files and opens formats like Office in the default app. Files over the preview limit appear in the file manager.")}
+        options={[["auto", t("自动", "Automatic")], ["inline_preview", t("优先在侧栏预览", "Prefer inline preview")],
+          ["external_app", t("始终用系统默认应用打开", "Always open in default app")]]} />
+    </If>
     <Preference label={t("平滑显示流式回复", "Smooth streaming")} value={s.settings().smoothStreaming} change={smoothStreaming => s.updateSettings({ smoothStreaming })} />
     <Preference label={t("默认折叠思考过程", "Collapse reasoning")} value={s.settings().thinkingFold} change={thinkingFold => s.updateSettings({ thinkingFold })} />
     <Preference label={t("显示每轮用量", "Show turn usage")} value={s.settings().turnUsageRow} change={turnUsageRow => s.updateSettings({ turnUsageRow })} />

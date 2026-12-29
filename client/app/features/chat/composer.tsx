@@ -21,7 +21,7 @@ import { viewport as windowSize } from "../../../components/native/zoom";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import {
   alpha, colors, focusRing, Icon, menuItemGlyph, menuItemLabel, menuItemLook, menuPopup,
-  pressFade, roundButtonLook, Spinner, type IconName,
+  pressFade, roundButtonLook, Spinner, tints, type IconName,
 } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
@@ -129,6 +129,11 @@ export function Composer(props: ComposerProps) {
     return 14 + Math.max(22, Math.min(6 * 22, room * 0.4, content().height));
   };
   const files = embedded ? undefined : composerFiles(store, () => input);
+  const draggingHere = signal(false);
+  const receive: ViewProps["onFileDrop"] = event => {
+    draggingHere.set(false);
+    files?.drop(event);
+  };
   if (files && props.bindFileDrop) {
     props.bindFileDrop(files.drop);
     cleanup(() => props.bindFileDrop?.());
@@ -181,8 +186,10 @@ export function Composer(props: ComposerProps) {
         <If when={!textOnly}><ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} /></If>
         {embedded?.beforeInput?.()}
         <View
-          testID={embedded ? `${embedded.testID}-composer-surface` : undefined}
-          style={{ ...dockSurface(), ...(props.draggingFiles ? focusRing() : {}), padding: 6 }}
+          testID={embedded ? embedded.testID + "-composer-surface" : "app-composer-surface"}
+          onFileDragEnter={() => draggingHere.set(true)} onFileDragLeave={() => draggingHere.set(false)}
+          onFileDrop={files ? receive : undefined}
+          style={{ ...dockSurface(), ...(props.draggingFiles || draggingHere() ? { ...focusRing(), backgroundColor: tints.accent } : {}), padding: 6 }}
         >
           <If when={!embedded}>
             <FilePickerDialog picker={files!.picker} />

@@ -23,7 +23,7 @@ import { listRow } from "../../components/gallery-ui/look/surface";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import { terminalActions, beforeSend } from "../../inject/terminal-actions";
-import { IMAGE_LIMIT } from "../../shared/prompt-images";
+import { IMAGE_LIMIT, type DraftImage } from "../../shared/prompt-images";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { imageInspectorOpen } from "../prompt/image-inspector";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
@@ -44,6 +44,7 @@ import { TuiInput, type TuiInputRef } from "./tui-input";
 
 interface ComposerProps {
   store: DshStore;
+  onPreview?: (file: DraftImage) => void;
   expanded: () => boolean;
   vimNormal: () => boolean;
   onToggleExpand: () => void;
@@ -729,7 +730,7 @@ export function TuiComposer(props: ComposerProps) {
           )}
         </Each>
       </If>
-      <ImageStrip store={store} columns={frameColumns} focus={focus} readOnly={readOnly() || composing()}
+      <ImageStrip store={store} columns={frameColumns} focus={focus} readOnly={readOnly() || composing()} onPreview={props.onPreview}
         showText={text => { apply(replaceSelection(draft(), text)); focus(); }} />
       <If when={!!store.quotedText()}>
         <View style={{ flexDirection: "row", gap: CELL_WIDTH }}>

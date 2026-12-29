@@ -30,6 +30,15 @@ export function messageFile(store: DshStore, item: TranscriptItem, index: number
 
 export function previewError(reason: unknown, t: (cn: string, en: string) => string) {
   const message = reason instanceof Error ? reason.message : String(reason);
+  if (message === "files/local-only") return t("请连接本机后重试。", "Connect to this computer and try again.");
+  if (message === "files/workspace") return t("请选择本机工作区。", "Select a local workspace.");
+  if (message === "files/invalid-path") return t("文件或目录路径无效。", "Invalid file or directory path.");
+  if (message === "files/self-copy") return t("无法将目录复制到自身或其子目录。", "Cannot copy a folder into itself or a subfolder.");
+  if (message === "files/open-failed") return t("无法使用系统默认应用打开文件。", "Could not open the file with the default app.");
+  if (message === "files/exists") return t("已存在同名文件或目录。", "A file or folder with this name already exists.");
+  if (message === "files/changed") return t("复制期间源文件发生变化，请重试。", "The source changed during the copy. Try again.");
+  if (message === "files/too-deep") return t("目录层级过深。", "The directory tree is too deep.");
+  if (message === "files/invalid-action") return t("不支持此操作。", "This operation is unavailable.");
   if (/attachment\/(unavailable|not-found|host-required|invalid-id)/.test(message))
     return t("当前设备无法读取此附件。", "This attachment is unavailable on the current device.");
   if (message.includes("preview/too-large")) return t("文件过大，无法预览。", "This file is too large to preview.");

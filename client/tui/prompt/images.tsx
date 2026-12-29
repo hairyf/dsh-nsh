@@ -18,11 +18,10 @@ import {
   type ViewProps,
 } from "nsh";
 import type { DshStore } from "../../shared/app-store";
+import { readDroppedFiles } from "../../shared/file-drop";
 import {
   attachPastedText,
   IMAGE_COUNT,
-  readDraftFiles,
-  validateImages,
   type DraftImage,
 } from "../../shared/prompt-images";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -36,17 +35,18 @@ export function promptPaste(store: DshStore, allowed: () => boolean, insert: (te
   let disposed = false;
   cleanup(() => { disposed = true; });
   const t = (en: string, zh: string) => localized(store.settings().lang, en, zh);
-  function warn(error: unknown) {
+  function warn(error: unknown, dropped: boolean) {
     const reason = error instanceof Error ? error.message : "";
-    const detail = reason === "image/memory" ? t("Remove images from other drafts first.", "请先移除其他草稿的图片。")
+    const detail = reason === "file/remote-folder" ? t("Local folders can only be referenced in a local workspace.", "只能在本机工作区引用本地文件夹。")
+      : reason === "image/memory" ? t("Remove attachments from other drafts first.", "请先移除其他草稿的附件。")
       : reason.startsWith("image/") && !reason.includes("clipboard")
-        ? t("PNG, JPEG, GIF or WebP only. Up to 4 images, 5 MiB each, 10 MiB total.", "仅支持 PNG、JPEG、GIF、WebP；最多 4 张，每张 5 MiB，合计 10 MiB。")
-        : t("Could not read the clipboard.", "无法读取剪贴板。");
-    store.showNotice(t("Paste", "粘贴"), detail, "warning");
+        ? t("Up to 4 non-empty attachments, 5 MiB each, 10 MiB total. Images must be PNG, JPEG, GIF or WebP.", "最多 4 个非空附件，每个 5 MiB，合计 10 MiB。图片请使用 PNG、JPEG、GIF 或 WebP。")
+        : dropped ? t("Could not read the dropped files.", "无法读取拖入的文件。") : t("Could not read the clipboard.", "无法读取剪贴板。");
+    store.showNotice(dropped ? t("Attach files", "添加附件") : t("Paste", "粘贴"), detail, "warning");
   }
   // No clipboard polling. Native paste events carry their own payload; only
   // an explicit paste shortcut in a terminal asks for the local bitmap.
-  async function paste(event?: PasteEvent) {
+  async function paste(event?: PasteEvent, dropped = false) {
     if (disposed || busy() || !allowed() || store.sending()) return;
     const generation = store.draftGeneration();
     const expected = revision();
@@ -57,9 +57,8 @@ export function promptPaste(store: DshStore, allowed: () => boolean, insert: (te
     busy.set(true);
     try {
       if (event?.tooLarge.length) throw new Error("image/too-large");
-      if (event?.files.length) {
-        const files = await readDraftFiles(event.files, images, data => store.request("clipboard/convertBitmap", { data }));
-        validateImages(files);
+      if (event && (event.files.length || dropped)) {
+        const files = await readDroppedFiles(store, event.files, event.uris, current);
         if (current()) store.attachImages(files);
         return;
       }
@@ -85,13 +84,13 @@ export function promptPaste(store: DshStore, allowed: () => boolean, insert: (te
         store.attachImages(files);
       } else insert(text);
     } catch (error) {
-      if (current()) warn(error);
+      if (current()) warn(error, dropped);
     } finally { if (!disposed) busy.set(false); }
   }
   const drop: NonNullable<ViewProps["onFileDrop"]> = event => {
     if (!event.files.length && !event.uris.length) return;
     void paste({ text: "", html: "", uris: event.uris, files: event.files.flatMap(f => f.file ? [f.file] : []),
-      tooLarge: event.files.filter(f => !f.file) });
+      tooLarge: event.files.filter(f => !f.file) }, true);
   };
   return { paste, drop, busy, shortcut: () => { void paste(); } };
 }
@@ -107,6 +106,7 @@ export function ImageStrip(props: {
   focus: () => void;
   columns: () => number;
   showText: (text: string) => void;
+  onPreview?: (file: DraftImage) => void;
   readOnly: boolean;
 }) {
   const store = props.store;
@@ -127,6 +127,7 @@ export function ImageStrip(props: {
     store.removeImage(index);
   };
   const gallery = computed(() => store.draftImages().filter(image => image.kind !== "file"));
+  const previewable = (file: DraftImage) => !!props.onPreview && file.kind === "file" && !file.directory && !file.pasted?.text;
   const selected = linkedSignal((): DraftImage | null => { gallery(); store.activeSessionId(); store.overlay(); return null; });
   const source = computed(() => {
     const image = selected();
@@ -207,33 +208,44 @@ export function ImageStrip(props: {
                   </Button>
                 </If>
               </If>
-              <Button
-                testID={`tui-remove-image-${i() + 1}`}
-                focusable={false}
-                accessibilityLabel={
-                  image().kind === "file"
-                    ? t(`Remove file ${i() + 1}`, `移除附件 ${i() + 1}`)
-                    : t(`Remove image ${i() + 1}`, `移除图片 ${i() + 1}`)
-                }
-                tooltip={
-                  <Tip
-                    label={`${image().name ?? image().mediaType} · ${Math.ceil(image().size / 1024)} KiB`}
-                  />
-                }
-                onPress={() => {
-                  store.removeImage(i());
-                  props.focus();
-                }}
-              >
-                <Text
-                  class="text-xs font-mono text-foreground"
-                  style={{ height: CELL_HEIGHT, numberOfLines: 1 }}
+              <View class="flex-row">
+                <If when={previewable(image())}>
+                  <Button testID={"tui-preview-draft-" + (i() + 1)}
+                    accessibilityLabel={image().name} tooltip={<Tip label={image().name ?? ""} />}
+                    onPress={() => props.onPreview?.(image())}>
+                    <Text class="text-xs font-mono text-muted-foreground hover:text-foreground" style={{ height: CELL_HEIGHT, numberOfLines: 1 }}>
+                      {truncateCells(image().name ?? image().mediaType, cells() - 2)}
+                    </Text>
+                  </Button>
+                </If>
+                <Button
+                  testID={`tui-remove-image-${i() + 1}`}
+                  focusable={false}
+                  accessibilityLabel={
+                    image().kind === "file"
+                      ? t(`Remove file ${i() + 1}`, `移除附件 ${i() + 1}`)
+                      : t(`Remove image ${i() + 1}`, `移除图片 ${i() + 1}`)
+                  }
+                  tooltip={
+                    <Tip
+                      label={image().directory || `${image().name ?? image().mediaType} · ${Math.ceil(image().size / 1024)} KiB`}
+                    />
+                  }
+                  onPress={() => {
+                    store.removeImage(i());
+                    props.focus();
+                  }}
                 >
-                  {image().kind === "file" && cells() >= 10
-                    ? truncateCells(image().name || image().mediaType, cells() - 2) + " ×"
-                    : `${cells() >= 10 ? t("Image ", "图片 ") : ""}#${i() + 1} ×`}
-                </Text>
-              </Button>
+                  <Text
+                    class="text-xs font-mono text-foreground"
+                    style={{ height: CELL_HEIGHT, numberOfLines: 1 }}
+                  >
+                    {previewable(image()) ? " ×" : image().kind === "file"
+                      ? truncateCells(image().name || image().mediaType, cells() - 2) + " ×"
+                      : `${cells() >= 10 ? t("Image ", "图片 ") : ""}#${i() + 1} ×`}
+                  </Text>
+                </Button>
+              </View>
             </View>
           )}
         </Each>

@@ -10,7 +10,7 @@ import { ResizablePanel, ResizablePanelGroup, Toolbar } from "nsh/base";
 import { Button, colors, Spinner } from "../../../components/gallery-ui";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
 import { Tool } from "../sessions/controls";
-import { FileGlyph, FileTree } from "./file-tree";
+import { FileGlyph, FileTree, type CopiedEntry } from "./file-tree";
 import { PreviewContent } from "./preview-content";
 import { Empty, note, row, type DetailData } from "../workspace/parts";
 
@@ -41,6 +41,8 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
   const rootName=()=>root()?.split(/[\\/]/).filter(Boolean).at(-1) || t("工作区","Workspace");
   const file=signal<(FilePreview & { revision: number }) | null>(null), directory=signal("");
   const selection = p.selection ?? signal<FileTarget | null>(null);
+  // A preview can unmount the tree. Keep its clipboard with this workspace only.
+  const copied = signal<CopiedEntry | null>(null);
   const selected = () => selection()?.name ?? "";
   const workspacePath = () => {
     const request = selection()?.request;
@@ -57,6 +59,16 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
     const cwd = root();
     if (cwd && local() && !disposed)
       selection.set({ name: path, request: { cwd, path, sessionId: store.activeSessionId() ?? undefined } });
+  };
+  const relocate = (from: string, to: string | null) => {
+    const path = workspacePath() || directory();
+    if (path !== from && !path.startsWith(from + "/")) return;
+    const next = to ? to + path.slice(from.length) : from.split("/").slice(0, -1).join("/");
+    if (workspacePath() && to) open(next);
+    else {
+      directory.set(next);
+      if (workspacePath()) selection.set(null);
+    }
   };
   async function load(target: FileTarget | null) {
     const key = ++serial, device = store.deviceScope(), generation = store.draftGeneration();
@@ -266,9 +278,11 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
                 <If when={local()} else={<Empty icon="folder" title={unavailable(t)} />}>
                   <FileTree
                     model={p.model}
+                    copied={copied}
                     selected={workspacePath()}
                     directory={directory()}
                     open={open}
+                    relocate={relocate}
                   />
                 </If>
               </If>

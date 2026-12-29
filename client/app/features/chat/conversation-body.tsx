@@ -24,7 +24,7 @@ export function ConversationBody(p: BodyProps) {
   let drop: ViewProps["onFileDrop"];
   const fileDrop: ViewProps["onFileDrop"] = event => {
     draggingFiles.set(false);
-    drop?.(event);
+    if (event.files.length || event.uris.length) drop?.({ ...event, links: [] });
   };
   const Earlier = () => (
     <View style={{ alignItems: "center", paddingTop: 6 }}>

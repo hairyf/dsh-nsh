@@ -1,4 +1,5 @@
 import { localWorkspace } from "../../../shared/workspace-access";
+import { pathToken } from "../../../shared/prompt-images";
 import { computed, effect, linkedSignal, Overlay, Scroll, signal, Text, View, windowSize, type InputRef, type KeyEvent } from "nsh";
 import { colors, finish, Icon, menuHighlight, Press, type IconName } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -79,8 +80,7 @@ export function composerSuggestions(
   const insertPath = (path: string) => {
     const draft = store.draft();
     const start = draft.lastIndexOf("@", end() - 1);
-    const token = /\s/.test(path) ? `@"${path}"` : `@${path}`;
-    const prefix = draft.slice(0, start) + token + " ";
+    const prefix = draft.slice(0, start) + pathToken(path) + " ";
     edit(prefix + draft.slice(end()), prefix.length);
   };
 

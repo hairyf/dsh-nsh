@@ -1,8 +1,14 @@
 import { PathLabel } from "../../../components/native/path-label";
-import { computed, effect, linkedSignal, signal, Text, View } from "nsh";
-import { Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
-import { alpha, Button, colors, fieldText, Icon, RoundButton } from "../../../components/gallery-ui";
+import { batch, cleanup, Clipboard, computed, effect, linkedSignal, platform, signal, type Signal, Text, View } from "nsh";
+import { ContextMenu, Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
+import { alpha, Button, colors, fieldText, Icon, menuPopup, RoundButton } from "../../../components/gallery-ui";
+import { Action, Separator } from "../sessions/controls";
+import { SidebarDialog, type Prompt } from "../sessions/sidebar-dialog";
 import type { FileEntry } from "../../../shared/domain-types";
+import type { RpcParams, RpcResult } from "../../../shared/contracts/rpc";
+import { localDropPath } from "../../../shared/file-drop";
+import { previewError } from "../../../shared/file-preview";
+import { registeredLocalWorkspace } from "../../../shared/workspace-access";
 import { note, row, type DetailData } from "../workspace/parts";
 
 const folderColors = new Map(Object.entries({
@@ -44,17 +50,168 @@ export function FileGlyph(p: { path: string; folder?: boolean; expanded?: boolea
   </View>;
 }
 
-function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean }) {
-  return <View style={{ ...row, height: 28, gap: 5, paddingLeft: 5 + p.entry.depth * 13, paddingRight: 6 }}>
-    <View style={{ width: 16 }}>
-      <If when={p.entry.folder}><Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.muted} /></If>
-    </View>
-    <If when={!p.entry.disabled}><FileGlyph path={p.entry.id} folder={p.entry.folder} expanded={p.expanded} /></If>
-    <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1 }}>{p.entry.label}</Text>
-    <If when={p.search && p.entry.id.includes("/")}>
-      <PathLabel path={p.entry.id.slice(0, p.entry.id.lastIndexOf("/"))} passive />
+function parent(path: string) {
+  return path.substring(0, path.lastIndexOf("/"));
+}
+
+function containsPath(directory: string, path: string) {
+  return path === directory || path.startsWith(directory + "/");
+}
+
+async function clipboardFiles() {
+  try {
+    return await Clipboard.readFiles();
+  } catch {
+    // Tree-to-tree copies still work when the system clipboard is unavailable.
+    return [];
+  }
+}
+
+type Mutation = Omit<RpcParams<"files/manage">, "cwd">;
+type Refresh = (path: string, moved?: string) => void;
+export type CopiedEntry = { path: string; signature: Promise<string> };
+
+function treeActions(model: DetailData, copied: Signal<CopiedEntry | null>, refresh: Refresh) {
+  const { store, t } = model;
+  const hovered = signal<string | null>(null);
+  const busy = signal(false);
+  const enabled = computed(() => platform.desktop && registeredLocalWorkspace(store, store.transcript().cwd ?? ""));
+  const prompt = signal<Prompt | null>(null);
+  const cwd = store.transcript().cwd;
+  const device = store.deviceScope(), generation = store.draftGeneration();
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  // Files remounts its tree whenever the device, session or workspace changes.
+  const current = () => !disposed && enabled() && device === store.deviceScope() &&
+    generation === store.draftGeneration() && cwd === store.transcript().cwd;
+  const ready = () => current() && !busy();
+  async function manage(request: Mutation, title: string) {
+    if (!cwd || !ready()) return false;
+    busy.set(true);
+    try {
+      const result = await store.requestAsync<RpcResult<"files/manage">>("files/manage", { cwd, ...request });
+      if (!current()) return false;
+      const moved = request.action === "rename" || request.action === "delete" ? request.path : undefined;
+      const source = copied();
+      if (moved && source && containsPath(moved, source.path)) copied.set(null);
+      refresh(request.action === "delete" ? "" : result.path, moved);
+      return true;
+    } catch (reason) {
+      if (current()) store.showNotice(title, previewError(reason, t), "error");
+      return false;
+    } finally {
+      if (!disposed) busy.set(false);
+    }
+  }
+  function edit(action: Exclude<Mutation["action"], "copy">, path: string, title: string) {
+    if (!ready()) return;
+    const deleting = action === "delete", renaming = action === "rename";
+    const initial = renaming ? path.split("/").at(-1) : "";
+    prompt.set({
+      title, initial: deleting ? undefined : initial,
+      action: deleting || renaming ? title : t("创建", "Create"),
+      description: deleting ? t("将永久删除此项目及其所有内容。", "This permanently deletes the item and all its contents.") : undefined,
+      details: path || cwd || "",
+      onConfirm: name => {
+        if (renaming && name === initial) return true;
+        return manage({ action, path, name: deleting ? undefined : name }, title);
+      },
+    });
+  }
+  function copy(path: string) {
+    if (!ready()) return;
+    const signature = clipboardFiles().then(files => JSON.stringify(files));
+    copied.set({ path, signature });
+    store.showNotice(t("已复制", "Copied"), path, "success");
+  }
+  async function paste(directory: string) {
+    if (!ready()) return;
+    const source = copied(), title = t("粘贴", "Paste");
+    const signature = await source?.signature;
+    const files = await clipboardFiles();
+    if (!ready() || source !== copied()) return;
+    if (source && (!files.length || signature === JSON.stringify(files))) {
+      await manage({ action: "copy", path: source.path, directory }, title);
+    } else if (files.length) await receive(directory, files);
+    else store.showNotice(title, t("剪贴板中没有文件。", "No files on the clipboard."), "warning");
+  }
+  async function receive(directory: string, uris: string[]) {
+    hovered.set(null);
+    if (!cwd || !ready()) return;
+    const title = t("导入文件", "Import files");
+    let paths: string[];
+    try {
+      paths = uris.map(localDropPath);
+      if (!paths.length) throw Error("file/path");
+    } catch {
+      return store.showNotice(title, t("请拖入本机文件或文件夹。", "Drop local files or folders."), "warning");
+    }
+    busy.set(true);
+    try {
+      const result = await store.requestAsync<RpcResult<"files/import">>("files/import", { cwd, directory, paths });
+      if (!current()) return;
+      const { copies, successCount, failedFiles } = result;
+      if (copies.length) refresh(copies[0]);
+      const detail = t(`已导入 ${successCount} 项`, `Imported ${successCount} ${successCount === 1 ? "item" : "items"}`);
+      const failed = failedFiles[0];
+      if (failed) {
+        const summary = t(`${detail}，${failedFiles.length} 项失败`, `${detail}, ${failedFiles.length} failed`);
+        store.showNotice(summary, `${failed.path} · ${previewError(failed.error, t)}`, successCount ? "warning" : "error");
+      } else store.showNotice(title, detail, "success");
+    } catch (reason) {
+      if (current()) store.showNotice(title, previewError(reason, t), "error");
+    } finally {
+      if (!disposed) busy.set(false);
+    }
+  }
+  function target(directory: () => string) {
+    return {
+      enter: () => hovered.set(directory()),
+      leave: () => { if (hovered() === directory()) hovered.set(null); },
+      receive: (event: { uris: string[] }) => void receive(directory(), event.uris),
+    };
+  }
+  return { target, hovered, busy, ready, prompt, edit, copy, paste, t };
+}
+
+type Actions = ReturnType<typeof treeActions>;
+
+function TreeMenu(p: { actions: Actions; directory: string; path?: string }) {
+  const { t, edit, copy, paste } = p.actions;
+  return <>
+    <Action testID="file-create" label={t("新建文件", "New file")} onSelect={() => edit("createFile", p.directory, t("新建文件", "New file"))} />
+    <Action testID="folder-create" label={t("新建文件夹", "New folder")} onSelect={() => edit("createDirectory", p.directory, t("新建文件夹", "New folder"))} />
+    <If when={p.path}><Action testID="file-copy" label={t("复制", "Copy")} onSelect={() => copy(p.path!)} /></If>
+    <Action testID="file-paste" label={t("粘贴", "Paste")} onSelect={() => void paste(p.directory)} />
+    <If when={p.path}>
+      <Separator />
+      <Action testID="file-rename" label={t("重命名", "Rename")} onSelect={() => edit("rename", p.path!, t("重命名", "Rename"))} />
+      <Action testID="file-delete" danger label={t("删除", "Delete")} onSelect={() => edit("delete", p.path!, t("删除", "Delete"))} />
     </If>
-  </View>;
+  </>;
+}
+
+function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean; drop: Actions }) {
+  const directory = () => p.entry.folder ? p.entry.id : parent(p.entry.id);
+  const drop = p.drop.target(directory);
+  return <ContextMenu margin={8} disabled={!p.drop.ready()} {...menuPopup()} trigger={
+    <View testID={"file-row-" + p.entry.id}
+      class={p.drop.hovered() === p.entry.id ? "rounded-[5px] bg-sidebar-accent" : ""}
+      onFileDragEnter={drop.enter} onFileDragLeave={drop.leave}
+      onFileDrop={p.drop.ready() ? drop.receive : undefined}
+      style={{ ...row, height: 28, gap: 5, paddingLeft: 5 + p.entry.depth * 13, paddingRight: 6 }}>
+      <View style={{ width: 16 }}>
+        <If when={p.entry.folder}><Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.muted} /></If>
+      </View>
+      <If when={!p.entry.disabled}><FileGlyph path={p.entry.id} folder={p.entry.folder} expanded={p.expanded} /></If>
+      <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1 }}>{p.entry.label}</Text>
+      <If when={p.search && p.entry.id.includes("/")}>
+        <PathLabel path={p.entry.id.slice(0, p.entry.id.lastIndexOf("/"))} passive />
+      </If>
+    </View>
+  }>
+    <TreeMenu actions={p.drop} directory={directory()} path={p.entry.disabled ? undefined : p.entry.id} />
+  </ContextMenu>;
 }
 
 function ancestors(path: string) {
@@ -66,7 +223,14 @@ type Listing = { entries?: FileEntry[]; error?: string };
 const sorted = (files: FileEntry[]) => files.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 const failure = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
 
-export function FileTree(p: { model: DetailData; selected: string; open: (path: string) => void; directory: string }) {
+export function FileTree(p: {
+  model: DetailData;
+  copied: Signal<CopiedEntry | null>;
+  selected: string;
+  directory: string;
+  open: (path: string) => void;
+  relocate: (from: string, to: string | null) => void;
+}) {
   const { store, t } = p.model;
   const cwd = computed(() => store.transcript().cwd);
   const revision = signal(0);
@@ -76,6 +240,22 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
   const expanded = linkedSignal(() => { cwd(); return ancestors(p.directory); });
   const reveal = linkedSignal(() => { cwd(); return p.directory; });
   let tree: TreeRef | undefined;
+  const drop = treeActions(p.model, p.copied, (path, moved) => batch(() => {
+    if (moved) {
+      p.relocate(moved, path || null);
+      expanded.update(open => open.flatMap(id => {
+        if (!containsPath(moved, id)) return [id];
+        return path ? [path + id.slice(moved.length)] : [];
+      }));
+    }
+    const selected = path || (moved ? parent(moved) : "");
+    query.set("");
+    expanded.update(open => [...new Set([...open, ...ancestors(parent(selected))])]);
+    revision.update(n => n + 1);
+    selection.set(selected);
+    reveal.set(selected);
+  }));
+  const root = drop.target(() => "");
 
   // Each refresh owns its in-flight requests. A late response cannot enter another workspace's cache.
   const scope = computed(() => ({ cwd: cwd(), revision: revision(), requested: new Set<string>() }));
@@ -106,12 +286,13 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
 
   const listing = computed(() => term() ? matches() : cache().get(""));
   const rows = computed(() => {
-    const search = !!term(), folders = new Set<string>(), open = new Set(expanded());
+    const search = !!term(), folders = new Set<string>(), paths = new Set<string>(), open = new Set(expanded());
     function nodes(entries: FileEntry[], parent: string): TreeItem[] {
       return entries.map(file => {
         // List returns absolute paths, search returns workspace-relative paths.
         const id = search ? file.path.replace(/\\/g, "/") : parent ? `${parent}/${file.name}` : file.name;
         const item: TreeItem = { id, label: file.name };
+        paths.add(id);
         if (file.isDir) {
           folders.add(id);
           item.expandable = true;
@@ -124,11 +305,11 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
         return item;
       });
     }
-    return { items: nodes(listing()?.entries ?? [], ""), folders };
+    return { items: nodes(listing()?.entries ?? [], ""), folders, paths };
   });
   effect(() => {
     const path = reveal();
-    if (!path || term() || !rows().folders.has(path)) return;
+    if (!path || term() || !rows().paths.has(path)) return;
     const timer = setTimeout(() => { tree?.revealItem(path); reveal.set(""); }, 0);
     return () => clearTimeout(timer);
   });
@@ -185,37 +366,50 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
           variant="ghost"
           size="small"
           label={t("刷新", "Refresh")}
+          busy={drop.busy()}
           onPress={() => revision.update((n) => n + 1)}
         />
       </View>
-      <Tree
-        ref={(node) => {
-          tree = node;
-        }}
-        accessibilityLabel={t("工作区文件", "Workspace files")}
-        style={{ flex: 1 }}
-        items={rows().items}
-        listStyle={{ paddingHorizontal: 5, paddingBottom: 8 }}
-        itemClass="rounded-[5px] hover:bg-hover selected:bg-sidebar-accent focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-60"
-        selected={selection() || null}
-        onSelectedChange={({ selected }) => selection.set(selected)}
-        expanded={term() ? [] : expanded()}
-        onExpandedChange={(e) => {
-          if (!term()) expanded.set(e.expanded);
-        }}
-        onItemPress={(e) => {
-          if (e.clicks < 2) activate(e.id);
-        }}
-        onAction={(e) => activate(e.id)}
-        empty={<Text style={{ ...note(), margin: 10, userSelect: "text" }}>{hint()}</Text>}
-        renderItem={(entry) => (
-          <FileRow
-            entry={entry}
-            expanded={!term() && expanded().includes(entry.id)}
-            search={!!term()}
+      <ContextMenu margin={8} disabled={!drop.ready()} {...menuPopup()} trigger={
+        <View testID="file-tree-drop" class={drop.hovered() === "" ? "flex-1 min-h-0 bg-sidebar-accent" : "flex-1 min-h-0"}
+          onFileDragEnter={root.enter} onFileDragLeave={root.leave}
+          onFileDrop={drop.ready() ? root.receive : undefined}>
+          <Tree
+            ref={(node) => {
+              tree = node;
+            }}
+            accessibilityLabel={t("工作区文件", "Workspace files")}
+            style={{ flex: 1 }}
+            items={rows().items}
+            listStyle={{ paddingHorizontal: 5, paddingBottom: 8 }}
+            itemClass="rounded-[5px] hover:bg-hover selected:bg-sidebar-accent focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-60"
+            selected={selection() || null}
+            onSelectedChange={({ selected }) => selection.set(selected)}
+            expanded={term() ? [] : expanded()}
+            onExpandedChange={(e) => {
+              if (!term()) expanded.set(e.expanded);
+            }}
+            onItemPress={(e) => {
+              if (e.clicks < 2) activate(e.id);
+            }}
+            onAction={(e) => activate(e.id)}
+            empty={<Text style={{ ...note(), margin: 10, userSelect: "text" }}>{hint()}</Text>}
+            renderItem={(entry) => (
+              <FileRow
+                entry={entry}
+                drop={drop}
+                expanded={!term() && expanded().includes(entry.id)}
+                search={!!term()}
+              />
+            )}
           />
-        )}
-      />
+        </View>
+      }>
+        <TreeMenu actions={drop} directory="" />
+      </ContextMenu>
+      <If when={drop.prompt()}>
+        <SidebarDialog store={store} t={t} prompt={drop.prompt()!} close={() => drop.prompt.set(null)} />
+      </If>
     </View>
   );
 }

@@ -13,10 +13,17 @@ export type DraftImage = {
   data: string;
   name?: string;
   kind?: "file";
+  /** Directory references are sent as path mentions and never have upload bytes. */
+  directory?: string;
   pasted?: { preview: string; text?: string };
 };
 export type ImageReceipt = { type: "file"; receiptId: string };
 export type Upload = (image: DraftImage) => ImageReceipt;
+
+export function pathToken(path: string): string {
+  if (path.includes('"')) return "@" + JSON.stringify(path);
+  return /\s/u.test(path) ? '@"' + path + '"' : "@" + path;
+}
 
 type Metadata = Omit<DraftImage, "data">;
 export function validateImages(images: readonly Metadata[]) {
@@ -28,6 +35,11 @@ export function validateAttachments(images: readonly Metadata[]) {
   if (images.length > IMAGE_COUNT) throw new Error("image/count");
   let total = 0;
   for (const image of images) {
+    if (image.directory !== undefined) {
+      if (!image.directory || /\p{Cc}/u.test(image.directory) || image.kind !== "file" ||
+          image.mediaType !== "inode/directory" || image.size !== 0) throw new Error("image/unsupported");
+      continue;
+    }
     if (image.kind === "file") {
       if (!image.name?.trim() || /[\\/:]/.test(image.name) || image.mediaType.startsWith("image/")) throw new Error("image/unsupported");
     } else if (!types.includes(image.mediaType)) throw new Error("image/unsupported");
@@ -125,7 +137,7 @@ export function imageUploads() {
   const receipts = new WeakMap<DraftImage, { sessionId: string; receipt: ImageReceipt }>();
   function stage(sessionId: string, images: readonly DraftImage[], upload: Upload) {
     validateAttachments(images);
-    return images.map(image => {
+    return images.filter(image => !image.directory).map(image => {
       const saved = receipts.get(image);
       if (saved?.sessionId === sessionId) return saved.receipt;
       const receipt = upload(image);

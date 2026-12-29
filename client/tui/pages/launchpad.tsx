@@ -8,7 +8,7 @@ import { CELL_HEIGHT, CELL_WIDTH, LAUNCHPAD_FIRST_RUN, LAUNCHPAD_TIPS } from "..
 import { caret, erase, type Range } from "../prompt/editor";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { imageInspectorOpen } from "../prompt/image-inspector";
-import { IMAGE_LIMIT } from "../../shared/prompt-images";
+import { IMAGE_LIMIT, type DraftImage } from "../../shared/prompt-images";
 import { promptDocument } from "../status/prompt";
 import type { TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
@@ -28,6 +28,7 @@ export function LaunchpadScreen(props: {
   store: DshStore;
   onScene: (scene: TuiScene) => void;
   onContinueDraft?: (caret: number) => void;
+  onPreview: (file: DraftImage) => void;
   onCommandRoute: (cmd: string, arg: string) => void;
 }) {
   const store = props.store;
@@ -330,7 +331,7 @@ export function LaunchpadScreen(props: {
           <View style={{ height: layout().heroGap * CELL_HEIGHT }} />
         </If>
         <View style={{ width: card() * CELL_WIDTH }}>
-          <ImageStrip store={store} columns={card} focus={focusInput} showText={continueDraft} readOnly={blocked() || composing()} />
+          <ImageStrip store={store} columns={card} focus={focusInput} showText={continueDraft} readOnly={blocked() || composing()} onPreview={props.onPreview} />
           <Text class={border()} style={line}>{edges().top}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", height: CELL_HEIGHT, gap: CELL_WIDTH }}>
             <Text class={border()} style={line}>│</Text>

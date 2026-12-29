@@ -86,7 +86,7 @@ impl Drop for Export {
 }
 
 #[cfg(windows)]
-fn launch(path: &Path) -> Result<()> {
+pub(super) fn launch(path: &Path) -> Result<()> {
     use std::{os::windows::ffi::OsStrExt, ptr};
     #[link(name = "shell32")]
     unsafe extern "system" {
@@ -102,7 +102,7 @@ fn launch(path: &Path) -> Result<()> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn launch(path: &Path) -> Result<()> {
+pub(super) fn launch(path: &Path) -> Result<()> {
     use std::process::{Command, Stdio};
     let program = if cfg!(target_os = "macos") { "/usr/bin/open" } else { "/usr/bin/xdg-open" };
     let mut child = Command::new(program).arg(path).stdin(Stdio::null()).stdout(Stdio::null())
@@ -120,7 +120,7 @@ fn launch(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-fn launch(_: &Path) -> Result<()> { anyhow::bail!("image/unsupported-platform") }
+pub(super) fn launch(_: &Path) -> Result<()> { anyhow::bail!("image/unsupported-platform") }
 
 impl DshNshService {
     pub(super) async fn image_viewer_action(&self, action: &str, params: Value) -> Result<Value> {

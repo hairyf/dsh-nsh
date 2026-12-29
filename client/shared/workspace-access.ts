@@ -43,3 +43,9 @@ export function localWorkspace(store: DshStore, cwd: string) {
   const path = cwd || store.workspaces()[0]?.path || "";
   return !store.workspaces().some(w => w.execHostId && (w.id === workspace || relative(w.path, path) !== null));
 }
+
+export function registeredLocalWorkspace(store: DshStore, cwd: string) {
+  return !!cwd && store.runtime().connected && localWorkspace(store, cwd) &&
+    store.workspaces().some(workspace => !workspace.execHostId &&
+      [workspace.path, ...workspace.directories ?? []].some(path => relative(path, cwd) === ""));
+}

@@ -19,7 +19,8 @@ mount(() => {
     bootstrapJson: () => JSON.stringify(snapshot),
     async dispatchAsync(action, args) {
       if (action !== "files/preview") return this.dispatch(action, args);
-      const { sessionId, attachmentId, cwd, path } = JSON.parse(args);
+      const { sessionId, attachmentId, cwd, path, data, name } = JSON.parse(args);
+      if (name === "draft.md" && data === "ZHJhZnQ=") return ok({ kind: "markdown", content: "Unsent draft" });
       if (sessionId !== "demo") throw Error("wrong session");
       if (attachmentId === "slow") await new Promise<void>(resolve => { release = resolve; });
       if (attachmentId === "retry" && !retry) {
@@ -39,6 +40,7 @@ mount(() => {
     version: () => "", profile: () => "", defaultHome: () => "", serverUrl: () => "", port: () => 0,
   });
   store.activeSessionId.set("demo");
+  if (host.params.draft) store.attachImages([{ kind: "file", name: "draft.md", mediaType: "text/markdown", data: "ZHJhZnQ=", size: 5 }]);
   const item = {
     id: "sample", seq: 2, turn: 1, role: "user", text: "Review", tools: [], dshUiBlocks: [], dshAppBlocks: [],
     attachments: ["resume", "retry", "slow"].map(id => ({ id, name: id + ".docx", mediaType: "application/octet-stream", sizeBytes: 10 })),

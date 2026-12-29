@@ -962,6 +962,15 @@ fn first_supported_ui_language_wins() {
     assert_eq!(preferred_language(["de-DE"]), "en");
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FileLinkOpenBehavior {
+    #[default]
+    Auto,
+    InlinePreview,
+    ExternalApp,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -994,6 +1003,8 @@ pub struct AppSettings {
     pub mermaid_diagrams: bool,
     pub math_rendering: String,
     pub visual_replies: bool,
+    #[serde(default)]
+    pub file_link_open_behavior: FileLinkOpenBehavior,
     pub hardware_enter_sends: bool,
     pub chat_text_size: String,
     pub recap_on_open: bool,
@@ -1056,6 +1067,7 @@ impl Default for AppSettings {
             mermaid_diagrams: true,
             math_rendering: "auto".to_owned(),
             visual_replies: true,
+            file_link_open_behavior: Default::default(),
             hardware_enter_sends: true,
             chat_text_size: "normal".to_owned(),
             recap_on_open: true,

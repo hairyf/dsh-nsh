@@ -13,7 +13,7 @@ export type Setting = {
   | { kind: "action"; value: string; action: "help" | "doctor" | "retry" }
 );
 
-type ToggleKey = { [K in keyof AppSettings]: AppSettings[K] extends boolean ? K : never }[keyof AppSettings];
+type ToggleKey = { [K in keyof AppSettings]-?: AppSettings[K] extends boolean ? K : never }[keyof AppSettings];
 type BarKey = Exclude<keyof StatusBarConfig, "cacheScope">;
 
 // Rebuild from the last acknowledged settings. A failed save never changes the

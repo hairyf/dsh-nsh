@@ -1,6 +1,7 @@
 import "./mock-conversation-cache";
 import { test, expect, mock } from "bun:test";
 import { IMAGE_LIMIT, imageUploads, pastedTextFile, readDraftFiles, readPasteFiles, validateImages, type DraftImage } from "../../shared/prompt-images.ts";
+import { localDropPath, readDroppedFiles } from "../../shared/file-drop.ts";
 
 // No clipboard, network, model or persisted state. Exercise the same session
 // methods as the TUI with a memory-only signal and an explicit RPC recorder.
@@ -133,6 +134,35 @@ test("mixed file drafts use typed uploads and only receipts reach the prompt", a
   expect(JSON.stringify(sent())).not.toContain(files[0].data);
   expect(chat.draftImages()).toHaveLength(0);
   await expect(readDraftFiles([new File(["bad"], "../notes.pdf")])).rejects.toThrow("image/unsupported");
+});
+
+test("folder drops travel as path mentions and mixed drafts preserve file receipt order on retry", async () => {
+  const { chat, mode, calls, sent } = fixture();
+  const folder = new URL("./", import.meta.url).href;
+  const source = new URL("./prompt-images.test.ts", import.meta.url).href;
+  const store = {
+    ...chat, deviceScope: () => JSON.stringify(["local", "test"]), workspaces: () => [],
+  } as unknown as Parameters<typeof readDroppedFiles>[0];
+  const dropped = await readDroppedFiles(store, [new File(["png"], "icon.png")], [folder, source], () => true);
+  expect(dropped.map(item => item.name)).toEqual(["icon.png", "unit", "prompt-images.test.ts"]);
+  chat.attachImages(dropped);
+  mode.unknown = true;
+  chat.submit("Review", "steer", true);
+  mode.unknown = false;
+  chat.submit("Review", "steer", true);
+  expect(calls.filter(c => c.action.startsWith("sessions/upload")).map(c => c.params.name)).toEqual(["icon.png", "prompt-images.test.ts"]);
+  expect(sent()[0]).toEqual(sent()[1]);
+  expect(sent()[0].text).toContain("Review\n\n@");
+  expect(sent()[0].text).toContain(localDropPath(folder));
+  expect(sent()[0].attachments).toHaveLength(2);
+  expect(chat.recentFiles("req-1")).toEqual([dropped[0], dropped[2]]);
+  expect(chat.inputHistory()).toEqual(["Review"]);
+  expect(chat.draftImages()).toHaveLength(0);
+  chat.attachImages([{ ...dropped[1], directory: "C:/My Folder" }]);
+  chat.submit("", "queue", true);
+  expect(sent()[2].text).toBe('@"C:/My Folder"');
+  expect(sent()[2]).not.toHaveProperty("attachments");
+  await expect(readDroppedFiles({ ...store, deviceScope: () => "remote" }, [], [folder], () => true)).rejects.toThrow("file/remote-folder");
 });
 
 test("removing a pending first attachment cancels delivery instead of sending a text-only prompt", () => {

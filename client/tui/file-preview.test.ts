@@ -1,6 +1,25 @@
 import { expect, open, test } from "nsh/test";
 
 for (const columns of [80, 120]) {
+  test("terminal: preview and remove a draft file at " + columns + " columns", async () => {
+    const app = await open("./file-preview.fixture.tsx", { width: columns * 8, height: 560, host: { params: { draft: true } } });
+    const draft = "id:tui-composer-input";
+    await app.waitFor(draft);
+    await app.type(draft, "draft caption");
+    await app.press("id:tui-preview-draft-1");
+    await app.waitFor("Unsent draft");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:tui-file-preview"));
+    expect(app.value(draft)).toBe("draft caption");
+    if (columns === 120) {
+      await app.press("id:tui-preview-draft-1");
+      await app.waitFor("Unsent draft");
+    }
+    await app.press("id:tui-remove-image-1");
+    await app.waitUntil(() => !app.shows("id:tui-draft-images") && !app.shows("id:tui-file-preview"));
+    expect(app.value(draft)).toBe("draft caption");
+  });
+
   test(`terminal: document preview and return at ${columns} columns`, async () => {
     const app = await open("./file-preview.fixture.tsx", { width: columns * 8, height: 560 });
     const draft = "id:tui-composer-input";

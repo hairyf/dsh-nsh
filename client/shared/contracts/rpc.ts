@@ -289,8 +289,20 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "folders/assign": [Session & { folderId?: string | null }, Ok];
   "folders/delete": [ById, Ok];
   "files/list": [Cwd & { path?: string; includeIgnored?: boolean }, FileEntry[]];
+  "files/import": [
+    { cwd: string; directory: string; paths: string[] },
+    { successCount: number; failedFiles: { path: string; error: string }[]; copies: string[] },
+  ];
   "files/image": [Cwd & { path: string; sessionId: string }, string];
   "files/preview": [FilePreviewRequest, FilePreview];
+  "files/open": [
+    { cwd: string; path: string; sessionId?: string; preference: NonNullable<AppSettings["fileLinkOpenBehavior"]> },
+    { action: "inline_preview" | "opened_external" | "revealed_in_file_manager" },
+  ];
+  "files/manage": [
+    { cwd: string; path: string; action: "createFile" | "createDirectory" | "rename" | "delete" | "copy"; name?: string; directory?: string },
+    { path: string },
+  ];
   "files/read": [Cwd & { path: string }, { path: string; content: string; truncated?:boolean; binary?:boolean }];
   "files/search": [Cwd & { query?: string; limit?: number }, FileEntry[]];
   "git/status": [Cwd, GitStatusInfo];

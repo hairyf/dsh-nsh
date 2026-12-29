@@ -697,6 +697,7 @@ export interface AppSettings {
   smoothStreaming: boolean;
   thinkingFold: boolean;
   transcriptView: "compact" | "standard" | "detailed" | "verbose";
+  fileLinkOpenBehavior?: "auto" | "inline_preview" | "external_app";
   collapseTiming: "completion" | "next-input";
   foldedReplies: "all" | "final";
   cotTranslation: boolean;

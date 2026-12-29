@@ -1,3 +1,6 @@
+import { pathToken } from "../../shared/prompt-images";
+export { pathToken };
+
 // Offsets crossing the native Input boundary are UTF-16 offsets, not terminal cells.
 export interface Range { start: number; end: number }
 export interface Draft {
@@ -143,10 +146,6 @@ export function mentionAtCaret(text: string, at: number, dismissedStart: number 
   const range = /#L(\d+)(?:-(\d+))?$/u.exec(raw);
   const suffix = range && (quoted || range.index > 0) && Number(range[1]) > 0 && Number(range[2] ?? range[1]) >= Number(range[1]) ? range[0] : "";
   return { start, end: end + (quoted ? suffix.length : 0), suffix, query: quoted ? body : body.slice(0, raw.length - suffix.length) };
-}
-
-export function pathToken(path: string): string {
-  return /\s/u.test(path) ? `@"${path}"` : `@${path}`;
 }
 
 export function completeMention(text: string, mention: Mention, path: string, directory: boolean): Draft {

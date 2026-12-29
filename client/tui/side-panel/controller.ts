@@ -2,6 +2,7 @@ import { createPanelSlots, tuiPanels } from "../../inject/panels";
 import { cleanup, computed, effect, keymap, linkedSignal, signal, type ViewRef } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type { FilePreviewRequest } from "../../shared/contracts/rpc";
+import type { DraftImage } from "../../shared/prompt-images";
 import type { TuiPanelId } from "../types/navigation";
 import { canSplit, DEFAULT_RATIO, nudgeRatio, resizeRatio, RESIZE_STEP_COLUMNS, resolveSidePanelGeometry } from "./dimensions";
 
@@ -26,9 +27,13 @@ export function createSidePanel(
   const panels = computed(() => tuiPanels(store));
   const selected = signal<string>(prefs().activePanel);
   const workspaceKey = computed(() => JSON.stringify([store.deviceScope(), store.activeSessionId(), store.transcript().cwd]));
-  const file = linkedSignal<{ name: string; request?: FilePreviewRequest } | null>(() => {
+  const file = linkedSignal<{ name: string; request?: FilePreviewRequest; draft?: DraftImage } | null>(() => {
     workspaceKey();
     return null;
+  });
+  effect(() => {
+    const draft = file()?.draft;
+    if (draft && !store.draftImages().includes(draft)) file.set(null);
   });
   const activePanel = () => file() ? "workspace" : panels().find(p => p.id === (controlled?.activePanel() ?? selected()) || (!controlled && p.short === selected()))?.id ?? panels()[0].id;
   const focus = signal(false);
@@ -72,8 +77,8 @@ export function createSidePanel(
     editing.set(false);
     if (enabled()) focusPrompt?.();
   };
-  const openFile = (name: string, request?: FilePreviewRequest) => {
-    file.set({ name, request });
+  const openFile = (name: string, request?: FilePreviewRequest, draft?: DraftImage) => {
+    file.set({ name, request, draft });
     focusPanel();
   };
   const closeFile = () => file.set(null);

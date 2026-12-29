@@ -39,6 +39,7 @@ mod engine_update;
 mod extensions;
 mod feedback;
 mod file_preview;
+mod local_files;
 mod follow;
 mod foreign;
 mod gateway;
@@ -435,6 +436,7 @@ impl DshNshService {
                 clipboard_images::image_url(&bytes)
             }
             "files/preview" => Box::pin(self.file_preview(params)).await,
+            "files/import" | "files/manage" | "files/open" => Box::pin(self.local_files(action, params)).await,
             "files/read" => {
                 let cwd = self.resolve_cwd(&params);
                 let rel = require_str(&params, "path")?;
