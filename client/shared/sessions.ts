@@ -1,4 +1,5 @@
 import { formatComment, type DraftComment } from "./draft-comments";
+import { conversationDrafts, type DraftStorage } from "./conversation-drafts";
 import { signal } from "nsh";
 import { createPreviewCache, previewItems, previewLimit, previewValue } from "./conversation-cache";
 import type {
@@ -78,9 +79,10 @@ export function createSessions(
   runtime:()=>RuntimeStatus,
   defaultSetup?:()=>Setup|undefined,
   workspaces: () => WorkspaceRecord[] = () => bridge.snapshot.workspaces,
-  onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
-  modelAvailable?:(provider:string)=>boolean,
-  reportSessionError?:(title:string,detail:string)=>void,
+  onModelCreated?: (id: string, model: NonNullable<Setup["model"]>) => void,
+  modelAvailable?: (provider: string) => boolean,
+  reportSessionError?: (title: string, detail: string) => void,
+  savedDrafts?: { storage: DraftStorage; owner: string },
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -91,9 +93,23 @@ export function createSessions(
   const previewState = signal<TranscriptState | null>(null);
   const conversation = () => previewState() ?? transcript();
   const hasTranscript = signal(false);
-  const draft = signal("");
-  const draftImages = signal<readonly DraftImage[]>([]);
-  const draftComments = signal<readonly DraftComment[]>([]);
+  const drafts = conversationDrafts(
+    savedDrafts?.storage,
+    () => transcript().questions?.some((item) => item.questions.some((q) => q.secret)),
+    (reason) => {
+      const zh = settings().lang === "zh-CN";
+      const detail =
+        reason === "read"
+          ? zh
+            ? "无法读取草稿，请重新打开对话后再试。"
+            : "Could not load the draft. Reopen the conversation to try again."
+          : zh
+            ? "无法保存草稿，请在退出前复制内容。"
+            : "Could not save the draft. Copy it before exiting.";
+      showNotice("DSH", detail, "warning");
+    },
+  );
+  const { draft, draftComments, draftImages, quotedText } = drafts;
   function addDraftComment(item: DraftComment) {
     const comment = item.comment.trim();
     if (!comment) return;
@@ -122,13 +138,11 @@ export function createSessions(
     return sentFiles.get(JSON.stringify([activeSessionId(), requestId])) ?? [];
   }
   const focusRequest = signal(0);
-  const quotedText = signal<string|null>(null);
   const sendMode = signal<Delivery>("steer");
   const sending = signal(false);
   const syncing = signal(false);
   const syncError = signal("");
   const inputHistory = signal<string[]>([]);
-  const drafts = new Map<string,{text:string;quote:string|null;comments?:readonly DraftComment[];images?:readonly DraftImage[]}>();
   const retries = new Map<string,{text:string;mode:Delivery;requestId:string;images:readonly DraftImage[]}>();
   const choices = new Map<string,Setup>();
   const draftSetup = signal<Setup>({});
@@ -156,13 +170,29 @@ export function createSessions(
   let deadline = 0;
   let nextRead = 0;
   let lastTurnError: string | null | undefined;
-  let owner = "";
-  const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? "", template?.text]);
+  let owner = savedDrafts?.owner ?? "";
+  function workspaceKey(target: Destination) {
+    if (target.workspaceId) return ["id", target.workspaceId];
+    const rows = workspaces();
+    const cwd = target.cwd ?? rows[0]?.path;
+    const matches = rows.filter((row) => row.path === cwd);
+    return matches.length === 1 ? ["id", matches[0].id] : ["path", cwd ?? ""];
+  }
+  // Freeze the target when opening the composer. A later registry refresh
+  // must not redirect edits to a different workspace.
+  let workspace = workspaceKey(destination);
+  const key = (id = activeSessionId()) =>
+    JSON.stringify([owner, id, id ? null : template ? [...workspace, template.text] : workspace]);
+  drafts.open(key());
   function switchOwner(next: string) {
     if (owner === next) return false;
     sentFiles.clear();
     previews.clear();
-    if (!owner) { owner = next; return false; }
+    if (!owner) {
+      owner = next;
+      drafts.open(key());
+      return false;
+    }
     sessions.set([]);
     inputHistory.set([]);
     switchTo(null, {}, false, next);
@@ -174,8 +204,7 @@ export function createSessions(
     const next = [...draftImages(), ...images];
     validateAttachments(next);
     // Bound retained clipboard data even when moving between many chats.
-    let bytes = next.reduce((sum, image) => sum + image.size, 0);
-    for (const saved of drafts.values()) for (const image of saved.images ?? []) bytes += image.size;
+    const bytes = next.reduce((sum, image) => sum + image.size, drafts.otherImageBytes());
     if (bytes > 32 * 1024 * 1024) throw new Error("image/memory");
     draftImages.set(next);
   }
@@ -214,8 +243,6 @@ export function createSessions(
       }
     }
     resetSync();
-    if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages(),comments:draftComments()});
-    else drafts.delete(key());
     template = initialText ? {
       text:initialText,
       previous:template ? template.previous : activeSessionId() ? undefined : destination,
@@ -226,15 +253,9 @@ export function createSessions(
       sessions.update(rows=>rows.map(row=>row.id===id?{...row,unread:false}:row));
     }
     destination=target;
+    if (!id) workspace = workspaceKey(target);
     draftSetup.set(choices.get(key()) ?? {});
-    if (!carry) {
-      const saved=drafts.get(key());
-      drafts.delete(key());
-      draftComments.set(saved?.comments ?? []);
-      draftImages.set(saved?.images ?? []);
-      draft.set(saved?.text || initialText || "");
-      quotedText.set(saved?.quote ?? null);
-    }
+    drafts.open(key(), carry, initialText);
     const empty = blank(
       settings(),
       target.cwd ?? (target.workspaceId ? undefined : workspaces()[0]?.path),
@@ -288,7 +309,20 @@ export function createSessions(
       (sid && sessions().find((s) => s.id === sid)?.workspaceId) ?? destination.workspaceId;
     const workspace = workspaces().find((w) => (id ? w.id === id : w.path === cwd));
     if (workspace && isSshPath(workspace.path)) newDraft(workspace.path, workspace.id);
-    else newDraft(cwd ?? undefined);
+    else newDraft(cwd ?? undefined, workspace && workspace.path === cwd ? id : undefined);
+  }
+  function bindDefaultWorkspace() {
+    if (activeSessionId() || transcript().cwd || destination.workspaceId || !workspaces().length)
+      return;
+    if (
+      draft() ||
+      quotedText() ||
+      draftComments().length ||
+      draftImages().length ||
+      choices.has(key())
+    )
+      return;
+    newDraft();
   }
   function startTemplate(prompt:string,workspaceId?:string) {
     const id = destination.workspaceId ?? workspaceId;
@@ -419,12 +453,28 @@ export function createSessions(
     const question=current.questions.length===1?current.questions[0]:undefined;
     const images = draftImages();
     const comments = draftComments();
-    if(!comments.length && !images.length && !quote && mode==="steer" && !current.approvals.length && question?.questions.length===1 &&
-        !question.questions[0].hideCustomInput && !question.questions[0].secret && !question.intent && !question.questions[0].intent){
-      const ok=call<{ok:boolean;eventId:string}>("questions/respond",{sessionId,clientId:question.clientId,eventId:question.eventId,
-        answers:[{id:question.questions[0].id,selected:[],custom:text}]});
-      if(!ok?.ok || ok.eventId!==question.eventId)return null;
-      draft.set("");drafts.delete(key());refreshActiveTranscript();return ok;
+    if (
+      !comments.length &&
+      !images.length &&
+      !quote &&
+      mode === "steer" &&
+      !current.approvals.length &&
+      question?.questions.length === 1 &&
+      !question.questions[0].hideCustomInput &&
+      !question.questions[0].secret &&
+      !question.intent &&
+      !question.questions[0].intent
+    ) {
+      const ok = call<{ ok: boolean; eventId: string }>("questions/respond", {
+        sessionId,
+        clientId: question.clientId,
+        eventId: question.eventId,
+        answers: [{ id: question.questions[0].id, selected: [], custom: text }],
+      });
+      if (!ok?.ok || ok.eventId !== question.eventId) return null;
+      drafts.clear();
+      refreshActiveTranscript();
+      return ok;
     }
     if(current.questions.length && mode==="steer") {
       showNotice("DSH",settings().lang==="zh-CN"?"请在问卷中完成回答。":"Use the question form to respond.","warning");
@@ -460,9 +510,7 @@ export function createSessions(
     if(value){
       rememberFiles(sessionId, requestId, images.filter(file => !file.directory));
       uploads.forget(images);
-      if(images.length) draftImages.set([]);
-      if(comments.length) draftComments.set([]);
-      draft.set(""); quotedText.set(null); drafts.delete(key());
+      drafts.clear();
       transcript.set(value);
       if(text) inputHistory.update(list=>[text,...list.filter(v=>v!==text)].slice(0,200));
       sessions.update(rows=>rows.map(s=>s.id===sessionId?{...s,preview:text || comments[0]?.comment || "",state:transcriptStatus(value),updatedAt:Date.now()}:s));
@@ -601,6 +649,8 @@ export function createSessions(
     newDraft,
     newDraftHere,
     startTemplate,
+    bindDefaultWorkspace,
+    runDraftCommand: drafts.command,
     createSession,
     branchSession,
     chooseSetup,

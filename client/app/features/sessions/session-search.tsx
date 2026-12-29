@@ -3,16 +3,21 @@ import { DialogNotice } from "../../ui/notice-toast";
 // SPDX-License-Identifier: MIT
 // dsh-go: session_search.dart / session_search_page.dart. Command: NSH gallery CommandDemo.
 import { modalEscape } from "../../../components/native/modal-escape";
-import { computed, effect, linkedSignal, Text, untracked, View } from "nsh";
+import { batch, computed, effect, linkedSignal, Text, untracked, View } from "nsh";
 import { Dialog } from "../../../components/native/dialog";
 import { Command, type CommandItem } from "nsh/base";
 import { backdrop, Button, colors, commandClasses, CommandEmpty, CommandHeading, Icon } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
-import type { SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
+import type {
+  SessionSearchHit as Hit,
+  SessionSummary,
+  WorkspaceRecord,
+} from "../../../shared/domain-types";
 import type { Navigation } from "../../types/navigation";
 import { sshKey, workspaceLabel } from "../../../shared/ssh-workspace";
+import { fold } from "../chat/message-search";
+import { searchTarget, type SearchTarget } from "./search-target";
 
-type Hit = { sessionId: string; snippet: string };
 type Page = {
   status: "idle" | "pending" | "ready" | "failed" | "unsupported" | "retired";
   items?: Hit[];
@@ -20,20 +25,8 @@ type Page = {
   indexing?: boolean;
   key?: string;
 };
-type Archive = { session: SessionSummary; canDelete: boolean; owner: string };
-type Result = { session: SessionSummary; snippet?: string; folder?: string };
-
-function fold(text: string) {
-  let out = "";
-  // Fold complete code points without changing the UTF-16 offsets used for highlights.
-  for (const ch of text) {
-    const n = ch.charCodeAt(0);
-    const value = n === 0x3000 ? " " : n >= 0xff01 && n <= 0xff5e ? String.fromCharCode(n - 0xfee0) : ch;
-    const lower = value.toLowerCase();
-    out += lower.length === ch.length ? lower : ch;
-  }
-  return out;
-}
+type Archive = { session: SessionSummary; canDelete: boolean; owner: string; target: SearchTarget };
+type Result = { session: SessionSummary; hit?: Hit; folder?: string };
 
 function folderLabel(cwd: string | null) {
   if (!cwd) return undefined;
@@ -124,18 +117,22 @@ function derive(rows: ReturnType<typeof inventory>, terms: string[], hits: Hit[]
       out.set(session.id, { session, folder: showFolders ? folder : undefined });
     return out;
   }
-  const snippets = new Map<string, string>();
-  for (const { sessionId, snippet } of hits) if (!snippets.has(sessionId)) snippets.set(sessionId, snippet);
+  const snippets = new Map<string, Hit>();
+  for (const hit of hits) if (!snippets.has(hit.sessionId)) snippets.set(hit.sessionId, hit);
   for (const archived of archivedOnly ? [true] : [false, true]) {
-    const section = rows.filter(r => r.session.archived === archived);
-    const local = section.filter(r => terms.every(term => r.haystack.includes(term)));
-    local.sort(({ session: a }, { session: b }) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (const { session, folder } of local) out.set(session.id, { session, folder, snippet: snippets.get(session.id) });
+    const section = rows.filter((r) => r.session.archived === archived);
+    const local = section.filter((r) => terms.every((term) => r.haystack.includes(term)));
+    local.sort(
+      ({ session: a }, { session: b }) =>
+        b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    for (const { session, folder } of local)
+      out.set(session.id, { session, folder, hit: snippets.get(session.id) });
     if (!snippets.size) continue;
-    const byId = new Map(section.map(r => [r.session.id, r]));
-    for (const [id, snippet] of snippets) {
+    const byId = new Map(section.map((r) => [r.session.id, r]));
+    for (const [id, hit] of snippets) {
       const row = byId.get(id);
-      if (row && !out.has(id)) out.set(id, { session: row.session, folder: row.folder, snippet });
+      if (row && !out.has(id)) out.set(id, { session: row.session, folder: row.folder, hit });
     }
   }
   return out;
@@ -149,41 +146,96 @@ function Highlighted(p: { text: string; terms: string[]; title?: boolean; muted?
   </Text>;
 }
 
-function SearchResultTile(p: { result?: Result; title: string; terms: string[]; zh: boolean; current: boolean }) {
-  return <View style={{ gap: 3, paddingHorizontal: 12, paddingVertical: 10 }}>
-    <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Highlighted text={p.title} terms={p.terms} title muted={p.result?.session.archived} />
+function SearchResultTile(p: {
+  result?: Result;
+  title: string;
+  terms: string[];
+  zh: boolean;
+  current: boolean;
+}) {
+  return (
+    <View
+      testID={`session-search-result-${p.result?.session.id}`}
+      style={{ gap: 3, paddingHorizontal: 12, paddingVertical: 10 }}
+    >
+      <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Highlighted text={p.title} terms={p.terms} title muted={p.result?.session.archived} />
+        </View>
+        <If when={p.result?.session.state === "running"}>
+          <View
+            accessibilityLabel={p.zh ? "正在运行" : "Running"}
+            style={{ backgroundColor: colors.text, width: 7, height: 7, borderRadius: 4 }}
+          />
+        </If>
+        <If when={p.current}>
+          <Icon name="check" size={14} tint={colors.text} />
+        </If>
+        <Text style={{ fontSize: 12, fontVariant: ["tabular-nums"], color: colors.faint }}>
+          {p.result ? dateLabel(p.result.session.updatedAt, p.zh) : ""}
+        </Text>
+        <View class="opacity-0 group-focus:opacity-100">
+          <Icon name="enter" size={14} tint={colors.muted} />
+        </View>
       </View>
-      <If when={p.result?.session.state === "running"}>
-        <View accessibilityLabel={p.zh ? "正在运行" : "Running"} style={{ backgroundColor: colors.text, width: 7, height: 7, borderRadius: 4 }} />
+      <If when={!!p.result?.folder}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <Icon name="folder" size={13} tint={colors.muted} />
+          <Highlighted text={p.result?.folder ?? ""} terms={p.terms} />
+        </View>
       </If>
-      <If when={p.current}><Icon name="check" size={14} tint={colors.text} /></If>
-      <Text style={{ fontSize: 12, fontVariant: ["tabular-nums"], color: colors.faint }}>{p.result ? dateLabel(p.result.session.updatedAt, p.zh) : ""}</Text>
-      <View class="opacity-0 group-focus:opacity-100"><Icon name="enter" size={14} tint={colors.muted} /></View>
+      <If when={!!p.result?.hit?.snippet}>
+        <Highlighted text={p.result?.hit?.snippet ?? ""} terms={p.terms} excerpt />
+      </If>
     </View>
-    <If when={!!p.result?.folder}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Icon name="folder" size={13} tint={colors.muted} />
-        <Highlighted text={p.result?.folder ?? ""} terms={p.terms} />
-      </View>
-    </If>
-    <If when={!!p.result?.snippet}><Highlighted text={p.result?.snippet ?? ""} terms={p.terms} excerpt /></If>
-  </View>;
+  );
 }
 
 export function SessionSearch(p: { store: DshStore; open: boolean; close: () => void; navigate: Navigation; archivedOnly?: boolean }) {
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
-  const t = (cn: string, en: string) => zh() ? cn : en;
+  const t = (cn: string, en: string) => (zh() ? cn : en);
   const connected = s.engineReady;
-  const owner = computed(() => connected() ? `${s.runtime().dshPid}` : "");
-  const query = linkedSignal((): string => { void p.open; return ""; });
-  const retry = linkedSignal((): number => { void p.open; return 0; });
-  const listError = linkedSignal((): boolean => { void p.open; return false; });
-  const titlesOnly = linkedSignal((): boolean => { owner(); return false; });
-  const archive = linkedSignal((): Archive | null => { owner(); void p.open; return null; });
-  const confirming = linkedSignal((): boolean => { archive(); return false; });
+  const owner = computed(() =>
+    connected() ? JSON.stringify([s.deviceScope(), s.runtime().dshPid]) : "",
+  );
+  const pending = searchTarget(s);
+  effect(() => {
+    owner();
+    s.activeSessionId();
+    const target = pending();
+    if (!target) return;
+    // Retire a pending jump when leaving this device, conversation or mode.
+    return () =>
+      queueMicrotask(() => {
+        if (pending() === target) pending.set(undefined);
+      });
+  });
+  const query = linkedSignal((): string => {
+    void p.open;
+    return "";
+  });
+  const retry = linkedSignal((): number => {
+    void p.open;
+    return 0;
+  });
+  const listError = linkedSignal((): boolean => {
+    void p.open;
+    return false;
+  });
+  const titlesOnly = linkedSignal((): boolean => {
+    owner();
+    return false;
+  });
+  const archive = linkedSignal((): Archive | null => {
+    owner();
+    void p.open;
+    return null;
+  });
+  const confirming = linkedSignal((): boolean => {
+    archive();
+    return false;
+  });
   const terms = computed(() => [...new Set(fold(query()).split(/\s+/).filter(Boolean))]);
   // Unlike local matching, the Host distinguishes width and repeated words.
   const key = computed(() => query().trim().toLowerCase().replace(/\s+/g, " "));
@@ -265,25 +317,42 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     };
   });
 
-  function open(id: string) {
-    p.close(); s.selectSession(id); p.navigate("chats");
+  function open(target: SearchTarget) {
+    batch(() => {
+      p.close();
+      s.selectSession(target.sessionId);
+      pending.set(target);
+      p.navigate("chats");
+    });
   }
   function select(id: string) {
     if (!connected()) return;
-    const row = results().get(id)?.session;
+    const row = results().get(id);
     if (!row) return;
-    if (!row.archived) { open(id); return; }
-    const grant = s.call<{ canDelete: boolean; owner: string }>("sessions/searchArchive", { sessionId: id });
-    if (grant) archive.set({ session: row, ...grant });
+    const target = { sessionId: id, query: query().trim(), hit: row.hit };
+    if (!row.session.archived) {
+      open(target);
+      return;
+    }
+    const grant = s.call<{ canDelete: boolean; owner: string }>("sessions/searchArchive", {
+      sessionId: id,
+    });
+    if (grant) archive.set({ session: row.session, target, ...grant });
   }
   function restore() {
     if (!connected()) return;
-    const target = archive();
-    if (!target) return;
-    const id = target.session.id;
-    if (!s.call("sessions/archive", { sessionId: id, value: false, owner: target.owner })) return;
+    const archived = archive();
+    if (!archived) return;
+    if (
+      !s.call("sessions/archive", {
+        sessionId: archived.session.id,
+        value: false,
+        owner: archived.owner,
+      })
+    )
+      return;
     s.reloadSessions();
-    open(id);
+    open(archived.target);
   }
   function remove() {
     const target = archive();

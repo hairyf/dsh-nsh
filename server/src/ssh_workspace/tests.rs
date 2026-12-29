@@ -69,6 +69,11 @@ async fn rejects_stale_or_unbound_targets() -> Result<()> {
         .is_err()
     );
     assert!(
+        ws.dispatch(&service, "transfer", json!({"connectionId":"stale"}))
+            .await
+            .is_err()
+    );
+    assert!(
         service
             .dispatch("sshWorkspace/open", json!({}))
             .await

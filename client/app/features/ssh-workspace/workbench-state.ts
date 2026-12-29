@@ -17,6 +17,7 @@ import {
   type Document,
 } from "./buffers";
 import type { Remote } from "./rpc";
+import { FileDialog } from "nsh/desktop";
 
 interface RemoteFilesOptions {
   store: DshStore;
@@ -46,8 +47,8 @@ export function describeFailure(error: unknown, t: Translator) {
       );
     case "binary":
       return t(
-        "无法编辑二进制文件或非 UTF-8 文件。",
-        "Binary or non-UTF-8 file. Cannot open as text.",
+        "无法预览此文件，请下载到本机后打开。",
+        "Can't preview this file. Download it to open it locally.",
       );
     case "not-empty":
       return t("只能删除空文件夹。", "Only empty folders can be deleted.");
@@ -62,10 +63,23 @@ export function describeFailure(error: unknown, t: Translator) {
       return t("远程用户没有操作权限。", "The remote account does not have permission.");
     case "invalid-path":
       return t("远程路径无效或超出工作区。", "Invalid path or outside the workspace.");
+    case "local-read":
+      return t("无法读取本机文件，请重新选择。", "Can't read the local file. Choose it again.");
+    case "local-write":
+      return t(
+        "无法保存到此位置，请换个文件名或目录。",
+        "Can't save here. Choose a different name or folder.",
+      );
+    case "transfer-limit":
+      return t("请选择不超过 2 GiB 的文件。", "Choose a file up to 2 GiB.");
+    case "transfer-changed":
+      return t("文件在传输时发生了变化，请重试。", "The file changed during transfer. Try again.");
+    case "transfer-busy":
+      return t("请等当前传输完成后重试。", "Wait for the current transfer to finish.");
     case "too-large":
       return t(
-        "只能读取和保存不超过 1 MiB 的文本文件。",
-        "Only text files up to 1 MiB can be opened and saved.",
+        "在线编辑仅支持 1 MiB 以内的文本文件。较大的文件可下载到本机。",
+        "The editor supports text files up to 1 MiB. Download larger files to open them locally.",
       );
     default:
       return message;
@@ -82,12 +96,7 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
   const current = computed(() => docs().find((d) => tabId(d) === selected()));
   const modified = computed(() => docs().filter(dirty));
   const notice = signal(
-    recovered.length
-      ? t(
-          "已恢复未保存的编辑。保存时会检查服务器版本。",
-          "Unsaved edits restored. Saving checks the server version.",
-        )
-      : "",
+    recovered.length ? t("已恢复上次未保存的修改。", "Unsaved changes restored.") : "",
   );
   const error = signal("");
   const pending = signal("");
@@ -202,6 +211,48 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       if (!disposed) pending.set("");
     }
   }
+  function transfer(direction: "upload" | "download", target: string) {
+    const uploading = direction === "upload";
+    const scope = p.store.deviceScope();
+    const generation = p.store.draftGeneration();
+    const valid = () =>
+      !disposed &&
+      !remote.closed() &&
+      scope === p.store.deviceScope() &&
+      generation === p.store.draftGeneration();
+    void run(direction, async () => {
+      // Never accept a destination path from the SSH host. The desktop picker
+      // supplies the entire path and the native bridge keeps it on this device.
+      const local = uploading
+        ? await FileDialog.openFile({
+            title: t("上传文件到 ", "Upload to ") + remote.root.replace(/\/$/, "") + "/" + target,
+            buttonLabel: t("上传", "Upload"),
+          })
+        : await FileDialog.saveFile({
+            fileName: basename(target).replace(/[\\/:*?"<>|\p{Cc}]/gu, "_"),
+            title: t("下载服务器文件", "Download server file"),
+            buttonLabel: t("保存", "Save"),
+          });
+      if (!local || !valid()) return;
+      const path = uploading ? childPath(target, local.split(/[\\/]/).pop() ?? "") : target;
+      if (!path) throw Error("invalid-path");
+      notice.set(
+        (uploading ? t("正在上传 ", "Uploading ") : t("正在下载 ", "Downloading ")) +
+          basename(path),
+      );
+      try {
+        await remote.call(direction, { path, local });
+      } catch (err) {
+        if (!disposed) notice.set("");
+        throw err;
+      }
+      if (disposed) return;
+      if (uploading) refreshExplorer();
+      notice.set(
+        (uploading ? t("已上传 ", "Uploaded ") : t("已下载 ", "Downloaded ")) + basename(path),
+      );
+    });
+  }
   function open(path: string, kind: BufferKind = "file", line?: number, reload = false) {
     if (busy()) return;
     const existing = docs().find((d) => d.kind === kind && d.path === path);
@@ -290,7 +341,7 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
     // Bind the confirmation to the version offered to the user. A concurrent
     // edit between this read and the delete must be rejected by the server.
     void run(t("检查文件", "Checking file"), async () => {
-      const { version } = await remote.call("read", { path });
+      const { version } = await remote.call("read", { path, versionOnly: true });
       if (!disposed) ask(action, path, false, version);
     });
   }
@@ -361,6 +412,7 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
     searching,
     refresh,
     refreshExplorer,
+    transfer,
     reveal,
     editorRevision,
     select,

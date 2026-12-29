@@ -31,13 +31,28 @@ mount(() => {
       "diff --git a/mixed.txt b/mixed.txt\n@@ -1 +1 @@\n-staged\n+working\n",
     "untracked.txt": "@@ -0,0 +1,2 @@\n+added\n+another\n",
   };
+  let staged = true,
+    unstaged = true,
+    committed = false,
+    revision = 0;
   const connect = (id: string) =>
     trackRemote({
       id,
       workspace,
       root: "/repo",
       closed: () => false,
-      async call(op: string, args: { path?: string }) {
+      async call(
+        op: string,
+        args: {
+          path?: string;
+          expected?: string;
+          scope?: string;
+          stage?: boolean;
+          message?: string;
+          confirmed?: boolean;
+          target?: { remote: string; branch: string };
+        },
+      ) {
         await Promise.resolve();
         requests.update((items) => [...items, [id, op, args.path].filter(Boolean).join(":")]);
         if (op === "git")
@@ -45,12 +60,63 @@ mount(() => {
             isRepo: true,
             branch: "main",
             truncated: false,
+            writable: true,
+            fingerprint: String(revision),
+            head: committed ? "fedcba987654321" : "1234567890abcde",
+            push: { remote: "origin", branch: "main" },
             changes: [
-              { path: "mixed.txt", status: "MM" },
-              { path: "untracked.txt", status: "??" },
+              ...(staged || unstaged
+                ? [
+                    {
+                      path: "mixed.txt",
+                      status: staged && unstaged ? "MM" : "M",
+                      staged,
+                      unstaged,
+                      discardable: unstaged,
+                    },
+                  ]
+                : []),
+              {
+                path: "untracked.txt",
+                status: "??",
+                staged: false,
+                unstaged: true,
+                discardable: false,
+              },
             ],
           };
-        if (op === "diff" && args.path) return { text: patches[args.path], truncated: false };
+        if (op === "diff" && args.path) {
+          let text = patches[args.path];
+          if (args.path === "mixed.txt") {
+            const second = text.indexOf("\ndiff --git ") + 1;
+            if (args.scope === "staged" || !unstaged) text = text.slice(0, second);
+            else if (args.scope === "unstaged" || !staged) text = text.slice(second);
+          }
+          return { text, truncated: false };
+        }
+        if (args.expected !== String(revision)) throw Error("conflict: stale review");
+        revision++;
+        if (op === "gitStage" && args.path === "mixed.txt") {
+          staged = !!args.stage;
+          unstaged = !staged;
+          return {};
+        }
+        if (op === "gitDiscard" && args.path === "mixed.txt" && args.confirmed) {
+          unstaged = false;
+          return {};
+        }
+        if (op === "gitCommit" && staged && args.message === "Save staged changes") {
+          staged = false;
+          committed = true;
+          return { hash: "fedcba987654321" };
+        }
+        if (
+          op === "gitPush" &&
+          committed &&
+          args.target?.remote === "origin" &&
+          args.target.branch === "main"
+        )
+          return {};
         throw Error("unexpected SSH operation");
       },
     } as unknown as Remote);
@@ -87,7 +153,9 @@ mount(() => {
           <Text>Local</Text>
         </Button>
       </View>
-      <Text testID="log">{requests().join(",")}</Text>
+      <Text testID="log" style={{ numberOfLines: 1 }}>
+        {requests().join(",")}
+      </Text>
     </View>
   );
 });

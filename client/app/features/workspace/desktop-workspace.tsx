@@ -32,7 +32,8 @@ const isSection=(tab:LaunchTab):tab is SessionTab=>!isPlugin(tab) && !["browser"
 export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPrompt:(seq:number)=>void}) {
   const {store,t}=p.model, d=p.details;
   const zoomLabel=()=>d.maximized()?t("还原工作区","Restore pane"):t("展开工作区","Maximize pane");
-  const url=signal(""), siteTitle=signal("");
+  const browserRequest = signal({ url: "", connection: "", key: 0 }),
+    siteTitle = signal("");
   const filename=signal("");
   const selection = fileOpener(store)?.selection;
   const slot=(tab:LaunchTab)=>workspaceSlots(store).find(item=>item.tab===tab);
@@ -142,17 +143,17 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
         d.desktopSection.set("new");
         d.workspaceRequest.set(null);
       });
-      return;
+    } else {
+      batch(() => {
+        if (current() === tab)
+          activate(remaining[Math.min(before.indexOf(tab), remaining.length - 1)]);
+        opened.set(remaining);
+      });
     }
-    batch(() => {
-      if (current() === tab)
-        activate(remaining[Math.min(before.indexOf(tab), remaining.length - 1)]);
-      opened.set(remaining);
-    });
     if (tab === "files") filename.set("");
     if (tab === "browser") {
       siteTitle.set("");
-      url.set("");
+      browserRequest.set({ url: "", connection: "", key: 0 });
     }
   };
   const closeInstance = (tab: LaunchTab, key: string) =>
@@ -220,7 +221,11 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       else store.terminals.update((items) => items.filter((item) => item.id !== id));
     });
   };
-  const browse=(dest:string)=>{url.set(dest);siteTitle.set("");activate("browser");};
+  const browse = (dest: string) => {
+    browserRequest.set({ url: dest, connection: activeRemote(cwd())?.id ?? "", key: ++sequence });
+    siteTitle.set("");
+    activate("browser");
+  };
   return <View testID="session-detail" style={{flex:1,minHeight:0,minWidth:0,backgroundColor:colors.background}}>
     <WorkspaceTabStrip label={t("工作区标签","Workspace tabs")} wide={d.wide()}
       entries={entries()} bindScroll={ref => { scroller = ref; }}
@@ -335,10 +340,27 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
           </If>
         </View>
       </If>
-    <If when={visible().includes("browser")}><View style={{flex:1,display:current()==="browser"?"flex":"none"}}>
-      <BrowserTab model={p.model} progress={d.browserProgress()} url={url()} title={v=>siteTitle.set(v)} active={d.shown() && current()==="browser"}
-        onAttach={()=>{d.setMaximized(false);if(!d.wide())d.close();}} />
-    </View></If>
+      <If when={visible().includes("browser")}>
+        <View style={{ flex: 1, display: current() === "browser" ? "flex" : "none" }}>
+          <Each of={[browserRequest()]} key={(request) => request.key}>
+            {(request) => (
+              <BrowserTab
+                model={p.model}
+                progress={d.browserProgress()}
+                url={request().url}
+                connection={request().connection}
+                showPreview={request().key !== 0 && !request().url}
+                title={(v) => siteTitle.set(v)}
+                active={d.shown() && current() === "browser"}
+                onAttach={() => {
+                  d.setMaximized(false);
+                  if (!d.wide()) d.close();
+                }}
+              />
+            )}
+          </Each>
+        </View>
+      </If>
     <Each of={instances().filter(item=>slot(item.tab))} key={item=>item.key}>{instance=>{
       const {tab,key,initialValue,resourceId,agent,title}=instance();
       const selected=()=>current()===tab && selectedInstance()===key;

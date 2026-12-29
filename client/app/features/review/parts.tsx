@@ -2,7 +2,14 @@ import { PathLabel } from "../../../components/native/path-label";
 import { hasLineChanges } from "../../../shared/diff-counts";
 import { Text, View } from "nsh";
 import { Button, Menu, Toolbar, ToolbarGroup } from "nsh/base";
-import { alpha, colors, Icon, isDark, menuPopup } from "../../../components/gallery-ui";
+import {
+  alpha,
+  Button as GalleryButton,
+  colors,
+  Icon,
+  isDark,
+  menuPopup,
+} from "../../../components/gallery-ui";
 import { FileGlyph } from "../files/file-tree";
 import { Action, Separator, Tool } from "../sessions/controls";
 import type { ReviewState } from "./state";
@@ -39,7 +46,7 @@ export function ReviewToolbar(p:{state:ReviewState; searching:boolean; find:()=>
     </Menu>
   );
   const actions = () => (
-    <ToolbarGroup style={{...row,gap:2}}>
+    <ToolbarGroup style={{ ...row, gap: 2, flexShrink: 0 }}>
       <If when={s.localGit()}>
         <View style={{...row,gap:0,borderRadius:18,overflow:"hidden",backgroundColor:"#2868db",opacity:s.busy() || !s.files().length ? 0.5 : 1}}>
           <Button testID="review-commit" disabled={s.busy() || !s.files().length} onPress={()=>void s.prepare()} accessibilityLabel={commit()}
@@ -89,6 +96,25 @@ export function ReviewToolbar(p:{state:ReviewState; searching:boolean; find:()=>
         <Stats added={s.counts().added} removed={s.counts().removed} />
       </If>
       <View style={{ flex: 1 }} />
+      <If when={s.remoteGit()}>
+        <ToolbarGroup style={{ ...row, flexShrink: 0 }}>
+          <GalleryButton
+            size="small"
+            testID="review-commit"
+            disabled={s.busy() || !s.snapshot()?.hasStaged}
+            label={commit()}
+            onPress={() => void s.prepare(false)}
+          />
+          <GalleryButton
+            size="small"
+            variant="secondary"
+            testID="review-push"
+            disabled={s.busy() || !s.snapshot()?.head}
+            label={t("推送", "Push")}
+            onPress={s.push}
+          />
+        </ToolbarGroup>
+      </If>
       {actions()}
     </Toolbar>
   );

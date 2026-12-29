@@ -46,6 +46,7 @@ async function launch(app: App, name: "Files" | "New Terminal" | "Review") {
   await app.waitFor("id:workspace-new-tab");
   await app.press("id:workspace-new-tab");
   await app.waitFor("id:session-detail >> text:" + name);
+  expect(app.shows("id:session-detail >> text:Preview remote port")).toBe(true);
   expect(app.shows("id:launcher-shells")).toBe(false);
   await app.press("id:session-detail >> text:" + name);
 }

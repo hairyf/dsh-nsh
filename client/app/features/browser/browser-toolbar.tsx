@@ -29,31 +29,89 @@ export function BrowserToolbar(p: {
   external: () => void;
   downloads: readonly string[];
 }) {
-  const focused = signal(false), showDownloads = signal(false);
+  const focused = signal(false),
+    showDownloads = signal(false);
   const hint = () => p.t("搜索或输入网址", "Search or enter URL");
-  return <View>
-    <View style={{ ...row, gap: 2, paddingHorizontal: 7, paddingVertical: 6 }}>
-      <Control icon="arrow-left" label={p.t("后退", "Back")} disabled={!p.state?.canGoBack} press={() => p.page()?.goBack()} />
-      <Control icon="arrow-right" label={p.t("前进", "Forward")} disabled={!p.state?.canGoForward} press={() => p.page()?.goForward()} />
-      <Control icon={p.state?.loading ? "close" : "reload"} disabled={!p.enabled}
-        label={p.state?.loading ? p.t("停止", "Stop") : p.t("刷新", "Reload")}
-        press={() => p.state?.loading ? p.page()?.stopLoading() : p.page()?.reload()} />
-      <View style={{ ...row, flex: 1, minWidth: 0, height: 30, borderRadius: 15, marginHorizontal: 4,
-        gap: 7, paddingHorizontal: 10, backgroundColor: alpha(colors.text, focused() ? .09 : .055) }}>
-        <Input value={focused() ? p.address : webUrl(p.address)?.hostname ?? p.address}
-          accessibilityLabel={hint()} placeholder={hint()} autoCorrect={false} autoCapitalize="none" selectTextOnFocus
-          style={{ ...fieldText({ inWell: true }), flex: 1, minWidth: 0, height: 30 }}
-          onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
-          onChange={e => p.onChange(e.value)} onSubmit={e => p.navigate(e.text)} />
+  return (
+    <View>
+      <View style={{ ...row, gap: 2, paddingHorizontal: 7, paddingVertical: 6 }}>
+        <Control
+          icon="arrow-left"
+          label={p.t("后退", "Back")}
+          disabled={!p.state?.canGoBack}
+          press={() => p.page()?.goBack()}
+        />
+        <Control
+          icon="arrow-right"
+          label={p.t("前进", "Forward")}
+          disabled={!p.state?.canGoForward}
+          press={() => p.page()?.goForward()}
+        />
+        <Control
+          icon={p.state?.loading ? "close" : "reload"}
+          disabled={!p.enabled}
+          label={p.state?.loading ? p.t("停止", "Stop") : p.t("刷新", "Reload")}
+          press={() => (p.state?.loading ? p.page()?.stopLoading() : p.page()?.reload())}
+        />
+        <View
+          style={{
+            ...row,
+            flex: 1,
+            minWidth: 0,
+            height: 30,
+            borderRadius: 15,
+            marginHorizontal: 4,
+            gap: 7,
+            paddingHorizontal: 10,
+            backgroundColor: alpha(colors.text, focused() ? 0.09 : 0.055),
+          }}
+        >
+          <Input
+            value={focused() ? p.address : (webUrl(p.address)?.host ?? p.address)}
+            accessibilityLabel={hint()}
+            placeholder={hint()}
+            autoCorrect={false}
+            autoCapitalize="none"
+            selectTextOnFocus
+            style={{ ...fieldText({ inWell: true }), flex: 1, minWidth: 0, height: 30 }}
+            onFocus={() => focused.set(true)}
+            onBlur={() => focused.set(false)}
+            onChange={(e) => p.onChange(e.value)}
+            onSubmit={(e) => p.navigate(e.text)}
+          />
+        </View>
+        <Control
+          icon="download"
+          label={p.t("下载", "Downloads")}
+          expanded={showDownloads()}
+          selected={showDownloads()}
+          press={() => showDownloads.set(!showDownloads())}
+        />
+        <Control
+          icon="inspect-cursor"
+          label={p.t("选取元素并评论", "Inspect and comment")}
+          disabled={!p.enabled}
+          selected={p.inspecting}
+          press={() => p.inspect(!p.inspecting)}
+        />
+        <Control
+          icon="camera"
+          label={p.t("截图添加到会话", "Capture to chat")}
+          disabled={!p.enabled || p.sending}
+          press={p.screenshot}
+        />
+        <Control
+          icon="external"
+          label={p.t("在外部浏览器打开", "Open externally")}
+          disabled={!destination(p.address)}
+          press={p.external}
+        />
       </View>
-      <Control icon="download" label={p.t("下载", "Downloads")} expanded={showDownloads()} selected={showDownloads()} press={() => showDownloads.set(!showDownloads())} />
-      <Control icon="inspect-cursor" label={p.t("选取元素并评论", "Inspect and comment")} disabled={!p.enabled}
-        selected={p.inspecting} press={() => p.inspect(!p.inspecting)} />
-      <Control icon="camera" label={p.t("截图添加到会话", "Capture to chat")} disabled={!p.enabled || p.sending} press={p.screenshot} />
-      <Control icon="external" label={p.t("在外部浏览器打开", "Open externally")} disabled={!destination(p.address)} press={p.external} />
+      <If when={showDownloads()}>
+        <Text style={{ ...note(), padding: 10, userSelect: "text" }}>
+          {p.downloads.join("\n") || p.t("暂无下载", "No downloads yet")}
+        </Text>
+      </If>
     </View>
-    <If when={showDownloads()}>
-      <Text style={{ ...note(), padding: 10, userSelect: "text" }}>{p.downloads.join("\n") || p.t("暂无下载", "No downloads yet")}</Text>
-    </If>
-  </View>;
+  );
 }
