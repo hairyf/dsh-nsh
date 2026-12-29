@@ -48,7 +48,12 @@ if (import.meta.main) {
       parseChange(readFileSync(file, "utf8"), file);
     }
   }
-  const tasks = plan(complete ? changed : undefined);
+  const release =
+    changed.includes("nsh.json") &&
+    (!git("ls-tree", base, "--", "nsh.json") ||
+      JSON.parse(git("show", base + ":nsh.json")).version !==
+        JSON.parse(readFileSync("nsh.json", "utf8")).version);
+  const tasks = plan(complete ? changed : undefined, release);
   const lines = [
     "## Checks since " + base.slice(0, 8),
     "",
@@ -57,7 +62,7 @@ if (import.meta.main) {
   ];
   if (!complete) lines.push("| Full run | All core suites and platforms |");
   for (const path of changed) {
-    const affected = plan([path]);
+    const affected = plan([path], release && path === "nsh.json");
     const checks = [
       affected.app && "App",
       affected.tui && "TUI",

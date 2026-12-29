@@ -13,6 +13,10 @@ on:
         description: Package family
         type: choice
         options: [all, standard, offline, mobile, tui]
+      arch:
+        description: CPU architecture (Android always includes both ABIs)
+        type: choice
+        options: [all, x64, arm64]
       version:
         description: Test version (defaults to nsh.json)
         type: string
@@ -49,6 +53,7 @@ jobs:
           SELECTION: ${{ inputs.selection }}
           PLATFORM: ${{ inputs.platform }}
           FLAVOR: ${{ inputs.flavor }}
+          ARCH: ${{ inputs.arch }}
           VERSION: ${{ inputs.version }}
         run: node .github/scripts/quality/targets.ts packages
       - name: Pack the npm launcher

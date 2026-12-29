@@ -188,6 +188,9 @@ jobs:
 
   platforms:
     name: Platforms
+    permissions:
+      contents: read
+      actions: read
     needs: [changes, lint, unit, nsh]
     if: fromJSON(needs.changes.outputs.plan).platforms[0] != null
     uses: ./.github/workflows/platforms.yml

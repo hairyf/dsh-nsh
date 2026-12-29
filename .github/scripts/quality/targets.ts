@@ -45,13 +45,23 @@ export const packages = [
   }),
 ];
 
-export function selectTargets(kind: string, selection: string, platform: string, flavor: string) {
+export function selectTargets(
+  kind: string,
+  selection: string,
+  platform: string,
+  flavor: string,
+  arch = "all",
+) {
   const targets = kind === "platforms" ? platforms : packages;
   const ids: string[] | undefined = selection ? JSON.parse(selection) : undefined;
   if (ids) assert(Array.isArray(ids));
   const selected = targets.filter((row) => {
     if (ids) return ids.includes(row.id);
     if (platform && platform !== "all" && row.platform !== platform) return false;
+    if (arch && arch !== "all" && "flavor" in row) {
+      if (row.platform === "ios" && arch !== "arm64") return false;
+      if ("arch" in row && row.arch !== arch) return false;
+    }
     const group =
       "product" in row ? row.product.toLowerCase() : row.flavor === "dnsh" ? "tui" : row.flavor;
     return !flavor || flavor === "all" || group === flavor;
@@ -67,7 +77,7 @@ if (import.meta.main) {
   const { SELECTION = "", PLATFORM = "", FLAVOR = "", VERSION, GITHUB_OUTPUT } = process.env;
   const kind = process.argv[2];
   assert(kind === "platforms" || kind === "packages");
-  const selected = selectTargets(kind, SELECTION, PLATFORM, FLAVOR);
+  const selected = selectTargets(kind, SELECTION, PLATFORM, FLAVOR, process.env.ARCH);
   const include = selected.filter((row) => "runner" in row);
   const outputs = {
     matrix: { include },
