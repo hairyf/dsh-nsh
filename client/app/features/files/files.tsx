@@ -199,7 +199,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
           <If when={root()}>
             <Tool
               compact
-              name="folder-open"
+              name="folder-search"
               testID="detail-choose-file"
               label={t("选择文件", "Choose file")}
               onPress={() => void choose()}
@@ -208,7 +208,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
           <If when={selected()}>
             <Tool
               compact
-              name="undo"
+              name="rotate-cw"
               label={t("重新加载文件", "Reload file")}
               onPress={() => void load(selection())}
             />
@@ -216,7 +216,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
           <If when={root() && selected()}>
             <Tool
               compact
-              name="tree"
+              name="list-tree"
               selected={showTree()}
               label={t("文件树", "File tree")}
               onPress={() => requested.set(!showTree())}

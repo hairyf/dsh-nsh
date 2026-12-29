@@ -1,7 +1,7 @@
 import { Canvas, platform, Text, type ViewStyle } from "nsh";
 import { Button as BaseButton, MenuItem, MenuSeparator } from "nsh/base";
 import type { SidebarPluginItem } from "../../../inject/app-types";
-import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
+import { lucide, LucideIcon, type LucideName } from "../../../components/gallery-ui/toast-icons";
 import {
   alpha, colors, focusRing, Icon, type IconName, iconButtonLook, menuIndicator, menuItemLabel, menuItemLook,
   menuItemSize, MenuMark, menuSeparator, pressFade, pressTransition,
@@ -22,13 +22,13 @@ export const rowStyle = (selected = false): ViewStyle => ({
 });
 
 type Mark = "archive" | "unarchive" | "more-vertical" | "pin" | "pin-filled" | "history" | "monitor" | "ellipsis" | "folder-plus" | "compose";
-export type GlyphName = IconName | Mark | "info" | "command";
+export type GlyphName = IconName | Mark | LucideName;
 
 // Additional strokes use the gallery icon grid and follow the same theme as Icon.
 export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) {
   const extra = () => ["archive", "unarchive", "more-vertical", "pin", "pin-filled", "history", "monitor", "ellipsis", "folder-plus", "compose"].includes(props.name);
   const size = props.size ?? 16;
-  if (props.name === "info" || props.name === "command") return <LucideIcon name={props.name} size={size} tint={props.tint ?? colors.muted} />;
+  if (Object.hasOwn(lucide, props.name)) return <LucideIcon name={props.name as LucideName} size={size} tint={props.tint ?? colors.muted} />;
   return (
     <If when={extra()} else={<Icon name={props.name as IconName} size={size} tint={props.tint ?? colors.muted} />}>
       <Canvas style={{ width: size, height: size, pointerEvents: "none" }} draw={(c, { width }) => {

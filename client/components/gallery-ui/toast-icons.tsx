@@ -11,6 +11,9 @@ export type LucideElement =
   | { tag: "polyline" | "polygon"; points: string };
 
 export const lucide = {
+  "folder-search": [{"tag":"path","d":"M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"},{"tag":"path","d":"m21 21-1.9-1.9"},{"tag":"circle","cx":17,"cy":17,"r":3}],
+  "rotate-cw": [{"tag":"path","d":"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"},{"tag":"path","d":"M21 3v5h-5"}],
+  "list-tree": [{"tag":"path","d":"M8 5h13"},{"tag":"path","d":"M13 12h8"},{"tag":"path","d":"M13 19h8"},{"tag":"path","d":"M3 10a2 2 0 0 0 2 2h3"},{"tag":"path","d":"M3 5v12a2 2 0 0 0 2 2h3"}],
   "circle-question-mark": [{"tag":"circle","cx":12,"cy":12,"r":10},{"tag":"path","d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"},{"tag":"path","d":"M12 17h.01"}],
   "command": [{"tag": "path", "d": "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"}],
   "circle-check": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m16 9-5.5 5.5L8 12"}],
