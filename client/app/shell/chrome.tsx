@@ -199,12 +199,15 @@ const titleKey = {
 
 export function GlassKey(props: {
   label: string;
-  icon: IconName;
+  icon: IconName | (() => JSX.Element);
   expanded?: boolean;
   titleBar?: boolean;
   action?: () => void;
   testID?: string;
 }) {
+  const Glyph = (p: { size: number }) => typeof props.icon === "function"
+    ? props.icon()
+    : <Icon name={props.icon} size={p.size} tint={colors.text} />;
   if (platform.desktop) {
     return (
       <BaseButton
@@ -230,7 +233,7 @@ export function GlassKey(props: {
           ...(reduceMotion() ? {} : pressTransition("background-color")),
         }}
       >
-        <Icon name={props.icon} size={props.titleBar ? 16 : 18} tint={colors.text} />
+        <Glyph size={props.titleBar ? 16 : 18} />
       </BaseButton>
     );
   }
@@ -241,7 +244,7 @@ export function GlassKey(props: {
       accessibilityLabel={props.label}
       style={{ ...glass(), width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
     >
-      <Icon name={props.icon} size={20} tint={colors.text} />
+      <Glyph size={20} />
     </Press>
   );
 }
