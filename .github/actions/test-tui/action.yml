@@ -1,0 +1,29 @@
+name: Test the packaged TUI
+description: Run the installed dnsh launcher in a terminal and check input, resizing and clean exit.
+inputs:
+  build:
+    description: Build locally, or use the standalone package from the current job.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Test npm installation and launcher with a mock host
+      if: inputs.build == 'true'
+      shell: bash
+      run: bun run --filter dsh-nsh test
+    - name: Build the native launcher and TUI
+      if: inputs.build == 'true'
+      shell: bash
+      run: |
+        version=$(node -p 'require("./nsh.json").version')
+        target=$(node -p 'process.platform + "-" + process.arch')
+        node .github/scripts/tui/build.ts "$version" "$target"
+    - name: Test dnsh in a pseudo-terminal
+      shell: bash
+      env:
+        NODE_PATH: ${{ runner.temp }}/dnsh-terminal/node_modules
+      run: |
+        mkdir -p "$RUNNER_TEMP/dnsh-terminal"
+        echo '{"private":true}' > "$RUNNER_TEMP/dnsh-terminal/package.json"
+        bun add --cwd "$RUNNER_TEMP/dnsh-terminal" --ignore-scripts --exact @xterm/headless@6.0.0
+        bun --no-install .github/scripts/tui/pty.ts

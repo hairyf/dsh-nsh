@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { relative, toNamespacedPath } from "node:path";
+
+import { changes } from "./changes.ts";
 
 const options = { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 } as const;
 const git = (...args: string[]) => execFileSync("git", args, options);
@@ -42,64 +44,6 @@ export function firstOverlap(changes: string, formatting: string): number | unde
   }
 }
 
-function baseline(base?: string): string {
-  // The rollout commit establishes the legacy debt. Subsequent commits in
-  // that same PR/push are gated too. Manual runs compare the last commit.
-  const workflow = ".github/workflows/ci.yml";
-  if (base && !/^0+$/.test(base)) {
-    if (!/^[0-9a-f]{40}$/.test(base)) throw new Error("Invalid format base");
-    if (git("ls-tree", base, "--", workflow)) return base;
-  } else if (
-    git("rev-list", "--count", "-2", "HEAD").trim() === "2" &&
-    git("ls-tree", "HEAD^", "--", workflow)
-  ) {
-    return "HEAD^";
-  }
-  const first = git("log", "--reverse", "--diff-filter=A", "--format=%H", "--", workflow).split(
-    "\n",
-  )[0];
-  if (!first) throw new Error(`No Git history for ${workflow}`);
-  console.log(`Initial rollout: taking existing formatting differences at ${first} as baseline.`);
-  return first;
-}
-
-const full = { app: true, tui: true, rust: true };
-
-// A manual run or a new branch lacks a complete comparison range.
-export function nativeJobs(paths: string[], base?: string) {
-  if (!base || /^0+$/.test(base)) return full;
-  let app = false;
-  let tui = false;
-  for (const path of paths) {
-    if (/^(docs|\.agents|\.github\/ISSUE_TEMPLATE|\.github\/release-notes)\//.test(path)) continue;
-    if (["README.md", "README.zh.md", ".github/README.md", "AGENTS.md", "LICENSE"].includes(path))
-      continue;
-    if (path.endsWith(".rs") || path.includes("/server/")) return full;
-    const client =
-      path.startsWith("client/") ||
-      path.startsWith("plugins/adapt/") ||
-      path.startsWith("plugins/registry/");
-    if (client && path.includes("/tests/unit/")) continue;
-    // Both hosts load the same image fixture from the App tests.
-    if (path.startsWith("client/app/") && path !== "client/app/tests/sunset.test.png") {
-      app = true;
-    } else if (path.startsWith("client/tui/")) {
-      tui = true;
-    } else if (
-      client ||
-      path.startsWith("assets/") ||
-      ["theme.json", "tsconfig.json"].includes(path)
-    ) {
-      app = true;
-      tui = true;
-    } else {
-      // Includes Rust, embedded runtime assets, toolchains and unknown inputs.
-      return full;
-    }
-  }
-  return { app, tui, rust: false };
-}
-
 export function renamedPaths(status: string) {
   const fields = status.split("\0");
   const originals = new Map<string, string>();
@@ -110,23 +54,7 @@ export function renamedPaths(status: string) {
 }
 
 function check(): void {
-  // PRs check out GitHub's merge commit. Its first parent is the actual base
-  // used for that merge, even when the payload still names an older base SHA.
-  const before =
-    process.env.GITHUB_EVENT_NAME === "pull_request"
-      ? git("rev-parse", "HEAD^1").trim()
-      : process.env.FORMAT_BASE;
-  const base = baseline(before);
-  // Include deletions and both sides of renames in job selection.
-  const changed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD")
-    .split("\0")
-    .filter(Boolean);
-  if (process.env.GITHUB_OUTPUT) {
-    const jobs = nativeJobs(changed, before);
-    for (const [name, run] of Object.entries(jobs)) {
-      appendFileSync(process.env.GITHUB_OUTPUT, name + "=" + run + "\n");
-    }
-  }
+  const { base, changed } = changes();
   const renames = renamedPaths(
     git("diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", base, "HEAD"),
   );

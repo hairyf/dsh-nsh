@@ -1,0 +1,116 @@
+name: Packages
+
+on:
+  schedule:
+    - cron: "37 20 * * 6"
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target system
+        type: choice
+        options: [all, linux, macos, windows, android, ios]
+      flavor:
+        description: Package family
+        type: choice
+        options: [all, standard, offline, mobile, tui]
+      version:
+        description: Test version (defaults to nsh.json)
+        type: string
+  workflow_call:
+    inputs:
+      selection:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+      native: ${{ steps.targets.outputs.native }}
+      android: ${{ steps.targets.outputs.android }}
+      ios: ${{ steps.targets.outputs.ios }}
+      version: ${{ steps.targets.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - id: targets
+        env:
+          SELECTION: ${{ inputs.selection }}
+          PLATFORM: ${{ inputs.platform }}
+          FLAVOR: ${{ inputs.flavor }}
+          VERSION: ${{ inputs.version }}
+        run: node .github/scripts/quality/targets.ts packages
+      - name: Pack the npm launcher
+        if: steps.targets.outputs.tui == 'true'
+        env:
+          VERSION: ${{ steps.targets.outputs.version }}
+        run: node --input-type=module -e 'import {pack} from "./.github/scripts/tui/packages.ts"; pack("dist/tui-npm", process.env.VERSION)'
+      - uses: actions/upload-artifact@v6
+        if: steps.targets.outputs.tui == 'true'
+        with:
+          name: npm-tui-cli
+          path: dist/tui-npm/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  native:
+    name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.native == 'true'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        if: matrix.flavor != 'dnsh'
+        with:
+          platform: ${{ matrix.platform }}
+          arch: ${{ matrix.arch }}
+          flavor: ${{ matrix.flavor }}
+          version: ${{ needs.plan.outputs.version }}
+      - uses: ./.github/actions/tui
+        if: matrix.flavor == 'dnsh'
+        with:
+          target: ${{ matrix.target }}
+          version: ${{ needs.plan.outputs.version }}
+      - uses: ./.github/actions/test-tui
+        if: matrix.flavor == 'dnsh'
+        with:
+          build: "false"
+
+  android:
+    name: Mobile (Android)
+    permissions:
+      contents: read
+      actions: read
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    uses: ./.github/workflows/build-android.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      release: false
+
+  ios:
+    name: Mobile (iOS)
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    uses: ./.github/workflows/build-ios.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      release: false

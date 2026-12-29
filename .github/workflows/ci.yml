@@ -18,53 +18,106 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  validate:
+  changes:
+    name: Changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     outputs:
-      rust: ${{ steps.changes.outputs.rust }}
-      app: ${{ steps.changes.outputs.app }}
-      tui: ${{ steps.changes.outputs.tui }}
+      plan: ${{ steps.changes.outputs.plan }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Compare the whole PR or push, including multi-commit pushes.
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - id: changes
+        name: Select affected tests and validate release notes
+        env:
+          FORMAT_BASE: ${{ github.event.before }}
+        run: bun .github/scripts/quality/changes.ts
+
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
           profile: quality
-
       - name: Lint GitHub workflows
         run: node .github/scripts/quality/actionlint.ts
-
-      - name: Check CI scripts
-        run: |
-          bun run oxfmt --check .github/package.json .github/workflows/ci.yml .github/scripts
-          node --test '.github/scripts/**/*.test.ts'
-
-      - name: Check changed lines and select native tests
-        id: changes
+      - name: Check CI formatting
+        run: bun run oxfmt --check .github/package.json .github/workflows/{ci,platforms,packages}.yml .github/scripts
+      - name: Check changed lines
         env:
           FORMAT_BASE: ${{ github.event.before }}
         run: node .github/scripts/quality/format.ts
-
       - name: Lint client and plugins
         run: bun run lint
 
-      - name: Bun unit and plugin tests
-        run: |
-          bun test
-          bun run test:plugins
+  unit:
+    name: Test (Unit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          profile: quality
+      - name: Test CI and release scripts
+        run: node --test '.github/scripts/**/*.test.ts'
+      - name: Test client and plugin boundaries
+        run: bun test
+      - name: Test plugins
+        run: bun run test:plugins
 
-  # Keep the Rust workspace and both native NSH test hosts on separate disks.
-  rust:
-    needs: validate
-    if: needs.validate.outputs.rust == 'true'
+  nsh:
+    name: Check (NSH)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.plan).app || fromJSON(needs.changes.outputs.plan).tui
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          check: "false"
+      - name: Resolve native dependencies and check types
+        run: |
+          cargo fetch --locked --target "$(rustc --print host-tuple)"
+          nsh check .
+      - name: Check resolved lockfiles
+        run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
+      - name: Build App and TUI bytecode
+        run: bun run build
+      - name: Check lockfiles after build
+        run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
+      - name: Explain dependency changes
+        if: failure()
+        run: |
+          if ! git diff --quiet -- Cargo.lock bun.lock nsh.lock; then
+            echo 'Reproduce with the pinned NSH CLI and `nsh check .`. Review the dependency diff below.' >> "$GITHUB_STEP_SUMMARY"
+            git diff -- Cargo.lock bun.lock nsh.lock | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  rust:
+    name: Test (Rust)
+    needs: changes
+    if: fromJSON(needs.changes.outputs.plan).rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -80,12 +133,13 @@ jobs:
           cargo test --locked --workspace
 
   app:
-    needs: validate
-    if: needs.validate.outputs.app == 'true'
+    name: Test (App)
+    needs: [changes, lint, unit, nsh]
+    if: fromJSON(needs.changes.outputs.plan).app
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # NSH generates separate Cargo workspaces under .nsh, all using target/.
@@ -107,48 +161,70 @@ jobs:
         if: github.ref == 'refs/heads/main'
         with: *native-cache
       - uses: ./.github/actions/setup
-      - name: Build App and TUI bytecode
-        run: bun run build
-      - name: NSH headless App and plugin tests
+        with:
+          check: "false"
+      - name: Run headless App and plugin tests
         run: bun scripts/test-suites.ts app --jobs 6
       - run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
 
   tui:
-    needs: validate
-    if: needs.validate.outputs.tui == 'true'
+    name: Test (TUI)
+    needs: [changes, lint, unit, nsh]
+    if: fromJSON(needs.changes.outputs.plan).tui
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - *restore-native
       - *cache-native
       - uses: ./.github/actions/setup
         with:
-          check: ${{ needs.validate.outputs.app == 'false' }}
-      - name: Build App and TUI bytecode
-        if: needs.validate.outputs.app == 'false'
-        run: bun run build
-      - name: NSH in-memory terminal tests
+          check: "false"
+      - name: Run in-memory terminal tests
         run: bun run test:tui
       - run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
 
-  verify:
-    needs: [validate, rust, app, tui]
-    if: ${{ !cancelled() }}
+  platforms:
+    name: Platforms
+    needs: [changes, lint, unit, nsh]
+    if: fromJSON(needs.changes.outputs.plan).platforms[0] != null
+    uses: ./.github/workflows/platforms.yml
+    with:
+      selection: ${{ toJSON(fromJSON(needs.changes.outputs.plan).platforms) }}
+
+  packages:
+    name: Packages
+    permissions:
+      contents: read
+      actions: read
+    needs: [changes, lint, unit, nsh]
+    if: fromJSON(needs.changes.outputs.plan).packages[0] != null
+    uses: ./.github/workflows/packages.yml
+    with:
+      selection: ${{ toJSON(fromJSON(needs.changes.outputs.plan).packages) }}
+
+  required:
+    name: Required
+    needs: [changes, lint, unit, nsh, rust, app, tui, platforms, packages]
+    if: ${{ !cancelled() && (github.event_name != 'push' || !failure()) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - name: Require all selected jobs to succeed
-        run: |
-          test "${{ needs.validate.result }}" = success
-          require_job() {
-            case "$2-$3" in
-              true-success|false-skipped) return 0 ;;
-              *) echo "::error::$1 selected=$2 result=$3"; exit 1 ;;
-            esac
-          }
-          require_job rust "${{ needs.validate.outputs.rust }}" "${{ needs.rust.result }}"
-          require_job app "${{ needs.validate.outputs.app }}" "${{ needs.app.result }}"
-          require_job tui "${{ needs.validate.outputs.tui }}" "${{ needs.tui.result }}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Check every selected job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          PLAN: ${{ needs.changes.outputs.plan }}
+        run: node .github/scripts/quality/required.ts

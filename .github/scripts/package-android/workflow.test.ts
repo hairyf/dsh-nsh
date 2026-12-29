@@ -20,7 +20,7 @@ function workflow(name: string) {
 const desktop = workflow("release");
 const mobile = workflow("release-mobile");
 const android = workflow("build-android");
-const trial = workflow("build-test-android");
+const trial = workflow("packages");
 const names = [
   "ANDROID_KEYSTORE_BASE64",
   "ANDROID_KEYSTORE_PASSWORD",
