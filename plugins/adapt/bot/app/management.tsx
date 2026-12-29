@@ -10,7 +10,6 @@ import {
 } from "../../../../client/components/gallery-ui";
 import type { Target, botApi } from "../api";
 import type { Translate } from "./contracts";
-export { dsBotSettings } from "./settings";
 export function Management(p: {
   api: ReturnType<typeof botApi>;
   t: Translate;

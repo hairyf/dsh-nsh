@@ -45,17 +45,20 @@ export function dsBotSettings(t: Translate): readonly PluginSettingsSection[] {
       t("新机器人的默认模型", "Default model for new Bots"),
       "模型 model default 默认",
     ),
-    section(
-      "memory",
-      "layers",
-      t("记忆与学习", "Memory and learning"),
-      t("自动回忆、记忆回顾与学习", "Auto recall, memory review and learning"),
-      "回忆 memory review learning",
-    ),
   ];
 }
 
 function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string }) {
+  return <Page id={`ds-bot-${p.section}`} compact={p.compact} title={p.title}>
+    <TeamContent {...p} />
+  </Page>;
+}
+
+export function teamMemorySettings(p: PluginSettingsPageProps) {
+  return <TeamContent {...p} section="memory" />;
+}
+
+function TeamContent(p: PluginSettingsPageProps & { section: Section }) {
   const t = translator(p.store);
   const api = botApi(p.store);
   const team = signal<Team | undefined>(undefined);
@@ -118,7 +121,7 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
     },
   ] as const;
   return (
-    <Page id={`ds-bot-${p.section}`} compact={p.compact} title={p.title}>
+    <>
       <If when={!!error()}>
         <Actions>
           <Note
@@ -142,7 +145,7 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
         <If when={team()?.readOnly}>
           <Note text={t("当前团队为只读", "This team is read-only")} />
         </If>
-        <Card flush>
+        <Card title={p.section === "memory" ? t("机器人", "Bots") : undefined} flush>
           <If when={p.section === "workspace"}>
             <SettingsRow
               first
@@ -207,6 +210,6 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
           </If>
         </Card>
       </If>
-    </Page>
+    </>
   );
 }

@@ -22,7 +22,7 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
     expect(app.shows("id:sidebar-header-divider")).toBe(!bot && !rail);
     if (bot) return;
   }
-  const rows = bot ? [mode] : ["id:app-nav-chats", schedules, ...(mobile ? [] : [plugin])];
+  const rows = bot ? [mode] : ["id:app-nav-chats", schedules, ...(mobile ? [] : [plugin]), "id:app-nav-plugin-memory"];
   if (!chip && !bot) rows.unshift(mode);
   const first = app.layout(rows[0])!;
   const mark = app.layout(chip ? "id:app-nav-chats-icon" : bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
@@ -51,7 +51,7 @@ function checkRail(app: App, bot: boolean) {
   }
   if (!bot) return;
   let previous = app.layout("id:app-nav-devices")!;
-  for (const id of [plugin, schedules, "id:app-nav-settings"]) {
+  for (const id of [plugin, "id:app-nav-plugin-memory", schedules, "id:app-nav-settings"]) {
     const button = app.layout(id)!;
     expect([button.width, button.height, button.clipped]).toEqual([42, 40, false]);
     expect(button.y - previous.y - previous.height).toBe(4);

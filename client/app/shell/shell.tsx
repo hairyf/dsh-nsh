@@ -280,7 +280,7 @@ export function Shell(props: { store: DshStore }) {
     });
   const navigate = (to: AppPage) =>
     batch(() => {
-      if (modes.active() && to === "plugins") {
+      if (modes.active() && (to === "plugins" || to.startsWith("plugin:"))) {
         if (modeSettings()) exitSettings();
         navigatePane(to);
         return;
@@ -846,7 +846,8 @@ export function Shell(props: { store: DshStore }) {
           configure={(name) => detail.set(name)}
           schedulesState={mode ? undefined : schedulesState}
           openSession={mode ? undefined : openSession}
-          startChat={mode ? (route() === "plugins" ? startFromLibrary : undefined) : startChat}
+          selection={mode?.selection}
+          startChat={mode ? (route() === "plugins" || route().startsWith("plugin:") ? startFromLibrary : undefined) : startChat}
         />
       );
     }

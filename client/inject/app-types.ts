@@ -48,6 +48,8 @@ export interface SidebarPluginItem {
 }
 
 export interface SidebarPluginPageProps {
+  selection?: () => string;
+  startChat?: (prompt?: string) => void;
   store: DshStore;
   compact: boolean;
   navigate: Navigation;
@@ -56,6 +58,7 @@ export interface SidebarPluginPageProps {
 }
 
 export interface PluginSettingsPageProps {
+  navigate: Navigation;
   store: DshStore;
   compact: boolean;
   back: () => void;
@@ -64,6 +67,7 @@ export interface PluginSettingsPageProps {
 }
 
 export interface PluginSettingsSection {
+  group?: "runtime";
   id: string;
   icon: IconName;
   title: string;
@@ -99,6 +103,7 @@ export interface ModeLayout {
 }
 
 export interface ModeFrameProps {
+  selection?: () => string;
   layout: ModeLayout;
   SidebarBody: () => JSX.Element;
   Content: () => JSX.Element;
@@ -151,6 +156,8 @@ export interface LibraryItemProps {
 }
 
 export interface AppPluginAdapter {
+  builtin?: boolean;
+  settingsContent?: Record<string, (props: PluginSettingsPageProps) => JSX.Element>;
   library?: {
     page: string;
     section: (props: LibrarySectionProps) => JSX.Element;

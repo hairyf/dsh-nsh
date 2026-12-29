@@ -41,7 +41,7 @@ for (const [platform, width, height, colorScheme] of [
     expect(app.shows(panel)).toBe(desktop);
     const device = app.layout("id:app-nav-devices")!;
     let edge = device.x + device.width;
-    for (const id of [...(desktop ? [panel] : []), schedules, "id:app-nav-settings"]) {
+    for (const id of [...(desktop ? [panel] : []), "id:app-nav-plugin-memory", schedules, "id:app-nav-settings"]) {
       const button = app.layout(id)!;
       const size = desktop ? 28 : 40; // Gallery adds 2pt hit slop on each touch edge.
       expect([button.width, button.height, button.clipped]).toEqual([size, size, false]);

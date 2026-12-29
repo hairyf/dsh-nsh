@@ -324,7 +324,7 @@ function ArchiveView(p: PageProps) {
     <Page
       id="settings-archive"
       compact={p.compact}
-      title={t("已归档的聊天", "Archived chats")}
+      title={t("已归档", "Archived")}
       actions={
         <If when={rows().some(deletable)}>
           <Button

@@ -90,7 +90,7 @@ test("classic settings match group names and forget disabled or removed adapter 
   expect(app.texts(group)).toEqual(["Bots"]);
   await app.type("id:settings-sidebar-search", "ds BOT");
   expect(app.shows("id:settings-nav-display")).toBe(false);
-  for (const id of ["workspace", "models", "memory"]) {
+  for (const id of ["workspace", "models"]) {
     await app.press(`id:settings-nav-ds-bot-${id}`);
     await app.waitFor(`id:app-ds-bot-${id}-page`);
   }
@@ -183,8 +183,8 @@ for (const platform of ["android", "ios"] as const) {
     await app.waitFor("id:app-settings-page");
     expect(app.shows("id:bot-mobile-drawer")).toBe(false);
     await app.type("id:settings-search", "learning");
-    await app.press("id:settings-entry-ds-bot-memory");
-    await app.waitFor("id:app-ds-bot-memory-page");
+    await app.press("id:settings-entry-memory-learning");
+    await app.waitFor("id:app-memory-learning-page");
     await app.press("id:compact-page-back");
     await app.waitFor("id:app-settings-page");
     if (platform === "android") await app.back();

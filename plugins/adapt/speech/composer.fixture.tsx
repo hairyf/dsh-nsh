@@ -25,7 +25,7 @@ mount(() => {
     current = "";
   let complete: (value: { text: string }) => void;
   const store = {
-    settings: () => ({ lang: "en", hardwareEnterSends: true }),
+    settings: () => ({ lang: "en", hardwareEnterSends: true, shortcuts: {} }),
     runtime: () => ({ connected: connected(), profile: device(), dshPid: 1 }),
     deviceScope: device,
     engineReady: connected,
