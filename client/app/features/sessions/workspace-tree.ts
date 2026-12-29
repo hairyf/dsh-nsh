@@ -1,5 +1,6 @@
 import type { SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
 import { isModeWorkspace } from "../../../../plugins/registry/catalog";
+import { workspaceLabel } from "../../../shared/ssh-workspace";
 
 export type Status = "all" | "running" | "pending" | "unread";
 export type Translate = (zh: string, en: string) => string;
@@ -113,7 +114,7 @@ export function workspaceGroups(
   for (const ws of [...workspaces].sort((a, b) => a.order - b.order)) {
     // DSH identifies the automatic title by exact name, not the directory or workspace ID.
     const automatic = ws.name === "default-workspace";
-    const name = automatic ? defaultTitle : ws.name;
+    const name = automatic ? defaultTitle : workspaceLabel(ws);
     const initialPin = automatic || defaultPins?.has(ws.name);
     const pinned = options.pinned.includes(ws.id) || (!!initialPin && !options.unpinned?.includes(ws.id));
     const group: Group = { id: ws.id, name, workspace: ws, sessions: [], pinned };

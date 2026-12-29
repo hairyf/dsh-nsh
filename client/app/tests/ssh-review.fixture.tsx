@@ -1,0 +1,93 @@
+import { mount, signal, View, Text } from "nsh";
+import { Button } from "nsh/base";
+import type { DshStore } from "../../shared/app-store";
+import type { Remote } from "../features/ssh-workspace/rpc";
+import { trackRemote } from "../features/ssh-workspace/active";
+import { Review } from "../features/review";
+
+mount(() => {
+  const path = "C:/test/dsh-nsh/ssh-projects/" + "a".repeat(64);
+  const workspace = { id: "remote", path, name: "SSH · project · /repo" };
+  // Keep the transcript on the previous local cwd to exercise the interval
+  // before a newly selected SSH session's transcript has arrived.
+  const session = signal("local");
+  const requests = signal<string[]>([]);
+  const store = {
+    transcript: () => ({ cwd: "/local", changes: [], running: false }),
+    activeSessionId: session,
+    sessions: () => [{ id: "remote", workspaceId: workspace.id, cwd: path }],
+    workspaces: () => [workspace],
+    draftComments: () => [],
+    quotedText: signal(""),
+    requestAsync: async (action: string, args: { cwd: string }) => {
+      requests.update((items) => [...items, "local:" + args.cwd]);
+      if (args.cwd !== "/local" || action !== "git/review") throw Error("unexpected local action");
+      return { root: "/local", branch: "main", fingerprint: "fixture", files: [] };
+    },
+  } as unknown as DshStore;
+  const patches: Record<string, string> = {
+    "mixed.txt":
+      "diff --git a/mixed.txt b/mixed.txt\n@@ -1 +1 @@\n-before\n+staged\n" +
+      "diff --git a/mixed.txt b/mixed.txt\n@@ -1 +1 @@\n-staged\n+working\n",
+    "untracked.txt": "@@ -0,0 +1,2 @@\n+added\n+another\n",
+  };
+  const connect = (id: string) =>
+    trackRemote({
+      id,
+      workspace,
+      root: "/repo",
+      closed: () => false,
+      async call(op: string, args: { path?: string }) {
+        await Promise.resolve();
+        requests.update((items) => [...items, [id, op, args.path].filter(Boolean).join(":")]);
+        if (op === "git")
+          return {
+            isRepo: true,
+            branch: "main",
+            truncated: false,
+            changes: [
+              { path: "mixed.txt", status: "MM" },
+              { path: "untracked.txt", status: "??" },
+            ],
+          };
+        if (op === "diff" && args.path) return { text: patches[args.path], truncated: false };
+        throw Error("unexpected SSH operation");
+      },
+    } as unknown as Remote);
+  const disconnect = connect("initial");
+  return (
+    <View style={{ flex: 1 }}>
+      <Review
+        model={{
+          store,
+          t: (cn) => cn,
+          data: () => {
+            throw Error("unexpected transcript read");
+          },
+          now: Date.now,
+        }}
+        onQuote={() => {}}
+      />
+      <View style={{ flexDirection: "row" }}>
+        <Button testID="remote" onPress={() => session.set("remote")}>
+          <Text>Remote</Text>
+        </Button>
+        <Button testID="close" onPress={disconnect}>
+          <Text>Close</Text>
+        </Button>
+        <Button
+          testID="connect"
+          onPress={() => {
+            connect("new");
+          }}
+        >
+          <Text>Connect</Text>
+        </Button>
+        <Button testID="local" onPress={() => session.set("local")}>
+          <Text>Local</Text>
+        </Button>
+      </View>
+      <Text testID="log">{requests().join(",")}</Text>
+    </View>
+  );
+});

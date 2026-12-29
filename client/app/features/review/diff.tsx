@@ -15,8 +15,17 @@ type Props = {
   reveal: (y: number) => void;
 };
 
-export function matchCount(file: ReviewFile, query: RegExp) {
-  return search(file, query, false).count;
+// As remote patches arrive, avoid scanning previously loaded files again.
+const counts = new WeakMap<ReviewFile, { query: RegExp; count: number }>();
+export function matchCount(file: ReviewFile, query: RegExp): number {
+  if (file.pending || file.problem) return 0;
+  const cached = counts.get(file);
+  if (cached?.query === query) return cached.count;
+  const count = file.parts
+    ? file.parts.reduce((n, part) => n + matchCount(part, query), 0)
+    : search(file, query, false).count;
+  counts.set(file, { query, count });
+  return count;
 }
 
 // Keep context through virtual list unmounts but not across Git snapshots.

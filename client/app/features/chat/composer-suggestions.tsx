@@ -1,10 +1,16 @@
-import { localWorkspace } from "../../../shared/workspace-access";
+import { PathLabel } from "../../../components/native/path-label";
+import { isLocalPickerDevice, localWorkspace } from "../../../shared/workspace-access";
 import { pathToken } from "../../../shared/prompt-images";
 import { computed, effect, linkedSignal, Overlay, Scroll, signal, Text, View, windowSize, type InputRef, type KeyEvent } from "nsh";
 import { colors, finish, Icon, menuHighlight, Press, type IconName } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { FileEntry } from "../../../shared/domain-types";
-import { groupSlashCommands, searchSlashCommands, type CommandSource } from "../../../shared/slash-commands";
+import {
+  groupSlashCommands,
+  searchSlashCommands,
+  type CommandSource,
+} from "../../../shared/slash-commands";
+import { activeRemote, isSshPath, workspacePath } from "../ssh-workspace/active";
 
 interface Choice {
   key: string;
@@ -36,7 +42,7 @@ export function composerSuggestions(
   const composing = signal(false);
   const selected = signal(0);
   const caret = signal<number | null>(null);
-  const cwd = computed(() => store.transcript().cwd);
+  const cwd = computed(() => workspacePath(store));
   const end = () => caret() ?? store.draft().length;
   const query = computed(() => {
     if (dismissed() || composing()) return null;
@@ -44,23 +50,58 @@ export function composerSuggestions(
     return /(?:^|\s)@([^\s@]*)$/.exec(before)?.[1] ?? null;
   });
 
-  // Search returns workspace-relative paths. Keep results separate from the file browser.
-  // files/search is served locally, even for a paired gateway. Never use a
-  // remote cwd as a client path or retain the previous device's matches.
-  const source = computed(() => {
-    const root = cwd();
-    return query() !== null && localWorkspace(store, root ?? "") ? store.deviceScope() : null;
-  });
-  const files = linkedSignal((): FileEntry[] => { query(); cwd(); source(); return []; });
-  effect(() => {
+  // A new session or transport invalidates suggestions even when the user
+  // typed the same query in the same project. Never search a local SSH marker.
+  const lookup = computed(() => {
     const value = query();
-    if (value === null || !source()) return;
+    if (value === null) return null;
     const root = cwd();
-    const timer = setTimeout(() => {
+    const session = store.activeSessionId();
+    const ssh = isSshPath(root);
+    if (ssh ? !isLocalPickerDevice(store) : !localWorkspace(store, root ?? "")) return null;
+    const remote = ssh ? activeRemote(root) : undefined;
+    if (ssh && (!remote || remote.closed())) return null;
+    return { value, root, session, remote, device: store.deviceScope() };
+  });
+  const files = linkedSignal((): Pick<FileEntry, "path" | "name" | "isDir">[] => {
+    lookup();
+    return [];
+  });
+  effect(() => {
+    const request = lookup();
+    if (!request) return;
+    const { value, root, remote } = request;
+    let live = true;
+    const current = () =>
+      live && lookup() === request && (!remote || activeRemote(root) === remote);
+    const timer = setTimeout(
+      () => {
+        if (!current()) return;
+        if (!remote) {
       const result = store.call<FileEntry[]>("files/search", { cwd: root, query: value, limit: 6 });
       if (result) files.set(result);
+          return;
+        }
+        void remote.call("findFiles", { query: value }).then(
+          ({ paths }) => {
+            if (!current()) return;
+            files.set(
+              paths.slice(0, 6).map((path) => ({
+                path,
+                name: path.slice(path.lastIndexOf("/") + 1),
+                isDir: false,
+              })),
+            );
+          },
+          () => {
+            // Suggestions are optional. A disconnected workspace stays empty.
+          },
+        );
     }, value ? 100 : 0);
-    return () => clearTimeout(timer);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   });
 
   const edit = (value: string, position = value.length) => {
@@ -187,7 +228,9 @@ export function Suggestions(props: { state: ReturnType<typeof composerSuggestion
                       ...(state.selected() === i() ? menuHighlight() : {}) }}>
                     <Icon name={choice().icon} tint={colors.muted} size={16} />
                     <Text style={{ color: colors.text, maxWidth: "55%", numberOfLines: 1, fontSize: 13, fontWeight: "500" }}>{choice().label}</Text>
-                    <Text style={{ flex: 1, color: colors.muted, fontSize: 12, numberOfLines: 1 }}>{choice().detail}</Text>
+                    <If when={!!choice().detail}>
+                      <PathLabel path={choice().detail} passive />
+                    </If>
                   </Press>
                 )}
               </Each>

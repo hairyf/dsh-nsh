@@ -8,8 +8,9 @@ import { Dialog } from "../../../components/native/dialog";
 import { Command, type CommandItem } from "nsh/base";
 import { backdrop, Button, colors, commandClasses, CommandEmpty, CommandHeading, Icon } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
-import type { SessionSummary } from "../../../shared/domain-types";
+import type { SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
 import type { Navigation } from "../../types/navigation";
+import { sshKey, workspaceLabel } from "../../../shared/ssh-workspace";
 
 type Hit = { sessionId: string; snippet: string };
 type Page = {
@@ -91,11 +92,24 @@ function dateLabel(updated: number, zh: boolean) {
   return zh ? `${month}月${n}日` : `${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[month - 1]} ${n}`;
 }
 
-function inventory(rows: SessionSummary[]) {
-  const first = rows[0]?.cwd ?? null;
-  const folders = rows.some(s => s.cwd !== first && folderLabel(s.cwd) !== folderLabel(first));
-  return rows.map(session => {
-    const folder = folders ? folderLabel(session.cwd) : undefined;
+function inventory(rows: SessionSummary[], workspaces: WorkspaceRecord[]) {
+  const remote = new Map<string, string>();
+  for (const ws of workspaces) {
+    const key = sshKey(ws.path);
+    if (!key) continue;
+    const name = workspaceLabel(ws);
+    remote.set(ws.id, name);
+    remote.set(key, name);
+  }
+  const labels = rows.map((s) => {
+    const key = sshKey(s.cwd);
+    return (
+      remote.get(s.workspaceId ?? "") ?? (key ? (remote.get(key) ?? "SSH") : folderLabel(s.cwd))
+    );
+  });
+  const folders = new Set(labels).size > 1;
+  return rows.map((session, index) => {
+    const folder = folders ? labels[index] : undefined;
     return { session, folder, haystack: fold(`${session.title.trim()}\n${folder ?? ""}`) };
   });
 }
@@ -105,8 +119,9 @@ function derive(rows: ReturnType<typeof inventory>, terms: string[], hits: Hit[]
   if (!terms.length && !archivedOnly) return out;
   if (!terms.length) {
     const archived = rows.filter(r => r.session.archived);
-    const showFolders = new Set(archived.map(r => r.session.cwd)).size > 1;
-    for (const { session } of archived) out.set(session.id, { session, folder: showFolders ? folderLabel(session.cwd) : undefined });
+    const showFolders = new Set(archived.map((r) => r.folder)).size > 1;
+    for (const { session, folder } of archived)
+      out.set(session.id, { session, folder: showFolders ? folder : undefined });
     return out;
   }
   const snippets = new Map<string, string>();
@@ -188,7 +203,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     return all.filter(row => row.backend !== "dsh" || allowed.has(row.id))
       .map(row => row.backend === "dsh" ? { ...row, title: allowed.get(row.id)! } : row);
   });
-  const index = computed(() => inventory(rows()));
+  const index = computed(() => inventory(rows(), s.workspaces()));
   const results = computed(() => derive(index(), terms(), page().key === key() ? page().items ?? [] : [], !!p.archivedOnly));
   const title = (row: SessionSummary) => row.title.trim() || t("未命名对话", "Untitled chat");
   const items = computed<CommandItem[]>(() => [...results().values()].map(({ session }) => ({
@@ -277,7 +292,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     const id = target.session.id;
     confirming.set(false); archive.set(null);
     if (!s.call("sessions/delete", { sessionIds: [id], owner: target.owner })) return;
-    if (s.activeSessionId() === id) s.newDraft(target.session.cwd ?? undefined);
+    if (s.activeSessionId() === id) s.newDraftHere(target.session.cwd);
     s.reloadSessions();
   }
 

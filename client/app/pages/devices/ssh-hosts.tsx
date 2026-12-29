@@ -1,10 +1,12 @@
-import { cleanup, type InputRef, Scroll, signal, Text, View } from "nsh";
+import { batch, cleanup, computed, type InputRef, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Button, colors, Icon, inputLook, Press } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { RemoteHost, RpcResult } from "../../../shared/domain-types";
 import { Tool } from "../../features/sessions/controls";
-import { Actions, Field, mutate, Remove, Save, translator } from "../layout";
+import { createSshAuth, SshAuthFields } from "../../features/ssh-workspace/authentication";
+import { folderError, rememberAuth, type AuthMethod } from "../../features/ssh-workspace/rpc";
+import { Actions, Field, mutate, Note, Remove, Save, translator } from "../layout";
 import { ConnectionField } from "./connection-field";
 import { Caption, DeviceAction, DeviceDialog, Heading, pane, Pill } from "./parts";
 
@@ -24,7 +26,7 @@ function HostRows(p: HostListProps) {
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={{ color: colors.text, fontSize: 14, numberOfLines: 1 }}>{host().name}</Text>
         <Text style={{ color: colors.muted, fontFamily: "monospace", fontSize: 12, numberOfLines: 1 }}>
-          {`${host().username ? `${host().username}@` : ""}${host().address}:${host().port}`}
+              {sshAddress(host().username, host().address, host().port)}
         </Text>
       </View>
       <If when={host().connected}><Pill text={t("可访问", "Reachable")} /></If>
@@ -78,109 +80,376 @@ function HostField(p: {
   inline?: boolean; testID: string; label: string; value: string; change: (value: string) => void;
   hint?: string; error?: string; numeric?: boolean; inputRef?: (ref?: InputRef) => void; submit: () => void; last?: boolean;
 }) {
-  if (!p.inline) return <Field testID={p.testID} label={p.label} value={p.value} change={p.change} />;
-  return <ConnectionField label={p.label} error={p.error}>
-    <Input testID={p.testID} accessibilityLabel={p.label} value={p.value} placeholder={p.hint}
-      autoCorrect={false} autoCapitalize="none" keyboardType={p.numeric ? "number-pad" : "default"}
-      ref={p.inputRef} returnKeyType={p.last ? "done" : "next"} onSubmit={p.submit}
-      onChange={({ value }) => p.change(value)} {...inputLook({ style: { height: 44 } })} />
-  </ConnectionField>;
+  if (!p.inline)
+    return (
+      <Field testID={p.testID} hint={p.hint} label={p.label} value={p.value} change={p.change} />
+    );
+  return (
+    <ConnectionField label={p.label} error={p.error}>
+      <Input
+        testID={p.testID}
+        accessibilityLabel={p.label}
+        value={p.value}
+        placeholder={p.hint}
+        autoCorrect={false}
+        autoCapitalize="none"
+        keyboardType={p.numeric ? "number-pad" : "default"}
+        ref={p.inputRef}
+        returnKeyType={p.last ? "done" : "next"}
+        onSubmit={p.submit}
+        onChange={({ value }) => p.change(value)}
+        {...inputLook({ style: { height: 44 } })}
+      />
+    </ConnectionField>
+  );
 }
 
-export function HostEditor(p: { store: DshStore; initial?: RemoteHost; close: () => void; inline?: boolean; canCancel?: boolean }) {
+export function sshAddress(user: string | null, host: string, port: number) {
+  return (user ? user + "@" : "") + (host.includes(":") ? "[" + host + "]" : host) + ":" + port;
+}
+
+// Accept a copied destination, never a shell command or a URL with credentials.
+// Unbracketed IPv6 addresses always belong to the host field in full.
+function destination(text: string): { host: string; user?: string; port?: string } {
+  const match = /^(?:([\w.-]+)@)?(?:\[([\da-f:]*:[\da-f:.]+)\]|([\w.-]+))(?::(\d+))?$/i.exec(
+    text.trim(),
+  );
+  return match
+    ? { host: match[2] || match[3], user: match[1], port: match[4] }
+    : { host: text.trim() };
+}
+
+function validHost(host: string) {
+  if (!host.includes(":")) return /^(?!-)[\w.-]{1,255}$/.test(host);
+  if (!/^[\da-f:.]{2,45}$/i.test(host)) return false;
+  try {
+    return !!new URL("http://[" + host + "]/").hostname;
+  } catch {
+    return false;
+  }
+}
+
+export function HostEditor(p: {
+  store: DshStore;
+  initial?: RemoteHost;
+  inline?: boolean;
+  canCancel?: boolean;
+  allowConnect?: boolean;
+  close: (
+    saved?: RemoteHost,
+    method?: AuthMethod,
+    open?: { path: string; password?: string },
+  ) => void;
+}) {
   const t = translator(p.store);
   const { initial, inline } = p;
-  const name = signal(initial?.name ?? "");
+  const name = signal(!inline && initial?.name === initial?.address ? "" : (initial?.name ?? ""));
   const address = signal(initial?.address ?? "");
   const port = signal(String(initial?.port ?? 22));
   const username = signal(initial?.username ?? "");
+  const auth = createSshAuth(inline ? undefined : initial);
+  const { method, password } = auth;
+  const path = signal("~");
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
   const probe = signal<RpcResult<"remote/probe"> | null>(null);
-  const validPort = () => /^\d+$/.test(port()) && Number(port()) > 0 && Number(port()) <= 65535;
-  const validTarget = (value: string) => !/^-|[\s@\p{Cc}]/u.test(value.trim());
-  const validAddress = () => !!address().trim() && validTarget(address());
-  const validUser = () => validTarget(username());
-  const sameEndpoint = () => address().trim() === initial?.address && Number(port()) === initial?.port;
-  const unchanged = () => sameEndpoint() && username().trim() === (initial?.username ?? "");
-  const valid = () => !!name().trim() && validAddress() && validUser() && validPort();
-  const save = () => {
-    if (!valid()) return;
-    if (mutate(p.store, "remote/save", { id: initial?.id, name: name().trim(), kind: "ssh", address: address().trim(),
-      port: Number(port()), username: username().trim() || null, fingerprint: sameEndpoint() ? initial?.fingerprint : null,
-      hasDsh: unchanged() && (probe()?.hasDsh ?? initial?.hasDsh ?? false) })) p.close();
+  // The onboarding form accepts the address and username in separate fields.
+  const target = computed<ReturnType<typeof destination>>(() =>
+    inline ? { host: address().trim() } : destination(address()),
+  );
+  const hostPort = () => target().port ?? port().trim();
+  const user = () => target().user ?? username().trim();
+  const splitAddress = () => {
+    const value = target();
+    if (!validHost(value.host)) return;
+    batch(() => {
+      address.set(value.host);
+      if (value.user) username.set(value.user);
+      if (value.port) port.set(value.port);
+    });
+  };
+  const validPort = () =>
+    /^\d+$/.test(hostPort()) && Number(hostPort()) > 0 && Number(hostPort()) <= 65535;
+  const validAddress = () => validHost(target().host);
+  const validUser = () => /^(?!-)[\w.-]{0,255}$/.test(user());
+  const sameEndpoint = () =>
+    target().host === initial?.address && Number(hostPort()) === initial?.port;
+  const unchanged = () => sameEndpoint() && user() === (initial?.username ?? "");
+  const valid = () =>
+    (!inline || !!name().trim()) && !!method() && validAddress() && validUser() && validPort();
+  const pathError = computed(() => folderError(path(), t));
+  const canConnect = () => valid() && !pathError() && auth.ready();
+  const save = (open = false) => {
+    const selected = method();
+    if (!valid() || !selected || (open && !canConnect())) return;
+    const host = p.store.call<RpcResult<"remote/save">>("remote/save", {
+      id: initial?.id,
+      name: name().trim() || target().host,
+      kind: "ssh",
+      address: target().host,
+      port: Number(hostPort()),
+      username: user() || null,
+      fingerprint: sameEndpoint() ? initial?.fingerprint : null,
+      hasDsh: unchanged() && (probe()?.hasDsh ?? initial?.hasDsh ?? false),
+    });
+    if (!host) return;
+    if (!inline) rememberAuth(host, selected);
+    p.store.refreshBootstrap();
+    const secret = open ? auth.secret() : undefined;
+    password.set("");
+    p.close(host, selected, open ? { path: path(), password: secret } : undefined);
   };
   const probing = signal(false);
-  let disposed = false;
-  cleanup(() => { disposed = true; });
   const test = async () => {
-    if (!initial || !unchanged() || !valid() || probing()) return;
+    if (!initial || method() !== "key" || !unchanged() || !valid() || probing()) return;
     probing.set(true);
     probe.set(null);
     const result = await p.store.callAsync<RpcResult<"remote/probe">>("remote/probe", { id: initial.id });
     if (disposed) return;
     probing.set(false);
-    if (!unchanged()) return;
+    if (!unchanged() || method() !== "key") return;
     probe.set(result);
   };
 
   let portRef: InputRef | undefined, userRef: InputRef | undefined, nameRef: InputRef | undefined;
-  const addressError = () => address() && !validAddress() ? t("请输入主机名或 IP 地址", "Enter a host name or IP address") : undefined;
-  const portError = () => !validPort() ? t("请输入 1 至 65535 之间的端口号。", "Enter a port from 1 to 65535.") : undefined;
-  const userError = () => !validUser() ? t("请输入有效的用户名", "Enter a valid username") : undefined;
-  const Address = () => <HostField inline={inline} testID="devices-ssh-address" label={t("主机名或 IP", "Host or IP")}
-    hint="192.168.1.10" value={address()} change={v => address.set(v)} submit={() => portRef?.focus()} />;
-  const Port = () => <HostField inline={inline} testID="devices-ssh-port" label={inline ? t("端口", "Port") : t("SSH 端口", "SSH port")}
-    numeric value={port()} change={v => port.set(v)} inputRef={ref => { portRef = ref; }} submit={() => userRef?.focus()} />;
-  const User = () => <HostField inline={inline} testID="devices-ssh-user" label={inline ? t("用户名（可选）", "Username (optional)") : t("用户名", "Username")}
-    hint="alex" value={username()} change={v => username.set(v)} inputRef={ref => { userRef = ref; }} submit={() => nameRef?.focus()} error={userError()} />;
-  const Name = () => <HostField inline={inline} testID="devices-ssh-name" label={t("名称", "Name")}
-    hint={t("工作电脑", "Work computer")} value={name()} change={v => name.set(v)} inputRef={ref => { nameRef = ref; }} submit={save} last />;
+  const addressError = () =>
+    address() && !validAddress()
+      ? inline
+        ? t("请输入主机名或 IP 地址", "Enter a host name or IP address")
+        : t(
+            "请输入主机名、IP 地址或“用户名@主机名”。",
+            "Enter a host name, IP address or user@host.",
+          )
+      : undefined;
+  const portError = () =>
+    !validPort()
+      ? t("请输入 1 至 65535 之间的端口号。", "Enter a port from 1 to 65535.")
+      : undefined;
+  const userError = () =>
+    !validUser()
+      ? inline
+        ? t("请输入有效的用户名", "Enter a valid username")
+        : t(
+            "用户名只能包含英文字母、数字、下划线、点和连字符，不能以连字符开头。",
+            "Use letters, numbers, underscores, dots or hyphens. Avoid a leading hyphen.",
+          )
+      : undefined;
+  const changeTarget = (field: typeof address, value: string) => {
+    field.set(value);
+    password.set("");
+  };
+  const Endpoint = () => (
+    <>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: inline ? 12 : 10 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+          {inline ? (
+            <HostField
+              inline
+              testID="devices-ssh-address"
+              label={t("主机名或 IP", "Host or IP")}
+              hint="192.168.1.10"
+              value={address()}
+              change={(v) => changeTarget(address, v)}
+              submit={() => portRef?.focus()}
+            />
+          ) : (
+            <>
+              <Note text={t("主机名或 IP 地址", "Host name or IP address")} />
+              <Input
+                {...inputLook()}
+                autoFocus={!initial}
+                autoCapitalize="none"
+                autoCorrect={false}
+                testID="devices-ssh-address"
+                accessibilityLabel={t("主机名或 IP 地址", "Host name or IP address")}
+                value={address()}
+                placeholder="example.com"
+                onBlur={splitAddress}
+                onSubmit={splitAddress}
+                onChange={({ value }) => changeTarget(address, value)}
+              />
+            </>
+          )}
+        </View>
+        <View style={{ width: inline ? 84 : 86 }}>
+          <Port />
+        </View>
+      </View>
+      <If when={addressError()}>
+        <Caption error text={addressError()!} />
+      </If>
+      <If when={portError()}>
+        <Caption error text={portError()!} />
+      </If>
+    </>
+  );
+  const Port = () => (
+    <HostField
+      inline={inline}
+      testID="devices-ssh-port"
+      label={inline ? t("端口", "Port") : t("SSH 端口", "SSH port")}
+      numeric
+      value={port()}
+      change={(v) => changeTarget(port, v)}
+      inputRef={(ref) => {
+        portRef = ref;
+      }}
+      submit={() => userRef?.focus()}
+    />
+  );
+  const User = () => (
+    <HostField
+      inline={inline}
+      testID="devices-ssh-user"
+      label={inline ? t("用户名（可选）", "Username (optional)") : t("用户名", "Username")}
+      hint={inline ? "alex" : undefined}
+      value={username()}
+      change={(v) => changeTarget(username, v)}
+      inputRef={(ref) => {
+        userRef = ref;
+      }}
+      submit={() => nameRef?.focus()}
+      error={userError()}
+    />
+  );
+  const Name = () => (
+    <HostField
+      inline={inline}
+      testID="devices-ssh-name"
+      label={inline ? t("名称", "Name") : t("显示名称（可选）", "Display name (optional)")}
+      hint={inline ? t("工作电脑", "Work computer") : validAddress() ? target().host : ""}
+      value={name()}
+      change={(v) => name.set(v)}
+      inputRef={(ref) => {
+        nameRef = ref;
+      }}
+      submit={() => save()}
+      last
+    />
+  );
   const Fingerprint = () => <If when={sameEndpoint() && initial?.fingerprint}>
     <Caption text={`${t("指纹", "Fingerprint")} · ${initial?.fingerprint}`} />
   </If>;
   const TestConnection = () => <Button testID="devices-ssh-probe" variant="secondary" size={inline ? "large" : undefined}
     busy={probing()} disabled={!unchanged() || !valid()} label={t("检测连接", "Test connection")} onPress={test} />;
-  const Result = () => <If when={unchanged() && probe()}><Caption text={probe()?.detail ?? ""} /></If>;
+  const Result = () => (
+    <If when={method() === "key" && unchanged() && probe()}>
+      <Caption text={probe()?.detail ?? ""} />
+    </If>
+  );
   const RemoveHost = () => <Remove store={p.store} remove={() => {
     if (initial && mutate(p.store, "remote/delete", { id: initial.id })) p.close();
   }} />;
 
-  if (inline) return <View testID="mobile-ssh-form" style={{ gap: 12 }}>
-    <View style={{ flexDirection: "row", gap: 12 }}>
-      <View style={{ flex: 1, minWidth: 0 }}><Address /></View>
-      <View style={{ width: 84 }}><Port /></View>
-    </View>
-    <If when={addressError()}><Caption error text={addressError()!} /></If>
-    <If when={portError()}><Caption error text={portError()!} /></If>
-    <User />
-    <Name />
-    <Fingerprint />
-    <Button testID="mobile-ssh-save" size="large" label={t("保存主机", "Save host")} disabled={!valid()} onPress={save} />
-    <If when={initial}>
-      <TestConnection />
-      <Result />
-    </If>
-    <If when={p.canCancel}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
-        <Button testID="mobile-ssh-cancel" variant="ghost" label={t("取消", "Cancel")} onPress={p.close} />
-        <If when={initial}><RemoveHost /></If>
-      </View>
-    </If>
-  </View>;
-  return <DeviceDialog title={initial ? t("编辑 SSH 主机", "Edit SSH host") : t("添加 SSH 主机", "Add SSH host")} close={p.close}>
-    <Scroll keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }} contentStyle={{ gap: 10, padding: 2 }}>
-      <Name />
-      <Address />
-      <If when={addressError()}><Caption error text={addressError()!} /></If>
-      <Port />
-      <If when={portError()}><Caption error text={portError()!} /></If>
-      <User />
-      <If when={userError()}><Caption error text={userError()!} /></If>
-      <If when={initial}>
+  if (inline)
+    return (
+      <View testID="mobile-ssh-form" style={{ gap: 12 }}>
+        <Endpoint />
+        <User />
+        <Name />
         <Fingerprint />
-        <Actions><TestConnection /><RemoveHost /></Actions>
-        <Result />
+        <Button
+          testID="mobile-ssh-save"
+          size="large"
+          label={t("保存主机", "Save host")}
+          disabled={!valid()}
+          onPress={() => save()}
+        />
+        <If when={initial}>
+          <TestConnection />
+          <Result />
+        </If>
+        <If when={p.canCancel}>
+          <View
+            style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}
+          >
+            <Button
+              testID="mobile-ssh-cancel"
+              variant="ghost"
+              label={t("取消", "Cancel")}
+              onPress={() => p.close()}
+            />
+            <If when={initial}>
+              <RemoveHost />
+            </If>
+          </View>
+        </If>
+      </View>
+    );
+  return (
+    <DeviceDialog
+      title={initial ? t("编辑 SSH 主机", "Edit SSH host") : t("添加 SSH 主机", "Add SSH host")}
+      close={() => p.close()}
+    >
+      <Scroll
+        keyboardShouldPersistTaps="handled"
+        style={{ flexShrink: 1 }}
+        contentStyle={{ gap: 10, padding: 2 }}
+      >
+        <Endpoint />
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <User />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Name />
+          </View>
+        </View>
+        <If when={userError()}>
+          <Caption error text={userError()!} />
+        </If>
+        <SshAuthFields
+          t={t}
+          auth={auth}
+          autoFocus
+          submit={p.allowConnect ? () => save(true) : undefined}
+        />
+        <If when={p.allowConnect}>
+          <Field
+            label={t("远程目录", "Remote folder")}
+            testID="ssh-new-host-path"
+            value={path()}
+            change={(v) => path.set(v)}
+          />
+          <If when={pathError()}>
+            <Caption error text={pathError()} />
+          </If>
+        </If>
+        <If when={initial}>
+          <Fingerprint />
+          <Actions>
+            <If when={method() === "key"}>
+              <TestConnection />
+            </If>
+            <RemoveHost />
+          </Actions>
+          <Result />
+        </If>
+      </Scroll>
+      <If
+        when={p.allowConnect}
+        else={<Save store={p.store} valid={valid()} save={() => save()} cancel={() => p.close()} />}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <Button
+            testID="ssh-save-host"
+            variant="ghost"
+            label={t("仅保存", "Save only")}
+            disabled={!valid()}
+            onPress={() => save()}
+          />
+          <View style={{ flex: 1 }} />
+          <Button variant="secondary" label={t("取消", "Cancel")} onPress={() => p.close()} />
+          <Button
+            testID="ssh-save-connect"
+            label={t("保存并连接", "Save and connect")}
+            disabled={!canConnect()}
+            onPress={() => save(true)}
+          />
+        </View>
       </If>
-    </Scroll>
-    <Save store={p.store} valid={valid()} save={save} cancel={p.close} />
-  </DeviceDialog>;
+    </DeviceDialog>
+  );
 }

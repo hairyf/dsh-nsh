@@ -26,6 +26,8 @@ import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
 import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../inject/app";
+import { workspacePath } from "../../shared/ssh-workspace";
+import { createSshWorkspace, sessionNotice, SshControls } from "../features/ssh-workspace";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
 import { appShortcuts, shortcutRecording } from "../config/shortcuts";
@@ -221,14 +223,17 @@ export function Shell(props: { store: DshStore }) {
   const width = signal<number>(chrome.sidebar.initial);
   const preferredWidth = () => sidebarWidth(width(), viewport().width);
   const chatSession = computed(() => (page() === "chats" ? store.activeSessionId() : null));
+  const ssh = platform.desktop ? createSshWorkspace(store, () => navigate("chats")) : undefined;
   const browserSession = computed(() => {
-    const id = platform.desktop && store.runtime().connected ? chatSession() : null;
+    const id =
+      platform.desktop && store.runtime().connected && !ssh?.isProject() ? chatSession() : null;
     return id && !store.sessions().some((s) => s.id === id && s.archived) ? id : null;
   });
   const details = createDetailLayout(
     chatSession,
     () => (folded() ? chrome.sidebar.rail : preferredWidth()),
     browserSession,
+    () => workspacePath(store),
   );
   const forcedRail = () => !desktopSettings() && details.layout().rail;
   const railOnly = () => folded() || forcedRail();
@@ -295,13 +300,19 @@ export function Shell(props: { store: DshStore }) {
         selected.set(null);
       }
       workspaceOrigin.set(null);
-      if (to === "terminal" && !compact()) {
+      const remote = ssh?.isProject();
+      if (
+        (to === "terminal" && (remote || !compact())) ||
+        (remote && (to === "git" || to === "files"))
+      ) {
         page.set("chats");
         drawer.set(false);
         store.overlay.set(null);
         search.set(false);
-        store.ensureTerminal();
-        details.openTerminal();
+        if (to === "terminal") {
+          if (!remote) store.ensureTerminal();
+          details.openTerminal();
+        } else details.openWorkspace(to === "git" ? "changes" : "files");
         return;
       }
       page.set(to);
@@ -462,16 +473,16 @@ export function Shell(props: { store: DshStore }) {
     });
   });
   const create = () => {
-    store.newDraft(store.transcript().cwd ?? undefined);
+    store.newDraftHere();
     navigate("chats");
   };
 
   const startChat = (prompt?: string) => {
-    const cwd = store.transcript().cwd ?? undefined;
+    const cwd = workspacePath(store) ?? undefined;
     if (prompt) {
       const workspace = cwd && store.workspaces().find(item => pathKey(item.path) === pathKey(cwd));
       store.startTemplate(prompt, workspace ? workspace.id : undefined);
-    } else store.newDraft(cwd);
+    } else store.newDraftHere(cwd);
     navigate("chats");
   };
   const workspaceCreator = createWorkspaceCreator(store, (ws) => {
@@ -524,9 +535,10 @@ export function Shell(props: { store: DshStore }) {
       routes[item.id] = item.page;
     if (cmd === "exit") Application.quit();
     else if (cmd === "update") void appUpdate.check();
+    else if (cmd === "init" && arg && ssh?.isProject()) void ssh.initInstructions(arg);
     else if (workspace) details.openWorkspace(workspace, arg);
     else if (commandTabs[cmd] || cmd === "panel") {
-      if (!store.activeSessionId())
+      if (!platform.desktop && !store.activeSessionId())
         store.showNotice(`/${cmd}`, zh() ? "请先打开对话" : "Open a conversation first", "warning");
       else if (cmd === "panel") details.toggle();
       else details.open(commandTabs[cmd]);
@@ -813,6 +825,7 @@ export function Shell(props: { store: DshStore }) {
               mobileConnection={mobileConnection}
               onOpenHostSheet={openHostSheet}
               workspaceCreator={mode ? undefined : workspaceCreator}
+              ssh={mode ? undefined : ssh}
             />
           }
         >
@@ -981,9 +994,15 @@ export function Shell(props: { store: DshStore }) {
             close={() => search.set(false)}
             navigate={navigate}
           />
+          <If when={!!ssh}>
+            <SshControls ssh={ssh!} />
+          </If>
           <Palette store={store} close={() => store.overlay.set(null)} />
           <If when={workspaceCreator.open()}>
-            <WorkspaceCreatorModal creator={workspaceCreator} />
+            <WorkspaceCreatorModal
+              creator={workspaceCreator}
+              openSsh={ssh ? () => ssh.reveal() : undefined}
+            />
           </If>
         </>
       );
@@ -991,8 +1010,8 @@ export function Shell(props: { store: DshStore }) {
     function TitleActions() {
       return (
         <If when={!mode && page() === "chats" && !sidebarContent.active()}>
-          <If when={!!chatSession() && !details.maximized()}>
-            <Overview store={store} details={details} />
+          <If when={(!!chatSession() || !!ssh?.isProject()) && !details.maximized()}>
+            <Overview store={store} details={details} ssh={ssh} />
           </If>
           <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
         </If>
@@ -1020,7 +1039,12 @@ export function Shell(props: { store: DshStore }) {
   return (
     <ZoomRoot>
       <AppUpdateDialog zh={zh()} />
-      <NoticeToast store={store} banner={banner} clearBanner={() => banner.set(null)} />
+      <NoticeToast
+        store={store}
+        formatDetail={sessionNotice}
+        banner={banner}
+        clearBanner={() => banner.set(null)}
+      />
       <If
         when={
           platform.desktop ||

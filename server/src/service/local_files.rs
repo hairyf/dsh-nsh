@@ -27,6 +27,10 @@ impl DshNshService {
             );
             self.host_connection().await?;
             let cwd = require_str(&params, "cwd")?;
+            ensure!(
+                crate::ssh_workspace::project::project_key(&cwd).is_none(),
+                "files/local-only"
+            );
             let root = local_path(&cwd)?;
             let session = params
                 .get("sessionId")

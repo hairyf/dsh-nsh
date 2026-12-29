@@ -1,0 +1,402 @@
+import { mount, signal, Text, View } from "nsh";
+import { createDshStore } from "../../shared/app-store";
+import type {
+  BootstrapSnapshot,
+  TranscriptState,
+  WorkspaceRecord,
+} from "../../shared/domain-types";
+import { Shell } from "../shell/shell";
+
+// Keep the local project first so an accidental fallback to the default workspace fails.
+// Only the native dispatch boundary is simulated. No DSH profile or SSH config is read.
+function bootstrap(): BootstrapSnapshot {
+  return {
+    version: "fixture",
+    skipLaunchpad: true,
+    runtime: {
+      profile: "test",
+      phase: "ready",
+      serverUrl: "",
+      serverPort: 0,
+      dshUrl: null,
+      dshBin: null,
+      dshVersion: null,
+      dshPid: 1,
+      safeMode: false,
+      connected: true,
+      lastError: null,
+      startupLog: [],
+    },
+    settings: {
+      lang: "en",
+      colorScheme: "system",
+      profile: "test",
+      serverPort: 0,
+      defaultModel: "",
+      defaultEffort: "",
+      defaultPreset: "standard",
+      defaultPermission: "workspace-write",
+      launchpad: false,
+      onboardingDone: true,
+      minimal: false,
+      diffLayout: "auto",
+      scrollGutter: "auto",
+      smoothStreaming: false,
+      thinkingFold: true,
+      transcriptView: "standard",
+      collapseTiming: "completion",
+      foldedReplies: "final",
+      cotTranslation: false,
+      turnUsageRow: false,
+      foldTerminalCommand: true,
+      jobGroupFold: true,
+      mermaidDiagrams: false,
+      mathRendering: "auto",
+      visualReplies: false,
+      hardwareEnterSends: true,
+      chatTextSize: "medium",
+      recapOnOpen: false,
+      vimMode: false,
+      notificationsEnabled: false,
+      safeMode: false,
+      autoStartDsh: false,
+      voiceProvider: "",
+      ttsEnabled: false,
+      mediaDailyBudgetUsd: 0,
+      personalInstructions: "",
+      shortcuts: {},
+      sidePanel: { splitEnabled: true, open: false, ratio: 0.45, activePanel: "" },
+      statusBar: {
+        compact: false,
+        model: false,
+        thinking: false,
+        tps: false,
+        mode: false,
+        contextUsage: false,
+        cache: false,
+        cacheScope: "",
+        tokens: false,
+        cost: false,
+        goal: false,
+        jobs: false,
+        gitBranch: false,
+        cwd: true,
+        sessionTitle: false,
+        sessionId: false,
+        contextBar: false,
+        activity: false,
+        trajectory: false,
+        shortcutHint: false,
+      },
+    },
+    workspaces: [
+      {
+        id: "local",
+        name: "Local project",
+        path: "C:/test/local",
+        execHostId: null,
+        gitBranch: null,
+        order: 0,
+      },
+      // Synced from another client. A matching display name alone must not select the local "test" host.
+      {
+        id: "synced",
+        name: "SSH · test · /srv/project",
+        path: "C:/test/dsh-nsh/ssh-projects/" + "b".repeat(64),
+        execHostId: null,
+        gitBranch: null,
+        order: 1,
+      },
+    ],
+    remoteHosts: [
+      {
+        id: "manual",
+        name: "test",
+        kind: "ssh",
+        address: "test.example",
+        port: 22,
+        username: "dev",
+        fingerprint: null,
+        relayUrl: null,
+        hasDsh: false,
+        connected: false,
+        latencyMs: null,
+      },
+    ],
+    git: {
+      isRepo: false,
+      branch: "",
+      headShort: "",
+      dirtyCount: 0,
+      worktrees: [],
+      changedFiles: [],
+      pullRequest: null,
+    },
+    sessions: [],
+    folders: [],
+    models: [],
+    channels: [],
+    pairedComputers: [],
+    terminals: [],
+    shells: [],
+    skills: [],
+    presets: [],
+    permissions: [],
+  };
+}
+
+mount(() => {
+  const snapshot = bootstrap();
+  const opened = signal("");
+  const saved = signal("");
+  const terminal = signal("");
+  const prompted = signal("");
+  const localLeak = signal("");
+  let workspace: WorkspaceRecord | undefined;
+  let transcript: TranscriptState;
+  let browsing = false;
+  const directories = new Set(["home", "home/dev", "home/dev/project"]);
+  let active = "";
+  let sequence = 0;
+  let input = "";
+  let instructions = "";
+  const ok = (value: unknown) => JSON.stringify({ ok: true, value });
+  const store = createDshStore({
+    bootstrapJson: () => JSON.stringify(snapshot),
+    dispatch(action, args) {
+      const p = JSON.parse(args);
+      if (
+        workspace &&
+        (p.cwd === workspace.path || active) &&
+        /^(terminal|files|git|agents)\//.test(action)
+      ) {
+        localLeak.set("Local call: " + action);
+        throw Error("unexpected local operation: " + action);
+      }
+      if (action !== "sshWorkspace/open" && ("password" in p || args.includes("fixture-login-")))
+        throw Error("unexpected credential outside the SSH open request");
+      switch (action) {
+        case "bootstrap":
+          return ok(snapshot);
+        case "remote/save": {
+          const host = { ...p, id: "saved", connected: false, latencyMs: null, relayUrl: null };
+          snapshot.remoteHosts.push(host);
+          return ok(host);
+        }
+        case "workspaces/list":
+          return ok(snapshot.workspaces);
+        case "sessions/list":
+          return ok(snapshot.sessions);
+        case "sessions/create": {
+          if (!workspace || p.workspaceId !== workspace.id || !active)
+            throw Error("wrong session workspace");
+          const session = {
+            id: "remote-session",
+            title: p.title,
+            workspaceId: p.workspaceId,
+            cwd: workspace.path,
+            backend: "dsh",
+            permission: p.permission,
+            preset: "standard",
+            state: "idle" as const,
+            model: null,
+            effort: null,
+            folderId: null,
+            parentSessionId: null,
+            unread: false,
+            pinned: false,
+            archived: false,
+            messageCount: 0,
+            updatedAt: 1,
+            createdAt: 1,
+            preview: "",
+            heldByPid: null,
+          };
+          snapshot.sessions = [session];
+          transcript = {
+            ...transcript,
+            sessionId: session.id,
+            cwd: session.cwd,
+            title: session.title,
+          };
+          return ok(session);
+        }
+        case "sessions/requestId":
+          return ok("request-1");
+        case "sessions/get":
+          return ok(transcript);
+        case "sessions/prompt": {
+          const session = snapshot.sessions.find((s) => s.id === p.sessionId);
+          if (!session || p.requestId !== "request-1" || !p.mode)
+            throw Error("wrong prompt target or envelope");
+          if (!active) throw Error("ssh/disconnected");
+          if (p.text === "simulate wrong target")
+            return JSON.stringify({ ok: false, error: "ssh/agent-target-mismatch" });
+          prompted.set(session.workspaceId + " received " + p.text);
+          return ok(transcript);
+        }
+        case "sshWorkspace/aliases":
+          return ok([
+            { alias: "buildbox", hostname: "build.example", username: "builder", port: 2202 },
+            { alias: "securebox", hostname: "secure.example", username: "builder", port: 2202 },
+          ]);
+        case "sshWorkspace/open": {
+          if (p.path === "/untrusted") throw Error("Host key verification failed.");
+          const alias = p.hostId === "config:buildbox" || p.hostId === "config:securebox";
+          const manual = snapshot.remoteHosts.find((host) => host.id === p.hostId);
+          if (!alias && !manual) throw Error("unknown SSH host");
+          if (manual?.address === "minimal.example")
+            throw Error(
+              p.browseOnly
+                ? "ssh/disconnected: python3 unavailable"
+                : "ssh/disconnected: python3 >= 3.6 required",
+            );
+          const hostName = alias ? p.hostId.slice(7) : manual!.name;
+          const endpoint = alias
+            ? ["", hostName, 22]
+            : [manual!.username, manual!.address, manual!.port];
+          if (p.endpoint !== JSON.stringify(endpoint)) throw Error("wrong SSH host");
+          const needsPassword = p.hostId === "saved" || p.hostId === "config:securebox";
+          if (needsPassword ? p.password !== "fixture-login-" + (sequence + 1) : "password" in p)
+            throw Error("wrong authentication method or stale SSH password");
+          const info = {
+            hostName,
+            hostId: p.hostId,
+            endpoint: p.endpoint,
+            home: "/home/dev",
+            root: p.path,
+            hostname: alias ? hostName + ".example" : manual!.address,
+            user: alias ? "builder" : manual!.username,
+          };
+          if (p.browseOnly) {
+            if (p.path !== "/") throw Error("wrong browsing target");
+            browsing = true;
+            return ok({ ...info, id: "picker" });
+          }
+          if (browsing) throw Error("folder picker still connected");
+          active = "ssh-" + ++sequence;
+          workspace = {
+            id: "ssh-project",
+            name: "SSH · " + hostName + " · " + p.path,
+            order: 2,
+            path: "C:/test/dsh-nsh/ssh-projects/" + "a".repeat(64),
+            execHostId: null,
+            gitBranch: null,
+          };
+          snapshot.workspaces = [
+            ...snapshot.workspaces.filter((row) => row.id !== workspace!.id),
+            workspace,
+          ];
+          opened.set("Opened " + hostName + " " + p.path);
+          return ok({ ...info, id: active, workspace });
+        }
+      }
+      if (!action.startsWith("sshWorkspace/")) return ok(null);
+      if (browsing && p.connectionId === "picker") {
+        if (action === "sshWorkspace/close") {
+          browsing = false;
+          return ok({});
+        }
+        if (action === "sshWorkspace/mkdir") {
+          if (directories.has(p.path)) throw Error("already-exists: File exists");
+          if (p.path === "home/dev/locked") throw Error("permission-denied: Permission denied");
+          if (p.path !== "home/dev/new project" && p.path !== "home/dev/new project/src")
+            throw Error("wrong mkdir path");
+          directories.add(p.path);
+          return ok({});
+        }
+        if (action !== "sshWorkspace/list") throw Error("unexpected picker operation");
+        if (p.path && !directories.has(p.path)) throw Error("not-found: No such directory");
+        const entries = [...directories]
+          .filter((path) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) === p.path)
+          .map((path) => ({ name: path.split("/").pop(), path, kind: "dir", size: 0 }));
+        return ok({ entries, truncated: false });
+      }
+      if (!active || p.connectionId !== active) throw Error("unexpected SSH connection");
+      switch (action) {
+        case "sshWorkspace/findFiles":
+          return ok({ paths: p.query === "hel" ? ["src/helper.py"] : [] });
+        case "sshWorkspace/list":
+          return ok({
+            entries: [{ name: "hello.py", path: "hello.py", kind: "file", size: 10 }],
+            truncated: false,
+          });
+        case "sshWorkspace/read":
+          if (p.path === "src/helper.py") return ok({ text: "print(43)\n", version: "helper" });
+          if (p.path !== "hello.py") throw Error("unexpected file");
+          return ok({ text: saved() || "print(42)\n", version: saved() ? "v2" : "v1" });
+        case "sshWorkspace/write":
+          if (p.path === "AGENTS.md") {
+            if (p.version !== null || p.text !== "# Project Instructions\n\n")
+              throw Error("unexpected instruction write");
+            if (instructions) throw Error("conflict: already exists");
+            instructions = p.text;
+            return ok({ version: "instructions" });
+          }
+          if (p.version !== "v1" || p.path !== "hello.py") throw Error("wrong file or revision");
+          saved.set(p.text);
+          return ok({ version: "v2" });
+        case "sshWorkspace/termOpen":
+          return ok({ id: "test-pty" });
+        case "sshWorkspace/termRead":
+          if (p.id !== "test-pty") throw Error("unexpected PTY");
+          if (!input) terminal.set("PTY ready");
+          return ok({ data: "", running: true, exitCode: null });
+        case "sshWorkspace/termWrite":
+          if (p.id !== "test-pty") throw Error("unexpected PTY");
+          input += p.data;
+          if (/^pwd[\r\n]+$/.test(input)) terminal.set("PTY received pwd");
+          return ok({});
+        case "sshWorkspace/search":
+          return ok({
+            matches: [{ path: "hello.py", line: 1, text: "print(42)" }],
+            truncated: false,
+          });
+        case "sshWorkspace/git":
+          return ok({
+            isRepo: true,
+            changes: [{ path: "hello.py", status: "M" }],
+            branch: "main",
+            truncated: false,
+          });
+        case "sshWorkspace/diff":
+          return ok({ text: "@@ -1 +1 @@\n-print(41)\n+print(42)\n", truncated: false });
+        case "sshWorkspace/close":
+          active = "";
+          opened.set("Disconnected");
+          return ok({});
+        case "sshWorkspace/status":
+          return ok({ latencyMs: sequence === 1 ? 38 : 185 });
+        case "sshWorkspace/termResize":
+        case "sshWorkspace/termClose":
+          return ok({});
+        default:
+          throw Error("unexpected operation " + action);
+      }
+    },
+    startRuntime: () => "",
+    runtimeSnapshot: () => "",
+    startServer: () => "",
+    pollEventsJson: () => "[]",
+    version: () => "",
+    profile: () => "",
+    defaultHome: () => "",
+    serverUrl: () => "",
+    port: () => 0,
+  });
+  transcript = store.transcript();
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
+        <Shell store={store} />
+      </View>
+      <View style={{ flexDirection: "row", height: 30, gap: 10 }}>
+        <Text>{opened()}</Text>
+        <Text>{saved() ? "Remote file: " + saved() : ""}</Text>
+        <Text>{terminal()}</Text>
+        <Text>{prompted()}</Text>
+        <Text>{localLeak()}</Text>
+      </View>
+    </View>
+  );
+});

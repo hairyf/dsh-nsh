@@ -1,4 +1,5 @@
 import { startupDetail, startupProgress } from "../../../shared/startup-detail";
+import { isSshPath, workspaceLabel } from "../../../shared/ssh-workspace";
 import { platform, Scroll, signal, Text, View } from "nsh";
 import { alpha, Appear, Button, colors, Icon, type IconName, Press, Spinner } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -42,7 +43,12 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
   const hour = new Date().getHours();
   const workspace = () => {
     const path = store.transcript().cwd;
-    const name = path && (store.workspaces().find(w => w.path === path)?.name || path.split(/[\\/]/).filter(Boolean).pop() || path);
+    const ws = path && store.workspaces().find((w) => w.path === path);
+    const name = ws
+      ? workspaceLabel(ws)
+      : isSshPath(path)
+        ? "SSH"
+        : path?.split(/[\\/]/).filter(Boolean).pop() || path;
     return name ? (zh() ? `在「${name}」中` : `In “${name}”`) : (zh() ? "主机默认目录" : "Host default folder");
   };
   const preset = () => store.activeSessionId() ? store.transcript().preset : store.settings().defaultPreset;

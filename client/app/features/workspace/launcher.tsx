@@ -11,6 +11,7 @@ import { computed, effect, linkedSignal, openUrl, signal, Text, View, WebView, t
 import { Button as BaseButton, Command, Menu, type CommandItem } from "nsh/base";
 import { alpha, Button, colors, fieldText, Icon, menuPopup, type IconName } from "../../../components/gallery-ui";
 import { Action, Tool } from "../sessions/controls";
+import { isSshPath, workspacePath } from "../ssh-workspace/active";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
 import { getLauncherPluginItems } from "../../../inject/app";
@@ -20,7 +21,14 @@ export type LaunchTab = WorkspaceTab;
 
 type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
 
-export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; open: (tab: LaunchTab) => void; spawn: (shell?:string) => void; browse: (url: string) => void }) {
+export function Launcher(p: {
+  model: DetailData;
+  openAgent: (id: string) => void;
+  open: (tab: LaunchTab) => void;
+  spawn: (shell?: string) => void;
+  localShells: boolean;
+  browse: (url: string) => void;
+}) {
   const { t, store, data } = p.model;
   const query = signal("");
   const hint = () => t("搜索或输入网址", "Search or enter a URL");
@@ -144,7 +152,7 @@ export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; o
                 >
                   {entry.label}
                 </Text>
-                {terminal ? (
+                {terminal && p.localShells ? (
                   <ShellMenu
                     store={store}
                     minWidth={146}
@@ -168,7 +176,7 @@ export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; o
           onSelect={({ id }) => {
             const item = option(id);
             if (id.startsWith("agent:")) p.openAgent(id.slice(6));
-            else if (id === "terminal") p.spawn(store.preferredShell());
+            else if (id === "terminal") p.spawn(p.localShells ? store.preferredShell() : undefined);
             else if (id === "navigate") {
               const url = destination(query());
               if (url) p.browse(url);
@@ -221,7 +229,7 @@ export function BrowserTab(p: {
     onLuminance: cursor.sample,
     progress: () => p.progress,
     page: () => page,
-    active: () => p.active && !!available(),
+    active: () => p.active && !!available() && !isSshPath(workspacePath(store)),
     busy: () => inspecting() || !!state()?.loading,
     url: currentUrl,
     title,

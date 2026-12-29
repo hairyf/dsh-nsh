@@ -3,6 +3,7 @@ mod bundled_skills;
 mod credential_lock;
 pub(crate) mod managed;
 mod oauth;
+pub(crate) mod ssh_hosts;
 
 use crate::inject;
 use crate::install::{build_dsh_command, ensure_dsh_installed};
@@ -92,6 +93,8 @@ struct SharedRuntimeEndpoint {
     host_url: String,
     launch_token: String,
     safe_mode: bool,
+    #[serde(default)]
+    ssh_password_hosts: bool,
     dsh_bin: String,
     dsh_version: Option<String>,
     #[serde(default)]
@@ -366,6 +369,14 @@ impl RuntimeSupervisor {
         if selected.is_some_and(|path| path != Path::new(&ep.dsh_bin)) {
             return None;
         }
+        // Older hosts can accept normal RPCs but never watch mux.conf. Keep
+        // those clients running and use the existing separate-slot fallback.
+        if !safe_mode
+            && !ep.ssh_password_hosts
+            && ssh_hosts::enabled(&self.dsh_home, active_profile)
+        {
+            return None;
+        }
         let parsed = Url::parse(&ep.host_url).ok()?;
         if !is_loopback_url(&parsed) || ep.launch_token.trim().is_empty() || !is_pid_alive(ep.pid) {
             return None;
@@ -549,6 +560,8 @@ impl RuntimeSupervisor {
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         inject::registry::configure_host(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        let ssh_password_hosts =
+            ssh_hosts::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         inject::runtime::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode);
         let bundled_skill_dir = bundled_skills::configure(
             &mut cmd,
@@ -636,6 +649,7 @@ impl RuntimeSupervisor {
                 host_url: base_url.clone(),
                 launch_token: launch_token.clone(),
                 safe_mode,
+                ssh_password_hosts,
                 dsh_bin: binary.path.clone(),
                 dsh_version: binary.version.clone(),
                 bundled_skill_dir: self.bundled_skill_dir(),
@@ -1211,6 +1225,7 @@ mod tests {
             host_url: format!("http://{addr}"),
             launch_token: "tok-shared-123".to_owned(),
             safe_mode: false,
+            ssh_password_hosts: true,
             dsh_bin: crate::install::explicit_dsh()
                 .unwrap_or_else(|| PathBuf::from("dsh"))
                 .to_string_lossy()
@@ -1219,9 +1234,15 @@ mod tests {
             bundled_skill_dir: Some(dir.path().join("bundled-skills")),
             started_at: 1,
         };
-        crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
-
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
+        runtime.ensure_profile_initialized(false).unwrap();
+        let mut legacy = serde_json::to_value(&ep).unwrap();
+        legacy.as_object_mut().unwrap().remove("sshPasswordHosts");
+        crate::store::write_atomic(&secret_path, &serde_json::to_vec(&legacy).unwrap(), true)
+            .unwrap();
+        assert!(runtime.try_attach_shared("nsh", false).await.is_none());
+        assert!(runtime.status().dsh_pid.is_none());
+        crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
         if crate::install::explicit_dsh().is_none() {
             let mut stale = ep.clone();
             stale.dsh_version = Some("9.9.9".into());

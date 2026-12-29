@@ -31,6 +31,7 @@ import { composerActions, beforeSend } from "../../../inject/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles } from "./composer-files";
 import { FilePickerDialog } from "../../ui/file-picker";
+import { disconnectedWorkspace } from "../ssh-workspace/active";
 
 export interface ComposerProps {
   store: DshStore;
@@ -140,8 +141,21 @@ export function Composer(props: ComposerProps) {
   }
   const attachments = () => textOnly ? !!textOnly.hasContent?.() : !embedded && (store.draftImages().length > 0 || store.draftComments().length > 0);
   const empty = () => !draft().trim() && !attachments();
-  const stop = () => (textOnly ? textOnly.running() : chat().running) && (textOnly?.stopWhileDrafting || empty());
-  const busy = () => embedded ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked()) : files?.loading() || !store.runtime().connected || store.starting() || store.sending() || store.syncing() || !!store.syncError();
+  const stop = () =>
+    (textOnly ? textOnly.running() : chat().running) && (textOnly?.stopWhileDrafting || empty());
+  const disconnected = computed(
+    () => !embedded && platform.desktop && disconnectedWorkspace(store),
+  );
+  const busy = () =>
+    embedded
+      ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked())
+      : files?.loading() ||
+        !store.runtime().connected ||
+        store.starting() ||
+        store.sending() ||
+        store.syncing() ||
+        !!store.syncError() ||
+        (disconnected() && !stop());
   const resume = () => !embedded && store.canResumeQueue();
   const disabled = () => tools.active() || busy() || (empty() && !stop() && !resume());
   const hint = () => {
@@ -167,7 +181,7 @@ export function Composer(props: ComposerProps) {
       return;
     }
     if (attachments()) store.submit(value.trim(), undefined, true);
-    else store.sendPrompt(value, undefined, (cmd) => props.onOpenPage(cmd));
+    else store.sendPrompt(value, undefined, props.onOpenPage);
     if (!store.draft()) expanded.set(false);
   };
   const suggestions = textOnly ? undefined : composerSuggestions(store, () => input, submit, busy, true);

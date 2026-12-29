@@ -1,8 +1,16 @@
 import { formatComment, type DraftComment } from "./draft-comments";
 import { signal } from "nsh";
 import { createPreviewCache, previewItems, previewLimit, previewValue } from "./conversation-cache";
-import type { AppSettings, BranchOutcome, SessionSummary, TranscriptState, RuntimeStatus } from "./domain-types";
+import type {
+  AppSettings,
+  BranchOutcome,
+  SessionSummary,
+  TranscriptState,
+  RuntimeStatus,
+  WorkspaceRecord,
+} from "./domain-types";
 import type { connectBridge } from "./bridge";
+import { isSshPath } from "./ssh-workspace";
 import { imageUploads, MESSAGE_LIMIT, pathToken, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
 
 export type Delivery = "steer" | "queue" | "interrupt";
@@ -69,7 +77,7 @@ export function createSessions(
   settings:()=>AppSettings,
   runtime:()=>RuntimeStatus,
   defaultSetup?:()=>Setup|undefined,
-  workspacePath:()=>string|undefined = () => bridge.snapshot.workspaces[0]?.path,
+  workspaces: () => WorkspaceRecord[] = () => bridge.snapshot.workspaces,
   onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
   modelAvailable?:(provider:string)=>boolean,
   reportSessionError?:(title:string,detail:string)=>void,
@@ -77,7 +85,7 @@ export function createSessions(
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
   const activeSessionId = signal<string|null>(null);
-  const transcript = signal(blank(settings(), workspacePath()));
+  const transcript = signal(blank(settings(), workspaces()[0]?.path));
   const previews = createPreviewCache<ReturnType<typeof conversationPreview>>();
   // Keep cached activity and failures out of command handling and notifications.
   const previewState = signal<TranscriptState | null>(null);
@@ -134,7 +142,17 @@ export function createSessions(
   // A template gets its own draft so its initial text never replaces a workspace's unsent input.
   let template: {text:string; previous?:Destination} | undefined;
   let generation = 0;
-  let pending: {generation:number; text:string; field:string; comments:readonly DraftComment[]; quote:string|null; mode:Delivery; images:readonly DraftImage[]} | undefined;
+  let pending:
+    | {
+        generation: number;
+        text: string;
+        field: string;
+        comments: readonly DraftComment[];
+        quote: string | null;
+        mode: Delivery;
+        images: readonly DraftImage[];
+      }
+    | undefined;
   let deadline = 0;
   let nextRead = 0;
   let lastTurnError: string | null | undefined;
@@ -217,7 +235,10 @@ export function createSessions(
       draft.set(saved?.text || initialText || "");
       quotedText.set(saved?.quote ?? null);
     }
-    const empty=blank(settings(),target.cwd ?? (target.workspaceId ? undefined : workspacePath()));
+    const empty = blank(
+      settings(),
+      target.cwd ?? (target.workspaceId ? undefined : workspaces()[0]?.path),
+    );
     const item=sessions().find(s=>s.id===id);
     const preview = item && previews.read(previewKey(item));
     hasTranscript.set(!!preview?.hasMessages);
@@ -255,13 +276,26 @@ export function createSessions(
   }
   function newDraft(cwd?:string,workspaceId?:string){
     // The initial blank chat may have an implicit workspace, while the sidebar supplies its ID.
+    const workspace = workspaceId ? workspaces().find((w) => w.id === workspaceId) : undefined;
+    if (workspace && isSshPath(workspace.path)) cwd = workspace.path;
     const previous = template?.previous;
     const returning = previous && cwd === destination.cwd && (!workspaceId || workspaceId === destination.workspaceId);
     switchTo(null,returning ? previous : {cwd,workspaceId});
   }
+  function newDraftHere(cwd = transcript().cwd) {
+    const sid = activeSessionId();
+    const id =
+      (sid && sessions().find((s) => s.id === sid)?.workspaceId) ?? destination.workspaceId;
+    const workspace = workspaces().find((w) => (id ? w.id === id : w.path === cwd));
+    if (workspace && isSshPath(workspace.path)) newDraft(workspace.path, workspace.id);
+    else newDraft(cwd ?? undefined);
+  }
   function startTemplate(prompt:string,workspaceId?:string) {
-    const cwd = transcript().cwd ?? undefined;
-    switchTo(null, {cwd, workspaceId:destination.workspaceId ?? workspaceId}, false, owner, prompt);
+    const id = destination.workspaceId ?? workspaceId;
+    const workspace = id ? workspaces().find((w) => w.id === id) : undefined;
+    const cwd =
+      workspace && isSshPath(workspace.path) ? workspace.path : (transcript().cwd ?? undefined);
+    switchTo(null, { cwd, workspaceId: id }, false, owner, prompt);
   }
   function selectSession(id:string){
     if(!id) return;
@@ -554,6 +588,27 @@ export function createSessions(
     syncing,
     syncError,
     inputHistory,
-    draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,recentFiles,focusRequest,
-    selectSession,newDraft,startTemplate,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
+    draftComments,
+    addDraftComment,
+    removeDraftComment,
+    draftImages,
+    attachImages,
+    removeImage,
+    draftGeneration,
+    recentFiles,
+    focusRequest,
+    selectSession,
+    newDraft,
+    newDraftHere,
+    startTemplate,
+    createSession,
+    branchSession,
+    chooseSetup,
+    draftSetup,
+    refreshActiveTranscript,
+    reloadSessions,
+    submit,
+    invalidate,
+    tick,
+  };
 }

@@ -71,6 +71,7 @@ pub(crate) use plugin_install::profile::repair_profile;
 
 pub struct DshNshService {
     pub dsh_home: PathBuf,
+    pub(crate) ssh_projects: crate::ssh_workspace::project::Registry,
     pub store: StateStore,
     pub runtime: Arc<RuntimeSupervisor>,
     pub terminals: TerminalManager,
@@ -133,6 +134,7 @@ impl DshNshService {
             connection: RwLock::new(None),
             streams: Mutex::default(),
             lifecycle: tokio::sync::Mutex::new(()),
+            ssh_projects: Default::default(),
             follow: Mutex::default(),
             extensions: Default::default(),
             subagent_watches: Mutex::default(),
@@ -437,7 +439,7 @@ impl DshNshService {
             "folders/delete" => self.delete_folder(params),
 
             "files/list" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let rel = params.get("path").and_then(Value::as_str).unwrap_or("");
                 let entries = if params["includeIgnored"] == true {
                     crate::workspace::list_directory_with_options(&cwd, rel, true)?
@@ -454,7 +456,7 @@ impl DshNshService {
             "files/preview" => Box::pin(self.file_preview(params)).await,
             "files/import" | "files/manage" | "files/open" => Box::pin(self.local_files(action, params)).await,
             "files/read" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let rel = require_str(&params, "path")?;
                 let mut content = read_workspace_file(&cwd, &rel, 256 * 1024 + 1)?;
                 let truncated = content.len() > 256 * 1024;
@@ -467,7 +469,7 @@ impl DshNshService {
                 Ok(json!({ "path": rel, "content": content, "truncated": truncated, "binary": binary }))
             }
             "files/search" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let query = params.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
                 Ok(serde_json::to_value(search_workspace_files(&cwd, query, limit)?)?)
@@ -476,11 +478,11 @@ impl DshNshService {
                 self.git_review(action, params).await
             }
             "git/status" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 Ok(serde_json::to_value(git_status_info(&cwd))?)
             }
             "shell/run" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let cmd = require_str(&params, "command")?;
                 run_foreground_shell(&cwd, &cmd)
             }
@@ -488,7 +490,7 @@ impl DshNshService {
             "terminal/shells" => Ok(serde_json::to_value(available_shells())?),
             "terminal/list" => Ok(serde_json::to_value(self.terminals.list())?),
             "terminal/create" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let shell = params.get("shell").and_then(Value::as_str);
                 let title = params.get("title").and_then(Value::as_str);
                 let owner = params.get("owner").and_then(Value::as_str).unwrap_or("@host");
@@ -532,16 +534,16 @@ impl DshNshService {
             }
 
             "agents/instructionsList" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 Ok(serde_json::to_value(list_instruction_files(&cwd))?)
             }
             "agents/instructionsRead" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let file = require_str(&params, "file")?;
                 Ok(json!({ "file": file, "content": read_instruction_file(&cwd, &file)? }))
             }
             "agents/instructionsWrite" => {
-                let cwd = self.resolve_cwd(&params);
+                let cwd = self.local_cwd(&params)?;
                 let file = require_str(&params, "file")?;
                 let content = params.get("content").and_then(Value::as_str).unwrap_or("");
                 write_instruction_file(&cwd, &file, content)?;
@@ -682,10 +684,23 @@ impl DshNshService {
         let mut workspace_id = params["workspaceId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
             .or_else(|| workspaces::unique_path(&self.state.lock().unwrap().workspaces, &cwd));
         let mut cwd = cwd;
+        crate::ssh_workspace::project::check_session_target(
+            &cwd,
+            workspace_id.as_deref(),
+            &params,
+            &self.state.lock().unwrap().workspaces,
+        )?;
+        self.ssh_projects.resolve(Some(&cwd), None)?;
         let session_id = {
             let conn = self.host_connection().await?;
             let agent_preset = params["preset"].as_str().filter(|p|!p.is_empty());
             let created = conn.create_session_in(workspace_id.as_deref(), &cwd, agent_preset).await?;
+            crate::ssh_workspace::project::check_session_target(
+                &cwd,
+                workspace_id.as_deref(),
+                &created,
+                &self.state.lock().unwrap().workspaces,
+            )?;
             if let Some(id) = created["workspaceId"].as_str() { workspace_id = Some(id.to_owned()); }
             if let Some(path) = created["cwd"].as_str() { cwd = path.to_owned(); }
             let id = require_str(&created, "sessionId")?;
@@ -1363,16 +1378,20 @@ impl DshNshService {
         Ok(json!({ "ok": true }))
     }
 
-    fn probe_remote_host(&self, params: Value) -> Result<Value> {
-        let id = require_str(&params, "id")?;
-        let host = self
-            .state
+    pub(crate) fn remote_host(&self, id: &str) -> Option<RemoteHost> {
+        self.state
             .lock()
             .unwrap()
             .remote_hosts
             .iter()
             .find(|h| h.id == id)
             .cloned()
+    }
+
+    fn probe_remote_host(&self, params: Value) -> Result<Value> {
+        let id = require_str(&params, "id")?;
+        let host = self
+            .remote_host(&id)
             .ok_or_else(|| anyhow!("remote host {id} not found"))?;
         let (has_dsh, fp, detail) = probe_ssh_host(&host)?;
         Ok(json!({ "ok": true, "hasDsh": has_dsh, "fingerprint": fp, "detail": detail }))
@@ -1385,6 +1404,17 @@ impl DshNshService {
             .or_insert_with(|| TranscriptReducer::new(sid))
             .state
             .clone()
+    }
+
+    fn local_cwd(&self, params: &Value) -> Result<PathBuf> {
+        use crate::ssh_workspace::project::project_key;
+        let cwd = self.resolve_cwd(params);
+        anyhow::ensure!(
+            project_key(&cwd.to_string_lossy()).is_none()
+                && params["cwd"].as_str().and_then(project_key).is_none(),
+            "ssh/remote-only: use the connected SSH workspace"
+        );
+        Ok(cwd)
     }
 
     fn resolve_cwd(&self, params: &Value) -> PathBuf {

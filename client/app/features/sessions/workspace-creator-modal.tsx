@@ -298,7 +298,7 @@ function RemoteCloneCard(props: {
         <View style={{ flex: 1, minWidth: 0 }}>
           <BaseButton disabled={!editable()} accessibilityLabel={t("克隆目录", "Clone directory")}
             onPress={() => void pickRemoteTargetDir(item().id)} hoverStyle={editable() ? { opacity: 0.85 } : undefined}>
-            <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1 }}>{item().targetDir}</Text>
+            <PathLabel path={item().targetDir} passive />
           </BaseButton>
         </View>
         <If when={editable()}>
@@ -333,7 +333,7 @@ function RemoteCloneCard(props: {
   );
 }
 
-export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
+export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator; openSsh?: () => void }) {
   const { creator } = props;
   const { t } = creator;
   const cancel = () => {
@@ -449,9 +449,34 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator }) {
           >
             <CloudGlyph size={14} tint={creator.tab() === "remote" ? colors.text : colors.muted} />
             <Text style={{ fontSize: 13, fontWeight: creator.tab() === "remote" ? "600" : "500", color: creator.tab() === "remote" ? colors.text : colors.muted }}>
-              {t("远程", "Remote")}
+              {props.openSsh ? t("克隆仓库", "Clone repo") : t("远程", "Remote")}
             </Text>
           </Tab>
+          <If when={!!props.openSsh}>
+            <Tab
+              selected={false}
+              testID="wc-open-ssh"
+              accessibilityLabel={t("通过 SSH 打开文件夹", "Open folder over SSH")}
+              style={{
+                flex: 1,
+                height: 32,
+                borderRadius: 999,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+              }}
+              hoverStyle={{ backgroundColor: alpha(colors.text, 0.05) }}
+              onPress={() => {
+                if (creator.submittingLocal() || creator.loadingSubfolders()) return;
+                creator.closeModal();
+                setTimeout(() => props.openSsh?.(), 0);
+              }}
+            >
+              <Glyph name="terminal" size={14} tint={colors.muted} />
+              <Text style={{ fontSize: 13, fontWeight: "500", color: colors.muted }}>SSH</Text>
+            </Tab>
+          </If>
         </Tabs>
 
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>

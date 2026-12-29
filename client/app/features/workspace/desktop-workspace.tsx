@@ -8,6 +8,9 @@ import type { DetailLayout, SessionTab } from "../../shell/detail-layout";
 import { agentTab, workspaceSlots } from "../../../inject/workspace";
 import { Review } from "../review";
 import { Tool } from "../sessions/controls";
+import { activeRemote, isSshPath, workspacePath } from "../ssh-workspace/active";
+import { terminalsFor } from "../ssh-workspace/terminal-session";
+import { SshTerminal } from "../ssh-workspace/terminal";
 import { FileGlyph } from "../files/file-tree";
 import { Files } from "../files/files";
 import { fileOpener } from "../../../components/file-opener";
@@ -69,10 +72,30 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     } else if (!request.instanceKey || !instances().some((i) => i.tab === request.tab))
       newInstance(request.tab, request.initialValue);
   });
-  const terminals = store.terminals;
+  // A disconnected project is still remote. Its tabs must never resolve to
+  // the app's local terminal list, even while the connection is changing.
+  const cwd = computed(() => workspacePath(store));
+  const ssh = () => isSshPath(cwd());
+  const remote = computed(() => (ssh() ? terminalsFor(activeRemote(cwd())) : undefined));
+  const terminals = () => (ssh() ? (remote()?.tabs() ?? []) : store.terminals());
+  const selectedId = () => (ssh() ? remote()?.selected() : store.selectedTerminalId());
+  const selectTerminal = (id: string | null) =>
+    ssh() ? remote()?.selected.set(id) : store.selectedTerminalId.set(id);
   const activeTerminal = computed(
-    () => terminals().find((item) => item.id === store.selectedTerminalId()) ?? terminals()[0],
+    () => terminals().find((item) => item.id === selectedId()) ?? terminals()[0],
   );
+  const terminalShown = () => d.shown() && current() === "terminal";
+  // Opening the terminal from Overview or a command reuses the active shell.
+  // Only the launcher's New Terminal action requests another one.
+  effect(() => {
+    const group = remote();
+    if (!group || !terminalShown() || group.tabs().length) return;
+    const pending = setTimeout(() => {
+      if (group === remote() && terminalShown() && !group.tabs().length)
+        group.spawn(label("terminal"));
+    }, 0);
+    return () => clearTimeout(pending);
+  });
   const entries = computed(() =>
     visible().flatMap<{ tab: LaunchTab; key: string; id: string }>((tab) =>
       isPlugin(tab)
@@ -87,13 +110,15 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   let scroller: ScrollRef | undefined;
   const activate = (tab: LaunchTab) =>
     batch(() => {
+      // In a draft the terminal can be the only reason the panel is open.
+      const leavingTerminal = tab !== "terminal" && d.terminalMode() && d.shown();
       const list = visible().filter((id) => id !== "new" || tab === "new");
       if (!list.includes(tab)) list.push(tab);
       opened.set(list);
       d.desktopSection.set(tab);
       if (tab === "terminal") {
         if (!d.terminalMode()) {
-          store.ensureTerminal();
+          if (!ssh()) store.ensureTerminal();
           d.openTerminal();
         }
       } else {
@@ -102,6 +127,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       const instanceKey = isPlugin(tab) ? selectedInstance() : undefined;
       const instance = instances().find((item) => item.key === instanceKey && item.tab === tab);
       d.workspaceRequest.set({ tab, instanceKey, agentId: instance?.agent?.childSessionId });
+      if (leavingTerminal && !d.shown()) d.open();
 
       if (list.at(-1) === tab) scroller?.scrollToEnd({ animated: false });
     });
@@ -166,22 +192,32 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
     activate(tab);
   });
   const spawn=(shell?:string)=>{
-    const item=store.call<TerminalSessionInfo>("terminal/create",{shell,cwd:store.transcript().cwd ?? undefined});
+    if (ssh())
+      return batch(() => {
+        remote()?.spawn(label("terminal"));
+        activate("terminal");
+      });
+    const item = store.call<TerminalSessionInfo>("terminal/create", {
+      shell,
+      cwd: cwd() ?? undefined,
+    });
     if(!item)return;
     batch(()=>{
-      terminals.update(list=>[...list,item]);
+      store.terminals.update((list) => [...list, item]);
       store.selectedTerminalId.set(item.id);
       activate("terminal");
     });
   };
   const closeTerminal=(id:string)=>{
-    const index=terminals().findIndex(item=>item.id===id);
-    if(index<0 || !store.call("terminal/close",{id}))return;
-    const remaining=terminals().filter(item=>item.id!==id);
-    batch(()=>{
-      if(!remaining.length)close("terminal");
-      if(activeTerminal()?.id===id)store.selectedTerminalId.set((remaining[index]??remaining.at(-1))?.id??null);
-      terminals.set(remaining);
+    const list = terminals(),
+      index = list.findIndex((item) => item.id === id);
+    if (index < 0 || (!ssh() && !store.call("terminal/close", { id }))) return;
+    const next = list[index + 1] ?? list[index - 1];
+    batch(() => {
+      if (!next) close("terminal");
+      if (activeTerminal()?.id === id) selectTerminal(next?.id ?? null);
+      if (ssh()) remote()?.close(id);
+      else store.terminals.update((items) => items.filter((item) => item.id !== id));
     });
   };
   const browse=(dest:string)=>{url.set(dest);siteTitle.set("");activate("browser");};
@@ -198,7 +234,11 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
             const selected=()=>current()===tab() && (!isPlugin(tab()) || selectedInstance()===entry().key) && (!entry().id || entry().id===activeTerminal()?.id);
             return <WorkspaceTab testID={"detail-tab-"+entry().key} selected={selected()} title={title()}
               maxWidth={entry().id ? 240 : 188}
-              onPress={()=>{if(isPlugin(tab()))selectedInstance.set(entry().key);if(entry().id)store.selectedTerminalId.set(entry().id);activate(tab());}}
+              onPress={() => {
+                if (isPlugin(tab())) selectedInstance.set(entry().key);
+                if (entry().id) selectTerminal(entry().id);
+                activate(tab());
+              }}
               icon={<If when={tab()==="files" && filename()} else={<If when={agentId()} else={<If when={!!slot(tab())?.resources} else={<Icon name={tab()==='browser' && d.browserProgress()?'browser-pointer':display(tab())[0]} size={15} tint={selected()?colors.text:colors.muted} />}>{resourceIcon}</If>}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>}
               close={{
                 testID: "detail-close-"+entry().key,
@@ -234,6 +274,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
           model={p.model}
           open={launch}
           spawn={spawn}
+          localShells={!ssh()}
           browse={browse}
         />
       </If>
@@ -249,9 +290,33 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
           />
         </View>
       </If>
-      <If when={d.shown() && current() === "terminal"}>
+      <If when={ssh() && visible().includes("terminal")}>
+        <View
+          testID="terminal-pane"
+          style={{ flex: 1, minHeight: 0, padding: 8, display: terminalShown() ? "flex" : "none" }}
+        >
+          <If when={!remote()}>
+            <Empty icon="terminal" title={t("连接已断开", "Disconnected")} />
+          </If>
+          {/* Keep the native scrollback and selection when switching tabs. */}
+          <Each of={remote()?.tabs() ?? []} key={(item) => item.remote.id + ":" + item.id}>
+            {(session) => {
+              const active = () => terminalShown() && activeTerminal() === session();
+              return (
+                <View style={{ flex: 1, minHeight: 0, display: active() ? "flex" : "none" }}>
+                  <SshTerminal store={store} session={session()} active={active()} />
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
+      <If when={terminalShown() && !ssh()}>
         <View testID="terminal-pane" style={{ flex: 1, minHeight: 0, padding: 8 }}>
-          <Each of={activeTerminal() ? [activeTerminal()!] : []} key={(item) => item.id}>
+          <Each
+            of={store.terminals().filter((item) => item.id === activeTerminal()?.id)}
+            key={(item) => item.id}
+          >
             {(session) => (
               <TerminalScreen
                 store={store}

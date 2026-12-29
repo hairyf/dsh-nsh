@@ -46,7 +46,7 @@ impl DshNshService {
                 .workspace_bytes(&session.id, root, host.as_deref(), &path, LIMIT, TEXT_LIMIT)
                 .await;
         }
-        let root = self.resolve_cwd(params);
+        let root = self.local_cwd(params)?;
         spawn_blocking(move || {
             let root = root.canonicalize()?;
             let file = crate::workspace::resolve_safe_path(&root, &path)?;

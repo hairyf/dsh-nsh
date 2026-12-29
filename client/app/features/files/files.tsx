@@ -1,16 +1,35 @@
-import { cleanup, computed, effect, Scroll, type ScrollRef, type Signal, signal, Text, untracked, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  Scroll,
+  type Signal,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import type { FileTarget } from "../../../components/file-opener";
 import type { FilePreview } from "../../../shared/contracts/rpc";
 import { previewError } from "../../../shared/file-preview";
-import { BreadcrumbItem } from "../../ui/breadcrumb";
+import { FileBreadcrumbs } from "../../ui/breadcrumb";
 import { createFilePicker, FilePickerDialog, relative } from "../../ui/file-picker";
-import { localWorkspace } from "../../../shared/workspace-access";
+import { isLocalPickerDevice, localWorkspace } from "../../../shared/workspace-access";
 import { unavailable, workspacePicker } from "./workspace-picker";
 import { ResizablePanel, ResizablePanelGroup, Toolbar } from "nsh/base";
 import { Button, colors, Spinner } from "../../../components/gallery-ui";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
+import { modalOpen } from "../../../components/native/modal-escape";
 import { Tool } from "../sessions/controls";
+import { activeRemote, isSshPath, workspacePath as projectPath } from "../ssh-workspace/active";
+import { dirname, inside } from "../ssh-workspace/buffers";
+import type { Remote } from "../ssh-workspace/rpc";
+import { createRemoteFiles } from "../ssh-workspace/workbench-state";
 import { FileGlyph, FileTree, type CopiedEntry } from "./file-tree";
+import { CodePreview } from "./code-preview";
+import { ContentSearch } from "./content-search";
+import { DocumentActions, FilePrompt } from "./remote-actions";
 import { PreviewContent } from "./preview-content";
 import { Empty, note, row, type DetailData } from "../workspace/parts";
 
@@ -23,39 +42,104 @@ type Props = {
 };
 
 export function Files(p:Props) {
-  const { store } = p.model;
-  // Device switches can reuse both the session id and the workspace path.
+  const { store, t } = p.model;
   const local = computed(() => {
     const cwd = store.transcript().cwd;
-    return !!cwd && localWorkspace(store, cwd);
+    return !!cwd && !isSshPath(projectPath(store)) && localWorkspace(store, cwd);
   });
-  const source = computed(() => JSON.stringify([store.deviceScope(), store.activeSessionId(), store.transcript().cwd, store.draftGeneration(), local()]));
-  return <Each of={[source()]} key={key => key}>{() => <WorkspaceFiles {...p} local={local} />}</Each>;
+  // Device switches can reuse both the session id and the workspace path.
+  // An offline SSH project must never fall back to its local index directory.
+  const sources = computed<{ key: string; remote: Remote | null }[]>(() => {
+    const path = projectPath(store),
+      scope = store.deviceScope?.();
+    if (!isSshPath(path)) {
+      const key = JSON.stringify([
+        scope,
+        store.activeSessionId(),
+        path,
+        store.draftGeneration(),
+        local(),
+      ]);
+      return [{ key, remote: null }];
+    }
+    const remote = isLocalPickerDevice(store) ? activeRemote(path) : undefined;
+    return remote ? [{ key: JSON.stringify([scope, remote.id]), remote }] : [];
+  });
+  return (
+    <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <Each of={sources()} key={(source) => source.key}>
+        {(source) => <WorkspaceFiles {...p} local={local} remote={source().remote} />}
+      </Each>
+      <If when={!sources().length}>
+        <Empty
+          icon="folder"
+          title={isLocalPickerDevice(store) ? t("连接已断开", "Disconnected") : unavailable(t)}
+        />
+      </If>
+    </View>
+  );
 }
 
-function WorkspaceFiles(p:Props & { local: () => boolean }) {
+function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null }) {
   const {store,t}=p.model;
-  const root=()=>store.transcript().cwd;
+  const { local, remote } = p;
   const picker = createFilePicker(t);
-  const local = p.local;
-  const rootName=()=>root()?.split(/[\\/]/).filter(Boolean).at(-1) || t("工作区","Workspace");
-  const file=signal<(FilePreview & { revision: number }) | null>(null), directory=signal("");
+  const root = () => remote?.root ?? store.transcript().cwd;
+  const rootName = () =>
+    root()?.split(/[\\/]/).filter(Boolean).at(-1) ||
+    (remote ? t("根目录", "Root") : t("工作区", "Workspace"));
+  const file = signal<(FilePreview & { revision: number }) | null>(null),
+    directory = signal("");
   const selection = p.selection ?? signal<FileTarget | null>(null);
   // A preview can unmount the tree. Keep its clipboard with this workspace only.
   const copied = signal<CopiedEntry | null>(null);
-  const selected = () => selection()?.name ?? "";
-  const workspacePath = () => {
-    const request = selection()?.request;
-    return request && "path" in request ? request.path : "";
-  };
   const loading=signal(false),error=signal("");
   const width=signal(0), treeSize=signal(240), requested=signal<boolean|null>(null);
   const narrow=()=>width()<640;
-  const showTree=()=>!!root() && (!selected() || (requested() ?? (!narrow() && !!workspacePath() && local())));
-  const path=computed(()=>selected() && !workspacePath() ? [selected()] : [rootName(),...(workspacePath() || directory()).split("/").filter(Boolean)]);
-  let disposed=false,serial=0,crumbs:ScrollRef|undefined;
-  cleanup(()=>{disposed=true;serial++;});
+  const show = (name: string) => {
+    if (name) {
+      if (selection()) selection.set(null);
+      directory.set(dirname(name));
+    }
+    if (width() && narrow()) requested.set(!name);
+    p.title?.(name);
+  };
+  const ssh = remote
+    ? createRemoteFiles({
+        store,
+        remote,
+        t,
+        show,
+        relocate: (path, to) => {
+          if (inside(directory(), path))
+            directory.set(to ? to + directory().slice(path.length) : dirname(path));
+        },
+      })
+    : null;
+  const selected = () => selection()?.name ?? ssh?.current()?.path ?? "";
+  const workspacePath = () => {
+    const target = selection();
+    if (!target) return ssh?.current()?.path ?? "";
+    const request = target.request;
+    return request && "path" in request ? request.path : "";
+  };
+  const showTree = () =>
+    !!root() &&
+    (!selected() || (requested() ?? (!narrow() && !!workspacePath() && (!!ssh || local()))));
+  const path = computed(() =>
+    selected() && !workspacePath()
+      ? [selected()]
+      : [rootName(), ...(workspacePath() || directory()).split("/").filter(Boolean)],
+  );
+  let disposed = false,
+    serial = 0;
+  cleanup(() => {
+    disposed = true;
+    serial++;
+    p.title?.("");
+  });
   const open = (path: string) => {
+    if (ssh) return ssh.open(path);
     const cwd = root();
     if (cwd && local() && !disposed)
       selection.set({ name: path, request: { cwd, path, sessionId: store.activeSessionId() ?? undefined } });
@@ -76,8 +160,15 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
       device === store.deviceScope() && generation === store.draftGeneration();
     file.set(null);
     error.set("");
+    // Workspace links use the bound SSH transport. Attachments keep the normal preview route.
+    if (ssh && target?.request && "path" in target.request) {
+      selection.set(null);
+      void ssh.open(target.request.path);
+      return;
+    }
     loading.set(!!target);
-    p.title?.(target?.name ?? "");
+    if (target) ssh?.browse();
+    p.title?.(selected());
     if (!target) return;
     const path = workspacePath();
     directory.set(path.split("/").slice(0, -1).join("/"));
@@ -100,7 +191,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
   const choose = async () => {
     const cwd = root(),
       key = serial;
-    if (!cwd) return;
+    if (!cwd || disposed || ssh || isSshPath(projectPath(store))) return;
     const options = workspacePicker(
       store,
       t,
@@ -124,15 +215,33 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
     }
   };
   const navigate = (index: number) => {
-    if (selected() && index === path().length - 1) return;
+    if (ssh?.busy() || (selected() && index === path().length - 1)) return;
     directory.set(
       path()
         .slice(1, index + 1)
         .join("/"),
     );
+    ssh?.browse();
+    ssh?.searching.set(false);
+    p.title?.("");
     requested.set(true);
     selection.set(null);
   };
+  const search = (enabled: boolean) => {
+    ssh?.searching.set(enabled);
+    requested.set(true);
+  };
+  effect(() => {
+    if (!ssh || p.active === false || store.overlay() || ssh.prompt()) return;
+    return keymap.bind(
+      {
+        "mod+shift+f": () => {
+          if (!modalOpen()) search(true);
+        },
+      },
+      { when: "always", overFocused: true },
+    );
+  });
   const quote = (text: string) => {
     store.quotedText.update((prev) => [prev, text].filter(Boolean).join("\n\n"));
     p.onQuote?.();
@@ -165,38 +274,18 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
               onPress={() => navigate(path().length - 2)}
             />
           </If>
-          <Scroll
-            horizontal
-            ref={(node) => {
-              crumbs = node;
-            }}
+          <FileBreadcrumbs
+            labels={path()}
             testID="detail-file-path"
-            scrollbar={false}
-            style={{ flex: 1, minWidth: 0 }}
-          >
-            <View
-              style={{ ...row, gap: 1 }}
-              onLayout={() => crumbs?.scrollToEnd({ animated: false })}
-            >
-              <Each of={path()} key="index">
-                {(name, index) => (
-                  <BreadcrumbItem
-                    testID={`detail-crumb-${index()}`}
-                    label={name()}
-                    separator={index() > 0}
-                    current={index() === path().length - 1}
-                    onPress={() => navigate(index())}
-                    icon={
-                      <If when={!!selected() && index() === path().length - 1}>
-                        <FileGlyph path={selected()} />
-                      </If>
-                    }
-                  />
-                )}
-              </Each>
-            </View>
-          </Scroll>
-          <If when={root()}>
+            crumbID={(i) => `detail-crumb-${i}`}
+            onNavigate={navigate}
+            icon={
+              <If when={!!selected()}>
+                <FileGlyph path={selected()} />
+              </If>
+            }
+          />
+          <If when={root() && !ssh}>
             <Tool
               compact
               name="folder-search"
@@ -205,12 +294,29 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
               onPress={() => void choose()}
             />
           </If>
+          <If when={ssh?.busy()}>
+            <Spinner size={14} tint={colors.muted} />
+          </If>
+          <If when={ssh?.docs().length}>
+            <DocumentActions s={ssh!} />
+          </If>
+          <If when={ssh}>
+            <Tool
+              compact
+              name="search"
+              testID="ssh-search"
+              selected={ssh?.searching() && showTree()}
+              label={t("搜索文件内容", "Search file contents")}
+              onPress={() => search(!showTree() || !ssh?.searching())}
+            />
+          </If>
           <If when={selected()}>
             <Tool
               compact
               name="rotate-cw"
+              testID={ssh?.current() ? "ssh-reload-file" : undefined}
               label={t("重新加载文件", "Reload file")}
-              onPress={() => void load(selection())}
+              onPress={() => (ssh?.current() ? ssh.reload(ssh.current()!) : void load(selection()))}
             />
           </If>
           <If when={root() && selected()}>
@@ -223,8 +329,39 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
             />
           </If>
         </Toolbar>
+        <If when={ssh && !ssh.prompt() && (ssh.error() || ssh.notice())}>
+          <View
+            style={{
+              ...row,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              backgroundColor: colors.inset,
+            }}
+          >
+            <Text
+              style={{
+                ...note(),
+                flex: 1,
+                color: ssh?.error() ? colors.warn : colors.muted,
+                userSelect: "text",
+              }}
+            >
+              {ssh?.error() || ssh?.notice()}
+            </Text>
+            <Tool
+              compact
+              name="close"
+              label={t("关闭提示", "Dismiss")}
+              onPress={() => {
+                ssh?.error.set("");
+                ssh?.notice.set("");
+              }}
+            />
+          </View>
+        </If>
         <ResizablePanelGroup
           axis="horizontal"
+          class="flex-1 min-h-0"
           handleClass="h-full w-1 bg-transparent"
           handleThumbClass={handleThumb}
           handleAccessibilityLabel={t("调整文件树宽度", "Resize file tree")}
@@ -245,6 +382,16 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
               </If>
               <If when={!selected()}>
                 <Empty icon="code" title={t("选择文件以预览", "Select a file to preview")} />
+              </If>
+              <If when={ssh?.current() && !selection()}>
+                <CodePreview
+                  model={p.model}
+                  path={selected()}
+                  active={p.active !== false && !(narrow() && showTree())}
+                  content={ssh?.current()?.text ?? ""}
+                  onQuote={quote}
+                  ssh={ssh}
+                />
               </If>
               <Each of={file() ? [file()!] : []} key={result => result.revision}>{result => <>
                 <If when={result().truncated}>
@@ -274,22 +421,42 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
                 minWidth: 0,
               }}
             >
-              <If when={showTree() || !!workspacePath()}>
-                <If when={local()} else={<Empty icon="folder" title={unavailable(t)} />}>
-                  <FileTree
-                    model={p.model}
-                    copied={copied}
-                    selected={workspacePath()}
-                    directory={directory()}
-                    open={open}
-                    relocate={relocate}
-                  />
+              <If when={ssh || local()} else={<Empty icon="folder" title={unavailable(t)} />}>
+                <View
+                  style={{ flex: 1, minHeight: 0, display: ssh?.searching() ? "none" : "flex" }}
+                >
+                  <If when={ssh || showTree() || !!workspacePath()}>
+                    <FileTree
+                      model={p.model}
+                      copied={copied}
+                      selected={workspacePath()}
+                      directory={directory()}
+                      open={open}
+                      relocate={relocate}
+                      ssh={ssh}
+                    />
+                  </If>
+                </View>
+                <If when={ssh}>
+                  <View
+                    style={{ flex: 1, minHeight: 0, display: ssh?.searching() ? "flex" : "none" }}
+                  >
+                    <ContentSearch
+                      s={ssh!}
+                      active={p.active !== false && showTree() && !!ssh?.searching()}
+                    />
+                  </View>
                 </If>
               </If>
             </View>
           </ResizablePanel>
         </ResizablePanelGroup>
-        <FilePickerDialog picker={picker} />
+        <If when={!ssh}>
+          <FilePickerDialog picker={picker} />
+        </If>
+        <If when={ssh?.prompt()}>
+          <FilePrompt s={ssh!} active={p.active !== false} />
+        </If>
       </View>
     </If>
   );

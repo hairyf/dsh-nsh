@@ -28,6 +28,9 @@ export interface FilePickerSource {
 }
 export interface FilePickerOptions extends FilePickerSource, PickerContext {
   mode: "file" | "directory";
+  home?: string;
+  currentFolderOnly?: boolean;
+  showHidden?: boolean;
   root?: string;
   multiple?: boolean;
   limit?: number;

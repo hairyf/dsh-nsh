@@ -291,6 +291,15 @@ impl DshNshService {
         }
         let conn = self.host_connection().await?;
         let sid = &s.id;
+        let binding = {
+            let state = self.state.lock().unwrap();
+            let workspace = state
+                .workspaces
+                .iter()
+                .find(|w| Some(&w.id) == s.workspace_id.as_ref());
+            self.ssh_projects
+                .resolve(s.cwd.as_deref(), workspace.map(|w| w.path.as_str()))?
+        };
         let live = self.watch_session(conn.clone(), &s);
         let deadline = Instant::now() + Duration::from_secs(10);
         if mode != "interrupt" && !wait_for_follow(&live, deadline, |v| v.ready).await? {
@@ -340,6 +349,10 @@ impl DshNshService {
                 }
             }
             self.check_follow(&live)?;
+            if let Some(project) = &binding {
+                crate::ssh_workspace::project::Project::bind(project, &conn, sid).await?;
+                self.check_follow(&live)?;
+            }
             conn.prompt_session(sid, &request, text, wire, attachments).await.map_err(|error| {
                 if error.downcast_ref::<reqwest::Error>().is_some_and(|e|!e.is_decode()&&!e.is_builder())
                    || (!attachments.is_empty() && error.to_string().starts_with("DSH RPC session/prompt RESPONSE_TOO_LARGE:")) {
