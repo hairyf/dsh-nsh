@@ -15,6 +15,7 @@ import type { GetApiSupermeshMainAgentResponse, GetApiSupermeshProjectResponse }
 import { GitBranchIcon } from "../../../components/icons";
 import {
   Button,
+  Icon,
   colors,
   Modal,
   dialogCard,
@@ -271,6 +272,7 @@ export function ProjectCard(props: {
       }>
         <Each of={visibleRepos()} key={r => r.id}>
           {repo => {
+            const plain = () => repo().available !== false && repo().gitAvailable === false;
             const parsedRemote = () => {
               const url = repo().remoteUrl;
               if (!url) return null;
@@ -304,8 +306,15 @@ export function ProjectCard(props: {
                 borderTopColor: colors.line,
               }}>
                 <View style={{ flex: 1, minWidth: 220, gap: 4 }}>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-                    <GitBranchIcon width={14} height={14} tintColor={colors.faint} />
+                  <View
+                    style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}
+                  >
+                    <If
+                      when={plain()}
+                      else={<GitBranchIcon width={14} height={14} tintColor={colors.faint} />}
+                    >
+                      <Icon name="folder" size={14} tint={colors.faint} />
+                    </If>
                     <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
                       {repo().name}
                     </Text>
@@ -314,15 +323,21 @@ export function ProjectCard(props: {
                         {t(props.project.uiVideoDemo ? "projectUiVideoDemoBadgeOn" : "projectUiVideoDemoBadgeOff")}
                       </Tag>
                     </If>
-                    <Text style={{ fontSize: 11, color: colors.faint }}>{repo().slug}</Text>
-                    <Tag tone="neutral" style={{ height: 18, paddingHorizontal: 6 }}>
-                      {t(SOURCE_LABELS[repo().sourceKind])}
-                    </Tag>
-                    <If when={!!repo().defaultBranch}>
-                      <Tag tone="outline" style={{ height: 18, paddingHorizontal: 6 }}>{repo().defaultBranch!}</Tag>
-                    </If>
-                    <If when={!repo().remoteUrl}>
-                      <Tag tone="quiet" style={{ height: 18, paddingHorizontal: 6 }}>{t("projectRepoLocalOnly")}</Tag>
+                    <If when={!plain()} else={<Tag>{t("projectRepoPlainDirectory")}</Tag>}>
+                      <Text style={{ fontSize: 11, color: colors.faint }}>{repo().slug}</Text>
+                      <Tag tone="neutral" style={{ height: 18, paddingHorizontal: 6 }}>
+                        {t(SOURCE_LABELS[repo().sourceKind])}
+                      </Tag>
+                      <If when={!!repo().defaultBranch}>
+                        <Tag tone="outline" style={{ height: 18, paddingHorizontal: 6 }}>
+                          {repo().defaultBranch!}
+                        </Tag>
+                      </If>
+                      <If when={!repo().remoteUrl}>
+                        <Tag tone="quiet" style={{ height: 18, paddingHorizontal: 6 }}>
+                          {t("projectRepoLocalOnly")}
+                        </Tag>
+                      </If>
                     </If>
                     <If when={repo().available === false}>
                       <Tag tone="danger" style={{ height: 18, paddingHorizontal: 6 }}>{t("projectRepoUnavailable")}</Tag>
@@ -331,12 +346,22 @@ export function ProjectCard(props: {
 
                   <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
                     <PathLabel path={repo().directory} />
-                    <If when={!!remoteHref()} else={
-                      <If when={!!repo().remoteUrl}>
-                        <Text style={{ fontSize: 11, color: colors.faint, numberOfLines: 1 }}>{repo().remoteUrl!}</Text>
-                      </If>
-                    }>
-                      <Press group hoverStyle={{}}
+                    <If when={plain()}>
+                      <Text class="text-xs text-muted-foreground">{t("projectRepoPlainHint")}</Text>
+                    </If>
+                    <If
+                      when={!!remoteHref()}
+                      else={
+                        <If when={!!repo().remoteUrl}>
+                          <Text style={{ fontSize: 11, color: colors.faint, numberOfLines: 1 }}>
+                            {repo().remoteUrl!}
+                          </Text>
+                        </If>
+                      }
+                    >
+                      <Press
+                        group
+                        hoverStyle={{}}
                         role="link"
                         onPress={() => {
                           const href = remoteHref();

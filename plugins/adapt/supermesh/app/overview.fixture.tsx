@@ -10,13 +10,20 @@ import { createAppStore } from "./store";
 mount(() => {
   const sidebar = signal(true);
   const zh = signal(true);
+  let paused = false;
   const empty = signal(false);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const store = createAppStore();
   bindPluginContext({ ...readPluginContext(), ...store, t: createTranslator(zh) });
   bindSupermeshStore({
-    async requestAsync(_method: string, { path }: { path: string }) {
+    async requestAsync(
+      _method: string,
+      { path, body }: { path: string; body?: { paused: boolean } },
+    ) {
       switch (path) {
+        case "/api/supermesh/processing":
+          if (body) paused = body.paused;
+          return { paused, resumedTriggers: 1 };
         case "/api/supermesh/channel": return empty() ? [] : ["GitHub", "GitLab", "Feishu"].map((name, i) => ({
           id: name.toLowerCase(), kind: name.toLowerCase(), name, status: i < 2 ? "online" : "offline",
         }));

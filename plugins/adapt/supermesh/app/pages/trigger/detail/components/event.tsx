@@ -1,5 +1,9 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/trigger/detail/components/event.tsx */
 import { openUrl, signal, Text, View } from "nsh";
+import { createMutation, useQueryClient } from "nsh-query";
+import { postApiSupermeshTriggerReevaluate } from "../../../../apis";
+import { ConfirmAction } from "../../../../components/confirm-action";
+import { keys } from "../../../../config/query-keys";
 import { CompactId } from "../../../../components/compact-id";
 import { Button, colors, Icon, Press, smColor, SmMarkdown, type SmTone, Tag } from "../../../../components/primitives";
 import { useActions } from "../../../../hooks/use-store";
@@ -42,6 +46,29 @@ export function Event(props: { event: EventRecord; focused?: boolean; last?: boo
   const contextsOpen = signal(false);
 
   const event = () => props.event;
+  const client = useQueryClient();
+  const confirming = signal(false);
+  const reevaluate = createMutation(() => ({
+    mutationFn: () => postApiSupermeshTriggerReevaluate({ triggerId: event().id }),
+    onSuccess: () => confirming.set(false),
+    onSettled: async () => {
+      await Promise.all(
+        [keys.topic, keys.trigger, keys.ticket].map((queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  }));
+  const receipt = () => {
+    const result = reevaluate.data;
+    if (!result) return "";
+    if (result.already) return t("triggerReevaluateAlready");
+    if (result.queued) return t("triggerReevaluateQueued");
+    return t(
+      result.outcome === "rejected" ? "triggerReevaluateRejected" : "triggerReevaluateSkipped",
+      { reason: result.reason ?? "" },
+    );
+  };
   const href = () => sourceHref(event().channel, event().url);
   const actorLabel = () => formatActorDisplay(event().actor);
   const bodyText = () => (event().text ? sanitizeChatText(event().text) : "");
@@ -96,10 +123,23 @@ export function Event(props: { event: EventRecord; focused?: boolean; last?: boo
           </View>
 
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <If when={event().canReevaluate}>
+              <Button
+                size="small"
+                variant="secondary"
+                label={t("triggerReevaluate")}
+                disabled={reevaluate.isPending}
+                onPress={() => {
+                  reevaluate.reset();
+                  confirming.set(true);
+                }}
+              />
+            </If>
             <If when={!!bodyText()}>
               <Button
                 size="small"
                 variant="ghost"
+                icon={expanded() ? "chevron-up" : "chevron-down"}
                 label={t(expanded() ? "triggerCollapseBody" : "triggerExpandBody")}
                 onPress={() => expanded.update(v => !v)}
               />
@@ -260,6 +300,22 @@ export function Event(props: { event: EventRecord; focused?: boolean; last?: boo
             />
           </View>
         </If>
+        <If when={!!receipt()}>
+          <Text class="text-xs" style={{ color: smColor("green") }}>
+            {receipt()}
+          </Text>
+        </If>
+        <ConfirmAction
+          open={confirming()}
+          title={t("triggerReevaluateTitle")}
+          description={t("triggerReevaluateDescription")}
+          dismiss={t("triggerReevaluateDismiss")}
+          confirm={t(reevaluate.isPending ? "triggerReevaluating" : "triggerReevaluateConfirm")}
+          pending={reevaluate.isPending}
+          error={reevaluate.error}
+          onClose={() => confirming.set(false)}
+          onConfirm={() => reevaluate.mutate()}
+        />
       </View>
     </View>
   );

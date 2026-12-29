@@ -1,9 +1,9 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/result/components/deliverable-showcase.tsx */
-import { Clipboard, openUrl, Scroll, signal, Text, View } from 'nsh'
-import { Slider } from 'nsh/base'
-import { sliderLook } from '../../../../../../../client/components/gallery-ui/index'
-import type { GetApiSupermeshTicketidResultResponse } from '../../../apis/index.type'
-import { MaximizeIcon } from '../../../components/icons'
+import { Clipboard, openUrl, Scroll, signal, Text, View } from "nsh";
+import { Editor, Slider } from "nsh/base";
+import { sliderLook } from "../../../../../../../client/components/gallery-ui/index";
+import type { GetApiSupermeshTicketidResultResponse } from "../../../apis/index.type";
+import { MaximizeIcon } from "../../../components/icons";
 import {
   Button,
   colors,
@@ -58,6 +58,47 @@ const ARTIFACT_LABELS = {
 } as const
 
 const VIDEO_FILE_RE = /\.(?:mp4|webm|mov|m4v)(?:[?#].*)?$/i
+
+const CODE_FILE_RE =
+  /\.(?:diff|patch|json|yaml|yml|ts|tsx|js|jsx|mjs|cjs|py|go|rs|sql|sh|bash|zsh|css|scss|less|html|htm|xml|svg|csv|tsv|toml|ini|env|conf|cfg|log|mmd|c|cc|cpp|h|hpp|java|kt|rb|php|swift|vue|svelte|graphql|gql|prisma)$/i;
+const DOT_ENV_FILE_RE = /(?:^|[/\\])\.env(?:\.[^/?#\\]+)?$/i;
+const CODE_MIME_TYPES = new Set([
+  "text/csv",
+  "text/tab-separated-values",
+  "text/css",
+  "text/html",
+  "text/xml",
+  "text/javascript",
+  "text/typescript",
+  "text/yaml",
+  "text/x-yaml",
+  "text/x-diff",
+  "text/x-patch",
+  "text/x-python",
+  "text/x-shellscript",
+  "text/x-sh",
+  "text/x-sql",
+  "application/json",
+  "application/xml",
+  "application/yaml",
+  "application/x-yaml",
+  "application/toml",
+  "application/javascript",
+  "application/typescript",
+  "application/sql",
+  "application/x-sh",
+]);
+
+export function isCodePreviewArtifact(
+  artifact: Pick<DeliveryArtifact, "kind" | "mimeType" | "fileName">,
+): boolean {
+  if (String(artifact.kind) === "code" || artifact.kind === "html") return true;
+  const fileName = (artifact.fileName ?? "").trim().replace(/[?#].*$/, "");
+  if (fileName && (CODE_FILE_RE.test(fileName) || DOT_ENV_FILE_RE.test(fileName))) return true;
+  const mimeType = artifact.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (!mimeType || mimeType === "text/markdown" || mimeType === "text/x-markdown") return false;
+  return CODE_MIME_TYPES.has(mimeType) || mimeType.endsWith("+json") || mimeType.endsWith("+xml");
+}
 
 export function isVideoArtifact(artifact: Pick<DeliveryArtifact, 'kind' | 'mimeType' | 'fileName' | 'url'>): boolean {
   if (artifact.kind === 'video') return true
@@ -380,13 +421,7 @@ function MermaidVisualCard(props: { visual: MermaidVisual; onZoom: (item: Lightb
 
       <If
         when={!!renderedUrl() && !showSource()}
-        else={
-          <Scroll style={{ maxHeight: 360, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well }}>
-            <Text style={{ padding: 14, fontSize: 12, lineHeight: 19, color: colors.text, userSelect: 'text' }}>
-              {props.visual.diagram}
-            </Text>
-          </Scroll>
-        }
+        else={<CodePreview code={props.visual.diagram} path="diagram.mmd" maxHeight={384} />}
       >
         <SupermeshImage
           url={renderedUrl()!}
@@ -402,6 +437,24 @@ function MermaidVisualCard(props: { visual: MermaidVisual; onZoom: (item: Lightb
   )
 }
 
+function CodePreview(props: { code: string; path?: string; maxHeight: number }) {
+  const height = () => Math.min(props.maxHeight, 24 + props.code.split("\n").length * 20);
+  return (
+    <Editor
+      readOnly
+      highlighting
+      softWrap
+      lineNumbers
+      value={props.code}
+      language={props.path}
+      accessibilityLabel={props.path}
+      fontSize={12}
+      lineHeight={20}
+      style={{ height: height() }}
+    />
+  );
+}
+
 function ArtifactCard(props: { artifact: DeliveryArtifact }) {
   const { t } = useTranslation()
   const expanded = signal(false)
@@ -412,7 +465,6 @@ function ArtifactCard(props: { artifact: DeliveryArtifact }) {
   const isHttpHref = () => Boolean(href() && /^https?:\/\//i.test(href()!))
   const canOpenTab = () => Boolean(isHttpHref() && (props.artifact.kind === 'url' || props.artifact.kind === 'pdf' || props.artifact.kind === 'html' || isVideo()))
   const canDownload = () => Boolean(isHttpHref() && props.artifact.kind !== 'url')
-  const isCsv = () => Boolean(props.artifact.mimeType?.startsWith('text/csv') || props.artifact.fileName?.toLowerCase().endsWith('.csv'))
 
   return (
     <View style={{ gap: 10, paddingVertical: 12 }}>
@@ -496,13 +548,23 @@ function ArtifactCard(props: { artifact: DeliveryArtifact }) {
       </If>
 
       <If when={expanded() && !!previewText()}>
-        <Scroll style={{ maxHeight: 420, borderRadius: 10, backgroundColor: colors.well, padding: 12 }}>
-          <If when={isCsv()} else={<SmMarkdown text={previewText()} />}>
-            <Text style={{ fontSize: 12, lineHeight: 19, color: colors.text, userSelect: 'text' }}>
-              {previewText()}
-            </Text>
-          </If>
-        </Scroll>
+        <If
+          when={isCodePreviewArtifact(props.artifact)}
+          else={
+            <Scroll
+              style={{
+                maxHeight: 480,
+                borderRadius: 10,
+                backgroundColor: colors.well,
+                padding: 12,
+              }}
+            >
+              <SmMarkdown text={previewText()} />
+            </Scroll>
+          }
+        >
+          <CodePreview code={previewText()} path={props.artifact.fileName} maxHeight={480} />
+        </If>
       </If>
     </View>
   )
