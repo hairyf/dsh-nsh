@@ -1,6 +1,7 @@
 import { createPanelSlots, tuiPanels } from "../../inject/panels";
-import { cleanup, computed, effect, keymap, signal, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, linkedSignal, signal, type ViewRef } from "nsh";
 import type { DshStore } from "../../shared/app-store";
+import type { FilePreviewRequest } from "../../shared/contracts/rpc";
 import type { TuiPanelId } from "../types/navigation";
 import { canSplit, DEFAULT_RATIO, nudgeRatio, resizeRatio, RESIZE_STEP_COLUMNS, resolveSidePanelGeometry } from "./dimensions";
 
@@ -24,7 +25,12 @@ export function createSidePanel(
   const prefs = () => store.settings().sidePanel;
   const panels = computed(() => tuiPanels(store));
   const selected = signal<string>(prefs().activePanel);
-  const activePanel = () => panels().find(p => p.id === (controlled?.activePanel() ?? selected()) || (!controlled && p.short === selected()))?.id ?? panels()[0].id;
+  const workspaceKey = computed(() => JSON.stringify([store.deviceScope(), store.activeSessionId(), store.transcript().cwd]));
+  const file = linkedSignal<{ name: string; request?: FilePreviewRequest } | null>(() => {
+    workspaceKey();
+    return null;
+  });
+  const activePanel = () => file() ? "workspace" : panels().find(p => p.id === (controlled?.activePanel() ?? selected()) || (!controlled && p.short === selected()))?.id ?? panels()[0].id;
   const focus = signal(false);
   const zoom = signal(false);
   const zoomed = controlled?.zoomed ?? zoom;
@@ -34,9 +40,12 @@ export function createSidePanel(
   const ratio = () => prefs().ratio > 0 && prefs().ratio < 1
     ? Math.round((1 - prefs().ratio) * 1e7) / 1e7 : DEFAULT_RATIO;
   const preview = signal<number | null>(null);
-  const geometry = computed(() => resolveSidePanelGeometry({
-    columns: columns(), open: available() && (!!controlled || prefs().open), zoom: preview() === null && zoomed(), ratio: preview() ?? ratio(),
-  }));
+  const geometry = computed(() => {
+    if (file() && !available()) return { chat: 0, panel: Math.max(0, columns() - 1) };
+    return resolveSidePanelGeometry({
+      columns: columns(), open: available() && (!!file() || !!controlled || prefs().open), zoom: preview() === null && zoomed(), ratio: preview() ?? ratio(),
+    });
+  });
   const split = () => geometry() !== null;
   const focused = () => focus() && split();
   const slots = createPanelSlots(store, id => split() && activePanel() === id);
@@ -63,7 +72,14 @@ export function createSidePanel(
     editing.set(false);
     if (enabled()) focusPrompt?.();
   };
+  const openFile = (name: string, request?: FilePreviewRequest) => {
+    file.set({ name, request });
+    focusPanel();
+  };
+  const closeFile = () => file.set(null);
+  const reloadFile = () => file.update(current => current && { ...current });
   const close = () => {
+    closeFile();
     focusChat();
     if (controlled) controlled.onClose();
     else if (prefs().open) save({ open: false });
@@ -73,6 +89,7 @@ export function createSidePanel(
   };
   const openPanel = (id: TuiPanelId) => {
     if (!panels().some(p => p.id === id)) return;
+    closeFile();
     if (controlled) controlled.onSelectPanel(id);
     else selected.set(id);
     ensureOpen();
@@ -187,6 +204,7 @@ export function createSidePanel(
     return () => { stop(); stopRepeat(); };
   });
   return { panels, slots, pluginPanel, pending, split, focused, activePanel, zoomed, chatColumns, panelColumns, toggleSmart, toggleOpen, toggleZoom,
+    file, openFile, closeFile, reloadFile, workspaceKey,
     focusChat, focusPanel, openPanel, cycle, command, previewResize, finishResize, close, escape, bind, attach, detach, attachInput, detachInput, leaveInput, editing };
 }
 

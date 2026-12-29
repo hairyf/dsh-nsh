@@ -83,6 +83,9 @@ export function Shell(props: {store:DshStore}) {
   let page: (direction: -1 | 1) => void = () => {};
   let end: () => void = () => {};
   const panel = createSidePanel(store, columns, expanded, chatEnabled, () => focusPrompt());
+  effect(() => {
+    if (pending() || expanded() || scene() !== "chat") panel.closeFile();
+  });
   const splitAvailable = () => store.settings().sidePanel.splitEnabled && !expanded() && canSplit(columns());
 
   function navigate(next: TuiScene) {
@@ -344,13 +347,14 @@ export function Shell(props: {store:DshStore}) {
           {/* NSH draws a hover band over every pressable ancestor. Observe
               primary releases to restore focus without tinting the pane. */}
           <View testID="tui-chat-pane" class="flex-1 overflow-hidden" focusable={false} onFocusIn={panel.focusChat}
+            style={panel.chatColumns() ? undefined : { display: "none" }}
             onMouseUp={event => {
               if (event.button !== "left") return;
               if (panel.focused()) panel.focusChat(); else if (chatEnabled()) focusPrompt();
             }}>
             <If when={!expanded() || pending()}>
               <TuiChatScreen store={store} panelOpen={panel.split} activePanel={panel.activePanel} onOpenPlan={() => panelCommand("timeline")} todoFolded={todoFolded} questionFolded={questionFolded}
-                onToggleQuestionFold={toggleQuestionFold}
+                onOpenFile={(name, request) => { if (chatEnabled()) panel.openFile(name, request); }} onToggleQuestionFold={toggleQuestionFold}
                 onTogglePanel={panel.toggleOpen} onToggleTodoFold={toggleTodo} onScene={next => next === "trajectory" ? openView("trace") : navigate(next)}
                 showAll={showAll} onToggleShowAll={toggleShowAll} registerPage={fn => { page = fn; }}
                 registerEnd={fn => { end = fn; }} />

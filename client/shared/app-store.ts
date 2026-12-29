@@ -7,7 +7,7 @@ import { createSessions, type Delivery } from "./sessions";
 import { createManagement } from "./management";
 import { allSlashContributions, resolveSlashCommand } from "./slash-commands";
 import { choiceLabel } from "./choice-labels";
-import type { AppSettings, BootstrapSnapshot, DoctorReport, FileEntry, GitStatusInfo, MigrationPreview,
+import type { AppSettings, BootstrapSnapshot, DoctorReport, GitStatusInfo, MigrationPreview,
   OverlayKind, RuntimeStatus, SessionSummary, SessionTreeNode, TerminalSessionInfo } from "./domain-types";
 export type { NativeBackendLike, NoticeMessage } from "./bridge";
 
@@ -72,8 +72,6 @@ export function createDshStore(backend: NativeBackendLike) {
   const visibleTerminals = (list: TerminalSessionInfo[]) => list.filter(t => t.owner !== "@clone");
   const initialTerminals = visibleTerminals(snapshot.terminals);
   const selectedTerminalId=signal<string|null>(initialTerminals[0]?.id ?? null);
-  const filesList=signal<FileEntry[]>([]);
-  const filePreview=signal<{path:string;content:string}|null>(null);
   const pairingUri=signal("");
   const pairingCode=signal("");
   const sharePayload=signal("");
@@ -291,8 +289,6 @@ export function createDshStore(backend: NativeBackendLike) {
     pairingUri.set(pair?.link ?? "");
     pairingCode.set(pair?.link.split("?")[0] ?? "");
   }
-  function loadWorkspaceFiles(path=""){filesList.set(call<FileEntry[]>("files/list",{path,cwd:chat.transcript().cwd}) ?? []);}
-  function openWorkspaceFile(path:string){filePreview.set(call<{path:string;content:string}>("files/read",{path,cwd:chat.transcript().cwd}));}
   function refreshGit(){const next=call<GitStatusInfo>("git/status",{cwd:chat.transcript().cwd}); if(next)gitStatus.set(next);}
 
   async function inspectHost(cmd:"balance"|"hooks",zh:boolean){
@@ -520,10 +516,10 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
-    sessionTree,migrations,selectedTerminalId,filesList,filePreview,pairingUri,pairingCode,sharePayload,gitStatus,
+    sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
     sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,
     modelKey,currentModel,defaultModel,setDefaultModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
-    ensureTerminal,generatePairing,loadWorkspaceFiles,openWorkspaceFile,refreshGit,executeSlashCommand,sendPrompt};
+    ensureTerminal,generatePairing,refreshGit,executeSlashCommand,sendPrompt};
 }
 export type DshStore=ReturnType<typeof createDshStore>;

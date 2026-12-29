@@ -176,6 +176,7 @@ export function SplitSidePanel(props: Props) {
     return slot ? [slot] : [];
   };
   const footer = () =>
+    panel.file() ? hint()() :
     !panel.focused()
       ? t("Ctrl+B focus panel", "Ctrl+B 聚焦侧栏")
       : panel.editing()
@@ -184,6 +185,7 @@ export function SplitSidePanel(props: Props) {
   const active = () => panel.activePanel();
   effect(() => {
     active();
+    panel.file();
     props.store.activeSessionId();
     offset = 0;
     scroll?.scrollTo({ y: 0, animated: false });
@@ -204,7 +206,7 @@ export function SplitSidePanel(props: Props) {
       <Text testID="tui-panel-rule" class="font-mono text-xs truncate text-muted-foreground" style={{ height: CELL_HEIGHT }}>{rule()}</Text>
       <Scroll ref={node => { scroll = node; }} class="flex-1" onScroll={e => { offset = e.offset.y; }}>
         <View style={{ paddingHorizontal: CELL_WIDTH }}>
-          <Each of={[props.store.activeSessionId() ?? ""]} key={sid => sid}>{() => (
+          <Each of={[panel.workspaceKey()]} key={key => key}>{() => (
             <View>
               <If when={active() === "info"}><InfoPanel ctx={ctx} /></If>
               <If when={active() === "todo"}><TodoPanel ctx={ctx} /></If>

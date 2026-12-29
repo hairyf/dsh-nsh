@@ -1,9 +1,14 @@
 import { catalog } from "../../../plugins/registry/catalog";
-import { computed, signal, untracked, View } from "nsh";
+import { computed, effect, Image, signal, untracked, View } from "nsh";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import { patchFor } from "../../components/native/diff-view-card";
-import { CELL_HEIGHT } from "../config";
+import { CELL_HEIGHT, CELL_WIDTH } from "../config";
+import type { FileEntry } from "../../shared/domain-types";
+import type { FilePreview } from "../../shared/contracts/rpc";
+import { previewError } from "../../shared/file-preview";
+import { localWorkspace } from "../../shared/workspace-access";
+import { cleanText } from "../messages/transcript-model";
 import { bundleSummary, bundleTitle, tuiBundles, tuiGroup } from "../../shared/management";
 import { bindSurface, cursorFor, Line, Press, Row, Section, type Surface } from "./surface";
 
@@ -12,8 +17,62 @@ function pathKey(path: string | null) {
   return /^[A-Za-z]:/.test(normalized) ? normalized.toLowerCase() : normalized;
 }
 
+function FileContents(props: { ctx: Surface }) {
+  const { panel, t, store } = props.ctx;
+  const result = signal<FilePreview | null>(null);
+  const error = signal("");
+  effect(() => {
+    const file = panel.file();
+    result.set(null);
+    error.set("");
+    if (!file?.request) {
+      error.set(t("Attachment unavailable.", "附件不可用。"));
+      return;
+    }
+    let disposed = false;
+    store.requestAsync<FilePreview>("files/preview", file.request).then(
+      value => { if (!disposed) result.set(value); },
+      reason => { if (!disposed) error.set(cleanText(previewError(reason, (cn, en) => t(en, cn)))); },
+    );
+    return () => { disposed = true; };
+  });
+  const content = computed(() => {
+    const file = result();
+    if (!file || file.kind === "image") return "";
+    switch (file.kind) {
+      case "archive": return cleanText(file.archiveEntries?.join("\n") ?? "");
+      case "table": return cleanText(file.rows?.map(row => row.join(" │ ")).join("\n") ?? "");
+      case "text": case "markdown": case "document": return cleanText(file.content);
+      default: return t("No terminal preview", "终端暂不支持预览") + " · " + cleanText(file.mediaType) + " · " + file.size + " B";
+    }
+  });
+  return (
+    <View testID="tui-file-preview">
+      <Press ctx={props.ctx} text={t("Back", "返回")} run={panel.closeFile} testID="tui-file-back" />
+      <Line wrap bold text={cleanText(panel.file()?.name ?? "")} />
+      <If when={!result() && !error()}><Line dim text={t("Loading file…", "正在加载文件…")} /></If>
+      <If when={!!error()}>
+        <Line wrap text={error()} />
+        <If when={!!panel.file()?.request}>
+          <Press ctx={props.ctx} text={t("Retry", "重试")} run={panel.reloadFile} testID="tui-file-retry" />
+        </If>
+      </If>
+      <If when={result()?.kind === "image"}>
+        <Image src={result()?.content ?? ""} style={{ width: props.ctx.width() * CELL_WIDTH, height: Math.max(1, props.ctx.rows() - 2) * CELL_HEIGHT, objectFit: "contain" }} />
+      </If>
+      <If when={!!result() && result()?.kind !== "image"}>
+        <Line wrap text={content() || t("Empty file", "空文件")} />
+      </If>
+      <If when={result()?.truncated}><Line dim text={t("Preview truncated", "仅显示部分内容")} /></If>
+    </View>
+  );
+}
+
 export function WorkspacePanel(props: { ctx: Surface }) {
+  const { panel, t, store } = props.ctx;
   const cwd = () => props.ctx.store.transcript().cwd;
+  const local = () => localWorkspace(store, cwd() ?? "");
+  const entries = signal<FileEntry[]>([]);
   const files = signal(false);
   const path = signal("");
   const history: string[] = [];
@@ -24,13 +83,12 @@ export function WorkspacePanel(props: { ctx: Surface }) {
       sessions: sessions.filter(s => s.workspaceId === ws.id || (!s.workspaceId && pathKey(s.cwd) === pathKey(ws.path))),
     }));
   });
-  const cursor = cursorFor(() => files() ? props.ctx.store.filesList().length : registry().length);
+  const cursor = cursorFor(() => files() ? entries().length : registry().length);
   const changes = () => props.ctx.store.transcript().changes.length ? props.ctx.store.transcript().changes : props.ctx.store.gitStatus().changedFiles;
   const diff = signal("");
   const load = (dir: string) => {
     path.set(dir);
-    props.ctx.store.filePreview.set(null);
-    props.ctx.store.loadWorkspaceFiles(dir);
+    entries.set(local() ? store.call<FileEntry[]>("files/list", { path: dir, cwd: cwd() }) ?? [] : []);
     cursor.select(0);
   };
   const refresh = () => {
@@ -39,7 +97,7 @@ export function WorkspacePanel(props: { ctx: Surface }) {
     if (files()) load(path());
   };
   // Never request files for an invisible panel or a stale session.
-  untracked(() => { props.ctx.store.refreshGit(); props.ctx.store.filePreview.set(null); });
+  untracked(() => { if (!panel.file()) store.refreshGit(); });
   const switchMode = () => {
     files.update(v => !v);
     history.length = 0;
@@ -51,28 +109,32 @@ export function WorkspacePanel(props: { ctx: Surface }) {
   const up = () => load(history.pop() ?? "");
   const open = () => {
     if (!files()) { props.ctx.onScene?.("supervisor"); return; }
-    const item = props.ctx.store.filesList()[cursor.current()];
+    const item = entries()[cursor.current()];
     if (!item) return;
     if (item.isDir) { history.push(path()); load(item.path); }
-    else props.ctx.store.openWorkspaceFile(item.path);
+    else if (local()) panel.openFile(item.name, { path: item.path, cwd: cwd() ?? undefined, sessionId: store.activeSessionId() ?? undefined });
   };
   bindSurface(
     props.ctx,
-    () => props.ctx.t("↵ open · r refresh · Tab files", "↵ 打开 · r 刷新 · Tab 文件"),
+    () => panel.file() ? t("Esc back · ↑↓ scroll · r reload", "Esc 返回 · ↑↓ 滚动 · r 刷新") : t("↵ open · r refresh · Tab files", "↵ 打开 · r 刷新 · Tab 文件"),
     (key) => {
+      if (panel.file()) {
+        if (key === "escape") panel.closeFile();
+        else if (key === "r") panel.reloadFile();
+        else return false;
+        return true;
+      }
       if (cursor.move(key)) return true;
       if (key === "r") refresh();
       else if (key === "tab") switchMode();
       else if (key === "enter") open();
-      else if (key === "escape" && files() && props.ctx.store.filePreview())
-        props.ctx.store.filePreview.set(null);
       else if (key === "escape" && files() && path()) up();
       else return false;
       return true;
     },
   );
   return (
-    <View>
+    <If when={!panel.file()} else={<FileContents ctx={props.ctx} />}>
       <Section ctx={props.ctx} title={props.ctx.t("Current workspace", "当前工作区")} />
       <Line wrap text={cwd() || "—"} />
       <If when={props.ctx.store.gitStatus().isRepo}>
@@ -131,7 +193,8 @@ export function WorkspacePanel(props: { ctx: Surface }) {
         <If when={!!path()}>
           <Press ctx={props.ctx} text=".." run={up} />
         </If>
-        <Each of={props.ctx.store.filesList()} key={(entry) => entry.path}>
+        <If when={!local()}><Line wrap dim text={t("File browsing requires a local workspace.", "仅本地工作区支持浏览文件。")} /></If>
+        <Each of={local() ? entries() : []} key={(entry) => entry.path}>
           {(entry, i) => (
             <View>
               <Row
@@ -143,9 +206,6 @@ export function WorkspacePanel(props: { ctx: Surface }) {
                   open();
                 }}
               />
-              <If when={entry().path === props.ctx.store.filePreview()?.path}>
-                <Line wrap text={props.ctx.store.filePreview()?.content ?? ""} />
-              </If>
             </View>
           )}
         </Each>
@@ -188,7 +248,7 @@ export function WorkspacePanel(props: { ctx: Surface }) {
           }}
         </Each>
       </If>
-    </View>
+    </If>
   );
 }
 
