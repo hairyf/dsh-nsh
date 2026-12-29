@@ -162,44 +162,103 @@ export function JobsPanel(props: { ctx: Surface }) {
   const requestKill = () => {
     const item = job();
     if (!item || item.status !== "running") return;
-    if (pending() !== item.id) { pending.set(item.id); return; }
+    if (pending() !== item.id) {
+      pending.set(item.id);
+      return;
+    }
     action(props.ctx, "jobs/kill", { jobId: item.id });
     pending.set("");
   };
   const attach = () => {
     const item = job();
     if (!item) return;
-    props.ctx.store.quotedText.set([`#${item.id} · ${item.status}`, item.command, ...item.outputTail.split("\n").slice(-10)].join("\n"));
+    props.ctx.store.quotedText.set(
+      [
+        `#${item.id} · ${item.status}`,
+        item.command,
+        ...item.outputTail.split("\n").slice(-10),
+      ].join("\n"),
+    );
     props.ctx.panel.focusChat();
   };
-  bindSurface(props.ctx, () => pending() ? props.ctx.t("k confirm · Esc cancel", "k 确认 · Esc 取消") : props.ctx.t("s attach · k kill", "s 引用 · k 终止"), key => {
-    if (key === "k") { requestKill(); return true; }
-    if (pending()) { pending.set(""); if (key === "escape") return true; }
-    if (cursor.move(key)) return true;
-    if (key === "s") attach();
-    else if (key === "enter") expanded.update(v => !v);
-    else return false;
-    return true;
-  });
-  return <View>
-    <Section ctx={props.ctx} title={`${props.ctx.t("Jobs", "后台任务")} · ${jobs().length}`} />
-    <If when={!jobs().length}><Line dim text={props.ctx.t("No background jobs.", "尚无后台任务。")} /></If>
-    <Each of={jobs()} key={j => j.id}>{(j, i) => (
-      <View>
-        <Row ctx={props.ctx} label={j().description ?? j().command} selected={cursor.current() === i()} detail={`${j().status} · ${j().durationMs}ms · exit ${j().exitCode ?? "—"}`}
-          run={() => { pending.set(""); cursor.select(i()); }} />
-        <If when={cursor.current() === i()}>
-          <View class="flex-row">
-            <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={attach} />
-            <If when={j().status === "running"}><Press ctx={props.ctx} text={pending() === j().id ? props.ctx.t("Confirm kill", "确认终止") : props.ctx.t("Kill", "终止")} run={requestKill} /></If>
+  bindSurface(
+    props.ctx,
+    () =>
+      pending()
+        ? props.ctx.t("k confirm · Esc cancel", "k 确认 · Esc 取消")
+        : props.ctx.t("s attach · k kill", "s 引用 · k 终止"),
+    (key) => {
+      if (key === "k") {
+        requestKill();
+        return true;
+      }
+      if (pending()) {
+        pending.set("");
+        if (key === "escape") return true;
+      }
+      if (cursor.move(key)) return true;
+      if (key === "s") attach();
+      else if (key === "enter") expanded.update((v) => !v);
+      else return false;
+      return true;
+    },
+  );
+  return (
+    <View>
+      <Section ctx={props.ctx} title={`${props.ctx.t("Jobs", "后台任务")} · ${jobs().length}`} />
+      <If when={!jobs().length}>
+        <Line dim text={props.ctx.t("No background jobs.", "尚无后台任务。")} />
+      </If>
+      <Each of={jobs()} key={(j) => j.id}>
+        {(j, i) => (
+          <View>
+            <Row
+              ctx={props.ctx}
+              label={j().description ?? j().command}
+              selected={cursor.current() === i()}
+              detail={`${j().status} · ${j().durationMs}ms · exit ${j().exitCode ?? "—"}`}
+              run={() => {
+                pending.set("");
+                cursor.select(i());
+              }}
+            />
+            <If when={cursor.current() === i()}>
+              <View class="flex-row">
+                <Press ctx={props.ctx} text={props.ctx.t("Attach", "引用")} run={attach} />
+                <If when={j().status === "running"}>
+                  <Press
+                    ctx={props.ctx}
+                    text={
+                      pending() === j().id
+                        ? props.ctx.t("Confirm kill", "确认终止")
+                        : props.ctx.t("Kill", "终止")
+                    }
+                    run={requestKill}
+                  />
+                </If>
+              </View>
+              <Button
+                focusable={false}
+                expanded={expanded()}
+                onPress={() => expanded.update((v) => !v)}
+              >
+                <Line
+                  dim
+                  wrap
+                  text={
+                    (expanded()
+                      ? j().outputTail
+                      : j().outputTail.split("\n").slice(-10).join("\n")) ||
+                    props.ctx.t("No output", "无输出")
+                  }
+                />
+              </Button>
+            </If>
           </View>
-          <Button focusable={false} expanded={expanded()} onPress={() => expanded.update(v => !v)}>
-            <Line dim wrap text={(expanded() ? j().outputTail : j().outputTail.split("\n").slice(-10).join("\n")) || props.ctx.t("No output", "无输出")} />
-          </Button>
-        </If>
-      </View>
-    )}</Each>
-  </View>;
+        )}
+      </Each>
+    </View>
+  );
 }
 
 export function AgentsPanel(props: { ctx: Surface }) {

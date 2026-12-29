@@ -784,8 +784,12 @@ mod tests {
                             ]
                         };
                         for value in frames {
-                            let item = json!({"type":"item","streamId":request["streamId"],"value":value});
-                            socket.send(Message::Text(item.to_string().into())).await.unwrap();
+                            let item =
+                                json!({"type":"item","streamId":request["streamId"],"value":value});
+                            socket
+                                .send(Message::Text(item.to_string().into()))
+                                .await
+                                .unwrap();
                         }
                     }
                 })
@@ -794,7 +798,10 @@ mod tests {
         let handle = host_tests::attach(&service, app).await;
         let conn = service.host_connection().await.unwrap();
         let result = search_stream(&conn, "test").await.unwrap().unwrap();
-        assert_eq!(result.0, [json!({"sessionId":"b"}), json!({"sessionId":"a"})]);
+        assert_eq!(
+            result.0,
+            [json!({"sessionId":"b"}), json!({"sessionId":"a"})]
+        );
         assert!(result.1);
         handle.abort();
     }

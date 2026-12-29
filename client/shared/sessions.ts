@@ -455,10 +455,20 @@ export function createSessions(
   }
   function canResumeQueue() {
     const chat = transcript();
-    return chat.sessionId === activeSessionId() && chat.backend === "dsh" && !chat.running &&
-      runtime().connected && !sending() && !syncing() && !syncError() && !draft().trim() &&
-      !quotedText() && !draftImages().length && !draftComments().length &&
-      chat.queue.some(item => item.inboxId && item.sourceKind === "user");
+    return (
+      chat.sessionId === activeSessionId() &&
+      chat.backend === "dsh" &&
+      !chat.running &&
+      runtime().connected &&
+      !sending() &&
+      !syncing() &&
+      !syncError() &&
+      !draft().trim() &&
+      !quotedText() &&
+      !draftImages().length &&
+      !draftComments().length &&
+      chat.queue.some((item) => item.inboxId && item.sourceKind === "user")
+    );
   }
   function resumeQueue() {
     const sessionId = activeSessionId();

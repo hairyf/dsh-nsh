@@ -16,8 +16,8 @@ export const sidechatAppPlugin: AppPluginAdapter = {
     commands: [...sidechatCommand.aliases, sidechatCommand.name],
     agents: true,
     resources: {
-      renderSection: props => <SideActivities {...props} />,
-      renderIcon: props => <QueueIcon size={props.size} tint={props.tint} />,
+      renderSection: (props) => <SideActivities {...props} />,
+      renderIcon: (props) => <QueueIcon size={props.size} tint={props.tint} />,
     },
     display: ["chat", "新建旁问", "New Side Question"],
     render: ({ active, initialValue, ...props }) => <SideTab {...props} active={active()} initialQuestion={initialValue} />,

@@ -138,16 +138,18 @@ type SearchPage =
   | { status: "ready"; items: (Session & { snippet: string })[]; hasMore: boolean };
 type PendingRequest = Session & { eventId: string; clientId?: string };
 type Decision = "allowed-once" | "rejected" | "next";
-type QuestionResponse = PendingRequest & (
-  | { cancel: true }
-  | { cancel?: false; answers: { id: string; selected: string[]; custom?: string }[] }
-);
-type QueueEdit = Session & (
-  | { op: "steer"; id: string }
-  | { op: "remove"; id: string }
-  | { op: "edit"; id: string; text: string }
-  | { op: "clear" | "resume" }
-);
+type QuestionResponse = PendingRequest &
+  (
+    | { cancel: true }
+    | { cancel?: false; answers: { id: string; selected: string[]; custom?: string }[] }
+  );
+type QueueEdit = Session &
+  (
+    | { op: "steer"; id: string }
+    | { op: "remove"; id: string }
+    | { op: "edit"; id: string; text: string }
+    | { op: "clear" | "resume" }
+  );
 type GoalRef = { id: string; revision: number };
 type GoalChange = Session & Partial<Omit<GoalState, "updatedAt">> & {
   ref?: GoalRef; action?: "create" | "edit" | "pause" | "resume" | "clear" | "complete"; maxGoalRounds?: number;

@@ -6,7 +6,17 @@ import { SidePluginPrompt, useSidePlugin } from "./side-plugin";
 import { readSideConversation, sideError } from "../history";
 import type { DetailData } from "../../../../client/app/features/workspace/parts";
 
-export function SideTab(p: { resourceId?: string; bindResource?(id: string): void; agent?: {parentSessionId:string;childSessionId:string}; agentTitle?:string; active?:boolean; initialQuestion?: string; model: DetailData; title: (value: string) => void; revealMain: () => void }) {
+export function SideTab(p: {
+  resourceId?: string;
+  bindResource?(id: string): void;
+  agent?: { parentSessionId: string; childSessionId: string };
+  agentTitle?: string;
+  active?: boolean;
+  initialQuestion?: string;
+  model: DetailData;
+  title: (value: string) => void;
+  revealMain: () => void;
+}) {
   const { store, t } = p.model;
   const parent = store.activeSessionId();
   const agent = p.agent;
@@ -59,10 +69,17 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
   let startSeq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const scope = store.deviceScope(), pid = store.runtime().dshPid;
+  const scope = store.deviceScope(),
+    pid = store.runtime().dshPid;
   const sameHost = () => store.deviceScope() === scope && store.runtime().dshPid === pid;
   const release = (threadId: string) => {
-    if (sameHost()) void store.requestAsync(agent ? 'subagents/close' : 'btw/close', agent ?? { sessionId: parent, threadId }).catch(() => {});
+    if (sameHost())
+      void store
+        .requestAsync(
+          agent ? "subagents/close" : "btw/close",
+          agent ?? { sessionId: parent, threadId },
+        )
+        .catch(() => {});
   };
   cleanup(() => {
     disposed = true;
@@ -122,7 +139,8 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
     reading = true;
     try {
       const current = () => !disposed && version === generation && sameHost();
-      const state = agent ? await store.requestAsync<TranscriptState>('subagents/get', agent)
+      const state = agent
+        ? await store.requestAsync<TranscriptState>("subagents/get", agent)
         : await readSideConversation(store, id, current);
       if (state && current()) accept(state);
     } catch (e) {
@@ -135,8 +153,14 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
   }
 
   function applyChildModel(key: string, effort?: string) {
-    const model = store.models().find(m => store.modelKey(m) === key);
-    if (!sameHost() || !model || sending() || (effort!==undefined && !model.efforts.includes(effort))) return;
+    const model = store.models().find((m) => store.modelKey(m) === key);
+    if (
+      !sameHost() ||
+      !model ||
+      sending() ||
+      (effort !== undefined && !model.efforts.includes(effort))
+    )
+      return;
     const sid = thread();
     const next=effort ?? (model.efforts.includes(pickedEffort()) ? pickedEffort() : undefined);
     if(!sid){picked.set(key);pickedEffort.set(next??'');return;}
@@ -231,7 +255,8 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
 
   async function send(value: string) {
     const text = value.trim();
-    if (!loaded() || waiting() || setupNeeded() || !text || sending() || disposed || !sameHost()) return;
+    if (!loaded() || waiting() || setupNeeded() || !text || sending() || disposed || !sameHost())
+      return;
     if (text.startsWith("/") && text !== "/") {
       const first = text.split(/\s+/, 1)[0].toLowerCase();
       const bare = first.slice(1);
@@ -274,7 +299,10 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
         question,
         selection,
       });
-      if (disposed || !sameHost()) { release(result.threadId); return; }
+      if (disposed || !sameHost()) {
+        release(result.threadId);
+        return;
+      }
       if (result.threadId === parent || (thread() && result.threadId !== thread())) {
         throw new Error("sidechat/invalid-thread");
       }
@@ -301,7 +329,9 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
         if (
           !thread() &&
           /sidechat|unknown endpoint|plugin --profile/i.test(message) &&
-          /gateway\/(?:[\w-]+-unavailable|not-found|unknown)|unknown endpoint|plugin --profile|no-endpoint|404/i.test(message)
+          /gateway\/(?:[\w-]+-unavailable|not-found|unknown)|unknown endpoint|plugin --profile|no-endpoint|404/i.test(
+            message,
+          )
         ) {
           report(message);
           plugin.phase.set(store.runtime().safeMode || !store.runtime().connected ? "unavailable" : "missing");
@@ -343,8 +373,16 @@ export function SideTab(p: { resourceId?: string; bindResource?(id: string): voi
     <SideConversation
       store={child}
       t={t}
-      empty={!loaded() ? t("正在加载对话…", "Loading conversation…") : agent ? p.agentTitle
-        : t("在这里提问，不打断主对话", "Ask a side question without interrupting the main conversation")}
+      empty={
+        !loaded()
+          ? t("正在加载对话…", "Loading conversation…")
+          : agent
+            ? p.agentTitle
+            : t(
+                "在这里提问，不打断主对话",
+                "Ask a side question without interrupting the main conversation",
+              )
+      }
       setup={setupNeeded() ? () => <SidePluginPrompt model={p.model} state={plugin} /> : undefined}
       quoteToMain={quoteToMain}
       waiting={waiting}

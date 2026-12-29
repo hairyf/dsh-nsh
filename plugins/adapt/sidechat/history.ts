@@ -7,7 +7,9 @@ export function useSideHistory(store: DshStore, visible: () => boolean) {
   const sessions = signal<SideActivity[]>([]);
   const error = signal("");
   const loading = signal(false);
-  const host = computed(() => JSON.stringify([store.runtime().connected, store.runtime().dshPid, store.deviceScope()]));
+  const host = computed(() =>
+    JSON.stringify([store.runtime().connected, store.runtime().dshPid, store.deviceScope()]),
+  );
   let version = 0;
 
   async function refresh() {
@@ -23,7 +25,11 @@ export function useSideHistory(store: DshStore, visible: () => boolean) {
     try {
       const result = await store.requestAsync<RpcResult<"btw/list">>("btw/list", { sessionId });
       if (version !== token) return;
-      sessions.set(result.sessions.filter(s => s.origin === "side" && s.parentSessionId === sessionId && s.id !== sessionId));
+      sessions.set(
+        result.sessions.filter(
+          (s) => s.origin === "side" && s.parentSessionId === sessionId && s.id !== sessionId,
+        ),
+      );
     } catch (e) {
       if (version === token) error.set(String(e));
     } finally {
@@ -38,19 +44,25 @@ export function useSideHistory(store: DshStore, visible: () => boolean) {
     sessions.set([]);
     untracked(() => void refresh());
   });
-  cleanup(() => { version++; });
+  cleanup(() => {
+    version++;
+  });
   return { sessions, error, loading, refresh };
 }
 
 // A cold follow returns snapshot-pending until the Host has replayed the log.
-export async function readSideConversation(store: DshStore, sessionId: string, current: () => boolean) {
+export async function readSideConversation(
+  store: DshStore,
+  sessionId: string,
+  current: () => boolean,
+) {
   const deadline = Date.now() + 10000;
   while (current()) {
     try {
       return await store.requestAsync<TranscriptState>("sessions/get", { sessionId });
     } catch (e) {
       if (!String(e).includes("session/snapshot-pending") || Date.now() >= deadline) throw e;
-      await new Promise(resolve => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
   }
 }
@@ -58,7 +70,10 @@ export async function readSideConversation(store: DshStore, sessionId: string, c
 export function sideError(e: unknown, t: (zh: string, en: string) => string) {
   const message = e instanceof Error ? e.message : String(e);
   if (message.includes("session/fork-unavailable")) {
-    return t("当前会话还没有开始的轮次，请先在主对话中发一条消息。", "Send a message in the main conversation before starting a side conversation.");
+    return t(
+      "当前会话还没有开始的轮次，请先在主对话中发一条消息。",
+      "Send a message in the main conversation before starting a side conversation.",
+    );
   }
   return message;
 }

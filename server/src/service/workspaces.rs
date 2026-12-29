@@ -24,13 +24,27 @@ pub(super) fn decode(value: &Value) -> Result<(Vec<WorkspaceRecord>, BTreeMap<St
             membership.insert(sid.to_owned(), id.clone());
         }
         let environment_id = item["defaultEnvironmentId"].as_str().map(str::to_owned);
-        let directories = value["environments"].as_array().into_iter().flatten()
-            .find(|env| env["environmentId"].as_str().is_some_and(|id| Some(id) == environment_id.as_deref()))
+        let directories = value["environments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|env| {
+                env["environmentId"]
+                    .as_str()
+                    .is_some_and(|id| Some(id) == environment_id.as_deref())
+            })
             .and_then(|env| env["resources"].as_array())
-            .and_then(|resources| resources.iter().map(|resource| {
-                if resource["kind"] != "dir" { return None; }
-                resource["path"].as_str().map(str::to_owned)
-            }).collect::<Option<Vec<_>>>())
+            .and_then(|resources| {
+                resources
+                    .iter()
+                    .map(|resource| {
+                        if resource["kind"] != "dir" {
+                            return None;
+                        }
+                        resource["path"].as_str().map(str::to_owned)
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
             .unwrap_or_default();
         rows.push(WorkspaceRecord {
             environment_id,

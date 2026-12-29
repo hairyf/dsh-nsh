@@ -590,7 +590,10 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
     assert_eq!(queue.as_array().unwrap().len(), 1);
     assert_eq!(queue[0]["text"], "hello");
     assert_eq!(queue[0]["requestId"], "rpc");
-    let resumed = svc.update_host_queue(json!({"sessionId":"real","op":"resume"})).await.unwrap();
+    let resumed = svc
+        .update_host_queue(json!({"sessionId":"real","op":"resume"}))
+        .await
+        .unwrap();
     assert_eq!(resumed, queue);
     handle.abort();
 }

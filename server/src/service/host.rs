@@ -355,13 +355,24 @@ impl DshNshService {
         let sid = require_str(&params, "sessionId")?;
         let op = require_str(&params, "op")?;
         let conn = self.host_connection().await?;
-        let live = self.session_watch(&sid).ok_or_else(|| anyhow!("session/not-following"))?;
+        let live = self
+            .session_watch(&sid)
+            .ok_or_else(|| anyhow!("session/not-following"))?;
         self.check_follow(&live)?;
         let mut rows = live.lock().unwrap().inbox.placed();
         if op == "resume" {
-            anyhow::ensure!(!live.lock().unwrap().reducer.state.running, "session/running");
-            anyhow::ensure!(rows.iter().any(|row| row.inbox_id.is_some() && row.source_kind == "user"), "session/queue-empty");
-            let receipt = conn.rpc_call("session/resumeQueue", json!({"request":{"sessionId":sid}})).await?;
+            anyhow::ensure!(
+                !live.lock().unwrap().reducer.state.running,
+                "session/running"
+            );
+            anyhow::ensure!(
+                rows.iter()
+                    .any(|row| row.inbox_id.is_some() && row.source_kind == "user"),
+                "session/queue-empty"
+            );
+            let receipt = conn
+                .rpc_call("session/resumeQueue", json!({"request":{"sessionId":sid}}))
+                .await?;
             anyhow::ensure!(receipt["accepted"] == true, "session/resume-rejected");
             self.check_follow(&live)?;
             return Ok(serde_json::to_value(live.lock().unwrap().inbox.placed())?);

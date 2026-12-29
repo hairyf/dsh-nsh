@@ -337,23 +337,37 @@ impl DshNshService {
     }
 }
 
-fn jobs(sid:&str, value:&Value) -> Vec<crate::types::BackgroundJob> {
-    value["jobs"].as_array().into_iter().flatten().filter_map(|row| {
-        if row["attached"] == true { return None; }
-        let id=row["id"].as_str()?;
-        let started_at=row["startedAt"].as_u64().unwrap_or_default();
-        Some(crate::types::BackgroundJob {
-            description: row["description"].as_str().map(str::to_owned),
-            id:id.into(),session_id:sid.into(),command:row["label"].as_str().unwrap_or(id).into(),
-            status:row["status"].as_str().unwrap_or("running").into(),
-            exit_code:row["exitCode"].as_i64().and_then(|c|c.try_into().ok()),
-            started_at,duration_ms:row["finishedAt"].as_u64().unwrap_or_default().saturating_sub(started_at),
-            output_tail:String::new(),
-            progress:row["progress"].as_str().map(str::to_owned),detail:row["detail"].as_str().map(str::to_owned),
-            kind:row["kind"].as_str().unwrap_or("bash").into(),
-            output_bytes:row["output"]["total"].as_u64().unwrap_or_default(),
+fn jobs(sid: &str, value: &Value) -> Vec<crate::types::BackgroundJob> {
+    value["jobs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            if row["attached"] == true {
+                return None;
+            }
+            let id = row["id"].as_str()?;
+            let started_at = row["startedAt"].as_u64().unwrap_or_default();
+            Some(crate::types::BackgroundJob {
+                description: row["description"].as_str().map(str::to_owned),
+                id: id.into(),
+                session_id: sid.into(),
+                command: row["label"].as_str().unwrap_or(id).into(),
+                status: row["status"].as_str().unwrap_or("running").into(),
+                exit_code: row["exitCode"].as_i64().and_then(|c| c.try_into().ok()),
+                started_at,
+                duration_ms: row["finishedAt"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_sub(started_at),
+                output_tail: String::new(),
+                progress: row["progress"].as_str().map(str::to_owned),
+                detail: row["detail"].as_str().map(str::to_owned),
+                kind: row["kind"].as_str().unwrap_or("bash").into(),
+                output_bytes: row["output"]["total"].as_u64().unwrap_or_default(),
+            })
         })
-    }).collect()
+        .collect()
 }
 
 async fn follow(
@@ -691,10 +705,13 @@ mod tests {
 
     #[test]
     fn job_list_omits_attached_processes_and_retains_commands() {
-        let rows = jobs("s", &json!({"jobs":[
-            {"id":"foreground","attached":true},
-            {"id":"background","description":"Build","label":"bun run build"}
-        ]}));
+        let rows = jobs(
+            "s",
+            &json!({"jobs":[
+                {"id":"foreground","attached":true},
+                {"id":"background","description":"Build","label":"bun run build"}
+            ]}),
+        );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].description.as_deref(), Some("Build"));
         assert_eq!(rows[0].command, "bun run build");
