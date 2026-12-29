@@ -111,6 +111,9 @@ pub fn configure(home: &Path, cmd: &mut Command) -> Result<()> {
         paths.push(managed_pnpm::bin_dir(home));
     }
     if private || (private_node(home).exists() && usable("node").is_none()) {
+        #[cfg(target_os = "android")]
+        paths.push(toolchain::bin_dir(home).with_file_name("android-bin"));
+        #[cfg(not(target_os = "android"))]
         paths.push(toolchain::bin_dir(home));
     }
     paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
