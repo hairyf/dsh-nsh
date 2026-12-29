@@ -44,6 +44,10 @@ fn ready(root: &Path) -> bool {
         && fs::read_to_string(root.join(".integrity")).is_ok_and(|s| s == SHA512)
 }
 
+pub(crate) fn installed(home: &Path) -> bool {
+    bin_dir(home).parent().is_some_and(ready)
+}
+
 pub async fn ensure(home: &Path) -> Result<PathBuf> {
     let bin = bin_dir(home);
     let root = bin.parent().unwrap().to_owned();

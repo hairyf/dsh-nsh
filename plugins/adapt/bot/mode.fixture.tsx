@@ -19,9 +19,14 @@ mount(() => {
   const reads = signal('');
   const premature = signal(false);
   const preview = signal(false);
+  function restore() {
+    enabled = holdInventory = true;
+    store.runtime.update(r => ({...r, connected:true}));
+  }
   void Storage.getItem('fixture.preview').then(value => {
     if (value === '1') {
       store.updateSettings({ lang:'zh-CN' });
+      restore();
       preview.set(true);
     }
   });
@@ -98,10 +103,7 @@ mount(() => {
           <Button testID="hide-controls" onPress={() => preview.set(true)}>
             <Text>Hide</Text>
           </Button>
-      <Button testID="restore" onPress={() => {
-        enabled = holdInventory = true;
-        store.runtime.update(r => ({...r, connected:true}));
-      }}><Text>Restore</Text></Button>
+      <Button testID="restore" onPress={restore}><Text>Restore</Text></Button>
       <Button testID="release" onPress={() => {holdInventory = false; releaseInventory?.();}}><Text>Release</Text></Button>
       <Button testID="fail" onPress={() => {failInventory = true; holdInventory = false; releaseInventory?.();}}><Text>Fail</Text></Button>
       <Button testID="offline" onPress={() => store.runtime.update(r => ({...r, connected:false}))}><Text>Offline</Text></Button>
@@ -110,6 +112,16 @@ mount(() => {
         holdInventory = true;
         store.activateDevice('other');
       }}><Text>Other</Text></Button>
+      <Button testID="local-device" onPress={() => {
+        enabled = true;
+        store.activateDevice(null);
+      }}><Text>Local</Text></Button>
+      <Button testID="incompatible" onPress={() => store.management.bundles.update(rows =>
+        rows.map(row => ({...row, incompatible:true}))) }><Text>Incompatible</Text></Button>
+      <Button testID="removed" onPress={() => {
+        store.management.plugins.set([]);
+        store.management.bundles.set([]);
+      }}><Text>Removed</Text></Button>
     </View>
     </If>
     <Shell store={store}/>

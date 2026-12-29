@@ -60,11 +60,13 @@ mod providers;
 mod markdown;
 mod plugin_install;
 mod search;
+mod skills;
 mod workspaces;
 #[cfg(test)]
 mod host_tests;
 
 pub(crate) use plugin_install::{compatible, installed_package};
+pub(crate) use plugin_install::profile::repair_profile;
 
 pub struct DshNshService {
     pub dsh_home: PathBuf,
@@ -89,7 +91,9 @@ pub struct DshNshService {
     gateway_process: gateway_runtime::GatewayProcess,
     active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
     update_progress: Mutex<Value>,
+    skill_imports: skills::Imports,
     plugin_install: Mutex<plugin_install::PluginInstallProgress>,
+    plugin_write: tokio::sync::Mutex<()>,
     events_tx: broadcast::Sender<ServerEvent>,
 }
 
@@ -140,7 +144,9 @@ impl DshNshService {
             gateway_process: Default::default(),
             active_gateway: Mutex::new(None),
             update_progress: Mutex::new(json!({"stage":"idle","percent":0})),
+            skill_imports: Default::default(),
             plugin_install: Default::default(),
+            plugin_write: Default::default(),
             events_tx,
         })
     }
@@ -317,6 +323,10 @@ impl DshNshService {
         match action {
             "bootstrap" => Ok(self.bootstrap_snapshot()),
             "catalog/read" => self.read_catalog(params).await,
+            "skills/list" | "skills/detail" | "skills/market" | "skills/sources" | "skills/saveSources"
+            | "skills/importRepository" | "skills/importProgress" | "skills/marketDetail"
+            | "skills/inventory" | "skills/removeRepository" | "skills/marketPage"
+            | "skills/install" | "skills/import" | "skills/toggle" | "skills/remove" => Box::pin(self.skills(action, params)).await,
             "markdown/export" => markdown::export(self.store.root(), serde_json::from_value(params)?),
             "runtime/status" => Ok(serde_json::to_value(self.runtime_status())?),
             "runtime/environment" => crate::tools::report(&self.dsh_home, self.runtime_status()).await,

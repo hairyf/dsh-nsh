@@ -28,6 +28,7 @@ for (const platform of ['windows', 'android'] as const) test(`${platform}: enabl
   }
   await app.press('id:disable-mode');
   await app.waitFor('id:app-composer-input');
+  expect(app.storage()['app.mode']).toBe('classic');
   expect(app.value('id:app-composer-input')).toBe('draft A');
   if (mobile) await app.press('id:chat-open-drawer');
   expect(app.shows('id:mode-switch')).toBe(false);
@@ -39,9 +40,11 @@ for (const platform of ['windows', 'android'] as const) test(`${platform}: resto
   expect(app.count('id:app-composer-input')).toBe(0);
   await app.waitFor('id:mode-restoring');
   await app.waitFor('id:mode-engine-loading >> text:Starting engine…');
-  expect(app.accessibility('id:bot-compose')?.disabled).toBe(true);
+  expect(app.shows('id:bot-compose')).toBe(false);
   await app.press('id:restore');
   await app.waitFor('text:Startup inventory');
+  await app.waitFor('id:bot-compose');
+  expect(app.accessibility('id:bot-compose')?.disabled).toBe(true);
   expect(app.count('id:app-composer-input')).toBe(0);
   expect(app.count('id:ds-bot-root')).toBe(0);
   await app.press('id:ready');
@@ -62,6 +65,7 @@ for (const platform of ['windows', 'android'] as const) test(`${platform}: resto
 for (const folded of [false, true]) test(`desktop startup keeps the disabled mode frame in place, folded=${folded}`, async () => {
   const app = await open('./mode.fixture.tsx', { ...options, width:1804, height:1162, colorScheme:folded ? 'dark' : 'light',
     storage: { 'app.mode':'ds-bot', 'desktop.sidebar':JSON.stringify({width:310,folded}) } });
+  await app.press('id:restore');
   await app.waitFor('id:mode-restoring >> id:bot-sidebar-pane');
   const before = app.layout('id:bot-sidebar-pane')!;
   expect(before.width).toBe(folded ? 68 : 280);
@@ -72,7 +76,6 @@ for (const folded of [false, true]) test(`desktop startup keeps the disabled mod
   expect(app.shows('id:bot-search')).toBe(false);
   expect(app.shows('id:app-composer-input')).toBe(false);
   expect(app.storage()['app.mode']).toBe('ds-bot');
-  await app.press('id:restore');
   await app.press('id:ready');
   await app.waitFor('text:Checking inventory');
   expect(app.shows('text:Premature RPC')).toBe(false);
@@ -103,9 +106,10 @@ for (const [platform, width] of [['windows',1804],['windows',640],['android',390
   }
 });
 
-test('an early disabled bundle drops the mode identity, not the whole frame', async () => {
+test('an old mode preference never previews a disabled plugin and the next launch stays classic', async () => {
   const app = await open('./mode.fixture.tsx', { ...options, storage:{ 'app.mode':'ds-bot' } });
-  await app.waitFor('id:bot-sidebar-pane');
+  await app.waitFor('id:mode-sidebar');
+  expect(app.shows('id:bot-sidebar-pane')).toBe(false);
   await app.press('id:connect');
   await app.waitFor('text:Startup inventory');
   await app.waitFor('id:mode-sidebar');
@@ -115,6 +119,26 @@ test('an early disabled bundle drops the mode identity, not the whole frame', as
   expect(app.accessibility('id:app-nav-settings')?.disabled).toBe(true);
   await app.press('id:ready');
   await app.waitFor('id:app-composer-input');
+  expect(app.storage()['app.mode']).toBe('classic');
+  const reopened = await open('./mode.fixture.tsx', { ...options, storage:app.storage() });
+  await reopened.waitFor('id:app-composer-input');
+  expect(reopened.shows('id:bot-sidebar-pane')).toBe(false);
+  await reopened.press('id:restore');
+  await reopened.press('id:ready');
+  await reopened.press('id:release');
+  await reopened.waitFor('text:Go to DS Bot');
+});
+
+for (const reason of ['incompatible', 'removed', 'conflict']) test(reason + ' restores classic permanently for this device', async () => {
+  const app = await open('./mode.fixture.tsx', { ...options, storage:{ 'app.mode':'ds-bot' } });
+  await app.press('id:restore');
+  await app.press('id:ready');
+  await app.waitFor('text:Checking inventory');
+  await app.press('id:release');
+  await app.waitFor('id:ds-bot-root');
+  await app.press('id:' + reason);
+  await app.waitFor('id:app-composer-input');
+  expect(app.storage()['app.mode']).toBe('classic');
 });
 
 test('a failed first discovery falls back, retries, and never reuses the mode on a disabled device', async () => {
@@ -124,6 +148,7 @@ test('a failed first discovery falls back, retries, and never reuses the mode on
   await app.waitFor('text:Checking inventory');
   await app.press('id:fail');
   await app.waitFor('id:app-composer-input');
+  expect(app.storage()['app.mode']).toBe('ds-bot');
   await app.press('id:mode-switch');
   await app.press('id:mode-retry');
   await app.waitFor('id:ds-bot-root');
@@ -136,11 +161,20 @@ test('a failed first discovery falls back, retries, and never reuses the mode on
   await app.press('id:other-device');
   await app.waitFor('text:Checking inventory');
   expect(app.count('id:ds-bot-root')).toBe(0);
-  expect(app.count('id:app-composer-input')).toBe(0);
+  await app.waitFor('id:app-composer-input');
   await app.press('id:release');
   await app.waitFor('id:app-composer-input');
   expect(app.shows('id:mode-switch')).toBe(false);
   expect(app.storage()['app.mode']).toBe('ds-bot');
+  await app.press('id:enable-mode');
+  await app.waitFor('text:Go to DS Bot');
+  await app.press('id:mode-switch');
+  await app.waitFor('id:ds-bot-root');
+  await app.press('id:mode-switch');
+  await app.waitFor('id:app-composer-input');
+  expect(app.storage()['app.mode']).toBe('ds-bot');
+  await app.press('id:local-device');
+  await app.waitFor('id:ds-bot-root');
 });
 
 test('an unknown saved mode does not block the classic startup', async () => {
@@ -180,8 +214,8 @@ test('Chinese wide sidebar diagnoses pending host and rechecks activation', asyn
   await app.waitFor('id:app-nav-settings');
   await app.press('id:app-nav-settings');
   await app.waitFor('id:settings-sidebar');
-  expect(app.texts('id:settings-group-general')).toEqual(['通用设置']);
-  expect(app.texts('id:settings-group-ds-bot')).toEqual(['DS Bot']);
+  expect(app.texts('id:settings-group-general')).toEqual(['偏好设置']);
+  expect(app.texts('id:settings-group-ds-bot')).toEqual(['机器人']);
   expect(app.shows('id:bot-team-settings')).toBe(false);
   expect(app.shows('id:bot-team-plugins')).toBe(false);
   await app.press('id:settings-back-to-app');

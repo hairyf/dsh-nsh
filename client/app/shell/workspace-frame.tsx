@@ -10,6 +10,7 @@ import { sidebarSheetStyle, TitleBar } from "./chrome";
 // decides which column yields to the inspector or occupies the mobile viewport.
 export function WorkspaceFrame(p: {
   zh: boolean;
+  searchShortcut?: string;
   compact: boolean;
   settings?: boolean;
   hideDrawerButton?: boolean;
@@ -37,6 +38,7 @@ export function WorkspaceFrame(p: {
     }}>
       <If when={platform.desktop}>
         <TitleBar
+          searchShortcut={p.searchShortcut}
           compact={p.compact}
           disabled={p.locked}
           zh={p.zh}

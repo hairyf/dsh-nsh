@@ -2,7 +2,7 @@ import { keymap, Text, View } from "nsh";
 import { Button } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { engineRecovery } from "../../shared/engine-recovery";
-import { startupAdvice, startupDetail } from "../../shared/startup-detail";
+import { startupAdvice, startupDetail, startupProgress } from "../../shared/startup-detail";
 import { localized } from "../utils/locale";
 
 export function EngineRecovery(props: { store: DshStore }) {
@@ -75,7 +75,7 @@ export function EngineRecovery(props: { store: DshStore }) {
         }
       >
         <Text class="font-mono text-xs text-muted-foreground">
-          {t("Preparing DSH…", "正在准备 DSH…")}
+          {(store.starting() && startupProgress(store.progress(), (zh, en) => t(en, zh))) || t("Preparing DSH…", "正在准备 DSH…")}
         </Text>
       </If>
     </View>

@@ -1,4 +1,4 @@
-import { startupDetail } from "../../../shared/startup-detail";
+import { startupDetail, startupProgress } from "../../../shared/startup-detail";
 import { platform, Scroll, signal, Text, View } from "nsh";
 import { alpha, Appear, Button, colors, Icon, type IconName, Press, Spinner } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -34,6 +34,10 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
   const zh = () => store.settings().lang === "zh-CN";
   const connected = () => !props.startingOnly && store.runtime().connected;
   const starting = () => props.startingOnly || store.starting() || ["starting", "detecting", "downloading"].includes(store.runtime().phase);
+  const startingLabel = () => {
+    const progress = store.starting() && startupProgress(store.progress?.(), (cn, en) => zh() ? cn : en);
+    return progress || (zh() ? (props.startingOnly ? "正在加载内核…" : "正在启动引擎…") : "Starting engine…");
+  };
   const mobileRemote = () => !platform.desktop && !connected() && props.mobileConnection?.mode()?.kind === "remote";
   const hour = new Date().getHours();
   const workspace = () => {
@@ -80,7 +84,7 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
             <Text style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}>{greeting(hour, zh())}</Text>
             <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}>
               {connected() || mobileRemote() ? (zh() ? "今天想做点什么？" : "What would you like to do today?")
-                : starting() ? (zh() ? (props.startingOnly ? "正在加载内核…" : "正在启动引擎…") : "Starting engine…") : (zh() ? "引擎未连接" : "Engine not connected")}
+                : starting() ? startingLabel() : (zh() ? "引擎未连接" : "Engine not connected")}
             </Text>
           </View>
         </Appear>

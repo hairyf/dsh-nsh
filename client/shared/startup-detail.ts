@@ -1,3 +1,66 @@
+import type { Startup } from "./bridge";
+
+type Translate = (zh: string, en: string) => string;
+export type StartupProgress = NonNullable<Startup["progress"]> & { elapsedSeconds?: number };
+
+export function isNpmInstall(step?: StartupProgress) {
+  return step?.stage === "npm" || step?.stage === "npm-resolve" || step?.stage === "npm-verify";
+}
+
+// Older runtimes report 65 for the entire npm install. npm has no known total.
+export function startupPercent(step?: StartupProgress) {
+  if (!step || isNpmInstall(step) || !step.percent) return undefined;
+  return step.percent;
+}
+
+export function startupProgress(step: StartupProgress | undefined, t: Translate, phase?: string) {
+  if (!step) {
+    if (phase === "detecting") return t("正在检测 DSH…", "Locating DSH…");
+    if (phase === "downloading") return t("正在下载 DSH…", "Downloading DSH…");
+    return phase ? t("正在启动 DSH…", "Starting DSH…") : "";
+  }
+  if (isNpmInstall(step)) {
+    const resolving = step.stage === "npm-resolve";
+    const verifying = step.stage === "npm-verify";
+    const status = verifying ? t("正在校验 DSH 版本", "Verifying DSH version")
+      : resolving ? t("npm 正在解析依赖", "npm is resolving dependencies")
+      : t("正在通过 npm 安装 DSH", "Installing DSH via npm");
+    const parts = [status];
+    const count = step.message.match(/· (\d+) packages?$/)?.[1];
+    if (!verifying && count) {
+      const packages = count === "1" ? "1 package" : count + " packages";
+      parts.push(resolving
+        ? t(`已解析 ${count} 个包`, packages + " resolved")
+        : t(`已处理 ${count} 个包`, packages + " processed"));
+    }
+    const seconds = step.elapsedSeconds;
+    if (seconds) parts.push(t(`已用时 ${seconds} 秒`, `${seconds}s elapsed`));
+    return parts.join(" · ");
+  }
+  const percent = startupPercent(step);
+  const label = stageLabel(step, t);
+  return percent ? `${percent}% · ${label}` : label;
+}
+
+function stageLabel(step: StartupProgress, t: Translate) {
+  switch (step.stage) {
+    case "detect": return t("正在检查运行环境", "Checking runtime environment");
+    case "tools": return t("正在检查 Node.js、npm 和 pnpm", "Checking Node.js, npm and pnpm");
+    case "fallback": return t("正在切换到 npm 安装", "Switching to npm installation");
+    case "metadata": return t("正在获取 DSH 版本信息", "Fetching DSH version information");
+    case "download": return t("正在下载 DSH", "Downloading DSH");
+    case "verify": return t("正在校验 DSH 安装包", "Verifying DSH package");
+    case "extract": return t("正在解压 DSH", "Extracting DSH");
+    case "glibc-download": return t("正在下载 glibc 兼容层", "Downloading glibc compatibility layer");
+    case "glibc-verify": return t("正在校验 glibc 兼容层", "Verifying glibc compatibility layer");
+    case "glibc-extract": return t("正在解压 glibc 兼容层", "Extracting glibc compatibility layer");
+    case "ready": return t("DSH 已安装", "DSH installed");
+    case "start": return t("正在启动 DSH", "Starting DSH");
+    case "connect": return t("正在连接 DSH", "Connecting to DSH");
+    default: return startupDetail(step.message);
+  }
+}
+
 // Omit entire sensitive lines rather than guessing where a credential ends.
 export function startupDetail(raw: string | null | undefined) {
   return (raw ?? "").split(/\r?\n/).slice(0, 10).map(line =>
@@ -5,7 +68,11 @@ export function startupDetail(raw: string | null | undefined) {
       ? "[redacted]" : line).join("\n").slice(0, 1200);
 }
 
-export function startupAdvice(message: string, t: (zh:string, en:string)=>string) {
+export function startupAdvice(message: string, t: Translate) {
+  if (/npm install timed out/i.test(message))
+    return t("npm 安装 DSH 超时。请检查网络和 npm 镜像源，然后重试。", "Installing DSH timed out. Check your network and npm registry, then retry.");
+  if (/npm install failed/i.test(message))
+    return t("npm 安装 DSH 失败。请查看错误详情并重试。", "npm could not install DSH. Review the error details and retry.");
   if (/credential lock is incomplete/i.test(message))
     return t("DSH 凭据锁尚未写入进程信息。请稍后重试，空锁保留满两分钟后，重试会自动将它移到备份。", "The DSH credential lock has no process ID yet. Retry shortly. Once the lock has been empty for two minutes, retrying moves it aside as a backup.");
   if (/cannot access or move the DSH credential lock/i.test(message))

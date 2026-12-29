@@ -17,10 +17,24 @@ for (const [platform, width, colorScheme] of [
     const chip = "id:plugin-update-test-legacy";
     const dialog = "id:plugin-update-dialog";
     const run = "id:plugin-update-run";
+    const checkIncompatibleCard = async () => {
+      const item = "id:plugin-item-test-legacy";
+      const card = "id:plugin-card-test-legacy";
+      expect(app.enabled(item)).toBe(true);
+      expect(app.viewStyle(item)?.effectiveOpacity).toBe(0.5);
+      expect(app.viewStyle(chip)?.effectiveOpacity).toBe(1);
+      expect(app.enabled(chip)).toBe(true);
+      if (platform === "windows") {
+        const background = app.viewStyle(card)?.backgroundColor;
+        await app.hover(item);
+        expect(app.viewStyle(card)?.backgroundColor).toBe(background);
+        await app.hover(chip);
+        expect(app.viewStyle(card)?.backgroundColor).toBe(background);
+      }
+    };
     await app.waitFor(chip);
     if (app.layout(chip)?.clipped) await app.scroll("id:plugins-page", 1200);
-    expect(app.enabled("id:plugin-item-test-legacy")).toBe(true);
-    expect(app.viewStyle(chip)?.effectiveOpacity).toBe(1);
+    await checkIncompatibleCard();
     expect(app.shows("id:plugin-update-test-optional")).toBe(false);
     expect(app.shows("id:plugin-update-test-bundled")).toBe(false);
     expect(app.shows("id:plugin-item-test-legacy >> text:alpha")).toBe(true);
@@ -52,6 +66,7 @@ for (const [platform, width, colorScheme] of [
     await app.press("id:plugin-menu-test-legacy");
     await app.waitFor("text:Enable");
     expect(app.accessibility("label:Enable")?.disabled).toBe(true);
+    expect(app.enabled("label:Remove")).toBe(true);
     expect(app.shows("text:View details")).toBe(false);
     await app.keyboard.press("escape");
     await app.press("id:plugin-item-test-legacy");
@@ -80,6 +95,7 @@ for (const [platform, width, colorScheme] of [
     else await app.press("id:plugin-update-close");
     await app.waitFor(dialog, { state: "gone" });
     await app.press("id:plugins-tab-installed");
+    await checkIncompatibleCard();
     await app.press(chip);
     await app.waitFor("text:Changes in 1.1.0");
     await app.press(run);

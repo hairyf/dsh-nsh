@@ -7,11 +7,12 @@ import { feedback, Glyph, type GlyphName, label, pointer, rowStyle, Tool } from 
 
 export type SettingsSection =
   | "display"
+  | "appearance"
+  | "shortcuts"
   | "personal"
   | "providers"
   | "mcp"
   | "environment"
-  | "updates"
   | "about"
   | "about-credits"
   | "about-licenses"
@@ -30,41 +31,44 @@ export interface SettingsNavItem {
   detail: string;
 }
 
-export function settingsItems(s: DshStore): SettingsNavItem[] {
-  const t = (zh: string, en: string) => s.settings().lang === "zh-CN" ? zh : en;
-  return [
-    { id: "display", icon: "sliders", title: t("界面与聊天", "Interface & chat"), keywords: "language locale english chinese display appearance theme dark light font streaming work details 语言 中文 英文 外观 界面 聊天 字号" +
-      (platform.desktop ? " file link preview external office pdf 文件 链接 预览 系统默认应用" : ""),
-      detail: t("语言、外观、字号、工作步骤与输入", "Language, appearance, text size, work details and input") },
-    { id: "personal", icon: "controls", title: t("运行", "Run"), keywords: "personal permissions instructions default model 默认模型 个性化与权限 个人指令",
-      detail: s.choiceName("permission", s.settings().defaultPermission) },
-    { id: "providers", icon: "layers", title: t("提供商", "Providers"), keywords: "model provider api key channel 模型渠道 提供商",
-      detail: t("管理模型提供商与模型配置", "Manage providers and model settings") },
-    { id: "mcp", icon: "link", title: t("连接器", "Connectors"), keywords: "mcp servers connectors 工具 连接器",
-      detail: t("通过 MCP 连接外部工具与服务", "Connect tools and services via MCP") },
-    { id: "environment", icon: "terminal", title: t("环境", "Environment"), keywords: "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本",
-      detail: t("运行状态、工具链与诊断", "Runtime, toolchain and diagnostics") },
-    {
-      id: "updates",
-      icon: "reload",
-      title: t("更新", "Updates"),
-      keywords: "automatic updates preview releases beta 自动检查更新 内部测试版 预览版",
-      detail: t("自动检查更新与内部测试版", "Automatic checks and preview releases"),
-    },
-    {
-      id: "about",
-      icon: "info",
-      title: t("关于", "About"),
-      keywords: "DSH NSH license credits changelog 版本 更新 许可 致谢 日志",
-      detail: t("版本、更新日志与开源许可", "Version, changelog and licenses"),
-    },
-  ];
-}
-
 export interface SettingsGroup {
   id: string;
   title: string;
   rows: SettingsNavItem[];
+}
+
+export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): SettingsGroup[] {
+  const t = (zh: string, en: string) => s.settings().lang === "zh-CN" ? zh : en;
+  return [
+    { id: "general", title: t("偏好设置", "Preferences"), rows: [
+      { id: "display", icon: "sliders", title: t("通用", "General"),
+        keywords: "language locale english chinese interface chat send enter notification 语言 中文 英文 界面与聊天 输入 发送 通知" +
+          (platform.desktop ? " file link preview external office pdf 文件 链接 预览 系统默认应用" : ""),
+        detail: t("语言、通知与消息发送", "Language, notifications and sending messages") },
+      { id: "appearance", icon: "sun", title: t("外观", "Appearance"),
+        keywords: "theme font size dark light streaming work details reasoning usage 主题 配色 字号 字体 深色 浅色 工作步骤 流式回复 思考 用量",
+        detail: t("主题、字号与聊天显示", "Theme, text size and chat display") },
+      { id: "shortcuts", icon: "enter", title: t("快捷键", "Shortcuts"),
+        keywords: "keyboard hotkey bindings 按键 键盘 热键",
+        detail: t("查看和更改键盘快捷键", "View and change keyboard shortcuts") },
+    ] },
+    { id: "device", title: t("设备", "Device"), rows: [
+      { id: "personal", icon: "controls", title: t("运行", "Run"), keywords: "personal permissions instructions default model 默认模型 个性化与权限 个人指令",
+        detail: s.choiceName("permission", s.settings().defaultPermission) },
+      { id: "providers", icon: "layers", title: t("提供商", "Providers"), keywords: "model provider api key channel 模型渠道 提供商",
+        detail: t("管理模型提供商与模型配置", "Manage providers and model settings") },
+      { id: "mcp", icon: "link", title: t("连接器", "Connectors"), keywords: "mcp servers connectors 工具 连接器",
+        detail: t("通过 MCP 连接外部工具与服务", "Connect tools and services via MCP") },
+    ] },
+    ...plugins,
+    { id: "application", title: t("应用", "Application"), rows: [
+      { id: "environment", icon: "terminal", title: t("环境", "Environment"), keywords: "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本",
+        detail: t("运行状态、工具链与诊断", "Runtime, toolchain and diagnostics") },
+      { id: "about", icon: "info", title: t("关于", "About"),
+        keywords: "DSH NSH license credits changelog automatic updates check automatically check for updates preview releases beta 版本 自动检查更新 内部测试版 预览版 许可 致谢 日志",
+        detail: t("版本、更新设置、更新日志与开源许可", "Version, update settings, changelog and licenses") },
+    ] },
+  ];
 }
 
 export function pluginSettingsGroups(store: DshStore) {
@@ -73,10 +77,12 @@ export function pluginSettingsGroups(store: DshStore) {
   return plugins.flatMap((plugin) => {
     if (!plugin.settings) return [];
     const { id, title } = plugin.meta;
+    const group = plugin.settingsGroupTitle ?? title;
     const rows = plugin.settings(t).map(item => ({
       ...item, id: `plugin:${id}:${item.id}` as const, localId: item.id,
+      keywords: `${item.keywords} ${title.zh} ${title.en}`,
     }));
-    return rows.length ? [{ id, title: t(title.zh, title.en), rows }] : [];
+    return rows.length ? [{ id, title: t(group.zh, group.en), rows }] : [];
   });
 }
 
@@ -94,10 +100,7 @@ export function SettingsSidebar(props: {
   const t = (zh: string, en: string) => props.store.settings().lang === "zh-CN" ? zh : en;
   const query = signal("");
 
-  const groups = computed<SettingsGroup[]>(() => [
-    { id: "general", title: t("通用设置", "General settings"), rows: settingsItems(props.store) },
-    ...props.plugins(),
-  ]);
+  const groups = computed(() => settingsGroups(props.store, props.plugins()));
   const filtered = computed(() => {
     const q = props.collapsed ? "" : query().trim().toLowerCase();
     if (!q) return groups();

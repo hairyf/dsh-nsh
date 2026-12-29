@@ -8,6 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod npm;
+
 pub const DSH_VERSION: &str = env!("DSH_ENGINE_VERSION");
 pub const PYPI_RUNTIME_JSON_URL: &str = concat!(
     "https://pypi.org/pypi/deepseek-harness-runtime-bin/",
@@ -492,14 +494,11 @@ fn detect_managed_binary(home: &Path, dir: &Path) -> Option<DshBinaryInfo> {
     {
         return Some(info);
     }
-    let entry = dir.join("npm/node_modules/@deepseek-ai/dsh/lib/bin.js");
-    let shim = if cfg!(windows) { "dsh.cmd" } else { "dsh" };
-    let entry = if entry.exists() {
-        entry
-    } else {
-        dir.join("npm/node_modules/.bin").join(shim)
-    };
-    binary(&entry, home, "managed-npm")
+    let npm_dir = dir.join("npm");
+    if npm_dir.join(npm::INCOMPLETE).exists() {
+        return None;
+    }
+    npm::binary(home, &npm_dir)
 }
 
 pub fn well_known_desktop_cli_paths() -> Vec<PathBuf> {
@@ -711,7 +710,7 @@ pub async fn ensure_dsh_installed(
             Err(_) => progress("fallback", 45, "standalone wheel unavailable; trying npm"),
         }
     }
-    install_from_npm(dsh_home, &progress).await
+    npm::install(dsh_home, &progress).await
 }
 
 async fn install_pinned_wheel(
@@ -863,36 +862,6 @@ fn unpack_wheel(wheel_bytes: &[u8], staging: &Path, binary_name: &str) -> Result
         bail!("wheel missing expected binary {binary_name}");
     }
     Ok(())
-}
-
-async fn install_from_npm(
-    dsh_home: &Path,
-    progress: &impl Fn(&str, u8, &str),
-) -> Result<DshBinaryInfo> {
-    let npm = crate::tools::npm_command(dsh_home).await?;
-    let npm_dir = managed_runtime_dir(dsh_home).join("npm");
-    fs::create_dir_all(&npm_dir)?;
-    progress("npm", 65, "installing @deepseek-ai/dsh via npm");
-
-    let status = tokio::process::Command::from(npm).current_dir(&npm_dir)
-        .args([
-            "install",
-            "--no-audit",
-            "--no-fund",
-            "--prefix",
-            ".", "--ignore-scripts", "--global=false", "--registry=https://registry.npmjs.org",
-            "--save-exact",
-        ])
-        .arg(format!("{NPM_DSH_PACKAGE}@{DSH_VERSION}"))
-        .status().await
-        .context("failed to run npm install")?;
-    if !status.success() {
-        bail!("npm install @deepseek-ai/dsh failed with {status}");
-    }
-
-    detect_managed_binary(dsh_home, &managed_runtime_dir(dsh_home))
-        .filter(|info| info.version.as_deref() == Some(DSH_VERSION))
-        .ok_or_else(|| anyhow!("npm install completed but DSH {DSH_VERSION} was not found"))
 }
 
 pub fn extract_tar_gz_bytes(bytes: &[u8], dest_dir: &Path) -> Result<()> {

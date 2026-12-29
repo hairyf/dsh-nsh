@@ -85,6 +85,27 @@ fn private_npm(home: &Path) -> PathBuf {
         "../lib/node_modules/npm/bin/npm-cli.js"
     })
 }
+// Windows pnpm 12 and 11 share a store. Keep hydration and the DSH CLI
+// on the bundled version when it is already available for this profile.
+pub fn prefer_profile_pnpm(home: &Path) -> bool {
+    cfg!(windows) && managed_pnpm::installed(home)
+}
+
+pub fn pnpm_command(home: &Path) -> Result<Command> {
+    let mut cmd = if !prefer_profile_pnpm(home)
+        && (auto(home) || !toolchain::available())
+        && let Some(exe) = usable("pnpm")
+    {
+        install::background_command(exe)
+    } else {
+        let mut cmd = install::runtime_command(&node(home), home);
+        cmd.arg(managed_pnpm::bin_dir(home).join("pnpm.mjs"));
+        cmd
+    };
+    configure(home, &mut cmd)?;
+    Ok(cmd)
+}
+
 pub async fn npm_command(home: &Path) -> Result<Command> {
     let mut cmd = if auto(home)
         && usable("node").is_some()
@@ -102,9 +123,18 @@ pub async fn npm_command(home: &Path) -> Result<Command> {
 }
 
 pub fn configure(home: &Path, cmd: &mut Command) -> Result<()> {
+    configure_path(home, cmd, false)
+}
+
+pub fn configure_plugin(home: &Path, cmd: &mut Command) -> Result<()> {
+    configure_path(home, cmd, prefer_profile_pnpm(home))
+}
+
+fn configure_path(home: &Path, cmd: &mut Command, use_managed_pnpm: bool) -> Result<()> {
     let private = !auto(home);
     let mut paths = Vec::new();
     if private
+        || use_managed_pnpm
         || system("pnpm").is_none()
         || (managed_pnpm::bin_dir(home).exists() && usable("pnpm").is_none())
     {

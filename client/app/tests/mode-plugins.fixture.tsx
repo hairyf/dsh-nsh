@@ -51,6 +51,10 @@ mount(() => {
         return ok({application:'applied'});
       }
       if (action === 'plugins/bundles') return ok([{name, rows:[], installed:true, enabled, official:false}]);
+      if (action === 'skills/inventory') return ok({ items: ['Review', 'Writing'].map(title => ({
+        name:title, description:'A long skill summary for narrow panes and the two-column library layout.',
+        path:'/home/me/skills/' + title + '/SKILL.md', source:'user', enabled:true, manageable:true, modelInvocable:true,
+      })) });
       if (action === 'plugins/list' || action === 'plugins/market') return ok([]);
       return ok(null);
     },

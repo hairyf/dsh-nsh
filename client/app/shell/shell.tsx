@@ -28,6 +28,7 @@ import { colors, Icon, Spinner } from "../../components/gallery-ui";
 import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../inject/app";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
+import { appShortcuts, shortcutRecording } from "../config/shortcuts";
 import { PageHost, SettingsHost } from "../pages";
 import { Directory } from "../pages/directory";
 import { Chat } from "../pages/chat";
@@ -40,6 +41,7 @@ import { Onboarding } from "../pages/onboarding";
 import type { AppPage } from "../types/navigation";
 import { MobileHostSheet } from "../features/sessions/mobile-host-bar";
 import { observeComputerName } from "../features/sessions/sidebar-state";
+import { pathKey } from "../features/sessions/workspace-tree";
 import type { SidebarDestination } from "../features/sessions/sidebar-header";
 import { SessionsDrawer } from "../features/sessions/sessions-drawer";
 import { createSchedulesState } from "../features/sessions/schedules-state";
@@ -95,7 +97,9 @@ function CompactBack(p: { label: string; onPress: () => void }) {
 
 export function Shell(props: { store: DshStore }) {
   if (platform.desktop) {
-    bindZoom();
+    effect(() => {
+      if (!shortcutRecording()) return bindZoom();
+    });
     currentWindow().set({
       title: "DeepSeek Harness",
       titleBar: { style: "hidden", height: chrome.titleHeight },
@@ -453,8 +457,11 @@ export function Shell(props: { store: DshStore }) {
   };
 
   const startChat = (prompt?: string) => {
-    store.newDraft(store.transcript().cwd ?? undefined);
-    if (prompt) store.draft.set(prompt);
+    const cwd = store.transcript().cwd ?? undefined;
+    if (prompt) {
+      const workspace = cwd && store.workspaces().find(item => pathKey(item.path) === pathKey(cwd));
+      store.startTemplate(prompt, workspace ? workspace.id : undefined);
+    } else store.newDraft(cwd);
     navigate("chats");
   };
   const workspaceCreator = createWorkspaceCreator(store, (ws) => {
@@ -522,8 +529,10 @@ export function Shell(props: { store: DshStore }) {
         "warning",
       );
   };
+  const shortcut = computed(() => appShortcuts(store.settings().shortcuts));
   effect(() => {
     if (
+      shortcutRecording() ||
       modes.restoring() ||
       recovering() ||
       modelSetup() ||
@@ -534,17 +543,17 @@ export function Shell(props: { store: DshStore }) {
     )
       return;
     if (mobileConnection.awaitingRemote())
-      return keymap.bind({ escape: back, "mod+b": fold }, { when: "always" });
+      return keymap.bind({ escape: back, [shortcut().sidebar]: fold }, { when: "always" });
     if (modes.active()) {
       const shortcuts: Record<string, () => void> = {
-        "mod+shift+m": () => {
+        [shortcut().switchMode]: () => {
           if (!modalOpen()) modes.cycle();
         },
       };
       if (modeSettings()) {
         shortcuts.escape = back;
         if (desktopSettings())
-          shortcuts[store.settings().shortcuts.search || "mod+k"] = () => {
+          shortcuts[shortcut().search] = () => {
             if (!modalOpen()) openSearch();
           };
       } else if (modePane())
@@ -555,17 +564,17 @@ export function Shell(props: { store: DshStore }) {
       return keymap.bind(shortcuts, { when: "always" });
     }
     if (details.terminalMode() || page() === "terminal") return;
-    const shortcut = store.settings().shortcuts;
+    const keys = shortcut();
     const bindings: Record<string, () => void> = {
-      [shortcut.search || "mod+k"]: openSearch,
-      [shortcut.newChat || "mod+n"]: create,
-      [shortcut.sidebar || "mod+b"]: fold,
-      [shortcut.settings || "mod+,"]: () => navigate("settings"),
-      "mod+shift+m": modes.cycle,
-      "mod+1": () => navigate("chats"),
-      "mod+2": () => navigate("devices"),
-      "mod+4": () => navigate("features"),
-      "mod+/": () => store.overlay.set("help"),
+      [keys.search]: openSearch,
+      [keys.newChat]: create,
+      [keys.sidebar]: fold,
+      [keys.settings]: () => navigate("settings"),
+      [keys.switchMode]: modes.cycle,
+      [keys.chats]: () => navigate("chats"),
+      [keys.devices]: () => navigate("devices"),
+      [keys.features]: () => navigate("features"),
+      [keys.help]: () => store.overlay.set("help"),
     };
     const guarded: Record<string, () => void> = {};
     for (const [key, action] of Object.entries(bindings))
@@ -667,6 +676,7 @@ export function Shell(props: { store: DshStore }) {
     return (
       <WorkspaceFrame
         zh={zh()}
+        searchShortcut={shortcut().search}
         compact={compact()}
         layout={classicLayout}
         Sidebar={Sidebar}
@@ -718,6 +728,7 @@ export function Shell(props: { store: DshStore }) {
     return (
       <WorkspaceFrame
         locked
+        searchShortcut={shortcut().search}
         zh={zh()}
         compact={compact()}
         layout={layout}
@@ -958,6 +969,7 @@ export function Shell(props: { store: DshStore }) {
       <WorkspaceFrame
         zh={zh()}
         compact={compact()}
+        searchShortcut={shortcut().search}
         settings={desktopSettings() && showSettings()}
         TitleActions={TitleActions}
         ids={mode?.ids}

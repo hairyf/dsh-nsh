@@ -1,4 +1,5 @@
 mod browser_agent;
+mod bundled_skills;
 mod credential_lock;
 mod oauth;
 
@@ -92,6 +93,8 @@ struct SharedRuntimeEndpoint {
     safe_mode: bool,
     dsh_bin: String,
     dsh_version: Option<String>,
+    #[serde(default)]
+    bundled_skill_dir: Option<PathBuf>,
     started_at: u64,
 }
 
@@ -132,6 +135,7 @@ pub struct RuntimeSupervisor {
     lock_file: Mutex<Option<File>>,
     record_path: Mutex<Option<PathBuf>>,
     shared_secret_path: Mutex<Option<PathBuf>>,
+    bundled_skill_dir: Mutex<Option<PathBuf>>,
     launch_token: Mutex<Option<String>>,
     status: Mutex<RuntimeStatus>,
 }
@@ -173,6 +177,7 @@ impl RuntimeSupervisor {
             lock_file: Mutex::new(None),
             record_path: Mutex::new(None),
             shared_secret_path: Mutex::new(None),
+            bundled_skill_dir: Mutex::new(None),
             launch_token: Mutex::new(None),
             status: Mutex::new(RuntimeStatus {
                 phase: RuntimePhase::Stopped,
@@ -198,6 +203,10 @@ impl RuntimeSupervisor {
 
     pub fn profile(&self) -> &str {
         &self.profile
+    }
+
+    pub(crate) fn bundled_skill_dir(&self) -> Option<PathBuf> {
+        self.bundled_skill_dir.lock().unwrap().clone()
     }
 
     pub fn status(&self) -> RuntimeStatus {
@@ -368,6 +377,7 @@ impl RuntimeSupervisor {
         }
 
         *self.attached_pid.lock().unwrap() = Some(ep.pid);
+        *self.bundled_skill_dir.lock().unwrap() = ep.bundled_skill_dir;
         *self.launch_token.lock().unwrap() = Some(ep.launch_token.clone());
         {
             let mut st = self.status.lock().unwrap();
@@ -515,6 +525,9 @@ impl RuntimeSupervisor {
             if is_shared_owner && active_profile == crate::DEFAULT_PROFILE {
                 inject::registry::migrate_profile(&profile).await?;
             }
+            if let Err(error) = crate::service::repair_profile(&self.dsh_home, &profile).await {
+                eprintln!("[dsh-nsh] plugin profile repair failed: {error:#}");
+            }
             if let Some(version) = binary.version.as_deref() {
                 crate::plugin_guard::disable_incompatible(&profile, version).await?;
             }
@@ -533,6 +546,17 @@ impl RuntimeSupervisor {
         inject::registry::configure_host(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         inject::runtime::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode);
+        let bundled_skill_dir = bundled_skills::configure(
+            &mut cmd,
+            &self.dsh_home,
+            &binary.source,
+            safe_mode,
+            std::env::var_os("DSH_BUNDLED_SKILL_DIR"),
+        )
+        .unwrap_or_else(|error| {
+            eprintln!("[dsh-nsh] bundled skills unavailable: {error:#}");
+            None
+        });
         cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -599,6 +623,7 @@ impl RuntimeSupervisor {
         let bytes = serde_json::to_vec_pretty(&record)?;
         let _ = crate::store::write_atomic(&rec_path, &bytes, false);
 
+        *self.bundled_skill_dir.lock().unwrap() = bundled_skill_dir;
         if is_shared_owner {
             let secret_path = shared_endpoint_path(&self.dsh_home, &active_profile);
             let endpoint = SharedRuntimeEndpoint {
@@ -609,6 +634,7 @@ impl RuntimeSupervisor {
                 safe_mode,
                 dsh_bin: binary.path.clone(),
                 dsh_version: binary.version.clone(),
+                bundled_skill_dir: self.bundled_skill_dir(),
                 started_at: record.started_at,
             };
             if let Ok(secret_bytes) = serde_json::to_vec_pretty(&endpoint)
@@ -673,6 +699,7 @@ impl RuntimeSupervisor {
         }
         *self.attached_pid.lock().unwrap() = None;
         *self.launch_token.lock().unwrap() = None;
+        *self.bundled_skill_dir.lock().unwrap() = None;
         let saved_path = self.record_path.lock().unwrap().take();
         if let Some(_lock) = self.lock_file.lock().unwrap().take() {
             let path = saved_path.unwrap_or_else(|| {
@@ -1183,6 +1210,7 @@ mod tests {
                 .to_string_lossy()
                 .into_owned(),
             dsh_version: Some(crate::install::DSH_VERSION.to_owned()),
+            bundled_skill_dir: Some(dir.path().join("bundled-skills")),
             started_at: 1,
         };
         crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
@@ -1201,9 +1229,11 @@ mod tests {
         assert_eq!(attached.base_url, format!("http://{addr}"));
         assert_eq!(attached.launch_token, "tok-shared-123");
         assert_eq!(attached.binary.source, "shared");
+        assert_eq!(runtime.bundled_skill_dir(), ep.bundled_skill_dir);
         assert_eq!(runtime.status().dsh_pid, Some(std::process::id()));
 
         runtime.stop().unwrap();
+        assert!(runtime.bundled_skill_dir().is_none());
         assert!(secret_path.exists());
         srv.abort();
     }

@@ -109,7 +109,7 @@ test("mobile keeps workspace links in the panel and omits desktop opening prefer
   await app.press("id:chat-open-drawer");
   await app.press("id:app-nav-settings");
   await app.press("id:settings-entry-display");
-  await app.waitFor("id:work-preferences");
+  await app.waitFor("id:app-settings-display-page");
   expect(app.shows("id:work-pref-fileLinkOpenBehavior")).toBe(false);
 });
 

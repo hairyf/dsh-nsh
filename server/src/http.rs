@@ -84,6 +84,7 @@ async fn dispatch_transport(svc: &DshNshService, action: &str, params: Value) ->
         "runtime/environment",
         "runtime/proxyTest",
         "runtime/update",
+        "skills/",
         "foreign/",
         "share/config",
         "share/hosted",
@@ -260,6 +261,9 @@ mod tests {
             "files/import",
             "files/manage",
             "files/open",
+            "skills/list",
+            "skills/install",
+            "skills/remove",
         ] {
             let err = dispatch_transport(&svc, action, json!({})).await.unwrap_err();
             assert_eq!(err.to_string(), "native-ui-required");

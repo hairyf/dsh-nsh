@@ -206,7 +206,7 @@ fn missing_root(result: &Value) -> bool {
         && result["error"]["diagnostic"] == "dsh: profile reload requires the root Include entry"
 }
 
-async fn installed_bundle(conn: &DshConnection, name: &str) -> Result<Option<Value>> {
+pub(super) async fn installed_bundle(conn: &DshConnection, name: &str) -> Result<Option<Value>> {
     let list = read_host(
         conn,
         "pluginManager/listBundles",
@@ -310,6 +310,13 @@ impl DshNshService {
             pinned_package(&format!("{name}@{current}")).is_some(),
             "plugins/invalid-package"
         );
+        if !remote && action != "plugins/update" {
+            // listVersions requires a resolved profile dependency. A saved
+            // offer must be usable after a previously interrupted pnpm run.
+            let profile = self.runtime.status().profile;
+            let dir = self.dsh_home.join("profiles").join(profile);
+            super::profile::repair_profile(&self.dsh_home, &dir).await?;
+        }
         let listing = read_host(
             conn,
             "pluginManager/listBundles",
@@ -338,10 +345,8 @@ impl DshNshService {
             self.runtime.status().dsh_version
         }
         .ok_or_else(|| anyhow!("plugins/unknown-engine"))?;
-        ensure!(
-            super::parse_runtime_version(&engine).is_some(),
-            "plugins/unknown-engine"
-        );
+        let runtime = super::parse_runtime_version(&engine)
+            .ok_or_else(|| anyhow!("plugins/unknown-engine"))?;
         let exemptions = read_host(conn, "pluginManager/listVersionExemptions", json!({})).await?;
         if action == "plugins/checkUpdate" || action == "plugins/update" {
             let list = timeout(
@@ -353,7 +358,8 @@ impl DshNshService {
             )
             .await??;
             ensure!(list["status"] == "listed", "plugins/version-check-failed");
-            let target = candidate(&list, &exemptions, &name, &current);
+            let target = candidate(&list, &exemptions, &name, &current)
+                .filter(|v| !crate::service::extensions::incompatible_version(&name, v, &runtime));
             if action == "plugins/checkUpdate" {
                 return Ok(match target {
                     Some(version) => {
@@ -388,8 +394,7 @@ impl DshNshService {
         let request_id = require_str(params, "requestId")?;
         if !remote {
             // The packaged 0.3.0-rc.2 Host can fail its HMR reload *after*
-            // removing the old package. Use the DSH CLI's locked, in-place
-            // replacement with compatibility checks and exact version pinning.
+            // removing the old package. Verify the replacement in isolation first.
             let profile = self.runtime.status().profile;
             let install = json!({"spec":format!("{name}@{version}"), "saveExact":true,
                 "registry":params["registry"], "engine":engine});

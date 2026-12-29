@@ -4,7 +4,7 @@ import { projectUrl, releasesUrl } from "../../shared/app-releases";
 import type { SettingsSection } from "../features/sessions/settings-sidebar";
 import { openProjectLink, UpdateAction } from "../shell/app-update";
 import { appUpdate, type UpdateState } from "../shell/update-state";
-import { Actions, Entry, Note, Page, type PageProps, translator } from "./layout";
+import { Actions, Entry, Note, Page, type PageProps, SwitchEntry, translator } from "./layout";
 import { Licenses } from "./licenses";
 
 type Link = { icon: IconName; label: string; detail?: string } & (
@@ -22,6 +22,7 @@ export function AboutPage(p: AboutProps) {
   const t = translator(p.store);
   const zh = () => p.store.settings().lang === "zh-CN";
   const update = p.update ?? appUpdate;
+  const updateDisabled = () => !update.loaded() || update.saving() || update.busy();
   const width = signal(0);
   const columns = () => width() >= 640 && fontScale() < 1.5;
   const credits = () => t("致谢", "Credits");
@@ -150,6 +151,26 @@ export function AboutPage(p: AboutProps) {
               onPress={() => void openProjectLink(releasesUrl, zh())}
             />
           </Actions>
+          <Card>
+            <View>
+              <SwitchEntry
+                icon="reload"
+                testID="update-automatic"
+                title={t("自动检查更新", "Check automatically")}
+                checked={update.preferences().automatic}
+                disabled={updateDisabled()}
+                change={(automatic) => void update.configure({ automatic })}
+              />
+              <SwitchEntry
+                icon="layers"
+                testID="update-preview"
+                title={t("内部测试版", "Preview releases")}
+                checked={update.preferences().preview}
+                disabled={updateDisabled()}
+                change={(preview) => void update.configure({ preview })}
+              />
+            </View>
+          </Card>
           <View
             style={{ flexDirection: columns() ? "row" : "column", gap: columns() ? 16 : 24 }}
             onLayout={({ bounds }) => width.set(bounds.size.width)}

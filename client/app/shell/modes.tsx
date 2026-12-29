@@ -1,4 +1,4 @@
-import { computed, signal, Storage, View } from "nsh";
+import { computed, effect, linkedSignal, Storage, View } from "nsh";
 import { Menu } from "nsh/base";
 import { menuPopup } from "../../components/gallery-ui";
 import { SidebarItem } from "../features/sessions/sidebar-item";
@@ -8,26 +8,43 @@ import type { PluginMeta } from "../../inject/types";
 import { getActiveAppPlugins, registeredModes } from "../../inject/app";
 import { Action, Tool } from "../features/sessions/controls";
 
-const preference = "app.mode";
+// Existing installations saved the default local profile under this key.
+function preferenceKey(scope: string) {
+  return scope === '["local",null,"nsh"]' ? "app.mode" : "app.mode:" + scope;
+}
 
 export function createModes(store: DshStore, dismiss: () => void) {
   // The connection observer may have read the inventory while the engine was still starting.
   store.management.observe(store, () => store.engineReady() ? "plugins" : null);
-  const preferred = signal<string | null>(null);
-  void Storage.getItem(preference).catch(() => null).then(id => {
-    if (preferred() === null) preferred.set(id || "classic");
+  const preferred = linkedSignal((): string | null => {
+    store.deviceScope();
+    return null;
   });
+  let writes = Promise.resolve();
+  effect(() => {
+    const key = preferenceKey(store.deviceScope());
+    let current = true;
+    void writes.then(() => Storage.getItem(key)).catch(() => null).then(id => {
+      if (current && preferred() === null) preferred.set(id || "classic");
+    });
+    return () => { current = false; };
+  });
+  function remember(id: string) {
+    const key = preferenceKey(store.deviceScope());
+    preferred.set(id);
+    writes = writes.then(() => Storage.setItem(key, id)).catch(() => {});
+  }
   const registered = registeredModes();
   const requested = computed(() => registered.find(plugin => plugin.meta.id === preferred()));
   // Disconnected and idle must still expose the host's reconnect controls.
   const restoring = computed(() => preferred() === null || (!!requested() && (store.starting() || store.engineReady()) &&
     store.management.pluginDiscovery() === "pending"));
-  // Early inventory can rule out a static sidebar, never authorize the live mode.
+  // A saved choice alone cannot establish that this host still has the plugin.
   const preview = computed(() => {
     const plugin = restoring() ? requested() : undefined;
     if (!plugin) return undefined;
     const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
-    if (bundle && (!bundle.enabled || bundle.error || bundle.availability === "missing")) return undefined;
+    if (!bundle?.enabled || bundle.incompatible || bundle.error || bundle.availability === "missing") return undefined;
     return plugin;
   });
   // A transient disconnect suspends live capabilities, not an already mounted mode.
@@ -37,16 +54,29 @@ export function createModes(store: DshStore, dismiss: () => void) {
   const listed = computed(() => store.engineReady() ? registered.filter(plugin => {
     if (available().includes(plugin)) return true;
     const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
-    if (!bundle?.enabled) return false;
+    if (!bundle?.enabled || bundle.incompatible || bundle.error?.code === "incompatible-version") return false;
     const host = bundle.rows?.find(row => row.rowId === plugin.meta.hostRowId);
     return !store.management.plugins().some(entry => entry.entryId === host?.entryId && !entry.enabled);
   }) : []);
   const active = computed(() => confirmed().find(plugin => plugin.meta.id === preferred()));
+  effect(() => {
+    const plugin = requested();
+    if (!plugin || active() || !store.engineReady() || store.management.pluginDiscovery() !== "ready" ||
+        store.management.loading().plugins || store.management.errors().plugins) return;
+    const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
+    const host = bundle?.rows?.find(row => row.rowId === plugin.meta.hostRowId);
+    const entry = store.management.plugins().find(row => row.entryId === host?.entryId);
+    if (bundle?.enabled && !bundle.incompatible && !bundle.error && bundle.availability !== "missing" &&
+        entry?.enabled && (entry.fiberPhase === "pending" || entry.fiberPhase === "loading")) return;
+    // Recheck after device resets and inventory publication finish in this turn.
+    let current = true;
+    queueMicrotask(() => { if (current) remember("classic"); });
+    return () => { current = false; };
+  });
   function select(id: string) {
     if (id !== "classic" && !available().some(plugin => plugin.meta.id === id)) return;
     dismiss();
-    preferred.set(id);
-    void Storage.setItem(preference, id).catch(() => {});
+    remember(id);
   }
   function cycle() {
     const ids = ["classic", ...available().map(plugin => plugin.meta.id)];

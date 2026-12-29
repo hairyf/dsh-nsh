@@ -89,11 +89,13 @@ mount(() => {
           name,
           rows: [],
           installed: index !== 2,
+          removable: index === 3,
           enabled: index < 3,
           official: index === 2,
-          version: index === 3 && updated ? "1.1.0" : versions[name],
+          version: index === 3 && updateAttempts ? (updated ? "1.1.0" : undefined) : versions[name],
+          availability: index === 3 && updateAttempts && !updated ? "missing" : "profile",
           incompatible: index === 3 && !updated,
-          update: "registry",
+          update: index === 3 && updateAttempts && !updated ? undefined : "registry",
         }));
       if (action === "plugins/checkUpdate") {
         if (
@@ -129,7 +131,11 @@ mount(() => {
     deviceScope: () => '["local","","default"]',
     workspaces: () => [],
     transcript: () => ({ cwd: "/packages" }),
-    requestAsync: async () => [],
+    requestAsync: async (action: string) => {
+      if (action === "skills/inventory") return { items: [] };
+      if (action === "skills/marketPage") return { items: [], next: {} };
+      return [];
+    },
     management,
   } as unknown as DshStore;
   return (

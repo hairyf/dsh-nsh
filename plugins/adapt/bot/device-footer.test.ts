@@ -297,7 +297,10 @@ for (const [reason, shortcut] of [["disabled", "mod+shift+d"], ["removed", "mod+
 
 test("Android: paired device failure keeps the current draft and success restores the new device", async () => {
   const app = await open(sidebarFixture, {
-    ...phone, platform: "android", storage: { "app.mode": "ds-bot" },
+    ...phone, platform: "android", storage: {
+      "app.mode": "ds-bot",
+      'app.mode:["remote","pc-1","nsh"]': "ds-bot",
+    },
   });
   await app.waitFor("id:bot-row-bot:a");
   await app.press("id:bot-row-bot:a");

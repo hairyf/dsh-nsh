@@ -1,6 +1,38 @@
 use semver::Version;
 use std::{fs, io, path::Path};
 
+// The published alpha.12 reads workspace.status() and workspace.path while
+// synchronizing repositories. DSH 0.4 stores directories on environments.
+pub(super) fn incompatible_version(name: &str, version: &str, runtime: &Version) -> bool {
+    name == "dsh-supermesh"
+        && runtime
+            .cmp_precedence(&Version::parse("0.4.0-rc.1").unwrap())
+            .is_ge()
+        && Version::parse(version).is_ok_and(|v| {
+            v.cmp_precedence(&Version::parse("0.1.0-alpha.12").unwrap())
+                .is_le()
+        })
+}
+
+#[test]
+fn missing_workspace_status_overrides_the_declared_peer_range() {
+    let mut plugin = serde_json::json!({"name":"dsh-supermesh", "version":"0.1.0-alpha.12",
+        "peerDependencies":{"@deepseek-ai/dsh-llm":">=0.3.0-rc.1 <0.4.0"}});
+    assert_eq!(
+        crate::service::compatible(&plugin, "0.3.0-rc.2"),
+        Some(true)
+    );
+    assert_eq!(
+        crate::service::compatible(&plugin, "0.4.0-rc.1"),
+        Some(false)
+    );
+    plugin["version"] = "0.1.0-alpha.13".into();
+    assert_eq!(
+        crate::service::compatible(&plugin, "0.4.0-rc.1"),
+        Some(true)
+    );
+}
+
 pub(in crate::service) fn configure_install(
     args: &mut Vec<String>,
     spec: &str,

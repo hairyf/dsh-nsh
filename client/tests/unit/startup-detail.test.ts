@@ -1,8 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { startupAdvice } from "../../shared/startup-detail";
+import { startupAdvice, startupPercent, startupProgress } from "../../shared/startup-detail";
 
 const advice = (message: string) => startupAdvice(message, (zh) => zh);
+
+test("npm progress reports stages and real package counts without a synthetic percentage", () => {
+  const step = { stage: "npm", percent: 65, message: "installing @deepseek-ai/dsh via npm" };
+  assert.equal(startupPercent(step), undefined);
+  assert.equal(startupProgress(step, zh => zh), "正在通过 npm 安装 DSH");
+  const resolving = { stage: "npm-resolve", percent: 0, message: "resolving · 42 packages", elapsedSeconds: 17 };
+  assert.equal(startupProgress(resolving, zh => zh), "npm 正在解析依赖 · 已解析 42 个包 · 已用时 17 秒");
+  assert.equal(startupProgress({ ...resolving, stage: "npm-verify" }, (_, en) => en), "Verifying DSH version · 17s elapsed");
+  assert.equal(startupProgress({ ...step, stage: "download", percent: 37 }, zh => zh), "37% · 正在下载 DSH");
+  assert.match(advice("npm install timed out"), /npm 安装 DSH 超时/);
+});
 
 test("credential lock guidance distinguishes incomplete writes, contention and permissions", () => {
   assert.match(advice("DSH credential lock is incomplete (.credentials.yaml.lock)."), /两分钟/);

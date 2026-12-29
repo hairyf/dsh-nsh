@@ -4,10 +4,10 @@ import { findSidebarPlugin } from "../../inject/app";
 import type { AppPage } from "../types/navigation";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { AboutPage } from "./about";
-import { UpdatesPage } from "./updates";
 import { Schedules } from "./automation";
 import { Devices } from "./devices";
-import { DisplaySettingsPage, PersonalSettingsPage } from "./directory";
+import { AppearancePage, DisplaySettingsPage, PersonalSettingsPage } from "./directory";
+import { ShortcutsPage } from "./shortcuts";
 import { EnvironmentPage } from "./environment";
 import { Mcp, Plugins } from "./extensions";
 import type { PageProps } from "./layout";
@@ -25,12 +25,13 @@ export function SettingsHost(p: PageProps & {
   const active = () => p.plugins().flatMap(group => group.rows.filter(row => row.id === p.section()).map(row => ({ group, row })));
   return <View style={{ flex: 1 }}>
     <If when={p.section() === "environment"}><EnvironmentPage {...p} /></If>
-    <If when={p.section() === "updates"}><UpdatesPage {...p} /></If>
     <If when={p.section().startsWith("about")}><AboutPage {...p} /></If>
     <If when={p.section() === "providers"}><Providers {...p} /></If>
     <If when={p.section() === "personal"}><PersonalSettingsPage {...p} /></If>
     <If when={p.section() === "mcp"}><Mcp {...p} /></If>
     <If when={p.section() === "display"}><DisplaySettingsPage {...p} /></If>
+    <If when={p.section() === "appearance"}><AppearancePage {...p} /></If>
+    <If when={p.section() === "shortcuts"}><ShortcutsPage {...p} /></If>
     <Each of={active()} key={item => JSON.stringify([p.store.deviceScope(), item.row.id])}>{item => {
       const Section = item().row.render;
       const select = (id: string) => {
@@ -54,7 +55,7 @@ export function PageHost(p: PageProps & {
 }) {
   return <View style={{ flex: 1 }}>
     <If when={p.page() === "devices"}><Devices {...p} mobileConnection={p.mobileConnection} /></If>
-    <If when={p.page() === "plugins"}><Plugins {...p} configuration={p.configuration} configure={p.configure} /></If>
+    <If when={p.page() === "plugins"}><Plugins {...p} configuration={p.configuration} configure={p.configure} startChat={p.startChat} /></If>
     <If when={p.page() === "terminal"}><TerminalPane store={p.store} compact={p.compact} back={p.back} /></If>
     <If when={p.page() === "files"}><Files {...p} /></If>
     <If when={p.page() === "git"}><Git {...p} /></If>

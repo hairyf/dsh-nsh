@@ -14,6 +14,7 @@ export const dsBotAppPlugin: AppPluginAdapter = {
     return dsBotStartup;
   },
   modeSidebarActions: "footer",
+  settingsGroupTitle: { zh: "机器人", en: "Bots" },
   settings: dsBotSettings,
   notifications: botNotifications,
 };

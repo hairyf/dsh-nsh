@@ -1,6 +1,7 @@
 import type { DshStore } from "../../shared/app-store";
 import type { BackgroundJob, ContextBreakdown, StatusBarConfig } from "../../shared/contracts/models";
 import { localized } from "../utils/locale.ts";
+import { startupProgress } from "../../shared/startup-detail.ts";
 import {
   USED_SEGMENTS, attributeBarTokens, cacheField, formatContextUsage, inlineTokens, lastUsage, tpsField,
 } from "./status-metrics.ts";
@@ -58,12 +59,7 @@ export function statusFields(store: DshStore, bar: StatusBarConfig, columns: num
   const rt = store.runtime();
   const phase = rt.phase;
   if (store.starting?.() || phase === "starting" || phase === "detecting" || phase === "downloading") {
-    const pct = store.progress?.()?.percent;
-    const text = phase === "detecting"
-      ? localized(lang, "Locating DSH…", "正在检测 DSH…")
-      : phase === "downloading"
-        ? localized(lang, `Downloading DSH${pct ? ` ${pct}%` : "…"}`, `正在下载 DSH${pct ? ` ${pct}%` : "…"}`)
-        : localized(lang, "Starting DSH…", "正在启动 DSH…");
+    const text = startupProgress(store.progress?.(), (zh, en) => localized(lang, en, zh), phase);
     left.push({ key: "starting", text, detail: phase });
   } else if (phase === "error") {
     left.push({ key: "starting", text: localized(lang, "⚠ DSH unavailable · retry", "⚠ DSH 未就绪 · 点击重试"), detail: rt.lastError || phase });

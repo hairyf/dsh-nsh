@@ -4,14 +4,13 @@ import { DiagnosticDetail } from "./environment";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "../../components/native/dialog";
-import { titleBar } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
-import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle } from "../../components/gallery-ui";
+import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, Spinner } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import type { DoctorReport } from "../../shared/domain-types";
-import { chrome } from "../config/layout";
+import { titleBarHeight } from "../shell/chrome";
 import type { MobileConnection } from "../utils/mobile-connection";
-import { startupAdvice, startupDetail } from "../../shared/startup-detail";
+import { startupAdvice, startupDetail, startupProgress } from "../../shared/startup-detail";
 import { Actions, Note, translator } from "./layout";
 
 export function StartupRecovery(props: {store:DshStore; connection:MobileConnection}) {
@@ -38,10 +37,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
   };
   const advice = () => {
     if (store.starting()) {
-      const progress = store.progress();
-      return progress
-        ? `${progress.percent}% · ${startupDetail(progress.message)}`
-        : t("正在准备 DSH，请稍候。", "Preparing DSH. Please wait.");
+      return startupProgress(store.progress(), t) || t("正在准备 DSH，请稍候。", "Preparing DSH. Please wait.");
     }
     return unreadable()
       ? t(
@@ -97,10 +93,11 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
         paddingTop: platform.desktop ? 0 : safeArea().top,
       }}
     >
-      <If when={platform.desktop}>
+      <If when={platform.desktop && details()}>
         <View
+          testID="startup-title-drag"
           desktop={{ windowDrag: true }}
-          style={{ height: titleBar().height || chrome.titleHeight }}
+          style={{ height: titleBarHeight(), flexShrink: 0 }}
         />
       </If>
       <If
@@ -115,11 +112,25 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
             onOpenChange={({ open }) => {
               if (!open) leave();
             }}
-            style={{ margin: "auto", width: 400, maxWidth: "90%", maxHeight: "90%" }}
+            style={{ flex: 1 }}
           >
-            <View testID="startup-alert" style={dialogCard()}>
-              <Text style={dialogTitle()}>{heading()}</Text>
+            {/* The dialog owns pointer hits across the window, including the title bar. */}
+            <View
+              testID="startup-title-drag"
+              desktop={{ windowDrag: true }}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, height: titleBarHeight() }}
+            />
+            <View
+              onPress={leave}
+              style={{ position: "absolute", top: titleBarHeight(), left: 0, right: 0, bottom: 0 }}
+            />
+            <View testID="startup-alert" style={{ ...dialogCard(400), maxHeight: "90%" }}>
+              <View class="flex-row items-center gap-2">
+                <If when={store.starting()}><Spinner size={18} tint={colors.muted} /></If>
+                <Text style={{ ...dialogTitle(), flex: 1 }}>{heading()}</Text>
+              </View>
               <Text style={dialogText()}>{advice()}</Text>
+              <If when={!store.starting()}>
               <If when={engine.error()}>
                 <Note text={engine.error()} error />
               </If>
@@ -135,12 +146,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
                   else={
                     <Button
                       disabled={busy()}
-                      busy={retrying()}
-                      label={
-                        retrying()
-                          ? t("正在重试…", "Retrying…")
-                          : t("查看并处理", "Review and resolve")
-                      }
+                      label={t("查看并处理", "Review and resolve")}
                       onPress={() => details.set(true)}
                     />
                   }
@@ -162,6 +168,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
                   </If>
                 </If>
               </View>
+              </If>
             </View>
             <DialogNotice />
           </Dialog>
@@ -187,12 +194,16 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
                     : "DeepSeek Harness"
                 }
               />
-              <Text style={{ fontSize: 26, fontWeight: "600", color: colors.text }}>
-                {heading()}
-              </Text>
+              <View class="flex-row items-center gap-2">
+                <If when={store.starting()}><Spinner size={18} tint={colors.muted} /></If>
+                <Text style={{ fontSize: 26, fontWeight: "600", color: colors.text, flex: 1 }}>
+                  {heading()}
+                </Text>
+              </View>
               <Text style={{ fontSize: 15, lineHeight: 22, color: colors.muted }}>{advice()}</Text>
             </View>
-            <If when={!store.starting() && !engine.mismatch()}>
+            <If when={!store.starting()}>
+            <If when={!engine.mismatch()}>
               <View
                 style={{ backgroundColor: colors.raised, borderRadius: 14, padding: 16, gap: 10 }}
               >
@@ -298,6 +309,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
                 onPress={leave}
               />
             </Actions>
+            </If>
           </View>
         </Scroll>
       </If>

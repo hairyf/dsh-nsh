@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "../adapt/bot/server/compatibility.rs"]
+mod bot;
 #[path = "../adapt/rewind/server/service.rs"]
 mod rewind;
 #[cfg(test)]
@@ -13,6 +15,11 @@ mod speech;
 mod supermesh;
 
 pub(super) use supermesh::configure_install;
+
+pub(super) fn incompatible_version(name: &str, version: &str, runtime: &semver::Version) -> bool {
+    bot::incompatible_version(name, version, runtime)
+        || supermesh::incompatible_version(name, version, runtime)
+}
 
 #[derive(Default)]
 pub(super) struct State {

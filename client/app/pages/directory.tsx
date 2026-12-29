@@ -7,7 +7,7 @@ import { providerTitle } from "../ui/model-groups";
 import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { ProviderIcon } from "../features/providers/brand";
 import { Action, type GlyphName } from "../features/sessions/controls";
-import { settingsItems, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
+import { settingsGroups, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
 import { Actions, Entry, Field, Note, Page, type PageProps, Preference, translator } from "./layout";
 
 interface Destination {
@@ -22,23 +22,14 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
   const s = p.store;
   const t = translator(s);
   const query = signal("");
-  const items = computed(() => settingsItems(s));
-  const group = (title: string, ...ids: SettingsSection[]) => ({ title, rows: items().filter(item => ids.includes(item.id)) });
-  const classicGroups = (): { title: string; rows: Destination[] }[] => [
-    group(t("偏好设置", "Preferences"), "display", "personal", "providers"),
-    group(t("能力与扩展", "Capabilities"), "mcp"),
-    { title: t("工作区", "Workspace"), rows: [
+  const groups = computed<{ id: string; title: string; rows: Destination[] }[]>(() => [
+    ...settingsGroups(s, p.features ? [] : p.plugins()),
+    { id: "workspace", title: t("工作区", "Workspace"), rows: [
       { id: "files", icon: "folder", title: t("文件", "Files"), detail: t("浏览并预览项目文件", "Browse and preview project files") },
       { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },
       { id: "terminal", icon: "terminal", title: t("终端", "Terminal"), detail: t("打开工作区终端", "Open a workspace shell") },
     ] },
-    group(t("应用", "Application"), "environment", "updates", "about"),
-  ];
-  const groups = (): { title: string; rows: Destination[] }[] => {
-    const classic = classicGroups();
-    if (p.features || !p.plugins().length) return classic;
-    return [{ title: t("通用设置", "General settings"), rows: classic.flatMap(group => group.rows) }, ...p.plugins()];
-  };
+  ]);
   const filtered = () => groups().map(g => ({ ...g, rows: g.rows.filter(row =>
     `${g.title} ${row.title} ${row.detail} ${row.id} ${row.keywords ?? ""}`.toLowerCase().includes(query().trim().toLowerCase())) })).filter(g => g.rows.length);
   const open = (id: Destination["id"]) => {
@@ -57,7 +48,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
         value={query()}
         change={(value) => query.set(value)}
       />
-      <Each of={filtered()} key={(group) => group.title}>
+      <Each of={filtered()} key={(group) => group.id}>
         {(group) => (
           <Card title={group().title} flush>
             <View style={{ padding: 6 }}>
@@ -86,9 +77,9 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
 export function DisplaySettingsPage(p: PageProps) {
   const t = translator(p.store);
   return (
-    <Page id="settings-display" compact={p.compact} title={t("界面与聊天", "Interface & chat")}>
+    <Page id="settings-display" compact={p.compact} title={t("通用", "General")}>
       <Card>
-        <Display {...p} />
+        <General {...p} />
       </Card>
     </Page>
   );
@@ -153,7 +144,7 @@ function DisplayChoice<T extends string>(p: { id: string; compact: boolean; opti
   </If>;
 }
 
-function Display(p: PageProps) {
+function General(p: PageProps) {
   const s = p.store;
   const t = translator(s);
   return <View style={{ gap: 10 }}>
@@ -162,11 +153,6 @@ function Display(p: PageProps) {
       <Language {...p} lang="zh-CN" label="简体中文" />
       <Language {...p} lang="en" label="English" />
     </Actions>
-    <Note text={t("外观", "Appearance")} />
-    <DisplayChoice id="appearance" compact={p.compact} options={[{ value: "system", label: t("跟随系统", "System") }, { value: "light", label: t("浅色", "Light") }, { value: "dark", label: t("深色", "Dark") }] as const} value={s.settings().colorScheme} change={colorScheme => s.updateSettings({ colorScheme })} />
-    <Note text={t("聊天字号", "Chat text size")} />
-    <DisplayChoice id="size" compact={p.compact} options={[{ value: "compact", label: t("小", "Small") }, { value: "normal", label: t("标准", "Normal") }, { value: "large", label: t("大", "Large") }]} value={s.settings().chatTextSize} change={chatTextSize => s.updateSettings({ chatTextSize })} />
-    <WorkPreferences store={s} />
     <If when={platform.desktop}>
       <WorkChoice store={s} field="fileLinkOpenBehavior" label={t("会话文件链接打开方式", "Session file links")}
         hint={t("自动模式会预览小文件，用默认应用打开 Office 等文件。超过预览上限的文件会在系统文件管理器中显示。",
@@ -174,9 +160,6 @@ function Display(p: PageProps) {
         options={[["auto", t("自动", "Automatic")], ["inline_preview", t("优先在侧栏预览", "Prefer inline preview")],
           ["external_app", t("始终用系统默认应用打开", "Always open in default app")]]} />
     </If>
-    <Preference label={t("平滑显示流式回复", "Smooth streaming")} value={s.settings().smoothStreaming} change={smoothStreaming => s.updateSettings({ smoothStreaming })} />
-    <Preference label={t("默认折叠思考过程", "Collapse reasoning")} value={s.settings().thinkingFold} change={thinkingFold => s.updateSettings({ thinkingFold })} />
-    <Preference label={t("显示每轮用量", "Show turn usage")} value={s.settings().turnUsageRow} change={turnUsageRow => s.updateSettings({ turnUsageRow })} />
     <Preference label={t("按 Enter 发送", "Enter to send")} value={s.settings().hardwareEnterSends} change={hardwareEnterSends => s.updateSettings({ hardwareEnterSends })} />
     <Preference label={t("通知", "Notifications")} value={s.settings().notificationsEnabled} change={notificationsEnabled => {
       s.updateSettings({ notificationsEnabled });
@@ -185,6 +168,25 @@ function Display(p: PageProps) {
       void requestNotificationPermission().then(result => { if (result !== "granted") warn(); }, warn);
     }} />
   </View>;
+}
+
+export function AppearancePage(p: PageProps) {
+  const s = p.store;
+  const t = translator(s);
+  return <Page id="settings-appearance" compact={p.compact} title={t("外观", "Appearance")}>
+    <Card>
+      <View style={{ gap: 10 }}>
+        <Note text={t("主题", "Theme")} />
+        <DisplayChoice id="appearance" compact={p.compact} options={[{ value: "system", label: t("跟随系统", "System") }, { value: "light", label: t("浅色", "Light") }, { value: "dark", label: t("深色", "Dark") }] as const} value={s.settings().colorScheme} change={colorScheme => s.updateSettings({ colorScheme })} />
+        <Note text={t("聊天字号", "Chat text size")} />
+        <DisplayChoice id="size" compact={p.compact} options={[{ value: "compact", label: t("小", "Small") }, { value: "normal", label: t("标准", "Normal") }, { value: "large", label: t("大", "Large") }]} value={s.settings().chatTextSize} change={chatTextSize => s.updateSettings({ chatTextSize })} />
+        <WorkPreferences store={s} />
+        <Preference label={t("平滑显示流式回复", "Smooth streaming")} value={s.settings().smoothStreaming} change={smoothStreaming => s.updateSettings({ smoothStreaming })} />
+        <Preference label={t("默认折叠思考过程", "Collapse reasoning")} value={s.settings().thinkingFold} change={thinkingFold => s.updateSettings({ thinkingFold })} />
+        <Preference label={t("显示每轮用量", "Show turn usage")} value={s.settings().turnUsageRow} change={turnUsageRow => s.updateSettings({ turnUsageRow })} />
+      </View>
+    </Card>
+  </Page>;
 }
 
 function Personal(p: PageProps) {

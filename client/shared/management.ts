@@ -235,7 +235,11 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       (b) => b.installed && b.update === "registry" && b.version && !b.readOnlyReason,
     );
     const valid = (name: string, version: string) =>
-      targets.some((b) => b.name === name && b.version === version);
+      targets.some((b) => b.name === name && b.version === version) ||
+      // A Host may briefly lose the package link during a failed update.
+      // Keep the reviewed offer until a resolved version or removal supersedes it.
+      bundles().some((b) => b.name === name && b.installed && !b.readOnlyReason &&
+        b.availability === "missing" && (!b.version || b.version === version));
     pluginUpdates.update((old) =>
       Object.fromEntries(Object.entries(old).filter(([name, item]) => valid(name, item.current))),
     );

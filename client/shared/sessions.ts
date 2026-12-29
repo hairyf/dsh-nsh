@@ -120,13 +120,15 @@ export function createSessions(
     draftSetup.set(next);
   }
   let destination:Destination = {};
+  // A template gets its own draft so its initial text never replaces a workspace's unsent input.
+  let template: {text:string; previous?:Destination} | undefined;
   let generation = 0;
   let pending: {generation:number; text:string; field:string; comments:readonly DraftComment[]; quote:string|null; mode:Delivery; images:readonly DraftImage[]} | undefined;
   let deadline = 0;
   let nextRead = 0;
   let lastTurnError: string | null | undefined;
   let owner = "";
-  const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? ""]);
+  const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? "", template?.text]);
   function switchOwner(next: string) {
     if (owner === next) return false;
     sentFiles.clear();
@@ -173,7 +175,7 @@ export function createSessions(
     resetSync();
   }
   const previewKey = (row: SessionSummary) => [owner, row.backend, row.id, row.createdAt];
-  function switchTo(id:string|null, target:Destination, carry=false, nextOwner=owner) {
+  function switchTo(id:string|null, target:Destination, carry=false, nextOwner=owner, initialText?:string) {
     // Save a confirmed snapshot only on departure, never on every streaming tick.
     const previous = transcript();
     if (hasTranscript() && !syncing() && !syncError() && owner === nextOwner) {
@@ -185,6 +187,10 @@ export function createSessions(
     resetSync();
     if (!carry) drafts.set(key(), {text:draft(),quote:quotedText(),images:draftImages(),comments:draftComments()});
     else drafts.delete(key());
+    template = initialText ? {
+      text:initialText,
+      previous:template ? template.previous : activeSessionId() ? undefined : destination,
+    } : undefined;
     owner=nextOwner;
     activeSessionId.set(id);
     if(id && sessions().some(row=>row.id===id && row.unread)){
@@ -197,7 +203,7 @@ export function createSessions(
       drafts.delete(key());
       draftComments.set(saved?.comments ?? []);
       draftImages.set(saved?.images ?? []);
-      draft.set(saved?.text ?? "");
+      draft.set(saved?.text || initialText || "");
       quotedText.set(saved?.quote ?? null);
     }
     const empty=blank(settings(),target.cwd ?? (target.workspaceId ? undefined : workspacePath()));
@@ -236,7 +242,16 @@ export function createSessions(
     );
     if(id) refreshActiveTranscript();
   }
-  function newDraft(cwd?:string,workspaceId?:string){ switchTo(null,{cwd,workspaceId}); }
+  function newDraft(cwd?:string,workspaceId?:string){
+    // The initial blank chat may have an implicit workspace, while the sidebar supplies its ID.
+    const previous = template?.previous;
+    const returning = previous && cwd === destination.cwd && (!workspaceId || workspaceId === destination.workspaceId);
+    switchTo(null,returning ? previous : {cwd,workspaceId});
+  }
+  function startTemplate(prompt:string,workspaceId?:string) {
+    const cwd = transcript().cwd ?? undefined;
+    switchTo(null, {cwd, workspaceId:destination.workspaceId ?? workspaceId}, false, owner, prompt);
+  }
   function selectSession(id:string){
     if(!id) return;
     if (id === activeSessionId()) {
@@ -519,5 +534,5 @@ export function createSessions(
     syncError,
     inputHistory,
     draftComments,addDraftComment,removeDraftComment,draftImages,attachImages,removeImage,draftGeneration,recentFiles,focusRequest,
-    selectSession,newDraft,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
+    selectSession,newDraft,startTemplate,createSession,branchSession,chooseSetup,draftSetup,refreshActiveTranscript,reloadSessions,submit,invalidate,tick};
 }

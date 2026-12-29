@@ -13,6 +13,7 @@ import { ProviderIcon } from "../features/providers/brand";
 import { backdrop, buttonLabel, buttonLook, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { SHORTCUT_SPECS } from "../../shared/keymap-config";
+import { appShortcuts } from "../config/shortcuts";
 import { choiceText } from "../../shared/choice-labels";
 
 import type { OverlayKind } from "../../shared/domain-types";
@@ -122,7 +123,12 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
       case "lang":return [{id:"zh-CN",label:"简体中文"},{id:"en",label:"English"}];
       case "plan":return [{id:"on",label:zh()?"开启计划模式":"Enable plan mode"},{id:"off",label:zh()?"关闭计划模式":"Disable plan mode"}];
-      case "help": case "tips":return SHORTCUT_SPECS.filter(x=>x.scope!=="tui").map(x=>({id:x.id,label:zh()?x.labelZh:x.labelEn,shortcut:x.defaultKey,disabled:true}));
+      case "help": case "tips": {
+        const shortcuts = appShortcuts(s.settings().shortcuts);
+        return SHORTCUT_SPECS.filter(x => x.scope !== "tui").map(x => ({
+          id: x.id, label: zh() ? x.labelZh : x.labelEn, shortcut: shortcuts[x.id] ?? x.defaultKey, disabled: true,
+        }));
+      }
       default:return [];
     }
   });

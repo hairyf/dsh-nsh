@@ -121,6 +121,7 @@ fn parse_runtime_version(raw: &str) -> Option<Version> {
     None
 }
 
+pub(super) mod profile;
 mod range;
 mod updates;
 
@@ -172,6 +173,11 @@ fn is_deprecated(manifest: &Value) -> bool {
 fn manifest_compatible(manifest: &Value, runtime: &Version) -> Option<bool> {
     if !manifest.is_object() || manifest.get("engines").is_some_and(|v| !v.is_object()) {
         return None;
+    }
+    if let (Some(name), Some(version)) = (manifest["name"].as_str(), manifest["version"].as_str())
+        && super::extensions::incompatible_version(name, version, runtime)
+    {
+        return Some(false);
     }
     if let Some(engine) = manifest.pointer("/engines/dsh") {
         return satisfies_npm_range(runtime, engine.as_str()?);
@@ -322,6 +328,10 @@ fn pick_error_message(output: &str) -> String {
         .map(|l| strip_ansi(l).trim().to_owned())
         .filter(|l| !l.is_empty() && !l.starts_with("Progress:") && !l.starts_with("Downloading "))
         .collect();
+    let cause = lines.iter().find(|l| l.contains("ERR_PNPM_") || l.contains("installation rejected:"));
+    if let Some(cause) = cause {
+        return cause.chars().take(800).collect();
+    }
     let matched: Vec<&str> = lines
         .iter()
         .map(String::as_str)
@@ -599,165 +609,15 @@ impl DshNshService {
             "plugins/runtime-unavailable"
         );
         if let Some(dsh_bin) = binary {
-            let pnpm = crate::tools::ensure(&self.dsh_home)
-                .await
-                .inspect_err(|err| {
-                    self.set_install_progress(
-                        &raw_spec,
-                        false,
-                        err.to_string(),
-                        Some(err.to_string()),
-                    );
-                })?;
-            if let Some(bundle) = updating {
-                let status = self.runtime.status();
-                ensure!(
-                    status.connected
-                        && status.profile == profile
-                        && self.active_gateway.lock().unwrap().is_none()
-                        && status.dsh_version.as_deref() == params["engine"].as_str(),
-                    "plugins/stale-update"
-                );
-                let original = ExpectedPackage {
-                    name: bundle["name"].as_str().unwrap_or_default(),
-                    version: bundle["version"].as_str().unwrap_or_default(),
-                };
-                verify_installed(&self.dsh_home.join("profiles").join(profile), &original)
-                    .map_err(|_| anyhow!("plugins/stale-update"))?;
-            }
-            let mut args = plugin_add_args(
-                profile,
-                &resolved_spec,
-                registry.as_deref(),
-                params["saveExact"] == true,
-            );
-            super::extensions::configure_install(
-                &mut args,
-                &resolved_spec,
-                &self.dsh_home.join("profiles").join(profile),
-                pnpm.as_ref(),
-            );
-            self.update_install_line(format!("dsh {}", args.join(" ")));
-            let mut launch = crate::install::build_dsh_command(&dsh_bin, &self.dsh_home);
-            crate::tools::configure(&self.dsh_home, &mut launch)?;
-            let mut cmd = Command::from(launch);
-            cmd.args(args)
-                .env("DSH_HOME", &self.dsh_home)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
-            #[cfg(windows)]
-            {
-                cmd.creation_flags(0x0800_0000);
-            }
-
-            let mut child = match cmd.spawn() {
-                Ok(c) => c,
-                Err(e) => {
-                    let msg = format!("无法启动 dsh plugin: {e}");
-                    self.set_install_progress(&raw_spec, false, msg.clone(), Some(msg.clone()));
-                    return Ok(json!({
-                        "application": "failed",
-                        "error": { "code": "spawn-failed", "diagnostic": msg }
-                    }));
-                }
-            };
-
-            let stdout = child.stdout.take();
-            let stderr = child.stderr.take();
-            let mut out_lines = Vec::new();
-            let mut s_out = stdout.map(|s| BufReader::new(s).lines());
-            let mut s_err = stderr.map(|s| BufReader::new(s).lines());
-            loop {
-                tokio::select! {
-                    line = async {
-                        match s_out.as_mut() {
-                            Some(r) => r.next_line().await,
-                            None => std::future::pending().await,
-                        }
-                    } => {
-                        match line {
-                            Ok(Some(l)) => {
-                                let clean = strip_ansi(&l).trim().to_owned();
-                                if !clean.is_empty() {
-                                    self.update_install_line(clean.clone());
-                                    out_lines.push(clean);
-                                }
-                            }
-                            _ => { s_out = None; }
-                        }
-                    }
-                    line = async {
-                        match s_err.as_mut() {
-                            Some(r) => r.next_line().await,
-                            None => std::future::pending().await,
-                        }
-                    } => {
-                        match line {
-                            Ok(Some(l)) => {
-                                let clean = strip_ansi(&l).trim().to_owned();
-                                if !clean.is_empty() {
-                                    self.update_install_line(clean.clone());
-                                    out_lines.push(clean);
-                                }
-                            }
-                            _ => { s_err = None; }
-                        }
-                    }
-                }
-                if s_out.is_none() && s_err.is_none() {
-                    break;
-                }
-            }
-
-            let succeeded = child.wait().await.is_ok_and(|s| s.success());
-            if succeeded {
-                if let Some(target) = &expected
-                    && let Err(code) = verify_installed(&self.dsh_home.join("profiles").join(profile), target)
-                {
-                    let msg = format!("安装后未能核实插件包 {resolved_spec}（{code}），未请求启用。请检查本机安装结果，配置未自动回滚。");
-                    self.set_install_progress(&raw_spec, false, msg.clone(), Some(msg.clone()));
-                    return Ok(json!({"application":"failed", "error":{"code":code,"diagnostic":msg}}));
-                }
-                if let Some(bundle) = updating {
-                    // The DSH CLI retains the selection for existing dependencies.
-                    // Never enable a disabled bundle as a side effect of updating.
-                    self.set_install_progress(&raw_spec, false, String::new(), None);
-                    return Ok(if bundle["enabled"] == true {
-                        json!({"application":"restart-required", "restartReason":"plugin-updated"})
-                    } else {
-                        json!({"application":"applied"})
-                    });
-                }
-                if let Some(pkg_name) = package_name_of_spec(&resolved_spec)
-                    .or_else(|| package_name_of_spec(&raw_spec))
-                {
-                    self.update_install_line(format!("正在启用 {pkg_name}…"));
-                    if let Ok(mut value) = conn
-                        .rpc_call(
-                            "pluginManager/setBundleEnabled",
-                            json!({ "name": pkg_name, "enabled": true }),
-                        )
-                        .await
-                        && value.get("application").and_then(Value::as_str).is_some()
-                    {
-                        self.diagnose_activation(&pkg_name, &mut value);
-                        let error = value.pointer("/error/diagnostic").and_then(Value::as_str).map(str::to_owned);
-                        self.set_install_progress(&raw_spec, false, String::new(), error);
-                        return Ok(value);
-                    }
-                }
-                self.set_install_progress(&raw_spec, false, String::new(), None);
-                return Ok(json!({
-                    "application": "restart-required",
-                    "restartReason": "plugin-installed"
-                }));
-            }
-            let err_msg = pick_error_message(&out_lines.join("\n"));
-            self.set_install_progress(&raw_spec, false, err_msg.clone(), Some(err_msg.clone()));
-            return Ok(json!({
-                "application": "failed",
-                "error": { "code": "install-failed", "diagnostic": err_msg }
+            let result = self
+                .stage_install(conn, profile, &dsh_bin, &resolved_spec, registry.as_deref(), params, updating)
+                .await;
+            let result = result.unwrap_or_else(|e| json!({
+                "application": "failed", "error": { "code": "install-failed", "diagnostic": e.to_string() }
             }));
+            let error = result["error"]["diagnostic"].as_str().map(str::to_owned);
+            self.set_install_progress(&raw_spec, false, String::new(), error);
+            return Ok(result);
         }
 
         // Remote fallback when no local DSH binary is present

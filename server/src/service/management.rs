@@ -29,12 +29,20 @@ impl DshNshService {
                     | "plugins/toggleBundle"
                     | "plugins/remove"
             );
+        let _writer;
         if local_plugin_write {
+            _writer = self.plugin_write.lock().await;
             let profile = self.runtime.status().profile;
-            let lock = self.dsh_home.join("profiles").join(&profile).join("package.json.lock");
-            check_profile_lock(&lock, &profile).await?;
+            let dir = self.dsh_home.join("profiles").join(&profile);
+            check_profile_lock(&dir.join("package.json.lock"), &profile).await?;
+            super::repair_profile(&self.dsh_home, &dir).await?;
             if action == "plugins/install" {
                 return self.install_plugin_smart(&conn, &profile, &params).await;
+            }
+            if action == "plugins/remove"
+                && let Some(result) = self.remove_local_plugin(&conn, &profile, &require_str(&params, "name")?).await?
+            {
+                return Ok(result);
             }
         }
         if matches!(
@@ -121,6 +129,8 @@ impl DshNshService {
             && let Some(rows) = value.as_array_mut()
         {
             let blocked = self.incompatible_plugins(false).unwrap_or_default();
+            let dir = self.dsh_home.join("profiles").join(self.runtime.status().profile);
+            super::plugin_install::profile::fill_missing_versions(&dir, rows);
             for row in rows {
                 if blocked.iter().any(|name| row["name"] == *name) {
                     row["incompatible"] = true.into();

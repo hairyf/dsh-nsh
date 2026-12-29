@@ -6,6 +6,7 @@ import { Button as BaseButton } from "nsh/base";
 import { getActiveAppPlugins } from "../../inject/app";
 import {
   computed,
+  keymap,
   platform,
   reduceMotion,
   safeArea,
@@ -49,6 +50,7 @@ export function titleBarHeight() {
 
 export function TitleBar(props: {
   disabled?: boolean;
+  searchShortcut?: string;
   compact: boolean;
   onFold?: () => void;
   onSearch: () => void;
@@ -152,7 +154,7 @@ export function TitleBar(props: {
         >
           <Icon name="search" size={15} tint={colors.muted} />
           <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>{search()}</Text>
-          <CommandKeys label={platform.os === "macos" ? "⌘ K" : "Ctrl K"} />
+          <CommandKeys label={keymap.label(props.searchShortcut ?? "mod+k")} />
         </BaseButton>
       </If>
       <View

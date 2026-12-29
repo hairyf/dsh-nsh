@@ -13,6 +13,7 @@ import { promptDocument } from "../status/prompt";
 import type { TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { startupProgress } from "../../shared/startup-detail";
 import { quitTui } from "../utils/quit";
 import { Wordmark } from "./welcome";
 import {
@@ -79,12 +80,8 @@ export function LaunchpadScreen(props: {
     const rt = store.runtime();
     if (runtimeLoading()) {
       const spin = spinnerFrames[spinFrame()];
-      if (rt.phase === "detecting") return `${spin} ${label("Locating DSH…", "正在检测 DSH…")}`;
-      if (rt.phase === "downloading") {
-        const pct = store.progress()?.percent;
-        return `${spin} ${label("Downloading DSH", "正在下载 DSH")}${pct ? ` ${pct}%` : "…"}`;
-      }
-      return `${spin} ${label("Starting DSH…", "正在启动 DSH…")}`;
+      const progress = startupProgress(store.progress(), (zh, en) => label(en, zh), rt.phase);
+      return `${spin} ${progress}`;
     }
     if (rt.phase === "error") return `! ${label("DSH failed · click to retry", "DSH 启动失败 · 点击重试")}`;
     return "";

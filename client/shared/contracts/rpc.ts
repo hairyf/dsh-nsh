@@ -29,6 +29,36 @@ import type {
   TranscriptState, WorkspaceRecord,
 } from "./models";
 
+export interface InstalledSkill extends SkillEntry {
+  source: "user" | "project" | "host";
+  enabled: boolean;
+  manageable: boolean;
+  toggleable?: boolean;
+  readable?: boolean;
+  repository?: string;
+}
+
+export interface SkillSource {
+  id: string;
+  name: string;
+  provider: "skills-sh" | "skillhub";
+  url: string;
+  enabled: boolean;
+}
+
+export interface MarketSkill {
+  id: string;
+  name: string;
+  description: string;
+  source: string;
+  sourceId: string;
+  marketName: string;
+  installs: number;
+  url: string;
+}
+
+type SkillScope = { cwd?: string | null; sessionId?: string | null };
+
 export interface ArchiveActivity {
   kind: string;
   items?: Array<{ id: string; label?: string }>;
@@ -205,6 +235,29 @@ type PluginInstall = PluginSpec & {
 export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, RemoteAccountRpc {
   bootstrap: [NoParams, BootstrapSnapshot];
   "catalog/read": [{ sessionId?: string | null; preset?: string | null; cwd?: string | null; refresh?: boolean }, CatalogSnapshot];
+  "skills/list": [SkillScope, InstalledSkill[]];
+  "skills/inventory": [SkillScope, { items: InstalledSkill[]; systemError?: string }];
+  "skills/detail": [SkillScope & { name: string }, { content: string }];
+  "skills/market": [{ query?: string }, MarketSkill[]];
+  "skills/marketPage": [{ query: string; sourceId?: string; cursor?: string }, {
+    items: MarketSkill[];
+    next: Record<string, string>;
+    errors?: Record<string, { marketName: string; error: string }>;
+  }];
+  "skills/marketDetail": [{ id: string }, { content: string }];
+  "skills/sources": [NoParams, SkillSource[]];
+  "skills/saveSources": [{ sources: SkillSource[] }, SkillSource[]];
+  "skills/install": [{ id: string }, InstalledSkill];
+  "skills/import": [{ path: string }, InstalledSkill];
+  "skills/importRepository": [{ url: string; requestId?: string }, InstalledSkill[]];
+  "skills/importProgress": [{ requestId: string }, {
+    stage: "pending" | "downloading" | "extracting" | "installing" | "done" | "failed";
+    completed: number;
+    total?: number;
+  }];
+  "skills/removeRepository": [{ url: string; names: string[] }, { ok: true }];
+  "skills/toggle": [{ name: string; enabled: boolean; path?: string | null }, InstalledSkill];
+  "skills/remove": [{ name: string; path?: string | null }, { ok: true }];
   "markdown/export": [{ title: string; markdown: string; format?: "md" | "json" | "svg" | "csv" }, { path: string }];
   "runtime/status": [NoParams, RuntimeStatus];
   "runtime/environment": [NoParams, EnvironmentReport];

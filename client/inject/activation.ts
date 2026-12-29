@@ -16,7 +16,7 @@ export function isPluginInstalled(
   const bundles = store.management.bundles();
   const parent = embeddedIn ? bundles.find((b) => b.name === embeddedIn) : undefined;
   const bundle = bundles.find((b) => b.name === packageName) ?? parent;
-  if (bundle && (!bundle.enabled || bundle.error || bundle.availability === "missing"))
+  if (bundle && (!bundle.enabled || bundle.incompatible || bundle.error || bundle.availability === "missing"))
     return false;
   // Older profiles may leave an entry in the last list after removing its dependency.
   if (

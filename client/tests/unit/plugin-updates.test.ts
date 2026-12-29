@@ -22,7 +22,7 @@ mock.restore();
 const update = { name: "sample-plugin", current: "1.0.0", version: "1.2.0", engine: "0.3.0-rc.2" };
 
 function fixture() {
-  const state = { installed: update.current, hold: Promise.resolve(), fail: false };
+  const state = { installed: update.current, hold: Promise.resolve(), fail: false, missing: false };
   const requests: string[] = [];
   const management = createManagement({
     snapshot: { settings: { lang: "en" } },
@@ -33,10 +33,11 @@ function fixture() {
         return [
           {
             name: update.name,
-            version: state.installed,
+            version: state.missing ? undefined : state.installed,
+            availability: state.missing ? "missing" : "profile",
             enabled: false,
             installed: true,
-            update: "registry",
+            update: state.missing ? undefined : "registry",
             incompatible: state.installed === update.current,
             rows: [{ entryId: "entry" }],
           },
@@ -48,7 +49,11 @@ function fixture() {
       }
       if (action === "plugins/update") {
         expect(params).toMatchObject(update);
-        if (state.fail) throw new Error("disconnected");
+        if (state.fail) {
+          state.missing = true;
+          throw new Error("disconnected");
+        }
+        state.missing = false;
         state.installed = update.version;
         return { application: "applied" };
       }
@@ -76,6 +81,7 @@ test("incompatible bundles remain updateable without enabling them", async () =>
   state.fail = true;
   expect(await m.updatePlugin(update)).toBe(false);
   expect(m.installError()).toBe("disconnected");
+  expect(m.bundles()[0].availability).toBe("missing");
   expect(m.pluginUpdates()[update.name]).toEqual(update);
   expect(requests.filter((r) => r === "plugins/update")).toHaveLength(1);
   state.fail = false;

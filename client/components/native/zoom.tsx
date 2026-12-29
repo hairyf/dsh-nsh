@@ -50,5 +50,5 @@ export function bindZoom() {
     bindings[modifier + "+minus"] = shrink;
     bindings[modifier + "+0"] = reset;
   }
-  keymap.bind(bindings, { when: "always", repeat: true, overFocused: true });
+  return keymap.bind(bindings, { when: "always", repeat: true, overFocused: true });
 }

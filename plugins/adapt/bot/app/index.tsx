@@ -20,6 +20,7 @@ import {
 } from "nsh";
 import { viewport as windowSize } from "../../../../client/components/native/zoom";
 import { ConversationPanels } from "../../../../client/app/shell/conversation-panels";
+import { appShortcuts } from "../../../../client/app/config/shortcuts";
 import { animateDetailPanel, createDetailSizing } from "../../../../client/app/shell/detail-layout";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";
@@ -511,7 +512,7 @@ function TeamHome(p: Props) {
   }
   effect(() => {
     if (covered()) return;
-    return keymap.bind("mod+k", () => {
+    return keymap.bind(appShortcuts(p.store.settings().shortcuts).search, () => {
       if (!creating()) search.set(search() === null ? "" : null);
     });
   });

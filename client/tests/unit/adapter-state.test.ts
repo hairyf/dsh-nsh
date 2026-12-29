@@ -29,6 +29,9 @@ test('disabled, removed and failed plugins cannot mount through a stale route', 
   const row = {moduleName:'test', enabled:true, fiberPhase:'active'};
   const store = {management:{plugins:()=>[row], bundles:()=>[bundle]}} as unknown as DshStore;
   expect(isPluginInstalled(store, 'test')).toBe(true);
+  Object.assign(bundle, {incompatible:true});
+  expect(isPluginInstalled(store, 'test')).toBe(false);
+  Object.assign(bundle, {incompatible:false});
   bundle.enabled = false;
   expect(isPluginInstalled(store, 'test')).toBe(false);
   bundle.enabled = true;

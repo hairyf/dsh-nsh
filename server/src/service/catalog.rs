@@ -1,7 +1,7 @@
+use super::skills::scan_local_skills;
 use super::*;
 use crate::types::HostCommandEntry;
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tokio::time::{Duration, timeout};
 
 // models.dart::ModelCatalog.fromJson and features_api.dart::listAgentPresets/listSkills.
@@ -24,6 +24,7 @@ struct Catalog {
     preset: Option<String>,
     cwd: Option<String>,
     revision: u64,
+    selected: bool,
 }
 
 #[derive(Default)]
@@ -33,7 +34,7 @@ fn rows(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
-fn parse_skills(value: &Value) -> Vec<SkillEntry> {
+pub(super) fn parse_skills(value: &Value) -> Vec<SkillEntry> {
     let list = value
         .get("skills")
         .or_else(|| value.get("items"))
@@ -85,92 +86,6 @@ fn parse_commands(value: &Value) -> Vec<HostCommandEntry> {
             })
         })
         .collect()
-}
-
-fn unquote_yaml(raw: &str) -> String {
-    let s = raw.trim();
-    if s.len() >= 2 && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\''))) {
-        s[1..s.len() - 1].replace("\\\"", "\"").replace("\\'", "'")
-    } else {
-        s.to_owned()
-    }
-}
-
-fn parse_skill_frontmatter(path: &Path, fallback_name: &str) -> Option<SkillEntry> {
-    let content = std::fs::read_to_string(path).ok()?;
-    let rest = content
-        .strip_prefix("---\r\n")
-        .or_else(|| content.strip_prefix("---\n"))?;
-    let end = rest.find("\n---").or_else(|| rest.find("\r\n---"))?;
-    let header = &rest[..end];
-    let mut name: Option<String> = None;
-    let mut description = String::new();
-    let mut when_to_use: Option<String> = None;
-    let mut disable_model = false;
-    let mut disable_user = false;
-    for line in header.lines() {
-        let Some((k, v)) = line.split_once(':') else {
-            continue;
-        };
-        let key = k.trim();
-        let val = unquote_yaml(v);
-        match key {
-            "name" if !val.is_empty() => name = Some(val),
-            "description" => description = val,
-            "when-to-use" | "whenToUse" if !val.is_empty() => when_to_use = Some(val),
-            "disable-model-invocation" => disable_model = val.eq_ignore_ascii_case("true"),
-            "user-invocable" => disable_user = val.eq_ignore_ascii_case("false"),
-            _ => {}
-        }
-    }
-    if disable_user {
-        return None;
-    }
-    Some(SkillEntry {
-        name: name.unwrap_or_else(|| fallback_name.to_owned()),
-        description,
-        path: Some(path.to_string_lossy().into_owned()),
-        when_to_use,
-        model_invocable: !disable_model,
-    })
-}
-
-fn scan_local_skills(cwd: Option<&str>, dsh_home: &Path) -> Vec<SkillEntry> {
-    let mut roots: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = cwd.map(str::trim).filter(|s| !s.is_empty()) {
-        let base = Path::new(dir);
-        roots.push(base.join(".dsh").join("skills"));
-        roots.push(base.join(".agents").join("skills"));
-    }
-    roots.push(dsh_home.join("skills"));
-
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for root in roots {
-        let Ok(entries) = std::fs::read_dir(&root) else {
-            continue;
-        };
-        let mut dirs: Vec<_> = entries.flatten().collect();
-        dirs.sort_by_key(|e| e.file_name());
-        for entry in dirs {
-            let skill_dir = entry.path();
-            if !skill_dir.is_dir() {
-                continue;
-            }
-            let md = skill_dir.join("SKILL.md");
-            if !md.is_file() {
-                continue;
-            }
-            let fallback = entry.file_name().to_string_lossy().into_owned();
-            if let Some(skill) = parse_skill_frontmatter(&md, &fallback) {
-                let key = skill.name.to_ascii_lowercase();
-                if seen.insert(key) {
-                    out.push(skill);
-                }
-            }
-        }
-    }
-    out
 }
 
 impl Catalog {
@@ -239,9 +154,8 @@ impl Cache {
     pub(super) fn invalidate_selection(&self) {
         let cell = self.0.lock().unwrap().clone();
         let mut c = cell.lock().unwrap();
-        c.sid = None;
-        c.preset = None;
-        c.cwd = None;
+        c.selected = false;
+        c.revision += 1;
     }
 
     pub(super) fn refresh(&self, conn: DshConnection) {
@@ -275,23 +189,24 @@ impl Cache {
         sid: Option<String>,
         preset: Option<String>,
         cwd: Option<String>,
-        dsh_home: PathBuf,
+        local: Option<(PathBuf,Option<PathBuf>)>,
         fallback_sid: Option<String>,
     ) {
         let cell = self.0.lock().unwrap().clone();
         let target_sid = sid.clone().or(fallback_sid);
         let revision = {
             let mut c = cell.lock().unwrap();
-            if c.sid == sid && c.preset == preset && c.cwd == cwd {
+            if c.selected && c.sid == sid && c.preset == preset && c.cwd == cwd {
                 return;
             }
+            c.selected = true;
             c.sid = sid.clone();
             c.preset = preset.clone();
             c.cwd = cwd.clone();
             c.revision += 1;
             c.skills.clear();
             c.commands.clear();
-            c.skills_pending = target_sid.is_some();
+            c.skills_pending = target_sid.is_some() || local.is_some();
             c.commands_pending = target_sid.is_some();
             c.skills_error = None;
             c.commands_error = None;
@@ -309,14 +224,19 @@ impl Cache {
                 (None, None)
             };
 
-            let fallback_skills = if is_draft {
-                match &skills_res {
-                    Some(Ok(v)) if !parse_skills(v).is_empty() => None,
-                    _ => Some(scan_local_skills(cwd.as_deref(), &dsh_home)),
-                }
-            } else {
-                None
-            };
+            let mut skills = skills_res.as_ref()
+                .and_then(|result| result.as_ref().ok())
+                .map(parse_skills)
+                .unwrap_or_default();
+            if let Some((home,bundled)) = local {
+                skills = tokio::task::spawn_blocking(move || {
+                    if is_draft && skills.is_empty() {
+                        return scan_local_skills(cwd.as_deref(), &home,bundled);
+                    }
+                    super::skills::filter_disabled(&mut skills, cwd.as_deref(), &home);
+                    skills
+                }).await.unwrap_or_default();
+            }
 
             let mut c = cell.lock().unwrap();
             if c.revision != revision {
@@ -325,27 +245,10 @@ impl Cache {
             c.skills_pending = false;
             c.commands_pending = false;
 
-            if let Some(result) = skills_res {
-                match result {
-                    Ok(v) => {
-                        let parsed = parse_skills(&v);
-                        if !parsed.is_empty() {
-                            c.skills = parsed;
-                        } else if let Some(local) = fallback_skills {
-                            c.skills = local;
-                        }
-                    }
-                    Err(e) => {
-                        if let Some(local) = fallback_skills {
-                            c.skills = local;
-                        } else {
-                            c.skills_error = Some(e.to_string());
-                        }
-                    }
-                }
-            } else if let Some(local) = fallback_skills {
-                c.skills = local;
+            if let Some(Err(error)) = skills_res && skills.is_empty() {
+                c.skills_error = Some(error.to_string());
             }
+            c.skills = skills;
 
             if let Some(result) = commands_res {
                 match result {
@@ -378,6 +281,7 @@ impl Cache {
 
 impl DshNshService {
     pub(super) async fn read_catalog(&self, params: Value) -> Result<Value> {
+        let _guard = self.lifecycle.lock().await;
         let conn = self.host_connection().await?;
         if params["refresh"] == true {
             self.catalog.refresh(conn.clone());
@@ -404,8 +308,14 @@ impl DshNshService {
                 (param_preset, default_cwd, fb)
             }
         };
-        self.catalog
-            .select(conn, sid, preset, cwd, self.dsh_home.clone(), fallback_sid);
+        let local = self.active_gateway.lock().unwrap().is_none()
+            .then(|| (self.dsh_home.clone(),self.runtime.bundled_skill_dir()));
+        let cwd = if sid.is_none() && local.is_some() {
+            self.skill_workspace(None, cwd.as_deref())
+        } else {
+            cwd
+        };
+        self.catalog.select(conn, sid, preset, cwd, local, fallback_sid);
         Ok(self.catalog.snapshot())
     }
 }

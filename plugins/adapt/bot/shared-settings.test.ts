@@ -15,8 +15,8 @@ test("classic settings match group names and forget disabled or removed adapter 
   await app.type("id:app-composer-input", "classic draft");
   await app.press(settings);
   await app.waitFor(general);
-  expect(app.texts("id:settings-group-general")).toEqual(["General settings"]);
-  expect(app.texts(group)).toEqual(["DS Bot"]);
+  expect(app.texts("id:settings-group-general")).toEqual(["Preferences"]);
+  expect(app.texts(group)).toEqual(["Bots"]);
   await app.type("id:settings-sidebar-search", "ds BOT");
   expect(app.shows("id:settings-nav-display")).toBe(false);
   for (const id of ["workspace", "models", "memory"]) {

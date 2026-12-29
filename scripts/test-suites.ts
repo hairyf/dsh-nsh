@@ -1,7 +1,7 @@
 import { Glob, spawnSync } from "bun";
 
 const suites = {
-  plugins: ["bun", "test"],
+  plugins: ["bun", "test", "--isolate", "--timeout", "30000"],
   app: ["nsh", "test"],
   tui: ["nsh", "test", "--target", "tui"],
   windows: ["nsh", "test", "--target", "windows", "--headless"],

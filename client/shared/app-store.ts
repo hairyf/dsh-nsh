@@ -3,6 +3,7 @@ import { createExtensions } from "../../plugins/registry/runtime";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
+import { isNpmInstall, type StartupProgress } from "./startup-detail";
 import { createSessions, type Delivery } from "./sessions";
 import { createManagement } from "./management";
 import { allSlashContributions, resolveSlashCommand } from "./slash-commands";
@@ -29,7 +30,8 @@ export function createDshStore(backend: NativeBackendLike) {
     pendingStart=undefined;
     startupFailure.set(message?{message,safeMode}:null);
   }
-  const progress=signal<Startup["progress"]>(undefined);
+  const progress=signal<StartupProgress | undefined>(undefined);
+  let npmStartedAt: number | undefined;
   const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
   const terminal = platform.idiom === "terminal";
   // The app renders interruption and sync errors inline with the conversation.
@@ -238,7 +240,15 @@ export function createDshStore(backend: NativeBackendLike) {
     if(!busy && !changed && runtime().lastError===(error ?? status.lastError)) return;
     if(changed)invalidateWorkspaces();
     if(runtime().profile!==status.profile)workspaces.set([]);
-    runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy); progress.set(step);
+    runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy);
+    if (busy && step && isNpmInstall(step)) {
+      const now = Date.now();
+      npmStartedAt ??= now;
+      progress.set({ ...step, elapsedSeconds: Math.max(0, Math.floor((now - npmStartedAt) / 1000)) });
+    } else {
+      npmStartedAt = undefined;
+      progress.set(step);
+    }
     if(!busy && changed){
       if(status.connected)activateDevice(deviceId());
       chat.invalidate();
@@ -249,6 +259,7 @@ export function createDshStore(backend: NativeBackendLike) {
   function ensureRuntime(safeMode=settings().safeMode){
     if(starting()) return;
     pendingStart=safeMode;
+    npmStartedAt = undefined;
     chat.invalidate(); starting.set(true); progress.set(undefined);
     try {accept(backend.startRuntime(safeMode));}
     catch(e){failedStart(e);}

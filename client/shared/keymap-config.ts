@@ -27,6 +27,7 @@ export const SHORTCUT_SPECS: ShortcutSpec[] = [
   app("devices", "ctrl+2", "设备", "Devices"),
   app("features", "ctrl+4", "功能中心", "Features"),
   app("sidebar", "ctrl+b", "切换侧栏", "Toggle sidebar"),
+  app("switchMode", "ctrl+shift+m", "切换模式", "Switch mode"),
   app("settings", "ctrl+,", "打开设置", "Open settings"),
   app("help", "ctrl+/", "查看快捷键", "Show shortcuts"),
   app("back", "escape", "返回", "Go back", "alt+left", "browserback"),

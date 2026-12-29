@@ -1,5 +1,7 @@
 import { mirrorUrl, normalizeRegistry } from "../../shared/plugin-inspection";
 import { PluginUpdateDialog } from "./plugin-update";
+import { SkillsContent } from "./skills";
+import { LibraryCard, libraryCardButton, libraryColumn, libraryExpansion, LibrarySection, LibraryIcon, LibraryScroll, LibrarySearch } from "./library-layout";
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
 import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
@@ -13,6 +15,7 @@ import {
   computed,
   effect,
   keymap,
+  linkedSignal,
   platform,
   Scroll,
   signal,
@@ -24,8 +27,8 @@ import { Dialog } from "../../components/native/dialog";
 import { Button as NativeButton, Input, Menu, Tab, Tabs } from "nsh/base";
 import {
   backdrop, Badge, Button, buttonLook, Card, colors, dialogCard, dialogText, dialogTitle,
-  fieldLook, fieldText, Icon, iconButtonGlyph, inputLook, insetSurface, listRow, menuPopup,
-  Section, Segmented, segmentedLook, Spinner, toastText, toastTitle,
+  Icon, iconButtonGlyph, inputLook, insetSurface, menuPopup,
+  Section, Segmented, segmentedLook, Spinner, TabTitle, toastText, toastTitle, underlineTabsLook,
 } from "../../components/gallery-ui/index";
 import type { Bundle, McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, mcpDraft } from "../../shared/management";
@@ -36,7 +39,6 @@ import { Actions, Entry, Field, Note, type PageProps, Preference, Remove, Save, 
 type PluginTab = "market" | "installed";
 type PluginFilter = "all" | "official" | "enabled";
 type PluginGroupId = "adapted" | "official" | "experimental" | "extra" | "base";
-const collapsedCount = 8;
 const installDialogWidth = 560;
 const installFieldLayout = () =>
   windowSize().width < installDialogWidth ? { width: "100%" as const } : { flex: 1, minWidth: 0 };
@@ -49,14 +51,15 @@ function pluginGroupOf(b: Bundle): PluginGroupId {
   return "base";
 }
 
-function pairRows<T>(items: T[]): T[][] {
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
-  return rows;
-}
 
-export function Plugins(p: PageProps & {configuration?: () => string; configure?: (name: string) => void}) {
+export function Plugins(p: PageProps & {configuration?: () => string; configure?: (name: string) => void; startChat?: (prompt: string) => void}) {
   const s = p.store, m = s.management, t = translator(s);
+  const library = linkedSignal((): "plugins" | "skills" => {
+    p.configuration?.();
+    return "plugins";
+  });
+  const strip = underlineTabsLook();
+  const plugins = () => library() === "plugins";
   const tab = signal<PluginTab>("market");
   const tabs = segmentedLook();
   const filter = signal<PluginFilter>("all");
@@ -68,10 +71,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const directoryPicker = createFilePicker(t);
   const localSpec = signal(false);
   const copiedError = signal(false);
-  const expandedGroups = signal<Partial<Record<PluginGroupId, boolean>>>({});
+  const expansion = libraryExpansion();
   const scope = () => tab() === "market" ? "market" : "plugins";
-  m.observe(s, () => "plugins");
-  m.observe(s, () => "market");
+  m.observe(s, () => plugins() ? "plugins" : null);
+  m.observe(s, () => plugins() ? "market" : null);
   const lang = () => s.settings().lang;
   const iconFor = (name: string) => appPlugins.find(a => a.meta.packageName === name);
   function settingsFor(name: string) {
@@ -87,7 +90,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   });
   const searchFocused = signal(false);
   effect(() => {
-    if (!searchFocused() || !query() || installOpen() || selected() || update()) return;
+    if (!plugins() || !searchFocused() || !query() || installOpen() || selected() || update()) return;
     return keymap.bind("escape", () => query.set(""), { when: "always", overFocused: true });
   });
   const marketRows = computed(() => catalog.market(m.bundles(), m.market()));
@@ -146,9 +149,6 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const refreshAll = () => {
     void m.refresh("plugins", s.runtime().connected);
     void m.refresh("market", s.runtime().connected);
-  };
-  const toggleGroup = (id: PluginGroupId) => {
-    expandedGroups.update(prev => ({ ...prev, [id]: !prev[id] }));
   };
   const inspectError = signal(""), recovering = signal(false), done = signal(false);
   const checking = signal(false), registry = signal(""), custom = signal(""), choices = signal<string[]>([]);
@@ -299,7 +299,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     choices.set(offered);
     registry.set(remember !== undefined && (remember === "custom" || offered.includes(remember)) ? remember : offered[0] ?? "");
   };
-  const renderCard = (item: () => Bundle, paired = false) => {
+  const renderCard = (item: () => Bundle) => {
     const activeItem = () => m.bundles().find(b => b.name === item().name) ?? item();
     const isInstalled = () => isBundlePresent(activeItem());
     const channel = () => isInstalled()
@@ -311,9 +311,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const reason = () => t("与当前 DSH 版本不兼容", "Incompatible with this DSH version");
     const config = computed(() => p.configure ? settingsFor(item().name) : undefined);
     const canOpen = () => !!p.configure && hasDetails(activeItem());
-    const row = listRow({ first: true, disabled: () => !canOpen(), style: {
-      flexGrow: 1, flexShrink: 1, flexBasis: 158, gap: 12, minWidth: 0,
-    } });
+    const row = libraryCardButton(() => !canOpen());
     const icon = () => ({ size: iconSize, tint: iconButtonGlyph({ on: true }).tint });
     const hasChip = () => !!config()?.configured;
     const configured = computed(() => config()?.configured?.(s));
@@ -321,27 +319,16 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const chipLabel = () => configured() === undefined ? t("设置", "Settings") : configured() ? t("已配置", "Configured") : t("未配置", "Not configured");
     const isBusy = () => m.busy(item().name) || (!!item().installTarget?.spec && m.busy(item().installTarget!.spec));
     return (
-      <View style={{ flex: paired ? 1 : undefined, minWidth: 0, gap: 6 }}>
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 8,
-            paddingVertical: 4,
-            paddingHorizontal: 10,
-          }}
-        >
+      <LibraryCard id={"plugin-card-" + item().name} disableHover={incompatible()}>
           <NativeButton
-            {...row} disabledStyle={undefined}
+            {...row} hoverStyle={{}} disabledStyle={undefined}
+            style={incompatible() ? { ...row.style, ...row.disabledStyle } : row.style}
             testID={`plugin-item-${item().name}`} disabled={!canOpen()}
             accessibilityLabel={hasChip() ? `${bundleTitle(item(), lang())} · ${chipLabel()}` : bundleTitle(item(), lang())}
             onPress={canOpen() ? openSettings : undefined}>
-          <View style={{
-            ...insetSurface(), width: 36, height: 36, flexShrink: 0, alignItems: "center", justifyContent: "center",
-          }}>
+          <LibraryIcon>
             {iconFor(item().name)?.renderIcon?.(icon()) ?? <Icon name={iconFor(item().name)?.meta.icon ?? "puzzle"} {...icon()} />}
-          </View>
+          </LibraryIcon>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
               <Text style={{ ...toastTitle(), numberOfLines: 1, flexShrink: 1 }}>
@@ -453,8 +440,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               </If>
             </View>
           </View>
-        </View>
-      </View>
+      </LibraryCard>
     );
   };
   return (
@@ -469,14 +455,28 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
         </If>
       }</Each>
     }>
-    <Scroll testID="plugins-page" class="bg-background" style={{ flex: 1 }}
-      contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40 }}>
-        <View
-          style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 18 }}
-          onLayout={({ bounds }) => listWidth.set(bounds.size.width)}
-        >
+    <View class="bg-background" style={{ flex: 1, minHeight: 0, paddingTop: p.compact ? 10 : 20 }}>
+      <View style={{ paddingHorizontal: p.compact ? 16 : 32 }}>
+        <View testID="library-tabs" style={libraryColumn}>
+          <View style={strip.rule} />
+          <Tabs accessibilityLabel={t("插件和技能", "Plugins and skills")} style={strip.style} indicatorStyle={strip.indicatorStyle}>
+            <Tab testID="library-tab-plugins" {...strip.tab({ selected: plugins })} selected={plugins()} onPress={() => library.set("plugins")}>
+              <TabTitle underline icon="puzzle" name={t("插件", "Plugins")} selected={plugins()} />
+            </Tab>
+            <Tab testID="library-tab-skills" {...strip.tab({ selected: () => !plugins() })} selected={!plugins()}
+              onPress={() => { searchFocused.set(false); library.set("skills"); }}>
+              <TabTitle underline icon="spark" name={t("技能", "Skills")} selected={!plugins()} />
+            </Tab>
+          </Tabs>
+        </View>
+      </View>
+    <If when={plugins()} else={
+      <LibraryScroll id="library-skills-page" compact={p.compact} resize={listWidth.set}>
+        <SkillsContent store={s} single={p.compact || listWidth() < 700} narrow={listWidth() < 520} startChat={p.startChat} />
+      </LibraryScroll>
+    }>
+    <LibraryScroll id="plugins-page" compact={p.compact} resize={listWidth.set}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <Text style={dialogTitle()}>{t("插件", "Plugins")}</Text>
           <View style={{ width: platform.desktop ? undefined : 172 }}>
           <Tabs class={tabs.class} style={tabs.style} indicatorClass={tabs.indicatorClass} indicatorStyle={tabs.indicatorStyle}>
             <Each of={[
@@ -495,18 +495,8 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           </Tabs>
           </View>
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View {...fieldLook({ style: { flex: 1, minWidth: 0, gap: 8, paddingHorizontal: 10 } })}>
-            <Icon name="search" {...iconButtonGlyph()} />
-            <Input testID="plugins-search" value={query()} placeholder={t("搜索插件名称", "Search plugin names")}
-              accessibilityLabel={t("搜索插件名称", "Search plugin names")}
-              onFocus={() => searchFocused.set(true)} onBlur={() => searchFocused.set(false)}
-              onChange={({ value }) => query.set(value)}
-              style={{ ...fieldText({ inWell: true }), flex: 1, minWidth: 0 }} />
-            <If when={query().length > 0}>
-              <Tool compact name="close" label={t("清除插件搜索", "Clear plugin search")} onPress={() => query.set("")} />
-            </If>
-          </View>
+        <LibrarySearch id="plugins-search" value={query()} hint={t("搜索插件名称", "Search plugin names")}
+          clear={t("清除插件搜索", "Clear plugin search")} focus={searchFocused.set} change={query.set}>
           <Menu align="end" margin={8} offset={4} {...menuPopup({ minWidth: 160 })} trigger={
             <Tool name="sliders" testID="plugins-filter" label={t("筛选与刷新", "Filter and refresh")} selected={filter() !== "all"} />
           }>
@@ -518,7 +508,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           </Menu>
           <Button testID="plugins-manual-install" accessibilityLabel={t("手动安装插件", "Install plugin")}
             icon="plus" variant="secondary" label={t("安装", "Install")} onPress={() => void openInstallModal()} />
-        </View>
+        </LibrarySearch>
           <Dialog
             open={visible()}
             animation="fade"
@@ -728,46 +718,14 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
             <Note text={t("未找到匹配的插件", "No matching plugins found")} />
           </View>
         </If>
-        <Each of={groups()} key={g => g.id}>{group => {
-          const isExpanded = () => !!query().trim() || !!expandedGroups()[group().id];
-              const shownItems = () =>
-                isExpanded() ? group().items : group().items.slice(0, collapsedCount);
-              const remaining = () =>
-                query().trim() ? 0 : Math.max(0, group().items.length - collapsedCount);
-          const meta = () => groupMeta[group().id];
-          return (
-            <View style={{ gap: 8, paddingTop: 6 }}>
-              <View style={{ gap: 2, paddingHorizontal: 10 }}>
-                <Text style={dialogTitle()}>{meta().title()}</Text>
-                <Text style={toastText()}>{meta().desc()}</Text>
-              </View>
-                  <If
-                    when={p.compact || listWidth() < 700}
-                    else={
-                <View style={{ gap: 4 }}>
-                  <Each of={pairRows(shownItems())} key={pair => pair.map(x => x.name).join("|")}>{pair =>
-                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 20 }}>
-                      <Each of={pair()} key={item => item.name}>{item => renderCard(item, true)}</Each>
-                      <If when={pair().length === 1}><View style={{ flex: 1 }} /></If>
-                    </View>
-                  }</Each>
-                </View>
-              }>
-                <View style={{ gap: 4 }}>
-                  <Each of={shownItems()} key={item => item.name}>{item => renderCard(item)}</Each>
-                </View>
-              </If>
-              <If when={remaining() > 0}>
-                <View style={{ alignSelf: "flex-start" }}>
-                  <Button testID={`plugins-expand-${group().id}`} onPress={() => toggleGroup(group().id)} variant="ghost" size="small"
-                    label={isExpanded() ? t("收起", "Show less") : t(`展开其余 ${remaining()} 项`, `Show ${remaining()} more`)} />
-                </View>
-              </If>
-            </View>
-          );
-        }}</Each>
-      </View>
-    </Scroll>
+        <Each of={groups()} key={g => g.id}>{group =>
+          <LibrarySection id={"plugins-expand-" + group().id} title={groupMeta[group().id].title()}
+            description={groupMeta[group().id].desc()} t={t} expansion={expansion} showAll={!!query().trim()}
+            items={group().items} single={p.compact || listWidth() < 700} itemKey={item => item.name} render={renderCard} />
+        }</Each>
+    </LibraryScroll>
+    </If>
+    </View>
     </If>
   );
 }
