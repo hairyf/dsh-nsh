@@ -4,14 +4,14 @@ import { appendFileSync, createReadStream, existsSync, mkdirSync } from "node:fs
 import { join } from "node:path";
 
 // GitHub release digests, also published as <archive>.sha256 alongside each archive.
-const version = "0.11.0";
+const version = "0.11.1";
 const digests: Readonly<Record<string, string | undefined>> = {
-  "nsh-linux-arm64.tar.gz": "c2b75bdb91ee7eb65af74b26f2a74f7e446e73c6675ef7db9666caea1b7040de",
-  "nsh-linux-x86_64.tar.gz": "518c8536ce9c4bbcf47b5827af70404027a2bb7d287c05f1537d0dbbdd4dc287",
-  "nsh-macos-arm64.tar.gz": "0a226c02f5fed9f2259394f8aabd0ffb5bbdbdf226711ea4be429639ca91761c",
-  "nsh-macos-x86_64.tar.gz": "dea350654299c81bfbaf2bfbad4a9bbc870e565da49b327f8e489cd38c0370b2",
-  "nsh-windows-arm64.zip": "425ea7ea32e07f5eeb23071ad9d3536fe89c641dca3e382cf2bea0f8783706ed",
-  "nsh-windows-x86_64.zip": "3872f4cb9644823488c3324f5f98fb683cda577813d0f3163d3d110a228822f6",
+  "nsh-linux-arm64.tar.gz": "e5e0d2682134d42f060d3e081e18db92f96632b795269995d5ddeb85867a2e23",
+  "nsh-linux-x86_64.tar.gz": "2458511b198e31e2c561a5ca4ac34bc84d0f4bcf3359eff6980d3c23385087b5",
+  "nsh-macos-arm64.tar.gz": "d9256eac09a4ace10a65efadf1b0251a7bd8da655676c7fa828d42bcad7ecbbd",
+  "nsh-macos-x86_64.tar.gz": "e55aea7dc651340f83a15d0a3e35955ccd40bd8e31e25bb5a3bed71bae8aa607",
+  "nsh-windows-arm64.zip": "b78a87133f4de4ce191f59957b5bffda5e6de70e1ff722b3b099801c599d24d2",
+  "nsh-windows-x86_64.zip": "1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6",
 };
 
 function requiredEnv(name: string): string {

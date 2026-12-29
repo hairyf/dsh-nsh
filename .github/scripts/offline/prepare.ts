@@ -86,7 +86,7 @@ writeFileSync(
   join(runtime, "package.json"),
   JSON.stringify({ dependencies: { "@deepseek-ai/dsh": version } }),
 );
-copyFileSync(".github/scripts/offline/dsh.lock", join(runtime, "bun.lock"));
+copyFileSync("server/dsh.lock", join(runtime, "bun.lock"));
 execFileSync("bun", ["install", "--frozen-lockfile", "--ignore-scripts", "--backend=copyfile"], {
   cwd: runtime,
   stdio: "inherit",
