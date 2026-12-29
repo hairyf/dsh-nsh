@@ -153,6 +153,19 @@ mount(() => {
     };
     store.refreshActiveTranscript();
   });
+  keymap.bind("mod+shift+8", () => {
+    const sessionStats = {
+      turns: 76,
+      steps: 129,
+      decodeTokens: 300,
+      decodeMs: 6000,
+      toolMs: 62000,
+      llmMs: 9000,
+      ttftMs: 3000,
+      ttftSteps: 2,
+    };
+    store.transcript.update((t) => ({ ...t, metrics: { ...t.metrics, sessionStats } }));
+  });
   keymap.bind("mod+shift+7", () => {
     retrySnapshot = {
       ...store.transcript(),

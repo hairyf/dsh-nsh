@@ -385,6 +385,10 @@ async fn follow(
         let (tx, mut rx, reason) = timeout_at(deadline, conn.open_mux_report(true)).await??;
         let host_id = uuid::Uuid::new_v4().to_string();
         let stream_id = uuid::Uuid::new_v4().to_string();
+        let stats_id = uuid::Uuid::new_v4().to_string();
+        let mut following = false;
+        let mut stats_seq = 0;
+        let mut pending_stats = None;
         let jobs_id = uuid::Uuid::new_v4().to_string();
         let mut client = String::new();
         let mut ready = false;
@@ -412,7 +416,10 @@ async fn follow(
                 }
                 continue;
             }
-            if frame.kind != "item" {
+            if frame.stream_id == stats_id && frame.kind != "item" && following {
+                continue;
+            }
+            if frame.kind != "item" && frame.stream_id != stats_id {
                 let error = frame.error.unwrap_or_default();
                 bail!(
                     "{}: {}",
@@ -423,6 +430,16 @@ async fn follow(
             let v = frame.value.unwrap_or_default();
             if frame.stream_id == host_id && v["type"] == "ready" {
                 client = require_str(&v, "clientId")?;
+                // Subscribe before the snapshot so a step closing during load cannot be missed.
+                tx.send(json!({"type":"open","streamId":stats_id,"endpoint":"session/observeProjections",
+                    "payload":{"args":{"request":{"sessionId":sid}}}}))?;
+                continue;
+            }
+            if frame.stream_id == stats_id
+                && !following
+                && (v["type"] == "ready" || frame.kind != "item")
+            {
+                following = true;
                 tx.send(json!({"type":"open","streamId":stream_id,"endpoint":"session/follow","payload":{"args":{"request":{
                     "address":address,"assistantStream":true,"maxMessages":limit,
                     "turnWindow":{"minMessages":minimum,"minTurns":turns}
@@ -455,6 +472,25 @@ async fn follow(
                 if !state.host_event(sid, &client, &v)? {
                     continue;
                 }
+            } else if frame.stream_id == stats_id {
+                let Some(seq) = v["seq"].as_u64().filter(|seq| *seq > stats_seq) else {
+                    continue;
+                };
+                let Some(stats) = v["changes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|change| change["key"] == "sessionStats")
+                    .and_then(|change| serde_json::from_value(change["val"].clone()).ok())
+                else {
+                    continue;
+                };
+                stats_seq = seq;
+                if !ready {
+                    pending_stats = Some(stats);
+                    continue;
+                }
+                state.reducer.state.metrics.session_stats = Some(stats);
             } else if frame.stream_id == jobs_id {
                 state.reducer.state.jobs=jobs(sid,&v);
                 state.reducer.state.jobs_error=None;
@@ -468,6 +504,15 @@ async fn follow(
                             bail!("subagent/unauthorized: snapshot does not match the requested child");
                         }
                         state.snapshot(&v)?;
+                        let cut = v["projections"]["asOfSeq"]
+                            .as_u64()
+                            .unwrap_or(state.reducer.state.cursor);
+                        if stats_seq > cut {
+                            state.reducer.state.metrics.session_stats = pending_stats.take();
+                        } else {
+                            stats_seq = cut;
+                            pending_stats = None;
+                        }
                         if !ready {
                             tx.send(json!({"type":"open","streamId":jobs_id,"endpoint":"job/list","payload":{"args":{"request":{"sessionId":sid}}}}))?;
                         }

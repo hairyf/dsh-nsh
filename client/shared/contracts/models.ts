@@ -185,7 +185,19 @@ export interface ContextBreakdown {
   percent: number;
 }
 
+export interface SessionStats {
+  turns: number;
+  steps: number;
+  llmMs: number;
+  toolMs: number;
+  ttftMs: number;
+  ttftSteps: number;
+  decodeMs: number;
+  decodeTokens: number;
+}
+
 export interface SessionMetrics {
+  sessionStats?: SessionStats;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
