@@ -21,6 +21,10 @@ mount(() => {
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch: (action, payload) => {
+      if (action === "sessions/updateQueue" && JSON.parse(payload).op === "resume") {
+        retrySnapshot = { ...store.transcript(), running: true, queue: [] };
+        return JSON.stringify({ ok: true, value: [] });
+      }
       if (action === "sessions/get" && (waiting || failSync)) {
         return JSON.stringify({
           ok: false,
@@ -145,6 +149,29 @@ mount(() => {
           dshUiBlocks: [],
           dshAppBlocks: [],
         },
+      ],
+    };
+    store.refreshActiveTranscript();
+  });
+  keymap.bind("mod+shift+8", () => {
+    const sessionStats = {
+      turns: 76,
+      steps: 129,
+      decodeTokens: 300,
+      decodeMs: 6000,
+      toolMs: 62000,
+      llmMs: 9000,
+      ttftMs: 3000,
+      ttftSteps: 2,
+    };
+    store.transcript.update((t) => ({ ...t, metrics: { ...t.metrics, sessionStats } }));
+  });
+  keymap.bind("mod+shift+7", () => {
+    retrySnapshot = {
+      ...store.transcript(),
+      backend: "dsh",
+      queue: [
+        { id: "q", inboxId: "q", text: "Queued request", sourceKind: "user", attachments: [] },
       ],
     };
     store.refreshActiveTranscript();

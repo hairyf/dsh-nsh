@@ -507,7 +507,7 @@ pub fn run_doctor(dsh_home: &Path, profile: &str) -> DoctorReport {
         remediation: Some("Profile is auto-initialized on first backend start.".to_owned()),
     });
 
-    let node_ver = crate::install::background_command(crate::tools::node(dsh_home))
+    let node_ver = crate::install::runtime_command(&crate::tools::node(dsh_home), dsh_home)
         .arg("--version")
         .output()
         .ok()

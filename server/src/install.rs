@@ -588,46 +588,41 @@ pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Comman
     command
 }
 
+pub(crate) fn runtime_command(binary: &Path, home: &Path) -> Command {
+    #[cfg(target_os = "android")]
+    if let Some(spec) = android_glibc_spec(std::env::consts::ARCH) {
+        let rootfs = android_glibc_dir(home);
+        let loader = rootfs.join(spec.loader_rel_path);
+        if loader.exists() {
+            let libraries = [
+                rootfs.join("usr/lib").join(spec.lib_triplet),
+                rootfs.join("lib").join(spec.lib_triplet),
+                rootfs.join("usr/lib"),
+                rootfs.join("lib"),
+            ];
+            let mut cmd = background_command(loader);
+            let paths = libraries.map(|path| path.to_string_lossy().into_owned());
+            cmd.arg("--library-path").arg(paths.join(":")).arg(binary);
+            cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
+            let home_dir = home.join("home");
+            let tmp_dir = home.join("tmp");
+            let _ = fs::create_dir_all(&home_dir);
+            let _ = fs::create_dir_all(&tmp_dir);
+            cmd.env("HOME", home_dir).env("TMPDIR", tmp_dir);
+            cmd.env("SSL_CERT_DIR", "/system/etc/security/cacerts");
+            return cmd;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = home;
+    background_command(binary)
+}
+
 pub fn build_dsh_command(binary: &Path, home: &Path) -> Command {
     if binary.ends_with("node_modules/@deepseek-ai/dsh/lib/bin.js") {
-        let mut command = background_command(crate::tools::node(home));
+        let mut command = runtime_command(&crate::tools::node(home), home);
         command.arg(binary);
         return command;
-    }
-    #[cfg(target_os = "android")]
-    {
-        if let (Some(spec), Some(runtimes_dir)) = (
-            android_glibc_spec(std::env::consts::ARCH),
-            binary.parent().and_then(Path::parent),
-        ) {
-            let rootfs = runtimes_dir.join("android-glibc");
-            let loader = rootfs.join(spec.loader_rel_path);
-            if loader.exists() {
-                let lib_dirs = [
-                    rootfs.join("usr/lib").join(spec.lib_triplet),
-                    rootfs.join("lib").join(spec.lib_triplet),
-                    rootfs.join("usr/lib"),
-                    rootfs.join("lib"),
-                ];
-                let lib_path = lib_dirs
-                    .iter()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join(":");
-                let mut cmd = background_command(&loader);
-                cmd.arg("--library-path").arg(lib_path).arg(binary);
-                cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
-                if let Some(dsh_home) = runtimes_dir.parent() {
-                    let home_dir = dsh_home.join("home");
-                    let tmp_dir = dsh_home.join("tmp");
-                    let _ = fs::create_dir_all(&home_dir);
-                    let _ = fs::create_dir_all(&tmp_dir);
-                    cmd.env("HOME", home_dir).env("TMPDIR", tmp_dir);
-                }
-                cmd.env("SSL_CERT_DIR", "/system/etc/security/cacerts");
-                return cmd;
-            }
-        }
     }
     #[cfg(windows)]
     {
@@ -654,7 +649,7 @@ pub fn build_dsh_command(binary: &Path, home: &Path) -> Command {
             return cmd;
         }
     }
-    background_command(binary)
+    runtime_command(binary, home)
 }
 
 pub fn node_version_supported(version_str: &str) -> bool {
@@ -706,36 +701,17 @@ pub async fn ensure_dsh_installed(
         }
         bail!(crate::types::EngineMismatch::new(&found));
     }
-    #[cfg(target_os = "android")]
-    {
-        let target = current_platform_target()
-            .ok_or_else(|| anyhow!("unsupported Android architecture: {}", std::env::consts::ARCH))?;
-        install_pinned_wheel(&target, dsh_home, &progress).await
+    if let Some(bundle) = &crate::offline::BUNDLE {
+        progress("extract", 50, "installing bundled DSH runtime");
+        return bundle.install(dsh_home).await;
     }
-    #[cfg(not(target_os = "android"))]
-    {
-        if let Some(bundle) = &crate::offline::BUNDLE {
-            progress("extract", 50, "installing bundled DSH runtime");
-            return bundle.install(dsh_home).await;
+    if let Some(target) = current_platform_target() {
+        match install_pinned_wheel(&target, dsh_home, &progress).await {
+            Ok(info) => return Ok(info),
+            Err(_) => progress("fallback", 45, "standalone wheel unavailable; trying npm"),
         }
-
-        progress("detect", 10, "dsh runtime not found locally; resolving official release");
-
-        if let Some(target) = current_platform_target() {
-            match install_pinned_wheel(&target, dsh_home, &progress).await {
-                Ok(info) => return Ok(info),
-                Err(_) => {
-                    progress(
-                        "fallback",
-                        45,
-                        "standalone wheel installation failed; trying npm fallback",
-                    );
-                }
-            }
-        }
-
-        install_from_npm(dsh_home, &progress).await
     }
+    install_from_npm(dsh_home, &progress).await
 }
 
 async fn install_pinned_wheel(

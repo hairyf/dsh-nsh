@@ -1,6 +1,27 @@
 import { expect, open, test } from "nsh/test";
 
 for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
+  test(`edit workspace ${width}: cancel and then save the new main folder`, async () => {
+    const app = await open("./workspace-folders.fixture.tsx", {
+      platform: width === 360 ? "android" : "windows",
+      width,
+      height: 820,
+      reducedMotion: true,
+      colorScheme,
+    });
+    await app.press("id:edit");
+    await app.waitFor("text:Make main");
+    expect(app.layout("id:edit-project")!.width <= width).toBe(true);
+    await app.press("text:Make main");
+    await app.press("text:Cancel");
+    await app.waitFor("id:edit-project", { state: "gone" });
+    await app.press("id:edit");
+    await app.press("text:Make main");
+    await app.press("id:save-project");
+    await app.waitFor("text:/^[/]work[|][/]projects$/");
+    expect(app.shows("id:edit-project")).toBe(false);
+  });
+
   test(`project ${width}: choose folders, cancel, add children and change Git target`, async () => {
     const app = await open("./workspace-folders.fixture.tsx", { platform: "android", width, height: 820, reducedMotion: true, colorScheme });
     await app.press("id:open");

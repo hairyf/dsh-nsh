@@ -1,7 +1,7 @@
 /* Adapted from omdsh-dev/dsh-supermesh src/client/components/more.tsx */
 import { signal, Text, View, type JSX } from "nsh";
 import { useTranslation } from "../hooks/use-translation";
-import { Press, smColor } from "./primitives";
+import { Icon, Press, smColor } from "./primitives";
 
 export function More(props: { children: JSX.Element; height?: number }) {
   const { t } = useTranslation();
@@ -26,14 +26,35 @@ export function More(props: { children: JSX.Element; height?: number }) {
         </View>
       </View>
       <If when={long()}>
-        <View style={clipped()
-          ? { position: "absolute", bottom: 4, alignSelf: "center" }
-          : { marginTop: 8, alignSelf: "center" }}>
-          <Press group onPress={() => expanded.update(v => !v)} style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
-            <Text class={clipped() ? "group-hover/more:underline" : "group-hover:underline"}
-              style={{ fontSize: 13, lineHeight: 20, color: smColor("blue") }}>
+        <View
+          style={
+            clipped()
+              ? { position: "absolute", bottom: 4, alignSelf: "center" }
+              : { marginTop: 8, alignSelf: "center" }
+          }
+        >
+          <Press
+            group
+            onPress={() => expanded.update((v) => !v)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+            }}
+          >
+            <Text
+              class="underline"
+              style={{ fontSize: 13, lineHeight: 20, color: smColor("blue") }}
+            >
               {t(expanded() ? "commonCollapse" : "ticketExpandMessage")}
             </Text>
+            <Icon
+              name={expanded() ? "chevron-up" : "chevron-down"}
+              size={13}
+              tint={smColor("blue")}
+            />
           </Press>
         </View>
       </If>

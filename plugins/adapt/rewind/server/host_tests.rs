@@ -80,6 +80,13 @@ async fn native_rewind_binds_the_loaded_user_message_and_consumes_the_preview_on
         )
     };
     assert!(preview(2).await.is_err());
+    assert!(
+        preview(1)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("session-not-found")
+    );
     let result = preview(1).await.unwrap();
     assert_eq!(result["files"]["available"], false);
     assert_eq!(result["withdraw"]["text"], "hello");

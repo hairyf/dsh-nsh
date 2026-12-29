@@ -122,39 +122,97 @@ export function Context(p: Props) {
 export function Jobs(p: Props) {
   const { store, t, now } = p.model;
   const chat = store.transcript;
-  const jobs = computed(() => [...chat().jobs].sort((a,b) => Number(liveJob(b)) - Number(liveJob(a)) || b.startedAt - a.startedAt));
+  const jobs = computed(() =>
+    [...chat().jobs].sort(
+      (a, b) => Number(liveJob(b)) - Number(liveJob(a)) || b.startedAt - a.startedAt,
+    ),
+  );
   const confirming = signal("");
   const stop = (job: BackgroundJob) => {
     confirming.set("");
     const result = store.call<boolean>("jobs/kill", { sessionId: chat().sessionId, jobId: job.id });
     if (result === null) return;
     // A kill acknowledgement is only a request. Keep the host's live state.
-    store.showNotice(job.command, result ? t("已请求停止", "Stop requested") : t("任务已结束", "Job already finished"));
+    store.showNotice(
+      job.description ?? job.command,
+      result ? t("已请求停止", "Stop requested") : t("任务已结束", "Job already finished"),
+    );
     store.refreshActiveTranscript();
   };
-  return <>
-    <If when={chat().jobsError}><Empty icon="diagnostics" title={t("读取后台任务失败", "Could not load jobs")} hint={chat().jobsError ?? ""} /></If>
-    <If when={!chat().jobsError && !jobs().length}><Empty icon="terminal" title={t("没有后台任务", "No background jobs")} /></If>
-    <Each of={jobs()} key={job => job.id}>{job => <View style={{...card(), padding: 16, gap: 8}}>
-      <View style={row}>
-        <Badge label={job().status} />
-        <Text style={{ ...note(), flex: 1 }}>{job().kind}</Text>
-        <Text style={note()}>{clock(liveJob(job()) && job().startedAt ? Math.max(0, now() - job().startedAt) : job().durationMs)}</Text>
-      </View>
-      <Text style={{ ...body(), userSelect: "text" }}>{job().command}</Text>
-      <Each of={[job().progress, job().detail, job().outputTail, job().exitCode != null ? `Exit ${job().exitCode}` : ""].filter(Boolean)}>
-        {line => <Text style={{ ...note(), userSelect: "text" }}>{line()}</Text>}
-      </Each>
-      <If when={job().status === "running" && !chat().jobsError}>
-        <View style={{ ...row, justifyContent: "flex-end" }}>
-          <If when={confirming() === job().id} else={<Button size="small" variant="secondary" label={t("停止", "Stop")} onPress={() => confirming.set(job().id)} />}>
-            <Button size="small" variant="ghost" label={t("取消", "Cancel")} onPress={() => confirming.set("")} />
-            <Button size="small" label={t("确认停止", "Confirm stop")} onPress={() => stop(job())} />
-          </If>
-        </View>
+  return (
+    <>
+      <If when={chat().jobsError}>
+        <Empty
+          icon="diagnostics"
+          title={t("读取后台任务失败", "Could not load jobs")}
+          hint={chat().jobsError ?? ""}
+        />
       </If>
-    </View>}</Each>
-  </>;
+      <If when={!chat().jobsError && !jobs().length}>
+        <Empty icon="terminal" title={t("没有后台任务", "No background jobs")} />
+      </If>
+      <Each of={jobs()} key={(job) => job.id}>
+        {(job) => (
+          <View style={{ ...card(), padding: 16, gap: 8 }}>
+            <View style={row}>
+              <Badge label={job().status} />
+              <Text style={{ ...note(), flex: 1 }}>{job().kind}</Text>
+              <Text style={note()}>
+                {clock(
+                  liveJob(job()) && job().startedAt
+                    ? Math.max(0, now() - job().startedAt)
+                    : job().durationMs,
+                )}
+              </Text>
+            </View>
+            <Text style={{ ...body(), userSelect: "text" }}>
+              {job().description ?? job().command}
+            </Text>
+            <If when={job().description}>
+              <Text style={{ ...note(), userSelect: "text" }}>{job().command}</Text>
+            </If>
+            <Each
+              of={[
+                job().progress,
+                job().detail,
+                job().outputTail,
+                job().exitCode != null ? `Exit ${job().exitCode}` : "",
+              ].filter(Boolean)}
+            >
+              {(line) => <Text style={{ ...note(), userSelect: "text" }}>{line()}</Text>}
+            </Each>
+            <If when={job().status === "running" && !chat().jobsError}>
+              <View style={{ ...row, justifyContent: "flex-end" }}>
+                <If
+                  when={confirming() === job().id}
+                  else={
+                    <Button
+                      size="small"
+                      variant="secondary"
+                      label={t("停止", "Stop")}
+                      onPress={() => confirming.set(job().id)}
+                    />
+                  }
+                >
+                  <Button
+                    size="small"
+                    variant="ghost"
+                    label={t("取消", "Cancel")}
+                    onPress={() => confirming.set("")}
+                  />
+                  <Button
+                    size="small"
+                    label={t("确认停止", "Confirm stop")}
+                    onPress={() => stop(job())}
+                  />
+                </If>
+              </View>
+            </If>
+          </View>
+        )}
+      </Each>
+    </>
+  );
 }
 
 export function Subagents(p: Props & {openAgent?:(id:string)=>void}) {

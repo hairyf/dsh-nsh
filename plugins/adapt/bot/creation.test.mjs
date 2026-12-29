@@ -128,6 +128,21 @@ test("bot-draft distinguishes inheritance from an explicit null, normalizes work
     },
   );
 });
+test("only a Router using a built-in model sends its Worker selection", () => {
+  const router = {
+    ...draft,
+    model: "api/model",
+    workMode: "router",
+    workerModel: "local-codex-cli/default",
+  };
+  assert.equal(createPayload(router).workMode, "router");
+  assert.equal(createPayload(router).workerModel, router.workerModel);
+  for (const override of [{ workMode: "direct" }, { model: "local-codex-cli/default" }]) {
+    const payload = createPayload({ ...router, ...override });
+    assert.equal("workMode" in payload, false);
+    assert.equal("workerModel" in payload, false);
+  }
+});
 test("the selected local CLI owns the default badge but cannot override a picked character or photo", () => {
   const cli = { ...draft, model: "local-codex-cli/default" };
   assert.match(createPayload(cli).avatar.image, /^data:image\//);

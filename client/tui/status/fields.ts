@@ -85,7 +85,9 @@ export function statusFields(store: DshStore, bar: StatusBarConfig, columns: num
   if (bar.jobs) {
     const live = session.jobs.filter(({ status }) => status === "running" || status === "stopping");
     if (live.length) {
-      const shown = live.slice(0, 3).map((job) => `${job.id} ${job.command} (${jobDuration(job)})`);
+      const shown = live
+        .slice(0, 3)
+        .map((job) => `${job.id} ${job.description ?? job.command} (${jobDuration(job)})`);
       if (live.length > 3) shown.push(`+${live.length - 3}`);
       left.push({ key: "jobs", text: `● ${live.length}`, detail: `jobs ${shown.join(" · ")}` });
     }

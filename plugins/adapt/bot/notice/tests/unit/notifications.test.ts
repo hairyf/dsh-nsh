@@ -76,6 +76,9 @@ test('shouldPostSystemNotification honors toggles and foreground suppression', (
 
 test('formatNoticeNotification respects message preview privacy, optional hostName, and localizes EN and ZH', () => {
   setLang('zh')
+  const replace = { kind: "secret", need: "replace", text: "API_KEY" } as const;
+  assert.equal(formatNoticeNotification(replace, { preview: true }).body, "请求更新密钥 API_KEY");
+  assert.equal(formatNoticePublicBody(replace), "等待更新密钥");
   assert.deepEqual(
     formatNoticeNotification({ kind: 'approval', name: 'Chief', text: 'write_file' }, { preview: true }),
     { title: 'Chief', body: '等待批准：write_file' },

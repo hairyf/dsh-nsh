@@ -13,6 +13,55 @@ mock.module("nsh", () => ({
 }));
 const { createKernelPicker } = await import("../../picker");
 
+test("/kernel retries an offline CLI without asking for sign-in", async () => {
+  const { thirdKernelTuiPlugin } = await import("../../tui");
+  const agy = {
+    id: "agy",
+    name: "Antigravity",
+    installed: true,
+    auth: "unknown",
+    authError: "network",
+    authDetail: "Network error while verifying sign-in",
+    models: [],
+  };
+  const claude = { id: "claude", name: "Claude", installed: true, auth: "missing", models: [] };
+  const calls: unknown[] = [];
+  const picker = createKernelPicker(
+    {
+      async requestAsync<T>(_: string, args = {} as Record<string, unknown>) {
+        calls.push(args);
+        const kernels = [agy, claude];
+        if (args.path === "/api/third-kernel/backends") return { kernels } as T;
+        return { kernels: kernels.map((k) => ({ ...k, auth: "ok" })) } as T;
+      },
+      showNotice() {},
+    },
+    () => "session",
+    () => false,
+    () => {},
+  );
+  const { choices } = thirdKernelTuiPlugin.overlay;
+  const store = {
+    extensions: { kernel: picker },
+    draftGeneration: () => 0,
+    sessionProvider: () => "third-kernel-agy",
+    settings: () => ({ lang: "en" }),
+  } as Parameters<typeof choices>[0];
+  await picker.load();
+  const rows = choices(store, () => {});
+  expect(rows.map((row) => row.label)).toContain("Antigravity · Network error");
+  expect(rows.find((row) => row.label === "Restore previous model")?.run).toBeDefined();
+  await rows.find((row) => row.label === "Antigravity · Re-detect")?.run?.();
+  expect(calls.at(-1)).toEqual({
+    path: "/api/third-kernel/detect",
+    method: "POST",
+    body: { authOnly: true, kernelIds: ["agy"] },
+  });
+  const updated = choices(store, () => {}).map((row) => row.label);
+  expect(updated).toContain("Antigravity · Restore previous");
+  expect(updated).toContain("Claude · Sign in");
+});
+
 test("kernel selection scopes model and effort to one session and restores with null", async () => {
   const calls: unknown[] = [];
   const kernel = { id: "codex", name: "Codex", installed: true, auth: "unknown", authViaProvider: true,

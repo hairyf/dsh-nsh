@@ -144,22 +144,13 @@ impl DshNshService {
         let live = self.rewind_target(&sid, seq)?;
         let conn = self.host_connection().await?;
         let endpoint = endpoint(&conn).await?;
-        let load = || {
-            request(
-                &conn,
-                endpoint,
-                "preview",
-                Some(json!({"sessionId":sid,"seq":seq})),
-            )
-        };
-        let value = match load().await {
-            Err(error) if error.to_string().contains("session-not-found") => {
-                self.check_follow(&live)?;
-                self.adopt_writer(&conn, &sid).await?;
-                load().await?
-            }
-            result => result?,
-        };
+        let value = request(
+            &conn,
+            endpoint,
+            "preview",
+            Some(json!({"sessionId":sid,"seq":seq})),
+        )
+        .await?;
         let head = value["headSeq"]
             .as_u64()
             .filter(|head| *head >= seq)

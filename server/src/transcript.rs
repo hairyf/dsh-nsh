@@ -762,6 +762,8 @@ impl TranscriptReducer {
     }
 
     pub(crate) fn apply_context_projection(&mut self, values: &Value) {
+        self.state.metrics.session_stats =
+            serde_json::from_value(values["sessionStats"].clone()).ok();
         let pressure = &values["contextPressure"];
         let ctx = &mut self.state.context;
         if let Some(used) = pressure["projectedTokens"].as_u64().or_else(|| pressure["pressureTokens"].as_u64()) {

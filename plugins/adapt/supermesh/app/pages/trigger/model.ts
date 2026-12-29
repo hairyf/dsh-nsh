@@ -30,6 +30,7 @@ export interface EventContextRecord {
 }
 
 export interface EventRecord {
+  canReevaluate: boolean;
   id: string;
   channel: string;
   kind: TriggerKind;
@@ -170,6 +171,7 @@ export const STAGES: Partial<Record<string, DshSupermeshKey>> = {
   approval: "triggerStageApproval",
 };
 export const OUTCOMES: Partial<Record<string, DshSupermeshKey>> = {
+  paused: "triggerOutcomePaused",
   admitted: "triggerOutcomePassed",
   handed_back: "triggerOutcomeHandedBack",
   queued: "triggerOutcomeQueued",

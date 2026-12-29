@@ -152,11 +152,17 @@ export function Panel(props: { sessionId: string }) {
                       <If when={!!message().contexts?.length}>
                         <View style={{ paddingLeft: 14, gap: 4 }}>
                           <Press
+                            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
                             onPress={() => openContexts.update(prev => ({ ...prev, [message().id]: !prev[message().id] }))}
                           >
                             <Text style={{ fontSize: 11, color: colors.faint }}>
                               {t("mailboxContexts", { count: message().contexts!.length })}
                             </Text>
+                            <Icon
+                              name={ctxOpen() ? "chevron-up" : "chevron-down"}
+                              size={12}
+                              tint={colors.faint}
+                            />
                           </Press>
                           <If when={ctxOpen()}>
                             <View style={{ gap: 4 }}>

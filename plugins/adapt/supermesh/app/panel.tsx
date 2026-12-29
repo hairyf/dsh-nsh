@@ -4,12 +4,16 @@ import { createMutation, createQuery, useQueryClient } from "nsh-query";
 import {
   getApiSupermeshMainAgent,
   getApiSupermeshProject,
+  getApiSupermeshProcessing,
+  isTransientApiError,
   getApiSupermeshSetting,
   patchApiSupermeshSetting,
   putApiSupermeshProjectIdSession,
   putApiSupermeshSessionOrchestrator,
 } from "./apis";
 import {
+  Button,
+  Tag,
   colors,
   DropdownButton,
   Menu,
@@ -98,6 +102,11 @@ export function Panel(props: { onContentWidth: (width: number) => void }) {
     onSettled: () => refreshSession(keys.project),
   }));
 
+  const processing = createQuery(() => ({
+    queryKey: keys.processing,
+    queryFn: () => getApiSupermeshProcessing(),
+    refetchInterval: 15_000,
+  }));
   const mainAgents = createQuery(() => ({
     queryKey: keys.mainAgent,
     queryFn: () => getApiSupermeshMainAgent(),
@@ -111,6 +120,13 @@ export function Panel(props: { onContentWidth: (width: number) => void }) {
     queryFn: () => getApiSupermeshSetting(),
   }));
 
+  const reconnecting = () =>
+    [settings, mainAgents, projects].some((query) => isTransientApiError(query.error));
+  const retryQueries = () => {
+    void settings.refetch();
+    void mainAgents.refetch();
+    void projects.refetch();
+  };
   const togglePush = createMutation(() => ({
     mutationFn: (inboxPush: boolean) => patchApiSupermeshSetting({ inboxPush }),
     onSettled: () => client.invalidateQueries({ queryKey: keys.setting }),
@@ -161,6 +177,9 @@ export function Panel(props: { onContentWidth: (width: number) => void }) {
               <Text style={{ fontSize: 13, color: colors.muted }}>{t("desc")}</Text>
             </View>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+              <If when={processing.data?.paused}>
+                <Tag tone="warn">{t("processingPausedTag")}</Tag>
+              </If>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Text style={{ fontSize: 13, color: colors.muted }}>{t("inboxPush")}</Text>
                 <SmSwitch
@@ -233,8 +252,25 @@ export function Panel(props: { onContentWidth: (width: number) => void }) {
         <View onLayout={({ bounds }) => props.onContentWidth(bounds.size.width)} style={{ gap: 16, minWidth: 0 }}>
           <If when={!!opening.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{String((opening.error as any)?.message ?? opening.error)}</Text></If>
           <If when={!!openingManager.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{String((openingManager.error as any)?.message ?? openingManager.error)}</Text></If>
-          <If when={!!settings.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{String((settings.error as any)?.message ?? settings.error)}</Text></If>
-          <If when={!!togglePush.error}><Text style={{ fontSize: 12, color: smColor("red") }}>{t("inboxPushFailed")}</Text></If>
+          <If when={reconnecting()}>
+            <View class="flex-row flex-wrap items-center justify-between gap-3">
+              <Text class="text-sm text-muted-foreground">{t("serviceReloading")}</Text>
+              <Button
+                variant="secondary"
+                size="small"
+                label={t("serviceRetry")}
+                onPress={retryQueries}
+              />
+            </View>
+          </If>
+          <If when={!!settings.error && !reconnecting()}>
+            <Text style={{ fontSize: 12, color: smColor("red") }}>
+              {String((settings.error as any)?.message ?? settings.error)}
+            </Text>
+          </If>
+          <If when={!!togglePush.error}>
+            <Text style={{ fontSize: 12, color: smColor("red") }}>{t("inboxPushFailed")}</Text>
+          </If>
 
           <If when={page() === "overview"}><Overview /></If>
           <If when={page() === "ticket"}><Ticket /></If>

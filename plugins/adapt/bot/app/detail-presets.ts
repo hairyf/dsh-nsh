@@ -6,7 +6,7 @@ type Meta = { id: string; name: string; effective?: Effective | null; fallbackRe
 export type Preset = { id: string; name?: string; description?: string; broken?: string | boolean };
 export type Directory = { presets: Preset[]; dsBotDefault?: Meta };
 type DirectoryArg = Directory | Preset[] | null | undefined;
-export function engineOptions(translate: Translate) {
+export function engineOptions(translate: Translate, layered = false) {
   const t = drawerCopy(translate),
     hostText = (value: string) => t(value);
   const PRESET_COPY = new Map([
@@ -370,41 +370,42 @@ export function engineOptions(translate: Translate) {
     if (state.id === null) return defaultPreset(presets, dsBotDefault).description;
     return t("Applies from the next conversation segment.");
   }
-  const VALID_MODES = new Set(["off", "hybrid", "script", "code-only"]);
-
-  const CODE_MODE_OPTIONS = Object.freeze([
-    Object.freeze({
+  const off = { id: "off", label: "Off", desc: "Call each tool directly." };
+  const code = [
+    {
       id: null,
       label: "Default",
-      desc: "Follow the profile setting (off unless enabled).",
-    }),
-    Object.freeze({ id: "off", label: "Off", desc: "Call each tool directly." }),
-    Object.freeze({
+      desc: layered
+        ? "Follow the profile setting (Layered by default)."
+        : "Follow the profile setting (off unless enabled).",
+    },
+    layered
+      ? {
+          id: "layered",
+          label: "Layered",
+          desc: "Batch core tools in run_code; discover MCP on demand.",
+        }
+      : off,
+    {
       id: "hybrid",
       label: "Hybrid",
       desc: "Direct tools plus run_code; MCP tools run inside scripts.",
-    }),
-    Object.freeze({
+    },
+    {
       id: "script",
       label: "Script",
       desc: "Orchestrate tools via run_code; interactive tools stay direct.",
-    }),
-    Object.freeze({
+    },
+    {
       id: "code-only",
       label: "Code only",
       desc: "Run all visible tools inside run_code.",
-    }),
-  ]);
-
-  const normalizeCodeMode = (value?: string) => (value && VALID_MODES.has(value) ? value : null);
-
-  const optionOf = (value?: string) => {
-    const id = normalizeCodeMode(value);
-    return CODE_MODE_OPTIONS.find((entry) => entry.id === id) ?? CODE_MODE_OPTIONS[0];
-  };
+    },
+  ];
+  if (layered) code.push(off);
 
   function codeModeHint(value?: string) {
-    return t(optionOf(value).desc);
+    return t((code.find((row) => row.id === value) ?? code[0]).desc);
   }
   return {
     presetState,
@@ -412,7 +413,7 @@ export function engineOptions(translate: Translate) {
     presetUpdate,
     presetHint,
     codeModeHint,
-    code: CODE_MODE_OPTIONS.map((row) => ({
+    code: code.map((row) => ({
       value: row.id ?? "",
       title: t(row.label),
       hint: t(row.desc),

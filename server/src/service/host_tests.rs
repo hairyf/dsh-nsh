@@ -56,6 +56,7 @@ async fn silent_initial_inventory_times_out_and_can_retry() {
 
 pub(super) async fn snapshot_socket(mut socket: WebSocket, snapshot: Value) -> (WebSocket, Value) {
     for (endpoint, value) in [("$events", json!({"type":"ready","clientId":"watch"})),
+        ("session/observeProjections", json!({"type":"ready"})),
         ("session/follow", snapshot)] {
         let Message::Text(open) = socket.recv().await.unwrap().unwrap() else { panic!() };
         let request: Value = serde_json::from_str(&open).unwrap();
@@ -82,25 +83,38 @@ pub(super) fn with_snapshot(app: Router, snapshot: Value) -> Router {
 #[tokio::test]
 async fn follow_recovers_before_snapshot_and_receives_large_frame_then_live_event() {
     let (_dir, svc) = service();
-    let app = Router::new().route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
-        ws.on_upgrade(|mut socket| async move {
-            for endpoint in ["$events", "session/follow"] {
-                let Message::Text(open) = socket.recv().await.unwrap().unwrap() else { panic!() };
-                let req: Value = serde_json::from_str(&open).unwrap();
-                assert_eq!(req["endpoint"], endpoint);
-                let item = |value: Value| Message::Text(json!({"type":"item","streamId":req["streamId"],"value":value}).to_string().into());
-                if endpoint == "$events" {
-                    socket.send(item(json!({"type":"ready","clientId":"test"}))).await.unwrap();
-                    continue;
-                }
-                let args = &req["payload"]["args"]["request"];
-                assert_eq!(args["address"]["sessionId"], "real");
-                if args["maxMessages"] == 500 {
-                    socket.send(Message::Close(None)).await.unwrap();
-                    return;
-                }
-                assert_eq!(args["maxMessages"], 50);
-                let snapshot = json!({"type":"snapshot","cursor":1,"records":[
+    let app = Router::new().route(
+        "/api/remote.mux",
+        get(|ws: WebSocketUpgrade| async move {
+            ws.on_upgrade(|mut socket| async move {
+                for endpoint in ["$events", "session/observeProjections", "session/follow"] {
+                    let Message::Text(open) = socket.recv().await.unwrap().unwrap() else {
+                        panic!()
+                    };
+                    let req: Value = serde_json::from_str(&open).unwrap();
+                    assert_eq!(req["endpoint"], endpoint);
+                    let item = |value: Value| {
+                        Message::Text(
+                            json!({"type":"item","streamId":req["streamId"],"value":value})
+                                .to_string()
+                                .into(),
+                        )
+                    };
+                    if endpoint != "session/follow" {
+                        socket
+                            .send(item(json!({"type":"ready","clientId":"test"})))
+                            .await
+                            .unwrap();
+                        continue;
+                    }
+                    let args = &req["payload"]["args"]["request"];
+                    assert_eq!(args["address"]["sessionId"], "real");
+                    if args["maxMessages"] == 500 {
+                        socket.send(Message::Close(None)).await.unwrap();
+                        return;
+                    }
+                    assert_eq!(args["maxMessages"], 50);
+                    let snapshot = json!({"type":"snapshot","cursor":1,"records":[
                     {"event":{"seq":1,"type":"user/message","data":message("u","history")}}
                 ],"padding":"x".repeat(17 * 1024 * 1024)});
                 socket.send(item(snapshot)).await.unwrap();
@@ -128,10 +142,11 @@ fn recent_uses_turn_start_for_active_and_last_activity_for_idle() {
     let (_dir, svc) = service();
     svc.install_host_inventory(svc.children.begin_list(), &[
         json!({"sessionId":"active","running":true,"updatedAt":99,"projections":{"values":{"dshRecentTurnStartedAt":40}},"projectionValues":{"dshRecentTurnStartedAt":30}}),
-        json!({"sessionId":"idle","updatedAt":10,"projectionValues":{"dshRecentLastTurnAt":60}}),
+        json!({"sessionId":"idle","updatedAt":10,"projectionValues":{"dshRecentLastTurnAt":60,"title":"Saved"}}),
     ]).unwrap();
     assert_eq!(svc.session_summary("active").unwrap().updated_at, 40);
     assert_eq!(svc.session_summary("idle").unwrap().updated_at, 60);
+    assert_eq!(svc.session_summary("idle").unwrap().title, "Saved");
 }
 
 pub(super) fn create_route() -> Router {
@@ -287,19 +302,12 @@ async fn offline_or_invalid_creation_never_persists_a_dsh_id() {
 #[tokio::test]
 async fn host_id_list_and_resume_use_wire_fields_and_prompt_failure_is_not_a_reply() {
     let (_dir, svc) = service();
-    let resumed = Arc::new(AtomicBool::new(false));
-    let flag = resumed.clone();
     let app = Router::new()
         .route("/api/session/create",post(move |Json(req):Json<Value>|async move {
-            let args=&req["payload"]["args"]["request"];
-            if args["sessionId"] == "saved" {
-                assert_eq!(*args,json!({"sessionId":"saved"}));
-                flag.store(true, Ordering::SeqCst);
-                response(&req,json!({"ok":true,"value":{"sessionId":"saved"}}))
-            } else {
-                assert!(args["cwd"].is_string());
-                response(&req,json!({"ok":true,"value":{"sessionId":"real","agentPreset":"actual"}}))
-            }
+            let args = &req["payload"]["args"]["request"];
+            assert!(args["cwd"].is_string());
+            assert!(args.get("sessionId").is_none());
+            response(&req, json!({"ok":true,"value":{"sessionId":"real","agentPreset":"actual"}}))
         }))
         .route("/api/session/list",post(|Json(req):Json<Value>|async move {
             assert_eq!(req["payload"]["args"],json!({"_request":{}}));
@@ -325,7 +333,6 @@ async fn host_id_list_and_resume_use_wire_fields_and_prompt_failure_is_not_a_rep
         .prompt_session(json!({"sessionId":"saved","text":"hello"}))
         .await
         .unwrap_err();
-    assert!(resumed.load(Ordering::SeqCst));
     assert!(err.to_string().contains("session/writer-held"));
     let tr = svc.get_or_create_transcript("saved");
     assert!(!tr.running && tr.items.is_empty());
@@ -412,10 +419,22 @@ async fn follow_restores_streams_and_keeps_waterfall_until_host_ack() {
             assert_eq!(host["endpoint"],"$events");
             let frame=|id:&Value,v:Value| Message::Text(json!({"streamId":id,"type":"item","value":v}).to_string().into());
             socket.send(frame(&host["streamId"],json!({"type":"ready","clientId":"generation"}))).await.unwrap();
+            let Message::Text(observe) = socket.recv().await.unwrap().unwrap() else { panic!() };
+            let observe:Value=serde_json::from_str(&observe).unwrap();
+            assert_eq!(observe["endpoint"],"session/observeProjections");
+            socket.send(frame(&observe["streamId"],json!({"type":"ready"}))).await.unwrap();
             let Message::Text(next) = socket.recv().await.unwrap().unwrap() else { panic!() };
             let follow:Value=serde_json::from_str(&next).unwrap();
             assert_eq!(follow["endpoint"],"session/follow");
+            let stats = |seq, steps| frame(&observe["streamId"], json!({
+                "type":"projection", "seq":seq, "changes":[{"key":"sessionStats", "val":{
+                    "steps":steps,"turns":3,"llmMs":2000.5,"toolMs":10,"ttftMs":500,
+                    "ttftSteps":1,"decodeMs":1500,"decodeTokens":75
+                }}]
+            }));
+            socket.send(stats(3, 5)).await.unwrap();
             assert_eq!(follow["payload"]["args"]["request"]["address"],json!({"kind":"session","sessionId":"real"}));
+            socket.send(stats(1, 1)).await.unwrap();
             for item in [
                 json!({"type":"snapshot","cursor":2,"records":[{"event":{"type":"turn/start","seq":1}},{"event":{"type":"user/message","seq":2,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"history"}]}}}]}),
                 json!({"type":"assistant-stream","frame":{"type":"start","revision":1}}),
@@ -455,6 +474,7 @@ async fn follow_restores_streams_and_keeps_waterfall_until_host_ack() {
     assert_eq!(tr["items"].as_array().unwrap().len(), 2);
     assert_eq!(tr["items"][0]["text"], "history");
     assert_eq!(tr["items"][1]["text"], "final");
+    assert_eq!(tr["metrics"]["sessionStats"]["steps"], 5);
     assert_eq!(tr["turnError"], "MISSING_CREDENTIAL: Configure provider");
     assert_eq!(
         tr["questions"][0]["questions"][0]["intent"]["kind"],
@@ -576,6 +596,9 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
             assert_eq!(edit["action"], json!({"kind":"edit","content":[{"type":"text","text":"new"}]}));
             response(&req, json!({"ok":true}))
         }
+    })).route("/api/session/resumeQueue", post(|Json(req): Json<Value>| async move {
+        assert_eq!(req["payload"]["args"]["request"], json!({"sessionId":"real"}));
+        response(&req, json!({"ok":true,"value":{"accepted":true}}))
     }));
     let mut note = message("note", "source");
     note["source"]["kind"] = "goal".into();
@@ -594,6 +617,11 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
     assert_eq!(queue.as_array().unwrap().len(), 1);
     assert_eq!(queue[0]["text"], "hello");
     assert_eq!(queue[0]["requestId"], "rpc");
+    let resumed = svc
+        .update_host_queue(json!({"sessionId":"real","op":"resume"}))
+        .await
+        .unwrap();
+    assert_eq!(resumed, queue);
     handle.abort();
 }
 
@@ -662,11 +690,11 @@ async fn subagent_follow_and_prompt_are_child_only() {
     let called = sent.clone();
     let app = Router::new().route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
         ws.on_upgrade(|mut socket| async move {
-            for endpoint in ["$events", "session/follow"] {
+            for endpoint in ["$events", "session/observeProjections", "session/follow"] {
                 let Message::Text(open) = socket.recv().await.unwrap().unwrap() else {panic!()};
                 let open: Value = serde_json::from_str(&open).unwrap();
                 assert_eq!(open["endpoint"], endpoint);
-                let value = if endpoint == "$events" {
+                let value = if endpoint != "session/follow" {
                     json!({"type":"ready","clientId":"test"})
                 } else {
                     let address = &open["payload"]["args"]["request"]["address"];

@@ -6,6 +6,7 @@ import { PathLabel } from "../../../../../../../client/components/native/path-la
 import { createMutation, useQueryClient } from "nsh-query";
 import { postApiSupermeshRepository } from "../../../apis";
 import { Button, colors, Input, Modal, smColor } from "../../../components/primitives";
+import { formatActionError } from "../../../components/action-error";
 import { keys } from "../../../config/query-keys";
 import { readPluginContext } from "../../../config/context";
 import { parseRepositoryRemote } from "../../../utils/repository";
@@ -168,7 +169,7 @@ export function AddRepositoryModal(props: {
         <If when={addMutation.isError}>
           <Text style={{ fontSize: 12, lineHeight: 18, color: smColor("red") }}>
             {addMutation.error instanceof Error
-              ? addMutation.error.message
+              ? formatActionError(addMutation.error, t)
               : t(url() ? "settingRepositoryAddFailed" : "projectAddRepoFailed")}
           </Text>
         </If>

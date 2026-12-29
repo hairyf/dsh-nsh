@@ -45,6 +45,22 @@ async fn forward(
     args: Value,
     output: &mpsc::Sender<Result<Value>>,
 ) -> Result<()> {
+    consume(&conn, id, method, args, |item| {
+        output
+            .try_send(Ok(item))
+            .map_err(|_| anyhow!("{method}: slow reader"))?;
+        Ok(false)
+    })
+    .await
+}
+
+pub(super) async fn consume(
+    conn: &DshConnection,
+    id: &str,
+    method: &str,
+    args: Value,
+    mut finished: impl FnMut(Value) -> Result<bool>,
+) -> Result<()> {
     let (tx, mut rx) = timeout(Duration::from_secs(15), conn.open_mux()).await??;
     tx.send(
         json!({"type":"open", "streamId":"events", "endpoint":"$events", "payload":{"args":{}}}),
@@ -70,10 +86,9 @@ async fn forward(
                 error["message"].as_str().unwrap_or("")
             );
         }
-        // Disconnect a stalled consumer rather than accumulate an unbounded queue.
-        output
-            .try_send(Ok(frame.value.unwrap_or_default()))
-            .map_err(|_| anyhow!("{method}: slow reader"))?;
+        if finished(frame.value.unwrap_or_default())? {
+            return Ok(());
+        }
     }
     bail!("{method}: disconnected")
 }

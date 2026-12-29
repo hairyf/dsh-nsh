@@ -3,7 +3,7 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { watchFiles } from "./rewind-files.mjs";
 
 export const name = "nsh-rewind";
-export const inject = ["connection", "agents", "workingDirectory"];
+export const inject = ["connection", "agents", "sessionController", "workingDirectory"];
 
 const success = (value) => Response.json({ ok: true, value });
 const failure = (status, code) => Response.json({ ok: false, error: { code } }, { status });
@@ -41,7 +41,15 @@ export function apply(ctx) {
     ) {
       return failure(400, "bad-request");
     }
-    const agent = ctx.agents.get(sessionId);
+    let agent = ctx.agents.get(sessionId);
+    if (!agent && !commit) {
+      const result = await ctx.sessionController.resolveAgent(sessionId);
+      if (result.error?.code === "session/not-found") return failure(404, "session-not-found");
+      if (result.error?.code === "session/agent-busy") return failure(404, "target-missing");
+      if (result.error?.code === "session/writer-held") return failure(409, "writer-held");
+      if (result.error) throw result.error;
+      agent = result.agent;
+    }
     if (!agent) return failure(404, "session-not-found");
     const session = agent.session;
     if (

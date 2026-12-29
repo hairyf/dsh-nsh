@@ -158,6 +158,10 @@ async fn host_controls_send_exact_payloads_and_do_not_retry_or_simulate_writes()
             let value = match method {
                 "session/create" => json!({"sessionId":"s"}),
                 "goals/get" | "agentTeams/setEnabled" => Value::Null,
+                "settings/describe" => {
+                    json!({"namespaces":[{"ns":"agent-team","revision":4,"value":{"defaultEnabled":false}}]})
+                }
+                "settings/mutate" => json!({"value":{"defaultEnabled":true}}),
                 "goals/create" => json!({"ref":{"id":"g","revision":1}}),
                 "goals/edit" => json!({"id":"g","revision":2,"objective":"next","phase":"active"}),
                 "edit" if args["action"] == "priority" => json!({"action":"priority"}),
@@ -228,7 +232,7 @@ async fn host_controls_send_exact_payloads_and_do_not_retry_or_simulate_writes()
         svc.dispatch("team/update", json!({"sessionId":"s","enabled":true}))
             .await
             .unwrap(),
-        json!({"ok":true})
+        json!({"ok":true,"defaultSaved":true})
     );
     let edit = |params| svc.dispatch("timeline/edit", params);
     edit(json!({"sessionId":"s","action":"priority","tree":"a","taskId":"t","priority":0}))
@@ -248,7 +252,7 @@ async fn host_controls_send_exact_payloads_and_do_not_retry_or_simulate_writes()
         false
     );
     let seen = calls.lock().unwrap();
-    assert_eq!(seen.len(), 8);
+    assert_eq!(seen.len(), 10);
     assert_eq!(seen[0], json!(["goals/get",{"agentId":"s"}]));
     assert_eq!(
         seen[1],
@@ -267,15 +271,20 @@ async fn host_controls_send_exact_payloads_and_do_not_retry_or_simulate_writes()
         json!(["agentTeams/setEnabled",{"agentId":"s","enabled":true}])
     );
     assert_eq!(
-        seen[5],
+        seen[6],
+        json!(["settings/mutate",{"ns":"agent-team","expectedRevision":4,
+            "ops":[{"op":"set","path":["defaultEnabled"],"value":true}]}])
+    );
+    assert_eq!(
+        seen[7],
         json!(["edit",{"sessionId":"s","action":"priority","tree":"a","task":"t","priority":"P0"}])
     );
     assert_eq!(
-        seen[6],
+        seen[8],
         json!(["edit",{"sessionId":"s","action":"remove","tree":"a"}])
     );
-    assert_eq!(seen[7][1]["target"], json!({"kind":"tree","tree":"a"}));
-    assert_eq!(seen[7][1]["intent"], "pause");
+    assert_eq!(seen[9][1]["target"], json!({"kind":"tree","tree":"a"}));
+    assert_eq!(seen[9][1]["intent"], "pause");
     assert!(
         svc.reducers
             .lock()

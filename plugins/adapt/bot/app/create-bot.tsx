@@ -16,6 +16,7 @@ import { IconButton, errorStyle, label, reason, row, section } from "./create-ui
 import { CharacterPicker, randomLook } from "./create-look";
 import { EnginePicker, agentImage } from "./create-engine";
 import { WorkingFolder } from "./create-folder";
+import type { Routing } from "../api";
 import type { CreationProps } from "./create-ui";
 
 // create-bot.js: draft only. A return to the recipient list discards this form,
@@ -29,6 +30,7 @@ export function CreateBot(p: CreationProps) {
     image = signal(""),
     ownLook = signal(false);
   const workspace = signal<Workspace>({ workDir: "", extraDirs: [] });
+  const routing = signal<Routing>({});
   const model = signal<Engine>({ model: startModel(p.team) }),
     agent = signal<Engine>({ model: "" });
   const local = signal(false),
@@ -71,6 +73,7 @@ export function CreateBot(p: CreationProps) {
           image: image(),
           ownLook: ownLook(),
           ...chosen(),
+          ...routing(),
           brief: p.brief,
           role: role(),
           instructions: instructions(),
@@ -201,6 +204,8 @@ export function CreateBot(p: CreationProps) {
             local={local()}
             mode={(v) => local.set(v)}
             chosen={chosen()}
+            routing={routing()}
+            updateRouting={(patch) => routing.set({ ...routing(), ...patch })}
             pick={(v) => (local() ? agent : model).set(v)}
             preset={preset()}
             setPreset={(v) => preset.set(v)}

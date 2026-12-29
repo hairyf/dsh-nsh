@@ -4,6 +4,7 @@ import { Button, buttonLabel, buttonLook, Card, colors, Icon, menuPopup, Segment
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
 import { providerTitle } from "../ui/model-groups";
+import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { ProviderIcon } from "../features/providers/brand";
 import { Action, type GlyphName } from "../features/sessions/controls";
 import { settingsItems, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
@@ -185,26 +186,66 @@ function Personal(p: PageProps) {
   const instructions = signal(s.settings().personalInstructions);
   const picking = signal(false);
   const model = computed(() => s.defaultModel());
-  return <View style={{ gap: 12 }}>
-    <Note text={t("默认模型", "Default model")} />
-    <BaseButton testID="settings-default-model" accessibilityLabel={t("选择默认模型", "Choose default model")}
-      onPress={() => { s.readCatalog(); picking.set(true); }} {...buttonLook("secondary")}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
-        <If when={model()}><ProviderIcon id={model()!.provider} name={model()!.label} model={model()!.id} size={18} /></If>
-        <Text style={{ fontSize: 13, color: colors.text, flex: 1, numberOfLines: 1 }}>{model()?.label || model()?.id || t("选择模型", "Choose model")}</Text>
-        <If when={model()}><Text style={{ fontSize: 12, color: colors.muted, flexShrink: 1, numberOfLines: 1 }}>{providerTitle(model()!.provider)}</Text></If>
-        <Icon name="chevron-down" size={16} tint={colors.muted} />
-      </View>
-    </BaseButton>
-    <If when={picking()}><Palette store={s} defaultPicker close={() => picking.set(false)} /></If>
-    <Note text={t("新会话默认权限", "New chat permissions")} />
-    <Actions>
-      <Each of={s.permissions()}>{permission =>
-        <Button variant="secondary" label={s.choiceName("permission", permission().id)} selected={s.settings().defaultPermission === permission().id}
-          onPress={() => s.updateSettings({ defaultPermission: permission().id })} />
-      }</Each>
-    </Actions>
-    <Field label={t("个人指令", "Personal instructions")} multiline value={instructions()} change={v => instructions.set(v)} />
-    <Button label={t("保存指令", "Save instructions")} disabled={instructions() === s.settings().personalInstructions} onPress={() => s.updateSettings({ personalInstructions: instructions() })} />
-  </View>;
+  return (
+    <View style={{ gap: 12 }}>
+      <Note text={t("默认模型", "Default model")} />
+      <BaseButton
+        testID="settings-default-model"
+        accessibilityLabel={t("选择默认模型", "Choose default model")}
+        onPress={() => {
+          s.readCatalog();
+          picking.set(true);
+        }}
+        {...buttonLook("secondary")}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+          <If when={model()}>
+            <ProviderIcon
+              id={model()!.provider}
+              name={model()!.label}
+              model={model()!.id}
+              size={18}
+            />
+          </If>
+          <Text style={{ fontSize: 13, color: colors.text, flex: 1, numberOfLines: 1 }}>
+            {model()?.label || model()?.id || t("选择模型", "Choose model")}
+          </Text>
+          <If when={model()}>
+            <Text style={{ fontSize: 12, color: colors.muted, flexShrink: 1, numberOfLines: 1 }}>
+              {providerTitle(model()!.provider)}
+            </Text>
+          </If>
+          <Icon name="chevron-down" size={16} tint={colors.muted} />
+        </View>
+      </BaseButton>
+      <If when={picking()}>
+        <Palette store={s} defaultPicker close={() => picking.set(false)} />
+      </If>
+      <AuxiliaryModels store={s} />
+      <Note text={t("新会话默认权限", "New chat permissions")} />
+      <Actions>
+        <Each of={s.permissions()}>
+          {(permission) => (
+            <Button
+              variant="secondary"
+              label={s.choiceName("permission", permission().id)}
+              selected={s.settings().defaultPermission === permission().id}
+              onPress={() => s.updateSettings({ defaultPermission: permission().id })}
+            />
+          )}
+        </Each>
+      </Actions>
+      <Field
+        label={t("个人指令", "Personal instructions")}
+        multiline
+        value={instructions()}
+        change={(v) => instructions.set(v)}
+      />
+      <Button
+        label={t("保存指令", "Save instructions")}
+        disabled={instructions() === s.settings().personalInstructions}
+        onPress={() => s.updateSettings({ personalInstructions: instructions() })}
+      />
+    </View>
+  );
 }

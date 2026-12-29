@@ -452,7 +452,24 @@ export function createDshStore(backend: NativeBackendLike) {
       }
       case "team": {
         const mode = arg.trim().toLowerCase();
-        if (mode === "on" || mode === "off") return change("team/update", {enabled:mode === "on"});
+        if (mode === "on" || mode === "off") {
+          if (!sessionId) return needSession("team");
+          const result = call<{ defaultSaved: boolean }>("team/update", {
+            sessionId,
+            enabled: mode === "on",
+          });
+          if (!result) return false;
+          chat.refreshActiveTranscript();
+          if (result.defaultSaved === false)
+            showNotice(
+              "/team",
+              zh
+                ? "已切换当前会话，未能保存新会话的默认值。"
+                : "Team mode changed for this session. The default for new sessions could not be saved.",
+              "warning",
+            );
+          return true;
+        }
         if (mode && mode !== "status") { showNotice("/team", "/team [status|on|off]", "warning"); return false; }
         if (!sessionId) return needSession("team");
         const team = chat.transcript().team;

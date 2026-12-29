@@ -1,27 +1,42 @@
-import { signal } from "nsh";
+import { cleanup, signal } from "nsh";
 import { SupermeshIcon } from "./icon";
 import { QueryClient, QueryClientProvider } from "nsh-query";
 import type { AppPluginAdapter, SidebarPluginPageProps } from "../../../../client/inject/app-types";
 import { supermeshMeta } from "../meta";
-import { bindSupermeshStore } from "./apis";
+import { bindSupermeshStore, isTransientApiError } from "./apis";
 import { bindPluginContext, PluginContext } from "./config/context";
 import { createTranslator } from "./hooks/use-translation";
 import { Panel } from "./panel";
 import { createAppStore } from "./store";
 import type { ClientContext } from "./types/context";
 
-const supermeshQueryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: false,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
-
 export function SupermeshPanel(props: SidebarPluginPageProps) {
-  bindSupermeshStore(props.store);
+  const owner = () => JSON.stringify([props.store.deviceScope(), props.store.runtime().dshPid]);
+  return (
+    <Each of={[owner()]} key={(id) => id}>
+      {() => <DevicePanel {...props} />}
+    </Each>
+  );
+}
+
+function DevicePanel(props: SidebarPluginPageProps) {
+  const supermeshQueryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 30_000,
+        retry: (attempt, error) => attempt < 5 && isTransientApiError(error),
+        retryDelay: (attempt) => Math.min(250 * 2 ** attempt, 2_000),
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+  const unbind = bindSupermeshStore(props.store);
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+    unbind();
+    supermeshQueryClient.clear();
+  });
   const appStore = createAppStore();
   const isZh = () => props.store.settings().lang === "zh-CN";
   const t = createTranslator(isZh);
@@ -38,7 +53,11 @@ export function SupermeshPanel(props: SidebarPluginPageProps) {
     store: props.store,
     compact: () => props.compact,
     layout: {
-      beginNavigation: () => ({ aborted: false }),
+      beginNavigation: () => ({
+        get aborted() {
+          return disposed;
+        },
+      }),
     },
     uiWorkspace: {
       openSession,
@@ -47,7 +66,7 @@ export function SupermeshPanel(props: SidebarPluginPageProps) {
   };
 
   const value = { ctx, t, useStore: appStore.useStore, actions: appStore.actions };
-  bindPluginContext(value);
+  cleanup(bindPluginContext(value));
 
   return (
     <QueryClientProvider client={supermeshQueryClient}>

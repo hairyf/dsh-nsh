@@ -453,6 +453,28 @@ export function createSessions(
     if(pending && (pending.field!==draft() || pending.quote!==quotedText() || pending.images!==draftImages() || pending.comments!==draftComments())) {pending=undefined; sending.set(false);}
     if(Date.now()>=nextRead && (syncing() || transcript().running || runtime().connected)) refreshActiveTranscript();
   }
+  function canResumeQueue() {
+    const chat = transcript();
+    return (
+      chat.sessionId === activeSessionId() &&
+      chat.backend === "dsh" &&
+      !chat.running &&
+      runtime().connected &&
+      !sending() &&
+      !syncing() &&
+      !syncError() &&
+      !draft().trim() &&
+      !quotedText() &&
+      !draftImages().length &&
+      !draftComments().length &&
+      chat.queue.some((item) => item.inboxId && item.sourceKind === "user")
+    );
+  }
+  function resumeQueue() {
+    const sessionId = activeSessionId();
+    if (!sessionId || !canResumeQueue()) return;
+    if (call("sessions/updateQueue", { sessionId, op: "resume" })) refreshActiveTranscript();
+  }
   function submit(text:string,mode:Delivery=sendMode(),includeImages=false) {
     const images = draftImages();
     const comments = draftComments();
@@ -479,6 +501,8 @@ export function createSessions(
   }
   return {
     hasTranscript,
+    canResumeQueue,
+    resumeQueue,
     conversation,
     sessions,
     switchOwner,

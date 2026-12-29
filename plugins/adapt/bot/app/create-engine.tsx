@@ -4,6 +4,8 @@ import { Note } from "../../../../client/app/pages/layout";
 import { Segmented } from "../../../../client/components/gallery-ui/segmented";
 import type { Engine } from "../creation";
 import { Models, Thinking } from "./bot-selectors";
+import { supportsRouting, WorkMode } from "./work-mode";
+import type { Routing } from "../api";
 import { CliList } from "./create-agents";
 import { agentAvatar } from "../creation";
 import { engineOptions, type Preset, type Directory } from "./detail-presets";
@@ -97,6 +99,8 @@ export function EnginePicker(
     local: boolean;
     mode: (v: boolean) => void;
     chosen: Engine;
+    routing: Routing;
+    updateRouting: (patch: Routing) => void;
     pick: (v: Engine) => void;
     preset?: string | null;
     setPreset: (id: string | null) => void;
@@ -152,6 +156,15 @@ export function EnginePicker(
         </View>
       </If>
       <If when={!p.local}>
+        <If when={supportsRouting(p.team)}>
+          <WorkMode
+            {...p}
+            mode={p.routing.workMode}
+            model={p.routing.workerModel}
+            pickMode={(workMode) => p.updateRouting({ workMode })}
+            pickModel={(workerModel) => p.updateRouting({ workerModel })}
+          />
+        </If>
         <Presets {...p} />
       </If>
     </View>

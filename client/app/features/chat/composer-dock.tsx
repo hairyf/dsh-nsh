@@ -4,6 +4,7 @@ import { Progress } from "nsh/base";
 import { colors, Icon, Press, progressLook } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../inject/app";
+import { SessionActivity } from "./session-activity";
 import { ModelSelector } from "../../shell/chrome";
 import { DockChoice, dockRow as row, dockSurface, PermissionTrigger } from "../../ui/conversation-trigger";
 export { dockSurface } from "../../ui/conversation-trigger";
@@ -72,6 +73,7 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
   const docks = computed(() =>
     enabled() ? getActiveAppPlugins(store, "app.composer.dock").filter((p) => p.composerDock) : [],
   );
+  const stats = () => chat().metrics?.sessionStats;
   const timeline = () => chat().timeline;
   const working = () => timeline().tasks.find((t) => t.status === "active" || t.status === "in_progress")?.title;
   return (
@@ -119,6 +121,9 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
                 />
               </If>
             </View>
+          </If>
+          <If when={!props.embedded && !!stats()?.steps}>
+            <SessionActivity stats={stats()!} zh={zh()} sessionId={chat().sessionId} />
           </If>
           <If when={!props.embedded && chat().planMode}>
             <Press

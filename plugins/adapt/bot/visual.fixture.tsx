@@ -37,6 +37,8 @@ const reasoning = {
   efforts: [{ id: 'low', name: '低' }, { id: 'medium', name: '中' }, { id: 'high', name: '高' }],
 };
 const team = {
+  releaseNotes: { current: "0.5.0-alpha.1" },
+  codeModeAvailable: host.params.codeMode !== false,
   bots, rooms, mainBotId: 'chief', mainBotIds: ['chief'],
   models: [{ name: 'DeepSeek V4 Pro', ref: model, reasoning },
     { name: 'DeepSeek V4 Flash', ref: 'deepseek/deepseek-v4-flash', reasoning }],
@@ -85,6 +87,30 @@ mount(() => {
     instructions: '协调团队分工，汇总回归检查结果。' }));
   const groups = rooms.map(room => ({ ...room }));
   const prefs = { ...team.prefs };
+  const inbox = {
+    items: host.params.inbox
+      ? [
+          {
+            id: "secret:rotate",
+            ref: "rotate",
+            kind: "secret",
+            group: "decide",
+            botId: "chief",
+            text: "KEY",
+            need: "replace",
+          },
+          {
+            id: "event-alert:watch",
+            ref: "watch",
+            botId: "chief",
+            kind: "event-alert",
+            group: "fix",
+            text: "Watch paused",
+            at: 123,
+          },
+        ]
+      : [],
+  };
   const sideChats: Record<string, { id: string; createdAt: number;
     entries: { id: string; question: string; answer: string; status: string }[] }[]> = {
     chief: [{ id: 'side-chief', createdAt: epoch, entries: [{ id: 'q1', question: '对照进展',
@@ -107,15 +133,36 @@ mount(() => {
       const { endpoint, payload } = body;
       const ok = (value: unknown) => ({ ok: true, value });
       const changed = (value: unknown = true) => { revision++; return ok(value); };
-      if (endpoint === 'state') return ok(JSON.parse(JSON.stringify({ ...team, revision, prefs,
-        bots: roster, rooms: groups, sideChats, agents: added ? [agent] : [],
-        mainBotIds: roster.filter(b => b.main).map(b => b.id), mainBotId: roster.find(b => b.main)?.id,
-      })));
+      if (endpoint === "state")
+        return ok(
+          JSON.parse(
+            JSON.stringify({
+              ...team,
+              revision,
+              prefs,
+              inbox,
+              bots: roster,
+              rooms: groups,
+              sideChats,
+              agents: added ? [agent] : [],
+              mainBotIds: roster.filter((b) => b.main).map((b) => b.id),
+              mainBotId: roster.find((b) => b.main)?.id,
+            }),
+          ),
+        );
       if (endpoint === 'efforts') return ok(team.models.find(m => m.ref === payload.ref)?.reasoning ?? null);
+      if (endpoint === "dismiss-event-alert") {
+        inbox.items = inbox.items.filter(
+          (item) => item.ref !== payload.ref || item.at !== payload.at,
+        );
+        return changed();
+      }
       if (endpoint === 'models') return ok(team.models);
       if (endpoint === 'local-agents') return ok({ detected: [], profiles: [], custom: [] });
       if (endpoint === 'set-prefs') return changed({ ...Object.assign(prefs, payload) });
       if (['update-bot', 'update-room', 'set-main', 'set-flags'].includes(endpoint)) {
+        if (payload.workMode && !payload.changeWorkMode)
+          throw Error("Confirm the work mode change");
         const target = [...roster, ...groups].find(item => item.id === payload.id);
         if (!target) throw Error('Unknown conversation');
         Object.assign(target, payload);

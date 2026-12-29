@@ -2,6 +2,33 @@ import { type App, expect, open, test } from "nsh/test";
 
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
+for (const [platform, width] of [
+  ["windows", 1200],
+  ["android", 390],
+] as const) {
+  test(`session statistics in the composer at ${width}`, async () => {
+    const app = await open(fixture, { ...desktop, platform, width });
+    await app.waitFor("id:chat-permission");
+    expect(app.shows("id:session-activity")).toBe(false);
+    await app.keyboard.press("mod+shift+8");
+    await app.waitFor("text:76 turns 129 steps · 50 tok/s");
+    await app.press("id:session-activity");
+    await app.waitFor("text:Session statistics");
+    expect(app.shows("text:1.5s")).toBe(true);
+    expect(app.shows("text:1m2s")).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("text:Session statistics"));
+  });
+}
+
+test("empty composer resumes a stopped queue without sending another prompt", async () => {
+  const app = await open(fixture, desktop);
+  await app.keyboard.press("mod+shift+7");
+  await app.waitFor("label:Resume queue");
+  await app.press("id:app-composer-send");
+  await app.waitFor("label:Stop generating");
+});
+
 for (const [platform, width, colorScheme] of [
   ["windows", 1570, "dark"],
   ["windows", 1280, "light"],

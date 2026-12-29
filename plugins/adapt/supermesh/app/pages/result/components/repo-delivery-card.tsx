@@ -1,12 +1,12 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/result/components/repo-delivery-card.tsx */
-import { signal, Text, View } from 'nsh'
-import type { GetApiSupermeshTicketidResultResponse } from '../../../apis/index.type'
-import { GitBranchIcon } from '../../../components/icons'
-import { Button, colors, smColor } from '../../../components/primitives'
-import { useTranslation } from '../../../hooks/use-translation'
-import { REPO_STATUS_LABELS } from '../../ticket/model'
-import { MergeMethodSelect } from './merge-method-select'
-import { RepositoryChecks } from './repository-checks'
+import { signal, Text, View } from "nsh";
+import type { GetApiSupermeshTicketidResultResponse } from "../../../apis/index.type";
+import { GitBranchIcon } from "../../../components/icons";
+import { Button, Icon, colors, smColor } from "../../../components/primitives";
+import { useTranslation } from "../../../hooks/use-translation";
+import { REPO_STATUS_LABELS } from "../../ticket/model";
+import { MergeMethodSelect } from "./merge-method-select";
+import { RepositoryChecks } from "./repository-checks";
 
 export type MergeMethod = 'merge' | 'squash' | 'pr'
 export type ResultRepoItem = GetApiSupermeshTicketidResultResponse['repositories'][number]
@@ -48,40 +48,63 @@ export function RepoDeliveryCard(props: {
   const selectedMethod = signal<MergeMethod>(defaultMethod())
   const effectiveMethod = (): MergeMethod => (methods().includes(selectedMethod()) ? selectedMethod() : defaultMethod())
 
-  const prUrl = () => (props.repo.prUrl && /^https?:\/\//i.test(props.repo.prUrl) ? props.repo.prUrl : null)
-  const isNoChanges = () => isNoChangeRepo(props.repo)
-  const canMerge = () => !props.isTask && !isNoChanges() && !props.ticketClosed && props.repo.status !== 'merged' && props.repo.status !== 'closed'
-  const isPrDelivery = () => Boolean(prUrl() || props.repo.availableMergeMethods.includes('pr'))
-  const conflictFiles = () => props.conflictState?.conflictFiles ?? []
-  const errorText = () => props.conflictState?.error ?? props.repo.mergeError
-  const hasConflictOrError = () => !props.merging && props.repo.status !== 'merged' && Boolean(props.conflictState?.conflict || conflictFiles().length > 0 || errorText())
+  const prUrl = () =>
+    props.repo.prUrl && /^https?:\/\//i.test(props.repo.prUrl) ? props.repo.prUrl : null;
+  const isNoChanges = () => isNoChangeRepo(props.repo);
+  const git = () => props.repo.gitAvailable !== false;
+  const status = () => {
+    if (!git() && props.repo.status === "ready") return t("resultPageRepoPlainReady");
+    return t(
+      git() && isNoChanges() ? "resultPageRepoNoChanges" : REPO_STATUS_LABELS[props.repo.status],
+    );
+  };
+  const canMerge = () =>
+    git() &&
+    props.repo.availableMergeMethods.length > 0 &&
+    !props.isTask &&
+    !isNoChanges() &&
+    !props.ticketClosed &&
+    props.repo.status !== "merged" &&
+    props.repo.status !== "closed";
+  const isPrDelivery = () => Boolean(prUrl() || props.repo.availableMergeMethods.includes("pr"));
+  const conflictFiles = () => props.conflictState?.conflictFiles ?? [];
+  const errorText = () => props.conflictState?.error ?? props.repo.mergeError;
+  const hasConflictOrError = () =>
+    !props.merging &&
+    props.repo.status !== "merged" &&
+    Boolean(props.conflictState?.conflict || conflictFiles().length > 0 || errorText());
 
   return (
     <View style={{ padding: 16, gap: 12, minWidth: 0 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <View style={{ flex: 1, minWidth: 220, gap: 4 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <GitBranchIcon size={15} tintColor={colors.muted} />
+            <If when={git()} else={<Icon name="folder" size={15} tint={colors.muted} />}>
+              <GitBranchIcon size={15} tintColor={colors.muted} />
+            </If>
             <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>{props.repo.repositoryName}</Text>
-            <If when={!prUrl()}>
+            <If when={git() && !prUrl()}>
               <Text style={{ fontSize: 12, color: colors.muted }}>
                 {t(isPrDelivery() ? 'resultPageRepoKindPr' : 'resultPageRepoKindLocal')}
               </Text>
             </If>
             <RepositoryChecks checks={props.repo} />
-            <View style={{
-              height: 20,
-              borderRadius: 6,
-              backgroundColor: colors.well,
-              paddingHorizontal: 6,
-              justifyContent: 'center',
-            }}>
-              <Text style={{ fontSize: 11, color: colors.muted }}>
-                {t(isNoChanges() ? 'resultPageRepoNoChanges' : REPO_STATUS_LABELS[props.repo.status])}
-              </Text>
+            <View
+              style={{
+                height: 20,
+                borderRadius: 6,
+                backgroundColor: colors.well,
+                paddingHorizontal: 6,
+                justifyContent: "center",
+              }}
+            >
+              <Text style={{ fontSize: 11, color: colors.muted }}>{status()}</Text>
             </View>
           </View>
-          <If when={Boolean(props.repo.branch || props.repo.baseBranch)}>
+          <If when={!git()}>
+            <Text class="text-xs text-muted-foreground">{t("resultPagePlainDirectoryHint")}</Text>
+          </If>
+          <If when={git() && Boolean(props.repo.branch || props.repo.baseBranch)}>
             <Text style={{ fontSize: 12, color: colors.muted, userSelect: 'text' }}>
               {[props.repo.branch, props.repo.baseBranch].filter(Boolean).join(' → ')}
             </Text>

@@ -9,6 +9,7 @@ mount(() => {
   const github = signal(true);
   const panel = signal(true);
   const device = signal(1);
+  const toolsMissing = signal(false);
   const trace = signal("");
   const rows = ["forge", "forge-session", "forge-github", "forge-gitlab", "forge-panel", "worktree", "worktree-ui"].map(rowId => ({
     rowId, entryId: "include:" + rowId, moduleName: "@deepseek-ai/dsh-experimental-" + rowId,
@@ -78,6 +79,17 @@ mount(() => {
         if (method === "forgePanel/reviewLists") {
           if (args.query.order !== "updated" || !args.query.states.includes("open")) throw Error("unexpected query");
           const list = { total: 0, failure: null, items: [] };
+          if (toolsMissing()) {
+            const failure = { code: "tool-missing", message: "ENOENT" };
+            const hosts = ["github", "gitlab"].map((forge) => ({
+              forge,
+              host: forge + ".com",
+              signIn: null,
+              lists: { authored: { total: 0, failure, items: null } },
+            }));
+            frames.set(next, { reading: false, hosts });
+            return next;
+          }
           const items = [summary, { ...summary, title: "fix: change hover pin tooltip to 置顶工作区", url: url.slice(0, -1) + "1", ref: { ...summary.ref, number: 1 } },
             { ...summary, title: "feat(drivers): add Tauri Store driver and docs", url: "https://github.com/unjs/unstorage/pull/753",
               ref: { repository: { ...repository, name: "unstorage", owner: "unjs" }, number: 753 } }];
@@ -127,10 +139,18 @@ mount(() => {
       throw Error(method);
     },
   } as unknown as DshStore;
-  keymap.bind({
-    "mod+shift+g": () => github.set(!github()), "mod+shift+d": () => device.update(old => old + 1),
-    "mod+shift+p": () => panel.set(!panel()),
-  }, { when: "always", overFocused: true });
+  keymap.bind(
+    {
+      "mod+shift+m": () => {
+        toolsMissing.set(true);
+        device.update((old) => old + 1);
+      },
+      "mod+shift+g": () => github.set(!github()),
+      "mod+shift+d": () => device.update((old) => old + 1),
+      "mod+shift+p": () => panel.set(!panel()),
+    },
+    { when: "always", overFocused: true },
+  );
   return <View style={{ flex: 1 }}>
     <ReviewsPage store={store} compact={compactWindow()} navigate={() => {}} openSession={id => trace.set("open " + id)} openConfiguration={() => trace.set("configure")} />
     <If when={!!trace()}><Text>{trace()}</Text></If>

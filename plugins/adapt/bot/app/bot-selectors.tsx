@@ -67,7 +67,8 @@ function catalog<T>(key: () => string, read: () => Promise<T>, loaded?: () => vo
 export function Models(
   p: Omit<Context, "pick"> & {
     engine?: string;
-    inherit?: boolean;
+    inherit?: boolean | string;
+    testID?: string;
     allEngines?: boolean;
     pick: (ref: string, agent?: Agent) => ReturnType<ConversationSelectorProps["select"]>;
   },
@@ -93,7 +94,7 @@ export function Models(
   return (
     <ConversationSelector
       kind="model"
-      testID="bot-model"
+      testID={p.testID ?? "bot-model"}
       zh={t("zh", "en") === "zh"}
       label={selected() || (p.inherit ? t("跟随 DSH", "Use DSH default") : t("模型", "Model"))}
       value={p.value}

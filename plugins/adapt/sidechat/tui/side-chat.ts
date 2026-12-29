@@ -2,6 +2,8 @@ import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { RpcResult, TranscriptState } from "../../../../client/shared/domain-types";
 import { useSidePlugin } from "../setup";
+import { readSideConversation, sideError, useSideHistory } from "../history";
+import type { SideActivity } from "../rpc";
 import { assistantText, cleanText } from "../../../../client/tui/messages/transcript-model";
 import { localized } from "../../../../client/tui/utils/locale";
 
@@ -24,22 +26,39 @@ function topicTurns(topic: Topic) {
 // The split controller outlives the mounted panel and its keyboard bindings.
 export function createSideChat(store: DshStore, visible: () => boolean) {
   const plugin = useSidePlugin(store, visible);
+  const history = useSideHistory(store, visible);
   const draft = signal(""), error = signal(""), sending = signal(false);
   const topics = signal<Topic[]>([]), selected = signal(""), fresh = signal(false);
   const turns = computed(() => topics().flatMap(topicTurns));
-  const current = computed(() => turns().find(turn => turn.id === selected()) ?? turns().at(-1));
-  const active = computed(() => topics().find(topic => topic.id === current()?.topic) ?? topics().at(-1));
-  const setupNeeded = () => (fresh() || !active()) && !["ready", "unknown"].includes(plugin.phase());
-  const busy = (s: TranscriptState) => s.running || s.queue.length || s.approvals.length || s.questions.length;
-  const running = computed(() => topics().find(topic => busy(topic.state)));
+  const current = computed(() =>
+    selected()
+      ? (turns().find((turn) => turn.id === selected()) ??
+        turns()
+          .filter((turn) => turn.topic === selected())
+          .at(-1))
+      : turns().at(-1),
+  );
+  const active = computed(
+    () =>
+      topics().find((topic) => topic.id === (current()?.topic ?? selected())) ?? topics().at(-1),
+  );
+  const previous = computed(() =>
+    history.sessions().filter((item) => !topics().some((topic) => topic.id === item.id)),
+  );
+  const setupNeeded = () =>
+    (fresh() || !active()) && !["ready", "unknown"].includes(plugin.phase());
+  const busy = (s: TranscriptState) =>
+    s.running || s.queue.length || s.approvals.length || s.questions.length;
+  const running = computed(() => topics().find((topic) => busy(topic.state)));
   const t = (en: string, zh: string) => localized(store.settings().lang, en, zh);
   const command = signal("");
   let epoch = 0, parent = store.activeSessionId();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const scope = store.deviceScope(), pid = store.runtime().dshPid;
-  const release = (sessionId: string, threadId: string) => {
+  let scope = store.deviceScope(),
+    pid = store.runtime().dshPid;
+  const release = (sessionId: string, threadId: string, device = scope, process = pid) => {
     // A late reply belongs to the original host. Never close its ID on a replacement host.
-    if (scope !== store.deviceScope() || pid !== store.runtime().dshPid) return;
+    if (device !== store.deviceScope() || process !== store.runtime().dshPid) return;
     if (threadId && threadId !== sessionId) void store.requestAsync("btw/close", { sessionId, threadId }).catch(() => {});
   };
   function reset() {
@@ -52,8 +71,16 @@ export function createSideChat(store: DshStore, visible: () => boolean) {
   }
   cleanup(reset);
   effect(() => {
-    const id = store.activeSessionId();
-    if (id !== parent) untracked(() => { reset(); parent = id; });
+    const id = store.activeSessionId(),
+      next = store.deviceScope(),
+      nextPid = store.runtime().dshPid;
+    if (id !== parent || scope !== next || pid !== nextPid)
+      untracked(() => {
+        reset();
+        parent = id;
+        scope = next;
+        pid = nextPid;
+      });
   });
   function schedule(id: string, delay: number) {
     clearTimeout(timer);
@@ -69,7 +96,10 @@ export function createSideChat(store: DshStore, visible: () => boolean) {
     if (busy(state)) schedule(id, 350);
   }
   async function refresh(id: string) {
-    const topic = topics().find(a => a.id === id), owner = parent;
+    const topic = topics().find((a) => a.id === id),
+      owner = parent,
+      device = scope,
+      process = pid;
     if (!topic || !owner || owner === id || sending()) return;
     const token = ++epoch;
     try {
@@ -78,11 +108,43 @@ export function createSideChat(store: DshStore, visible: () => boolean) {
     } catch (e) {
       if (token === epoch) error.set(String(e));
     } finally {
-      if (owner !== parent || !topics().some(a => a.id === id)) release(owner, id);
+      if (owner !== parent || !topics().some((a) => a.id === id))
+        release(owner, id, device, process);
+    }
+  }
+  async function reopen(item: SideActivity) {
+    const owner = parent,
+      device = scope,
+      process = pid;
+    if (!owner || item.parentSessionId !== owner || sending() || running()) return;
+    const token = ++epoch;
+    sending.set(true);
+    error.set("");
+    try {
+      const state = await readSideConversation(store, item.id, () => token === epoch);
+      if (!state || token !== epoch) return;
+      const start = item.startSeq ?? state.items[0]?.seq ?? state.cursor + 1;
+      batch(() => {
+        accept(item.id, start, state);
+        selected.set(
+          turns()
+            .filter((turn) => turn.topic === item.id)
+            .at(-1)?.id ?? item.id,
+        );
+        fresh.set(false);
+      });
+    } catch (e) {
+      if (token === epoch) error.set(String(e));
+    } finally {
+      if (token === epoch) sending.set(false);
+      if (!topics().some((topic) => topic.id === item.id)) release(owner, item.id, device, process);
     }
   }
   async function submit() {
-    const question = draft().trim(), owner = parent;
+    const question = draft().trim(),
+      owner = parent,
+      device = scope,
+      process = pid;
     if (!question || setupNeeded() || sending() || running()) return;
     if (!owner || owner !== store.activeSessionId()) return error.set(t("Start the main conversation first.", "请先在主对话中发一条消息。"));
     const threadId = fresh() ? undefined : active()?.id;
@@ -93,18 +155,27 @@ export function createSideChat(store: DshStore, visible: () => boolean) {
     try {
       const result = await store.requestAsync<RpcResult<"btw/ask">>("btw/ask", { sessionId: owner, threadId, question });
       const id = result.threadId;
-      if (!id || id === owner || (threadId && id !== threadId)) throw Error("sidechat/invalid-thread");
-      if (token !== epoch || owner !== store.activeSessionId()) return release(owner, id);
+      if (!id || id === owner || (threadId && id !== threadId))
+        throw Error("sidechat/invalid-thread");
+      if (token !== epoch || owner !== store.activeSessionId())
+        return release(owner, id, device, process);
       batch(() => {
         accept(id, result.startSeq, result.transcript);
-        selected.set(turns().filter(turn => turn.topic === id).at(-1)?.id ?? "");
+        selected.set(
+          turns()
+            .filter((turn) => turn.topic === id)
+            .at(-1)?.id ?? id,
+        );
         if (draft().trim() === question) draft.set("");
         fresh.set(false);
       });
       schedule(id, 250);
     } catch (e) {
-      if (token !== epoch) { if (threadId) release(owner, threadId); return; }
-      error.set(String(e));
+      if (token !== epoch) {
+        if (threadId) release(owner, threadId, device, process);
+        return;
+      }
+      error.set(sideError(e, (zh, en) => t(en, zh)));
       if (!threadId && /sidechat|unknown endpoint/i.test(String(e))) void plugin.check(true);
     } finally {
       if (token === epoch) sending.set(false);
@@ -128,6 +199,24 @@ export function createSideChat(store: DshStore, visible: () => boolean) {
     draft.set(text);
     if (canOpen) command.set(text);
   }
-  return { plugin, draft, error, sending, turns, current, selected, active, fresh, setupNeeded, running,
-    refresh, submit, stop, askFromCommand };
+  return {
+    plugin,
+    draft,
+    error,
+    sending,
+    turns,
+    current,
+    selected,
+    active,
+    fresh,
+    setupNeeded,
+    running,
+    refresh,
+    submit,
+    stop,
+    askFromCommand,
+    history,
+    previous,
+    reopen,
+  };
 }

@@ -395,7 +395,11 @@ export function TuiComposer(props: ComposerProps) {
       store.showNotice(slot.label, t(...slot.attachmentWarning), "warning");
       return;
     }
-    if (!text && !hasImages) { if (props.expanded()) props.onToggleExpand(); return; }
+    if (!text && !hasImages) {
+      if (!mode && store.canResumeQueue()) store.resumeQueue();
+      else if (props.expanded()) props.onToggleExpand();
+      return;
+    }
     beforeSend();
     const project = workspace();
     const prior = store.inputHistory();
