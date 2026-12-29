@@ -129,6 +129,9 @@ pub struct SessionSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceRecord {
+    pub environment_id: Option<String>,
+    #[serde(default)]
+    pub directories: Vec<String>,
     pub id: String,
     pub name: String,
     pub path: String,

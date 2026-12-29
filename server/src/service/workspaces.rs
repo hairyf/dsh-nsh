@@ -23,7 +23,18 @@ pub(super) fn decode(value: &Value) -> Result<(Vec<WorkspaceRecord>, BTreeMap<St
         {
             membership.insert(sid.to_owned(), id.clone());
         }
+        let environment_id = item["defaultEnvironmentId"].as_str().map(str::to_owned);
+        let directories = value["environments"].as_array().into_iter().flatten()
+            .find(|env| env["environmentId"].as_str().is_some_and(|id| Some(id) == environment_id.as_deref()))
+            .and_then(|env| env["resources"].as_array())
+            .and_then(|resources| resources.iter().map(|resource| {
+                if resource["kind"] != "dir" { return None; }
+                resource["path"].as_str().map(str::to_owned)
+            }).collect::<Option<Vec<_>>>())
+            .unwrap_or_default();
         rows.push(WorkspaceRecord {
+            environment_id,
+            directories,
             id,
             name: require_str(item, "title")?,
             path: require_str(item, "path")?,
@@ -103,6 +114,16 @@ mod tests {
         assert_eq!(unique_path(&rows, "/same"), None);
         assert_eq!(unique_path(&rows[..1], "/same").as_deref(), Some("b"));
     }
+    #[test]
+    fn directories_follow_the_owned_environment_in_host_order() {
+        let (rows, _) = decode(&json!({
+            "items":[{"workspaceId":"w","title":"Project","path":"/a","defaultEnvironmentId":"e"}],
+            "environments":[{"environmentId":"e","resources":[{"kind":"dir","path":"/a"},{"kind":"dir","path":"/b"}]}]
+        })).unwrap();
+        assert_eq!(rows[0].directories, ["/a", "/b"]);
+        assert_eq!(rows[0].environment_id.as_deref(), Some("e"));
+    }
+
     #[test]
     fn empty_registry_is_not_a_missing_registry() {
         assert!(decode(&json!({"items":[]})).unwrap().0.is_empty());

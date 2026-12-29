@@ -40,6 +40,7 @@ export function createSidebar(props: SessionsDrawerProps) {
   const expanded = signal(false);
   const open = signal<Record<string, boolean>>({});
   const dialog = signal<Prompt | null>(null);
+  const editingProject = signal<WorkspaceRecord | null>(null);
   const now = signal(Date.now());
   const clock = setInterval(() => now.set(Date.now()), 60_000);
   cleanup(() => clearInterval(clock));
@@ -252,7 +253,7 @@ export function createSidebar(props: SessionsDrawerProps) {
   return {
     store, t, text, searching, query, status, expanded, dialog, now, options, setOptions, groups, rows,
     connected, navigate, newChat, closeSearch, showGroup, pinGroup, move, update, addProject, createFolder,
-    removeGroup, rename, removeSession, archiveSession, archiving,
+    editingProject, removeGroup, rename, removeSession, archiveSession, archiving,
     selected: (id: string) => props.activePage() === "chats" && store.activeSessionId() === id,
     select: (id: string) => { if (!store.engineReady()) return; store.selectSession(id); navigate("chats"); },
   };

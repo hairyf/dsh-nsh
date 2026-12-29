@@ -75,6 +75,8 @@ export interface SessionSummary {
 }
 
 export interface WorkspaceRecord {
+  environmentId?: string | null;
+  directories?: string[];
   id: string;
   name: string;
   path: string;
