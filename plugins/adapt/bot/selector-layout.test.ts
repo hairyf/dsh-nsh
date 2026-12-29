@@ -171,7 +171,9 @@ test("工作模式切换先确认，执行模型可单独选择并恢复继承",
   await app.press("id:bot-work-mode-confirm");
   await app.waitFor("id:bot-worker-model >> text:跟随 Bot 的模型");
   await app.press("id:bot-worker-model");
-  await app.press("text:DeepSeek V4 Flash");
+  await app.press("id:model-group-provider");
+  await app.press("text:DeepSeek");
+  await app.press("text:deepseek/deepseek-v4-flash");
   await app.waitFor("id:bot-worker-model >> text:DeepSeek V4 Flash");
   await app.waitFor("id:bot-model >> text:DeepSeek V4 Pro");
   await app.press("id:bot-worker-model");
