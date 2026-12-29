@@ -10,6 +10,7 @@ import { Review } from "../review";
 import { Tool } from "../sessions/controls";
 import { FileGlyph } from "../files/file-tree";
 import { Files } from "../files/files";
+import { fileOpener } from "../../../components/file-opener";
 import { Launcher, BrowserTab, type LaunchTab } from "./launcher";
 import { Empty, type DetailData } from "./parts";
 import { Context, Progress, Jobs, Subagents } from "./sections";
@@ -30,6 +31,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   const zoomLabel=()=>d.maximized()?t("还原工作区","Restore pane"):t("展开工作区","Maximize pane");
   const url=signal(""), siteTitle=signal("");
   const filename=signal("");
+  const selection = fileOpener(store)?.selection;
   const slot=(tab:LaunchTab)=>workspaceSlots(store).find(item=>item.tab===tab);
   const display=(tab:LaunchTab)=>slot(tab)?.display ?? tabs[tab] ?? tabs.new;
   const label=(tab:LaunchTab)=>tab==="files" && filename()?filename().split("/").at(-1)!:tab==="browser" && siteTitle()?siteTitle():t(display(tab)[1],display(tab)[2]);
@@ -37,6 +39,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
   const opened=d.desktopTabs;
   const waiting = () =>
     !platform.desktop &&
+    !(current() === "files" && selection?.()) &&
     (current() === "new" || isSection(current())) &&
     (store.syncError() || (store.syncing() && !store.transcript().turns.length));
   const visible=computed<LaunchTab[]>(()=>opened().includes(current())?opened():[...opened(),current()]);
@@ -103,6 +106,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
       if (list.at(-1) === tab) scroller?.scrollToEnd({ animated: false });
     });
   const close = (tab: LaunchTab) => {
+    if (tab === "files") selection?.set(null);
     const before = visible(),
       remaining = before.filter((id) => id !== tab);
     if (!remaining.length) {
@@ -287,6 +291,7 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
         <View style={{ flex: 1, display: !waiting() && current() === "files" ? "flex" : "none" }}>
           <Files
             model={p.model}
+            selection={selection}
             active={d.shown() && !waiting() && current() === "files"}
             title={(v) => filename.set(v)}
             onQuote={() => {

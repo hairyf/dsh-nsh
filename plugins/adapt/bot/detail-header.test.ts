@@ -29,6 +29,53 @@ function checkHeader(app: App, hasAdd = true) {
   }
 }
 
+test("详情：打开、拖动和缩窄时消息和输入框都留在分隔线左侧", async () => {
+  const app = await open("./visual.fixture.tsx", {
+    platform: "windows", width: 1140, height: 805, colorScheme: "dark", reducedMotion: false,
+    clock: {}, host: { params: { staticAvatars: true } },
+  });
+  const prompt = "text:请核对消息来源和侧边栏设置。";
+  const input = "id:bot-input", surface = "id:bot-composer-surface";
+  const handle = "label:调整详情栏宽度";
+  await app.waitFor(prompt);
+  await app.type(input, "保留草稿");
+  const originalWidth = app.layout(surface)!.width;
+  function checkChat() {
+    const grip = app.layout(handle)!;
+    const divider = grip.x + grip.width / 2;
+    expect(Math.abs(app.layout(pane)!.x - divider)).toBeLessThan(3);
+    for (const [selector, gap] of [[prompt, 16], [surface, 24], ["id:bot-send", 24]] as const) {
+      const item = app.layout(selector)!;
+      expect(item.clipped).toBe(false);
+      expect(item.x + item.width + gap).toBeLessThanOrEqual(divider + 1);
+    }
+    expect(app.value(input)).toBe("保留草稿");
+  }
+  const clock = app.clock!;
+  clock.pause();
+  await app.press("id:bot-details");
+  await clock.runFor(90);
+  checkChat();
+  await clock.runFor(300);
+  checkChat();
+  clock.resume();
+  const initialWidth = app.layout(pane)!.width;
+  await app.drag(handle, { x: -190, y: 0 });
+  checkChat();
+  const resizedWidth = app.layout(pane)!.width;
+  expect(resizedWidth).toBeGreaterThan(initialWidth);
+  await app.setViewport(930, 805);
+  checkChat();
+  await app.setViewport(1140, 805);
+  await app.press(close);
+  await app.waitFor(pane, { state: "gone" });
+  expect(app.layout(surface)!.width).toBe(originalWidth);
+  await app.press("id:bot-details");
+  await app.waitFor(pane);
+  expect(app.layout(pane)!.width).toBe(resizedWidth);
+  checkChat();
+});
+
 test("详情：有无侧聊、设置页、长标题和拖宽后都保留同一关闭边距", async () => {
   const app = await details("windows", 1680, "light");
   const width = app.layout(pane)!.width;
@@ -46,7 +93,7 @@ test("详情：有无侧聊、设置页、长标题和拖宽后都保留同一�
   await app.press("id:bot-side-send");
   await app.waitFor("text:已核对：" + long);
   checkHeader(app);
-  await app.drag("label:调整详情宽度", { x: -190, y: 0 });
+  await app.drag("label:调整详情栏宽度", { x: -190, y: 0 });
   expect(app.layout(pane)!.width > width).toBe(true);
   checkHeader(app);
   await app.hover(fresh);

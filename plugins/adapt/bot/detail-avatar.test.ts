@@ -33,7 +33,7 @@ for (const source of ["Upload", "Library"]) {
     await app.press(source === "Upload" ? "text:Browse files" : "text:Import photos");
     expect(app.picks().length).toBe(1);
     // Windows deactivation sends the same outside press as a click beyond the popup.
-    await app.rightClick("id:fixture-open-atlas");
+    await app.rightClick("id:bot-close-details");
     expect(app.shows("text:Upload")).toBe(true);
     await app.keyboard.press("mod+shift+f");
     if (source === "Library") {
@@ -42,8 +42,12 @@ for (const source of ["Upload", "Library"]) {
       await app.press("text:Upload");
     }
     await app.waitFor("text:Replace");
-    await app.rightClick("id:fixture-open-atlas");
+    // In a compact window the settings page is itself a native overlay.
+    // Open and dismiss a sibling selector to press outside the avatar popup.
+    if (source === "Library") await app.press("id:bot-agent-preset");
+    else await app.rightClick("id:bot-close-details");
     expect(app.shows("text:Replace")).toBe(false);
+    if (source === "Library") await app.keyboard.press("Escape");
     await app.press("id:bot-edit-avatar");
     await app.waitFor("text:Remove photo");
   });

@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX, type ViewProps } from "nsh";
 import { Button, colors } from "../../../components/gallery-ui";
 import { Composer, type ComposerProps } from "./composer";
 import { MessageList, type MessageListProps } from "./message-list";
@@ -20,6 +20,12 @@ type BodyProps = Pick<MessageListProps, "store" | "compact" | "mobileConnection"
 export function ConversationBody(p: BodyProps) {
   const zh = () => p.store.settings().lang === "zh-CN";
   const onOpenPage = p.onOpenPage ?? (() => {});
+  const draggingFiles = signal(false);
+  let drop: ViewProps["onFileDrop"];
+  const fileDrop: ViewProps["onFileDrop"] = event => {
+    draggingFiles.set(false);
+    drop?.(event);
+  };
   const Earlier = () => (
     <View style={{ alignItems: "center", paddingTop: 6 }}>
       <Button testID={`${p.embedded?.testID}-earlier`} label={zh() ? "加载更早消息" : "Load earlier messages"}
@@ -27,7 +33,10 @@ export function ConversationBody(p: BodyProps) {
     </View>
   );
   return (
-    <View class="flex-1 overflow-hidden">
+    <View class="flex-1 overflow-hidden"
+      onFileDragEnter={event => draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))}
+      onFileDragLeave={() => draggingFiles.set(false)}
+      onFileDrop={p.embedded || p.readOnly ? undefined : fileDrop}>
       <MessageList store={p.store} compact={p.compact} source={p.source} mobileConnection={p.mobileConnection}
         topOverlay={p.topOverlay} listHeader={p.earlier ? Earlier : undefined}
         bindReveal={p.bindReveal} />
@@ -40,8 +49,9 @@ export function ConversationBody(p: BodyProps) {
             onPress={() => p.start?.()} busy={p.busy} disabled={p.embedded?.textOnly?.sending()} />
         </View>
       </If>
-      <If when={!p.readOnly && (!p.source || !!p.source.sessionId())}>
+      <If when={!p.readOnly && (!p.source || p.source.loading() || !!p.source.sessionId())}>
         <Composer store={p.store} compact={p.compact} embedded={p.embedded} sessionId={p.source?.sessionId}
+          bindFileDrop={handler => { drop = handler; }} draggingFiles={draggingFiles()}
           bottomInsetHandled={p.bottomInsetHandled} onOpenPage={onOpenPage} />
       </If>
     </View>

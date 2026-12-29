@@ -1,7 +1,7 @@
 // DS-Bot client/frame-layout.js. side-apps.js: built-in details panel.
 import { chrome } from "../../../../client/app/config/layout";
+import { chatReserve, minDetailWidth } from "../../../../client/app/shell/detail-geometry";
 
-export const DETAIL_MIN = 320;
 export const MIN_CHAT = 420;
 // The host title button, navigation and footer share one axis. Leave 6dp on
 // each side of the hit box, then 6dp around the avatar and its badge.
@@ -15,32 +15,18 @@ export function frameLayout({
   viewport,
   sidebarWidth,
   pref,
-  drawer = false,
-  panel = null,
+  details,
 }: {
   viewport: number;
   sidebarWidth: number;
   pref: "open" | "rail" | "hidden";
-  drawer?: boolean;
-  panel?: { yielded: boolean } | null;
+  details: boolean;
 }) {
-  const fits = pref === "open" && viewport >= sidebarWidth + MIN_CHAT;
-  let left =
-    pref === "hidden" ? "hidden" : fits ? "open" : drawer && pref === "open" ? "drawer" : "rail";
-  let occupied = left === "open" ? sidebarWidth : left === "hidden" ? 0 : RAIL_WIDTH;
-  let panelState = "none";
-  if (panel !== null) {
-    const need = DETAIL_MIN + MIN_CHAT;
-    if (occupied + need <= viewport) panelState = "shown";
-    else if (panel.yielded === true) {
-      // A panel the user asks to see takes the column's room: it falls back to
-      // the rail, and covers the conversation only when even that is not enough.
-      if (left !== "hidden") {
-        left = "rail";
-        occupied = RAIL_WIDTH;
-      }
-      panelState = occupied + need <= viewport ? "shown" : "overlay";
-    } else panelState = "folded";
+  if (pref === "hidden") return { left: "hidden", column: 0 };
+  // A user-opened inspector can temporarily yield the expanded sidebar to a rail.
+  const required = details ? minDetailWidth + chatReserve : MIN_CHAT;
+  if (pref === "rail" || viewport < sidebarWidth + required) {
+    return { left: "rail", column: RAIL_WIDTH };
   }
-  return { left, panel: panelState, column: occupied, room: Math.max(0, viewport - occupied) };
+  return { left: "open", column: sidebarWidth };
 }

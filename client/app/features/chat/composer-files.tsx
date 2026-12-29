@@ -1,15 +1,16 @@
 import { Button as BaseButton } from "nsh/base";
-import { cleanup, computed, linkedSignal, Text, View, type InputRef, type PasteEvent } from "nsh";
+import { cleanup, computed, linkedSignal, Text, View, type InputRef, type PasteEvent, type ViewProps } from "nsh";
 import { createFilePicker } from "../../ui/file-picker";
 import fs from "fs/promises";
 import { buttonLook, colors, Icon, toastText, toastTitle } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
-import { attachPastedText, IMAGE_COUNT, IMAGE_LIMIT, readDraftFiles } from "../../../shared/prompt-images";
+import { attachPastedText, IMAGE_COUNT, IMAGE_LIMIT, readDraftFiles, type DraftImage } from "../../../shared/prompt-images";
 import { Thumbnail } from "./attachments";
+import { fileOpener } from "../../../components/file-opener";
 
-// Only the native paste event grants access to these exact local files.
+// Only native paste and drop events grant access to these exact local files.
 // Never interpret text, HTML, or remote transcript content as a path.
-async function pastedFile(uri: string) {
+async function localFile(uri: string) {
   const url = new URL(uri);
   if (url.protocol !== "file:" || url.host || url.search || url.hash) throw new Error("file/path");
   const path = decodeURIComponent(url.pathname).replace(/^\/([a-z]:\/)/i, "$1");
@@ -70,17 +71,21 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
       return file;
     });
   });
-  const paste = (event: PasteEvent) => {
-    const { files, uris, tooLarge, text } = event;
-    if (!files.length && !uris.length && !tooLarge.length) {
-      if (text && !attachPastedText(store, text)) field()?.insertText(text);
-      return;
-    }
+  function attach(files: File[], uris: string[], tooLarge: boolean) {
     void add(async limit => {
-      if (tooLarge.length) throw new Error("image/too-large");
+      if (tooLarge) throw new Error("image/too-large");
       if (files.length + uris.length > limit) throw new Error("image/count");
-      return [...files, ...await Promise.all(uris.map(pastedFile))];
+      return [...files, ...await Promise.all(uris.map(localFile))];
     });
+  }
+  const paste = ({ files, uris, tooLarge, text }: PasteEvent) => {
+    if (files.length || uris.length || tooLarge.length) attach(files, uris, !!tooLarge.length);
+    else if (text && !attachPastedText(store, text)) field()?.insertText(text);
+  };
+  const drop: NonNullable<ViewProps["onFileDrop"]> = ({ files, uris }) => {
+    if (!files.length && !uris.length) return;
+    const readable = files.flatMap(entry => entry.file ? [entry.file] : []);
+    attach(readable, uris, readable.length !== files.length);
   };
   function showText(index: number) {
     const text = store.draftImages()[index]?.pasted?.text;
@@ -90,11 +95,16 @@ export function composerFiles(store: DshStore, field: () => InputRef | undefined
     store.removeImage(index);
     input.focus();
   }
-  return { picker, loading, pick, paste, showText, pasteLimit: 16 * 1024 * 1024 };
+  return { picker, loading, pick, paste, drop, showText, pasteLimit: 16 * 1024 * 1024 };
 }
 
 export function DraftFiles(p: { store: DshStore; showText?: (index: number) => void }) {
   const { store } = p;
+  const opener = fileOpener(store);
+  const preview = (draft: DraftImage) => {
+    const { name, mediaType, data } = draft;
+    if (name) opener?.open({ name, draft, request: { name, mediaType, data } });
+  };
   const zh = () => store.settings().lang === "zh-CN";
   const showLabel = () => zh() ? "在文本框中显示" : "Show in text box";
   const textLabel = () => zh() ? "粘贴的文本" : "Pasted text";
@@ -107,16 +117,18 @@ export function DraftFiles(p: { store: DshStore; showText?: (index: number) => v
               width={76} height={64} testID={`draft-thumbnail-${index()}`} />
           }>
             <If when={file().pasted} else={
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 190, height: 64,
-                paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
+              <BaseButton testID={"draft-preview-" + index()} accessibilityLabel={file().name}
+                {...buttonLook("secondary", { style: { maxWidth: 190, height: 64 } })}
+                disabled={!opener} onPress={() => preview(file())}>
                 <Icon name="file" size={20} tint={colors.muted} />
                 <Text style={{ flexShrink: 1, fontSize: 13, color: colors.text, numberOfLines: 2 }}>{file().name}</Text>
-              </View>
+              </BaseButton>
             }>
               <BaseButton testID={`draft-pasted-text-${index()}`}
                 accessibilityLabel={file().pasted?.text ? showLabel() : textLabel()}
-                disabled={!file().pasted?.text}
-                {...buttonLook("secondary", { style: { width: 190, height: 56 } })} onPress={() => p.showText?.(index())}>
+                disabled={!file().pasted?.text && !opener}
+                {...buttonLook("secondary", { style: { width: 190, height: 56 } })}
+                onPress={() => file().pasted?.text ? p.showText?.(index()) : preview(file())}>
                 <Icon name="document" size={20} tint={colors.muted} />
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={{ ...toastTitle(), numberOfLines: 1 }}>{file().pasted?.preview || file().name}</Text>

@@ -2,8 +2,7 @@ import { Actions, Entry, Note } from "../../../../client/app/pages/layout";
 import { Flag } from "../../../../client/app/features/providers/controls";
 import { AvatarEditor } from "./detail-avatar";
 import { drawerCopy } from "./detail-copy";
-import { cleanup, effect, Image, platform, Scroll, signal, Text, View } from "nsh";
-import { BackHandler } from "nsh/mobile";
+import { cleanup, effect, Image, Scroll, signal, Text, View } from "nsh";
 import { Button as NativeButton } from "nsh/base";
 import { Button, colors, iconButtonLook } from "../../../../client/components/gallery-ui";
 import { Tool } from "../../../../client/app/features/sessions/controls";
@@ -131,14 +130,8 @@ export function Details(p: DetailsProps) {
     else p.close();
     error.set("");
   }
-  // Leave the overview and side chat to the workspace's own close handler.
-  effect(() => {
-    if (platform.os !== "android" || (!page() && !settings()) || active()) return;
-    return BackHandler.on("press", () => {
-      back();
-      return true;
-    });
-  });
+  // A native sheet receives Android Back before the screen's BackHandler.
+  cleanup(p.bindBack(() => active() ? p.close() : back()));
   async function saveSelection(patch: Parameters<typeof api.update>[1]) {
     if (blocked() || closed) return false;
     working.set(true);

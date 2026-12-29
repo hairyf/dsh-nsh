@@ -28,18 +28,17 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
   const owner = [p.chat.scope, keyOf(p.chat.target)];
   const focusRequest = signal(0);
   const stopping = signal(false);
-  const session = () => !p.page ? "" : p.page.sessionId || (p.chat.target.kind === "room"
-    ? p.page.roomId ?? p.chat.target.id : p.chat.target.sessionId ?? "");
-  const currentSession = computed(session);
+  const session = computed(() => p.sessionId);
   const draft = computed(() => {
-    const id = currentSession();
+    const id = session();
     return newDraft("ds-bot.draft.v2." + JSON.stringify([...owner, id]),
       id ? "ds-bot.draft." + JSON.stringify(owner) : undefined);
   });
   const hasContent = () => draft().quotes().length > 0;
   const activity = createReplyActivity(p);
   const active = activity.canStop;
-  const blocked = () => !session() || p.chat.readOnly || p.busy || stopping();
+  // A listed session owns its draft immediately, but only a live page can accept a send.
+  const blocked = () => !p.page || !session() || p.chat.readOnly || p.busy || stopping();
   let disposed = false;
   cleanup(() => { disposed = true; });
   async function send(value: string) {
@@ -80,14 +79,14 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
       ? { jump, pages: 0, session: "" } : undefined;
   });
   const reveal = linkedSignal<{ key: string } | undefined>(() => {
-    currentSession();
+    session();
     navigation();
     return undefined;
   });
   effect(() => {
     const walk = request();
     if (!walk || !p.page || p.busy || p.error) return;
-    const id = currentSession();
+    const id = session();
     const stale = !!walk.session && id !== walk.session;
     const found = stale ? undefined : jumpKey(projection().messages, walk.jump, id);
     const more = p.page.cursor != null;
@@ -152,7 +151,7 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
     send,
     stop,
     textOnly: { value: () => draft().text(), change: (text: string) => draft().edit(text), focusRequest, hasContent,
-      hidden: () => !!p.hidden, sending: () => draft().sending() || stopping(), running: active },
+      readOnly: () => !session(), hidden: () => !!p.hidden, sending: () => draft().sending() || stopping(), running: active },
   };
   return (
     <><ConversationBody store={p.chat.store} compact={p.chat.compact} source={source} embedded={embedded}

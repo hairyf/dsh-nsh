@@ -1,4 +1,5 @@
-import { mount } from "nsh";
+import { host, mount, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../shared/app-store";
 import type { BootstrapSnapshot, TranscriptState } from "../../shared/domain-types";
@@ -17,14 +18,35 @@ mount(() => {
   const ok = (value: unknown) => JSON.stringify({ok:true, value});
   let state: TranscriptState;
   const receipts: string[] = [];
+  let release: (() => void) | undefined;
+  let retry = false;
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
+    async dispatchAsync(action, args) {
+      if (action === "files/preview") {
+        const { sessionId, attachmentId, path, data, cwd } = JSON.parse(args);
+        if (data) return native.dispatchAsync(action, args);
+        if (sessionId !== "demo") throw Error("wrong session");
+        if (attachmentId === "slow") await new Promise<void>(resolve => { release = resolve; });
+        if (attachmentId === "retry" && !retry) {
+          retry = true;
+          throw Error("attachment/unavailable");
+        }
+        if (attachmentId) return ok({ name: "简历.docx", kind: "document", content: "# 中文文档 " + attachmentId });
+        if (cwd !== "/project") throw Error("wrong workspace");
+        if (path === "预算.xlsx") return ok({ name: path, kind: "table", rows: [["项目", "金额"], ["研发", "10"]] });
+        if (path === "汇报.pptx") return ok({ name: path, kind: "document", content: "# 幻灯片" });
+        throw Error("unexpected path " + path);
+      }
+      return this.dispatch(action, args);
+    },
     async sessionImage(sid, id) {
       if (sid !== "demo" || id !== "sunset") throw new Error("wrong scope");
       return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAMAAAAO0sygAAAADFBMVEX0vJH/8sSyaWlVPVQsXmdJAAAAdklEQVR4nO3SwQqAIBBFUe3+/z+HVaql6czQovAtYgjuoUVu7jPzYcbcQlgBn/YCgBHACAAOA8AGCIRKT3gqASKA0/yJe8/xHfJRAJgBtD3xUvakU9eT38s5QV8A1430j0CDQADQy7vAjUAMZFD9/SjQ2gR+AaxisgrvjL1stgAAAABJRU5ErkJggg==";
     },
     dispatch(action, args) {
       const params = JSON.parse(args);
+      if (action === "files/list" || action === "files/search") return ok([]);
       if (action.startsWith("remote/gateway")) return ok({ id: "local", name: "Windows", listening: false,
         port: null, addresses: [], firewall: null, pairing: null, devices: [],
         relay: { enabled: false, status: "off", url: null, hasToken: false, error: null } });
@@ -53,6 +75,23 @@ mount(() => {
       inputTokens:0,outputTokens:0,cacheReadTokens:0,durationMs:0,versionIndex:1,versionCount:1,
       attachments:[{id:"sunset",mediaType:"image/png",sizeBytes:199,name:"sunset.png",width:64,height:36,path:null}],
     }] };
+  if (host.params.documents) {
+    if (host.params.noWorkspace) state.cwd = null;
+    state.items[0].text = "帮我看一下简历。";
+    state.items[0].attachments = ["slow", "resume", "retry"].map(id => ({
+      id, mediaType: "application/octet-stream", sizeBytes: 1024, name: id === "resume" ? "【测试】简历 [2].docx" : id + ".docx", path: null,
+    }));
+    state.items.push({ ...state.items[0], seq: 3, id: "docs", role: "assistant", attachments: [],
+      text: "[预算表](file:///project/%E9%A2%84%E7%AE%97.xlsx)\n\n[越界](../private.md)" });
+    state.artifacts = [{ id: "slides", endSeq: 3, name: "汇报.pptx", path: "汇报.pptx", kind: "file", description: null, sizeBytes: 0, updatedAt: 0 }];
+  }
   store.transcript.set(state);
+  if (host.params.documents) return <View class="flex-1">
+    <View class="flex-row gap-2">
+      <Button testID="release" onPress={() => release?.()}><Text>Release</Text></Button>
+      <Button testID="switch" onPress={() => store.newDraft("/project")}><Text>Switch</Text></Button>
+    </View>
+    <Shell store={store} />
+  </View>;
   return <Shell store={store} />;
 });

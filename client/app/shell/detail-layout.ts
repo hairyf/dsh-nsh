@@ -22,21 +22,11 @@ export const commandTabs: Record<string, SessionTab> = {
   timeline: "progress", goal: "progress", todo: "progress", agents: "subagents", jobs: "jobs",
 };
 
-export function createDetailLayout(
-  session: () => string | null,
+export function createDetailSizing(
   sidebar: () => number,
-  browserSession = session,
+  storageKey: string,
+  terminalMode: () => boolean = () => false,
 ) {
-  const panel = signal(true),
-    terminalMode = signal(false);
-  // Hiding the inspector is not closing its tabs. Reset only for a new session.
-  const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{browserSession();return null;});
-  const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
-  const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
-  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;instanceKey?:string;initialValue?:string;agentId?:string;resourceId?:string}|null>(()=>{session();return null;});
-  const maximized = linkedSignal(():boolean=>{session();return false;});
-  const draftOpen = linkedSignal((): boolean => { session(); return false; });
-  const overlay = linkedSignal((): boolean => { session(); return false; });
   const layout = computed(() => {
     const { width, height } = viewport();
     const inner = width - safeArea().left - safeArea().right;
@@ -53,31 +43,72 @@ export function createDetailLayout(
     return normal;
   });
   const wide = () => layout().mode === "panel";
-  const shown = () => (!wide() ? overlay() : session() || terminalMode() ? panel() : draftOpen());
-  // Arm the transition before changing visibility so the chat resizes in the
-  // same native transaction as the inspector's entrance or exit.
-  const beforeToggle = (opening: boolean) => {
-    if (reduceMotion()) return;
-    LayoutAnimation.configureNext({
-      duration: opening ? 240 : 200,
-      update: { type: "easeInEaseOut" },
-      create: { type: "easeOut", property: "opacity", duration: 180 },
-      delete: { type: "easeIn", property: "opacity", duration: 150 },
-    });
+  const available = () =>
+    viewport().width - safeArea().left - safeArea().right - (compactWindow() ? 0 : sidebar());
+  const customWidth = signal<number | null>(null);
+  let widthEdited = false;
+  void Storage.getItem(storageKey).then(raw => {
+    if (!raw || widthEdited) return;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) customWidth.set(parsed);
+  }, () => {});
+  const maxPanelWidth = computed(() => Math.max(minDetailWidth, available() - chatReserve));
+  const panelWidth = computed(() => {
+    const base = customWidth() ?? Math.max(layout().size, Math.round(available() * 0.52));
+    return Math.max(minDetailWidth, Math.min(base, maxPanelWidth()));
+  });
+  const setPanelWidth = (size: number) => {
+    widthEdited = true;
+    const clamped = Math.max(minDetailWidth, Math.min(Math.round(size), maxPanelWidth()));
+    customWidth.set(clamped);
+    void Storage.setItem(storageKey, String(clamped)).catch(() => {});
   };
+  return { layout, wide, panelWidth, maxPanelWidth, minPanelWidth: minDetailWidth, setPanelWidth };
+}
+
+// Arm the transition before changing visibility so the chat resizes in the
+// same native transaction as the inspector's entrance or exit.
+export function animateDetailPanel(opening: boolean) {
+  if (reduceMotion()) return;
+  LayoutAnimation.configureNext({
+    duration: opening ? 240 : 200,
+    update: { type: "easeInEaseOut" },
+    create: { type: "easeOut", property: "opacity", duration: 180 },
+    delete: { type: "easeIn", property: "opacity", duration: 150 },
+  });
+}
+
+export function createDetailLayout(
+  session: () => string | null,
+  sidebar: () => number,
+  browserSession = session,
+) {
+  const panel = signal(true),
+    terminalMode = signal(false);
+  // Hiding the inspector is not closing its tabs. Reset only for a new session.
+  const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{browserSession();return null;});
+  const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
+  const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
+  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;instanceKey?:string;initialValue?:string;agentId?:string;resourceId?:string}|null>(()=>{session();return null;});
+  const maximized = linkedSignal(():boolean=>{session();return false;});
+  const draftOpen = linkedSignal((): boolean => { session(); return false; });
+  const overlay = linkedSignal((): boolean => { session(); return false; });
+  const sizing = createDetailSizing(sidebar, "desktop.detail.width", terminalMode);
+  const { wide } = sizing;
+  const shown = () => (!wide() ? overlay() : session() || terminalMode() ? panel() : draftOpen());
   let changed = false;
   const key = "layout_detail_panel_open";
   void Storage.getItem(key).then(v => { if (!changed && v !== null) panel.set(v !== "false"); }, () => {});
   const setMaximized = (next: boolean) => {
     if (next === maximized()) return;
     batch(() => {
-      if (wide() && shown()) beforeToggle(next);
+      if (wide() && shown()) animateDetailPanel(next);
       maximized.set(next);
     });
   };
   const setDraft = (open: boolean, animate = true) => {
     batch(() => {
-      if (animate && open !== draftOpen()) beforeToggle(open);
+      if (animate && open !== draftOpen()) animateDetailPanel(open);
       draftOpen.set(open);
     });
   };
@@ -86,7 +117,7 @@ export function createDetailLayout(
     // Arm the native frame transition in the same turn as the user's change.
     // Neither restoring a preference nor moving between window classes glides.
     batch(() => {
-      if (animate && open !== panel()) beforeToggle(open);
+      if (animate && open !== panel()) animateDetailPanel(open);
       panel.set(open);
     });
     // Like LayoutPrefsController, keep the preference for this run without storage.
@@ -138,7 +169,7 @@ export function createDetailLayout(
       workspaceRequest.set({tab:"terminal"});
       terminalMode.set(true);
       if (wide()) {
-        if (!wasShown) beforeToggle(true);
+        if (!wasShown) animateDetailPanel(true);
         setPanel(true, false);
       } else overlay.set(true);
     });
@@ -155,28 +186,8 @@ export function createDetailLayout(
       overlay.set(true);
     docked = wide();
   };
-  const available = () =>
-    viewport().width - safeArea().left - safeArea().right - (compactWindow() ? 0 : sidebar());
-  const customWidth = signal<number | null>(null);
-  let widthEdited = false;
-  void Storage.getItem("desktop.detail.width").then(raw => {
-    if (!raw || widthEdited) return;
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed)) customWidth.set(parsed);
-  }, () => {});
-  const maxPanelWidth = computed(() => Math.max(minDetailWidth, available() - chatReserve));
-  const panelWidth = computed(() => {
-    const base = customWidth() ?? Math.max(layout().size, Math.round(available() * 0.52));
-    return Math.max(minDetailWidth, Math.min(base, maxPanelWidth()));
-  });
-  const setPanelWidth = (size: number) => {
-    widthEdited = true;
-    const clamped = Math.max(minDetailWidth, Math.min(Math.round(size), maxPanelWidth()));
-    customWidth.set(clamped);
-    void Storage.setItem("desktop.detail.width", String(clamped)).catch(() => {});
-  };
   return {
-    layout,
+    ...sizing,
     browserSession,
     browserProgress,
     desktopTabs,
@@ -186,7 +197,6 @@ export function createDetailLayout(
     openWorkspace,
     maximized,
     setMaximized,
-    wide,
     shown,
     terminalMode,
     dismiss,
@@ -194,10 +204,6 @@ export function createDetailLayout(
     open,
     openTerminal,
     onLayout,
-    panelWidth,
-    maxPanelWidth,
-    minPanelWidth: minDetailWidth,
-    setPanelWidth,
     toggle: () => (shown() ? close() : open()),
   };
 }

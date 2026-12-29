@@ -52,7 +52,7 @@ mount(() => {
         });
       if (action.startsWith("terminal/")) return ok({ ok: true });
       if (action === "files/list") return ok([{ name: path, path, isDir: false }]);
-      if (action === "files/read") return ok({ path, content });
+      if (action === "files/preview") return ok({ name: path, kind: "text", content });
       if (action === "git/review")
         return ok({
           root: cwd,

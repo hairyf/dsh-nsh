@@ -1,5 +1,8 @@
 import { Button as BaseButton } from "nsh/base";
-import { PathLabel } from "../../../components/native/path-label";
+import { PathLabel, copyText } from "../../../components/native/path-label";
+import { fileOpener } from "../../../components/file-opener";
+import { previewPath } from "../../../shared/file-preview";
+import { Tool } from "../sessions/controls";
 import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel, splitComments } from "./message-context";
@@ -306,6 +309,25 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
   );
 }
 
+function FileLink(p: { store: DshStore; path: string; name?: string; description?: string | null; testID?: string }) {
+  const opener = fileOpener(p.store);
+  const enabled = () => !!opener && !!previewPath(p.store.transcript().cwd ?? "", p.path);
+  const zh = () => p.store.settings().lang === "zh-CN";
+  return <View class="flex-row items-center gap-2">
+    <BaseButton disabled={!enabled()} testID={p.testID} accessibilityLabel={p.name || p.path}
+      style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 9, cursor: enabled() ? "pointer" : "default" }}
+      onPress={() => opener?.workspace(p.path)}>
+      <Icon name="file" size={18} tint={colors.muted} />
+      <View class="flex-1 gap-1">
+        <If when={p.name}><Text class="text-sm font-semibold text-foreground">{p.name}</Text></If>
+        <If when={p.description}><Text class="text-sm text-foreground">{p.description}</Text></If>
+        <PathLabel path={p.path} passive />
+      </View>
+    </BaseButton>
+    <Tool compact name="copy" label={zh() ? "复制路径" : "Copy path"} onPress={() => void copyText(p.path, zh())} />
+  </View>;
+}
+
 function CallView(props: { call: () => Call; store: DshStore; placement?: Row<"tool">["placement"] }) {
   const { call, store } = props;
   const replies = () => {
@@ -338,7 +360,7 @@ function CallView(props: { call: () => Call; store: DshStore; placement?: Row<"t
           <View style={{ borderRadius: 12, padding: 12, gap: 5, backgroundColor: alpha(colors.text, 0.05) }}>
             <Text style={{ color: colors.muted, fontSize: 13, userSelect: "text" }}>{mediaLabel()}</Text>
             <Each of={media()?.paths ?? []} key="index">
-              {path => <PathLabel path={path()} />}
+              {path => <FileLink store={store} path={path()} />}
             </Each>
           </View>
         </If>
@@ -528,13 +550,9 @@ export function ChatMessage(props: RowProps): JSX.Element {
         case "changes": return <ChangedFiles store={store} files={() => as<"changes">().files} anchor={row().key} />;
         case "artifacts": return <View style={{ gap: 6 }}>
           <Each of={as<"artifacts">().files} key={file => file.id}>{file => (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 9, padding: 12, backgroundColor: alpha(colors.text, 0.045), borderRadius: 12 }}>
-              <Icon name="file" size={18} tint={colors.muted} />
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", userSelect: "text" }}>{file().name}</Text>
-                <If when={file().description}><Text style={{ color: colors.text, fontSize: 13, userSelect: "text" }}>{file().description}</Text></If>
-                <PathLabel path={file().path} />
-              </View>
+            <View style={{ padding: 12, backgroundColor: alpha(colors.text, 0.045), borderRadius: 12 }}>
+              <FileLink store={store} testID={"artifact-file-" + file().id} path={file().path}
+                name={file().name} description={file().description} />
             </View>
           )}</Each>
         </View>;

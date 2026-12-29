@@ -4,7 +4,7 @@ import { droppedImagePath } from "../../tui/prompt/image-path";
 test("single local terminal drops preserve literal paths and decode file URIs", () => {
   for (const [paste, expected] of [
     [String.raw`"C:\my shots\test.JPG"`, String.raw`C:\my shots\test.JPG`],
-    [String.raw`D:\截图.png`, String.raw`D:\截图.png`],
+    ["D:\\截图.png", "D:\\截图.png"],
     ["file:///C:/a%20b.png", "C:/a b.png"], ["file:///tmp/1%232.png", "/tmp/1#2.png"],
     [String.raw`/Users/me/screen\ shot.png `, "/Users/me/screen shot.png"],
     ["'~/Downloads/截图 01.webp'", "~/Downloads/截图 01.webp"], ["/tmp/a.gif", "/tmp/a.gif"],

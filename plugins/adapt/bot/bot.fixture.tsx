@@ -1,10 +1,13 @@
-import { keymap, mount, Picker, signal, Text, View, windowSize } from "nsh";
+import { host, keymap, mount, Picker, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { FixtureRoot } from "./settings-fixture";
 import { colors, shapes } from "./app/avatar-assets";
 import type { DshStore } from "../../../client/shared/app-store";
 mount(() => {
   const scope = signal("one");
+  let releaseChat: () => void;
+  const chatGate = new Promise<void>((resolve) => { releaseChat = resolve; });
+  let stalePart = host.params.holdSession === "part2";
   const avatars: Record<string, { image?: string } | null> = {};
   const photos: { id: string; name: string; image: string }[] = [];
   // Keep the native selection pending while the test sends a window deactivation.
@@ -181,7 +184,7 @@ mount(() => {
               role,
               workDir,
               pinned: pinned(),
-              sessionId: session,
+              sessionId: host.params.holdSession === "part2" ? "s" : session,
               running,
             },
             ...(created ? [{ id: "new", name: created }] : []),
@@ -257,13 +260,22 @@ mount(() => {
         notice = payload.notice;
         return ok(true);
       }
-      if (endpoint === "chat" && payload.botId === "a")
+      if (endpoint === "chat" && payload.botId === "a") {
+        if (host.params.holdSession === session) {
+          if (stalePart) {
+            stalePart = false;
+            return ok({ sessionId: "s", items: [{ kind: "bot", text: "Previous part" }] });
+          }
+          await chatGate;
+          if (host.params.replaceSession) session = "replacement";
+        }
         return ok({
           sessionId: session,
           running,
           cursor: session === "s" ? { part: 0 } : null,
           items: [{ kind: "bot", text: answer }],
         });
+      }
       if (endpoint === "room-chat" && payload.roomId === "g")
         return ok({ roomId: "g", running: false, speaking: null, cursor: null,
           items: [{ kind: "bot", botId: "a", name: "Atlas", text: "Group reply" }] });
@@ -293,9 +305,9 @@ mount(() => {
       <Button testID="fixture-change-device" onPress={() => scope.set(scope() === "one" ? "two" : "one")}>
         <Text>{scope()}</Text>
       </Button>
-      <Button testID="fixture-open-atlas" onPress={() => notification.set(["bot", "a"])}>
-        <Text>Notify</Text>
-      </Button>
+      <If when={!!host.params.holdSession}>
+        <Button testID="fixture-release-chat" onPress={() => releaseChat()}><Text>Release</Text></Button>
+      </If>
       <FixtureRoot
         store={store}
         notificationPath={notification}

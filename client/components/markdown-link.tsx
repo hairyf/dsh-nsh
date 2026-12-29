@@ -1,5 +1,8 @@
 import { computed, openUrl, split } from "nsh";
 import { TextView, type TextViewBlock, type TextViewInline, type TextViewProps } from "nsh/base";
+import type { fileOpener } from "./file-opener";
+
+export type FileLinks = ReturnType<typeof fileOpener>;
 
 // Validate the parsed destination but never round-trip the query through URL.
 function webLink(url: string) {
@@ -59,11 +62,11 @@ export function markdownForDisplay(
 }
 
 // TUI also emits OSC 8 hyperlinks, independently of onLinkPress. Remove
-// non-web targets in the native document, keeping formatted labels intact.
-function filterLinks(content: TextViewInline[]) {
+// unsupported targets in the native document, keeping formatted labels intact.
+function filterLinks(content: TextViewInline[], files?: FileLinks) {
   for (let i = content.length - 1; i >= 0; i--) {
     const span = content[i];
-    if ("content" in span && span.content) filterLinks(span.content);
+    if ("content" in span && span.content) filterLinks(span.content, files);
     if (span.type !== "link") continue;
     const prev = content[i - 1];
     const unfinished =
@@ -72,7 +75,7 @@ function filterLinks(content: TextViewInline[]) {
       span.content.length === 1 &&
       span.content[0].type === "text" &&
       span.content[0].text === span.url;
-    if (unfinished || !webLink(span.url)) content.splice(i, 1, ...span.content);
+    if (unfinished || (!webLink(span.url) && !files?.resolve(span.url))) content.splice(i, 1, ...span.content);
   }
 }
 
@@ -130,16 +133,18 @@ export function MarkdownView(
   props: Omit<TextViewProps, "links" | "onLinkPress" | "html" | "document"> & {
     /** Sorted, disjoint ranges in one paragraph. Atomic non-text nodes count as one placeholder. */
     textColors?: (text: string) => TextColor[];
+    files?: FileLinks;
   },
 ) {
-  const [own, rest] = split(props, ["textColors"]);
+  const [own, rest] = split(props, ["textColors", "files"]);
   const parsed = computed(() => {
     const source = props.markdown ?? "";
     // Keep the incremental streaming path for documents without link syntax.
     if (!own.textColors && !/[[<@]|https?:\/\/|www\./i.test(source)) return null;
     const doc = TextView.parse(source, props.options, props.extensions);
-    visitInlines(doc.blocks, filterLinks);
-    for (const note of doc.footnotes ?? []) visitInlines(note.children, filterLinks);
+    const filter = (content: TextViewInline[]) => filterLinks(content, own.files);
+    visitInlines(doc.blocks, filter);
+    for (const note of doc.footnotes ?? []) visitInlines(note.children, filter);
     return doc;
   });
   const text = computed(() => {
@@ -163,6 +168,10 @@ export function MarkdownView(
       document={document()}
       onLinkPress={({ url }) => {
         if (webLink(url)) void openUrl(url).catch((error) => console.warn(String(error)));
+        else {
+          const path = own.files?.resolve(url);
+          if (path) own.files?.workspace(path);
+        }
       }}
     />
   );

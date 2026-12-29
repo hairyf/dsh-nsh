@@ -4,7 +4,6 @@ import {
   MIN_CHAT,
   SIDEBAR_MIN,
   SIDEBAR_MAX,
-  DETAIL_MIN,
 } from "./frame-layout";
 import { watchBotCompletions } from "./bot-completions";
 import {
@@ -20,7 +19,8 @@ import {
   View,
 } from "nsh";
 import { viewport as windowSize } from "../../../../client/components/native/zoom";
-import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { ConversationPanels } from "../../../../client/app/shell/conversation-panels";
+import { animateDetailPanel, createDetailSizing } from "../../../../client/app/shell/detail-layout";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";
 import { Actions } from "../../../../client/app/pages/layout";
@@ -149,7 +149,7 @@ function animatePanels() {
 }
 function setDetails(details: ChatProps["details"], open: boolean) {
   if (details() === open) return;
-  animatePanels();
+  animateDetailPanel(open);
   details.set(open);
 }
 const selections = new Map<string, string>();
@@ -268,7 +268,7 @@ function TeamHome(p: Props) {
       covered() ||
       search() !== null ||
       (narrow() && narrowSidebar()) ||
-      (details() && (narrow() || frame().panel !== "shown"))
+      (details() && !sizing.wide())
       ? ""
       : selected();
   }
@@ -384,9 +384,10 @@ function TeamHome(p: Props) {
       viewport: windowSize().width,
       sidebarWidth: sidebarWidth(),
       pref: narrow() ? "hidden" : p.desktopSidebar.folded() ? "rail" : "open",
-      panel: !showingPage() && details() ? { yielded: true } : null,
+      details: !showingPage() && details(),
     }),
   );
+  const sizing = createDetailSizing(() => frame().column, "ds-bot.detail.width");
   const rail = () => frame().left === "rail";
   const search = signal<string | null>(null);
   effect(() => {
@@ -599,7 +600,7 @@ function TeamHome(p: Props) {
                 {...shared}
                 previews={previews}
                 compact={narrow()}
-                wide={frame().panel === "shown"}
+                sizing={sizing}
                 initialSettings={initialSettings()}
                 details={details}
                 jump={jump()}
@@ -658,7 +659,7 @@ function TeamHome(p: Props) {
 function ConversationPane(
   p: ChatProps & {
     previews: ReturnType<typeof createConversationCache<Page>>;
-    wide: boolean;
+    sizing: ReturnType<typeof createDetailSizing>;
     initialSettings: boolean;
     onJump: (message: MessageJump) => void;
   },
@@ -671,6 +672,8 @@ function ConversationPane(
   const previewKey = (id: string) => [scope, targetKey, id];
   const preview = signal(previews.read(previewKey(part)));
   const page = signal<Page | undefined>(undefined), pending = signal(false);
+  // A new part can be ready before the next roster or transcript arrives.
+  const startedSession = signal<{ id: string; previous: string } | undefined>(undefined);
   const history = createHistory(p, page);
   let disposed = false;
   cleanup(() => {
@@ -693,6 +696,8 @@ function ConversationPane(
     const before = revision;
     const result = await api.chat(p.target);
     if (before !== revision) return;
+    const started = startedSession();
+    if (started && result.sessionId === started.previous && started.previous !== started.id) return;
     const next = mergeHead(page(), result);
     if (
       page()?.sessionId !== next.sessionId ||
@@ -702,21 +707,25 @@ function ConversationPane(
       history.reset();
     }
     if (JSON.stringify(next) !== JSON.stringify(page())) page.set(next);
+    if (next.sessionId) startedSession.set(undefined);
     preview.set(undefined);
   }, 1800);
   const session = () =>
-    page()?.sessionId ?? (p.target.kind === "room" ? p.target.id : (p.target.sessionId ?? ""));
+    page()?.sessionId ?? startedSession()?.id ?? preview()?.sessionId ??
+    (p.target.kind === "room" ? p.target.id : (p.target.sessionId ?? ""));
   async function start() {
     if (p.readOnly || pending() || disposed) return;
     pending.set(true);
 
     try {
-      const started = await api.start(p.target, session());
+      const previous = session();
+      const started = await api.start(p.target, previous);
       if (disposed) return;
       if (!started?.sessionId) throw Error(t("会话未创建", "Session was not created"));
       revision++;
       history.reset();
       previews.remove(previewKey(page()?.sessionId ?? part));
+      startedSession.set({ id: started.sessionId, previous });
       preview.set(undefined);
       page.set(undefined);
       setDetails(details, false);
@@ -757,7 +766,6 @@ function ConversationPane(
     }
     wasRunning = active;
   });
-  const wide = () => !p.compact && p.wide;
   function refresh() {
     void poll.refresh();
     p.refresh();
@@ -778,75 +786,79 @@ function ConversationPane(
       </If>
     );
   }
-  return (
-    <ResizablePanelGroup
-      axis="horizontal"
-      disabled={!wide()}
-      handleClass="w-px h-full"
-      handleStyle={{ backgroundColor: colors.border }}
-      handleAccessibilityLabel={t("调整详情宽度", "Resize details")}
-    >
-      <ResizablePanel visible={!details() || wide()} minSize={wide() ? 420 : 0}>
-        <View
-          testID="bot-conversation-header"
-          style={platform.desktop
-            ? { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, pointerEvents: "box-none" }
-            : { flexShrink: 0 }}
-          onLayout={({ bounds }) => {
-            if (bounds.size.height > 0) headerHeight.set(bounds.size.height);
-          }}
-        >
-          <Header
-            toggleDetails={() => setDetails(details, !details())}
+  const closeDetails = () => setDetails(details, false);
+  let detailBack = closeDetails;
+  function bindBack(handler: () => void) {
+    detailBack = handler;
+    return () => { if (detailBack === handler) detailBack = closeDetails; };
+  }
+  function DetailPane() {
+    return (
+      <If when={details()}>
+        <View testID="bot-detail-pane" style={{ flex: 1 }}>
+          <Details
             chat={p}
-            search={() => searching.set(true)}
+            bindBack={bindBack}
+            close={closeDetails}
+            refresh={poll.refresh}
+            start={start}
+            busy={pending() || !page()}
+            initialSettings={p.initialSettings}
+            running={running()}
           />
         </View>
-        <If when={searching()}>
-          <GroupSearch
-            chat={p}
-            close={() => searching.set(false)}
-            select={(message) => {
-              searching.set(false);
-              p.onJump(message);
-            }}
-          />
-        </If>
-        <Conversation
-          chat={p}
-          hidden={details() && !wide()}
-          headerHeight={platform.desktop ? headerHeight() : undefined}
-          page={merged()}
-          refresh={refresh}
-          start={start}
-          busy={pending() || !!preview() || history.loading()}
-          earlier={history.load}
-          historyPaused={history.paused()}
-          error={poll.error()}
-          pending={cards}
-        />
-      </ResizablePanel>
-      <ResizablePanel
-        visible={details()}
-        minSize={wide() ? 320 : 0}
-        maxSize={wide() ? 520 : undefined}
-        size={wide() ? DETAIL_MIN : undefined}
+      </If>
+    );
+  }
+  return (
+    <ConversationPanels
+      details={p.sizing}
+      shown={!!details()}
+      compact={p.compact}
+      zh={p.store.settings().lang.startsWith("zh")}
+      dismiss={() => platform.os === "android" ? detailBack() : closeDetails()}
+      Panel={DetailPane}
+    >
+      <View
+        testID="bot-conversation-header"
+        style={platform.desktop
+          ? { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, pointerEvents: "box-none" }
+          : { flexShrink: 0 }}
+        onLayout={({ bounds }) => {
+          if (bounds.size.height > 0) headerHeight.set(bounds.size.height);
+        }}
       >
-        <If when={details()}>
-          <View testID="bot-detail-pane" style={{ flex: 1 }}>
-            <Details
-              chat={p}
-              close={() => setDetails(details, false)}
-              refresh={poll.refresh}
-              start={start}
-              busy={pending() || !page()}
-              initialSettings={p.initialSettings}
-              running={running()}
-            />
-          </View>
-        </If>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+        <Header
+          toggleDetails={() => setDetails(details, !details())}
+          chat={p}
+          search={() => searching.set(true)}
+        />
+      </View>
+      <If when={searching()}>
+        <GroupSearch
+          chat={p}
+          close={() => searching.set(false)}
+          select={(message) => {
+            searching.set(false);
+            p.onJump(message);
+          }}
+        />
+      </If>
+      <Conversation
+        chat={p}
+        sessionId={session()}
+        hidden={details() && !p.sizing.wide()}
+        headerHeight={platform.desktop ? headerHeight() : undefined}
+        page={merged()}
+        refresh={refresh}
+        start={start}
+        busy={pending() || !!preview() || history.loading()}
+        earlier={history.load}
+        historyPaused={history.paused()}
+        error={poll.error()}
+        pending={cards}
+      />
+    </ConversationPanels>
   );
 }
 function InboxRow(

@@ -3,6 +3,7 @@ import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel } from "./message-context";
 import { commentLabel } from "../../../shared/draft-comments";
 import {
+  cleanup,
   computed,
   effect,
   keyboardFrame,
@@ -14,6 +15,7 @@ import {
   View,
   type InputRef,
   type JSX,
+  type ViewProps,
 } from "nsh";
 import { viewport as windowSize } from "../../../components/native/zoom";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
@@ -34,6 +36,8 @@ export interface ComposerProps {
   store: DshStore;
   compact: boolean;
   bottomInsetHandled?: boolean;
+  bindFileDrop?: (handler?: ViewProps["onFileDrop"]) => void;
+  draggingFiles?: boolean;
   sessionId?: () => string;
   embedded?: {
     testID: string;
@@ -125,6 +129,10 @@ export function Composer(props: ComposerProps) {
     return 14 + Math.max(22, Math.min(6 * 22, room * 0.4, content().height));
   };
   const files = embedded ? undefined : composerFiles(store, () => input);
+  if (files && props.bindFileDrop) {
+    props.bindFileDrop(files.drop);
+    cleanup(() => props.bindFileDrop?.());
+  }
   const attachments = () => textOnly ? !!textOnly.hasContent?.() : !embedded && (store.draftImages().length > 0 || store.draftComments().length > 0);
   const empty = () => !draft().trim() && !attachments();
   const stop = () => (textOnly ? textOnly.running() : chat().running) && (textOnly?.stopWhileDrafting || empty());
@@ -174,7 +182,7 @@ export function Composer(props: ComposerProps) {
         {embedded?.beforeInput?.()}
         <View
           testID={embedded ? `${embedded.testID}-composer-surface` : undefined}
-          style={{ ...dockSurface(), padding: 6 }}
+          style={{ ...dockSurface(), ...(props.draggingFiles ? focusRing() : {}), padding: 6 }}
         >
           <If when={!embedded}>
             <FilePickerDialog picker={files!.picker} />

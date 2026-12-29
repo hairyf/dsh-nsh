@@ -45,7 +45,10 @@ export async function readPasteFiles(files: readonly File[]): Promise<DraftImage
 
 type ConvertBitmap = (data: string) => DraftImage;
 export async function readDraftFiles(files: readonly File[], existing: readonly DraftImage[] = [], convert?: ConvertBitmap) {
-  const extensions: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf" };
+  const extensions: Record<string, string> = {
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+    pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
   const metadata = files.map(({ name, type, size }): Metadata => {
     const ext = name.split(".").pop()?.toLowerCase() ?? "";
     const mediaType = (type && type !== "application/octet-stream" ? type : extensions[ext]) || "application/octet-stream";

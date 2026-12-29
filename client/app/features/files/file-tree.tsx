@@ -87,7 +87,7 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
       if (owner.requested.has(path)) continue;
       owner.requested.add(path);
       store.requestAsync<FileEntry[]>("files/list", { cwd: owner.cwd, path, includeIgnored: true })
-        .then(entries => ({ entries: sorted(entries) }), failure).then(result => {
+        .then(entries => ({ entries: sorted(entries) })).catch(failure).then(result => {
           if (scope() === owner) cache.update(old => new Map(old).set(path, result));
         });
     }
@@ -99,7 +99,7 @@ export function FileTree(p: { model: DetailData; selected: string; open: (path: 
     let active = true;
     const timer = setTimeout(() => {
       store.requestAsync<FileEntry[]>("files/search", { cwd: root, query: text, limit: 100 })
-        .then(entries => ({ entries: sorted(entries) }), failure).then(result => { if (active) matches.set(result); });
+        .then(entries => ({ entries: sorted(entries) })).catch(failure).then(result => { if (active) matches.set(result); });
     }, 200);
     return () => { active = false; clearTimeout(timer); };
   });
