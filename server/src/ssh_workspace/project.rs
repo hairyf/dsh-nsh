@@ -2,7 +2,8 @@
 //! session membership only. Source stays on the execution host.
 use super::{RemoteHost, endpoint};
 use crate::{
-    connection::DshConnection, runtime::ssh_hosts, service::DshNshService, types::WorkspaceRecord,
+    connection::DshConnection, inject::registry::ssh_hosts_file, service::DshNshService,
+    types::WorkspaceRecord,
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -51,7 +52,7 @@ pub(super) fn target(service: &DshNshService, host: &RemoteHost) -> Result<Targe
             handle: format!("ssh-{}", host.address),
         });
     }
-    let file = ssh_hosts::hosts_file(&service.dsh_home, service.runtime.profile())?;
+    let file = ssh_hosts_file(&service.dsh_home, service.runtime.profile())?;
     let alias = format!("p{}", &digest(&endpoint(host))[..24]);
     service
         .ssh_projects
@@ -116,7 +117,7 @@ pub(super) async fn register(
     // Reserve this project before publishing its relay route. A second
     // open must not replace it, and prompts must wait for the target check.
     if let Some((mux, destination)) = mux {
-        let file = ssh_hosts::hosts_file(&service.dsh_home, service.runtime.profile())?
+        let file = ssh_hosts_file(&service.dsh_home, service.runtime.profile())?
             .with_file_name("mux.conf");
         publish(&service.ssh_projects, &file, &alias, mux, destination).await?;
     }

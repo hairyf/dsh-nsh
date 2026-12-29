@@ -312,7 +312,9 @@ export function createSidebar(props: SessionsDrawerProps) {
     addProject,
     createFolder,
     editingProject,
-    ssh: props.ssh,
+    get ssh() {
+      return props.ssh;
+    },
     changeConnection,
     removeGroup,
     rename,

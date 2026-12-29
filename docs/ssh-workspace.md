@@ -48,11 +48,11 @@
 
 ## 实现与验证
 
-`client/app/features/ssh-workspace/` 通过桌面原生后端的 `sshWorkspace/*` 请求连接 `server/src/ssh_workspace.rs`。现有设备页的主机记录可复用。编辑器和 PTY 通过 OpenSSH 标准输入传输 Python 辅助程序和 JSON 消息。连接操作不注册到 HTTP 接口。
+`plugins/adapt/exec-host/` 负责 `@deepseek-ai/dsh-client-ui-exec-host` 适配并分别通过 `plugins/registry/app.ts`、`plugins/registry/catalog.ts` 和 `plugins/registry/native.rs` 集中注册。通用 SSH 传输（`client/app/features/ssh-workspace/` 与 `server/src/ssh_workspace.rs`）通过桌面原生后端的 `sshWorkspace/*` 请求通信。现有设备页的主机记录可复用。编辑器和 PTY 通过 OpenSSH 标准输入传输 Python 辅助程序和 JSON 消息。连接操作不注册到 HTTP 接口。
 
 DSH 的项目列表使用本机目录作为索引。应用在 DSH 主目录下的 `dsh-nsh/ssh-projects/` 建立空目录作为项目标识，源码保留在服务器。手动主机的配置位于当前 profile 的 `.nsh/ssh-hosts/hosts.conf`，不含私钥。应用不改写用户的 SSH 配置。
 
-主聊天沿用 `sessions/prompt`。服务端在提交任务前通过 DSH 的 `execHostOption` 核对并绑定执行主机和目录。Windows 上的 `server/src/runtime/remote-bash.cjs` 只给选定执行主机的会话提供 DSH 自带的 Bash 工具。
+主聊天沿用 `sessions/prompt`。服务端在提交任务前通过 DSH 的 `execHostOption` 核对并绑定执行主机和目录。Windows 上的 `plugins/internal/remote-bash/` 通过 `plugins/registry/native.rs` 接入，只给选定执行主机的会话提供 DSH 自带的 Bash 工具。
 
 密码模式用一次性的 `SSH_ASKPASS` 回答目标主机的密码提示，登录后立即释放密码。密码不会写入应用配置、命令参数、环境变量或模型消息。打开项目后，`mux.py` 在已认证的 SSH 连接上分别传输编辑器和 DSH 执行组件的数据。
 
@@ -65,7 +65,7 @@ bun test client/tests/unit/ssh-workbench.test.ts
 cargo test --locked -p dsh-nsh-server --lib ssh_
 python3 -B server/src/ssh_workspace/test_agent.py
 python3 -B server/src/ssh_workspace/test_mux.py
-nsh test client/app/tests/ssh-workspace.test.ts client/app/tests/ssh-files.test.ts client/app/tests/ssh-review.test.ts
+nsh test plugins/adapt/exec-host/app/ssh-workspace.test.ts client/app/tests/ssh-files.test.ts client/app/tests/ssh-review.test.ts
 nsh check .
 ```
 

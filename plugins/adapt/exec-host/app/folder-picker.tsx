@@ -1,11 +1,11 @@
 import { cleanup } from "nsh";
-import type { DshStore } from "../../../shared/app-store";
-import type { RemoteHost } from "../../../shared/domain-types";
-import { translator } from "../../pages/layout";
-import { createFilePicker, FilePickerDialog } from "../../ui/file-picker";
-import { childPath } from "./buffers";
-import { connectRemote, type Remote } from "./rpc";
-import { describeFailure } from "./workbench-state";
+import type { DshStore } from "../../../../client/shared/app-store";
+import type { RemoteHost } from "../../../../client/shared/domain-types";
+import { translator } from "../../../../client/app/pages/layout";
+import { createFilePicker, FilePickerDialog } from "../../../../client/app/ui/file-picker";
+import { childPath } from "../../../../client/app/features/ssh-workspace/buffers";
+import { connectRemote, type Remote } from "../../../../client/app/features/ssh-workspace/rpc";
+import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
 
 export function FolderPicker(p: {
   store: DshStore;

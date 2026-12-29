@@ -1,11 +1,19 @@
-import { batch, cleanup, keymap, signal, Storage } from "nsh";
-import { modalOpen } from "../../../components/native/modal-escape";
-import type { DshStore } from "../../../shared/app-store";
-import type { RemoteHost } from "../../../shared/domain-types";
-import { sshLocation } from "../../../shared/ssh-workspace";
-import { activeRemote, isSshPath, trackRemote, workspacePath } from "./active";
-import { Connect, pathKey } from "./connect";
-import { describeFailure } from "./workbench-state";
+import { batch, cleanup, keymap, platform, signal, Storage } from "nsh";
+import { modalOpen } from "../../../../client/components/native/modal-escape";
+import type {
+  AppPluginAdapter,
+  WorkspaceProviderController,
+} from "../../../../client/inject/app-types";
+import type { DshStore } from "../../../../client/shared/app-store";
+import type { RemoteHost } from "../../../../client/shared/domain-types";
+import { sshLocation } from "../../../../client/shared/ssh-workspace";
+import {
+  activeRemote,
+  isSshPath,
+  trackRemote,
+  workspacePath,
+} from "../../../../client/app/features/ssh-workspace/active";
+import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
 import {
   connectRemote,
   endpointOf,
@@ -13,11 +21,13 @@ import {
   rememberAuth,
   type AuthMethod,
   type Remote,
-} from "./rpc";
+} from "../../../../client/app/features/ssh-workspace/rpc";
+import { execHostMeta } from "../meta";
+import { Connect, pathKey } from "./connect";
 
 type Recent = { hostId: string; endpoint: string; root: string };
 type Project = { remote: Remote; host: RemoteHost; auth: AuthMethod; untrack: () => void };
-export type SshController = ReturnType<typeof createSshWorkspace>;
+type ReconnectGuard = { device: string; session: string | null; cwd?: string | null };
 
 export function sessionNotice(detail: string | undefined, zh: boolean) {
   if (!detail?.startsWith("ssh/")) return detail;
@@ -38,7 +48,10 @@ export function sessionNotice(detail: string | undefined, zh: boolean) {
   }
 }
 
-export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
+export function createSshWorkspace(
+  store: DshStore,
+  onNavigate: () => void,
+): WorkspaceProviderController {
   const projects = new Set<Project>();
   const dialog = signal(false);
   const busy = signal(false);
@@ -52,7 +65,7 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
   let disposed = false;
 
   function reveal(host?: RemoteHost, path?: string, auth?: AuthMethod) {
-    if (modalOpen() || busy()) return;
+    if (disposed || modalOpen() || busy()) return;
     initial.set({ host, path, auth });
     problem.set("");
     dialog.set(true);
@@ -61,7 +74,9 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
     project.untrack();
     projects.delete(project);
   }
-  async function disconnect(project: Project) {
+  async function disconnect(remote: unknown) {
+    const project = [...projects].find((item) => item.remote === remote);
+    if (!project) return;
     remove(project);
     try {
       await project.remote.close();
@@ -69,8 +84,19 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
       if (!disposed) store.showNotice("SSH", String(e), "warning");
     }
   }
-  async function connect(target: RemoteHost, root: string, password?: string) {
-    if (busy()) return;
+  async function connect(
+    target: RemoteHost,
+    root: string,
+    password?: string,
+    guard?: ReconnectGuard,
+  ) {
+    if (disposed || busy()) return;
+    const startDevice = guard?.device ?? store.deviceScope();
+    const stale = () =>
+      disposed ||
+      store.deviceScope() !== startDevice ||
+      (guard !== undefined &&
+        (store.activeSessionId() !== guard.session || cwd() !== guard.cwd));
     busy.set(true);
     problem.set("");
     const auth = password === undefined ? "key" : "password";
@@ -94,13 +120,18 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
       }
       if (!item) {
         const next = await connectRemote(store, target, root, false, password);
-        if (disposed) return void next.close().catch(() => {});
+        if (stale()) {
+          void next.close().catch(() => {});
+          return;
+        }
         if (!isSshPath(next.workspace?.path)) {
           await next.close();
           throw new Error("ssh/invalid-workspace");
         }
         item = { remote: next, host: target, auth, untrack: trackRemote(next) };
         projects.add(item);
+      } else if (stale()) {
+        return;
       }
       const { workspace: ws, endpoint, hostId, root: path } = item.remote;
       if (!ws) throw new Error("ssh/missing-workspace");
@@ -118,7 +149,7 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
         if (switching) onNavigate();
       });
     } catch (e) {
-      if (!disposed) {
+      if (!stale()) {
         problem.set(e instanceof Error ? e.message : String(e));
         dialog.set(true);
       }
@@ -128,9 +159,19 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
   }
 
   async function reconnect(path = cwd()) {
-    if (!path || busy() || dialog()) return;
-    const origin = cwd();
-    const obsolete = () => disposed || origin !== cwd() || busy() || dialog();
+    if (disposed || !path || busy() || dialog()) return;
+    const origin: ReconnectGuard = {
+      device: store.deviceScope(),
+      session: store.activeSessionId(),
+      cwd: cwd(),
+    };
+    const obsolete = () =>
+      disposed ||
+      origin.device !== store.deviceScope() ||
+      origin.session !== store.activeSessionId() ||
+      origin.cwd !== cwd() ||
+      busy() ||
+      dialog();
     const saved = await Storage.getItem(recentKey(path))
       .then((raw) => (raw ? (JSON.parse(raw) as Recent) : null))
       .catch(() => null);
@@ -156,7 +197,7 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
         const auth = await preferredAuth(host);
         if (obsolete()) return;
         if (auth === "password") return reveal(host, saved.root, auth);
-        return connect(host, saved.root);
+        return connect(host, saved.root, undefined, origin);
       }
     }
     const ws = store.workspaces().find((row) => row.path === path);
@@ -176,57 +217,64 @@ export function createSshWorkspace(store: DshStore, onNavigate: () => void) {
     try {
       // A null version creates a new file without replacing an existing one.
       await remote.call("write", { path: "AGENTS.md", text: content, version: null });
-      if (remote === activeRemote(cwd()))
+      if (!disposed && remote === activeRemote(cwd()))
         store.showNotice("/init", t("已创建 AGENTS.md", "Created AGENTS.md"));
     } catch (e) {
-      if (remote !== activeRemote(cwd())) return;
+      if (disposed || remote !== activeRemote(cwd())) return;
       if (e instanceof Error && /^(conflict|already-exists):/.test(e.message))
         store.showNotice("/init", t("工作区已存在 AGENTS.md", "AGENTS.md already exists"));
       else store.showNotice("/init", describeFailure(e, t), "error");
     }
   }
-  cleanup(() => {
+  function dispose() {
+    if (disposed) return;
     disposed = true;
+    dialog.set(false);
+    busy.set(false);
     for (const p of projects) {
       p.untrack();
       void p.remote.close().catch(() => {});
     }
-  });
+    projects.clear();
+  }
+  function Controls() {
+    cleanup(keymap.bind({ "mod+shift+o": () => reveal() }, { when: "always" }));
+    return (
+      <If when={dialog()}>
+        <Connect
+          store={store}
+          host={initial().host}
+          path={initial().path}
+          auth={initial().auth}
+          busy={busy()}
+          problem={problem()}
+          clearError={() => problem.set("")}
+          onConnect={(target, root, password) => connect(target, root, password)}
+          onClose={() => dialog.set(false)}
+        />
+      </If>
+    );
+  }
   return {
-    store,
-    dialog,
-    busy,
-    problem,
-    initial,
     isProject,
     connected,
-    reveal,
-    connect,
+    busy,
+    reveal: () => reveal(),
     reconnect,
+    disconnect,
     initInstructions,
-    disconnect: async (remote: Remote) => {
-      const project = [...projects].find((item) => item.remote === remote);
-      if (project) await disconnect(project);
-    },
+    dispose,
+    Controls,
   };
 }
 
-export function SshControls(p: { ssh: SshController }) {
-  const s = p.ssh;
-  cleanup(keymap.bind({ "mod+shift+o": () => s.reveal() }, { when: "always" }));
-  return (
-    <If when={s.dialog()}>
-      <Connect
-        store={s.store}
-        host={s.initial().host}
-        path={s.initial().path}
-        auth={s.initial().auth}
-        busy={s.busy()}
-        problem={s.problem()}
-        clearError={() => s.problem.set("")}
-        onConnect={s.connect}
-        onClose={() => s.dialog.set(false)}
-      />
-    </If>
-  );
-}
+export const execHostAppPlugin: AppPluginAdapter = {
+  meta: execHostMeta,
+  mountPoints: ["app.workspace.provider"],
+  workspaceProvider: platform.desktop
+    ? {
+        create: createSshWorkspace,
+        sessionNotice,
+      }
+    : undefined,
+};

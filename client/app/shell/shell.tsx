@@ -17,6 +17,7 @@ import {
   signal,
   Storage,
   Text,
+  untracked,
   View,
   type InputRef,
 } from "nsh";
@@ -25,9 +26,14 @@ import { Application, currentWindow } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
-import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../inject/app";
+import {
+  appPlugins,
+  findSidebarPlugin,
+  formatWorkspaceSessionNotice,
+  getSidebarPluginItems,
+  getWorkspaceProvider,
+} from "../../inject/app";
 import { workspacePath } from "../../shared/ssh-workspace";
-import { createSshWorkspace, sessionNotice, SshControls } from "../features/ssh-workspace";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
 import { appShortcuts, shortcutRecording } from "../config/shortcuts";
@@ -72,7 +78,12 @@ import { DetailPanelKey } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
-import type { ModeProps, ModeLayout, ModeFrameProps } from "../../inject/app-types";
+import type {
+  ModeProps,
+  ModeLayout,
+  ModeFrameProps,
+  WorkspaceProviderController,
+} from "../../inject/app-types";
 
 function CompactBack(p: { label: string; onPress: () => void }) {
   return (
@@ -223,10 +234,18 @@ export function Shell(props: { store: DshStore }) {
   const width = signal<number>(chrome.sidebar.initial);
   const preferredWidth = () => sidebarWidth(width(), viewport().width);
   const chatSession = computed(() => (page() === "chats" ? store.activeSessionId() : null));
-  const ssh = platform.desktop ? createSshWorkspace(store, () => navigate("chats")) : undefined;
+  const provider = computed(() => getWorkspaceProvider(store)?.workspaceProvider);
+  const ssh = computed(() => {
+    const p = provider();
+    store.deviceScope();
+    if (!p) return undefined;
+    const c = untracked(() => p.create(store, () => navigate("chats")));
+    cleanup(() => c.dispose());
+    return c;
+  });
   const browserSession = computed(() => {
     const id =
-      platform.desktop && store.runtime().connected && !ssh?.isProject() ? chatSession() : null;
+      platform.desktop && store.runtime().connected && !ssh()?.isProject() ? chatSession() : null;
     return id && !store.sessions().some((s) => s.id === id && s.archived) ? id : null;
   });
   const details = createDetailLayout(
@@ -300,7 +319,7 @@ export function Shell(props: { store: DshStore }) {
         selected.set(null);
       }
       workspaceOrigin.set(null);
-      const remote = ssh?.isProject();
+      const remote = ssh()?.isProject();
       if (
         (to === "terminal" && (remote || !compact())) ||
         (remote && (to === "git" || to === "files"))
@@ -535,7 +554,7 @@ export function Shell(props: { store: DshStore }) {
       routes[item.id] = item.page;
     if (cmd === "exit") Application.quit();
     else if (cmd === "update") void appUpdate.check();
-    else if (cmd === "init" && arg && ssh?.isProject()) void ssh.initInstructions(arg);
+    else if (cmd === "init" && arg && ssh()?.isProject()) void ssh()?.initInstructions(arg);
     else if (workspace) details.openWorkspace(workspace, arg);
     else if (commandTabs[cmd] || cmd === "panel") {
       if (!platform.desktop && !store.activeSessionId())
@@ -825,7 +844,7 @@ export function Shell(props: { store: DshStore }) {
               mobileConnection={mobileConnection}
               onOpenHostSheet={openHostSheet}
               workspaceCreator={mode ? undefined : workspaceCreator}
-              ssh={mode ? undefined : ssh}
+              ssh={mode ? undefined : ssh()}
             />
           }
         >
@@ -994,14 +1013,17 @@ export function Shell(props: { store: DshStore }) {
             close={() => search.set(false)}
             navigate={navigate}
           />
-          <If when={!!ssh}>
-            <SshControls ssh={ssh!} />
+          <If when={!!ssh()}>
+            {(() => {
+              const Controls = ssh()!.Controls;
+              return <Controls />;
+            })()}
           </If>
           <Palette store={store} close={() => store.overlay.set(null)} />
           <If when={workspaceCreator.open()}>
             <WorkspaceCreatorModal
               creator={workspaceCreator}
-              openSsh={ssh ? () => ssh.reveal() : undefined}
+              openSsh={ssh() ? () => ssh()!.reveal() : undefined}
             />
           </If>
         </>
@@ -1010,8 +1032,8 @@ export function Shell(props: { store: DshStore }) {
     function TitleActions() {
       return (
         <If when={!mode && page() === "chats" && !sidebarContent.active()}>
-          <If when={(!!chatSession() || !!ssh?.isProject()) && !details.maximized()}>
-            <Overview store={store} details={details} ssh={ssh} />
+          <If when={(!!chatSession() || !!ssh()?.isProject()) && !details.maximized()}>
+            <Overview store={store} details={details} ssh={ssh()} />
           </If>
           <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
         </If>
@@ -1041,7 +1063,7 @@ export function Shell(props: { store: DshStore }) {
       <AppUpdateDialog zh={zh()} />
       <NoticeToast
         store={store}
-        formatDetail={sessionNotice}
+        formatDetail={(detail, zh) => formatWorkspaceSessionNotice(store, detail, zh)}
         banner={banner}
         clearBanner={() => banner.set(null)}
       />

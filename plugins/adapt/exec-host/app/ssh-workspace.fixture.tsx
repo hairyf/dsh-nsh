@@ -1,11 +1,12 @@
-import { mount, signal, Text, View } from "nsh";
-import { createDshStore } from "../../shared/app-store";
+import { mount, signal, Storage, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { createDshStore } from "../../../../client/shared/app-store";
 import type {
   BootstrapSnapshot,
   TranscriptState,
   WorkspaceRecord,
-} from "../../shared/domain-types";
-import { Shell } from "../shell/shell";
+} from "../../../../client/shared/domain-types";
+import { Shell } from "../../../../client/app/shell/shell";
 
 // Keep the local project first so an accidental fallback to the default workspace fails.
 // Only the native dispatch boundary is simulated. No DSH profile or SSH config is read.
@@ -152,6 +153,10 @@ mount(() => {
   const terminal = signal("");
   const prompted = signal("");
   const localLeak = signal("");
+  const closedCount = signal(0);
+  const execHostEnabled = signal(true);
+  const deferOpen = signal(false);
+  const pendingOpen = signal<{ resolve: () => void; reject: (msg: string) => void } | null>(null);
   let workspace: WorkspaceRecord | undefined;
   let transcript: TranscriptState;
   let browsing = false;
@@ -160,11 +165,32 @@ mount(() => {
   let sequence = 0;
   let input = "";
   let instructions = "";
+  const execHostInventory = (enabled: boolean) => ({
+    bundles: [
+      {
+        name: "@deepseek-ai/dsh-client-ui-exec-host",
+        enabled,
+        installed: true,
+        official: true,
+        removable: false,
+        availability: "ready" as const,
+        rows: [{ rowId: "exec-host", entryId: "entry-exec-host", moduleName: "@deepseek-ai/dsh-client-ui-exec-host", enabled }],
+      },
+    ],
+    plugins: [
+      {
+        entryId: "entry-exec-host",
+        moduleName: "@deepseek-ai/dsh-client-ui-exec-host",
+        enabled,
+        fiberPhase: enabled ? "active" : "inactive",
+      },
+    ],
+  });
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
-  const store = createDshStore({
-    bootstrapJson: () => JSON.stringify(snapshot),
-    dispatch(action, args) {
+  const dispatchSync = (action: string, args: string): string => {
       const p = JSON.parse(args);
+      if (action === "plugins/bundles") return ok(execHostInventory(execHostEnabled()).bundles);
+      if (action === "plugins/list") return ok(execHostInventory(execHostEnabled()).plugins);
       if (
         workspace &&
         (p.cwd === workspace.path || active) &&
@@ -223,8 +249,17 @@ mount(() => {
         }
         case "sessions/requestId":
           return ok("request-1");
-        case "sessions/get":
+        case "sessions/get": {
+          if (p.sessionId === "local-session-b") {
+            return ok({
+              ...transcript,
+              sessionId: "local-session-b",
+              cwd: "C:/test/local",
+              title: "Local Session B",
+            });
+          }
           return ok(transcript);
+        }
         case "sessions/prompt": {
           const session = snapshot.sessions.find((s) => s.id === p.sessionId);
           if (!session || p.requestId !== "request-1" || !p.mode)
@@ -363,6 +398,7 @@ mount(() => {
           return ok({ text: "@@ -1 +1 @@\n-print(41)\n+print(42)\n", truncated: false });
         case "sshWorkspace/close":
           active = "";
+          closedCount.update((n) => n + 1);
           opened.set("Disconnected");
           return ok({});
         case "sshWorkspace/status":
@@ -373,6 +409,31 @@ mount(() => {
         default:
           throw Error("unexpected operation " + action);
       }
+  };
+  const store = createDshStore({
+    bootstrapJson: () => JSON.stringify(snapshot),
+    dispatch: dispatchSync,
+    async dispatchAsync(action, args) {
+      if (action === "sshWorkspace/open" && deferOpen()) {
+        deferOpen.set(false);
+        return await new Promise<string>((resolve) => {
+          pendingOpen.set({
+            resolve: () => {
+              pendingOpen.set(null);
+              try {
+                resolve(dispatchSync(action, args));
+              } catch (e) {
+                resolve(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+              }
+            },
+            reject: (msg) => {
+              pendingOpen.set(null);
+              resolve(JSON.stringify({ ok: false, error: msg }));
+            },
+          });
+        });
+      }
+      return dispatchSync(action, args);
     },
     startRuntime: () => "",
     runtimeSnapshot: () => "",
@@ -384,18 +445,73 @@ mount(() => {
     serverUrl: () => "",
     port: () => 0,
   });
+  const applyExecHost = (enabled: boolean) => {
+    execHostEnabled.set(enabled);
+    const inv = execHostInventory(enabled);
+    store.management.bundles.set(inv.bundles as never);
+    store.management.plugins.set(inv.plugins as never);
+  };
+  applyExecHost(true);
+  void Storage.getItem("fixture.execHostDisabled").then((v) => {
+    if (v === "1") applyExecHost(false);
+  });
+  const openLocalSessionB = () => {
+    const session = {
+      id: "local-session-b",
+      title: "Local Session B",
+      workspaceId: "local",
+      cwd: "C:/test/local",
+      backend: "dsh",
+      permission: "workspace-write",
+      preset: "standard",
+      state: "idle" as const,
+      model: null,
+      effort: null,
+      folderId: null,
+      parentSessionId: null,
+      unread: false,
+      pinned: false,
+      archived: false,
+      messageCount: 1,
+      updatedAt: 2,
+      createdAt: 2,
+      preview: "",
+      heldByPid: null,
+    };
+    snapshot.sessions = [...snapshot.sessions.filter((s) => s.id !== session.id), session];
+    store.sessions.set(snapshot.sessions);
+    store.selectSession(session.id);
+  };
   transcript = store.transcript();
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
         <Shell store={store} />
       </View>
-      <View style={{ flexDirection: "row", height: 30, gap: 10 }}>
+      <View style={{ flexDirection: "row", height: 30, gap: 10, alignItems: "center" }}>
         <Text>{opened()}</Text>
         <Text>{saved() ? "Remote file: " + saved() : ""}</Text>
         <Text>{terminal()}</Text>
         <Text>{prompted()}</Text>
         <Text>{localLeak()}</Text>
+        <Text testID="fixture-active-session">{"Session:" + (store.activeSessionId() ?? "none")}</Text>
+        <Text testID="fixture-closed-count">{"Closed:" + closedCount()}</Text>
+        <Text testID="fixture-pending-open">{pendingOpen() ? "OpenPending" : "OpenIdle"}</Text>
+        <Button testID="fixture-toggle-exec-host" onPress={() => applyExecHost(!execHostEnabled())}>
+          <Text>ToggleExec</Text>
+        </Button>
+        <Button testID="fixture-defer-open" onPress={() => deferOpen.set(true)}>
+          <Text>DeferOpen</Text>
+        </Button>
+        <Button testID="fixture-resolve-open" onPress={() => pendingOpen()?.resolve()}>
+          <Text>ResolveOpen</Text>
+        </Button>
+        <Button testID="fixture-reject-open" onPress={() => pendingOpen()?.reject("ssh/disconnected: simulated")}>
+          <Text>RejectOpen</Text>
+        </Button>
+        <Button testID="fixture-open-local-b" onPress={openLocalSessionB}>
+          <Text>OpenLocalB</Text>
+        </Button>
       </View>
     </View>
   );

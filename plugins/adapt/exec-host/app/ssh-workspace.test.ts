@@ -497,3 +497,65 @@ test("an SSH config alias browses folders before connecting and recovers drafts 
   );
   checkRemote(app);
 });
+
+test("disabling Execution Host hides the SSH entry and shortcut and closes open connections", async () => {
+  const disabled = await open("./ssh-workspace.fixture.tsx", {
+    platform: "windows",
+    width: 1440,
+    height: 860,
+    reducedMotion: true,
+    storage: {
+      "fixture.execHostDisabled": "1",
+      "sidebar.view.v1:test": JSON.stringify({ pinned: [], order: [], hideOtherWorkspaces: false }),
+    },
+  });
+  await disabled.waitFor("id:workspace-open");
+  await disabled.press("id:workspace-open");
+  await disabled.waitFor("id:workspace-creator-modal");
+  expect(disabled.shows("id:wc-open-ssh")).toBe(false);
+  await disabled.keyboard.press("escape");
+  await disabled.waitUntil(() => !disabled.shows("id:workspace-creator-modal"));
+  await disabled.keyboard.press("control+shift+o");
+  expect(disabled.shows("id:ssh-connect-dialog")).toBe(false);
+
+  const app = await openRepository();
+  expect(app.texts("id:fixture-closed-count")).toEqual(["Closed:0"]);
+  await app.press("id:fixture-toggle-exec-host");
+  await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:1");
+  await app.keyboard.press("control+shift+o");
+  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  await app.press("id:workspace-open");
+  await app.waitFor("id:workspace-creator-modal");
+  expect(app.shows("id:wc-open-ssh")).toBe(false);
+});
+
+test("a delayed reconnect result never steals the active session or opens a dialog", async () => {
+  const app = await openRepository();
+  await disconnect(app);
+  await app.press("id:fixture-defer-open");
+  await app.press("id:ssh-resume");
+  await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
+  await app.press("id:fixture-open-local-b");
+  await app.waitUntil(() => app.texts("id:fixture-active-session")[0] === "Session:local-session-b");
+  await app.press("id:fixture-resolve-open");
+  await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
+  await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:2");
+  expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);
+  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(app.shows("id:notice-toast")).toBe(false);
+
+  // Repeat for a delayed failure after switching away: no error dialog or notice.
+  await app.hover("id:sidebar-group-ssh-project");
+  await app.press("id:workspace-new-chat-ssh-project");
+  await app.waitFor("id:ssh-resume");
+  await app.press("id:fixture-defer-open");
+  await app.press("id:ssh-resume");
+  await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
+  await app.press("id:fixture-open-local-b");
+  await app.waitUntil(() => app.texts("id:fixture-active-session")[0] === "Session:local-session-b");
+  await app.press("id:fixture-reject-open");
+  await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
+  expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);
+  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(app.shows("id:notice-toast")).toBe(false);
+});

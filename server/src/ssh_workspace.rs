@@ -335,7 +335,7 @@ impl Workspace {
             let target = project::target(service, &host)?;
             let mut cmd = ssh_command(&target.host, target.file.as_deref(), password.is_some())?;
             let login = if let Some(secret) = password {
-                let file = crate::runtime::ssh_hosts::hosts_file(
+                let file = crate::inject::registry::ssh_hosts_file(
                     &service.dsh_home,
                     service.runtime.profile(),
                 )?;

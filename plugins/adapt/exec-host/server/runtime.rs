@@ -14,7 +14,7 @@ pub(crate) fn hosts_file(home: &Path, profile: &str) -> Result<PathBuf> {
     )?)
 }
 
-pub(super) fn enabled(home: &Path, profile: &str) -> bool {
+pub(crate) fn enabled(home: &Path, profile: &str) -> bool {
     // The standard NSH profile includes DSH's execution-host bundle, which
     // already registers ~/.ssh/config, the session RPCs and tool routing.
     // Respect custom profiles which have deliberately omitted the bundle.
@@ -69,22 +69,6 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
         serde_json::to_string(&mux)?,
         serde_json::to_string(&[crate::tools::node(home), relay])?
     );
-    // The Windows profile normally registers only PowerShell. DSH's Bash
-    // tool dispatches through the selected POSIX execution host.
-    #[cfg(windows)]
-    let config = {
-        let module = file.with_file_name("remote-bash.cjs");
-        crate::store::write_atomic(&module, include_bytes!("remote-bash.cjs"), true)?;
-        config
-            + &format!(
-                r#"    - id: nsh-remote-bash
-      name: {}
-      config:
-        path: !!js process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-tool-bash')
-"#,
-                serde_json::to_string(&module.to_string_lossy().replace('\\', "/"))?
-            )
-    };
     crate::store::write_atomic(&patch, config.as_bytes(), true)?;
     cmd.arg("--patch").arg(patch);
     Ok(true)
@@ -99,7 +83,7 @@ fn overlay_does_not_override_profile_or_saved_hosts() -> Result<()> {
     assert!(!home.path().join("profiles").exists());
     configure(&mut cmd, home.path(), "custom", false)?;
     assert_eq!(cmd.get_args().count(), 0);
-    super::ensure_nsh_profile_dir(home.path(), "nsh", false)?;
+    crate::runtime::ensure_nsh_profile_dir(home.path(), "nsh", false)?;
     let file = hosts_file(home.path(), "nsh")?;
     configure(&mut cmd, home.path(), "nsh", false)?;
     assert_eq!(std::fs::read(&file)?, b"");

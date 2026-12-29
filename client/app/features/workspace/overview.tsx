@@ -31,7 +31,7 @@ import type { DshStore } from "../../../shared/app-store";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
 import { chrome } from "../../config/layout";
 import { translator } from "../../pages/layout";
-import type { SshController } from "../ssh-workspace";
+import type { WorkspaceProviderController } from "../../../inject/app-types";
 import { isSshPath, workspacePath } from "../ssh-workspace/active";
 import { Stats } from "../review/parts";
 import { GlassKey } from "../../shell/chrome";
@@ -146,7 +146,7 @@ function OverviewIcon() {
   </View>;
 }
 
-export function Overview(p: OverviewProps & { ssh?: SshController }) {
+export function Overview(p: OverviewProps & { ssh?: WorkspaceProviderController }) {
   const { overviewOpen: open, overviewPlacement: mode } = p.details;
   const t = translator(p.store);
   const popup = () => !mode() || mode() === "popup";

@@ -3,7 +3,6 @@ mod bundled_skills;
 mod credential_lock;
 pub(crate) mod managed;
 mod oauth;
-pub(crate) mod ssh_hosts;
 
 use crate::inject;
 use crate::install::{build_dsh_command, ensure_dsh_installed};
@@ -373,7 +372,7 @@ impl RuntimeSupervisor {
         // those clients running and use the existing separate-slot fallback.
         if !safe_mode
             && !ep.ssh_password_hosts
-            && ssh_hosts::enabled(&self.dsh_home, active_profile)
+            && inject::registry::exec_host_enabled(&self.dsh_home, active_profile)
         {
             return None;
         }
@@ -558,10 +557,10 @@ impl RuntimeSupervisor {
             .env("DSH_HOME", &self.dsh_home)
             .args(["--profile", &active_profile]);
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        inject::registry::configure_host(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        let host_config =
+            inject::registry::configure_host(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        let ssh_password_hosts =
-            ssh_hosts::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
+        let ssh_password_hosts = host_config.ssh_password_hosts;
         inject::runtime::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode);
         let bundled_skill_dir = bundled_skills::configure(
             &mut cmd,

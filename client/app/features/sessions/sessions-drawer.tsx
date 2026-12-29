@@ -15,7 +15,7 @@ import { SidebarDialog } from "./sidebar-dialog";
 import { createSidebar, type Sidebar } from "./sidebar-state";
 import { EditProject } from "./edit-project";
 import { CloneProgressTray } from "./workspace-creator-modal";
-import type { SshController } from "../ssh-workspace";
+import type { WorkspaceProviderController } from "../../../inject/app-types";
 import type { WorkspaceCreator } from "./workspace-creator-state";
 import { WorkspaceList } from "./workspace-list";
 
@@ -28,7 +28,7 @@ export interface SessionsDrawerProps {
   onOpenHostSheet?: () => void;
   workspaceCreator?: WorkspaceCreator;
   modes?: Modes;
-  ssh?: SshController;
+  ssh?: WorkspaceProviderController;
 }
 
 const filters = ["all", "running", "pending", "unread"] as const;

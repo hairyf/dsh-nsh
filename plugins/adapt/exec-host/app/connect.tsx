@@ -13,7 +13,7 @@ import {
   windowSize,
 } from "nsh";
 import { Input } from "nsh/base";
-import { Dialog } from "../../../components/native/dialog";
+import { Dialog } from "../../../../client/components/native/dialog";
 import {
   backdrop,
   Button,
@@ -23,17 +23,17 @@ import {
   Icon,
   inputLook,
   Press,
-} from "../../../components/gallery-ui";
-import { modalEscape } from "../../../components/native/modal-escape";
-import { PathLabel } from "../../../components/native/path-label";
-import type { DshStore } from "../../../shared/app-store";
-import type { RemoteHost } from "../../../shared/domain-types";
-import { HostEditor, sshAddress } from "../../pages/devices/ssh-hosts";
-import { translator } from "../../pages/layout";
-import { createSshAuth, SshAuthFields } from "./authentication";
+} from "../../../../client/components/gallery-ui";
+import { modalEscape } from "../../../../client/components/native/modal-escape";
+import { PathLabel } from "../../../../client/components/native/path-label";
+import type { DshStore } from "../../../../client/shared/app-store";
+import type { RemoteHost } from "../../../../client/shared/domain-types";
+import { HostEditor, sshAddress } from "../../../../client/app/pages/devices/ssh-hosts";
+import { translator } from "../../../../client/app/pages/layout";
+import { createSshAuth, SshAuthFields } from "../../../../client/app/features/ssh-workspace/authentication";
 import { FolderPicker } from "./folder-picker";
-import { remotePythonHint } from "./workbench-state";
-import { endpointOf, folderError, type AuthMethod } from "./rpc";
+import { remotePythonHint } from "../../../../client/app/features/ssh-workspace/workbench-state";
+import { endpointOf, folderError, type AuthMethod } from "../../../../client/app/features/ssh-workspace/rpc";
 
 export const pathKey = (h: RemoteHost) => "ssh.lastRoot." + h.id;
 
