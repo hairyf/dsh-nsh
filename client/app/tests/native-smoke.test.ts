@@ -2,6 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 const input = "id:app-composer-input";
 const send = "id:app-composer-send";
+const draft = "Unsent draft";
 const key = "mobile.connection.v1";
 
 for (const platform of ["linux", "macos", "windows", "android", "ios"] as const) {
@@ -15,10 +16,14 @@ for (const platform of ["linux", "macos", "windows", "android", "ios"] as const)
     });
     await app.waitFor(input);
     expect(app.enabled(send)).toBe(false);
-    await app.type(input, "unsent draft");
+    await app.type(input, draft);
     await app.waitUntil(() => app.enabled(send));
+    expect(app.value(input)).toBe(draft);
 
     if (platform === "android" || platform === "ios") {
+      // A tap inside the chat scroll view dismisses the iOS keyboard and brings the header back.
+      if (platform === "ios") await app.press("id:app-starter-tip");
+      await app.waitFor("id:chat-open-drawer");
       await app.press("id:chat-open-drawer");
       await app.waitFor("id:app-nav-devices");
       await app.press("id:app-nav-devices");
@@ -39,7 +44,7 @@ for (const platform of ["linux", "macos", "windows", "android", "ios"] as const)
       await app.keyboard.press(modifier + "+0");
       await app.waitUntil(() => width() === initial);
     }
-    expect(app.value(input)).toBe("unsent draft");
+    expect(app.value(input)).toBe(draft);
     await app.clear(input);
     await app.waitUntil(() => !app.enabled(send));
     expect(app.value(input)).toBe("");
