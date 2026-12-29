@@ -11,7 +11,7 @@ import {
 } from "nsh";
 import { viewport } from "../../components/native/zoom";
 import { compactWindow } from "../utils/geometry";
-import { chatReserve, detailGeometry, minDetailWidth } from "./detail-geometry";
+import { chatReserve, detailGeometry, minDetailWidth, overviewMode, type OverviewMode } from "./detail-geometry";
 
 export type SessionTab = "trajectory" | "changes" | "files" | "progress" | "context" | "subagents" | "jobs";
 
@@ -93,6 +93,11 @@ export function createDetailLayout(
   const maximized = linkedSignal(():boolean=>{session();return false;});
   const draftOpen = linkedSignal((): boolean => { session(); return false; });
   const overlay = linkedSignal((): boolean => { session(); return false; });
+  const overviewOpen = linkedSignal((): boolean => { session(); return false; });
+  const conversationWidth = signal(0);
+  const overviewPlacement = computed<OverviewMode | undefined>((previous) =>
+    conversationWidth() ? overviewMode(conversationWidth(), viewport().width, previous) : undefined,
+  );
   const sizing = createDetailSizing(sidebar, "desktop.detail.width", terminalMode);
   const { wide } = sizing;
   const shown = () => (!wide() ? overlay() : session() || terminalMode() ? panel() : draftOpen());
@@ -188,6 +193,9 @@ export function createDetailLayout(
   };
   return {
     ...sizing,
+    overviewOpen,
+    conversationWidth,
+    overviewPlacement,
     browserSession,
     browserProgress,
     desktopTabs,

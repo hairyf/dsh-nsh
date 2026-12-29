@@ -1,6 +1,6 @@
-import { computed, effect, linkedSignal, Storage, View } from "nsh";
-import { Menu } from "nsh/base";
-import { menuPopup } from "../../components/gallery-ui";
+import { computed, effect, linkedSignal, Storage, Text, View } from "nsh";
+import { Button, Menu } from "nsh/base";
+import { buttonGlyph, buttonLabel, buttonLook, Icon, menuPopup, radius, Tip } from "../../components/gallery-ui";
 import { SidebarItem } from "../features/sessions/sidebar-item";
 import type { DshStore } from "../../shared/app-store";
 import { pluginActivationIssue } from "../../inject/diagnostics";
@@ -92,7 +92,7 @@ export function createModes(store: DshStore, dismiss: () => void) {
 
 export type Modes = Omit<ReturnType<typeof createModes>, "preview">;
 
-export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean }) {
+export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean; titleBar?: boolean }) {
   const classic = () => p.zh ? "经典模式" : "Classic";
   const nameOf = (meta: PluginMeta) => p.zh ? meta.title.zh : meta.title.en;
   const target = () => p.modes.restoring() || p.modes.active() ? undefined : p.modes.available()[0] ?? p.modes.listed()[0];
@@ -103,10 +103,19 @@ export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean }) {
   };
   const ready = () => p.modes.available().length > 0;
   const more = () => p.modes.listed().length > 1 || p.modes.failed();
-  const Switch = () => <SidebarItem disabled={p.modes.restoring()} testID="mode-switch" label={switchLabel()} rail={!!p.rail}
+  const select = () => p.modes.select(target()?.meta.id ?? "classic");
+  const chip = { size: "small", disabled: p.modes.restoring } as const;
+  const Switch = () => p.titleBar ? (
+    <Button testID="mode-switch" accessibilityLabel={switchLabel()} disabled={p.modes.restoring()}
+      tooltip={<Tip label={switchLabel()} placement="bottom" />} onPress={ready() ? select : undefined}
+      {...buttonLook("secondary", { ...chip, style: { borderRadius: radius.xl, flexShrink: 1, minWidth: 0 } })}>
+      <View testID="mode-icon-classic"><Icon name="chat" {...buttonGlyph("secondary", chip)} /></View>
+      <Text style={{ ...buttonLabel("secondary", chip), flexShrink: 1, numberOfLines: 1 }}>{switchLabel()}</Text>
+    </Button>
+  ) : <SidebarItem disabled={p.modes.restoring()} testID="mode-switch" label={switchLabel()} rail={!!p.rail}
     icon={target()?.meta.icon ?? "chat"} renderIcon={target()?.renderIcon}
     iconID={`mode-icon-${target()?.meta.id ?? "classic"}`} chevronID="mode-chevron"
-    press={ready() ? () => p.modes.select(target()?.meta.id ?? "classic") : undefined} />;
+    press={ready() ? select : undefined} />;
   if (p.modes.restoring()) return <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}><Switch /></View>;
   return <If when={p.modes.listed().length > 0 || p.modes.failed()}>
     <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}>

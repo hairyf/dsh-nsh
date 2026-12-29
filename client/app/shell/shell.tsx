@@ -420,6 +420,7 @@ export function Shell(props: { store: DshStore }) {
   modalEscape(drawer,()=>drawer.set(false));
   const back=()=>{
     if(modalOpen()){cancelModal();return;}
+    if (details.overviewOpen()) { details.overviewOpen.set(false); return; }
     if(configuration()){configuration.set("");return;}
     if (directory() && settingsSection().startsWith("about-")) {
       selectSection(settingsSection().startsWith("about-license:") ? "about-licenses" : "about");
@@ -568,7 +569,10 @@ export function Shell(props: { store: DshStore }) {
       } else if (modePane()) shortcuts.escape = backPane;
       return keymap.bind(shortcuts, { when: "always" });
     }
-    if (details.terminalMode() || page() === "terminal") return;
+    if (details.terminalMode() || page() === "terminal") {
+      if (details.overviewOpen()) return keymap.bind({ escape: back }, { when: "always" });
+      return;
+    }
     const keys = shortcut();
     const bindings: Record<string, () => void> = {
       [keys.search]: openSearch,
@@ -701,6 +705,7 @@ export function Shell(props: { store: DshStore }) {
   }
   function StartupFrame() {
     const startup = modes.preview()?.modeStartup;
+    const titleSwitch = () => platform.desktop && modes.preview()?.desktopModeSwitch === "titleBar";
     const Body = startup?.SidebarBody;
     const ignore = () => {};
     const layout: ModeLayout = {
@@ -722,6 +727,7 @@ export function Shell(props: { store: DshStore }) {
           store={store}
           computerName={computerName}
           modes={modes.preview() ? modes : undefined}
+          modeInTitle={titleSwitch()}
           activePage={() => "chats"}
           rail={p.rail}
           SidebarBody={SidebarBody}
@@ -743,6 +749,7 @@ export function Shell(props: { store: DshStore }) {
     return (
       <WorkspaceFrame
         locked
+        titleModes={titleSwitch() ? modes : undefined}
         searchShortcut={shortcut().search}
         zh={zh()}
         compact={compact()}
@@ -762,6 +769,9 @@ export function Shell(props: { store: DshStore }) {
     const Conversation = mode?.Content;
     const ModeOverlays = mode?.Overlays;
     const layout = () => (mode && !modeSettings() ? mode.layout : classicLayout);
+    // A modal drawer covers the title bar, so the switch travels into the drawer.
+    const titleSwitch = () => platform.desktop && !!mode && modes.active()?.desktopModeSwitch === "titleBar" &&
+      !(compact() && layout().drawerOpen());
     const route = (): AppPage => (mode ? (modePane() ?? "chats") : page());
     const detail = mode ? modeConfiguration : configuration;
     const showSettings = () => (mode ? modeSettings() : directory());
@@ -794,6 +804,7 @@ export function Shell(props: { store: DshStore }) {
               store={store}
               computerName={computerName}
               modes={modes}
+              modeInTitle={titleSwitch()}
               activePage={route}
               rail={props.rail}
               SidebarBody={mode?.SidebarBody}
@@ -980,7 +991,9 @@ export function Shell(props: { store: DshStore }) {
     function TitleActions() {
       return (
         <If when={!mode && page() === "chats" && !sidebarContent.active()}>
-          <Overview store={store} details={details} />
+          <If when={!!chatSession() && !details.maximized()}>
+            <Overview store={store} details={details} />
+          </If>
           <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
         </If>
       );
@@ -992,6 +1005,7 @@ export function Shell(props: { store: DshStore }) {
         searchShortcut={shortcut().search}
         settings={desktopSettings() && showSettings()}
         TitleActions={TitleActions}
+        titleModes={titleSwitch() ? modes : undefined}
         ids={mode?.ids}
         layout={layout()}
         hideDrawerButton={mode ? modeSettings() : page() !== "chats"}

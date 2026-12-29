@@ -30,8 +30,20 @@ for (const [platform, width, height, zh] of [
         expect(app.accessibility(toggle)?.label).toBe(text);
         expect(app.shows("id:bot-mode-mark")).toBe(bot);
         expect(app.shows("id:mode-more")).toBe(false);
-        expect(app.shows("id:mode-chevron")).toBe(!rail);
-        if (rail) {
+        const chip = !bot && width === 1280;
+        expect(app.shows("id:desktop-mode-switch")).toBe(chip);
+        expect(app.shows("id:mode-chevron")).toBe(!rail && !chip);
+        if (chip) {
+          expect(app.count(toggle)).toBe(1);
+          expect(app.texts(toggle)).toEqual([text]);
+          expect(app.shows("id:dsh-nsh-sidebar >> id:mode-switch")).toBe(false);
+          const fold = app.layout("id:desktop-fold")!;
+          const button = app.layout(toggle)!;
+          const search = app.layout("id:desktop-title-search")!;
+          expect(button.x - fold.x - fold.width).toBe(4);
+          expect(button.y + button.height / 2).toBe(fold.y + fold.height / 2);
+          expect(button.x + button.width < search.x && !button.clipped).toBe(true);
+        } else if (rail) {
           await app.hover("id:desktop-fold");
           expect(app.shows(`text:${text}`)).toBe(false);
           await app.hover(toggle);

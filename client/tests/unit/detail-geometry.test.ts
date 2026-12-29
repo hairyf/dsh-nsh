@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { detailGeometry } from "../../app/shell/detail-geometry.ts";
+import { detailGeometry, overviewMode } from "../../app/shell/detail-geometry.ts";
+
+test("Overview chooses a popup, a reserved column or free gutter from the measured conversation", () => {
+  assert.equal(overviewMode(1135, 1560), "popup");
+  assert.equal(overviewMode(1136, 1560), "beside");
+  assert.equal(overviewMode(1147, 1560, "popup"), "popup");
+  assert.equal(overviewMode(1148, 1560, "popup"), "beside");
+  assert.equal(overviewMode(1491, 1920), "beside");
+  assert.equal(overviewMode(1492, 1920), "gutter");
+  assert.equal(overviewMode(1500, 1920, "beside"), "beside");
+  assert.equal(overviewMode(1504, 1920, "beside"), "gutter");
+  assert.equal(overviewMode(1400, 3840), "popup");
+});
 
 function resolve(width, options = {}) {
   return detailGeometry({

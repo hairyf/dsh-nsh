@@ -1,6 +1,7 @@
 import type { DetailLayout } from "./detail-layout";
 import { BreadcrumbItem } from "../ui/breadcrumb";
 import { UpdateAction } from "./app-update";
+import { ModeMenu, type Modes } from "./modes";
 import { glass, ModelTrigger } from "../ui/conversation-trigger";
 import { Button as BaseButton } from "nsh/base";
 import { getActiveAppPlugins } from "../../inject/app";
@@ -57,12 +58,17 @@ export function TitleBar(props: {
   zh: boolean;
   rail: boolean;
   settings?: boolean;
+  modes?: Modes;
   Actions?: () => JSX.Element;
 }) {
   const { Actions } = props;
   const actionsWidth = signal(0);
+  const modeWidth = signal(0);
+  const leftInset = () => titleBar().left / interfaceScale() + (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10);
+  const modeStart = () => leftInset() + (props.onFold ? titleKey.width + 4 : 0);
   const rightInset = () => titleBar().right / interfaceScale();
-  const available = () => viewport().width - 2 * (rightInset() + actionsWidth() + 20);
+  const rightEdge = () => rightInset() + actionsWidth() + 20;
+  const available = () => viewport().width - 2 * Math.max(rightEdge(), modeStart() + (props.modes ? modeWidth() : 0) + 10);
   const iconOnly = () => props.compact || available() < chrome.search.min;
   const search = () =>
     props.settings
@@ -87,9 +93,7 @@ export function TitleBar(props: {
       <View
         style={{
           position: "absolute",
-          left:
-            titleBar().left / interfaceScale() +
-            (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10),
+          left: leftInset(),
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
@@ -114,6 +118,14 @@ export function TitleBar(props: {
           >
             <Icon name="sidebar" size={16} tint={colors.text} />
           </BaseButton>
+        </If>
+        <If when={props.modes}>
+          {modes => (
+            <View testID="desktop-mode-switch" onLayout={({ bounds }) => modeWidth.set(bounds.size.width)}
+              style={{ maxWidth: Math.max(0, viewport().width - modeStart() - rightEdge() - titleKey.width - 4) }}>
+              <ModeMenu modes={modes()} zh={props.zh} titleBar />
+            </View>
+          )}
         </If>
         <If when={iconOnly()}>
           <BaseButton
@@ -188,6 +200,7 @@ const titleKey = {
 export function GlassKey(props: {
   label: string;
   icon: IconName;
+  expanded?: boolean;
   titleBar?: boolean;
   action?: () => void;
   testID?: string;
@@ -197,6 +210,7 @@ export function GlassKey(props: {
       <BaseButton
         testID={props.testID}
         accessibilityLabel={props.label}
+        expanded={props.expanded}
         tooltip={<Tip label={props.label} placement="bottom" />}
         onPress={props.action}
         hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }}
@@ -212,7 +226,7 @@ export function GlassKey(props: {
                 alignItems: "center" as const,
                 justifyContent: "center" as const,
               }),
-          backgroundColor: "transparent",
+          backgroundColor: props.expanded ? colors.sidebarSelected : "transparent",
           ...(reduceMotion() ? {} : pressTransition("background-color")),
         }}
       >
@@ -381,8 +395,8 @@ export function ConversationBar(props: {
       <If when={!platform.desktop}>
         <ModelSelector store={store} />
       </If>
-      <If when={!!store.activeSessionId()}>
-        <GlassKey icon="plus" action={props.create} label={zh() ? "新对话" : "New chat"} />
+      <If when={!platform.desktop && !!store.activeSessionId()}>
+        <GlassKey testID="chat-header-new" icon="plus" action={props.create} label={zh() ? "新对话" : "New chat"} />
       </If>
     </View>
   );

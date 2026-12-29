@@ -5,6 +5,7 @@ import { backdrop, colors } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
 import { chrome } from "../config/layout";
 import { sidebarSheetStyle, TitleBar } from "./chrome";
+import type { Modes } from "./modes";
 
 // Both modes use the same native panels and title bar. Only the active layout
 // decides which column yields to the inspector or occupies the mobile viewport.
@@ -20,6 +21,7 @@ export function WorkspaceFrame(p: {
   Sidebar: (props: { rail: boolean }) => JSX.Element;
   Content: () => JSX.Element;
   TitleActions?: () => JSX.Element;
+  titleModes?: Modes;
   Overlays?: () => JSX.Element;
   onLayout?: () => void;
 }) {
@@ -47,6 +49,7 @@ export function WorkspaceFrame(p: {
           onFold={p.compact && p.hideDrawerButton ? undefined : fold}
           onSearch={() => p.layout.search()}
           Actions={p.TitleActions}
+          modes={p.titleModes}
         />
       </If>
       <View style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>

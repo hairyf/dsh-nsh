@@ -121,7 +121,7 @@ test("classic: oversized messages leave room for cached tasks", async () => {
 
 const title = "id:chat-title-pill",
   dot = "id:chat-connection-dot";
-const create = "id:app-main-surface >> label:New chat",
+const create = "id:chat-header-new",
   overview = "id:desktop-overview";
 const collapse = "id:panel-collapse",
   expand = "id:chat-panel-key";
@@ -144,10 +144,11 @@ function aligned(app: App, left: 12 | 20, ...keys: string[]) {
   expect(pill.height).toBe(28);
   const y = center(app, title);
   expect(y - surface.y).toBe(23);
+  expect(app.shows(create)).toBe(false);
   for (const key of keys) {
-    expect(center(app, key)).toBe(key === create ? y : center(app, "id:desktop-title-actions"));
-    expect(app.layout(key)?.width).toBe(key === create ? 34 : 28);
-    expect(app.layout(key)?.height).toBe(key === create ? 34 : 28);
+    expect(center(app, key)).toBe(center(app, "id:desktop-title-actions"));
+    expect(app.layout(key)?.width).toBe(28);
+    expect(app.layout(key)?.height).toBe(28);
   }
 }
 
@@ -188,7 +189,7 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
   for (const width of [1280, 1560]) {
     await app.setViewport(width, 800);
     const fixed = app.layout(collapse);
-    aligned(app, 20, create, overview, collapse);
+    aligned(app, 20, overview, collapse);
     for (const tool of ["id:workspace-new-tab", "label:Maximize pane"]) {
       expect(Math.abs(center(app, tool) - app.layout("id:app-main-surface")!.y - 34) <= 0.5).toBe(
         true,
@@ -198,12 +199,15 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
     await app.press(collapse);
     await app.waitFor(expand);
     expect(app.layout(expand)).toEqual(fixed);
-    for (const key of [create, overview, expand]) {
+    for (const key of [overview, expand]) {
       await app.hover(key);
-      aligned(app, 20, create, overview, expand);
+      aligned(app, 20, overview, expand);
     }
     await app.press(overview);
     await app.waitFor("id:overview-group-person");
+    expect(app.texts("id:overview-changes")).toEqual(["Review"]);
+    expect(app.shows("id:overview-panel")).toBe(width === 1560);
+    expect(app.shows("id:overview-popup")).toBe(width === 1280);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:overview-group-person"));
     await app.press(expand);
@@ -211,16 +215,85 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
     expect(app.layout(collapse)).toEqual(fixed);
     await app.setColorScheme("dark");
   }
-  await app.press(create);
+  await app.press("id:app-nav-chats");
   await app.waitFor(`${title} >> text:New chat`);
   await app.waitFor(expand);
-  aligned(app, 20, overview, expand);
+  aligned(app, 20, expand);
+  expect(app.shows(overview)).toBe(false);
   await app.setViewport(720, 800);
-  aligned(app, 12, overview);
+  aligned(app, 12);
+  expect(app.shows(overview)).toBe(false);
   singleLine(app, "New chat");
   await app.press("id:desktop-search-icon");
   await app.waitFor("text:Search chats on this computer");
   await app.keyboard.press("escape");
+});
+
+test("desktop overview slides beside the chat, reverses and keeps the draft", async () => {
+  const app = await open(fixture, { ...desktop, width: 1560, reducedMotion: false, clock: {},
+    storage: { layout_detail_panel_open: "false" } });
+  await app.waitFor(expand);
+  await app.type("id:app-composer-input", "unsent");
+  const chat = "id:overview-chat", panel = "id:overview-panel";
+  const initial = app.layout(chat)!;
+  const clock = app.clock!;
+  clock.pause();
+  await app.press(overview);
+  await clock.runFor(60);
+  expect(app.shows(panel)).toBe(true);
+  await clock.runFor(510);
+  const card = app.layout(panel)!;
+  expect(card.width).toBe(320);
+  expect(app.layout(chat)!.width).toBe(initial.width - 336);
+  expect(app.layout(chat)!.x).toBe(initial.x);
+  expect(app.layout("id:chat-conversation-bar")!.width).toBe(initial.width - 336);
+  expect(card.x + card.width + 8).toBe(initial.x + initial.width);
+  await app.press(overview);
+  await clock.runFor(60);
+  expect(app.shows(panel)).toBe(true);
+  await app.press(overview);
+  await clock.runFor(520);
+  expect(app.count(panel)).toBe(1);
+  await app.keyboard.press("escape");
+  await clock.runFor(540);
+  clock.resume();
+  expect(app.shows(panel)).toBe(false);
+  expect(app.layout(chat)).toEqual(initial);
+  expect(app.value("id:app-composer-input")).toBe("unsent");
+});
+
+test("desktop overview uses available space, preserves the workspace and closes on navigation", async () => {
+  const app = await open(fixture, { ...desktop, width: 1560 });
+  await app.waitFor(collapse);
+  const chat = "id:overview-chat", panel = "id:overview-panel", popup = "id:overview-popup";
+  const before = app.layout(chat);
+  await app.press(overview);
+  await app.waitFor(popup);
+  expect(app.layout(chat)).toEqual(before);
+  expect(app.shows("id:session-detail-panel")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press(collapse);
+  await app.press(overview);
+  await app.waitFor(panel);
+  await app.setViewport(1920, 800);
+  expect(app.layout(chat)!.width).toBe(app.layout("id:overview-host")!.width);
+  await app.setViewport(720, 800);
+  await app.waitFor(popup);
+  expect(app.shows(panel)).toBe(false);
+  await app.press("id:overview-files");
+  await app.waitFor("id:detail-tab-files");
+  expect(app.shows(popup)).toBe(false);
+  await app.press(collapse);
+  await app.setViewport(1560, 800);
+  await app.press(overview);
+  await app.waitFor(panel);
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor(panel, { state: "gone" });
+  await app.press(overview);
+  await app.waitFor(panel);
+  await app.press("id:app-nav-chats");
+  await app.waitFor(overview, { state: "gone" });
+  expect(app.shows(panel)).toBe(false);
 });
 
 function singleLine(app: App, name = "你好~", uiScale = 1) {
@@ -250,7 +323,7 @@ test("classic desktop: only the title appears during work, approval, startup, di
   for (const width of [1280, 720, 500]) {
     await app.setViewport(width, 800);
     if (width === 500) await app.press("id:workspace-close");
-    const keys = width === 1280 ? [create, overview, collapse] : [create, overview];
+    const keys = width === 1280 ? [overview, collapse] : [overview];
     aligned(app, width === 1280 ? 20 : 12, ...keys);
     await exerciseWork(app);
     await app.press("text:Toggle link");
@@ -262,9 +335,17 @@ test("classic desktop: only the title appears during work, approval, startup, di
     await app.press(`text:${action}`);
     singleLine(app);
   }
-  aligned(app, 12, create, overview);
+  aligned(app, 12, overview);
   await app.press(title);
   await app.waitFor("id:session-detail");
+});
+
+test("classic iOS: new chat opens a draft and hides the header action", async () => {
+  const app = await open(fixture, { ...desktop, platform: "ios", width: 390, height: 844 });
+  await app.waitFor(create);
+  await app.press(create);
+  await app.waitFor(`${title} >> text:New chat`);
+  expect(app.shows(create)).toBe(false);
 });
 
 test("classic mobile: phone and tablet keep one centered title and the details touch target", async () => {
@@ -304,8 +385,7 @@ test("classic title: complete short drafts and a single constrained long line at
     expect(app.layout(title)!.width).toBeGreaterThan(30);
   }
   await app.press("id:fixture-long");
-  // The last draft selected English, so the active conversation exposes New chat.
-  await app.waitFor(create);
+  await app.waitFor(text);
   // Stay in compact mode: opening the workspace would change the available width.
   const checkCompact = async (width: number) => {
     await app.setViewport(width, 1200);
@@ -318,10 +398,9 @@ test("classic title: complete short drafts and a single constrained long line at
     expect(label.x).toBeGreaterThanOrEqual(pill.x);
     expect(label.x + label.width).toBeLessThanOrEqual(pill.x + pill.width);
     expect(Math.abs(label.y + label.height / 2 - center(app, title))).toBeLessThanOrEqual(1);
-    const button = app.layout(create)!;
-    expect(Math.abs(center(app, create) - center(app, title))).toBeLessThanOrEqual(1);
-    expect(button.width).toBe(34 * uiScale);
-    expect(pill.x + pill.width).toBeLessThan(button.x);
+    expect(app.shows(create)).toBe(false);
+    const bar = app.layout("id:chat-conversation-bar")!;
+    expect(pill.x + pill.width).toBeLessThan(bar.x + bar.width);
     return label.width;
   };
   const wide = await checkCompact(880);

@@ -97,6 +97,7 @@ function WorkspaceBody(props: { sidebar: Sidebar; creator?: WorkspaceCreator }) 
 export function SessionsDrawer(props: SessionsDrawerProps & {
   rail: boolean;
   SidebarBody?: () => JSX.Element;
+  modeInTitle?: boolean;
   startupFooter?: boolean;
   newChat: () => void;
 }) {
@@ -110,8 +111,10 @@ export function SessionsDrawer(props: SessionsDrawerProps & {
       newChat: () => p.workspace ? p.workspace.newChat() : props.newChat(),
       plugins: () => navigate("plugins"),
     };
-    const Header = () => <SidebarHeader store={store} modes={props.modes} disabled={locked} rail={props.rail} activePage={props.activePage}
-      navigate={navigate} classic={classic} items={items} footerActions={footerActions()} />;
+    const Header = () => <If when={!props.modeInTitle || !footerActions()}>
+      <SidebarHeader store={store} modes={props.modeInTitle ? undefined : props.modes} disabled={locked} rail={props.rail} activePage={props.activePage}
+        navigate={navigate} classic={classic} items={items} footerActions={footerActions()} />
+    </If>;
     return (
       <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar, overflow: "hidden" }}>
         {p.workspace ? <Scroll testID="classic-navigation" style={{ flexShrink: 1, minHeight: 0 }}><Header /></Scroll> : <Header />}

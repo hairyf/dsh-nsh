@@ -210,6 +210,7 @@ export interface AppPluginAdapter {
     SidebarBody: (props: { rail: boolean; compact: boolean; zh: boolean }) => JSX.Element;
   };
   modeSidebarActions?: "header" | "footer";
+  desktopModeSwitch?: "sidebar" | "titleBar";
   settingsGroupTitle?: PluginMeta["title"];
   settings?: (t: (zh: string, en: string) => string) => readonly PluginSettingsSection[];
   configuration?: {

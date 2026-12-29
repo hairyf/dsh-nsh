@@ -3,6 +3,7 @@ import { computed, effect, Image, signal, untracked, View } from "nsh";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import { patchFor } from "../../components/native/diff-view-card";
+import { diffCounts } from "../../shared/diff-counts";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { FileEntry } from "../../shared/domain-types";
 import type { FilePreview } from "../../shared/contracts/rpc";
@@ -241,7 +242,7 @@ export function WorkspacePanel(props: { ctx: Surface }) {
                   {...disclosureTriggerLook()}
                   onPress={() => diff.set(shown() ? "" : file().path)}
                 >
-                  <Line text={`+${file().additions} −${file().deletions} ${file().path}`} />
+                  <Line text={[diffCounts(file().additions, file().deletions, " "), file().path].filter(Boolean).join(" ")} />
                 </Button>
               </Collapsible>
             );

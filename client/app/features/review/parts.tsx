@@ -1,4 +1,5 @@
 import { PathLabel } from "../../../components/native/path-label";
+import { hasLineChanges } from "../../../shared/diff-counts";
 import { Text, View } from "nsh";
 import { Button, Menu, Toolbar, ToolbarGroup } from "nsh/base";
 import { alpha, colors, Icon, isDark, menuPopup } from "../../../components/gallery-ui";
@@ -11,10 +12,12 @@ export const row = {flexDirection:"row",alignItems:"center",gap:6} as const;
 export const plus = () => isDark()?"#82ba65":"#267333";
 export const minus = () => isDark()?"#fa666c":"#bd2434";
 export function Stats(p:{added:number;removed:number}) {
-  return <View style={{...row,gap:4,flexShrink:0}}>
-    <Text style={{color:plus(),fontSize:12,fontVariant:["tabular-nums"]}}>{`+${p.added}`}</Text>
-    <Text style={{color:minus(),fontSize:12,fontVariant:["tabular-nums"]}}>{`−${p.removed}`}</Text>
-  </View>;
+  return <If when={hasLineChanges(p.added, p.removed)}>
+    <View style={{...row,gap:4,flexShrink:0}}>
+      <Text style={{color:plus(),fontSize:12,fontVariant:["tabular-nums"]}}>{`+${p.added}`}</Text>
+      <Text style={{color:minus(),fontSize:12,fontVariant:["tabular-nums"]}}>{`−${p.removed}`}</Text>
+    </View>
+  </If>;
 }
 export function Filename(p:{path:string}) {
   return <View style={{...row,flex:1,minWidth:0}}>

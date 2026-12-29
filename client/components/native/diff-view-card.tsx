@@ -2,6 +2,7 @@ import { PathLabel } from "./path-label";
 import { computed, fontScale, reduceMotion, signal, Text, View, type ViewRef } from "nsh";
 import { Button as BaseButton, DiffView, type DiffViewRef } from "nsh/base";
 import type { AppSettings, DiffFileView, DiffLine } from "../../shared/domain-types";
+import { diffCounts } from "../../shared/diff-counts";
 import { diffViewStyles } from "../gallery-ui/look/workspace";
 import { colors, Icon, RoundButton, terminal, TERMINAL_ROW } from "../gallery-ui/index";
 
@@ -75,7 +76,9 @@ function FileDiff(props: { file: () => DiffFileView; layout: Layout }) {
           <If when={!terminal} else={<Text class="flex-1 font-mono text-sm text-foreground">{props.file().path}</Text>}>
             <View style={{ flex: 1, minWidth: 0 }}><PathLabel path={props.file().path} passive /></View>
           </If>
-          <Text class="text-xs text-muted-foreground tabular-nums">{`+${props.file().additions}  −${props.file().deletions}`}</Text>
+          <If when={diffCounts(props.file().additions, props.file().deletions)}>
+            {counts => <Text class="text-xs text-muted-foreground tabular-nums">{counts()}</Text>}
+          </If>
         </BaseButton>
         <If when={open() && count() > 1}>
           <RoundButton icon="arrow-up" title="Prev" label="Previous hunk" size={26} variant="secondary" disabled={!index()} onPress={() => go(index() - 1)} />

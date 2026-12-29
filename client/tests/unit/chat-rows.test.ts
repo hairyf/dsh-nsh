@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
+import { diffCounts } from "../../shared/diff-counts.ts";
 import { createChatRowsCache, deriveRows, workPolicy, workTitle } from "../../app/features/chat/chat-rows.ts";
 
 // ui-chat grouping and disclosure rules with the bridge's nested tool calls,
@@ -163,6 +164,14 @@ test("native receipts split runs and remain visible exactly once outside the fol
   assert.equal(rows[0].collapsedRows[0].call.card.replies[0].answer, "A\nmore");
   receipt.outputPreview = "{bad";
   assert.deepEqual(kinds(deriveRows(state(items))[0].rows), ["process"]);
+});
+
+test("diff summaries hide zero totals and preserve one-sided changes and terminal spacing", () => {
+  assert.equal(diffCounts(0, 0), "");
+  assert.equal(diffCounts(0, 0, " "), "");
+  assert.equal(diffCounts(4, 0), "+4  −0");
+  assert.equal(diffCounts(0, 3), "+0  −3");
+  assert.equal(diffCounts(2, 1, " "), "+2 −1");
 });
 
 test("changes cover a whole steered turn, accumulate per file in first-edit order and precede artifacts", () => {

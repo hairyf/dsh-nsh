@@ -10,6 +10,7 @@ import type { DetailLayout } from "../shell/detail-layout";
 import { ConversationBody } from "../features/chat/conversation-body";
 import { column as chatColumn } from "../features/chat/message-list";
 import { DetailContent } from "../features/workspace/session-detail";
+import { OverviewHost } from "../features/workspace/overview";
 import type { MobileConnection } from "../utils/mobile-connection";
 
 type Props = {
@@ -103,6 +104,7 @@ export function Chat(p: Props) {
       dismiss={details.dismiss}
       Panel={() => <DetailContent store={p.store} details={details} showPrompt={showPrompt} />}
     >
+      <OverviewHost store={p.store} details={details}>
       <ConversationBar
         store={p.store}
         compact={p.compact}
@@ -190,6 +192,7 @@ export function Chat(p: Props) {
           </View>
         </If>
       </ConversationBody>
+      </OverviewHost>
     </ConversationPanels>
   );
 }

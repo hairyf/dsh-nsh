@@ -2,6 +2,7 @@ import { Button as BaseButton } from "nsh/base";
 import { PathLabel, copyText } from "../../../components/native/path-label";
 import { fileOpener } from "../../../components/file-opener";
 import { previewPath } from "../../../shared/file-preview";
+import { diffCounts } from "../../../shared/diff-counts";
 import { Tool } from "../sessions/controls";
 import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
@@ -164,6 +165,14 @@ function ToolStep(props: { tool: () => ToolCallView; store: DshStore }) {
 
 function ChangedFiles(props: { store: DshStore; files: () => DiffFileView[]; anchor: string }) {
   const { files, store } = props;
+  const counts = computed(() => {
+    let added = 0, removed = 0;
+    for (const file of files()) {
+      added += file.additions;
+      removed += file.deletions;
+    }
+    return diffCounts(added, removed);
+  });
   const selected = signal("");
   const open = () => selected() === props.anchor;
   const label = () => store.settings().lang === "zh-CN" ? `已更改 ${files().length} 个文件`
@@ -174,9 +183,9 @@ function ChangedFiles(props: { store: DshStore; files: () => DiffFileView[]; anc
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}>
           <Icon name="diff" size={16} tint={colors.muted} />
           <Text style={{ flex: 1, color: colors.text, fontSize: 14, fontWeight: "600" }}>{label()}</Text>
-          <Text style={{ fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] }}>
-            {`+${files().reduce((sum, f) => sum + f.additions, 0)}  −${files().reduce((sum, f) => sum + f.deletions, 0)}`}
-          </Text>
+          <If when={counts()}>
+            <Text style={{ fontSize: 13, color: colors.muted, fontVariant: ["tabular-nums"] }}>{counts()}</Text>
+          </If>
           <Icon name={open() ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
         </View>
       </Press>

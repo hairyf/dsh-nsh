@@ -1,16 +1,34 @@
 import { agentTab, workspaceSlots } from "../../../inject/workspace";
-import { computed, effect, reduceMotion, type ViewRef, Scroll, signal, Text, View, windowSize } from "nsh";
+import {
+  cleanup,
+  computed,
+  createAnimatedValue,
+  Easing,
+  effect,
+  linkedSignal,
+  platform,
+  reduceMotion,
+  Scroll,
+  signal,
+  Text,
+  untracked,
+  View,
+  windowSize,
+  type JSX,
+  type ViewRef,
+} from "nsh";
 import { Button, Popover } from "nsh/base";
-import { alpha, colors, Icon, type IconName } from "../../../components/gallery-ui";
+import { alpha, colors, Icon, popupSurface, type IconName } from "../../../components/gallery-ui";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { DshStore } from "../../../shared/app-store";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
+import { chrome } from "../../config/layout";
 import { translator } from "../../pages/layout";
 import { Stats } from "../review/parts";
 import { GlassKey } from "../../shell/chrome";
 import { Tool } from "../sessions/controls";
 import { note, row } from "./parts";
-import { AgentStatus } from './agent-status';
+import { AgentStatus } from "./agent-status";
 import { projectTurns } from "./session-data";
 
 type Activity = { title: string; status: string; select?: () => void };
@@ -110,15 +128,177 @@ function ActivityGroup(p: {
   );
 }
 
-export function Overview(p:{store:DshStore;details:DetailLayout}) {
-  const s=p.store,t=translator(s), open=signal(false);
-  const cwd=computed(()=>s.transcript().cwd);
-  const stats=signal<{added:number;removed:number;files:number}|null>(null);
-  const fallback=computed(()=>s.transcript().changes.reduce((n,f)=>({added:n.added+f.additions,removed:n.removed+f.deletions}),{added:0,removed:0}));
-  const agents=computed(()=>{
-    const chat=s.transcript();
-    if(chat.subagents.length)return [...chat.subagents].sort((a,b)=>Number(b.status==='running')-Number(a.status==='running') || b.updatedAt-a.updatedAt).map(a=>({title:a.role || a.name || a.id,status:a.status,select:()=>{open.set(false);p.details.openWorkspace(agentTab(s) ?? 'subagents',undefined,a.id);}}));
-    return projectTurns(chat).dispatches.map(a=>({title:a.summary || a.name,status:a.status}));
+type OverviewProps = { store: DshStore; details: DetailLayout };
+
+export function Overview(p: OverviewProps) {
+  const { overviewOpen: open, overviewPlacement: mode } = p.details;
+  const t = translator(p.store);
+  const popup = () => !mode() || mode() === "popup";
+  const label = () => t("概览", "Overview");
+  modalEscape(
+    () => popup() && open(),
+    () => open.set(false),
+  );
+  cleanup(() => open.set(false));
+  return (
+    <If
+      when={popup()}
+      else={
+        <GlassKey
+          titleBar
+          icon="document"
+          testID="desktop-overview"
+          label={label()}
+          expanded={open()}
+          action={() => open.set(!open())}
+        />
+      }
+    >
+      <Popover
+        open={open()}
+        onOpenChange={(e) => open.set(e.open)}
+        placement="bottom"
+        align="end"
+        offset={9}
+        margin={10}
+        trigger={<GlassKey titleBar icon="document" testID="desktop-overview" label={label()} />}
+        popupStyle={{
+          ...popupSurface(),
+          width: 324,
+          maxHeight: Math.min(540, windowSize().height - 78),
+          overflow: "hidden",
+        }}
+      >
+        <If when={open()}>
+          <OverviewContent {...p} popup />
+        </If>
+      </Popover>
+    </If>
+  );
+}
+
+// The host occupies only the actual chat column, outside its own reserved margin.
+// Opening the workspace or resizing either sidebar can therefore change the mode.
+export function OverviewHost(p: OverviewProps & { children: JSX.Element }) {
+  if (!platform.desktop) return p.children;
+  const { overviewOpen: open, overviewPlacement: mode, conversationWidth } = p.details;
+  const shown = computed(() => open() && !!mode() && mode() !== "popup");
+  const mounted = linkedSignal((): boolean => {
+    p.store.activeSessionId();
+    return mode() !== "popup" && !reduceMotion() && untracked(shown);
+  });
+  const reveal = createAnimatedValue(0);
+  const slide = reveal.interpolate({ inputRange: [0, 1], outputRange: [chrome.details, 0] });
+  const easing = Easing.bezier(0.16, 1, 0.3, 1);
+  let root: ViewRef | undefined;
+  let reserved = false;
+  effect(() => {
+    const next = shown() && mode() === "beside";
+    if (reserved === next) return;
+    reserved = next;
+    if (!reduceMotion())
+      root?.animateLayout({ type: "bezier", bezier: [0.16, 1, 0.3, 1], duration: 500 });
+  });
+  effect(() => {
+    const visible = shown();
+    const target = visible ? 1 : 0;
+    if (mode() === "popup" || reduceMotion() || !p.store.activeSessionId()) {
+      reveal.set(target);
+      return;
+    }
+    if (!visible && !untracked(mounted)) {
+      reveal.set(0);
+      return;
+    }
+    void reveal.timing(target, { duration: 400, easing }).then(({ finished }) => {
+      if (finished && !visible && !shown()) mounted.set(false);
+    });
+  });
+  cleanup(() => reveal.stop());
+  return (
+    <View
+      ref={(node) => {
+        root = node;
+      }}
+      testID="overview-host"
+      class="flex-1 overflow-hidden"
+      onLayout={({ bounds }) => conversationWidth.set(bounds.size.width)}
+    >
+      <View
+        testID="overview-chat"
+        style={{
+          flex: 1,
+          minWidth: 0,
+          marginRight: shown() && mode() === "beside" ? chrome.details : 0,
+        }}
+      >
+        {p.children}
+      </View>
+      <If when={shown() || mounted()}>
+        <View
+          testID="overview-panel"
+          onLayout={() => {
+            // Only a card that actually reached the screen needs an exit animation.
+            if (shown() && !reduceMotion()) mounted.set(true);
+          }}
+          style={{
+            ...popupSurface(),
+            position: "absolute",
+            right: 8,
+            top: 8,
+            width: chrome.details - 16,
+            maxHeight: "95%",
+            opacity: reveal,
+            translate: [slide, 0],
+            pointerEvents: shown() ? "auto" : "none",
+            overflow: "hidden",
+          }}
+        >
+          <OverviewContent store={p.store} details={p.details} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function OverviewContent(p: OverviewProps & { popup?: boolean }) {
+  const s = p.store,
+    t = translator(s),
+    open = p.details.overviewOpen;
+  const cwd = computed(() => s.transcript().cwd);
+  const stats = linkedSignal<{ added: number; removed: number; files: number } | null>(() => {
+    cwd();
+    return null;
+  });
+  const fallback = computed(() =>
+    s
+      .transcript()
+      .changes.reduce(
+        (n, f) => ({ added: n.added + f.additions, removed: n.removed + f.deletions }),
+        { added: 0, removed: 0 },
+      ),
+  );
+  const agents = computed(() => {
+    const chat = s.transcript();
+    if (chat.subagents.length)
+      return [...chat.subagents]
+        .sort(
+          (a, b) =>
+            Number(b.status === "running") - Number(a.status === "running") ||
+            b.updatedAt - a.updatedAt,
+        )
+        .map((a) => ({
+          title: a.role || a.name || a.id,
+          status: a.status,
+          select: () => {
+            open.set(false);
+            p.details.openWorkspace(agentTab(s) ?? "subagents", undefined, a.id);
+          },
+        }));
+    return projectTurns(chat).dispatches.map((a) => ({
+      title: a.summary || a.name,
+      status: a.status,
+    }));
   });
   const jobs = computed(() =>
     [...s.transcript().jobs]
@@ -131,124 +311,116 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
     ["terminal", "terminal", "终端", "Terminal"],
     ["browser", "link", "浏览器", "Browser"],
   ];
-  const select=(tab:WorkspaceTab)=>{
+  const select = (tab: WorkspaceTab) => {
     open.set(false);
-    if(tab==="terminal"){s.ensureTerminal();p.details.openTerminal();}
-    else p.details.openWorkspace(tab);
+    if (tab === "terminal") {
+      s.ensureTerminal();
+      p.details.openTerminal();
+    } else p.details.openWorkspace(tab);
   };
-  modalEscape(open,()=>open.set(false));
-  effect(()=>{
-    if(!open() || !cwd())return;
-    let cancelled=false,loading=false;
-    const path=cwd();
-    const update=async()=>{
-      if(loading)return;
-      loading=true;
+  const counts = computed(() => stats() ?? fallback());
+  effect(() => {
+    if (!open() || !cwd()) return;
+    let cancelled = false,
+      loading = false;
+    const path = cwd();
+    const update = async () => {
+      if (loading) return;
+      loading = true;
       try {
-        const result=await s.requestAsync<{added:number;removed:number;files:number}>("git/reviewStats",{cwd:path});
-        if(!cancelled)stats.set(result);
-      } catch { if(!cancelled)stats.set(null); }
-      finally {loading=false;}
+        const result = await s.requestAsync<{ added: number; removed: number; files: number }>(
+          "git/reviewStats",
+          { cwd: path },
+        );
+        if (!cancelled) stats.set(result);
+      } catch {
+        if (!cancelled) stats.set(null);
+      } finally {
+        loading = false;
+      }
     };
     void update();
-    const timer=setInterval(()=>void update(),5000);
-    return ()=>{cancelled=true;clearInterval(timer);};
+    const timer = setInterval(() => void update(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   });
-  const title=()=>t("概览","Overview");
-  const item=()=>({...row,height:33,gap:8,paddingHorizontal:9,borderRadius:7});
-  const hover=()=>({backgroundColor:alpha(colors.text,.065)});
-  const heading=()=>({...note(),fontWeight:"600" as const,paddingHorizontal:9,paddingVertical:6});
+  const title = () => t("概览", "Overview");
+  const item = () => ({ ...row, height: 33, gap: 8, paddingHorizontal: 9, borderRadius: 7 });
+  const hover = () => ({ backgroundColor: alpha(colors.text, 0.065) });
+  const heading = () => ({
+    ...note(),
+    fontWeight: "600" as const,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  });
   return (
-    <Popover
-      open={open()}
-      onOpenChange={(e) => {
-        stats.set(null);
-        open.set(e.open);
+    <Scroll
+      testID={p.popup ? "overview-popup" : "overview-content"}
+      style={{
+        flexShrink: 1,
+        maxHeight: p.popup ? Math.min(528, windowSize().height - 90) : undefined,
       }}
-      placement="bottom"
-      align="end"
-      offset={9}
-      margin={10}
-      trigger={<GlassKey titleBar icon="document" testID="desktop-overview" label={title()} />}
-      popupStyle={{
-        width: 324,
-        maxHeight: Math.min(540, windowSize().height - 78),
-        borderRadius: 14,
-        borderWidth: 0.5,
-        borderColor: alpha(colors.text, 0.14),
-        backgroundColor: colors.surface,
-        overflow: "hidden",
-        boxShadow: "0 10px 32px rgba(0,0,0,0.24)",
-      }}
+      contentStyle={{ padding: 7 }}
     >
-      <Scroll
-        style={{ flexShrink: 1, maxHeight: Math.min(536, windowSize().height - 82) }}
-        contentStyle={{ padding: 7 }}
-      >
-        <View style={{ ...row, justifyContent: "space-between" }}>
-          <Text style={heading()}>{title()}</Text>
-          <Tool
-            compact
-            name="more-vertical"
-            label={t("更多工具", "More tools")}
-            onPress={() => select("new")}
-          />
-        </View>
-        <Each of={tools}>
-          {(tool) => (
-            <Button onPress={() => select(tool()[0])} style={item()} hoverStyle={hover()}>
-              <Icon name={tool()[1]} size={16} tint={colors.muted} />
-              <Text style={{ color: colors.text, fontSize: 13 }}>{t(tool()[2], tool()[3])}</Text>
-              <If when={tool()[0] === "changes"}>
-                <Stats
-                  added={(stats() ?? fallback()).added}
-                  removed={(stats() ?? fallback()).removed}
-                />
-                <If when={!stats()}>
-                  <Text style={note()}>{t("会话", "Session")}</Text>
-                </If>
-              </If>
-            </Button>
-          )}
-        </Each>
-        <If when={open()}>
-          <Each of={[s.activeSessionId() ?? ""]} key={(id) => id}>
-            {() => (
-              <>
-                <ActivityGroup
-                  title={t("子代理", "Subagents")}
-                  entries={agents()}
-                  icon="person"
-                  showAll={() => select("subagents")}
-                  allLabel={t("查看全部子代理", "View all subagents")}
-                />
-                <Each
-                  of={workspaceSlots(s).filter((slot) => slot.resources)}
-                  key={(slot) => slot.tab}
-                >
-                  {(slot) =>
-                    slot().resources!.renderSection({
-                      store: s,
-                      open: (id) => {
-                        open.set(false);
-                        p.details.openWorkspace(slot().tab, undefined, undefined, id);
-                      },
-                      close: (id) => p.details.dismissedResource.set({ tab: slot().tab, id }),
-                    })
-                  }
-                </Each>
-                <ActivityGroup
-                  title={t("后台任务", "Background tasks")}
-                  entries={jobs()}
-                  icon="terminal"
-                  showAll={() => select("jobs")}
-                  allLabel={t("查看全部后台任务", "View all background tasks")}
-                />
-              </>
-            )}
-          </Each>
-        </If>
-      </Scroll>
-    </Popover>
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <Text style={heading()}>{title()}</Text>
+        <Tool
+          compact
+          name="more-vertical"
+          label={t("更多工具", "More tools")}
+          onPress={() => select("new")}
+        />
+      </View>
+      <Each of={tools}>
+        {(tool) => (
+          <Button
+            testID={"overview-" + tool()[0]}
+            onPress={() => select(tool()[0])}
+            style={item()}
+            hoverStyle={hover()}
+          >
+            <Icon name={tool()[1]} size={16} tint={colors.muted} />
+            <Text style={{ color: colors.text, fontSize: 13 }}>{t(tool()[2], tool()[3])}</Text>
+            <If when={tool()[0] === "changes"}>
+              <Stats added={counts().added} removed={counts().removed} />
+            </If>
+          </Button>
+        )}
+      </Each>
+      <Each of={[s.activeSessionId() ?? ""]} key={(id) => id}>
+        {() => (
+          <>
+            <ActivityGroup
+              title={t("子代理", "Subagents")}
+              entries={agents()}
+              icon="person"
+              showAll={() => select("subagents")}
+              allLabel={t("查看全部子代理", "View all subagents")}
+            />
+            <Each of={workspaceSlots(s).filter((slot) => slot.resources)} key={(slot) => slot.tab}>
+              {(slot) =>
+                slot().resources!.renderSection({
+                  store: s,
+                  open: (id) => {
+                    open.set(false);
+                    p.details.openWorkspace(slot().tab, undefined, undefined, id);
+                  },
+                  close: (id) => p.details.dismissedResource.set({ tab: slot().tab, id }),
+                })
+              }
+            </Each>
+            <ActivityGroup
+              title={t("后台任务", "Background tasks")}
+              entries={jobs()}
+              icon="terminal"
+              showAll={() => select("jobs")}
+              allLabel={t("查看全部后台任务", "View all background tasks")}
+            />
+          </>
+        )}
+      </Each>
+    </Scroll>
   );
 }

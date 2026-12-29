@@ -120,6 +120,11 @@ for (const width of [360, 500] as const) {
     await app.waitFor(drawer, { state: "gone" });
     expect(app.shows(atlas)).toBe(false);
     expect(app.shows("id:desktop-title-search")).toBe(false);
+    await app.waitFor("id:desktop-mode-switch >> id:mode-switch");
+    expect(app.count("id:mode-switch")).toBe(1);
+    const chip = app.layout("id:mode-switch")!;
+    const search = app.layout("id:desktop-search-icon")!;
+    expect(chip.x + chip.width <= search.x && !chip.clipped).toBe(true);
     await app.press(openDrawer);
     await app.press(atlas);
     await app.waitFor("text:Hello Atlas");

@@ -29,9 +29,13 @@ for (const [platform, width, height, colorScheme] of [
         plugins.width, plugins.height, plugins.y, false,
       ]);
     }
-    const divider = app.layout("id:sidebar-header-divider")!;
-    const switcher = app.layout(mode)!;
-    expect(divider.y - switcher.y - switcher.height).toBe(10);
+    expect(app.shows("id:sidebar-header-divider")).toBe(!wide);
+    if (!wide) {
+      const divider = app.layout("id:sidebar-header-divider")!;
+      const switcher = app.layout(mode)!;
+      expect(divider.y - switcher.y - switcher.height).toBe(10);
+      expect(divider.y < app.layout("id:bot-row-bot:a")!.y).toBe(true);
+    }
     expect(app.count(schedules)).toBe(1);
     expect(app.shows(`${schedules}-label`)).toBe(false);
     expect(app.shows(panel)).toBe(desktop);
@@ -50,7 +54,6 @@ for (const [platform, width, height, colorScheme] of [
       await app.hover(schedules);
       await app.waitFor("text:Schedules");
     }
-    expect(divider.y < app.layout("id:bot-row-bot:a")!.y).toBe(true);
     if (wide) {
       await app.press("id:bot-row-bot:a");
       await app.waitFor("text:Hello Atlas");

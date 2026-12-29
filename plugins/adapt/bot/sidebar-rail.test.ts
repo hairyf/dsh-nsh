@@ -9,6 +9,17 @@ const center = (box: { x: number; width: number }) => box.x + box.width / 2;
 
 function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
   expect(app.shows(plugin)).toBe(!mobile);
+  const chip = bot && !mobile && !app.shows("id:bot-mobile-drawer");
+  expect(app.shows("id:desktop-mode-switch")).toBe(chip);
+  if (chip) {
+    const button = app.layout(mode)!;
+    const toggle = app.layout(fold)!;
+    expect(button.x).toBe(toggle.x + toggle.width + 4);
+    expect(button.height).toBe(24);
+    expect(button.x + button.width < app.layout("id:desktop-title-search")!.x).toBe(true);
+    expect(app.shows("id:sidebar-header-divider")).toBe(false);
+    return;
+  }
   const rows = bot ? [mode] : [mode, "id:app-nav-chats", schedules, ...(mobile ? [] : [plugin])];
   const first = app.layout(mode)!;
   const mark = app.layout(bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
@@ -34,7 +45,7 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
 function checkRail(app: App, bot: boolean) {
   navigation(app, bot, true);
   const axis = chrome.sidebar.rail / 2;
-  for (const id of [fold, mode, schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
+  for (const id of [fold, ...(bot ? [] : [mode]), schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
     expect(Math.abs(center(app.layout(id)!) - axis) <= 1).toBe(true);
   }
   if (!bot) return;
@@ -47,16 +58,15 @@ function checkRail(app: App, bot: boolean) {
   }
   const side = app.layout(pane)!;
   expect([side.x, side.width]).toEqual([0, chrome.sidebar.rail]);
-  for (const id of ["id:sidebar-header-divider", main, "id:bot-avatar-bot:chief", "id:bot-main-divider",
+  for (const id of [main, "id:bot-avatar-bot:chief", "id:bot-main-divider",
     atlas, "id:bot-avatar-bot:a", "id:bot-plugins", "id:bot-inbox", "id:bot-compose"]) {
     const box = app.layout(id)!;
     expect(Math.abs(center(box) - axis) <= 1).toBe(true);
     expect(box.x >= side.x && box.x + box.width <= side.x + side.width && !box.clipped).toBe(true);
   }
-  const above = app.layout("id:sidebar-header-divider")!;
   const hit = app.layout(main)!;
   const below = app.layout("id:bot-main-divider")!;
-  expect([hit.y - above.y - above.height, below.y - hit.y - hit.height]).toEqual([8, 8]);
+  expect([hit.y - side.y, below.y - hit.y - hit.height]).toEqual([8, 8]);
 }
 
 for (const colorScheme of ["dark", "light"] as const) {
