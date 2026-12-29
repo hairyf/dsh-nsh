@@ -174,7 +174,14 @@ mount(() => {
         official: true,
         removable: false,
         availability: "ready" as const,
-        rows: [{ rowId: "exec-host", entryId: "entry-exec-host", moduleName: "@deepseek-ai/dsh-client-ui-exec-host", enabled }],
+        rows: [
+          {
+            rowId: "exec-host",
+            entryId: "entry-exec-host",
+            moduleName: "@deepseek-ai/dsh-client-ui-exec-host",
+            enabled,
+          },
+        ],
       },
     ],
     plugins: [
@@ -188,227 +195,227 @@ mount(() => {
   });
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
   const dispatchSync = (action: string, args: string): string => {
-      const p = JSON.parse(args);
-      if (action === "plugins/bundles") return ok(execHostInventory(execHostEnabled()).bundles);
-      if (action === "plugins/list") return ok(execHostInventory(execHostEnabled()).plugins);
-      if (
-        workspace &&
-        (p.cwd === workspace.path || active) &&
-        /^(terminal|files|git|agents)\//.test(action)
-      ) {
-        localLeak.set("Local call: " + action);
-        throw Error("unexpected local operation: " + action);
+    const p = JSON.parse(args);
+    if (action === "plugins/bundles") return ok(execHostInventory(execHostEnabled()).bundles);
+    if (action === "plugins/list") return ok(execHostInventory(execHostEnabled()).plugins);
+    if (
+      workspace &&
+      (p.cwd === workspace.path || active) &&
+      /^(terminal|files|git|agents)\//.test(action)
+    ) {
+      localLeak.set("Local call: " + action);
+      throw Error("unexpected local operation: " + action);
+    }
+    if (action !== "sshWorkspace/open" && ("password" in p || args.includes("fixture-login-")))
+      throw Error("unexpected credential outside the SSH open request");
+    switch (action) {
+      case "bootstrap":
+        return ok(snapshot);
+      case "remote/save": {
+        const host = { ...p, id: "saved", connected: false, latencyMs: null, relayUrl: null };
+        snapshot.remoteHosts.push(host);
+        return ok(host);
       }
-      if (action !== "sshWorkspace/open" && ("password" in p || args.includes("fixture-login-")))
-        throw Error("unexpected credential outside the SSH open request");
-      switch (action) {
-        case "bootstrap":
-          return ok(snapshot);
-        case "remote/save": {
-          const host = { ...p, id: "saved", connected: false, latencyMs: null, relayUrl: null };
-          snapshot.remoteHosts.push(host);
-          return ok(host);
-        }
-        case "workspaces/list":
-          return ok(snapshot.workspaces);
-        case "sessions/list":
-          return ok(snapshot.sessions);
-        case "sessions/create": {
-          if (!workspace || p.workspaceId !== workspace.id || !active)
-            throw Error("wrong session workspace");
-          const session = {
-            id: "remote-session",
-            title: p.title,
-            workspaceId: p.workspaceId,
-            cwd: workspace.path,
-            backend: "dsh",
-            permission: p.permission,
-            preset: "standard",
-            state: "idle" as const,
-            model: null,
-            effort: null,
-            folderId: null,
-            parentSessionId: null,
-            unread: false,
-            pinned: false,
-            archived: false,
-            messageCount: 0,
-            updatedAt: 1,
-            createdAt: 1,
-            preview: "",
-            heldByPid: null,
-          };
-          snapshot.sessions = [session];
-          transcript = {
+      case "workspaces/list":
+        return ok(snapshot.workspaces);
+      case "sessions/list":
+        return ok(snapshot.sessions);
+      case "sessions/create": {
+        if (!workspace || p.workspaceId !== workspace.id || !active)
+          throw Error("wrong session workspace");
+        const session = {
+          id: "remote-session",
+          title: p.title,
+          workspaceId: p.workspaceId,
+          cwd: workspace.path,
+          backend: "dsh",
+          permission: p.permission,
+          preset: "standard",
+          state: "idle" as const,
+          model: null,
+          effort: null,
+          folderId: null,
+          parentSessionId: null,
+          unread: false,
+          pinned: false,
+          archived: false,
+          messageCount: 0,
+          updatedAt: 1,
+          createdAt: 1,
+          preview: "",
+          heldByPid: null,
+        };
+        snapshot.sessions = [session];
+        transcript = {
+          ...transcript,
+          sessionId: session.id,
+          cwd: session.cwd,
+          title: session.title,
+        };
+        return ok(session);
+      }
+      case "sessions/requestId":
+        return ok("request-1");
+      case "sessions/get": {
+        if (p.sessionId === "local-session-b") {
+          return ok({
             ...transcript,
-            sessionId: session.id,
-            cwd: session.cwd,
-            title: session.title,
-          };
-          return ok(session);
-        }
-        case "sessions/requestId":
-          return ok("request-1");
-        case "sessions/get": {
-          if (p.sessionId === "local-session-b") {
-            return ok({
-              ...transcript,
-              sessionId: "local-session-b",
-              cwd: "C:/test/local",
-              title: "Local Session B",
-            });
-          }
-          return ok(transcript);
-        }
-        case "sessions/prompt": {
-          const session = snapshot.sessions.find((s) => s.id === p.sessionId);
-          if (!session || p.requestId !== "request-1" || !p.mode)
-            throw Error("wrong prompt target or envelope");
-          if (!active) throw Error("ssh/disconnected");
-          if (p.text === "simulate wrong target")
-            return JSON.stringify({ ok: false, error: "ssh/agent-target-mismatch" });
-          prompted.set(session.workspaceId + " received " + p.text);
-          return ok(transcript);
-        }
-        case "sshWorkspace/aliases":
-          return ok([
-            { alias: "buildbox", hostname: "build.example", username: "builder", port: 2202 },
-            { alias: "securebox", hostname: "secure.example", username: "builder", port: 2202 },
-          ]);
-        case "sshWorkspace/open": {
-          if (p.path === "/untrusted") throw Error("Host key verification failed.");
-          const alias = p.hostId === "config:buildbox" || p.hostId === "config:securebox";
-          const manual = snapshot.remoteHosts.find((host) => host.id === p.hostId);
-          if (!alias && !manual) throw Error("unknown SSH host");
-          if (manual?.address === "minimal.example")
-            throw Error(
-              p.browseOnly
-                ? "ssh/disconnected: python3 unavailable"
-                : "ssh/disconnected: python3 >= 3.6 required",
-            );
-          const hostName = alias ? p.hostId.slice(7) : manual!.name;
-          const endpoint = alias
-            ? ["", hostName, 22]
-            : [manual!.username, manual!.address, manual!.port];
-          if (p.endpoint !== JSON.stringify(endpoint)) throw Error("wrong SSH host");
-          const needsPassword = p.hostId === "saved" || p.hostId === "config:securebox";
-          if (needsPassword ? p.password !== "fixture-login-" + (sequence + 1) : "password" in p)
-            throw Error("wrong authentication method or stale SSH password");
-          const info = {
-            hostName,
-            hostId: p.hostId,
-            endpoint: p.endpoint,
-            home: "/home/dev",
-            root: p.path,
-            hostname: alias ? hostName + ".example" : manual!.address,
-            user: alias ? "builder" : manual!.username,
-          };
-          if (p.browseOnly) {
-            if (p.path !== "/") throw Error("wrong browsing target");
-            browsing = true;
-            return ok({ ...info, id: "picker" });
-          }
-          if (browsing) throw Error("folder picker still connected");
-          active = "ssh-" + ++sequence;
-          workspace = {
-            id: "ssh-project",
-            name: "SSH · " + hostName + " · " + p.path,
-            order: 2,
-            path: "C:/test/dsh-nsh/ssh-projects/" + "a".repeat(64),
-            execHostId: null,
-            gitBranch: null,
-          };
-          snapshot.workspaces = [
-            ...snapshot.workspaces.filter((row) => row.id !== workspace!.id),
-            workspace,
-          ];
-          opened.set("Opened " + hostName + " " + p.path);
-          return ok({ ...info, id: active, workspace });
-        }
-      }
-      if (!action.startsWith("sshWorkspace/")) return ok(null);
-      if (browsing && p.connectionId === "picker") {
-        if (action === "sshWorkspace/close") {
-          browsing = false;
-          return ok({});
-        }
-        if (action === "sshWorkspace/mkdir") {
-          if (directories.has(p.path)) throw Error("already-exists: File exists");
-          if (p.path === "home/dev/locked") throw Error("permission-denied: Permission denied");
-          if (p.path !== "home/dev/new project" && p.path !== "home/dev/new project/src")
-            throw Error("wrong mkdir path");
-          directories.add(p.path);
-          return ok({});
-        }
-        if (action !== "sshWorkspace/list") throw Error("unexpected picker operation");
-        if (p.path && !directories.has(p.path)) throw Error("not-found: No such directory");
-        const entries = [...directories]
-          .filter((path) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) === p.path)
-          .map((path) => ({ name: path.split("/").pop(), path, kind: "dir", size: 0 }));
-        return ok({ entries, truncated: false });
-      }
-      if (!active || p.connectionId !== active) throw Error("unexpected SSH connection");
-      switch (action) {
-        case "sshWorkspace/findFiles":
-          return ok({ paths: p.query === "hel" ? ["src/helper.py"] : [] });
-        case "sshWorkspace/list":
-          return ok({
-            entries: [{ name: "hello.py", path: "hello.py", kind: "file", size: 10 }],
-            truncated: false,
+            sessionId: "local-session-b",
+            cwd: "C:/test/local",
+            title: "Local Session B",
           });
-        case "sshWorkspace/read":
-          if (p.path === "src/helper.py") return ok({ text: "print(43)\n", version: "helper" });
-          if (p.path !== "hello.py") throw Error("unexpected file");
-          return ok({ text: saved() || "print(42)\n", version: saved() ? "v2" : "v1" });
-        case "sshWorkspace/write":
-          if (p.path === "AGENTS.md") {
-            if (p.version !== null || p.text !== "# Project Instructions\n\n")
-              throw Error("unexpected instruction write");
-            if (instructions) throw Error("conflict: already exists");
-            instructions = p.text;
-            return ok({ version: "instructions" });
-          }
-          if (p.version !== "v1" || p.path !== "hello.py") throw Error("wrong file or revision");
-          saved.set(p.text);
-          return ok({ version: "v2" });
-        case "sshWorkspace/termOpen":
-          return ok({ id: "test-pty" });
-        case "sshWorkspace/termRead":
-          if (p.id !== "test-pty") throw Error("unexpected PTY");
-          if (!input) terminal.set("PTY ready");
-          return ok({ data: "", running: true, exitCode: null });
-        case "sshWorkspace/termWrite":
-          if (p.id !== "test-pty") throw Error("unexpected PTY");
-          input += p.data;
-          if (/^pwd[\r\n]+$/.test(input)) terminal.set("PTY received pwd");
-          return ok({});
-        case "sshWorkspace/search":
-          return ok({
-            matches: [{ path: "hello.py", line: 1, text: "print(42)" }],
-            truncated: false,
-          });
-        case "sshWorkspace/git":
-          return ok({
-            isRepo: true,
-            changes: [{ path: "hello.py", status: "M" }],
-            branch: "main",
-            truncated: false,
-          });
-        case "sshWorkspace/diff":
-          return ok({ text: "@@ -1 +1 @@\n-print(41)\n+print(42)\n", truncated: false });
-        case "sshWorkspace/close":
-          active = "";
-          closedCount.update((n) => n + 1);
-          opened.set("Disconnected");
-          return ok({});
-        case "sshWorkspace/status":
-          return ok({ latencyMs: sequence === 1 ? 38 : 185 });
-        case "sshWorkspace/termResize":
-        case "sshWorkspace/termClose":
-          return ok({});
-        default:
-          throw Error("unexpected operation " + action);
+        }
+        return ok(transcript);
       }
+      case "sessions/prompt": {
+        const session = snapshot.sessions.find((s) => s.id === p.sessionId);
+        if (!session || p.requestId !== "request-1" || !p.mode)
+          throw Error("wrong prompt target or envelope");
+        if (!active) throw Error("ssh/disconnected");
+        if (p.text === "simulate wrong target")
+          return JSON.stringify({ ok: false, error: "ssh/agent-target-mismatch" });
+        prompted.set(session.workspaceId + " received " + p.text);
+        return ok(transcript);
+      }
+      case "sshWorkspace/aliases":
+        return ok([
+          { alias: "buildbox", hostname: "build.example", username: "builder", port: 2202 },
+          { alias: "securebox", hostname: "secure.example", username: "builder", port: 2202 },
+        ]);
+      case "sshWorkspace/open": {
+        if (p.path === "/untrusted") throw Error("Host key verification failed.");
+        const alias = p.hostId === "config:buildbox" || p.hostId === "config:securebox";
+        const manual = snapshot.remoteHosts.find((host) => host.id === p.hostId);
+        if (!alias && !manual) throw Error("unknown SSH host");
+        if (manual?.address === "minimal.example")
+          throw Error(
+            p.browseOnly
+              ? "ssh/disconnected: python3 unavailable"
+              : "ssh/disconnected: python3 >= 3.6 required",
+          );
+        const hostName = alias ? p.hostId.slice(7) : manual!.name;
+        const endpoint = alias
+          ? ["", hostName, 22]
+          : [manual!.username, manual!.address, manual!.port];
+        if (p.endpoint !== JSON.stringify(endpoint)) throw Error("wrong SSH host");
+        const needsPassword = p.hostId === "saved" || p.hostId === "config:securebox";
+        if (needsPassword ? p.password !== "fixture-login-" + (sequence + 1) : "password" in p)
+          throw Error("wrong authentication method or stale SSH password");
+        const info = {
+          hostName,
+          hostId: p.hostId,
+          endpoint: p.endpoint,
+          home: "/home/dev",
+          root: p.path,
+          hostname: alias ? hostName + ".example" : manual!.address,
+          user: alias ? "builder" : manual!.username,
+        };
+        if (p.browseOnly) {
+          if (p.path !== "/") throw Error("wrong browsing target");
+          browsing = true;
+          return ok({ ...info, id: "picker" });
+        }
+        if (browsing) throw Error("folder picker still connected");
+        active = "ssh-" + ++sequence;
+        workspace = {
+          id: "ssh-project",
+          name: "SSH · " + hostName + " · " + p.path,
+          order: 2,
+          path: "C:/test/dsh-nsh/ssh-projects/" + "a".repeat(64),
+          execHostId: null,
+          gitBranch: null,
+        };
+        snapshot.workspaces = [
+          ...snapshot.workspaces.filter((row) => row.id !== workspace!.id),
+          workspace,
+        ];
+        opened.set("Opened " + hostName + " " + p.path);
+        return ok({ ...info, id: active, workspace });
+      }
+    }
+    if (!action.startsWith("sshWorkspace/")) return ok(null);
+    if (browsing && p.connectionId === "picker") {
+      if (action === "sshWorkspace/close") {
+        browsing = false;
+        return ok({});
+      }
+      if (action === "sshWorkspace/mkdir") {
+        if (directories.has(p.path)) throw Error("already-exists: File exists");
+        if (p.path === "home/dev/locked") throw Error("permission-denied: Permission denied");
+        if (p.path !== "home/dev/new project" && p.path !== "home/dev/new project/src")
+          throw Error("wrong mkdir path");
+        directories.add(p.path);
+        return ok({});
+      }
+      if (action !== "sshWorkspace/list") throw Error("unexpected picker operation");
+      if (p.path && !directories.has(p.path)) throw Error("not-found: No such directory");
+      const entries = [...directories]
+        .filter((path) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) === p.path)
+        .map((path) => ({ name: path.split("/").pop(), path, kind: "dir", size: 0 }));
+      return ok({ entries, truncated: false });
+    }
+    if (!active || p.connectionId !== active) throw Error("unexpected SSH connection");
+    switch (action) {
+      case "sshWorkspace/findFiles":
+        return ok({ paths: p.query === "hel" ? ["src/helper.py"] : [] });
+      case "sshWorkspace/list":
+        return ok({
+          entries: [{ name: "hello.py", path: "hello.py", kind: "file", size: 10 }],
+          truncated: false,
+        });
+      case "sshWorkspace/read":
+        if (p.path === "src/helper.py") return ok({ text: "print(43)\n", version: "helper" });
+        if (p.path !== "hello.py") throw Error("unexpected file");
+        return ok({ text: saved() || "print(42)\n", version: saved() ? "v2" : "v1" });
+      case "sshWorkspace/write":
+        if (p.path === "AGENTS.md") {
+          if (p.version !== null || p.text !== "# Project Instructions\n\n")
+            throw Error("unexpected instruction write");
+          if (instructions) throw Error("conflict: already exists");
+          instructions = p.text;
+          return ok({ version: "instructions" });
+        }
+        if (p.version !== "v1" || p.path !== "hello.py") throw Error("wrong file or revision");
+        saved.set(p.text);
+        return ok({ version: "v2" });
+      case "sshWorkspace/termOpen":
+        return ok({ id: "test-pty" });
+      case "sshWorkspace/termRead":
+        if (p.id !== "test-pty") throw Error("unexpected PTY");
+        if (!input) terminal.set("PTY ready");
+        return ok({ data: "", running: true, exitCode: null });
+      case "sshWorkspace/termWrite":
+        if (p.id !== "test-pty") throw Error("unexpected PTY");
+        input += p.data;
+        if (/^pwd[\r\n]+$/.test(input)) terminal.set("PTY received pwd");
+        return ok({});
+      case "sshWorkspace/search":
+        return ok({
+          matches: [{ path: "hello.py", line: 1, text: "print(42)" }],
+          truncated: false,
+        });
+      case "sshWorkspace/git":
+        return ok({
+          isRepo: true,
+          changes: [{ path: "hello.py", status: "M" }],
+          branch: "main",
+          truncated: false,
+        });
+      case "sshWorkspace/diff":
+        return ok({ text: "@@ -1 +1 @@\n-print(41)\n+print(42)\n", truncated: false });
+      case "sshWorkspace/close":
+        active = "";
+        closedCount.update((n) => n + 1);
+        opened.set("Disconnected");
+        return ok({});
+      case "sshWorkspace/status":
+        return ok({ latencyMs: sequence === 1 ? 38 : 185 });
+      case "sshWorkspace/termResize":
+      case "sshWorkspace/termClose":
+        return ok({});
+      default:
+        throw Error("unexpected operation " + action);
+    }
   };
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
@@ -423,7 +430,9 @@ mount(() => {
               try {
                 resolve(dispatchSync(action, args));
               } catch (e) {
-                resolve(JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+                resolve(
+                  JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+                );
               }
             },
             reject: (msg) => {
@@ -494,7 +503,9 @@ mount(() => {
         <Text>{terminal()}</Text>
         <Text>{prompted()}</Text>
         <Text>{localLeak()}</Text>
-        <Text testID="fixture-active-session">{"Session:" + (store.activeSessionId() ?? "none")}</Text>
+        <Text testID="fixture-active-session">
+          {"Session:" + (store.activeSessionId() ?? "none")}
+        </Text>
         <Text testID="fixture-closed-count">{"Closed:" + closedCount()}</Text>
         <Text testID="fixture-pending-open">{pendingOpen() ? "OpenPending" : "OpenIdle"}</Text>
         <Button testID="fixture-toggle-exec-host" onPress={() => applyExecHost(!execHostEnabled())}>
@@ -506,7 +517,10 @@ mount(() => {
         <Button testID="fixture-resolve-open" onPress={() => pendingOpen()?.resolve()}>
           <Text>ResolveOpen</Text>
         </Button>
-        <Button testID="fixture-reject-open" onPress={() => pendingOpen()?.reject("ssh/disconnected: simulated")}>
+        <Button
+          testID="fixture-reject-open"
+          onPress={() => pendingOpen()?.reject("ssh/disconnected: simulated")}
+        >
           <Text>RejectOpen</Text>
         </Button>
         <Button testID="fixture-open-local-b" onPress={openLocalSessionB}>

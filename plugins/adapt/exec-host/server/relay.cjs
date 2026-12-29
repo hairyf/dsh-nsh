@@ -14,10 +14,18 @@ async function main(args) {
     process.stdout.write(route.destination);
     return;
   }
-  if (!args.includes("-T") || args.includes("PreferredAuthentications=none") || args.length !== split + 3) throw Error();
+  if (
+    !args.includes("-T") ||
+    args.includes("PreferredAuthentications=none") ||
+    args.length !== split + 3
+  )
+    throw Error();
   const command = Buffer.from(args[split + 2]);
-  const socket = net.connect({host:"127.0.0.1", port:route.port, allowHalfOpen:true});
-  const shutdown = () => { socket.destroy(); process.exit(255); };
+  const socket = net.connect({ host: "127.0.0.1", port: route.port, allowHalfOpen: true });
+  const shutdown = () => {
+    socket.destroy();
+    process.exit(255);
+  };
   process.once("SIGTERM", shutdown);
   socket.on("connect", () => {
     const header = Buffer.alloc(68);
@@ -29,12 +37,13 @@ async function main(args) {
   });
   let buffer = Buffer.alloc(0);
   for await (const part of socket) {
-    buffer = buffer.length ? Buffer.concat([buffer,part]) : part;
+    buffer = buffer.length ? Buffer.concat([buffer, part]) : part;
     while (buffer.length >= 5) {
-      const op = buffer[0], size = buffer.readUInt32BE(1);
+      const op = buffer[0],
+        size = buffer.readUInt32BE(1);
       if (size > 1024 * 1024) throw Error();
       if (buffer.length < 5 + size) break;
-      const data = buffer.subarray(5,5 + size);
+      const data = buffer.subarray(5, 5 + size);
       buffer = buffer.subarray(5 + size);
       if (op === 6 && size === 4) {
         const code = data.readInt32BE();
@@ -42,7 +51,9 @@ async function main(args) {
       }
       if (op !== 2 && op !== 5) throw Error();
       const out = op === 2 ? process.stdout : process.stderr;
-      await new Promise((resolve,reject) => out.write(data, err => err ? reject(err) : resolve()));
+      await new Promise((resolve, reject) =>
+        out.write(data, (err) => (err ? reject(err) : resolve())),
+      );
     }
   }
   throw Error();

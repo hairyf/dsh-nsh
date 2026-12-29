@@ -536,7 +536,9 @@ test("a delayed reconnect result never steals the active session or opens a dial
   await app.press("id:ssh-resume");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
   await app.press("id:fixture-open-local-b");
-  await app.waitUntil(() => app.texts("id:fixture-active-session")[0] === "Session:local-session-b");
+  await app.waitUntil(
+    () => app.texts("id:fixture-active-session")[0] === "Session:local-session-b",
+  );
   await app.press("id:fixture-resolve-open");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
   await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:2");
@@ -552,7 +554,9 @@ test("a delayed reconnect result never steals the active session or opens a dial
   await app.press("id:ssh-resume");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
   await app.press("id:fixture-open-local-b");
-  await app.waitUntil(() => app.texts("id:fixture-active-session")[0] === "Session:local-session-b");
+  await app.waitUntil(
+    () => app.texts("id:fixture-active-session")[0] === "Session:local-session-b",
+  );
   await app.press("id:fixture-reject-open");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
   expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);

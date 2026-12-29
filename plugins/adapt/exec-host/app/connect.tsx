@@ -30,10 +30,17 @@ import type { DshStore } from "../../../../client/shared/app-store";
 import type { RemoteHost } from "../../../../client/shared/domain-types";
 import { HostEditor, sshAddress } from "../../../../client/app/pages/devices/ssh-hosts";
 import { translator } from "../../../../client/app/pages/layout";
-import { createSshAuth, SshAuthFields } from "../../../../client/app/features/ssh-workspace/authentication";
+import {
+  createSshAuth,
+  SshAuthFields,
+} from "../../../../client/app/features/ssh-workspace/authentication";
 import { FolderPicker } from "./folder-picker";
 import { remotePythonHint } from "../../../../client/app/features/ssh-workspace/workbench-state";
-import { endpointOf, folderError, type AuthMethod } from "../../../../client/app/features/ssh-workspace/rpc";
+import {
+  endpointOf,
+  folderError,
+  type AuthMethod,
+} from "../../../../client/app/features/ssh-workspace/rpc";
 
 export const pathKey = (h: RemoteHost) => "ssh.lastRoot." + h.id;
 
