@@ -40,6 +40,7 @@ export interface KernelModelOption {
   readonly name: string
   readonly description?: string
   readonly contextWindow?: number
+  readonly isDefault?: boolean;
   readonly reasoningEfforts?: readonly KernelReasoningEffort[]
   readonly defaultReasoningEffort?: string
   readonly inputModalities?: readonly KernelInputModality[]

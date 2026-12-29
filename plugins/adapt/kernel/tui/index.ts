@@ -59,7 +59,9 @@ function choices(store: DshStore, close: () => void): Choice[] {
     if (!k.installed && k.install?.supported) {
       result.push({ label: `${t("Install", "安装")} ${k.name}`, confirm: true, run: () => picker.manage(k, "install", "start") });
     } else if (k.installed && k.auth === "unknown") {
-      result.push({ label: `${k.name} · ${t("Check sign-in", "检查登录")}`, run: () => picker.load("auth") });
+      const label =
+        k.authError === "network" ? t("Re-detect", "重新检测") : t("Check sign-in", "检查登录");
+      result.push({ label: `${k.name} · ${label}`, run: () => picker.load("auth", k.id) });
     } else if (k.installed) {
       result.push({ label: `${k.name} · ${t("Sign in", "登录")}`, run: () => picker.manage(k, "auth", "login") });
     }

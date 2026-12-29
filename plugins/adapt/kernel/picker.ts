@@ -159,8 +159,19 @@ export function createKernelPicker(bridge: Bridge, session: () => string | null,
     for (const k of kernels()) {
       if (target() && target() !== k.id) continue;
       if (!usable(k)) {
-        const reason = !k.installed ? t("未安装", "Not installed") : t("请登录", "Sign in required");
-        result.push({ id: k.id, label: [k.name, reason, k.authDetail || k.hint].filter(Boolean).join(" · ") });
+        if (k.installed && k.auth === "unknown" && k.authError === "network") {
+          result.push({ id: k.id, label: [k.name, t("网络异常", "Network error")].join(" · ") });
+          continue;
+        }
+        let reason = t("未安装", "Not installed");
+        if (k.installed) {
+          reason =
+            k.auth === "missing"
+              ? t("请登录", "Sign in required")
+              : t("登录状态未知", "Sign-in status unknown");
+        }
+        const label = [k.name, reason, k.authDetail || k.hint].filter(Boolean).join(" · ");
+        result.push({ id: k.id, label });
         continue;
       }
       const kernelId = k.id;
