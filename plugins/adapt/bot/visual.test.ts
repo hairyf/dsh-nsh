@@ -70,6 +70,7 @@ test("收件箱区分密钥更新，按提醒引用和时间关闭提醒", async
   await app.press("id:bot-inbox");
   await app.waitFor("text:请求更新密钥 KEY");
   await app.waitFor("text:Watch paused");
+  expect(app.shows("id:bot-open-event-alert:watch")).toBe(true);
   await app.press("id:bot-dismiss-event-alert:watch");
   await app.waitFor("text:Watch paused", { state: "gone" });
   expect(app.shows("text:请求更新密钥 KEY")).toBe(true);

@@ -50,33 +50,39 @@ export function WorkMode(
         onChange={select}
       />
       <If when={!!pending() && pending() !== current()}>
-        <Note
-          text={
-            pending() === "router"
-              ? t(
-                  "将开启新对话段。主线程仅作路由，任务通过团队统一 Worker 路由派发给独立 Worker Session。",
-                  "Starts a fresh part. Primary thread routes tasks to isolated Worker Sessions using team Worker routing.",
-                )
-              : t(
-                  "将开启新对话段，主线程恢复直接执行工具。",
-                  "Starts a fresh part. Primary thread executes tools directly again.",
-                )
-          }
-        />
         <Actions>
-          <Button
-            variant="secondary"
-            testID="bot-work-mode-cancel"
-            label={t("取消", "Cancel")}
-            disabled={p.disabled}
-            onPress={() => pending.set(undefined)}
-          />
-          <Button
-            testID="bot-work-mode-confirm"
-            label={t("确认", "Confirm")}
-            disabled={p.disabled}
-            onPress={confirm}
-          />
+          <View style={{ flexGrow: 1, flexBasis: 120 }}>
+            <Note
+              text={
+                pending() === "router"
+                  ? t(
+                      "将开启新对话段。主线程仅作路由，任务通过团队统一 Worker 路由派发给独立 Worker Session。",
+                      "Starts a fresh part. Primary thread routes tasks to isolated Worker Sessions using team Worker routing.",
+                    )
+                  : t(
+                      "将开启新对话段，主线程恢复直接执行工具。",
+                      "Starts a fresh part. Primary thread executes tools directly again.",
+                    )
+              }
+            />
+          </View>
+          <Actions>
+            <Button
+              size="small"
+              variant="secondary"
+              testID="bot-work-mode-cancel"
+              label={t("取消", "Cancel")}
+              disabled={p.disabled}
+              onPress={() => pending.set(undefined)}
+            />
+            <Button
+              size="small"
+              testID="bot-work-mode-confirm"
+              label={t("确认", "Confirm")}
+              disabled={p.disabled}
+              onPress={confirm}
+            />
+          </Actions>
         </Actions>
       </If>
       <If when={current() === "router" && pending() !== "direct"}>

@@ -102,6 +102,7 @@ mount(() => {
           {
             id: "event-alert:watch",
             ref: "watch",
+            botId: "chief",
             kind: "event-alert",
             group: "fix",
             text: "Watch paused",

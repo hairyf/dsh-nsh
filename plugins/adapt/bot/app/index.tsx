@@ -23,6 +23,7 @@ import { viewport as windowSize } from "../../../../client/components/native/zoo
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";
+import { Actions } from "../../../../client/app/pages/layout";
 import { createConversationCache } from "../../../../client/shared/conversation-cache";
 import type { ModeProps as Props } from "../../../../client/inject/app-types";
 import { GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
@@ -887,6 +888,43 @@ function InboxRow(
       p.item.kind === "question" && p.item.sessionId && p.team.questions?.[p.item.sessionId];
     return q && q.id === p.item.ref ? [q] : [];
   };
+  function openChat() {
+    if (p.target) p.select(keyOf(p.target));
+  }
+  if (alert())
+    return (
+      <View style={{ gap: 6, paddingVertical: 10 }}>
+        <Actions>
+          <View style={{ flexGrow: 1, flexBasis: 120 }}>
+            <Text style={{ color: colors.muted }}>
+              {[p.target?.name, t("提醒", "Alert")].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+          <If when={!!p.target}>
+            <Button
+              testID={"bot-open-" + p.item.id}
+              label={t("在聊天中查看", "View in chat")}
+              size="small"
+              variant="ghost"
+              onPress={openChat}
+            />
+          </If>
+        </Actions>
+        <Actions>
+          <View style={{ flexGrow: 1, flexBasis: 120 }}>
+            <Text style={{ color: colors.text }}>{summary()}</Text>
+          </View>
+          <Button
+            testID={"bot-dismiss-" + p.item.id}
+            label={t("关闭", "Dismiss")}
+            variant="secondary"
+            size="small"
+            disabled={p.readOnly || dismissing()}
+            onPress={dismiss}
+          />
+        </Actions>
+      </View>
+    );
   return (
     <View style={{ gap: 6, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
       <Text style={{ color: colors.muted }}>
@@ -905,24 +943,11 @@ function InboxRow(
       <Each of={questions()} key={(q) => q.id}>
         {(q) => <QuestionCard chat={p} session={p.item.sessionId!} question={q()} />}
       </Each>
-      <If when={alert()}>
-        <Action
-          id={"bot-dismiss-" + p.item.id}
-          label={t("关闭", "Dismiss")}
-          disabled={p.readOnly || dismissing()}
-          press={dismiss}
-        />
-      </If>
-      <If when={!p.target && !alert()}>
-        <Note text={t("请在电脑上处理", "Handle on the computer.")} />
-      </If>
-      <If when={!!p.target}>
+      <If when={!!p.target} else={<Note text={t("请在电脑上处理", "Handle on the computer.")} />}>
         <Action
           id={"bot-open-" + p.item.id}
           label={t("打开会话 · ", "Open chat · ") + (p.target?.name ?? "")}
-          press={() => {
-            if (p.target) p.select(keyOf(p.target));
-          }}
+          press={openChat}
         />
       </If>
     </View>
