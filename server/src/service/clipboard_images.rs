@@ -147,22 +147,12 @@ pub(super) fn convert_bitmap(params: &Value) -> Result<Value> {
     Ok(json!({"size":bytes.len(),"mediaType":"image/png","data":STANDARD.encode(bytes),"name":"image.png"}))
 }
 
-pub(super) fn workspace_image(root: &std::path::Path, path: &str) -> Result<Value> {
-    use std::{fs, io::Read};
-    let root = fs::canonicalize(root)?;
-    let file = fs::canonicalize(crate::workspace::resolve_safe_path(&root, path)?)?;
-    ensure!(file.starts_with(&root) && file.is_file(), "image/outside-workspace");
-    let mut bytes = Vec::new();
-    fs::File::open(file)?.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    image_url(&bytes)
-}
-
 pub(super) fn image_url(bytes: &[u8]) -> Result<Value> {
     let mime = image_type(bytes)?;
     Ok(json!(format!("data:{mime};base64,{}", STANDARD.encode(bytes))))
 }
 
-fn image_type(bytes: &[u8]) -> Result<&'static str> {
+pub(super) fn image_type(bytes: &[u8]) -> Result<&'static str> {
     ensure!(bytes.len() <= LIMIT, "image/too-large");
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Ok("image/png")
@@ -177,7 +167,7 @@ fn image_type(bytes: &[u8]) -> Result<&'static str> {
     }
 }
 
-fn payload(params: &Value) -> Result<Vec<u8>> {
+pub(super) fn payload(params: &Value) -> Result<Vec<u8>> {
     let data = params["data"].as_str().ok_or_else(|| anyhow!("image/invalid"))?;
     ensure!(data.len() <= LIMIT.div_ceil(3) * 4, "image/too-large");
     let bytes = STANDARD.decode(data).map_err(|_| anyhow!("image/invalid"))?;
@@ -185,7 +175,7 @@ fn payload(params: &Value) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn filename(name: &str) -> Result<&str> {
+pub(super) fn filename(name: &str) -> Result<&str> {
     ensure!(!matches!(name.trim(), "" | "." | "..") && name.len() <= 255
         && !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control), "attachment/invalid-name");
     Ok(name)
@@ -251,7 +241,7 @@ impl DshNshService {
         ensure!(self.session_summary(&sid)?.backend == "dsh", "image/host-required");
         // A send may expose its new user row before the next sessions/get.
         // Prefer the live projection, never a caller-supplied URL or path.
-        let live = self.follow.lock().unwrap().as_ref().filter(|f| f.sid == sid).map(|f| f.live.clone());
+        let live = self.session_watch(&sid);
         let find = |r: &crate::transcript::TranscriptReducer| {
             r.state.items.iter().flat_map(|m| &m.attachments)
                 .find(|a| a.id == id && a.width.is_some() && a.height.is_some()).cloned()

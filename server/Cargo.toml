@@ -18,6 +18,7 @@ anyhow = "1.0"
 base64 = "0.22"
 cap-std = "4"
 chacha20poly1305 = "0.10"
+csv = "1.4"
 hmac = "0.12"
 qrcode = { version = "0.14.1", default-features = false }
 ring = "0.17"
@@ -28,6 +29,7 @@ fs2 = "0.4"
 futures-util = "0.3"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "png", "jpeg", "gif", "webp"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+roxmltree = "0.21"
 semver = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

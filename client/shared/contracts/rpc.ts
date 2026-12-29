@@ -117,6 +117,23 @@ type ById = { id: string };
 type ReviewTarget = { cwd: string; sessionId?: string | null };
 type ReviewScope = "all" | "staged" | "unstaged";
 type Cwd = { cwd?: string };
+
+export type FilePreviewRequest =
+  | (Session & { attachmentId: string })
+  | (Cwd & { path: string; sessionId?: string })
+  | { name: string; mediaType?: string; data: string };
+
+export interface FilePreview {
+  name: string;
+  kind: "text" | "markdown" | "document" | "table" | "image" | "pdf" | "archive" | "audio" | "video" | "binary";
+  content: string;
+  mediaType: string;
+  size: number;
+  truncated: boolean;
+  rows?: string[][];
+  archiveEntries?: string[];
+}
+
 type Ok = { ok: true };
 type NoParams = Record<string, never>;
 
@@ -273,6 +290,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "folders/delete": [ById, Ok];
   "files/list": [Cwd & { path?: string; includeIgnored?: boolean }, FileEntry[]];
   "files/image": [Cwd & { path: string; sessionId: string }, string];
+  "files/preview": [FilePreviewRequest, FilePreview];
   "files/read": [Cwd & { path: string }, { path: string; content: string; truncated?:boolean; binary?:boolean }];
   "files/search": [Cwd & { query?: string; limit?: number }, FileEntry[]];
   "git/status": [Cwd, GitStatusInfo];
