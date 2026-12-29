@@ -237,7 +237,7 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
         if (command.visible(store)) {
           add(
             command.name,
-            t(command.onboarding[0], command.onboarding[1]),
+            t(...command.onboarding),
             () => store.overlay.set(command.name),
             "/" + command.name,
           );

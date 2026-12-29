@@ -51,7 +51,7 @@ mount(()=>{
   const store={showNotice,draftGeneration:()=>draftVersion,draftSetup,chooseSetup,extensions:{kernel},overlay,models:()=>[],sessionProvider:()=>session()?provider():draftSetup().model?.provider,deviceScope:device,activeSessionId:session,engineReady:()=>true,settings:()=>({lang:'zh-CN'}),currentModel:()=>({label:'DeepSeek',efforts:['high']}),choiceName:()=> '完全访问',transcript:()=>({backend:'dsh',goal:{},timeline:{tasks:[]},todos:[]}),management:{plugins:()=>[],bundles:()=>[{name:'dsh-third-kernel',installed:true,enabled:enabled()}]}} as unknown as DshStore;
   return <View style={{flex:1,justifyContent:'center',paddingHorizontal:12,gap:20}}>
     <If when={!!notice()}><Text>{notice()}</Text></If>
-    <Text>{provider()}</Text><Text>{model()}</Text><Text>{`sidebar:${getSidebarPluginItems(store,z=>z).filter(item=>item.id===thirdKernelAppPlugin.meta.id).length}`}</Text>
+    <Text>{provider()}</Text><Text>{model()}</Text><Text>{`sidebar:${getSidebarPluginItems(store,z=>z).length}`}</Text>
     <Button testID="late" onPress={()=>pending()?finishLogin():pending.set(true)}><Text>{`Late:${cancelled()}`}</Text></Button>
     <If when={pending()}><Button testID="device" onPress={()=>{kernel.reset();device.set('B');void kernel.load('auth')}}><Text>{`Device:${device()}:${kernel.kernels()[0]?.loginJob?.loginId ?? '-'}:${returned()?'done':'pending'}`}</Text></Button></If>
     <Button testID="setup" onPress={()=>{setup=true}}><Text>Setup</Text></Button>

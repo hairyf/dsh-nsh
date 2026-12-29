@@ -19,9 +19,8 @@ export function getActiveAppPlugins(
   point?: AppPluginAdapter["mountPoints"][number],
 ): AppPluginAdapter[] {
   return appPlugins.filter(
-    ({ meta, mountPoints, builtin }) =>
-      (!point || mountPoints.includes(point)) &&
-      (builtin ? !!store.engineReady?.() && !store.runtime?.().safeMode : isAdapterActive(store, meta)),
+    ({ meta, mountPoints }) =>
+      (!point || mountPoints.includes(point)) && isAdapterActive(store, meta),
   );
 }
 

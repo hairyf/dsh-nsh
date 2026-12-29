@@ -26,7 +26,6 @@ import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
 import { appPlugins, findSidebarPlugin, getSidebarPluginItems } from "../../inject/app";
-import type { PluginSidebar } from "../../inject/app-types";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
 import { appShortcuts, shortcutRecording } from "../config/shortcuts";
@@ -281,7 +280,7 @@ export function Shell(props: { store: DshStore }) {
     });
   const navigate = (to: AppPage) =>
     batch(() => {
-      if (modes.active() && (to === "plugins" || to.startsWith("plugin:"))) {
+      if (modes.active() && to === "plugins") {
         if (modeSettings()) exitSettings();
         navigatePane(to);
         return;
@@ -395,11 +394,6 @@ export function Shell(props: { store: DshStore }) {
     store.selectSession(id);
     navigate("chats");
   };
-  const openClassicSession = (id: string) => batch(() => {
-    if (modeSettings()) exitSettings();
-    modes.select("classic");
-    openSession(id);
-  });
   const modeNotification=signal<NotificationTarget|null>(null);
   const listener=listenForSessionNotifications(store, id=>{
     modeNotification.set(null);
@@ -771,7 +765,6 @@ export function Shell(props: { store: DshStore }) {
     );
   }
   function AppFrame(p: { mode?: ModeFrameProps }) {
-    const pluginSidebar = signal<PluginSidebar | undefined>(undefined);
     const mode = p.mode;
     const Conversation = mode?.Content;
     const ModeOverlays = mode?.Overlays;
@@ -807,7 +800,7 @@ export function Shell(props: { store: DshStore }) {
         <If
           when={desktopSettings() && showSettings()}
           else={
-            <If when={!compact() ? pluginSidebar() : undefined} else={<SessionsDrawer
+            <SessionsDrawer
               store={store}
               computerName={computerName}
               modes={modes}
@@ -820,12 +813,7 @@ export function Shell(props: { store: DshStore }) {
               mobileConnection={mobileConnection}
               onOpenHostSheet={openHostSheet}
               workspaceCreator={mode ? undefined : workspaceCreator}
-            />}>
-              {panel => {
-                const Navigation = panel().render;
-                return <Navigation rail={props.rail} back={goBack} />;
-              }}
-            </If>
+            />
           }
         >
           <SettingsSidebar
@@ -848,8 +836,6 @@ export function Shell(props: { store: DshStore }) {
       });
       return (
         <PageHost
-          sidebarRail={!compact() && layout().rail()}
-          bindSidebar={pluginSidebar.set}
           page={props.workspace ? page : route}
           store={store}
           compact={compact()}
@@ -859,9 +845,8 @@ export function Shell(props: { store: DshStore }) {
           configuration={detail}
           configure={(name) => detail.set(name)}
           schedulesState={mode ? undefined : schedulesState}
-          openSession={mode ? (route().startsWith("plugin:") ? openClassicSession : undefined) : openSession}
-          selection={mode?.selection}
-          startChat={mode ? (route() === "plugins" || route().startsWith("plugin:") ? startFromLibrary : undefined) : startChat}
+          openSession={mode ? undefined : openSession}
+          startChat={mode ? (route() === "plugins" ? startFromLibrary : undefined) : startChat}
         />
       );
     }
@@ -883,7 +868,6 @@ export function Shell(props: { store: DshStore }) {
               when={showDirectory()}
               else={
                 <SettingsHost
-                  openSession={openClassicSession}
                   section={settingsSection}
                   plugins={plugins}
                   select={selectSection}

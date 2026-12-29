@@ -51,7 +51,7 @@ test("DS Bot: classic settings sidebar groups business pages and keeps the stand
   await app.press("id:model-group-back");
   await app.keyboard.press("escape");
   await app.waitFor("id:model-group-model", { state: "gone" });
-  await app.press("id:settings-nav-memory-learning");
+  await app.press("id:settings-nav-ds-bot-memory");
   await app.waitFor("text:Auto recall");
   await app.waitFor("text:Memory review");
   await app.waitFor("text:Learning");
@@ -96,11 +96,11 @@ test("DS Bot: compact settings return to the shared directory and reset on reent
   await app.press("id:compact-page-back");
   await app.waitFor("id:app-settings-page");
   await app.type("id:settings-search", "learning");
-  await app.press("id:settings-entry-memory-learning");
+  await app.press("id:settings-entry-ds-bot-memory");
   await app.waitFor("text:Auto recall");
   await app.back();
   await app.waitFor("id:app-settings-page");
-  expect(app.shows("id:app-memory-learning-page")).toBe(false);
+  expect(app.shows("id:app-ds-bot-memory-page")).toBe(false);
   await app.back();
   await reopenDrawer();
   await app.press("id:bot-open-search");

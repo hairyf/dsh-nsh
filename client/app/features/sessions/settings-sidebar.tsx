@@ -60,11 +60,10 @@ export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): Sett
         detail: t("管理模型提供商与模型配置", "Manage providers and model settings") },
       { id: "usage", icon: "chart", title: t("用量统计", "Usage statistics"), keywords: "usage statistics token requests cache 用量 统计 请求 缓存",
         detail: t("查看模型用量、请求数与缓存命中率", "Model usage, requests and cache hit rate") },
-      ...plugins.flatMap(plugin => plugin.rows.filter(row => row.group === "runtime")),
       { id: "archive", icon: "archive", title: t("已归档", "Archived"), keywords: "archive archived chats sessions conversations restore delete project 已归档的聊天 已归档会话 对话 恢复 取消归档 删除 项目",
         detail: t("按项目查找、恢复或删除已归档的聊天", "Find, restore or delete archived chats by project") },
     ] },
-    ...plugins.map(plugin => ({ ...plugin, rows: plugin.rows.filter(row => !row.group) })).filter(plugin => plugin.rows.length),
+    ...plugins,
     { id: "application", title: t("应用", "Application"), rows: [
       { id: "environment", icon: "terminal", title: t("环境", "Environment"), keywords: "runtime status diagnostics doctor server 运行状态与诊断 服务器 proxy memory toolchain node npm pnpm dsh version 代理 内存 工具链 版本",
         detail: t("运行状态、工具链与诊断", "Runtime, toolchain and diagnostics") },

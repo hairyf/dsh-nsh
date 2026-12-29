@@ -90,7 +90,7 @@ test("classic settings match group names and forget disabled or removed adapter 
   expect(app.texts(group)).toEqual(["Bots"]);
   await app.type("id:settings-sidebar-search", "ds BOT");
   expect(app.shows("id:settings-nav-display")).toBe(false);
-  for (const id of ["workspace", "models"]) {
+  for (const id of ["workspace", "models", "memory"]) {
     await app.press(`id:settings-nav-ds-bot-${id}`);
     await app.waitFor(`id:app-ds-bot-${id}-page`);
   }
@@ -159,15 +159,13 @@ test("Bot footer and search share classic settings without losing the draft or p
     expect(app.shows("text:Hello Atlas")).toBe(true);
     expect(app.storage()["app.mode"]).toBe("ds-bot");
   }
-  await app.press("id:app-nav-more");
-  await app.waitFor("id:app-nav-plugin-memory");
   await app.press("id:app-nav-plugin-supermesh");
   await app.waitFor("id:supermesh-panel");
   await app.press(settings);
   await app.waitFor(general);
   await app.keyboard.press("escape");
   await app.waitFor("id:supermesh-panel");
-  expect(app.accessibility("id:app-nav-more")?.selected).toBe(true);
+  expect(app.accessibility("id:app-nav-plugin-supermesh")?.selected).toBe(true);
 });
 
 for (const platform of ["android", "ios"] as const) {
@@ -185,8 +183,8 @@ for (const platform of ["android", "ios"] as const) {
     await app.waitFor("id:app-settings-page");
     expect(app.shows("id:bot-mobile-drawer")).toBe(false);
     await app.type("id:settings-search", "learning");
-    await app.press("id:settings-entry-memory-learning");
-    await app.waitFor("id:app-memory-learning-page");
+    await app.press("id:settings-entry-ds-bot-memory");
+    await app.waitFor("id:app-ds-bot-memory-page");
     await app.press("id:compact-page-back");
     await app.waitFor("id:app-settings-page");
     if (platform === "android") await app.back();

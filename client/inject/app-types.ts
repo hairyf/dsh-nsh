@@ -14,7 +14,6 @@ type PluginMountPoint =
   | "app.session.hover"
   | "app.composer.end"
   | "app.composer.dock"
-  | "app.session.message"
   | "app.mode"
   | "app.settings"
   | "app.configuration"
@@ -48,13 +47,7 @@ export interface SidebarPluginItem {
   order?: number;
 }
 
-export type PluginSidebar = { render: (props: { rail: boolean; back: () => void }) => JSX.Element };
-
 export interface SidebarPluginPageProps {
-  readonly sidebarRail?: boolean;
-  bindSidebar?: (sidebar?: PluginSidebar) => void;
-  selection?: () => string;
-  startChat?: (prompt?: string) => void;
   store: DshStore;
   compact: boolean;
   navigate: Navigation;
@@ -63,8 +56,6 @@ export interface SidebarPluginPageProps {
 }
 
 export interface PluginSettingsPageProps {
-  openSession?: (id: string) => void;
-  navigate: Navigation;
   store: DshStore;
   compact: boolean;
   back: () => void;
@@ -73,7 +64,6 @@ export interface PluginSettingsPageProps {
 }
 
 export interface PluginSettingsSection {
-  group?: "runtime";
   id: string;
   icon: IconName;
   title: string;
@@ -109,7 +99,6 @@ export interface ModeLayout {
 }
 
 export interface ModeFrameProps {
-  selection?: () => string;
   layout: ModeLayout;
   SidebarBody: () => JSX.Element;
   Content: () => JSX.Element;
@@ -162,8 +151,6 @@ export interface LibraryItemProps {
 }
 
 export interface AppPluginAdapter {
-  builtin?: boolean;
-  settingsContent?: Record<string, (props: PluginSettingsPageProps) => JSX.Element>;
   library?: {
     page: string;
     section: (props: LibrarySectionProps) => JSX.Element;
@@ -212,7 +199,6 @@ export interface AppPluginAdapter {
   /** Read the listed summary only. Hovering must never open a session. */
   sessionHover?: (store: DshStore, session: SessionSummary) => SessionHoverItem | null;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
-  sessionMessage?: (props: { store: DshStore; sessionId: string; requestId: string }) => JSX.Element;
   composerDock?: (props: { store: DshStore }) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
   /** Host sessions owned by the mode even when it uses a shared project folder. */
