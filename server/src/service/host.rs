@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::BTreeSet;
 use tokio::time::{Duration, Instant, timeout_at};
 
 // The follow task owns the sender. Losing that generation retires an
@@ -84,12 +83,11 @@ impl DshNshService {
 
     pub(super) fn install_host_inventory(&self, refresh: children::Refresh, rows: &[Value]) -> Result<()> {
         // Keep the parent catalogs and the children's own projections, but
-        // never put subagents in the sidebar, writer set or persisted roots.
+        // never put subagents in the sidebar or persisted roots.
         let lineage = children::Lineage::from_rows(rows);
         let mut st = self.state.lock().unwrap();
         let mut host = BTreeMap::new();
         let mut sides = BTreeMap::new();
-        let mut active = BTreeSet::new();
         let previous: BTreeMap<_, _> = st
             .local_sessions
             .iter()
@@ -120,9 +118,6 @@ impl DshNshService {
             let updated_at = if !running {
                 updated.max(recent_time("dshRecentLastTurnAt"))
             } else if started > 0 { started } else { updated };
-            if row["agentAvailable"] == true {
-                active.insert(id.clone());
-            }
             let cwd = row["cwd"].as_str().map(str::to_owned);
             let workspace_id = row["workspaceId"].as_str().map(str::to_owned)
                 .or_else(|| st.workspace_membership.get(&id).cloned())
@@ -132,6 +127,7 @@ impl DshNshService {
                 projection_values: crate::inject::session::projection_values(row),
                 title: values["title"]
                     .as_str()
+                    .or_else(|| row["projectionValues"]["title"].as_str())
                     .map(str::to_owned)
                     .or_else(|| st.session_titles.get(&id).cloned())
                     .or_else(|| old.map(|s| s.title.clone()))
@@ -184,7 +180,6 @@ impl DshNshService {
                 .then(b.updated_at.cmp(&a.updated_at))
         });
         self.update_side_inventory(sides);
-        *self.active_host_sessions.lock().unwrap() = active;
         self.store.save(&st)?;
         Ok(())
     }
@@ -279,16 +274,6 @@ impl DshNshService {
         Ok(())
     }
 
-    // Following a stored log is passive. Adopt the writer for session mutations.
-    pub(super) async fn adopt_writer(&self, conn: &DshConnection, sid: &str) -> Result<()> {
-        let result = conn.rpc_call("session/create", json!({"request":{"sessionId":sid}})).await?;
-        if require_str(&result, "sessionId")? != sid {
-            bail!("session/create returned a different sessionId");
-        }
-        self.active_host_sessions.lock().unwrap().insert(sid.to_owned());
-        Ok(())
-    }
-
     pub(super) async fn prompt_host_session(
         &self,
         s: SessionSummary,
@@ -308,10 +293,6 @@ impl DshNshService {
             bail!("session/snapshot-pending");
         }
         self.check_follow(&live)?;
-        if !self.active_host_sessions.lock().unwrap().contains(sid) {
-            self.adopt_writer(&conn, sid).await?;
-            self.check_follow(&live)?;
-        }
         let request = request_id.map(str::to_owned).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let (effective, last_end) = {
             let mut view = live.lock().unwrap();
@@ -366,10 +347,7 @@ impl DshNshService {
         let delivered = view.inbox.finish(&request, result);
         let transcript = view.current().visible();
         self.emit(ServerEvent::TranscriptUpdated { transcript: transcript.clone() });
-        if let Err(e) = delivered {
-            self.active_host_sessions.lock().unwrap().remove(sid);
-            return Err(e);
-        }
+        delivered?;
         Ok(serde_json::to_value(transcript)?)
     }
 

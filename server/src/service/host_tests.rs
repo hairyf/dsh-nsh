@@ -128,10 +128,11 @@ fn recent_uses_turn_start_for_active_and_last_activity_for_idle() {
     let (_dir, svc) = service();
     svc.install_host_inventory(svc.children.begin_list(), &[
         json!({"sessionId":"active","running":true,"updatedAt":99,"projections":{"values":{"dshRecentTurnStartedAt":40}},"projectionValues":{"dshRecentTurnStartedAt":30}}),
-        json!({"sessionId":"idle","updatedAt":10,"projectionValues":{"dshRecentLastTurnAt":60}}),
+        json!({"sessionId":"idle","updatedAt":10,"projectionValues":{"dshRecentLastTurnAt":60,"title":"Saved"}}),
     ]).unwrap();
     assert_eq!(svc.session_summary("active").unwrap().updated_at, 40);
     assert_eq!(svc.session_summary("idle").unwrap().updated_at, 60);
+    assert_eq!(svc.session_summary("idle").unwrap().title, "Saved");
 }
 
 pub(super) fn create_route() -> Router {
@@ -287,19 +288,12 @@ async fn offline_or_invalid_creation_never_persists_a_dsh_id() {
 #[tokio::test]
 async fn host_id_list_and_resume_use_wire_fields_and_prompt_failure_is_not_a_reply() {
     let (_dir, svc) = service();
-    let resumed = Arc::new(AtomicBool::new(false));
-    let flag = resumed.clone();
     let app = Router::new()
         .route("/api/session/create",post(move |Json(req):Json<Value>|async move {
-            let args=&req["payload"]["args"]["request"];
-            if args["sessionId"] == "saved" {
-                assert_eq!(*args,json!({"sessionId":"saved"}));
-                flag.store(true, Ordering::SeqCst);
-                response(&req,json!({"ok":true,"value":{"sessionId":"saved"}}))
-            } else {
-                assert!(args["cwd"].is_string());
-                response(&req,json!({"ok":true,"value":{"sessionId":"real","agentPreset":"actual"}}))
-            }
+            let args = &req["payload"]["args"]["request"];
+            assert!(args["cwd"].is_string());
+            assert!(args.get("sessionId").is_none());
+            response(&req, json!({"ok":true,"value":{"sessionId":"real","agentPreset":"actual"}}))
         }))
         .route("/api/session/list",post(|Json(req):Json<Value>|async move {
             assert_eq!(req["payload"]["args"],json!({"_request":{}}));
@@ -325,7 +319,6 @@ async fn host_id_list_and_resume_use_wire_fields_and_prompt_failure_is_not_a_rep
         .prompt_session(json!({"sessionId":"saved","text":"hello"}))
         .await
         .unwrap_err();
-    assert!(resumed.load(Ordering::SeqCst));
     assert!(err.to_string().contains("session/writer-held"));
     let tr = svc.get_or_create_transcript("saved");
     assert!(!tr.running && tr.items.is_empty());

@@ -24,7 +24,7 @@ fn ids(index: &ChildIndex, parent: &str) -> Vec<String> {
 }
 
 #[test]
-fn only_roots_are_persisted_and_admitted_as_host_writers() {
+fn only_roots_are_persisted_as_host_sessions() {
     let dir = tempfile::tempdir().unwrap();
     let svc = super::super::DshNshService::new(dir.path().to_owned(), "nsh".into(), 4820).unwrap();
     let rows = [
@@ -36,10 +36,6 @@ fn only_roots_are_persisted_and_admitted_as_host_writers() {
         .unwrap();
     assert_eq!(ids(&svc.children, "root"), ["child"]);
     assert_eq!(nodes(&svc.children, "root")[0].status, "idle");
-    assert_eq!(
-        *svc.active_host_sessions.lock().unwrap(),
-        BTreeSet::from([String::from("root")])
-    );
     let sessions = svc.store.load().unwrap().local_sessions;
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].id, "root");

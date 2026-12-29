@@ -369,8 +369,6 @@ impl DshNshService {
                 .unwrap()
                 .entry(id.clone())
                 .or_insert_with(|| SideSession::new(summary));
-            // sidechat.fork publishes a ready Agent; never create a replacement session.
-            self.active_host_sessions.lock().unwrap().insert(id.clone());
             id
         } else {
             require_str(params, "threadId")?

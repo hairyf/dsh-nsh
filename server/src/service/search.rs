@@ -128,6 +128,7 @@ impl DshNshService {
                     id: s["sessionId"].as_str()?.to_owned(),
                     title: s["projections"]["values"]["title"]
                         .as_str()
+                        .or_else(|| s["projectionValues"]["title"].as_str())
                         .unwrap_or_default()
                         .to_owned(),
                     updated: s["updatedAt"].as_u64().unwrap_or_default(),
@@ -214,7 +215,6 @@ impl DshNshService {
                 bail!("unavailable: session deletion is not supported");
             }
             delete_confirmed(conn, &sid).await?;
-            self.active_host_sessions.lock().unwrap().remove(&sid);
             return self.delete_sessions(params);
         }
         let archive = params["value"].as_bool().unwrap_or(!session.archived);

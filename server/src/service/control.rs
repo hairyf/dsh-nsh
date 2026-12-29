@@ -17,10 +17,6 @@ impl DshNshService {
             bail!("{action} requires a DSH session");
         }
         let conn = self.host_connection().await?;
-        // A stored session can be followed without its agent having been adopted.
-        if !self.active_host_sessions.lock().unwrap().contains(&sid) {
-            self.adopt_writer(&conn, &sid).await?;
-        }
         let live = self
             .follow
             .lock()
