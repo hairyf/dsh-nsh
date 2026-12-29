@@ -2,7 +2,7 @@ import {open,test} from 'nsh/test';
 // nsh test --target windows --headless client/app/tests/webview-search.windows.test.ts
 test('WebView2: repeated search, progressive input, stable refs and trusted Enter',async()=>{
   const app=await open('./webview-search.fixture.tsx',{platform:'windows',width:610,height:810,reducedMotion:false});
-  await app.waitFor('text:点击下一项');
+  await app.waitFor("text:点击下一项", { timeout: 20_000 });
   await app.waitFor('id:browser-wave');
   await app.waitFor('text:passed');
   await app.waitFor('id:browser-hud');

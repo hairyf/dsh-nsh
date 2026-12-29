@@ -92,12 +92,14 @@ async function run(cwd: string) {
   }
 }
 
-const cwd = mkdtempSync(join(tmpdir(), "dnsh pty-"));
+// Let Actions clean up after Bun exits and releases its ConPTY handles.
+const runnerTemp = process.env.RUNNER_TEMP;
+const cwd = mkdtempSync(join(runnerTemp || tmpdir(), "dnsh pty-"));
 try {
   copyFileSync(join(packages, files[0]), join(cwd, "dnsh.tgz"));
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ private: true }));
   npm(cwd, ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "./dnsh.tgz"]);
   await run(cwd);
 } finally {
-  rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
+  if (!runnerTemp) rmSync(cwd, { recursive: true, force: true, maxRetries: 3 });
 }
