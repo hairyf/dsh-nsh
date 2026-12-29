@@ -1,4 +1,4 @@
-import { computed, effect, keymap, signal, Text, View } from "nsh";
+import { computed, effect, keymap, linkedSignal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { TerminalOverlayProps } from "../../../../client/inject/terminal-actions";
 import { CELL_HEIGHT } from "../../../../client/tui/config";
@@ -9,8 +9,14 @@ export function MemoryPicker(p: TerminalOverlayProps) {
   const c = memoryController(p.store);
   const { t } = c;
   const device = p.store.deviceScope();
-  const cursor = signal(0);
-  const detail = signal(false);
+  const cursor = linkedSignal(() => {
+    c.scope();
+    return 0;
+  });
+  const detail = linkedSignal(() => {
+    c.scope();
+    return false;
+  });
   const selected = computed(() => c.rows()[cursor()]);
   const limit = () => Math.max(1, Math.min(14, p.rows() - 7));
   const offset = () => Math.max(0, cursor() - limit() + 1);
@@ -24,8 +30,6 @@ export function MemoryPicker(p: TerminalOverlayProps) {
     const items = c.scopes();
     if (c.busy() || !items.length) return;
     const index = items.findIndex((item) => item.id === c.scope());
-    cursor.set(0);
-    detail.set(false);
     c.select(items[(index + delta + items.length) % items.length].id);
   }
   async function review(ignore = false) {
@@ -54,8 +58,12 @@ export function MemoryPicker(p: TerminalOverlayProps) {
       pageup: () => step(-limit()),
       pagedown: () => step(limit()),
       enter: () => {
-        if (c.error()) void c.run("scopes");
+        if (c.busy()) return;
+        if (c.error() || (!selected() && c.scopeError())) void c.run("scopes");
         else if (selected()) detail.set(!detail());
+      },
+      r: () => {
+        if (!c.busy() && c.scopeError()) void c.run("scopes");
       },
       a: () => void review(),
       i: () => void review(true),
@@ -78,7 +86,10 @@ export function MemoryPicker(p: TerminalOverlayProps) {
       <If when={!!c.error()}>
         <Line text={c.error() + t(" · Enter 重试", " · Enter retry")} />
       </If>
-      <If when={!c.busy() && !c.error() && !c.rows().length}>
+      <If when={!!c.scopeError()}>
+        <Line text={c.scopeError() + t(" · R 重试", " · R retry")} />
+      </If>
+      <If when={!c.busy() && !c.error() && !c.scopeError() && !c.rows().length}>
         <Line dim text={t("暂无记忆", "No memories yet")} />
       </If>
       <If
@@ -98,7 +109,7 @@ export function MemoryPicker(p: TerminalOverlayProps) {
                 <Line
                   text={
                     (selected()?.id === row().id ? "❯ " : "  ") +
-                    labels(t)[row().kind] +
+                    labels(t)[row().section ?? row().kind] +
                     " · " +
                     (row().title || row().text)
                   }

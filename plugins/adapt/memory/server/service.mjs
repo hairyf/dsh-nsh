@@ -1,3 +1,4 @@
+import { analysisSessions } from "./analysis.mjs";
 import {
   categories,
   check,
@@ -16,7 +17,10 @@ const plain = (content) =>
     .filter((block) => block.type === "text")
     .map((block) => block.text)
     .join("\n");
-const ordinary = (header) => !header.origin || header.origin === "rewind";
+const ordinary = (header) =>
+  (!header.origin || header.origin === "rewind") &&
+  !header.id?.startsWith("memory-") &&
+  !["orchestrator", "reception", "manager", "worker"].includes(header.agentPreset);
 const classic = (source) =>
   source?.kind === "user" &&
   !source.principal &&
@@ -100,7 +104,7 @@ function validatePolicy(change, choices) {
 
 export function memoryService(ctx, store, bots, models) {
   const lifetime = new AbortController();
-  const jobs = new Map();
+  const analysis = analysisSessions(ctx, store, history, lifetime.signal);
   const locks = new Map();
   const generation = new Map();
   // Serialize local and native Bot edits per scope, including read/compare/write and retry.
@@ -195,7 +199,7 @@ export function memoryService(ctx, store, bots, models) {
     if (body.action === "clear") {
       check(body.confirm === scope.id && doc.revision === body.revision, "conflict");
       generation.set(scope.id, (generation.get(scope.id) ?? 0) + 1);
-      jobs.get(scope.id)?.controller.abort();
+      analysis.cancel(scope.id);
       for (const row of doc.rows)
         if (row.remote) await bots.write(scope, row.remote, undefined, signal);
       store.update(scope.id, (active) =>
@@ -354,7 +358,7 @@ export function memoryService(ctx, store, bots, models) {
   }
 
   async function learn(scope, item, message, signal, epoch) {
-    await locked(scope.id, async () => {
+    return locked(scope.id, async () => {
       check((generation.get(scope.id) ?? 0) === epoch, "cancelled");
       const doc = await read(scope, signal);
       const normalized = normalize(item.text);
@@ -409,9 +413,11 @@ export function memoryService(ctx, store, bots, models) {
           }
         });
       }
+      return true;
     });
   }
-  async function analyze(scope, messages, kinds, signal, automatic = false) {
+  async function analyze(scope, messages, kinds, signal, job) {
+    const automatic = !job;
     const epoch = generation.get(scope.id) ?? 0;
     const personalEpoch = generation.get("personal") ?? 0;
     const seen = store.load(scope.id).seen;
@@ -427,7 +433,10 @@ export function memoryService(ctx, store, bots, models) {
       const firstUser = window.findIndex((message) => message.role === "user");
       if (firstUser < 0) continue;
       const batch = window.slice(firstUser).map((m) => ({ ...m, text: m.text.slice(0, 2400) }));
-      const items = await models.extract(batch, kinds, signal);
+      const items = await models.extract(batch, kinds, signal, job?.session).catch((error) => {
+        if (error.message === "format") throw error;
+        throw Error("model", { cause: error });
+      });
       signal.throwIfAborted();
       for (const item of items) {
         const message = batch[item.source];
@@ -448,7 +457,8 @@ export function memoryService(ctx, store, bots, models) {
           item.personal !== true
         )
           continue;
-        await learn(scope, item, message, signal, epoch);
+        const changed = await learn(scope, item, message, signal, epoch);
+        if (changed && job) job.saved++;
       }
       check((generation.get(scope.id) ?? 0) === epoch, "cancelled");
       store.update(scope.id, (doc) => {
@@ -459,12 +469,11 @@ export function memoryService(ctx, store, bots, models) {
       });
     }
   }
-  async function history(scope, job, from, to) {
-    const signal = job.controller.signal;
+  async function history(scope, job, from, to, signal) {
     if (scope.owner) {
       job.total = 1;
       const messages = await bots.history(scope, from, to, signal);
-      await analyze(scope, messages, categories, signal);
+      await analyze(scope, messages, categories, signal, job);
       job.done++;
       return;
     }
@@ -478,17 +487,29 @@ export function memoryService(ctx, store, bots, models) {
           workspace(ctx.workspaceRegistry.resolveBySession(header.id)?.id) === scope.id),
     );
     job.total = sessions.length;
-    for (const { header } of sessions) {
+    for (const { header, formatStatus } of sessions) {
       signal.throwIfAborted();
-      const log = await ctx.sessionQuery.readSession(header.id);
+      // A single unreadable log must not stop a scan of hundreds of sessions.
+      const log =
+        formatStatus === "migration-required"
+          ? null
+          : await ctx.sessionQuery.readSession(header.id).catch(() => null);
+      signal.throwIfAborted();
+      if (!log) {
+        job.skipped++;
+        job.done++;
+        continue;
+      }
       await analyze(
         scope,
         completedMessages(log).filter((m) => m.time >= from && m.time <= to),
         categories,
         signal,
+        job,
       );
       job.done++;
     }
+    check(!job.total || job.skipped < job.total, "history");
   }
   async function completed(session, turn) {
     if (!ordinary(session.header)) return;
@@ -503,7 +524,7 @@ export function memoryService(ctx, store, bots, models) {
     const project = ctx.workspaceRegistry.resolveBySession(session.id);
     const scope = project ? resolve(scopes, workspace(project.id)) : personal;
     const kinds = categories.filter((kind) => (kind === "rule" ? policy.learning : policy.capture));
-    await analyze(scope, messages, kinds, signal, true);
+    await analyze(scope, messages, kinds, signal);
   }
   async function review() {
     if (!store.policy().review) return;
@@ -540,10 +561,6 @@ export function memoryService(ctx, store, bots, models) {
         });
       });
   }
-  function progress(id) {
-    const job = jobs.get(id);
-    return job ? { state: job.state, done: job.done, total: job.total } : null;
-  }
   async function request(body, signal = lifetime.signal) {
     check(body && typeof body.action === "string");
     const { action, scope: id } = body;
@@ -555,33 +572,15 @@ export function memoryService(ctx, store, bots, models) {
       return store.policy();
     }
     if (action === "settings") return { policy: store.policy(), embeddings: models.choices() };
-    if (action === "progress") return progress(id);
-    if (action === "cancel") {
-      jobs.get(id)?.controller.abort();
-      return progress(id);
-    }
+    if (action === "progress") return analysis.progress(id, body.session, body.requestId);
+    if (action === "cancel") return analysis.cancel(id, body.session, body.requestId);
     const scopes = await roster(signal, /^(bot|room):/.test(id));
     if (action === "scopes")
       return scopes
         .filter((scope) => !scope.hidden)
         .map(({ id, name, kind, readOnly }) => ({ id, name, kind, readOnly }));
     const scope = resolve(scopes, id);
-    if (action === "analyze") {
-      const { from, to } = body;
-      check(Number.isSafeInteger(from) && from >= 0 && Number.isSafeInteger(to) && to >= from);
-      check(!scope.readOnly && progress(id)?.state !== "running", "busy");
-      const job = { controller: new AbortController(), state: "running", total: 0, done: 0 };
-      jobs.set(id, job);
-      void history(scope, job, from, to).then(
-        () => {
-          job.state = "done";
-        },
-        () => {
-          job.state = job.controller.signal.aborted ? "cancelled" : "failed";
-        },
-      );
-      return progress(id);
-    }
+    if (action === "analyze") return analysis.start(scope, body, signal);
     if (action === "search") {
       const query = body.query?.trim();
       check(query && query.length <= 500);
@@ -596,7 +595,7 @@ export function memoryService(ctx, store, bots, models) {
         rows: doc.rows.map(record).sort((a, b) => b.date - a.date),
         share: doc.share,
         revision: doc.revision,
-        job: progress(id),
+        job: analysis.progress(id),
       };
     });
   }
@@ -620,13 +619,14 @@ export function memoryService(ctx, store, bots, models) {
   }
   return {
     request,
+    analysis,
     recall,
     prepare,
     completed,
     review,
     close() {
       lifetime.abort();
-      for (const job of jobs.values()) job.controller.abort();
+      analysis.close();
       store.close();
     },
   };

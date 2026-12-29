@@ -6,6 +6,7 @@ test("terminal memory switches scope and approves a rule from its detail", async
   await app.type("id:tui-composer-input", "/memory");
   await app.keyboard.press("enter");
   await app.waitFor("id:tui-memory-a");
+  await app.waitFor("text:记忆 · 全局记忆");
   await app.keyboard.press("right");
   await app.waitFor("text:暂无记忆");
   await app.keyboard.press("left");

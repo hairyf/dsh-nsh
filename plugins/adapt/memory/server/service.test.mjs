@@ -21,7 +21,36 @@ let service;
 afterEach(() => service?.close());
 function setup(extract = async () => [], embed = async () => []) {
   const store = openStore(":memory:");
+  const chats = [];
   const ctx = {
+    workspaceController: {
+      initializeDefault: async () => ({ workspace: { workspaceId: "default" } }),
+    },
+    sessionController: {
+      create: async (entry) => {
+        chats.push(entry);
+        return entry;
+      },
+      rename: async ({ title }) => {
+        chats.at(-1).title = title;
+      },
+      prompt: async ({ sessionId, requestId, content }) => {
+        const agent = {
+          session: {
+            id: sessionId,
+            append: (_, message) => {
+              chats.at(-1).prompt = message;
+            },
+          },
+        };
+        void service.analysis.step({
+          agent,
+          messages: [{ content, source: { kind: "user", rpcId: requestId } }],
+          signal: new AbortController().signal,
+        });
+        return { accepted: true };
+      },
+    },
     workspaceRegistry: {
       list: () => [{ id: "repo", title: "Demo" }],
       resolveBySession: (id) => (id === "classic" ? { id: "repo" } : undefined),
@@ -85,7 +114,7 @@ function setup(extract = async () => [], embed = async () => []) {
       1,
       new AbortController().signal,
     );
-  return { store, run, save, recall, native, calls };
+  return { store, run, save, recall, native, calls, chats, ctx };
 }
 
 test("workspace facts override conflicting personal preferences and Bot grants stay per owner", async () => {
@@ -183,7 +212,7 @@ test("manual analysis honors time range, cancellation, cancellation after clear,
   let fail = true,
     hold = false,
     calls = 0;
-  const { run, store } = setup(async () => {
+  const { run, store, chats } = setup(async () => {
     calls++;
     if (fail) throw Error("offline");
     if (hold) await Bun.sleep(15);
@@ -199,11 +228,17 @@ test("manual analysis honors time range, cancellation, cancellation after clear,
     }
     throw Error("timeout");
   };
-  await analyze(300);
+  const scan = await analyze(300);
+  expect(chats[0]).toMatchObject({
+    workspaceId: "default",
+    title: "分析会话",
+    sessionId: scan.session,
+  });
   expect(await finish()).toBe("done");
   expect(calls).toBe(0);
   await analyze();
   expect(await finish()).toBe("failed");
+  expect((await run(scope, "progress")).reason).toBe("model");
   fail = false;
   hold = true;
   await analyze();
@@ -222,6 +257,45 @@ test("manual analysis honors time range, cancellation, cancellation after clear,
   expect(await finish()).toBe("done");
   expect(calls).toBe(count);
   expect(store.load(scope).rows).toHaveLength(1);
+});
+
+test("a rejected analysis retry keeps the original turn available for another retry", async () => {
+  let fail = true;
+  const { run, ctx, chats } = setup(async () => {
+    if (fail) throw Error("offline");
+    return [];
+  });
+  const scope = "personal";
+  const range = { from: 0, to: 500 };
+  const first = await run(scope, "analyze", range);
+  expect(chats[0].prompt.content[0].text).toContain("全局记忆");
+  const retry = { ...range, session: first.session, requestId: first.requestId };
+  const result = async (requestId) => {
+    for (let i = 0; i < 100; i++) {
+      const job = await run(scope, "progress", { session: first.session, requestId });
+      if (job.state !== "running") return job;
+      await Bun.sleep(2);
+    }
+    throw Error("timeout");
+  };
+  expect((await result(first.requestId)).state).toBe("failed");
+  const prompt = ctx.sessionController.prompt;
+  ctx.sessionController.prompt = async () => ({ accepted: false });
+  await expect(run(scope, "analyze", retry)).rejects.toThrow("unavailable");
+  expect((await run(scope, "progress")).requestId).toBe(first.requestId);
+  ctx.sessionController.prompt = prompt;
+  fail = false;
+  ctx.sessionQuery.listSessions = async () => [
+    session,
+    { header: { id: first.session, createdAt: 1 } },
+  ];
+  const next = await run(scope, "analyze", { ...retry, language: "en" });
+  expect(chats[0].prompt.content[0].text).toContain("Global memory");
+  expect(next.session).toBe(first.session);
+  expect(next.requestId).not.toBe(first.requestId);
+  expect(await result(next.requestId)).toMatchObject({ state: "done", total: 1 });
+  expect(await result(first.requestId)).toMatchObject({ state: "failed", reason: "model" });
+  expect(chats).toHaveLength(1);
 });
 
 test("Bot history starts with user evidence and only writes to its native owner", async () => {

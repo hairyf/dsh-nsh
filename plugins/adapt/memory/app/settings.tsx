@@ -3,7 +3,7 @@ import { Button, Card } from "../../../../client/components/gallery-ui";
 import { getActiveAppPlugins } from "../../../../client/inject/app";
 import type { PluginSettingsPageProps } from "../../../../client/inject/app-types";
 import type { AuxiliaryCatalog } from "../../../../client/shared/auxiliary-models";
-import { Actions, Entry, Note, Page, SettingsRow } from "../../../../client/app/pages/layout";
+import { Actions, Note, Page, SettingsRow } from "../../../../client/app/pages/layout";
 import { ConversationSelector } from "../../../../client/app/ui/palette";
 import { Choice, Flag } from "../../../../client/app/features/providers/controls";
 import { memoryApi, memoryController, type Options, type Policy } from "../controller";
@@ -72,11 +72,10 @@ export function MemorySettings(p: PluginSettingsPageProps) {
   function Toggle(props: {
     field: "capture" | "recall" | "review" | "learning";
     label: string;
-    detail: string;
     first?: boolean;
   }) {
     return (
-      <SettingsRow inline first={props.first} label={props.label} detail={props.detail}>
+      <SettingsRow inline first={props.first} label={props.label}>
         <Flag
           hideLabel
           label={props.label}
@@ -154,13 +153,50 @@ export function MemorySettings(p: PluginSettingsPageProps) {
     );
   }
   function Manage() {
-    const c = memoryController(store);
+    const c = memoryController(store, "", false);
     return (
-      <DataDialog c={c} picker clear={dialog() === "clear"} close={() => dialog.set(undefined)} />
+      <DataDialog
+        c={c}
+        openSession={p.openSession}
+        picker
+        clear={dialog() === "clear"}
+        close={() => dialog.set(undefined)}
+      />
     );
   }
   return (
-    <Page id="memory-learning" title={t("记忆与学习", "Memory and learning")} compact={p.compact}>
+    <Page
+      id="memory-learning"
+      title={t("记忆与学习", "Memory and learning")}
+      compact={p.compact}
+      actions={
+        <Actions>
+          <Button
+            size="small"
+            icon="bulb"
+            testID="memory-manage"
+            label={t("管理记忆", "Manage memories")}
+            onPress={() => p.navigate("plugin:memory")}
+          />
+          <Button
+            size="small"
+            variant="secondary"
+            icon="spark"
+            testID="memory-history"
+            label={t("分析记忆", "Analyze memory")}
+            onPress={() => dialog.set("analyze")}
+          />
+          <Button
+            size="small"
+            variant="ghost"
+            icon="trash"
+            testID="memory-clear"
+            label={t("清空记忆", "Clear memories")}
+            onPress={() => dialog.set("clear")}
+          />
+        </Actions>
+      }
+    >
       <If when={!!error()}>
         <Actions>
           <Note error text={error()} />
@@ -175,43 +211,24 @@ export function MemorySettings(p: PluginSettingsPageProps) {
           <Toggle
             first
             field="capture"
-            label={t("自动记忆", "Automatic memory")}
-            detail={t(
-              "从对话中提取有价值的信息。",
-              "Extract useful information from conversations.",
-            )}
+            label={t("自动提取对话中的记忆", "Save memories from conversations")}
           />
           <Toggle
             field="recall"
-            label={t("自动回忆", "Auto recall")}
-            detail={t(
-              "在经典模式对话中检索相关记忆。",
-              "Retrieve relevant memories in classic chats.",
-            )}
+            label={t("在经典模式中自动回忆", "Recall memories in classic chats")}
           />
           <Toggle
             field="review"
-            label={t("记忆回顾", "Memory review")}
-            detail={t(
-              "每天整理、合并和更新已有记忆。",
-              "Organize, merge and update memories daily.",
-            )}
+            label={t("每天整理和合并记忆", "Review and merge memories daily")}
           />
         </Card>
         <Card title={t("学习", "Learning")} flush>
           <Toggle
             first
             field="learning"
-            label={t("任务学习", "Task learning")}
-            detail={t(
-              "从已完成的任务中总结可复用的经验。",
-              "Learn reusable guidance from completed tasks.",
-            )}
+            label={t("从已完成的任务中学习", "Learn from completed tasks")}
           />
-          <SettingsRow
-            label={t("自进化规则", "Self-evolution rules")}
-            detail={t("控制 AI 总结出的规则何时生效。", "Choose when new AI rules take effect.")}
-          >
+          <SettingsRow label={t("自进化规则生效方式", "Rule activation")}>
             <Choice
               settings
               label={t("规则生效方式", "Rule activation")}
@@ -240,26 +257,6 @@ export function MemorySettings(p: PluginSettingsPageProps) {
           );
         }}
       </Each>
-      <Card title={t("数据管理", "Data management")} flush>
-        <Entry
-          icon="bulb"
-          title={t("管理记忆", "Manage memories")}
-          testID="memory-manage"
-          onPress={() => p.navigate("plugin:memory")}
-        />
-        <Entry
-          icon="clock"
-          title={t("分析历史会话", "Analyze past chats")}
-          testID="memory-history"
-          onPress={() => dialog.set("analyze")}
-        />
-        <Entry
-          icon="trash"
-          title={t("清空记忆", "Clear memories")}
-          testID="memory-clear"
-          onPress={() => dialog.set("clear")}
-        />
-      </Card>
       <If when={!!dialog()}>
         <Manage />
       </If>

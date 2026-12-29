@@ -10,6 +10,7 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
     let files: &[(&str, &[u8])] = &[
         ("index.mjs", include_bytes!("index.mjs")),
         ("store.mjs", include_bytes!("store.mjs")),
+        ("analysis.mjs", include_bytes!("analysis.mjs")),
         ("service.mjs", include_bytes!("service.mjs")),
         ("models.mjs", include_bytes!("models.mjs")),
         ("bot.mjs", include_bytes!("../../bot/server/memory.mjs")),

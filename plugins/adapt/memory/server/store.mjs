@@ -76,6 +76,12 @@ export function createEntry(input, previous, origin = "manual") {
     ...row,
     title,
     kind,
+    identityType:
+      kind === "identity"
+        ? ["professional", "demographic"].includes(input.identityType)
+          ? input.identityType
+          : "personal"
+        : undefined,
     text,
     status,
     tags,

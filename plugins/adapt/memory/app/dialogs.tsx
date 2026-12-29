@@ -1,16 +1,32 @@
-import { computed, signal, Text, View } from "nsh";
+import { agentSections, type AgentSection } from "../../supermesh/memory";
+import { MemoryTags, tagDraft, TagField } from "./tags";
+import { ScopePicker } from "./scope-picker";
+import { computed, platform, signal, Text, View, type JSX } from "nsh";
 import {
   Badge,
+  controlSize,
+  DisclosureChevron,
+  disclosurePanel,
+  disclosureTriggerLook,
+  RowLabel,
+  datePickerLook,
+  DateTrigger,
+  inputLook,
+  Segmented,
+  toastText,
   Button,
-  Card,
   dialogText,
   toastTitle,
 } from "../../../../client/components/gallery-ui";
+import { Collapsible, DatePicker, Input } from "nsh/base";
 import { Choice } from "../../../../client/app/features/providers/controls";
 import { Actions, Entry, Field, Note } from "../../../../client/app/pages/layout";
 import { LibraryDialog } from "../../../../client/app/pages/library-layout";
 import {
   categories,
+  identityTypes,
+  identityLabels,
+  type Identity,
   labels,
   scopeLabel,
   statuses,
@@ -18,6 +34,7 @@ import {
   type Controller,
   type Memory,
   type Source,
+  type Translate,
   type Status,
 } from "../controller";
 
@@ -34,19 +51,7 @@ function parseDay(value: string) {
   const date = new Date(value + "T00:00:00");
   return day(date.getTime()) === value ? date.getTime() : NaN;
 }
-export function ScopePicker(p: { c: Controller }) {
-  const { c } = p;
-  return (
-    <Choice
-      settings
-      label={c.t("记忆范围", "Scope")}
-      disabled={c.busy()}
-      value={c.scope()}
-      items={c.scopes().map((scope) => ({ value: scope.id, title: scopeLabel(scope, c.t) }))}
-      change={c.select}
-    />
-  );
-}
+export { ScopePicker };
 export function Failure(p: { c: Controller; retry?: boolean }) {
   return (
     <If when={!!p.c.error()}>
@@ -63,34 +68,22 @@ export function Failure(p: { c: Controller; retry?: boolean }) {
     </If>
   );
 }
-export function JobStatus(p: { c: Controller }) {
-  const { job, t } = p.c;
-  const states = {
-    running: t("分析中", "Analyzing"),
-    done: t("分析完成", "Analysis complete"),
-    failed: t("分析失败，请检查模型后重试", "Analysis failed. Check the model and retry."),
-    cancelled: t("已取消", "Cancelled"),
-  };
-  return (
-    <If when={job()}>
-      {(current) => (
-        <Note
-          error={current().state === "failed"}
-          text={states[current().state] + " · " + current().done + " / " + current().total}
-        />
-      )}
-    </If>
-  );
-}
 export function DataDialog(p: {
   c: Controller;
   clear: boolean;
   picker?: boolean;
+  openSession?: (id: string) => void;
   close: () => void;
 }) {
   const { c } = p;
   const { t, job, busy } = c;
-  const from = signal(day(Date.now() - 30 * 86400000));
+  function daysAgo(days: number) {
+    const d = new Date();
+    d.setDate(d.getDate() - days);
+    return day(d.getTime());
+  }
+  const from = signal(daysAgo(29));
+  const calendar = signal(false);
   const to = signal(day(Date.now()));
   const end = () => {
     const date = new Date(parseDay(to()));
@@ -98,14 +91,20 @@ export function DataDialog(p: {
     return date.getTime() - 1;
   };
   const valid = () => parseDay(from()) >= 0 && parseDay(from()) <= end();
-  const running = () => job()?.state === "running";
+  const running = () => job()?.state === "running" && !!job()?.session;
   const title = () =>
     p.clear ? t("清空记忆", "Clear memories") : t("分析历史会话", "Analyze past chats");
   const submit = async () => {
+    if (busy()) return;
     if (p.clear) {
       if (await c.run("clear", { confirm: c.scope(), revision: c.data()?.revision })) p.close();
-    } else if (running()) await c.run("cancel");
-    else await c.run("analyze", { from: parseDay(from()), to: end() });
+    } else {
+      const session = running() ? job()?.session : await c.analyze(parseDay(from()), end());
+      if (session) {
+        p.close();
+        p.openSession?.(session);
+      }
+    }
   };
   return (
     <LibraryDialog
@@ -116,7 +115,7 @@ export function DataDialog(p: {
       footer={
         <Actions end>
           <Button
-            label={p.clear ? t("取消", "Cancel") : t("关闭", "Close")}
+            label={t("取消", "Cancel")}
             disabled={busy()}
             variant="secondary"
             onPress={p.close}
@@ -124,8 +123,8 @@ export function DataDialog(p: {
           <Button
             testID="memory-data-confirm"
             variant={p.clear ? "danger" : "primary"}
-            busy={busy()}
             disabled={
+              busy() ||
               !c.data() ||
               c.selected()?.readOnly ||
               (p.clear ? !c.rows().length : !running() && !valid())
@@ -134,10 +133,8 @@ export function DataDialog(p: {
               p.clear
                 ? title()
                 : running()
-                  ? t("取消分析", "Cancel analysis")
-                  : job()?.state === "failed"
-                    ? t("重试", "Retry")
-                    : t("开始分析", "Start analysis")
+                  ? t("查看分析会话", "Open analysis chat")
+                  : t("开始分析", "Start analysis")
             }
             onPress={submit}
           />
@@ -151,161 +148,615 @@ export function DataDialog(p: {
         when={p.clear}
         else={
           <>
-            <Note
-              text={t(
-                "使用记忆分析模型提取所选范围内尚未分析的对话。",
-                "Use the analysis model on unprocessed conversations in this scope.",
-              )}
-            />
             <If when={!running()}>
-              <Field
-                testID="memory-start"
-                label={t("开始日期", "From")}
-                hint="YYYY-MM-DD"
-                value={from()}
-                change={from.set}
-              />
-              <Field
-                testID="memory-end"
-                label={t("结束日期", "To")}
-                hint="YYYY-MM-DD"
-                value={to()}
-                change={to.set}
-              />
-              <If when={!valid()}>
-                <Note error text={t("请输入有效的日期范围", "Enter a valid date range")} />
-              </If>
+              <View style={{ gap: 6 }}>
+                <Note text={t("会话日期", "Conversation dates")} />
+                <DatePicker
+                  range
+                  {...datePickerLook()}
+                  testID="memory-range"
+                  accessibilityLabel={t("会话日期", "Conversation dates")}
+                  value={[from(), to()]}
+                  onOpenChange={({ open }) => calendar.set(open)}
+                  onChange={({ value }) => {
+                    if (Array.isArray(value) && value[0] && value[1]) {
+                      from.set(value[0]);
+                      to.set(value[1]);
+                    }
+                  }}
+                  presets={[7, 30, 90].map((days) => ({
+                    label: t("最近 " + days + " 天", "Last " + days + " days"),
+                    value: [daysAgo(days - 1), daysAgo(0)] as [string, string],
+                  }))}
+                  trigger={<DateTrigger title={from() + "  –  " + to()} open={calendar()} />}
+                />
+              </View>
             </If>
-            <JobStatus c={c} />
+            <Text style={dialogText()}>
+              {running()
+                ? t(
+                    "分析正在进行，可在会话中查看进度。",
+                    "Open the running analysis to see progress.",
+                  )
+                : t(
+                    "仅分析尚未处理的对话。确认后将打开默认工作区的「分析会话」。",
+                    "Only unprocessed conversations will be analyzed. Open the analysis chat in the default workspace to follow progress.",
+                  )}
+            </Text>
           </>
         }
       >
-        <Note
-          error
-          text={
-            t(
-              "将永久删除此范围的记忆、规则和修订记录，无法撤销。共 ",
-              "Permanently delete memories, rules and revisions in this scope. Total entries · ",
-            ) + c.rows().length
-          }
-        />
+        <Text style={dialogText()}>
+          {t(
+            "将永久删除此范围的 " + c.rows().length + " 条记忆及其修订记录，无法撤销。",
+            "Permanently delete " +
+              c.rows().length +
+              " memories and their revision history in this scope. This cannot be undone.",
+          )}
+        </Text>
       </If>
       <Failure c={c} retry />
     </LibraryDialog>
   );
 }
 
-export function Editor(p: { c: Controller; kind: Category; item?: Memory; close: () => void }) {
+// Only supporting evidence and related records use disclosure.
+function More(p: { title: string; children: JSX.Element }) {
+  const open = signal(false);
+  return (
+    <Collapsible
+      reveal
+      open={open()}
+      content={
+        <View style={{ ...disclosurePanel({ gap: 10, start: 8 }), paddingTop: 6 }}>
+          {p.children}
+        </View>
+      }
+    >
+      <View
+        role="button"
+        accessibilityState={{ expanded: open() }}
+        onPress={() => open.set(!open())}
+        {...disclosureTriggerLook({
+          first: true,
+          style: { marginHorizontal: 0, minHeight: controlSize.line },
+        })}
+      >
+        <RowLabel label={p.title} />
+        <DisclosureChevron open={open()} />
+      </View>
+    </Collapsible>
+  );
+}
+function Preview(p: { text: string; t: Translate }) {
+  const clipped = signal(false);
+  const expanded = signal(false);
+  return (
+    <View style={{ gap: 4 }}>
+      <Text
+        style={{ ...dialogText(), numberOfLines: expanded() ? undefined : 3 }}
+        onTextLayout={({ lines }) => {
+          if (!expanded())
+            clipped.set(
+              lines.length > 3 ||
+                (lines.length === 3 &&
+                  lines
+                    .map((l) => l.text)
+                    .join("")
+                    .replace(/\s/g, "").length < p.text.replace(/\s/g, "").length),
+            );
+        }}
+      >
+        {p.text}
+      </Text>
+      <If when={clipped() || p.text.length > 140 || p.text.split("\n").length > 3}>
+        <Actions>
+          <Button
+            size="small"
+            variant="ghost"
+            label={expanded() ? p.t("收起", "Collapse") : p.t("展开全文", "Read more")}
+            onPress={() => expanded.set(!expanded())}
+          />
+        </Actions>
+      </If>
+    </View>
+  );
+}
+
+export function Editor(p: {
+  saved?: (kind: Category, section: AgentSection) => void;
+  openSession?: (session: string) => void;
+  startChat?: (prompt?: string) => void;
+  c: Controller;
+  kind: Category;
+  section?: AgentSection;
+  item?: Memory;
+  close: () => void;
+}) {
   const { c, item } = p;
   const { t } = c;
   const names = () => labels(t);
   const kind = signal<Category>(item?.kind ?? p.kind);
+  const section = signal<AgentSection>(item?.section ?? p.section ?? "facts");
+  const limit = () => c.data()?.quota?.maxEntryChars ?? (native() ? 300 : 4000);
+  const identity = signal<Identity>(item?.identityType ?? "personal");
   const status = signal<Status>(item?.status ?? "active");
   const title = signal(item?.title ?? "");
   const text = signal(item?.text ?? "");
-  const tags = signal(item?.tags.join(", ") ?? "");
+  const tags = tagDraft(item?.tags ?? []);
+  const tagsList = tags.values;
   const nextSteps = signal(item?.nextSteps ?? "");
   const openQuestions = signal(item?.openQuestions ?? "");
   const date = signal(day(item?.date ?? Date.now()));
   const native = () => kind() !== "rule" && ["bot", "room"].includes(c.selected()?.kind ?? "");
+  const writable = () => !c.selected()?.readOnly;
+  const mode = signal<"edit" | "delete" | "restore">("edit");
+  const history = signal(false);
+  const selectedVersion = signal<number | undefined>(undefined);
+  const prior = computed(() => item?.revisions.find((row) => row.version === selectedVersion()));
+  const pending = () => item?.state === "pending";
+  const edited = () =>
+    text() !== item?.text ||
+    title() !== item?.title ||
+    JSON.stringify(tagsList()) !== JSON.stringify(item?.tags);
+  const height = signal(0);
+  const calendar = signal(false);
+  const apply = async (action: string, value?: string) => {
+    if (!item || !writable() || c.busy()) return;
+    if (
+      await c.run(action, {
+        id: item.id,
+        version: item.version,
+        previous: c.mesh() ? item : undefined,
+        target: selectedVersion(),
+        value,
+      })
+    )
+      p.close();
+  };
   const save = async () => {
+    if (c.busy() || !writable() || !valid()) return;
+    const destination = section();
     const entry = {
+      section: c.mesh() ? section() : undefined,
       kind: kind(),
+      identityType: kind() === "identity" ? identity() : undefined,
       status: status(),
       title: title(),
       text: text(),
-      tags: tags()
-        .split(/[,，]/)
-        .map((tag) => tag.trim())
-        .filter(Boolean),
+      tags: tagsList(),
       nextSteps: nextSteps(),
       openQuestions: openQuestions(),
       date: kind() === "activity" ? parseDay(date()) : (item?.date ?? Date.now()),
     };
-    if (await c.run("save", { entry, id: item?.id, version: item?.version })) p.close();
+    if (
+      await c.run("save", {
+        entry,
+        previous: c.mesh() ? item : undefined,
+        id: item?.id,
+        version: item?.version,
+      })
+    ) {
+      p.close();
+      p.saved?.(entry.kind, destination);
+    }
   };
+
+  const heading = () =>
+    mode() === "delete"
+      ? t("删除这条记忆？", "Delete this memory?")
+      : mode() === "restore"
+        ? t("恢复此版本？", "Restore this version?")
+        : history()
+          ? t("修订历史", "Revision history")
+          : !item
+            ? t("添加记忆", "Add memory")
+            : writable()
+              ? t("编辑记忆", "Edit memory")
+              : t("查看记忆", "View memory");
+  const hint = () =>
+    c.mesh()
+      ? t("主代理需要记住什么？", "What should this agent remember?")
+      : {
+          identity: t("你的职业、角色或背景", "Your role, occupation or background"),
+          preference: t(
+            "你希望助手记住什么偏好？",
+            "What should the assistant remember about your preferences?",
+          ),
+          context: t("这个项目目前进展如何？", "Where does the project stand?"),
+          activity: t("发生了什么？", "What happened?"),
+          rule: t("下次遇到类似任务时，应该怎么做？", "How should similar tasks be handled?"),
+        }[kind()];
+  const validTags = () => tagsList().length <= 12 && tagsList().every((tag) => tag.length <= 40);
+  const valid = () => !!text().trim() && text().length <= limit() && validTags();
+  const cancel = () => {
+    if (mode() !== "edit") mode.set("edit");
+    else if (history()) history.set(false);
+    else p.close();
+  };
+  function Sources(props: { title: string; items: Source[] }) {
+    return (
+      <If when={props.items.length}>
+        <More title={props.title + " · " + props.items.length}>
+          <Each of={props.items}>
+            {(source) => {
+              const label = () =>
+                [
+                  day(source().time),
+                  source().correction ? t("用户纠正", "Correction") : "",
+                  source().session,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+              return (
+                <If
+                  when={!!p.openSession && !["room", "bot"].includes(c.selected()?.kind ?? "")}
+                  else={
+                    <View style={{ gap: 4 }}>
+                      <Note text={label()} />
+                      <Preview text={source().text} t={t} />
+                    </View>
+                  }
+                >
+                  <Entry
+                    icon="chat"
+                    title={label()}
+                    detail={source().text}
+                    onPress={() => p.openSession?.(source().session)}
+                  />
+                </If>
+              );
+            }}
+          </Each>
+        </More>
+      </If>
+    );
+  }
+  const pair = { flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" } as const;
+  const column = { flexGrow: 1, flexBasis: platform.desktop ? 180 : 142, minWidth: 0 };
+  function Classification() {
+    if (c.mesh())
+      return (
+        <Choice
+          label={t("分类", "Category")}
+          items={agentSections.map((id) => ({ value: id, title: names()[id] }))}
+          value={section()}
+          change={(value) => section.set(value as AgentSection)}
+        />
+      );
+    if (item?.kind === "rule")
+      return (
+        <Actions>
+          <Badge label={names().rule} />
+        </Actions>
+      );
+    const kinds = categories.filter((id) => !item || id !== "rule");
+    return (
+      <View style={pair}>
+        <View style={column}>
+          <Choice
+            label={t("分类", "Category")}
+            items={kinds.map((id) => ({ value: id, title: names()[id] }))}
+            value={kind()}
+            change={(value) => kind.set(value as Category)}
+          />
+        </View>
+        <If when={kind() === "context"}>
+          <View style={column}>
+            <Choice
+              label={t("状态", "Status")}
+              items={statuses.map((id) => ({ value: id, title: names()[id] }))}
+              value={status()}
+              change={(value) => status.set(value as Status)}
+            />
+          </View>
+        </If>
+        <If when={kind() === "identity"}>
+          <View style={column}>
+            <Segmented
+              size="field"
+              fill
+              options={identityTypes.map((id) => ({ value: id, label: identityLabels(t)[id] }))}
+              value={identity()}
+              onChange={identity.set}
+            />
+          </View>
+        </If>
+        <If when={kind() === "activity"}>
+          <View style={column}>
+            <DatePicker
+              {...datePickerLook()}
+              value={date()}
+              onChange={({ value }) => {
+                if (typeof value === "string") date.set(value);
+              }}
+              onOpenChange={({ open }) => calendar.set(open)}
+              accessibilityLabel={t("日期", "Date")}
+              trigger={<DateTrigger title={date()} open={calendar()} />}
+            />
+          </View>
+        </If>
+      </View>
+    );
+  }
+  function Fields() {
+    if (!writable())
+      return (
+        <>
+          <If when={!!item?.title}>
+            <Text style={toastTitle()}>{item?.title}</Text>
+          </If>
+          <If
+            when={kind() === "context" && !c.mesh()}
+            else={
+              <>
+                <MemoryTags tags={tagsList()} />
+                <Preview text={text()} t={t} />
+              </>
+            }
+          >
+            <ContextDossier c={c} item={item!} />
+          </If>
+        </>
+      );
+    return (
+      <>
+        <Classification />
+        <If when={!c.mesh()}>
+          <Field
+            label={t("标题", "Title")}
+            hint={t("简短概括", "Short title")}
+            value={title()}
+            change={title.set}
+            testID="memory-title"
+          />
+          <TagField state={tags} t={t} />
+          <If when={!validTags()}>
+            <Note
+              error
+              text={t("最多 12 个标签，每个最多 40 字。", "Up to 12 tags of 40 characters each.")}
+            />
+          </If>
+        </If>
+        <View style={{ gap: 6 }}>
+          <Note
+            text={
+              kind() === "context" && !c.mesh()
+                ? t("当前进展", "Current progress")
+                : t("内容", "Content")
+            }
+          />
+          <Input
+            {...inputLook({
+              multiline: !native(),
+              invalid: () => text().length > limit(),
+              style: () => ({
+                height: native() ? undefined : Math.max(74, Math.min(136, height() + 26)),
+              }),
+            })}
+            testID="memory-text"
+            scrollbar={false}
+            accessibilityLabel={t("记忆内容", "Memory content")}
+            value={text()}
+            placeholder={hint()}
+            multiline={!native()}
+            autoFocus={!item}
+            onContentSizeChange={(e) => height.set(e.size.height)}
+            onChange={({ value }) => text.set(value)}
+          />
+          <If when={native() || c.mesh() || text().length > limit() * 0.9}>
+            <Note error={text().length > limit()} text={text().length + " / " + limit()} />
+          </If>
+        </View>
+
+        <If when={!c.mesh() && kind() === "context"}>
+          <View style={pair}>
+            <View style={column}>
+              <Field
+                label={t("下一步", "Next steps")}
+                hint={t("接下来做什么？", "What comes next?")}
+                value={nextSteps()}
+                change={nextSteps.set}
+                testID="memory-next"
+              />
+            </View>
+            <View style={column}>
+              <Field
+                label={t("待解决问题", "Open questions")}
+                hint={t("还有哪些阻碍？", "What is blocking progress?")}
+                value={openQuestions()}
+                change={openQuestions.set}
+                testID="memory-questions"
+              />
+            </View>
+          </View>
+        </If>
+      </>
+    );
+  }
+  function Details() {
+    if (!item) return null;
+    const enabled = item.state === "enabled";
+    const blocked = () => c.busy() || edited();
+    return (
+      <>
+        <If when={item.kind === "rule" && writable()}>
+          <Actions>
+            <If
+              when={pending()}
+              else={
+                <>
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={blocked()}
+                    label={enabled ? t("停用", "Disable") : t("启用", "Enable")}
+                    onPress={() => void apply("state", enabled ? "disabled" : "enabled")}
+                  />
+                  <If when={!!p.startChat}>
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      icon="spark"
+                      disabled={blocked()}
+                      label={t("转为技能草稿", "Draft skill")}
+                      onPress={() => p.startChat?.("/skill-creator " + text())}
+                    />
+                  </If>
+                </>
+              }
+            >
+              <Button
+                size="small"
+                testID="memory-accept"
+                label={t("采纳规则", "Accept rule")}
+                disabled={blocked()}
+                onPress={() => void apply("state", "enabled")}
+              />
+              <Button
+                variant="ghost"
+                size="small"
+                label={t("忽略", "Ignore")}
+                disabled={blocked()}
+                onPress={() => void apply("ignore")}
+              />
+            </If>
+          </Actions>
+        </If>
+        <If when={item.remote}>
+          <Note text={[item.remote?.by, item.remote?.source].filter(Boolean).join(" · ")} />
+        </If>
+        <If when={item.sources.length || item.uses.length}>
+          <View>
+            <Sources title={t("来源与纠正", "Sources and corrections")} items={item.sources} />
+            <Sources title={t("命中任务", "Used in tasks")} items={item.uses} />
+          </View>
+        </If>
+      </>
+    );
+  }
+  function History() {
+    return (
+      <View style={{ gap: 6 }}>
+        <Each of={item?.revisions ?? []}>
+          {(row) => (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                minHeight: controlSize.line,
+                gap: 12,
+              }}
+            >
+              <Text style={{ ...toastText(), flex: 1, minWidth: 0, numberOfLines: 1 }}>
+                {row().text.replace(/\s+/g, " ")}
+              </Text>
+              <Text style={toastText()}>{day(row().updated)}</Text>
+              <If when={writable()}>
+                <Button
+                  size="small"
+                  variant="secondary"
+                  testID={"memory-restore-" + row().version}
+                  label={t("恢复", "Restore")}
+                  onPress={() => {
+                    selectedVersion.set(row().version);
+                    mode.set("restore");
+                  }}
+                />
+              </If>
+            </View>
+          )}
+        </Each>
+      </View>
+    );
+  }
   return (
     <LibraryDialog
+      title={heading()}
       id="memory-editor"
-      title={item ? t("编辑记忆", "Edit memory") : t("添加记忆", "Add memory")}
       busy={c.busy()}
-      close={p.close}
+      close={cancel}
       footer={
-        <Actions end>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <If when={!!item && writable() && mode() === "edit" && !history()}>
+            <Button
+              variant="ghost"
+              testID="memory-delete"
+              label={t("删除", "Delete")}
+              disabled={c.busy()}
+              onPress={() => mode.set("delete")}
+            />
+          </If>
+          <If when={!!item?.revisions.length && mode() === "edit" && !history()}>
+            <Button
+              variant="ghost"
+              icon="clock"
+              testID="memory-history-toggle"
+              label={t("修订历史", "Revision history")}
+              disabled={c.busy()}
+              onPress={() => history.set(true)}
+            />
+          </If>
+          <View style={{ flex: 1 }} />
           <Button
-            variant="secondary"
-            label={t("取消", "Cancel")}
-            disabled={c.busy()}
-            onPress={p.close}
-          />
-          <Button
-            testID="memory-save"
-            label={t("保存", "Save")}
-            busy={c.busy()}
-            disabled={
-              !text().trim() ||
-              text().length > (native() ? 300 : 4000) ||
-              (kind() === "activity" && !(parseDay(date()) >= 0))
+            label={
+              history() && mode() === "edit"
+                ? t("返回编辑", "Back")
+                : writable()
+                  ? t("取消", "Cancel")
+                  : t("关闭", "Close")
             }
-            onPress={save}
+            variant="secondary"
+            disabled={c.busy()}
+            onPress={cancel}
           />
-        </Actions>
+          <If when={writable() && (!history() || mode() !== "edit")}>
+            <If
+              when={mode() === "edit"}
+              else={
+                <Button
+                  variant={mode() === "delete" ? "danger" : "primary"}
+                  disabled={c.busy()}
+                  testID="memory-confirm"
+                  label={mode() === "delete" ? t("确认删除", "Delete") : t("恢复版本", "Restore")}
+                  onPress={() => void apply(mode() === "delete" ? "delete" : "rollback")}
+                />
+              }
+            >
+              <Button
+                testID="memory-save"
+                label={t("保存", "Save")}
+                disabled={c.busy() || !valid()}
+                onPress={save}
+              />
+            </If>
+          </If>
+        </View>
       }
     >
-      <Choice
-        label={t("分类", "Category")}
-        items={categories
-          .filter((id) => !item || (id === "rule") === (item.kind === "rule"))
-          .map((id) => ({ value: id, title: names()[id] }))}
-        value={kind()}
-        change={(value) => kind.set(value as Category)}
-      />
-      <Field label={t("标题", "Title")} value={title()} change={title.set} testID="memory-title" />
-      <Field
-        label={t("内容", "Content")}
-        value={text()}
-        multiline={!native()}
-        change={text.set}
-        testID="memory-text"
-      />
-      <If when={native()}>
-        <Note text={text().length + " / 300"} />
+      <If when={mode() === "edit" && !history()}>
+        <Fields />
+        <Details />
       </If>
-      <Field
-        label={t("标签", "Tags")}
-        hint={t("用逗号分隔", "Separated by commas")}
-        value={tags()}
-        change={tags.set}
-      />
-      <If when={kind() === "activity"}>
-        <Field label={t("日期", "Date")} hint="YYYY-MM-DD" value={date()} change={date.set} />
+      <If when={mode() === "edit" && history()}>
+        <History />
       </If>
-      <If when={kind() === "context"}>
-        <Choice
-          label={t("状态", "Status")}
-          items={statuses.map((id) => ({ value: id, title: names()[id] }))}
-          value={status()}
-          change={(value) => status.set(value as Status)}
-        />
-        <Field
-          label={t("下一步", "Next steps")}
-          value={nextSteps()}
-          change={nextSteps.set}
-          testID="memory-next"
-        />
-        <Field
-          label={t("待解决问题", "Open questions")}
-          value={openQuestions()}
-          change={openQuestions.set}
-          testID="memory-questions"
-        />
+      <If when={mode() !== "edit"}>
+        <MemoryTags tags={(mode() === "restore" ? prior() : item)?.tags ?? []} />
+        <Preview text={mode() === "restore" ? (prior()?.text ?? "") : (item?.text ?? "")} t={t} />
       </If>
       <Failure c={c} />
     </LibraryDialog>
   );
 }
 
-function ContextDossier(p: { c: Controller; item: Memory }) {
+export const statusTone = {
+  active: "up",
+  paused: "warn",
+  ended: "neutral",
+  fragment: "info",
+} as const;
+export function ContextDossier(p: { c: Controller; item: Memory }) {
   const { c, item } = p;
   const { t } = c;
   const groups = new Map<string, Memory[]>();
@@ -323,248 +774,68 @@ function ContextDossier(p: { c: Controller; item: Memory }) {
   const dossiers = [...groups].filter(([, rows]) => rows.length > 1);
   const fragments = [...groups.values()].filter((rows) => rows.length === 1).flat();
   function Progress(props: { rows: Memory[] }) {
-    const expanded = signal(false);
     return (
-      <View style={{ gap: 8 }}>
-        <Each of={expanded() ? props.rows : props.rows.slice(0, 3)}>
+      <View style={{ gap: 4 }}>
+        <Each of={props.rows.slice(0, 3)}>
           {(row) => (
-            <View style={{ gap: 4 }}>
+            <View style={{ gap: 3 }}>
               <Note text={[day(row().date), row().title].filter(Boolean).join(" · ")} />
-              <Text style={dialogText()}>{row().text}</Text>
+              <Preview text={row().text} t={t} />
             </View>
           )}
         </Each>
         <If when={props.rows.length > 3}>
-          <Button
-            variant="ghost"
-            size="small"
-            label={expanded() ? t("收起", "Collapse") : t("展开全部", "Show all")}
-            onPress={() => expanded.set(!expanded())}
-          />
+          <More title={t("更多进展", "More updates")}>
+            <Each of={props.rows.slice(3)}>
+              {(row) => (
+                <View style={{ gap: 3 }}>
+                  <Note text={[day(row().date), row().title].filter(Boolean).join(" · ")} />
+                  <Preview text={row().text} t={t} />
+                </View>
+              )}
+            </Each>
+          </More>
         </If>
       </View>
     );
   }
   return (
     <>
-      <Badge label={labels(t)[item.status]} />
+      <Actions>
+        <Badge tone={statusTone[item.status]} label={labels(t)[item.status]} />
+        <Note text={day(item.date)} />
+        <MemoryTags tags={item.tags} />
+      </Actions>
+      <View style={{ gap: 4 }}>
+        <Text style={toastTitle()}>{t("当前进展", "Current progress")}</Text>
+        <Preview text={item.text} t={t} />
+      </View>
       <If when={item.nextSteps}>
-        <Card title={t("下一步", "Next steps")}>
-          <Text style={dialogText()}>{item.nextSteps}</Text>
-        </Card>
+        <View style={{ gap: 4 }}>
+          <Text style={toastTitle()}>{t("下一步", "Next steps")}</Text>
+          <Preview text={item.nextSteps!} t={t} />
+        </View>
       </If>
       <If when={item.openQuestions}>
-        <Card title={t("待解决问题", "Open questions")}>
-          <Text style={dialogText()}>{item.openQuestions}</Text>
-        </Card>
+        <View style={{ gap: 4 }}>
+          <Text style={toastTitle()}>{t("待解决问题", "Open questions")}</Text>
+          <Preview text={item.openQuestions!} t={t} />
+        </View>
       </If>
       <Each of={dossiers}>
         {(group) => (
-          <Card title={t("档案", "Dossier") + " · " + group()[0]}>
+          <View style={{ gap: 4 }}>
+            <Text style={toastTitle()}>{t("档案", "Dossier") + " · " + group()[0]}</Text>
             <Progress rows={group()[1]} />
-          </Card>
+          </View>
         )}
       </Each>
       <If when={fragments.length}>
-        <Card title={t("零散进展", "Scattered progress")}>
+        <View style={{ gap: 4 }}>
+          <Text style={toastTitle()}>{t("零散进展", "Scattered progress")}</Text>
           <Progress rows={fragments} />
-        </Card>
+        </View>
       </If>
     </>
-  );
-}
-
-export function Details(p: {
-  c: Controller;
-  item: Memory;
-  close: () => void;
-  edit: () => void;
-  startChat?: (prompt?: string) => void;
-  openSession?: (id: string) => void;
-}) {
-  const { c, item } = p;
-  const { t } = c;
-  const removing = signal(false);
-  const version = signal<number | undefined>(undefined);
-  const previous = computed(() => item.revisions.find((row) => row.version === version()));
-  const writable = () => !c.selected()?.readOnly;
-  const apply = async (action: string, value?: string) => {
-    if (await c.run(action, { id: item.id, version: item.version, target: version(), value }))
-      p.close();
-  };
-  function Sources(props: { title: string; items: Source[] }) {
-    return (
-      <If when={!!props.items.length}>
-        <Card title={props.title} flush>
-          <Each of={props.items}>
-            {(source) => {
-              const title = () =>
-                [
-                  day(source().time),
-                  source().correction ? t("用户纠正", "Correction") : "",
-                  source().session,
-                  "#" + (source().seq ?? source().turn),
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-              return (
-                <If
-                  when={!!p.openSession && !["room", "bot"].includes(c.selected()?.kind ?? "")}
-                  else={
-                    <View style={{ gap: 4, padding: 12 }}>
-                      <Note text={title()} />
-                      <Text style={dialogText()}>{source().text}</Text>
-                    </View>
-                  }
-                >
-                  <Entry
-                    icon="chat"
-                    title={title()}
-                    detail={source().text}
-                    onPress={() => p.openSession?.(source().session)}
-                  />
-                </If>
-              );
-            }}
-          </Each>
-        </Card>
-      </If>
-    );
-  }
-  const confirm = () => removing() || !!previous();
-  return (
-    <LibraryDialog
-      id="memory-details"
-      title={
-        removing()
-          ? t("删除这条记忆？", "Delete this memory?")
-          : previous()
-            ? t("回滚到此版本？", "Restore this version?")
-            : item.title || labels(t)[item.kind]
-      }
-      busy={c.busy()}
-      close={p.close}
-      footer={
-        <Actions end>
-          <If
-            when={confirm()}
-            else={
-              <>
-                <If when={writable()}>
-                  <Button
-                    testID="memory-delete"
-                    variant="ghost"
-                    label={t("删除", "Delete")}
-                    disabled={c.busy()}
-                    onPress={() => removing.set(true)}
-                  />
-                  <Button
-                    testID="memory-edit"
-                    variant="secondary"
-                    label={t("编辑", "Edit")}
-                    disabled={c.busy()}
-                    onPress={p.edit}
-                  />
-                </If>
-                <Button label={t("关闭", "Close")} disabled={c.busy()} onPress={p.close} />
-              </>
-            }
-          >
-            <Button
-              variant="secondary"
-              label={t("取消", "Cancel")}
-              disabled={c.busy()}
-              onPress={() => {
-                removing.set(false);
-                version.set(undefined);
-              }}
-            />
-            <Button
-              testID="memory-confirm"
-              variant={removing() ? "danger" : "primary"}
-              busy={c.busy()}
-              label={removing() ? t("删除", "Delete") : t("回滚", "Restore")}
-              onPress={() => apply(removing() ? "delete" : "rollback")}
-            />
-          </If>
-        </Actions>
-      }
-    >
-      <Text style={dialogText()}>{previous()?.text ?? item.text}</Text>
-      <Failure c={c} />
-      <If when={!confirm()}>
-        <Actions>
-          <Badge label={labels(t)[item.kind]} />
-          <Each of={item.tags}>{(tag) => <Badge label={tag()} />}</Each>
-          <Note text={day(item.date)} />
-        </Actions>
-        <If when={item.kind === "context"}>
-          <ContextDossier c={c} item={item} />
-        </If>
-        <If when={item.kind === "rule" && writable()}>
-          <Actions>
-            <If
-              when={item.state === "pending"}
-              else={
-                <>
-                  <Button
-                    variant="secondary"
-                    disabled={c.busy()}
-                    label={item.state === "enabled" ? t("停用", "Disable") : t("启用", "Enable")}
-                    onPress={() =>
-                      apply("state", item.state === "enabled" ? "disabled" : "enabled")
-                    }
-                  />
-                  <If when={!!p.startChat}>
-                    <Button
-                      variant="secondary"
-                      icon="spark"
-                      label={t("转为技能草稿", "Draft skill")}
-                      onPress={() => p.startChat?.("/skill-creator " + item.text)}
-                    />
-                  </If>
-                </>
-              }
-            >
-              <Button
-                variant="secondary"
-                label={t("忽略", "Ignore")}
-                disabled={c.busy()}
-                onPress={() => apply("ignore")}
-              />
-              <Button
-                testID="memory-accept"
-                label={t("采纳规则", "Accept rule")}
-                busy={c.busy()}
-                onPress={() => apply("state", "enabled")}
-              />
-            </If>
-          </Actions>
-        </If>
-        <If when={item.remote}>
-          <Note text={[item.remote?.by, item.remote?.source].filter(Boolean).join(" · ")} />
-        </If>
-        <Sources title={t("来源与纠正", "Sources and corrections")} items={item.sources} />
-        <Sources title={t("命中任务", "Used in tasks")} items={item.uses} />
-        <If when={item.revisions.length > 0}>
-          <Text style={toastTitle()}>{t("修订历史", "Revision history")}</Text>
-          <Each of={item.revisions}>
-            {(row) => (
-              <Card>
-                <Note text={day(row().updated) + " · v" + row().version} />
-                <Text style={dialogText()}>{row().text}</Text>
-                <If when={writable()}>
-                  <Button
-                    variant="secondary"
-                    label={t("回滚", "Restore")}
-                    onPress={() => version.set(row().version)}
-                  />
-                </If>
-              </Card>
-            )}
-          </Each>
-        </If>
-      </If>
-    </LibraryDialog>
   );
 }

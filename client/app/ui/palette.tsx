@@ -191,6 +191,7 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
 type PaletteRow = ConversationChoice & CommandItem;
 type PaletteDialogProps = {
   kind: OverlayKind;
+  filters?: () => JSX.Element;
   zh: boolean;
   rows: PaletteRow[];
   select: (id: string, reset: () => void) => void;
@@ -281,7 +282,7 @@ export function PaletteDialog(p: PaletteDialogProps) {
     <If when={!!p.preview} else={
       <View testID="conversation-choice-dialog" class={commandClasses.root} style={{position:"relative",maxHeight:"100%"}}>
       <Command style={{flexShrink:1}} items={items()} query={query()} onQueryChange={({query:q})=>query.set(q)} onCancel={cancel} autoFocus
-        searchBarStyle={kind()==="model" ? {marginBottom:group()?82:44} : undefined}
+        searchBarStyle={kind()==="model" || p.filters ? {marginBottom:group()?82:44} : undefined}
         placeholder={hint()} accessibilityLabel={hint()} onSelect={({id})=>select(id)}
         searchBarClass={commandClasses.searchBar} searchClass={commandClasses.search} listClass={`${commandClasses.list} max-h-96`}
         itemClass={commandClasses.item} searchPrefix={<Icon name="search" size={16} tint={colors.muted}/>}
@@ -303,6 +304,9 @@ export function PaletteDialog(p: PaletteDialogProps) {
             <View testID="palette-row-icon">{brand(entry.id,entry.label,18)}</View>
             <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} drillDown={!group() && !entry.checked} note={row(entry.id)?.note ?? modelNotes().get(entry.id)} detail={row(entry.id)?.description}/></View>
           </View>}/>
+        <If when={!!p.filters}>
+          <View style={{position:"absolute",top:54,left:14,right:14}}>{p.filters?.()}</View>
+        </If>
         <If when={kind()==="model"}>
           <View style={{position:"absolute",top:54,left:14,right:14,gap:8}}>
             <View style={{flexDirection:"row",alignItems:"center",gap:8}}>

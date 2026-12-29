@@ -11,6 +11,8 @@ export const inject = [
   "connection",
   "workspaceRegistry",
   "sessionQuery",
+  "sessionController",
+  "workspaceController",
   "llm",
   "agentDefaultModel",
   "auxiliaryModel",
@@ -96,7 +98,10 @@ export function apply(ctx) {
   );
   ctx.on(
     "agent/pre-step",
-    async ({ agent, turn, step, signal }, next) => {
+    async (payload, next) => {
+      const { agent, turn, step, signal } = payload;
+      const analysis = await service.analysis.step(payload);
+      if (analysis) return analysis;
       if (step === 1) await retireRecall(agent.session);
       const decision = await next();
       if (!decision.messages?.length || decision.kind !== "enter") return decision;
@@ -127,7 +132,9 @@ export function apply(ctx) {
     { prepend: true },
   );
   ctx.on("session/event", (session, event) => {
-    if (event.type === "turn/end" && event.data.reason.kind === "completed") {
+    if (event.type !== "turn/end") return;
+    service.analysis.ended(session.id, event.data.reason.kind);
+    if (event.data.reason.kind === "completed") {
       void service
         .completed(session, event.data.turn)
         .catch(() => ctx.logger.warn("Memory analysis failed"));

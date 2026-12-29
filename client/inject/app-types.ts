@@ -14,6 +14,7 @@ type PluginMountPoint =
   | "app.session.hover"
   | "app.composer.end"
   | "app.composer.dock"
+  | "app.session.message"
   | "app.mode"
   | "app.settings"
   | "app.configuration"
@@ -47,7 +48,11 @@ export interface SidebarPluginItem {
   order?: number;
 }
 
+export type PluginSidebar = { render: (props: { rail: boolean; back: () => void }) => JSX.Element };
+
 export interface SidebarPluginPageProps {
+  readonly sidebarRail?: boolean;
+  bindSidebar?: (sidebar?: PluginSidebar) => void;
   selection?: () => string;
   startChat?: (prompt?: string) => void;
   store: DshStore;
@@ -58,6 +63,7 @@ export interface SidebarPluginPageProps {
 }
 
 export interface PluginSettingsPageProps {
+  openSession?: (id: string) => void;
   navigate: Navigation;
   store: DshStore;
   compact: boolean;
@@ -206,6 +212,7 @@ export interface AppPluginAdapter {
   /** Read the listed summary only. Hovering must never open a session. */
   sessionHover?: (store: DshStore, session: SessionSummary) => SessionHoverItem | null;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
+  sessionMessage?: (props: { store: DshStore; sessionId: string; requestId: string }) => JSX.Element;
   composerDock?: (props: { store: DshStore }) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
   /** Host sessions owned by the mode even when it uses a shared project folder. */

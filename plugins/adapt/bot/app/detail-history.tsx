@@ -95,12 +95,16 @@ export function MemoryPanel(p: { chat: ChatProps }) {
   }
   return (
     <View style={{ gap: 6 }}>
-      <Button
-        variant="secondary"
-        label={t("刷新", "Refresh")}
-        disabled={busy()}
-        onPress={() => load()}
-      />
+      <Actions end>
+        <Button
+          variant="secondary"
+          size="small"
+          icon="reload"
+          label={t("刷新", "Refresh")}
+          disabled={busy()}
+          onPress={() => load()}
+        />
+      </Actions>
       <If when={busy()}>
         <Note text={t("加载中…", "Loading…")} />
       </If>
@@ -110,12 +114,13 @@ export function MemoryPanel(p: { chat: ChatProps }) {
         </If>
         <Each of={entries() ?? []} key={(e) => e.id ?? JSON.stringify([e.scope, e.topic, e.text])}>
           {(entry) => (
-            <View style={{ gap: 4 }}>
-              <Text style={{ color: colors.text }}>
+            <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+              <Text style={{ flex: 1, minWidth: 0, color: colors.text, numberOfLines: 2 }}>
                 {[entry().scope, entry().topic, entry().text].filter(Boolean).join(" · ")}
               </Text>
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="small"
                 label={t("编辑", "Edit")}
                 disabled={busy() || p.chat.readOnly}
                 onPress={() => edit(entry())}
