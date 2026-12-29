@@ -9,22 +9,23 @@ const center = (box: { x: number; width: number }) => box.x + box.width / 2;
 
 function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
   expect(app.shows(plugin)).toBe(!mobile);
-  const chip = bot && !mobile && !app.shows("id:bot-mobile-drawer");
+  const chip = !mobile && !app.shows(bot ? "id:bot-mobile-drawer" : "id:app-mobile-drawer");
   expect(app.shows("id:desktop-mode-switch")).toBe(chip);
+  expect(app.shows("id:bot-mode-mark")).toBe(!bot);
+  expect(app.shows("id:mode-chevron")).toBe(!rail && !chip);
   if (chip) {
     const button = app.layout(mode)!;
     const toggle = app.layout(fold)!;
     expect(button.x).toBe(toggle.x + toggle.width + 4);
     expect(button.height).toBe(24);
     expect(button.x + button.width < app.layout("id:desktop-title-search")!.x).toBe(true);
-    expect(app.shows("id:sidebar-header-divider")).toBe(false);
-    return;
+    expect(app.shows("id:sidebar-header-divider")).toBe(!bot && !rail);
+    if (bot) return;
   }
-  const rows = bot ? [mode] : [mode, "id:app-nav-chats", schedules, ...(mobile ? [] : [plugin])];
-  const first = app.layout(mode)!;
-  const mark = app.layout(bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
-  expect(app.shows("id:bot-mode-mark")).toBe(!bot);
-  expect(app.shows("id:mode-chevron")).toBe(!rail);
+  const rows = bot ? [mode] : ["id:app-nav-chats", schedules, ...(mobile ? [] : [plugin])];
+  if (!chip && !bot) rows.unshift(mode);
+  const first = app.layout(rows[0])!;
+  const mark = app.layout(chip ? "id:app-nav-chats-icon" : bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
   expect(first.height).toBe(rail ? 40 : mobile ? 44 : 36);
   expect([mark.width, mark.height]).toEqual(rail ? [19, 19] : [18, 18]);
   if (rail) expect(first.width).toBe(42);
@@ -45,7 +46,7 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
 function checkRail(app: App, bot: boolean) {
   navigation(app, bot, true);
   const axis = chrome.sidebar.rail / 2;
-  for (const id of [fold, ...(bot ? [] : [mode]), schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
+  for (const id of [fold, schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
     expect(Math.abs(center(app.layout(id)!) - axis) <= 1).toBe(true);
   }
   if (!bot) return;
@@ -83,7 +84,7 @@ for (const colorScheme of ["dark", "light"] as const) {
     await app.waitFor("id:app-composer-input");
     navigation(app, false, false);
     await app.press(fold);
-    await app.waitFor("id:mode-chevron", { state: "gone" });
+    await app.waitFor("id:app-nav-chats-label", { state: "gone" });
     checkRail(app, false);
     const edge = app.layout(surface)!.x;
     await app.press(mode);

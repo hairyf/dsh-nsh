@@ -92,10 +92,15 @@ export function createModes(store: DshStore, dismiss: () => void) {
 
 export type Modes = Omit<ReturnType<typeof createModes>, "preview">;
 
+export function primaryMode(modes: Modes) {
+  return modes.active() ?? modes.available()[0] ?? modes.listed()[0];
+}
+
 export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean; titleBar?: boolean }) {
   const classic = () => p.zh ? "经典模式" : "Classic";
   const nameOf = (meta: PluginMeta) => p.zh ? meta.title.zh : meta.title.en;
-  const target = () => p.modes.restoring() || p.modes.active() ? undefined : p.modes.available()[0] ?? p.modes.listed()[0];
+  const target = () => p.modes.restoring() || p.modes.active() ? undefined : primaryMode(p.modes);
+  const iconID = () => `mode-icon-${target()?.meta.id ?? "classic"}`;
   const switchLabel = () => {
     if (p.modes.restoring() || p.modes.active()) return p.zh ? "回到经典模式" : "Back to Classic";
     const plugin = target();
@@ -109,12 +114,15 @@ export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean; titleBa
     <Button testID="mode-switch" accessibilityLabel={switchLabel()} disabled={p.modes.restoring()}
       tooltip={<Tip label={switchLabel()} placement="bottom" />} onPress={ready() ? select : undefined}
       {...buttonLook("secondary", { ...chip, style: { borderRadius: radius.xl, flexShrink: 1, minWidth: 0 } })}>
-      <View testID="mode-icon-classic"><Icon name="chat" {...buttonGlyph("secondary", chip)} /></View>
+      <View testID={iconID()} style={{ flexShrink: 0 }}>
+        {target()?.renderIcon?.({ size: 16, tint: buttonGlyph("secondary", chip).tint }) ??
+          <Icon name={target()?.meta.icon ?? "chat"} {...buttonGlyph("secondary", chip)} />}
+      </View>
       <Text style={{ ...buttonLabel("secondary", chip), flexShrink: 1, numberOfLines: 1 }}>{switchLabel()}</Text>
     </Button>
   ) : <SidebarItem disabled={p.modes.restoring()} testID="mode-switch" label={switchLabel()} rail={!!p.rail}
     icon={target()?.meta.icon ?? "chat"} renderIcon={target()?.renderIcon}
-    iconID={`mode-icon-${target()?.meta.id ?? "classic"}`} chevronID="mode-chevron"
+    iconID={iconID()} chevronID="mode-chevron"
     press={ready() ? select : undefined} />;
   if (p.modes.restoring()) return <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}><Switch /></View>;
   return <If when={p.modes.listed().length > 0 || p.modes.failed()}>

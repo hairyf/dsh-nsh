@@ -1,4 +1,4 @@
-import { computed, mount, signal, Text, View } from "nsh";
+import { computed, mount, platform, signal, Text, View } from "nsh";
 import type { AppPluginAdapter } from "../../inject/app-types";
 import { ModeMenu, type Modes } from "../shell/modes";
 
@@ -17,7 +17,7 @@ mount(() => {
     failed: () => false, refreshing: () => false, issue: () => "", retry() {}, cycle() {},
   };
   return <View style={{ width: 240, padding: 12 }}>
-    <ModeMenu modes={modes} zh={false} />
+    <ModeMenu modes={modes} zh={false} titleBar={platform.desktop} />
     <Text>{`Current: ${selected()}`}</Text>
   </View>;
 });

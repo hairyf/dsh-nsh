@@ -64,7 +64,7 @@ import {
   type PublishNotification,
   type NotificationTarget,
 } from "../utils/session-notifications";
-import { createModes } from "./modes";
+import { createModes, primaryMode } from "./modes";
 import { Overview } from "../features/workspace/overview";
 import { DetailPanelKey } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
@@ -770,8 +770,8 @@ export function Shell(props: { store: DshStore }) {
     const ModeOverlays = mode?.Overlays;
     const layout = () => (mode && !modeSettings() ? mode.layout : classicLayout);
     // A modal drawer covers the title bar, so the switch travels into the drawer.
-    const titleSwitch = () => platform.desktop && !!mode && modes.active()?.desktopModeSwitch === "titleBar" &&
-      !(compact() && layout().drawerOpen());
+    const desktopSwitch = () => platform.desktop && primaryMode(modes)?.desktopModeSwitch === "titleBar";
+    const titleSwitch = () => desktopSwitch() && !((compact() || layout().drawerOnRail?.()) && layout().drawerOpen());
     const route = (): AppPage => (mode ? (modePane() ?? "chats") : page());
     const detail = mode ? modeConfiguration : configuration;
     const showSettings = () => (mode ? modeSettings() : directory());
@@ -804,7 +804,7 @@ export function Shell(props: { store: DshStore }) {
               store={store}
               computerName={computerName}
               modes={modes}
-              modeInTitle={titleSwitch()}
+              modeInTitle={titleSwitch() || (props.rail && desktopSwitch())}
               activePage={route}
               rail={props.rail}
               SidebarBody={mode?.SidebarBody}
