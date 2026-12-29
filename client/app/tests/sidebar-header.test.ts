@@ -33,36 +33,43 @@ test("classic sidebar: unpin without opening a page, persist per device, navigat
   await app.hover(chat);
   expect(app.shows(chat + "-unpin")).toBe(false);
   expect(app.shows(schedule + "-unpin")).toBe(false);
-  for (const item of [schedule, plugin, library]) {
+  for (const item of [schedule, plugin]) {
     await app.hover(item);
     await app.waitFor(item + "-unpin");
     await app.press(item + "-unpin");
     await app.waitFor(item, { state: "gone" });
     expect(app.texts("id:page")).toEqual(["chats"]);
-    expect(app.shows(more)).toBe(true);
+    await app.hover(library);
+    await app.waitFor(more);
+    expect(app.shows(library + "-unpin")).toBe(false);
+    const last = app.layout(library)!;
+    const button = app.layout(more)!;
+    expect(button.x > last.x + last.width / 2 && button.x + button.width <= last.x + last.width).toBe(true);
+    expect(Math.abs(button.y + button.height / 2 - last.y - last.height / 2) < 1).toBe(true);
   }
   await app.waitUntil(() => Object.entries(app.storage()).some(([key, raw]) =>
-    key.startsWith("sidebar.unpinned.v1:") && JSON.parse(raw).length === 3));
+    key.startsWith("sidebar.unpinned.v1:") && JSON.parse(raw).length === 2));
   const restored = await open(fixture, { ...classic, storage: app.storage() });
-  await restored.waitFor(more);
   await restored.press("id:toggle");
+  await restored.hover(library);
   await restored.press(more);
   await restored.waitFor(popup + " >> " + plugin);
-  for (const item of [schedule, plugin, library]) {
+  for (const item of [schedule, plugin]) {
     expect(restored.shows(popup + " >> " + item + "-pin")).toBe(true);
   }
   await restored.press(plugin);
   await restored.waitFor(popup, { state: "gone" });
   expect(restored.texts("id:page")).toEqual(["plugin:sample"]);
   expect(restored.shows(plugin)).toBe(false);
-  await restored.press(more);
   await restored.press(library);
   expect(restored.texts("id:page")).toEqual(["plugins"]);
+  await restored.hover(library);
   await restored.press(more);
   await restored.press(schedule);
   expect(restored.texts("id:page")).toEqual(["schedules"]);
+  await restored.hover(library);
   await restored.press(more);
-  for (const item of [library, schedule, plugin]) {
+  for (const item of [schedule, plugin]) {
     await restored.press(item + "-pin");
     await restored.waitFor(item + "-pin", { state: "gone" });
     expect(restored.texts("id:page")).toEqual(["schedules"]);
@@ -75,6 +82,7 @@ test("classic sidebar: unpin without opening a page, persist per device, navigat
   await app.waitFor(schedule);
   expect(app.shows(more)).toBe(false);
   await app.press("id:local");
+  await app.hover(library);
   await app.waitFor(more);
   expect(app.shows(schedule)).toBe(false);
 });
@@ -84,10 +92,13 @@ test("classic sidebar: a removed dynamic shortcut disappears from More and keeps
   await app.press("id:toggle");
   await app.hover(plugin);
   await app.press(plugin + "-unpin");
+  await app.hover(library);
   await app.waitFor(more);
   await app.press("id:toggle");
+  await app.hover(library);
   await app.waitFor(more, { state: "gone" });
   await app.press("id:toggle");
+  await app.hover(library);
   await app.waitFor(more);
   await app.press(more);
   await app.waitFor(popup + " >> " + plugin);

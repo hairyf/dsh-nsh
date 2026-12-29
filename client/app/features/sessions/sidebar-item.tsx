@@ -12,6 +12,7 @@ export function SidebarItem(p: {
   iconID?: string;
   renderIcon?: SidebarPluginItem["renderIcon"];
   trailing?: JSX.Element;
+  renderAction?: (hovered: () => boolean) => JSX.Element;
   pin?: { pinned: boolean; label: string; toggle: () => void };
   label: string;
   selected?: boolean;
@@ -46,8 +47,9 @@ export function SidebarItem(p: {
       </If>
     </If>
     {p.trailing}
+    {p.renderAction?.(hovered)}
     <If when={p.pin && !p.rail && (!p.pin.pinned || !pointer || hovered())}>
-      <Tool compact name="pin" testID={p.testID + (p.pin!.pinned ? "-unpin" : "-pin")}
+      <Tool compact name={p.pin!.pinned ? "pin-filled" : "pin"} testID={p.testID + (p.pin!.pinned ? "-unpin" : "-pin")}
         label={p.pin!.label} onPress={p.pin!.toggle} />
     </If>
   </Button>;

@@ -10,11 +10,11 @@ import { translator } from "../../pages/layout";
 import { ModeMenu, type Modes } from "../../shell/modes";
 import type { AppPage } from "../../types/navigation";
 import { SidebarItem, sidebarItemHeight } from "./sidebar-item";
-import { Action } from "./controls";
+import { Action, pointer, Tool } from "./controls";
 import { sidebarPins } from "./sidebar-pins";
 
 export type SidebarDestination = "schedules" | SidebarPluginItem["page"];
-type Shortcut = Omit<SidebarPluginItem, "page"> & { page: SidebarDestination | "plugins" };
+type Shortcut = Omit<SidebarPluginItem, "page"> & { page: SidebarDestination };
 
 // Modes own their conversation list and management entry. Only the classic shell
 // supplies the two extra actions; all other destinations come from the host.
@@ -40,7 +40,6 @@ export function SidebarHeader(p: {
       rows.push({ id: "schedules", page: "schedules", label: text("nav.schedules"), icon: "clock" });
       for (const item of items()) rows.push({ ...item, id: "plugin-" + item.id });
     }
-    if (p.classic) rows.push({ id: "plugins", page: "plugins", label: text("nav.plugins"), icon: "puzzle" });
     return rows;
   });
   const hidden = () => p.classic ? pins().hidden() : [];
@@ -55,8 +54,7 @@ export function SidebarHeader(p: {
     const activate = () => {
       const page = row.item.page;
       row.close?.();
-      if (page === "plugins") p.classic!.plugins();
-      else p.navigate(page);
+      p.navigate(page);
     };
     const Trailing = row.item.trailing;
     const Item = () => (
@@ -71,7 +69,7 @@ export function SidebarHeader(p: {
       </ContextMenu>
     </If>;
   }
-  function More() {
+  function More(props: { hovered?: () => boolean }) {
     const open = linkedSignal(() => {
       p.store.deviceScope();
       return false;
@@ -79,14 +77,16 @@ export function SidebarHeader(p: {
     const rowHeight = sidebarItemHeight(false) + 2;
     const height = () => Math.min(more().length * rowHeight - 2, Math.floor(windowSize().height * 0.4));
     return (
-      <Popover open={open()} onOpenChange={event => open.set(event.open)} placement={p.rail ? "right" : "bottom"}
-        align="start" margin={8} offset={4} popupStyle={{ ...popupSurface(), width: Math.min(272, windowSize().width - 16) }}
-        trigger={<SidebarItem testID="app-nav-more" icon="ellipsis" rail={p.rail} label={t("更多", "More")}
-          selected={open() || more().some(item => item.page === p.activePage())} />}>
-        <Scroll testID="app-nav-more-popup" style={{ height: height() }} contentStyle={{ gap: 2 }}>
-          <Each of={more()} key={item => item.page}>{item => <ShortcutRow item={item()} close={() => open.set(false)} />}</Each>
-        </Scroll>
-      </Popover>
+      <If when={!pointer || !props.hovered || props.hovered() || open()}>
+        <Popover open={open()} onOpenChange={event => open.set(event.open)} placement={p.rail ? "right" : "bottom"}
+          align={p.rail ? "start" : "end"} margin={8} offset={4} popupStyle={{ ...popupSurface(), width: Math.min(272, windowSize().width - 16) }}
+          trigger={<Tool testID="app-nav-more" name="ellipsis" label={t("更多", "More")}
+            selected={open() || more().some(item => item.page === p.activePage())} />}>
+          <Scroll testID="app-nav-more-popup" style={{ height: height() }} contentStyle={{ gap: 2 }}>
+            <Each of={more()} key={item => item.page}>{item => <ShortcutRow item={item()} close={() => open.set(false)} />}</Each>
+          </Scroll>
+        </Popover>
+      </If>
     );
   }
   return <View style={{ flexShrink: 0, alignSelf: "stretch" }}>
@@ -100,7 +100,12 @@ export function SidebarHeader(p: {
           selected={p.activePage() === "chats" && !p.store.activeSessionId()} press={() => p.classic!.newChat()} />
       </If>
       <Each of={pinned()} key={item => item.page}>{item => <ShortcutRow item={item()} />}</Each>
-      <If when={more().length > 0}><More /></If>
+      <If when={!!p.classic}>
+        <SidebarItem testID="app-nav-plugins" icon="puzzle" label={text("nav.plugins")} rail={p.rail}
+          selected={p.activePage() === "plugins"} press={() => p.classic!.plugins()}
+          renderAction={hovered => <If when={!p.rail && more().length > 0}><More hovered={hovered} /></If>} />
+        <If when={p.rail && more().length > 0}><More /></If>
+      </If>
     </View>
     <If when={!p.rail || !p.classic}>
       <View testID="sidebar-header-divider" style={{ height: 1, backgroundColor: colors.sidebarBorder, marginTop: 10, marginBottom: p.rail ? 0 : 10, marginHorizontal: 18 }} />

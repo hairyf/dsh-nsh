@@ -21,12 +21,12 @@ export const rowStyle = (selected = false): ViewStyle => ({
   paddingHorizontal: 8, backgroundColor: selected ? colors.sidebarSelected : "transparent", ...pressTransition(),
 });
 
-type Mark = "archive" | "unarchive" | "more-vertical" | "pin" | "history" | "monitor" | "ellipsis" | "folder-plus" | "compose";
+type Mark = "archive" | "unarchive" | "more-vertical" | "pin" | "pin-filled" | "history" | "monitor" | "ellipsis" | "folder-plus" | "compose";
 export type GlyphName = IconName | Mark | "info" | "command";
 
 // Additional strokes use the gallery icon grid and follow the same theme as Icon.
 export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) {
-  const extra = () => ["archive", "unarchive", "more-vertical", "pin", "history", "monitor", "ellipsis", "folder-plus", "compose"].includes(props.name);
+  const extra = () => ["archive", "unarchive", "more-vertical", "pin", "pin-filled", "history", "monitor", "ellipsis", "folder-plus", "compose"].includes(props.name);
   const size = props.size ?? 16;
   if (props.name === "info" || props.name === "command") return <LucideIcon name={props.name} size={size} tint={props.tint ?? colors.muted} />;
   return (
@@ -38,10 +38,12 @@ export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) 
         c.lineJoin = c.lineCap = "round";
         c.beginPath();
         switch (props.name) {
+          case "pin-filled":
           case "pin":
             c.moveTo(3, 17); c.lineTo(7, 13); c.moveTo(3.5, 9.5); c.lineTo(7, 9);
             c.lineTo(11.5, 4.5); c.lineTo(11, 3); c.lineTo(12, 2); c.lineTo(18, 8);
             c.lineTo(17, 9); c.lineTo(15.5, 8.5); c.lineTo(11, 13); c.lineTo(10.5, 16.5); c.closePath();
+            if (props.name === "pin-filled") c.fill();
             break;
           case "history":
             c.arc(10, 10, 7.25, 2.75, 9.8); c.moveTo(2.5, 3.5); c.lineTo(2.5, 7.5); c.lineTo(6.5, 7.5);
