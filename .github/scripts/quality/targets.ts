@@ -4,7 +4,6 @@ import config from "../../../nsh.json" with { type: "json" };
 import { matrix } from "../release/draft.ts";
 import { mobile } from "../release/release.ts";
 import { appVersion } from "../release/version.ts";
-import { runners } from "../tui/packages.ts";
 
 const systems: Record<string, string> = {
   linux: "Linux",
@@ -13,30 +12,32 @@ const systems: Record<string, string> = {
   android: "Android",
   ios: "iOS",
 };
-const desktop = {
-  linux: runners["linux-x64"],
-  macos: runners["darwin-arm64"],
-  windows: runners["win32-x64"],
-};
-const app = { ...desktop, android: desktop.linux, ios: desktop.macos };
-
-function hosts(product: "App" | "TUI", systemsToRun: Record<string, string>) {
-  return Object.entries(systemsToRun).map(([platform, runner]) => ({
-    id: product.toLowerCase() + "-" + platform,
-    name: product + " (" + systems[platform] + ")",
-    product,
-    platform,
-    runner,
-  }));
-}
-export const platforms = [...hosts("App", app), ...hosts("TUI", desktop)];
-
 const flavors: Record<string, string> = { standard: "Desktop", offline: "Offline", dnsh: "TUI" };
 const native = matrix(config.version, new Set()).include.map((row) => {
   const platform = row.platform.replace("darwin", "macos").replace("win32", "windows");
   const name = flavors[row.flavor] + " (" + systems[platform] + ", " + row.arch + ")";
   return { ...row, name, platform };
 });
+
+const desktop = { linux: "linux-x64", macos: "darwin-arm64", windows: "win32-x64" };
+const app = { ...desktop, android: desktop.linux, ios: desktop.macos };
+
+function hosts(product: "App" | "TUI", targets: Record<string, string>) {
+  const flavor = product === "App" ? "standard" : "dnsh";
+  return Object.entries(targets).map(([platform, target]) => {
+    const build = native.find((row) => row.flavor === flavor && row.target === target);
+    assert(build, "Missing release runner for " + product + " on " + target);
+    return {
+      id: product.toLowerCase() + "-" + platform,
+      name: product + " (" + systems[platform] + ")",
+      product,
+      platform,
+      runner: build.runner,
+    };
+  });
+}
+
+export const platforms = [...hosts("App", app), ...hosts("TUI", desktop)];
 export const packages = [
   ...native,
   ...Object.keys(mobile).map((id) => {

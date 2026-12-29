@@ -140,6 +140,21 @@ test("trial builds sample the affected products and release candidates build eve
   assert.equal(plan(["nsh.json"], true).packages.length, 18);
 });
 
+test("matrix edits exercise the TUI on the runners used for its release packages", () => {
+  const targets = plan([".github/scripts/quality/targets.ts"]);
+  const terminals = platforms.filter((row) => row.product === "TUI");
+  assert.deepEqual(
+    targets.platforms,
+    terminals.map((row) => row.id),
+  );
+  for (const host of terminals) {
+    const arch = host.platform === "macos" ? "arm64" : "x64";
+    const [pkg] = selectTargets("packages", "", host.platform, "tui", arch);
+    assert(pkg && "runner" in pkg);
+    assert.equal(host.runner, pkg.runner);
+  }
+});
+
 test("manual menus and reusable calls resolve the same targets", () => {
   assert.equal(selectTargets("platforms", "", "all", "app").length, 5);
   assert.equal(selectTargets("platforms", "", "all", "tui").length, 3);

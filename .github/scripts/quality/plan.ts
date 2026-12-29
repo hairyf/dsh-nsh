@@ -78,6 +78,7 @@ export function plan(paths?: string[], release = false) {
       )
     ) {
       app = tui = true;
+      if (path === ".github/scripts/quality/targets.ts") terminals();
       builds.add("standard-linux-x64");
       builds.add("dnsh-linux-x64");
       continue;
