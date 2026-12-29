@@ -10,6 +10,17 @@ type Destination = {cwd?: string; workspaceId?: string};
 type Setup = {preset?:string; permission?:string; model?:{provider:string;model:string;reasoningEffort?:string}};
 type NewSession = Destination & {title?:string; model?:string; preset?:string; permission?:string};
 
+function inProgress(state: SessionSummary["state"]) {
+  return state === "running" || state === "waiting-approval" || state === "waiting-question";
+}
+
+function transcriptStatus(value: TranscriptState): SessionSummary["state"] {
+  if (value.approvals?.length) return "waiting-approval";
+  if (value.questions?.length) return "waiting-question";
+  if (value.running) return "running";
+  return value.turnError ? "error" : "idle";
+}
+
 // A draft is not a local session. No id, counters or estimated usage until the host replies.
 function blank(settings: AppSettings, cwd?: string): TranscriptState {
   return {
@@ -267,7 +278,7 @@ export function createSessions(
     return ()=>{completionListeners.delete(listener);};
   }
   function mergeUnread(row:SessionSummary, previous?:SessionSummary, live=true):SessionSummary {
-    const finished=live && previous?.state==="running" && row.state==="idle" && !row.archived;
+    const finished=live && !!previous && inProgress(previous.state) && row.state==="idle" && !row.archived;
     if(finished && !row.parentSessionId && !previous?.parentSessionId &&
        !(row.id===activeSessionId() && transcript().turnError)){
       for(const listener of completionListeners)listener(row);
@@ -278,13 +289,24 @@ export function createSessions(
   }
   function replaceSessions(rows:SessionSummary[],live=true){
     const previous=new Map(sessions().map(row=>[row.id,row]));
-    sessions.set(rows.map(row=>mergeUnread(row,previous.get(row.id),live)));
+    const followed = transcript();
+    const state = transcriptStatus(followed);
+    sessions.set(rows.map(row => {
+      // A list refresh can carry less detail than the followed turn.
+      const prior = previous.get(row.id);
+      if (row.id === followed.sessionId && (state === "waiting-question" || state === "waiting-approval" || (state === "error" && row.state === "idle"))) {
+        row = { ...row, state };
+      } else if (prior?.state === "error" && row.state === "idle" && row.updatedAt <= prior.updatedAt) {
+        row = { ...row, state: "error" };
+      }
+      return mergeUnread(row, prior, live);
+    }));
   }
   let nextBackgroundRead=0, readingBackground=false;
   async function refreshBackground(){
     if(readingBackground || Date.now()<nextBackgroundRead || !runtime().connected)return;
     nextBackgroundRead=Date.now()+1500;
-    const running=sessions().filter(row=>row.state==="running" && row.id!==activeSessionId() && !row.archived);
+    const running=sessions().filter(row=>inProgress(row.state) && row.id!==activeSessionId() && !row.archived);
     if(!running.length)return;
     readingBackground=true;
     try {
@@ -409,7 +431,7 @@ export function createSessions(
       draft.set(""); quotedText.set(null); drafts.delete(key());
       transcript.set(value);
       if(text) inputHistory.update(list=>[text,...list.filter(v=>v!==text)].slice(0,200));
-      sessions.update(rows=>rows.map(s=>s.id===sessionId?{...s,preview:text || comments[0]?.comment || "",state:value.running?"running":"idle",updatedAt:Date.now()}:s));
+      sessions.update(rows=>rows.map(s=>s.id===sessionId?{...s,preview:text || comments[0]?.comment || "",state:transcriptStatus(value),updatedAt:Date.now()}:s));
       nextRead=0;
     }
     return value;
@@ -421,10 +443,9 @@ export function createSessions(
     try {
       const value=request<TranscriptState>("sessions/get",{sessionId});
       if(value.sessionId!==sessionId) throw new Error("session/snapshot-mismatch");
-      const ended=!value.running && (transcript().running || sessions().some(row=>row.id===sessionId && row.state==="running"));
-      if(value.running && !transcript().running){
-        sessions.update(rows=>rows.map(row=>row.id===sessionId?{...row,state:"running",unread:false}:row));
-      }
+      const state = transcriptStatus(value);
+      const current = sessions().find(row => row.id === sessionId);
+      const ended = !inProgress(state) && (transcript().running || (current && inProgress(current.state)));
       transcript.set(value);
       previewState.set(null);
       hasTranscript.set(true);
@@ -432,12 +453,12 @@ export function createSessions(
       syncing.set(false); deadline=0; syncError.set("");
       // Follow text at the runtime tick rate; keep slower polling for tool-only work.
       nextRead=now+(value.running ? (value.items.at(-1)?.streaming ? 100 : 200) : 2000);
-      if(ended){
+      if (current && (ended || current.state !== state)) {
         sessions.update(rows=>rows.map(row=>row.id===sessionId ? mergeUnread({
-          ...row,title:value.title || row.title,state:value.turnError?"error":"idle",
+          ...row,title:value.title || row.title,state,
         },row) : row));
-        reloadSessions();
       }
+      if (ended) reloadSessions();
       if(value.turnError && lastTurnError!==value.turnError) reportSessionError?.(value.title,value.turnError);
       lastTurnError=value.turnError;
       const wait=pending;

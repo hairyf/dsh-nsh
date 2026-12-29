@@ -194,6 +194,15 @@ mount(() => {
     eventId: "approval", sessionId: "conversation", clientId: "fixture", toolName: "Read",
     reason: "Review notes", callId: null, diffPreview: [], createdAt: 1,
   };
+  keymap.bind("mod+shift+9", () => {
+    const chat = store.transcript();
+    const request = { ...approval, sessionId: chat.sessionId };
+    const question = { ...request, questions: [{ id: "q", header: "Input", question: "Proceed?", options: [] }] };
+    if (chat.approvals.length) retrySnapshot = { ...chat, running: false, approvals: [], turnError: "AUTH" };
+    else if (chat.questions.length) retrySnapshot = { ...chat, questions: [], approvals: [request] };
+    else retrySnapshot = { ...chat, running: true, questions: [question] };
+    store.refreshActiveTranscript();
+  });
   const advance = () => {
     const chat = store.transcript();
     if (!chat.running) store.transcript.set({ ...chat, running: true });

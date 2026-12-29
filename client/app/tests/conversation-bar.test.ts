@@ -2,6 +2,19 @@ import { type App, expect, open, test } from "nsh/test";
 
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
+test("sidebar prioritizes live questions and approvals over running and shows turn errors", async () => {
+  const app = await open(fixture, desktop);
+  await app.keyboard.press("mod+shift+1");
+  await app.waitFor("id:sidebar-session-a");
+  await app.keyboard.press("mod+shift+5");
+  for (const state of ["running", "waiting-question", "waiting-approval", "error"]) {
+    if (state !== "running") await app.keyboard.press("mod+shift+9");
+    const marker = "id:session-" + state;
+    await app.waitFor(marker);
+    expect(app.layout(marker)!.x - app.layout("id:sidebar-session-a")!.x < 20).toBe(true);
+    expect(app.shows("id:session-running")).toBe(state === "running");
+  }
+});
 for (const [platform, width] of [
   ["windows", 1200],
   ["android", 390],

@@ -143,10 +143,16 @@ fn recent_uses_turn_start_for_active_and_last_activity_for_idle() {
     svc.install_host_inventory(svc.children.begin_list(), &[
         json!({"sessionId":"active","running":true,"updatedAt":99,"projections":{"values":{"dshRecentTurnStartedAt":40}},"projectionValues":{"dshRecentTurnStartedAt":30}}),
         json!({"sessionId":"idle","updatedAt":10,"projectionValues":{"dshRecentLastTurnAt":60,"title":"Saved"}}),
+        json!({"sessionId":"question","running":true,"pendingInteraction":true}),
+        json!({"sessionId":"approval","running":true,"pendingInteraction":{"kind":"approval"}}),
+        json!({"sessionId":"failed","completionFailed":true}),
     ]).unwrap();
     assert_eq!(svc.session_summary("active").unwrap().updated_at, 40);
     assert_eq!(svc.session_summary("idle").unwrap().updated_at, 60);
     assert_eq!(svc.session_summary("idle").unwrap().title, "Saved");
+    assert_eq!(svc.session_summary("question").unwrap().state, SessionStateKind::WaitingQuestion);
+    assert_eq!(svc.session_summary("approval").unwrap().state, SessionStateKind::WaitingApproval);
+    assert_eq!(svc.session_summary("failed").unwrap().state, SessionStateKind::Error);
 }
 
 pub(super) fn create_route() -> Router {

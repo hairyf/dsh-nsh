@@ -1,6 +1,7 @@
 import { getActiveAppPlugins } from "../../../inject/app";
 import type { SessionHoverItem } from "../../../inject/app-types";
 import { batch, cleanup, computed, List, type ListRef, reduceMotion, signal, Text, View, windowSize } from "nsh";
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
 import { RunningDots } from "../../ui/running-dots";
 import { Button as BaseButton, Collapsible, ContextMenu, Menu, MenuItem, Submenu, Tooltip } from "nsh/base";
 import {
@@ -97,16 +98,19 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
   });
   const running = () => runningSession(session());
   const unread = () => !active() && !session().archived && session().state === "idle" && session().unread;
-  const marker = (): "eye-off" | "bell" | "flag" | null => {
-    const s = session();
-    if (s.archived) return "eye-off";
-    if (pending(s)) return "bell";
-    if (s.state === "error") return "flag";
-    return null;
+  const waiting = () => !session().archived && pending(session());
+  const failed = () => !session().archived && session().state === "error";
+  const prompt = () => session().state === "waiting-approval" ? t("待审批", "Approval") : t("待回答", "Answer");
+  const statusLabel = () => {
+    if (waiting()) return prompt();
+    if (running()) return t("运行中", "running");
+    if (failed()) return t("执行失败", "failed");
+    if (unread()) return t("已完成未读", "completed, unread");
+    return "";
   };
   // DSH sidebar.session.row.leading shares the status column in every group.
   const leading = computed(() => {
-    if (!ready() || marker() || running() || unread() || session().projectionValues?.blank)
+    if (!ready() || session().archived || statusLabel() || session().projectionValues?.blank)
       return [];
     if (!session().id) return [];
     return getActiveAppPlugins(store, "app.session.leading").filter((p) => p.sessionBadge);
@@ -120,18 +124,25 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
             paddingLeft: groupInset,
             opacity: ready() ? 1 : 0.5,
           }}
-        role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (running() ? t("，运行中", ", running") : unread() ? t("，已完成未读", ", completed, unread") : "")}
+        role="treeitem" accessibilityLevel={2} accessibilityState={{ selected: active(), disabled: !ready() }} accessibilityLabel={title() + (statusLabel() ? t("，", ", ") + statusLabel() : "")}
         tooltip={<SessionTip sections={sections()} title={title()} />} onPress={() => select(session().id)}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} {...feedback(active())}>
           <View class="items-center justify-center" style={{ width: groupIconSize, flexShrink: 0 }}>
-            <If when={marker()}>
-              {(name) => (
-                <Glyph
-                  name={name()}
-                  size={14}
-                  tint={session().state === "error" ? colors.danger : colors.muted}
-                />
-              )}
+            <If when={session().archived}><Icon name="eye-off" size={14} tint={colors.muted} /></If>
+            <If when={waiting()}>
+              <View testID={"session-" + session().state}>
+                <If when={session().state === "waiting-approval"} else={<LucideIcon name="circle-question-mark" size={15} tint={colors.text} />}>
+                  <LucideIcon name="triangle-alert" size={15} tint={colors.warn} />
+                </If>
+                <View style={{ position: "absolute", top: -1, right: -1, width: 5, height: 5, borderRadius: 3, backgroundColor: colors.info }} />
+              </View>
+            </If>
+            <If when={failed()}><View testID="session-error"><LucideIcon name="circle-x" size={16} tint={colors.danger} /></View></If>
+            <If when={ready() && running()}><RunningDots /></If>
+            <If when={unread()}>
+              <View testID="session-unread" style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: alpha(colors.info, 0.13), alignItems: "center", justifyContent: "center" }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.info }} />
+              </View>
             </If>
             <Each of={leading()} key={(p) => p.meta.id}>
               {(p) => p().sessionBadge!({ store, sessionId: session().id, session, header: false })}
@@ -145,17 +156,9 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
           </Text>
         }>
         <If when={ready() && (hovered() || menu())} else={
-          <If when={(ready() && running()) || unread()} else={
-            <Text style={{fontSize:pointer?12:13,color:colors.muted,fontVariant:["tabular-nums"]}}>{ageLabel(session().updatedAt, now(), t)}</Text>
-          }>
-            <View style={{width:22,height:22,alignItems:"center",justifyContent:"center"}}>
-              <If when={running()} else={
-                <View testID="session-unread" style={{width:14,height:14,borderRadius:7,backgroundColor:alpha("#3478f6",0.13),alignItems:"center",justifyContent:"center"}}>
-                  <View style={{width:6,height:6,borderRadius:3,backgroundColor:"#3478f6"}} />
-                </View>
-              }><RunningDots /></If>
-            </View>
-          </If>
+          <Text style={{ fontSize: pointer ? 12 : 13, color: colors.muted, fontVariant: ["tabular-nums"] }}>
+            {waiting() ? prompt() : ageLabel(session().updatedAt, now(), t)}
+          </Text>
         }>
           <View style={{flexDirection:"row",alignItems:"center",gap:2}}>
             <If when={props.sidebar.archiving() === null}><Tool compact name={session().archived ? "unarchive" : "archive"} testID="session-archive-inline"
@@ -395,7 +398,7 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
             onPress={() => expanded() ? collapseRecent(() => expanded.set(false)) : expanded.set(true)}
             style={{ ...rowStyle(), paddingLeft: groupInset + groupIconSize + 6 }} {...feedback()}>
             <Text style={{ ...label(), color: colors.muted, fontSize: pointer ? 13 : 15 }}>
-              {expanded() ? t("收起会话", "Show fewer") : t(`展开其余 ${more().remaining} 个会话`, `Show ${more().remaining} more`)}
+              {expanded() ? t("收起", "Show fewer") : t(`展开其余 ${more().remaining} 个`, `Show ${more().remaining} more`)}
             </Text>
           </BaseButton>
         </If>

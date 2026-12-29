@@ -110,12 +110,20 @@ impl DshNshService {
             } else {
                 &model["lastUsed"]
             };
-            let running = row["running"] == true || row["pendingInteraction"] == true;
+            let pending = &row["pendingInteraction"];
+            let state = match pending["kind"].as_str().or_else(|| pending.as_str()) {
+                Some("approval") => SessionStateKind::WaitingApproval,
+                Some("question" | "plan-review") => SessionStateKind::WaitingQuestion,
+                _ if pending == true => SessionStateKind::WaitingQuestion,
+                _ if row["running"] == true => SessionStateKind::Running,
+                _ if row["completionFailed"] == true => SessionStateKind::Error,
+                _ => SessionStateKind::Idle,
+            };
             let updated = row["updatedAt"].as_u64().unwrap_or(0);
             let recent_time = |key: &str| values[key].as_u64().unwrap_or(0)
                 .max(row["projectionValues"][key].as_u64().unwrap_or(0));
             let started = recent_time("dshRecentTurnStartedAt");
-            let updated_at = if !running {
+            let updated_at = if matches!(state, SessionStateKind::Idle | SessionStateKind::Error) {
                 updated.max(recent_time("dshRecentLastTurnAt"))
             } else if started > 0 { started } else { updated };
             let cwd = row["cwd"].as_str().map(str::to_owned);
@@ -147,11 +155,7 @@ impl DshNshService {
                     .as_str()
                     .unwrap_or(&st.settings.default_preset)
                     .to_owned(),
-                state: if running {
-                    SessionStateKind::Running
-                } else {
-                    SessionStateKind::Idle
-                },
+                state,
                 unread: old.is_some_and(|s| s.unread),
                 pinned: st.pinned_sessions.contains(&id),
                 archived: st.archived_sessions.contains(&id),
