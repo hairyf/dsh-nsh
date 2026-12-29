@@ -3,7 +3,7 @@ import { Button as BaseButton, Input, Tooltip } from "nsh/base";
 import { Button, buttonLabel, Card, Caption, dialogText, Icon, iconButtonGlyph, iconButtonLook, inputLook, insetSurface, RowDivider, RowLabel, Spinner, Status, tooltipLook, tooltipText, type Tone } from "../../../../../client/components/gallery-ui";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import { hostEditor } from "./editor";
-import type { Forge } from "./hosts";
+import { missingTool, type Forge } from "./hosts";
 
 type Editor = ReturnType<typeof hostEditor>;
 
@@ -49,7 +49,7 @@ function HostButton(props: {
 
 function HostRow(props: { editor: Editor; host: string; first: boolean }) {
   const { editor, host } = props;
-  const { t, cli, product } = editor;
+  const { t, cli } = editor;
   const automatic = () => !editor.draft().includes(host);
   const staged = () => !automatic() && !editor.saved().includes(host);
   const status = () => staged() ? undefined : editor.statuses().get(host);
@@ -57,10 +57,7 @@ function HostRow(props: { editor: Editor; host: string; first: boolean }) {
   const reason = () => {
     const checked = status();
     if (command() || !checked || checked.state === "ready") return null;
-    if (checked.state === "tool-missing") return t(
-      "未找到 " + cli + " 命令。请先安装 " + product + " CLI 并登录。",
-      "The " + cli + " command was not found. Install " + product + " CLI and sign in first.",
-    );
+    if (checked.state === "tool-missing") return missingTool(t, editor);
     return checked.message;
   };
   const state = computed((): { label: string; tone?: Tone } => {

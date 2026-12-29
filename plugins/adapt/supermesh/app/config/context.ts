@@ -21,8 +21,11 @@ const DEFAULT_CONTEXT: PluginContextValue = {
 
 let activePluginContext: PluginContextValue | null = null;
 
-export function bindPluginContext(value: PluginContextValue): void {
+export function bindPluginContext(value: PluginContextValue) {
   activePluginContext = value;
+  return () => {
+    if (activePluginContext === value) activePluginContext = null;
+  };
 }
 
 export const PluginContext = context<PluginContextValue>(DEFAULT_CONTEXT);

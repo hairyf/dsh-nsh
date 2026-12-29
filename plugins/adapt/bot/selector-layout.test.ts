@@ -126,6 +126,7 @@ test("Bot 详情设置和团队默认模型：同类选择器共用紧凑尺寸�
   for (const [id, value] of [
     ["bot-permission", "仅可查看"],
     ["bot-agent-preset", ""],
+    ["bot-code-mode", "分层并发"],
     ["bot-code-mode", "仅代码"],
   ]) {
     await app.press(`id:${id}`);
@@ -150,6 +151,38 @@ test("Bot 详情设置和团队默认模型：同类选择器共用紧凑尺寸�
   const team = checkFields(app, ["bot-model"]);
   aligned(team.height, detail.height);
   aligned(team.width, detail.width);
+});
+
+test("工作模式切换先确认，执行模型可单独选择并恢复继承", async () => {
+  const app = await open(fixture, {
+    ...desktop,
+    colorScheme: "dark",
+    host: { params: { codeMode: false } },
+  });
+  await app.waitFor("id:bot-details");
+  await app.press("id:bot-details");
+  await app.press("id:bot-edit-settings");
+  await app.waitFor("text:路由模式");
+  expect(app.shows("id:bot-code-mode")).toBe(false);
+  await app.press("text:路由模式");
+  await app.press("id:bot-work-mode-cancel");
+  expect(app.shows("id:bot-worker-model")).toBe(false);
+  await app.press("text:路由模式");
+  await app.press("id:bot-work-mode-confirm");
+  await app.waitFor("id:bot-worker-model >> text:跟随 Bot 的模型");
+  await app.press("id:bot-worker-model");
+  await app.press("id:model-group-provider");
+  await app.press("text:DeepSeek");
+  await app.press("text:deepseek/deepseek-v4-flash");
+  await app.waitFor("id:bot-worker-model >> text:DeepSeek V4 Flash");
+  await app.waitFor("id:bot-model >> text:DeepSeek V4 Pro");
+  await app.press("id:bot-worker-model");
+  await app.press("text:跟随 Bot 的模型");
+  await app.waitFor("id:bot-worker-model >> text:跟随 Bot 的模型");
+  await app.press("text:直接执行");
+  await app.press("id:bot-work-mode-confirm");
+  await app.waitFor("id:bot-work-mode-confirm", { state: "gone" });
+  expect(app.shows("id:bot-worker-model")).toBe(false);
 });
 
 test("群设置：回答者、群共享权限和工作文件夹共用同款触发器，直接打开命令选择器", async () => {

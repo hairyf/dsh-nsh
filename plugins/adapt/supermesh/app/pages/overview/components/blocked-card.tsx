@@ -191,6 +191,7 @@ export function BlockedCard() {
                           <Button
                             size="small"
                             variant="ghost"
+                            icon={isExpanded() ? "chevron-up" : "chevron-down"}
                             label={t(isExpanded() ? "triggerCollapseBody" : "triggerExpandBody")}
                             onPress={() => expanded.set(isExpanded() ? null : group().key)}
                           />

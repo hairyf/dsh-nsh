@@ -1,6 +1,6 @@
 // DS-Bot e818174f1: client/bot-draft.js and shared/mentions.js.
 import { badges } from "./badges.ts";
-import type { Team } from "./api";
+import type { Routing, Team } from "./api";
 
 export function modelChoices(team: Team, engine = "") {
   return (team.models ?? []).filter(
@@ -65,6 +65,7 @@ export function nameError(team: Team, name: string, t: Translate) {
   return t(`「${text}」在对话里表示用户本人，不能用作 Bot 名字`, problem);
 }
 type BotDraft = Workspace &
+  Routing &
   Engine & {
     name: string;
     look: Look;
@@ -101,6 +102,8 @@ export function createPayload({
   workDir,
   extraDirs,
   agentPreset,
+  workMode,
+  workerModel,
   ownLook = false,
   sectionId,
 }: BotDraft) {
@@ -137,6 +140,10 @@ export function createPayload({
   }
   if (cleanExtraDirs.length > 0) payload.extraDirs = cleanExtraDirs;
   if (agentPreset !== undefined) payload.agentPreset = agentPreset;
+  if (!isLocalRoute(model) && workMode === "router") {
+    payload.workMode = workMode;
+    if (workerModel) payload.workerModel = workerModel;
+  }
   if (sectionId) payload.sectionId = sectionId;
   return payload;
 }

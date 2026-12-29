@@ -19,7 +19,12 @@ const SHIM: (&str, &str) = (
     "pnpm.cmd",
     "@echo off\r\n@node.exe \"%~dp0pnpm.mjs\" %*\r\n",
 );
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+const SHIM: (&str, &str) = (
+    "pnpm",
+    "#!/system/bin/sh\nexec node \"${0%/*}/pnpm.mjs\" \"$@\"\n",
+);
+#[cfg(not(any(windows, target_os = "android")))]
 const SHIM: (&str, &str) = (
     "pnpm",
     "#!/bin/sh\nexec node \"$(dirname \"$0\")/pnpm.mjs\" \"$@\"\n",

@@ -178,7 +178,7 @@ function mergeLocalAgents(agents: Agent[], rosterModels: Team["models"], current
 
 export function modelOptions(
   team: Team,
-  mode: { engine?: string; allEngines?: boolean; inherit?: boolean; value?: string },
+  mode: { engine?: string; allEngines?: boolean; inherit?: boolean | string; value?: string },
   t: Translate,
   agents: Agent[] = [],
 ): ConversationChoice[] {
@@ -202,7 +202,8 @@ export function modelOptions(
       keywords: [model.ref, model.provider ?? ""],
     })),
   );
-  if (mode.inherit && rows.length)
+  if (typeof mode.inherit === "string") rows.unshift({ id: "", label: mode.inherit });
+  else if (mode.inherit && rows.length)
     rows.unshift({ id: "", label: t("跟随 DSH", "Use DSH default") });
   return rows;
 }

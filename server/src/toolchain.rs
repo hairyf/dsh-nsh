@@ -30,11 +30,11 @@ fn release() -> Option<(&'static str, &'static str)> {
             "darwin-arm64",
             "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
         ),
-        ("linux", "x86_64") => (
+        ("linux" | "android", "x86_64") => (
             "linux-x64",
             "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
         ),
-        ("linux", "aarch64") => (
+        ("linux" | "android", "aarch64") => (
             "linux-arm64",
             "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8",
         ),
@@ -63,7 +63,44 @@ pub fn bin_dir(home: &Path) -> PathBuf {
     binaries(&home.join("dsh-runtimes").join(distribution()))
 }
 
+#[cfg(target_os = "android")]
+fn android_shims(stage: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let spec = crate::install::android_glibc_spec(ARCH).context("Unsupported Android ABI")?;
+    let bin = stage.join("android-bin");
+    fs::create_dir(&bin)?;
+    let write = |name: &str, script: String| -> Result<()> {
+        let path = bin.join(name);
+        fs::write(&path, format!("#!/system/bin/sh\n{script}\n"))?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+        Ok(())
+    };
+    write(
+        "node",
+        format!(
+            r#"bin="${{0%/*}}"
+root="$bin/../../android-glibc"
+unset LD_LIBRARY_PATH LD_PRELOAD
+exec "$root/{}" --library-path "$root/usr/lib/{1}:$root/lib/{1}:$root/usr/lib:$root/lib" "$bin/../bin/node" "$@""#,
+            spec.loader_rel_path, spec.lib_triplet
+        ),
+    )?;
+    for name in ["npm", "npx"] {
+        write(
+            name,
+            format!(
+                r#"exec "${{0%/*}}/node" "${{0%/*}}/../lib/node_modules/npm/bin/{name}-cli.js" "$@""#
+            ),
+        )?;
+    }
+    Ok(())
+}
+
 fn complete(root: &Path, digest: &str) -> bool {
+    #[cfg(target_os = "android")]
+    if !root.join("android-bin/node").is_file() {
+        return false;
+    }
     let files = if cfg!(windows) {
         ["node.exe", "npm.cmd", "node_modules/npm/bin/npm-cli.js"]
     } else {
@@ -119,6 +156,8 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         fs::create_dir(&stage)?;
         let result = (|| -> Result<PathBuf> {
             extract(&bytes, &name, &stage)?;
+            #[cfg(target_os = "android")]
+            android_shims(&stage)?;
             fs::write(stage.join(".sha256"), digest)?;
             ensure!(complete(&stage, digest), "Incomplete Node/npm distribution");
             if root.try_exists()? {

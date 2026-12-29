@@ -75,7 +75,6 @@ pub struct DshNshService {
     connection: RwLock<Option<DshConnection>>,
     streams: Mutex<BTreeMap<String, remote_stream::Subscription>>,
     lifecycle: tokio::sync::Mutex<()>,
-    active_host_sessions: Mutex<std::collections::BTreeSet<String>>,
     follow: Mutex<Option<follow::Follow>>,
     extensions: extensions::State,
     subagent_watches: Mutex<BTreeMap<(String, String), Option<follow::Follow>>>,
@@ -127,7 +126,6 @@ impl DshNshService {
             connection: RwLock::new(None),
             streams: Mutex::default(),
             lifecycle: tokio::sync::Mutex::new(()),
-            active_host_sessions: Mutex::default(),
             follow: Mutex::default(),
             extensions: Default::default(),
             subagent_watches: Mutex::default(),
@@ -226,7 +224,6 @@ impl DshNshService {
             self.children.clear();
             self.account_feed.clear();
             self.reset_session_watches();
-            self.active_host_sessions.lock().unwrap().clear();
             let handshake = async {
                 let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true)
                     .await?;
@@ -262,7 +259,6 @@ impl DshNshService {
         self.children.clear();
         self.account_feed.clear();
         self.reset_session_watches();
-        self.active_host_sessions.lock().unwrap().clear();
         let _ = self.send_grant(json!({"id":null,"target":null})).await;
         self.runtime.stop()?;
         let st = self.runtime.status();
@@ -718,7 +714,6 @@ impl DshNshService {
         {
             let mut st = self.state.lock().unwrap();
             anyhow::ensure!(!st.local_sessions.iter().any(|s| s.id == session_id && s.backend != "dsh"), "session/id-conflict");
-            self.active_host_sessions.lock().unwrap().insert(session_id.clone());
             st.local_sessions.retain(|s| s.id != session_id);
             st.local_sessions.insert(0, summary.clone());
             if let Some(setup) = setup {
@@ -1220,7 +1215,6 @@ impl DshNshService {
         self.children.clear();
         self.account_feed.clear();
         self.reset_session_watches();
-        self.active_host_sessions.lock().unwrap().clear();
         self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
@@ -1277,7 +1271,6 @@ impl DshNshService {
         self.children.clear();
         self.account_feed.clear();
         self.reset_session_watches();
-        self.active_host_sessions.lock().unwrap().clear();
         self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
@@ -1318,7 +1311,6 @@ impl DshNshService {
         self.children.clear();
         self.account_feed.clear();
         self.reset_session_watches();
-        self.active_host_sessions.lock().unwrap().clear();
         self.runtime.set_connected(false);
         let status = self.runtime.status();
         self.emit(ServerEvent::RuntimeChanged {

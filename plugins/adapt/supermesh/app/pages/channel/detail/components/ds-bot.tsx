@@ -11,7 +11,18 @@ import {
 } from "../../../../apis";
 import type { GetApiSupermeshChannelResponse, PutApiSupermeshChannelidConfigurationBody } from "../../../../apis/index.type";
 import { InlineChoiceMenu } from "../../../../components/inline-choice-menu";
-import { Button, colors, Input, inputLook, Press, smColor, smTint, SmSwitch, Tag } from "../../../../components/primitives";
+import {
+  Button,
+  colors,
+  Icon,
+  Input,
+  inputLook,
+  Press,
+  smColor,
+  smTint,
+  SmSwitch,
+  Tag,
+} from "../../../../components/primitives";
 import { StickySaveBar } from "../../../../components/sticky-save-bar";
 import { keys } from "../../../../config/query-keys";
 import { refreshChatChannels } from "../../../../config/refresh";
@@ -502,9 +513,16 @@ export function DsBotDetail(props: { channelId?: string }) {
                   style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}
                 >
                   <Text style={{ fontSize: 14, fontWeight: "500", color: colors.text }}>{t("channelDsBotAdvanced")}</Text>
-                  <Text style={{ fontSize: 12, color: colors.faint }}>
-                    {t(advancedOpen() ? "channelChatHide" : "channelChatShow")}
-                  </Text>
+                  <View class="flex-row items-center gap-1">
+                    <Text style={{ fontSize: 12, color: colors.faint }}>
+                      {t(advancedOpen() ? "channelChatHide" : "channelChatShow")}
+                    </Text>
+                    <Icon
+                      name={advancedOpen() ? "chevron-up" : "chevron-down"}
+                      size={12}
+                      tint={colors.faint}
+                    />
+                  </View>
                 </Press>
                 <If when={advancedOpen()}>
                   <View style={{ gap: 16, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 16 }}>

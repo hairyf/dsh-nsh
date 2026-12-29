@@ -256,7 +256,8 @@ export function ModelDialog(p: Props) {
   const native = p.api === "deepseek";
   const fixed = p.api === "google-generative-ai";
   const title = p.model ? t("编辑模型", "Edit model") : t("添加模型", "Add model");
-  const initial = p.model ?? { id: "" };
+  const initial: ProviderModel =
+    p.model ?? (native ? { id: "", inputModalities: ["text", "image"] } : { id: "" });
   const model = signal<ProviderModel>(initial);
   const patch = (key: string, value: unknown) => {
     const next = { ...model() };

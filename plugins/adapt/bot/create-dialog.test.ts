@@ -149,12 +149,21 @@ test("创建 Bot：窄窗不溢出，滚动后提交进入新 Bot 详情", async
   aligned(frame(app, submit).cy, footer.cy);
   await app.type("id:bot-name", "窄窗新成员");
   await app.type("id:bot-role", "审批协调");
+  await app.press("text:路由模式");
+  await app.waitFor("id:bot-worker-model");
+  expect(app.shows("id:bot-work-mode-confirm")).toBe(false);
+  await app.press("id:bot-worker-model");
+  await app.press("id:model-group-provider");
+  await app.press("text:DeepSeek");
+  await app.press("text:deepseek/deepseek-v4-flash");
+  await app.waitFor("id:bot-worker-model >> text:DeepSeek V4 Flash");
   await app.press(submit);
   await app.waitFor("id:bot-close-details");
   expect(app.shows(page)).toBe(false);
   // Creation opens settings. Its label field is distinct from the profile's inline editor.
   await app.waitFor("id:bot-edit-name");
   expect(app.value("id:bot-edit-name")).toBe("窄窗新成员");
+  await app.waitFor("id:bot-worker-model >> text:DeepSeek V4 Flash");
   expect(app.value("id:bot-role")).toBe("审批协调");
   await app.press("id:bot-detail-back");
   await app.waitFor("id:bot-label");

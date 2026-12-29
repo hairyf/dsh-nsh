@@ -93,7 +93,7 @@ pub async fn npm_command(home: &Path) -> Result<Command> {
         install::background_command(exe)
     } else {
         toolchain::ensure(home).await?;
-        let mut c = install::background_command(private_node(home));
+        let mut c = install::runtime_command(&private_node(home), home);
         c.arg(private_npm(home));
         c
     };
@@ -111,38 +111,15 @@ pub fn configure(home: &Path, cmd: &mut Command) -> Result<()> {
         paths.push(managed_pnpm::bin_dir(home));
     }
     if private || (private_node(home).exists() && usable("node").is_none()) {
+        #[cfg(target_os = "android")]
+        paths.push(toolchain::bin_dir(home).with_file_name("android-bin"));
+        #[cfg(not(target_os = "android"))]
         paths.push(toolchain::bin_dir(home));
     }
     paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
     cmd.env("PATH", env::join_paths(paths)?);
     environment::configure(home, cmd);
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    if let Some(preload) = wheel_preload(home, Path::new(cmd.get_program()))? {
-        let mut options = std::ffi::OsString::from(format!(r#"--require="{preload}""#));
-        let previous = environment::node_options(cmd);
-        if !previous.is_empty() {
-            options.push(" ");
-            options.push(previous);
-        }
-        cmd.env("NODE_OPTIONS", options);
-    }
     Ok(())
-}
-
-// Both the web host and the terminal CLI can load native addons from the Windows wheel.
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn wheel_preload(home: &Path, program: &Path) -> Result<Option<String>> {
-    if !install::current_platform_target()
-        .is_some_and(|target| program.ends_with(target.binary_name))
-    {
-        return Ok(None);
-    }
-    const SOURCE: &[u8] = include_bytes!("runtime/wheel-native.cjs");
-    let path = std::path::absolute(home.join("dsh-runtimes/nsh-wheel-native.cjs"))?;
-    if std::fs::read(&path).as_deref().ok() != Some(SOURCE) {
-        crate::store::write_atomic(&path, SOURCE, true)?;
-    }
-    Ok(Some(path.to_string_lossy().replace('\\', "/")))
 }
 
 pub async fn report(home: &Path, status: RuntimeStatus) -> Result<Value> {
@@ -195,17 +172,16 @@ fn report_sync(home: PathBuf, status: RuntimeStatus) -> Value {
         };
         let sysv = sys.as_deref().and_then(version);
         if private.is_file() && !sysv.as_deref().is_some_and(|v| compatible(key, v)) {
-            let ver = if key == "node" {
-                version(&private)
-            } else {
-                install::background_command(&selected_node)
-                    .arg(&private)
-                    .arg("--version")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-            };
+            let mut command = install::runtime_command(&selected_node, &home);
+            if key != "node" {
+                command.arg(&private);
+            }
+            let ver = command
+                .arg("--version")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
             let ok = ver.as_deref().is_some_and(|v| compatible(key, v));
             add(name, Some(private), ver, ok);
         } else {
@@ -259,19 +235,6 @@ pub fn terminal_path(home: &Path, status: &RuntimeStatus) -> Result<Option<std::
         #[cfg(windows)]
         {
             let mut script = String::from("@echo off\r\n@setlocal DisableDelayedExpansion\r\n");
-            #[cfg(target_arch = "x86_64")]
-            if let Some(preload) = wheel_preload(home, &args[0])? {
-                // Expand paths and inherited options as data, then restore literal ! in CLI arguments.
-                script.push_str(&format!(
-                    "@set \"NSH_PRELOAD={}\"\r\n",
-                    preload.replace('%', "%%")
-                ));
-                script.push_str("@setlocal EnableDelayedExpansion\r\n");
-                script.push_str(
-                    "@set \"NODE_OPTIONS=--require=\"!NSH_PRELOAD!\" !NODE_OPTIONS!\"\r\n",
-                );
-                script.push_str("@set NSH_PRELOAD=\r\n@setlocal DisableDelayedExpansion\r\n");
-            }
             let quoted = args
                 .iter()
                 .map(|p| format!("\"{}\"", p.to_string_lossy().replace('%', "%%")))
@@ -309,42 +272,6 @@ pub fn terminal_path(home: &Path, status: &RuntimeStatus) -> Result<Option<std::
 mod tests {
     use super::*;
     use crate::service::DshNshService;
-
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    #[test]
-    #[ignore = "requires DSH_BIN pointing to the Windows x64 SDK wheel"]
-    fn wheel_loads_native_modules_from_another_drive() -> Result<()> {
-        let home = tempfile::tempdir()?;
-        let probe = home.path().join("verify modules.cjs");
-        std::fs::write(
-            &probe,
-            r#"process.nextTick(() => {
-              const assert = require('node:assert/strict');
-              const load = require('node:module').createRequire('D:/snapshot/node/runtime-bootstrap.mjs');
-              assert.equal(process.env.NODE_OPTIONS, process.env.EXPECTED_OPTIONS);
-              assert.equal(load('koffi'), require('node:module').createRequire(process.argv[1])('koffi'));
-              const pid = load('koffi').load('kernel32.dll').func('unsigned long GetCurrentProcessId()');
-              assert.equal(pid(), process.pid);
-              load('sharp');
-              load('node-pty');
-              console.log('native modules ready');
-            });"#,
-        )?;
-        let options = format!(
-            r#"--require="{}""#,
-            probe.to_string_lossy().replace('\\', "/")
-        );
-        let mut cmd = install::background_command(env::var_os("DSH_BIN").unwrap());
-        cmd.env("NODE_OPTIONS", &options)
-            .env("EXPECTED_OPTIONS", &options)
-            .env("DSH_HOME", home.path())
-            .arg("--version");
-        configure(home.path(), &mut cmd)?;
-        let output = cmd.output()?;
-        assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("native modules ready"));
-        Ok(())
-    }
 
     #[test]
     fn command_switches_are_independent_and_private() -> Result<()> {

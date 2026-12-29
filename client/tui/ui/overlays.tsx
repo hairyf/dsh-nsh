@@ -193,7 +193,7 @@ export function JobsScene(props: SceneProps) {
                   class={`${plain} flex-1`}
                   style={{ numberOfLines: expanded().has(job().id) ? undefined : 1 }}
                 >
-                  {job().command}
+                  {job().description ?? job().command}
                 </Text>
                 <Text class={armed() === job().id ? `${plain} font-bold` : dim}>
                   {armed() === job().id

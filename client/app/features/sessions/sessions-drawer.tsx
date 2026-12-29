@@ -13,6 +13,7 @@ import type { Modes } from "../../shell/modes";
 import { AccountFooter } from "./account-footer";
 import { SidebarDialog } from "./sidebar-dialog";
 import { createSidebar, type Sidebar } from "./sidebar-state";
+import { EditProject } from "./edit-project";
 import { CloneProgressTray } from "./workspace-creator-modal";
 import type { WorkspaceCreator } from "./workspace-creator-state";
 import { WorkspaceList } from "./workspace-list";
@@ -69,14 +70,26 @@ function WorkspaceBar(props: { sidebar: Sidebar }) {
 
 function WorkspaceBody(props: { sidebar: Sidebar; creator?: WorkspaceCreator }) {
   const { sidebar } = props;
-  return <>
-    <WorkspaceBar sidebar={sidebar} />
-    <WorkspaceList sidebar={sidebar} />
-    <If when={!!props.creator}><CloneProgressTray creator={props.creator!} /></If>
-    <If when={sidebar.dialog()}>
-      <SidebarDialog store={sidebar.store} prompt={sidebar.dialog()!} t={sidebar.t} close={() => sidebar.dialog.set(null)} />
-    </If>
-  </>;
+  return (
+    <>
+      <WorkspaceBar sidebar={sidebar} />
+      <WorkspaceList sidebar={sidebar} />
+      <If when={!!props.creator}>
+        <CloneProgressTray creator={props.creator!} />
+      </If>
+      <If when={sidebar.editingProject()}>
+        <EditProject sidebar={sidebar} />
+      </If>
+      <If when={sidebar.dialog()}>
+        <SidebarDialog
+          store={sidebar.store}
+          prompt={sidebar.dialog()!}
+          t={sidebar.t}
+          close={() => sidebar.dialog.set(null)}
+        />
+      </If>
+    </>
+  );
 }
 
 // The header, account and their hit targets belong to the host. Only the

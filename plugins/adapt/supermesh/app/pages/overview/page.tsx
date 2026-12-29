@@ -1,8 +1,15 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/overview/page.tsx */
 import { signal, Text, View } from "nsh";
-import { createQuery } from "nsh-query";
-import { getApiSupermeshPending } from "../../apis";
-import { keys, Segmented, smColor, smTint, colors } from "../../components/primitives";
+import { createMutation, createQuery, useQueryClient } from "nsh-query";
+import {
+  getApiSupermeshPending,
+  getApiSupermeshProcessing,
+  postApiSupermeshProcessing,
+} from "../../apis";
+import { ConfirmAction } from "../../components/confirm-action";
+import { formatActionError } from "../../components/action-error";
+import { refreshTickets } from "../../config/refresh";
+import { Button, Tag, keys, Segmented, smColor, smTint, colors } from "../../components/primitives";
 import { useActions, useStore } from "../../hooks/use-store";
 import { useTranslation } from "../../hooks/use-translation";
 import type { OverviewView } from "../../types";
@@ -36,6 +43,33 @@ export function Overview() {
     refetchInterval: 15_000,
   }));
 
+  const client = useQueryClient();
+  const processing = createQuery(() => ({
+    queryKey: keys.processing,
+    queryFn: () => getApiSupermeshProcessing(),
+    refetchOnMount: "always",
+    refetchInterval: 15_000,
+  }));
+  const paused = () => !!processing.data?.paused;
+  const target = signal<boolean | null>(null);
+  const receipt = signal("");
+  const toggle = createMutation(() => ({
+    mutationFn: (paused: boolean) => postApiSupermeshProcessing({ paused }),
+    onSuccess: (result) => {
+      target.set(null);
+      receipt.set(
+        result.paused
+          ? t("processingPausedReceipt")
+          : t("processingResumedReceipt", { count: result.resumedTriggers }),
+      );
+    },
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: keys.processing }),
+        refreshTickets(client),
+      ]);
+    },
+  }));
   const pendingAsks = () => pending.data?.pendingAsks ?? [];
   const readyResults = () => pending.data?.readyResults ?? [];
   const pendingError = () =>
@@ -65,6 +99,56 @@ export function Overview() {
         <View testID="sm-task" style={{ flex: summaryRow() ? 1 : undefined, minWidth: 0 }}>
           <TaskCard row={summaryRow()} onMore={() => navigate("ticket")} />
         </View>
+      </View>
+
+      <View accessibilityLabel={t("processingControl")} style={{ gap: 8 }}>
+        <View class="flex-row flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+          <If when={!!processing.data}>
+            <Tag tone={paused() ? "warn" : "success"}>
+              {t(paused() ? "processingPaused" : "processingRunning")}
+            </Tag>
+          </If>
+          <Text class="flex-1 text-xs text-muted-foreground" style={{ minWidth: 72 }}>
+            {t("processingHint")}
+          </Text>
+          <Button
+            testID="sm-processing"
+            size="small"
+            variant="secondary"
+            disabled={!processing.data || toggle.isPending}
+            label={t(paused() ? "processingResume" : "processingPause")}
+            onPress={() => {
+              toggle.reset();
+              receipt.set("");
+              target.set(!paused());
+            }}
+          />
+        </View>
+        <If when={!!processing.error}>
+          <Text class="text-xs" style={{ color: smColor("red") }}>
+            {formatActionError(processing.error, t)}
+          </Text>
+        </If>
+        <If when={!!receipt()}>
+          <Text class="text-xs" style={{ color: smColor("green") }}>
+            {receipt()}
+          </Text>
+        </If>
+        <ConfirmAction
+          open={target() !== null}
+          pending={toggle.isPending}
+          error={toggle.error}
+          title={t(target() ? "processingPauseTitle" : "processingResumeTitle")}
+          description={t(target() ? "processingPauseDescription" : "processingResumeDescription")}
+          dismiss={t("processingDismiss")}
+          confirm={
+            toggle.isPending
+              ? t(target() ? "processingPausing" : "processingResuming")
+              : t(target() ? "processingPause" : "processingResume")
+          }
+          onClose={() => target.set(null)}
+          onConfirm={() => toggle.mutate(target()!)}
+        />
       </View>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>

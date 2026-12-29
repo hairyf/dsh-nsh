@@ -16,7 +16,11 @@ export type Agent = {
   createdAt?: number;
   sectionId?: string;
 };
-export type Member = {
+export type Routing = {
+  workMode?: "direct" | "router";
+  workerModel?: string;
+};
+export type Member = Routing & {
   avatar?: { shape?: string; color?: string; image?: string; imageRef?: string };
   color?: string;
   agentPreset?: string;
@@ -140,6 +144,7 @@ export type Preferences = {
   thinking?: boolean;
   defaultBotModel?: string;
   defaultBotPreset?: string | null;
+  workerConfig?: { defaultModel?: string };
   enterToSend?: boolean;
   memoryReview?: boolean;
   memoryAutoRecall?: boolean;
@@ -200,6 +205,8 @@ export type Team = Pick<
   };
   workspace?: string;
   workspaceId?: string | null;
+  codeModeAvailable?: boolean;
+  releaseNotes?: { current: string } | null;
   memory?: boolean;
   sideChats?: Record<
     string,
@@ -928,7 +935,7 @@ export function botApi(
             sectionId?: string;
             avatar?: { image?: string };
           }
-        | {
+        | (Routing & {
             name: string;
             avatar: { shape?: string; image?: string };
             color: string;
@@ -941,7 +948,7 @@ export function botApi(
             agentPreset?: string | null;
             brief?: string;
             sectionId?: string;
-          },
+          }),
     ) => call<Member>("members" in draft ? "create-room" : "create-bot", draft),
     create: (name: string, members?: string[], model?: string) =>
       members

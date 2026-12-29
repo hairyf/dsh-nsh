@@ -18,6 +18,7 @@ import { Schedules } from "./detail-schedules";
 import { TaskBoard } from "./task-board";
 import { gear, runStatsOf, usageOf, currentPart, type RunStats } from "./detail-data";
 import { RunMode } from "./detail-model";
+import { supportsRouting, WorkMode } from "./work-mode";
 import { botEngineOf, permissionOptions } from "./selector-data";
 import type { DetailsProps } from "./contracts";
 
@@ -438,6 +439,17 @@ export function Details(p: DetailsProps) {
                 <If when={bot || (room && settings())}>
                   <RunMode chat={p.chat} disabled={blocked()} />
                   <If when={bot && settings() && !botEngineOf(target())}>
+                    <If when={supportsRouting(p.chat.team)}>
+                      <WorkMode
+                        {...p.chat}
+                        existing
+                        mode={target().workMode}
+                        model={target().workerModel}
+                        disabled={blocked()}
+                        pickMode={(workMode) => update({ workMode, changeWorkMode: true })}
+                        pickModel={(model) => saveSelection({ workerModel: model || null })}
+                      />
+                    </If>
                     <EngineSettings chat={p.chat} disabled={blocked()} />
                   </If>
                 </If>

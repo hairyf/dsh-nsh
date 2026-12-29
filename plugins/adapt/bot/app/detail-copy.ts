@@ -2,6 +2,10 @@
 import type { Translate } from "./contracts";
 const ZH: Record<string, string> = {
   "Follow the profile setting (off unless enabled).": "跟随配置默认设置（未启用时关闭）。",
+  "Follow the profile setting (Layered by default).": "跟随配置默认设置（默认分层并发）。",
+  Layered: "分层并发",
+  "Batch core tools in run_code; discover MCP on demand.":
+    "高频工具在 run_code 中并行编排；长尾 MCP 按需发现。",
   "Call each tool directly.": "直接逐个调用工具。",
   Hybrid: "混合",
   "Direct tools plus run_code; MCP tools run inside scripts.":

@@ -75,6 +75,8 @@ export interface SessionSummary {
 }
 
 export interface WorkspaceRecord {
+  environmentId?: string | null;
+  directories?: string[];
   id: string;
   name: string;
   path: string;
@@ -183,7 +185,19 @@ export interface ContextBreakdown {
   percent: number;
 }
 
+export interface SessionStats {
+  turns: number;
+  steps: number;
+  llmMs: number;
+  toolMs: number;
+  ttftMs: number;
+  ttftSteps: number;
+  decodeMs: number;
+  decodeTokens: number;
+}
+
 export interface SessionMetrics {
+  sessionStats?: SessionStats;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -365,6 +379,7 @@ export interface TeamState {
 }
 
 export interface BackgroundJob {
+  description?: string | null;
   id: string;
   kind: string;
   progress: string | null;

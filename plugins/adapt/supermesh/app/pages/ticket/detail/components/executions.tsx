@@ -17,21 +17,29 @@ const STATUS: Record<Execution['status'], DshSupermeshKey> = {
   ended: 'ticketEnded',
 }
 
-const OUTCOME: Record<NonNullable<Execution['endedReason'] | Execution['reportState']>, DshSupermeshKey> = {
-  completed: 'ticketStatusDone',
-  stopped: 'ticketStopped',
-  restarted: 'ticketRestarted',
-  failed: 'resultPageVerifyStatusFailed',
-  ready: 'ticketReported',
-  dropped: 'ticketDropped',
-}
+const OUTCOME: Record<
+  NonNullable<Execution["endedReason"] | Execution["reportState"]>,
+  DshSupermeshKey
+> = {
+  completed: "ticketStatusDone",
+  idle: "ticketWorkerIdle",
+  stopped: "ticketStopped",
+  restarted: "ticketRestarted",
+  failed: "resultPageVerifyStatusFailed",
+  ready: "ticketReported",
+  dropped: "ticketDropped",
+};
 
-export function Executions(props: { executions: Execution[] }) {
-  const { t } = useTranslation()
-  const ctx = useDshContext()
-  const sessions = useTicketSessions()
-  const expandedTech = signal<Record<string, boolean>>({})
-  const toggleTech = (id: string) => expandedTech.update(prev => ({ ...prev, [id]: !prev[id] }))
+export function Executions(props: {
+  executions: Execution[];
+  waitingForAnswer: boolean;
+  closed: boolean;
+}) {
+  const { t } = useTranslation();
+  const ctx = useDshContext();
+  const sessions = useTicketSessions();
+  const expandedTech = signal<Record<string, boolean>>({});
+  const toggleTech = (id: string) => expandedTech.update((prev) => ({ ...prev, [id]: !prev[id] }));
 
   const sorted = () => [...props.executions].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 
@@ -50,9 +58,18 @@ export function Executions(props: { executions: Execution[] }) {
             {(exec, idx) => {
               const start = () => exec().startedAt ?? exec().createdAt
               const sessionId = () => sessions().get(exec().id)
-              const state = () => (exec().endedReason ? OUTCOME[exec().endedReason!] : STATUS[exec().status])
-              const report = () => (exec().reportState ? OUTCOME[exec().reportState!] : null)
-              const failed = () => exec().reportState === 'failed' || exec().endedReason === 'failed'
+              const state = () => {
+                const { endedReason, reportState, status } = exec();
+                if (
+                  endedReason === "idle" ||
+                  (!props.closed && endedReason === "completed" && !reportState)
+                )
+                  return props.waitingForAnswer ? "ticketWorkerWaitingHuman" : "ticketWorkerIdle";
+                return endedReason ? OUTCOME[endedReason] : STATUS[status];
+              };
+              const report = () => (exec().reportState ? OUTCOME[exec().reportState!] : null);
+              const failed = () =>
+                exec().reportState === "failed" || exec().endedReason === "failed";
               const timeRange = () => {
                 const s = start()
                 const sDate = new Date(s)

@@ -38,6 +38,7 @@ mount(() => {
     draftImages: () => [],
     draftComments: () => [],
     sending: () => false,
+    canResumeQueue: () => false,
     syncing: () => false,
     syncError: () => "",
     starting: () => false,

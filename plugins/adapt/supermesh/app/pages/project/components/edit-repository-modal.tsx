@@ -39,7 +39,9 @@ export function EditRepositoryModal(props: {
         { id: encodeURIComponent(props.repository!.id) },
         {
           name: name().trim(),
-          defaultBranch: defaultBranch().trim() || null,
+          ...(props.repository?.gitAvailable === false
+            ? {}
+            : { defaultBranch: defaultBranch().trim() || null }),
         },
       );
       if (props.project) {
@@ -120,17 +122,24 @@ export function EditRepositoryModal(props: {
           />
         </View>
 
-        <View style={{ gap: 6 }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("projectAddRepoDefaultBranch")}</Text>
-          <Input
-            value={defaultBranch()}
-            disabled={saveMutation.isPending}
-            placeholder={t("projectAddRepoDefaultBranchPlaceholder")}
-            accessibilityLabel={t("projectAddRepoDefaultBranch")}
-            style={inputStyle}
-            onChange={({ value }) => defaultBranch.set(value)}
-          />
-        </View>
+        <If
+          when={props.repository?.gitAvailable !== false}
+          else={<Text class="text-xs text-muted-foreground">{t("projectRepoPlainEditHint")}</Text>}
+        >
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>
+              {t("projectAddRepoDefaultBranch")}
+            </Text>
+            <Input
+              value={defaultBranch()}
+              disabled={saveMutation.isPending}
+              placeholder={t("projectAddRepoDefaultBranchPlaceholder")}
+              accessibilityLabel={t("projectAddRepoDefaultBranch")}
+              style={inputStyle}
+              onChange={({ value }) => defaultBranch.set(value)}
+            />
+          </View>
+        </If>
 
         <If when={!!props.project}>
           <View style={{ gap: 6, alignItems: "flex-start" }}>

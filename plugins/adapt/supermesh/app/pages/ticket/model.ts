@@ -74,13 +74,14 @@ export interface TicketExecutionFailure {
 }
 
 interface ExecutionLike {
-  id?: string
-  createdAt: string
-  reportState?: 'failed' | 'ready' | 'dropped' | null
-  report?: string | null
-  reportAt?: string | null
-  endedReason?: 'completed' | 'stopped' | 'failed' | 'restarted' | null
-  endedAt?: string | null
+  id?: string;
+  createdAt: string;
+  status?: "queued" | "running" | "ended";
+  reportState?: "failed" | "ready" | "dropped" | null;
+  report?: string | null;
+  reportAt?: string | null;
+  endedReason?: "completed" | "idle" | "stopped" | "failed" | "restarted" | null;
+  endedAt?: string | null;
 }
 
 export function latestExecution<T extends { createdAt: string, id?: string }>(executions: readonly T[]): T | undefined {
@@ -94,6 +95,11 @@ export function executionFailure(execution?: ExecutionLike | null): TicketExecut
     report: execution.report?.trim() ?? '',
     at: execution.reportAt ?? execution.endedAt ?? null,
   }
+}
+
+export function executionAwaitingReport(execution?: ExecutionLike | null): boolean {
+  if (!execution || execution.reportState != null) return false;
+  return execution.endedReason === "idle" || execution.endedReason === "completed";
 }
 
 type TicketRowItem = GetApiSupermeshTicketResponse['data'][number]
@@ -158,13 +164,17 @@ export interface InactiveRunningBadge {
 export function inactiveRunningBadge(
   task: Pick<TicketRowItem, 'status' | 'activeSessionId' | 'needsHuman' | 'pendingAsk' | 'latestWorkerEndedReason' | 'latestWorkerReportState'>,
 ): InactiveRunningBadge | null {
-  if (task.status !== 'running' || task.activeSessionId)
-    return null
-  if (task.pendingAsk || task.needsHuman)
-    return { label: 'ticketWorkerWaitingHuman', tone: 'warning' }
-  if (task.latestWorkerEndedReason === 'failed' || task.latestWorkerReportState === 'failed')
-    return { label: 'ticketWorkerFailedPending', tone: 'danger' }
-  return { label: 'ticketWorkerWaitingRecovery', tone: 'quiet' }
+  if (task.status !== "running" || task.activeSessionId) return null;
+  if (task.pendingAsk) return { label: "ticketWorkerWaitingHuman", tone: "warning" };
+  if (
+    task.latestWorkerEndedReason === "idle" ||
+    (task.latestWorkerEndedReason === "completed" && task.latestWorkerReportState === null)
+  )
+    return { label: "ticketWorkerIdle", tone: "warning" };
+  if (task.needsHuman) return { label: "ticketWorkerWaitingHuman", tone: "warning" };
+  if (task.latestWorkerEndedReason === "failed" || task.latestWorkerReportState === "failed")
+    return { label: "ticketWorkerFailedPending", tone: "danger" };
+  return { label: "ticketWorkerWaitingRecovery", tone: "quiet" };
 }
 
 const INVALID_REPORT_MARKERS = ['报告未生成', '未解析的工具调用标记'] as const

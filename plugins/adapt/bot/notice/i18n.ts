@@ -19,6 +19,8 @@ const LOCAL_AGENT_HOST_ZH = DESKTOP_LOCAL_AGENT_HOST_ERRORS as unknown as readon
 const MOBILE_SENSE = new Set(['New', 'Light', 'Back', 'Unknown', 'Verified'])
 
 const MOBILE_ZH: Record<string, string> = {
+  "Asks to update the secret {name}": "请求更新密钥 {name}",
+  "Waiting for a secret update": "等待更新密钥",
   'queued': '排队中',
   'answer': '回答',
   'view': '卡片',

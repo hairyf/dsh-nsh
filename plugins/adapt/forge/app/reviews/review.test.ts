@@ -137,6 +137,17 @@ test("forge review hides passed checks until expanded and asks a reviewer", asyn
   await app.waitFor("text:request example");
 });
 
+test("forge review names each missing CLI and opens settings", async () => {
+  const app = await open("./review.fixture.tsx", { platform: "windows", width: 390, height: 789 });
+  await app.waitFor(item);
+  await app.keyboard.press("mod+shift+m");
+  await app.waitFor("text:未找到 gh 命令。请先安装 GitHub CLI 并登录。");
+  await app.waitFor("text:未找到 glab 命令。请先安装 GitLab CLI 并登录。");
+  await app.keyboard.press("mod+shift+g");
+  await app.press("text:前往配置");
+  await app.waitFor("text:configure");
+});
+
 test("forge review pasted unknown hosts lead to plugin settings", async () => {
   const app = await open("./review.fixture.tsx", { platform: "windows", width: 390, height: 789 });
   await app.waitFor(item);

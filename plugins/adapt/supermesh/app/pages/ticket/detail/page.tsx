@@ -1,28 +1,42 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/ticket/detail/page.tsx */
-import { signal, Text, View } from 'nsh'
-import { createMutation, createQuery, useQueryClient } from 'nsh-query'
-import { getApiSupermeshChannel, getApiSupermeshTicketId, patchApiSupermeshTicketId } from '../../../apis'
-import { Empty } from '../../../components/empty'
-import { ActivityIcon, ArrowLeftIcon, ChannelsIcon, GitBranchIcon, GitHubIcon, SupermeshIcon } from '../../../components/icons'
-import { InputImages } from '../../../components/input-images'
-import { Button, colors, Modal, Press, smColor, Tag } from '../../../components/primitives'
-import { TicketHeader } from '../../../components/ticket-header'
-import { keys } from '../../../config/query-keys'
-import { refreshTickets } from '../../../config/refresh'
-import { useActions, useStore } from '../../../hooks/use-store'
-import { useTranslation } from '../../../hooks/use-translation'
-import { executionFailure, latestExecution } from '../model'
-import { Arrivals } from './components/arrivals'
-import { Authorization } from './components/authorization'
-import { Contexts } from './components/contexts'
-import { Executions } from './components/executions'
-import { Issues } from './components/issues'
-import { Metric } from './components/metric'
-import { OverviewText } from './components/overview-text'
-import { PendingAskPanel } from './components/pending-ask-panel'
-import { Relations } from './components/relations'
-import { Repositories } from './components/repositories'
-import { Section } from './components/section'
+import { signal, Text, View } from "nsh";
+import { createMutation, createQuery, useQueryClient } from "nsh-query";
+import {
+  getApiSupermeshChannel,
+  getApiSupermeshTicketId,
+  patchApiSupermeshTicketId,
+  postApiSupermeshTicketIdRetry,
+} from "../../../apis";
+import { ConfirmAction } from "../../../components/confirm-action";
+import { Subscriptions } from "./components/subscriptions";
+import { Empty } from "../../../components/empty";
+import {
+  ActivityIcon,
+  ArrowLeftIcon,
+  ChannelsIcon,
+  GitBranchIcon,
+  GitHubIcon,
+  SupermeshIcon,
+} from "../../../components/icons";
+import { InputImages } from "../../../components/input-images";
+import { Button, colors, Modal, Press, smColor, Tag } from "../../../components/primitives";
+import { TicketHeader } from "../../../components/ticket-header";
+import { keys } from "../../../config/query-keys";
+import { refreshTickets } from "../../../config/refresh";
+import { useActions, useStore } from "../../../hooks/use-store";
+import { useTranslation } from "../../../hooks/use-translation";
+import { executionAwaitingReport, executionFailure, latestExecution } from "../model";
+import { Arrivals } from "./components/arrivals";
+import { Authorization } from "./components/authorization";
+import { Contexts } from "./components/contexts";
+import { Executions } from "./components/executions";
+import { Issues } from "./components/issues";
+import { Metric } from "./components/metric";
+import { OverviewText } from "./components/overview-text";
+import { PendingAskPanel } from "./components/pending-ask-panel";
+import { Relations } from "./components/relations";
+import { Repositories } from "./components/repositories";
+import { Section } from "./components/section";
 
 export function TicketDetail() {
   const metricsWidth = signal(0)
@@ -64,8 +78,14 @@ export function TicketDetail() {
       { status: 'cancelled', reason: 'cancelled_by_user' },
     ),
     onSettled: () => refreshTickets(client),
-  }))
-  const updating = () => pause.isPending || cancel.isPending
+  }));
+  const retryTarget = signal<string | null>(null);
+  const retry = createMutation(() => ({
+    mutationFn: (id: string) => postApiSupermeshTicketIdRetry({ id: encodeURIComponent(id) }),
+    onSuccess: () => retryTarget.set(null),
+    onSettled: () => refreshTickets(client),
+  }));
+  const updating = () => pause.isPending || cancel.isPending || retry.isPending;
 
   const confirmCancel = () => {
     cancel.reset()
@@ -158,6 +178,18 @@ export function TicketDetail() {
               </>
             }
           >
+            <If when={detail()!.canRetry}>
+              <Button
+                variant="secondary"
+                size="small"
+                label={t("ticketRetry")}
+                disabled={updating()}
+                onPress={() => {
+                  retry.reset();
+                  retryTarget.set(task()!.id);
+                }}
+              />
+            </If>
             <If when={hasResultView()}>
               <Button
                 variant="primary"
@@ -169,6 +201,22 @@ export function TicketDetail() {
           </TicketHeader>
 
           <PendingAskPanel asks={pendingAsks()} />
+          <If when={!!retry.data && retry.data.ticketId === ticketId()}>
+            <Text class="text-xs" style={{ color: smColor("green") }}>
+              {t(retry.data?.already ? "ticketRetryAlready" : "ticketRetrySuccess")}
+            </Text>
+          </If>
+          <If when={!closed() && !pendingAsks().length && executionAwaitingReport(latest())}>
+            <View
+              class="gap-1 rounded-xl border px-4 py-3"
+              style={{ borderColor: smColor("amber") }}
+            >
+              <Text class="text-xs font-medium text-foreground">
+                {t("ticketExecutionIdleTitle")}
+              </Text>
+              <Text class="text-xs text-muted-foreground">{t("ticketExecutionIdleHelp")}</Text>
+            </View>
+          </If>
 
           <If when={!!task()!.prepareError}>
             <View style={{
@@ -309,7 +357,7 @@ export function TicketDetail() {
               >
                 <OverviewText title={t('ticketDetailResultSummaryTitle')} text={task()!.resultSummary!} />
               </If>
-              <Contexts contexts={detail()!.contexts} />
+              <Subscriptions detail={detail()!} />
               <Section title={t('ticketDependencies')}>
                 <Relations links={detail()!.dependencies.filter(link => link.kind === 'depends')} ticketId={task()!.id} empty={t('ticketDependenciesEmpty')} clear />
               </Section>
@@ -327,17 +375,34 @@ export function TicketDetail() {
             </View>
 
             <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 16 }}>
+              <Contexts contexts={detail()!.contexts} />
               <Authorization ticketId={task()!.id} authorizations={detail()!.authorizations} closed={closed()} />
               <Arrivals triggers={detail()!.triggers} inbox={detail()!.inbox} followups={detail()!.followups} />
               <If when={detail()!.repositories.length > 1}>
                 <Repositories repositories={detail()!.repositories} />
               </If>
-              <Executions executions={detail()!.executions} />
+              <Executions
+                executions={detail()!.executions}
+                waitingForAnswer={pendingAsks().length > 0}
+                closed={closed()}
+              />
             </View>
           </View>
         </View>
       </If>
 
+      <ConfirmAction
+        open={!!retryTarget() && retryTarget() === ticketId()}
+        title={t("ticketRetryTitle")}
+        description={t("ticketRetryDescription")}
+        dismiss={t("ticketRetryDismiss")}
+        confirm={t(retry.isPending ? "ticketRetrying" : "ticketRetryConfirm")}
+        pending={retry.isPending}
+        disabled={!active() || !detail()?.canRetry}
+        error={retry.error}
+        onClose={() => retryTarget.set(null)}
+        onConfirm={() => retry.mutate(retryTarget()!)}
+      />
       <Modal
         open={confirming()}
         onClose={() => { if (!cancel.isPending) confirming.set(false) }}

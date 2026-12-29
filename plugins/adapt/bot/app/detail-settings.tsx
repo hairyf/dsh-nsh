@@ -109,7 +109,7 @@ export function EngineSettings(p: { chat: ChatProps; disabled: boolean }) {
     }
   }
   void load();
-  const options = engineOptions(t);
+  const options = engineOptions(t, p.chat.team.codeModeAvailable === true);
   const current = () =>
     options.presetState(p.chat.target.agentPreset, presets(), presets()?.dsBotDefault);
   async function save(patch: Record<string, string | null>) {
@@ -164,27 +164,29 @@ export function EngineSettings(p: { chat: ChatProps; disabled: boolean }) {
           />
         </If>
       </View>
-      <View style={{ gap: 6 }}>
-        <Note text={t("代码模式", "Code mode")} />
-        <ConversationSelector
-          kind="preset"
-          testID="bot-code-mode"
-          zh={t("zh", "en") === "zh"}
-          label={
-            options.code.find((row) => row.value === (p.chat.target.codeMode ?? ""))?.title ??
-            t("默认", "Default")
-          }
-          disabled={p.disabled}
-          value={p.chat.target.codeMode ?? ""}
-          options={options.code.map((row) => ({
-            id: row.value,
-            label: row.title,
-            description: row.hint,
-          }))}
-          select={(id) => id === (p.chat.target.codeMode ?? "") || save({ codeMode: id || null })}
-        />
-        <Note text={options.codeModeHint(p.chat.target.codeMode)} />
-      </View>
+      <If when={p.chat.team.codeModeAvailable !== false}>
+        <View style={{ gap: 6 }}>
+          <Note text={t("代码模式", "Code mode")} />
+          <ConversationSelector
+            kind="preset"
+            testID="bot-code-mode"
+            zh={t("zh", "en") === "zh"}
+            label={
+              options.code.find((row) => row.value === (p.chat.target.codeMode ?? ""))?.title ??
+              t("默认", "Default")
+            }
+            disabled={p.disabled}
+            value={p.chat.target.codeMode ?? ""}
+            options={options.code.map((row) => ({
+              id: row.value,
+              label: row.title,
+              description: row.hint,
+            }))}
+            select={(id) => id === (p.chat.target.codeMode ?? "") || save({ codeMode: id || null })}
+          />
+          <Note text={options.codeModeHint(p.chat.target.codeMode)} />
+        </View>
+      </If>
     </View>
   );
 }

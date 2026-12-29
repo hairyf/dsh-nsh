@@ -3,20 +3,32 @@ import { SideConversation } from "../../../../client/app/features/workspace/side
 import type { OverlayKind, RpcResult, TranscriptState } from "../../../../client/shared/domain-types";
 import type { Delivery } from "../../../../client/shared/sessions";
 import { SidePluginPrompt, useSidePlugin } from "./side-plugin";
+import { readSideConversation, sideError } from "../history";
 import type { DetailData } from "../../../../client/app/features/workspace/parts";
 
-export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:string}; agentTitle?:string; active?:boolean; initialQuestion?: string; model: DetailData; title: (value: string) => void; revealMain: () => void }) {
+export function SideTab(p: {
+  resourceId?: string;
+  bindResource?(id: string): void;
+  agent?: { parentSessionId: string; childSessionId: string };
+  agentTitle?: string;
+  active?: boolean;
+  initialQuestion?: string;
+  model: DetailData;
+  title: (value: string) => void;
+  revealMain: () => void;
+}) {
   const { store, t } = p.model;
   const parent = store.activeSessionId();
   const agent = p.agent;
-  const thread = signal<string | null>(agent?.childSessionId ?? null);
-  const loaded = signal(!agent);
+  const originalId = agent?.childSessionId ?? p.resourceId;
+  const thread = signal<string | null>(originalId ?? null);
+  const loaded = signal(!originalId);
   const draft = signal(p.initialQuestion ?? "");
   const quotedText = signal<string | null>(null);
   const sendMode = signal<Delivery>("steer");
   const transcript = signal<TranscriptState>({
     ...store.transcript(),
-    sessionId: agent?.childSessionId ?? "",
+    sessionId: originalId ?? "",
     running: false,
     items: [],
     turns: [],
@@ -57,7 +69,18 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   let startSeq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const release = (threadId: string) => void store.requestAsync(agent ? 'subagents/close' : 'btw/close', agent ?? { sessionId: parent, threadId }).catch(() => {});
+  const scope = store.deviceScope(),
+    pid = store.runtime().dshPid;
+  const sameHost = () => store.deviceScope() === scope && store.runtime().dshPid === pid;
+  const release = (threadId: string) => {
+    if (sameHost())
+      void store
+        .requestAsync(
+          agent ? "subagents/close" : "btw/close",
+          agent ?? { sessionId: parent, threadId },
+        )
+        .catch(() => {});
+  };
   cleanup(() => {
     disposed = true;
     clearTimeout(timer);
@@ -74,12 +97,17 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
     if(p.active) schedule(0);
     return ()=>clearTimeout(timer);
   });
+  else if (originalId) schedule(0);
 
   function report(reason: unknown) {
     if (!disposed) store.showNotice(p.agentTitle || t("旁问", "Side chat"), reason instanceof Error ? reason.message : String(reason), "error");
   }
   function accept(value: TranscriptState) {
     if (value.sessionId !== thread()) throw new Error("sidechat/session-mismatch");
+    if (!agent && !loaded()) {
+      startSeq = value.items[0]?.seq ?? value.cursor + 1;
+      if (value.title) p.title(value.title);
+    }
     loaded.set(true);
     // Inherited source events are context, not new messages in this tab.
     const items = value.items
@@ -107,11 +135,14 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   async function refresh() {
     const id = thread();
     const version = generation;
-    if (!id || disposed || reading || sending()) return;
+    if (!id || disposed || reading || sending() || !sameHost()) return;
     reading = true;
     try {
-      const state = await store.requestAsync<TranscriptState>(agent ? 'subagents/get' : 'sessions/get', agent ?? { sessionId: id });
-      if (!disposed && version === generation) accept(state);
+      const current = () => !disposed && version === generation && sameHost();
+      const state = agent
+        ? await store.requestAsync<TranscriptState>("subagents/get", agent)
+        : await readSideConversation(store, id, current);
+      if (state && current()) accept(state);
     } catch (e) {
       if (!disposed && version === generation) error.set(String(e));
     } finally {
@@ -122,8 +153,14 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   }
 
   function applyChildModel(key: string, effort?: string) {
-    const model = store.models().find(m => store.modelKey(m) === key);
-    if (!model || sending() || (effort!==undefined && !model.efforts.includes(effort))) return;
+    const model = store.models().find((m) => store.modelKey(m) === key);
+    if (
+      !sameHost() ||
+      !model ||
+      sending() ||
+      (effort !== undefined && !model.efforts.includes(effort))
+    )
+      return;
     const sid = thread();
     const next=effort ?? (model.efforts.includes(pickedEffort()) ? pickedEffort() : undefined);
     if(!sid){picked.set(key);pickedEffort.set(next??'');return;}
@@ -218,7 +255,8 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
 
   async function send(value: string) {
     const text = value.trim();
-    if (!loaded() || waiting() || setupNeeded() || !text || sending() || disposed) return;
+    if (!loaded() || waiting() || setupNeeded() || !text || sending() || disposed || !sameHost())
+      return;
     if (text.startsWith("/") && text !== "/") {
       const first = text.split(/\s+/, 1)[0].toLowerCase();
       const bare = first.slice(1);
@@ -261,7 +299,10 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
         question,
         selection,
       });
-      if (disposed) { release(result.threadId); return; }
+      if (disposed || !sameHost()) {
+        release(result.threadId);
+        return;
+      }
       if (result.threadId === parent || (thread() && result.threadId !== thread())) {
         throw new Error("sidechat/invalid-thread");
       }
@@ -271,7 +312,10 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
       deadline = Date.now() + 30000;
       waiting.set(question);
       batch(() => {
-        if (!thread()) p.title(text.split("\n")[0].slice(0, 64));
+        if (!thread()) {
+          p.bindResource?.(result.threadId);
+          p.title(result.transcript.title || text.split("\n")[0].slice(0, 64));
+        }
         thread.set(result.threadId);
         accept(result.transcript);
         if (draft().trim() === text) draft.set("");
@@ -280,12 +324,14 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
       schedule(250);
     } catch (e) {
       if (!disposed) {
-        const message = e instanceof Error ? e.message : String(e);
+        const message = sideError(e, t);
         waiting.set("");
         if (
           !thread() &&
           /sidechat|unknown endpoint|plugin --profile/i.test(message) &&
-          /not-found|unknown endpoint|unsupported|plugin --profile|no-endpoint|404/i.test(message)
+          /gateway\/(?:[\w-]+-unavailable|not-found|unknown)|unknown endpoint|plugin --profile|no-endpoint|404/i.test(
+            message,
+          )
         ) {
           report(message);
           plugin.phase.set(store.runtime().safeMode || !store.runtime().connected ? "unavailable" : "missing");
@@ -308,7 +354,7 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
 
   const stop = async () => {
     const sessionId = thread();
-    if (!sessionId || sessionId === parent) return;
+    if (!sessionId || sessionId === parent || !sameHost()) return;
     try {
       await store.requestAsync("sessions/cancel", { sessionId });
       schedule(50);
@@ -318,7 +364,7 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
   };
 
   const quoteToMain = (text: string) => {
-    if (!text || parent !== store.activeSessionId()) return;
+    if (!text || parent !== store.activeSessionId() || !sameHost()) return;
     store.quotedText.update(previous => [previous, text].filter(Boolean).join("\n\n"));
     p.revealMain();
   };
@@ -327,8 +373,16 @@ export function SideTab(p: { agent?: {parentSessionId:string;childSessionId:stri
     <SideConversation
       store={child}
       t={t}
-      empty={agent ? loaded() ? p.agentTitle : t("正在加载对话…", "Loading conversation…")
-        : t("在这里提问，不打断主对话", "Ask a side question without interrupting the main conversation")}
+      empty={
+        !loaded()
+          ? t("正在加载对话…", "Loading conversation…")
+          : agent
+            ? p.agentTitle
+            : t(
+                "在这里提问，不打断主对话",
+                "Ask a side question without interrupting the main conversation",
+              )
+      }
       setup={setupNeeded() ? () => <SidePluginPrompt model={p.model} state={plugin} /> : undefined}
       quoteToMain={quoteToMain}
       waiting={waiting}

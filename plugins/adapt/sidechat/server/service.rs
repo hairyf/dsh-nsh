@@ -295,41 +295,23 @@ impl DshNshService {
             .map_err(|e| anyhow!("btw/unsupported: {e}"))?;
         let source = self.session_summary(&parent)?;
         ensure!(
-            source.backend == "dsh",
-            "btw/unsupported: requires a DSH session"
+            source.backend == "dsh" && !source.archived && self.side_summary(&parent).is_none(),
+            "btw/unsupported: requires a DSH main session"
         );
         let new = params["threadId"].is_null();
         let child = if new {
-            let fork = match conn
-                .rpc_call("sidechat/fork", json!({"request":{"sessionId":parent}}))
-                .await
-            {
-                Ok(value) => value,
-                Err(e) => {
-                    let message = e.to_string();
-                    let missing = message.contains("gateway/definition-unavailable")
-                        || message.contains("gateway/service-unavailable")
-                        || message.contains("gateway/method-unavailable")
-                        || message.contains("gateway/invocation-unavailable")
-                        || message.contains("gateway/not-found")
-                        || message.to_lowercase().contains("unknown endpoint")
-                        || message.contains("HTTP 404")
-                        || message.contains("gateway/unknown")
-                        || message.contains("gateway/no-endpoint");
-                    if missing {
-                        // Older/published @deepseek-ai/dsh-client-ui-sidechat builds expose an inert Host
-                        // and rely on ordinary session/fork for side conversations.
-                        conn.rpc_call(
-                            "session/fork",
-                            json!({"request":{"sessionId":parent,"title":"Side conversation"}}),
-                        )
-                        .await
-                        .map_err(|fork_err| anyhow!("btw/unsupported: {fork_err}"))?
-                    } else {
-                        return Err(e);
-                    }
-                }
+            let prefix = if self.settings().lang == "zh-CN" {
+                "侧边对话"
+            } else {
+                "Side conversation"
             };
+            // Only Sidechat clears inherited queued input, goals and plan state before publication.
+            let fork = conn
+                .rpc_call(
+                    "sidechat/fork",
+                    json!({"request":{"sessionId":parent,"titlePrefix":prefix}}),
+                )
+                .await?;
             let id = require_str(&fork, "sessionId")?;
             ensure!(
                 id != parent
@@ -345,7 +327,7 @@ impl DshNshService {
             let summary = SessionSummary {
                 projection_values: Value::Null,
                 id: id.clone(),
-                title: "Side conversation".into(),
+                title: prefix.into(),
                 parent_session_id: Some(parent.clone()),
                 state: SessionStateKind::Idle,
                 message_count: 0,
@@ -369,19 +351,30 @@ impl DshNshService {
                 .unwrap()
                 .entry(id.clone())
                 .or_insert_with(|| SideSession::new(summary));
-            // sidechat.fork publishes a ready Agent; never create a replacement session.
-            self.active_host_sessions.lock().unwrap().insert(id.clone());
             id
         } else {
             require_str(params, "threadId")?
         };
+        ensure!(
+            !self
+                .state
+                .lock()
+                .unwrap()
+                .archived_sessions
+                .contains(&child),
+            "btw/invalid-thread"
+        );
         let summary = self
             .extensions
             .side_sessions
             .lock()
             .unwrap()
             .get(&child)
-            .filter(|s| child != parent && s.summary.parent_session_id.as_ref() == Some(&parent))
+            .filter(|s| {
+                child != parent
+                    && !s.summary.archived
+                    && s.summary.parent_session_id.as_ref() == Some(&parent)
+            })
             .map(|s| s.summary.clone())
             .ok_or_else(|| anyhow!("btw/invalid-thread"))?;
         let live = self.watch_session(conn.clone(), &summary);
@@ -393,7 +386,7 @@ impl DshNshService {
                 let view = live.lock().unwrap();
                 let reducer = &view.reducer;
                 if new { reducer.state.cursor.saturating_add(1) }
-                else { reducer.state.items.get(reducer.hidden_rows).map_or(0, |row| row.seq) }
+                else { reducer.state.items.get(reducer.hidden_rows).map_or_else(|| reducer.state.cursor.saturating_add(1), |row| row.seq) }
             };
             let start_seq = {
                 let mut sides = self.extensions.side_sessions.lock().unwrap();
@@ -430,6 +423,32 @@ impl DshNshService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service::host_tests::{attach, response, service};
+    use axum::{Json, Router, routing::post};
+
+    #[tokio::test]
+    async fn unavailable_sidechat_never_creates_an_ordinary_fork() -> Result<()> {
+        let (_dir, svc) = service();
+        svc.state.lock().unwrap().settings.lang = "zh-CN".into();
+        svc.install_host_inventory(svc.children.begin_list(), &[json!({"sessionId":"main"})])?;
+        let app = Router::new().route("/api/sidechat/fork", post(|Json(req): Json<Value>| async move {
+            assert_eq!(req["payload"]["args"]["request"], json!({"sessionId":"main","titlePrefix":"侧边对话"}));
+            response(&req, json!({"ok":false,"error":{"code":"gateway/method-unavailable","message":"unknown endpoint"}}))
+        }));
+        let server = attach(&svc, app).await;
+        let result = svc
+            .ask_side_question(&json!({"sessionId":"main","question":"test"}))
+            .await;
+        server.abort();
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("gateway/method-unavailable")
+        );
+        assert_eq!(svc.side_activity_rows("main")?["sessions"], json!([]));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn side_activity_requires_live_device_and_matching_origin_parent() -> Result<()> {

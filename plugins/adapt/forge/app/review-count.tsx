@@ -12,8 +12,13 @@ export function ReviewCount(props: { store: DshStore; rail: boolean }) {
   effect(() => {
     count.set(0);
     if (!owner()) return;
-    return watchDsh<{ reviewRequested: number }>(store, "forgePanel/reviewCount", {},
-      frame => count.set(frame.reviewRequested), () => count.set(0));
+    return watchDsh<{ reviewRequested: number | null }>(
+      store,
+      "forgePanel/reviewCount",
+      {},
+      (frame) => count.set(frame.reviewRequested ?? 0),
+      () => count.set(0),
+    );
   });
   return <If when={count() > 0}>
     <View style={props.rail ? { position: "absolute", top: 0, right: 0 } : {}}>

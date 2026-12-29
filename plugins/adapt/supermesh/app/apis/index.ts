@@ -10,8 +10,20 @@ import type { JsonValue } from "../../../../../client/shared/contracts/models";
 
 let activeStore: DshStore | null = null;
 
-export function bindSupermeshStore(store: DshStore): void {
+export function bindSupermeshStore(store: DshStore) {
   activeStore = store;
+  return () => {
+    if (activeStore === store) activeStore = null;
+  };
+}
+
+export function isTransientApiError(error: unknown) {
+  return (
+    error instanceof Error &&
+    /^(?:DSH HTTP GET \S+ (?:404|502|503|504)|Failed to fetch|NetworkError|Load failed|fetch failed)\b/i.test(
+      error.message,
+    )
+  );
 }
 
 export function getBoundSupermeshStore(): DshStore | null {
@@ -643,5 +655,61 @@ export async function patchApiSupermeshSessionIdMailboxMessageId(
   body: Types.PatchApiSupermeshSessionidMailboxmessageIdBody,
   _config?: RequestInit,
 ): Promise<Types.PatchApiSupermeshSessionidMailboxmessageIdResponse> {
-  return dshFetch<Types.PatchApiSupermeshSessionidMailboxmessageIdResponse>("PATCH", `/api/supermesh/session/${paths.id}/mailbox/${paths.messageId}`, body);
+  return dshFetch<Types.PatchApiSupermeshSessionidMailboxmessageIdResponse>(
+    "PATCH",
+    `/api/supermesh/session/${paths.id}/mailbox/${paths.messageId}`,
+    body,
+  );
+}
+
+export async function postApiSupermeshTicketIdRetry(
+  paths: Types.PostApiSupermeshTicketidRetryPath,
+) {
+  return dshFetch<Types.PostApiSupermeshTicketidRetryResponse>(
+    "POST",
+    `/api/supermesh/ticket/${paths.id}/retry`,
+  );
+}
+
+export async function postApiSupermeshTicketIdUnsubscribe(
+  paths: Types.PostApiSupermeshTicketidUnsubscribePath,
+  body: Types.PostApiSupermeshTicketidUnsubscribeBody,
+) {
+  return dshFetch<Types.PostApiSupermeshTicketidUnsubscribeResponse>(
+    "POST",
+    `/api/supermesh/ticket/${paths.id}/unsubscribe`,
+    body,
+  );
+}
+
+export async function postApiSupermeshThreadUnsubscribe(
+  body: Types.PostApiSupermeshThreadUnsubscribeBody,
+) {
+  return dshFetch<Types.PostApiSupermeshThreadUnsubscribeResponse>(
+    "POST",
+    "/api/supermesh/thread/unsubscribe",
+    body,
+  );
+}
+
+export async function postApiSupermeshTriggerReevaluate(
+  body: Types.PostApiSupermeshTriggerReevaluateBody,
+) {
+  return dshFetch<Types.PostApiSupermeshTriggerReevaluateResponse>(
+    "POST",
+    "/api/supermesh/trigger/reevaluate",
+    body,
+  );
+}
+
+export async function getApiSupermeshProcessing() {
+  return dshFetch<Types.GetApiSupermeshProcessingResponse>("GET", "/api/supermesh/processing");
+}
+
+export async function postApiSupermeshProcessing(body: Types.PostApiSupermeshProcessingBody) {
+  return dshFetch<Types.PostApiSupermeshProcessingResponse>(
+    "POST",
+    "/api/supermesh/processing",
+    body,
+  );
 }

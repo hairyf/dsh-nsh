@@ -14,12 +14,34 @@ export function Search(p: { value: string; hint: string; testID: string; change:
   </View>;
 }
 
-export function Choice(p: { label: string; items: { value: string; title: string }[]; value: string; change: (value: string) => void; disabled?: boolean }) {
+export function Choice(p: {
+  label: string;
+  items: { value: string; title: string; disabled?: boolean }[];
+  value: string;
+  change: (value: string) => void;
+  disabled?: boolean;
+}) {
   const open = signal(false);
-  return <Select {...listboxProps()} items={p.items} value={p.value} disabled={p.disabled || !p.items.length}
-    accessibilityLabel={p.label} onChange={({ value }) => { if (value) p.change(value); }}
-    onOpenChange={e => open.set(e.open)} renderItem={item => <OptionRow item={item} />}
-    trigger={<Picker title={p.items.find(item => item.value === p.value)?.title || p.label} open={open()} />} />;
+  return (
+    <Select
+      {...listboxProps()}
+      items={p.items}
+      value={p.value}
+      disabled={p.disabled || !p.items.length}
+      accessibilityLabel={p.label}
+      onChange={({ value }) => {
+        if (value != null) p.change(value);
+      }}
+      onOpenChange={(e) => open.set(e.open)}
+      renderItem={(item) => <OptionRow item={item} />}
+      trigger={
+        <Picker
+          title={p.items.find((item) => item.value === p.value)?.title || p.label}
+          open={open()}
+        />
+      }
+    />
+  );
 }
 
 export function Flag(p: { label: string; value: boolean; change: (value: boolean) => void; disabled?: boolean; hideLabel?: boolean }) {

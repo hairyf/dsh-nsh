@@ -68,7 +68,7 @@ export function RunMode(p: { chat: ChatProps; disabled: boolean }) {
             t={t}
             refresh={p.chat.refresh}
             disabled={p.disabled}
-            allEngines
+            allEngines={p.chat.target.workMode !== "router"}
             value={model()}
             pick={(value, agent) => select("model", value, agent)}
           />

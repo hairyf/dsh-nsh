@@ -129,6 +129,9 @@ pub struct SessionSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceRecord {
+    pub environment_id: Option<String>,
+    #[serde(default)]
+    pub directories: Vec<String>,
     pub id: String,
     pub name: String,
     pub path: String,
@@ -292,6 +295,21 @@ pub struct SessionMetrics {
     pub subagent_cost_usd: Option<f64>,
     pub subagent_cost_cny: Option<f64>,
     pub turn_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_stats: Option<SessionStats>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStats {
+    pub turns: u64,
+    pub steps: u64,
+    pub llm_ms: f64,
+    pub tool_ms: f64,
+    pub ttft_ms: f64,
+    pub ttft_steps: u64,
+    pub decode_ms: f64,
+    pub decode_tokens: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -506,6 +524,7 @@ pub struct TeamState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundJob {
+    pub description: Option<String>,
     pub id: String,
     pub kind: String,
     pub progress: Option<String>,

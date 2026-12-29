@@ -1,7 +1,9 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/trigger/detail/page.tsx */
-import { openUrl, Text, View } from "nsh";
-import { createQuery } from "nsh-query";
-import { getApiSupermeshTopicDetail } from "../../../apis";
+import { openUrl, signal, Text, View } from "nsh";
+import { createMutation, createQuery, useQueryClient } from "nsh-query";
+import { ConfirmAction } from "../../../components/confirm-action";
+import { Section } from "../../ticket/detail/components/section";
+import { getApiSupermeshTopicDetail, postApiSupermeshThreadUnsubscribe } from "../../../apis";
 import { CompactId } from "../../../components/compact-id";
 import { Empty } from "../../../components/empty";
 import { Button, colors, Press, smColor, Tag } from "../../../components/primitives";
@@ -33,6 +35,16 @@ export function TriggerDetail() {
   }));
 
   const events = () => detail.data ?? [];
+  const client = useQueryClient();
+  const target = signal<string | null>(null);
+  const unsubscribe = createMutation(() => ({
+    mutationFn: (threadId: string) => postApiSupermeshThreadUnsubscribe({ threadId }),
+    onSuccess: () => target.set(null),
+    onSettled: async () => {
+      const stale = [keys.topic, keys.thread, keys.trigger, keys.ticket, keys.pending, keys.status];
+      await Promise.all(stale.map((queryKey) => client.invalidateQueries({ queryKey })));
+    },
+  }));
   const back = () => (
     <View style={{ alignSelf: "flex-start" }}>
       <Button
@@ -179,6 +191,46 @@ export function TriggerDetail() {
                         </If>
                       </View>
 
+                      <Section title={t("triggerSubscriptions")}>
+                        <Text class="text-xs text-muted-foreground">
+                          {t(
+                            tickets().length
+                              ? "triggerUnsubscribeHint"
+                              : "triggerSubscriptionsEmpty",
+                          )}
+                        </Text>
+                        <If when={tickets().length > 0}>
+                          <Button
+                            size="small"
+                            variant="secondary"
+                            disabled={unsubscribe.isPending}
+                            label={t("triggerUnsubscribeAll")}
+                            onPress={() => {
+                              unsubscribe.reset();
+                              target.set(latest().thread.id);
+                            }}
+                          />
+                        </If>
+                        <If when={unsubscribe.data?.threadId === latest().thread.id}>
+                          <Text class="text-xs" style={{ color: smColor("green") }}>
+                            {unsubscribe.data?.removed
+                              ? t("triggerUnsubscribeSuccess", { count: unsubscribe.data.removed })
+                              : t("triggerUnsubscribeAlready")}
+                          </Text>
+                        </If>
+                      </Section>
+                      <ConfirmAction
+                        open={target() === latest().thread.id}
+                        danger
+                        title={t("triggerUnsubscribeTitle")}
+                        description={t("triggerUnsubscribeDescription")}
+                        dismiss={t("unsubscribeDismiss")}
+                        confirm={t(unsubscribe.isPending ? "unsubscribing" : "unsubscribeConfirm")}
+                        pending={unsubscribe.isPending}
+                        error={unsubscribe.error}
+                        onClose={() => target.set(null)}
+                        onConfirm={() => unsubscribe.mutate(target()!)}
+                      />
                       <AnswerBox threadId={latest().thread.id} />
 
                       <Text style={{ fontSize: 11, lineHeight: 18, color: colors.faint }}>{t("triggerExternalText")}</Text>

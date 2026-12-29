@@ -1,6 +1,8 @@
 # DS Bot
 
-Adapted from Fei-Craft/DS-Bot `e818174f1` (`ds-bot` 0.4.15). Enable the plugin on the selected DSH host. The shell supplies the connected store, device/profile scope, compact layout flag and return-to-classic action.
+For DSH `0.4.0-rc.1`, install and enable [`ds-bot@0.5.0-alpha.1`](https://github.com/Fei-Craft/DS-Bot/tree/e99f72050f7f09212f3249448b57c095795c8f14/ds-bot) on the selected host. This release adds Router and Layered mode for the new DSH runtime. The shell supplies the connected store, device/profile scope, compact layout flag and return-to-classic action.
+
+Choose **Work directly** or **Router** when creating a Bot with a built-in model. Changing work mode in an existing Bot's settings starts a new conversation part after confirmation. The Worker model follows team routing unless you select a model or local agent for this Bot. Router profiles and Worker session history are managed in DS Bot.
 
 ## Source and modifications
 

@@ -205,6 +205,10 @@ function GroupActions(props: { sidebar: Sidebar; group: Group }) {
     <>
       <If when={props.group.workspace}>
         <Action label={text("action.newChat")} onSelect={() => newChat(props.group.workspace)} />
+        <Action
+          label={t("编辑工作区…", "Edit workspace…")}
+          onSelect={() => props.sidebar.editingProject.set(props.group.workspace!)}
+        />
       </If>
       <Action label={props.group.pinned ? t("取消置顶", "Unpin") : t("置顶", "Pin")} onSelect={() => pinGroup(props.group)} />
       <Action label={t("上移", "Move up")} disabled={!movable(-1)} onSelect={() => move(props.group, -1)} />

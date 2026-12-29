@@ -46,14 +46,9 @@ async fn one_seed_per_follow_then_put_conflict_reload_and_delete() {
     let app = Router::new()
         .route("/", get(|| async { (axum::http::StatusCode::SEE_OTHER, [("set-cookie","dsh-auth-test=local; Path=/")], "") }))
         .route("/api/remote.mux", get(|ws: WebSocketUpgrade| async move {
-            ws.on_upgrade(|mut socket| async move {
-                for value in [json!({"type":"ready","clientId":"test"}),
-                    json!({"type":"snapshot","cursor":1,"records":[{"event":reply()}]})] {
-                    let Message::Text(text) = socket.recv().await.unwrap().unwrap() else { panic!() };
-                    let open: Value = serde_json::from_str(&text).unwrap();
-                    let frame = json!({"type":"item","streamId":open["streamId"],"value":value});
-                    socket.send(Message::Text(frame.to_string().into())).await.unwrap();
-                }
+            ws.on_upgrade(|socket| async move {
+                let snapshot = json!({"type":"snapshot","cursor":1,"records":[{"event":reply()}]});
+                let (mut socket, _) = super::super::host_tests::snapshot_socket(socket, snapshot).await;
                 while let Some(Ok(Message::Text(_))) = socket.recv().await {}
             })
         }))

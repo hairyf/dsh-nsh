@@ -52,3 +52,24 @@ for (const width of [288, 799, 800, 919, 920, 1200]) {
     verify(app, width);
   });
 }
+
+test("Supermesh: cancel, reopen and resume global processing", async () => {
+  const app = await open("./overview.fixture.tsx", {
+    platform: "windows",
+    width: 958,
+    height: 803,
+    reducedMotion: true,
+  });
+  await app.waitFor("text:处理中");
+  await app.press("id:sm-processing");
+  await app.waitFor("text:暂停全局处理");
+  await app.press("text:取消");
+  await app.press("id:sm-processing");
+  await app.waitFor("text:暂停全局处理");
+  await app.press("id:sm-confirm-action");
+  await app.waitFor("text:已暂停处理");
+  await app.press("id:sm-processing");
+  await app.waitFor("text:恢复全局处理");
+  await app.press("id:sm-confirm-action");
+  await app.waitFor("text:处理中");
+});
