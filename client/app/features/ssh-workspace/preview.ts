@@ -4,7 +4,7 @@ import type { Remote } from "./rpc";
 export function previewTarget(input: string) {
   const value = input.trim();
   const match =
-    /^(?:http:\/\/)?(?:localhost:|127\.0\.0\.1:|0\.0\.0\.0:|\[::1\]:)?(\d{1,5})([/?#][^\s\\]*)?$/i.exec(
+    /^(?:(?:http:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):)?(\d{1,5})([/?#][^\s\\\p{Cc}]*)?$/iu.exec(
       value,
     );
   if (!match) return null;
@@ -25,29 +25,36 @@ export function invalidPreviewPort(input: string) {
   const text = input.trim();
   return (
     !previewTarget(text) &&
-    /^(?:[+-]?\d+(?:[/?#].*)?|(?:http:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):.*)$/i.test(
+    /^(?:https?:\/\/)?(?:[+-]?\d+(?:[/?#]|$)|(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/?#\\]|$))/i.test(
       text,
     )
   );
 }
 
-export function suggestedPort(messages: readonly { text: string; role: string }[]) {
+export function suggestedPreview(messages: readonly { text: string; role: string }[]) {
   for (let i = messages.length - 1; i >= Math.max(0, messages.length - 12); i--) {
     const item = messages[i];
     if (item.role !== "assistant" && item.role !== "tool") continue;
-    const ports = Array.from(
-      item.text
-        .slice(-6000)
-        .matchAll(
-          /(?:^|[\s(（"'=：<[`])(?:http:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})(?![\w@:-]|\.\w)/gi,
-        ),
+    // Don't interpret the tail of a longer hostname or URL as a new address.
+    const text = item.text.length > 6000 ? item.text.slice(-6000).replace(/^\S+/, "") : item.text;
+    const links = text.matchAll(
+      /(?:^|[\s(（"'“‘：<【[`])(?:[\w.-]+=)?(\*{0,2})((?:http:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):[^\s<>"'“”‘’（）【】，。！？；、：`]+)/gi,
     );
-    for (const match of ports.reverse()) {
-      const port = previewTarget(match[1])?.port;
-      if (port) return String(port);
+    for (const [, emphasis, raw] of Array.from(links).reverse()) {
+      // Strip prose and Markdown delimiters, keeping balanced brackets in paths.
+      let address = raw.replace(/[.,;!]+$/, "");
+      if (emphasis && address.endsWith(emphasis)) address = address.slice(0, -emphasis.length);
+      for (const [open, close] of [
+        ["(", ")"],
+        ["[", "]"],
+      ]) {
+        if (address.endsWith(close) && address.split(close).length > address.split(open).length)
+          address = address.slice(0, -1);
+      }
+      const target = previewTarget(address);
+      if (target) return { address, port: target.port };
     }
   }
-  return "";
 }
 
 interface Lease {

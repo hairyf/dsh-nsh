@@ -6,17 +6,20 @@ const shortcut = "id:launcher-preview-suggestion";
 const field = "id:ssh-preview-port";
 const submit = "id:ssh-preview-submit";
 
-test("the suggested remote port opens once and never follows a different conversation", async () => {
+test("a compact port shortcut opens the exact remote page only in its conversation", async () => {
   const app = await open(fixture, options);
   await app.waitFor(shortcut);
+  const address = "http://[::1]:5173/docs/page?q=1#intro";
+  expect(app.texts(shortcut).join("")).toBe("打开 5173");
+  expect(app.texts("id:requests").join("")).toBe("");
   const action = app.layout(shortcut)!;
   expect(action.x > 0 && action.x + action.width <= options.width).toBe(true);
   await app.press(shortcut);
-  await app.waitUntil(() => app.texts("id:requests").join("") === "5173");
+  await app.waitUntil(() => app.texts("id:requests").join("") === address);
   await app.press("id:switch");
   await app.waitUntil(() => !app.shows(shortcut));
   await app.press("text:预览远程端口");
-  expect(app.texts("id:requests").join("")).toBe("5173,form");
+  expect(app.texts("id:requests").join("")).toBe(address + ",form");
 });
 
 test("invalid ports are correctable in place and the form blocks duplicate requests", async () => {

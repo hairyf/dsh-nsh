@@ -108,15 +108,16 @@ export function sshAddress(user: string | null, host: string, port: number) {
   return (user ? user + "@" : "") + (host.includes(":") ? "[" + host + "]" : host) + ":" + port;
 }
 
-// Accept a copied destination, never a shell command or a URL with credentials.
-// Unbracketed IPv6 addresses always belong to the host field in full.
+// Extract only the destination and optional SSH port. Never execute the pasted
+// string or interpret commands, quoting, forwarding or other SSH options.
 function destination(text: string): { host: string; user?: string; port?: string } {
+  const input = text.trim();
+  const ssh = /^ssh[ \t]+(?:-p[ \t]*(\d+)[ \t]+)?([^\s]+)(?:[ \t]+-p[ \t]*(\d+))?$/.exec(input);
   const match = /^(?:([\w.-]+)@)?(?:\[([\da-f:]*:[\da-f:.]+)\]|([\w.-]+))(?::(\d+))?$/i.exec(
-    text.trim(),
+    ssh?.[2] ?? input,
   );
-  return match
-    ? { host: match[2] || match[3], user: match[1], port: match[4] }
-    : { host: text.trim() };
+  if (!match || (ssh && (match[4] || (ssh[1] && ssh[3])))) return { host: input };
+  return { host: match[2] || match[3], user: match[1], port: ssh?.[1] ?? ssh?.[3] ?? match[4] };
 }
 
 function validHost(host: string) {

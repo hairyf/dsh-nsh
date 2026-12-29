@@ -50,6 +50,16 @@ export function describeFailure(error: unknown, t: Translator) {
   if (hint) return hint;
   const code = message.split(":")[0];
   switch (code) {
+    case "ssh/host-key-changed":
+      return t(
+        "主机指纹已更改，连接已阻止。请与管理员核实。",
+        "The host key changed. Connection blocked. Check with the administrator.",
+      );
+    case "ssh/host-key-unavailable":
+      return t(
+        "无法确认主机指纹，请在终端中核对后重试。",
+        "Could not verify the host key. Check the fingerprint in a terminal and retry.",
+      );
     case "conflict":
       return t(
         "文件已在服务器上更改。请查看服务器版本，或另存为新文件。",

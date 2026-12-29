@@ -135,12 +135,19 @@ export function rememberAuth(host: RemoteHost, method: AuthMethod) {
   );
 }
 
+// These are fixed responses from the local OpenSSH verifier. A short password
+// can coincidentally occur in the fingerprint or its algorithm name.
+export function hostChallenge(message: string) {
+  return /^ssh\/unknown-host: ([A-Z0-9-]{1,48}) (SHA256:[a-zA-Z0-9+/]{43})$/.exec(message);
+}
+
 export async function connectRemote(
   store: DshStore,
   host: RemoteHost,
   path: string,
   browseOnly = false,
   password?: string,
+  trustedFingerprint?: string,
 ): Promise<Remote> {
   const info = await store
     .requestAsync<RemoteInfo>("sshWorkspace/open", {
@@ -148,11 +155,19 @@ export async function connectRemote(
       endpoint: endpointOf(host),
       path,
       browseOnly,
+      ...(trustedFingerprint ? { trustedFingerprint } : {}),
       ...(password === undefined ? {} : { password }),
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      if (password && message.includes(password)) throw new Error("ssh/authentication-failed");
+      if (
+        password &&
+        message.includes(password) &&
+        !hostChallenge(message) &&
+        !/^ssh\/host-key-(changed|unavailable)$/.test(message)
+      ) {
+        throw new Error("ssh/authentication-failed");
+      }
       throw error;
     });
   return createRemote(store, info);

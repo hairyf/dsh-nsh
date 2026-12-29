@@ -21,7 +21,9 @@ mount(() => {
     transcript: () => ({
       sessionId: "current",
       cwd: workspace.path,
-      items: [{ role: "assistant", text: "预览地址：http://localhost:5173/" }],
+      items: [
+        { role: "assistant", text: "已启动 [项目预览](http://[::1]:5173/docs/page?q=1#intro)。" },
+      ],
       jobs: [],
       subagents: [],
     }),

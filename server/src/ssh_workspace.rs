@@ -4,6 +4,7 @@ use crate::{service::DshNshService, types::RemoteHost};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::{collections::HashMap, process::Stdio, sync::Arc, time::Duration};
+mod host_key;
 mod mux;
 mod password;
 pub(crate) mod project;
@@ -74,11 +75,13 @@ fn validate_host(host: &RemoteHost) -> Result<()> {
     Ok(())
 }
 
-fn ssh_base(
-    host: &RemoteHost,
-    config: Option<&std::path::Path>,
-    password: bool,
-) -> Result<Command> {
+enum Auth {
+    Key,
+    Password,
+    VerifyHost,
+}
+
+fn ssh_base(host: &RemoteHost, config: Option<&std::path::Path>, auth: Auth) -> Result<Command> {
     validate_host(host)?;
     let user = host.username.as_deref().unwrap_or("");
     let mut cmd = Command::from(crate::install::background_command("ssh"));
@@ -88,13 +91,17 @@ fn ssh_base(
     cmd.args([
         "-T",
         "-o",
-        if password {
-            "BatchMode=no"
-        } else {
+        if matches!(auth, Auth::Key) {
             "BatchMode=yes"
+        } else {
+            "BatchMode=no"
         },
         "-o",
-        "StrictHostKeyChecking=yes",
+        if matches!(auth, Auth::VerifyHost) {
+            "StrictHostKeyChecking=ask"
+        } else {
+            "StrictHostKeyChecking=yes"
+        },
         "-o",
         "ConnectTimeout=10",
         "-o",
@@ -116,7 +123,19 @@ fn ssh_base(
         "-o",
         "RemoteCommand=none",
     ]);
-    if password {
+    if matches!(auth, Auth::VerifyHost) {
+        cmd.args([
+            "-nN",
+            "-o",
+            "FingerprintHash=sha256",
+            "-o",
+            "PreferredAuthentications=none",
+            "-o",
+            "IdentityAgent=none",
+            "-o",
+            "UpdateHostKeys=no",
+        ]);
+    } else if matches!(auth, Auth::Password) {
         cmd.args([
             "-o",
             "PreferredAuthentications=password",
@@ -146,7 +165,11 @@ fn ssh_command(
     config: Option<&std::path::Path>,
     password: bool,
 ) -> Result<Command> {
-    let mut cmd = ssh_base(host, config, password)?;
+    let mut cmd = ssh_base(
+        host,
+        config,
+        if password { Auth::Password } else { Auth::Key },
+    )?;
     cmd.arg("--").arg(&host.address);
     // Minimal EL8 hosts ship Python as platform-python without a python3
     // executable. Select it before consuming any of the SSH input stream.
@@ -227,6 +250,14 @@ impl Connection {
                     .and_then(Result::ok)
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "no valid response from remote Python 3".to_owned());
+                if detail.contains("has changed and you have requested strict checking") {
+                    bail!("ssh/host-key-changed");
+                }
+                if detail.contains(" host key is known for ")
+                    && detail.contains("requested strict checking")
+                {
+                    bail!(host_key::UNAVAILABLE);
+                }
                 bail!("ssh/disconnected: {detail}");
             }
         };
@@ -315,6 +346,26 @@ impl Workspace {
                 "ssh/host-changed: reselect the host"
             );
             let target = project::target(service, &host)?;
+            let path = params["path"].as_str().context("ssh/invalid-path")?;
+            ensure!(
+                path.len() <= 4096
+                    && !path.chars().any(char::is_control)
+                    && (path == "~" || path.starts_with("~/") || path.starts_with('/')),
+                "ssh/invalid-path"
+            );
+            let verify = async |expected: Option<&str>| {
+                host_key::verify(
+                    &target.host,
+                    target.file.as_deref(),
+                    &crate::tools::node(&service.dsh_home),
+                    expected,
+                )
+                .await
+            };
+            let trusted = params.get("trustedFingerprint");
+            if let Some(value) = trusted {
+                verify(Some(value.as_str().context("ssh/invalid-fingerprint")?)).await?;
+            }
             let mut cmd = ssh_command(&target.host, target.file.as_deref(), password.is_some())?;
             let login = if let Some(secret) = password {
                 let file = crate::inject::registry::ssh_hosts_file(
@@ -335,8 +386,15 @@ impl Workspace {
             } else {
                 None
             };
+            let result = Connection::start(cmd, path).await;
+            if trusted.is_none()
+                && matches!(&result, Err(e) if e.downcast_ref::<&str>() == Some(&host_key::UNAVAILABLE))
+            {
+                drop(login);
+                bail!("ssh/unknown-host: {}", verify(None).await?);
+            }
             let binding = (params["browseOnly"] != true).then_some((service, target));
-            return self.open(&host, cmd, &params, binding, login).await;
+            return self.open(&host, result?, binding, login).await;
         }
         match op {
             "upload" | "download" => self.transfer(op, &params).await,
@@ -348,19 +406,10 @@ impl Workspace {
     async fn open(
         &self,
         host: &RemoteHost,
-        cmd: Command,
-        params: &Value,
+        (mut conn, mut info): (Connection, Value),
         binding: Option<(&DshNshService, project::Target)>,
         login: Option<password::Login>,
     ) -> Result<Value> {
-        let path = params["path"].as_str().context("ssh/invalid-path")?;
-        ensure!(
-            path.len() <= 4096
-                && !path.chars().any(char::is_control)
-                && (path == "~" || path.starts_with("~/") || path.starts_with('/')),
-            "ssh/invalid-path"
-        );
-        let (mut conn, mut info) = Connection::start(cmd, path).await?;
         let destination = login.as_ref().map(|l| l.destination.clone());
         drop(login);
         if let Some((service, target)) = binding {

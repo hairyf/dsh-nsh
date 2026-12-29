@@ -4,7 +4,8 @@ import type { RemoteHost } from "../../../../client/shared/domain-types";
 import { translator } from "../../../../client/app/pages/layout";
 import { createFilePicker, FilePickerDialog } from "../../../../client/app/ui/file-picker";
 import { childPath } from "../../../../client/app/features/ssh-workspace/buffers";
-import { connectRemote, type Remote } from "../../../../client/app/features/ssh-workspace/rpc";
+import { createHostVerification } from "./host-verification";
+import type { Remote } from "../../../../client/app/features/ssh-workspace/rpc";
 import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
 
 export function FolderPicker(p: {
@@ -16,17 +17,29 @@ export function FolderPicker(p: {
 }) {
   const t = translator(p.store);
   const picker = createFilePicker(t);
+  const verification = createHostVerification(p.store);
   let remote: Remote | undefined;
   let disposed = false;
   cleanup(() => {
     disposed = true;
+    verification.cancel();
   });
 
   // The picker uses absolute paths. Its temporary SSH session is rooted at /.
   async function browse<T>(operation: (session: Remote) => Promise<T>) {
     try {
       if (!remote || remote.closed()) {
-        remote = await connectRemote(p.store, p.host, "/", true, p.password());
+        remote = await verification.open(
+          p.host,
+          "/",
+          true,
+          p.password(),
+          () => disposed || !picker.dialog(),
+        );
+        if (!remote) {
+          picker.cancel();
+          throw Error("picker/expired");
+        }
         if (disposed || !picker.dialog()) {
           await remote.close();
           throw Error("picker/expired");
@@ -75,5 +88,10 @@ export function FolderPicker(p: {
       await remote?.close().catch(() => {});
       if (!disposed) p.done(path);
     });
-  return <FilePickerDialog picker={picker} />;
+  return (
+    <>
+      <FilePickerDialog picker={picker} />
+      <verification.Prompt />
+    </>
+  );
 }

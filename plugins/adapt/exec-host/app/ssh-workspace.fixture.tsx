@@ -160,6 +160,7 @@ mount(() => {
   let workspace: WorkspaceRecord | undefined;
   let transcript: TranscriptState;
   let browsing = false;
+  let trusted = false;
   const directories = new Set(["home", "home/dev", "home/dev/project"]);
   let active = "";
   let sequence = 0;
@@ -421,6 +422,17 @@ mount(() => {
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch: dispatchSync,
     async dispatchAsync(action, args) {
+      if (action === "sshWorkspace/open") {
+        const p = JSON.parse(args);
+        if (p.path === "/changed") throw Error("ssh/host-key-changed");
+        const host = snapshot.remoteHosts.find((h) => h.id === p.hostId);
+        if (p.path === "/first" || host?.address === "new.example") {
+          const key = "SHA256:" + "A".repeat(43);
+          if (p.trustedFingerprint === key) trusted = true;
+          if (!trusted) throw Error("ssh/unknown-host: ED25519 " + key);
+        } else if (p.trustedFingerprint) throw Error("unexpected host key");
+        if (p.password === "invalid") throw Error("ssh/authentication-failed");
+      }
       if (action === "sshWorkspace/open" && deferOpen()) {
         deferOpen.set(false);
         return await new Promise<string>((resolve) => {

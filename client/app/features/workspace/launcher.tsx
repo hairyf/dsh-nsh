@@ -29,7 +29,7 @@ import {
   createPreview,
   invalidPreviewPort,
   previewTarget,
-  suggestedPort,
+  suggestedPreview,
 } from "../ssh-workspace/preview";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
@@ -41,11 +41,11 @@ export type LaunchTab = WorkspaceTab;
 type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
 
 // The workspace can switch before its transcript arrives.
-function sessionPort(store: DetailData["store"]) {
+function sessionPreview(store: DetailData["store"]) {
   const transcript = store.transcript();
   return transcript.sessionId === store.activeSessionId()
-    ? suggestedPort(transcript.items ?? [])
-    : "";
+    ? suggestedPreview(transcript.items ?? [])
+    : undefined;
 }
 
 export function Launcher(p: {
@@ -64,7 +64,7 @@ export function Launcher(p: {
       ? t("搜索或输入网址、端口", "Search or enter a URL or port")
       : t("搜索或输入网址", "Search or enter a URL");
   const suggestion = computed(() =>
-    !query().trim() && activeRemote(workspacePath(store)) ? sessionPort(store) : "",
+    !query().trim() && activeRemote(workspacePath(store)) ? sessionPreview(store) : undefined,
   );
   const badPort = () => ssh() && invalidPreviewPort(query());
   const heading = (group: string) => group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
@@ -204,13 +204,15 @@ export function Launcher(p: {
                 <If when={entry.id === "port" && suggestion()}>
                   <Button
                     testID="launcher-preview-suggestion"
-                    label={t("打开 ", "Open ") + suggestion()}
-                    accessibilityLabel={t("预览远程端口 ", "Preview remote port ") + suggestion()}
+                    label={t("打开 ", "Open ") + suggestion()?.port}
+                    accessibilityLabel={
+                      t("预览远程端口 ", "Preview remote port ") + suggestion()?.port
+                    }
                     size="small"
                     variant="secondary"
                     onPress={() => {
-                      const port = suggestion();
-                      if (port) p.browse(port);
+                      const target = suggestion();
+                      if (target) p.browse(target.address);
                     }}
                   />
                 </If>
@@ -241,6 +243,7 @@ export function Launcher(p: {
             else if (id === "terminal") p.spawn(p.localShells ? store.preferredShell() : undefined);
             else if (id === "port") p.browse(previewTarget(query()) ? query().trim() : "");
             else if (id === "navigate") {
+              if (badPort() || (ssh() && previewTarget(query()))) return;
               const url = destination(query());
               if (url) p.browse(url);
             } else if (item) p.open(item.tab);
@@ -277,12 +280,12 @@ export function BrowserTab(p: {
   const hostLabel = () => remote()?.hostName;
   const ssh = () => isSshPath(workspacePath(p.model.store));
   const preview = createPreview(remote);
-  const port = signal(ssh() ? sessionPort(p.model.store) : "");
+  const port = signal(ssh() ? (sessionPreview(p.model.store)?.address ?? "") : "");
   const opening = signal(false);
   const forwarded = signal<{ port: number; connection: string; localPort: string } | null>(null);
   const showPort = signal(p.showPreview);
-  const initial = ssh() ? previewTarget(p.url) : null;
-  if (initial) port.set(p.url);
+  // A delayed SSH request must never fall through to the local browser.
+  const initial = ssh() || p.connection ? previewTarget(p.url) : null;
   const src = signal(initial ? "" : destination(p.url));
   const address = linkedSignal(() => src());
   const pickingPort = () => ssh() && showPort() && !src();
@@ -438,18 +441,19 @@ export function BrowserTab(p: {
     if (p.connection && p.connection === remote()?.id) void openPort(p.url);
     else {
       showPort.set(true);
-      port.set(p.url);
+      if (!p.connection) port.set(p.url);
     }
   }
+  const isForwarded = (text: string) => {
+    const url = webUrl(text);
+    return url?.hostname === "127.0.0.1" && url.port === forwarded()?.localPort;
+  };
   function navigate(text: string) {
     const target = ssh() ? previewTarget(text) : null;
     if (ssh() && invalidPreviewPort(text)) {
       return error.set(t("请输入 1 到 65535 之间的端口号。", "Enter a port between 1 and 65535."));
     }
-    if (
-      target &&
-      !(webUrl(text)?.hostname === "127.0.0.1" && String(target.port) === forwarded()?.localPort)
-    ) {
+    if (target && !isForwarded(text)) {
       void openPort(text);
       return;
     }
@@ -492,7 +496,12 @@ export function BrowserTab(p: {
     );
   }
   async function external() {
-    const url = destination(address());
+    // An unsubmitted remote address must not open on this computer or become a search.
+    const text = address();
+    if (ssh() && (invalidPreviewPort(text) || (previewTarget(text) && !isForwarded(text)))) {
+      return error.set(t("请先在工作区打开预览。", "Open the preview in this workspace first."));
+    }
+    const url = destination(text);
     if (!url) return;
     const opened = await openUrl(url).then(result => result.opened, () => false);
     if (!opened) store.showNotice("DSH", t("无法打开外部浏览器", "Could not open external browser"), "error");

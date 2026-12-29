@@ -54,6 +54,112 @@ fn password_is_consumed_only_for_explicit_single_prompt_login() -> Result<()> {
 }
 
 #[test]
+fn host_confirmation_never_offers_credentials() -> Result<()> {
+    let cmd = ssh_base(&fixture(), None, Auth::VerifyHost)?;
+    let args: Vec<_> = cmd
+        .as_std()
+        .get_args()
+        .map(|s| s.to_str().unwrap())
+        .collect();
+    for flag in [
+        "StrictHostKeyChecking=ask",
+        "PreferredAuthentications=none",
+        "IdentityAgent=none",
+        "-nN",
+        "UpdateHostKeys=no",
+    ] {
+        assert!(args.contains(&flag), "{flag}");
+    }
+    Ok(())
+}
+
+#[test]
+fn host_confirmation_matches_the_original_fingerprint_only() -> Result<()> {
+    // Consecutive slashes must survive Node's argv path normalization on Windows and Unix.
+    let fingerprint = format!("SHA256:{}8", "/".repeat(42));
+    let question = format!(
+        "The authenticity of host 'localhost' can't be established.\nED25519 key fingerprint is {fingerprint}.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? "
+    );
+    for (prompt, expected, reply) in [
+        (&*question, "", "no"),
+        (&*question, "SHA256:different", "no"),
+        (&*question, &fingerprint, &*fingerprint),
+        ("fixture@localhost's password: ", &fingerprint, ""),
+        (
+            "Are you sure you want to continue connecting (yes/no)? ",
+            &fingerprint,
+            "",
+        ),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let script = dir.path().join("verify.cjs");
+        std::fs::write(&script, include_bytes!("../runtime/host-key.cjs"))?;
+        let path = script.to_string_lossy().replace('\\', "/");
+        let output = crate::install::background_command("node")
+            .env("NODE_OPTIONS", format!("--require=\"{path}\""))
+            .arg(prompt)
+            .env("NSH_TRUST_FINGERPRINT", expected)
+            .output()?;
+        assert_eq!(String::from_utf8(output.stdout)?.trim(), reply);
+        assert_eq!(output.status.success(), !reply.is_empty());
+        if !reply.is_empty() {
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join("prompt"))?,
+                format!("ED25519 {fingerprint}")
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback server and its expected SHA256 host fingerprint"]
+async fn host_key_loopback() -> Result<()> {
+    let mut host = fixture();
+    host.port = std::env::var("DSH_SSH_FIXTURE_PORT")?.parse()?;
+    let key = std::env::var("DSH_SSH_FIXTURE_HOSTKEY")?;
+    let node = which::which("node")?;
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("config");
+    let known = dir.path().join("known");
+    std::fs::write(
+        &file,
+        format!(
+            "Host *\n UserKnownHostsFile \"{}\"\n GlobalKnownHostsFile none\n IdentitiesOnly yes\n IdentityFile none\n IdentityAgent none\n",
+            known.to_string_lossy().replace('\\', "/")
+        ),
+    )?;
+    let verify = |expected| host_key::verify(&host, Some(&file), &node, expected);
+    let command = |password| ssh_command(&host, Some(&file), password);
+    for password in [false, true] {
+        let mut cmd = command(password)?;
+        cmd.env("SSH_ASKPASS_REQUIRE", "never");
+        let failure = Connection::start(cmd, "~")
+            .await
+            .err()
+            .context("expected unknown key")?;
+        assert_eq!(failure.downcast_ref::<&str>(), Some(&host_key::UNAVAILABLE));
+    }
+    let challenge = verify(None).await?;
+    assert_eq!(challenge.split_once(' ').unwrap().1, key);
+    let mismatch = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    assert_eq!(
+        verify(Some(mismatch)).await.unwrap_err().to_string(),
+        "ssh/host-key-changed"
+    );
+    assert!(!known.exists());
+    verify(Some(&key)).await?;
+    assert!(!std::fs::read(&known)?.is_empty());
+    let diagnostic = Connection::start(command(false)?, "~")
+        .await
+        .err()
+        .context("expected auth rejection")?
+        .to_string();
+    assert!(diagnostic.contains("Permission denied"), "{diagnostic}");
+    Ok(())
+}
+
+#[test]
 fn accepts_aliases_and_ipv6_but_never_command_options() {
     let mut host = fixture();
     for endpoint in ["my-dev", "::1", "localhost", "dev.example.org"] {
@@ -292,7 +398,12 @@ async fn loopback() -> Result<()> {
     let ws = Workspace::default();
     let cmd = ssh_command(&host, Some(std::path::Path::new(&config)), false)?;
     let info = ws
-        .open(&host, cmd, &json!({"path":"/workspace"}), None, None)
+        .open(
+            &host,
+            Connection::start(cmd, "/workspace").await?,
+            None,
+            None,
+        )
         .await?;
     assert_eq!(info["root"], "/workspace");
     let mut wrong = json!({"connectionId":"stale","path":""});

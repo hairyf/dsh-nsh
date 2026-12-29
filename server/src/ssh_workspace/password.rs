@@ -56,7 +56,7 @@ pub(super) async fn prepare(
     dir: &Path,
 ) -> Result<Login> {
     ensure!(node.is_file(), "ssh/askpass-node-missing");
-    let mut query = super::ssh_base(host, file, true)?;
+    let mut query = super::ssh_base(host, file, super::Auth::Password)?;
     let output = timeout(
         Duration::from_secs(8),
         query

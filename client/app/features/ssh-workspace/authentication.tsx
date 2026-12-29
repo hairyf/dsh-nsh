@@ -38,30 +38,35 @@ export function SshAuthFields(p: {
   auth: ReturnType<typeof createSshAuth>;
   busy?: boolean;
   autoFocus?: boolean;
+  passwordOnly?: boolean;
   clearError?: () => void;
   submit?: () => void;
 }) {
   const { t, auth } = p;
   return (
     <>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <Text style={{ fontSize: 13, color: colors.text }}>{t("登录方式", "Authentication")}</Text>
-        <View style={{ flex: 1 }}>
-          <Segmented
-            fill
-            options={[
-              { value: "key", label: t("SSH 密钥", "SSH key") },
-              { value: "password", label: t("密码", "Password") },
-            ]}
-            value={auth.method() ?? "key"}
-            onChange={(value: AuthMethod) => {
-              if (p.busy) return;
-              auth.change(value);
-              p.clearError?.();
-            }}
-          />
+      <If when={!p.passwordOnly}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Text style={{ fontSize: 13, color: colors.text }}>
+            {t("登录方式", "Authentication")}
+          </Text>
+          <View style={{ flex: 1 }}>
+            <Segmented
+              fill
+              options={[
+                { value: "key", label: t("SSH 密钥", "SSH key") },
+                { value: "password", label: t("密码", "Password") },
+              ]}
+              value={auth.method() ?? "key"}
+              onChange={(value: AuthMethod) => {
+                if (p.busy) return;
+                auth.change(value);
+                p.clearError?.();
+              }}
+            />
+          </View>
         </View>
-      </View>
+      </If>
       <If when={!!p.submit && auth.method() === "password"}>
         <Input
           {...inputLook()}

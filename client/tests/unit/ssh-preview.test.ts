@@ -3,7 +3,7 @@ import {
   createPreview,
   invalidPreviewPort,
   previewTarget,
-  suggestedPort,
+  suggestedPreview,
 } from "../../app/features/ssh-workspace/preview";
 import type { Remote } from "../../app/features/ssh-workspace/rpc";
 
@@ -19,6 +19,8 @@ test("preview accepts only explicit server loopback ports", () => {
     "0",
     "65536",
     "1.2",
+    "http://3000",
+    "localhost:3000/app\0",
     "https://example.org:80",
     "http://other:5000",
     "3000@other",
@@ -28,12 +30,14 @@ test("preview accepts only explicit server loopback ports", () => {
     expect(previewTarget(text)).toBeNull();
   }
   expect(
-    suggestedPort([
+    suggestedPreview([
       { text: "http://localhost:5000", role: "user" },
       { text: "Try http://127.0.0.1:8080/x", role: "assistant" },
     ]),
-  ).toBe("8080");
-  expect(suggestedPort([{ text: "Visit http://other:1024", role: "assistant" }])).toBe("");
+  ).toEqual({ address: "http://127.0.0.1:8080/x", port: 8080 });
+  expect(
+    suggestedPreview([{ text: "Visit http://other:1024", role: "assistant" }]),
+  ).toBeUndefined();
 });
 
 function fake() {
@@ -75,20 +79,46 @@ test("a late reply after host switch or tab close is revoked, never shown", asyn
   }
 });
 
-test("remote ports in Chinese messages and Markdown are suggestions only", () => {
-  const link = (text: string) => suggestedPort([{ role: "assistant", text }]);
-  expect(link("在服务器上打开：http://localhost:5173/game。")).toBe("5173");
-  expect(link("服务运行在 `http://127.0.0.1:3000`")).toBe("3000");
-  expect(link("已启动 [本地预览](http://[::1]:8080/page)")).toBe("8080");
+test("preview shortcuts keep the selected service, path, query and hash", async () => {
+  const { remote, calls } = fake();
+  const preview = createPreview(() => remote);
+  const result = suggestedPreview([
+    { role: "assistant", text: "localhost:8080/old" },
+    { role: "tool", text: "已启动 [本地预览](http://[::1]:3000/docs/page?q=1#intro)。" },
+    { role: "user", text: "localhost:8888/new" },
+  ]);
+  expect(result?.port).toBe(3000);
+  const target = previewTarget(result!.address)!;
+  expect(target.family).toBe(6);
+  expect(calls).toEqual([]);
+  expect((await preview.open(target))?.url).toBe("http://127.0.0.1:45678/docs/page?q=1#intro");
+  preview.close();
+  expect(calls).toEqual(["forward:3000", "unforward:ticket-3000"]);
+});
+
+test("remote links in Chinese messages and Markdown are suggestions only", () => {
+  const link = (text: string) => suggestedPreview([{ role: "assistant", text }])?.address;
+  expect(link("在服务器上打开：http://localhost:5173/game。")).toBe("http://localhost:5173/game");
+  expect(link("服务运行在 `http://127.0.0.1:3000`")).toBe("http://127.0.0.1:3000");
+  expect(link("已启动 [预览](http://[::1]:8080/a(b)).")).toBe("http://[::1]:8080/a(b)");
+  expect(link("“localhost:4000/测试?obj[key]=1”，已上线")).toBe("localhost:4000/测试?obj[key]=1");
+  expect(link("URL=http://0.0.0.0:8080/start")).toBe("http://0.0.0.0:8080/start");
+  expect(link("**localhost:4000/docs**。")).toBe("localhost:4000/docs");
+  expect(link("localhost:3000, localhost:4000/docs.")).toBe("localhost:4000/docs");
   for (const text of [
     "http://localhost:0",
     "localhost:300000",
     "https://localhost:8443",
     "localhost:1234@other",
+    "localhost:3000\\@other",
+    "localhost:3000.example.org",
+    "https://other.example/?next=http://localhost:8080",
+    "https://other.example/localhost:8080",
+    "example.localhost:3000/" + "a".repeat(5985),
     "127.0.0.1:3300abc",
     "example.localhost:8080",
   ]) {
-    expect(link(text)).toBe("");
+    expect(link(text)).toBeUndefined();
   }
 });
 
@@ -101,6 +131,10 @@ test("invalid SSH port requests do not become external web searches", () => {
     "http://127.0.0.1:0/a",
     "[::1]:70000",
     "localhost:bad",
+    "http://3000/private",
+    "https://localhost:3000/private",
+    "127.0.0.1/private?token=abc",
+    "3000/path\ninvalid",
   ])
     expect(invalidPreviewPort(text)).toBe(true);
   for (const text of [

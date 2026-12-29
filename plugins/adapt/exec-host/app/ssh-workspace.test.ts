@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
-async function openHostPicker() {
+async function openHostPicker(options: { defer?: boolean; dark?: boolean } = {}) {
   const app = await open("./ssh-workspace.fixture.tsx", {
+    colorScheme: options.dark ? "dark" : "light",
     platform: "windows",
     width: 1440,
     height: 860,
@@ -11,6 +12,7 @@ async function openHostPicker() {
     },
   });
   await app.waitFor("id:workspace-open");
+  if (options.defer) await app.press("id:fixture-defer-open");
   await app.press("id:workspace-open");
   await app.waitFor("id:wc-open-ssh");
   await app.press("id:wc-open-ssh");
@@ -123,6 +125,88 @@ test("SSH keeps the target and actions visible and shows troubleshooting only wh
   await app.waitUntil(() => !app.shows("text:Host key verification failed."));
 });
 
+test("unknown SSH keys require consent, changed keys never offer replacement", async () => {
+  const app = await openHostPicker({ dark: true });
+  await app.clear("id:ssh-path");
+  await app.type("id:ssh-path", "/first");
+  await app.press("id:ssh-connect");
+  await app.waitFor("id:ssh-verify-host");
+  await app.setViewport(490, 440);
+  expect(app.texts("id:ssh-verify-host").join("").includes("dev@test.example:22 · ED25519")).toBe(
+    true,
+  );
+  expect(
+    app
+      .texts("id:ssh-verify-host")
+      .join("")
+      .includes("SHA256:" + "A".repeat(43)),
+  ).toBe(true);
+  await app.press("id:ssh-reject-host");
+  await app.waitUntil(() => app.enabled("id:ssh-connect"));
+  expect(app.value("id:ssh-path")).toBe("/first");
+  expect(app.shows("text:Opened test /first")).toBe(false);
+  await app.clear("id:ssh-path");
+  await app.type("id:ssh-path", "/changed");
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:The host key changed. Connection blocked. Check with the administrator.");
+  expect(app.shows("id:ssh-trust-host")).toBe(false);
+  await app.clear("id:ssh-path");
+  await app.type("id:ssh-path", "/first");
+  await app.press("id:ssh-connect");
+  await app.waitFor("id:ssh-trust-host");
+  await app.press("id:ssh-trust-host");
+  await app.waitFor("text:Opened test /first");
+  checkRemote(app);
+});
+
+test("first-time password browsing resumes the original folder request only after trust", async () => {
+  const app = await openHostPicker();
+  await app.press("id:ssh-add");
+  await app.waitFor("id:devices-ssh-address");
+  await app.type("id:devices-ssh-address", "dev@new.example:2222");
+  await app.press("text:Password");
+  await app.press("id:ssh-save-host");
+  await app.waitFor("id:ssh-password");
+  await app.type("id:ssh-password", "fixture-login-1");
+  await app.press("id:ssh-browse");
+  await app.waitFor("id:ssh-verify-host");
+  await app.press("id:ssh-reject-host");
+  await app.waitFor("id:ssh-browse");
+  expect(app.value("id:ssh-password")).toBe("");
+  await app.type("id:ssh-password", "fixture-login-1");
+  await app.press("id:ssh-browse");
+  await app.waitFor("id:ssh-trust-host");
+  await app.press("id:ssh-trust-host");
+  await app.waitFor("id:ssh-folder-dialog >> text:project");
+  await app.press("id:ssh-folder-dialog >> text:project");
+  await app.waitFor("text:No subfolders");
+  await app.press("id:ssh-folder-choose");
+  await app.waitFor("id:ssh-connect");
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:Opened new.example /home/dev/project");
+  await disconnect(app);
+  await app.press("id:ssh-resume");
+  await app.waitFor("id:ssh-reconnect-settings");
+  await app.type("id:ssh-password", "discard-on-expand");
+  await app.press("id:ssh-reconnect-settings");
+  await app.waitFor("id:ssh-path");
+  expect(app.value("id:ssh-path")).toBe("/home/dev/project");
+  expect(app.value("id:ssh-password")).toBe("");
+  expect(app.shows("id:ssh-hosts")).toBe(true);
+});
+
+test("cancelling a slow connection closes the late result without changing workspaces", async () => {
+  const app = await openHostPicker({ defer: true });
+  await app.press("id:ssh-connect");
+  await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
+  await app.press("id:ssh-cancel");
+  await app.waitUntil(() => !app.shows("id:ssh-connect-dialog"));
+  await app.press("id:fixture-resolve-open");
+  await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:1");
+  expect(app.shows("id:ssh-signal-ssh-project")).toBe(false);
+  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+});
+
 test("SSH uses the main composer and sends a standard prompt to the remote workspace session", async () => {
   const app = await openRepository();
   await app.waitFor("id:app-composer-input");
@@ -195,13 +279,25 @@ test("a saved password host prompts on connect and reconnect and uses the main c
   await app.type("id:app-composer-input", "Run tests on staging");
   await app.press("id:app-composer-send");
   await app.waitFor("text:ssh-project received Run tests on staging");
+  // A docked inspector turns into an overlay when the test narrows the window.
+  await app.press("id:panel-collapse");
   await disconnect(app);
   await app.type("id:app-composer-input", "Check the results");
   expect(app.enabled("id:app-composer-send")).toBe(false);
   await app.press("id:ssh-resume");
   await app.waitFor("id:ssh-password");
   expect(app.value("id:ssh-password")).toBe("");
-  expect(app.value("id:ssh-path")).toBe("/home/dev/project");
+  expect(app.texts("id:ssh-reconnect-target").join("").includes("dev@staging.example:22")).toBe(
+    true,
+  );
+  expect(app.texts("id:ssh-reconnect-target").join("").endsWith("/…/dev/project")).toBe(true);
+  for (const id of ["ssh-path", "ssh-hosts", "ssh-browse", "ssh-add"])
+    expect(app.shows("id:" + id)).toBe(false);
+  await app.setViewport(510, 414);
+  await app.type("id:ssh-password", "invalid");
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:Sign-in failed. Check your username and password.");
+  expect(app.value("id:ssh-password")).toBe("");
   await app.type("id:ssh-password", "fixture-login-2");
   await app.press("id:ssh-connect");
   await app.waitFor("text:Opened staging /home/dev/project");
@@ -209,6 +305,32 @@ test("a saved password host prompts on connect and reconnect and uses the main c
   await app.press("id:app-composer-send");
   await app.waitFor("text:ssh-project received Check the results");
   checkRemote(app);
+});
+
+test("pasting a simple SSH command fills the host fields and rejects extra options or commands", async () => {
+  const app = await openHostPicker();
+  await app.press("id:ssh-add");
+  await app.waitFor("id:devices-ssh-address");
+  const address = "id:devices-ssh-address";
+  for (const invalid of [
+    "ssh -o Foo=bar host",
+    "ssh host echo text",
+    "ssh -p 22 host -p 443",
+    "ssh -p 80 host:81",
+  ]) {
+    await app.clear(address);
+    await app.type(address, invalid);
+    expect(app.enabled("id:ssh-save-connect")).toBe(false);
+  }
+  for (const command of ["ssh -p 2200 dev@staging.example", "ssh dev@staging.example -p 2200"]) {
+    await app.clear(address);
+    await app.type(address, command);
+    await app.submit(address);
+    expect(app.value(address)).toBe("staging.example");
+    expect(app.value("id:devices-ssh-port")).toBe("2200");
+    expect(app.value("id:devices-ssh-user")).toBe("dev");
+  }
+  expect(app.enabled("id:ssh-save-connect")).toBe(true);
 });
 
 test("a pasted SSH destination can open a project directly without persisting the password", async () => {

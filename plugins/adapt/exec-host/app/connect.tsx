@@ -35,7 +35,10 @@ import {
   SshAuthFields,
 } from "../../../../client/app/features/ssh-workspace/authentication";
 import { FolderPicker } from "./folder-picker";
-import { remotePythonHint } from "../../../../client/app/features/ssh-workspace/workbench-state";
+import {
+  describeFailure,
+  remotePythonHint,
+} from "../../../../client/app/features/ssh-workspace/workbench-state";
 import {
   endpointOf,
   folderError,
@@ -74,6 +77,7 @@ export function Connect(p: {
   host?: RemoteHost;
   path?: string;
   auth?: AuthMethod;
+  reconnecting: boolean;
   busy: boolean;
   problem: string;
   clearError: () => void;
@@ -86,6 +90,7 @@ export function Connect(p: {
   const loading = signal(true);
   const configError = signal(false);
   const details = signal(false);
+  const expanded = signal(false);
   const hosts = computed(() => [
     ...saved().map((host) => ({
       host,
@@ -108,7 +113,8 @@ export function Connect(p: {
   const browsing = signal<RemoteHost | undefined>(undefined);
   const active = () => !editing() && !browsing();
   const selectedId = signal("");
-  const selected = () => shown().find((item) => item.host.id === selectedId())?.host;
+  const choice = computed(() => shown().find((item) => item.host.id === selectedId()));
+  const selected = () => choice()?.host;
   const auth = createSshAuth();
   const { password, secret } = auth;
   const selectedEndpoint = signal("");
@@ -118,6 +124,16 @@ export function Connect(p: {
     const host = selected();
     return !!host && sameHost(host) && auth.ready();
   };
+  const quick = () =>
+    p.reconnecting &&
+    p.auth === "password" &&
+    !expanded() &&
+    auth.method() === "password" &&
+    !!p.host &&
+    sameHost(p.host) &&
+    !!selected() &&
+    sameHost(selected()!);
+  const title = () => (quick() ? t("重新连接", "Reconnect") : t("SSH 远程工作区", "SSH workspace"));
   const path = signal("~");
   const recent = signal("");
   const pathError = computed(() => folderError(path(), t));
@@ -222,7 +238,7 @@ export function Connect(p: {
     p.onConnect(host, path(), value);
   };
   const close = () => {
-    if (!p.busy && active()) {
+    if (active()) {
       password.set("");
       p.onClose();
     }
@@ -249,6 +265,7 @@ export function Connect(p: {
   }
   const hint = () => {
     const error = p.problem;
+    if (/^ssh\/host-key-(changed|unavailable)/.test(error)) return describeFailure(error, t);
     if (/host key|known_hosts|identification has changed/i.test(error))
       return t(
         "请在终端核对主机指纹后再连接。",
@@ -317,7 +334,7 @@ export function Connect(p: {
   // Reveal a restored or newly saved host without moving rows under the
   // pointer when the user clicks a host that's already in view.
   effect(() => {
-    if (!active() || query()) return;
+    if (!active() || quick() || query()) return;
     const rows = shown();
     const timer = setTimeout(() => {
       if (rows.length <= visibleRows()) return;
@@ -334,21 +351,33 @@ export function Connect(p: {
         animation="fade"
         closeOnSwipe={false}
         closeOnBackdropPress={!p.busy}
-        closeOnEscape={!p.busy}
-        accessibilityLabel={t("SSH 远程工作区", "SSH workspace")}
+        closeOnEscape
+        accessibilityLabel={title()}
         onOpenChange={({ open }) => {
           if (!open) close();
         }}
         backdropStyle={backdrop()}
-        style={{ width: 560, maxWidth: "94%", maxHeight: "92%", margin: "auto" }}
+        style={{ width: quick() ? 420 : 560, maxWidth: "94%", maxHeight: "92%", margin: "auto" }}
       >
         <View testID="ssh-connect-dialog" style={{ ...dialogCard(), maxHeight: "100%", gap: 12 }}>
           <View style={row}>
             <Icon name="terminal" size={20} tint={colors.text} />
-            <Text style={{ ...dialogTitle(), flex: 1 }}>
-              {t("SSH 远程工作区", "SSH workspace")}
-            </Text>
-            <If when={!empty()}>
+            <Text style={{ ...dialogTitle(), flex: 1 }}>{title()}</Text>
+            <If when={quick()}>
+              <Button
+                testID="ssh-reconnect-settings"
+                label={t("连接设置", "Connection settings")}
+                size="small"
+                variant="ghost"
+                disabled={p.busy}
+                onPress={() => {
+                  password.set("");
+                  expanded.set(true);
+                  p.clearError();
+                }}
+              />
+            </If>
+            <If when={!quick() && !empty()}>
               <Button
                 testID="ssh-add"
                 label={t("添加主机", "Add host")}
@@ -360,7 +389,7 @@ export function Connect(p: {
               />
             </If>
           </View>
-          <If when={hosts().length > 4 || !!query()}>
+          <If when={!quick() && (hosts().length > 4 || !!query())}>
             <Input
               {...inputLook()}
               testID="ssh-host-search"
@@ -381,20 +410,30 @@ export function Connect(p: {
             />
           </If>
           <If
-            when={shown().length > 0}
+            when={!quick() && shown().length > 0}
             else={
-              <Text style={{ ...note, color: colors.muted }}>
-                {loading()
-                  ? t("正在读取 SSH 配置…", "Reading SSH config…")
-                  : hosts().length
-                    ? t("未找到匹配的主机。", "No matching hosts.")
-                    : configError()
-                      ? t(
-                          "无法读取本机 SSH 配置，请手动添加主机。",
-                          "Cannot read the SSH configuration. Add a host manually.",
-                        )
-                      : t("尚未添加 SSH 主机。", "No SSH hosts yet.")}
-              </Text>
+              <If
+                when={quick()}
+                else={
+                  <Text style={{ ...note, color: colors.muted }}>
+                    {loading()
+                      ? t("正在读取 SSH 配置…", "Reading SSH config…")
+                      : hosts().length
+                        ? t("未找到匹配的主机。", "No matching hosts.")
+                        : configError()
+                          ? t(
+                              "无法读取本机 SSH 配置，请手动添加主机。",
+                              "Cannot read the SSH configuration. Add a host manually.",
+                            )
+                          : t("尚未添加 SSH 主机。", "No SSH hosts yet.")}
+                  </Text>
+                }
+              >
+                <View testID="ssh-reconnect-target" style={{ gap: 4 }}>
+                  <Text style={{ ...label(), userSelect: "text" }}>{choice()?.detail}</Text>
+                  <PathLabel path={path()} passive />
+                </View>
+              </If>
             }
           >
             <List
@@ -473,7 +512,7 @@ export function Connect(p: {
             style={{ flexShrink: 1 }}
             contentStyle={{ gap: 9, padding: 2 }}
           >
-            <If when={configError() && !empty()}>
+            <If when={!quick() && configError() && !empty()}>
               <Text style={{ ...note, color: colors.muted }}>
                 {t(
                   "无法读取本机 SSH 配置，仍可手动添加主机。",
@@ -485,11 +524,14 @@ export function Connect(p: {
               <SshAuthFields
                 t={t}
                 auth={auth}
+                passwordOnly={quick()}
                 busy={p.busy}
                 autoFocus={!password() && !query()}
                 clearError={p.clearError}
                 submit={connect}
               />
+            </If>
+            <If when={!!selected() && !quick()}>
               <View style={row}>
                 <Text style={label()}>{t("远程目录", "Remote folder")}</Text>
                 <View style={{ flex: 1, minWidth: 0 }}>
@@ -577,14 +619,20 @@ export function Connect(p: {
             <Button
               label={t("取消", "Cancel")}
               variant="secondary"
-              disabled={p.busy}
+              testID="ssh-cancel"
               onPress={close}
             />
             <If
               when={empty()}
               else={
                 <Button
-                  label={p.busy ? t("正在连接", "Connecting") : t("打开工作区", "Open workspace")}
+                  label={
+                    p.busy
+                      ? t("正在连接", "Connecting")
+                      : quick()
+                        ? t("连接", "Connect")
+                        : t("打开工作区", "Open workspace")
+                  }
                   testID="ssh-connect"
                   busy={p.busy}
                   disabled={p.busy || !valid() || !authReady()}
