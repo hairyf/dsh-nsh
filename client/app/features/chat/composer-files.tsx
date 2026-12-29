@@ -1,5 +1,5 @@
 import { Button as BaseButton } from "nsh/base";
-import { cleanup, computed, linkedSignal, Text, View, type InputRef, type PasteEvent, type ViewProps } from "nsh";
+import { cleanup, computed, linkedSignal, platform, Text, View, type InputRef, type PasteEvent, type ViewProps } from "nsh";
 import { createFilePicker } from "../../ui/file-picker";
 import { buttonLook, colors, Icon, Tip, toastText, toastTitle } from "../../../components/gallery-ui/index";
 import { readDroppedFiles } from "../../../shared/file-drop";
@@ -98,7 +98,7 @@ export function DraftFiles(p: { store: DshStore; showText?: (index: number) => v
   const showLabel = () => zh() ? "在文本框中显示" : "Show in text box";
   const textLabel = () => zh() ? "粘贴的文本" : "Pasted text";
   return <If when={store.draftImages().length > 0}>
-    <View testID="draft-files" style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 8 }}>
+    <View testID="draft-files" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 10, padding: 8 }}>
       <Each of={store.draftImages()} key="index">{(file, index) => (
         <View testID={`draft-file-${index()}`}>
           <If when={file().kind === "file"} else={
@@ -108,7 +108,7 @@ export function DraftFiles(p: { store: DshStore; showText?: (index: number) => v
             <If when={file().pasted} else={
               <BaseButton testID={(file().directory ? "draft-folder-" : "draft-preview-") + index()}
                 accessibilityLabel={file().directory || file().name} tooltip={<Tip label={file().directory || file().name || ""} />}
-                {...buttonLook("secondary", { style: { maxWidth: 190, height: 64 } })}
+                {...buttonLook("secondary", { style: { maxWidth: 190, height: "auto", minHeight: platform.desktop ? 36 : 44, paddingVertical: 6 } })}
                 disabled={!opener || !!file().directory} onPress={() => preview(file())}>
                 <Icon name={file().directory ? "folder" : "file"} size={20} tint={colors.muted} />
                 <Text style={{ flexShrink: 1, fontSize: 13, color: colors.text, numberOfLines: 2 }}>{file().name}</Text>
