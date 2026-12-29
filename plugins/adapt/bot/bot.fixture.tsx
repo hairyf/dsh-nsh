@@ -1,10 +1,26 @@
-import { keymap, mount, signal, Text, View, windowSize } from "nsh";
+import { keymap, mount, Picker, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { FixtureRoot } from "./settings-fixture";
 import { colors, shapes } from "./app/avatar-assets";
 import type { DshStore } from "../../../client/shared/app-store";
 mount(() => {
   const scope = signal("one");
+  const avatars: Record<string, { image?: string } | null> = {};
+  const photos: { id: string; name: string; image: string }[] = [];
+  // Keep the native selection pending while the test sends a window deactivation.
+  let finishPick: (() => void) | undefined;
+  keymap.bind("mod+shift+p", () => {
+    const pick = Picker.pickImages;
+    Picker.pickImages = async (options) => {
+      Picker.pickImages = pick;
+      const result = await pick(options);
+      await new Promise<void>((resolve) => {
+        finishPick = resolve;
+      });
+      return result;
+    };
+  });
+  keymap.bind("mod+shift+f", () => finishPick?.());
   let workDir = "",
     copied = false,
     running = false,
@@ -81,6 +97,16 @@ mount(() => {
       const ok = (value: unknown) => ({ ok: true, value });
       if (endpoint === "notices") return ok({ boot: "test", seq: 0, reset: true, notices: [] });
       if (endpoint === "memory-view") return ok({ entries: [] });
+      if (endpoint === "avatar-library")
+        return ok({ items: [...photos], total: photos.length, next: photos.length });
+      if (endpoint === "avatar-import") {
+        for (const item of payload.items) photos.push({ ...item, id: item.name });
+        return ok({ imported: payload.items, duplicates: [], failed: [] });
+      }
+      if ((endpoint === "update-bot" || endpoint === "update-room") && "avatar" in payload) {
+        avatars[payload.id] = payload.avatar;
+        return ok(true);
+      }
       if (endpoint === "presets") return ok({ presets: [] });
       if (endpoint === "schedules")
         return ok({ available: true, scriptAvailable: true, tasks: [] });
@@ -148,7 +174,16 @@ mount(() => {
         return ok({
           readOnly,
           bots: [
-            { id: "a", name: "Atlas", role, workDir, pinned: pinned(), sessionId: session, running },
+            {
+              id: "a",
+              name: "Atlas",
+              avatar: avatars.a,
+              role,
+              workDir,
+              pinned: pinned(),
+              sessionId: session,
+              running,
+            },
             ...(created ? [{ id: "new", name: created }] : []),
             ...(copied ? [{ id: "copy", name: "Atlas copy" }] : []),
           ],
@@ -156,6 +191,7 @@ mount(() => {
             {
               id: "g",
               name: "Group",
+              avatar: avatars.g,
               members: ["a"],
               admin: "a",
               mode,

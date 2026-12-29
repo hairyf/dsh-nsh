@@ -44,6 +44,8 @@ export function AvatarEditor(p: {
       offset={5}
       margin={10}
       open={open()}
+      // Desktop file dialogs take focus, which NSH reports as an outside press.
+      closeOnPressOutside={!photosPicker.picking()}
       onOpenChange={({ open: show }) => {
         if (show && p.disabled) return;
         if (show) tab.set(room || look().image ? "upload" : "bot");
@@ -143,6 +145,7 @@ export function AvatarEditor(p: {
           <If when={open() && tab() === "library"}>
             <AvatarLibraryPanel
               api={api}
+              photosPicker={photosPicker}
               t={t}
               disabled={p.disabled}
               onPick={(entry) => p.run(() => savePhoto(entry.image))}

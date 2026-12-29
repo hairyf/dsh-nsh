@@ -78,19 +78,30 @@ export async function avatarImage(file: File | null | undefined, t: Context["t"]
 }
 export function avatarPicker(api: Context["api"], t: Context["t"]) {
   const picker = createFilePicker(t);
-  function images(multiple: boolean, valid: () => boolean) {
+  const picking = signal<"upload" | "library" | null>(null);
+  async function images(multiple: boolean, valid: () => boolean) {
+    if (picking()) return [];
     const scope = api.pickerDevice.deviceScope?.();
-    return picker.pickImages(
-      { multiple, ...(multiple ? {} : { limit: 1 }), maxDimension: 160, quality: 0.9 },
-      { scope, valid: () => valid() && api.pickerDevice.deviceScope?.() === scope },
-    );
+    picking.set(multiple ? "library" : "upload");
+    try {
+      return await picker.pickImages(
+        { multiple, ...(multiple ? {} : { limit: 1 }), maxDimension: 160, quality: 0.9 },
+        { scope, valid: () => valid() && api.pickerDevice.deviceScope?.() === scope },
+      );
+    } finally {
+      picking.set(null);
+    }
   }
-  return { picker, images };
+  return { picker, images, picking };
 }
 
-export function AvatarLibraryPanel(p: Context & { onPick: (entry: Entry) => void }) {
-  const { api, t } = p;
-  const photosPicker = avatarPicker(api, t);
+export function AvatarLibraryPanel(
+  p: Context & {
+    photosPicker: ReturnType<typeof avatarPicker>;
+    onPick: (entry: Entry) => void;
+  },
+) {
+  const { api, t, photosPicker } = p;
   const actions: PhotoActions = {
     avatarLibrary: (args) => api.call("avatar-library", args),
     importAvatars: (items) => api.call("avatar-import", { items }),
@@ -104,6 +115,7 @@ export function AvatarLibraryPanel(p: Context & { onPick: (entry: Entry) => void
   let live = true;
   cleanup(() => {
     live = false;
+    if (photosPicker.picking() === "library") photosPicker.picker.cancel();
   });
   const disabled = () => busy() || p.disabled;
   async function run(task: () => Promise<void>) {
@@ -157,7 +169,6 @@ export function AvatarLibraryPanel(p: Context & { onPick: (entry: Entry) => void
   }
   return (
     <View style={{ ...section(), gap: 8, padding: 12 }}>
-      <FilePickerDialog picker={photosPicker.picker} />
       <Actions>
         <Button
           size="small"
@@ -478,6 +489,7 @@ export function CharacterPicker(p: Props) {
       <If when={library()}>
         <AvatarLibraryPanel
           api={p.api}
+          photosPicker={photosPicker}
           t={t}
           disabled={p.disabled}
           onPick={(entry) => {
