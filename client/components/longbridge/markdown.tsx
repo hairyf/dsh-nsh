@@ -1,6 +1,7 @@
 // Ported from references/nsh-longbridge-ai/app/markdown.tsx @ 9073405601b8314596bcfbd18c2982fd7b2c96bb
 import { computed, signal, Scroll, Text, View, Clipboard, type TextStyle } from "nsh";
 import { MarkdownView, markdownForDisplay } from "../markdown-link";
+import { fileOpener } from "../file-opener";
 import { WorkspaceImage } from "./workspace-image";
 import { splitWorkspaceImages } from "./markdown-images";
 import { ChartView } from "./visuals";
@@ -217,8 +218,8 @@ function tableSeparator(line: string): boolean {
 }
 // Keep Longbridge's block layout and typography. NSH owns the inline grammar,
 // including escapes, nested emphasis, link destinations and inline code.
-function Inline(p: { text: string; style: TextStyle; streaming?: boolean }) {
-  return <MarkdownView selectable markdown={p.text}
+function Inline(p: { store: DshStore; text: string; style: TextStyle; streaming?: boolean }) {
+  return <MarkdownView files={fileOpener(p.store)} selectable markdown={p.text}
     options={{ math: false, html: false, images: false, preserveLineBreaks: true, streaming: p.streaming }}
     styles={{
       root: p.style,
@@ -400,7 +401,7 @@ function DataTable(p: {
               >
                 <Each of={widths()} key={(_, i) => i}>
                   {(width, column) => (
-                    <Inline text={row()[column()] || ""} streaming={p.streaming} style={{
+                    <Inline store={p.store} text={row()[column()] || ""} streaming={p.streaming} style={{
                         userSelect: "text",
                         width: width(),
                         paddingHorizontal: 15,
@@ -576,7 +577,7 @@ function MarkdownBlock(p: {
                   </View>
                 </If>
               </View>
-              <Inline text={item().text} streaming={p.streaming} style={{
+              <Inline store={p.store} text={item().text} streaming={p.streaming} style={{
                   userSelect: "text",
                   flex: 1,
                   fontSize: p.density === "detail" ? 13 : 15,
@@ -601,7 +602,7 @@ function MarkdownBlock(p: {
           borderBottomRightRadius: 8,
         }}
       >
-        <Inline text={p.block.text} streaming={p.streaming} style={{ userSelect: "text", fontSize: p.density === "detail" ? 13 : 14, lineHeight: p.density === "detail" ? 24 : 26, color: c.muted }} />
+        <Inline store={p.store} text={p.block.text} streaming={p.streaming} style={{ userSelect: "text", fontSize: p.density === "detail" ? 13 : 14, lineHeight: p.density === "detail" ? 24 : 26, color: c.muted }} />
       </View>
     );
   // Gallery adds image zoom and equations.
@@ -609,7 +610,7 @@ function MarkdownBlock(p: {
   const rich = () => /!\[[^\]]*\]\(/.test(p.block.text) || (math() && /\$[^$]+\$/.test(p.block.text));
   const size = () => p.store.settings().chatTextSize;
   return (
-    <If when={rich()} else={<Inline text={p.block.text} streaming={p.streaming}
+    <If when={rich()} else={<Inline store={p.store} text={p.block.text} streaming={p.streaming}
       style={{
         color: p.secondary ? c.muted : c.text,
         fontSize: p.density === "detail" ? (kind === "heading" ? 14 : 13) :
@@ -626,7 +627,7 @@ function MarkdownBlock(p: {
         marginTop: kind === "heading" ? 14 : 0,
         marginBottom: kind === "heading" ? 1 : 0,
       }} />}>
-      <GalleryMarkdown md={p.block.text} id={kind} math={math()} streaming={p.streaming} />
+      <GalleryMarkdown files={fileOpener(p.store)} md={p.block.text} id={kind} math={math()} streaming={p.streaming} />
     </If>
   );
 }

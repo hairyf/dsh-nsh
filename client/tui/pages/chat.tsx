@@ -3,6 +3,7 @@ import { Button, Collapsible } from "nsh/base";
 import { ApprovalCard } from "../../components/native/interaction-cards";
 import { QuestionCard } from "../ui/question-card";
 import type { DshStore } from "../../shared/app-store";
+import type { SidePanel } from "../side-panel/controller";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import type { TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
@@ -15,6 +16,7 @@ import { WorkingLine } from "../ui/working-line";
 
 interface ChatProps {
   store: DshStore;
+  onOpenFile: SidePanel["openFile"];
   panelOpen: () => boolean;
   activePanel: () => string;
   onOpenPlan: () => void;
@@ -231,7 +233,7 @@ function Conversation(props: ChatProps) {
                 measurements.set(item().id, size);
                 revision.update((v) => v + 1);
               }}>
-                <TranscriptRow store={store} entry={item} columns={bodyColumns} isExpanded={(key) => expanded().has(key)} toggle={toggle}
+                <TranscriptRow store={store} entry={item} columns={bodyColumns} isExpanded={(key) => expanded().has(key)} toggle={toggle} onOpenFile={props.onOpenFile}
                   failureHint={() => feed().failedCall === item().id && dismissed() !== item().id}
                   onTrajectory={() => { dismissed.set(item().id); props.onScene("trajectory"); }} />
               </View>

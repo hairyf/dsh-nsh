@@ -1,6 +1,8 @@
-import { Image, signal, Text, View } from "nsh";
+import { Image, signal, Text } from "nsh";
 import { Button as BaseButton, type TextViewImage } from "nsh/base";
-import { colors, Icon, Spinner } from "../../../components/gallery-ui/index";
+import { buttonLook, colors, Icon, Spinner } from "../../../components/gallery-ui/index";
+import { fileOpener } from "../../../components/file-opener";
+import { messageFile } from "../../../shared/file-preview";
 import { ImageViewer } from "../../../components/longbridge/image-viewer";
 import { attachmentSource, isSessionImage } from "../../../shared/attachment-source";
 import type { DshStore } from "../../../shared/app-store";
@@ -43,13 +45,15 @@ function HistoryImage(p: { store: DshStore; attachment: () => AttachmentRef }) {
 }
 
 export function Attachments(props: { store: DshStore; item: () => TranscriptItem }) {
-  return <Each of={props.item().attachments} key="index">{a => (
+  const opener = fileOpener(props.store);
+  return <Each of={props.item().attachments} key="index">{(a, index) => (
     <If when={isSessionImage(a())} else={
-      <View style={{ maxWidth: "82%", flexDirection: "row", gap: 8, alignItems: "center", paddingHorizontal: 12, paddingVertical: 10,
-        borderRadius: 12, borderWidth: 1, borderColor: colors.border }}>
+      <BaseButton testID={"attachment-file-" + (a().id || index())} accessibilityLabel={a().name}
+        disabled={!opener} {...buttonLook("secondary", { style: { maxWidth: "82%", height: "auto", paddingVertical: 10 } })}
+        onPress={() => opener?.open({ name: a().name || a().id, request: messageFile(props.store, props.item(), index()) })}>
         <Icon name="file" size={18} tint={colors.muted} />
-        <Text style={{ flexShrink: 1, userSelect: "text", fontSize: 14, color: colors.text }}>{a().name || a().mediaType || a().id}</Text>
-      </View>
+        <Text style={{ flexShrink: 1, fontSize: 14, color: colors.text }}>{a().name || a().mediaType || a().id}</Text>
+      </BaseButton>
     }>
       <HistoryImage store={props.store} attachment={a} />
     </If>

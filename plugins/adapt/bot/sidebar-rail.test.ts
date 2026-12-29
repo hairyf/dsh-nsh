@@ -158,6 +158,14 @@ test("Shell: a detail panel that temporarily forces a rail never changes the sid
   await app.waitFor("text:Hello Atlas");
   await app.press("id:bot-details");
   await app.waitFor("id:bot-detail-pane");
+  for (const key of ["ctrl+plus", "ctrl+plus", "ctrl+0"]) {
+    await app.keyboard.press(key);
+    const details = app.layout("id:bot-detail-pane")!;
+    const composer = app.layout("id:bot-composer-surface")!;
+    const messages = app.layout("id:app-message-list")!;
+    expect(composer.x + composer.width + 24 <= details.x).toBe(true);
+    expect(messages.x + messages.width <= details.x).toBe(true);
+  }
   await app.setViewport(900, 900);
   checkRail(app, true);
   expect(JSON.parse(app.storage()["desktop.sidebar"]).folded).toBe(false);

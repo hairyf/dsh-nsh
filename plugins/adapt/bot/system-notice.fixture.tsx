@@ -29,5 +29,5 @@ mount(() => {
     api, store, target, compact: windowSize().width < 640, scope: 'notice-test', t: zh => zh,
     team: { bots: [], revision: 1 }, details: signal(false), readOnly: false,
     refresh, report: error => { throw error }, back: noop, openCopy: noop,
-  }} page={page()} pending={() => <View />} start={noop} refresh={refresh} earlier={noop} historyPaused={false} busy={false} error="" />
+  }} sessionId={target.id} page={page()} pending={() => <View />} start={noop} refresh={refresh} earlier={noop} historyPaused={false} busy={false} error="" />
 })

@@ -1,18 +1,26 @@
-import { cleanup, computed, Scroll, type ScrollRef, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, Scroll, type ScrollRef, type Signal, signal, Text, untracked, View } from "nsh";
+import type { FileTarget } from "../../../components/file-opener";
+import type { FilePreview } from "../../../shared/contracts/rpc";
+import { previewError } from "../../../shared/file-preview";
 import { BreadcrumbItem } from "../../ui/breadcrumb";
 import { createFilePicker, FilePickerDialog, relative } from "../../ui/file-picker";
 import { localWorkspace } from "../../../shared/workspace-access";
 import { unavailable, workspacePicker } from "./workspace-picker";
 import { ResizablePanel, ResizablePanelGroup, Toolbar } from "nsh/base";
-import { colors, Spinner } from "../../../components/gallery-ui";
+import { Button, colors, Spinner } from "../../../components/gallery-ui";
 import { handleThumb } from "../../../components/gallery-ui/look/workspace";
 import { Tool } from "../sessions/controls";
 import { FileGlyph, FileTree } from "./file-tree";
-import { CodePreview } from "./code-preview";
+import { PreviewContent } from "./preview-content";
 import { Empty, note, row, type DetailData } from "../workspace/parts";
 
-type Props = { model:DetailData; active?:boolean; title?:(name:string)=>void; onQuote?:()=>void };
-type Preview = {path:string;content:string;truncated?:boolean;binary?:boolean};
+type Props = {
+  model: DetailData;
+  active?: boolean;
+  title?: (name: string) => void;
+  onQuote?: () => void;
+  selection?: Signal<FileTarget | null>;
+};
 
 export function Files(p:Props) {
   const { store } = p.model;
@@ -21,7 +29,7 @@ export function Files(p:Props) {
     const cwd = store.transcript().cwd;
     return !!cwd && localWorkspace(store, cwd);
   });
-  const source = computed(() => JSON.stringify([store.deviceScope?.(), local()]));
+  const source = computed(() => JSON.stringify([store.deviceScope(), store.activeSessionId(), store.transcript().cwd, store.draftGeneration(), local()]));
   return <Each of={[source()]} key={key => key}>{() => <WorkspaceFiles {...p} local={local} />}</Each>;
 }
 
@@ -31,32 +39,52 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
   const picker = createFilePicker(t);
   const local = p.local;
   const rootName=()=>root()?.split(/[\\/]/).filter(Boolean).at(-1) || t("工作区","Workspace");
-  const file=signal<Preview|null>(null), directory=signal(""), selected=signal("");
+  const file=signal<(FilePreview & { revision: number }) | null>(null), directory=signal("");
+  const selection = p.selection ?? signal<FileTarget | null>(null);
+  const selected = () => selection()?.name ?? "";
+  const workspacePath = () => {
+    const request = selection()?.request;
+    return request && "path" in request ? request.path : "";
+  };
   const loading=signal(false),error=signal("");
   const width=signal(0), treeSize=signal(240), requested=signal<boolean|null>(null);
   const narrow=()=>width()<640;
-  const showTree=()=>!selected() || (requested() ?? !narrow());
-  const path=computed(()=>[rootName(),...(selected() || directory()).split("/").filter(Boolean)]);
+  const showTree=()=>!!root() && (!selected() || (requested() ?? (!narrow() && !!workspacePath() && local())));
+  const path=computed(()=>selected() && !workspacePath() ? [selected()] : [rootName(),...(workspacePath() || directory()).split("/").filter(Boolean)]);
   let disposed=false,serial=0,crumbs:ScrollRef|undefined;
   cleanup(()=>{disposed=true;serial++;});
-  const open=async(name:string)=>{
-    if (!local() || disposed) return;
-    const key = ++serial, cwd = root(), device = store.deviceScope(), generation = store.draftGeneration();
-    const current = () => !disposed && key === serial && local() && cwd === root() &&
+  const open = (path: string) => {
+    const cwd = root();
+    if (cwd && local() && !disposed)
+      selection.set({ name: path, request: { cwd, path, sessionId: store.activeSessionId() ?? undefined } });
+  };
+  async function load(target: FileTarget | null) {
+    const key = ++serial, device = store.deviceScope(), generation = store.draftGeneration();
+    const current = () => !disposed && key === serial && selection() === target &&
       device === store.deviceScope() && generation === store.draftGeneration();
-    loading.set(true); error.set("");file.set(null);selected.set(name);
-    directory.set(name.split("/").slice(0,-1).join("/"));
-    if(narrow())requested.set(false);
-    p.title?.(name);
+    file.set(null);
+    error.set("");
+    loading.set(!!target);
+    p.title?.(target?.name ?? "");
+    if (!target) return;
+    const path = workspacePath();
+    directory.set(path.split("/").slice(0, -1).join("/"));
+    if (narrow() || !path) requested.set(false);
     try {
-      const result = await store.requestAsync<Preview>("files/read", { cwd, path: name });
-      if (current()) file.set(result);
+      if (!target.request) throw Error("attachment/unavailable");
+      const result = await store.requestAsync<FilePreview>("files/preview", target.request);
+      if (!result?.kind) throw Error(t("无法读取文件", "Could not read file"));
+      if (current()) file.set({ ...result, revision: key });
     } catch (e) {
-      if (current()) error.set(String(e));
+      if (current()) error.set(previewError(e, t));
     } finally {
       if (!disposed && key === serial) loading.set(false);
     }
-  };
+  }
+  effect(() => {
+    const target = selection();
+    untracked(() => void load(target));
+  });
   const choose = async () => {
     const cwd = root(),
       key = serial;
@@ -73,7 +101,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
       if (!path || !options.valid?.()) return;
       const name = relative(cwd, path);
       if (!name) throw Error(t("请选择工作区内的文件", "Choose a file inside this workspace"));
-      await open(name);
+      open(name);
     } catch (reason) {
       if (options.valid?.())
         store.showNotice(
@@ -85,18 +113,13 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
   };
   const navigate = (index: number) => {
     if (selected() && index === path().length - 1) return;
-    serial++;
     directory.set(
       path()
         .slice(1, index + 1)
         .join("/"),
     );
     requested.set(true);
-    file.set(null);
-    selected.set("");
-    loading.set(false);
-    error.set("");
-    p.title?.("");
+    selection.set(null);
   };
   const quote = (text: string) => {
     store.quotedText.update((prev) => [prev, text].filter(Boolean).join("\n\n"));
@@ -104,7 +127,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
   };
   return (
     <If
-      when={root()}
+      when={root() || selection()}
       else={<Empty icon="folder" title={t("此对话没有工作目录", "No working directory")} />}
     >
       <View
@@ -122,7 +145,7 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
             borderBottomColor: colors.line,
           }}
         >
-          <If when={!!selected() && narrow()}>
+          <If when={!!root() && !!selected() && narrow()}>
             <Tool
               compact
               name="back"
@@ -161,20 +184,24 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
               </Each>
             </View>
           </Scroll>
-          <Tool
-            compact
-            name="folder-open"
-            testID="detail-choose-file"
-            label={t("选择文件", "Choose file")}
-            onPress={() => void choose()}
-          />
+          <If when={root()}>
+            <Tool
+              compact
+              name="folder-open"
+              testID="detail-choose-file"
+              label={t("选择文件", "Choose file")}
+              onPress={() => void choose()}
+            />
+          </If>
           <If when={selected()}>
             <Tool
               compact
               name="undo"
               label={t("重新加载文件", "Reload file")}
-              onPress={() => void open(selected())}
+              onPress={() => void load(selection())}
             />
+          </If>
+          <If when={root() && selected()}>
             <Tool
               compact
               name="tree"
@@ -193,35 +220,29 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
           <ResizablePanel visible={!showTree() || !narrow()} minSize={0}>
             <View style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" }}>
               <If when={loading()}>
-                <View style={{ padding: 16 }}>
+                <View testID="file-preview-loading" class="flex-1 items-center justify-center gap-2">
                   <Spinner size={15} tint={colors.muted} />
+                  <Text style={note()}>{t("正在加载文件…", "Loading file…")}</Text>
                 </View>
               </If>
               <If when={error()}>
-                <Text style={{ ...note(), padding: 14, userSelect: "text" }}>{error()}</Text>
+                <Scroll style={{ flex: 1 }} contentStyle={{ alignItems: "center", padding: 14 }}>
+                  <Empty icon="file" title={t("无法预览文件", "Could not preview file")} hint={error()} />
+                  <Button testID="file-preview-retry" variant="secondary" label={t("重试", "Retry")} onPress={() => void load(selection())} />
+                </Scroll>
               </If>
               <If when={!selected()}>
                 <Empty icon="code" title={t("选择文件以预览", "Select a file to preview")} />
               </If>
-              <If when={file()}>
-                <If when={file()?.truncated}>
+              <Each of={file() ? [file()!] : []} key={result => result.revision}>{result => <>
+                <If when={result().truncated}>
                   <Text style={{ ...note(), padding: 6 }}>
-                    {t("大文件，仅预览前 256 KiB。", "Preview limited to the first 256 KiB.")}
+                    {t("文件较大，仅显示部分内容。", "Showing part of this large file.")}
                   </Text>
                 </If>
-                <If
-                  when={!file()?.binary}
-                  else={<Empty icon="file" title={t("二进制文件", "Binary file")} />}
-                >
-                  <CodePreview
-                    model={p.model}
-                    path={selected()}
-                    active={p.active !== false && !(narrow() && showTree())}
-                    content={file()?.content ?? ""}
-                    onQuote={quote}
-                  />
-                </If>
-              </If>
+                <PreviewContent model={p.model} path={selected()} file={result()}
+                  active={p.active !== false && !(narrow() && showTree())} onQuote={quote} />
+              </>}</Each>
             </View>
           </ResizablePanel>
           <ResizablePanel
@@ -241,13 +262,15 @@ function WorkspaceFiles(p:Props & { local: () => boolean }) {
                 minWidth: 0,
               }}
             >
-              <If when={local()} else={<Empty icon="folder" title={unavailable(t)} />}>
-                <FileTree
-                  model={p.model}
-                  selected={selected()}
-                  directory={directory()}
-                  open={(name) => void open(name)}
-                />
+              <If when={showTree() || !!workspacePath()}>
+                <If when={local()} else={<Empty icon="folder" title={unavailable(t)} />}>
+                  <FileTree
+                    model={p.model}
+                    selected={workspacePath()}
+                    directory={directory()}
+                    open={open}
+                  />
+                </If>
               </If>
             </View>
           </ResizablePanel>

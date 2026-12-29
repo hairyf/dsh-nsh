@@ -5,6 +5,8 @@ import { Button, Collapsible } from "nsh/base";
 import { buttonLabel, buttonLook } from "../../components/gallery-ui/look/button";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import type { DshStore } from "../../shared/app-store";
+import { messageFile } from "../../shared/file-preview";
+import type { SidePanel } from "../side-panel/controller";
 import { attachmentSource, isSessionImage } from "../../shared/attachment-source";
 import type { AttachmentRef, TranscriptItem } from "../../shared/domain-types";
 import { DiffViewCard } from "../../components/native/diff-view-card";
@@ -24,6 +26,7 @@ const single = { numberOfLines: 1 };
 const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 interface RowProps {
+  onOpenFile?: SidePanel["openFile"];
   entry: () => FeedRow;
   columns: () => number;
   store: DshStore;
@@ -386,7 +389,14 @@ function ContentRow(props: { row: RowProps; entry: () => Extract<FeedRow, { kind
       <Each of={item().attachments} key="index">
         {(file, index) => (
           <If when={isSessionImage(file())} else={
-            <Text class={muted} style={single}>{`  ⧉ ${[file().name, file().mediaType].filter(Boolean).join(" · ")}`}</Text>
+            <Button
+              testID={`tui-attachment-file-${file().id}`}
+              focusable
+              {...buttonLook("ghost", { style: { alignSelf: "flex-start" } })}
+              onPress={() => props.row.onOpenFile?.(file().name, messageFile(store, item(), index()))}
+            >
+              <Text style={buttonLabel("ghost")}>{cleanText(`⧉ ${[file().name, file().mediaType].filter(Boolean).join(" · ")}`)}</Text>
+            </Button>
           }>
             <HistoryImage row={props.row} file={file} index={index} selected={selected} select={i => selected.set(i)} step={gallery().length > 1 ? step : undefined} />
           </If>

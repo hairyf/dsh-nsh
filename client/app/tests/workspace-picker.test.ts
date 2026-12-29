@@ -9,14 +9,14 @@ test("tree opens directly once, without a picker; paired device never uses the l
   await app.press("role:treeitem[README.md]");
   await app.waitFor("id:detail-crumb-1");
   expect(app.shows("id:detail-picker-dialog")).toBe(false);
-  expect(app.texts()).toContain("files/list:/repo:,files/read:/repo:README.md");
+  expect(app.texts()).toContain("files/list:/repo:,files/preview:/repo:README.md");
   await app.press("id:remote");
   expect(app.shows("id:detail-crumb-1")).toBe(false);
   await app.press("id:detail-choose-file");
   await app.waitFor("id:detail-picker-retry");
   await app.press("id:detail-picker-retry");
   await app.press("id:detail-picker-cancel");
-  expect(app.texts()).toContain("files/list:/repo:,files/read:/repo:README.md");
+  expect(app.texts()).toContain("files/list:/repo:,files/preview:/repo:README.md");
 });
 
 test("phone: workspace fallback keeps cwd pinned, opens a child, cancels and returns via breadcrumbs", async () => {
@@ -33,7 +33,7 @@ test("phone: workspace fallback keeps cwd pinned, opens a child, cancels and ret
   }
   await app.press("id:detail-picker-choose");
   await app.waitFor("id:detail-crumb-2");
-  expect(app.texts().join(" ")).toContain("files/read:/repo:src/index.ts");
+  expect(app.texts().join(" ")).toContain("files/preview:/repo:src/index.ts");
   await app.press("id:detail-choose-file");
   await app.waitFor("id:detail-picker-crumb-1");
   await app.press("id:detail-picker-crumb-0");
@@ -41,6 +41,40 @@ test("phone: workspace fallback keeps cwd pinned, opens a child, cancels and ret
   await app.waitFor("id:detail-crumb-2");
   await app.press("id:detail-crumb-1");
   await app.waitFor("role:treeitem[index.ts]");
+});
+
+for (const [width, colorScheme] of [[1240, "light"], [480, "dark"]] as const)
+  test(`drop local files on the transcript and composer without sending at width ${width}`, async () => {
+    const app = await open("./attachments.fixture.tsx", { ...desktop, width, height: 820, colorScheme });
+    const input = "id:app-composer-input";
+    const image = new URL("./sunset.test.png", import.meta.url).href;
+    const document = new URL("./workspace-picker.test.ts", import.meta.url).href;
+    await app.waitFor(input);
+    await app.type(input, "draft");
+    await app.dropFiles("id:app-message-list", [image, document]);
+    await app.waitFor("id:draft-thumbnail-0");
+    await app.waitFor("id:draft-file-1 >> text:workspace-picker.test.ts");
+    await app.dropFiles(input, [document]);
+    await app.waitFor("id:draft-file-2");
+    expect(app.value(input)).toBe("draft");
+    await app.dropFiles(input, [image, document]);
+    const limit = "text:最多 4 个附件，每个不超过 5 MB，合计不超过 10 MB，不能是空文件。";
+    await app.waitFor(limit);
+    expect(app.shows("id:draft-file-3")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows(limit));
+    await app.dropFiles(input, [image]);
+    await app.waitFor("id:draft-thumbnail-3");
+    expect(app.value(input)).toBe("draft");
+  });
+
+test("an in-memory DOCX drop is discarded on device change and can be retried", async () => {
+  const app = await open(fixture, desktop);
+  await app.press("id:drop-remote");
+  expect(app.shows("id:draft-files")).toBe(false);
+  await app.press("id:drop-document");
+  await app.waitFor("id:draft-file-0 >> text:报告 1.docx");
+  expect(app.shows("id:draft-file-1")).toBe(false);
 });
 
 test("composer uses byte picker once, keeps path-looking text as text and enforces remaining capacity", async () => {

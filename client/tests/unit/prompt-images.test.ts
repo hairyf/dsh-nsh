@@ -114,7 +114,11 @@ test("pasted text previews respect code point boundaries and the editor length l
 
 test("mixed file drafts use typed uploads and only receipts reach the prompt", async () => {
   const { chat, calls, sent, mode } = fixture();
-  const files = await readDraftFiles([new File(["%PDF"], "notes.pdf"), new File(["png"], "photo.PNG")]);
+  const files = await readDraftFiles([
+    new File(["%PDF"], "notes.pdf"), new File(["png"], "photo.PNG"),
+    new File(["PK"], "报告 1.DOCX", { type: "application/octet-stream" }),
+  ]);
+  expect(files[2].mediaType).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   chat.attachImages(files);
   expect(calls).toHaveLength(0);
   mode.unknown = true;
@@ -123,6 +127,7 @@ test("mixed file drafts use typed uploads and only receipts reach the prompt", a
   chat.submit("", "steer", true);
   expect(calls.filter(c => c.action.startsWith("sessions/upload")).map(c => [c.action, c.params.name])).toEqual([
     ["sessions/uploadFile", "notes.pdf"], ["sessions/uploadImage", "photo.PNG"],
+    ["sessions/uploadFile", "报告 1.DOCX"],
   ]);
   expect(sent()[0]).toEqual(sent()[1]);
   expect(JSON.stringify(sent())).not.toContain(files[0].data);

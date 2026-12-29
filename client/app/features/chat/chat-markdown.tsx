@@ -6,6 +6,7 @@ import { c, isDark } from "../../../components/longbridge/ui";
 import { markdownForDisplay, MarkdownView } from "../../../components/markdown-link";
 import type { DshStore } from "../../../shared/app-store";
 import { streamInk } from "./stream-ink";
+import { fileOpener } from "../../../components/file-opener";
 
 // Each entry becomes immutable when the following paragraph starts. Keep one
 // live entry so closing a paragraph never moves it to a different component.
@@ -106,6 +107,7 @@ function SectionView(p: Props) {
         when={rich()}
         else={
           <MarkdownView
+            files={fileOpener(p.store)}
             selectable
             markdown={body()}
             textColors={colors()}
@@ -141,7 +143,7 @@ function SectionView(p: Props) {
           />
         }
       >
-        <GalleryMarkdown md={body()!} id="paragraph" math={math()} streaming={p.streaming} />
+        <GalleryMarkdown files={fileOpener(p.store)} md={body()!} id="paragraph" math={math()} streaming={p.streaming} />
       </If>
       <If when={paragraph()?.rest}>
         <Markdown

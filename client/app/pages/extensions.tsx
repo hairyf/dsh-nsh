@@ -302,9 +302,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const renderCard = (item: () => Bundle, paired = false) => {
     const activeItem = () => m.bundles().find(b => b.name === item().name) ?? item();
     const isInstalled = () => isBundlePresent(activeItem());
+    const channel = () => isInstalled()
+      ? activeItem().version?.match(/^v?\d+\.\d+\.\d+-(alpha|beta)(?:[.+]|$)/i)?.[1]?.toLowerCase()
+      : undefined;
     const iconSize = iconFor(item().name)?.meta.cardIconSize ?? 19;
-    const enable = () => void m.pluginChange("plugins/toggleBundle", { name: activeItem().name, enabled: true });
-    const canEnable = () => isInstalled() && !activeItem().enabled && !activeItem().readOnlyReason && !activeItem().error && !incompatible();
     const incompatible = () => !!m.incompatiblePlugins()[item().name];
     const offer = () => m.pluginUpdates()[item().name];
     const reason = () => t("与当前 DSH 版本不兼容", "Incompatible with this DSH version");
@@ -349,7 +350,10 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 <If when={officialAdapters.has(item().name)}>
                   <Badge label={t("官方", "Official")} />
                 </If>
-                <If when={isInstalled() && !activeItem().enabled && !canEnable() && !incompatible()}>
+                <If when={channel()}>
+                  {label => <Badge label={label()} />}
+                </If>
+                <If when={isInstalled() && !activeItem().enabled && !incompatible()}>
                   <Badge label={t("已禁用", "Disabled")} />
                 </If>
             </View>
@@ -372,7 +376,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               <NativeButton
                 testID={`plugin-update-${item().name}`}
                 accessibilityLabel={bundleTitle(item(), lang()) + " · " + t("更新", "Update")}
-                style={{ justifyContent: "center", minHeight: 36 }}
+                style={{ justifyContent: "center", minHeight: 36, cursor: "pointer" }}
                 onPress={() => update.set(offer())}
               >
                 <Badge tone="accent" label={t("更新", "Update")} />
@@ -383,9 +387,6 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 when={isBusy()}
                 else={
                   <>
-                  <If when={canEnable()}>
-                    <Tool testID={`plugin-enable-${item().name}`} name="plus" label={t("启用", "Enable")} onPress={enable} />
-                  </If>
                   <If when={!isInstalled() && !!item().installTarget?.spec}>
                       <Tool
                         testID={`plugin-install-${item().name}`}
@@ -394,7 +395,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                         onPress={() => void openInstallModal(item())}
                       />
                   </If>
-                  <If when={isInstalled() && !activeItem().readOnlyReason && (!canEnable() || activeItem().removable)}>
+                  <If when={isInstalled() && !activeItem().readOnlyReason}>
                     <Menu
                       align="end"
                       margin={8}

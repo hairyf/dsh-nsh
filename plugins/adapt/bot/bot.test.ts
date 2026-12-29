@@ -1,4 +1,56 @@
 import { expect, open, test } from "nsh/test";
+
+for (const [platform, width, colorScheme] of [
+  ["windows", 1180, "light"],
+  ["windows", 540, "dark"],
+  ["android", 390, "dark"],
+  ["ios", 390, "light"],
+] as const) {
+  test(`DS Bot: keep the composer during sync on ${platform} ${width}`, async () => {
+    const app = await open("./bot.fixture.tsx", {
+      platform, width, colorScheme, height: 810, reducedMotion: true,
+      host: { params: { holdSession: "s" } },
+    });
+    const input = "id:bot-input";
+    await app.press("id:bot-row-bot:a");
+    await app.waitFor("text:Syncing conversation…");
+    const composer = app.layout("id:bot-composer-surface")!;
+    expect(composer.clipped).toBe(false);
+    await app.type(input, "writing");
+    expect(app.enabled("id:bot-send")).toBe(false);
+    if (width >= 640) {
+      await app.press("id:bot-row-room:g");
+      await app.waitFor("text:Group reply");
+      expect(app.value(input)).toBe("");
+      await app.press("id:bot-row-bot:a");
+      await app.waitFor("text:Syncing conversation…");
+      expect(app.value(input)).toBe("writing");
+    }
+    await app.press("id:fixture-release-chat");
+    await app.waitFor("text:Earlier text");
+    expect(app.layout("id:bot-composer-surface")).toEqual(composer);
+    expect(app.value(input)).toBe("writing");
+    await app.press("id:bot-send");
+    await app.waitFor("text:Reply writing");
+  });
+}
+
+test("DS Bot: a different session from the host leaves typing with the original session", async () => {
+  const app = await open("./bot.fixture.tsx", {
+    platform: "windows", width: 1180, height: 810, reducedMotion: true,
+    host: { params: { holdSession: "s", replaceSession: true } },
+  });
+  await app.press("id:bot-row-bot:a");
+  await app.waitFor("text:Syncing conversation…");
+  await app.type("id:bot-input", "original draft");
+  await app.press("id:fixture-release-chat");
+  await app.waitFor("text:Hello");
+  expect(app.value("id:bot-input")).toBe("");
+  expect(app.enabled("id:bot-send")).toBe(false);
+  const key = "ds-bot.draft.v2." + JSON.stringify(["one", "bot:a", "s"]);
+  expect(JSON.parse(app.storage()[key]).text).toBe("original draft");
+});
+
 test("DS Bot: mobile draft isolation and session delivery", async () => {
   const app = await open("./bot.fixture.tsx", { width: 390, height: 800, platform: "android" });
   await app.waitFor("text:Atlas");
@@ -69,7 +121,9 @@ test("DS Bot: desktop restores each device's chat and remembers closing it", asy
   expect(app.shows("id:bot-input")).toBe(false);
 });
 test("DS Bot: history, bot edits, fresh part and question reply", async () => {
-  const app = await open("./bot.fixture.tsx", { width: 390, height: 800, platform: "android" });
+  const app = await open("./bot.fixture.tsx", {
+    width: 390, height: 800, platform: "android", host: { params: { holdSession: "part2" } },
+  });
   await app.waitFor("text:Atlas");
   await app.press("text:Atlas");
   await app.waitFor("text:Hello");
@@ -87,10 +141,17 @@ test("DS Bot: history, bot edits, fresh part and question reply", async () => {
   await app.press("id:bot-row-bot:a");
   await app.waitFor("text:Hello");
   await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
+  await app.type("id:bot-input", "old draft");
   await app.press("id:bot-details");
   await app.press("id:bot-edit-settings");
   await app.press("id:bot-new-session");
+  await app.waitFor("text:Syncing conversation…");
+  expect(app.value("id:bot-input")).toBe("");
+  await app.type("id:bot-input", "fresh draft");
+  expect(app.enabled("id:bot-send")).toBe(false);
+  await app.press("id:fixture-release-chat");
   await app.waitFor("text:Fresh part");
+  expect(app.value("id:bot-input")).toBe("fresh draft");
   expect(app.shows("id:bot-earlier")).toBe(false);
   await app.waitFor("text:Ready?");
   await app.press("text:Yes");
@@ -259,7 +320,8 @@ test("DS Bot: pin keeps pending edits, same-chat notification returns to convers
   await app.press("id:bot-pin >> label:Pin chat");
   await app.waitFor("text:Atlas pinned by Host");
   expect(app.value("id:bot-role")).toBe("Unsubmitted");
-  await app.press("id:fixture-open-atlas");
+  await app.keyboard.press("mod+shift+j");
+  await app.waitFor("id:bot-detail-pane", { state: "gone" });
   await app.waitFor("text:Hello");
   expect(app.shows("id:bot-role")).toBe(false);
 });

@@ -116,18 +116,26 @@ export function PluginUpdateDialog(p: {
           <Text style={{ ...dialogTitle(), numberOfLines: 2 }}>{title()}</Text>
           <Text style={dialogText()}>{update.current + " → " + update.version}</Text>
         </View>
-        <Scroll
-          testID="plugin-release-notes"
-          smoothWheel
-          bounces={false}
-          fadingEdgeLength={24}
-          style={{ flex: 1, minHeight: 0 }}
-          contentStyle={{ gap: 12, paddingRight: 8, paddingVertical: 4 }}
+        <If
+          when={loadFailed() || notes() !== null}
+          else={
+            <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <Spinner size={18} tint={colors.muted} />
+              <Note text={t("正在加载更新详情…", "Loading update details…")} />
+            </View>
+          }
         >
-          <If
-            when={loadFailed()}
-            else={
-              <If when={notes() !== null} else={<Spinner size={18} tint={colors.muted} />}>
+          <Scroll
+            testID="plugin-release-notes"
+            smoothWheel
+            bounces={false}
+            fadingEdgeLength={24}
+            style={{ flex: 1, minHeight: 0 }}
+            contentStyle={{ gap: 12, paddingRight: 8, paddingVertical: 4 }}
+          >
+            <If
+              when={loadFailed()}
+              else={
                 <If
                   when={!!notes()}
                   else={
@@ -136,27 +144,27 @@ export function PluginUpdateDialog(p: {
                 >
                   <Markdown md={notes()!} id={update.name + "@" + update.version} />
                 </If>
-              </If>
-            }
-          >
-            <Note
-              error
-              text={t(
-                "无法加载此版本的更新说明。",
-                "Could not load release notes for this version.",
-              )}
-            />
-            <View style={{ alignSelf: "flex-start" }}>
-              <Button
-                testID="plugin-release-retry"
-                variant="secondary"
-                icon="reload"
-                label={t("重试", "Retry")}
-                onPress={() => void load()}
+              }
+            >
+              <Note
+                error
+                text={t(
+                  "无法加载此版本的更新说明。",
+                  "Could not load release notes for this version.",
+                )}
               />
-            </View>
-          </If>
-        </Scroll>
+              <View style={{ alignSelf: "flex-start" }}>
+                <Button
+                  testID="plugin-release-retry"
+                  variant="secondary"
+                  icon="reload"
+                  label={t("重试", "Retry")}
+                  onPress={() => void load()}
+                />
+              </View>
+            </If>
+          </Scroll>
+        </If>
         <If when={pending() || !!error()}>
           <Text
             style={{

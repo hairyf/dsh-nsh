@@ -1,6 +1,6 @@
 // Source: references/nsh/examples/gallery/demos/chat/markdown.tsx
 import { type JSX, signal } from "nsh";
-import { MarkdownView } from "../markdown-link";
+import { MarkdownView, type FileLinks } from "../markdown-link";
 import { type TextViewImage } from "nsh/base";
 import { colors } from "../gallery-ui/index";
 import { ImageViewer } from "./image-viewer";
@@ -21,6 +21,7 @@ import { ImageViewer } from "./image-viewer";
 export function Markdown(props: {
   md: string;
   id: string;
+  files?: FileLinks;
   math?: boolean;
   streaming?: boolean;
   caret?: JSX.Element;
@@ -30,6 +31,7 @@ export function Markdown(props: {
   return (
     <>
       <MarkdownView
+        files={props.files}
         markdown={props.md}
         options={{ streaming: !!props.streaming, math: props.math }}
         selectable

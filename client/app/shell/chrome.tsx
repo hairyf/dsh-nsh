@@ -43,6 +43,10 @@ export function sidebarSheetStyle() {
   };
 }
 
+export function titleBarHeight() {
+  return Math.max(chrome.titleHeight, titleBar().height / interfaceScale());
+}
+
 export function TitleBar(props: {
   disabled?: boolean;
   compact: boolean;
@@ -72,7 +76,7 @@ export function TitleBar(props: {
       desktop={{ windowDrag: true }}
       testID={props.compact ? "desktop-title-drag" : undefined}
       style={{
-        height: Math.max(chrome.titleHeight, titleBar().height / interfaceScale()),
+        height: titleBarHeight(),
         justifyContent: "center",
         alignItems: "center",
         backgroundColor: props.compact ? colors.background : colors.sidebar,

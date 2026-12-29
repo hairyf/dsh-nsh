@@ -33,28 +33,45 @@ fn relative(root: &str, path: &str) -> Result<String> {
 }
 
 impl DshConnection {
-    pub(crate) async fn workspace_image_bytes(
+    pub(crate) async fn workspace_bytes(
         &self,
         sid: &str,
         root: &str,
+        host_id: Option<&str>,
         path: &str,
         limit: usize,
-    ) -> Result<Vec<u8>> {
+        text_limit: usize,
+    ) -> Result<(Vec<u8>, u64)> {
         let path = relative(root, path)?;
-        let scope = json!({"workspaceFileScopeId":sid, "path":path});
+        // DSH 0.4 uses an absolute WorkspaceLocation for both stat and readBytes.
+        let root_path = root.replace('\\', "/");
+        let absolute = format!("{}/{path}", root_path.trim_end_matches('/'));
+        let mut location = json!({"path":absolute});
+        if let Some(host) = host_id {
+            location["hostId"] = json!(host);
+        }
+        let scope = json!({"workspaceFileScopeId":sid, "location":location});
         let stat = tokio::time::timeout(
             Duration::from_secs(10),
             self.rpc_call("workspaceFiles/stat", scope.clone()),
         )
         .await??;
-        let size = stat["bytes"].as_u64().context("image/no-size")?;
-        ensure!(size > 0 && size <= limit as u64, "image/too-large");
+        let total = stat["bytes"].as_u64().context("image/no-size")?;
+        let size = if total > limit as u64 {
+            text_limit as u64
+        } else {
+            total
+        };
         let actual = stat["absolutePath"].as_str().context("image/no-path")?;
         relative(root, actual)?;
         let id = uuid::Uuid::new_v4().to_string();
         let method = "workspaceFiles/readBytes";
         let mut args = scope;
-        args["options"] = json!({});
+        args["options"] = if size < total {
+            json!({"range":{"offset":0,"length":size}})
+        } else {
+            json!({})
+        };
         let response = self.http.post(format!("{}/api/{method}", self.base_url))
             .header(reqwest::header::COOKIE, &self.cookie)
             .timeout(Duration::from_secs(20))
@@ -104,7 +121,7 @@ impl DshConnection {
                 && part["part"] == name
                 && part["codec"] == "bytes"
                 && part["path"] == json!(["data"])
-                && value["eof"] == true
+                && value["eof"] == (size == total)
                 && value["offset"] == 0,
             "image/bad-response"
         );
@@ -112,7 +129,7 @@ impl DshConnection {
             value["version"] == stat["version"] && value["absolutePath"] == actual,
             "image/changed"
         );
-        Ok(bytes.to_vec())
+        Ok((bytes.to_vec(), total))
     }
 }
 
