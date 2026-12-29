@@ -120,7 +120,7 @@ export function Overview(p:{store:DshStore;details:DetailLayout}) {
     if(chat.subagents.length)return [...chat.subagents].sort((a,b)=>Number(b.status==='running')-Number(a.status==='running') || b.updatedAt-a.updatedAt).map(a=>({title:a.role || a.name || a.id,status:a.status,select:()=>{open.set(false);p.details.openWorkspace(agentTab(s) ?? 'subagents',undefined,a.id);}}));
     return projectTurns(chat).dispatches.map(a=>({title:a.summary || a.name,status:a.status}));
   });
-  const jobs=computed(()=>[...s.transcript().jobs].sort((a,b)=>b.startedAt-a.startedAt).map(job=>({title:job.command,status:job.status})));
+  const jobs=computed(()=>[...s.transcript().jobs].sort((a,b)=>b.startedAt-a.startedAt).map(job=>({title:job.description ?? job.command,status:job.status})));
   const tools:[WorkspaceTab,IconName,string,string][]=[
     ["changes","diff","审查","Review"],["files","file","文件","Files"],["terminal","terminal","终端","Terminal"],
     ["browser","link","浏览器","Browser"],

@@ -186,7 +186,7 @@ export function JobsPanel(props: { ctx: Surface }) {
     <If when={!jobs().length}><Line dim text={props.ctx.t("No background jobs.", "尚无后台任务。")} /></If>
     <Each of={jobs()} key={j => j.id}>{(j, i) => (
       <View>
-        <Row ctx={props.ctx} label={j().command} selected={cursor.current() === i()} detail={`${j().status} · ${j().durationMs}ms · exit ${j().exitCode ?? "—"}`}
+        <Row ctx={props.ctx} label={j().description ?? j().command} selected={cursor.current() === i()} detail={`${j().status} · ${j().durationMs}ms · exit ${j().exitCode ?? "—"}`}
           run={() => { pending.set(""); cursor.select(i()); }} />
         <If when={cursor.current() === i()}>
           <View class="flex-row">

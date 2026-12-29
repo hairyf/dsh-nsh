@@ -339,9 +339,11 @@ impl DshNshService {
 
 fn jobs(sid:&str, value:&Value) -> Vec<crate::types::BackgroundJob> {
     value["jobs"].as_array().into_iter().flatten().filter_map(|row| {
+        if row["attached"] == true { return None; }
         let id=row["id"].as_str()?;
         let started_at=row["startedAt"].as_u64().unwrap_or_default();
         Some(crate::types::BackgroundJob {
+            description: row["description"].as_str().map(str::to_owned),
             id:id.into(),session_id:sid.into(),command:row["label"].as_str().unwrap_or(id).into(),
             status:row["status"].as_str().unwrap_or("running").into(),
             exit_code:row["exitCode"].as_i64().and_then(|c|c.try_into().ok()),
@@ -686,6 +688,17 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_list_omits_attached_processes_and_retains_commands() {
+        let rows = jobs("s", &json!({"jobs":[
+            {"id":"foreground","attached":true},
+            {"id":"background","description":"Build","label":"bun run build"}
+        ]}));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].description.as_deref(), Some("Build"));
+        assert_eq!(rows[0].command, "bun run build");
+    }
 
     #[test]
     fn reconnect_restores_reasoning_and_settles_in_place() {

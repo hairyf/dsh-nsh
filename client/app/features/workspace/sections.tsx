@@ -129,7 +129,7 @@ export function Jobs(p: Props) {
     const result = store.call<boolean>("jobs/kill", { sessionId: chat().sessionId, jobId: job.id });
     if (result === null) return;
     // A kill acknowledgement is only a request. Keep the host's live state.
-    store.showNotice(job.command, result ? t("已请求停止", "Stop requested") : t("任务已结束", "Job already finished"));
+    store.showNotice(job.description ?? job.command, result ? t("已请求停止", "Stop requested") : t("任务已结束", "Job already finished"));
     store.refreshActiveTranscript();
   };
   return <>
@@ -141,7 +141,8 @@ export function Jobs(p: Props) {
         <Text style={{ ...note(), flex: 1 }}>{job().kind}</Text>
         <Text style={note()}>{clock(liveJob(job()) && job().startedAt ? Math.max(0, now() - job().startedAt) : job().durationMs)}</Text>
       </View>
-      <Text style={{ ...body(), userSelect: "text" }}>{job().command}</Text>
+      <Text style={{ ...body(), userSelect: "text" }}>{job().description ?? job().command}</Text>
+      <If when={job().description}><Text style={{ ...note(), userSelect: "text" }}>{job().command}</Text></If>
       <Each of={[job().progress, job().detail, job().outputTail, job().exitCode != null ? `Exit ${job().exitCode}` : ""].filter(Boolean)}>
         {line => <Text style={{ ...note(), userSelect: "text" }}>{line()}</Text>}
       </Each>

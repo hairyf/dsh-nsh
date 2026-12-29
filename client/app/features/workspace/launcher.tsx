@@ -50,7 +50,7 @@ export function Launcher(p: { model: DetailData; openAgent: (id:string)=>void; o
     }
     if (agents.length) add("subagents", undefined, t("查看全部", "See all"), "all-agents", "subagents");
     for (const job of [...jobs].sort((a,b) => b.startedAt - a.startedAt).slice(0, limit)) {
-      add("jobs", "terminal", job.command, 'job:' + job.id, "jobs");
+      add("jobs", "terminal", job.description ?? job.command, 'job:' + job.id, "jobs");
     }
     if (jobs.length) add("jobs", undefined, t("查看全部", "See all"), "all-jobs", "jobs");
     if (text && destination(text)) add("browser", "search", text, "navigate");

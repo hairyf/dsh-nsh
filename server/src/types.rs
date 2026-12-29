@@ -509,6 +509,7 @@ pub struct TeamState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundJob {
+    pub description: Option<String>,
     pub id: String,
     pub kind: String,
     pub progress: Option<String>,

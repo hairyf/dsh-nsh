@@ -367,6 +367,7 @@ export interface TeamState {
 }
 
 export interface BackgroundJob {
+  description?: string | null;
   id: string;
   kind: string;
   progress: string | null;
