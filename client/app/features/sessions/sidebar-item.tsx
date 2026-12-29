@@ -1,8 +1,8 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import type { SidebarPluginItem } from "../../../inject/app-types";
 import { colors, Icon, Tip } from "../../../components/gallery-ui";
-import { feedback, Glyph, type GlyphName, label, pointer, rowStyle } from "./controls";
+import { feedback, Glyph, type GlyphName, label, pointer, rowStyle, Tool } from "./controls";
 
 export const sidebarItemHeight = (rail: boolean) => rail ? 40 : pointer ? 36 : 44;
 
@@ -12,6 +12,7 @@ export function SidebarItem(p: {
   iconID?: string;
   renderIcon?: SidebarPluginItem["renderIcon"];
   trailing?: JSX.Element;
+  pin?: { pinned: boolean; label: string; toggle: () => void };
   label: string;
   selected?: boolean;
   disabled?: boolean;
@@ -19,6 +20,7 @@ export function SidebarItem(p: {
   press?: () => void;
   chevronID?: string;
 }) {
+  const hovered = signal(false);
   const tint = () => p.selected || p.rail ? colors.text : colors.muted;
   const mark = (size: number) => (
     <View testID={p.iconID ?? `${p.testID}-icon`} style={{ width: size, height: size, flexShrink: 0 }}>
@@ -26,6 +28,7 @@ export function SidebarItem(p: {
     </View>
   );
   return <Button disabled={p.disabled} testID={p.testID} accessibilityLabel={p.label} selected={p.selected}
+    onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
     tooltip={p.rail ? <Tip label={p.label} placement="right" /> : undefined} onPress={p.press}
     {...feedback(p.selected)}
     style={p.rail ? {
@@ -43,5 +46,9 @@ export function SidebarItem(p: {
       </If>
     </If>
     {p.trailing}
+    <If when={p.pin && !p.rail && (!p.pin.pinned || !pointer || hovered())}>
+      <Tool compact name="pin" testID={p.testID + (p.pin!.pinned ? "-unpin" : "-pin")}
+        label={p.pin!.label} onPress={p.pin!.toggle} />
+    </If>
   </Button>;
 }
