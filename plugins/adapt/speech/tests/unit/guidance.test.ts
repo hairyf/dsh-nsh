@@ -5,6 +5,7 @@ import {
   preparationCard,
   voiceOptions,
   canRecord,
+  providerPatch,
   recognitionConfigured,
   speechCatalog,
 } from "../../guidance";
@@ -31,6 +32,7 @@ test("explicit local stays local; unsupported hint survives and languages keep m
   expect(view.cards).toEqual([local]);
   expect(view.cloudBilled).toBe(false);
   expect(view.fallback).toBe(true);
+  expect(providerPatch(catalog, "deepseek-asr")).toEqual({ providerId: "deepseek-asr" });
   expect(view.options.map((o) => o.value)).toEqual(["auto", "zh", "en", "custom"]);
   expect(
     voicePreparation({ ...catalog, providers: catalog.providers.slice(1) }, { t }).cards,
@@ -43,7 +45,39 @@ test("auto lists cloud before local, even when the Host resolved to local", () =
   );
   expect(view.selected).toEqual(local);
   expect(view.cloudBilled).toBe(true);
+  expect(view.officialOrder).toBe(true);
   expect(view.cards[0].id).toBe("deepseek-asr");
+});
+test("cloud-only hosts keep a missing local preference until the user chooses a service", () => {
+  const cloud = {
+    ...local,
+    id: "deepseek-asr",
+    location: "cloud" as const,
+    languages: ["auto"],
+    preparation: { phase: "unavailable", reason: "sign-in-required" },
+  };
+  const host = {
+    ...catalog,
+    providers: [cloud],
+    selection: { ...catalog.selection, language: "auto" },
+  };
+  const explicit = voicePreparation(host, { t });
+  expect(explicit.selected).toBeUndefined();
+  expect(explicit.cloudBilled).toBe(false);
+  expect(recognitionConfigured(host)).toBeUndefined();
+  for (const providerId of ["auto", cloud.id]) {
+    expect(providerPatch(host, providerId)).toEqual({ providerId, language: "auto" });
+  }
+  const automatic: SpeechCatalog = {
+    ...host,
+    selection: { ...host.selection, mode: "auto", providerId: cloud.id },
+  };
+  const view = voicePreparation(automatic, { t });
+  expect(view.officialOrder).toBe(false);
+  expect(view.cloudBilled).toBe(true);
+  expect(view.cards).toEqual([cloud]);
+  expect(recognitionConfigured(automatic)).toBe(false);
+  expect(canRecord(view.selected)).toBe(false);
 });
 test("only registered recognizers with unambiguous identities can be selected", () => {
   expect(speechCatalog(catalog)).toBe(catalog);

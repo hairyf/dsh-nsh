@@ -1,5 +1,11 @@
 import { computed, linkedSignal } from "nsh";
-import { preparationCard, voicePreparation, providerLabel, voiceOptions } from "./guidance";
+import {
+  preparationCard,
+  voicePreparation,
+  providerLabel,
+  providerPatch,
+  voiceOptions,
+} from "./guidance";
 import { ReadIcon, SpeechIcon, StepDot } from "./speech-icons";
 import { Select } from "nsh/base";
 import {
@@ -514,13 +520,12 @@ export function Settings(p: Props & { read: boolean }) {
       if (action === "voice/configure") {
         if (read?.[0]?.synthesis?.voice === params.voice) return;
       } else if (action === "voice/select") {
-        if (
-          params.language !== undefined
-            ? saved?.language === params.language
-            : params.providerId === "auto"
-              ? saved?.mode === "auto"
-              : saved?.mode === "explicit" && saved.providerId === params.providerId
-        )
+        const providerSaved =
+          params.providerId === undefined ||
+          (params.providerId === "auto"
+            ? saved?.mode === "auto"
+            : saved?.mode === "explicit" && saved.providerId === params.providerId);
+        if (providerSaved && (params.language === undefined || saved?.language === params.language))
           return;
       } else if (!reason) return;
       let message =
@@ -528,7 +533,7 @@ export function Settings(p: Props & { read: boolean }) {
           ? c("settings.voiceFailed")
           : action !== "voice/select"
             ? t("模型准备操作失败，请重试。", "Model preparation failed. Try again.")
-            : params.language !== undefined
+            : params.providerId === undefined
               ? t("识别语言未保存，请重试。", "Could not save recognition language. Try again.")
               : t("识别服务未保存，请重试。", "Could not save recognition service. Try again.");
       if (!reason && !(p.read ? read?.[0]?.synthesis : saved))
@@ -698,7 +703,9 @@ export function Settings(p: Props & { read: boolean }) {
               }
               value={automatic() ? "auto" : (selection()?.providerId ?? "")}
               disabled={disabled()}
-              change={(providerId) => void save("voice/select", { providerId })}
+              change={(providerId) =>
+                void save("voice/select", providerPatch(audio.catalog(), providerId))
+              }
             />
             <If when={!!preferences().selected}>
               <Hint

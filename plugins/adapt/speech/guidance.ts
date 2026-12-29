@@ -162,18 +162,26 @@ export function preparationCard(
     metric,
   };
 }
+export function providerPatch(catalog: SpeechCatalog | undefined, providerId: string) {
+  // DSH reports "auto" for an unsupported saved hint but still validates the old
+  // hint on writes. With automatic detection as the sole option, save both together.
+  const autoOnly =
+    catalog?.providers.length && catalog.providers.every((provider) => provider.languages.length === 1);
+  return autoOnly ? { providerId, language: "auto" } : { providerId };
+}
+
 export function voicePreparation(catalog: SpeechCatalog | null, props: { t: Translate }) {
   const selected = selectedProvider(catalog);
-  const officialOrder = catalog?.providers.every(
-    (provider) =>
-      deepSeekCloud(provider) ||
-      (provider.id === "sensevoice-local" && provider.location === "host-local"),
-  );
+  // The Windows ARM64 Host omits SenseVoice even with the official bundle enabled.
+  const officialOrder =
+    catalog?.providers.length === 2 &&
+    catalog.providers.some(deepSeekCloud) &&
+    catalog.providers.some(
+      (provider) => provider.id === "sensevoice-local" && provider.location === "host-local",
+    );
   const cloudBilled =
     (selected && deepSeekCloud(selected)) ||
-    (catalog?.selection.mode === "auto" &&
-      !!officialOrder &&
-      catalog.providers.some(deepSeekCloud));
+    (catalog?.selection.mode === "auto" && officialOrder);
   // Key order is the menu order: automatic detection, the UI languages, then the remaining recognition languages.
   const languageNames: Readonly<Record<string, string>> = {
     auto: props.t('auto'), zh: props.t('zh'), en: props.t('en'), ja: props.t('ja'), es: props.t('es'), fr: props.t('fr'), de: props.t('de'), ru: props.t('ru'), pt: props.t('pt'), yue: props.t('yue'), ko: props.t('ko'),
