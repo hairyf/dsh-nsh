@@ -30,11 +30,11 @@ fn release() -> Option<(&'static str, &'static str)> {
             "darwin-arm64",
             "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
         ),
-        ("linux", "x86_64") => (
+        ("linux" | "android", "x86_64") => (
             "linux-x64",
             "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
         ),
-        ("linux", "aarch64") => (
+        ("linux" | "android", "aarch64") => (
             "linux-arm64",
             "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8",
         ),

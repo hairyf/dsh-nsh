@@ -93,7 +93,7 @@ pub async fn npm_command(home: &Path) -> Result<Command> {
         install::background_command(exe)
     } else {
         toolchain::ensure(home).await?;
-        let mut c = install::background_command(private_node(home));
+        let mut c = install::runtime_command(&private_node(home), home);
         c.arg(private_npm(home));
         c
     };
@@ -169,17 +169,16 @@ fn report_sync(home: PathBuf, status: RuntimeStatus) -> Value {
         };
         let sysv = sys.as_deref().and_then(version);
         if private.is_file() && !sysv.as_deref().is_some_and(|v| compatible(key, v)) {
-            let ver = if key == "node" {
-                version(&private)
-            } else {
-                install::background_command(&selected_node)
-                    .arg(&private)
-                    .arg("--version")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-            };
+            let mut command = install::runtime_command(&selected_node, &home);
+            if key != "node" {
+                command.arg(&private);
+            }
+            let ver = command
+                .arg("--version")
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
             let ok = ver.as_deref().is_some_and(|v| compatible(key, v));
             add(name, Some(private), ver, ok);
         } else {

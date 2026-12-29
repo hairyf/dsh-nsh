@@ -1,5 +1,5 @@
 //! Archive sources, not a second installer. Standard builds reference no assets.
-use crate::install::{self, current_platform_target};
+use crate::install;
 use crate::types::DshBinaryInfo;
 use anyhow::{Context, Result, ensure};
 use std::{fs, path::Path};
@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 pub(crate) struct Bundle {
     pub node: &'static [u8],
     pub pnpm: &'static [u8],
-    wheel: &'static [u8],
+    runtime: &'static [u8],
     digest: &'static str,
 }
 
@@ -17,9 +17,11 @@ pub(crate) static BUNDLE: Option<Bundle> = None;
 pub(crate) static BUNDLE: Option<Bundle> = Some(Bundle {
     node: include_bytes!(concat!(env!("DSH_NSH_OFFLINE_DIR"), "/node.archive")),
     pnpm: include_bytes!(concat!(env!("DSH_NSH_OFFLINE_DIR"), "/pnpm.tgz")),
-    wheel: include_bytes!(concat!(env!("DSH_NSH_OFFLINE_DIR"), "/dsh.whl")),
+    runtime: include_bytes!(concat!(env!("DSH_NSH_OFFLINE_DIR"), "/dsh.tgz")),
     digest: include_str!(concat!(env!("DSH_NSH_OFFLINE_DIR"), "/dsh.sha256")),
 });
+
+const ENTRY: &str = "node_modules/@deepseek-ai/dsh/lib/bin.js";
 
 impl Bundle {
     // Keep each embedded seed separate from online installs.
@@ -30,17 +32,16 @@ impl Bundle {
 
     pub fn installed(&self, home: &Path) -> Option<DshBinaryInfo> {
         let dir = self.dir(home);
-        let path = dir.join(current_platform_target()?.binary_name);
+        let path = dir.join(ENTRY);
         if !dir.symlink_metadata().ok()?.is_dir() || !path.symlink_metadata().ok()?.is_file() {
             return None;
         }
-        install::pinned_binary(&path, home, "managed-wheel")
+        install::pinned_binary(&path, home, "managed-npm")
     }
 
     pub async fn install(&'static self, home: &Path) -> Result<DshBinaryInfo> {
         let home = home.to_owned();
         tokio::task::spawn_blocking(move || {
-            let target = current_platform_target().context("unsupported offline platform")?;
             let dir = self.dir(&home);
             fs::create_dir_all(dir.parent().unwrap())?;
             let lock = fs::File::options()
@@ -52,11 +53,22 @@ impl Bundle {
             if let Some(info) = install::detect_dsh(&home) {
                 return Ok(info);
             }
-            install::verify_sha256(self.wheel, self.digest)?;
+            install::verify_sha256(self.runtime, self.digest)?;
             ensure!(!dir.try_exists()?, "offline DSH directory already occupied");
-            install::extract_runtime_wheel(self.wheel, &dir, target.binary_name)?;
-            self.installed(&home)
-                .context("missing embedded DSH executable")
+            let stage = dir.with_extension(uuid::Uuid::new_v4().to_string());
+            fs::create_dir(&stage)?;
+            let result = (|| {
+                install::extract_tar_gz_bytes(self.runtime, &stage)?;
+                let mut info = install::pinned_binary(&stage.join(ENTRY), &home, "managed-npm")
+                    .context("invalid embedded DSH runtime")?;
+                fs::rename(&stage, &dir)?;
+                info.path = dir.join(ENTRY).to_string_lossy().into_owned();
+                Ok(info)
+            })();
+            if result.is_err() {
+                let _ = fs::remove_dir_all(stage);
+            }
+            result
         })
         .await?
     }
@@ -75,9 +87,7 @@ pub(crate) fn check_boot(home: &Path, report: &serde_json::Value) -> Result<()> 
         assert_eq!(tool["version"], version);
     }
     let bundle = BUNDLE.as_ref().unwrap();
-    let binary = bundle
-        .dir(home)
-        .join(current_platform_target().unwrap().binary_name);
+    let binary = bundle.dir(home).join(ENTRY);
     assert_eq!(
         tools[0]["path"].as_str().map(Path::new),
         Some(binary.as_path())

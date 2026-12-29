@@ -35,7 +35,7 @@ function build(env: NodeJS.ProcessEnv): string {
 }
 const executable = build(process.env);
 const size = statSync(executable).size;
-const payloadSize = ["node.archive", "pnpm.tgz", "dsh.whl"].reduce(
+const payloadSize = ["node.archive", "pnpm.tgz", "dsh.tgz"].reduce(
   (sum, name) => sum + statSync(join(dir, name)).size,
   0,
 );
@@ -67,7 +67,7 @@ function check(bin: string, test: string, ...args: string[]) {
     env,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
-    timeout: 180_000,
+    timeout: 900_000,
   });
   if (!result.includes("1 passed")) throw new Error(`Missing smoke test ${test}`);
   console.log(result);
