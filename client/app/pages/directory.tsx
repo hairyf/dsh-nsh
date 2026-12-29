@@ -1,6 +1,6 @@
 import { computed, platform, signal, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
-import { Button, Card, menuPopup, Segmented, Toggle } from "../../components/gallery-ui/index";
+import { Button, Card, menuPopup, RowLabel, Segmented, Toggle } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
 import { providerTitle } from "../ui/model-groups";
@@ -8,7 +8,7 @@ import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { Choice, SettingsTrigger } from "../features/providers/controls";
 import { Action, type GlyphName } from "../features/sessions/controls";
 import { settingsGroups, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
-import { Entry, SettingsRow, Field, Note, Page, type PageProps, translator } from "./layout";
+import { Actions, Entry, SettingsRow, Field, Note, Page, type PageProps, translator } from "./layout";
 
 interface Destination {
   id: "files" | "git" | "terminal" | SettingsSection;
@@ -360,6 +360,26 @@ export function PersonalSettingsPage(p: PageProps) {
   };
   return (
     <Page id="settings-personal" compact={p.compact} title={t("执行", "Execution")}>
+      <Card title={t("会话权限", "Permissions")} flush>
+        <SettingsRow
+          first
+          label={t("新会话默认权限", "New chat permissions")}
+          detail={t(
+            "设置新会话中智能体可执行的操作。",
+            "Choose what the agent can do in new chats.",
+          )}
+        >
+          <Choice
+            label={t("新会话默认权限", "New chat permissions")}
+            items={s
+              .permissions()
+              .map(({ id }) => ({ value: id, title: s.choiceName("permission", id) }))}
+            value={s.settings().defaultPermission}
+            change={(defaultPermission) => s.updateSettings({ defaultPermission })}
+            settings
+          />
+        </SettingsRow>
+      </Card>
       <Card title={t("模型", "Models")} flush>
         <SettingsRow
           first
@@ -382,52 +402,30 @@ export function PersonalSettingsPage(p: PageProps) {
         <Palette store={s} defaultPicker close={() => picking.set(false)} />
       </If>
       <AuxiliaryModels store={s} />
-      <Card title={t("会话权限", "Permissions")} flush>
-        <SettingsRow
-          first
-          label={t("新会话默认权限", "New chat permissions")}
-          detail={t(
-            "设置新会话中智能体可执行的操作。",
-            "Choose what the agent can do in new chats.",
-          )}
-        >
-          <Choice
-            label={t("新会话默认权限", "New chat permissions")}
-            items={s
-              .permissions()
-              .map(({ id }) => ({ value: id, title: s.choiceName("permission", id) }))}
-            value={s.settings().defaultPermission}
-            change={(defaultPermission) => s.updateSettings({ defaultPermission })}
-            settings
+      <Card title={t("个性化", "Personalization")}>
+        <View style={{ flexDirection: "row" }}>
+          <RowLabel
+            strong
+            label={t("个人指令", "Personal instructions")}
+            detail={t(
+              "写下你偏好的回答方式和工作习惯。",
+              "Describe how you prefer the agent to respond and work.",
+            )}
           />
-        </SettingsRow>
-      </Card>
-      <Card title={t("个性化", "Personalization")} flush>
-        <SettingsRow
-          first
-          controlWidth={280}
-          label={t("个人指令", "Personal instructions")}
-          detail={t(
-            "写下你偏好的回答方式和工作习惯。",
-            "Describe how you prefer the agent to respond and work.",
-          )}
-        >
-          <View style={{ gap: 8 }}>
-            <Field
-              hint={t("输入个人指令", "Enter personal instructions")}
-              multiline
-              value={instructions()}
-              change={instructions.set}
-            />
-            <View style={{ alignItems: "flex-end" }}>
-              <Button
-                label={t("保存指令", "Save instructions")}
-                disabled={instructions() === s.settings().personalInstructions}
-                onPress={() => s.updateSettings({ personalInstructions: instructions() })}
-              />
-            </View>
-          </View>
-        </SettingsRow>
+        </View>
+        <Field
+          hint={t("输入个人指令", "Enter personal instructions")}
+          multiline
+          value={instructions()}
+          change={instructions.set}
+        />
+        <Actions end>
+          <Button
+            label={t("保存指令", "Save instructions")}
+            disabled={instructions() === s.settings().personalInstructions}
+            onPress={() => s.updateSettings({ personalInstructions: instructions() })}
+          />
+        </Actions>
       </Card>
     </Page>
   );
