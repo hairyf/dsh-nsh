@@ -1,6 +1,22 @@
 import type { DshStore } from "../../../../../client/shared/app-store";
 
-export type Forge = "github" | "gitlab";
+export const forgeTools = {
+  github: { cli: "gh", product: "GitHub" },
+  gitlab: { cli: "glab", product: "GitLab" },
+};
+export type Forge = keyof typeof forgeTools;
+
+export function missingTool(
+  t: (zh: string, en: string) => string,
+  tool: (typeof forgeTools)[Forge],
+) {
+  const { cli, product } = tool;
+  return t(
+    "未找到 " + cli + " 命令。请先安装 " + product + " CLI 并登录。",
+    "The " + cli + " command was not found. Install " + product + " CLI and sign in first.",
+  );
+}
+
 export interface HostSettings {
   revision: number;
   writable: boolean;

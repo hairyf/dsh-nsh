@@ -10,6 +10,7 @@ import { age, filters, pastedUrl, reviewHint, sections, states, summaryTime, sum
 import { changeTint, checkGlyph, verdictTint } from "./tones";
 import type { Filter, Host, ListFrame, Query, Repository, Summary, Translate } from "./model";
 import { stream, type Panel } from "./remote";
+import { forgeTools, missingTool } from "../settings/hosts";
 
 const row = { flexDirection: "row", alignItems: "center" } as const;
 const id = (repo: Repository) => repo.host + "/" + repo.owner + "/" + repo.name;
@@ -153,21 +154,58 @@ function Item(props: { t: Translate; filter: Filter; item: Summary; compact: boo
 
 function Failure(props: { host: Host; remote: Panel; configure?: () => void }) {
   const { t, copy } = props.remote;
-  const failure = () => filters.map(filter => props.host.lists[filter]?.failure).find(Boolean);
-  return <If when={!!failure()}>
-    <View style={{ ...sectionSurface(), padding: 10, gap: 6 }}>
-      <Text style={dialogText()}>{failure()?.code === "unauthenticated"
-        ? t(`登录 ${props.host.host} 后才能列出你的变更请求`, `Sign in to ${props.host.host} to list your change requests`)
-        : props.host.host + " · " + failure()?.message}</Text>
-      <If when={!!props.host.signIn}>
-        <View style={row}>
-          <Text style={{ ...dialogText(), flex: 1 }}>{props.host.signIn ?? ""}</Text>
-          <Tool name="copy" label={t("复制命令", "Copy command")} onPress={() => void copy(props.host.signIn!)} />
-        </View>
-      </If>
-      <If when={!!props.configure}><Button size="small" variant="secondary" label={t("前往配置", "Open settings")} onPress={() => props.configure?.()} /></If>
-    </View>
-  </If>;
+  const failure = () => filters.map((filter) => props.host.lists[filter]?.failure).find(Boolean);
+  const command = () => (failure()?.code === "unauthenticated" ? props.host.signIn : null);
+  function reason() {
+    const error = failure();
+    if (!error) return "";
+    const { host, forge } = props.host;
+    if (error.code === "unauthenticated")
+      return t(
+        `登录 ${host} 后才能列出你的变更请求`,
+        `Sign in to ${host} to list your change requests`,
+      );
+    if (error.code === "tool-missing" && (forge === "github" || forge === "gitlab"))
+      return missingTool(t, forgeTools[forge]);
+    const message =
+      error.code === "rate-limited"
+        ? t(
+            "代码托管平台暂时限制了请求，稍后会自动重试",
+            "The code host is limiting requests. Retrying shortly.",
+          )
+        : error.message;
+    return t(
+      `读取 ${host} 的列表失败：${message}`,
+      `Couldn't read the list on ${host}: ${message}`,
+    );
+  }
+  return (
+    <If when={!!failure()}>
+      <View style={{ ...sectionSurface(), paddingHorizontal: 10, paddingVertical: 8, gap: 6 }}>
+        <Text style={dialogText()}>{reason()}</Text>
+        <If when={!!command()}>
+          <View style={row}>
+            <Text style={{ ...dialogText(), flex: 1 }}>{command() ?? ""}</Text>
+            <Tool
+              name="copy"
+              label={t("复制命令", "Copy command")}
+              onPress={() => void copy(command()!)}
+            />
+          </View>
+        </If>
+        <If when={!!props.configure}>
+          <View style={row}>
+            <Button
+              size="small"
+              variant="secondary"
+              label={t("前往配置", "Open settings")}
+              onPress={() => props.configure?.()}
+            />
+          </View>
+        </If>
+      </View>
+    </If>
+  );
 }
 
 export function ReviewList(props: { remote: Panel; providers: string[]; selected: string; select: (url: string) => void; now: number; configure?: () => void }) {

@@ -3,7 +3,15 @@ import { currentWindow } from "nsh/desktop";
 import { translator } from "../../../../../client/app/pages/layout";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import { watchDsh } from "../../../../../client/shared/dsh-stream";
-import { parseHost, readHosts, saveHosts, type Forge, type HostSettings, type Readiness } from "./hosts";
+import {
+  forgeTools,
+  parseHost,
+  readHosts,
+  saveHosts,
+  type Forge,
+  type HostSettings,
+  type Readiness,
+} from "./hosts";
 
 interface ProviderFrame {
   providers: { forge: string; hosts: string[] }[];
@@ -12,8 +20,7 @@ interface ProviderFrame {
 export function hostEditor(store: DshStore, forge: Forge) {
   const t = translator(store);
   const github = forge === "github";
-  const product = github ? "GitHub" : "GitLab";
-  const cli = github ? "gh" : "glab";
+  const { product, cli } = forgeTools[forge];
   const noun = github ? "PR" : "MR";
   const example = forge + ".example.com";
   const info = signal<HostSettings | null>(null);
