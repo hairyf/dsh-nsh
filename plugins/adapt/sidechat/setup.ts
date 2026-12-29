@@ -12,7 +12,7 @@ function setup(store: DshStore) {
   let host = "", version = 0;
   const identity = () => {
     const r = store.runtime();
-    return JSON.stringify([r.profile, r.dshPid, r.dshUrl, r.safeMode, r.connected]);
+    return JSON.stringify([store.deviceScope(), r.profile, r.dshPid, r.dshUrl, r.safeMode, r.connected]);
   };
   async function check(force = false) {
     const key = identity();

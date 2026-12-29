@@ -25,7 +25,7 @@ function Pending(props: Props) {
 
 export function BtwPanel(props: Props) {
   const { ctx } = props, { store, panel, t } = ctx;
-  const { plugin, draft, turns, current, fresh, selected, setupNeeded, sending, running, error, active, refresh, submit, stop } = props.chat;
+  const { plugin, draft, turns, current, fresh, selected, setupNeeded, sending, running, error, active, refresh, submit, stop, previous, history, reopen } = props.chat;
   const { phase, busy, install, check, restart } = plugin;
   const setupLabel = computed(() => {
     switch (phase()) {
@@ -44,6 +44,7 @@ export function BtwPanel(props: Props) {
     else void check(true);
   }
   let edit: (() => void) | undefined;
+  const historyIndex = signal(-1);
   const newTopic = () => { fresh.set(true); edit?.(); };
   const select = (id: string) => { selected.set(id); fresh.set(false); };
   const quote = () => {
@@ -64,7 +65,12 @@ export function BtwPanel(props: Props) {
   bindSurface(ctx, () => setupNeeded() ? t("i setup · ↵ edit", "i 设置 · ↵ 编辑") : running() ? t("x stop · c copy", "x 停止 · c 复制") :
     t("↵ ask · n new · s attach · c copy", "↵ 提问 · n 新话题 · s 引用 · c 复制"), key => {
     const i = turns().findIndex(item => item.id === current()?.id);
-    if (key === "n") newTopic();
+    if (key === "h" && previous().length && !sending() && !running()) {
+      historyIndex.set((historyIndex() + 1) % previous().length);
+    } else if (key === "enter" && previous()[historyIndex()]) {
+      void reopen(previous()[historyIndex()]);
+      historyIndex.set(-1);
+    } else if (key === "n") newTopic();
     else if (key === "s") attach();
     else if (key === "c") copy();
     else if (key === "i") setup();
@@ -78,6 +84,15 @@ export function BtwPanel(props: Props) {
     return true;
   });
   return <View>
+    <If when={!!history.error()}>
+      <Press ctx={ctx} text={t("Retry loading side conversations", "重新加载侧边对话")} run={() => void history.refresh()} />
+    </If>
+    <If when={!sending() && !running() && !!previous().length}>
+      <Section ctx={ctx} title={t("Side conversations · h select · ↵ open", "侧边对话 · h 选择 · ↵ 打开")} />
+      <Each of={previous()} key={item => item.id}>{(item, index) => (
+        <Row ctx={ctx} selected={historyIndex() === index()} label={item().title} run={() => { historyIndex.set(-1); void reopen(item()); }} />
+      )}</Each>
+    </If>
     <Each of={turns()} key={item => item.id}>{(item, i) => (
       <View>
         <If when={item().topic !== turns()[i() - 1]?.topic}><Section ctx={ctx} title={item().question.split("\n")[0]} /></If>
@@ -105,10 +120,10 @@ export function BtwPanel(props: Props) {
     </If>
     <If when={panel.pending()} else={
       <View>
-        <Section ctx={ctx} title={fresh() || !current() ? t("New topic", "新话题") : t("Follow up", "继续追问")} />
+        <Section ctx={ctx} title={fresh() || !active() ? t("New topic", "新话题") : t("Follow up", "继续追问")} />
         <Editor ctx={ctx} testID="tui-panel-btw-input" register={focus => { edit = focus; }} placeholder={t("Ask on the side…", "不写入主对话…")}
           value={draft()} onChange={v => draft.set(v)} submit={() => { if (setupNeeded()) panel.leaveInput(); else void submit(); }} label={t("Ask", "提问")} />
-        <If when={!fresh() && !!current()}><Press ctx={ctx} text={t("New topic", "新话题")} run={newTopic} /></If>
+        <If when={!fresh() && !!active()}><Press ctx={ctx} text={t("New topic", "新话题")} run={newTopic} /></If>
       </View>
     }><Pending {...props} /></If>
   </View>;

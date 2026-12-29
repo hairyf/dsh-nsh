@@ -1,5 +1,24 @@
 import { expect, open, test } from 'nsh/test';
 
+test('Overview reuses the saved side conversation and its unsent draft',async()=>{
+  const app=await open('./agents.fixture.tsx',{platform:'windows',width:1400,height:900,reducedMotion:true});
+  const menu='id:desktop-overview', composer='id:side-composer';
+  await app.waitFor(menu);
+  await app.press(menu);
+  await app.waitFor('id:side-open-saved');
+  await app.press('id:side-open-saved');
+  await app.waitFor('id:detail-tab-plugin:side-1 >> text:Saved side');
+  await app.paste(composer,{text:'resume'});
+  await app.waitUntil(()=>app.value(composer)==='resume');
+  await app.press(menu);
+  await app.waitFor('id:side-open-saved');
+  await app.press('id:side-open-saved');
+  expect(app.shows('id:detail-tab-plugin:side-2')).toBe(false);
+  expect(app.value(composer)).toBe('resume');
+  await app.press('id:side-composer-send');
+  await app.waitUntil(()=>app.value(composer)==='');
+});
+
 test('agent tabs keep separate drafts and route follow-ups to the selected child',async()=>{
   const app=await open('./agents.fixture.tsx',{platform:'windows',width:1400,height:900,reducedMotion:true});
   const menu='id:desktop-overview', composer='id:side-composer';
