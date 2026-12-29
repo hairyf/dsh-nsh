@@ -30,6 +30,7 @@ mount(() => {
     computerName: () => "Test",
     onNavigate: () => {},
   });
+  sidebar.setOptions({ hideOtherWorkspaces: false });
   return (
     <View style={{ flex: 1 }}>
       <WorkspaceList sidebar={sidebar} />

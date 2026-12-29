@@ -47,13 +47,15 @@ export function createSidebar(props: SessionsDrawerProps) {
 
   // Project pins and row ordering are local UI preferences. Session flags belong to the host.
   const key = `sidebar.view.v1:${store.settings().profile}`;
-  const defaults: TreeOptions = { manual: false, archived: false, pinned: [], order: [] };
+  const defaults: TreeOptions = { manual: false, archived: false, pinned: [], order: [], hideOtherWorkspaces: true };
   const options = signal(defaults);
   const failed = () => store.showNotice(t("工作区", "Workspace"), t("无法保存工作区视图偏好", "Could not save workspace preferences"), "warning");
   Storage.getItem(key).then((raw) => {
     if (!raw || options() !== defaults) return;
     const value = JSON.parse(raw) as TreeOptions;
-    if (Array.isArray(value.pinned) && Array.isArray(value.order) && (value.unpinned === undefined || Array.isArray(value.unpinned))) options.set(value);
+    if (Array.isArray(value.pinned) && Array.isArray(value.order) && (value.unpinned === undefined || Array.isArray(value.unpinned))) {
+      options.set({ ...defaults, ...value });
+    }
   }).catch(() => store.showNotice(t("工作区", "Workspace"), t("无法读取工作区视图偏好", "Could not read workspace preferences"), "warning"));
   function setOptions(patch: Partial<TreeOptions>) {
     options.set({ ...options(), ...patch });

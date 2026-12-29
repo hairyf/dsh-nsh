@@ -14,6 +14,7 @@ test("classic sidebar: restored opt-out stays unpinned and agent can be unpinned
       pinned: [],
       order: [],
       unpinned: ["project-1"],
+      hideOtherWorkspaces: false,
     }),
   };
   const app = await open(fixture, {
@@ -48,6 +49,7 @@ test("light touch sidebar: the passive pin does not block row expansion or colla
     height: 844,
     colorScheme: "light",
     reducedMotion: true,
+    storage: { "sidebar.view.v1:sidebar-test": JSON.stringify({ pinned: [], order: [], hideOtherWorkspaces: false }) },
   });
   await app.waitFor(initial);
   const action = app.layout("id:new-chat-btn")!;

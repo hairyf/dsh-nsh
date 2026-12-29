@@ -20,6 +20,7 @@ for (const [platform, width, height, colorScheme] of [
     const defaults = "text:隐藏默认工作区";
     const header = "role:treeitem[最近活动]";
     await app.waitFor(header);
+    expect(app.shows(ordinary)).toBe(false);
     expect(app.shows(recent)).toBe(false);
     const create = app.layout("id:new-chat-btn")!;
     async function openMenu() {
@@ -41,6 +42,9 @@ for (const [platform, width, height, colorScheme] of [
     }
     await openMenu();
     expect(app.layout(others)!.y).toBeLessThan(app.layout(defaults)!.y);
+    await app.press(others);
+    await app.waitFor(ordinary);
+    await openMenu();
     await app.press(defaults);
     await app.waitFor(initial, { state: "gone" });
     expect(app.shows(agent)).toBe(false);
@@ -64,6 +68,8 @@ for (const [platform, width, height, colorScheme] of [
     await app.press(defaults);
     await app.waitFor(initial);
     expect(app.shows(agent)).toBe(true);
+    const restored = await open(fixture, { platform, width, height, colorScheme, reducedMotion: true, storage: app.storage() });
+    await restored.waitFor(ordinary);
   });
 }
 
@@ -74,6 +80,7 @@ test("classic sidebar: both registered workspaces start pinned; unpin survives l
     height: 740,
     colorScheme: "light",
     reducedMotion: true,
+    storage: { "sidebar.view.v1:sidebar-test": JSON.stringify({ pinned: [], order: [], hideOtherWorkspaces: false }) },
   });
   await app.waitFor(initial);
   const center = (selector: string) => {
@@ -125,6 +132,7 @@ test("dark narrow sidebar: a long title leaves room for the pin and hover action
         manual: false,
         archived: false,
         pinned: ["project-3"],
+        hideOtherWorkspaces: false,
         order: [],
       }),
     },
