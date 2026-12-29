@@ -336,6 +336,7 @@ async fn delete_confirmed(conn: &DshConnection, id: &str) -> Result<()> {
 fn unsupported(error: &str) -> bool {
     let lower = error.to_lowercase();
     [
+        "gateway/invocation-unavailable",
         "gateway/method-unavailable",
         "gateway/service-unavailable",
         "gateway/lookup-unavailable",
@@ -345,6 +346,32 @@ fn unsupported(error: &str) -> bool {
     ]
     .iter()
     .any(|s| lower.contains(*s))
+}
+
+async fn search_stream(conn: &DshConnection, query: &str) -> Result<Option<(Vec<Value>, bool)>> {
+    let mut items = Vec::new();
+    let mut page = None;
+    let args = json!({"request":{"query":query,"archived":"include"}});
+    remote_stream::consume(conn, "search", "session/searchStream", args, |mut frame| {
+        match frame["type"].as_str() {
+            Some("matches") => {
+                let batch = frame["items"]
+                    .as_array_mut()
+                    .ok_or_else(|| anyhow!("invalid search batch"))?;
+                items.append(batch);
+                Ok(false)
+            }
+            Some("done") => {
+                if frame["available"] == true {
+                    page = Some((std::mem::take(&mut items), frame["hasMore"] == true));
+                }
+                Ok(true)
+            }
+            _ => bail!("invalid search frame"),
+        }
+    })
+    .await?;
+    Ok(page)
 }
 
 async fn content_search(
@@ -358,11 +385,9 @@ async fn content_search(
     let disabled = cache.lock().unwrap().disabled;
     let mut host = None;
     if !disabled {
-        let rpc = conn.rpc_call("session/search", json!({"request":{"query":query}}));
-        match timeout_at(deadline, rpc).await? {
-            Ok(page) => {
-                let more = page["hasMore"] == true;
-                let hits = page["items"].as_array().cloned().unwrap_or_default();
+        match timeout_at(deadline, search_stream(&conn, &query)).await? {
+            Ok(None) => (),
+            Ok(Some((hits, more))) => {
                 if !han || more || hits.len() >= LIMIT {
                     return Ok(json!({"status":"ready","items":hits,"hasMore":more}));
                 }
@@ -731,6 +756,48 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn search_collects_ranked_batches_until_done() {
+        use axum::extract::ws::{Message, WebSocketUpgrade};
+        use axum::{Router, routing::get};
+        let (_dir, service) = host_tests::service();
+        let app = Router::new().route(
+            "/api/remote.mux",
+            get(|ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(|mut socket| async move {
+                    for endpoint in ["$events", "session/searchStream"] {
+                        let open = socket.recv().await.unwrap().unwrap().into_text().unwrap();
+                        let request: Value = serde_json::from_str(&open).unwrap();
+                        assert_eq!(request["endpoint"], endpoint);
+                        let frames = if endpoint == "$events" {
+                            vec![json!({"type":"ready"})]
+                        } else {
+                            assert_eq!(
+                                request["payload"]["args"]["request"],
+                                json!({"query":"test","archived":"include"})
+                            );
+                            vec![
+                                json!({"type":"matches","items":[{"sessionId":"b"}]}),
+                                json!({"type":"matches","items":[{"sessionId":"a"}]}),
+                                json!({"type":"done","available":true,"hasMore":true}),
+                            ]
+                        };
+                        for value in frames {
+                            let item = json!({"type":"item","streamId":request["streamId"],"value":value});
+                            socket.send(Message::Text(item.to_string().into())).await.unwrap();
+                        }
+                    }
+                })
+            }),
+        );
+        let handle = host_tests::attach(&service, app).await;
+        let conn = service.host_connection().await.unwrap();
+        let result = search_stream(&conn, "test").await.unwrap().unwrap();
+        assert_eq!(result.0, [json!({"sessionId":"b"}), json!({"sessionId":"a"})]);
+        assert!(result.1);
+        handle.abort();
+    }
 
     fn row(id: &str, user: &[&str], assistant: &[&str]) -> Row {
         Row {
