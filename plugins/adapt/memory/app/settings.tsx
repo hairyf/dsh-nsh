@@ -86,64 +86,51 @@ export function MemorySettings(p: PluginSettingsPageProps) {
       </SettingsRow>
     );
   }
-  function Model(props: { embedding?: boolean }) {
-    const title = () =>
-      props.embedding
-        ? t("向量化模型", "Embedding model")
-        : t("记忆分析模型", "Memory analysis model");
+  function Model() {
+    const title = () => t("记忆分析模型", "Memory analysis model");
     const value = () => {
-      const { analysis, embedding } = policy();
-      if (props.embedding) return embedding;
+      const { analysis } = policy();
       return analysis ? JSON.stringify([analysis.provider, analysis.model]) : "";
     };
     const choices = computed(() => {
-      const fallback = props.embedding
-        ? t("仅关键词搜索", "Keyword search only")
-        : t("默认辅助模型", "Default auxiliary model");
+      const fallback = t("默认辅助模型", "Default auxiliary model");
       const embeddings = options()!.embeddings;
-      const items = props.embedding
-        ? embeddings.map((item) => ({ id: item.id, label: item.name, rootChoice: true }))
-        : (catalog()?.groups ?? []).flatMap((group) =>
-            group.models
-              .filter(
-                (model) =>
-                  !embeddings.some((entry) => entry.id === JSON.stringify([group.id, model.id])),
-              )
-              .map((model) => ({
-                id: JSON.stringify([group.id, model.id]),
-                label: model.name || model.id,
-                provider: group.id,
-                providerName: group.name,
-                modelId: model.id,
-                keywords: [model.id, group.name],
-              })),
-          );
+      const items = (catalog()?.groups ?? []).flatMap((group) =>
+        group.models
+          .filter(
+            (model) =>
+              !embeddings.some((entry) => entry.id === JSON.stringify([group.id, model.id])),
+          )
+          .map((model) => ({
+            id: JSON.stringify([group.id, model.id]),
+            label: model.name || model.id,
+            provider: group.id,
+            providerName: group.name,
+            modelId: model.id,
+            keywords: [model.id, group.name],
+          })),
+      );
       return [{ id: "", label: fallback, rootChoice: true }, ...items];
     });
     const label = () =>
-      choices().find((row) => row.id === value())?.label ||
-      (props.embedding ? t("模型不可用", "Model unavailable") : policy().analysis?.model) ||
-      title();
+      choices().find((row) => row.id === value())?.label || policy().analysis?.model || title();
     return (
-      <SettingsRow first={!props.embedding} label={title()}>
+      <SettingsRow first label={title()}>
         <ConversationSelector
           settings
           kind="model"
-          testID={props.embedding ? "memory-embedding" : "memory-model"}
+          testID="memory-model"
           zh={store.settings().lang === "zh-CN"}
           accessibilityLabel={title()}
           label={label()}
           options={choices()}
           value={value()}
           disabled={busy()}
-          loading={!props.embedding && loading()}
-          error={props.embedding ? undefined : modelError()}
+          loading={loading()}
+          error={modelError()}
           retry={models}
-          onOpen={() => {
-            if (!props.embedding) void models();
-          }}
+          onOpen={models}
           select={(id) => {
-            if (props.embedding) return save({ embedding: id }, true);
             if (!id) return save({ analysis: null }, true);
             const [provider, model] = JSON.parse(id);
             return save({ analysis: { provider, model } }, true);
@@ -244,7 +231,6 @@ export function MemorySettings(p: PluginSettingsPageProps) {
         </Card>
         <Card title={t("模型", "Models")} flush>
           <Model />
-          <Model embedding />
         </Card>
       </If>
       <Each of={contributions()} key={(adapter) => adapter.meta.id}>

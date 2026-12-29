@@ -100,6 +100,8 @@ test("context evidence, edit, rule approval and cancelled data actions", async (
   await app.waitFor("text:分析完成 · 2 / 2");
   await app.press("id:app-nav-settings");
   await app.press("id:settings-nav-memory-learning");
+  await app.waitFor("id:memory-model");
+  expect(app.shows("id:memory-embedding")).toBe(false);
   await app.press("id:memory-clear");
   await app.waitFor("id:memory-data");
   await app.press("text:取消");
