@@ -4,6 +4,7 @@ import { Button, buttonLabel, buttonLook, Card, colors, Icon, menuPopup, Segment
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
 import { providerTitle } from "../ui/model-groups";
+import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { ProviderIcon } from "../features/providers/brand";
 import { Action, type GlyphName } from "../features/sessions/controls";
 import { settingsItems, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
@@ -197,6 +198,7 @@ function Personal(p: PageProps) {
       </View>
     </BaseButton>
     <If when={picking()}><Palette store={s} defaultPicker close={() => picking.set(false)} /></If>
+    <AuxiliaryModels store={s} />
     <Note text={t("新会话默认权限", "New chat permissions")} />
     <Actions>
       <Each of={s.permissions()}>{permission =>
