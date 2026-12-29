@@ -11,6 +11,12 @@ mount(() => {
   const configured = signal(false),
     current = signal("");
   const names = ["test-config", "test-optional", "test-bundled"];
+  const versions: Record<string, string> = {
+    "test-config": "1.0.0",
+    "test-optional": "1.0.0-beta+build.2",
+    "test-bundled": "1.0.0+build-alpha.1",
+    "test-legacy": "1.0.0-alpha.11",
+  };
   const plugins = names.map((name, index): AppPluginAdapter => ({
     mountPoints: ["app.configuration"],
     meta: {
@@ -85,7 +91,7 @@ mount(() => {
           installed: index !== 2,
           enabled: index < 3,
           official: index === 2,
-          version: index === 3 && updated ? "1.1.0" : "1.0.0",
+          version: index === 3 && updated ? "1.1.0" : versions[name],
           incompatible: index === 3 && !updated,
           update: "registry",
         }));
@@ -93,12 +99,13 @@ mount(() => {
         if (
           !args?.name ||
           !["test-config", "test-legacy"].includes(args.name) ||
-          args.current !== "1.0.0"
+          args.current !== versions[args.name]
         )
           return null;
         return { name: args.name, current: args.current, version: "1.1.0", engine: "0.3.0-rc.2" };
       }
       if (action === "plugins/release") {
+        if (args?.name === "test-config") return new Promise<string>(() => {});
         if (!releaseAttempts++) throw new Error("offline");
         return (
           "## Changes in " +

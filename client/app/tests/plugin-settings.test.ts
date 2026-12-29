@@ -23,6 +23,9 @@ for (const [platform, width, colorScheme] of [
     expect(app.viewStyle(chip)?.effectiveOpacity).toBe(1);
     expect(app.shows("id:plugin-update-test-optional")).toBe(false);
     expect(app.shows("id:plugin-update-test-bundled")).toBe(false);
+    expect(app.shows("id:plugin-item-test-legacy >> text:alpha")).toBe(true);
+    expect(app.shows("id:plugin-item-test-optional >> text:beta")).toBe(true);
+    expect(app.shows("id:plugin-item-test-bundled >> text:alpha")).toBe(false);
     for (const selector of [
       chip,
       "id:plugin-update-test-config",
@@ -32,6 +35,20 @@ for (const [platform, width, colorScheme] of [
       expect(app.layout(selector)?.clipped).toBe(false);
       expect(app.enabled(selector)).toBe(true);
     }
+    const configChip = "id:plugin-update-test-config";
+    if (platform === "windows") await app.hover(configChip);
+    await app.press(configChip);
+    const loading = "text:Loading update details…";
+    await app.waitFor(loading);
+    const message = app.layout(loading)!;
+    const frame = app.layout(dialog)!;
+    const version = app.layout("text:1.0.0 → 1.1.0")!;
+    const centerY = (version.y + version.height + app.layout(run)!.y) / 2;
+    expect(Math.abs(message.x + message.width / 2 - (frame.x + frame.width / 2))).toBeLessThan(2);
+    // The spinner and gap sit above the label in the centered loading group.
+    expect(Math.abs(message.y + message.height / 2 - (18 + 8) / 2 - centerY)).toBeLessThan(2);
+    await app.press("id:plugin-update-close");
+    await app.waitFor(dialog, { state: "gone" });
     await app.press("id:plugin-menu-test-legacy");
     await app.waitFor("text:Enable");
     expect(app.accessibility("label:Enable")?.disabled).toBe(true);
@@ -70,6 +87,7 @@ for (const [platform, width, colorScheme] of [
     await app.press(run);
     await app.waitFor(dialog, { state: "gone" });
     await app.waitFor(chip, { state: "gone" });
+    expect(app.shows("id:plugin-item-test-legacy >> text:alpha")).toBe(false);
     expect(app.viewStyle("id:plugin-item-test-legacy")?.opacity ?? 1).toBe(1);
     expect(app.shows("id:plugin-update-test-config")).toBe(true);
   });

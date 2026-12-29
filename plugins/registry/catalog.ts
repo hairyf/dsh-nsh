@@ -9,7 +9,7 @@ import { thirdKernelMeta } from "../adapt/kernel/meta";
 
 // UI-free: both hosts can present adapters even when only one mounts their views.
 const official = [cuaAnimationsMeta, sidechatMeta, forgeMeta, voiceInputMeta, readAloudMeta];
-const metadata = [...official, supermeshMeta, dsBotMeta, thirdKernelMeta];
+const metadata = [...official, dsBotMeta, supermeshMeta, thirdKernelMeta];
 export const officialAdapters = new Set(official.map((meta) => meta.packageName));
 export const adapterOrder = metadata.map((meta) => meta.packageName);
 export const catalog = pluginCatalog(metadata);

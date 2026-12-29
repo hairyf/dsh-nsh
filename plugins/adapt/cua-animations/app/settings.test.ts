@@ -17,8 +17,8 @@ test("the eight desktop recommendations put the five official plugins first", as
     "Change requests & worktrees",
     "Voice input",
     "Read aloud",
-    "Supermesh",
     "DS Bot",
+    "Supermesh",
     "CLI kernels",
   ];
   expect(app.texts().filter((text) => titles.includes(text) || text === "Official")).toEqual(
@@ -96,16 +96,19 @@ test("failed animation writes reload the revision, stale writes cannot affect th
   expect(app.shows(control)).toBe(false);
 });
 
-test("Computer use toggles the Host setting and exposes a plus while disabled", async () => {
+test("Computer use can be re-enabled from its menu without showing a plus", async () => {
   const app = await open("./settings.fixture.tsx", { platform: "windows", width: 1122, height: 789 });
   await app.waitFor(menu);
   await app.press(menu);
   await app.press("text:Disable");
-  const enable = "id:plugin-enable-@deepseek-ai/dsh-cua";
-  await app.waitFor(enable);
-  expect(app.enabled(item)).toBe(false);
-  await app.press(enable);
+  await app.waitFor(`${item} >> text:Disabled`);
   await app.waitFor(menu);
+  expect(app.enabled(item)).toBe(false);
+  expect(app.shows("id:plugin-enable-@deepseek-ai/dsh-cua")).toBe(false);
+  expect(app.shows("id:plugin-install-@deepseek-ai/dsh-cua")).toBe(false);
+  await app.press(menu);
+  await app.press("text:Enable");
+  await app.waitUntil(() => app.enabled(item));
   await app.press(item);
   await app.waitFor(control);
 });
