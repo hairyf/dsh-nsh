@@ -1,3 +1,4 @@
+import type { PluginSidebar } from "../../inject/app-types";
 import { View } from "nsh";
 import { TerminalPane } from "../../components/terminal";
 import { findSidebarPlugin } from "../../inject/app";
@@ -19,6 +20,7 @@ import type { PluginSettingsGroups, SettingsSection } from "../features/sessions
 import type { SchedulesController } from "../features/sessions/schedules-state";
 
 export function SettingsHost(p: PageProps & {
+  openSession?: (id: string) => void;
   section: () => SettingsSection;
   plugins: () => PluginSettingsGroups;
   select: (id: SettingsSection) => void;
@@ -41,12 +43,15 @@ export function SettingsHost(p: PageProps & {
         const target = item().group.rows.find(row => row.localId === id);
         if (target) p.select(target.id);
       };
-      return <Section store={p.store} compact={p.compact} select={select} back={p.back} />;
+      return <Section store={p.store} openSession={p.openSession} navigate={p.navigate} compact={p.compact} select={select} back={p.back} />;
     }}</Each>
   </View>;
 }
 
 export function PageHost(p: PageProps & {
+  sidebarRail?: boolean;
+  bindSidebar?: (sidebar?: PluginSidebar) => void;
+  selection?: () => string;
   page: () => AppPage;
   configuration?: () => string;
   configure?: (name: string) => void;
@@ -66,7 +71,7 @@ export function PageHost(p: PageProps & {
     <If when={p.page() === "mcp"}><Plugins {...p} initialTab="connectors" /></If>
     <If when={p.page() === "providers"}><Providers {...p} /></If>
     <If when={p.page().startsWith("plugin:")}>
-      <Each of={(() => { const plugin = findSidebarPlugin(p.store, p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => plugin.meta.id}>
+      <Each of={(() => { const plugin = findSidebarPlugin(p.store, p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => JSON.stringify([p.store.deviceScope(), plugin.meta.id])}>
         {plugin => {
           const Page = plugin().sidebarPage!.render;
           const configure = () => {
@@ -74,6 +79,7 @@ export function PageHost(p: PageProps & {
             p.configure?.(plugin().meta.packageName);
           };
           return <Page store={p.store} compact={p.compact} navigate={p.navigate} openSession={p.openSession}
+            selection={p.selection} sidebarRail={p.sidebarRail} bindSidebar={p.bindSidebar} startChat={p.startChat}
             openConfiguration={p.configure && plugin().configuration && plugin().configuration?.visible?.(p.store) !== false ? configure : undefined} />;
         }}
       </Each>

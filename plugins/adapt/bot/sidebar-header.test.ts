@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test";
 
 const panel = "id:app-nav-plugin-supermesh";
+const more = "id:app-nav-more";
+const memory = "id:app-nav-plugin-memory";
 const schedules = "id:app-nav-schedules";
 const mode = "id:mode-switch";
 const fixture = "./sidebar-header.fixture.tsx";
@@ -17,6 +19,8 @@ for (const [platform, width, height, colorScheme] of [
     if (!wide) await app.press("id:chat-open-drawer");
     await app.waitFor("text:Go to DS Bot");
     expect(app.shows(panel)).toBe(desktop);
+    expect(app.shows(memory)).toBe(true);
+    expect(app.shows(more)).toBe(false);
     expect(app.shows(`${schedules}-label`)).toBe(true);
     await app.press(mode);
     await app.waitFor("id:bot-row-bot:a");
@@ -38,10 +42,12 @@ for (const [platform, width, height, colorScheme] of [
     }
     expect(app.count(schedules)).toBe(1);
     expect(app.shows(`${schedules}-label`)).toBe(false);
-    expect(app.shows(panel)).toBe(desktop);
+    expect(app.shows(panel)).toBe(false);
+    expect(app.shows(more)).toBe(desktop);
+    expect(app.shows(memory)).toBe(!desktop);
     const device = app.layout("id:app-nav-devices")!;
     let edge = device.x + device.width;
-    for (const id of [...(desktop ? [panel] : []), schedules, "id:app-nav-settings"]) {
+    for (const id of [desktop ? more : memory, schedules, "id:app-nav-settings"]) {
       const button = app.layout(id)!;
       const size = desktop ? 28 : 40; // Gallery adds 2pt hit slop on each touch edge.
       expect([button.width, button.height, button.clipped]).toEqual([size, size, false]);
@@ -75,13 +81,16 @@ for (const [platform, width, height, colorScheme] of [
       await app.waitFor("id:schedules-list-pane", { state: "gone" });
     }
     if (desktop) {
+      await app.press(more);
+      await app.waitFor(memory);
       await app.press(panel);
       await app.waitFor("id:supermesh-panel");
+      await app.waitFor(panel, { state: "gone" });
       if (wide) {
         const side = app.layout("id:bot-sidebar-pane")!;
         expect(app.layout("id:supermesh-panel")!.x >= side.x + side.width - 1).toBe(true);
         expect(app.accessibility(schedules)?.selected).toBe(false);
-        expect(app.accessibility(panel)?.selected).toBe(true);
+        expect(app.accessibility(more)?.selected).toBe(true);
         await app.press("id:bot-row-bot:a");
       } else await app.press("id:compact-page-back");
     } else expect(app.shows(panel)).toBe(false);
@@ -102,16 +111,21 @@ test("disabling or uninstalling an open sidebar adapter removes its route and it
   await app.press(mode);
   await app.waitFor("id:bot-row-bot:a");
   for (const action of ["mod+shift+j", "mod+shift+u"]) {
+    await app.press(more);
+    await app.waitFor(memory);
     await app.press(panel);
     await app.waitFor("id:supermesh-panel");
     await app.keyboard.press(action);
     await app.waitFor("id:mode-sidebar-content", { state: "gone" });
     expect(app.shows(panel)).toBe(false);
+    expect(app.shows(more)).toBe(false);
+    expect(app.shows(memory)).toBe(true);
     expect(app.shows(schedules)).toBe(true);
     expect(app.shows("id:ds-bot-root")).toBe(true);
     if (action.endsWith("j")) {
       await app.keyboard.press(action);
-      await app.waitFor(panel);
+      await app.waitFor(more);
+      expect(app.shows(memory)).toBe(false);
       expect(app.shows("id:supermesh-panel")).toBe(false);
     }
   }

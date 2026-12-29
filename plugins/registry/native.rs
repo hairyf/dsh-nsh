@@ -8,6 +8,8 @@ mod cua;
 mod forge;
 #[path = "../adapt/kernel/server/session.rs"]
 mod kernel;
+#[path = "../adapt/memory/server/runtime.rs"]
+mod memory;
 #[path = "../adapt/forge/server/profile.rs"]
 mod profile;
 #[path = "../adapt/rewind/server/runtime.rs"]
@@ -21,6 +23,7 @@ pub(crate) use transcript::replacement_target;
 
 pub(crate) fn configure_host(cmd: &mut std::process::Command, home: &std::path::Path, profile: &str, safe: bool) -> anyhow::Result<()> {
     rewind::configure(cmd, home, profile, safe)?;
+    memory::configure(cmd, home, profile, safe)?;
     archive::configure(cmd, home, profile, safe)
 }
 

@@ -3,7 +3,7 @@ import { botNotifications, botSessionIds } from "../notifications";
 import { dsBotMeta } from "../meta";
 import { DsBotRoot, dsBotStartup } from "./index";
 import { DsBotIcon } from "./avatar";
-import { dsBotSettings } from "./management";
+import { dsBotSettings, teamMemorySettings } from "./settings";
 
 export const dsBotAppPlugin: AppPluginAdapter = {
   meta: dsBotMeta,
@@ -18,5 +18,6 @@ export const dsBotAppPlugin: AppPluginAdapter = {
   desktopModeSwitch: "titleBar",
   settingsGroupTitle: { zh: "机器人", en: "Bots" },
   settings: dsBotSettings,
+  settingsContent: { memory: teamMemorySettings },
   notifications: botNotifications,
 };

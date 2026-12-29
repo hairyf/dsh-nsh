@@ -181,9 +181,13 @@ test("desktop: devices share one live pane with schedules and adapters, and pres
   await openDevices();
   for (const [button, destination] of [
     ["id:app-nav-schedules", "id:schedules-list-pane"],
-    ["id:app-nav-plugin-supermesh", "id:supermesh-panel"],
+    ["id:app-nav-more", "id:supermesh-panel"],
   ]) {
     await app.press(button);
+    if (button === "id:app-nav-more") {
+      await app.waitFor("id:app-nav-plugin-memory");
+      await app.press("id:app-nav-plugin-supermesh");
+    }
     await app.waitFor(destination);
     expect(app.accessibility(button)?.selected).toBe(true);
     expect(app.accessibility(devices)?.selected).toBe(false);

@@ -1,3 +1,4 @@
+import { getActiveAppPlugins } from "../../../inject/app";
 import { cleanup, computed, effect, List, type ListRef, signal, Text, View, type JSX } from "nsh";
 import { Button, colors, Icon, RoundButton, Spinner } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -165,7 +166,12 @@ function SessionMessages(props: MessageListProps) {
       return () => cancelAnimationFrame(frame);
     });
   }
+  const extensions = computed(() => source ? [] : getActiveAppPlugins(store, "app.session.message").filter(plugin => plugin.sessionMessage));
   const renderRow = (row: () => ChatRow) => {
+    const request = computed(() => {
+      const message = row();
+      return message.kind === "user" ? message.item.requestId : undefined;
+    });
     const custom = source?.renderRow?.(row);
     // Reading row() in the JSX fallback would remount ChatMessage on every
     // snapshot, resetting its streaming clock, selection and disclosure state.
@@ -187,6 +193,12 @@ function SessionMessages(props: MessageListProps) {
             {(notice() !== undefined ? source?.renderNotice?.(notice()!) : undefined) ?? (
               <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />
             )}
+            <Each of={request() ? extensions() : []} key={plugin => plugin.meta.id + ":" + request()}>
+              {plugin => {
+                const Extra = plugin().sessionMessage!;
+                return <Extra store={store} sessionId={store.conversation().sessionId} requestId={request()!} />;
+              }}
+            </Each>
             {props.renderRowExtra ? props.renderRowExtra(row) : null}
           </>
         )}

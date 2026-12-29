@@ -647,6 +647,7 @@ function TeamHome(p: Props) {
   }
   return (
     <Frame
+      selection={selected}
       ids={{ root: "ds-bot-root", sidebar: dsBotStartup.sidebarId, drawer: "bot-mobile-drawer" }}
       layout={{
         rail,

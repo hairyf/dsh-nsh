@@ -1,0 +1,251 @@
+import { computed, signal, View } from "nsh";
+import { Button, Card } from "../../../../client/components/gallery-ui";
+import { getActiveAppPlugins } from "../../../../client/inject/app";
+import type { PluginSettingsPageProps } from "../../../../client/inject/app-types";
+import type { AuxiliaryCatalog } from "../../../../client/shared/auxiliary-models";
+import { Actions, Note, Page, SettingsRow } from "../../../../client/app/pages/layout";
+import { ConversationSelector } from "../../../../client/app/ui/palette";
+import { Choice, Flag } from "../../../../client/app/features/providers/controls";
+import { memoryApi, memoryController, type Options, type Policy } from "../controller";
+import { DataDialog } from "./dialogs";
+
+export function MemorySettings(p: PluginSettingsPageProps) {
+  const { store } = p;
+  const { t, request, current } = memoryApi(store);
+  const options = signal<Options | undefined>(undefined);
+  const catalog = signal<AuxiliaryCatalog | undefined>(undefined);
+  const busy = signal(false);
+  const loading = signal(false);
+  const error = signal("");
+  const modelError = signal("");
+  const dialog = signal<"analyze" | "clear" | undefined>(undefined);
+  const policy = () => options()!.policy;
+  const contributions = computed(() =>
+    getActiveAppPlugins(store, "app.settings").filter((adapter) => adapter.settingsContent?.memory),
+  );
+  async function load() {
+    busy.set(true);
+    error.set("");
+    try {
+      const response = await request<Options>({ action: "settings" });
+      if (response?.policy) options.set(response);
+      else throw Error(t("记忆服务暂不可用", "Memory service unavailable"));
+    } catch (e) {
+      if (current()) error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (current()) busy.set(false);
+    }
+  }
+  async function models() {
+    if (loading()) return;
+    loading.set(true);
+    modelError.set("");
+    try {
+      const result = await store.requestAsync<AuxiliaryCatalog>("dsh/rpc", {
+        method: "models/catalog",
+        args: {},
+      });
+      if (current()) catalog.set(result);
+    } catch (e) {
+      if (current()) modelError.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (current()) loading.set(false);
+    }
+  }
+  async function save(change: Partial<Policy>, selector = false) {
+    if (busy()) return false;
+    busy.set(true);
+    error.set("");
+    try {
+      const next = await request<Policy>({ action: "policy", change });
+      options.set({ ...options()!, policy: next });
+      return true;
+    } catch (e) {
+      if (selector) throw e;
+      if (current()) error.set(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      if (current()) busy.set(false);
+    }
+  }
+  void load();
+  function Toggle(props: {
+    field: "capture" | "recall" | "review" | "learning";
+    label: string;
+    first?: boolean;
+  }) {
+    return (
+      <SettingsRow inline first={props.first} label={props.label}>
+        <Flag
+          hideLabel
+          label={props.label}
+          value={policy()[props.field]}
+          disabled={busy()}
+          change={(value) => void save({ [props.field]: value })}
+        />
+      </SettingsRow>
+    );
+  }
+  function Model() {
+    const title = () => t("记忆分析模型", "Memory analysis model");
+    const value = () => {
+      const { analysis } = policy();
+      return analysis ? JSON.stringify([analysis.provider, analysis.model]) : "";
+    };
+    const choices = computed(() => {
+      const fallback = t("默认辅助模型", "Default auxiliary model");
+      const embeddings = options()!.embeddings;
+      const items = (catalog()?.groups ?? []).flatMap((group) =>
+        group.models
+          .filter(
+            (model) =>
+              !embeddings.some((entry) => entry.id === JSON.stringify([group.id, model.id])),
+          )
+          .map((model) => ({
+            id: JSON.stringify([group.id, model.id]),
+            label: model.name || model.id,
+            provider: group.id,
+            providerName: group.name,
+            modelId: model.id,
+            keywords: [model.id, group.name],
+          })),
+      );
+      return [{ id: "", label: fallback, rootChoice: true }, ...items];
+    });
+    const label = () =>
+      choices().find((row) => row.id === value())?.label || policy().analysis?.model || title();
+    return (
+      <SettingsRow first label={title()}>
+        <ConversationSelector
+          settings
+          kind="model"
+          testID="memory-model"
+          zh={store.settings().lang === "zh-CN"}
+          accessibilityLabel={title()}
+          label={label()}
+          options={choices()}
+          value={value()}
+          disabled={busy()}
+          loading={loading()}
+          error={modelError()}
+          retry={models}
+          onOpen={models}
+          select={(id) => {
+            if (!id) return save({ analysis: null }, true);
+            const [provider, model] = JSON.parse(id);
+            return save({ analysis: { provider, model } }, true);
+          }}
+        />
+      </SettingsRow>
+    );
+  }
+  function Manage() {
+    const c = memoryController(store, "", false);
+    return (
+      <DataDialog
+        c={c}
+        openSession={p.openSession}
+        picker
+        clear={dialog() === "clear"}
+        close={() => dialog.set(undefined)}
+      />
+    );
+  }
+  return (
+    <Page
+      id="memory-learning"
+      title={t("记忆与学习", "Memory and learning")}
+      compact={p.compact}
+      actions={
+        <Actions>
+          <Button
+            size="small"
+            icon="bulb"
+            testID="memory-manage"
+            label={t("管理记忆", "Manage memories")}
+            onPress={() => p.navigate("plugin:memory")}
+          />
+          <Button
+            size="small"
+            variant="secondary"
+            icon="spark"
+            testID="memory-history"
+            label={t("分析记忆", "Analyze memory")}
+            onPress={() => dialog.set("analyze")}
+          />
+          <Button
+            size="small"
+            variant="ghost"
+            icon="trash"
+            testID="memory-clear"
+            label={t("清空记忆", "Clear memories")}
+            onPress={() => dialog.set("clear")}
+          />
+        </Actions>
+      }
+    >
+      <If when={!!error()}>
+        <Actions>
+          <Note error text={error()} />
+          <Button variant="secondary" label={t("重试", "Retry")} onPress={load} />
+        </Actions>
+      </If>
+      <If when={!options() && busy()}>
+        <Note text={t("加载中…", "Loading…")} />
+      </If>
+      <If when={!!options()}>
+        <Card title={t("记忆", "Memory")} flush>
+          <Toggle
+            first
+            field="capture"
+            label={t("自动提取对话中的记忆", "Save memories from conversations")}
+          />
+          <Toggle
+            field="recall"
+            label={t("在经典模式中自动回忆", "Recall memories in classic chats")}
+          />
+          <Toggle
+            field="review"
+            label={t("每天整理和合并记忆", "Review and merge memories daily")}
+          />
+        </Card>
+        <Card title={t("学习", "Learning")} flush>
+          <Toggle
+            first
+            field="learning"
+            label={t("从已完成的任务中学习", "Learn from completed tasks")}
+          />
+          <SettingsRow label={t("自进化规则生效方式", "Rule activation")}>
+            <Choice
+              settings
+              label={t("规则生效方式", "Rule activation")}
+              disabled={busy()}
+              items={[
+                { value: "review", title: t("审核后生效", "After approval") },
+                { value: "auto", title: t("自动生效", "Automatically") },
+              ]}
+              value={policy().approval ? "review" : "auto"}
+              change={(value) => void save({ approval: value === "review" })}
+            />
+          </SettingsRow>
+        </Card>
+        <Card title={t("模型", "Models")} flush>
+          <Model />
+        </Card>
+      </If>
+      <Each of={contributions()} key={(adapter) => adapter.meta.id}>
+        {(adapter) => {
+          const Content = adapter().settingsContent!.memory;
+          return (
+            <View testID={"memory-settings-" + adapter().meta.id}>
+              <Content {...p} />
+            </View>
+          );
+        }}
+      </Each>
+      <If when={!!dialog()}>
+        <Manage />
+      </If>
+    </Page>
+  );
+}
