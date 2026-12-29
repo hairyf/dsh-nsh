@@ -1,5 +1,25 @@
 import { expect, open, test } from "nsh/test";
 
+test("classic: scrolling to either edge keeps the first and last messages clear of the composer", async () => {
+  const app = await open("./reasoning.fixture.tsx", {
+    platform: "windows", width: 580, height: 430, reducedMotion: true, colorScheme: "light",
+  });
+  const list = "id:app-message-list";
+  const input = "id:app-composer-input";
+  await app.waitFor("id:app-msg-msg-32");
+  const bounds = app.layout(list)!;
+  const composer = app.layout(input)!;
+  await app.scroll(list, -3000);
+  await app.waitFor("id:app-jump-latest");
+  expect(app.layout("id:app-msg-msg-11")!.y).toBeGreaterThanOrEqual(bounds.y + 12);
+  await app.press("id:app-jump-latest >> role:button");
+  await app.waitUntil(() => !app.shows("id:app-jump-latest"));
+  const last = app.layout("id:app-msg-msg-32")!;
+  expect(last.y + last.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(composer.y);
+  expect(app.layout(input)).toEqual(composer);
+});
+
 for (const [platform, width, colorScheme] of [
   ["windows", 1200, "light"], ["windows", 480, "dark"], ["android", 390, "dark"],
 ] as const) {

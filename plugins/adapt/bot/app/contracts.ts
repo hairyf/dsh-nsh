@@ -43,6 +43,8 @@ export type SidebarProps = Base & {
   markUnread?: (key: string) => void;
   edit?: (target: Target) => void;
   select: (key: string, message?: MessageJump) => void;
+  pluginsOpen?: boolean;
+  openPlugins?: () => void;
   openInbox: () => void;
   compose: () => void;
   create: (kind: "bot" | "room", sectionId?: string) => void;

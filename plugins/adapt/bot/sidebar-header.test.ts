@@ -21,6 +21,14 @@ for (const [platform, width, height, colorScheme] of [
     await app.press(mode);
     await app.waitFor("id:bot-row-bot:a");
     for (const id of ["id:app-nav-chats", "id:app-nav-plugins"]) expect(app.shows(id)).toBe(false);
+    const plugins = app.layout("id:bot-plugins")!;
+    for (const id of ["id:bot-inbox", "id:bot-compose"]) {
+      if (desktop) await app.hover(id);
+      const button = app.layout(id)!;
+      expect([button.width, button.height, button.y, button.clipped]).toEqual([
+        plugins.width, plugins.height, plugins.y, false,
+      ]);
+    }
     const divider = app.layout("id:sidebar-header-divider")!;
     const switcher = app.layout(mode)!;
     expect(divider.y - switcher.y - switcher.height).toBe(10);

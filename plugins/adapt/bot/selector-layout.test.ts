@@ -107,7 +107,7 @@ test("创建 Bot：窄屏大字时四项一起收缩，不挤出表单或遮住�
   ).toBe(true);
 });
 
-test("Bot 详情设置和团队默认模型：同类选择器共用紧凑尺寸和右端箭头", async () => {
+test("Bot 详情选择器对齐，团队默认模型和工作区使用设置页紧凑触发器", async () => {
   const app = await open(fixture, desktop);
   await app.waitFor("id:bot-details");
   await app.press("id:bot-details");
@@ -149,8 +149,19 @@ test("Bot 详情设置和团队默认模型：同类选择器共用紧凑尺寸�
   await app.waitFor("id:app-ds-bot-models-page");
   await app.waitFor("id:bot-model");
   const team = checkFields(app, ["bot-model"]);
-  aligned(team.height, detail.height);
-  aligned(team.width, detail.width);
+  await app.press("id:bot-model");
+  await app.press("id:model-group-provider");
+  await app.press("text:DeepSeek");
+  await app.press("text:deepseek/deepseek-v4-flash");
+  await app.waitFor("id:bot-model >> text:DeepSeek V4 Flash");
+  await app.press("id:settings-nav-ds-bot-workspace");
+  await app.waitFor("id:bot-workspace >> text:team");
+  const folder = checkFields(app, ["bot-workspace"]);
+  aligned(team.height, folder.height);
+  aligned(team.arrow, folder.arrow);
+  expect(folder.width < team.width).toBe(true);
+  await app.press("id:settings-nav-ds-bot-models");
+  await app.waitFor("id:bot-model >> text:DeepSeek V4 Flash");
 });
 
 test("工作模式切换先确认，执行模型可单独选择并恢复继承", async () => {

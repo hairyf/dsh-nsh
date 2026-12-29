@@ -379,7 +379,7 @@ function SkillsPage(p: ContentProps) {
           </Tabs>
         </View>
         <If when={s.local && s.tab() !== "market"}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", alignItems: "center", justifyContent: "flex-end", gap: 8, marginLeft: "auto" }}>
             <Button
               testID="skills-repository"
               variant="secondary"

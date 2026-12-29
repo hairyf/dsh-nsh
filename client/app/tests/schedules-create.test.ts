@@ -6,6 +6,25 @@ const chat = "id:schedules-create-chat";
 const manual = "id:schedules-create-manual";
 const editor = "id:schedule-detail-pane";
 
+for (const [platform, width, fontScale] of [["android", 300, 1], ["ios", 360, 1.4], ["windows", 1020, 1]] as const) {
+  test("schedule creation keeps actions and long destinations in bounds on " + platform, async () => {
+    const app = await open("./schedules-create.fixture.tsx", {
+      platform, width, height: 1080, fontScale, reducedMotion: true, host: { params: { english: true } },
+    });
+    await app.waitFor(main);
+    const title = app.layout("text:Schedules")!;
+    const menu = app.layout(more)!;
+    expect(menu.x + menu.width <= width - 16).toBe(true);
+    expect(menu.y >= title.y + title.height).toBe(platform !== "windows");
+    await app.press(main);
+    await app.waitFor(editor);
+    for (const label of ["New conversation (reused)", "Audit of sales and marketing documents"]) {
+      const field = app.layout("text:" + label)!;
+      expect(field.width > 100 && field.x + field.width <= width - 16).toBe(true);
+    }
+  });
+}
+
 test("schedule creation: the primary half opens the editor directly", async () => {
   const app = await open("./schedules-create.fixture.tsx", { platform: "windows", width: 1080, height: 800, reducedMotion: true });
   await app.waitFor(main);

@@ -2,7 +2,7 @@ import { DialogNotice } from "../../ui/notice-toast";
 import { InfoIcon } from "./ability-icons";
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "../../../components/native/dialog";
-import { Checkbox, Input, Select } from "nsh/base";
+import { Checkbox, Input } from "nsh/base";
 import {
   backdrop,
   Button,
@@ -16,13 +16,7 @@ import {
   inputLook,
   Toggle,
 } from "../../../components/gallery-ui";
-import {
-  listboxPopup,
-  listboxPopupStarting,
-  optionClass,
-  OptionRow,
-  Picker,
-} from "../../../components/gallery-ui/look/listbox";
+import { Choice } from "./controls";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { ProviderModel } from "../../../shared/providers";
 import { type PageProps, translator } from "../../pages/layout";
@@ -76,7 +70,7 @@ function ModelField(p: {
     p.update(value);
   };
   return (
-    <View style={{ gap: 5, minWidth: 0, flexGrow: 1, flexBasis: 140 }}>
+    <View style={{ gap: 5, minWidth: 0, flexGrow: 1, flexBasis: 180 }}>
       <Text style={dialogText()}>{p.label}</Text>
       <Input
         testID={`model-${p.field}`}
@@ -160,7 +154,6 @@ function Reasoning(p: {
             const current = () => rows()[index] ?? (["", null] as Entry);
             const level = () => current()[0];
             const wire = () => current()[1];
-            const open = signal(false);
             const typing = signal<string | undefined>(undefined);
             const items = () =>
               [
@@ -169,24 +162,15 @@ function Reasoning(p: {
               ].map((value) => ({ value, title: value }));
             return (
               <View class="flex-row items-center gap-2">
-                <Select
-                  items={items()}
-                  value={level()}
-                  accessibilityLabel={`${levelTitle} ${index + 1}`}
-                  onChange={({ value }) => {
-                    if (typeof value === "string")
-                      replace(index, changeLevel(current(), value, p.fixed));
-                  }}
-                  onOpenChange={({ open: shown }) => open.set(shown)}
-                  offset={4}
-                  margin={8}
-                  popupStyle={listboxPopup()}
-                  popupStartingStyle={listboxPopupStarting()}
-                  backdropStyle={backdrop()}
-                  itemClass={optionClass}
-                  trigger={<Picker title={level()} open={open()} style={{ width: 106 }} />}
-                  renderItem={(item) => <OptionRow item={item} />}
-                />
+                <View style={{ width: 106 }}>
+                  <Choice
+                    settings
+                    items={items()}
+                    value={level()}
+                    label={`${levelTitle} ${index + 1}`}
+                    change={(value) => replace(index, changeLevel(current(), value, p.fixed))}
+                  />
+                </View>
                 <Input
                   value={typing() ?? (typeof wire() === "string" ? String(wire()) : "")}
                   disabled={p.fixed}
@@ -425,7 +409,7 @@ export function ModelDialog(p: Props) {
             </If>
           </View>
         </Scroll>
-        <View class="flex-row justify-end gap-2">
+        <View class="flex-row flex-wrap justify-end gap-2">
           <If when={p.model}>
             <Button variant={removing() ? "danger" : "ghost"} disabled={p.busy}
               label={removing() ? t("确认删除", "Confirm") : t("删除", "Delete")}

@@ -14,14 +14,26 @@ export function Search(p: { value: string; hint: string; testID: string; change:
   </View>;
 }
 
+export function SettingsTrigger(p: { title: string }) {
+  return (
+    <View hoverStyle={{ backgroundColor: colors.sidebarSelected }}
+      style={{ flexDirection: "row", gap: 10, paddingHorizontal: 12, paddingVertical: 9, alignItems: "center", alignSelf: "flex-start", borderRadius: 8, backgroundColor: colors.well, maxWidth: 280, flexShrink: 1 }}>
+      <Text style={{ fontSize: 13, color: colors.text, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{p.title}</Text>
+      <Icon name="chevron-down" size={16} tint={colors.muted} />
+    </View>
+  );
+}
+
 export function Choice(p: {
   label: string;
   items: { value: string; title: string; disabled?: boolean }[];
   value: string;
   change: (value: string) => void;
   disabled?: boolean;
+  settings?: boolean;
 }) {
   const open = signal(false);
+  const title = () => p.items.find((item) => item.value === p.value)?.title || p.label;
   return (
     <Select
       {...listboxProps()}
@@ -35,10 +47,7 @@ export function Choice(p: {
       onOpenChange={(e) => open.set(e.open)}
       renderItem={(item) => <OptionRow item={item} />}
       trigger={
-        <Picker
-          title={p.items.find((item) => item.value === p.value)?.title || p.label}
-          open={open()}
-        />
+        p.settings ? <SettingsTrigger title={title()} /> : <Picker title={title()} open={open()} />
       }
     />
   );

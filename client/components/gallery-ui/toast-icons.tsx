@@ -11,6 +11,7 @@ export type LucideElement =
   | { tag: "polyline" | "polygon"; points: string };
 
 export const lucide = {
+  "command": [{"tag": "path", "d": "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"}],
   "circle-check": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m16 9-5.5 5.5L8 12"}],
   "circle-x": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m15 9-6 6"}, {"tag": "path", "d": "m9 9 6 6"}],
   "info": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "M12 16v-4"}, {"tag": "path", "d": "M12 8h.01"}],

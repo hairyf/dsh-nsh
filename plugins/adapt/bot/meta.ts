@@ -3,6 +3,7 @@ export const dsBotMeta: PluginMeta = {
   id: "ds-bot",
   packageName: "ds-bot",
   hostRowId: "bot",
+  modeWorkspaceSuffix: "/.dsh/bot/workspace",
   title: { zh: "DS Bot", en: "DS Bot" },
   icon: "chat-plus",
   description: {

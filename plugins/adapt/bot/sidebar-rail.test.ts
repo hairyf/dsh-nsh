@@ -48,7 +48,7 @@ function checkRail(app: App, bot: boolean) {
   const side = app.layout(pane)!;
   expect([side.x, side.width]).toEqual([0, chrome.sidebar.rail]);
   for (const id of ["id:sidebar-header-divider", main, "id:bot-avatar-bot:chief", "id:bot-main-divider",
-    atlas, "id:bot-avatar-bot:a", "id:bot-inbox", "id:bot-compose"]) {
+    atlas, "id:bot-avatar-bot:a", "id:bot-plugins", "id:bot-inbox", "id:bot-compose"]) {
     const box = app.layout(id)!;
     expect(Math.abs(center(box) - axis) <= 1).toBe(true);
     expect(box.x >= side.x && box.x + box.width <= side.x + side.width && !box.clipped).toBe(true);

@@ -1,35 +1,13 @@
 import { Image, platform, signal, Text, View, cleanup, windowSize } from "nsh";
 import { Button, Command, type CommandItem } from "nsh/base";
-import { colors, Icon, Tip } from "../../../../client/components/gallery-ui";
+import { colors, Icon } from "../../../../client/components/gallery-ui";
 import { Tool, feedback } from "../../../../client/app/features/sessions/controls";
 import { fish } from "./avatar-assets";
 import { Avatar, SidebarIcon } from "./avatar";
 import { TitlePill } from "./title-pill";
-import { RAIL_ITEM } from "./frame-layout";
-import type { ChatProps, SidebarProps } from "./contracts";
+import type { ChatProps } from "./contracts";
 import type { Target } from "../api";
 
-export function NewMenu(p: { sidebar: Pick<SidebarProps, "t" | "rail" | "compact"> & Partial<Pick<SidebarProps, "compose">> }) {
-  return (
-    <Button
-      testID="bot-compose"
-      disabled={!p.sidebar.compose}
-      accessibilityLabel={p.sidebar.t("新建聊天", "New chat")}
-      tooltip={<Tip label={p.sidebar.t("新建聊天", "New chat")} />}
-      onPress={p.sidebar.compose}
-      {...feedback()}
-      style={{
-        width: p.sidebar.rail ? RAIL_ITEM : p.sidebar.compact ? 40 : 30,
-        height: p.sidebar.rail ? RAIL_ITEM : p.sidebar.compact ? 40 : 30,
-        borderRadius: 8,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <SidebarIcon name="plus" size={p.sidebar.rail ? 22 : p.sidebar.compact ? 20 : 16} />
-    </Button>
-  );
-}
 export function Header(p: { chat: ChatProps; toggleDetails: () => void; search: () => void }) {
   const width = signal(windowSize().width);
   return (

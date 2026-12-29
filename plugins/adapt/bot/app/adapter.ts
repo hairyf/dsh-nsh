@@ -1,5 +1,5 @@
 import type { AppPluginAdapter } from "../../../../client/inject/app-types";
-import { botNotifications } from "../notifications";
+import { botNotifications, botSessionIds } from "../notifications";
 import { dsBotMeta } from "../meta";
 import { DsBotRoot, dsBotStartup } from "./index";
 import { DsBotIcon } from "./avatar";
@@ -10,6 +10,7 @@ export const dsBotAppPlugin: AppPluginAdapter = {
   renderIcon: DsBotIcon,
   mountPoints: ["app.mode", "app.settings"],
   mode: DsBotRoot,
+  modeSessionIds: botSessionIds,
   get modeStartup() {
     return dsBotStartup;
   },

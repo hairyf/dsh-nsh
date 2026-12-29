@@ -175,6 +175,9 @@ type EnvironmentReport = EnvironmentSettings & {
     name: string;
     version: string | null;
     compatible: boolean;
+    systemCompatible?: boolean;
+    managed?: boolean;
+    canSwitch?: boolean;
     source: "managed" | "system" | "missing" | "explicit";
     path: string | null;
   }>;
@@ -261,7 +264,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "markdown/export": [{ title: string; markdown: string; format?: "md" | "json" | "svg" | "csv" }, { path: string }];
   "runtime/status": [NoParams, RuntimeStatus];
   "runtime/environment": [NoParams, EnvironmentReport];
-  "runtime/environmentSave": [EnvironmentSettings, EnvironmentReport];
+  "runtime/environmentSave": [Partial<EnvironmentSettings>, EnvironmentReport];
   "runtime/proxyTest": [{ proxy: string }, { ok: true }];
   "runtime/updateCheck": [NoParams, { current: string; latest: string } | null];
   "runtime/updateApply": [{ current: string; latest: string }, RuntimeStatus];
@@ -275,7 +278,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "settings/update": [SettingsPatch, AppSettings];
   "settings/reload": [NoParams, AppSettings];
 
-  "sessions/list": [Cwd, SessionSummary[]];
+  "sessions/list": [Cwd & { archivedMetadata?: boolean }, SessionSummary[]];
   "sessions/cached": [NoParams, SessionSummary[]];
   "sessions/create": [CreateSessionParams, SessionSummary];
   "sessions/requestId": [NoParams, string];
@@ -294,8 +297,9 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "sessions/rename": [Session & { title: string }, Session & { title: string }];
   "sessions/pin": [Session & { value?: boolean }, Session & { flag: "pin"; value: boolean }];
   "sessions/archive": [Session & { value?: boolean; owner?: string; stopActivity?: boolean }, Session & ({ flag: "archive"; value: boolean } | { flag: "session-active"; owner: string; activity: ArchiveActivity[] })];
-  "sessions/delete": [{ sessionIds: [string]; owner: string }, { deleted: number }];
-  "sessions/searchArchive": [Session, { owner: string; canDelete: boolean }];
+  "sessions/delete": [{ sessionIds: [string]; owner: string; archivedOnly?: boolean }, { deleted: number }];
+  "sessions/openArchiveDirectory": [Session & { owner: string }, boolean];
+  "sessions/searchArchive": [Session & { archivedOnly?: boolean }, { owner: string; canDelete: boolean }];
   "sessions/search":
     | [{ inventory: true }, { titles: [string, string][] }]
     | [{ query: string; han?: boolean; continuation?: boolean; inventory?: false }, ById];
@@ -436,6 +440,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
 
   "migrate/preview": [NoParams, MigrationPreview[]];
   "migrate/run": [{ source: string; dryRun?: boolean }, MigrationResult];
+  "usage/recent": [{ since: number }, JsonValue];
   "dsh/rpc": [{ method: string; args?: JsonValue }, JsonValue];
   "dsh/streamOpen": [{ method: string; args: JsonValue }, string];
   "dsh/streamRead": [{ id: string }, { items: JsonValue[] }];

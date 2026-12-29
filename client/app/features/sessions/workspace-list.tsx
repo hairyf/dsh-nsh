@@ -1,8 +1,8 @@
 import { getActiveAppPlugins } from "../../../inject/app";
 import type { SessionHoverItem } from "../../../inject/app-types";
-import { computed, List, type ListRef, signal, Text, View, windowSize } from "nsh";
+import { batch, cleanup, computed, List, type ListRef, reduceMotion, signal, Text, View, windowSize } from "nsh";
 import { RunningDots } from "../../ui/running-dots";
-import { Button as BaseButton, ContextMenu, Menu, MenuItem, Submenu, Tooltip } from "nsh/base";
+import { Button as BaseButton, Collapsible, ContextMenu, Menu, MenuItem, Submenu, Tooltip } from "nsh/base";
 import {
   alpha,
   colors,
@@ -25,7 +25,7 @@ import {
 import type { SessionSummary } from "../../../shared/domain-types";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
 import type { Sidebar } from "./sidebar-state";
-import { ageLabel, pending, recentKey, runningSession, type Group, type TreeRow } from "./workspace-tree";
+import { ageLabel, pending, recentKey, recentLimit, runningSession, type Group, type TreeRow } from "./workspace-tree";
 
 function SessionActions(props: { sidebar: Sidebar; session: SessionSummary; inlineArchive?: boolean }) {
   const { t, store, update, rename, removeSession, archiveSession } = props.sidebar;
@@ -222,7 +222,29 @@ function GroupActions(props: { sidebar: Sidebar; group: Group }) {
 // Align the passive pin with the compact Tool replaced on hover and the sticky header action.
 const groupActionWidth = pointer ? 22 : iconButtonLook().style.width;
 
-function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "group" }> }) {
+type HeaderRow = Extract<TreeRow, { kind: "group" }>;
+type BodyRow = Exclude<TreeRow, HeaderRow>;
+type GroupCell = HeaderRow & { body: BodyRow[] };
+
+// The native reveal needs a single clipping boundary for the whole section.
+// Reveal at most a viewport of extra sessions, then recycle the rest as List rows.
+function workspaceCells(rows: TreeRow[], limit: number, compactHistory: boolean) {
+  const cells: (TreeRow | GroupCell)[] = [];
+  let section: GroupCell | undefined;
+  for (const row of rows) {
+    if (row.kind === "group") {
+      const reveal = row.key === recentKey || row.group.sessions.length <= limit;
+      section = reveal ? { ...row, body: [] } : undefined;
+      cells.push(section ?? row);
+    } else if (!section) cells.push(row);
+    else if (section.body.length < recentLimit + limit) section.body.push(row);
+    else if (!compactHistory) cells.push(row);
+    else if (row.kind === "more") section.body.push(row);
+  }
+  return cells;
+}
+
+function GroupRow(props: { sidebar: Sidebar; row: HeaderRow }) {
   const { t, text, newChat, showGroup } = props.sidebar;
   const group = () => props.row.group;
   const recent = () => group().id === recentKey;
@@ -230,30 +252,23 @@ function GroupRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "grou
   const hovered = signal(false);
   const menu = signal(false);
   const showActions = () => hovered() || menu();
-  const change = () => showGroup(group().id, !props.row.open);
+  const change = () => batch(() => showGroup(group().id, !props.row.open));
   function Header() {
     return (
-      <BaseButton role="treeitem" accessibilityLevel={1} accessibilityState={{ expanded: props.row.open }}
+      <BaseButton class="group" role="treeitem" accessibilityLevel={1} expanded={props.row.open}
         accessibilityLabel={group().name} accessibilityDescription={group().workspace?.path}
         onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
         onPress={change}
         style={{ ...rowStyle(menu()), paddingLeft: groupInset }}
         {...feedback()}
       >
-        <Glyph
-          size={groupIconSize}
-          name={
-            hovered()
-              ? props.row.open
-                ? "chevron-down"
-                : "chevron"
-              : recent()
-                ? "history"
-                : props.row.open
-                  ? "folder-open"
-                  : "folder"
-          }
-        />
+        <If when={hovered()} else={
+          <Glyph size={groupIconSize} name={recent() ? "history" : props.row.open ? "folder-open" : "folder"} />
+        }>
+          <View class="transition-transform duration-200 ease-out motion-reduce:transition-none group-aria-expanded:rotate-90 rtl:group-aria-expanded:-rotate-90">
+            <Glyph size={groupIconSize} name="chevron" />
+          </View>
+        </If>
         <Text style={{ ...label(), color: recent() ? colors.muted : colors.text }}>{group().name}</Text>
         <If
           when={showActions()}
@@ -334,39 +349,114 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
   // Keep one header mounted from rest until the next group pushes it out.
   const stride = rowHeight + 2;
   const recentTop = computed(() => Math.min(0, recentBodyCount() * stride - scrollY()));
+  const pageSize = () => Math.ceil(windowSize().height / stride);
+  const compactHistory = signal(false);
+  const cells = computed(() => workspaceCells(rows(), pageSize(), compactHistory()));
+  let restoreFrame: number | undefined;
+  cleanup(() => {
+    if (restoreFrame !== undefined) cancelAnimationFrame(restoreFrame);
+  });
+  function collapseRecent(close: () => void) {
+    if (restoreFrame !== undefined) return;
+    if (scrollY() !== 0) {
+      scrollY.set(0);
+      listRef?.scrollToOffset?.({ offset: 0, animated: false });
+    }
+    if (reduceMotion() || recentBodyCount() <= recentLimit + pageSize()) return close();
+    // A deep scroll recycles both the reveal and the headers below it. Lay them
+    // out together before closing so the headers move with the shrinking clip.
+    compactHistory.set(true);
+    restoreFrame = requestAnimationFrame(() => {
+      listRef?.scrollToOffset?.({ offset: 0, animated: false });
+      restoreFrame = requestAnimationFrame(() => {
+        restoreFrame = undefined;
+        batch(() => {
+          if (recentRow()?.open) close();
+          compactHistory.set(false);
+        });
+      });
+    });
+  }
+  function Header(p: { row: HeaderRow }) {
+    return (
+      <If when={p.row.key === recentKey} else={<GroupRow sidebar={props.sidebar} row={p.row} />}>
+        <View style={{ height: rowHeight }} />
+      </If>
+    );
+  }
+  function Body(p: { row: BodyRow }) {
+    const row = () => p.row;
+    const more = () => row() as Extract<TreeRow, { kind: "more" }>;
+    return (
+      <>
+        <If when={row().kind === "session"}><SessionRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "session" }>} /></If>
+        <If when={row().kind === "more"}>
+          <BaseButton testID="recent-more" expanded={expanded()}
+            onPress={() => expanded() ? collapseRecent(() => expanded.set(false)) : expanded.set(true)}
+            style={{ ...rowStyle(), paddingLeft: groupInset + groupIconSize + 6 }} {...feedback()}>
+            <Text style={{ ...label(), color: colors.muted, fontSize: pointer ? 13 : 15 }}>
+              {expanded() ? t("收起会话", "Show fewer") : t(`展开其余 ${more().remaining} 个会话`, `Show ${more().remaining} more`)}
+            </Text>
+          </BaseButton>
+        </If>
+        <If when={row().kind === "empty"}>
+          <Text style={{ fontSize: 13, color: colors.muted, paddingLeft: 30, paddingVertical: 6 }}>{t("暂无会话", "No conversations yet")}</Text>
+        </If>
+      </>
+    );
+  }
+  function Section(p: { row: GroupCell }) {
+    // treeRows drops children immediately. Keep this group's last content while
+    // the native clip closes, including when the user reverses partway through.
+    const children = computed((previous: BodyRow[] | undefined) => p.row.open ? p.row.body : previous ?? []);
+    const recent = p.row.key === recentKey;
+    const preview = () => recent ? children().slice(0, recentLimit) : children();
+    const full = () => children()[recentLimit]?.kind === "session";
+    const extra = computed((previous: BodyRow[] | undefined) => recent && full()
+      ? children().slice(recentLimit).filter(row => row.kind === "session") : previous ?? []);
+    const more = () => children().find(row => row.kind === "more");
+    return (
+      <Collapsible open={p.row.open} reveal content={
+        <>
+          <View style={{ paddingTop: 2, gap: 2 }}>
+            <Each of={preview()} key={row => row.key}>{row => <Body row={row()} />}</Each>
+          </View>
+          <If when={recent}>
+            <Collapsible open={full()} reveal content={
+              <View style={{ paddingTop: 2, gap: 2 }}>
+                <Each of={extra()} key={row => row.key}>{row => <Body row={row()} />}</Each>
+              </View>
+            } />
+            <If when={more()}>{row => <View style={{ paddingTop: 2 }}><Body row={row()} /></View>}</If>
+          </If>
+        </>
+      }>
+        <Header row={p.row} />
+      </Collapsible>
+    );
+  }
   return (
     // Keep a group and its first session reachable in short drawers. While searching,
     // let the list shrink with the keyboard instead of pushing the footer offscreen.
     <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 2 * stride, minHeight: props.sidebar.searching() ? 0 : 2 * stride,
       position: "relative", overflow: "hidden" }}>
-      <List ref={(r) => { listRef = r; }} testID="workspace-tree" role="tree" each={rows()} keyExtractor={(row) => row.key}
+      <List ref={(r) => { listRef = r; }} testID="workspace-tree" role="tree" each={cells()} keyExtractor={(row) => row.key}
         estimatedItemSize={stride} class="flex-1" contentStyle={{ paddingHorizontal: 10, paddingBottom: 16, gap: 2 }}
         onScroll={(e) => scrollY.set(e.offset.y)}
         empty={<Text style={{ color: colors.muted, fontSize: 13, padding: 12 }}>{query().trim() ? t("没有匹配的会话", "No matching conversations") : t("暂无会话", "No conversations yet")}</Text>}>
-        {(row) => {
-          const more = () => row() as Extract<TreeRow, { kind: "more" }>;
-          return (
-            <View>
-              <If when={row().kind === "group"}>
-                <If when={row().key === recentKey && !!recentRow()} else={<GroupRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "group" }>} />}>
-                  <View style={{ height: rowHeight }} />
-                </If>
+        {row => (
+          <View>
+            <If when={"body" in row()} else={
+              <If when={row().kind === "group"} else={<Body row={row() as BodyRow} />}>
+                <Header row={row() as HeaderRow} />
               </If>
-              <If when={row().kind === "session"}><SessionRow sidebar={props.sidebar} row={row() as Extract<TreeRow, { kind: "session" }>} /></If>
-              <If when={row().kind === "more"}>
-                <BaseButton expanded={expanded()} onPress={() => expanded.update((v) => !v)} style={rowStyle()} {...feedback()}>
-                  <Glyph name={expanded() ? "chevron-up" : "chevron-down"} />
-                  <Text style={{ ...label(), color: colors.muted, fontSize: pointer ? 13 : 15 }}>
-                    {expanded() ? t("收起会话", "Show fewer") : t(`展开其余 ${more().remaining} 个会话`, `Show ${more().remaining} more`)}
-                  </Text>
-                </BaseButton>
-              </If>
-              <If when={row().kind === "empty"}>
-                <Text style={{ fontSize: 13, color: colors.muted, paddingLeft: 30, paddingVertical: 6 }}>{t("暂无会话", "No conversations yet")}</Text>
-              </If>
-            </View>
-          );
-        }}
+            }>
+              <Each of={[row() as GroupCell]} key={group => group.key}>
+                {group => <Section row={group()} />}
+              </Each>
+            </If>
+          </View>
+        )}
       </List>
       <If when={!!recentRow() && recentTop() > -stride}>
         <View
@@ -388,11 +478,8 @@ export function WorkspaceList(props: { sidebar: Sidebar }) {
             sidebar={{
               ...props.sidebar,
               showGroup: (id, value) => {
-                if (id === recentKey && scrollY() !== 0) {
-                  scrollY.set(0);
-                  listRef?.scrollToOffset?.({ offset: 0, animated: false });
-                }
-                props.sidebar.showGroup(id, value);
+                if (value) props.sidebar.showGroup(id, true);
+                else collapseRecent(() => props.sidebar.showGroup(id, false));
               },
             }}
             row={recentRow()!}

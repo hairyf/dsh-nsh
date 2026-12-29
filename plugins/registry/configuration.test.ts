@@ -15,16 +15,16 @@ for (const [platform, width, colorScheme] of [
       reducedMotion: true,
     });
     await app.press("id:plugins-tab-installed");
-    await app.waitFor("text:DSH NSH Adapted");
+    await app.waitFor("text:Native integrations");
     for (const [name, back] of [
       [readBundle, "read-aloud"],
       [inputBundle, "voice-input"],
     ]) {
       const chip = "id:plugin-settings-" + name;
-      const menu = "id:plugin-menu-" + name;
+      const toggle = "id:plugin-enabled-" + name;
       await app.waitFor(chip);
       const bounds = app.layout(chip)!;
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(app.layout(menu)!.x);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(app.layout(toggle)!.x);
       expect(app.texts(chip)).toEqual(["Settings"]);
       await app.press(chip);
       await app.press("id:" + back + "-back");

@@ -1,11 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { recentKey, runningSession, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type TreeOptions } from "../../app/features/sessions/workspace-tree";
+import { recentKey, recentSessions, runningSession, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type TreeOptions } from "../../app/features/sessions/workspace-tree";
 import type { SessionSummary, WorkspaceRecord } from "../../shared/domain-types";
 
 function row(id: string, updatedAt: number, patch: Partial<SessionSummary> = {}): SessionSummary {
   return { id, updatedAt, state: "idle", workspaceId: "ws", archived: false, pinned: false, ...patch } as SessionSummary;
 }
+
+test("Recent skips inactive blank rows, sub-sessions, archives and mode-owned chats before counting", () => {
+  const blank = { projectionValues: { blank: true } };
+  const rows = visibleSessions([
+    row("blank", 9, { ...blank, pinned: true }),
+    row("child", 8, { parentSessionId: "parent", state: "running" }),
+    row("archived", 7, { archived: true }),
+    row("private", 6, { state: "running" }),
+    row("creating", 5, blank),
+    row("waiting", 4, { ...blank, state: "waiting-approval" }),
+    row("question", 3, { ...blank, state: "waiting-question" }),
+    row("running", 2, { ...blank, state: "running" }),
+    row("old", 1, { messageCount: 0 }),
+    row("unassigned", 0, { workspaceId: null }),
+  ], "all", true);
+  const sessions = recentSessions(rows, [project("ws", "Shared", 0)], "creating", [new Set(["private"])]);
+  assert.deepEqual(sessions.map(s => s.id), ["waiting", "question", "running", "creating", "old", "unassigned"]);
+  const recent = { id: recentKey, name: "Recent", sessions, pinned: false };
+  assert.deepEqual(treeRows(recent, [], {}, false, "", false).at(-1), { kind: "more", key: "more", remaining: 1 });
+  assert.equal(rows.length, 10);
+});
+
+test("expanding Recent keeps the full eligible history across projects", () => {
+  const history = Array.from({ length: 246 }, (_, index) => row(String(index), 246 - index));
+  const sessions = recentSessions(history, [], null, []);
+  const recent = { id: recentKey, name: "Recent", sessions, pinned: false };
+  const expanded = treeRows(recent, [], {}, true, "", false);
+  assert.equal(expanded.filter(r => r.kind === "session").length, 246);
+  assert.deepEqual(expanded.at(-1), { kind: "more", key: "more", remaining: 241 });
+});
 
 test("active turns enter Recent before truncation; pins only reorder the visible idle rows", () => {
   const sessions = visibleSessions([

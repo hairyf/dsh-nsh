@@ -47,6 +47,7 @@ mount(() => {
   }));
   (appPlugins as AppPluginAdapter[]).splice(0, appPlugins.length, ...plugins);
   const settings = () => ({ lang: "en" });
+  const enabled = new Map(names.map((name) => [name, true]));
   let updated = false,
     releaseAttempts = 0,
     updateAttempts = 0;
@@ -59,6 +60,7 @@ mount(() => {
         spec?: string;
         registry?: string;
         name?: string;
+        enabled?: boolean;
         version?: string;
         current?: string;
       },
@@ -84,16 +86,23 @@ mount(() => {
           return { application: "applied" };
         return { application: "failed", error: { diagnostic: "Unexpected install target" } };
       }
+      if (action === "plugins/toggleBundle" && args?.name && typeof args.enabled === "boolean") {
+        enabled.set(args.name, args.enabled);
+        return { application: "applied" };
+      }
       if (action === "plugins/bundles")
         return [...names, "test-legacy"].map((name, index) => ({
           name,
           rows: [],
-          installed: index !== 2,
-          removable: index === 3,
-          enabled: index < 3,
+          installed: index === 0 || index === 3,
+          removable: index === 0 || index === 3,
+          enabled: enabled.get(name) ?? false,
+          readOnlyReason: index === 2 ? "management-required" : undefined,
           official: index === 2,
           version: index === 3 && updateAttempts ? (updated ? "1.1.0" : undefined) : versions[name],
-          availability: index === 3 && updateAttempts && !updated ? "missing" : "profile",
+          availability: index === 1 || index === 2
+            ? "installation"
+            : index === 3 && updateAttempts && !updated ? "missing" : "profile",
           incompatible: index === 3 && !updated,
           update: index === 3 && updateAttempts && !updated ? undefined : "registry",
         }));

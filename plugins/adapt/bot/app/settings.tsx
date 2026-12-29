@@ -1,7 +1,6 @@
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, signal } from "nsh";
 import { Button, Card } from "../../../../client/components/gallery-ui";
-import { Actions, Note, Page, translator } from "../../../../client/app/pages/layout";
-import { body, row } from "../../../../client/app/features/workspace/parts";
+import { Actions, Note, Page, SettingsRow, translator } from "../../../../client/app/pages/layout";
 import { Flag } from "../../../../client/app/features/providers/controls";
 import type {
   PluginSettingsPageProps,
@@ -10,7 +9,7 @@ import type {
 import { botApi, type Team } from "../api";
 import type { Translate } from "./contracts";
 import { Models } from "./bot-selectors";
-import { Folder } from "./folder";
+import { WorkingFolder } from "./create-folder";
 
 type Section = "workspace" | "models" | "memory";
 
@@ -98,7 +97,26 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
       if (active) pending.set(false);
     }
   }
-  const flags = ["memoryAutoRecall", "memoryReview", "learning"] as const;
+  const flags = [
+    {
+      key: "memoryAutoRecall",
+      label: t("自动回忆", "Auto recall"),
+      detail: t("在对话中自动查找相关记忆。", "Look up relevant memories during chats."),
+    },
+    {
+      key: "memoryReview",
+      label: t("记忆回顾", "Memory review"),
+      detail: t(
+        "自动回顾并整理已保存的记忆。",
+        "Automatically review and organize saved memories.",
+      ),
+    },
+    {
+      key: "learning",
+      label: t("学习", "Learning"),
+      detail: t("从已完成的任务中总结经验。", "Learn from completed tasks."),
+    },
+  ] as const;
   return (
     <Page id={`ds-bot-${p.section}`} compact={p.compact} title={p.title}>
       <If when={!!error()}>
@@ -124,51 +142,66 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
         <If when={team()?.readOnly}>
           <Note text={t("当前团队为只读", "This team is read-only")} />
         </If>
-        <Card>
+        <Card flush>
           <If when={p.section === "workspace"}>
-            <Folder
-              kind="team"
-              api={api}
-              t={t}
-              current={team()?.workspace}
-              disabled={blocked()}
-              pick={(path) => save(() => api.workspace(path), true)}
-            />
+            <SettingsRow
+              first
+              label={t("团队工作区", "Team workspace")}
+              detail={
+                team()?.workspace ||
+                t("团队共用的工作文件夹。", "Shared working folder for this team.")
+              }
+            >
+              <WorkingFolder
+                testID="bot-workspace"
+                kind="team"
+                api={api}
+                t={t}
+                value={{ workDir: team()?.workspace ?? "", extraDirs: [] }}
+                disabled={blocked()}
+                commit={({ workDir }) => save(() => api.workspace(workDir), true)}
+              />
+            </SettingsRow>
           </If>
           <If when={p.section === "models"}>
-            <View style={{ ...row, flexWrap: "wrap" }}>
-              <Text style={{ ...body(), flexGrow: 1, flexShrink: 1 }}>
-                {t("新机器人的默认模型", "Default model for new Bots")}
-              </Text>
-              <View style={{ maxWidth: "100%", flexShrink: 1 }}>
-                <Models
-                  inherit
-                  team={team()!}
-                  api={api}
-                  t={t}
-                  refresh={refresh}
-                  value={team()?.prefs?.defaultBotModel ?? ""}
-                  pick={(defaultBotModel) => save(() => api.prefs({ defaultBotModel }), true)}
-                  disabled={blocked()}
-                />
-              </View>
-            </View>
+            <SettingsRow
+              first
+              label={t("新机器人的默认模型", "Default model for new Bots")}
+              detail={t(
+                "创建机器人时可单独选择其他模型。",
+                "You can choose a different model when creating a Bot.",
+              )}
+            >
+              <Models
+                settings
+                inherit
+                team={team()!}
+                api={api}
+                t={t}
+                refresh={refresh}
+                value={team()?.prefs?.defaultBotModel ?? ""}
+                pick={(defaultBotModel) => save(() => api.prefs({ defaultBotModel }), true)}
+                disabled={blocked()}
+              />
+            </SettingsRow>
           </If>
           <If when={p.section === "memory"}>
-            <Each of={[...flags]} key={(key) => key}>
-              {(key) => (
-                <Flag
-                  disabled={blocked()}
-                  value={team()?.prefs?.[key()] !== false}
-                  label={
-                    key() === "learning"
-                      ? t("学习", "Learning")
-                      : key() === "memoryReview"
-                        ? t("记忆回顾", "Memory review")
-                        : t("自动回忆", "Auto recall")
-                  }
-                  change={(value) => save(() => api.prefs({ [key()]: value }))}
-                />
+            <Each of={[...flags]} key={(flag) => flag.key}>
+              {(flag, index) => (
+                <SettingsRow
+                  inline
+                  first={index() === 0}
+                  label={flag().label}
+                  detail={flag().detail}
+                >
+                  <Flag
+                    hideLabel
+                    disabled={blocked()}
+                    value={team()?.prefs?.[flag().key] !== false}
+                    label={flag().label}
+                    change={(value) => save(() => api.prefs({ [flag().key]: value }))}
+                  />
+                </SettingsRow>
               )}
             </Each>
           </If>

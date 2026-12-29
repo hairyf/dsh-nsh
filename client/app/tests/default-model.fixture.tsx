@@ -21,7 +21,9 @@ mount(() => {
           return JSON.stringify({
             ok: true,
             value: {
-              groups: [],
+              groups: [{ id: "a", name: "Provider A", models: [
+                { id: "path/model", name: "Model A", reasoning: { efforts: [{ id: "high", name: "High" }] } },
+              ] }],
               failures: [],
               auxiliaryAutomatic: "primary",
               auxiliarySlots: [
@@ -46,10 +48,12 @@ mount(() => {
           });
         if (request.method === "settings/mutate") {
           const { ns, ops, expectedRevision } = request.args;
-          result.set([ns, expectedRevision, ops[0].value, ops[1].op].join(":"));
+          const value = ops[0].value;
+          const selected = typeof value === "object" ? value.provider + "/" + value.model : value;
+          result.set([ns, expectedRevision, selected, ...ops.slice(1).map((op: {op:string}) => op.op)].join(":"));
           return JSON.stringify({
             ok: true,
-            value: { ns, revision: 4, value: { model: ops[0].value } },
+            value: { ns, revision: 4, value: ops.length === 1 ? { model: { provider: "a", model: "path/model" }, reasoningEffort: value } : { model: value } },
           });
         }
       }

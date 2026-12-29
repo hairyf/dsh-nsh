@@ -19,8 +19,11 @@ test("DS Bot: classic settings sidebar groups business pages and keeps the stand
   await app.keyboard.press("mod+k");
   expect(app.shows("id:bot-search")).toBe(false);
   await app.press("id:settings-nav-ds-bot-workspace");
-  await app.waitFor("id:bot-workspace");
-  expect(app.layout("id:bot-workspace")!.height).toBe(34);
+  await app.waitFor("id:bot-workspace >> text:work");
+  const folder = app.layout("id:bot-workspace")!;
+  const folderLabel = app.layout("id:app-ds-bot-workspace-page >> text:Team workspace")!;
+  expect(folder.x >= folderLabel.x + folderLabel.width).toBe(true);
+  expect(folder.clipped).toBe(false);
   await app.press("id:bot-workspace");
   await app.waitFor("id:bot-workspace-backdrop");
   expect(app.shows("role:switch[Multiple]")).toBe(false);
@@ -32,18 +35,31 @@ test("DS Bot: classic settings sidebar groups business pages and keeps the stand
   await app.waitFor("id:bot-model");
   expect(app.shows("id:bot-workspace")).toBe(false);
   const model = app.layout("id:bot-model")!;
+  const modelLabel = app.layout("id:app-ds-bot-models-page >> text:Default model for new Bots")!;
+  expect(model.x >= modelLabel.x + modelLabel.width).toBe(true);
+  expect(Math.abs(model.x + model.width - folder.x - folder.width) <= 2).toBe(true);
   expect(model.clipped).toBe(false);
   expect(model.x >= workspace.x && model.x + model.width <= workspace.x + workspace.width).toBe(
     true,
   );
   await app.press("id:bot-model");
   await app.waitFor("id:model-group-model");
+  await app.press("id:model-group-provider");
+  await app.type("label:Filter choices", "Cloud");
+  await app.press("role:option[Cloud]");
+  await app.waitFor("text:cloud/default");
+  await app.press("id:model-group-back");
   await app.keyboard.press("escape");
   await app.waitFor("id:model-group-model", { state: "gone" });
   await app.press("id:settings-nav-ds-bot-memory");
   await app.waitFor("text:Auto recall");
   await app.waitFor("text:Memory review");
   await app.waitFor("text:Learning");
+  const switches = ["Auto recall", "Memory review", "Learning"].map((name) =>
+    app.layout(`role:switch[${name}]`)!,
+  );
+  expect(switches.every((item) => !item.clipped && item.x === switches[0].x)).toBe(true);
+  expect(switches[0].y < switches[1].y && switches[1].y < switches[2].y).toBe(true);
   await app.press("id:settings-back-to-app");
   expect(app.shows("id:settings-sidebar")).toBe(false);
   await app.waitFor("text:Atlas");
@@ -69,7 +85,14 @@ test("DS Bot: compact settings return to the shared directory and reset on reent
   await app.type("id:settings-search", "Models");
   await app.press("id:settings-entry-ds-bot-models");
   await app.waitFor("id:bot-model");
-  expect(app.layout("id:bot-model")!.clipped).toBe(false);
+  const model = app.layout("id:bot-model")!;
+  const label = app.layout("id:app-ds-bot-models-page >> text:Default model for new Bots")!;
+  expect(model.y >= label.y + label.height).toBe(true);
+  expect(model.clipped).toBe(false);
+  await app.press("id:bot-model");
+  await app.waitFor("id:model-group-provider");
+  await app.back();
+  await app.waitFor("id:model-group-provider", { state: "gone" });
   await app.press("id:compact-page-back");
   await app.waitFor("id:app-settings-page");
   await app.type("id:settings-search", "learning");
@@ -85,8 +108,11 @@ test("DS Bot: compact settings return to the shared directory and reset on reent
   await app.waitFor("id:app-settings-page");
   await app.type("id:settings-search", "folder");
   await app.press("id:settings-entry-ds-bot-workspace");
-  await app.waitFor("id:bot-workspace");
-  expect(app.layout("id:bot-workspace")!.height).toBe(34);
+  await app.waitFor("id:bot-workspace >> text:work");
+  const folder = app.layout("id:bot-workspace")!;
+  const folderLabel = app.layout("id:app-ds-bot-workspace-page >> text:Team workspace")!;
+  expect(folder.y >= folderLabel.y + folderLabel.height).toBe(true);
+  expect(folder.clipped).toBe(false);
   await app.press("id:bot-workspace");
   await app.waitFor("id:bot-workspace-backdrop");
   expect(app.shows("role:switch[Multiple]")).toBe(false);

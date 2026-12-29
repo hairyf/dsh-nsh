@@ -18,8 +18,11 @@ import { choiceText } from "../../shared/choice-labels";
 
 import type { OverlayKind } from "../../shared/domain-types";
 import { ModelTrigger } from "./conversation-trigger";
+import { SettingsTrigger } from "../features/providers/controls";
 
 export type ConversationChoice = Pick<CommandItem, "id" | "label" | "keywords" | "disabled"> & {
+  modelId?: string;
+  rootChoice?: boolean;
   provider?: string;
   providerName?: string;
   description?: string;
@@ -27,6 +30,8 @@ export type ConversationChoice = Pick<CommandItem, "id" | "label" | "keywords" |
   icon?: () => JSX.Element;
 };
 export type ConversationSelectorProps = {
+  settings?: boolean;
+  accessibilityLabel?: string;
   kind: "model" | "permission" | "effort" | "preset";
   zh: boolean;
   testID: string;
@@ -77,11 +82,16 @@ export function ConversationSelector(p: ConversationSelectorProps) {
   };
   const status = () => saving() ? (p.zh ? "正在保存…" : "Saving…") : failure()?.message ||
     (p.loading ? (p.zh ? "正在加载…" : "Loading…") : p.error || (!rows().length ? p.empty || (p.zh ? "暂无可用选项" : "No choices available") : ""));
+  const accessibilityLabel = () => p.accessibilityLabel ?? (p.kind === "model" ? (p.zh ? "选择模型" : "Choose model") :
+    p.kind === "effort" ? (p.zh ? "选择思考强度" : "Choose reasoning effort") : p.label);
   return <>
-    <ModelTrigger dock field shield={p.kind === "permission"} testID={p.testID}
+    <If when={p.settings} else={<ModelTrigger dock field shield={p.kind === "permission"} testID={p.testID}
       label={p.label} onPress={show} disabled={p.disabled}
-      accessibilityLabel={p.kind === "model" ? (p.zh ? "选择模型" : "Choose model") :
-        p.kind === "effort" ? (p.zh ? "选择思考强度" : "Choose reasoning effort") : p.label}/>
+      accessibilityLabel={accessibilityLabel()}/> }>
+      <BaseButton testID={p.testID} accessibilityLabel={accessibilityLabel()} onPress={show} disabled={p.disabled}>
+        <SettingsTrigger title={p.label} />
+      </BaseButton>
+    </If>
     <If when={open()}>
       <PaletteDialog kind={p.kind} zh={p.zh} rows={rows()} select={select} close={() => open.set(false)}
         status={status()} loading={p.loading || saving()} busy={saving()} disabled={p.disabled}
@@ -178,7 +188,7 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
     ) : undefined} />;
 }
 
-type PaletteRow = ConversationChoice & CommandItem & { modelId?: string };
+type PaletteRow = ConversationChoice & CommandItem;
 type PaletteDialogProps = {
   kind: OverlayKind;
   zh: boolean;
@@ -205,13 +215,14 @@ export function PaletteDialog(p: PaletteDialogProps) {
   const mode=linkedSignal(():GroupMode=>{kind();return "model";});
   const groupId=linkedSignal(():string=>{kind();return "";});
   const groupQuery=linkedSignal(():string=>{kind();return "";});
-  const groups=computed(()=>modelGroups(p.rows.filter(row => row.id !== "").map(row => ({...row, provider: row.provider || (zh()?"其他":"Other")})),mode()));
+  const rootChoice = (row: PaletteRow) => row.id === "" || row.rootChoice;
+  const groups=computed(()=>modelGroups(p.rows.filter(row => !rootChoice(row)).map(row => ({...row, provider: row.provider || (zh()?"其他":"Other")})),mode()));
   const group=computed(()=>kind()==="model" ? groups().get(groupId()) : undefined);
   // Empty wire values mean “inherit”. Keep them selectable at the root, not
   // in a fictitious model/provider group, and give Command a nonempty key.
   const resetKey = "choice:inherit";
   const key = (id: string) => id === "" ? resetKey : "choice:" + id + ":value";
-  const visibleRows = computed(() => kind() !== "model" ? p.rows : group()?.models ?? p.rows.filter(row => row.id === ""));
+  const visibleRows = computed(() => kind() !== "model" ? p.rows : group()?.models ?? p.rows.filter(rootChoice));
   const byKey = computed(() => new Map(visibleRows().map(row => [key(row.id), row])));
   const row = (id: string) => byKey().get(id);
   const brand=(id:string,label:string,size:number)=>{
@@ -268,7 +279,7 @@ export function PaletteDialog(p: PaletteDialogProps) {
   return <Dialog open={!!kind()} animation="fade" onOpenChange={({open})=>{if(!open && !p.busy)p.close();}}
     backdropStyle={backdrop()} style={{marginHorizontal:"auto",marginTop:"12%",width:560,maxWidth:"92%",maxHeight:"74%"}}>
     <If when={!!p.preview} else={
-      <View class={commandClasses.root} style={{position:"relative",maxHeight:"100%"}}>
+      <View testID="conversation-choice-dialog" class={commandClasses.root} style={{position:"relative",maxHeight:"100%"}}>
       <Command style={{flexShrink:1}} items={items()} query={query()} onQueryChange={({query:q})=>query.set(q)} onCancel={cancel} autoFocus
         searchBarStyle={kind()==="model" ? {marginBottom:group()?82:44} : undefined}
         placeholder={hint()} accessibilityLabel={hint()} onSelect={({id})=>select(id)}
@@ -287,7 +298,7 @@ export function PaletteDialog(p: PaletteDialogProps) {
           <View style={{flexDirection:'row',alignItems:'center',paddingLeft:8}}>
             {row(entry.id)?.icon?.()}
             <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} note={row(entry.id)?.note} detail={row(entry.id)?.description}/></View>
-          </View>:kind()!=="model" || entry.id === resetKey ? <CommandRow entry={entry} detail={row(entry.id)?.description} note={row(entry.id)?.note}/> :
+          </View>:kind()!=="model" || entry.id === resetKey || row(entry.id)?.rootChoice ? <CommandRow entry={entry} detail={row(entry.id)?.description} note={row(entry.id)?.note}/> :
           <View style={{flexDirection:"row",alignItems:"center",paddingLeft:8}}>
             <View testID="palette-row-icon">{brand(entry.id,entry.label,18)}</View>
             <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} drillDown={!group() && !entry.checked} note={row(entry.id)?.note ?? modelNotes().get(entry.id)} detail={row(entry.id)?.description}/></View>

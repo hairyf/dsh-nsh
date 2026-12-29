@@ -336,6 +336,7 @@ export function WorkingFolder(
     <>
       <DialogSelect
         id={id}
+        settings={team}
         t={t}
         label={summary()}
         accessibilityLabel={summary() + (subtitle() ? " · " + subtitle() : "")}

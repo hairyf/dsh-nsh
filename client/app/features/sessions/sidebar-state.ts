@@ -9,7 +9,7 @@ import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";
 import { requestArchive } from "./archive";
 import type { Prompt } from "./sidebar-dialog";
-import { pathKey, recentKey, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
+import { pathKey, recentKey, recentSessions, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
 
 // The desktop drawer remounts when leaving settings. Only Devices can rename the host.
 export function observeComputerName(store: SessionsDrawerProps["store"], page: SessionsDrawerProps["activePage"]) {
@@ -113,8 +113,15 @@ export function createSidebar(props: SessionsDrawerProps) {
         (workspace.id !== defaultId() && !isAdapterDefaultWorkspace(pathKey(workspace.path))),
     );
   });
+  const recent = computed(() => {
+    const modeSessions = (props.modes?.available() ?? []).flatMap(plugin => {
+      const ids = plugin.modeSessionIds?.(store);
+      return ids ? [ids] : [];
+    });
+    return recentSessions(sessions(), store.workspaces(), store.activeSessionId(), modeSessions);
+  });
   const rows = computed(() => treeRows({
-    id: recentKey, name: t("最近活动", "Recent activity"), sessions: sessions(), pinned: false,
+    id: recentKey, name: t("最近活动", "Recent activity"), sessions: query().trim() ? sessions() : recent(), pinned: false,
   }, groups(), open(), expanded(), query().trim(), status() !== "all"));
   const connected = computed(() => store.remoteHosts().filter((host) => host.connected).length);
   const navigate: Navigation = props.onNavigate;

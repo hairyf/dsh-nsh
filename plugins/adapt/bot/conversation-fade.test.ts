@@ -47,4 +47,9 @@ test("DS Bot: narrow desktop scrolls under the fixed title, not the composer", a
   expect(app.layout(prompt)!.y < title.y + title.height).toBe(true);
   expect(app.layout("id:bot-conversation-header")!.y).toBe(title.y);
   expect(app.layout("id:bot-input")!.y).toBe(input.y);
+  await app.scroll(list, 3000);
+  await app.waitUntil(() => !app.shows("id:app-jump-latest"));
+  const last = app.layout("text:如果需要，我可以让小助继续核对具体的文件与版本。")!;
+  expect(last.y + last.height).toBeLessThanOrEqual(input.y);
+  expect(app.layout("id:bot-input")!.y).toBe(input.y);
 });

@@ -17,7 +17,7 @@ mount(() => {
   let attempts = 0;
   let cachedReads = 0;
   const store = {
-    settings: () => ({ lang: "en" }),
+    settings: () => ({ lang: "en", shortcuts: {} }),
     showNotice: (_title: string, detail: string) => notice.set(detail),
     async requestAsync(method: string, request: any) {
       if (method === "dsh/rpc" && request.method === "session/projections") {

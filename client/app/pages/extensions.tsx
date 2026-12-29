@@ -1,6 +1,7 @@
 import { mirrorUrl, normalizeRegistry } from "../../shared/plugin-inspection";
 import { PluginUpdateDialog } from "./plugin-update";
 import { SkillsContent } from "./skills";
+import { ConnectorsContent } from "./connectors";
 import { LibraryCard, libraryCardButton, libraryColumn, libraryExpansion, LibrarySection, LibraryIcon, LibraryScroll, LibrarySearch } from "./library-layout";
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
@@ -24,17 +25,17 @@ import {
 } from "nsh";
 import { viewport as windowSize } from "../../components/native/zoom";
 import { Dialog } from "../../components/native/dialog";
-import { Button as NativeButton, Input, Menu, Tab, Tabs } from "nsh/base";
+import { Button as NativeButton, Input, Menu, Switch, Tab, Tabs } from "nsh/base";
 import {
-  backdrop, Badge, Button, buttonLook, Card, colors, dialogCard, dialogText, dialogTitle,
+  backdrop, Badge, Button, buttonLook, dialogCard, dialogText, dialogTitle,
   Icon, iconButtonGlyph, inputLook, insetSurface, menuPopup,
-  Section, Segmented, segmentedLook, Spinner, TabTitle, toastText, toastTitle, underlineTabsLook,
+  segmentedLook, Spinner, switchLook, TAB_ICON_ROOM, TabTitle, toastText, toastTitle, underlineTabsLook,
 } from "../../components/gallery-ui/index";
-import type { Bundle, McpDraft, McpField, McpImportResult, McpServer, McpSource } from "../../shared/contracts/management";
-import { bundleSummary, bundleTitle, mcpDraft } from "../../shared/management";
+import type { Bundle } from "../../shared/contracts/management";
+import { bundleSummary, bundleTitle } from "../../shared/management";
 import { appPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../inject/app";
 import { Action, Separator, Tool } from "../features/sessions/controls";
-import { Actions, Entry, Field, Note, type PageProps, Preference, Remove, Save, translator } from "./layout";
+import { Actions, Note, type PageProps, translator } from "./layout";
 
 type PluginTab = "market" | "installed";
 type PluginFilter = "all" | "official" | "enabled";
@@ -52,20 +53,25 @@ function pluginGroupOf(b: Bundle): PluginGroupId {
 }
 
 
-export function Plugins(p: PageProps & {configuration?: () => string; configure?: (name: string) => void; startChat?: (prompt: string) => void}) {
+export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration?: () => string; configure?: (name: string) => void; startChat?: (prompt: string) => void}) {
   const s = p.store, m = s.management, t = translator(s);
-  const library = linkedSignal((): "plugins" | "skills" => {
+  const library = linkedSignal((): "plugins" | "skills" | "connectors" => {
     p.configuration?.();
-    return "plugins";
+    return p.initialTab ?? "plugins";
   });
   const strip = underlineTabsLook();
   const plugins = () => library() === "plugins";
+  const skills = () => library() === "skills";
+  const connectors = () => library() === "connectors";
   const tab = signal<PluginTab>("market");
   const tabs = segmentedLook();
   const filter = signal<PluginFilter>("all");
   const query = signal("");
   const update = signal<PluginUpdate | null>(null);
   const listWidth = signal(960);
+  const tabWidths = [signal(0), signal(0), signal(0)] as const;
+  // Gallery Underlined tabs measure bare labels so hiding icons can't change the fit check.
+  const iconsFit = () => tabWidths.reduce((sum, width) => sum + width() + TAB_ICON_ROOM + 18, 4) <= listWidth();
   const installOpen = signal(false);
   const installSpec = signal("");
   const directoryPicker = createFilePicker(t);
@@ -73,7 +79,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   const copiedError = signal(false);
   const expansion = libraryExpansion();
   const scope = () => tab() === "market" ? "market" : "plugins";
-  m.observe(s, () => plugins() ? "plugins" : null);
+  m.observe(s, () => plugins() || connectors() ? "plugins" : null);
   m.observe(s, () => plugins() ? "market" : null);
   const lang = () => s.settings().lang;
   const iconFor = (name: string) => appPlugins.find(a => a.meta.packageName === name);
@@ -100,7 +106,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     return row ? bundleTitle(row, lang()) : name;
   };
   const allRows = computed(() => {
-    const source = tab() === "market" ? marketRows() : m.bundles().filter(b => b.installed || b.enabled).map(catalog.display);
+    const source = tab() === "market" ? marketRows() : m.bundles().filter(isBundlePresent).map(catalog.display);
     const q = query().trim().toLowerCase();
     const f = filter();
     return source.filter(b => {
@@ -113,7 +119,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
   });
   const groupMeta: Record<PluginGroupId, { title: () => string; desc: () => string }> = {
     adapted: {
-      title: () => t("DSH NSH 适配", "DSH NSH Adapted"),
+      title: () => t("原生适配", "Native integrations"),
       desc: () => t("已内置原生界面适配的推荐插件，安装后自动挂载对应入口。", "Recommended plugins with built-in native UI adapters."),
     },
     official: {
@@ -307,6 +313,9 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
       : undefined;
     const iconSize = iconFor(item().name)?.meta.cardIconSize ?? 19;
     const incompatible = () => !!m.incompatiblePlugins()[item().name];
+    const writable = () => isInstalled() && !activeItem().readOnlyReason;
+    const canToggle = () => writable() && !incompatible() && !activeItem().error && activeItem().availability !== "missing";
+    const canRemove = () => writable() && activeItem().removable && !catalog.embedded(activeItem().name);
     const offer = () => m.pluginUpdates()[item().name];
     const reason = () => t("与当前 DSH 版本不兼容", "Incompatible with this DSH version");
     const config = computed(() => p.configure ? settingsFor(item().name) : undefined);
@@ -314,6 +323,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
     const row = libraryCardButton(() => !canOpen());
     const icon = () => ({ size: iconSize, tint: iconButtonGlyph({ on: true }).tint });
     const hasChip = () => !!config()?.configured;
+    const chipWidth = signal(0);
     const configured = computed(() => config()?.configured?.(s));
     const openSettings = () => p.configure?.(item().name);
     const chipLabel = () => configured() === undefined ? t("设置", "Settings") : configured() ? t("已配置", "Configured") : t("未配置", "Not configured");
@@ -322,7 +332,11 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
       <LibraryCard id={"plugin-card-" + item().name} disableHover={incompatible()}>
           <NativeButton
             {...row} hoverStyle={{}} disabledStyle={undefined}
-            style={incompatible() ? { ...row.style, ...row.disabledStyle } : row.style}
+            style={{
+              ...row.style,
+              ...(incompatible() ? row.disabledStyle : {}),
+              ...(hasChip() ? { flexBasis: 158 + chipWidth() } : {}),
+            }}
             testID={`plugin-item-${item().name}`} disabled={!canOpen()}
             accessibilityLabel={hasChip() ? `${bundleTitle(item(), lang())} · ${chipLabel()}` : bundleTitle(item(), lang())}
             onPress={canOpen() ? openSettings : undefined}>
@@ -340,9 +354,6 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 <If when={channel()}>
                   {label => <Badge label={label()} />}
                 </If>
-                <If when={isInstalled() && !activeItem().enabled && !incompatible()}>
-                  <Badge label={t("已禁用", "Disabled")} />
-                </If>
             </View>
               <If when={incompatible() ? reason() : bundleSummary(item(), lang()) || item().version ||
                 item().installTarget?.version || (item().name !== bundleTitle(item(), lang()) ? item().name : "")}>
@@ -350,7 +361,8 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               </If>
             </View>
             <If when={hasChip()}>
-              <View testID={`plugin-settings-${item().name}`} style={{ flexShrink: 0 }}>
+              <View testID={`plugin-settings-${item().name}`} style={{ flexShrink: 0 }}
+                onLayout={({ bounds }) => chipWidth.set(bounds.size.width)}>
                 <Badge
                   tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"}
                   label={chipLabel()}
@@ -369,20 +381,30 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                 <Badge tone="accent" label={t("更新", "Update")} />
               </NativeButton>
             </If>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, ...(incompatible() ? row.disabledStyle : {}) }}>
-              <If
-                when={isBusy()}
-                else={
-                  <>
-                  <If when={!isInstalled() && !!item().installTarget?.spec}>
-                      <Tool
-                        testID={`plugin-install-${item().name}`}
-                        name="plus"
-                        label={t("安装", "Install")}
-                        onPress={() => void openInstallModal(item())}
-                      />
-                  </If>
-                  <If when={isInstalled() && !activeItem().readOnlyReason}>
+            <If when={canToggle()}>
+              <Switch
+                testID={"plugin-enabled-" + item().name}
+                accessibilityLabel={t("启用 ", "Enable ") + bundleTitle(item(), lang())}
+                {...switchLook(() => activeItem().enabled)}
+                checked={activeItem().enabled}
+                disabled={isBusy()}
+                onChange={({ checked }) => void m.pluginChange(
+                  "plugins/toggleBundle", { name: activeItem().name, enabled: checked }, activeItem().name,
+                )}
+              />
+            </If>
+            <If when={isBusy() && !canToggle()} else={
+              <>
+                <If when={!isInstalled() && !!item().installTarget?.spec}>
+                  <Tool
+                    testID={`plugin-install-${item().name}`}
+                    name="plus"
+                    label={t("安装", "Install")}
+                    onPress={() => void openInstallModal(item())}
+                  />
+                </If>
+                <If when={canRemove()}>
+                  <View style={incompatible() ? row.disabledStyle : undefined}>
                     <Menu
                       align="end"
                       margin={8}
@@ -393,52 +415,26 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
                           testID={`plugin-menu-${item().name}`}
                           name="more-vertical"
                           label={t("操作", "Actions")}
+                          disabled={isBusy()}
                         />
                       }
                     >
-                        <Action
-                          label={activeItem().enabled ? t("禁用", "Disable") : t("启用", "Enable")}
-                          disabled={incompatible() && !activeItem().enabled}
-                          onSelect={() =>
-                            void m.pluginChange(
-                              "plugins/toggleBundle",
-                              { name: activeItem().name, enabled: !activeItem().enabled },
-                              activeItem().name,
-                            )
-                          }
-                        />
-                      <If
-                        when={
-                          activeItem().removable &&
-                          !activeItem().readOnlyReason &&
-                          !catalog.embedded(activeItem().name)
-                        }
-                      >
-                        <Separator />
-                        <Action
-                          danger
-                          label={t("移除", "Remove")}
-                          onSelect={() =>
-                            void m.pluginChange(
-                              "plugins/remove",
-                              { name: activeItem().name },
-                              activeItem().name,
-                            )
-                          }
-                        />
-                      </If>
+                      <Action
+                        danger
+                        label={t("移除", "Remove")}
+                        onSelect={() => void m.pluginChange(
+                          "plugins/remove", { name: activeItem().name }, activeItem().name,
+                        )}
+                      />
                     </Menu>
-                  </If>
-                  </>
-                }
-              >
-                <View
-                  style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}
-                >
-                  <Spinner {...iconButtonGlyph()} />
-                </View>
-              </If>
-            </View>
+                  </View>
+                </If>
+              </>
+            }>
+              <View style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
+                <Spinner {...iconButtonGlyph()} />
+              </View>
+            </If>
           </View>
       </LibraryCard>
     );
@@ -459,21 +455,33 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
       <View style={{ paddingHorizontal: p.compact ? 16 : 32 }}>
         <View testID="library-tabs" style={libraryColumn}>
           <View style={strip.rule} />
-          <Tabs accessibilityLabel={t("插件和技能", "Plugins and skills")} style={strip.style} indicatorStyle={strip.indicatorStyle}>
-            <Tab testID="library-tab-plugins" {...strip.tab({ selected: plugins })} selected={plugins()} onPress={() => library.set("plugins")}>
-              <TabTitle underline icon="puzzle" name={t("插件", "Plugins")} selected={plugins()} />
-            </Tab>
-            <Tab testID="library-tab-skills" {...strip.tab({ selected: () => !plugins() })} selected={!plugins()}
-              onPress={() => { searchFocused.set(false); library.set("skills"); }}>
-              <TabTitle underline icon="spark" name={t("技能", "Skills")} selected={!plugins()} />
-            </Tab>
-          </Tabs>
+          <Scroll horizontal scrollbar={false} style={{ flexGrow: 0 }}>
+            <Tabs accessibilityLabel={t("插件、技能和连接器", "Plugins, skills and connectors")} style={strip.style} indicatorStyle={strip.indicatorStyle}>
+              <Tab testID="library-tab-plugins" {...strip.tab({ selected: plugins })} selected={plugins()} onPress={() => library.set("plugins")}>
+                <TabTitle underline icon={iconsFit() ? "puzzle" : undefined} onWidth={tabWidths[0].set} name={t("插件", "Plugins")} selected={plugins()} />
+              </Tab>
+              <Tab testID="library-tab-skills" {...strip.tab({ selected: skills })} selected={skills()}
+                onPress={() => { searchFocused.set(false); library.set("skills"); }}>
+                <TabTitle underline icon={iconsFit() ? "spark" : undefined} onWidth={tabWidths[1].set} name={t("技能", "Skills")} selected={skills()} />
+              </Tab>
+              <Tab testID="library-tab-connectors" {...strip.tab({ selected: connectors })} selected={connectors()}
+                onPress={() => { searchFocused.set(false); library.set("connectors"); }}>
+                <TabTitle underline icon={iconsFit() ? "link" : undefined} onWidth={tabWidths[2].set} name={t("连接器", "Connectors")} selected={connectors()} />
+              </Tab>
+            </Tabs>
+          </Scroll>
         </View>
       </View>
     <If when={plugins()} else={
-      <LibraryScroll id="library-skills-page" compact={p.compact} resize={listWidth.set}>
-        <SkillsContent store={s} single={p.compact || listWidth() < 700} narrow={listWidth() < 520} startChat={p.startChat} />
-      </LibraryScroll>
+      <If when={skills()} else={
+        <LibraryScroll id="library-connectors-page" compact={p.compact} resize={listWidth.set}>
+          <ConnectorsContent store={s} single={p.compact || listWidth() < 700} narrow={listWidth() < 520} install={openInstallModal} />
+        </LibraryScroll>
+      }>
+        <LibraryScroll id="library-skills-page" compact={p.compact} resize={listWidth.set}>
+          <SkillsContent store={s} single={p.compact || listWidth() < 700} narrow={listWidth() < 520} startChat={p.startChat} />
+        </LibraryScroll>
+      </If>
     }>
     <LibraryScroll id="plugins-page" compact={p.compact} resize={listWidth.set}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -509,6 +517,19 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
           <Button testID="plugins-manual-install" accessibilityLabel={t("手动安装插件", "Install plugin")}
             icon="plus" variant="secondary" label={t("安装", "Install")} onPress={() => void openInstallModal()} />
         </LibrarySearch>
+        <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
+        <If when={!m.errors()[scope()] && !groups().length}>
+          <View style={{ paddingVertical: 32, alignItems: "center" }}>
+            <Note text={t("未找到匹配的插件", "No matching plugins found")} />
+          </View>
+        </If>
+        <Each of={groups()} key={g => g.id}>{group =>
+          <LibrarySection id={"plugins-expand-" + group().id} title={groupMeta[group().id].title()}
+            description={groupMeta[group().id].desc()} t={t} expansion={expansion} showAll={!!query().trim()}
+            items={group().items} single={p.compact || listWidth() < 700} itemKey={item => item.name} render={renderCard} />
+        }</Each>
+    </LibraryScroll>
+    </If>
           <Dialog
             open={visible()}
             animation="fade"
@@ -712,164 +733,7 @@ export function Plugins(p: PageProps & {configuration?: () => string; configure?
               title={updateTitle()}
             />
           </If>
-        <If when={m.errors()[scope()]}><Note error text={m.errors()[scope()]!} /></If>
-        <If when={!m.errors()[scope()] && !groups().length}>
-          <View style={{ paddingVertical: 32, alignItems: "center" }}>
-            <Note text={t("未找到匹配的插件", "No matching plugins found")} />
-          </View>
-        </If>
-        <Each of={groups()} key={g => g.id}>{group =>
-          <LibrarySection id={"plugins-expand-" + group().id} title={groupMeta[group().id].title()}
-            description={groupMeta[group().id].desc()} t={t} expansion={expansion} showAll={!!query().trim()}
-            items={group().items} single={p.compact || listWidth() < 700} itemKey={item => item.name} render={renderCard} />
-        }</Each>
-    </LibraryScroll>
-    </If>
     </View>
     </If>
   );
-}
-
-export function Mcp(p: PageProps) {
-  const s = p.store, m = s.management, t = translator(s);
-  m.observe(s, () => "mcp");
-  const selected = signal<string | null>(null), close = () => selected.set(null);
-  const imports = signal<McpSource[] | null>(null), picked = signal<string[]>([]), outcomes = signal<McpImportResult[]>([]);
-  const scan = async () => { picked.set([]); outcomes.set([]); const next = await m.scanImports(); if (next) imports.set(next); };
-  const submit = async () => {
-    const items = (imports() ?? []).flatMap(source => source.servers ?? []).filter(item => picked().includes(item.id));
-    const results = await m.importServers(items);
-    if (results) { outcomes.set(results); picked.set([]); close(); }
-  };
-  const refresh = () => {
-    if (selected() !== "") close();
-    imports.set(null);
-    void m.refresh("mcp", s.runtime().connected);
-  };
-  return <Scroll testID="app-mcp-page" keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}>
-    <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 18 : 36, paddingBottom: 70, gap: 20 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: 12 }}>
-      <View style={{ gap: 6 }}>
-        <Text style={{ fontSize: 18, lineHeight: 26, fontWeight: "500", color: colors.text }}>{t("连接器（MCP）", "Connectors (MCP)")}</Text>
-        <Note text={t("管理本地和远程 MCP 服务", "Manage local and remote MCP servers")} />
-      </View>
-      <Actions>
-        <Button testID="mcp-refresh" label={t("刷新", "Refresh")} variant="ghost" icon="reload" busy={!!m.loading().mcp} onPress={refresh} />
-        <Button testID="mcp-add" label={t("添加", "Add")} variant="secondary" icon="plus" onPress={() => selected.set("")} />
-      </Actions>
-    </View>
-    <If when={m.errors().mcp && !m.loading().mcp}><Note error text={m.errors().mcp!} /></If>
-    <If when={selected() === ""}><Card title={t("新建服务", "New server")}><McpForm {...p} close={close} /></Card></If>
-    <If when={m.revision() !== null && selected() !== ""}>
-      <Section title={t("服务", "Servers")} note={String(m.servers().length)}>
-        <If when={!m.servers().length}><Note text={t("还没有配置 MCP 服务。", "No MCP servers configured.")} /></If>
-        <Each of={m.servers()} key={item => item.id}>{item =>
-          <View style={{ gap: 10 }}>
-            <Entry icon="link" title={item().name} detail={[item().raw?.transport, item().inherited && t("继承", "Inherited")].filter(Boolean).join(" · ")}
-              trailing={<Badge label={item().state} />} expanded={selected() === item().id}
-              onPress={() => selected.set(selected() === item().id ? null : item().id)} />
-            <If when={selected() === item().id}>
-              <If when={item().error}><Note error text={item().error!} /></If>
-              <Preference label={t("启用", "Enabled")} value={item().state !== "off"}
-                change={enabled => { void m.toggleServer(item().id, enabled, m.revision()!).then(ok => { if (ok) close(); }); }} />
-              <If when={item().raw}><McpForm {...p} initial={item()} close={close} /></If>
-              <If when={!item().inherited}><Remove store={s} remove={() => { void m.deleteServer(item().id, m.revision()!).then(ok => { if (ok) close(); }); }} /></If>
-            </If>
-          </View>
-        }</Each>
-      </Section>
-      <Card>
-        <Entry icon="download" title={m.busy("mcp:scan") ? t("正在扫描…", "Scanning…") : t("从其他应用导入", "Import from other apps")} onPress={() => void scan()} />
-        <If when={imports() !== null}>
-          <Each of={imports() ?? []}>{source => <View style={{ gap: 6 }}>
-            <Note text={[source().kind, source().state, source().reason].filter(Boolean).join(" · ")} />
-            <If when={source().path}><PathLabel path={source().path!} /></If>
-            <Each of={source().servers ?? []} key={item => item.id}>{item => <View style={{ gap: 4 }}>
-              <If when={!item().blocked && !outcomes().length} else={<Note text={[item().name, item().blocked?.kind, item().blocked?.detail].filter(Boolean).join(" · ")} />}>
-                <Preference label={item().name} value={picked().includes(item().id)} change={on => picked.update(ids => on ? [...ids, item().id] : ids.filter(id => id !== item().id))} />
-              </If>
-              <Note text={[item().project, item().disabled && t("已禁用", "Disabled"), item().command].filter(Boolean).join(" · ")} />
-              <Each of={outcomes().filter(result => result.id === item().id)}>{result => <Note error={result().status === "failed"} text={[result().status, result().message].filter(Boolean).join(" · ")} />}</Each>
-            </View>}</Each>
-          </View>}</Each>
-          <Actions>
-            <Button label={t("导入选中项", "Import selected")} busy={m.busy("mcp:import")} disabled={!picked().length || m.busy("mcp:import")} onPress={() => void submit()} />
-            <Button variant="ghost" label={t("关闭", "Close")} onPress={() => imports.set(null)} />
-          </Actions>
-        </If>
-      </Card>
-    </If>
-    <If when={!!m.status().length}><Section title={t("运行状态", "Runtime status")}>
-      <Each of={m.status()} key={item => item.name}>{item => <View style={{ gap: 6 }}>
-        <Note text={[item().name, item().status.state, item().status.reason, item().status.lastError].filter(Boolean).join(" · ")} />
-        <If when={item().configured}><Actions><Button variant="secondary" busy={m.busy("mcp-restart:" + item().name)} label={t("重启", "Restart")} onPress={() => void m.restartServer(item().name)} /></Actions></If>
-      </View>}</Each>
-    </Section></If>
-    </View>
-  </Scroll>;
-}
-
-function McpForm(p: PageProps & { initial?: McpServer; close: () => void }) {
-  const t = translator(p.store), m = p.store.management, initial = p.initial;
-  const originalRevision = m.revision();
-  const revision = () => initial ? originalRevision : m.revision();
-  const draft = signal(mcpDraft(initial));
-  const patch = (fields: Partial<McpDraft>) => draft.update(old => ({ ...old, ...fields }));
-  const stdio = () => draft().transport === "stdio";
-  const picker = createFilePicker(t);
-  const selectCwd = async () => {
-    const [cwd] = await picker.pick({
-      ...storePickerSource(p.store, draft().cwd, stdio),
-      mode: "directory", title: t("选择工作目录", "Choose working directory"),
-    }).catch(() => {
-      showAppNotice(t("无法选择目录，请检查访问权限。", "Cannot choose a folder. Check access permissions."), "", "error");
-      return [];
-    });
-    if (cwd && stdio()) patch({ cwd });
-  };
-  const duplicate = () => m.servers().some(row => row.id !== initial?.id && row.name === draft().name.trim());
-  const save = async () => {
-    const version = revision();
-    if (version === null || m.loading().mcp || duplicate()) return;
-    if (await m.saveServer({ ...draft(), name: draft().name.trim() }, version, initial?.id)) p.close();
-  };
-  const fields = () => stdio() ? draft().env : draft().headers;
-  const setFields = (rows: McpField[]) => patch(stdio() ? { env: rows } : { headers: rows });
-  const setRow = (i: number, changes: Partial<McpField>) => setFields(fields().map((field, index) => i === index ? { ...field, ...changes } : field));
-  return <View style={{ gap: 10 }}>
-    <Field testID="mcp-name" label={t("名称", "Name")} value={draft().name} change={name => patch({ name })} />
-    <If when={duplicate()}><Note error text={t("名称已存在，请选择其他名称。", "Choose a unique server name.")} /></If>
-    <Segmented fill options={[{ value: "streamable-http", label: "Streamable HTTP" }, { value: "stdio", label: "stdio" }]}
-      value={draft().transport} onChange={v => patch({ transport: v === "stdio" ? "stdio" : "streamable-http" })} />
-    <If when={stdio()} else={<View style={{ gap: 8 }}>
-      <Field testID="mcp-url" label="URL" value={draft().url} change={url => patch({ url })} />
-      <Segmented fill options={[{ value: "none", label: t("无认证", "None") }, { value: "token", label: "Token" }, { value: "oauth", label: "OAuth" }]}
-        value={draft().auth} onChange={v => patch({ auth: v === "token" || v === "oauth" ? v : "none" })} />
-      <If when={draft().auth === "token"}><Field label="Token" secret hint={draft().tokenRef ? t("留空保留原值", "Leave blank to keep") : undefined} value={draft().token} change={token => patch({ token })} /></If>
-      <If when={draft().auth === "oauth"}>
-        <Field label="Client ID" value={draft().clientId} change={clientId => patch({ clientId })} />
-        <Field label="Scope" value={draft().scope} change={scope => patch({ scope })} />
-      </If>
-    </View>}>
-      <Field label={t("命令", "Command")} value={draft().command} change={command => patch({ command })} />
-      <Field label={t("参数，每行一项", "Arguments, one per line")} multiline value={draft().args.join("\n")} change={v => patch({ args: v ? v.split(/\r?\n/) : [] })} />
-      <Note text={t("工作目录", "Working directory")} />
-      <If when={draft().cwd}><PathLabel path={draft().cwd} zh={p.store.settings().lang === "zh-CN"} /></If>
-      <Actions>
-        <Button testID="mcp-cwd-choose" variant="secondary" icon="folder-open" label={t("选择目录", "Choose folder")} onPress={() => void selectCwd()} />
-        <If when={draft().cwd}><Button testID="mcp-cwd-clear" variant="ghost" label={t("清除", "Clear")} onPress={() => patch({ cwd: "" })} /></If>
-      </Actions>
-      <FilePickerDialog picker={picker} />
-    </If>
-    <Note text={stdio() ? t("环境变量", "Environment") : t("请求头", "Headers")} />
-    <Each of={fields()} key="index">{(field, i) => <View style={{ gap: 6 }}>
-      <Field hint={t("键", "Key")} value={field().key} change={key => setRow(i(), { key })} />
-      <Field secret={field().secret} hint={field().ref ? t("留空保留原值", "Leave blank to keep") : t("值", "Value")} value={field().value} change={value => setRow(i(), { value })} />
-      <Preference label={t("作为密钥存储", "Store as secret")} value={field().secret} change={secret => setRow(i(), { secret, ref: secret ? field().ref : undefined })} />
-      <Button variant="ghost" label={t("移除此项", "Remove field")} onPress={() => setFields(fields().filter((_, index) => index !== i()))} />
-    </View>}</Each>
-    <Button variant="secondary" icon="plus" label={t("添加一项", "Add field")} onPress={() => setFields([...fields(), { key: "", value: "", secret: false }])} />
-    <If when={revision() === null}><Note text={t("可以先填写，连接到 DSH 并刷新配置后即可保存。", "Fill in the form now. Connect to DSH and refresh settings to save.")} /></If>
-    <Save store={p.store} valid={revision() !== null && !m.loading().mcp && !m.busy("mcp/save") && !duplicate() && !!draft().name.trim() && !!(stdio() ? draft().command : draft().url).trim()} save={() => void save()} cancel={p.close} />
-  </View>;
 }

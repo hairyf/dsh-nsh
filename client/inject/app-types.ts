@@ -1,9 +1,10 @@
 import type { JSX } from "nsh";
 import type { IconName } from "../components/gallery-ui";
 import type { DshStore } from "../shared/app-store";
+import type { Bundle } from "../shared/contracts/management";
 import type { SessionSummary } from "../shared/domain-types";
 import type { WorkspaceTab } from "../app/shell/detail-layout";
-import type { Navigation } from "../app/types/navigation";
+import type { AppPage, Navigation } from "../app/types/navigation";
 
 import type { PluginMeta } from "./types";
 type PluginMountPoint =
@@ -17,6 +18,7 @@ type PluginMountPoint =
   | "app.settings"
   | "app.configuration"
   | "app.launcher"
+  | "app.library"
   | "app.workspace.tab"
   | "app.sidebar"
   | "app.preview.overlay";
@@ -116,7 +118,12 @@ export interface ModeProps {
   /** The mode stays mounted under a host flow, but must not claim input or present overlays. */
   suspended?: () => boolean;
   Frame: (props: ModeFrameProps) => JSX.Element;
-  sidebarContent?: { active: () => boolean; close: () => void };
+  sidebarContent?: {
+    active: (page?: AppPage) => boolean;
+    openPlugins: () => void;
+    back: () => void;
+    close: () => void;
+  };
   notificationPath?: () => string[] | undefined;
   consumeNotification?: () => void;
 }
@@ -130,7 +137,25 @@ export interface ModeNotifications {
   ): void;
 }
 
+export interface LibrarySectionProps {
+  store: DshStore;
+  single: boolean;
+  narrow: boolean;
+  actions?: JSX.Element;
+  install?: (item: Bundle) => void;
+}
+
+export interface LibraryItemProps {
+  store: DshStore;
+  itemKey: string;
+}
+
 export interface AppPluginAdapter {
+  library?: {
+    page: string;
+    section: (props: LibrarySectionProps) => JSX.Element;
+    itemExtras?: (props: LibraryItemProps) => JSX.Element;
+  };
   previewOverlay?: {
     key: string;
     visible?: (store: DshStore) => boolean;
@@ -176,6 +201,8 @@ export interface AppPluginAdapter {
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
   composerDock?: (props: { store: DshStore }) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
+  /** Host sessions owned by the mode even when it uses a shared project folder. */
+  modeSessionIds?: (store: DshStore) => ReadonlySet<string> | undefined;
   /** Presentation only, before the host has verified any plugin capabilities. */
   modeStartup?: {
     sidebarId: string;

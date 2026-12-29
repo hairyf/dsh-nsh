@@ -83,7 +83,7 @@ export function pluginCatalog(metadata: readonly PluginMeta[]) {
     for (const row of [...runtime, ...available])
       if (!merged.has(row.name)) merged.set(row.name, display(row));
     for (const [name, meta] of adapters) {
-      if (merged.has(name) || meta.embeddedIn) continue;
+      if (merged.has(name) || meta.embeddedIn || meta.hostProvided) continue;
       merged.set(
         name,
         display({

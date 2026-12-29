@@ -19,7 +19,7 @@ for (const [platform, width, height, colorScheme] of [
       await app.press(`id:plugins-tab-${tab}`);
       await app.waitFor(desktop ? "id:plugin-item-dsh-supermesh" : "text:No matching plugins found");
       expect(app.shows("id:plugin-item-dsh-supermesh")).toBe(desktop);
-      expect(app.shows("id:plugin-menu-dsh-supermesh")).toBe(desktop);
+      expect(app.shows("id:plugin-enabled-dsh-supermesh")).toBe(desktop);
     }
   });
 }

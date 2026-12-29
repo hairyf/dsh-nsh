@@ -1,6 +1,13 @@
 type Route = { provider: string; model: string };
 type Model = Route | "automatic" | "primary" | "auxiliary";
-type Choice = { value: string; title: string; disabled?: boolean };
+type Choice = {
+  value: string;
+  title: string;
+  disabled?: boolean;
+  route?: Route;
+  modelName?: string;
+  providerName?: string;
+};
 type Effort = { id: string; name: string };
 type Slot = {
   settingsNs: string;
@@ -40,6 +47,8 @@ export function auxiliaryRows(catalog: AuxiliaryCatalog, settings: AuxiliarySett
       const route = { provider: group.id, model: model.id };
       return {
         route,
+        modelName: model.name,
+        providerName: group.name,
         value: key(route),
         title: model.name + " · " + group.name,
         efforts: model.reasoning?.efforts ?? [],
@@ -90,6 +99,7 @@ export function auxiliaryRows(catalog: AuxiliaryCatalog, settings: AuxiliarySett
         choices,
         model: key(model),
         levels,
+        supportsEffort: efforts.length > 0,
         effort: effort ?? "",
         notice: task?.notice,
         title: task ? (zh && task.label.zh) || task.label.en : zh ? "辅助模型" : "Auxiliary model",

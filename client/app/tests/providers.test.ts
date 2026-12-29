@@ -55,6 +55,18 @@ test("custom provider is created in a dialog", async () => {
   await app.waitFor("text:local-test");
 });
 
+test("narrow model editor gives both capacity fields a full row", async () => {
+  const app = await open("./providers.fixture.tsx", { platform: "android", width: 360, height: 880, colorScheme: "light", reducedMotion: true });
+  await app.waitFor("id:provider-gateway");
+  await app.press("id:provider-gateway");
+  await app.press("id:model-add");
+  await app.waitFor("id:model-contextWindow");
+  const context = app.layout("id:model-contextWindow")!;
+  const output = app.layout("id:model-maxTokens")!;
+  expect(output.y >= context.y + context.height).toBe(true);
+  expect(output.width > 200).toBe(true);
+});
+
 test("official model dialog accepts custom IDs and token capacities", async () => {
   const app = await desktop();
   await app.waitFor("id:provider-gateway");

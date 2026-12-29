@@ -4,7 +4,8 @@ import { showAppNotice } from "../../ui/notice-toast";
 import { providerPresets } from "../../../shared/provider-presets";
 import { mergeModels, readHeaders, type HeaderRow, type Provider, type ProviderModel, type ProviderTest } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, Remove, translator } from "../../pages/layout";
-import { Choice, Flag, row } from "./controls";
+import { ConversationSelector } from "../../ui/palette";
+import { Flag, row } from "./controls";
 import { ProviderIcon } from "./brand";
 import { AddProviderDialog } from "./add-dialog";
 import { ModelDialog } from "./model-dialog";
@@ -34,7 +35,11 @@ export function ProviderDetail(p: Props) {
   const editing = signal<ProviderModel | null | undefined>(undefined);
   const selection = signal(preset?.checkModel || "");
   const options = () => provider().models.filter(m => !m.type || m.type === "chat");
-  const testModel = () => options().find(m => m.id === selection())?.id || options().find(m => m.enabled !== false)?.id || options()[0]?.id || "";
+  const selectedModel = () => {
+    const models = options();
+    return models.find(m => m.id === selection()) ?? models.find(m => m.enabled !== false) ?? models[0];
+  };
+  const testModel = () => selectedModel()?.id ?? "";
   let next = 0, disposed = false;
   cleanup(() => { disposed = true; });
   const masked = () => Object.keys(provider().headers ?? {}).map(name => ({ key: next++, name, value: "", saved: name }));
@@ -128,8 +133,8 @@ export function ProviderDetail(p: Props) {
       </View>
       <If when={preset?.supportsProxy !== false}><View style={{ gap: 6 }}>
         <Text style={label()}>{t("API 代理地址", "API endpoint")}</Text>
-        <View style={row}>
-          <View style={{ flex: 1 }}><Field testID="provider-endpoint" hint={preset?.baseURL || "https://example.com/v1"} value={address()} change={v => { if (!busy()) { address.set(v); mark(); } }} /></View>
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          <View style={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}><Field testID="provider-endpoint" hint={preset?.baseURL || "https://example.com/v1"} value={address()} change={v => { if (!busy()) { address.set(v); mark(); } }} /></View>
           <Button testID="endpoint-save" variant="secondary" label={saveLabel()} disabled={busy() || !addressChanged()} onPress={() => void save({ baseURL: address().trim() }, secret().trim() || undefined)} />
         </View>
       </View></If>
@@ -152,8 +157,18 @@ export function ProviderDetail(p: Props) {
       </View></If>
       <View style={layout()}>
         <View style={{ ...fill(), gap: 3 }}><Text style={body()}>{t("连通性检查", "Connection test")}</Text><Text style={label()}>{t("测试 API Key 与代理地址是否正确填写", "Check the API key and endpoint")}</Text></View>
-        <View style={row}>
-          <View style={p.compact ? { flex: 1 } : { width: 180 }}><Choice label={t("选择模型", "Select model")} value={testModel()} items={options().map(m => ({ value: m.id, title: m.name || m.id }))} change={id => selection.set(id)} /></View>
+        <View style={{ ...row, flexShrink: 1 }}>
+          <View style={{ flexShrink: 1 }}>
+            <ConversationSelector settings kind="model" testID="provider-test-model"
+              zh={p.store.settings().lang === "zh-CN"}
+              label={selectedModel()?.name || testModel() || t("选择模型", "Select model")}
+              value={testModel()}
+              options={options().map(model => ({
+                id: model.id, label: model.name || model.id, provider: provider().id,
+                providerName: name(), keywords: [model.id, provider().id, name()],
+              }))}
+              select={id => { selection.set(id); }} />
+          </View>
           <Button variant="secondary" busy={action() === "test"} disabled={busy() || !testModel()} label={t("检查", "Test")} onPress={() => void run("test")} />
         </View>
       </View>

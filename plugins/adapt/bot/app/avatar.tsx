@@ -29,11 +29,11 @@ export function DsBotIcon(p: { size: number }) {
     />
   );
 }
-export function SidebarIcon(p: { name: keyof typeof symbols; size: number }) {
+export function SidebarIcon(p: { name: keyof typeof symbols; size: number; tint?: string }) {
   return (
     <Image
       src={uri(symbols[p.name].replaceAll("COLOR", ink()))}
-      style={{ width: p.size, height: p.size, opacity: p.name === "pin" ? 0.36 : 0.6 }}
+      style={{ width: p.size, height: p.size, tintColor: p.tint, opacity: p.tint ? 1 : p.name === "pin" ? 0.36 : 0.6 }}
     />
   );
 }

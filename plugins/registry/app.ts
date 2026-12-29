@@ -6,6 +6,7 @@ import { thirdKernelAppPlugin } from "../adapt/kernel/app";
 import { dsBotAppPlugin } from "../adapt/bot/app/adapter";
 import { sidechatAppPlugin } from "../adapt/sidechat/app";
 import { supermeshAppPlugin } from "../adapt/supermesh/app";
+import { connectorsAppPlugin } from "../adapt/connectors/app";
 export const adapters: readonly AppPluginAdapter[] = [
   sidechatAppPlugin,
   supermeshAppPlugin,
@@ -15,4 +16,5 @@ export const adapters: readonly AppPluginAdapter[] = [
   voiceInputAdapter,
   cuaAnimationsAppPlugin,
   forgeAppPlugin,
+  connectorsAppPlugin,
 ];

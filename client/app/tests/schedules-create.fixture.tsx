@@ -1,12 +1,12 @@
-import { mount, signal, Text, View, windowSize } from "nsh";
+import { host, mount, signal, Text, View, windowSize } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import { Schedules } from "../pages/automation";
 
 mount(() => {
   const chat = signal(false);
   const store = {
-    settings: () => ({ lang: "zh-CN" }),
-    workspaces: () => [],
+    settings: () => ({ lang: host.params.english ? "en" : "zh-CN" }),
+    workspaces: () => host.params.english ? [{ id: "project", name: "Audit of sales and marketing documents", path: "/samples" }] : [],
     management: {
       observe() {},
       tasks: () => [],

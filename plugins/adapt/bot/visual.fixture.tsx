@@ -118,7 +118,7 @@ mount(() => {
   };
   const memories = new Map<string, { scope: string; topic: null; text: string }[]>();
   const store = {
-    settings: () => ({ lang: 'zh-CN' }),
+    settings: () => ({ lang: 'zh-CN', shortcuts: {} }),
     showNotice: (title: string, detail: string) => console.error(title, detail),
     requestAsync: async (method: string, request: any) => {
       if (method === 'dsh/rpc' && request.method === 'session/projections') {

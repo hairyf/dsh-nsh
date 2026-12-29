@@ -1,7 +1,7 @@
 import { cleanup, effect, lifecycle, signal, untracked } from "nsh";
 
 import type { DshStore } from "../../../client/shared/app-store";
-import { keyOf, roster, type Team } from "./api";
+import { currentPart, keyOf, roster, type Team } from "./api";
 import { dsBotMeta } from "./meta";
 
 import { setLang } from "./notice/i18n";
@@ -21,12 +21,47 @@ function sourceFor(store: DshStore) {
   return source;
 }
 
+type TeamSessions = { owner: string; ids: Set<string> };
+const sessions = new WeakMap<DshStore, ReturnType<typeof signal<TeamSessions | null>>>();
+function sessionsFor(store: DshStore) {
+  let state = sessions.get(store);
+  if (!state) sessions.set(store, state = signal<TeamSessions | null>(null));
+  return state;
+}
+
+export function botSessionIds(store: DshStore) {
+  const snapshot = sessionsFor(store)();
+  return snapshot?.owner === store.deviceScope() ? snapshot.ids : undefined;
+}
+
+// Bots and rooms may work inside regular projects. Agent sessions are ordinary DSH chats.
+function teamSessionIds(team: Team) {
+  const ids = new Set<string>();
+  for (const row of [...team.bots, ...(team.rooms ?? [])]) {
+    ids.add(currentPart(row));
+    for (const id of row.parts ?? []) ids.add(id);
+    for (const id of row.ownParts ?? []) ids.add(id);
+    for (const id of Object.values(row.memberSessions ?? {})) ids.add(id);
+  }
+  return ids;
+}
+
 // The mounted mode supplies its existing feed. Otherwise the subscription owns
 // a single incremental poll on the same authenticated connection.
 export const botNotifications: ModeNotifications = {
   accepts: path => path.length === 2 && ["room", "bot", "agent"].includes(path[0]),
   subscribe(store, owner, publish) {
     const source = sourceFor(store);
+    const sessionIds = sessionsFor(store);
+    cleanup(() => sessionIds.set(null));
+    function index(team: Team) {
+      const ids = teamSessionIds(team);
+      untracked(() => {
+        const prev = sessionIds();
+        if (prev?.owner === owner && ids.size === prev.ids.size && [...ids].every(id => prev.ids.has(id))) return;
+        sessionIds.set({ owner, ids });
+      });
+    }
     const api = botApi(store);
     const mounted = () => {
       const feed = source();
@@ -35,10 +70,11 @@ export const botNotifications: ModeNotifications = {
     const current = () => store.engineReady() && store.deviceScope() === owner && store.settings().notificationsEnabled;
     const observer = observe(store, owner, () => mounted()?.selected() ?? "", publish);
     effect(() => {
-      if (!current()) { observer.accept(undefined); return; }
       const feed = mounted();
+      const team = feed?.team();
+      if (team) index(team);
+      if (!current()) { observer.accept(undefined); return; }
       if (feed) {
-        const team = feed.team();
         if (team) observer.accept(team);
         return;
       }
@@ -50,7 +86,10 @@ export const botNotifications: ModeNotifications = {
         let delay = 5000;
         try {
           const next = await api.state(observer.snapshot());
-          if (!stopped && current()) observer.accept(next);
+          if (!stopped && current()) {
+            index(next);
+            observer.accept(next);
+          }
         } catch { delay = 15000; }
         if (!stopped && current()) timer = setTimeout(poll, delay);
       }

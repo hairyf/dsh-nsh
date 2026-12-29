@@ -1,5 +1,5 @@
-import { cleanup, computed, keymap, signal, Text, View } from "nsh";
-import { Button, Card, colors, CommandKeys } from "../../components/gallery-ui";
+import { cleanup, computed, keymap, signal, View } from "nsh";
+import { Button, Card, CommandKeys } from "../../components/gallery-ui";
 import type { ShortcutSpec } from "../../shared/keymap-config";
 import {
   APP_SHORTCUTS,
@@ -8,7 +8,7 @@ import {
   shortcutAvailable,
   shortcutRecording as recording,
 } from "../config/shortcuts";
-import { Actions, Note, Page, type PageProps, translator } from "./layout";
+import { Actions, Note, Page, type PageProps, SettingsRow, translator } from "./layout";
 
 export function ShortcutsPage(p: PageProps) {
   const t = translator(p.store);
@@ -64,19 +64,10 @@ export function ShortcutsPage(p: PageProps) {
       <If when={notice()}>
         <Note text={notice()} error />
       </If>
-      <Card>
+      <Card title={t("应用操作", "App actions")} flush>
         <Each of={APP_SHORTCUTS} key={(spec) => spec.id}>
-          {(spec) => (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 8,
-                minHeight: 44,
-              }}
-            >
-              <Text style={{ flexGrow: 1, color: colors.text, fontSize: 14 }}>{label(spec())}</Text>
+          {(spec, index) => (
+            <SettingsRow first={index() === 0} label={label(spec())}>
               <Actions>
                 <If
                   when={recording() === spec().id}
@@ -130,7 +121,7 @@ export function ShortcutsPage(p: PageProps) {
                   />
                 </If>
               </Actions>
-            </View>
+            </SettingsRow>
           )}
         </Each>
       </Card>

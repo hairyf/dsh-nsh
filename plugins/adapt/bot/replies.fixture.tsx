@@ -9,7 +9,7 @@ mount(() => {
   let sent: { sessionId: string; text: string; requestId: string } | undefined
   const time = new Date(2026, 11, 23, 18).getTime()
   const store = {
-    settings: () => ({ lang: 'zh-CN' }),
+    settings: () => ({ lang: 'zh-CN', shortcuts: {} }),
     showNotice(_title: string, message: string) { throw Error(message) },
     async requestAsync(_method: string, { body: { endpoint, payload } }: any) {
       const ok = (value: unknown) => ({ ok: true, value })

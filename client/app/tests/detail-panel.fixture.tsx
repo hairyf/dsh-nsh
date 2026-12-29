@@ -1,4 +1,4 @@
-import { mount } from "nsh";
+import { host, mount } from "nsh";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../shared/app-store";
 import { Shell } from "../shell/shell";
@@ -9,6 +9,10 @@ mount(() => {
   const snapshot = JSON.parse(new Backend().bootstrapJson());
   snapshot.runtime.connected = true;
   snapshot.settings.lang = "en";
+  if (host.params.execution) {
+    snapshot.settings.defaultModel = "deepseek-official/flash";
+    snapshot.models = [{ provider: "deepseek-official", id: "flash", label: "DeepSeek Flash", efforts: ["high"] }];
+  }
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
   snapshot.shells = ["fixture-shell"];
   const cwd = "/fixture";
@@ -21,6 +25,40 @@ mount(() => {
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch(action, args) {
       const params = JSON.parse(args);
+      if (host.params.usage && action === "dsh/rpc") {
+        if (params.method === "session/list") return ok({ items: [{ sessionId: "usage", updatedAt: Date.now() }] });
+        if (params.method === "session/events") {
+          const records = ["alpha", "beta", "alpha"].map((provider, seq) => ({
+            type: "event",
+            event: {
+              type: "assistant/message", seq, time: Date.now(),
+              data: {
+                turn: seq + 1, step: 1, message: { source: { provider, model: seq === 2 ? "second" : "shared" } },
+                usage: { inputTokens: 50, outputTokens: 10, cacheReadTokens: 50, cacheWriteTokens: 0 },
+              },
+            },
+          }));
+          return ok({ cursor: records.length - 1, hasMore: false, records });
+        }
+      }
+      if (host.params.execution && action === "dsh/rpc") {
+        if (params.method === "models/catalog") return ok({
+          default: { provider: "deepseek-official", model: "flash" },
+          groups: [{ id: "deepseek-official", name: "DeepSeek", models: [
+            { id: "flash", name: "DeepSeek Flash", reasoning: { efforts: [{ id: "high", name: "High" }] } },
+          ] }],
+          failures: [], auxiliaryAutomatic: "primary",
+          auxiliarySlots: [
+            { settingsNs: "auxiliary-model-session-title", label: { zh: "会话标题", en: "Chat titles" }, defaultModel: "auxiliary", defaultEffort: "lowest" },
+            { settingsNs: "auxiliary-model-translation", label: { zh: "翻译", en: "Translation" }, defaultModel: "auxiliary", defaultEffort: "lowest" },
+          ],
+        });
+        if (params.method === "settings/describe") return ok({ writable: true, namespaces: [
+          { ns: "auxiliary-model", revision: 1, value: { model: "automatic" } },
+          { ns: "auxiliary-model-session-title", revision: 1, value: {} },
+          { ns: "auxiliary-model-translation", revision: 1, value: {} },
+        ] });
+      }
       if (action === "settings/update") {
         for (const key of ["sidePanel", "statusBar", "shortcuts"]) {
           if (params[key]) params[key] = { ...snapshot.settings[key], ...params[key] };

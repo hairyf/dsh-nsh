@@ -93,7 +93,7 @@ mount(() => {
     showNotice(title: string, detail: string, level: string) {
       toast.set(`${++count}:${level}:${title}:${detail}`);
     },
-    settings: () => ({ lang: "en" }),
+    settings: () => ({ lang: "en", shortcuts: {} }),
     requestAsync: async (method: string, { path, body }: any) => {
       if (method !== "dsh/http" || path !== "/api/bot") throw Error("Wrong bridge");
       const { endpoint, payload } = body;
@@ -111,6 +111,7 @@ mount(() => {
         return ok(true);
       }
       if (endpoint === "presets") return ok({ presets: [] });
+      if (endpoint === "models") return ok({ modelsKey: "cloud" });
       if (endpoint === "schedules")
         return ok({ available: true, scriptAvailable: true, tasks: [] });
       if (endpoint === "run-stats") return ok({ sessionStats: { turns: 1 } });

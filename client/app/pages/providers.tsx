@@ -36,7 +36,7 @@ function directory(saved: Provider[]) {
 
 export function Providers(p: PageProps & { onReturn?: () => void }) {
   const s = p.store, t = translator(s);
-  const width = signal(0), narrow = () => p.compact || width() < 620;
+  const width = signal(0), narrow = () => width() ? width() < 620 : p.compact;
   const snapshot = signal<ProviderSnapshot | null>(null), error = signal(false);
   const query = signal(""), selected = signal(""), busy = signal(false);
   const dirty = signal(false), pending = signal(false), adding = signal(false);
@@ -163,9 +163,11 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
                     const name = () => item().displayName || item().id;
                     return <View testID={`card-${item().id}`} hoverStyle={{ backgroundColor: colors.raised }} style={{ width: cellWidth(), borderWidth: 1, borderColor: colors.border, borderRadius: 16, overflow: "hidden" }}>
                       <Press testID={`provider-${item().id}`} accessibilityLabel={name()} disabled={busy()} onPress={() => selected.set(item().id)} hoverStyle={{}} style={{ padding: 12, gap: 16 }}>
-                        <View style={row}>
-                          <View style={{ opacity: item().enabled ? 1 : 0.7 }}><ProviderIcon id={preset()?.icon || item().id} name={name()} logo={item().logo} size={28} /></View>
-                          <Text style={{ flex: 1, color: colors.text, fontSize: 14, fontWeight: "500", numberOfLines: 1 }}>{name()}</Text>
+                        <View style={{ ...row, flexWrap: "wrap" }}>
+                          <View style={{ ...row, flexGrow: 1, flexBasis: 116, minWidth: 0 }}>
+                            <View style={{ opacity: item().enabled ? 1 : 0.7 }}><ProviderIcon id={preset()?.icon || item().id} name={name()} logo={item().logo} size={28} /></View>
+                            <Text style={{ flex: 1, minWidth: 0, color: colors.text, fontSize: 14, fontWeight: "500", numberOfLines: 2 }}>{name()}</Text>
+                          </View>
                           <If when={item().id === "neartoken" || (item().id === "deepseek-custom" && ready())}>
                             <StatusChip auth={auth} provider={item()} />
                           </If>

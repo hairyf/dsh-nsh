@@ -3,6 +3,8 @@ export interface PluginMeta {
   id: string;
   packageName: string;
   installSpec?: string;
+  /** Supplied by the Host. Only offer a package if the Host actually lists it. */
+  hostProvided?: boolean;
   hostRowId?: string;
   requiredRows?: readonly string[];
   componentRows?: readonly string[];
@@ -15,6 +17,8 @@ export interface PluginMeta {
   defaultPinnedWorkspaces?: readonly string[];
   /** A durable workspace managed by the adapter, also covered by Hide default workspace. */
   defaultWorkspaceSuffix?: string;
+  /** Dedicated workspace whose sessions belong to a separate conversation mode. */
+  modeWorkspaceSuffix?: string;
   title: { zh: string; en: string };
   description: { zh: string; en: string };
   icon: IconName;

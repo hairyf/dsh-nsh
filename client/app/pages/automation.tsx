@@ -108,26 +108,28 @@ function SelectRow(p: {
 }) {
   const open = signal(false);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 34 }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, minHeight: 34 }}>
       <Text style={{ fontSize: 13, color: colors.text, flexShrink: 0 }}>{p.label}</Text>
-      <Select
-        items={p.items}
-        value={p.value}
-        disabled={p.disabled}
-        searchable={p.searchable}
-        onChange={({ value }) => { if (value != null) p.onChange(value); }}
-        onOpenChange={({ open: next }) => open.set(next)}
-        accessibilityLabel={p.label}
-        offset={4}
-        margin={8}
-        align="end"
-        popupStyle={listboxPopup({ minWidth: 220 })}
-        popupStartingStyle={listboxPopupStarting()}
-        backdropStyle={backdrop()}
-        itemClass={optionClass}
-        trigger={<Picker title={p.current} open={open()} disabled={p.disabled} />}
-        renderItem={item => <OptionRow item={item} />}
-      />
+      <View style={{ marginLeft: "auto", maxWidth: "100%", minWidth: 0 }}>
+        <Select
+          items={p.items}
+          value={p.value}
+          disabled={p.disabled}
+          searchable={p.searchable}
+          onChange={({ value }) => { if (value != null) p.onChange(value); }}
+          onOpenChange={({ open: next }) => open.set(next)}
+          accessibilityLabel={p.label}
+          offset={4}
+          margin={8}
+          align="end"
+          popupStyle={listboxPopup({ minWidth: 220 })}
+          popupStartingStyle={listboxPopupStarting()}
+          backdropStyle={backdrop()}
+          itemClass={optionClass}
+          trigger={<Picker title={p.current} open={open()} disabled={p.disabled} />}
+          renderItem={item => <OptionRow item={item} />}
+        />
+      </View>
     </View>
   );
 }
@@ -198,9 +200,9 @@ export function Schedules(p: PageProps & {
     <Scroll testID="schedules-list-pane" style={{ flex: 1, backgroundColor: colors.background }}
       contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40, gap: 16 }}>
       <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 16 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
           <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text }}>{t("定时任务", "Schedules")}</Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", alignItems: "center", marginLeft: "auto", justifyContent: "flex-end", gap: 8 }}>
             <Button
               label={t("刷新", "Refresh")}
               variant="ghost"
@@ -862,7 +864,7 @@ function TaskDetailPane(p: PageProps & {
               <Each of={history()!.records} key="index">{record =>
                 <Card>
                   <View style={{ gap: 6 }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                       <Text style={{ fontSize: 12, fontWeight: "600", color: colors.text }}>
                         {formatNextRun(record().scheduledAt ?? record().deliveredAt, s.settings().lang, t) || record().deliveredAt || ""}
                       </Text>
@@ -888,7 +890,7 @@ function TaskDetailPane(p: PageProps & {
 
       <If when={!isNew() && !!linkedSessionId() && !!p.openSession}>
         <View style={{
-          flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+          flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
           paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: 0.5, borderTopColor: colors.line, gap: 10,
         }}>
           <Text style={{ fontSize: 12, color: colors.muted }}>{t("关联会话", "Linked conversation")}</Text>

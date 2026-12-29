@@ -34,6 +34,9 @@ mount(() => {
       }
       if (action === "plugins/list") return ok([...inventory.plugins, entry]);
       if (action === "plugins/bundles") return ok(inventory.bundles);
+      if (action === "plugins/market" || action === "mcp/status") return ok([]);
+      if (action === "mcp/list") return ok({ available: true, revision: "1", servers: [] });
+      if (action === "skills/inventory") return ok({ items: [] });
       if (action === "schedules/list") return ok([]);
       if (action === "dsh/http") {
         const request = JSON.parse(args);

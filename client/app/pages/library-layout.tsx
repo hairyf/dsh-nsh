@@ -1,7 +1,10 @@
-import { type JSX, Scroll, signal, Text, View } from "nsh";
+import { type JSX, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import {
+  backdrop,
   Button,
+  colors,
+  dialogCard,
   dialogTitle,
   fieldLook,
   fieldText,
@@ -13,8 +16,76 @@ import {
 } from "../../components/gallery-ui";
 import type { translator } from "./layout";
 import { Tool } from "../features/sessions/controls";
+import { Dialog } from "../../components/native/dialog";
+import { modalEscape } from "../../components/native/modal-escape";
+import { DialogNotice } from "../ui/notice-toast";
 
 export const libraryColumn = { width: "100%", maxWidth: 960, alignSelf: "center" } as const;
+
+export function LibraryDialog(p: {
+  title: string;
+  id?: string;
+  busy?: boolean;
+  close: () => void;
+  children: JSX.Element;
+  footer: JSX.Element;
+}) {
+  const close = () => {
+    if (!p.busy) p.close();
+  };
+  modalEscape(() => true, close);
+  const card = platform.desktop;
+  return (
+    <Dialog
+      open
+      accessibilityLabel={p.title}
+      animation={card ? "fade" : "slide"}
+      closeOnEscape={!p.busy}
+      closeOnBackdropPress={!p.busy}
+      closeOnSwipe={!p.busy}
+      backdropStyle={card ? backdrop() : undefined}
+      onOpenChange={({ open }) => {
+        if (!open) close();
+      }}
+      style={
+        card
+          ? { margin: "auto", width: 540, maxWidth: "94%", maxHeight: "90%" }
+          : { flex: 1, width: "100%" }
+      }
+    >
+      <View
+        testID={p.id}
+        style={
+          card
+            ? { ...dialogCard(), maxHeight: "100%", minHeight: 0 }
+            : {
+                flex: 1,
+                gap: 14,
+                backgroundColor: colors.background,
+                paddingTop: safeArea().top + 16,
+                paddingBottom: safeArea().bottom + 16,
+                paddingLeft: safeArea().left + 16,
+                paddingRight: safeArea().right + 16,
+              }
+        }
+      >
+        <Text style={{ ...dialogTitle(), numberOfLines: 2 }}>{p.title}</Text>
+        <Scroll
+          testID={p.id && p.id + "-body"}
+          keyboardShouldPersistTaps="handled"
+          smoothWheel
+          bounces={false}
+          style={card ? { flexShrink: 1, minHeight: 0 } : { flex: 1, minHeight: 0 }}
+          contentStyle={{ gap: 12 }}
+        >
+          {p.children}
+        </Scroll>
+        {p.footer}
+        <DialogNotice />
+      </View>
+    </Dialog>
+  );
+}
 
 export function LibraryScroll(p: {
   id: string;
@@ -116,14 +187,18 @@ export function LibrarySection<T>(p: {
   const remaining = () => p.items.length - initialCount;
   return (
     <View style={{ gap: 8, paddingTop: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, paddingHorizontal: 10 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: "100%", gap: 2 }}>
           <Text style={dialogTitle()}>{p.title}</Text>
           <If when={p.description}>
             <Text style={toastText()}>{p.description}</Text>
           </If>
         </View>
-        {p.actions}
+        <If when={p.actions}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", maxWidth: "100%", alignItems: "center", justifyContent: "flex-end", marginLeft: "auto", gap: 8 }}>
+            {p.actions}
+          </View>
+        </If>
       </View>
       <View style={{ gap: 4 }}>
         <If

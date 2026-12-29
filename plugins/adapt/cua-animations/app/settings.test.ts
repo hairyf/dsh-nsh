@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 const item = "id:plugin-item-@deepseek-ai/dsh-cua";
-const menu = "id:plugin-menu-@deepseek-ai/dsh-cua";
+const toggle = "id:plugin-enabled-@deepseek-ai/dsh-cua";
 const control = "role:switch[Show operation animations]";
 
 test("the eight desktop recommendations put the five official plugins first", async () => {
@@ -45,11 +45,8 @@ for (const [platform, width, colorScheme] of [
     });
     await app.waitFor(item);
     expect(app.shows("id:plugin-settings-@deepseek-ai/dsh-cua")).toBe(false);
-    await app.press(menu);
-    await app.waitFor("text:Disable");
-    expect(app.shows("text:View details")).toBe(false);
-    expect(app.shows("text:Remove")).toBe(false);
-    await app.keyboard.press("escape");
+    expect(app.shows("id:plugin-menu-@deepseek-ai/dsh-cua")).toBe(false);
+    expect(app.accessibility(toggle)?.checked).toBe("true");
     await app.press(item);
     await app.waitFor(control);
     expect(app.accessibility(control)?.checked).toBe("true");
@@ -96,19 +93,17 @@ test("failed animation writes reload the revision, stale writes cannot affect th
   expect(app.shows(control)).toBe(false);
 });
 
-test("Computer use can be re-enabled from its menu without showing a plus", async () => {
+test("Computer use can be re-enabled from its switch without showing a plus", async () => {
   const app = await open("./settings.fixture.tsx", { platform: "windows", width: 1122, height: 789 });
-  await app.waitFor(menu);
-  await app.press(menu);
-  await app.press("text:Disable");
-  await app.waitFor(`${item} >> text:Disabled`);
-  await app.waitFor(menu);
+  await app.waitFor(toggle);
+  await app.press(toggle);
+  await app.waitUntil(() => app.accessibility(toggle)?.checked === "false");
   expect(app.enabled(item)).toBe(false);
-  expect(app.shows("id:plugin-enable-@deepseek-ai/dsh-cua")).toBe(false);
+  expect(app.shows(`${item} >> text:Disabled`)).toBe(false);
   expect(app.shows("id:plugin-install-@deepseek-ai/dsh-cua")).toBe(false);
-  await app.press(menu);
-  await app.press("text:Enable");
+  await app.press(toggle);
   await app.waitUntil(() => app.enabled(item));
+  expect(app.accessibility(toggle)?.checked).toBe("true");
   await app.press(item);
   await app.waitFor(control);
 });

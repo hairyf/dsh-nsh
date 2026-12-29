@@ -21,6 +21,7 @@ for (const [platform, width, colorScheme] of [
       const item = "id:plugin-item-test-legacy";
       const card = "id:plugin-card-test-legacy";
       expect(app.enabled(item)).toBe(true);
+      expect(app.shows("id:plugin-enabled-test-legacy")).toBe(false);
       expect(app.viewStyle(item)?.effectiveOpacity).toBe(0.5);
       expect(app.viewStyle(chip)?.effectiveOpacity).toBe(1);
       expect(app.enabled(chip)).toBe(true);
@@ -37,6 +38,8 @@ for (const [platform, width, colorScheme] of [
     await checkIncompatibleCard();
     expect(app.shows("id:plugin-update-test-optional")).toBe(false);
     expect(app.shows("id:plugin-update-test-bundled")).toBe(false);
+    expect(app.shows("id:plugin-enabled-test-bundled")).toBe(false);
+    expect(app.shows("id:plugin-menu-test-optional")).toBe(false);
     expect(app.shows("id:plugin-item-test-legacy >> text:alpha")).toBe(true);
     expect(app.shows("id:plugin-item-test-optional >> text:beta")).toBe(true);
     expect(app.shows("id:plugin-item-test-bundled >> text:alpha")).toBe(false);
@@ -44,6 +47,7 @@ for (const [platform, width, colorScheme] of [
       chip,
       "id:plugin-update-test-config",
       "id:plugin-settings-test-config",
+      "id:plugin-enabled-test-config",
       "id:plugin-menu-test-config",
     ]) {
       expect(app.layout(selector)?.clipped).toBe(false);
@@ -64,8 +68,8 @@ for (const [platform, width, colorScheme] of [
     await app.press("id:plugin-update-close");
     await app.waitFor(dialog, { state: "gone" });
     await app.press("id:plugin-menu-test-legacy");
-    await app.waitFor("text:Enable");
-    expect(app.accessibility("label:Enable")?.disabled).toBe(true);
+    await app.waitFor("text:Remove");
+    expect(app.shows("text:Enable")).toBe(false);
     expect(app.enabled("label:Remove")).toBe(true);
     expect(app.shows("text:View details")).toBe(false);
     await app.keyboard.press("escape");
@@ -103,6 +107,9 @@ for (const [platform, width, colorScheme] of [
     await app.press(run);
     await app.waitFor(dialog, { state: "gone" });
     await app.waitFor(chip, { state: "gone" });
+    await app.waitFor("id:plugin-enabled-test-legacy");
+    expect(app.accessibility("id:plugin-enabled-test-legacy")?.checked).toBe("false");
+    expect(app.shows("id:plugin-item-test-legacy >> text:Disabled")).toBe(false);
     expect(app.shows("id:plugin-item-test-legacy >> text:alpha")).toBe(false);
     expect(app.viewStyle("id:plugin-item-test-legacy")?.opacity ?? 1).toBe(1);
     expect(app.shows("id:plugin-update-test-config")).toBe(true);
@@ -154,6 +161,7 @@ for (const [platform, width, colorScheme] of [
       reducedMotion: true,
     });
     await app.type("id:plugins-search", "example");
+    expect(app.shows("id:plugin-enabled-example")).toBe(false);
     await app.press("id:plugin-install-example");
     await app.waitUntil(() => app.enabled("id:plugins-install-run"));
     expect(app.value("id:plugins-install-spec")).toBe("example");
@@ -214,7 +222,11 @@ for (const [width, platform, colorScheme] of [
     expect(chip.x + chip.width).toBeLessThan(item.x + item.width);
     expect(chip.y).toBeGreaterThanOrEqual(item.y);
     expect(chip.y + chip.height).toBeLessThanOrEqual(item.y + item.height);
-    expect(app.layout("id:plugin-menu-test-config")!.x).toBeGreaterThanOrEqual(item.x + item.width);
+    const toggle = "id:plugin-enabled-test-config";
+    const control = app.layout(toggle)!;
+    const menu = app.layout("id:plugin-menu-test-config")!;
+    expect(menu.x).toBeGreaterThanOrEqual(control.x + control.width);
+    expect(Math.abs(menu.y + menu.height / 2 - control.y - control.height / 2)).toBeLessThan(2);
     expect(app.shows("id:plugin-settings-test-optional")).toBe(false);
     await app.press("id:plugin-item-test-optional");
     await app.waitFor("text:Save test-optional");
@@ -227,16 +239,32 @@ for (const [width, platform, colorScheme] of [
     await app.waitFor("text:Save test-bundled");
     await app.press("id:settings-save");
     await app.press("id:plugin-menu-test-config");
-    await app.waitFor("text:Disable");
+    await app.waitFor("text:Remove");
+    expect(app.shows("text:Disable")).toBe(false);
     expect(app.shows("id:settings-save")).toBe(false);
     expect(app.shows("text:View details")).toBe(false);
     await app.keyboard.press("escape");
+    expect(app.accessibility(toggle)?.checked).toBe("true");
+    await app.press(toggle);
+    await app.waitUntil(() => app.accessibility(toggle)?.checked === "false");
+    expect(app.shows("id:plugin-item-test-config >> text:Disabled")).toBe(false);
+    expect(app.shows("id:plugin-settings-test-config")).toBe(false);
+    await app.press(toggle);
+    await app.waitFor("id:plugin-settings-test-config");
+    expect(app.accessibility(toggle)?.checked).toBe("true");
     await app.press("id:plugin-item-test-config");
     await app.press("id:settings-save");
     await app.waitFor("text:Configured");
     await app.press("id:plugin-settings-test-config");
     await app.press("id:settings-save");
     await app.waitFor("text:Not configured");
+    await app.press("id:plugins-tab-installed");
+    const shipped = "id:plugin-enabled-test-optional";
+    await app.press(shipped);
+    await app.waitUntil(() => app.accessibility(shipped)?.checked === "false");
+    expect(app.shows("id:plugin-install-test-optional")).toBe(false);
+    await app.press(shipped);
+    await app.waitUntil(() => app.accessibility(shipped)?.checked === "true");
   });
 
 test("plugin folder selection is separate from npm and Git input", async () => {

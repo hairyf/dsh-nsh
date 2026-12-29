@@ -11,11 +11,11 @@ import {
   dialogTitle,
   inputLook,
 } from "../../../components/gallery-ui";
-import { listboxProps, OptionRow, Picker } from "../../../components/gallery-ui/look/listbox";
+import { listboxProps, OptionRow } from "../../../components/gallery-ui/look/listbox";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { Provider } from "../../../shared/providers";
 import { type PageProps, translator } from "../../pages/layout";
-import { Choice } from "./controls";
+import { Choice, SettingsTrigger } from "./controls";
 
 const reserved = [
   "openai-codex", "github-copilot", "xai",
@@ -182,6 +182,7 @@ export function AddProviderDialog(p: {
           <View style={{ gap: 14, padding: 4 }}>
             <If when={!initial && p.store.channels().length > 0}>
               <Choice
+                settings
                 label={t("从旧渠道导入（不含密钥）", "Import legacy channel without keys")}
                 items={p.store
                   .channels()
@@ -249,9 +250,8 @@ export function AddProviderDialog(p: {
                 }}
                 renderItem={(item) => <OptionRow item={item} />}
                 trigger={
-                  <Picker
+                  <SettingsTrigger
                     title={options.find((item) => item.value === sdk())?.title ?? options[0].title}
-                    open={open()}
                   />
                 }
               />

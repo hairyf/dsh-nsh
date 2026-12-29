@@ -15,9 +15,11 @@ test("environment shows tool resolution and saves each setting independently", a
   await app.waitFor("text:auto|1024|");
   await app.press("id:proxy-row >> text:Save");
   await app.waitFor("text:auto|1024|http://localhost:7890");
-  await app.press("text:Auto (prefer user environment)"); await app.press("role:option[Managed]");
+  await app.press("id:mode-row >> text:Auto"); await app.press("role:option[Managed]");
   await app.waitFor("text:managed|1024|http://localhost:7890");
-  await app.waitFor("text:Saved. Applies on the next engine start.");
+  await app.waitFor("text:Saved. Applies to new terminals and the next engine start.");
+  expect(app.accessibility("label:Use managed Node.js")?.checked).toBe("true");
+  expect(app.enabled("label:Use managed Node.js")).toBe(false);
 });
 
 test("invalid input and failed proxy tests do not disclose RPC errors", async () => {
@@ -51,11 +53,88 @@ test("long paths are shortened, hover reveals the original and copying uses a di
   expect(app.shows("id:app-environment-page >> text:Environment info copied to clipboard")).toBe(false);
 });
 
-test("managed command Switch saves only its own setting", async () => {
-  const app = await open("./environment.fixture.tsx", { platform: "windows", width: 960, height: 1100, reducedMotion: true });
-  for (const name of ["DSH", "Node.js", "npm", "pnpm"]) await app.waitFor("label:Enable " + name);
-  await app.press("label:Enable DSH");
-  await app.waitFor('text:{"DSH":true}');
-  await app.press("label:Enable DSH");
-  await app.waitFor('text:{"DSH":false}');
+test("the runtime address appears only while hovering the connected badge", async () => {
+  const app = await open("./environment.fixture.tsx", { platform: "windows", width: 960, height: 900, reducedMotion: true });
+  const address = "text:http://127.0.0.1:4820";
+  await app.waitFor("text:Connected");
+  expect(app.texts("id:environment-runtime").join("")).not.toContain("127.0.0.1");
+  await app.hover("text:Connected");
+  await app.waitFor(address);
+  await app.hover("text:DeepSeek Harness");
+  await app.waitFor(address, { state: "gone" });
+});
+
+for (const [platform, width, colorScheme] of [["windows", 960, "dark"], ["windows", 430, "light"], ["android", 390, "dark"]] as const) {
+  test(platform + " " + width + ": automatic tools reflect the source and wait for a successful install", async () => {
+    const app = await open("./environment.fixture.tsx", {
+      platform, width, colorScheme, height: 1300, reducedMotion: true, host: { params: { hold: true, failOnce: true } },
+    });
+    const node = "label:Use managed Node.js";
+    await app.waitFor(node);
+    for (const [label, field] of [["Proxy address", "proxy-row"], ["Service memory limit", "memory-row"], ["Toolchain mode", "mode-row"]]) {
+      const title = app.layout("text:" + label)!;
+      const control = app.layout("id:" + field)!;
+      if (width < 600) {
+        expect(control.y).toBeGreaterThan(title.y + title.height);
+        expect(Math.abs(control.x - title.x)).toBeLessThan(3);
+      } else {
+        expect(control.x).toBeGreaterThan(title.x + 100);
+      }
+    }
+    const name = app.layout("text:DSH")!;
+    const version = app.layout("text:1.2.3")!;
+    const path = app.layout("text:C:/private/dsh")!;
+    const status = app.layout("id:environment-tool-DSH >> text:Compatible")!;
+    const connected = app.layout("text:Connected")!;
+    expect(connected.x).toBeGreaterThan(app.layout("text:DeepSeek Harness")!.x + 120);
+    expect(app.spanStyle("text:DSH").color).toBe(app.spanStyle("text:DeepSeek Harness").color);
+    expect(version.x - name.x - name.width).toBeLessThan(16);
+    expect(Math.abs(version.y - name.y)).toBeLessThan(8);
+    expect(status.y).toBeGreaterThan(name.y);
+    expect(Math.abs(status.y - path.y)).toBeLessThan(8);
+    expect(app.accessibility(node)?.checked).toBe("false");
+    expect(app.enabled(node)).toBe(true);
+    for (const tool of ["DSH", "npm", "pnpm"]) {
+      const toggle = "label:Use managed " + tool;
+      expect(app.accessibility(toggle)?.checked).toBe("true");
+      expect(app.enabled(toggle)).toBe(false);
+    }
+    for (const selector of ["id:proxy-url", "id:memory-limit", "id:mode-row", node]) {
+      expect(app.layout(selector)?.clipped).toBe(false);
+    }
+    for (const first of [true, false]) {
+      await app.press(node);
+      await app.waitFor("text:Downloading…");
+      expect(app.enabled(node)).toBe(false);
+      expect(app.accessibility(node)?.checked).toBe("false");
+      await expect(app.press(node)).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+      await app.press("text:Finish download");
+      if (first) {
+        await app.waitFor("text:Could not install managed tools. Try again.");
+        expect(app.shows("text:private details")).toBe(false);
+        expect(app.shows("text:System")).toBe(true);
+        expect(app.accessibility(node)?.checked).toBe("false");
+        expect(app.enabled(node)).toBe(true);
+        await app.press("role:button[Close]");
+        await app.waitFor("text:Action failed", { state: "gone" });
+      }
+    }
+    await app.waitFor('text:{"Node.js":true}');
+    await app.waitFor("text:C:/managed/node.exe");
+    expect(app.accessibility(node)?.checked).toBe("true");
+    await app.press(node);
+    await app.waitFor('text:{"Node.js":false}');
+    await app.waitFor("text:C:/…/bin/node.exe");
+    expect(app.accessibility(node)?.checked).toBe("false");
+  });
+}
+
+test("older hosts display the detected source without treating terminal command switches as tool overrides", async () => {
+  const app = await open("./environment.fixture.tsx", {
+    platform: "windows", width: 960, height: 950, reducedMotion: true, host: { params: { legacy: true } },
+  });
+  await app.waitFor("label:Use managed DSH");
+  expect(app.accessibility("label:Use managed DSH")?.checked).toBe("true");
+  expect(app.accessibility("label:Use managed Node.js")?.checked).toBe("false");
+  expect(app.enabled("label:Use managed Node.js")).toBe(false);
 });

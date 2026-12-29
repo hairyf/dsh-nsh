@@ -350,7 +350,7 @@ function TeamHome(p: Props) {
   }
   function close() {
     if (showingPage()) {
-      p.sidebarContent?.close();
+      p.sidebarContent?.back();
       return;
     }
     pending = "";
@@ -477,6 +477,15 @@ function TeamHome(p: Props) {
       if (selected() === key && !inbox() && !composing() && !creating()) select("");
       if (!unread().includes(key)) unread.set([...unread(), key]);
     },
+    get pluginsOpen() {
+      return p.sidebarContent?.active("plugins");
+    },
+    openPlugins: p.sidebarContent && (() => {
+      narrowSidebar.set(false);
+      pending = "";
+      if (sidebar.pluginsOpen) p.sidebarContent?.close();
+      else p.sidebarContent?.openPlugins();
+    }),
     openInbox,
     compose,
     create: (kind, section) => create(kind, "", section),
@@ -497,6 +506,7 @@ function TeamHome(p: Props) {
           targets={targets()}
           selected={sidebar.selected}
           inbox={sidebar.inbox}
+          pluginsOpen={sidebar.pluginsOpen}
           count={waiting().length}
           rail={rail()}
           unread={unread()}

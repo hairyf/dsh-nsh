@@ -33,7 +33,7 @@ export interface MessageListProps {
   bindReveal?: (reveal?: (sessionId: string, seq: number) => boolean) => void;
   empty?: JSX.Element;
   /** Reserve space inside the scrollable content for a floating header. */
-  topOverlay?: { height: number; maskImage?: string };
+  headerHeight?: number;
   listHeader?: () => JSX.Element;
   renderRowExtra?: (row: () => ChatRow) => JSX.Element;
   extraSelectionActions?: (getText: () => string) => { label: string; onSelect: () => void }[];
@@ -126,7 +126,7 @@ function SessionMessages(props: MessageListProps) {
   if (source?.underfill) {
     effect(() => {
       const load = source.underfill?.();
-      if (!load || viewport() <= (props.topOverlay?.height ?? 0)) return;
+      if (!load || viewport() <= (props.headerHeight ?? 0)) return;
       const height = content();
       if (height === undefined || height > viewport() + 1) return;
       // Wait for the native list to measure a prepend before checking again.
@@ -140,7 +140,7 @@ function SessionMessages(props: MessageListProps) {
     if (!list || (source ? source.sessionId() : store.transcript().sessionId) !== sessionId) return false;
     const index = rows().findIndex(row => row.kind === "user" && row.item.seq === seq);
     if (index < 0) return false;
-    list.scrollToIndex({ index, viewPosition: 0, viewOffset: props.topOverlay?.height, animated: true });
+    list.scrollToIndex({ index, viewPosition: 0, viewOffset: props.headerHeight, animated: true });
     return true;
   });
   cleanup(() => props.bindReveal?.());
@@ -156,7 +156,7 @@ function SessionMessages(props: MessageListProps) {
       if (index < 0) return;
       const frame = requestAnimationFrame(() => {
         if (!list) return;
-        list.scrollToIndex({ index, viewPosition: 0.5, viewOffset: (props.topOverlay?.height ?? 0) / 2, animated: false });
+        list.scrollToIndex({ index, viewPosition: 0.5, viewOffset: (props.headerHeight ?? 0) / 2, animated: false });
         shown = target;
         highlight.set(target.key);
         clearTimeout(timer);
@@ -197,7 +197,7 @@ function SessionMessages(props: MessageListProps) {
   const zh = () => store.settings().lang === "zh-CN";
   return (
     <View style={{ flex: 1 }}>
-      <View selectable style={{ flex: 1, maskImage: props.topOverlay?.maskImage }}
+      <View selectable style={{ flex: 1 }}
         onSelectionChange={e => { selection = e.text; }}
         selectionMenu={source ? [] : [
           { label: zh() ? "引用" : "Quote", onSelect: () => { if (selection) store.quotedText.set(selection); } },
@@ -219,7 +219,8 @@ function SessionMessages(props: MessageListProps) {
           initialScrollAtEnd
           style={{ flex: 1 }}
           header={props.listHeader}
-          contentStyle={{ paddingTop: props.topOverlay?.height ?? 12, paddingBottom: 16 }}
+          contentStyle={{ paddingTop: props.headerHeight ?? 12, paddingBottom: 16 }}
+          fadingEdgeLength={{ start: props.headerHeight ?? 12, end: 12 }}
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
           scrollEventThrottle={100}
           keyboardDismissMode="interactive"
@@ -259,7 +260,7 @@ export function MessageList(props: MessageListProps) {
               compact={props.compact}
               source={source}
               bindReveal={props.bindReveal}
-              topOverlay={props.topOverlay}
+              headerHeight={props.headerHeight}
               listHeader={props.listHeader}
               renderRowExtra={props.renderRowExtra}
               extraSelectionActions={props.extraSelectionActions}

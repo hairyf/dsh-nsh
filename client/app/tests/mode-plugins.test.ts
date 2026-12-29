@@ -1,7 +1,7 @@
 import { expect, open, test } from 'nsh/test';
 
 for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',899,'light'],['windows',500,'dark'],['android',390,'light']] as const)
-  test(`${platform} ${width}: shared settings preserve the mode draft and only classic manages plugins`, async () => {
+  test(`${platform} ${width}: shared settings and plugin configuration preserve the mode draft`, async () => {
     const app = await open('./mode-plugins.fixture.tsx',{platform,width,height:840,colorScheme,reducedMotion:true});
     const compact = platform !== 'windows' || width < 900;
     const entry = compact ? 'id:settings-entry-sample-mode-options' : 'id:settings-nav-sample-mode-options';
@@ -50,6 +50,19 @@ for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',
       await app.waitFor('id:sample-draft');
       expect(app.value('id:sample-draft')).toBe('Mode draft');
     }
+    await app.press('id:sample-plugins');
+    await app.waitFor('id:mode-sidebar-content >> id:plugins-page');
+    if (!compact) expect(app.shows('id:sample-sidebar')).toBe(true);
+    await app.press('id:plugins-tab-installed');
+    await app.press('id:plugin-item-sample-mode');
+    await app.waitFor('id:sample-configuration-back');
+    expect(app.shows('id:compact-page-back')).toBe(false);
+    await app.press('id:sample-configuration-back');
+    await app.waitFor('id:plugins-page');
+    if (compact) await app.press('id:compact-page-back');
+    else await app.keyboard.press('escape');
+    await app.waitFor('id:sample-draft');
+    expect(app.value('id:sample-draft')).toBe('Mode draft');
     await app.press('id:sample-classic');
     await app.waitFor('id:app-composer-input');
     expect(app.value('id:app-composer-input')).toBe('Classic draft');
@@ -57,11 +70,9 @@ for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',
     await app.press('id:app-nav-plugins');
     await app.waitFor('id:plugins-page');
     await app.press('id:plugins-tab-installed');
-    await app.press('id:plugin-menu-sample-mode');
-    await app.press('text:Disable');
-    await app.waitFor('id:plugin-item-sample-mode >> text:Disabled');
-    await app.waitFor('id:plugin-menu-sample-mode');
-    expect(app.shows('id:plugin-enable-sample-mode')).toBe(false);
+    const toggle = 'id:plugin-enabled-sample-mode';
+    await app.press(toggle);
+    await app.waitUntil(() => app.accessibility(toggle)?.checked === 'false');
     expect(app.shows('id:plugin-install-sample-mode')).toBe(false);
     if (compact) {
       await app.press('id:compact-page-back');

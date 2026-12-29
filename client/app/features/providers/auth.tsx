@@ -144,7 +144,7 @@ function OAuthPanel(p: { id: OAuthId; auth: ProviderAuth; provider: Provider; ch
       <If when={prompt()}>
         <Note text={prompt()!.message} />
         <If when={prompt()?.kind === "select"} else={<Field testID="oauth-answer" secret value={answer()} change={v => answer.set(v)} />}>
-          <Choice label={prompt()!.message} items={(prompt()?.options ?? []).map(o => ({ value: o.id, title: o.label }))} value={answer()} change={v => answer.set(v)} />
+          <Choice settings label={prompt()!.message} items={(prompt()?.options ?? []).map(o => ({ value: o.id, title: o.label }))} value={answer()} change={v => answer.set(v)} />
         </If>
       </If>
       <Actions>

@@ -11,20 +11,8 @@ import type { ConversationProps } from "./contracts";
 import { newDraft } from "./reply-draft";
 import { ReplyQuotes } from "./reply-quotes";
 
-// DS-Bot styles-dsh.js: the fade follows the bottom of the floating title,
-// including wrapped goal text. Native mobile headers already occupy their row.
-function titleFade(height?: number) {
-  if (!height) return undefined;
-  const [a, b, c] = height >= 120 ? [40, 24, 10] : height >= 90 ? [38, 22, 8] : [34, 20, 8];
-  return {
-    height,
-    maskImage: `linear-gradient(to bottom, transparent 0%, transparent ${height - a}px, rgba(0,0,0,0.18) ${height - b}px, rgba(0,0,0,0.76) ${height - c}px, black ${height}px, black 100%)`,
-  };
-}
-
 export function Conversation(p: ConversationProps & { headerHeight?: number; hidden?: boolean }) {
   const { api, t } = p.chat;
-  const topOverlay = computed(() => titleFade(p.headerHeight));
   const owner = [p.chat.scope, keyOf(p.chat.target)];
   const focusRequest = signal(0);
   const stopping = signal(false);
@@ -155,7 +143,7 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
   };
   return (
     <><ConversationBody store={p.chat.store} compact={p.chat.compact} source={source} embedded={embedded}
-      topOverlay={topOverlay()} bottomInsetHandled busy={p.busy} earlier={p.page?.cursor != null ? () => p.earlier(true) : undefined}
+      headerHeight={p.headerHeight} bottomInsetHandled busy={p.busy} earlier={p.page?.cursor != null ? () => p.earlier(true) : undefined}
       start={p.page && !session() && p.chat.target.kind === "agent" ? p.start : undefined}
       readOnly={p.chat.readOnly ? p.chat.team.readOnly || t("只读", "Read only") : undefined}
       draftError={draft().saveFailed() ? t("草稿存储失败", "Draft storage unavailable") : undefined}>

@@ -10,7 +10,10 @@ mount(() => {
   const name = 'sample-mode';
   const sample: AppPluginAdapter = {
     meta: {id:name, packageName:name, icon:'puzzle', title:{zh:name,en:name}, description:{zh:name,en:name}},
-    mountPoints:['app.mode', 'app.settings'],
+    mountPoints:['app.mode', 'app.settings', 'app.configuration'],
+    configuration: {
+      render: ({back}) => <Button testID="sample-configuration-back" onPress={back}><Text>Back to plugins</Text></Button>,
+    },
     settings: () => [{
       id:'options', icon:'sliders', title:'Sample options', detail:'Sample page', keywords:'custom',
       render: () => <Text testID="sample-options">Sample settings</Text>,
@@ -24,6 +27,7 @@ mount(() => {
         const draft = signal('');
         return <View style={{flex:1,padding:48,gap:12}}>
         <Button testID="sample-open" onPress={() => p.openSettings?.()}><Text>Settings</Text></Button>
+        <Button testID="sample-plugins" onPress={p.sidebarContent?.openPlugins}><Text>Plugins</Text></Button>
         <Button testID="sample-classic" onPress={p.switchMode}><Text>Classic</Text></Button>
         <Input testID="sample-draft" value={draft()} onChange={({value}) => draft.set(value)} style={{height:44}} />
         </View>;

@@ -30,9 +30,10 @@ for (const [platform, width, height, colorScheme] of [
     await app.waitFor("id:ds-bot-root");
     await app.waitFor(`${devices} >> text:Connected`);
     const checkFooter = (rail: boolean) => {
-      for (const id of ["bot-settings", "bot-plugins", "bot-classic"]) {
+      for (const id of ["bot-settings", "bot-classic"]) {
         expect(app.shows(`id:${id}`)).toBe(false);
       }
+      expect(app.count("id:bot-plugins")).toBe(1);
       const side = app.layout(drawer ? "id:bot-mobile-drawer" : "id:bot-sidebar-pane")!;
       const device = app.layout(devices)!;
       const button = app.layout(settings)!;

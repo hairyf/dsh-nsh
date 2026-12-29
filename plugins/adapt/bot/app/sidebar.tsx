@@ -2,10 +2,10 @@
 import { cleanup, platform, computed, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Tip, alpha, colors, focusRing, isDark } from "../../../../client/components/gallery-ui";
+import { Tool } from "../../../../client/app/features/sessions/controls";
 import { keyOf, type Target } from "../api";
 import { Avatar, noteAvatarScroll, SidebarIcon } from "./avatar";
 import type { SidebarProps } from "./contracts";
-import { NewMenu } from "./header";
 import { RAIL_AVATAR, RAIL_ITEM } from "./frame-layout";
 import { RowMenu, SectionBlock } from "./sidebar-menu";
 import { rowStatus, sectionEntries } from "./sidebar-data";
@@ -16,17 +16,11 @@ const active = () => colors.sidebarSelected;
 const hover = () => (isDark() ? "rgba(160,160,160,.12)" : "rgba(119,119,119,.09)");
 const row = { flexDirection: "row", alignItems: "center" } as const;
 type ToolbarProps = Pick<SidebarProps, "rail" | "compact" | "t"> &
-  Partial<Pick<SidebarProps, "openInbox" | "compose" | "inbox" | "count">>;
+  Partial<Pick<SidebarProps, "openPlugins" | "pluginsOpen" | "openInbox" | "compose" | "inbox" | "count">>;
 function InboxTools(p: { sidebar: ToolbarProps }) {
-  const side = () => (p.sidebar.rail ? RAIL_ITEM : p.sidebar.compact ? 44 : 30);
-  const topButton = () =>
-    ({
-      width: side(),
-      height: side(),
-      borderRadius: side() / 2,
-      alignItems: "center",
-      justifyContent: "center",
-    }) as const;
+  // The Bot glyphs span 13 units of their 20-unit grid, versus 15 for the gallery puzzle.
+  const botIcon = (name: "inbox" | "plus") => ({ size, tint }: { size: number; tint: string }) =>
+    <SidebarIcon name={name} size={size + 2} tint={tint} />;
   const label = () =>
     p.sidebar.count
       ? p.sidebar.t(
@@ -36,23 +30,29 @@ function InboxTools(p: { sidebar: ToolbarProps }) {
       : p.sidebar.t("收件箱", "Inbox");
   return (
     <>
-      <Button
-        testID="bot-inbox"
-        disabled={!p.sidebar.openInbox}
-        accessibilityLabel={label()}
-        tooltip={<Tip label={label()} />}
-        selected={p.sidebar.inbox}
-        selectedStyle={{ backgroundColor: active() }}
-        style={topButton()}
-        hoverStyle={{ backgroundColor: hover() }}
-        activeStyle={{ backgroundColor: active() }}
-        onPress={p.sidebar.openInbox}
-      >
-        <SidebarIcon name="inbox" size={p.sidebar.rail ? 22 : p.sidebar.compact ? 20 : 16} />
+      <Tool
+        testID="bot-plugins"
+        name="puzzle"
+        label={p.sidebar.t("插件", "Plugins")}
+        selected={p.sidebar.pluginsOpen}
+        disabled={!p.sidebar.openPlugins}
+        onPress={p.sidebar.openPlugins}
+      />
+      <View>
+        <Tool
+          testID="bot-inbox"
+          name="mail"
+          renderIcon={botIcon("inbox")}
+          label={label()}
+          selected={p.sidebar.inbox}
+          disabled={!p.sidebar.openInbox}
+          onPress={p.sidebar.openInbox}
+        />
         <If when={(p.sidebar.count ?? 0) > 0}>
           <View
             style={{
               position: "absolute",
+              pointerEvents: "none",
               right: -2,
               top: 0,
               borderRadius: 9,
@@ -67,8 +67,15 @@ function InboxTools(p: { sidebar: ToolbarProps }) {
             </Text>
           </View>
         </If>
-      </Button>
-      <NewMenu sidebar={p.sidebar} />
+      </View>
+      <Tool
+        testID="bot-compose"
+        name="plus"
+        renderIcon={botIcon("plus")}
+        label={p.sidebar.t("新建聊天", "New chat")}
+        disabled={!p.sidebar.compose}
+        onPress={p.sidebar.compose}
+      />
     </>
   );
 }

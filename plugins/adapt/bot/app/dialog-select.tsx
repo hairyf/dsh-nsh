@@ -1,6 +1,7 @@
 import { computed, signal, type JSX } from "nsh";
 import { Dialog } from "../../../../client/components/native/dialog";
-import { Command, type CommandItem } from "nsh/base";
+import { Button, Command, type CommandItem } from "nsh/base";
+import { SettingsTrigger } from "../../../../client/app/features/providers/controls";
 import { ModelTrigger } from "../../../../client/app/ui/conversation-trigger";
 import { DialogNotice } from "../../../../client/app/ui/notice-toast";
 import { modalEscape } from "../../../../client/components/native/modal-escape";
@@ -24,6 +25,7 @@ export function DialogSelect(p: {
   id: string;
   label: string;
   accessibilityLabel?: string;
+  settings?: boolean;
   search?: string;
   disabled: boolean;
   busy: boolean;
@@ -42,20 +44,35 @@ export function DialogSelect(p: {
     if (!p.busy) p.close();
   };
   modalEscape(() => p.open, cancel, true);
+  const show = () => {
+    query.set("");
+    p.show();
+  };
   return (
     <>
-      <ModelTrigger
-        dock
-        field
-        testID={p.id}
-        label={p.label}
-        accessibilityLabel={p.accessibilityLabel ?? p.label}
-        disabled={p.disabled || p.busy}
-        onPress={() => {
-          query.set("");
-          p.show();
-        }}
-      />
+      <If
+        when={p.settings}
+        else={
+          <ModelTrigger
+            dock
+            field
+            testID={p.id}
+            label={p.label}
+            accessibilityLabel={p.accessibilityLabel ?? p.label}
+            disabled={p.disabled || p.busy}
+            onPress={show}
+          />
+        }
+      >
+        <Button
+          testID={p.id}
+          accessibilityLabel={p.accessibilityLabel ?? p.label}
+          disabled={p.disabled || p.busy}
+          onPress={show}
+        >
+          <SettingsTrigger title={p.label} />
+        </Button>
+      </If>
       <If when={p.open}>
         <Dialog
           open

@@ -1,4 +1,5 @@
 import type { SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
+import { isModeWorkspace } from "../../../../plugins/registry/catalog";
 
 export type Status = "all" | "running" | "pending" | "unread";
 export type Translate = (zh: string, en: string) => string;
@@ -29,7 +30,7 @@ export type TreeRow =
   | { key: string; kind: "empty" };
 
 export const recentKey = "recent";
-const recentLimit = 5;
+export const recentLimit = 5;
 
 export function displayPath(path: string) {
   // Win32's directory enumeration can return an extended-length path.
@@ -77,6 +78,21 @@ export function visibleSessions(sessions: SessionSummary[], status: Status, arch
     return true;
   }).sort((a, b) => Number(activeSession(b)) - Number(activeSession(a)) ||
     b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+}
+
+export function recentSessions(
+  sessions: SessionSummary[], workspaces: WorkspaceRecord[], current: string | null,
+  modeSessions: readonly ReadonlySet<string>[],
+) {
+  const paths = new Map(workspaces.map(ws => [ws.id, pathKey(ws.path)]));
+  return sessions.filter(session => {
+    if (session.archived || session.parentSessionId) return false;
+    // A first prompt can already be in flight when the Host still reports a blank row.
+    if (session.projectionValues?.blank === true && session.id !== current && !activeSession(session)) return false;
+    if (modeSessions.some(ids => ids.has(session.id))) return false;
+    const path = (session.workspaceId && paths.get(session.workspaceId)) || (session.cwd && pathKey(session.cwd));
+    return !path || !isModeWorkspace(path);
+  });
 }
 
 export function toggleGroupPin(options: TreeOptions, group: Group) {

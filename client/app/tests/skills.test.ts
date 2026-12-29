@@ -1,5 +1,20 @@
 import { expect, open, test } from "nsh/test";
 
+for (const [platform, width, fontScale] of [["android", 300, 1], ["ios", 360, 1.4], ["windows", 1020, 1]] as const) {
+  test("library tabs and skill actions fit the available width on " + platform, async () => {
+    const app = await open("./skills.fixture.tsx", { platform, width, height: 900, fontScale, reducedMotion: true });
+    await app.press("id:library-tab-skills");
+    await app.waitFor("id:skills-create");
+    for (const id of ["library-tab-connectors", "skills-repository", "skills-create"]) {
+      const action = app.layout("id:" + id)!;
+      expect(action.x + action.width <= width - 16).toBe(true);
+    }
+    const repository = app.layout("id:skills-repository")!;
+    const create = app.layout("id:skills-create")!;
+    expect(create.y >= repository.y + repository.height).toBe(platform !== "windows");
+  });
+}
+
 for (const width of [1531, 390]) {
   test("classic sidebar keeps plugin and skill layouts aligned at " + width, async () => {
     const app = await open("./mode-plugins.fixture.tsx", {

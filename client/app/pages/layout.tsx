@@ -1,6 +1,6 @@
-import { type JSX, Scroll, signal, Text, View } from "nsh";
+import { type JSX, platform, Scroll, signal, Text, View } from "nsh";
 import { Input, Switch } from "nsh/base";
-import { Button, colors, focusRing, Icon, inputLook, Press, pressFade, pressTransition, switchLook, Toggle } from "../../components/gallery-ui/index";
+import { Button, colors, focusRing, Icon, inputLook, narrowWindow, plainRow, Press, pressFade, pressTransition, RowLabel, switchLook, Toggle } from "../../components/gallery-ui/index";
 import { Glyph, type GlyphName } from "../features/sessions/controls";
 import type { DshStore } from "../../shared/app-store";
 import type { AppPage } from "../types/navigation";
@@ -29,8 +29,8 @@ export function Page(p: { id: string; compact: boolean; title: string; subtitle?
   return (
     <Scroll testID={`app-${p.id}-page`} keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{ width: "100%", maxWidth: p.wide ? 1048 : 804, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 24, paddingTop: p.compact ? 18 : 36, paddingBottom: 72, gap: 20 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <View style={{ flex: 1, gap: 5 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+          <View style={{ flexGrow: 1, flexBasis: p.compact ? 150 : 170, minWidth: 0, gap: 5 }}>
             <Text style={{ fontSize: p.compact ? 23 : 27, fontWeight: "600", letterSpacing: -0.5, color: colors.text }}>{p.title}</Text>
             <If when={p.subtitle}><Note text={p.subtitle!} /></If>
           </View>
@@ -46,8 +46,30 @@ export function Note(p: { text: string; error?: boolean }) {
   return <Text style={{ fontSize: 13, lineHeight: 19, color: p.error ? colors.danger : colors.muted }}>{p.text}</Text>;
 }
 
-export function Actions(p: { children: JSX.Element }) {
-  return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>{p.children}</View>;
+export function Actions(p: { children: JSX.Element; end?: boolean }) {
+  return <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: p.end ? "flex-end" : "flex-start", gap: 8 }}>{p.children}</View>;
+}
+
+export function SettingsRow(p: { label: string; detail?: string; first?: boolean; inline?: boolean; controlWidth?: number; children: JSX.Element }) {
+  // A settings card can be narrower than the window when a sidebar is visible.
+  const narrow = signal(narrowWindow());
+  const horizontal = () => p.inline || (platform.desktop && !narrow());
+  return (
+    <View onLayout={({ bounds }) => narrow.set(bounds.size.width < 600)} style={{
+      ...plainRow({ first: p.first }),
+      flexDirection: horizontal() ? "row" : "column",
+      alignItems: horizontal() ? "center" : "stretch",
+      paddingHorizontal: 16,
+      paddingVertical: p.detail ? 14 : 10,
+    }}>
+      <View style={{ flexDirection: "row", flex: horizontal() ? 1 : undefined, minWidth: 0 }}>
+        <RowLabel strong label={p.label} detail={p.detail} />
+      </View>
+      <View style={{ width: horizontal() ? p.controlWidth : "100%", maxWidth: horizontal() ? "62%" : "100%", minWidth: 0 }}>
+        {p.children}
+      </View>
+    </View>
+  );
 }
 
 const entryStyle = { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 8 } as const;

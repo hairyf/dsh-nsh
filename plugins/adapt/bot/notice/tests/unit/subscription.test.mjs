@@ -28,9 +28,28 @@ mock.module('nsh', () => ({
     on(_, fn) { press = fn; return () => {}; },
   },
 }));
-const {botNotifications,watchBotNotifications} = await import('../../../notifications');
+const {botNotifications,botSessionIds,watchBotNotifications} = await import('../../../notifications');
 const {listenForSessionNotifications,showNotification} = await import('../../../../../../client/app/utils/session-notifications');
 mock.restore();
+
+test('only team-owned session IDs follow the mounted feed across shared projects', () => {
+  let host = 'first';
+  const store = {deviceScope:()=>host, engineReady:()=>true, settings:()=>({notificationsEnabled:false})};
+  const team = {
+    bots: [{id:'bot',sessionId:'direct',parts:['previous']}, {id:'legacy'}],
+    rooms: [{id:'room',sessionId:'group',ownParts:['older'],parts:['member'],memberSessions:{other:'second'}}],
+    agents: [{id:'agent',sessions:['ordinary']}],
+  };
+  try {
+    watchBotNotifications(store,host,()=>team,()=> '');
+    botNotifications.subscribe(store,host,()=>{});
+    expect([...botSessionIds(store)]).toEqual(['direct','previous','legacy','group','member','older','second']);
+    host = 'second';
+    expect(botSessionIds(store)).toBeUndefined();
+    host = 'first';
+  } finally { dispose(); }
+  expect(botSessionIds(store)).toBeUndefined();
+});
 
 test('team deltas notify once and presses preserve room vs bot identity', async () => {
   let host = 'one';
@@ -133,6 +152,7 @@ test('inactive mode polls incrementally without UI and ignores a late result aft
     globalThis.setTimeout=fn=>{next=fn;return undefined;};
     botNotifications.subscribe(store,owner,e=>delivered.push(e));
     await Bun.sleep(0);
+    expect([...botSessionIds(store)]).toEqual(['x']);
     team={...team,revision:2,work:{approvals:[{id:'new',botId:'x'}]}};
     await next();
     expect(calls[1].since).toBe(1);
@@ -140,5 +160,6 @@ test('inactive mode polls incrementally without UI and ignores a late result aft
     team={...team,revision:3,work:{approvals:[{id:'late',botId:'x'}]}};
     const pending=next();dispose();await pending;
     expect(delivered).toHaveLength(1);
+    expect(botSessionIds(store)).toBeUndefined();
   } finally {globalThis.setTimeout=timer;dispose();}
 });

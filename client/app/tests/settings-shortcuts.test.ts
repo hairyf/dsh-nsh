@@ -40,18 +40,51 @@ test("settings: recording rejects conflicts and updates active shortcuts and hin
 
 for (const platform of ["windows", "android"] as const) {
   test("settings: " + platform + " searches compact preferences", async () => {
-    const app = await open(fixture, { ...desktop, platform, width: 390 });
+    const app = await open(fixture, {
+      ...desktop,
+      platform,
+      width: 390,
+      host: { params: { execution: true } },
+    });
     await app.waitFor("id:app-composer-input");
     await app.press("id:chat-open-drawer");
     await app.press("id:app-nav-settings");
+    expect(app.shows("id:settings-entry-mcp")).toBe(false);
     await app.type("id:settings-search", "Preferences");
     for (const id of ["display", "appearance", "shortcuts"]) {
       expect(app.shows("id:settings-entry-" + id)).toBe(true);
     }
     expect(app.shows("id:settings-entry-about")).toBe(false);
+    await app.press("id:settings-entry-display");
+    const language = platform === "windows" ? "id:settings-choice-language" : "id:settings-segment-language";
+    await app.waitFor(language);
+    const label = app.layout("text:Language")!;
+    expect(app.layout(language)!.y).toBeGreaterThan(label.y + label.height);
+    const toggle = app.layout("role:switch[Enter to send]")!;
+    expect(toggle.x).toBeGreaterThan(app.layout("text:Enter to send")!.x + 100);
+    await app.press("id:compact-page-back");
+    await app.press("id:settings-entry-appearance");
+    await app.waitFor("id:work-pref-transcriptView");
+    const work = app.layout("id:work-preferences >> text:Work details")!;
+    expect(app.layout("id:work-pref-transcriptView")!.y).toBeGreaterThan(work.y + work.height);
+    await app.press("id:compact-page-back");
     await app.press("id:settings-entry-shortcuts");
     await app.waitFor("id:shortcut-change-search");
+    const shortcut = app.layout("text:Search chats")!;
+    expect(app.layout("id:shortcut-change-search")!.y).toBeGreaterThan(shortcut.y + shortcut.height);
     await app.press("id:compact-page-back");
     await app.waitFor("id:settings-entry-display");
+    await app.type("id:settings-search", "Execution");
+    await app.waitFor("id:settings-entry-personal >> text:Execution");
+    expect(app.shows("id:settings-entry-appearance")).toBe(false);
+    await app.press("id:settings-entry-personal");
+    await app.waitFor("id:app-settings-personal-page >> text:Execution");
+    await app.waitFor("id:settings-default-model");
+    await app.waitFor("text:Auxiliary model reasoning effort");
+    await app.waitFor("text:Chat titles reasoning effort");
+    expect(app.shows("text:Translation")).toBe(false);
+    const title = app.layout("text:Primary model")!;
+    const picker = app.layout("id:settings-default-model")!;
+    expect(picker.y).toBeGreaterThan(title.y + title.height);
   });
 }

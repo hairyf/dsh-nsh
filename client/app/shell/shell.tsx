@@ -125,10 +125,15 @@ export function Shell(props: { store: DshStore }) {
     store.overlay.set(null);
     modePane.set(null);
   });
-  const modePane = linkedSignal((): SidebarDestination | "devices" | null => {
+  const modePane = linkedSignal((): SidebarDestination | "devices" | "plugins" | null => {
     scope();
     modes.active();
     return null;
+  });
+  // Keep the mode's detail selection independent of the classic library underneath.
+  const modeConfiguration = linkedSignal(() => {
+    modePane();
+    return "";
   });
   const hostSheet = linkedSignal(() => {
     scope();
@@ -275,7 +280,11 @@ export function Shell(props: { store: DshStore }) {
     });
   const navigate = (to: AppPage) =>
     batch(() => {
-      if (modes.active() && to === "plugins") return;
+      if (modes.active() && to === "plugins") {
+        if (modeSettings()) exitSettings();
+        navigatePane(to);
+        return;
+      }
       if (modeSettings() && to === "chats") {
         exitSettings();
         return;
@@ -309,7 +318,7 @@ export function Shell(props: { store: DshStore }) {
       navigate("settings");
     });
   const fromSettings = (to: AppPage) => {
-    if (to === "providers" || to === "mcp") {
+    if (to === "providers") {
       selected.set(to);
       return;
     }
@@ -556,11 +565,7 @@ export function Shell(props: { store: DshStore }) {
           shortcuts[shortcut().search] = () => {
             if (!modalOpen()) openSearch();
           };
-      } else if (modePane())
-        shortcuts.escape = () => {
-          if (modalOpen()) cancelModal();
-          else closePane();
-        };
+      } else if (modePane()) shortcuts.escape = backPane;
       return keymap.bind(shortcuts, { when: "always" });
     }
     if (details.terminalMode() || page() === "terminal") return;
@@ -592,15 +597,25 @@ export function Shell(props: { store: DshStore }) {
     }
     modePane.set(null);
   };
+  function backPane() {
+    if (modalOpen()) cancelModal();
+    else if (modeConfiguration()) modeConfiguration.set("");
+    else closePane();
+  }
   const navigatePane = (to: AppPage) => {
-    if (to === "schedules" || to === "devices") modePane.set(to);
+    if (to === "schedules" || to === "devices" || to === "plugins") modePane.set(to);
     else if (to.startsWith("plugin:")) {
       const plugin = findSidebarPlugin(store, to);
       if (plugin?.sidebarPage) modePane.set(plugin.sidebarPage.page);
     } else if (to === "settings") openSettings();
     else if (to === "chats") closePane();
   };
-  const sidebarContent = { active: () => !!modePane(), close: closePane };
+  const sidebarContent: NonNullable<ModeProps["sidebarContent"]> = {
+    active: (page) => page ? modePane() === page : !!modePane(),
+    openPlugins: () => navigatePane("plugins"),
+    back: backPane,
+    close: closePane,
+  };
   const classicLayout: ModeLayout = {
     rail: railOnly,
     width: actualWidth,
@@ -748,6 +763,7 @@ export function Shell(props: { store: DshStore }) {
     const ModeOverlays = mode?.Overlays;
     const layout = () => (mode && !modeSettings() ? mode.layout : classicLayout);
     const route = (): AppPage => (mode ? (modePane() ?? "chats") : page());
+    const detail = mode ? modeConfiguration : configuration;
     const showSettings = () => (mode ? modeSettings() : directory());
     const go = mode
       ? (to: AppPage) =>
@@ -803,19 +819,23 @@ export function Shell(props: { store: DshStore }) {
     }
     function HostedPage(props: { workspace?: boolean }) {
       const fromMode = !!mode && !props.workspace;
+      const startFromLibrary = (prompt?: string) => batch(() => {
+        modes.select("classic");
+        startChat(prompt);
+      });
       return (
         <PageHost
           page={props.workspace ? page : route}
           store={store}
           compact={compact()}
           navigate={fromMode ? go : navigate}
-          back={fromMode ? closePane : back}
+          back={fromMode ? backPane : back}
           mobileConnection={mobileConnection}
-          configuration={mode ? undefined : configuration}
-          configure={mode ? undefined : (name) => configuration.set(name)}
+          configuration={detail}
+          configure={(name) => detail.set(name)}
           schedulesState={mode ? undefined : schedulesState}
           openSession={mode ? undefined : openSession}
-          startChat={mode ? undefined : startChat}
+          startChat={mode ? (route() === "plugins" ? startFromLibrary : undefined) : startChat}
         />
       );
     }
@@ -879,7 +899,7 @@ export function Shell(props: { store: DshStore }) {
                     paddingLeft: mode ? 0 : 8,
                   }}
                 >
-                  <If when={!configuration()}>
+                  <If when={!detail()}>
                     <CompactBack
                       label={mode ? (zh() ? "返回应用" : "Back to app") : backLabel()}
                       onPress={goBack}

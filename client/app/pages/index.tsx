@@ -4,14 +4,16 @@ import { findSidebarPlugin } from "../../inject/app";
 import type { AppPage } from "../types/navigation";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { AboutPage } from "./about";
+import { ArchivedChatsPage } from "./archived-chats";
 import { Schedules } from "./automation";
 import { Devices } from "./devices";
 import { AppearancePage, DisplaySettingsPage, PersonalSettingsPage } from "./directory";
 import { ShortcutsPage } from "./shortcuts";
 import { EnvironmentPage } from "./environment";
-import { Mcp, Plugins } from "./extensions";
+import { Plugins } from "./extensions";
 import type { PageProps } from "./layout";
 import { Providers } from "./providers";
+import { UsagePage } from "./usage";
 import { Files, Git } from "./workspace";
 import type { PluginSettingsGroups, SettingsSection } from "../features/sessions/settings-sidebar";
 import type { SchedulesController } from "../features/sessions/schedules-state";
@@ -27,8 +29,9 @@ export function SettingsHost(p: PageProps & {
     <If when={p.section() === "environment"}><EnvironmentPage {...p} /></If>
     <If when={p.section().startsWith("about")}><AboutPage {...p} /></If>
     <If when={p.section() === "providers"}><Providers {...p} /></If>
+    <If when={p.section() === "usage"}><UsagePage {...p} /></If>
+    <If when={p.section() === "archive"}><ArchivedChatsPage {...p} /></If>
     <If when={p.section() === "personal"}><PersonalSettingsPage {...p} /></If>
-    <If when={p.section() === "mcp"}><Mcp {...p} /></If>
     <If when={p.section() === "display"}><DisplaySettingsPage {...p} /></If>
     <If when={p.section() === "appearance"}><AppearancePage {...p} /></If>
     <If when={p.section() === "shortcuts"}><ShortcutsPage {...p} /></If>
@@ -60,7 +63,7 @@ export function PageHost(p: PageProps & {
     <If when={p.page() === "files"}><Files {...p} /></If>
     <If when={p.page() === "git"}><Git {...p} /></If>
     <If when={p.page() === "schedules"}><Schedules {...p} state={p.schedulesState} openSession={p.openSession} startChat={p.startChat} /></If>
-    <If when={p.page() === "mcp"}><Mcp {...p} /></If>
+    <If when={p.page() === "mcp"}><Plugins {...p} initialTab="connectors" /></If>
     <If when={p.page() === "providers"}><Providers {...p} /></If>
     <If when={p.page().startsWith("plugin:")}>
       <Each of={(() => { const plugin = findSidebarPlugin(p.store, p.page()); return plugin?.sidebarPage ? [plugin] : []; })()} key={plugin => plugin.meta.id}>
