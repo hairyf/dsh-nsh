@@ -60,7 +60,7 @@ mount(() => {
         ] });
       }
       if (action === "settings/update") {
-        for (const key of ["sidePanel", "statusBar", "shortcuts"]) {
+        for (const key of ["sidePanel", "statusBar", "shortcuts", "notificationPreferences"]) {
           if (params[key]) params[key] = { ...snapshot.settings[key], ...params[key] };
         }
         snapshot.settings = { ...snapshot.settings, ...params };

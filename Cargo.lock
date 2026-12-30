@@ -989,6 +989,7 @@ name = "dsh-native"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dsh-notifications",
  "dsh-nsh-server",
  "fs2",
  "image",
@@ -1002,6 +1003,20 @@ dependencies = [
  "tokio",
  "windows-sys 0.61.2",
  "zune-jpeg",
+]
+
+[[package]]
+name = "dsh-notifications"
+version = "0.1.0"
+dependencies = [
+ "jni 0.21.1",
+ "ndk-context",
+ "nsh-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "windows",
 ]
 
 [[package]]

@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dsh-notifications = { path = "../notifications" }
 dsh-nsh-server = { path = "../../server" }
 fs2 = "0.4"
 nsh-core = "0.11.0"
@@ -27,4 +28,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
 
 [package.metadata.nsh.android]
-permissions = ["android.permission.RECORD_AUDIO"]
+permissions = ["android.permission.RECORD_AUDIO", "android.permission.POST_PROMOTED_NOTIFICATIONS"]
+
+[package.metadata.nsh.ios.infoPlist]
+NSSupportsLiveActivities = true

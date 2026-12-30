@@ -11,6 +11,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import config from "../../../nsh.json" with { type: "json" };
@@ -19,6 +20,8 @@ import { nativeVersion } from "../release/version.ts";
 
 const appName = "DSH NSH.app";
 const executable = "DSHNSH";
+const widget = "DSHActivities";
+const extension = widget + ".appex";
 
 export function iosPlan(version: string) {
   const build = String(mobileBuild(version));
@@ -70,6 +73,12 @@ export function payloadApp(root: string) {
   assert(lstatSync(app).isDirectory());
   for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {
     assert(!entry.isSymbolicLink(), `Unexpected symlink: ${entry.name}`);
+    if (
+      entry.isDirectory() &&
+      entry.name === extension &&
+      entry.parentPath === join(app, "PlugIns")
+    )
+      continue;
     assert.doesNotMatch(
       entry.name,
       /^(?:_CodeSignature|CodeResources)$|\.(?:mobileprovision|provisionprofile|appex|app|framework|dylib)$/i,
@@ -91,7 +100,26 @@ function verify(root: string, plan: Plan, staging: boolean) {
   const plist = execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Info.plist")], {
     encoding: "utf8",
   });
-  checkInfo(JSON.parse(plist), plan);
+  const info = JSON.parse(plist);
+  checkInfo(info, plan);
+  assert.equal(info.NSSupportsLiveActivities, true);
+  const dir = join(app, "PlugIns", extension);
+  const activity = JSON.parse(
+    execFileSync("plutil", ["-convert", "json", "-o", "-", join(dir, "Info.plist")], {
+      encoding: "utf8",
+    }),
+  );
+  assert.equal(activity.CFBundleIdentifier, config.id + ".activities");
+  assert.equal(activity.CFBundleShortVersionString, plan.version);
+  assert.equal(activity.CFBundleVersion, plan.build);
+  assert.equal(activity.CFBundleExecutable, widget);
+  assert.equal(activity.NSExtension.NSExtensionPointIdentifier, "com.apple.widgetkit-extension");
+  verifyBinary(join(dir, widget), staging);
+  verifyBinary(binary, staging);
+}
+
+function verifyBinary(binary: string, staging: boolean) {
+  accessSync(binary, constants.X_OK);
   checkDevice(
     execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }),
     execFileSync("xcrun", ["vtool", "-show-build", binary], { encoding: "utf8" }),
@@ -100,6 +128,57 @@ function verify(root: string, plan: Plan, staging: boolean) {
     execFileSync("codesign", ["--remove-signature", binary], { stdio: "inherit" });
   }
   assert.equal(inspectSignature(binary), "unsigned");
+}
+
+function buildWidget(app: string, plan: Plan) {
+  const dir = join(app, "PlugIns", extension);
+  mkdirSync(dir, { recursive: true });
+  const source = resolve("crates/notifications/apple");
+  const sources = [
+    "ClassicShared",
+    "ClassicWidget",
+    "BotShared",
+    "BotWidget",
+    "BotAvatar",
+    "Widget",
+  ];
+  execFileSync(
+    "xcrun",
+    [
+      "--sdk",
+      "iphoneos",
+      "swiftc",
+      "-O",
+      "-parse-as-library",
+      "-application-extension",
+      "-target",
+      "arm64-apple-ios16.2",
+      "-module-name",
+      widget,
+      ...sources.map((name) => join(source, name + ".swift")),
+      "-o",
+      join(dir, widget),
+    ],
+    { stdio: "inherit" },
+  );
+  const plist = join(dir, "Info.plist");
+  writeFileSync(
+    plist,
+    JSON.stringify({
+      CFBundleIdentifier: config.id + ".activities",
+      CFBundleVersion: plan.build,
+      CFBundleShortVersionString: plan.version,
+      CFBundleExecutable: widget,
+      CFBundleName: widget,
+      CFBundleDisplayName: "DSH NSH",
+      CFBundlePackageType: "XPC!",
+      MinimumOSVersion: "16.2",
+      CFBundleInfoDictionaryVersion: "6.0",
+      CFBundleSupportedPlatforms: ["iPhoneOS"],
+      NSExtension: { NSExtensionPointIdentifier: "com.apple.widgetkit-extension" },
+    }),
+  );
+  execFileSync("plutil", ["-convert", "binary1", plist]);
 }
 
 function build(out: string, plan: Plan, version: string) {
@@ -137,6 +216,7 @@ function build(out: string, plan: Plan, version: string) {
       plan.version,
       join(payload, appName, "Info.plist"),
     ]);
+  buildWidget(join(payload, appName), plan);
   verify(stage, plan, true);
   const ipa = join(out, plan.file);
   const check = join(out, "check");
