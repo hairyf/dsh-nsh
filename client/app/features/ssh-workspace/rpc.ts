@@ -12,6 +12,7 @@ export interface RemoteEntry {
 }
 export interface RemoteInfo {
   workspace?: WorkspaceRecord;
+  recoverable?: boolean;
   id: string;
   root: string;
   home: string;
@@ -45,7 +46,10 @@ export interface TransferStatus {
 }
 export type TransferDirection = "upload" | "download";
 export interface Operations {
-  transferStart: [{ direction: TransferDirection; localPath: string; remotePath: string; version?: string }, TransferStatus];
+  transferStart: [
+    { direction: TransferDirection; localPath: string; remotePath: string; version?: string },
+    TransferStatus,
+  ];
   transferStatus: [Term, TransferStatus];
   transferCancel: [Term, TransferStatus];
   listeners: [Empty, { ports: number[] }];
@@ -169,6 +173,32 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
   const latency = signal<SshLatency>("measuring");
   let stopHealth: () => void = () => {};
   let releasing: Promise<void> | undefined;
+  let generation = 0;
+  let recovering = false;
+  function measure() {
+    stopHealth = monitorLatency(() => remote.call("status", {}), latency.set);
+  }
+  // Rebuild only the failed transport. Never repeat the operation that noticed
+  // the failure: a write can have succeeded before its reply was lost.
+  async function recover() {
+    recovering = true;
+    generation++;
+    stopHealth();
+    latency.set("reconnecting");
+    try {
+      await store.requestAsync("sshWorkspace/recover", { connectionId });
+    } catch (error) {
+      if (!closed()) {
+        problem.set(error instanceof Error ? error.message : String(error));
+        await remote.close().catch(() => {});
+      }
+      return;
+    }
+    if (closed()) return;
+    recovering = false;
+    measure();
+    remote.filesUpdated?.();
+  }
   const remote: Remote = {
     ...info,
     closed,
@@ -179,6 +209,21 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
       params: Operations[K][0],
     ): Promise<Operations[K][1]> {
       if (closed()) throw new Error(problem() || "ssh/disconnected: SSH");
+      // Existing PTYs have independent transports. Keep draining their output
+      // and allow cancelling a transfer during a file-channel outage.
+      if (
+        recovering &&
+        ![
+          "termRead",
+          "termResize",
+          "termWrite",
+          "termClose",
+          "transferStatus",
+          "transferCancel",
+        ].includes(op)
+      )
+        throw new Error("ssh/reconnecting");
+      const issued = generation;
       try {
         return await store.requestAsync<Operations[K][1]>("sshWorkspace/" + op, {
           ...params,
@@ -186,7 +231,16 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
         });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
-        if (/^ssh\/(disconnected|timeout|network-error)(?:$|:)/.test(message)) {
+        if (
+          !closed() &&
+          issued === generation &&
+          !recovering &&
+          /^ssh\/(disconnected|timeout|network-error)(?:$|:)/.test(message)
+        ) {
+          if (info.workspace && info.recoverable) {
+            void recover();
+            throw new Error("ssh/reconnecting");
+          }
           problem.set(message);
           await remote.close().catch(() => {});
         }
@@ -197,14 +251,16 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
       if (releasing) return releasing;
       stopHealth();
       closed.set(true);
-      releasing = store.requestAsync<void>("sshWorkspace/close", { connectionId }).catch(error => {
-        releasing = undefined;
-        throw error;
-      });
+      releasing = store
+        .requestAsync<void>("sshWorkspace/close", { connectionId })
+        .catch((error) => {
+          releasing = undefined;
+          throw error;
+        });
       return releasing;
     },
   };
   // One sampler per open project. Folder pickers never appear in the sidebar.
-  if (info.workspace) stopHealth = monitorLatency(() => remote.call("status", {}), latency.set);
+  if (info.workspace) measure();
   return remote;
 }

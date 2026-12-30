@@ -33,7 +33,7 @@ pub(super) struct Target {
 
 pub(crate) struct Project {
     home: Option<String>,
-    verified: Arc<tokio::sync::OnceCell<()>>,
+    verified: Mutex<Arc<tokio::sync::OnceCell<()>>>,
     handle: String,
     root: String,
     alternate: String,
@@ -98,7 +98,7 @@ pub(super) async fn register(
         digest(&json!([service.runtime.profile(), host.id, endpoint(host), root]).to_string());
     let project = Arc::new(Project {
         home: (host.kind == "ssh").then(|| home.to_owned()),
-        verified: Arc::default(),
+        verified: Mutex::default(),
         handle,
         root: root.to_owned(),
         alternate,
@@ -247,6 +247,15 @@ impl Registry {
 }
 
 impl Project {
+    pub(super) fn pause(&self) {
+        self.ready.store(false, Ordering::Release);
+        *self.verified.lock().unwrap() = Arc::default();
+    }
+
+    pub(super) fn resume(&self) {
+        self.ready.store(true, Ordering::Release);
+    }
+
     fn selected(&self, state: &Value) -> Result<bool> {
         ensure!(
             state["hosts"]
@@ -275,7 +284,8 @@ impl Project {
         // Opening files should not start the execution host. Check identity once,
         // just before handing tools their first session on this connection.
         let project = binding.upgrade().context("ssh/disconnected")?;
-        let verified = project.verified.clone();
+        ensure!(project.ready.load(Ordering::Acquire), "ssh/reconnecting");
+        let verified = project.verified.lock().unwrap().clone();
         let home = project.home.clone();
         let request = json!({"handle":project.handle,"path":project.root});
         drop(project);
@@ -299,6 +309,10 @@ impl Project {
         let args = json!({"sessionId":sid});
         let state = conn.rpc_call("execHostOption/state", args.clone()).await?;
         let project = binding.upgrade().context("ssh/disconnected")?;
+        ensure!(
+            Arc::ptr_eq(&verified, &project.verified.lock().unwrap()),
+            "ssh/reconnecting"
+        );
         if !project.selected(&state)? {
             let selection = json!({"sessionId":sid,"handle":project.handle,"cwd":project.root});
             drop(project);
@@ -329,7 +343,7 @@ mod tests {
     fn fixture() -> Arc<Project> {
         Arc::new(Project {
             home: None,
-            verified: Arc::default(),
+            verified: Mutex::default(),
             handle: "ssh-build".into(),
             alternate: "nsh-mux-mtest".into(),
             ready: AtomicBool::new(true),

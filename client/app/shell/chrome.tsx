@@ -1,4 +1,4 @@
-import { disconnectedWorkspace } from "../features/ssh-workspace/active";
+import { workspaceOfflineReason } from "../features/ssh-workspace/active";
 import type { DetailLayout } from "./detail-layout";
 import { BreadcrumbItem } from "../ui/breadcrumb";
 import { UpdateAction } from "./app-update";
@@ -318,6 +318,16 @@ export function ConversationBar(props: {
   const { store, details } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const title = () => store.transcript().title || (zh() ? "新对话" : "New chat");
+  const remoteStatus = () => {
+    switch (workspaceOfflineReason(store)) {
+      case "reconnecting":
+        return zh() ? " · 正在重新连接" : " · Reconnecting";
+      case "disconnected":
+        return zh() ? " · 远程连接已断开" : " · Remote disconnected";
+      default:
+        return "";
+    }
+  };
   const parent = computed(() => {
     const sessions = store.sessions();
     const id = sessions.find((item) => item.id === store.activeSessionId())?.parentSessionId;
@@ -372,11 +382,7 @@ export function ConversationBar(props: {
           testID="chat-title-pill"
           label={
             (parent()?.title || title()) +
-            (platform.desktop && disconnectedWorkspace(store)
-              ? zh()
-                ? " · 远程连接已断开"
-                : " · Remote disconnected"
-              : "")
+            (platform.desktop ? remoteStatus() : "")
           }
           current={!child()}
           truncate

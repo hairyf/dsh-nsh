@@ -24,6 +24,7 @@ mod git;
 mod listeners;
 mod password;
 pub(crate) mod project;
+mod reconnect;
 mod sftp;
 mod ssh_config;
 mod transfer;
@@ -60,6 +61,7 @@ struct Connection {
     config_file: Option<PathBuf>,
     password: Option<password::Broker>,
     _project: Option<Arc<project::Project>>,
+    recovery: Option<reconnect::Target>,
     terminals: HashMap<String, RemoteTerminal>,
 }
 
@@ -285,6 +287,9 @@ impl Workspace {
             .get(&id)
             .cloned()
             .context("ssh/disconnected: expired workspace connection")?;
+        if op == "recover" {
+            return reconnect::recover(service, &cell).await;
+        }
         if op == "status" {
             let Ok(guard) = cell.try_lock() else {
                 return Ok(json!({ "busy": true }));
@@ -410,15 +415,10 @@ impl Workspace {
             "ssh/host-changed: reselect the host"
         );
         let path = params["path"].as_str().unwrap_or("~").to_owned();
-        if let Some(alias) = id.strip_prefix("config:") {
-            ensure!(
-                ssh_config::aliases()?
-                    .as_array()
-                    .is_some_and(|list| list.iter().any(|v| v["alias"] == alias)),
-                "ssh/host-not-found"
-            );
-        }
         let browse_only = params["browseOnly"] == true;
+        let identity = reconnect::identity(&host)?;
+        let recovery =
+            (!browse_only && host.kind == "ssh").then(|| reconnect::Target::new(identity));
         let target = if local_workspaces::kind(id).is_some() || params.get("draftHost").is_some() {
             project::Target {
                 host: host.clone(),
@@ -492,6 +492,7 @@ impl Workspace {
         let conn_id = uuid::Uuid::new_v4().to_string();
         let mut reply = json!({
             "id": conn_id,
+            "recoverable": recovery.is_some(),
             "root": root,
             "home": home,
             "user": host.username.as_deref().unwrap_or(""),
@@ -513,6 +514,7 @@ impl Workspace {
             config_file: target.file,
             password: broker,
             _project: proj,
+            recovery,
             terminals: HashMap::new(),
         };
         self.connections

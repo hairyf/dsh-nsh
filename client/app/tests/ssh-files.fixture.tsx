@@ -1,9 +1,9 @@
-import { mount, signal, Text, View } from "nsh";
+import { cleanup, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { bindFileOpener } from "../../components/file-opener";
 import type { DshStore } from "../../shared/app-store";
-import { trackRemote } from "../features/ssh-workspace/active";
-import type { Remote } from "../features/ssh-workspace/rpc";
+import { trackRemote, workspaceOfflineReason } from "../features/ssh-workspace/active";
+import { connectRemote } from "../features/ssh-workspace/rpc";
 import { Files } from "../features/files/files";
 
 mount(() => {
@@ -19,6 +19,17 @@ mount(() => {
   const log = signal<string[]>([]);
   const quotedText = signal("");
   const local = signal(false);
+  let drop = false;
+  let finish: (success: boolean) => void = () => {};
+  let serial = 0;
+  type Args = {
+    cwd: string;
+    path: string;
+    query: string;
+    version?: string;
+    text: string;
+    to: string;
+  };
   const store = {
     runtime: () => ({ connected: true }),
     deviceScope: () => JSON.stringify(["local", null, "test"]),
@@ -31,8 +42,10 @@ mount(() => {
     onSessionDone: () => () => {},
     draftComments: () => [],
     quotedText,
-    async requestAsync(action: string, args: { cwd: string; path?: string }) {
+    async requestAsync(action: string, args: Args) {
       await Promise.resolve();
+      if (action.startsWith("sshWorkspace/"))
+        return call(action.slice("sshWorkspace/".length), args);
       log.update((events) => [...events, "local:" + action]);
       if (!local() || args.cwd !== "/local") throw Error("Unexpected local request");
       if (action === "files/list")
@@ -43,60 +56,82 @@ mount(() => {
     },
   } as unknown as DshStore;
   let version = 1;
-  const connect = (id: string) =>
-    trackRemote({
-      id,
-      workspace,
-      root: "/repo",
-      user: "test",
-      hostname: "fixture",
-      endpoint: "fixture",
-      closed: () => false,
-      async call(
-        op: string,
-        args: { path: string; query: string; version?: string; text: string; to: string },
-      ) {
-        const { path } = args;
-        await Promise.resolve();
-        log.update((events) => [...events, op + ":" + (path ?? args.query)]);
-        switch (op) {
-          case "list":
-            return {
-              truncated: false,
-              entries: [...files.keys()].map((name) => ({
-                name,
-                path: name,
-                kind: "file",
-                size: 1,
-              })),
-            };
-          case "findFiles":
-            return { paths: [...files.keys()].filter((name) => name.includes(args.query)) };
-          case "search":
-            return {
-              matches: [{ path: "hello.py", line: 1, text: "print(42)" }],
-              truncated: false,
-            };
-          case "read":
-            return { text: files.get(path), version: String(version) };
-          case "write":
-            if (args.version !== (files.has(path) ? String(version) : null))
-              throw Error("conflict: changed");
-            files.set(path, args.text);
-            return { version: String(++version) };
-          case "rename":
-            files.set(args.to, files.get(path)!);
-            files.delete(path);
-            return {};
-          case "delete":
-            if (args.version !== String(version)) throw Error("conflict: changed");
-            files.delete(path);
-            return {};
+  async function call(op: string, args: Args) {
+    if (op === "open")
+      return {
+        id: String(++serial),
+        workspace,
+        root: "/repo",
+        user: "test",
+        hostname: "fixture",
+        endpoint: "fixture",
+        recoverable: true,
+      };
+    if (op === "close") return {};
+    if (op === "status") return { latencyMs: 12 };
+    const { path } = args;
+    await Promise.resolve();
+    log.update((events) => [...events, op + ":" + (path ?? args.query)]);
+    switch (op) {
+      case "recover":
+        return new Promise((resolve, reject) => {
+          finish = (ok) => (ok ? resolve({}) : reject(Error("ssh/authentication-failed")));
+        });
+      case "list":
+        return {
+          truncated: false,
+          entries: [...files.keys()].map((name) => ({
+            name,
+            path: name,
+            kind: "file",
+            size: 1,
+          })),
+        };
+      case "findFiles":
+        return { paths: [...files.keys()].filter((name) => name.includes(args.query)) };
+      case "search":
+        return {
+          matches: [{ path: "hello.py", line: 1, text: "print(42)" }],
+          truncated: false,
+        };
+      case "read":
+        return { text: files.get(path), version: String(version) };
+      case "write":
+        if (args.version !== (files.has(path) ? String(version) : null))
+          throw Error("conflict: changed");
+        files.set(path, args.text);
+        if (drop) {
+          drop = false;
+          version++;
+          throw Error("ssh/timeout");
         }
-        throw Error("Unexpected operation: " + op);
-      },
-    } as unknown as Remote);
-  const disconnect = connect("initial");
+        return { version: String(++version) };
+      case "rename":
+        files.set(args.to, files.get(path)!);
+        files.delete(path);
+        return {};
+      case "delete":
+        if (args.version !== String(version)) throw Error("conflict: changed");
+        files.delete(path);
+        return {};
+    }
+    throw Error("Unexpected operation: " + op);
+  }
+  let disconnect = () => {};
+  async function connect() {
+    const remote = await connectRemote(
+      store,
+      { id: "fixture", address: "fixture", port: 22 } as Parameters<typeof connectRemote>[1],
+      "/repo",
+    );
+    const untrack = trackRemote(remote);
+    disconnect = () => {
+      untrack();
+      void remote.close();
+    };
+  }
+  void connect();
+  cleanup(() => disconnect());
   const opener = bindFileOpener(store, () => {});
   return (
     <View style={{ flex: 1 }}>
@@ -115,13 +150,13 @@ mount(() => {
         <Button testID="open-link" onPress={() => void opener.workspace("hello.py")}>
           <Text>Link</Text>
         </Button>
-        <Button testID="disconnect" onPress={disconnect}>
+        <Button testID="disconnect" onPress={() => disconnect()}>
           <Text>Disconnect</Text>
         </Button>
         <Button
           testID="reconnect"
           onPress={() => {
-            connect("other");
+            void connect();
           }}
         >
           <Text>Reconnect</Text>
@@ -137,6 +172,21 @@ mount(() => {
         <Button testID="local" onPress={() => local.set(true)}>
           <Text>Local</Text>
         </Button>
+        <Button
+          testID="lose-reply"
+          onPress={() => {
+            drop = true;
+          }}
+        >
+          <Text>Drop</Text>
+        </Button>
+        <Button testID="recover" onPress={() => finish(true)}>
+          <Text>Recover</Text>
+        </Button>
+        <Button testID="reject" onPress={() => finish(false)}>
+          <Text>Fail</Text>
+        </Button>
+        <Text testID="network">{workspaceOfflineReason(store) ?? "connected"}</Text>
       </View>
       <Text testID="log" style={{ numberOfLines: 1 }}>
         {log().join(",")}

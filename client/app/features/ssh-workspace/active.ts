@@ -15,9 +15,16 @@ export function activeRemote(cwd?: string | null) {
   return remote?.closed() ? undefined : remote;
 }
 
-export function disconnectedWorkspace(store: Parameters<typeof workspacePath>[0]) {
+export function workspaceOfflineReason(store: Parameters<typeof workspacePath>[0]) {
   const path = workspacePath(store);
-  return isSshPath(path) && !activeRemote(path);
+  if (!isSshPath(path)) return;
+  const remote = activeRemote(path);
+  if (!remote) return "disconnected";
+  if (remote.latency() === "reconnecting") return "reconnecting";
+}
+
+export function disconnectedWorkspace(store: Parameters<typeof workspacePath>[0]) {
+  return !!workspaceOfflineReason(store);
 }
 
 export function trackRemote(remote: Remote) {

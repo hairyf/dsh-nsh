@@ -283,6 +283,7 @@ function GroupRow(props: { sidebar: Sidebar; row: HeaderRow }) {
   const status = () => {
     const value = latency();
     if (value === undefined) return t("未连接", "Disconnected");
+    if (value === "reconnecting") return t("正在重新连接", "Reconnecting");
     if (value === "measuring") return t("已连接，正在测量延迟", "Connected, measuring latency");
     if (value === "timeout") return t("已连接，延迟测量超时", "Connected, latency check timed out");
     if (value === "unavailable") return t("已连接，暂无延迟数据", "Connected, latency unavailable");

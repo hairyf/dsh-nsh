@@ -47,6 +47,8 @@ export function describeFailure(error: unknown, t: Translator) {
       return t("无法连接到主机，请检查网络、主机地址和端口。", "Cannot reach this host. Check your network, host address and port.");
     case "ssh/timeout":
       return t("SSH 连接超时，请检查网络后重试。", "SSH timed out. Check the network and retry.");
+    case "ssh/reconnecting":
+      return t("正在重新连接，请稍后重试。", "Reconnecting. Try again in a moment.");
     case "ssh/sftp-unavailable":
       return t("远程主机未启用 SFTP。", "SFTP is unavailable on the remote host.");
     case "conflict":
@@ -111,7 +113,13 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
   const searching = signal(false);
   if (recovered.length) p.show(recovered[0].path);
   let disposed = false;
+  const reconnecting = describeFailure("ssh/reconnecting", t);
+  const unconfirmed = t(
+    "上次操作的结果尚未确认，请检查后再重试。",
+    "The last operation was not confirmed. Check the result before retrying.",
+  );
   const filesUpdated = () => {
+    if (error() === reconnecting) error.set(unconfirmed);
     refreshExplorer();
     void refreshDocuments();
   };
@@ -145,7 +153,9 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
           if (selected() === tabId(before)) editorRevision.update((n) => n + 1);
         });
       } catch (e) {
-        if (!disposed && docs().includes(before)) error.set(path + " · " + describeFailure(e, t));
+        const message = describeFailure(e, t);
+        if (!disposed && !error() && docs().includes(before) && message !== reconnecting)
+          error.set(path + " · " + message);
       }
     }
   }
@@ -212,7 +222,8 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       // Failed Save and close leaves the draft open, with access to the
       // server version and Save a copy actions in the editor.
       if (prompt()?.action === "close") prompt.set(null);
-      error.set(describeFailure(e, t));
+      const message = describeFailure(e, t);
+      error.set(message === reconnecting && remote.latency() !== "reconnecting" ? unconfirmed : message);
     } finally {
       if (!disposed) pending.set("");
     }

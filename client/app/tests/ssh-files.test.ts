@@ -2,6 +2,36 @@ import { expect, open, test } from "nsh/test";
 
 const fixture = "./ssh-files.fixture.tsx";
 
+for (const outcome of ["recover", "reject", "disconnect"] as const) {
+  test("SSH save with lost reply: " + outcome + " preserves the draft without replay", async () => {
+    const app = await open(fixture, { platform: "windows", width: 860, height: 660 });
+    const state = () => app.texts("id:network").join("");
+    await app.waitFor("text:hello.py");
+    await app.press("text:hello.py");
+    await app.waitFor("id:ssh-editor");
+    await app.type("id:ssh-editor", "draft");
+    await app.press("id:lose-reply");
+    await app.press("id:ssh-save");
+    await app.waitUntil(() => state() === "reconnecting");
+    await app.type("id:ssh-editor", "offline");
+    await app.press("id:" + outcome);
+    if (outcome !== "recover") {
+      await app.waitUntil(() => state() === "disconnected");
+      if (outcome === "disconnect") await app.press("id:recover");
+      await app.press("id:reconnect");
+    }
+    await app.waitUntil(() => state() === "connected");
+    await app.waitFor("id:ssh-editor");
+    expect(app.texts("id:ssh-editor").join("")).toContain("offline");
+    expect(app.enabled("id:ssh-save")).toBe(true);
+    const log = app.texts("id:log").join("");
+    expect(log.split("write:hello.py").length).toBe(2);
+    expect(log.split("recover:").length).toBe(2);
+    await app.press("id:ssh-save");
+    await app.waitFor("text:文件已在服务器上更改。请查看服务器版本，或另存为新文件。");
+  });
+}
+
 test("Files uses the SSH workspace identity before the transcript catches up and keeps versioned drafts", async () => {
   const app = await open(fixture, {
     platform: "windows",
