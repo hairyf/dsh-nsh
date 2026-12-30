@@ -114,9 +114,9 @@
 - **Android** — `DSH.NSH_X.Y.Z.apk` 覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
 - **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机，不适用于模拟器。安装前须自行签名，安装后请配对电脑。iOS 不支持在本机运行 DeepSeek Harness。
 
-想在 DSH 官方客户端中连接？你可以通过安装 `dsh-nsh-lnik` 实现：
+想在 DSH 官方客户端中连接？你可以通过安装 `dsh-nsh-link` 实现：
 
-```
+```sh
 dsh plugin --profile web add dsh-nsh-link
 ```
 
@@ -180,4 +180,6 @@ DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户
 
 感谢这些项目的贡献者。
 
-[GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。
+[AGPL-3.0-only](LICENSE) © Hairyf。
+
+第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。
