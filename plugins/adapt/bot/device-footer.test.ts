@@ -95,7 +95,7 @@ for (const [platform, width, height, colorScheme] of [
           await app.waitFor("id:mobile-pair-input");
           expect(app.count("id:compact-page-back")).toBe(1);
         }
-      } else await app.waitFor("id:devices-add-ssh");
+      } else await app.waitFor("id:devices-ssh-add");
       if (foldable) {
         const side = app.layout("id:bot-sidebar-pane")!;
         expect(app.layout("id:app-devices-page")!.x >= side.x + side.width - 1).toBe(true);
