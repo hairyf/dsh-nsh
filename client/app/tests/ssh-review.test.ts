@@ -46,3 +46,62 @@ test("Review routes by session, splits mixed patches and never falls back to loc
   await app.waitFor("id:review-commit");
   await app.waitUntil(() => log().endsWith("local:/local"));
 });
+
+test("Remote review filters files and searches only the selected Git patch without write controls", async () => {
+  const app = await open("./ssh-review.fixture.tsx", {
+    platform: "windows",
+    colorScheme: "dark",
+    width: 860,
+    height: 760,
+    reducedMotion: true,
+  });
+  await app.press("id:remote");
+  await app.waitFor("text:已暂存的改动  2");
+  await app.waitFor("text:未暂存的改动  2");
+  await app.press("label:未提交");
+  await app.press("label:已暂存");
+  await app.waitFor("id:review-file-gone.txt");
+  expect(app.shows("id:review-file-untracked.txt")).toBe(false);
+  expect(app.shows("label:取消暂存")).toBe(false);
+  expect(app.shows("id:review-commit")).toBe(false);
+  await app.press("label:查找");
+  await app.type("id:review-find", "working");
+  await app.waitFor("text:无结果");
+  await app.setViewport(340, 720);
+  await app.press("label:已暂存");
+  await app.press("label:未暂存");
+  await app.waitFor("text:1 / 1");
+  await app.waitFor("id:review-file-untracked.txt");
+  expect(app.shows("id:review-file-gone.txt")).toBe(false);
+  expect(app.shows("label:暂存")).toBe(false);
+  expect(app.shows("id:review-commit")).toBe(false);
+  await app.press("label:未暂存");
+  await app.press("label:未提交");
+  await app.waitFor("text:已暂存");
+  await app.waitFor("text:未暂存");
+});
+
+for (const platform of ["ios", "android"] as const) {
+  test(
+    platform + " identifies a staged deletion and untracked addition with the file list hidden",
+    async () => {
+      const app = await open("./ssh-review.fixture.tsx", {
+        platform,
+        colorScheme: platform === "ios" ? "dark" : "light",
+        width: 390,
+        height: 844,
+        reducedMotion: true,
+      });
+      await app.press("id:remote");
+      await app.waitFor("text:+2");
+      await app.press("id:review-file-mixed.txt");
+      await app.press("id:review-file-gone.txt");
+      await app.waitFor("text:已暂存");
+      expect(app.shows("text:未暂存")).toBe(false);
+      await app.press("id:review-file-gone.txt");
+      await app.press("id:review-file-untracked.txt");
+      await app.waitFor("text:未暂存");
+      expect(app.shows("text:已暂存")).toBe(false);
+    },
+  );
+}

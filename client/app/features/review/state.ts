@@ -29,7 +29,10 @@ export function createReview(store: DshStore, t: Translate) {
   const remote = ssh ? activeRemote(cwd) : undefined;
   const sessionId = store.activeSessionId();
   const target = {cwd,sessionId};
-  const scopes: Scope[] = ssh ? ["all", "session"] : ["all", "staged", "unstaged", "session"];
+  const scoped = signal(!ssh);
+  const scopes = computed<Scope[]>(() =>
+    scoped() ? ["all", "staged", "unstaged", "session"] : ["all", "session"],
+  );
   const scope = signal<Scope>(cwd ? "all" : "session");
   const split = signal(false), ignore = signal(false);
   const snapshot = signal<ReviewSnapshot|null>(null);
@@ -77,11 +80,11 @@ export function createReview(store: DshStore, t: Translate) {
       throw new Error(
         t("请重新连接工作区后再查看改动。", "Reconnect to the workspace to review changes."),
       );
-    return remoteStatus(remote);
+    return remoteStatus(remote, which);
   };
   const history = (): ReviewSnapshot => ({root:cwd ?? "",branch:"",fingerprint:"",files:store.transcript().changes.map(fromTranscript)});
   async function load(which = scope(), whitespace = ignore(), reset = false) {
-    if (disposed || !scopes.includes(which)) return;
+    if (disposed || !scopes().includes(which)) return;
     const token = ++serial;
     busy.set(true); error.set("");
     if (which !== scope() || reset) { snapshot.set(null); expanded.set(new Set()); }
@@ -91,6 +94,7 @@ export function createReview(store: DshStore, t: Translate) {
       const result = which === "session" ? history() : await read(which,whitespace);
       if (disposed || token !== serial) return;
       const fresh = !snapshot();
+      if (ssh && which !== "session") scoped.set(!!result.scoped);
       snapshot.set(result);
       if (ssh)
         notice.set(

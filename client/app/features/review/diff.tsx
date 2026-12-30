@@ -9,7 +9,7 @@ import type { ReviewFile, ReviewComment, Translate } from "./types";
 
 type Props = {
   enabled?: boolean; file: ReviewFile; split: boolean; t: Translate;
-  loadContext: (start: number, end: number) => Promise<string[]>;
+  loadContext?: (start: number, end: number) => Promise<string[]>;
   onQuote: (text: string) => void; query: RegExp | null; match: number;
   comments: ReviewComment[]; onComment: (item: ReviewComment) => void; onRemove: (item: ReviewComment) => void;
   reveal: (y: number) => void;
@@ -78,11 +78,12 @@ export function Diff(p: Props) {
   });
 
   const remaining = (gap: number) => {
+    if (!p.loadContext) return 0;
     const h = hunks(p.file)[gap];
     return h ? h.end - h.start + 1 - (expanded().get(h)?.length ?? 0) : 0;
   };
   async function expand(gap: number, limit: number) {
-    if (loading()) return;
+    if (loading() || !p.loadContext) return;
     const file = p.file, h = hunks(file)[gap];
     const already = expanded().get(h) ?? [];
     const end = h.end - already.length, start = Math.max(h.start, end - limit + 1);

@@ -56,8 +56,14 @@ export interface Operations {
   mkdir: [Path, Empty];
   rename: [Path & { to: string }, Empty];
   delete: [Path & { version?: string }, Empty];
-  git: [Empty, { branch: string; changes: GitChange[]; isRepo: boolean; truncated: boolean }];
-  diff: [Path, { text: string; truncated: boolean }];
+  git: [
+    Empty,
+    { branch: string; changes: GitChange[]; isRepo: boolean; truncated: boolean; scoped?: boolean },
+  ];
+  diff: [
+    Path & { scope?: "all" | "staged" | "unstaged" },
+    { text: string; truncated: boolean; stagedLength?: number },
+  ];
   search: [{ query: string }, { matches: SearchMatch[]; truncated: boolean }];
   findFiles: [{ query: string }, { paths: string[] }];
   termOpen: [Size, Term];

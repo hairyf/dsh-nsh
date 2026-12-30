@@ -25,11 +25,13 @@ mount(() => {
       return { root: "/local", branch: "main", fingerprint: "fixture", files: [] };
     },
   } as unknown as DshStore;
-  const patches: Record<string, string> = {
-    "mixed.txt":
-      "diff --git a/mixed.txt b/mixed.txt\n@@ -1 +1 @@\n-before\n+staged\n" +
+  const patches: Record<string, [string, string]> = {
+    "mixed.txt": [
+      "diff --git a/mixed.txt b/mixed.txt\n@@ -1 +1 @@\n-before\n+staged\n",
       "diff --git a/mixed.txt b/mixed.txt\n@@ -1 +1 @@\n-staged\n+working\n",
-    "untracked.txt": "@@ -0,0 +1,2 @@\n+added\n+another\n",
+    ],
+    "gone.txt": ["@@ -1 +0,0 @@\n-removed\n", ""],
+    "untracked.txt": ["", "@@ -0,0 +1,2 @@\n+added\n+another\n"],
   };
   const connect = (id: string) =>
     trackRemote({
@@ -37,20 +39,27 @@ mount(() => {
       workspace,
       root: "/repo",
       closed: () => false,
-      async call(op: string, args: { path?: string }) {
+      async call(op: string, args: { path?: string; scope?: string }) {
         await Promise.resolve();
         requests.update((items) => [...items, [id, op, args.path].filter(Boolean).join(":")]);
         if (op === "git")
           return {
             isRepo: true,
+            scoped: true,
             branch: "main",
             truncated: false,
             changes: [
               { path: "mixed.txt", status: "MM" },
+              { path: "gone.txt", status: "D " },
               { path: "untracked.txt", status: "??" },
             ],
           };
-        if (op === "diff" && args.path) return { text: patches[args.path], truncated: false };
+        if (op === "diff" && args.path) {
+          const [index, worktree] = patches[args.path];
+          const staged = args.scope === "unstaged" ? "" : index;
+          const unstaged = args.scope === "staged" ? "" : worktree;
+          return { text: staged + unstaged, stagedLength: staged.length, truncated: false };
+        }
         throw Error("unexpected SSH operation");
       },
     } as unknown as Remote);
