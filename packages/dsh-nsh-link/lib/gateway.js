@@ -585,6 +585,8 @@ export class Gateway extends EventEmitter {
       try { hello = JSON.parse(session.readHandshake(message)); } catch { return socket.destroy(); }
       if (!hello || typeof hello !== 'object') return socket.destroy();
       const reply = this.#admit(session.remoteStatic, hello);
+      const deflate = !!reply.device && hello.acceptData === 'deflate-raw';
+      if (deflate) reply.body.sendData = 'deflate-raw';
       const sealed = frame(session.writeHandshake(Buffer.from(JSON.stringify(reply.body))));
       if (!reply.device) {
         messages.handler = () => {}; // nothing more is wanted from it
@@ -598,7 +600,7 @@ export class Gateway extends EventEmitter {
         clearTimeout(timer);
         this.#pending.delete(socket);
         messages.max = 65535; // the limit was for strangers
-        const wire = new Wire({ socket, session, initiator: false, messages, pingMs: this.pingMs, autostart: false });
+        const wire = new Wire({ socket, session, initiator: false, messages, pingMs: this.pingMs, autostart: false, deflate });
         if (this.#adopt(reply.device, wire, false, path)) wire.run(plain);
       };
     };

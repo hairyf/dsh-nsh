@@ -34,7 +34,7 @@ export function encodeQrRows(text) {
   for (let y = 0; y < size; y++) {
     let row = '';
     for (let x = 0; x < size; x++) {
-      row += qr.modules.get(x, y) ? '1' : '0';
+      row += qr.modules.get(y, x) ? '1' : '0';
     }
     rows.push(row);
   }
@@ -174,7 +174,7 @@ export function createLinkController({ ctx, dataRoot, loadIroh, listen, logger }
 
     let tunnelPairing = null;
     if (pairing && tun.status === 'ready' && tun.url) {
-      const tLink = buildTunnelPairingLink(pairing.link, tun.url);
+      const tLink = buildTunnelPairingLink(pairing.link, tun.url, tunnel.irohHints());
       tunnelPairing = {
         link: tLink,
         expires: pairing.expires,
