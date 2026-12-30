@@ -1,11 +1,12 @@
 {
   "name": "dsh-nsh-monorepo",
-  "license": "AGPL-3.0-only",
   "private": true,
+  "license": "AGPL-3.0-only",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks && simple-git-hooks",
     "changes": "bun scripts/changes.ts",
     "release": "bun scripts/release.ts",
     "typecheck": "nsh check .",
@@ -27,10 +28,26 @@
   },
   "devDependencies": {
     "bumpp": "12.2.1",
+    "nano-staged": "^1.0.2",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "simple-git-hooks": "^2.14.0"
   },
   "peerDependencies": {},
+  "simple-git-hooks": {
+    "pre-commit": "bun run nano-staged",
+    "preserveUnused": true
+  },
+  "nano-staged": {
+    "{client,plugins/adapt,plugins/registry}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": [
+      "oxlint --fix",
+      "oxfmt --write"
+    ],
+    "{client,plugins/adapt,plugins/registry}/**/*.{json,css,md,yml,yaml}": "oxfmt --write",
+    ".github/scripts/**/*.ts": "oxfmt --write",
+    ".github/workflows/{ci,platforms,packages}.yml": "oxfmt --write",
+    "{package.json,.github/package.json}": "oxfmt --write"
+  },
   "packageManager": "bun@1.5.0"
 }
