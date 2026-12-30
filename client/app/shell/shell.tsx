@@ -1115,22 +1115,22 @@ export function Shell(props: { store: DshStore }) {
   return (
     <ZoomRoot>
       <PairNavigation>
-      <If when={platform.desktop}>
-        <DesktopLifecycle
+        <If when={platform.desktop}>
+          <DesktopLifecycle
+            store={store}
+            create={create}
+            canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()}
+          />
+        </If>
+        <Slot
+          name="workspace.toast"
           store={store}
-          create={create}
-          canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()}
+          entryKey={store.notice()?.level}
+          owner={{ notice: store.notice() }}
         />
-      </If>
-      <Slot
-        name="workspace.toast"
-        store={store}
-        entryKey={store.notice()?.level}
-        owner={{ notice: store.notice() }}
-      />
-      <If when={store.overlay() === "doctor"}>
-        <Slot name="devtools.bottom.tab" store={store} />
-      </If>
+        <If when={store.overlay() === "doctor"}>
+          <Slot name="devtools.bottom.tab" store={store} />
+        </If>
       <AppUpdateDialog zh={zh()} />
       <NoticeToast
         store={store}
