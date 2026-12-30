@@ -113,7 +113,14 @@ export function inventory(source: Source, create = false): Draft {
       "--notes",
       notes().body,
     );
-    return inventory(source);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return inventory(source);
+      } catch (error) {
+        if (attempt === 2) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+      }
+    }
   }
   assert(draft, `Missing draft ${tag}`);
   if (source.repair) assert(!draft.draft, "Repair requires a published release");

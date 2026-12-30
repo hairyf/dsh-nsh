@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { linkManifest, packLink, tarballName } from "./pack.ts";
+import { linkProvenanceFlag, verifiedLinkSource } from "./source.ts";
 
 test("linkManifest strips scripts and pins @number0/iroh in dependencies", () => {
   const pkg = linkManifest("0.2.0-alpha.1");
@@ -23,5 +24,36 @@ test("packLink builds a clean npm tarball with all required plugin files", () =>
     assert.match(file, /dsh-nsh-link-0\.2\.0-alpha\.1\.tgz$/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verifiedLinkSource and linkProvenanceFlag support workflow_call and workflow_dispatch on verified tags", () => {
+  const sha = "b".repeat(40);
+  for (const event of ["workflow_call", "workflow_dispatch"]) {
+    const env = {
+      GITHUB_EVENT_NAME: event,
+      GITHUB_REPOSITORY: "hairyf/dsh-nsh",
+      DEFAULT_BRANCH: "main",
+      RELEASE_VERSION: "0.1.0-alpha.3",
+      RELEASE_VISIBILITY: "public",
+    };
+    const calls: string[][] = [];
+    const source = verifiedLinkSource(env, (...args) => {
+      calls.push(args);
+      return sha;
+    });
+    assert.deepEqual(source, { version: "0.1.0-alpha.3", distTag: "alpha" });
+    assert.deepEqual(calls, [
+      ["rev-parse", "HEAD"],
+      ["rev-parse", "refs/tags/v0.1.0-alpha.3^{commit}"],
+      ["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"],
+    ]);
+    assert.equal(linkProvenanceFlag(env), "--provenance");
+    assert.equal(
+      linkProvenanceFlag({ ...env, RELEASE_VISIBILITY: "private" }),
+      "--provenance=false",
+    );
+    assert.throws(() => linkProvenanceFlag({ ...env, RELEASE_VISIBILITY: "" }));
+    assert.throws(() => verifiedLinkSource(env, (_, ref) => (ref === "HEAD" ? "mismatch" : sha)));
   }
 });

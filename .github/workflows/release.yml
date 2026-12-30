@@ -190,3 +190,13 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       sha: ${{ needs.prepare.outputs.sha }}
+
+  publish-link:
+    needs: [prepare, collect]
+    if: always() && needs.collect.result == 'success'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/release-link.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
