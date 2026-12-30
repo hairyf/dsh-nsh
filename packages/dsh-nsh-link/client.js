@@ -222,7 +222,8 @@
         '.dnl-label{font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary, inherit);}',
         '.dnl-footer-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:none;border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary, currentColor);cursor:pointer;padding:0;transition:background .15s,color .15s;}',
         '.dnl-footer-btn:hover{background:var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.14));color:var(--dsw-alias-label-primary, currentColor);}',
-        '.dnl-footer-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:999px;background:#3b82f6;}',
+        '.dnl-footer-icon-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;}',
+        '.dnl-footer-dot{position:absolute;top:0px;right:1px;width:6px;height:6px;border-radius:999px;background:#3b82f6;box-shadow:0 0 0 1.5px var(--dsw-specific-sidebar-fill, #ffffff);}',
         '.dnl-fallback-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-subtle, rgba(128,128,128,0.28));background:transparent;color:inherit;font-size:13px;font-weight:500;cursor:pointer;}',
         '.dnl-fallback-btn[data-primary="true"]{background:var(--dsw-alias-brand-primary, #1f2937);color:#ffffff;border-color:transparent;}',
         '.dnl-fallback-btn:disabled{opacity:0.55;cursor:not-allowed;}',
@@ -401,23 +402,23 @@
     // ── Icons (Smartphone + Wireless Link, NOT a computer icon) ──────────────
 
     function PhoneLinkIcon(props) {
-      var size = (props && props.size) || 18;
+      var size = (props && props.size) || 20;
       return h('svg', {
         width: size,
         height: size,
         viewBox: '0 0 24 24',
         fill: 'none',
         stroke: 'currentColor',
-        strokeWidth: '1.8',
+        strokeWidth: '1.75',
         strokeLinecap: 'round',
         strokeLinejoin: 'round',
         'aria-hidden': 'true',
       },
-        h('rect', { x: 6, y: 2.5, width: 12, height: 19, rx: 2.5 }),
-        h('path', { d: 'M10.5 18h3' }),
-        h('path', { d: 'M9.5 9.5a3.5 3.5 0 0 1 5 0' }),
-        h('path', { d: 'M11 11.75a1.5 1.5 0 0 1 2 0' }),
-        h('circle', { cx: 12, cy: 14, r: 0.7, fill: 'currentColor', stroke: 'none' })
+        h('rect', { x: 5.5, y: 2.25, width: 13, height: 19.5, rx: 2.75 }),
+        h('path', { d: 'M10.5 18.25h3' }),
+        h('path', { d: 'M9.25 9.5a3.8 3.8 0 0 1 5.5 0' }),
+        h('path', { d: 'M10.8 11.75a1.7 1.7 0 0 1 2.4 0' }),
+        h('circle', { cx: 12, cy: 14.1, r: 0.75, fill: 'currentColor', stroke: 'none' })
       );
     }
 
@@ -534,8 +535,10 @@
               }
             },
           },
-            h(PhoneLinkIcon, { size: 17 }),
-            active ? h('span', { className: 'dnl-footer-dot' }) : null
+            h('span', { className: 'dnl-footer-icon-wrap' },
+              h(PhoneLinkIcon, { size: 20 }),
+              active ? h('span', { className: 'dnl-footer-dot' }) : null
+            )
           )
         );
       };
