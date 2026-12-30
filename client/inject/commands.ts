@@ -2,10 +2,13 @@ import type { connectBridge } from "../shared/bridge";
 import type { PluginMeta } from "./types";
 import { supportsPluginUI } from "./visibility";
 
-type PluginCommand = { name: string; meta: PluginMeta; aliases?: string[]; usage?: string } & (
-  | { overlay?: undefined }
-  | { overlay: `plugin:${string}`; start(): void }
-);
+import { dynamicCommands } from "./dynamic";
+export type PluginCommand = {
+  name: string;
+  meta: PluginMeta;
+  aliases?: string[];
+  usage?: string;
+} & ({ overlay?: undefined } | { overlay: `plugin:${string}`; start(): void });
 
 export function createPluginCommands(
   bridge: ReturnType<typeof connectBridge>,
@@ -23,7 +26,7 @@ export function createPluginCommands(
   return {
     commandVisible,
     commands: () =>
-      commands
+      [...commands, ...dynamicCommands.entries()]
         .filter((c) => commandVisible(c.name) && enabled(c.meta))
         .map((c) => ({
           name: c.name,
@@ -45,7 +48,7 @@ export function createPluginCommands(
         bridge.showNotice("/" + name, chinese() ? "命令不可用" : "Command unavailable", "warning");
         return false;
       }
-      const command = commands.find((c) => c.name === name);
+      const command = [...commands, ...dynamicCommands.entries()].find((c) => c.name === name);
       if (!command) return undefined;
       if (!enabled(command.meta)) {
         bridge.showNotice(

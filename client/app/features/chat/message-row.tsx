@@ -1,4 +1,5 @@
 import { Button as BaseButton } from "nsh/base";
+import { Slot } from "../../../inject/slots";
 import { PathLabel, copyText } from "../../../components/native/path-label";
 import { fileOpener } from "../../../components/file-opener";
 import { previewPath } from "../../../shared/file-preview";
@@ -53,7 +54,10 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
   return (
     <View testID={`app-msg-${item().id}`} style={{ alignItems: "flex-end", gap: 5 }}
       onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)}>
-      <Attachments item={item} store={store} />
+      <Slot name="conversation.chat.user.before" store={store} owner={{item:item()}} />
+      <Slot name="conversation.chat.user.images" store={store} owner={{item:item()}}>
+        <Attachments item={item} store={store} />
+      </Slot>
       <If when={item().text}>
         <BaseButton style={{ maxWidth: "82%", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, borderCurve: "continuous",
           gap: 6, backgroundColor: alpha(colors.text, 0.075) }} onPress={toggle}>
@@ -75,6 +79,7 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
       </If>
       <If when={item().text || item().attachments.length}>
         <MessageActions item={item} store={store} compact={props.compact} copyOnly={props.copyOnly} visible={!item().text || hover() || revealed() === item().id} />
+        <Slot name="conversation.chat.user-actions" store={store} owner={{item:item()}} />
       </If>
     </View>
   );
@@ -319,6 +324,8 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
       </If>
       <If when={row().showActions && !item().streaming}>
         <MessageActions item={actionItem} store={store} compact={props.compact} copyOnly={props.copyOnly} />
+        <Slot name="conversation.chat.assistant-actions" store={store} owner={{item:actionItem()}} />
+        <Slot name="conversation.chat.turnTail" store={store} owner={{item:actionItem()}} />
       </If>
     </View>
   );

@@ -33,7 +33,8 @@ import {
 } from "../../components/gallery-ui/index";
 import type { Bundle } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle } from "../../shared/management";
-import { appPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../inject/app";
+import { registeredAppPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../inject/app";
+import { Slot } from "../../inject/slots";
 import { Action, Separator, Tool } from "../features/sessions/controls";
 import { Actions, Note, type PageProps, translator } from "./layout";
 
@@ -82,7 +83,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
   m.observe(s, () => plugins() || connectors() ? "plugins" : null);
   m.observe(s, () => plugins() ? "market" : null);
   const lang = () => s.settings().lang;
-  const iconFor = (name: string) => appPlugins.find(a => a.meta.packageName === name);
+  const iconFor = (name: string) => registeredAppPlugins().find(a => a.meta.packageName === name);
   function settingsFor(name: string) {
     if (m.incompatiblePlugins()[name]) return;
     const config = iconFor(name)?.configuration;
@@ -316,6 +317,8 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
     const writable = () => isInstalled() && !activeItem().readOnlyReason;
     const canToggle = () => writable() && !incompatible() && !activeItem().error && activeItem().availability !== "missing";
     const canRemove = () => writable() && activeItem().removable && !catalog.embedded(activeItem().name);
+    const grant = () => m.localExtensions.grant(item().name);
+    const canInstallClient = () => isInstalled() && !!activeItem().dshNsh && !incompatible();
     const offer = () => m.pluginUpdates()[item().name];
     const reason = () => t("与当前 DSH 版本不兼容", "Incompatible with this DSH version");
     const config = computed(() => p.configure ? settingsFor(item().name) : undefined);
@@ -351,6 +354,10 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                 <If when={officialAdapters.has(item().name)}>
                   <Badge label={t("官方", "Official")} />
                 </If>
+                <If when={grant()?.[1].certified && grant()?.[0] === activeItem().dshNsh?.id && grant()?.[1].root === activeItem().dshNsh?.root}>
+                  <Badge label={t("✓ DSH NSH 认证开发者", "✓ DSH NSH verified developer")} />
+                </If>
+                <Slot name="plugins.detail.badge" store={s} owner={{bundle:activeItem()}} />
                 <If when={channel()}>
                   {label => <Badge label={label() === "beta" ? "preview" : label()} />}
                 </If>
@@ -403,7 +410,8 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                     onPress={() => void openInstallModal(item())}
                   />
                 </If>
-                <If when={canRemove()}>
+                <Slot name="plugins.detail.actions" store={s} owner={{bundle:activeItem()}} />
+                <If when={canRemove() || canInstallClient() || !!grant()}>
                   <View style={incompatible() ? row.disabledStyle : undefined}>
                     <Menu
                       align="end"
@@ -419,13 +427,18 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                         />
                       }
                     >
-                      <Action
-                        danger
-                        label={t("移除", "Remove")}
-                        onSelect={() => void m.pluginChange(
-                          "plugins/remove", { name: activeItem().name }, activeItem().name,
-                        )}
-                      />
+                      <If when={canInstallClient()}>
+                        <Action label={grant() ? t("更新本机扩展", "Update local extension") : t("安装本机扩展", "Install local extension")}
+                          onSelect={() => void m.localExtensions.install(activeItem())} />
+                      </If>
+                      <If when={!!grant()}>
+                        <Action danger label={t("卸载本机扩展并撤销信任", "Uninstall locally and revoke trust")}
+                          onSelect={() => void m.localExtensions.revoke(item().name)} />
+                      </If>
+                      <If when={canRemove()}>
+                        <Action danger label={t("移除", "Remove")}
+                          onSelect={() => void m.pluginChange("plugins/remove", { name: activeItem().name }, activeItem().name)} />
+                      </If>
                     </Menu>
                   </View>
                 </If>
@@ -513,7 +526,11 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
             <Action label={t("仅已启用", "Enabled only")} checked={filter() === "enabled"} onSelect={() => filter.set("enabled")} />
             <Separator />
             <Action label={t("刷新列表", "Refresh list")} onSelect={refreshAll} />
+            <Each of={Object.values(m.localExtensions.grants()).filter(g => !g.revoked && !m.bundles().some(b => b.name === g.package))} key={g=>g.package}>
+              {g => <Action danger label={t("撤销本机信任 · ","Revoke trust · ")+g().package} onSelect={()=>void m.localExtensions.revoke(g().package)} />}
+            </Each>
           </Menu>
+          <Slot name="plugins.add.actions" store={s} />
           <Button testID="plugins-manual-install" accessibilityLabel={t("手动安装插件", "Install plugin")}
             icon="plus" variant="secondary" label={t("安装", "Install")} onPress={() => void openInstallModal()} />
         </LibrarySearch>

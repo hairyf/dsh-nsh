@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks && simple-git-hooks",
+    "prepare": "bun scripts/patch-engine.ts && git config core.hooksPath .githooks && simple-git-hooks",
     "changes": "bun scripts/changes.ts",
     "release": "bun scripts/release.ts",
     "typecheck": "nsh check .",
@@ -26,7 +26,11 @@
     "screenshots": "bun scripts/screenshots.ts",
     "server": "cargo run -p dsh-nsh-server -- serve"
   },
+  "dependencies": {
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1"
+  },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-store": "0.4.0-rc.1",
     "bumpp": "12.2.1",
     "nano-staged": "^1.0.2",
     "oxfmt": "^0.84.0",

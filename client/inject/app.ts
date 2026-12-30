@@ -1,6 +1,7 @@
 import type { DshStore } from "../shared/app-store";
 import type { AppPage } from "../app/types/navigation";
 import { adapters } from "../../plugins/registry/app";
+import { dynamicApp } from "./dynamic";
 import { supportsPluginUI } from "./visibility";
 import { isAdapterActive } from "./activation";
 import type { AppPluginAdapter, LauncherPluginItem, SidebarPluginItem } from "./app-types";
@@ -14,18 +15,25 @@ export const appPlugins: readonly AppPluginAdapter[] = adapters.filter((p) =>
   isAppPackageVisible(p.meta.packageName),
 );
 
+export const registeredAppPlugins = () => [
+  ...appPlugins,
+  ...dynamicApp.entries().filter((p) => supportsPluginUI(p.meta)),
+];
+
 export function getActiveAppPlugins(
   store: DshStore,
   point?: AppPluginAdapter["mountPoints"][number],
 ): AppPluginAdapter[] {
-  return appPlugins.filter(
+  return registeredAppPlugins().filter(
     ({ meta, mountPoints }) =>
       (!point || mountPoints.includes(point)) && isAdapterActive(store, meta),
   );
 }
 
 export function registeredModes() {
-  return appPlugins.filter((plugin) => plugin.mode && plugin.mountPoints.includes("app.mode"));
+  return registeredAppPlugins().filter(
+    (plugin) => plugin.mode && plugin.mountPoints.includes("app.mode"),
+  );
 }
 
 export function getLauncherPluginItems(

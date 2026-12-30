@@ -1,0 +1,220 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -77,6 +77,9 @@ required-features = ["js"]
+ [dependencies.crossbeam-channel]
+ version = "0.5"
+
++[dependencies.extension-trust]
++path = "../../crates/extension-trust"
++
+ [dependencies.log]
+ version = "0.4"
+
+--- a/src/updates.rs
++++ b/src/updates.rs
+@@ -1007,7 +1007,7 @@ pub fn verify_extension_download(
+     };
+     let trust = host.trust(dir)?;
+     let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+-    let package = verify_extension(&trust, &bytes, Some(id), &host).map_err(|e| e.to_string())?;
++    let package = verify_scoped(&trust, &bytes, Some(id), &host, Some(dir)).map_err(|e| e.to_string())?;
+     if package.app.build <= newer_than {
+         return Err(format!(
+             "build {} is not newer than the installed build {newer_than}",
+@@ -1122,6 +1122,7 @@ fn run_extensions(
+         return;
+     };
+     let updates = updates_dir(support_dir, &host.app_id);
++    extension_trust::init(&host.app_id, &updates);
+     let root = updates.join(EXTENSIONS);
+     let trust = match host.trust(&updates) {
+         Ok(trust) => trust,
+@@ -1290,6 +1291,17 @@ fn verify_extension(
+     bytes: &[u8],
+     id: Option<&str>,
+     host: &Host,
++) -> Result<VerifiedPackage, Refused> {
++    // Shipped assets always use the roots embedded in the host.
++    verify_scoped(trust, bytes, id, host, None)
++}
++
++fn verify_scoped(
++    trust: &TrustStore,
++    bytes: &[u8],
++    id: Option<&str>,
++    host: &Host,
++    updates: Option<&Path>,
+ ) -> Result<VerifiedPackage, Refused> {
+     let incompatible = |reason: String| {
+         // The header (its signature checked against its own key) names it.
+@@ -1312,7 +1324,33 @@ fn verify_extension(
+             reason,
+         })
+     };
+-    let package = match trust.verify(bytes, crate::BYTECODE_VERSION) {
++    let mut result = trust.verify(bytes, crate::BYTECODE_VERSION);
++    if let Some(dir) = updates.filter(|_| host.app_id == extension_trust::HOST) {
++        match &result {
++            Ok(package) => {
++                // A project signature must not silently take over a community binding.
++                extension_trust::publisher(dir, &host.app_id, &package.app.id, true)
++                    .map_err(Refused::Unavailable)?;
++            }
++            Err(nsh_package::Error::UntrustedKey(_)) => {
++                let header = nsh_package::verify_signature(bytes)
++                    .map_err(|e| Refused::Invalid(e.to_string()))?;
++                let candidate = header.app().id.as_str();
++                if id.is_some_and(|expected| candidate != expected) {
++                    return Err(Refused::Invalid("extension identity mismatch".into()));
++                }
++                if let Some(root) = extension_trust::publisher(dir, &host.app_id, candidate, false)
++                    .map_err(Refused::Unavailable)?
++                {
++                    let mut scoped = open_trust(dir, &host.roots).map_err(Refused::Unavailable)?;
++                    scoped.add_root(root);
++                    result = scoped.verify(bytes, crate::BYTECODE_VERSION);
++                }
++            }
++            _ => {}
++        }
++    }
++    let package = match result {
+         Ok(package) => package,
+         Err(err @ nsh_package::Error::RuntimeTooOld { .. }) => {
+             return Err(incompatible(err.to_string()));
+@@ -1543,7 +1581,7 @@ fn choose_extension(
+             dir: dir.to_owned(),
+             trying_file: TRYING.to_owned(),
+             updates: updates.to_owned(),
+-            roots: host.roots.clone(),
++            host: host.clone(),
+             receipt: package.receipt(),
+             failed_assets: None,
+             done: AtomicBool::new(false),
+@@ -1592,7 +1630,8 @@ fn open_extension(
+ ) -> Result<(VerifiedPackage, Vec<u8>), Refused> {
+     let bytes = std::fs::read(path)
+         .map_err(|e| Refused::Unavailable(format!("{}: {e}", path.display())))?;
+-    let mut package = verify_extension(trust, &bytes, Some(id), host)?;
++    let updates = path.ancestors().nth(3); // updates/extensions/<id>/<file>
++    let mut package = verify_scoped(trust, &bytes, Some(id), host, updates)?;
+     let raw = package.take_raw_encoding().unwrap_or(bytes);
+     Ok((package, raw))
+ }
+@@ -1963,7 +2002,7 @@ pub(crate) struct ExtensionTrial {
+     dir: PathBuf,
+     trying_file: String,
+     updates: PathBuf,
+-    roots: Vec<PublicKey>,
++    host: ExtensionHost,
+     receipt: PackageReceipt,
+     /// Extracted assets directory of a runtime-installed trial build, cleaned
+     /// up on failure when `current.nshpkg` does not reference it.
+@@ -2018,9 +2057,11 @@ impl ExtensionTrial {
+         )?;
+         {
+             let _trust = TRUST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+-            let trust = open_trust(&self.updates, &self.roots)?;
++            let trust = self.host.trust(&self.updates)?;
+             // Bind promotion strictly to the exact verified receipt digest & identity.
+-            let verified = trust.verify(&bytes, "").map_err(|e| e.to_string())?;
++            let verified = verify_scoped(
++                &trust, &bytes, Some(&self.receipt.app.id), &self.host, Some(&self.updates),
++            ).map_err(|e| e.to_string())?;
+             if verified.sha256 != self.receipt.sha256
+                 || verified.app.id != self.receipt.app.id
+                 || verified.app.build != self.receipt.app.build
+@@ -2040,7 +2081,7 @@ impl ExtensionTrial {
+         reject_symlink(&current)?;
+         // Installed, then accepted, as the app's package ([`PackageTrial`]).
+         std::fs::rename(&trying, &current).map_err(|e| e.to_string())?;
+-        accept_installed(&self.updates, &self.roots, &self.receipt);
++        accept_installed(&self.updates, &self.host.roots, &self.receipt);
+         // A trial since the launch began with this clean-up: other assets
+         // there now are of another instance, which runs the build before.
+         if self.trying_file != TRYING {
+@@ -2096,7 +2137,7 @@ fn current_extension_info(
+         nsh_js::runtime_extensions::MAX_PACKAGE_BYTES,
+     )
+     .ok()?;
+-    let package = verify_extension(trust, &bytes, Some(id), host).ok()?;
++    let package = verify_scoped(trust, &bytes, Some(id), host, dir.ancestors().nth(2)).ok()?;
+     let api = package.extension.as_ref()?.api;
+     Some(nsh_core::runtime::ExtensionInfo::new(
+         package.app.id,
+@@ -2193,7 +2234,7 @@ pub(crate) fn install_extension_runtime(
+     let (mut package, previous_info) = {
+         let _trust = TRUST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+         let trust = host.trust(updates)?;
+-        let package = verify_extension(&trust, &bytes, staged_id.as_deref(), host)
++        let package = verify_scoped(&trust, &bytes, staged_id.as_deref(), host, Some(updates))
+             .map_err(|e| e.to_string())?;
+         if !is_valid_extension_id(&package.app.id) {
+             return Err(format!("{:?} is no extension id", package.app.id));
+@@ -2261,7 +2302,7 @@ pub(crate) fn install_extension_runtime(
+         dir,
+         trying_file,
+         updates: updates.to_owned(),
+-        roots: host.roots.clone(),
++        host: host.clone(),
+         receipt,
+         failed_assets: assets.clone(),
+         done: AtomicBool::new(false),
+@@ -4103,6 +4144,57 @@ mod tests {
+         read_extension_host(&bundle, &any_host()).expect("valid test extension host")
+     }
+
++    #[test]
++    fn device_grant_follows_the_exact_extension_through_trial_and_restart() {
++        use extension_trust::{Grant, HOST, change};
++        use nsh_js::runtime_extensions::Source;
++        let project = extension_keys(&[EXT]);
++        let publisher = extension_keys(&["com.example.app.*"]);
++        let mut host = project.host((1, 4), None);
++        host.app_id = HOST.into();
++        let dir = temp("device-grant");
++        let ext = dir.join(EXTENSIONS).join(EXT);
++        let running = std::collections::HashMap::new();
++        let install = |bytes| install_extension_runtime(Source::Bytes(bytes), &dir, &host, &running);
++        let package = |build| publisher.extension(Ext { host: HOST, build, ..Ext::default() });
++        let grant = Grant {
++            package: "tools".into(),
++            root: publisher.root.public().to_base64(),
++            certified: false,
++            revoked: false,
++        };
++        assert!(install(package(2)).is_err());
++        change(&dir, EXT, Some(grant.clone())).unwrap();
++        let trust = host.trust(&dir).unwrap();
++        assert!(verify_extension(&trust, &package(2), Some(EXT), &host).is_err());
++        assert!(trust.verify(&package(2), "").is_err());
++        assert!(install(publisher.extension(Ext::default())).is_err());
++        assert!(install(publisher.extension(Ext {
++            host: HOST, id: "com.example.app.other", ..Ext::default()
++        })).is_err());
++        assert!(install(publisher.extension(Ext {
++            host: HOST, api: (2, 0), ..Ext::default()
++        })).is_err());
++        let mut damaged = package(2);
++        *damaged.last_mut().unwrap() ^= 1;
++        assert!(install(damaged).is_err());
++        assert!(install(package(2)).unwrap().trial.try_accept());
++        assert!(choose_extension(&ext, EXT, &dir, &host.trust(&dir).unwrap(), &host).unwrap().is_ok());
++        assert!(install(package(1)).is_err());
++        let upgrade = install(package(3)).unwrap();
++        change(&dir, EXT, None).unwrap();
++        assert!(!upgrade.trial.try_accept());
++        assert!(install(package(4)).is_err());
++        assert!(choose_extension(&ext, EXT, &dir, &trust, &host).is_none());
++        change(&dir, EXT, Some(grant)).unwrap();
++        assert!(install(package(4)).unwrap().trial.try_accept());
++        std::fs::write(dir.join("publisher-grants.json"), "{").unwrap();
++        assert!(choose_extension(&ext, EXT, &dir, &trust, &host).is_none());
++        assert!(ext.join(CURRENT).exists());
++        uninstall_extension_runtime(EXT, &dir).unwrap();
++        assert!(!ext.join(CURRENT).exists());
++    }
++
+     #[test]
+     fn runtime_install_upgrade_rollback_and_uninstall_enforce_security_boundaries() {
+         let ext_keys = extension_keys(&["com.example.app.*"]);

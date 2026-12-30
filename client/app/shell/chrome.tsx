@@ -1,4 +1,5 @@
 import { disconnectedWorkspace } from "../features/ssh-workspace/active";
+import { Slot } from "../../inject/slots";
 import type { DetailLayout } from "./detail-layout";
 import { BreadcrumbItem } from "../ui/breadcrumb";
 import { UpdateAction } from "./app-update";
@@ -403,6 +404,9 @@ export function ConversationBar(props: {
         </If>
       </View>
       <View style={{ flex: 1 }} />
+      <Slot name="conversation.header.leading" store={store} />
+      <Slot name="conversation.session.header.actions" store={store} />
+      <Slot name="conversation.session.header.utilities" store={store} />
       <If when={!platform.desktop}>
         <ModelSelector store={store} />
       </If>

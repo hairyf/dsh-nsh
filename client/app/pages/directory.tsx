@@ -1,4 +1,5 @@
 import { computed, platform, signal, View } from "nsh";
+import { Slot } from "../../inject/slots";
 import { Button as BaseButton, Menu, NumberInput } from "nsh/base";
 import { defaultContentWidth, general, generalError, interfaceSizes, minimumContentWidth, updateGeneral, type CloseBehavior, type InterfaceSize } from "../config/general";
 import { Button, Card, colors, menuPopup, numberInputClasses, numberInputSteps, numberInputText, RowLabel, Segmented, Toggle } from "../../components/gallery-ui/index";
@@ -192,6 +193,7 @@ export function DisplaySettingsPage(p: PageProps) {
   const t = translator(s);
   return (
     <Page id="settings-display" compact={p.compact} title={t("通用", "General")}>
+      <Slot name="settings.notice" store={s} />
       <If when={generalError()}>
         <Note text={generalError() === "save" ? t("无法保存通用设置", "Could not save general preferences") : t("无法读取通用设置", "Could not read general preferences")} />
       </If>
@@ -215,6 +217,7 @@ export function DisplaySettingsPage(p: PageProps) {
             change={(lang) => s.updateSettings({ lang })}
           />
         </SettingsRow>
+        <Slot name="settings.general.group.display.item" store={s} />
       </Card>
       <Card title={t("对话", "Chats")} flush>
         <If when={platform.desktop}>
@@ -272,7 +275,11 @@ export function DisplaySettingsPage(p: PageProps) {
             }}
           />
         </SettingsRow>
+        <Slot name="settings.general.group.interaction.item" store={s} />
+        <Slot name="settings.general.group.notifications.item" store={s} />
       </Card>
+      <Slot name="settings.general.group" store={s} />
+      <Slot name="settings.general.item" store={s} />
       <If when={platform.desktop}>
         <Card title={t("窗口与电源", "Window and power")} flush>
           <SettingsRow first label={t("关闭按钮", "Close button")} detail={t("选择关闭主窗口后的行为。", "Choose what happens when you close the main window.")}>

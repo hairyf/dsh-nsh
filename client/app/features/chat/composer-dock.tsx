@@ -4,6 +4,7 @@ import { Progress } from "nsh/base";
 import { colors, Icon, Press, progressLook } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../inject/app";
+import { Slot } from "../../../inject/slots";
 import { SessionActivity } from "./session-activity";
 import { ModelSelector } from "../../shell/chrome";
 import { DockChoice, dockRow as row, dockSurface, PermissionTrigger } from "../../ui/conversation-trigger";
@@ -90,6 +91,7 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
           }}
         >
           <If when={!props.embedded}>
+            <Slot name="conversation.input.left" store={store} />
             <PermissionTrigger
               testID="chat-permission"
               label={permission()}
@@ -139,11 +141,17 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
             </Press>
           </If>
         </View>
+        <If when={enabled()}><Slot name="conversation.input.right" store={store} /></If>
         <Each of={actions()} key={p => p.meta.id}>{plugin => {
           const Action = plugin().composerEnd!;
           return <Action store={store} Trigger={DockChoice} />;
         }}</Each>
       </View>
+      <If when={enabled()}>
+        <Slot name="conversation.input.dock" store={store} />
+        <Slot name="conversation.composer.dock" store={store} />
+        <Slot name="conversation.input.overlay" store={store} />
+      </If>
       <Each of={docks()} key={p => p.meta.id}>{plugin => {
         const Dock = plugin().composerDock!;
         return <Dock store={store} />;

@@ -1,4 +1,5 @@
 import { startupDetail, startupProgress } from "../../../shared/startup-detail";
+import { Slot } from "../../../inject/slots";
 import { isSshPath, workspaceLabel } from "../../../shared/ssh-workspace";
 import { platform, Scroll, signal, Text, View } from "nsh";
 import { alpha, Appear, Button, colors, Icon, type IconName, Press, Spinner } from "../../../components/gallery-ui/index";
@@ -86,8 +87,13 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
       <View style={{ width: "100%", maxWidth: 600, alignSelf: "center", paddingHorizontal: props.compact ? 12 : 16, paddingVertical: 24, gap: 12 }}>
         <Appear>
           <View style={{ alignItems: "center", gap: 8 }}>
-            <Icon name="spark" size={36} tint={colors.faint} />
-            <Text style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}>{greeting(hour, zh())}</Text>
+            <Slot name="conversation.hero.brand.mark" store={props.store}>
+              <Icon name="spark" size={36} tint={colors.faint} />
+            </Slot>
+            <Slot name="conversation.hero.headline" store={props.store}>
+              <Text style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}>{greeting(hour, zh())}</Text>
+            </Slot>
+            <Slot name="conversation.hero.options" store={props.store} />
             <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}>
               {connected() || mobileRemote() ? (zh() ? "今天想做点什么？" : "What would you like to do today?")
                 : starting() ? startingLabel() : (zh() ? "引擎未连接" : "Engine not connected")}

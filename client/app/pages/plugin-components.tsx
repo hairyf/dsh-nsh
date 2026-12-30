@@ -10,6 +10,7 @@ import type { Bundle } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, componentSwitch } from "../../shared/management";
 import { pluginComponents, type PluginComponent } from "../../shared/plugin-catalog";
 import { Note, translator } from "./layout";
+import { Slot } from "../../inject/slots";
 
 type Props = { store: DshStore; bundle: Bundle; compact: boolean };
 type ComponentLink = { testID: string; open: () => void };
@@ -129,6 +130,9 @@ export function PluginDetails(p: Props & { back: () => void }) {
         <If when={!!p.bundle.readOnlyReason}><Note text={p.bundle.readOnlyReason!} /></If>
         <If when={!!p.bundle.error}><Note error text={[p.bundle.error?.code, p.bundle.error?.diagnostic].filter(Boolean).join(" · ")} /></If>
       </View>
+      <Slot name="plugins.detail.section" store={p.store} owner={{bundle:p.bundle}} />
+      <Slot name="plugins.bundle.settings" store={p.store} owner={{bundle:p.bundle}} />
+      <Slot name="plugins.bundle.config" store={p.store} entryKey={p.bundle.name} owner={{bundle:p.bundle}} />
       <PluginComponents {...p} />
     </View>
   </Scroll>;

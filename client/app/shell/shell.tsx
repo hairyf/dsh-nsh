@@ -28,7 +28,7 @@ import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
 import {
-  appPlugins,
+  registeredAppPlugins,
   findSidebarPlugin,
   formatWorkspaceSessionNotice,
   getSidebarPluginItems,
@@ -418,7 +418,8 @@ export function Shell(props: { store: DshStore }) {
       if (chat.sessionId === item.target.path[0] && chat.turnError) banner.set(null);
     }
   });
-  for (const plugin of appPlugins) {
+  effect(()=>{
+  for (const plugin of registeredAppPlugins()) {
     const subscription = plugin.notifications;
     if (!subscription) continue;
     const enabled = computed(() => modes.available().includes(plugin));
@@ -426,6 +427,7 @@ export function Shell(props: { store: DshStore }) {
       if (enabled()) subscription.subscribe(store, scope(), publish);
     });
   }
+  });
   const openSession=(id:string)=>{
     if(!store.engineReady())return;
     store.selectSession(id);
@@ -444,7 +446,7 @@ export function Shell(props: { store: DshStore }) {
     batch(()=>{modes.select(target.mode);modeNotification.set(target);});
   },{
     publish,
-    accepts:target=>!!appPlugins.find(p=>p.meta.id===target.mode)?.notifications?.accepts(target.path),
+    accepts:target=>!!registeredAppPlugins().find(p=>p.meta.id===target.mode)?.notifications?.accepts(target.path),
     modeReady:id=>store.management.pluginDiscovery()==="ready" && !modes.refreshing() && !modes.failed()
       ? modes.available().some(p=>p.meta.id===id) : undefined,
     unavailable:()=>store.showNotice(zh()?"通知":"Notification",zh()?"该模式不可用":"Mode unavailable","warning"),

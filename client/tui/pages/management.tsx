@@ -165,6 +165,8 @@ function CatalogScene(props: ManagementProps) {
         return tuiBundles(m().bundles()).map(catalog.display).map((b): Entry => {
           const writable = tuiGroup(b) !== "base" && !b.readOnlyReason;
           const actions: Action[] = [];
+          if (b.dshNsh) actions.push({ label: t("Install local extension", "安装本机扩展"), run: () => void m().localExtensions.install(b) });
+          if (m().localExtensions.grant(b.name)) actions.push({ label: t("Uninstall locally and revoke trust", "卸载本机扩展并撤销信任"), confirm:true, run: () => void m().localExtensions.revoke(b.name) });
           if (b.enabled && b.rows?.length) actions.push({ label: t("Components", "组件"), run: () => selectedBundle.set(b.name) });
           if (writable) actions.push({ label: flip(b.enabled), confirm: true,
             run: () => void m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) });
