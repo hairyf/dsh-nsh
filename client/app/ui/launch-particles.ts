@@ -20,16 +20,15 @@ function sampleMark() {
 
 export function createParticleField(count: number) {
   // Keep all randomness outside the frame loop so every point follows a continuous path.
-  const particles = Array.from({ length: count }, (_, index) => {
-    const distance = Math.random();
+  const particles = Array.from({ length: count }, () => {
+    const target = sampleMark();
     const depth = Math.random();
-    const arm = Math.random() - 0.5;
+    const distance = Math.random();
     return {
-      target: sampleMark(), side: index % 2 ? 1 : -1, depth, distance,
+      target, depth, distance,
+      arrival: 1.02 + distance * 1.67 + Math.random() * 0.22,
       phase: Math.random() * Math.PI * 2,
-      spread: (Math.random() - 0.5) * (0.08 + depth ** 4),
-      chevron: index % 5 === 0, arm,
-      delay: distance * 0.55 + Math.random() * 0.42,
+      spread: (Math.random() - 0.5) * (0.07 + 0.86 * depth ** 4),
       diameter: 0.85 + Math.random() ** 3 * 1.95,
     };
   });
@@ -39,27 +38,22 @@ export function createParticleField(count: number) {
     const amplitude = Math.min(height * 0.24, width * 0.22);
     const fade = 1 - smooth((seconds - 2.68) / 0.42);
     for (const point of particles) {
-      const { depth, side, phase, distance, delay, target, arm } = point;
-      const enter = smooth((seconds - 0.32 * distance) / 0.64);
+      const { depth, phase, distance, target } = point;
+      const enter = smooth((seconds - 0.26 * distance) / 0.55);
       if (!enter) continue;
-      const gather = smooth((seconds - 0.85 - delay) / 1.04);
-      const lead = point.chevron ? smooth((seconds - delay * 0.46) / 1.02) : 0;
-      const release = smooth((seconds - 1.62 - 0.2 * depth) / 0.68);
-      const lock = point.chevron ? release : gather;
 
-      // Two counterposed currents. The wave travels through them as the orbits tighten.
-      const radius = 0.11 + distance * 0.48 + (1 - enter) * 0.14 - seconds * 0.042;
-      const angle = 8 * radius - 2.3 * seconds + 0.48 * side;
+      // Approach the nearest half of the mark continuously, easing only at the destination.
+      const remaining = Math.max(0, point.arrival - seconds);
+      const radius = remaining * (0.16 + 0.024 * remaining) * (1 - Math.exp(-5 * remaining));
+      const side = Math.sign(target.x);
+      const px = side * radius * width + target.x * size;
+      // Sample the wave at the current position so every particle rides the same crest.
+      const angle = 11 * Math.abs(px) / width - 1.32 * seconds + 0.4 * side;
       const spin = phase + seconds * (1.3 + depth);
       const wave = Math.sin(angle) * 0.43 + Math.cos(1.7 * angle + depth) * 0.14;
       const drift = point.spread + Math.sin(spin) * (0.035 + depth * 0.09);
-      const x = side * radius * width + Math.cos(spin) * amplitude * 0.15;
-      const y = side * amplitude * (wave + drift);
-      const tipX = (0.13 - Math.abs(arm) * 0.44 + point.spread * 0.19) * size;
-      const tipY = (arm * 0.44 + point.spread * 0.19) * size;
-      const arc = Math.sin(Math.PI * lock) * side * amplitude * (0.16 + depth * 0.52);
-      const px = (x + (tipX - x) * lead) * (1 - lock) + target.x * size * lock;
-      const py = (y + (tipY - y) * lead) * (1 - lock) + target.y * size * lock + arc;
+      const lock = 1 - smooth(remaining / 0.83);
+      const py = side * amplitude * (wave + drift) * (1 - lock) + target.y * size * lock;
       const light = 0.68 + 0.26 * Math.sin(phase + seconds * 4);
       ctx.globalAlpha = fade * enter * (light * (1 - depth * 0.65) * (1 - lock) + lock * 0.88);
       const d = point.diameter + lock * 0.65;

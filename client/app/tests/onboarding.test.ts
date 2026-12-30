@@ -6,7 +6,9 @@ const fixture = "./onboarding.fixture.tsx";
 test("first launch settles on the welcome logo and releases both actions", async () => {
   const app = await open(fixture, { platform: "windows", width: 1080, height: 760, reducedMotion: false });
   await app.waitFor("id:first-launch");
+  expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(0);
   await app.waitUntil(() => app.count("id:first-launch") === 0, { timeout: 8000 });
+  expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(1);
   const logo = app.layout("id:onboarding-logo")!, title = app.layout("id:onboarding-title")!;
   expect(logo.x).toBeGreaterThan(title.x + title.width);
   const login = app.layout("id:onboarding-login")!, other = app.layout("id:onboarding-other-providers")!;
