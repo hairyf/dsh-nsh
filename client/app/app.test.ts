@@ -453,7 +453,10 @@ test("phone: saved LAN addresses require a matching pairing link before connecti
   expect(app.shows("text:192.168.1.2:4000")).toBe(true);
   expect(app.accessibility("id:mobile-method-lan")?.selected).toBe(true);
   await app.press("id:mobile-pair-toggle");
-  await app.type("id:mobile-pair-input", `dshgo://pair?v=1&k=${"A".repeat(43)}&s=AA&a=192.168.1.3:4000`);
+  await app.type(
+    "id:mobile-pair-input",
+    `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA&a=192.168.1.3:4000`,
+  );
   await app.press("id:mobile-pair-submit");
   await app.waitFor("text:The pairing link does not match the selected host and port.");
   await app.press("id:mobile-lan-change");

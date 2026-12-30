@@ -15,6 +15,8 @@ use sysinfo::{Pid, ProcessesToUpdate, System};
 use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep};
 
+mod tunnel;
+
 #[cfg(windows)]
 mod private_dir;
 #[cfg(windows)]
@@ -45,6 +47,7 @@ const BUNDLE: &[(&str, &[u8])] = files![
 pub(super) struct GatewayProcess(Mutex<Option<OwnedHost>>);
 
 struct OwnedHost {
+    tunnel: Option<tunnel::Tunnel>,
     child: Child,
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
@@ -54,6 +57,7 @@ struct OwnedHost {
 
 impl Drop for OwnedHost {
     fn drop(&mut self) {
+        self.tunnel.take();
         // A closed pipe also asks Node to exit if the entire application dies.
         drop(self.child.stdin.take());
         if !matches!(self.child.try_wait(), Ok(Some(_))) && self.child.kill().is_ok() {
@@ -119,6 +123,8 @@ impl Drop for Bundle {
 struct Descriptor {
     pid: u32,
     owner: String,
+    #[serde(default, rename = "tunnelPort")]
+    tunnel_port: u16,
 }
 
 fn descriptor(path: &Path) -> io::Result<Descriptor> {
@@ -211,6 +217,7 @@ fn launch(root: &Path, node: PathBuf) -> Result<OwnedHost> {
     }
     let child = command.spawn().map_err(|_| anyhow!(FAILED))?;
     let owned = OwnedHost {
+        tunnel: None,
         child,
         bundle,
         _lock: lock,
@@ -228,6 +235,34 @@ fn launch(root: &Path, node: PathBuf) -> Result<OwnedHost> {
 }
 
 impl DshNshService {
+    pub(super) async fn gateway_action(&self, action: &str, params: Value) -> Result<Value> {
+        let state = match action {
+            "remote/gatewaySessionAccess" => self.set_session_access(params).await?,
+            "remote/gatewayStart" => self.start_gateway().await?,
+            "remote/gatewayTunnel" => {
+                let mut slot = self.gateway_process.0.lock().await;
+                let host = slot.as_mut().context("gateway/owned-host-required")?;
+                ensure!(host.child.try_wait()?.is_none(), FAILED);
+                let tunnel = host.tunnel.as_mut().context(FAILED)?;
+                tunnel.configure(&params).await?;
+                let state = self
+                    .gateway("remote/gatewayPair", json!({"renew":true}))
+                    .await?;
+                return tunnel.view(state);
+            }
+            _ => self.gateway(action, params).await?,
+        };
+        let mut slot = self.gateway_process.0.lock().await;
+        if let Some(host) = slot.as_mut() {
+            if host.child.try_wait()?.is_some() {
+                slot.take();
+            } else if let Some(tunnel) = &host.tunnel {
+                return tunnel.view(state);
+            }
+        }
+        Ok(state)
+    }
+
     // Only an owned child can receive an access grant. The RPC accepts no port or token.
     pub(super) async fn set_session_access(&self, params: Value) -> Result<Value> {
         let _guard = self.lifecycle.lock().await;
@@ -319,7 +354,12 @@ impl DshNshService {
                 }
                 bail!("{FAILED} (child exited: {status})");
             }
-            if descriptor(&path).is_ok_and(|d| d.pid == owned.child.id()) {
+            if let Ok(info) = descriptor(&path)
+                && info.pid == owned.child.id()
+                && info.tunnel_port != 0
+            {
+                owned.tunnel =
+                    Some(tunnel::Tunnel::new(&self.dsh_home, &root, info.tunnel_port).await?);
                 break;
             }
             ensure!(Instant::now() < deadline, "{FAILED} (startup timeout)");

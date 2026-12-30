@@ -55,7 +55,7 @@ fn valid_relay(text: &str) -> bool {
     }
 }
 
-fn valid_address(value: &str) -> bool {
+pub(super) fn valid_address(value: &str) -> bool {
     let Some((host, port)) = value.trim().rsplit_once(':') else {
         return false;
     };
@@ -71,17 +71,65 @@ fn valid_address(value: &str) -> bool {
     {
         !inner.is_empty() && !inner.contains(']')
     } else {
-        !host.is_empty() && !host.contains([':', '[', ']'])
+        !host.is_empty() && !host.contains([':', '[', ']', '/', '@', '\\'])
     }
+}
+
+pub(crate) const IROH_ALPN: &[u8] = b"dsh-nsh/gateway/1";
+
+/// A custom tunnel carries the gateway byte stream over user-managed WSS or TCP.
+/// No bearer credentials, query strings, redirects, mixed routes or plaintext WebSocket URLs.
+pub(crate) fn custom_tunnel_url(text: &str) -> Result<String> {
+    const INVALID: &str = "gateway/tunnel-address";
+    ensure!(
+        text.len() <= 512
+            && !text.contains(['?', '#', '\\'])
+            && !text.chars().any(|c| c.is_whitespace() || c.is_control()),
+        INVALID
+    );
+    let (_, rest) = text.split_once("://").ok_or_else(|| anyhow!(INVALID))?;
+    let authority = rest.split('/').next().unwrap_or_default();
+    ensure!(
+        !authority.is_empty() && !authority.contains(['@', '%', ',']) && !authority.ends_with(':'),
+        INVALID
+    );
+    let mut url = Url::parse(text).map_err(|_| anyhow!(INVALID))?;
+    ensure!(url.has_host() && url.port() != Some(0), INVALID);
+    match url.scheme() {
+        "tcp" => ensure!(url.port().is_some() && rest == authority, INVALID),
+        "https" => url.set_scheme("wss").map_err(|_| anyhow!(INVALID))?,
+        "wss" => (),
+        _ => bail!(INVALID),
+    }
+    Ok(url.into())
+}
+
+/// A tunnel endpoint in a pairing link: WSS, TCP, or an iroh 32-byte public EndpointId.
+pub(crate) fn tunnel_url(text: &str) -> Result<String> {
+    const INVALID: &str = "gateway/tunnel-address";
+    ensure!(
+        text.len() <= 512
+            && !text.contains(['?', '#', '\\'])
+            && !text.chars().any(|c| c.is_whitespace() || c.is_control()),
+        INVALID
+    );
+    if let Some(rest) = text.strip_prefix("iroh://") {
+        ensure!(
+            rest.len() == 64 && rest.bytes().all(|b| b.is_ascii_hexdigit()),
+            INVALID
+        );
+        return Ok(format!("iroh://{}", rest.to_ascii_lowercase()));
+    }
+    custom_tunnel_url(text)
 }
 
 // GatewayPairLink.tryParse (dsh_remote). Reject duplicate fields so a scanner
 // and the host cannot select different keys or relay destinations.
-fn valid_link(link: &str) -> bool {
+pub(super) fn valid_link(link: &str) -> bool {
     let Ok(uri) = Url::parse(link) else {
         return false;
     };
-    if uri.scheme() != "dshgo"
+    if uri.scheme() != "dnsh"
         || !uri
             .host_str()
             .is_some_and(|h| h.eq_ignore_ascii_case("pair"))
@@ -112,10 +160,15 @@ fn valid_link(link: &str) -> bool {
             "n" => (),
             "a" => route |= text.split(',').any(valid_address),
             "r" if valid_relay(&text) => route = true,
+            "t" if tunnel_url(&text).is_ok_and(|url| url == text) => route = true,
             _ => return false,
         }
     }
-    route && seen.contains("v") && seen.contains("k") && seen.contains("s")
+    route
+        && seen.contains("v")
+        && seen.contains("k")
+        && seen.contains("s")
+        && !(seen.contains("t") && (seen.contains("r") || seen.contains("a")))
 }
 
 fn required<'a>(params: &'a Value, field: &str) -> Result<&'a str> {
@@ -130,6 +183,7 @@ fn required<'a>(params: &'a Value, field: &str) -> Result<&'a str> {
 pub(crate) fn command(action: &str, params: &Value) -> Result<Option<Value>> {
     let body = match action {
         "remote/gatewayStatus" => return Ok(None),
+        "remote/gatewayPair" if params["renew"] == true => json!({"action":"pair", "renew":true}),
         "remote/gatewayPair" => json!({"action":"pair"}),
         "remote/gatewayCancel" => json!({"action":"cancel"}),
         "remote/gatewayForget" => json!({"action":"remove", "id":required(params, "id")?}),
@@ -138,8 +192,15 @@ pub(crate) fn command(action: &str, params: &Value) -> Result<Option<Value>> {
             let link = required(params, "link")?;
             ensure!(
                 valid_link(link),
-                "gateway/bad-link: invalid dshgo pairing link"
+                "gateway/bad-link: invalid dnsh pairing link"
             );
+            if let Ok(uri) = Url::parse(link)
+                && uri
+                    .query_pairs()
+                    .any(|(k, v)| k == "t" && v.starts_with("iroh://"))
+            {
+                bail!("gateway/iroh-mobile-only: iroh links are only for phone pairing");
+            }
             let mut body = json!({"action":"join", "link":link});
             if let Some(token) = params.get("relayToken").filter(|v| !v.is_null()) {
                 ensure!(
@@ -213,6 +274,27 @@ impl Pairing {
     }
 }
 
+pub(crate) fn tunnel_pairing(pairing: &Value, endpoint: &str) -> Result<Value> {
+    let Some(link) = pairing["link"].as_str() else {
+        return Ok(Value::Null);
+    };
+    let mut url = Url::parse(link)?;
+    let fields: Vec<_> = url
+        .query_pairs()
+        .filter(|(key, _)| matches!(key.as_ref(), "v" | "k" | "s" | "n"))
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    url.query_pairs_mut()
+        .clear()
+        .extend_pairs(fields)
+        .append_pair("t", endpoint);
+    Pairing {
+        link: url.into(),
+        expires: pairing["expires"].as_u64().unwrap_or_default(),
+    }
+    .view()
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct Device {
@@ -278,7 +360,7 @@ pub(crate) fn state(reply: Value) -> Result<Value> {
         .map(|device| {
             let path = device
                 .path
-                .filter(|p| matches!(p.as_str(), "lan" | "p2p" | "relay"));
+                .filter(|p| matches!(p.as_str(), "lan" | "p2p" | "relay" | "tunnel"));
             json!({"id":device.id, "name":device.name, "platform":device.platform,
             "computer":device.kind == "computer", "online":device.online, "sessionAccess":device.session_access,
             "path":path, "lastSeen":device.last_seen})

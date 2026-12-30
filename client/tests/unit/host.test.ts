@@ -87,7 +87,7 @@ test('identity survives reopen, relay credentials never leave memory, invalid id
 
 test('pair link parsing uses the upstream v1 host key, route and one-time secret', () => {
   const key = Buffer.alloc(32, 7).toString('base64url');
-  const prefix = `dshgo://pair?v=1&k=${key}&s=Zml4dHVyZQ`;
+  const prefix = `dnsh://pair?v=1&k=${key}&s=Zml4dHVyZQ`;
   assert.throws(() => parseLink(prefix), { code: 'bad-link' });
   const link = parseLink(`${prefix}&a=192.0.2.1:3222&n=Office`);
   assert.deepEqual(link.addresses, ['192.0.2.1:3222']);

@@ -28,7 +28,13 @@ export function plan(paths?: string[], release = false) {
       )
     )
       continue;
-    if (/^CHANGELOG\/unreleased\/[^/]+\.md$|^packages\/tui\/.*\.md$/.test(path)) continue;
+    if (/^CHANGELOG\/unreleased\/[^/]+\.md$|^packages\/dsh-nsh\/.*\.md$/.test(path)) continue;
+    if (
+      /^(packages\/dsh-nsh-link\/|\.github\/(scripts\/link\/|workflows\/release-link\.yml))/.test(
+        path,
+      )
+    )
+      continue;
     if (["README.md", "README.zh.md", ".github/README.md", "AGENTS.md", "LICENSE"].includes(path))
       continue;
     if (/^\.github\/scripts\/.*\.test\.ts$/.test(path)) continue;
@@ -61,7 +67,7 @@ export function plan(paths?: string[], release = false) {
       continue;
     }
     if (
-      /^(packages\/tui\/|\.github\/(actions\/(test-)?tui\/|scripts\/tui\/|workflows\/release-tui\.yml))/.test(
+      /^(packages\/dsh-nsh\/|\.github\/(actions\/(test-)?tui\/|scripts\/tui\/|workflows\/release-tui\.yml))/.test(
         path,
       )
     ) {

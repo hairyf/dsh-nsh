@@ -114,16 +114,24 @@ Check the assets for your version on [GitHub Releases](https://github.com/hairyf
 - **Android** — `DSH.NSH_X.Y.Z.apk` covers both `arm64-v8a` and `x86_64`. Choose **Run on this phone** or paste a pairing link from **Devices** on your computer.
 - **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices, not the simulator. Sign it yourself before installing, then pair with a computer. Harness doesn’t run locally on iOS.
 
-[Run from source](#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). See the [mobile release workflow](.github/workflows/release-mobile.yml).
+Want to connect from the official DSH desktop app? Install `dsh-nsh-link`:
+
+```sh
+dsh plugin --profile web add dsh-nsh-link
+```
+
+> [Run from source](#development): `bun run dev:android` or `bun run dev:ios` (macOS and Xcode).
 
 ### Terminal
 
-Run `bun run dev:tui` [from source](#development). Once [the TUI package](https://www.npmjs.com/package/dsh-nsh) is available on the `alpha` channel, you can install it with Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64:
+Install with the command below. Requires Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64:
 
 ```sh
 npm install -g dsh-nsh@alpha --include=optional
 dnsh # or dsh-nsh
 ```
+
+> [Run from source](#development) with `bun run dev:tui`. [TUI package](https://www.npmjs.com/package/dsh-nsh)
 
 ## Documentation
 
@@ -142,7 +150,7 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/tui/packaging.md).
+The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/dsh-nsh/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 
@@ -166,6 +174,12 @@ Read [AGENTS.md](AGENTS.md) before contributing. The [plugin adaptation guide](d
 
 ## Credits and license
 
-DSH NSH is an independent community client built with [NSH](https://github.com/longbridge/nsh). Thanks to [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI) for the app and terminal designs, and [DS Bot](https://github.com/Fei-Craft/DS-Bot) for Bot mode.
+DSH NSH is an independent community client built with [NSH](https://github.com/longbridge/nsh).
 
-[GNU Affero General Public License v3.0 only (AGPL-3.0-only)](LICENSE) © Hairyf. Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).
+The app and terminal interfaces draw inspiration from [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) and [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI), and Bot mode is adapted from [DS Bot](https://github.com/Fei-Craft/DS-Bot).
+
+Thanks to the contributors of these projects.
+
+[AGPL-3.0-only](LICENSE) © Hairyf.
+
+Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).

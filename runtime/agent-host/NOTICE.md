@@ -24,3 +24,6 @@ No npm install, generated files or external dependencies are needed. Run
 the parent must keep stdin open. The management API uses the upstream
 `host.json` descriptor. Only an authenticated pair action or a remembered
 device enables the external Noise listener. Closing stdin terminates the host.
+
+2026-12-30: The host also accepts Noise connections on a dedicated loopback
+socket for an opt-in tunnel, and can join another desktop over WSS or TCP.

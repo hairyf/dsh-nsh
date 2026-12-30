@@ -7,7 +7,7 @@ import test from "node:test";
 const files = new Set(
   execFileSync(
     "git",
-    ["ls-files", "-coz", "--exclude-standard", "--", ".github", "packages/tui", "npm/tui"],
+    ["ls-files", "-coz", "--exclude-standard", "--", ".github", "packages/dsh-nsh", "npm/tui"],
     { encoding: "utf8" },
   )
     .split("\0")
@@ -19,7 +19,9 @@ test("CI helpers and tests belong in .github/scripts/<area> as TypeScript", () =
     if (file.startsWith(".github/scripts/"))
       return !/^\.github\/scripts\/[^/]+\/[^/]+\.ts$/.test(file);
     // The public npm launcher is runtime code, not a CI helper.
-    return file !== "packages/tui/bin/index.js" && /\.(?:[cm]?[jt]s|sh|bash|ps1|py)$/i.test(file);
+    return (
+      file !== "packages/dsh-nsh/bin/index.js" && /\.(?:[cm]?[jt]s|sh|bash|ps1|py)$/i.test(file)
+    );
   });
   assert.deepEqual(misplaced, []);
 });
@@ -28,11 +30,11 @@ test("workflows and actions reference existing CI scripts and discover all tests
   const ci = readFileSync(".github/workflows/ci.yml", "utf8");
   assert.ok(ci.includes("node --test '.github/scripts/**/*.test.ts'"));
   for (const file of files) {
-    if (!/\.(?:ya?ml|ts)$/.test(file) && file !== "packages/tui/package.json") continue;
+    if (!/\.(?:ya?ml|ts)$/.test(file) && file !== "packages/dsh-nsh/package.json") continue;
     const source = readFileSync(file, "utf8").replaceAll("\\", "/");
     assert.doesNotMatch(
       source,
-      /(?:\.github\/actions|\.\.\/actions|GITHUB_ACTION_PATH|(?:npm|packages)\/tui)\/(?!bin\/index\.js\b)[\w./-]+\.(?:[cm]?[jt]s|sh|ps1)\b/i,
+      /(?:\.github\/actions|\.\.\/actions|GITHUB_ACTION_PATH|(?:npm\/tui|packages\/dsh-nsh))\/(?!bin\/index\.js\b)[\w./-]+\.(?:[cm]?[jt]s|sh|ps1)\b/i,
       file,
     );
     for (const [path] of source.matchAll(/\.github\/scripts\/[\w./-]+\.(?:[cm]?[jt]s|sh|ps1)\b/g)) {

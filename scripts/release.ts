@@ -93,7 +93,7 @@ async function release() {
 ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").trimStart()}`,
     );
   }
-  const previous = JSON.parse(read("packages/tui/package.json")).version;
+  const previous = JSON.parse(read("packages/dsh-nsh/package.json")).version;
   function replace(file: string, pattern: RegExp, replacement: string, count = 1) {
     const source = writes.get(file) ?? read(file);
     assert.equal(source.match(pattern)?.length, count, `Unexpected version metadata in ${file}`);
@@ -103,9 +103,13 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
   replace("nsh.json", /^  "build": \d+,$/gm, `  "build": ${mobileBuild(version)},`);
   assert.equal(previous, config.version);
   const lock = read("bun.lock");
-  const marker = `"name": "dsh-nsh",\n      "version": "${previous}"`;
-  assert(lock.includes(marker), "Run bun install to sync the TUI workspace");
-  writes.set("bun.lock", lock.replace(marker, marker.replace(previous, version)));
+  let nextLock = lock;
+  for (const pkgName of ["dsh-nsh", "dsh-nsh-link"]) {
+    const marker = `"name": "${pkgName}",\n      "version": "${previous}"`;
+    assert(nextLock.includes(marker), `Run bun install to sync the ${pkgName} workspace`);
+    nextLock = nextLock.replace(marker, marker.replace(previous, version));
+  }
+  writes.set("bun.lock", nextLock);
   // NSH resolves the local crate with a stable-only wildcard requirement.
   if (!version.includes("-alpha.")) {
     replace("Cargo.toml", /^version = ".*"$/gm, `version = "${version}"`);
@@ -122,7 +126,12 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
     writes.get("CHANGELOG/CHANGELOG.md")!,
     writes.get("CHANGELOG/CHANGELOG.EN.md")!,
   );
-  const paths = [...writes.keys(), ...files, "packages/tui/package.json"];
+  const paths = [
+    ...writes.keys(),
+    ...files,
+    "packages/dsh-nsh/package.json",
+    "packages/dsh-nsh-link/package.json",
+  ];
   const originals = new Map(paths.filter((p) => existsSync(p)).map((p) => [p, readFileSync(p)]));
   const branch = "release/" + tag;
   if (!direct) {
@@ -150,7 +159,8 @@ ${new Date().toISOString().slice(0, 10)}\n\n${section}\n\n${history.join("\n").t
       push: !direct,
       pr: direct ? false : { ...(configBump.pr as object), body: () => body },
       execute(operation) {
-        assert.equal(JSON.parse(read("packages/tui/package.json")).version, version);
+        assert.equal(JSON.parse(read("packages/dsh-nsh/package.json")).version, version);
+        assert.equal(JSON.parse(read("packages/dsh-nsh-link/package.json")).version, version);
         for (const [path, text] of writes) writeFileSync(path, text);
         for (const path of files) unlinkSync(path);
         git("add", "--", ...paths);

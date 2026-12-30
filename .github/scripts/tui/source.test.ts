@@ -55,7 +55,7 @@ test("TUI README mirrors the root README with remote links and images", () => {
   assert.equal(
     readFileSync(tuiReadme, "utf8").replaceAll("\r\n", "\n"),
     readme,
-    "Run node .github/scripts/tui/readme.ts to sync packages/tui/README.md",
+    "Run node .github/scripts/tui/readme.ts to sync packages/dsh-nsh/README.md",
   );
   for (const [_, url] of readme.matchAll(/(?:\b(?:href|src|srcset)=["']|\]\()([^"')\s]+)/g)) {
     assert.match(url, /^https:\/\//);
@@ -78,7 +78,7 @@ test("select the npm channel and pin every optional package to the same version"
     assert.deepEqual(source, { version, distTag });
     const cli = manifest(source.version);
     assert.equal(cli.version, version);
-    assert.equal(cli.repository.directory, "packages/tui");
+    assert.equal(cli.repository.directory, "packages/dsh-nsh");
     assert.equal("private" in cli, false);
     assert.equal("scripts" in cli, false);
     assert("optionalDependencies" in cli);
@@ -90,7 +90,7 @@ test("select the npm channel and pin every optional package to the same version"
       assert.equal(native.name, `@dsh-nsh/${key}`);
       assert.equal(cli.optionalDependencies[native.name], version);
       assert.equal(native.version, version);
-      assert.equal(native.repository.directory, "packages/tui");
+      assert.equal(native.repository.directory, "packages/dsh-nsh");
       assert.deepEqual(native.files, ["app"]);
       assert.equal("private" in native, false);
       assert.equal("scripts" in native, false);

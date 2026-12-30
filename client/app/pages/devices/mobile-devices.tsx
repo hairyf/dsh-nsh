@@ -1,8 +1,12 @@
 import { cleanup, safeArea, Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import { alpha, Button, colors, Icon, inputLook, RoundButton } from "../../../components/gallery-ui/index";
+import { alpha, Button, colors, RoundButton } from "../../../components/gallery-ui/index";
+import { computerSubtitle } from "../../utils/remote-issue";
 import type { PairedComputer, RemoteHost } from "../../../shared/domain-types";
-import { connectionActions, type MobileDeviceProps, type ConnectionActions } from "./connection-actions";
+import {
+  connectionActions,
+  type MobileDeviceProps,
+  type ConnectionActions,
+} from "./connection-actions";
 import { mutate, Remove } from "../layout";
 import { LocalInstall } from "../local-install";
 import { RemoteAccountCard } from "../remote-account";
@@ -23,7 +27,7 @@ function PairedComputersCard(p: {
 }) {
   const t = (zh: string, en: string) => (p.zh() ? zh : en);
   const removing = signal("");
-  const selected = () => p.computers().find(c => c.id === removing());
+  const selected = () => p.computers().find((c) => c.id === removing());
   const cancel = () => removing.set("");
   const forget = () => {
     const computer = selected();
@@ -33,7 +37,10 @@ function PairedComputersCard(p: {
   };
   return (
     <If when={p.computers().length > 0}>
-      <View testID="mobile-paired-computers" style={p.inline ? {} : { ...pane(), padding: 18, gap: 10 }}>
+      <View
+        testID="mobile-paired-computers"
+        style={p.inline ? {} : { ...pane(), padding: 18, gap: 10 }}
+      >
         <If when={!p.inline}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <DeviceGlyph name="laptop" size={18} tint={colors.text} />
@@ -51,33 +58,81 @@ function PairedComputersCard(p: {
                 gap: 10,
                 paddingHorizontal: p.inline ? 0 : 12,
                 paddingVertical: 10,
-                borderTopWidth: p.inline ? 0.5 : 0, borderColor: colors.line,
+                borderTopWidth: p.inline ? 0.5 : 0,
+                borderColor: colors.line,
                 borderRadius: p.inline ? 0 : 12,
-                backgroundColor: p.inline ? undefined : alpha(colors.text, c().connected ? 0.06 : 0.03),
+                backgroundColor: p.inline
+                  ? undefined
+                  : alpha(colors.text, c().connected ? 0.06 : 0.03),
               }}
             >
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c().connected ? colors.text : colors.faint }} />
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: c().connected ? colors.text : colors.faint,
+                }}
+              />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: colors.text, numberOfLines: 1 }}>{c().name}</Text>
+                <Text
+                  style={{ fontSize: 15, fontWeight: "600", color: colors.text, numberOfLines: 1 }}
+                >
+                  {c().name}
+                </Text>
                 <Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 1 }}>
-                  {c().connected ? t("已连接", "Connected") : (c().addresses[0] ?? t("离线", "Offline"))}
+                  {computerSubtitle(c(), !!c().connected, t)}
                 </Text>
               </View>
-              <If when={!!c().connected} else={
-                <Button variant={p.inline ? "secondary" : "primary"} disabled={p.busy()} label={t("连接", "Connect")} onPress={() => p.onConnect(c())} />
-              }>
-                <Button variant="secondary" disabled={p.busy()} label={t("断开", "Disconnect")} onPress={p.onDisconnect} />
+              <If
+                when={!!c().connected}
+                else={
+                  <Button
+                    variant={p.inline ? "secondary" : "primary"}
+                    disabled={p.busy()}
+                    label={t("连接", "Connect")}
+                    onPress={() => p.onConnect(c())}
+                  />
+                }
+              >
+                <Button
+                  variant="secondary"
+                  disabled={p.busy()}
+                  label={t("断开", "Disconnect")}
+                  onPress={p.onDisconnect}
+                />
               </If>
-              <RoundButton variant="secondary" icon="trash" size={p.inline ? 40 : 36} disabled={p.busy()} label={t("移除", "Remove")} onPress={() => removing.set(c().id)} />
+              <RoundButton
+                variant="secondary"
+                icon="trash"
+                size={p.inline ? 40 : 36}
+                disabled={p.busy()}
+                label={t("移除", "Remove")}
+                onPress={() => removing.set(c().id)}
+              />
             </View>
           )}
         </Each>
         <If when={selected()}>
-          <DeviceDialog alert title={t(`移除「${selected()?.name}」？`, `Remove “${selected()?.name}”?`)} close={cancel}>
-            <Caption text={t("移除后需要重新配对才能连接。", "Pair again to reconnect after removal.")} />
+          <DeviceDialog
+            alert
+            title={t(`移除「${selected()?.name}」？`, `Remove “${selected()?.name}”?`)}
+            close={cancel}
+          >
+            <Caption
+              text={t("移除后需要重新配对才能连接。", "Pair again to reconnect after removal.")}
+            />
             <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
               <Button flex={1} variant="secondary" label={t("取消", "Cancel")} onPress={cancel} />
-              <Button flex={1} testID="mobile-forget-confirm" variant="danger" icon="trash" label={t("移除", "Remove")} disabled={p.busy()} onPress={forget} />
+              <Button
+                flex={1}
+                testID="mobile-forget-confirm"
+                variant="danger"
+                icon="trash"
+                label={t("移除", "Remove")}
+                disabled={p.busy()}
+                onPress={forget}
+              />
             </View>
           </DeviceDialog>
         </If>
@@ -87,30 +142,38 @@ function PairedComputersCard(p: {
 }
 
 function ManagementPairForm(p: { actions: ConnectionActions }) {
-  const { t, busy, endpoint, selectAddress, link, linkError, hint, submit } = p.actions;
-  return <View testID="mobile-pair-card" style={{ ...pane(), padding: 18, gap: 12 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 9 }}>
-      <Icon name="link" size={18} tint={colors.text} />
-      <Heading text={t("配对桌面端", "Pair with desktop")} />
+  const { t, busy, endpoint, selectAddress } = p.actions;
+  return (
+    <View testID="mobile-management-pair" style={{ ...pane(), padding: 18, gap: 12 }}>
+      <If when={!!endpoint()} else={<Heading text={t("连接电脑", "Connect to desktop")} />}>
+        <Caption text={endpoint()} />
+        <DeviceAction
+          label={t("更改地址", "Change address")}
+          onPress={() => selectAddress("")}
+          disabled={busy()}
+        />
+      </If>
+      <PairForm actions={p.actions} />
     </View>
-    <If when={!!endpoint()}>
-      <Caption text={endpoint()} />
-      <DeviceAction label={t("更改地址", "Change address")} onPress={() => selectAddress("")} disabled={busy()} />
-    </If>
-    <Caption text={t("从电脑的「设备」页复制配对链接，粘贴到下方。", "Paste the pairing link from Devices on your computer.")} />
-    <Input testID="mobile-pair-input" accessibilityLabel={t("配对链接", "Pairing link")} value={link()}
-      autoCorrect={false} autoCapitalize="none" placeholder="dshgo://pair?v=1&..."
-      onChange={({ value }) => { link.set(value); linkError.set(""); hint.set(""); }} onSubmit={submit}
-      {...inputLook({ style: { height: 42 } })} />
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 2 }}>
-      <Button testID="mobile-pair-submit" label={t("配对并连接", "Pair and connect")} busy={busy()} disabled={!link().trim()} onPress={submit} />
-    </View>
-  </View>;
+  );
 }
 
 export function MobileDevices(p: MobileDeviceProps) {
   const actions = connectionActions(p);
-  const { store, t, busy, method, choose, manual, computers, pairedOpen, hint, signedIn, lanHosts, selectAddress } = actions;
+  const {
+    store,
+    t,
+    busy,
+    method,
+    choose,
+    manual,
+    computers,
+    pairedOpen,
+    hint,
+    signedIn,
+    lanHosts,
+    selectAddress,
+  } = actions;
   const zh = () => store.settings().lang === "zh-CN";
   const localInstallOpen = p.mobileConnection?.localSetupOpen ?? signal<false | "devices">(false);
   const sshDialog = signal(false);
@@ -125,77 +188,202 @@ export function MobileDevices(p: MobileDeviceProps) {
   };
 
   if (p.onboarding) {
-    return <ConnectionLayout zh={zh()} method={method()} busy={busy()} choose={choose}
-      onRunLocal={p.mobileConnection?.localAvailable ? p.onRunLocal : undefined}>
-      <If when={method() === "scan"}><PairForm actions={actions} /></If>
-      <If when={method() === "lan"}><LanForm actions={actions} /></If>
-      <If when={method() === "remote"}>
-        <RemoteAccountCard store={store} inlineLogin onSignedInChange={value => signedIn.set(value)} />
-        <If when={signedIn()}>
-          <Caption center text={t("访问会话需连接已配对的电脑，或使用配对链接。", "To open sessions, connect a paired computer or use a pairing link.")} />
-          <Button size="large" testID="mobile-remote-pair" label={t("使用配对链接", "Use a pairing link")} disabled={busy()}
-            onPress={() => { choose("scan"); manual.set(true); }} />
+    return (
+      <ConnectionLayout
+        zh={zh()}
+        method={method()}
+        busy={busy()}
+        choose={choose}
+        onRunLocal={p.mobileConnection?.localAvailable ? p.onRunLocal : undefined}
+      >
+        <If when={method() === "scan"}>
+          <PairForm actions={actions} />
         </If>
-      </If>
-      <If when={method() === "ssh"}><SshHostsCard store={store} edit={editHost} onboarding /></If>
-      <If when={!!hint()}><Caption text={hint()} /></If>
-      <If when={(method() === "scan" || method() === "remote" || !!actions.endpoint()) && computers().length > 0}>
-        <Button variant="ghost" testID="mobile-paired-toggle" disabled={busy()}
-          label={pairedOpen() ? t("收起已配对的电脑", "Hide paired computers") : t(`已配对的电脑 (${computers().length})`, `Paired computers (${computers().length})`)}
-          onPress={() => pairedOpen.set(!pairedOpen())} />
-        <If when={pairedOpen()}>
-          <PairedComputersCard inline computers={computers} busy={busy} zh={zh}
-            onConnect={actions.connect} onDisconnect={actions.disconnect} onForget={actions.forget} />
+        <If when={method() === "lan"}>
+          <LanForm actions={actions} />
         </If>
-      </If>
-    </ConnectionLayout>;
+        <If when={method() === "remote"}>
+          <RemoteAccountCard
+            store={store}
+            inlineLogin
+            onSignedInChange={(value) => signedIn.set(value)}
+          />
+          <If when={signedIn()}>
+            <Caption
+              center
+              text={t(
+                "访问会话需连接已配对的电脑，或使用配对链接。",
+                "To open sessions, connect a paired computer or use a pairing link.",
+              )}
+            />
+            <Button
+              size="large"
+              testID="mobile-remote-pair"
+              label={t("使用配对链接", "Use a pairing link")}
+              disabled={busy()}
+              onPress={() => {
+                choose("scan");
+                manual.set(true);
+              }}
+            />
+          </If>
+        </If>
+        <If when={method() === "ssh"}>
+          <SshHostsCard store={store} edit={editHost} onboarding />
+        </If>
+        <If when={!!hint()}>
+          <Caption text={hint()} />
+        </If>
+        <If
+          when={
+            (method() === "scan" || method() === "remote" || !!actions.endpoint()) &&
+            computers().length > 0
+          }
+        >
+          <Button
+            variant="ghost"
+            testID="mobile-paired-toggle"
+            disabled={busy()}
+            label={
+              pairedOpen()
+                ? t("收起已配对的电脑", "Hide paired computers")
+                : t(
+                    `已配对的电脑 (${computers().length})`,
+                    `Paired computers (${computers().length})`,
+                  )
+            }
+            onPress={() => pairedOpen.set(!pairedOpen())}
+          />
+          <If when={pairedOpen()}>
+            <PairedComputersCard
+              inline
+              computers={computers}
+              busy={busy}
+              zh={zh}
+              onConnect={actions.connect}
+              onDisconnect={actions.disconnect}
+              onForget={actions.forget}
+            />
+          </If>
+        </If>
+      </ConnectionLayout>
+    );
   }
 
   cleanup(() => localInstallOpen.set(false));
-  return <If when={!localInstallOpen()} else={
-    <LocalInstall onStart={p.mobileConnection?.chooseLocal} onLeave={p.mobileConnection?.leaveLocalSetup}
-      store={store} topInsetHandled={!!p.mobileConnection && !p.mobileConnection.awaitingRemote()}
-      onBack={localInstallOpen() === "sheet" ? () => p.navigate("chats") : () => localInstallOpen.set(false)}
-      onSwitchRemote={() => localInstallOpen.set(false)}
-      onDone={() => { localInstallOpen.set(false); p.navigate("chats"); }} />
-  }>
-    <Scroll testID="app-devices-page" keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}
-      contentStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: safeArea().bottom + 28 }}>
-      <View style={{ gap: 14 }}>
-        <Heading text={t("连接电脑", "Connect to desktop")} />
-        <ManagementPairForm actions={actions} />
-        <If when={!!actions.linkError()}><Caption error text={actions.linkError()} /></If>
-        <If when={!!hint()}><Caption text={hint()} /></If>
-        <PairedComputersCard computers={computers} busy={busy} zh={zh}
-          onConnect={actions.connect} onDisconnect={actions.disconnect} onForget={actions.forget} />
-        <RemoteAccountCard store={store} onSignedInChange={value => signedIn.set(value)} />
-        <If when={signedIn()}>
-          <Caption text={t("账号列表只显示在线状态。要访问会话，请使用已配对的电脑或粘贴电脑上的配对链接。", "The account directory shows presence only. To open sessions, choose a paired computer or paste its pairing link.")} />
-        </If>
-        <SshHostsCard store={store} edit={editHost} />
-        <If when={lanHosts().length > 0}>
-          <View style={{ ...pane(), padding: 16, gap: 8 }}>
-            <Heading text={t("已保存的局域网地址", "Saved LAN addresses")} />
-            <Each of={lanHosts()} key={host => host.id}>{host =>
-              <View style={{ gap: 4 }}>
-                <DeviceAction label={lanEndpoint(host().address, host().port)} disabled={busy()}
-                  onPress={() => selectAddress(lanEndpoint(host().address, host().port))} />
-                <Remove store={store} remove={() => { mutate(store, "remote/delete", { id: host().id }); }} />
-              </View>
-            }</Each>
-          </View>
-        </If>
-        <If when={!!p.mobileConnection?.localAvailable}>
-          <View style={{ ...pane(), padding: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>{t("或者在手机本地运行", "Or run locally on this device")}</Text>
-              <Caption text={t("无需电脑，在这台手机上运行 DSH", "Run DSH on this phone without a computer")} />
+  return (
+    <If
+      when={!localInstallOpen()}
+      else={
+        <LocalInstall
+          onStart={p.mobileConnection?.chooseLocal}
+          onLeave={p.mobileConnection?.leaveLocalSetup}
+          store={store}
+          topInsetHandled={!!p.mobileConnection && !p.mobileConnection.awaitingRemote()}
+          onBack={
+            localInstallOpen() === "sheet"
+              ? () => p.navigate("chats")
+              : () => localInstallOpen.set(false)
+          }
+          onSwitchRemote={() => localInstallOpen.set(false)}
+          onDone={() => {
+            localInstallOpen.set(false);
+            p.navigate("chats");
+          }}
+        />
+      }
+    >
+      <Scroll
+        testID="app-devices-page"
+        keyboardShouldPersistTaps="handled"
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentStyle={{
+          paddingHorizontal: 20,
+          paddingTop: 12,
+          paddingBottom: safeArea().bottom + 28,
+        }}
+      >
+        <View style={{ gap: 14 }}>
+          <ManagementPairForm actions={actions} />
+          <If when={!!hint()}>
+            <Caption text={hint()} />
+          </If>
+          <PairedComputersCard
+            computers={computers}
+            busy={busy}
+            zh={zh}
+            onConnect={actions.connect}
+            onDisconnect={actions.disconnect}
+            onForget={actions.forget}
+          />
+          <RemoteAccountCard store={store} onSignedInChange={(value) => signedIn.set(value)} />
+          <If when={signedIn()}>
+            <Caption
+              text={t(
+                "账号列表只显示在线状态。要访问会话，请使用已配对的电脑或粘贴电脑上的配对链接。",
+                "The account directory shows presence only. To open sessions, choose a paired computer or paste its pairing link.",
+              )}
+            />
+          </If>
+          <SshHostsCard store={store} edit={editHost} />
+          <If when={lanHosts().length > 0}>
+            <View style={{ ...pane(), padding: 16, gap: 8 }}>
+              <Heading text={t("已保存的局域网地址", "Saved LAN addresses")} />
+              <Each of={lanHosts()} key={(host) => host.id}>
+                {(host) => (
+                  <View style={{ gap: 4 }}>
+                    <DeviceAction
+                      label={lanEndpoint(host().address, host().port)}
+                      disabled={busy()}
+                      onPress={() => selectAddress(lanEndpoint(host().address, host().port))}
+                    />
+                    <Remove
+                      store={store}
+                      remove={() => {
+                        mutate(store, "remote/delete", { id: host().id });
+                      }}
+                    />
+                  </View>
+                )}
+              </Each>
             </View>
-            <Button variant="secondary" testID="mobile-devices-switch-local" disabled={busy()} onPress={() => localInstallOpen.set("devices")} label={t("本机运行", "Use local")} />
-          </View>
-        </If>
-        <If when={sshDialog()}><HostEditor store={store} initial={selected()} close={closeSsh} /></If>
-      </View>
-    </Scroll>
-  </If>;
+          </If>
+          <If when={!!p.mobileConnection?.localAvailable}>
+            <View
+              style={{
+                ...pane(),
+                padding: 16,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+                  {t("或者在手机本地运行", "Or run locally on this device")}
+                </Text>
+                <Caption
+                  text={t(
+                    "无需电脑，在这台手机上运行 DSH",
+                    "Run DSH on this phone without a computer",
+                  )}
+                />
+              </View>
+              <Button
+                variant="secondary"
+                testID="mobile-devices-switch-local"
+                disabled={busy()}
+                onPress={() => localInstallOpen.set("devices")}
+                label={t("本机运行", "Use local")}
+              />
+            </View>
+          </If>
+          <If when={sshDialog()}>
+            <HostEditor store={store} initial={selected()} close={closeSsh} />
+          </If>
+        </View>
+      </Scroll>
+    </If>
+  );
 }

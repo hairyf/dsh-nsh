@@ -13,7 +13,7 @@ function remoteUrl(url: string, image: boolean) {
   return github + "/" + kind + "/main/" + path;
 }
 
-export const tuiReadme = new URL("../../../packages/tui/README.md", import.meta.url);
+export const tuiReadme = new URL("../../../packages/dsh-nsh/README.md", import.meta.url);
 
 export function renderReadme() {
   const source = readFileSync(new URL("../../../README.md", import.meta.url), "utf8");

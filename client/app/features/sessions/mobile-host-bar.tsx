@@ -1,12 +1,20 @@
 import { modalEscape } from "../../../components/native/modal-escape";
 import { safeArea, Scroll, Text, View } from "nsh";
 import { Sheet } from "nsh/base";
-import { alpha, backdrop, colors, Icon, Press, sheetPanel, type IconName } from "../../../components/gallery-ui/index";
+import {
+  alpha,
+  backdrop,
+  colors,
+  Icon,
+  Press,
+  sheetPanel,
+  type IconName,
+} from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { DeviceGlyph } from "../../pages/devices/parts";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
-import { remoteAdvice, remoteIssue } from "../../utils/remote-issue";
+import { computerSubtitle, remoteAdvice, remoteIssue } from "../../utils/remote-issue";
 
 function SheetRow(props: {
   testID: string;
@@ -47,21 +55,41 @@ function SheetRow(props: {
           flexShrink: 0,
         }}
       >
-        <If when={!!props.laptop} else={<Icon name={props.icon ?? "mobile"} size={18} tint={colors.text} />}>
+        <If
+          when={!!props.laptop}
+          else={<Icon name={props.icon ?? "mobile"} size={18} tint={colors.text} />}
+        >
           <DeviceGlyph name="laptop" size={18} tint={colors.text} />
         </If>
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ fontSize: 15, fontWeight: props.active ? "600" : "500", color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
+          <Text
+            style={{
+              fontSize: 15,
+              fontWeight: props.active ? "600" : "500",
+              color: colors.text,
+              numberOfLines: 1,
+              flexShrink: 1,
+            }}
+          >
             {props.title}
           </Text>
           <If when={props.connected !== undefined}>
-            <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: props.connected ? colors.text : colors.faint }} />
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 3.5,
+                backgroundColor: props.connected ? colors.text : colors.faint,
+              }}
+            />
           </If>
         </View>
         <If when={!!props.subtitle}>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: colors.muted, numberOfLines: 1 }}>{props.subtitle}</Text>
+          <Text style={{ fontSize: 12, lineHeight: 16, color: colors.muted, numberOfLines: 1 }}>
+            {props.subtitle}
+          </Text>
         </If>
       </View>
       <If when={!!props.active}>
@@ -79,9 +107,14 @@ export function MobileHostSheet(props: {
   onNavigate: (page: AppPage) => void;
 }) {
   const { store, connection } = props;
-  modalEscape(() => props.open(), () => props.onClose());
-  const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
-  const isLocal = () => connection.mode()?.kind === "local" || (!connection.mode() && !store.pairedComputers().some(c => c.connected));
+  modalEscape(
+    () => props.open(),
+    () => props.onClose(),
+  );
+  const t = (zh: string, en: string) => (store.settings().lang === "zh-CN" ? zh : en);
+  const isLocal = () =>
+    connection.mode()?.kind === "local" ||
+    (!connection.mode() && !store.pairedComputers().some((c) => c.connected));
   const computers = () => store.pairedComputers();
   const remoteHosts = () => store.remoteHosts();
 
@@ -110,7 +143,9 @@ export function MobileHostSheet(props: {
     <Sheet
       side="bottom"
       open={props.open()}
-      onOpenChange={({ open }) => { if (!open) props.onClose(); }}
+      onOpenChange={({ open }) => {
+        if (!open) props.onClose();
+      }}
       backdropStyle={backdrop()}
       popupStyle={{
         ...sheetPanel("bottom"),
@@ -122,21 +157,35 @@ export function MobileHostSheet(props: {
       }}
     >
       <Scroll testID="mobile-host-sheet" style={{ flexShrink: 1 }} contentStyle={{ gap: 10 }}>
-        <Text style={{ fontSize: 17, fontWeight: "600", color: colors.text, paddingHorizontal: 8, paddingBottom: 4 }}>
+        <Text
+          style={{
+            fontSize: 17,
+            fontWeight: "600",
+            color: colors.text,
+            paddingHorizontal: 8,
+            paddingBottom: 4,
+          }}
+        >
           {t("连接与运行时", "Connection & Runtime")}
         </Text>
 
         <View style={{ gap: 6 }}>
           <If when={connection.localAvailable}>
-          <SheetRow
-            testID="host-option-local"
-            icon="mobile"
-            title={t("本机运行时", "Local runtime")}
-            subtitle={store.runtime().connected && isLocal() ? t("运行中", "Running") : store.starting() ? t("正在下载/启动…", "Installing / starting…") : t("查看本机运行要求", "Review local setup")}
-            active={isLocal()}
-            connected={isLocal() && store.runtime().connected}
-            onPress={pickLocal}
-          />
+            <SheetRow
+              testID="host-option-local"
+              icon="mobile"
+              title={t("本机运行时", "Local runtime")}
+              subtitle={
+                store.runtime().connected && isLocal()
+                  ? t("运行中", "Running")
+                  : store.starting()
+                    ? t("正在下载/启动…", "Installing / starting…")
+                    : t("查看本机运行要求", "Review local setup")
+              }
+              active={isLocal()}
+              connected={isLocal() && store.runtime().connected}
+              onPress={pickLocal}
+            />
           </If>
 
           <Each of={computers()} key={(c) => c.id}>
@@ -145,8 +194,12 @@ export function MobileHostSheet(props: {
                 testID={`host-option-computer-${c().id}`}
                 laptop
                 title={c().name}
-                subtitle={store.runtime().connected && c().connected ? t("已连接 · 加密直连", "Connected · Encrypted") : (c().addresses[0] ?? t("离线", "Offline"))}
-                active={!isLocal() && connection.mode()?.kind === "remote" && (connection.mode() as { computerId?: string }).computerId === c().id}
+                subtitle={computerSubtitle(c(), store.runtime().connected && !!c().connected, t)}
+                active={
+                  !isLocal() &&
+                  connection.mode()?.kind === "remote" &&
+                  (connection.mode() as { computerId?: string }).computerId === c().id
+                }
                 connected={store.runtime().connected && !!c().connected}
                 onPress={() => pickComputer(c().id, c().name)}
               />
@@ -158,7 +211,7 @@ export function MobileHostSheet(props: {
               testID="host-option-remote"
               laptop
               title={t("连接桌面 / 远程主机", "Connect to desktop / remote")}
-              subtitle={t("使用配对链接连接电脑", "Connect using a pairing link")}
+              subtitle={t("扫描局域网、iroh 或隧道二维码", "Scan a LAN, iroh, or tunnel code")}
               active={!isLocal()}
               connected={false}
               onPress={manageDevices}
@@ -172,7 +225,11 @@ export function MobileHostSheet(props: {
                 laptop
                 title={h().name}
                 subtitle={t("管理主机地址", "Manage address") + " · " + h().address}
-                active={!isLocal() && connection.mode()?.kind === "remote" && (connection.mode() as { hostId?: string }).hostId === h().id}
+                active={
+                  !isLocal() &&
+                  connection.mode()?.kind === "remote" &&
+                  (connection.mode() as { hostId?: string }).hostId === h().id
+                }
                 connected={h().connected}
                 onPress={manageDevices}
               />
@@ -180,7 +237,14 @@ export function MobileHostSheet(props: {
           </Each>
         </View>
 
-        <View style={{ height: 1, backgroundColor: colors.line, marginVertical: 4, marginHorizontal: 8 }} />
+        <View
+          style={{
+            height: 1,
+            backgroundColor: colors.line,
+            marginVertical: 4,
+            marginHorizontal: 8,
+          }}
+        />
 
         <View style={{ gap: 6 }}>
           <SheetRow

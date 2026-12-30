@@ -3,9 +3,32 @@ use dsh_nsh_server::service::DshNshService;
 use serde_json::json;
 use std::time::Duration;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransportMode {
+    Lan,
+    CustomTunnel,
+    Iroh,
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "uses installed DSH and Node with isolated desktop and mobile homes; no model call"]
 async fn desktop_mobile_session_roundtrip() -> Result<()> {
+    roundtrip(TransportMode::Lan).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "isolated local TCP tunnel, real desktop and phone services, no model call"]
+async fn custom_tunnel_session_roundtrip() -> Result<()> {
+    roundtrip(TransportMode::CustomTunnel).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "isolated iroh P2P/relay tunnel, real desktop and phone services, no model call"]
+async fn iroh_tunnel_session_roundtrip() -> Result<()> {
+    roundtrip(TransportMode::Iroh).await
+}
+
+async fn roundtrip(mode: TransportMode) -> Result<()> {
     let desktop = tempfile::tempdir()?;
     let phone = tempfile::tempdir()?;
     let host = DshNshService::new(desktop.path().into(), "nsh".into(), 0)?;
@@ -14,10 +37,7 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
         .await
         .context("start isolated DSH")?;
     let created = host
-        .dispatch(
-            "sessions/create",
-            json!({"cwd":desktop.path()}),
-        )
+        .dispatch("sessions/create", json!({"cwd":desktop.path()}))
         .await?;
     let id = created["id"].as_str().context("session id")?;
     host.dispatch("remote/gatewayStart", json!({}))
@@ -38,6 +58,27 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
         .clear()
         .extend_pairs(args)
         .append_pair("a", &addr);
+    match mode {
+        TransportMode::Lan => {}
+        TransportMode::CustomTunnel => {
+            let port = state["tunnel"]["localPort"]
+                .as_u64()
+                .context("tunnel port")?;
+            let url = format!("tcp://127.0.0.1:{port}");
+            let ready = start_tunnel(&host, json!({"mode":"custom", "url":url})).await?;
+            local = url::Url::parse(ready["pairing"]["link"].as_str().context("tunnel link")?)?;
+            ensure!(local.query_pairs().any(|(k, v)| k == "t" && v == url));
+            ensure!(!local.query_pairs().any(|(k, _)| k == "a" || k == "r"));
+        }
+        TransportMode::Iroh => {
+            let ready = start_tunnel(&host, json!({"mode":"iroh"})).await?;
+            let url = ready["url"].as_str().context("iroh url")?;
+            ensure!(url.starts_with("iroh://") && url.len() == 71);
+            local = url::Url::parse(ready["pairing"]["link"].as_str().context("iroh link")?)?;
+            ensure!(local.query_pairs().any(|(k, v)| k == "t" && v == url));
+            ensure!(!local.query_pairs().any(|(k, _)| k == "a" || k == "r"));
+        }
+    }
     let err = mobile
         .dispatch("remote/pairComputer", json!({"link":local.as_str()}))
         .await
@@ -67,6 +108,10 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
         .await
         .context("reconnect approved phone")?;
     let rows = mobile.dispatch("sessions/list", json!({})).await?;
+    if mode != TransportMode::Lan {
+        let connected = host.dispatch("remote/gatewayStatus", json!({})).await?;
+        ensure!(connected["devices"][0]["path"] == "tunnel");
+    }
     ensure!(
         rows.as_array().unwrap().iter().any(|row| row["id"] == id),
         "desktop session not synced"
@@ -118,10 +163,7 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
             .is_err()
     );
     let created_mobile = mobile
-        .dispatch(
-            "sessions/create",
-            json!({"cwd":desktop.path()}),
-        )
+        .dispatch("sessions/create", json!({"cwd":desktop.path()}))
         .await?;
     let remote_id = created_mobile["id"].as_str().context("mobile session id")?;
     let rows = host.dispatch("sessions/list", json!({})).await?;
@@ -153,5 +195,89 @@ async fn desktop_mobile_session_roundtrip() -> Result<()> {
             .contains("approval-required")
     );
     host.stop_dsh().await?;
+    Ok(())
+}
+
+async fn start_tunnel(
+    host: &DshNshService,
+    params: serde_json::Value,
+) -> Result<serde_json::Value> {
+    let mut state = host.dispatch("remote/gatewayTunnel", params).await?;
+    loop {
+        let tunnel = &state["tunnel"];
+        match tunnel["status"].as_str() {
+            Some("ready") => return Ok(tunnel.clone()),
+            Some("starting" | "downloading" | "verifying") => (),
+            _ => anyhow::bail!("tunnel unavailable: {}", tunnel["error"]),
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        state = host.dispatch("remote/gatewayStatus", json!({})).await?;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "downloads cloudflared and opens an isolated Quick Tunnel without DSH or session grants"]
+async fn quick_tunnel_pair_and_stop() -> Result<()> {
+    let desktop = tempfile::tempdir()?;
+    let phone = tempfile::tempdir()?;
+    let host = DshNshService::new(desktop.path().into(), "nsh".into(), 0)?;
+    let mobile = DshNshService::new(phone.path().into(), "nsh".into(), 0)?;
+    host.dispatch("remote/gatewayStart", json!({})).await?;
+    let tunnel = start_tunnel(&host, json!({"mode":"quick"})).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
+    loop {
+        let error = mobile
+            .dispatch(
+                "remote/pairComputer",
+                json!({"link":tunnel["pairing"]["link"]}),
+            )
+            .await
+            .unwrap_err();
+        if error.to_string().contains("approval-required") {
+            break;
+        }
+        ensure!(
+            tokio::time::Instant::now() < deadline,
+            "pairing failed: {error}"
+        );
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    let saved = mobile.dispatch("remote/computers", json!({})).await?;
+    ensure!(saved[0]["addresses"][0] == tunnel["url"]);
+    let state = host
+        .dispatch("remote/gatewayTunnel", json!({"mode":"stop"}))
+        .await?;
+    ensure!(state["tunnel"]["status"] == "off" && state["tunnel"]["pairing"].is_null());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens an isolated iroh P2P/relay endpoint and pairs real desktop & mobile services without DSH"]
+async fn iroh_pair_and_stop() -> Result<()> {
+    let desktop = tempfile::tempdir()?;
+    let phone = tempfile::tempdir()?;
+    let host = DshNshService::new(desktop.path().into(), "nsh".into(), 0)?;
+    let mobile = DshNshService::new(phone.path().into(), "nsh".into(), 0)?;
+    host.dispatch("remote/gatewayStart", json!({})).await?;
+    let tunnel = start_tunnel(&host, json!({"mode":"iroh"})).await?;
+    let url = tunnel["url"].as_str().context("iroh url")?;
+    ensure!(url.starts_with("iroh://") && url.len() == 71);
+    let link = tunnel["pairing"]["link"].as_str().context("iroh link")?;
+    let error = mobile
+        .dispatch("remote/pairComputer", json!({"link": link}))
+        .await
+        .unwrap_err();
+    ensure!(
+        error.to_string().contains("approval-required"),
+        "expected pending approval over iroh: {error}"
+    );
+    let saved = mobile.dispatch("remote/computers", json!({})).await?;
+    ensure!(saved[0]["addresses"][0] == url);
+    let desktop_state = host.dispatch("remote/gatewayStatus", json!({})).await?;
+    ensure!(desktop_state["devices"][0]["path"] == "tunnel");
+    let state = host
+        .dispatch("remote/gatewayTunnel", json!({"mode":"stop"}))
+        .await?;
+    ensure!(state["tunnel"]["status"] == "off" && state["tunnel"]["pairing"].is_null());
     Ok(())
 }

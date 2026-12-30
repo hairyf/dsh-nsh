@@ -1,4 +1,4 @@
-//! Client for dsh-go's desktop gateway (`dshgo://pair?v=1&...`).
+//! Client for desktop gateway (`dnsh://pair?v=1&...`).
 //! Speaks Noise IK + u16-framed multiplexed streams and exposes loopback forwarders.
 
 use super::noise_ik::{NoiseIkInitiator, X25519KeyPair, decode_key_32};
@@ -18,6 +18,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use url::Url;
+
+pub(crate) mod tunnel;
 
 const PROLOGUE: &[u8] = b"dsh-go-gateway/1";
 const FRAME_OPEN: u8 = 0;
@@ -43,13 +45,14 @@ pub struct ParsedPairLink {
 
 pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
     let trimmed = raw.trim();
+    ensure!(super::gateway::valid_link(trimmed), "gateway/bad-link");
     let url = Url::parse(trimmed).context("invalid pairing link URL")?;
     ensure!(
-        url.scheme().eq_ignore_ascii_case("dshgo")
+        url.scheme().eq_ignore_ascii_case("dnsh")
             && url
                 .host_str()
                 .is_some_and(|h| h.eq_ignore_ascii_case("pair")),
-        "expected dshgo://pair link"
+        "expected dnsh://pair link"
     );
     let mut version = None;
     let mut key = None;
@@ -66,11 +69,12 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
             "a" => {
                 for item in v.split(',') {
                     let s = item.trim();
-                    if !s.is_empty() {
+                    if super::gateway::valid_address(s) {
                         addresses.push(s.to_owned());
                     }
                 }
             }
+            "t" => addresses.push(v.into_owned()),
             "r" => {
                 if !v.trim().is_empty() {
                     relay = Some(v.trim().to_owned());
@@ -84,7 +88,7 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
     let secret = secret.ok_or_else(|| anyhow!("missing pairing secret in pairing link"))?;
     ensure!(!secret.is_empty(), "empty pairing secret");
     let _ = decode_key_32(&key)?;
-    ensure!(!addresses.is_empty(), "no LAN addresses in pairing link");
+    ensure!(!addresses.is_empty(), "no addresses provided");
     Ok(ParsedPairLink {
         key,
         secret,
@@ -185,10 +189,21 @@ impl GatewayClientSession {
         device_name: &str,
         platform: &str,
         pair_secret: Option<&str>,
+        iroh_secret: Option<[u8; 32]>,
     ) -> Result<(Self, String, Vec<JoinHandle<()>>)> {
         let mut last_err = anyhow!("no addresses provided");
         for addr in addresses {
-            match Self::connect(addr, identity, host_key, device_name, platform, pair_secret).await {
+            match Self::connect(
+                addr,
+                identity,
+                host_key,
+                device_name,
+                platform,
+                pair_secret,
+                iroh_secret,
+            )
+            .await
+            {
                 Ok((session, handles)) => return Ok((session, addr.clone(), handles)),
                 Err(err) => {
                     let msg = err.to_string();
@@ -212,13 +227,11 @@ impl GatewayClientSession {
         device_name: &str,
         platform: &str,
         pair_secret: Option<&str>,
+        iroh_secret: Option<[u8; 32]>,
     ) -> Result<(Self, Vec<JoinHandle<()>>)> {
         let remote_pub = decode_key_32(host_key)?;
         let kp = identity.keypair()?;
-        let mut stream = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(address))
-            .await
-            .map_err(|_| anyhow!("connection timed out for {address}"))??;
-        let _ = stream.set_nodelay(true);
+        let mut stream = tunnel::connect(address, iroh_secret).await?;
 
         let mut noise = NoiseIkInitiator::new(kp, remote_pub, PROLOGUE);
         let mut hello = json!({
@@ -234,7 +247,7 @@ impl GatewayClientSession {
 
         let reply_ct = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut stream))
             .await
-            .map_err(|_| anyhow!("handshake timed out for {address}"))??;
+            .map_err(|_| anyhow!("gateway/timeout"))??;
         let (reply_pt, mut transport) = noise.read_handshake(&reply_ct)?;
         let info: Value = serde_json::from_slice(&reply_pt)
             .context("invalid handshake JSON from desktop host")?;
@@ -253,7 +266,7 @@ impl GatewayClientSession {
             token: info.get("token").and_then(Value::as_str).unwrap_or_default().to_owned(),
         };
 
-        let (mut rd, mut wr) = stream.into_split();
+        let (mut rd, mut wr) = tokio::io::split(stream);
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<OutboundFrame>();
         let streams: Arc<Mutex<HashMap<u32, mpsc::UnboundedSender<StreamEvent>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -514,10 +527,18 @@ pub async fn connect_paired_computer(
     device_name: &str,
     platform: &str,
     pair_secret: Option<&str>,
+    iroh_secret: Option<[u8; 32]>,
 ) -> Result<(ActiveGatewayTunnel, u16, String)> {
-    let (session, winning_addr, tasks) =
-        GatewayClientSession::connect_any(addresses, identity, host_key, device_name, platform, pair_secret)
-            .await?;
+    let (session, winning_addr, tasks) = GatewayClientSession::connect_any(
+        addresses,
+        identity,
+        host_key,
+        device_name,
+        platform,
+        pair_secret,
+        iroh_secret,
+    )
+    .await?;
     // Own the tasks before any fallible operation so a rejected request closes the tunnel.
     let mut tunnel = ActiveGatewayTunnel {
         computer_id: computer_id.to_owned(), session, tasks,
@@ -608,16 +629,24 @@ mod tests {
     }
 
     #[test]
-    fn parses_valid_dshgo_pair_link() {
+    fn parses_valid_dnsh_pair_link() {
         let kp = X25519KeyPair::generate().unwrap();
         let link = format!(
-            "dshgo://pair?v=1&k={}&s=secret123&n=MyPC&a=192.168.5.8:61868,10.0.0.2:61868",
+            "dnsh://pair?v=1&k={}&s=c2VjcmV0&n=MyPC&a=192.168.5.8:61868,10.0.0.2:61868",
             kp.public_key_b64()
         );
         let parsed = parse_pair_link(&link).unwrap();
         assert_eq!(parsed.key, kp.public_key_b64());
-        assert_eq!(parsed.secret, "secret123");
+        assert_eq!(parsed.secret, "c2VjcmV0");
         assert_eq!(parsed.name, "MyPC");
         assert_eq!(parsed.addresses, vec!["192.168.5.8:61868", "10.0.0.2:61868"]);
+
+        let iroh_id = "0123456789abcdef".repeat(4);
+        let iroh_link = format!(
+            "dnsh://pair?v=1&k={}&s=c2VjcmV0&n=MyPC&t=iroh%3A%2F%2F{iroh_id}",
+            kp.public_key_b64()
+        );
+        let parsed_iroh = parse_pair_link(&iroh_link).unwrap();
+        assert_eq!(parsed_iroh.addresses, vec![format!("iroh://{iroh_id}")]);
     }
 }

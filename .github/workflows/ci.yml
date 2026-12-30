@@ -74,6 +74,8 @@ jobs:
           profile: quality
       - name: Test CI and release scripts
         run: node --test '.github/scripts/**/*.test.ts'
+      - name: Test dsh-nsh-link plugin
+        run: node --test packages/dsh-nsh-link/tests/*.test.js
       - name: Test client and plugin boundaries
         run: bun test
       - name: Test plugins

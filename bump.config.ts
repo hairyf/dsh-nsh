@@ -2,7 +2,7 @@ import { defineConfig } from "bumpp";
 
 export default defineConfig({
   release: "prompt",
-  files: ["packages/tui/package.json"],
+  files: ["packages/dsh-nsh/package.json", "packages/dsh-nsh-link/package.json"],
   commit: "chore: release v{version}",
   tag: false,
   install: false,

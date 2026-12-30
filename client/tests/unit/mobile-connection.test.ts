@@ -173,7 +173,7 @@ test("a different connected computer cannot replace the saved target on retry", 
 test("a runtime alone is not proof that a new pairing opened a session", async () => {
   const { store, connection } = await launch(null);
   store.requestAsync = async () => ({ computer: { id: "a", name: "Laptop", publicKey: "key" }, status: { connected: true } });
-  expect((await connection.pairComputer("dshgo://pair?k=key")).ok).toBe(false);
+  expect((await connection.pairComputer("dnsh://pair?k=key")).ok).toBe(false);
   await settle();
   expect(connection.needsOnboarding()).toBe(true);
   expect(JSON.parse(saved!).mode).toBeNull();
@@ -181,7 +181,7 @@ test("a runtime alone is not proof that a new pairing opened a session", async (
 
 test("pairing requires the selected identity and saves only a confirmed session for restart", async () => {
   const { store, connection } = await launch(null);
-  const link = "dshgo://pair?k=key";
+  const link = "dnsh://pair?k=key";
   const result = { computer: { id: "a", name: "Laptop", publicKey: "other", connected: true }, status: { connected: true } };
   store.requestAsync = async () => result;
   expect((await connection.pairComputer(link)).ok).toBe(false);
