@@ -3,11 +3,11 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { linkProvenanceFlag, verifiedLinkSource } from "../link/source.ts";
 import { manifest, runners, tarballName } from "./packages.ts";
-import { provenanceFlag, verifiedSource } from "./source.ts";
 
-const { version, distTag } = verifiedSource();
-const provenance = provenanceFlag(process.env);
+const { version, distTag } = verifiedLinkSource();
+const provenance = linkProvenanceFlag(process.env);
 assert.equal(version, process.env.RELEASE_VERSION, "Build version does not match tag");
 const registry = "https://registry.npmjs.org/";
 const dir = "dist/tui-npm";
