@@ -12,7 +12,7 @@ flowchart TB
   Shared --> Tui
   Bridge --> Server["server/ (dsh-nsh-server)"]
   Remote["Android and paired devices"] -->|"HTTP and WS :4820"| Server
-  Server -->|"Zero-config profile nsh"| Dsh["DeepSeek Harness (dsh web)"]
+  Server -->|"API-only profile nsh"| Dsh["DeepSeek Harness"]
   Server -->|"3-protocol local gateway"| Providers["Anthropic Messages, OpenAI Chat, OpenAI Responses"]
 ```
 
@@ -24,7 +24,7 @@ All source files use `kebab-case` names.
 | --- | --- |
 | `nsh.json` | Single root NSH manifest shared by `client/app/app.tsx` and `client/tui/app.tsx`. |
 | `theme.json` | Native NSH theme overlay that keeps default NSH tokens and sets accent colors to pure white in dark mode and pure black in light mode. |
-| `server/` | Unified Rust backend (`dsh-nsh-server`). Handles zero-config `dsh` detection, private DSH installation, profile `nsh` setup, `/connect` cookie auth, `/api/remote.mux` streaming, transcript reduction, 3-protocol custom model channels, SSH hosts and pairing, local terminals, git status, foreign session migration, and the Axum server on port `4820`. |
+| `server/` | Unified Rust backend (`dsh-nsh-server`). Handles zero-config `dsh` detection, private DSH installation, profile `nsh` setup, token-to-cookie authentication, `/api/remote.mux` streaming, transcript reduction, 3-protocol custom model channels, SSH hosts and pairing, local terminals, git status, foreign session migration, and the Axum server on port `4820`. |
 | `crates/dsh-native/` | NSH native module (`#[native_module("dsh-native")]`) that embeds `server/` in-process with `bootstrapJson()`, `dispatch(action, paramsJson)`, `startServer()`, and `pollEventsJson()`. |
 | `client/shared/` | Shared TypeScript types (`domain-types.ts`), reactive Signal store (`app-store.ts`), bilingual `en` and `zh-CN` strings (`i18n-catalog.ts`), slash-command matcher (`slash-commands.ts`), and shortcut validator (`keymap-config.ts`). |
 | `client/components/native/` | Content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`). |

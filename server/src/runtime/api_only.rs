@@ -23,7 +23,10 @@ async fn api_without_browser_routes() -> Result<()> {
 
     let home = tempfile::tempdir()?;
     let runtime = RuntimeSupervisor::new(home.path().into(), "nsh".into(), 0);
-    let http = Client::builder().no_proxy().redirect(Policy::none()).build()?;
+    let http = Client::builder()
+        .no_proxy()
+        .redirect(Policy::none())
+        .build()?;
     for safe in [false, true] {
         let host = runtime.ensure_started(safe, |_, _, _| {}).await?;
         let conn = DshConnection::connect(&host.base_url, &host.launch_token, false).await?;
@@ -35,7 +38,11 @@ async fn api_without_browser_routes() -> Result<()> {
                 .header(COOKIE, &conn.cookie)
                 .send()
                 .await?;
-            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}, safe={safe}");
+            assert_eq!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "{path}, safe={safe}"
+            );
         }
         runtime.stop()?;
     }
