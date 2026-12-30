@@ -1,12 +1,23 @@
 import "./mock-conversation-cache";
-import {expect, mock, test} from 'bun:test';
-import type {NativeBackendLike} from '../../shared/app-store';
-mock.module('nsh',()=>({
-  signal<T>(value:T){return Object.assign(()=>value,{
-    set(next:T){value=next;}, update(fn:(v:T)=>T){value=fn(value);},
-  });},
-  computed:(read:()=>unknown)=>read, effect:()=>{}, batch:(run:()=>void)=>run(), platform:{idiom:'terminal'},
-  Storage:{getItem:async()=>null}, setColorScheme:()=>{},
+import { expect, mock, test } from "bun:test";
+import type { NativeBackendLike } from "../../shared/app-store";
+mock.module("nsh", () => ({
+  signal<T>(value: T) {
+    return Object.assign(() => value, {
+      set(next: T) {
+        value = next;
+      },
+      update(fn: (v: T) => T) {
+        value = fn(value);
+      },
+    });
+  },
+  computed: (read: () => unknown) => read,
+  effect: () => {},
+  batch: (run: () => unknown) => run(),
+  platform: { idiom: "terminal" },
+  Storage: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+  setColorScheme: () => {},
 }));
 const {createDshStore}=await import('../../shared/app-store');
 function fixture(){

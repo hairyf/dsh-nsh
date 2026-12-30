@@ -30,11 +30,34 @@ export interface SessionHoverItem {
   note: string;
 }
 
+export interface LauncherActionButton {
+  testID: string;
+  label: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}
+
 export interface LauncherPluginItem {
   id: string;
   tab: WorkspaceTab;
   icon: IconName;
   label: string;
+  action?: LauncherActionButton;
+  onSelect?: () => void;
+}
+
+export interface LauncherExtension {
+  placeholder?: string;
+  emptyError?: string;
+  suppressNavigate?: boolean;
+  items: LauncherPluginItem[];
+}
+
+export interface LauncherExtensionContext {
+  store: DshStore;
+  query: string;
+  t: (zh: string, en: string) => string;
+  browse: (url: string) => void;
 }
 
 type PluginIcon = (props: { size: number; tint: string }) => JSX.Element;
@@ -243,6 +266,7 @@ export interface AppPluginAdapter {
     }) => JSX.Element;
   };
   launcherItem?: (t: (zh: string, en: string) => string) => LauncherPluginItem;
+  launcherExtension?: (ctx: LauncherExtensionContext) => LauncherExtension | null;
   sidebarItem?: (t: (zh: string, en: string) => string) => SidebarPluginItem;
   sidebarPage?: {
     visible?: (store: DshStore) => boolean;

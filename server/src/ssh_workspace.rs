@@ -1,5 +1,6 @@
 //! Native SSH workspace transport powered by DSH's official execution-host
-//! daemon (Node + ripgrep, zero Python) and native OpenSSH PTYs (`ssh -tt`).
+//! daemon (Node + ripgrep, zero Python), native OpenSSH PTYs (`ssh -tt`) and
+//! native OpenSSH port forwarding (`ssh -N -L`).
 use crate::{
     connection::DshConnection,
     pty::{PtyBackend, PtyBuffer},
@@ -21,8 +22,10 @@ use tokio::{
 };
 
 mod password;
+mod preview;
 pub(crate) mod project;
 mod ssh_config;
+mod transfer;
 
 const OPS_API: &str = "/api/nsh-exec-host/call";
 const ALIVE_INTERVAL: u64 = 10;
@@ -52,6 +55,7 @@ struct Connection {
     password: Option<password::Broker>,
     _project: Option<Arc<project::Project>>,
     terminals: HashMap<String, RemoteTerminal>,
+    previews: HashMap<String, preview::Forward>,
 }
 
 fn endpoint(host: &RemoteHost) -> String {
@@ -94,7 +98,12 @@ pub(super) fn ssh_base(
     Ok(cmd)
 }
 
-fn ssh_args(host: &RemoteHost, config: Option<&Path>, password: bool, tty: bool) -> Vec<String> {
+pub(super) fn ssh_args(
+    host: &RemoteHost,
+    config: Option<&Path>,
+    password: bool,
+    tty: bool,
+) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(config) = config {
         args.push("-F".into());
@@ -195,6 +204,31 @@ async fn call_ops_retry_host(
 }
 
 impl Workspace {
+    pub(super) async fn call_remote(
+        &self,
+        service: &DshNshService,
+        id: &str,
+        op: &str,
+        params: Value,
+    ) -> Result<Value> {
+        let cell = self
+            .0
+            .lock()
+            .await
+            .get(id)
+            .cloned()
+            .context("ssh/disconnected: expired workspace connection")?;
+        let (handle, root) = {
+            let guard = cell.lock().await;
+            let c = guard
+                .as_ref()
+                .context("ssh/disconnected: expired workspace connection")?;
+            (c.handle.clone(), c.root.clone())
+        };
+        let dsh = service.host_connection().await?;
+        call_ops(&dsh, &handle, &root, op, params).await
+    }
+
     pub async fn dispatch(
         &self,
         service: &DshNshService,
@@ -216,6 +250,12 @@ impl Workspace {
                 cell.lock().await.take();
             }
             return Ok(json!({}));
+        }
+        if matches!(op, "upload" | "download") {
+            return self.transfer(service, op, &params).await;
+        }
+        if op == "transfer" {
+            bail!("ssh/unknown-action");
         }
         let id = params["connectionId"]
             .as_str()
@@ -248,21 +288,47 @@ impl Workspace {
             let ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
             return Ok(json!({ "latencyMs": ms }));
         }
+        if matches!(op, "forward" | "unforward") {
+            let mut guard = cell.lock().await;
+            let conn = guard
+                .as_mut()
+                .context("ssh/disconnected: expired workspace connection")?;
+            ensure!(conn._project.is_some(), "ssh/invalid-workspace");
+            if op == "unforward" {
+                let fid = params["id"].as_str().context("ssh/invalid-preview")?;
+                conn.previews.remove(fid);
+                return Ok(json!({}));
+            }
+            ensure!(conn.previews.len() < 8, "ssh/preview-limit");
+            let port = params["port"]
+                .as_u64()
+                .and_then(|p| u16::try_from(p).ok())
+                .filter(|p| *p != 0)
+                .context("ssh/invalid-port")?;
+            let family = match params["family"].as_u64() {
+                Some(4) => 4,
+                Some(6) => 6,
+                _ => 0,
+            };
+            let (fwd, info) = preview::start(
+                &conn.host,
+                conn.config_file.as_deref(),
+                conn.password.as_ref(),
+                port,
+                family,
+            )
+            .await?;
+            conn.previews
+                .insert(info["id"].as_str().unwrap().to_owned(), fwd);
+            return Ok(info);
+        }
         if matches!(
             op,
             "termOpen" | "termRead" | "termWrite" | "termResize" | "termClose"
         ) {
             return self.terminal_op(&cell, op, &params).await;
         }
-        let (handle, root) = {
-            let guard = cell.lock().await;
-            let c = guard
-                .as_ref()
-                .context("ssh/disconnected: expired workspace connection")?;
-            (c.handle.clone(), c.root.clone())
-        };
-        let dsh = service.host_connection().await?;
-        call_ops(&dsh, &handle, &root, op, params).await
+        self.call_remote(service, &id, op, params).await
     }
 
     async fn open(&self, service: &DshNshService, params: &mut Value) -> Result<Value> {
@@ -363,6 +429,7 @@ impl Workspace {
             password: broker,
             _project: proj,
             terminals: HashMap::new(),
+            previews: HashMap::new(),
         };
         self.0
             .lock()

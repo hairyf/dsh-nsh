@@ -176,6 +176,37 @@ test("remoteHandler git and diff report status and untracked/modified patches", 
 
     const diffB = await remoteHandler({ op: "diff", root: dir, params: { path: "b.txt" } }, host);
     assert.ok(diffB.text.includes("+new"));
+
+    // Stage, commit, discard and transfer operations (PR #5)
+    await remoteHandler(
+      { op: "gitStage", root: dir, params: { path: "a.txt", stage: true, expected: status.fingerprint } },
+      host,
+    );
+    const staged = await remoteHandler({ op: "git", root: dir, params: {} }, host);
+    assert.equal(staged.changes.find((c) => c.path === "a.txt")?.staged, true);
+    const commit = await remoteHandler(
+      { op: "gitCommit", root: dir, params: { message: "update a", expected: staged.fingerprint } },
+      host,
+    );
+    assert.ok(commit.hash);
+
+    const afterCommit = await remoteHandler({ op: "git", root: dir, params: {} }, host);
+    await remoteHandler(
+      { op: "gitDiscard", root: dir, params: { path: "b.txt", expected: afterCommit.fingerprint, confirmed: true } },
+      host,
+    );
+    const clean = await remoteHandler({ op: "git", root: dir, params: {} }, host);
+    assert.equal(clean.changes.length, 0);
+
+    // Binary transfer upload + download roundtrip
+    const payload = Buffer.from([0, 1, 2, 255, 42]);
+    await remoteHandler({ op: "transfer", root: dir, params: { action: "upload", path: "bin.dat", token: "tok1" } }, host);
+    await remoteHandler({ op: "transfer", root: dir, params: { action: "write", path: "bin.dat", token: "tok1", offset: 0, data: payload.toString("base64") } }, host);
+    await remoteHandler({ op: "transfer", root: dir, params: { action: "finish", mode: "upload", path: "bin.dat", token: "tok1" } }, host);
+    const dl = await remoteHandler({ op: "transfer", root: dir, params: { action: "download", path: "bin.dat", token: "tok2" } }, host);
+    assert.equal(dl.size, payload.length);
+    const chunk = await remoteHandler({ op: "transfer", root: dir, params: { action: "read", path: "bin.dat", token: "tok2", offset: 0, chunk: 1024 } }, host);
+    assert.deepEqual(Buffer.from(chunk.data, "base64"), payload);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

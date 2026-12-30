@@ -3,7 +3,13 @@ import type { AppPage } from "../app/types/navigation";
 import { adapters } from "../../plugins/registry/app";
 import { supportsPluginUI } from "./visibility";
 import { isAdapterActive } from "./activation";
-import type { AppPluginAdapter, LauncherPluginItem, SidebarPluginItem } from "./app-types";
+import type {
+  AppPluginAdapter,
+  LauncherExtension,
+  LauncherExtensionContext,
+  LauncherPluginItem,
+  SidebarPluginItem,
+} from "./app-types";
 
 // Market and installed lists may also contain host-supplied rows for hidden adapters.
 const hiddenPackages = new Set(
@@ -35,6 +41,23 @@ export function getLauncherPluginItems(
   return getActiveAppPlugins(store, "app.launcher")
     .filter((plugin) => plugin.launcherItem)
     .map((plugin) => plugin.launcherItem!(t));
+}
+
+export function getLauncherExtensions(ctx: LauncherExtensionContext): LauncherExtension {
+  const items: LauncherPluginItem[] = [];
+  let placeholder: string | undefined;
+  let emptyError: string | undefined;
+  let suppressNavigate = false;
+  for (const plugin of getActiveAppPlugins(ctx.store, "app.launcher")) {
+    if (plugin.launcherItem) items.push(plugin.launcherItem(ctx.t));
+    const ext = plugin.launcherExtension?.(ctx);
+    if (!ext) continue;
+    if (ext.placeholder && !placeholder) placeholder = ext.placeholder;
+    if (ext.emptyError && !emptyError) emptyError = ext.emptyError;
+    if (ext.suppressNavigate) suppressNavigate = true;
+    items.push(...ext.items);
+  }
+  return { placeholder, emptyError, suppressNavigate, items };
 }
 
 export function getSidebarPluginItems(

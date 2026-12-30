@@ -10,9 +10,18 @@ test("Files uses the SSH workspace identity before the transcript catches up and
     reducedMotion: true,
   });
   await app.waitFor("text:hello.py");
+  await app.waitFor("id:ssh-upload");
+  expect(app.enabled("id:ssh-download")).toBe(false);
   expect(app.texts("id:detail-crumb-0")[0]).toBe("repo");
   await app.press("text:hello.py");
   await app.waitFor("id:ssh-editor");
+  await app.waitUntil(() => app.enabled("id:ssh-download"));
+  expect(app.shows("id:ssh-delete")).toBe(false);
+  const upload = app.layout("id:ssh-upload")!;
+  const download = app.layout("id:ssh-download")!;
+  const more = app.layout("id:ssh-tree-actions")!;
+  expect(upload.y === download.y && upload.x + upload.width <= download.x).toBe(true);
+  expect(download.x + download.width <= more.x && more.x + more.width <= 861).toBe(true);
   await app.type("id:ssh-editor", "draft");
   await app.waitUntil(() => app.enabled("id:ssh-save"));
   await app.press("text:other.py");
@@ -87,17 +96,62 @@ test("Files uses the same breadcrumb and tree at narrow widths for SSH file oper
   await app.press("id:ssh-confirm");
   await app.waitFor("id:ssh-editor");
   await app.press("label:文件树");
+  await app.waitFor("id:ssh-tree-actions");
+  await app.press("id:ssh-tree-actions");
   await app.waitFor("id:ssh-rename");
   await app.press("id:ssh-rename");
   await app.clear("id:ssh-filename");
   await app.type("id:ssh-filename", "after.py");
   await app.press("id:ssh-confirm");
   await app.waitFor("text:after.py");
-  if (!app.shows("id:ssh-delete")) await app.press("label:文件树");
+  if (!app.shows("id:ssh-upload")) await app.press("label:文件树");
+  await app.waitFor("id:ssh-tree-actions");
+  await app.press("id:ssh-tree-actions");
   await app.waitFor("id:ssh-delete");
   await app.press("id:ssh-delete");
+  await app.waitFor("text:删除远程文件");
+  expect(app.texts("id:log").join("").includes("delete:after.py")).toBe(false);
   await app.press("id:ssh-confirm");
   await app.waitUntil(() => app.texts("id:log").join("").includes("delete:after.py"));
+});
+
+test("The compact SSH tree keeps transfers visible and groups creation in the menu", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 210,
+    height: 540,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:ssh-tree-actions");
+  const upload = app.layout("id:ssh-upload")!;
+  const download = app.layout("id:ssh-download")!;
+  const more = app.layout("id:ssh-tree-actions")!;
+  expect(upload.x >= 0 && upload.x + upload.width <= download.x).toBe(true);
+  expect(download.x + download.width <= more.x && more.x + more.width <= 211).toBe(true);
+  expect(Math.abs(upload.y - more.y) < 3).toBe(true);
+  expect(app.shows("id:ssh-new-file")).toBe(false);
+  await app.press("id:ssh-tree-actions");
+  await app.waitFor("id:ssh-new-folder");
+  expect(app.shows("id:ssh-delete")).toBe(false);
+  await app.press("id:ssh-new-file");
+  await app.waitFor("id:ssh-filename");
+});
+
+test("An unpreviewable SSH search result can still be downloaded", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 340,
+    height: 560,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:ssh-find-files");
+  await app.type("id:ssh-find-files", "photo");
+  await app.waitUntil(() => !app.shows("text:hello.py"));
+  await app.waitFor("text:photo.png");
+  await app.press("text:photo.png");
+  await app.waitFor("text:无法预览此文件，请下载到本机后打开。");
+  await app.waitUntil(() => app.enabled("id:ssh-download"));
+  expect(app.shows("id:ssh-editor")).toBe(false);
 });
 
 test("Files supports quoting selected remote lines and saving edits before close", async () => {

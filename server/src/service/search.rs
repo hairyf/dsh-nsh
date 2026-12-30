@@ -760,6 +760,13 @@ fn rank(query: &str, rows: &[Row]) -> (Vec<Value>, bool) {
                 }
             });
         if let Some((tier, (count, text))) = found {
+            // Projection outlines do not carry stable transcript IDs. A role
+            // still distinguishes the prompt from an identical quoted reply.
+            let role = if tier < 2 || c.user.iter().any(|s| s == text) {
+                "user"
+            } else {
+                "assistant"
+            };
             hits.push((
                 tier,
                 Reverse(count),
@@ -767,6 +774,7 @@ fn rank(query: &str, rows: &[Row]) -> (Vec<Value>, bool) {
                 Reverse(row.updated),
                 &row.id,
                 text,
+                role,
             ));
         }
     }
@@ -775,7 +783,9 @@ fn rank(query: &str, rows: &[Row]) -> (Vec<Value>, bool) {
     let items = hits
         .into_iter()
         .take(LIMIT)
-        .map(|(_, _, _, _, id, text)| json!({"sessionId":id, "snippet":snippet(text,&terms)}))
+        .map(|(_, _, _, _, id, text, role)| {
+            json!({"sessionId":id, "snippet":snippet(text,&terms), "role":role})
+        })
         .collect();
     (items, more)
 }
@@ -895,6 +905,9 @@ mod tests {
         );
         assert_eq!(rank("word word", &rows).0[0]["sessionId"], "d");
         assert!(rank("word word word", &rows).0.is_empty());
+        assert_eq!(items[0]["role"], "user");
+        assert_eq!(items[2]["role"], "assistant");
+        assert_eq!(rank("word word", &rows).0[0]["role"], "user");
     }
 
     #[test]

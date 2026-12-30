@@ -183,11 +183,17 @@ type EnvironmentReport = EnvironmentSettings & {
   }>;
 };
 type CommandResult = Session & Ok & { commandId: string | null; text: string | null };
+export type SessionSearchHit = Session & {
+  snippet: string;
+  role?: "user" | "assistant";
+  messageId?: string;
+  seq?: number;
+};
 type SearchPage =
   | { status: "pending" | "retired" | "failed" | "unsupported" }
   | {
       status: "ready";
-      items: (Session & { snippet: string })[];
+      items: SessionSearchHit[];
       hasMore: boolean;
       indexing?: boolean;
     };

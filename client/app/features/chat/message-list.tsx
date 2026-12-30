@@ -1,8 +1,32 @@
-import { cleanup, computed, effect, List, type ListRef, signal, Text, View, type JSX } from "nsh";
-import { Button, colors, Icon, RoundButton, Spinner } from "../../../components/gallery-ui/index";
+import {
+  cleanup,
+  computed,
+  effect,
+  List,
+  type ListRef,
+  signal,
+  Text,
+  token,
+  untracked,
+  View,
+  type JSX,
+} from "nsh";
+import { Toolbar } from "nsh/base";
+import {
+  alpha,
+  Button,
+  colors,
+  Icon,
+  isDark,
+  RoundButton,
+  Spinner,
+} from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import type { MobileConnection } from "../../utils/mobile-connection";
+import { Tool } from "../sessions/controls";
+import { searchTarget } from "../sessions/search-target";
 import { createChatRowsCache, type ChatRow } from "./chat-rows";
+import { findMessages, revealMessage, type MessageMatches } from "./message-search";
 import { MessageEmpty } from "./message-empty";
 import { ChatMessage } from "./message-row";
 
@@ -40,6 +64,10 @@ export interface MessageListProps {
 }
 
 export const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as const;
+
+// Use the theme's violet token to tint behind matching messages so
+// rich text, copy ranges and the virtual list's measured heights stay intact.
+const searchInk = () => token("violet");
 
 function SessionStatus(props: MessageListProps) {
   const { store } = props;
@@ -108,7 +136,8 @@ function SessionMessages(props: MessageListProps) {
   const { store } = props;
   const project = createChatRowsCache();
   const { source } = props;
-  const rows = computed(() => {
+  const zh = () => store.settings().lang === "zh-CN";
+  const projected = computed(() => {
     if (source) return source.rows();
     const { transcriptView, collapseTiming, foldedReplies } = store.settings();
     return project(store.conversation(), {
@@ -117,6 +146,56 @@ function SessionMessages(props: MessageListProps) {
       foldedReplies,
     });
   });
+  const matches = signal<(MessageMatches & { query: string }) | undefined>(undefined);
+  const multiple = () => (matches()?.keys.length ?? 0) > 1;
+  const jump = (delta: number) =>
+    matches.update(
+      (m) =>
+        m && {
+          ...m,
+          index: (m.index + delta + m.keys.length) % m.keys.length,
+        },
+    );
+  const selected = computed(() => {
+    const m = matches();
+    return m && { key: m.keys[m.index] };
+  });
+  if (!source) {
+    const pending = searchTarget(store);
+    const sessionId = untracked(store.conversation).sessionId;
+    effect(() => {
+      const target = pending();
+      if (
+        !target ||
+        target.sessionId !== sessionId ||
+        store.activeSessionId() !== sessionId ||
+        store.syncing() ||
+        store.syncError()
+      )
+        return;
+      // Consume the request after the active snapshot and the list are mounted.
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (cancelled || pending() !== target) return;
+        const result = target.hit && findMessages(projected(), target.query, target.hit);
+        matches.set(result && { ...result, query: target.query });
+        pending.set(undefined);
+        if (target.hit && !result) {
+          store.showNotice(
+            zh() ? "搜索对话" : "Search chats",
+            zh()
+              ? "找不到这条消息，请重新搜索。"
+              : "This message is unavailable. Try searching again.",
+            "warning",
+          );
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    });
+  }
+  const rows = computed(() => revealMessage(projected(), selected()?.key));
   const following = signal(true);
   // NSH core-list-anchor: opting into start paging keeps the first visible
   // row anchored even at offset 0. The header owns manual requests; reaching
@@ -145,12 +224,20 @@ function SessionMessages(props: MessageListProps) {
   });
   cleanup(() => props.bindReveal?.());
   const highlight = signal("");
-  if (source?.reveal) {
+  // A single result has a timed highlight. Multiple results stay active
+  // until the search toolbar closes, including while moving between hits.
+  const searchActive = () => multiple() || selected()?.key === highlight();
+  const reveal = source ? source.reveal : selected;
+  if (reveal) {
     let shown: { key: string } | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     cleanup(() => clearTimeout(timer));
     effect(() => {
-      const target = source.reveal?.();
+      const target = reveal();
+      if (!target && !source) {
+        clearTimeout(timer);
+        return;
+      }
       if (!target || shown === target) return;
       const index = rows().findIndex(row => row.key === target.key);
       if (index < 0) return;
@@ -160,7 +247,7 @@ function SessionMessages(props: MessageListProps) {
         shown = target;
         highlight.set(target.key);
         clearTimeout(timer);
-        timer = setTimeout(() => highlight.set(""), 1800);
+        if (!multiple()) timer = setTimeout(() => highlight.set(""), source ? 1800 : 3000);
       });
       return () => cancelAnimationFrame(frame);
     });
@@ -175,9 +262,33 @@ function SessionMessages(props: MessageListProps) {
     return (
       <View style={custom === undefined ? { ...column, paddingHorizontal: props.compact ? 12 : 16,
         paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4 } : undefined}>
-        <If when={!!source?.reveal && highlight() === row().key}>
-          <View style={{ position: "absolute", left: 2, right: 2, top: 0, bottom: 0,
-            pointerEvents: "none", borderRadius: 8, borderWidth: 2, borderColor: colors.accent }} />
+        <If when={highlight() === row().key && (!!source || selected()?.key === row().key)}>
+          <View
+            testID={`app-highlight-${row().key}`}
+            style={{
+              position: "absolute",
+              pointerEvents: "none",
+              ...(source
+                ? {
+                    left: 2,
+                    right: 2,
+                    top: 0,
+                    bottom: 0,
+                    borderRadius: 8,
+                    borderWidth: 2,
+                    borderColor: colors.accent,
+                  }
+                : {
+                    left: props.compact ? 6 : 8,
+                    right: props.compact ? 6 : 8,
+                    top: row().kind === "user" ? 4 : -4,
+                    // Leave the user bubble's hover actions outside the tint.
+                    bottom: row().kind === "user" ? (props.compact ? 46 : 42) : -4,
+                    borderRadius: 10,
+                    backgroundColor: alpha(searchInk(), isDark() ? 0.15 : 0.11),
+                  }),
+            }}
+          />
         </If>
         {custom !== undefined ? (
           custom
@@ -194,9 +305,64 @@ function SessionMessages(props: MessageListProps) {
     );
   };
   let selection = "";
-  const zh = () => store.settings().lang === "zh-CN";
   return (
     <View style={{ flex: 1 }}>
+      <If when={multiple()}>
+        <Toolbar
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: props.compact ? 12 : 16,
+            paddingVertical: 4,
+            gap: 6,
+            borderBottomWidth: 0.5,
+            borderBottomColor: colors.line,
+          }}
+        >
+          <Text
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 14,
+              fontWeight: "500",
+              color: searchInk(),
+              numberOfLines: 1,
+            }}
+          >
+            {matches()?.query}
+          </Text>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{
+              fontSize: 13,
+              color: colors.muted,
+              fontVariant: ["tabular-nums"],
+              textAlign: "right",
+              minWidth: 16 + 18 * String(matches()?.keys.length ?? 0).length,
+            }}
+          >
+            {`${(matches()?.index ?? 0) + 1} / ${matches()?.keys.length}`}
+          </Text>
+          <Tool
+            testID="message-search-prev"
+            name="chevron-up"
+            label={zh() ? "上一条匹配的消息" : "Previous matching message"}
+            onPress={() => jump(-1)}
+          />
+          <Tool
+            testID="message-search-next"
+            name="chevron-down"
+            label={zh() ? "下一条匹配的消息" : "Next matching message"}
+            onPress={() => jump(1)}
+          />
+          <Tool
+            testID="message-search-close"
+            name="close"
+            label={zh() ? "关闭查找" : "Close find"}
+            onPress={() => matches.set(undefined)}
+          />
+        </Toolbar>
+      </If>
       <View selectable style={{ flex: 1 }}
         onSelectionChange={e => { selection = e.text; }}
         selectionMenu={source ? [] : [
@@ -232,7 +398,7 @@ function SessionMessages(props: MessageListProps) {
             : renderRow(row)}
         </List>
       </View>
-      <If when={!following()}>
+      <If when={!following() && !searchActive()}>
         <View testID="app-jump-latest" style={{ position: "absolute", bottom: 10, alignSelf: "center" }}>
           <RoundButton icon="arrow-down" size={38} label={zh() ? "跳到最新消息" : "Jump to latest message"} variant="secondary"
             onPress={() => list?.scrollToEnd({ animated: true })} />
@@ -246,9 +412,19 @@ function SessionMessages(props: MessageListProps) {
 export function MessageList(props: MessageListProps) {
   const state = props.store.conversation;
   const { source } = props;
-  const empty = () => source ? !source.rows().length && !source.loading() && !source.error() && !source.waiting()
-    : !state().items.length && !state().approvals.length && !state().questions.length && !state().queue.length &&
-    !state().running && !state().turnError && !props.store.syncing() && !props.store.syncError();
+  const pending = source ? undefined : searchTarget(props.store);
+  const empty = () =>
+    source
+      ? !source.rows().length && !source.loading() && !source.error() && !source.waiting()
+      : !pending?.() &&
+        !state().items.length &&
+        !state().approvals.length &&
+        !state().questions.length &&
+        !state().queue.length &&
+        !state().running &&
+        !state().turnError &&
+        !props.store.syncing() &&
+        !props.store.syncError();
   return (
     <View class="flex-1">
       <If when={empty() && !props.listHeader} else={

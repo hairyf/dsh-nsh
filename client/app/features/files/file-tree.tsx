@@ -1,6 +1,16 @@
 import { PathLabel } from "../../../components/native/path-label";
 import { batch, cleanup, Clipboard, computed, effect, linkedSignal, platform, signal, type Signal, Text, View } from "nsh";
-import { ContextMenu, Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
+import {
+  ContextMenu,
+  Input,
+  Menu,
+  Toolbar,
+  ToolbarGroup,
+  Tree,
+  type TreeEntry,
+  type TreeItem,
+  type TreeRef,
+} from "nsh/base";
 import { alpha, Button, colors, fieldText, Icon, menuPopup, RoundButton } from "../../../components/gallery-ui";
 import { Action, Separator, Tool } from "../sessions/controls";
 import { SidebarDialog, type Prompt } from "../sessions/sidebar-dialog";
@@ -415,10 +425,15 @@ export function FileTree(p: {
   };
   const target = () => (rows().available.has(selection()) ? selection() : "");
   const folder = () => rows().folders.has(target());
-  function create(action: "new" | "mkdir") {
+  const canDownload = () => !!target() && !folder() && !ssh?.busy();
+  // The tree can be resized independently of the workspace.
+  const treeWidth = signal(0);
+  const compact = () => treeWidth() < 228;
+  function create(action: "new" | "mkdir" | "upload") {
     const parent = folder() ? target() : dirname(target());
     if (parent && !expanded().includes(parent)) expanded.update((paths) => [...paths, parent]);
-    ssh?.request(action, parent, true);
+    if (action === "upload") ssh?.transfer("upload", parent);
+    else ssh?.request(action, parent, true);
   }
   const hint = () =>
     listing()?.error ||
@@ -428,7 +443,10 @@ export function FileTree(p: {
         ? t("未找到匹配文件", "No matching files")
         : t("空目录", "Empty folder"));
   return (
-    <View style={{ flex: 1, minHeight: 0, gap: 5 }}>
+    <View
+      style={{ flex: 1, minHeight: 0, gap: 5 }}
+      onLayout={(e) => treeWidth.set(e.bounds.size.width)}
+    >
       <View style={{ ...row, gap: 3, paddingHorizontal: 6, paddingTop: 6 }}>
         <View
           style={{
@@ -520,56 +538,115 @@ export function FileTree(p: {
       >
         <TreeMenu actions={drop} directory="" />
       </ContextMenu>
-      <If when={ssh && !term() && listing()?.entries}>
-        <View
+      <If when={ssh && listing()?.entries && (!term() || !!target())}>
+        <Toolbar
+          accessibilityLabel={t("远程文件操作", "Remote file actions")}
           style={{
             ...row,
-            minHeight: 34,
+            paddingVertical: 5,
+            flexWrap: "wrap",
             paddingHorizontal: 6,
-            gap: 3,
+            gap: 2,
             borderTopWidth: 0.5,
             borderTopColor: colors.line,
           }}
         >
-          <Tool
-            compact
-            name="plus"
-            testID="ssh-new-file"
-            label={t("新建文件", "New file")}
-            onPress={() => create("new")}
-          />
-          <Tool
-            compact
-            name="folder-plus"
-            testID="ssh-new-folder"
-            label={t("新建文件夹", "New folder")}
-            onPress={() => create("mkdir")}
-          />
+          <ToolbarGroup style={{ ...row, gap: 2 }}>
+            <Button
+              size="small"
+              variant="ghost"
+              testID="ssh-upload"
+              label={t("上传", "Upload")}
+              accessibilityLabel={t("上传文件", "Upload file")}
+              disabled={ssh?.busy()}
+              onPress={() => create("upload")}
+            />
+            <Button
+              size="small"
+              variant="ghost"
+              testID="ssh-download"
+              label={t("下载", "Download")}
+              accessibilityLabel={t("下载服务器文件", "Download server file")}
+              disabled={!canDownload()}
+              onPress={() => ssh?.transfer("download", target())}
+            />
+          </ToolbarGroup>
           <View style={{ flex: 1 }} />
-          <If when={target()}>
-            <Tool
-              compact
-              name="folder-open"
-              testID="ssh-select-root"
-              label={t("选择根目录", "Select root")}
-              onPress={() => selection.set("")}
-            />
-            <Tool
-              compact
-              name="compose"
-              testID="ssh-rename"
-              label={t("重命名", "Rename")}
-              onPress={() => ssh?.request("rename", target(), folder())}
-            />
-            <Tool
-              compact
-              name="trash"
-              testID="ssh-delete"
-              label={t("删除", "Delete")}
-              onPress={() => ssh?.request("delete", target(), folder())}
-            />
-          </If>
-        </View>
+          <ToolbarGroup style={{ ...row, gap: 3 }}>
+            <If when={!compact()}>
+              <Tool
+                compact
+                name="plus"
+                testID="ssh-new-file"
+                label={t("新建文件", "New file")}
+                disabled={ssh?.busy()}
+                onPress={() => create("new")}
+              />
+              <Tool
+                compact
+                name="folder-plus"
+                testID="ssh-new-folder"
+                label={t("新建文件夹", "New folder")}
+                disabled={ssh?.busy()}
+                onPress={() => create("mkdir")}
+              />
+            </If>
+            <If when={compact() || !!target()}>
+              <Menu
+                placement="top"
+                align="end"
+                {...menuPopup({ side: "top" })}
+                trigger={
+                  <Tool
+                    compact
+                    name="ellipsis"
+                    testID="ssh-tree-actions"
+                    label={t("更多文件操作", "More file actions")}
+                  />
+                }
+              >
+                <If when={compact()}>
+                  <Action
+                    testID="ssh-new-file"
+                    label={t("新建文件", "New file")}
+                    disabled={ssh?.busy()}
+                    onSelect={() => create("new")}
+                  />
+                  <Action
+                    testID="ssh-new-folder"
+                    label={t("新建文件夹", "New folder")}
+                    disabled={ssh?.busy()}
+                    onSelect={() => create("mkdir")}
+                  />
+                </If>
+                <If when={target()}>
+                  <If when={compact()}>
+                    <Separator />
+                  </If>
+                  <Action
+                    testID="ssh-select-root"
+                    label={t("选择根目录", "Select root")}
+                    onSelect={() => selection.set("")}
+                  />
+                  <Action
+                    testID="ssh-rename"
+                    label={t("重命名", "Rename")}
+                    disabled={ssh?.busy()}
+                    onSelect={() => ssh?.request("rename", target(), folder())}
+                  />
+                  <Separator />
+                  <Action
+                    testID="ssh-delete"
+                    label={t("删除", "Delete")}
+                    danger
+                    disabled={ssh?.busy()}
+                    onSelect={() => ssh?.request("delete", target(), folder())}
+                  />
+                </If>
+              </Menu>
+            </If>
+          </ToolbarGroup>
+        </Toolbar>
       </If>
       <If when={drop.prompt()}>
         <SidebarDialog store={store} t={t} prompt={drop.prompt()!} close={() => drop.prompt.set(null)} />

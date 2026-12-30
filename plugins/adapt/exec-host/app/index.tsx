@@ -22,6 +22,11 @@ import {
   type AuthMethod,
   type Remote,
 } from "../../../../client/app/features/ssh-workspace/rpc";
+import {
+  invalidPreviewPort,
+  previewTarget,
+  suggestedPreview,
+} from "../../../../client/app/features/ssh-workspace/preview";
 import { execHostMeta } from "../meta";
 import { Connect, pathKey } from "./connect";
 
@@ -267,13 +272,54 @@ export function createSshWorkspace(
   };
 }
 
+function sessionPreview(store: DshStore) {
+  const transcript = store.transcript();
+  return transcript.sessionId === store.activeSessionId()
+    ? suggestedPreview(transcript.items ?? [])
+    : null;
+}
+
 export const execHostAppPlugin: AppPluginAdapter = {
   meta: execHostMeta,
-  mountPoints: ["app.workspace.provider"],
+  mountPoints: ["app.workspace.provider", "app.launcher"],
   workspaceProvider: platform.desktop
     ? {
         create: createSshWorkspace,
         sessionNotice,
+      }
+    : undefined,
+  launcherExtension: platform.desktop
+    ? ({ store, query, t, browse }) => {
+        const path = workspacePath(store);
+        if (!isSshPath(path)) return null;
+        const text = query.trim();
+        const parsed = previewTarget(text);
+        const suggestion = !text && activeRemote(path) ? sessionPreview(store) : null;
+        return {
+          placeholder: t("搜索或输入网址、端口", "Search or enter a URL or port"),
+          emptyError: invalidPreviewPort(query)
+            ? t("请输入 1 到 65535 之间的端口号。", "Enter a port between 1 and 65535.")
+            : undefined,
+          suppressNavigate: !!parsed,
+          items: [
+            {
+              id: "port",
+              tab: "browser",
+              icon: "link",
+              label: t("预览远程端口", "Preview remote port") + (parsed?.port ? " " + text : ""),
+              action: suggestion
+                ? {
+                    testID: "launcher-preview-suggestion",
+                    label: t("打开 ", "Open ") + suggestion.port,
+                    accessibilityLabel:
+                      t("预览远程端口 ", "Preview remote port ") + suggestion.port,
+                    onPress: () => browse(suggestion.target),
+                  }
+                : undefined,
+              onSelect: () => browse(parsed ? text : ""),
+            },
+          ],
+        };
       }
     : undefined,
 };
