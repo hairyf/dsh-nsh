@@ -1,5 +1,6 @@
 import { batch, cleanup, computed, signal } from "nsh";
 import type { DshStore } from "../../../shared/app-store";
+import { localDropPath } from "../../../shared/file-drop";
 import {
   basename,
   childPath,
@@ -65,6 +66,11 @@ export function describeFailure(error: unknown, t: Translator) {
       return t("远程路径无效或超出工作区。", "Invalid path or outside the workspace.");
     case "local-read":
       return t("无法读取本机文件，请重新选择。", "Can't read the local file. Choose it again.");
+    case "local-not-file":
+      return t(
+        "请选择普通文件，暂不支持文件夹或链接。",
+        "Choose a regular file. Folders and links aren't supported.",
+      );
     case "local-write":
       return t(
         "无法保存到此位置，请换个文件名或目录。",
@@ -211,46 +217,99 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       if (!disposed) pending.set("");
     }
   }
-  function transfer(direction: "upload" | "download", target: string) {
-    const uploading = direction === "upload";
+  function transferGuard() {
     const scope = p.store.deviceScope();
     const generation = p.store.draftGeneration();
-    const valid = () =>
+    return () =>
       !disposed &&
       !remote.closed() &&
       scope === p.store.deviceScope() &&
       generation === p.store.draftGeneration();
-    void run(direction, async () => {
-      // Never accept a destination path from the SSH host. The desktop picker
-      // supplies the entire path and the native bridge keeps it on this device.
-      const local = uploading
-        ? await FileDialog.openFile({
-            title: t("上传文件到 ", "Upload to ") + remote.root.replace(/\/$/, "") + "/" + target,
-            buttonLabel: t("上传", "Upload"),
-          })
-        : await FileDialog.saveFile({
-            fileName: basename(target).replace(/[\\/:*?"<>|\p{Cc}]/gu, "_"),
-            title: t("下载服务器文件", "Download server file"),
-            buttonLabel: t("保存", "Save"),
-          });
+  }
+  function upload(target: string, drop?: { uris: string[]; reveal: (path: string) => void }) {
+    const valid = transferGuard();
+    void run("upload", async () => {
+      // Local sources can only come from the native picker or a native file drop.
+      let files: string[];
+      if (drop) files = drop.uris;
+      else {
+        const local = await FileDialog.openFile({
+          title: t("上传文件到 ", "Upload to ") + remote.root.replace(/\/$/, "") + "/" + target,
+          buttonLabel: t("上传", "Upload"),
+        });
+        if (!local) return;
+        files = [local];
+      }
+      if (!valid() || !files.length) return;
+      let first = "",
+        failure = "",
+        count = 0;
+      for (const source of files) {
+        let name = "";
+        try {
+          const local = drop ? localDropPath(source) : source;
+          name = basename(local.replaceAll("\\", "/"));
+          const path = childPath(target, name);
+          if (!path) {
+            failure ||= describeFailure("local-not-file", t);
+            continue;
+          }
+          notice.set(t("正在上传 ", "Uploading ") + name);
+          await remote.call("upload", { path, local });
+          first ||= path;
+          count++;
+        } catch (err) {
+          failure ||= name
+            ? name + " · " + describeFailure(err, t)
+            : t("请拖入本机文件。", "Drop a local file.");
+        }
+        if (!valid()) {
+          if (!disposed) notice.set("");
+          return;
+        }
+      }
+      if (first) {
+        refreshExplorer();
+        drop?.reveal(first);
+      }
+      const failed = files.length - count;
+      if (failed) {
+        notice.set("");
+        const summary =
+          files.length === 1
+            ? ""
+            : t(
+                `已上传 ${count} 个文件，${failed} 个失败。\n`,
+                `Uploaded ${count}, ${failed} failed.\n`,
+              );
+        error.set(summary + failure);
+      } else {
+        notice.set(
+          count === 1
+            ? t("已上传 ", "Uploaded ") + basename(first)
+            : t(`已上传 ${count} 个文件`, `Uploaded ${count} files`),
+        );
+      }
+    });
+  }
+  function download(target: string) {
+    const valid = transferGuard();
+    void run("download", async () => {
+      // The desktop picker supplies the destination, never the SSH host.
+      const local = await FileDialog.saveFile({
+        fileName: basename(target).replace(/[\\/:*?"<>|\p{Cc}]/gu, "_"),
+        title: t("下载服务器文件", "Download server file"),
+        buttonLabel: t("保存", "Save"),
+      });
       if (!local || !valid()) return;
-      const path = uploading ? childPath(target, local.split(/[\\/]/).pop() ?? "") : target;
-      if (!path) throw Error("invalid-path");
-      notice.set(
-        (uploading ? t("正在上传 ", "Uploading ") : t("正在下载 ", "Downloading ")) +
-          basename(path),
-      );
+      notice.set(t("正在下载 ", "Downloading ") + basename(target));
       try {
-        await remote.call(direction, { path, local });
+        await remote.call("download", { path: target, local });
       } catch (err) {
         if (!disposed) notice.set("");
         throw err;
       }
-      if (disposed) return;
-      if (uploading) refreshExplorer();
-      notice.set(
-        (uploading ? t("已上传 ", "Uploaded ") : t("已下载 ", "Downloaded ")) + basename(path),
-      );
+      if (!disposed) notice.set(t("已下载 ", "Downloaded ") + basename(target));
     });
   }
   function open(path: string, kind: BufferKind = "file", line?: number, reload = false) {
@@ -412,7 +471,8 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
     searching,
     refresh,
     refreshExplorer,
-    transfer,
+    upload,
+    download,
     reveal,
     editorRevision,
     select,

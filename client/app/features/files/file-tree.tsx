@@ -84,13 +84,19 @@ type Mutation = Omit<RpcParams<"files/manage">, "cwd">;
 type Refresh = (path: string, moved?: string) => void;
 export type CopiedEntry = { path: string; signature: Promise<string> };
 
-function treeActions(model: DetailData, copied: Signal<CopiedEntry | null>, refresh: Refresh) {
+function treeActions(
+  model: DetailData,
+  copied: Signal<CopiedEntry | null>,
+  refresh: Refresh,
+  ssh?: RemoteFiles | null,
+) {
   const { store, t } = model;
   const hovered = signal<string | null>(null);
   const busy = signal(false);
   const enabled = computed(
     () =>
       platform.desktop &&
+      !ssh &&
       !isSshPath(workspacePath(store)) &&
       registeredLocalWorkspace(store, store.transcript().cwd ?? ""),
   );
@@ -103,6 +109,11 @@ function treeActions(model: DetailData, copied: Signal<CopiedEntry | null>, refr
   const current = () => !disposed && enabled() && device === store.deviceScope() &&
     generation === store.draftGeneration() && cwd === store.transcript().cwd;
   const ready = () => current() && !busy();
+  // SSH accepts native drops, but must never enable the local file menu or clipboard.
+  const canDrop = () =>
+    ssh
+      ? platform.desktop && !disposed && !ssh.remote.closed() && !ssh.busy() && !ssh.prompt()
+      : ready();
   async function manage(request: Mutation, title: string) {
     if (!cwd || !ready()) return false;
     busy.set(true);
@@ -154,7 +165,6 @@ function treeActions(model: DetailData, copied: Signal<CopiedEntry | null>, refr
     else store.showNotice(title, t("剪贴板中没有文件。", "No files on the clipboard."), "warning");
   }
   async function receive(directory: string, uris: string[]) {
-    hovered.set(null);
     if (!cwd || !ready()) return;
     const title = t("导入文件", "Import files");
     let paths: string[];
@@ -184,12 +194,26 @@ function treeActions(model: DetailData, copied: Signal<CopiedEntry | null>, refr
   }
   function target(directory: () => string) {
     return {
-      enter: () => hovered.set(directory()),
-      leave: () => { if (hovered() === directory()) hovered.set(null); },
-      receive: (event: { uris: string[] }) => void receive(directory(), event.uris),
+      enter: () => {
+        if (canDrop()) hovered.set(directory());
+      },
+      leave: () => {
+        if (hovered() === directory()) hovered.set(null);
+      },
+      receive: ({ uris = [] }: { uris: string[] }) => {
+        hovered.set(null);
+        if (!canDrop() || !uris.length) return;
+        if (!ssh) return void receive(directory(), uris);
+        ssh.upload(directory(), {
+          uris,
+          reveal: (path) => {
+            if (!disposed) refresh(path);
+          },
+        });
+      },
     };
   }
-  return { target, hovered, busy, ready, prompt, edit, copy, paste, t };
+  return { target, hovered, busy, ready, canDrop, prompt, edit, copy, paste, t };
 }
 
 type Actions = ReturnType<typeof treeActions>;
@@ -212,24 +236,50 @@ function TreeMenu(p: { actions: Actions; directory: string; path?: string }) {
 function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean; drop: Actions }) {
   const directory = () => p.entry.folder ? p.entry.id : parent(p.entry.id);
   const drop = p.drop.target(directory);
-  return <ContextMenu margin={8} disabled={!p.drop.ready()} {...menuPopup()} trigger={
-    <View testID={"file-row-" + p.entry.id}
-      class={p.drop.hovered() === p.entry.id ? "rounded-[5px] bg-sidebar-accent" : ""}
-      onFileDragEnter={drop.enter} onFileDragLeave={drop.leave}
-      onFileDrop={p.drop.ready() ? drop.receive : undefined}
-      style={{ ...row, height: 28, gap: 5, paddingLeft: 5 + p.entry.depth * 13, paddingRight: 6 }}>
-      <View style={{ width: 16 }}>
-        <If when={p.entry.folder}><Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.muted} /></If>
-      </View>
-      <If when={!p.entry.disabled}><FileGlyph path={p.entry.id} folder={p.entry.folder} expanded={p.expanded} /></If>
-      <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1 }}>{p.entry.label}</Text>
-      <If when={p.search && p.entry.id.includes("/")}>
-        <PathLabel path={p.entry.id.slice(0, p.entry.id.lastIndexOf("/"))} passive />
-      </If>
-    </View>
-  }>
-    <TreeMenu actions={p.drop} directory={directory()} path={p.entry.disabled ? undefined : p.entry.id} />
-  </ContextMenu>;
+  return (
+    <ContextMenu
+      margin={8}
+      disabled={!p.drop.ready()}
+      {...menuPopup()}
+      trigger={
+        <View
+          testID={"file-row-" + p.entry.id}
+          class={p.drop.hovered() === p.entry.id ? "rounded-[5px] bg-sidebar-accent" : ""}
+          onFileDragEnter={drop.enter}
+          onFileDragLeave={drop.leave}
+          onFileDrop={p.drop.canDrop() ? drop.receive : undefined}
+          style={{
+            ...row,
+            height: 28,
+            gap: 5,
+            paddingLeft: 5 + p.entry.depth * 13,
+            paddingRight: 6,
+          }}
+        >
+          <View style={{ width: 16 }}>
+            <If when={p.entry.folder}>
+              <Icon name={p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
+            </If>
+          </View>
+          <If when={!p.entry.disabled}>
+            <FileGlyph path={p.entry.id} folder={p.entry.folder} expanded={p.expanded} />
+          </If>
+          <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1 }}>
+            {p.entry.label}
+          </Text>
+          <If when={p.search && p.entry.id.includes("/")}>
+            <PathLabel path={p.entry.id.slice(0, p.entry.id.lastIndexOf("/"))} passive />
+          </If>
+        </View>
+      }
+    >
+      <TreeMenu
+        actions={p.drop}
+        directory={directory()}
+        path={p.entry.disabled ? undefined : p.entry.id}
+      />
+    </ContextMenu>
+  );
 }
 
 function ancestors(path: string) {
@@ -306,21 +356,29 @@ export function FileTree(p: {
   const expanded = linkedSignal(() => { cwd(); return ancestors(p.directory); });
   const reveal = linkedSignal(() => { cwd(); return p.directory; });
   let tree: TreeRef | undefined;
-  const drop = treeActions(p.model, p.copied, (path, moved) => batch(() => {
-    if (moved) {
-      p.relocate(moved, path || null);
-      expanded.update(open => open.flatMap(id => {
-        if (!containsPath(moved, id)) return [id];
-        return path ? [path + id.slice(moved.length)] : [];
-      }));
-    }
-    const selected = path || (moved ? parent(moved) : "");
-    query.set("");
-    expanded.update(open => [...new Set([...open, ...ancestors(parent(selected))])]);
-    revision.update(n => n + 1);
-    selection.set(selected);
-    reveal.set(selected);
-  }));
+  const drop = treeActions(
+    p.model,
+    p.copied,
+    (path, moved) =>
+      batch(() => {
+        if (moved) {
+          p.relocate(moved, path || null);
+          expanded.update((open) =>
+            open.flatMap((id) => {
+              if (!containsPath(moved, id)) return [id];
+              return path ? [path + id.slice(moved.length)] : [];
+            }),
+          );
+        }
+        const selected = path || (moved ? parent(moved) : "");
+        query.set("");
+        expanded.update((open) => [...new Set([...open, ...ancestors(parent(selected))])]);
+        revision.update((n) => n + 1);
+        selection.set(selected);
+        reveal.set(selected);
+      }),
+    ssh,
+  );
   const root = drop.target(() => "");
 
   // Each refresh owns its in-flight requests. A late response cannot enter another workspace's cache.
@@ -432,7 +490,7 @@ export function FileTree(p: {
   function create(action: "new" | "mkdir" | "upload") {
     const parent = folder() ? target() : dirname(target());
     if (parent && !expanded().includes(parent)) expanded.update((paths) => [...paths, parent]);
-    if (action === "upload") ssh?.transfer("upload", parent);
+    if (action === "upload") ssh?.upload(parent);
     else ssh?.request(action, parent, true);
   }
   const hint = () =>
@@ -501,7 +559,7 @@ export function FileTree(p: {
             class={drop.hovered() === "" ? "flex-1 min-h-0 bg-sidebar-accent" : "flex-1 min-h-0"}
             onFileDragEnter={root.enter}
             onFileDragLeave={root.leave}
-            onFileDrop={drop.ready() ? root.receive : undefined}
+            onFileDrop={drop.canDrop() ? root.receive : undefined}
           >
             <Tree
               testID={ssh ? "ssh-tree" : undefined}
@@ -568,7 +626,7 @@ export function FileTree(p: {
               label={t("下载", "Download")}
               accessibilityLabel={t("下载服务器文件", "Download server file")}
               disabled={!canDownload()}
-              onPress={() => ssh?.transfer("download", target())}
+              onPress={() => ssh?.download(target())}
             />
           </ToolbarGroup>
           <View style={{ flex: 1 }} />

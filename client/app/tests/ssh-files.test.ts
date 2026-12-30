@@ -2,6 +2,55 @@ import { expect, open, test } from "nsh/test";
 
 const fixture = "./ssh-files.fixture.tsx";
 
+for (const [width, colorScheme] of [
+  [860, "light"],
+  [340, "dark"],
+] as const) {
+  test(`SSH drops target the folder, sibling's parent and root at ${width}`, async () => {
+    const app = await open(fixture, {
+      platform: "windows",
+      width,
+      height: 660,
+      colorScheme,
+      reducedMotion: true,
+    });
+    await app.waitFor("id:file-row-src");
+    await app.dropFiles("id:file-row-src", ["file:///C:/drop/%E8%B5%84%E6%96%99%201.txt"]);
+    await app.waitFor("id:file-row-src/资料 1.txt");
+    await app.dropFiles("id:file-row-src/资料 1.txt", ["file:///C:/drop/sibling.md"]);
+    await app.waitFor("id:file-row-src/sibling.md");
+    await app.dropFiles("id:file-tree-drop", [
+      "file:///C:/drop/hello.py",
+      "file:///C:/drop/root.md",
+    ]);
+    await app.waitFor("id:file-row-root.md");
+    expect(app.texts().some((s) => s.includes("已存在"))).toBe(true);
+    expect(app.texts("id:log").join("").includes("local:")).toBe(false);
+  });
+}
+
+test("an interrupted SSH drop does not upload the remaining files after reconnecting", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 860,
+    height: 660,
+    reducedMotion: true,
+  });
+  const log = () => app.texts("id:log").join("");
+  await app.waitFor("id:file-row-hello.py");
+  await app.dropFiles("id:file-tree-drop", [
+    "file:///C:/drop/slow.txt",
+    "file:///C:/drop/next.txt",
+  ]);
+  await app.waitUntil(() => log().includes("upload:slow.txt"));
+  expect(app.enabled("id:ssh-upload")).toBe(false);
+  await app.press("id:disconnect");
+  await app.waitFor("text:连接已断开");
+  await app.press("id:reconnect");
+  await app.waitFor("id:file-row-hello.py");
+  expect(log().includes("upload:next.txt")).toBe(false);
+});
+
 test("Files uses the SSH workspace identity before the transcript catches up and keeps versioned drafts", async () => {
   const app = await open(fixture, {
     platform: "windows",
@@ -24,6 +73,14 @@ test("Files uses the SSH workspace identity before the transcript catches up and
   expect(download.x + download.width <= more.x && more.x + more.width <= 861).toBe(true);
   await app.type("id:ssh-editor", "draft");
   await app.waitUntil(() => app.enabled("id:ssh-save"));
+  await app.dropFiles("id:file-tree-drop", [
+    "file:///C:/drop/%2e%2e/out.txt",
+    "file:///C:/drop/note.md",
+  ]);
+  await app.waitFor("id:file-row-note.md");
+  expect(app.texts("id:log").join("").includes("upload:out.txt")).toBe(false);
+  expect(app.texts("id:ssh-editor").join("").includes("draft")).toBe(true);
+  expect(app.enabled("id:ssh-save")).toBe(true);
   await app.press("text:other.py");
   await app.waitUntil(() => app.texts("id:ssh-editor").join("").includes("print(43)"));
   await app.press("id:ssh-file-actions");

@@ -83,6 +83,22 @@ async fn rejects_stale_or_unbound_targets() -> Result<()> {
 }
 
 #[tokio::test]
+async fn upload_rejects_a_local_directory_before_contacting_the_server() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let service = DshNshService::new(tmp.path().into(), "test".into(), 0)?;
+    let err = Workspace::default()
+        .dispatch(
+            &service,
+            "upload",
+            json!({"connectionId":"unconnected", "path":"folder", "local":tmp.path()}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.to_string(), "local-not-file");
+    Ok(())
+}
+
+#[tokio::test]
 async fn status_skips_a_busy_connection_without_waiting() -> Result<()> {
     use futures_util::FutureExt;
 

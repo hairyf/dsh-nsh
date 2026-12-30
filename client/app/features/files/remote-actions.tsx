@@ -67,7 +67,7 @@ export function DocumentActions(p: { s: RemoteFiles }) {
               testID="ssh-download-open"
               label={t("下载服务器文件", "Download server file")}
               disabled={s.busy()}
-              onSelect={() => s.transfer("download", current()!.path)}
+              onSelect={() => s.download(current()!.path)}
             />
             <Action
               testID="ssh-server-version"

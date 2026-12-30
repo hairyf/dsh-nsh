@@ -36,7 +36,7 @@ impl Workspace {
                 let meta = tokio::fs::symlink_metadata(local)
                     .await
                     .context("local-read")?;
-                ensure!(meta.is_file(), "invalid-path");
+                ensure!(meta.is_file(), "local-not-file");
                 let mut file = tokio::fs::File::open(local).await.context("local-read")?;
                 let initial = file.metadata().await?;
                 let size = initial.len();

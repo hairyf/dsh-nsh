@@ -44,6 +44,7 @@ mount(() => {
     },
   } as unknown as DshStore;
   let version = 1;
+  let resumeUpload: (() => void) | undefined;
   const connect = (id: string) =>
     trackRemote({
       id,
@@ -57,6 +58,7 @@ mount(() => {
         op: string,
         args: {
           path: string;
+          local?: string;
           query: string;
           version?: string;
           versionOnly?: boolean;
@@ -68,16 +70,19 @@ mount(() => {
         await Promise.resolve();
         log.update((events) => [...events, op + ":" + (path ?? args.query)]);
         switch (op) {
-          case "list":
-            return {
-              truncated: false,
-              entries: [...files.keys()].map((name) => ({
-                name,
-                path: name,
-                kind: "file",
-                size: 1,
-              })),
-            };
+          case "list": {
+            const entries = [...files.keys()]
+              .filter((key) => key.substring(0, key.lastIndexOf("/")) === path)
+              .map((key) => ({ name: key.split("/").pop()!, path: key, kind: "file", size: 1 }));
+            if (!path) entries.push({ name: "src", path: "src", kind: "dir", size: 0 });
+            return { truncated: false, entries };
+          }
+          case "upload":
+            if (args.local !== "C:/drop/" + path.split("/").pop()) throw Error("local-read");
+            if (files.has(path)) throw Error("already-exists");
+            if (path === "slow.txt") await new Promise<void>((resolve) => (resumeUpload = resolve));
+            files.set(path, "uploaded");
+            return { bytes: 8 };
           case "findFiles":
             return { paths: [...files.keys()].filter((name) => name.includes(args.query)) };
           case "search":
@@ -133,6 +138,7 @@ mount(() => {
           testID="reconnect"
           onPress={() => {
             connect("other");
+            resumeUpload?.();
           }}
         >
           <Text>Reconnect</Text>
