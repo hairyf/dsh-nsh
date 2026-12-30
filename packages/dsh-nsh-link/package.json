@@ -1,6 +1,6 @@
 {
   "name": "dsh-nsh-link",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "description": "DeepSeek Harness plugin to pair the official DSH desktop app with DSH NSH mobile over LAN, iroh P2P, Cloudflare tunnel, custom tunnel, or self-hosted relay.",
   "license": "AGPL-3.0-only",
   "type": "module",

@@ -1,8 +1,8 @@
 {
   "name": "dsh-nsh",
   "id": "dev.dshnsh.app",
-  "version": "0.1.0-alpha.2",
-  "build": 2,
+  "version": "0.1.0-alpha.3",
+  "build": 3,
   "updater": {
     "github": "hairyf/dsh-nsh",
     "source": "runtime",

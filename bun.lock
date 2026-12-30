@@ -13,7 +13,7 @@
     },
     "packages/dsh-nsh": {
       "name": "dsh-nsh",
-      "version": "0.1.0-alpha.2",
+      "version": "0.1.0-alpha.3",
       "bin": {
         "dnsh": "bin/index.js",
         "dsh-nsh": "bin/index.js",
@@ -21,7 +21,7 @@
     },
     "packages/dsh-nsh-link": {
       "name": "dsh-nsh-link",
-      "version": "0.1.0-alpha.2",
+      "version": "0.1.0-alpha.3",
       "dependencies": {
         "@number0/iroh": "^2.0.0",
         "qrcode": "^1.5.4",
