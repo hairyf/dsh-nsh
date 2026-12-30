@@ -555,23 +555,23 @@ export function WorkspaceCreatorModal(props: {
             </Scroll>
 
             <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-              <If when={canImport()}>
-                <View style={{ flexGrow: 1, alignItems: "flex-start" }}>
-                  <Button
-                    testID="wc-import-dsh"
-                    variant="ghost"
-                    label={t("从 DSH 导入", "Import from DSH")}
-                    disabled={creator.loadingSubfolders() || creator.submittingLocal()}
-                    onPress={() => {
-                      if (!canImport()) return;
-                      batch(() => {
-                        creator.closeModal();
-                        creator.store.overlay.set("workspace-import");
-                      });
-                    }}
-                  />
-                </View>
-              </If>
+                <If when={canImport()}>
+                  <View style={{ flexGrow: 1, alignItems: "flex-start" }}>
+                    <Button
+                      testID="wc-import-dsh"
+                      variant="ghost"
+                      label={t("从 DSH 导入", "Import from DSH")}
+                      disabled={creator.loadingSubfolders() || creator.submittingLocal()}
+                      onPress={() => {
+                        if (!canImport()) return;
+                        batch(() => {
+                          creator.closeModal();
+                          creator.store.overlay.set("workspace-import");
+                        });
+                      }}
+                    />
+                  </View>
+                </If>
               <Button testID="wc-add-folder" variant="secondary" icon="plus" label={t("添加目录", "Add Folder")}
                 disabled={creator.loadingSubfolders() || creator.submittingLocal()}
                 onPress={() => void creator.pickLocalFolders()} />
