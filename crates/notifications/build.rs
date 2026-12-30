@@ -88,13 +88,31 @@ fn main() {
                 .unwrap();
             let compiler = PathBuf::from(String::from_utf8(tools.stdout).unwrap().trim());
             let lib = compiler.parent().unwrap().parent().unwrap().join("lib");
-            for folder in ["swift", "swift_static"] {
-                println!(
-                    "cargo:rustc-link-search=native={}",
-                    lib.join(folder).join(sdk).display()
-                );
-            }
+            println!(
+                "cargo:rustc-link-search=native={}",
+                lib.join("swift").join(sdk).display()
+            );
             println!("cargo:rustc-link-search=native=/usr/lib/swift");
+
+            // Swift's #available checks use __isPlatformVersionAtLeast. Rust
+            // links with -nodefaultlibs, so select the matching compiler-rt
+            // archive from the same Xcode installation as the SDK.
+            let resources = Command::new("xcrun")
+                .args(["--sdk", sdk, "clang", "-print-resource-dir"])
+                .output()
+                .unwrap();
+            assert!(resources.status.success(), "Clang resource directory");
+            let root = PathBuf::from(String::from_utf8(resources.stdout).unwrap().trim());
+            let runtime = match sdk {
+                "macosx" => "osx",
+                "iphonesimulator" => "iossim",
+                _ => "ios",
+            };
+            println!(
+                "cargo:rustc-link-search=native={}",
+                root.join("lib/darwin").display()
+            );
+            println!("cargo:rustc-link-lib=static:-bundle=clang_rt.{runtime}");
         }
         _ => {}
     }
