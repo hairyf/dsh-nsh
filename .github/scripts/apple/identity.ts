@@ -64,7 +64,10 @@ export function writeEntitlements(dir: string, values: Record<string, unknown>) 
 export function buildEnvironment(env: NodeJS.ProcessEnv) {
   return Object.fromEntries(
     Object.entries(env).filter(
-      ([key]) => !key.startsWith("APPLE_") && key !== "IOS_PROVISIONING_PROFILE",
+      ([key]) =>
+        !key.startsWith("APPLE_") &&
+        key !== "IOS_PROVISIONING_PROFILE" &&
+        key !== "IOS_USES_NON_EXEMPT_ENCRYPTION",
     ),
   );
 }

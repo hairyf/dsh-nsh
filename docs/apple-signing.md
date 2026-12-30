@@ -14,6 +14,7 @@
 APPLE_TEAM_ID=YOURTEAMID
 APPLE_NOTARY_PROFILE=dsh-nsh
 IOS_PROVISIONING_PROFILE="/path/to/DSH_NSH_App_Store.mobileprovision"
+IOS_USES_NON_EXEMPT_ENCRYPTION=false
 ```
 
 ## macOS
@@ -28,6 +29,6 @@ IOS_PROVISIONING_PROFILE="/path/to/DSH_NSH_App_Store.mobileprovision"
 
 按 [nsh.json](../nsh.json) 中的 `id` 注册显式 App ID，选择与钥匙串证书匹配的 App Store Connect 分发描述文件。证书更新后需要重新生成描述文件并更新本机路径。
 
-运行 `bun run sign:ios` 构建真机版，并在 `dist/signed/` 生成 `.appstore.ipa`。脚本会核对团队、证书、包名、有效期、分发类型和签名权限，重新解包复验。这个文件用于 App Store Connect 和 TestFlight 分发，不能直接侧载。
+运行 `bun run sign:ios` 构建真机版，并在 `dist/signed/` 生成 `.appstore.ipa`。脚本会在签名前自动检查 `Assets.car` 中的 `AppIcon`，若存在透明通道则将 `assets/icon.png` 合成到纯黑不透明背景并用 `xcrun actool` 重新编译，避免 App Store Connect 报 `ITMS-90717`；如在环境或 `apple.env` 中设置了 `IOS_USES_NON_EXEMPT_ENCRYPTION=false`（或 `true`），会同步写入 `Info.plist` 的 `ITSAppUsesNonExemptEncryption` 字段以声明出口合规。随后核对团队、证书、包名、有效期、分发类型、不透明图标、合规字段与签名权限，并重新解包复验。这个文件用于 App Store Connect 和 TestFlight 分发，不能直接侧载。
 
 `dist/release/` 中的 `.unsigned.ipa` 仍供自行签名。如果已有来自可信构建的同版本未签名 IPA，可将它放入这个目录后运行 `bun run sign:ios --skip-build`。需要指定版本时设置 `VERSION`，例如 `VERSION=0.1.0-alpha.3 bun run sign:ios --skip-build`。签名不会改变构建使用的 SDK 和版本号。

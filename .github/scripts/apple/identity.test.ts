@@ -3,7 +3,12 @@ import { test } from "node:test";
 import config from "../../../nsh.json" with { type: "json" };
 import { buildEnvironment, selectIdentity } from "./identity.ts";
 import { notaryCredentials } from "../package-macos/sign.ts";
-import { distributionEntitlements } from "../package-ios/sign.ts";
+import {
+  distributionEntitlements,
+  iconDevices,
+  opaqueIconIssue,
+  parseExportCompliance,
+} from "../package-ios/sign.ts";
 
 const team = "ABCDE12345";
 const hash = "A".repeat(40);
@@ -90,7 +95,49 @@ test("native build subprocesses do not inherit Apple signing settings", () => {
       APPLE_API_KEY: "key",
       APPLE_NOTARY_PROFILE: "profile",
       IOS_PROVISIONING_PROFILE: "profile",
+      IOS_USES_NON_EXEMPT_ENCRYPTION: "false",
     }),
     build,
   );
+});
+
+test("parseExportCompliance accepts only explicit true, false, or unset", () => {
+  assert.equal(parseExportCompliance(undefined), undefined);
+  assert.equal(parseExportCompliance(""), undefined);
+  assert.equal(parseExportCompliance("false"), false);
+  assert.equal(parseExportCompliance("true"), true);
+  for (const bad of ["NO", "YES", "0", "1", "FALSE", "true "]) {
+    assert.throws(() => parseExportCompliance(bad));
+  }
+});
+
+test("opaqueIconIssue requires opaque 1024x1024 AppIcon entries in Assets.car", () => {
+  const header = { AssetStorageVersion: "Xcode 27.2" };
+  const phone = {
+    AssetType: "Icon Image",
+    Name: "AppIcon",
+    Idiom: "phone",
+    PixelWidth: 1024,
+    PixelHeight: 1024,
+    Opaque: true,
+  };
+  const pad = { ...phone, Idiom: "pad" };
+  assert.equal(opaqueIconIssue([header, phone, pad]), undefined);
+  assert.match(opaqueIconIssue(null) ?? "", /JSON array/);
+  assert.match(opaqueIconIssue([header]) ?? "", /Missing AppIcon/);
+  assert.match(
+    opaqueIconIssue([header, { ...phone, PixelWidth: 512, PixelHeight: 512 }]) ?? "",
+    /1024x1024/,
+  );
+  assert.match(opaqueIconIssue([header, phone, { ...pad, Opaque: false }]) ?? "", /alpha channel/);
+  assert.match(opaqueIconIssue([header, { ...phone, Opaque: undefined }]) ?? "", /alpha channel/);
+});
+
+test("iconDevices maps UIDeviceFamily to actool target devices", () => {
+  assert.deepEqual(iconDevices({}), ["iphone", "ipad"]);
+  assert.deepEqual(iconDevices({ UIDeviceFamily: [1, 2] }), ["iphone", "ipad"]);
+  assert.deepEqual(iconDevices({ UIDeviceFamily: [1] }), ["iphone"]);
+  assert.deepEqual(iconDevices({ UIDeviceFamily: [2, 2] }), ["ipad"]);
+  assert.throws(() => iconDevices({ UIDeviceFamily: [] }));
+  assert.throws(() => iconDevices({ UIDeviceFamily: [3] }));
 });
