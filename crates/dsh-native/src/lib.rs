@@ -42,7 +42,7 @@ fn shared_runtime() -> &'static Runtime {
 #[native_module("dsh-native")]
 fn native(registry: &mut Registry) {
     registry.class::<Backend>();
-    registry.module::<pair_scan::PairScan>();
+    registry.class::<pair_scan::PairScan>();
 }
 
 /// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.

@@ -3,6 +3,120 @@ use dsh_nsh_server::service::DshNshService;
 use serde_json::json;
 use std::time::Duration;
 
+async fn account_ready(service: &DshNshService) -> Result<serde_json::Value> {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let state = service.dispatch("remote/accountStatus", json!({})).await?;
+            if state["busy"].is_null() {
+                ensure!(
+                    state["error"].is_null(),
+                    "account error: {}",
+                    state["error"]
+                );
+                return Ok(state);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .context("account timeout")?
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "isolated DSH, Node and local DSH Remote v1 test server, no model call"]
+async fn remote_account_session_roundtrip() -> Result<()> {
+    let server = std::env::var("NSH_TEST_REMOTE_URL")?;
+    ensure!(url::Url::parse(&server)?.host_str() == Some("127.0.0.1"));
+    let desktop = tempfile::tempdir()?;
+    let phone = tempfile::tempdir()?;
+    let host = DshNshService::new(desktop.path().into(), "nsh".into(), 0)?;
+    let mobile = DshNshService::new(phone.path().into(), "nsh".into(), 0)?;
+    host.ensure_dsh_connected(false).await?;
+    let created = host
+        .dispatch("sessions/create", json!({"cwd":desktop.path()}))
+        .await?;
+    for (service, hosting) in [(&host, true), (&mobile, false)] {
+        service
+            .dispatch(
+                "remote/accountLogin",
+                json!({"serverUrl":server, "host":hosting,
+            "email":std::env::var("NSH_TEST_REMOTE_EMAIL")?,
+            "password":std::env::var("NSH_TEST_REMOTE_PASSWORD")?}),
+            )
+            .await?;
+        let status = account_ready(service).await?;
+        ensure!(status["signedIn"] == true && status["hosting"] == hosting);
+        ensure!(!status.to_string().contains("privateKey"));
+        if hosting {
+            ensure!(status["online"] == true);
+        }
+    }
+    let directory = account_ready(&mobile).await?;
+    let row = directory["hosts"]
+        .as_array()
+        .context("hosts")?
+        .iter()
+        .find(|item| {
+            item["online"] == true
+                && item["clientVersion"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("+dsh-nsh."))
+        })
+        .context("online NSH host")?;
+    let request = json!({"deviceId":row["deviceId"], "membershipId":row["membershipId"]});
+    let mut stale = request.clone();
+    stale["membershipId"] = json!("stale");
+    ensure!(
+        mobile
+            .dispatch("remote/accountConnect", stale)
+            .await
+            .is_err()
+    );
+    let error = mobile
+        .dispatch("remote/accountConnect", request.clone())
+        .await
+        .unwrap_err();
+    ensure!(error.to_string().contains("approval-required"));
+    let devices = host.dispatch("remote/gatewayStatus", json!({})).await?;
+    let id = &devices["devices"][0]["id"];
+    ensure!(id.is_string() && devices["devices"][0]["sessionAccess"] == false);
+    host.dispatch(
+        "remote/gatewaySessionAccess",
+        json!({"id":id,"enabled":true}),
+    )
+    .await?;
+    let session = mobile.dispatch("remote/accountConnect", request).await?;
+    ensure!(session["computer"]["connected"] == true);
+    host.dispatch("remote/accountRefresh", json!({})).await?;
+    account_ready(&host).await?;
+    let rows = mobile.dispatch("sessions/list", json!({})).await?;
+    ensure!(
+        rows.as_array()
+            .context("session list")?
+            .iter()
+            .any(|row| row["id"] == created["id"])
+    );
+    host.dispatch(
+        "remote/gatewaySessionAccess",
+        json!({"id":id,"enabled":false}),
+    )
+    .await?;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while mobile.runtime_status().connected {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .context("revocation did not disconnect")?;
+    for service in [&mobile, &host] {
+        service.dispatch("remote/accountLogout", json!({})).await?;
+        ensure!(account_ready(service).await?["signedIn"] == false);
+    }
+    ensure!(host.dispatch("remote/gatewayStatus", json!({})).await?["devices"] == json!([]));
+    host.stop_dsh().await?;
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TransportMode {
     Lan,
@@ -272,9 +386,16 @@ async fn iroh_pair_and_stop() -> Result<()> {
         "expected pending approval over iroh: {error}"
     );
     let saved = mobile.dispatch("remote/computers", json!({})).await?;
-    ensure!(saved[0]["addresses"][0] == url);
+    let hints = url::Url::parse(link)?
+        .query_pairs()
+        .find(|(key, _)| key == "i")
+        .context("iroh path hints")?
+        .1
+        .into_owned();
+    ensure!(saved[0]["addresses"][0] == format!("{url}?via={hints}"));
     let desktop_state = host.dispatch("remote/gatewayStatus", json!({})).await?;
-    ensure!(desktop_state["devices"][0]["path"] == "tunnel");
+    // A pending grant closes the stream, so path can already be null here.
+    ensure!(desktop_state["devices"][0]["sessionAccess"] == false);
     let state = host
         .dispatch("remote/gatewayTunnel", json!({"mode":"stop"}))
         .await?;

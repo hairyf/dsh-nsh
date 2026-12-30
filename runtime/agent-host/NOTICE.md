@@ -4,7 +4,7 @@ This separate Node.js program is a modified version of [dsh-Go's agent host](htt
 commit `da15c4d81b3c56b58c070838898fcb7a3df33d73`, under **AGPL-3.0-only** (see LICENSE).
 Changes for dsh-nsh, 2026-12-25:
 
-- `lib/gateway/noise.js` and `wire.js` are the original sources. `gateway.js`
+- `lib/gateway/noise.js` is the original source. `gateway.js`
   and `relay.js` retain the pairing, discovery, trust, LAN and blind relay
   protocols, without WebRTC, system firewall probes, ambient relay settings,
   agent execution or automatic access to DSH. Relay tokens are session-only.
@@ -27,3 +27,11 @@ device enables the external Noise listener. Closing stdin terminates the host.
 
 2026-12-30: The host also accepts Noise connections on a dedicated loopback
 socket for an opt-in tunnel, and can join another desktop over WSS or TCP.
+
+2026-12-30: `lib/gateway/account.js` and the gateway can also accept DSH
+Remote v1 relay links. Account devices and their session grants live only
+while that account is signed in. The host checks the client's Noise identity
+against the account membership before showing it for desktop approval.
+
+2026-12-30: `wire.js` supports negotiated raw DEFLATE on individual outgoing
+data chunks. Credits count uncompressed bytes and legacy peers use plain data.

@@ -402,8 +402,18 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "remote/delete": [ById, Ok];
   "remote/probe": [ById, Ok & { hasDsh: boolean; fingerprint: string | null; detail: string }];
   "remote/computers": [NoParams, PairedComputer[]];
-  "remote/pairComputer": [{ link: string; deviceName?: string }, { computer: PairedComputer; status: RuntimeStatus }];
-  "remote/connectComputer": [{ id: string; deviceName?: string }, { computer: PairedComputer; status: RuntimeStatus }];
+  "remote/pairComputer": [
+    { link: string; deviceName?: string },
+    { computer: PairedComputer; status: RuntimeStatus },
+  ];
+  "remote/connectComputer": [
+    { id: string; deviceName?: string },
+    { computer: PairedComputer; status: RuntimeStatus },
+  ];
+  "remote/accountConnect": [
+    { deviceId: string; membershipId: string; deviceName?: string },
+    { computer: PairedComputer; status: RuntimeStatus },
+  ];
   "remote/disconnectComputer": [NoParams, RuntimeStatus];
   "remote/forgetComputer": [ById, Ok];
   "share/exportReplay": [Session & { ttlDays?: number }, ShareReplayPackage];
@@ -428,8 +438,8 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "mcp/scanImports": [NoParams, McpSource[]];
   "mcp/importDetected": [{ picks: Pick<McpImport, "id" | "digest">[] }, McpImportResult[]];
 
-  "plugins/list": [NoParams, PluginRow[]];
-  "plugins/bundles": [NoParams, Bundle[]];
+  "plugins/list": [{ background?: boolean }, PluginRow[]];
+  "plugins/bundles": [{ background?: boolean }, Bundle[]];
   "plugins/market": [NoParams, Bundle[]];
   "plugins/checkUpdate": [Pick<PluginUpdate, "name" | "current">, PluginUpdate | null];
   "plugins/release": [PluginUpdate, string];

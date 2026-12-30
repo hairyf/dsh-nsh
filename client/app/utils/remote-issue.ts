@@ -6,8 +6,10 @@ export function computerSubtitle(
   t: (zh: string, en: string) => string,
 ) {
   const address = computer.addresses[0];
+  if (computer.id.startsWith("remote-"))
+    return connected ? t("已连接 · DSH Remote", "Connected · DSH Remote") : "DSH Remote";
   if (address && address.startsWith("iroh://")) {
-    const id = address.slice(7);
+    const id = address.slice(7, 71);
     const shortId = id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
     return connected ? t("已连接 · iroh P2P", "Connected · iroh P2P") : `iroh · ${shortId}`;
   }
@@ -24,6 +26,8 @@ export function computerSubtitle(
 // Gateway failures can include credentials, addresses and raw OS diagnostics.
 // Keep those out of the foreground UI, and never spin on an invalid pairing.
 export function remoteIssue(error: string) {
+  if (error.includes("gateway/account-required")) return "account";
+  if (error.includes("gateway/identity-changed")) return "pairing";
   if (/gateway\/approval-required/i.test(error)) return "approval";
   if (/gateway\/(?:sessions-unavailable|version)|remote dsh not installed/i.test(error))
     return "unsupported";
@@ -41,6 +45,11 @@ export function remoteAdvice(
   t: (zh: string, en: string) => string,
 ) {
   switch (issue) {
+    case "account":
+      return t(
+        "请在「远程」中登录同一 DSH Remote 账号并重新选择电脑。",
+        "Sign in to the same DSH Remote account and select your computer again.",
+      );
     case "approval":
       return t(
         "请在电脑的「设备」页为这台手机授权会话，然后重试。",

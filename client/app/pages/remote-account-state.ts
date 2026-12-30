@@ -1,6 +1,10 @@
-import { cleanup, openUrl, signal } from "nsh";
+import { cleanup, openUrl, platform, signal } from "nsh";
 import type { DshStore } from "../../shared/app-store";
-import type { RemoteAccountRpc, RemoteAccountSnapshot } from "../../shared/contracts/remote-account";
+import type {
+  RemoteAccountHost,
+  RemoteAccountRpc,
+  RemoteAccountSnapshot,
+} from "../../shared/contracts/remote-account";
 import { translator } from "./layout";
 
 export const defaultServer = "https://dsh.r2049.cn";
@@ -9,6 +13,8 @@ export interface RemoteAccountProps {
   store: DshStore;
   inlineLogin?: boolean;
   onSignedInChange?: (signedIn: boolean) => void;
+  onConnect?: (host: RemoteAccountHost) => Promise<void>;
+  connecting?: () => boolean;
 }
 
 /** Both surfaces observe the native account worker. Only user actions start authentication. */
@@ -87,9 +93,12 @@ export function remoteAccount(props: RemoteAccountProps) {
     const request = ++revision;
     let next: RemoteAccountSnapshot;
     try {
-      next = action === "remote/accountStatus"
-        ? await store.requestAsync<RemoteAccountSnapshot>(action, params)
-        : store.request<RemoteAccountSnapshot>(action, params);
+      next =
+        action === "remote/accountStatus" ||
+        action === "remote/accountLogout" ||
+        (platform.desktop && (action === "remote/accountLogin" || action === "remote/accountOAuth"))
+          ? await store.requestAsync<RemoteAccountSnapshot>(action, params)
+          : store.request<RemoteAccountSnapshot>(action, params);
       if (!next?.serverUrl) throw Error();
     } catch {
       // Re-read status on retry, never replay credentials or a possibly committed mutation.
@@ -116,7 +125,7 @@ export function remoteAccount(props: RemoteAccountProps) {
       void openBrowser();
     }
     if (next.busy || next.signedIn) {
-      timer = setTimeout(status, next.busy ? (next.waitingForBrowser ? 500 : 180) : 30_000);
+      timer = setTimeout(status, next.busy ? (next.waitingForBrowser ? 500 : 180) : 5_000);
     } else if (expanded() && !next.needs2fa && !next.error && !next.providers.length &&
       (!prev || prev.signedIn || prev.busy === "logout" || action === "remote/accountCancel")) {
       // accountSetServer already starts discovery; a valid empty list must not loop.
@@ -156,7 +165,13 @@ export function remoteAccount(props: RemoteAccountProps) {
   function submit() {
     if (!canSubmit()) return;
     if (needsCode()) void run("remote/accountVerify", { code: code().trim() });
-    else void run("remote/accountLogin", { serverUrl: server(), email: email().trim(), password: password() });
+    else
+      void run("remote/accountLogin", {
+        serverUrl: server(),
+        email: email().trim(),
+        password: password(),
+        host: platform.desktop,
+      });
     clearSecrets();
   }
 
@@ -164,7 +179,7 @@ export function remoteAccount(props: RemoteAccountProps) {
     if (locked() || busy() || editing() || signedIn() || needsCode() || !state()?.providers.some(p => p.id === providerId)) return;
     clearSecrets();
     autoOpen = true;
-    void run("remote/accountOAuth", { serverUrl: server(), providerId });
+    void run("remote/accountOAuth", { serverUrl: server(), providerId, host: platform.desktop });
   }
 
   function message() {
@@ -191,9 +206,41 @@ export function remoteAccount(props: RemoteAccountProps) {
     resetForm();
   });
   void status();
-  return { t, state, expanded, editing, draft, email, password, visible, code, failed, opening, signedIn, busy, needsCode,
-    server, locked, canSubmit, status, discover, cancel, toggle, editServer, applyServer, submit, oauth, openBrowser, message,
-    refresh: () => { if (signedIn() && !busy()) void run("remote/accountRefresh", {}); },
-    logout: () => { if (signedIn() && !busy()) void run("remote/accountLogout", {}); },
+  return {
+    t,
+    state,
+    expanded,
+    editing,
+    draft,
+    email,
+    password,
+    visible,
+    code,
+    failed,
+    opening,
+    signedIn,
+    busy,
+    needsCode,
+    server,
+    locked,
+    canSubmit,
+    status,
+    discover,
+    cancel,
+    toggle,
+    editServer,
+    applyServer,
+    submit,
+    oauth,
+    openBrowser,
+    message,
+    connect: props.onConnect,
+    connecting: () => !!props.connecting?.(),
+    refresh: () => {
+      if (signedIn() && !busy()) void run("remote/accountRefresh", {});
+    },
+    logout: () => {
+      if (signedIn() && !busy()) void run("remote/accountLogout", {});
+    },
   };
 }

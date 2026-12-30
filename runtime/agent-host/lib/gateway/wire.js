@@ -4,12 +4,14 @@
 // that is not read can hold nothing but its own 256 KB.
 import { EventEmitter } from 'node:events';
 import { Duplex } from 'node:stream';
+import { deflateRawSync } from 'node:zlib';
 
 export const OPEN = 0, DATA = 1, END = 2, RESET = 3, CREDIT = 4, PING = 5, PONG = 6;
 export const WINDOW = 256 * 1024;
 const CHUNK = 16 * 1024; // small enough that streams take turns on the pipe
 const STREAMS = 256;
 const HEADER = 5;
+const DEFLATED_DATA = 8;
 
 /** `u16 length + message`, split out of whatever arrives; `handler` may be replaced between messages. */
 export class Messages {
@@ -157,9 +159,9 @@ export class Wire extends EventEmitter {
 
   /** `messages`: the Messages of the socket; `pingMs`: silence before a ping, and again before giving up. */
   /** Messages are taken once `run` is called, so the owner can listen first; unless `autostart` is false that is on the next turn. */
-  constructor({ socket, session, initiator, messages, pingMs = 20_000, autostart = true }) {
+  constructor({ socket, session, initiator, messages, pingMs = 20_000, autostart = true, deflate = false }) {
     super();
-    Object.assign(this, { socket, session, initiator });
+    Object.assign(this, { socket, session, initiator, deflate });
     this.#messages = messages;
     this.#next = initiator ? 1 : 2;
     if (autostart) setImmediate(() => this.run());
@@ -183,6 +185,15 @@ export class Wire extends EventEmitter {
   /** Whether the pipe took it without queueing up; `drained()` for when it does again. */
   send(type, id, content = Buffer.alloc(0)) {
     if (this.closed) return true;
+    // Compress each chunk independently, after charging uncompressed credit.
+    // No dictionary is shared across messages, streams, or session grants.
+    if (this.deflate && type === DATA && content.length >= 1024) {
+      const compressed = deflateRawSync(content, { level: 1 });
+      if (compressed.length < content.length) {
+        type = DEFLATED_DATA;
+        content = compressed;
+      }
+    }
     const message = Buffer.allocUnsafe(HEADER + content.length);
     message.writeUInt8(type, 0);
     message.writeUInt32BE(id, 1);

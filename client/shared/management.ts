@@ -73,7 +73,12 @@ export function mcpDraft(server?: McpServer): McpDraft {
     token: "", tokenRef, clientId: raw?.oauth?.clientId ?? "", scope: raw?.oauth?.scope ?? "" };
 }
 
-export function createManagement(bridge: ReturnType<typeof connectBridge>, runtime?: () => RuntimeStatus | undefined, engineReady = () => true) {
+export function createManagement(
+  bridge: ReturnType<typeof connectBridge>,
+  runtime?: () => RuntimeStatus | undefined,
+  engineReady = () => true,
+  gateway = () => false,
+) {
   const { requestAsync, callAsync, showNotice } = bridge;
   const tasks = signal<Task[]>([]), bundles = signal<Bundle[]>([]), plugins = signal<PluginRow[]>([]), market = signal<Bundle[]>([]);
   const servers = signal<McpServer[]>([]), status = signal<McpStatus[]>([]);
@@ -152,9 +157,11 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   function describeSettings() {
     return requestAsync<PluginSettings>("dsh/rpc", { method: "settings/describe", args: {} });
   }
-  async function readPlugins() {
+  async function readPlugins(background = false) {
+    const options = background && gateway() ? { background: true } : {};
     const [rows, entries] = await Promise.all([
-      requestAsync<Bundle[]>("plugins/bundles"), requestAsync<PluginRow[]>("plugins/list"),
+      requestAsync<Bundle[]>("plugins/bundles", options),
+      requestAsync<PluginRow[]>("plugins/list", options),
     ]);
     if (!Array.isArray(rows) || !Array.isArray(entries)) throw new Error(t("插件列表不可用", "Plugin list unavailable"));
     const settings = catalog.needsSettings(entries) ? await describeSettings().catch(() => undefined) : undefined;
@@ -188,7 +195,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
         const token = seq.plugins;
         try {
           if (loading().plugins || Object.keys(pending()).length) return;
-          const snapshot = await readPlugins();
+          const snapshot = await readPlugins(true);
           if (cancelled || !live() || token !== seq.plugins || Object.keys(pending()).length) return;
           if (pluginDiscovery() !== "ready" || JSON.stringify(snapshot.entries) !== JSON.stringify(plugins()) || JSON.stringify(snapshot.rows) !== JSON.stringify(bundles())) {
             publishPlugins(snapshot, true);
@@ -197,10 +204,10 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
         } catch {
           // Keep the last confirmed snapshot through a transient disconnect.
         } finally {
-          if (!cancelled && live()) timer = setTimeout(poll, 8000);
+          if (!cancelled && live()) timer = setTimeout(poll, gateway() ? 30000 : 8000);
         }
       };
-      timer = setTimeout(poll, 8000);
+      timer = setTimeout(poll, gateway() ? 30000 : 8000);
       return () => { cancelled = true; clearTimeout(timer); };
     });
   }
@@ -329,7 +336,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       offered,
     );
   }
-  async function refresh(scope: Manager, connected = true) {
+  async function refresh(scope: Manager, connected = true, background = false) {
     const token = (seq[scope] ?? 0) + 1;
     seq[scope] = token;
     const current = () => seq[scope] === token;
@@ -348,7 +355,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
         }
         case "plugins": {
           const live = pluginGuard();
-          const snapshot = await readPlugins();
+          const snapshot = await readPlugins(background);
           if (!current() || !live()) return;
           publishPlugins(snapshot, discover);
           break;
@@ -401,6 +408,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
   function observe(
     store: { runtime: () => RuntimeStatus; settings: () => { lang: string } },
     scope: () => Manager | null,
+    background = false,
   ) {
     const target = computed(
       () => {
@@ -435,7 +443,7 @@ export function createManagement(bridge: ReturnType<typeof connectBridge>, runti
       let token: number | undefined;
       queueMicrotask(() => {
         if (cancelled || seq[current] !== prior) return;
-        void refresh(current, next.connected);
+        void refresh(current, next.connected, background);
         token = seq[current];
       });
       return () => {

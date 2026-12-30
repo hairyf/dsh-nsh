@@ -1,6 +1,12 @@
-import { signal, Text, View } from "nsh";
+import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button, colors, inputLook, RoundButton } from "../../../components/gallery-ui/index";
+import {
+  Button,
+  colors,
+  inputLook,
+  RoundButton,
+  Spinner,
+} from "../../../components/gallery-ui/index";
 import { mutate } from "../layout";
 import { actionError } from "../../ui/action-error";
 import type { ConnectionActions } from "./connection-actions";
@@ -68,7 +74,7 @@ function AddressOrLink(p: FormProps & { lan?: boolean }) {
 }
 
 export function PairForm(p: FormProps) {
-  const { t, busy, manual, scanError, scan } = p.actions;
+  const { t, busy, manual, scanError, scan, preview, scanning, closeScanner } = p.actions;
   return (
     <>
       <If
@@ -84,6 +90,32 @@ export function PairForm(p: FormProps) {
             />
             <If when={!!scanError()}>
               <Caption center error text={scanError()} />
+            </If>
+            <If when={scanning()}>
+              <DeviceDialog title={t("扫码连接", "Scan QR code")} close={closeScanner}>
+                <View class="items-center justify-center" style={{ width: "100%", aspectRatio: 1 }}>
+                  <If when={!!preview()} else={<Spinner size={24} tint={colors.muted} />}>
+                    <Image
+                      testID="mobile-scan-preview"
+                      src={preview()}
+                      style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                    />
+                  </If>
+                </View>
+                <Caption
+                  center
+                  text={t(
+                    "请对准电脑「设备」页的配对码",
+                    "Point at the pairing code in Devices on your computer.",
+                  )}
+                />
+                <Button
+                  testID="mobile-scan-cancel"
+                  variant="secondary"
+                  label={t("取消", "Cancel")}
+                  onPress={closeScanner}
+                />
+              </DeviceDialog>
             </If>
           </>
         }

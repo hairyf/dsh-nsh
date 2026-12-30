@@ -637,7 +637,7 @@ export function Shell(props: { store: DshStore }) {
       };
     return keymap.bind({ ...guarded, escape: back }, { when: "always" });
   });
-  store.management.observe(store, () => (store.runtime().connected ? "plugins" : null));
+  store.management.observe(store, () => (store.runtime().connected ? "plugins" : null), true);
   const closePane = () => {
     if (modePane() === "devices" && mobileConnection.localSetupOpen()) {
       const nested = mobileConnection.localSetupOpen() === "devices";
