@@ -81,7 +81,10 @@ test("phone: connection tabs stay on one page and Remote can open manual pairing
   expect(app.accessibility("id:mobile-method-scan")?.selected).toBe(true);
   expect(app.shows("id:devices-remote-account-card")).toBe(false);
   expect(app.shows("id:onboarding-login")).toBe(false);
-  await app.type("id:mobile-pair-input", `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA&a=192.168.1.2:4000`);
+  await app.type(
+    "id:mobile-pair-input",
+    `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA&a=192.168.1.2:4000`,
+  );
   await app.press("id:mobile-pair-submit");
   await app.waitFor("id:paired-computer-laptop");
   expect(app.shows("id:mobile-pair-input")).toBe(false);
