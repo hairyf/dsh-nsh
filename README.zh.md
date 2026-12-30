@@ -135,7 +135,7 @@ dnsh # 或 dsh-nsh
 
 ## 文档
 
-[命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
+[命令与快捷键](docs/commands.md) · [macOS 和 iOS 签名](docs/apple-signing.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
 
 ## 开发
 

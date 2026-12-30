@@ -135,7 +135,7 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
-[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
+[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [macOS and iOS signing](https://github.com/hairyf/dsh-nsh/blob/main/docs/apple-signing.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
 
 ## Development
 

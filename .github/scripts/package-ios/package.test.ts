@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { symlinkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -97,4 +97,30 @@ test("require exactly Payload/DSH NSH.app without nested signed content", (t) =>
   }
   mkdirSync(join(root, "Payload", "Extra.app"));
   assert.throws(() => payloadApp(root));
+});
+
+test("a store IPA allows only top-level profile and normal signature paths", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "signed-ipa-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = join(root, "Payload", "DSH NSH.app");
+  mkdirSync(join(app, "_CodeSignature"), { recursive: true });
+  writeFileSync(join(app, "embedded.mobileprovision"), "profile");
+  writeFileSync(join(app, "_CodeSignature", "CodeResources"), "seal");
+  assert.equal(payloadApp(root, true), app);
+  assert.throws(() => payloadApp(root));
+  mkdirSync(join(app, "nsh"));
+  for (const file of [
+    "embedded.mobileprovision",
+    "_CodeSignature",
+    "CodeResources",
+    "Hidden.dylib",
+    "Nested.app",
+  ]) {
+    const path = join(app, "nsh", file);
+    writeFileSync(path, "bad");
+    assert.throws(() => payloadApp(root, true));
+    rmSync(path);
+  }
+  symlinkSync("embedded.mobileprovision", join(app, "link"));
+  assert.throws(() => payloadApp(root, true));
 });

@@ -101,6 +101,14 @@ export function plan(paths?: string[], release = false) {
       else offlinePackages();
       continue;
     }
+    if (path.startsWith(".github/scripts/apple/")) {
+      app = true;
+      hosts.add("app-ios");
+      hosts.add("app-macos");
+      builds.add("mobile-ios");
+      builds.add("standard-macos-arm64");
+      continue;
+    }
     const platform = path.match(
       /^\.github\/(?:(?:scripts|actions)\/package-|workflows\/build-(?:test-)?)(android|ios|linux|macos|windows)(?:\/|[.-])/,
     )?.[1];

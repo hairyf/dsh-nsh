@@ -135,7 +135,7 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
-[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
+[Commands and shortcuts](docs/commands.md) · [macOS and iOS signing](docs/apple-signing.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
 
 ## Development
 
