@@ -45,8 +45,8 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
     if !mux.try_exists()? {
         crate::store::write_atomic(&mux, b"", true)?;
     }
-    let relay = file.with_file_name("relay.cjs");
-    crate::store::write_atomic(&relay, include_bytes!("relay.cjs"), true)?;
+    let wrapper = file.with_file_name("ssh-wrapper.cjs");
+    crate::store::write_atomic(&wrapper, include_bytes!("ssh-wrapper.cjs"), true)?;
     let patch = file.with_file_name("cordis.patch.yml");
     let config = format!(
         r#"- insert:
@@ -67,7 +67,7 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
 "#,
         serde_json::to_string(&file)?,
         serde_json::to_string(&mux)?,
-        serde_json::to_string(&[crate::tools::node(home), relay])?
+        serde_json::to_string(&[crate::tools::node(home), wrapper])?
     );
     crate::store::write_atomic(&patch, config.as_bytes(), true)?;
     cmd.arg("--patch").arg(patch);

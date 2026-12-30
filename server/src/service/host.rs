@@ -43,7 +43,7 @@ pub(super) fn from_summary(s: &SessionSummary) -> TranscriptReducer {
 }
 
 impl DshNshService {
-    pub(super) async fn host_connection(&self) -> Result<DshConnection> {
+    pub(crate) async fn host_connection(&self) -> Result<DshConnection> {
         self.connection
             .read()
             .await

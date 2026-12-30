@@ -6,6 +6,8 @@ mod archive;
 mod cua;
 #[path = "../adapt/exec-host/server/runtime.rs"]
 mod exec_host;
+#[path = "../internal/exec-host-ops/server/runtime.rs"]
+mod exec_host_ops;
 #[path = "../adapt/forge/server/session.rs"]
 mod forge;
 #[path = "../adapt/kernel/server/session.rs"]
@@ -38,6 +40,7 @@ pub(crate) fn configure_host(
     archive::configure(cmd, home, profile, safe)?;
     let ssh_password_hosts = exec_host::configure(cmd, home, profile, safe)?;
     if ssh_password_hosts {
+        exec_host_ops::configure(cmd, home, profile, safe)?;
         remote_bash::configure(cmd, home, profile, safe)?;
     }
     Ok(HostConfig { ssh_password_hosts })

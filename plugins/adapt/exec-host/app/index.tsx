@@ -95,8 +95,7 @@ export function createSshWorkspace(
     const stale = () =>
       disposed ||
       store.deviceScope() !== startDevice ||
-      (guard !== undefined &&
-        (store.activeSessionId() !== guard.session || cwd() !== guard.cwd));
+      (guard !== undefined && (store.activeSessionId() !== guard.session || cwd() !== guard.cwd));
     busy.set(true);
     problem.set("");
     const auth = password === undefined ? "key" : "password";

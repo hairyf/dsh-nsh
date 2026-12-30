@@ -10,11 +10,7 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
     if safe {
         return Ok(());
     }
-    let dir = std::path::absolute(
-        home.join("profiles")
-            .join(profile)
-            .join(".nsh/remote-bash"),
-    )?;
+    let dir = std::path::absolute(home.join("profiles").join(profile).join(".nsh/remote-bash"))?;
     let module = dir.join("remote-bash.cjs");
     let patch = dir.join("cordis.patch.yml");
     write_atomic(&module, include_bytes!("remote-bash.cjs"), true)?;

@@ -30,10 +30,16 @@ import type { DshStore } from "../../../../client/shared/app-store";
 import type { RemoteHost } from "../../../../client/shared/domain-types";
 import { HostEditor, sshAddress } from "../../../../client/app/pages/devices/ssh-hosts";
 import { translator } from "../../../../client/app/pages/layout";
-import { createSshAuth, SshAuthFields } from "../../../../client/app/features/ssh-workspace/authentication";
+import {
+  createSshAuth,
+  SshAuthFields,
+} from "../../../../client/app/features/ssh-workspace/authentication";
 import { FolderPicker } from "./folder-picker";
-import { remotePythonHint } from "../../../../client/app/features/ssh-workspace/workbench-state";
-import { endpointOf, folderError, type AuthMethod } from "../../../../client/app/features/ssh-workspace/rpc";
+import {
+  endpointOf,
+  folderError,
+  type AuthMethod,
+} from "../../../../client/app/features/ssh-workspace/rpc";
 
 export const pathKey = (h: RemoteHost) => "ssh.lastRoot." + h.id;
 
@@ -281,8 +287,6 @@ export function Connect(p: {
             "登录失败，请检查用户名和 SSH 密钥。",
             "Sign-in failed. Check your username and SSH key.",
           );
-    const python = remotePythonHint(error, t);
-    if (python) return python;
     if (/deserialize cloned data/i.test(error))
       return t(
         "本机和远程执行组件的运行时不兼容。请使用标准 Node 版 DSH，重启引擎后重试。",

@@ -28,7 +28,7 @@ pub(crate) struct Registry {
 pub(super) struct Target {
     pub host: RemoteHost,
     pub file: Option<PathBuf>,
-    handle: String,
+    pub handle: String,
 }
 
 pub(crate) struct Project {
@@ -38,11 +38,11 @@ pub(crate) struct Project {
     ready: AtomicBool,
 }
 
-fn digest(input: &str) -> String {
+pub(super) fn digest(input: &str) -> String {
     format!("{:x}", Sha256::digest(input.as_bytes()))
 }
 
-// Use the same SSH configuration for the editor and native agent.
+// Use the same SSH configuration for the workspace ops and DSH native agent.
 pub(super) fn target(service: &DshNshService, host: &RemoteHost) -> Result<Target> {
     super::validate_host(host)?;
     if host.id.starts_with("config:") {
@@ -66,45 +66,37 @@ pub(super) fn target(service: &DshNshService, host: &RemoteHost) -> Result<Targe
     })
 }
 
-pub(super) async fn publish(
-    registry: &Registry,
-    file: &Path,
+pub(super) fn publish_password_alias(
+    service: &DshNshService,
     alias: &str,
-    mux: &mut super::mux::Mux,
-    destination: &str,
-) -> Result<()> {
+    broker: &mut super::password::Broker,
+    target: &Target,
+) -> Result<String> {
+    let file =
+        ssh_hosts_file(&service.dsh_home, service.runtime.profile())?.with_file_name("mux.conf");
     let dir = file.parent().context("ssh/invalid-path")?;
-    mux.publish(dir, alias, destination).await?;
-    registry.ensure_host(file, alias, None)
+    broker.publish_route(dir, alias, &target.host.address, target.file.as_deref())?;
+    service.ssh_projects.ensure_host(&file, alias, None)?;
+    Ok(format!("nsh-mux-{alias}"))
 }
 
 pub(super) async fn register(
     service: &DshNshService,
     host: &RemoteHost,
-    target: Target,
-    info: &mut Value,
-    mux: Option<(&mut super::mux::Mux, &str)>,
-) -> Result<Arc<Project>> {
-    let root = info["root"]
-        .as_str()
-        .context("ssh/missing-root")?
-        .to_owned();
+    handle: String,
+    alternate: String,
+    root: &str,
+    home: &str,
+) -> Result<(Arc<Project>, Value)> {
     ensure!(
         root.starts_with('/') && !root.chars().any(char::is_control),
         "ssh/invalid-root"
     );
     let key =
         digest(&json!([service.runtime.profile(), host.id, endpoint(host), root]).to_string());
-    let alias = format!("m{key}");
-    let via_mux = format!("nsh-mux-{alias}");
-    let (handle, alternate) = if mux.is_some() {
-        (via_mux, target.handle)
-    } else {
-        (target.handle, via_mux)
-    };
     let project = Arc::new(Project {
         handle,
-        root,
+        root: root.to_owned(),
         alternate,
         ready: AtomicBool::new(false),
     });
@@ -114,15 +106,6 @@ pub(super) async fn register(
         ensure!(!active.contains_key(&key), "ssh/already-open");
         active.insert(key.clone(), Arc::downgrade(&project));
     }
-    // Reserve this project before publishing its relay route. A second
-    // open must not replace it, and prompts must wait for the target check.
-    if let Some((mux, destination)) = mux {
-        let file = ssh_hosts_file(&service.dsh_home, service.runtime.profile())?
-            .with_file_name("mux.conf");
-        publish(&service.ssh_projects, &file, &alias, mux, destination).await?;
-    }
-    // Initialize the native tool host off the GUI thread. A new private
-    // Host may still be waiting for the configuration watcher.
     let probe = async {
         let mut retries = 10;
         loop {
@@ -149,7 +132,7 @@ pub(super) async fn register(
         .context("ssh/agent-timeout")?
         .map_err(|e| anyhow::anyhow!("ssh/agent-unavailable: {e}"))?;
     ensure!(
-        listing["path"] == project.root && listing["home"] == info["home"],
+        listing["path"] == project.root && listing["home"] == home,
         "ssh/agent-target-mismatch"
     );
     let dir = std::path::absolute(service.dsh_home.join("dsh-nsh/ssh-projects").join(&key))?;
@@ -166,13 +149,10 @@ pub(super) async fn register(
         ws["path"].as_str().and_then(project_key).as_deref() == Some(key.as_str()),
         "ssh/invalid-workspace"
     );
-    info["workspace"] = ws;
     project.ready.store(true, Ordering::Release);
-    Ok(project)
+    Ok((project, ws))
 }
 
-// Match the desktop's sshKey even when Windows returns the same index path
-// with different casing, separators or a trailing directory separator.
 pub(crate) fn project_key(path: &str) -> Option<String> {
     let mut parts = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']);
     let key = parts.next()?;
@@ -183,8 +163,6 @@ pub(crate) fn project_key(path: &str) -> Option<String> {
     .then(|| key.to_ascii_lowercase())
 }
 
-// DSH receives either a workspace ID or a cwd. Check both the original
-// request and DSH's receipt before accepting a new session for a draft.
 pub(crate) fn check_session_target(
     cwd: &str,
     workspace_id: Option<&str>,
@@ -268,8 +246,6 @@ impl Project {
         if state.get("selection") == Some(&Value::Null) {
             return Ok(false);
         }
-        // A user can explicitly reconnect the same host and folder with
-        // the other login method. Only that exact prior handle may switch.
         if state["selection"]["host"] == self.alternate && state["selection"]["cwd"] == self.root {
             return Ok(false);
         }

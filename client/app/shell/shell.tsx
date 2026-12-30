@@ -78,12 +78,7 @@ import { DetailPanelKey } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
-import type {
-  ModeProps,
-  ModeLayout,
-  ModeFrameProps,
-  WorkspaceProviderController,
-} from "../../inject/app-types";
+import type { ModeProps, ModeLayout, ModeFrameProps } from "../../inject/app-types";
 
 function CompactBack(p: { label: string; onPress: () => void }) {
   return (

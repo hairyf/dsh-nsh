@@ -35,18 +35,8 @@ interface Prompt {
 }
 type Translator = (zh: string, en: string) => string;
 
-export function remotePythonHint(message: string, t: Translator) {
-  if (/\bpython3 (?:unavailable|>= 3\.6 required)\b/i.test(message))
-    return t(
-      "请在服务器上安装 Python 3.6 或更高版本后重试。",
-      "Install Python 3.6 or later on the server and retry.",
-    );
-}
-
 export function describeFailure(error: unknown, t: Translator) {
   const message = error instanceof Error ? error.message : String(error);
-  const hint = remotePythonHint(message, t);
-  if (hint) return hint;
   const code = message.split(":")[0];
   switch (code) {
     case "conflict":

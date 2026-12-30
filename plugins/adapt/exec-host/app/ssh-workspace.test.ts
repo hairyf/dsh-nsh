@@ -231,23 +231,6 @@ test("a pasted SSH destination can open a project directly without persisting th
   await app.waitFor("text:Opened staging.example /repo");
 });
 
-test("browsing and opening explain a missing or outdated server Python", async () => {
-  const app = await openHostPicker();
-  await app.press("id:ssh-add");
-  await app.waitFor("id:devices-ssh-address");
-  await app.type("id:devices-ssh-address", "minimal.example");
-  await app.press("id:ssh-save-host");
-  await app.waitFor("id:ssh-browse");
-  await app.press("id:ssh-browse");
-  const hint = "text:Install Python 3.6 or later on the server and retry.";
-  await app.waitFor("id:ssh-folder-dialog >> " + hint);
-  await app.press("id:ssh-folder-cancel");
-  await app.waitFor("id:ssh-connect");
-  await app.press("id:ssh-connect");
-  await app.waitFor("id:ssh-error-details");
-  await app.waitFor(hint);
-});
-
 test("the folder picker creates nested folders, keeps mistakes editable and returns the selected path", async () => {
   const app = await openHostPicker();
   await app.press("label:buildbox");
@@ -536,7 +519,9 @@ test("a delayed reconnect result never steals the active session or opens a dial
   await app.press("id:ssh-resume");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
   await app.press("id:fixture-open-local-b");
-  await app.waitUntil(() => app.texts("id:fixture-active-session")[0] === "Session:local-session-b");
+  await app.waitUntil(
+    () => app.texts("id:fixture-active-session")[0] === "Session:local-session-b",
+  );
   await app.press("id:fixture-resolve-open");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
   await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:2");
@@ -552,7 +537,9 @@ test("a delayed reconnect result never steals the active session or opens a dial
   await app.press("id:ssh-resume");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenPending");
   await app.press("id:fixture-open-local-b");
-  await app.waitUntil(() => app.texts("id:fixture-active-session")[0] === "Session:local-session-b");
+  await app.waitUntil(
+    () => app.texts("id:fixture-active-session")[0] === "Session:local-session-b",
+  );
   await app.press("id:fixture-reject-open");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
   expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);

@@ -7,7 +7,7 @@
 ## 首次连接
 
 1. 本机需安装 OpenSSH。首次连接先在终端用 `ssh devbox` 或 `ssh -p 22 user@host` 连到主机，经可信渠道核对指纹后再接受，以便 OpenSSH 在 known_hosts 中记录主机密钥。密码和密钥登录都要求主机密钥已受信任。
-2. 本机无需安装 Python。浏览和打开远程目录时，脚本通过 SSH 在服务器上运行，只用 Python 标准库。建议使用 Linux 服务器，需要 Python 3.6 或更高版本、Bash 和可写的用户主目录。工作区优先使用 `python3`，缺少该命令时自动尝试 `/usr/libexec/platform-python`，兼容 CentOS Stream 8 自带的 Python 3.6（需挂载 `/proc`）。Git 面板需要 Git。
+2. 本机和远端均无需安装 Python。浏览、编辑、搜索和 Git 操作复用 DSH 官方执行主机守护进程（由 `@deepseek-ai/dsh-exec-host-ssh` 自动复用或安装托管 Node 24 与 ripgrep），支持 Linux、macOS 和 Windows 远端主机。Git 面板需要 Git。
 3. 选择已有主机，或点 **添加主机**。可将 `dev@host:2222` 粘贴到主机名输入框，用户名和端口会自动填入。需要自定义密钥或跳板时，请选择 `~/.ssh/config` 中的 Host 别名。
 4. 选择 **SSH 密钥** 或 **密码**。密钥模式使用 OpenSSH 和 ssh-agent，需要解锁的私钥请先加入 ssh-agent。密码仅用于本次连接，不会保存。暂不支持键盘交互式认证和多因素验证。
 5. 输入绝对路径、`~` 或 `~/projects/app`。新主机可直接 **保存并连接**，也可选 **仅保存** 后再浏览目录。打开工作区时，DSH 可能会在服务器用户缓存中初始化执行组件及运行依赖。仅在可信主机上打开项目。
@@ -48,28 +48,21 @@
 
 ## 实现与验证
 
-`plugins/adapt/exec-host/` 负责 `@deepseek-ai/dsh-client-ui-exec-host` 适配并分别通过 `plugins/registry/app.ts`、`plugins/registry/catalog.ts` 和 `plugins/registry/native.rs` 集中注册。通用 SSH 传输（`client/app/features/ssh-workspace/` 与 `server/src/ssh_workspace.rs`）通过桌面原生后端的 `sshWorkspace/*` 请求通信。现有设备页的主机记录可复用。编辑器和 PTY 通过 OpenSSH 标准输入传输 Python 辅助程序和 JSON 消息。连接操作不注册到 HTTP 接口。
+`plugins/adapt/exec-host/` 负责 `@deepseek-ai/dsh-client-ui-exec-host` 适配并分别通过 `plugins/registry/app.ts`、`plugins/registry/catalog.ts` 和 `plugins/registry/native.rs` 集中注册。通用 SSH 传输（`client/app/features/ssh-workspace/` 与 `server/src/ssh_workspace.rs`）通过桌面原生后端的 `sshWorkspace/*` 请求通信。文件、搜索与 Git 通过 DSH 官方执行主机守护进程（内置插件 `plugins/internal/exec-host-ops/`）运行，不依赖 Python；远程终端通过原生 `ssh -tt` 接入现有 PTY 后端。连接操作不注册到 HTTP 接口。
 
 DSH 的项目列表使用本机目录作为索引。应用在 DSH 主目录下的 `dsh-nsh/ssh-projects/` 建立空目录作为项目标识，源码保留在服务器。手动主机的配置位于当前 profile 的 `.nsh/ssh-hosts/hosts.conf`，不含私钥。应用不改写用户的 SSH 配置。
 
 主聊天沿用 `sessions/prompt`。服务端在提交任务前通过 DSH 的 `execHostOption` 核对并绑定执行主机和目录。Windows 上的 `plugins/internal/remote-bash/` 通过 `plugins/registry/native.rs` 接入，只给选定执行主机的会话提供 DSH 自带的 Bash 工具。
 
-密码模式用一次性的 `SSH_ASKPASS` 回答目标主机的密码提示，登录后立即释放密码。密码不会写入应用配置、命令参数、环境变量或模型消息。打开项目后，`mux.py` 在已认证的 SSH 连接上分别传输编辑器和 DSH 执行组件的数据。
-
-工作区保持连接时，DSH 可通过 `relay.cjs` 重新启动执行组件或打开新通道。转接服务只监听本机回环地址，使用本次连接的随机票据验证请求。临时连接描述文件含票据，不含密码。工作区关闭或 SSH 连接中断后，转接服务停止并删除该文件。重新连接会生成新票据。密钥模式仍使用 DSH 原生 SSH 连接。
+密码模式在工作区打开期间使用本机内存（`Zeroizing<String>`）中的回环 `SSH_ASKPASS` 代理（`plugins/adapt/exec-host/server/ssh-wrapper.cjs` 与 `server/src/runtime/askpass.cjs`）应答目标主机的密码提示，工作区断开时立即清零并删除临时回环路由文件。密码不会写入应用配置、磁盘、命令参数、环境变量或模型消息。密钥模式沿用 DSH 原生 SSH 连接。
 
 工作区连接空闲时，OpenSSH 每 10 秒发送一次保活请求，允许连续 6 次没有回应。已连接的编辑器请求最多等待 70 秒。短暂的网络中断恢复后，原连接仍有效时可继续使用。如果连接已失效，重新连接后请先检查上一次操作的结果。工作区不会自动重发命令或写入请求。
 
 ```sh
-bun test client/tests/unit/ssh-workbench.test.ts
+bun test client/tests/unit/ssh-workbench.test.ts plugins/internal/exec-host-ops/server/ops.test.mjs
 cargo test --locked -p dsh-nsh-server --lib ssh_
-python3 -B server/src/ssh_workspace/test_agent.py
-python3 -B server/src/ssh_workspace/test_mux.py
 nsh test plugins/adapt/exec-host/app/ssh-workspace.test.ts client/app/tests/ssh-files.test.ts client/app/tests/ssh-review.test.ts
 nsh check .
 ```
 
-Python 测试需在 Linux 等 POSIX 环境运行。桌面测试使用模拟主机。[tests.rs](../server/src/ssh_workspace/tests.rs) 中的 `relay` 测试用内存管道模拟 SSH，验证多次接入、票据更新和断开清理，无需 SSH 服务器。另有两个 SSH 回环测试默认跳过，只能在隔离的测试环境运行。
-
-- `loopback` 使用密钥登录，在 `/workspace` 下创建、修改、执行并删除一个临时脚本。
-- `password_loopback` 需要只允许密码认证的本机 SSH 测试服务、独立的 DSH 实例和外部测试驱动。驱动读取 `DSH_SSH_FIXTURE_READY` 指向的文件后，使用其中的主机和目录让 Agent 修改 `fixture.txt` 并执行 Bash，然后写入同路径的 `.done` 文件。测试会从编辑器连接读回修改结果。
+桌面测试与远端操作单元测试均可在 Windows、macOS、Linux 本地运行，不依赖 Python 或外部 SSH 服务器。
