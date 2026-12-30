@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
-import { backdrop, colors, dialogCard, terminal } from "../../components/gallery-ui";
-import { Dialog } from "../../components/native/dialog";
+import { colors, terminal } from "../../components/gallery-ui";
+import { WorkspaceImportDialog } from "../ui/workspace-import-dialog";
 import { WorkspaceImport } from "../../components/native/workspace-import";
 import type { DshStore } from "../../shared/app-store";
 
@@ -12,11 +12,21 @@ mount(() => {
     runtime: () => ({ connected: true }),
     deviceScope: () => JSON.stringify(["local", null, "test"]),
     pairedComputers: () => [],
+    workspaces: () => [],
+    transcript: () => ({ cwd: "C:/Users/Dev" }),
     engineReady: () => true,
     refreshBootstrap() {},
     showNotice() {},
     async requestAsync(action: string, params: unknown) {
+      const { cwd, source } = params as { cwd?: string; source?: string };
+      if (action === "files/list") {
+        return cwd === "C:/Users/Dev"
+          ? [{ name: ".archive", path: "C:/Users/Dev/.archive", isDir: true }]
+          : [];
+      }
       if (action === "workspaceImport/preview") {
+        if (source === "C:/Users/Dev/.archive") return { token: "archive", source, workspaces: [] };
+        if (source === "C:/Users/Dev/.dsh") throw Error("import/same-home");
         return {
           token: "p",
           source: "C:/Users/Dev/.dsh",
@@ -42,15 +52,7 @@ mount(() => {
       <If when={open()} else={<Text testID="import-result">{JSON.stringify(applied())}</Text>}>
         <If
           when={terminal}
-          else={
-            <Dialog
-              open
-              backdropStyle={backdrop()}
-              style={{ ...dialogCard(540), maxWidth: "92%", maxHeight: "88%" }}
-            >
-              <WorkspaceImport store={store} onClose={() => open.set(false)} />
-            </Dialog>
-          }
+          else={<WorkspaceImportDialog store={store} onClose={() => open.set(false)} />}
         >
           <View class="absolute inset-0 border border-foreground bg-background px-2">
             <WorkspaceImport store={store} onClose={() => open.set(false)} />

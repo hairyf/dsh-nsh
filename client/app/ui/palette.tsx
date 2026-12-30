@@ -1,7 +1,7 @@
 import { getActiveAppPlugins } from "../../inject/app";
 import { sshLocation, workspaceLabel, workspacePath } from "../../shared/ssh-workspace";
 import { ConfigImport } from "../../components/native/config-import";
-import { WorkspaceImport } from "../../components/native/workspace-import";
+import { WorkspaceImportDialog } from "./workspace-import-dialog";
 import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
@@ -21,7 +21,6 @@ import {
   commandClasses,
   CommandEmpty,
   CommandRow,
-  dialogCard,
   Icon,
 } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
@@ -126,22 +125,7 @@ export function Palette(p: PaletteProps) {
       when={!p.defaultPicker && p.store.overlay() === "workspace-import"}
       else={<CommandPalette {...p} />}
     >
-      <Dialog
-        open
-        role="dialog"
-        animation="fade"
-        accessibilityLabel={
-          p.store.settings().lang === "zh-CN" ? "导入工作区" : "Import workspaces"
-        }
-        closeOnEscape={false}
-        closeOnBackdropPress={false}
-        closeOnSwipe={false}
-        backdropStyle={backdrop()}
-        style={{ ...dialogCard(540), maxWidth: "92%", maxHeight: "88%" }}
-      >
-        <WorkspaceImport store={p.store} onClose={p.close} />
-        <DialogNotice />
-      </Dialog>
+      <WorkspaceImportDialog store={p.store} onClose={p.close} />
     </If>
   );
 }

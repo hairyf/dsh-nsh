@@ -1,9 +1,35 @@
-import { cleanup, computed, effect, keymap, List, signal, Text, View, type ListRef } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  List,
+  signal,
+  Text,
+  View,
+  type JSX,
+  type ListRef,
+} from "nsh";
 import { Checkbox } from "nsh/base";
-import { FileDialog } from "nsh/desktop";
 import type { DshStore } from "../../shared/app-store";
 import { isLocalPickerDevice } from "../../shared/workspace-access";
-import { Button, CheckboxMark, checkboxLook, dialogTitle, terminal } from "../gallery-ui";
+import {
+  Button,
+  CheckboxMark,
+  checkboxLook,
+  colors,
+  controlSize,
+  dialogText,
+  dialogTitle,
+  listRow,
+  RowDivider,
+  RowLabel,
+  ROW_BLEED,
+  Spinner,
+  Status,
+  terminal,
+  TERMINAL_ROW,
+} from "../gallery-ui";
 import { modalEscape } from "./modal-escape";
 import { PathLabel } from "./path-label";
 
@@ -11,7 +37,12 @@ type Project = { name: string; path: string; missing: boolean; sessionCount: num
 type Preview = { token: string; source: string; workspaces: Project[] };
 type Result = { workspaces: number; sessions: number; failed: number };
 
-export function WorkspaceImport(p: { store: DshStore; onClose: () => void }) {
+export function WorkspaceImport(p: {
+  store: DshStore;
+  onClose: () => void;
+  chooseFolder?: (directory?: string) => Promise<string | undefined>;
+  sourceBar?: (path: string, browse: (path: string) => void) => JSX.Element;
+}) {
   const s = p.store;
   const t = (zh: string, en: string) => (s.settings().lang === "zh-CN" ? zh : en);
   const scope = s.deviceScope();
@@ -44,14 +75,12 @@ export function WorkspaceImport(p: { store: DshStore; onClose: () => void }) {
     if (!next.delete(index)) next.add(index);
     selected.set(next);
   }
-  async function scan(pick = false) {
+  async function scan(pick = false, directory?: string) {
     if (loading() || applying() || !valid()) return;
     loading.set(true);
     try {
       if (pick) {
-        const folder = await FileDialog.openFolder({
-          title: t("选择 DSH 数据目录", "Choose a DSH data folder"),
-        });
+        const folder = await p.chooseFolder?.(directory ?? plan()?.source ?? source);
         if (!folder || !valid()) return;
         source = folder;
       }
@@ -149,20 +178,18 @@ export function WorkspaceImport(p: { store: DshStore; onClose: () => void }) {
   const sessionCount = computed(() =>
     [...selected()].reduce((n, index) => n + (rows()[index]?.sessionCount ?? 0), 0),
   );
+  const rowHeight = terminal ? 2 * TERMINAL_ROW : controlSize.row + controlSize.padding;
   return (
     <View
       testID="workspace-import"
       class={terminal ? "flex-1 gap-1" : "min-h-0 gap-3"}
-      style={
-        terminal
-          ? {}
-          : { flexShrink: 1, height: Math.min(480, 126 + Math.max(rows().length, 2) * 48) }
-      }
+      style={terminal ? {} : { flexShrink: 1 }}
     >
       <View class="flex-row items-center justify-between">
         <Text style={dialogTitle()}>{t("导入工作区", "Import workspaces")}</Text>
-        <If when={!terminal}>
+        <If when={!!p.chooseFolder}>
           <Button
+            testID="import-choose-folder"
             size="small"
             variant="ghost"
             icon="folder-open"
@@ -173,19 +200,39 @@ export function WorkspaceImport(p: { store: DshStore; onClose: () => void }) {
         </If>
       </View>
       <If when={!!plan()}>
-        <PathLabel path={plan()!.source} passive />
+        {p.sourceBar ? (
+          p.sourceBar(plan()!.source, (path) => void scan(true, path))
+        ) : (
+          <PathLabel path={plan()!.source} passive />
+        )}
       </If>
       <List
         ref={(r) => {
           list = r;
         }}
-        class="flex-1 min-h-0"
+        style={
+          terminal
+            ? { flex: 1, minHeight: 0 }
+            : {
+                flexShrink: 1,
+                minHeight: 0,
+                marginHorizontal: -ROW_BLEED,
+                height: Math.max(2, Math.min(7, rows().length)) * rowHeight,
+              }
+        }
         each={rows()}
         keyExtractor={(r) => r.path}
-        estimatedItemSize={terminal ? 2 : 48}
+        estimatedItemSize={rowHeight}
         empty={
           <View class="flex-1 items-center justify-center gap-2">
-            <Text class="text-muted-foreground">
+            <If when={loading()}>
+              <Spinner size={18} tint={colors.muted} />
+            </If>
+            <Text
+              style={
+                error() && !sameHome() ? { ...dialogText(), color: colors.danger } : dialogText()
+              }
+            >
               {loading()
                 ? t("正在读取工作区…", "Reading workspaces…")
                 : error() || t("没有可导入的工作区", "No workspaces to import")}
@@ -202,40 +249,41 @@ export function WorkspaceImport(p: { store: DshStore; onClose: () => void }) {
         }
       >
         {(r, i) => (
-          <Checkbox
-            {...checkboxLook({ disabled: () => r().missing || applying() })}
-            testID={"import-workspace-" + i()}
-            class={
-              terminal
-                ? cursor() === i()
-                  ? "flex-row items-center gap-1 bg-sidebar-accent"
-                  : "flex-row items-center gap-1"
-                : "flex-row items-center gap-3 py-2"
-            }
-            checked={selected().has(i())}
-            disabled={r().missing || applying()}
-            accessibilityLabel={r().name}
-            indicator={<CheckboxMark mark={selected().has(i()) ? "check" : null} />}
-            onChange={() => toggle(i())}
-          >
-            <View class="flex-1 min-w-0">
-              <Text
-                class={r().missing ? "text-muted-foreground" : "text-foreground"}
-                style={{ numberOfLines: 1 }}
+          <View style={{ paddingHorizontal: ROW_BLEED }}>
+            <Checkbox
+              {...listRow({ first: i() === 0, disabled: () => r().missing || applying() })}
+              {...checkboxLook({ disabled: () => r().missing || applying() })}
+              testID={"import-workspace-" + i()}
+              class={terminal && cursor() === i() ? "group bg-sidebar-accent" : "group"}
+              focusable={!terminal}
+              checked={selected().has(i())}
+              disabled={r().missing || applying()}
+              accessibilityLabel={r().name}
+              indicator={<CheckboxMark mark={selected().has(i()) ? "check" : null} />}
+              onChange={() => toggle(i())}
+            >
+              <RowDivider show={i() > 0} />
+              <View class="flex-1 min-w-0">
+                <View class="flex-row">
+                  <RowLabel label={r().name} />
+                </View>
+                <PathLabel path={r().path} passive />
+              </View>
+              <If
+                when={r().missing}
+                else={
+                  <Text style={dialogText()}>
+                    {t(
+                      r().sessionCount + " 个会话",
+                      r().sessionCount + (r().sessionCount === 1 ? " chat" : " chats"),
+                    )}
+                  </Text>
+                }
               >
-                {r().name}
-              </Text>
-              <PathLabel path={r().path} passive />
-            </View>
-            <Text class="text-muted-foreground">
-              {r().missing
-                ? t("目录不可用", "Unavailable")
-                : t(
-                    r().sessionCount + " 个会话",
-                    r().sessionCount + (r().sessionCount === 1 ? " chat" : " chats"),
-                  )}
-            </Text>
-          </Checkbox>
+                <Status tone="warn" label={t("目录不可用", "Unavailable")} />
+              </If>
+            </Checkbox>
+          </View>
         )}
       </List>
       <If when={terminal && !!rows().length}>
@@ -244,7 +292,7 @@ export function WorkspaceImport(p: { store: DshStore; onClose: () => void }) {
         </Text>
       </If>
       <View class="flex-row items-center gap-2">
-        <Text class="flex-1 text-muted-foreground">
+        <Text class="flex-1" style={dialogText()}>
           {selected().size
             ? t(
                 `${selected().size} 个工作区，${sessionCount()} 个会话`,

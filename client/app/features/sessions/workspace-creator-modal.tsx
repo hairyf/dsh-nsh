@@ -337,7 +337,10 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator; openSs
   const { creator } = props;
   const { t } = creator;
   const canImport = () =>
-    platform.desktop && isLocalPickerDevice(creator.store) && creator.localItems().length === 0;
+    platform.desktop &&
+    isLocalPickerDevice(creator.store) &&
+    creator.localItems().length === 0 &&
+    creator.remoteItems().length === 0;
   const cancel = () => {
     if (creator.picker.dialog()) creator.picker.cancel();
     else if (!creator.submittingLocal()) creator.closeModal();
