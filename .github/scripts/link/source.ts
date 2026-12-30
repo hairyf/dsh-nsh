@@ -18,9 +18,8 @@ export function verifiedLinkSource(env: NodeJS.ProcessEnv = process.env, git = r
   );
   const version = checkVersion(env.RELEASE_VERSION);
   const tag = `refs/tags/v${version}`;
-  const head = git("rev-parse", "HEAD");
-  assert.equal(head, git("rev-parse", `${tag}^{commit}`), `HEAD does not match ${tag}`);
-  git("merge-base", "--is-ancestor", "HEAD", `refs/remotes/origin/${DEFAULT_BRANCH}`);
+  const commit = git("rev-parse", `${tag}^{commit}`);
+  git("merge-base", "--is-ancestor", commit, `refs/remotes/origin/${DEFAULT_BRANCH}`);
   return { version, distTag: version.includes("-alpha.") ? "alpha" : "latest" };
 }
 

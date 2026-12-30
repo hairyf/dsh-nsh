@@ -44,9 +44,8 @@ test("verifiedLinkSource and linkProvenanceFlag support workflow_call and workfl
     });
     assert.deepEqual(source, { version: "0.1.0-alpha.3", distTag: "alpha" });
     assert.deepEqual(calls, [
-      ["rev-parse", "HEAD"],
       ["rev-parse", "refs/tags/v0.1.0-alpha.3^{commit}"],
-      ["merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main"],
+      ["merge-base", "--is-ancestor", sha, "refs/remotes/origin/main"],
     ]);
     assert.equal(linkProvenanceFlag(env), "--provenance");
     assert.equal(
@@ -54,6 +53,11 @@ test("verifiedLinkSource and linkProvenanceFlag support workflow_call and workfl
       "--provenance=false",
     );
     assert.throws(() => linkProvenanceFlag({ ...env, RELEASE_VISIBILITY: "" }));
-    assert.throws(() => verifiedLinkSource(env, (_, ref) => (ref === "HEAD" ? "mismatch" : sha)));
+    assert.throws(() =>
+      verifiedLinkSource(env, (cmd) => {
+        if (cmd === "merge-base") throw new Error("not ancestor");
+        return sha;
+      }),
+    );
   }
 });
