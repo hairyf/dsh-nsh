@@ -18,27 +18,36 @@ use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
-use tokio::time::timeout;
 use sysinfo::{Pid, System};
+use tokio::time::timeout;
 use url::Url;
 
 // A native host can exit without dropping JS-owned Rust objects. The kernel
 // still closes its private handle, including during a failed launch.
 #[cfg(windows)]
-pub(crate) fn own_process_tree(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+pub(crate) fn own_process_tree(
+    child: &Child,
+) -> std::io::Result<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects::*;
     // SAFETY: no name or security descriptor; the non-inheritable handle is
     // transferred to OwnedHandle once. Both handles stay live through assignment.
     unsafe {
         let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if handle.is_null() {return Err(std::io::Error::last_os_error());}
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
         let job = OwnedHandle::from_raw_handle(handle);
         let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if SetInformationJobObject(handle, JobObjectExtendedLimitInformation,
-            std::ptr::from_ref(&info).cast(), std::mem::size_of_val(&info) as u32) == 0
-            || AssignProcessToJobObject(handle, child.as_raw_handle()) == 0 {
+        if SetInformationJobObject(
+            handle,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&info).cast(),
+            std::mem::size_of_val(&info) as u32,
+        ) == 0
+            || AssignProcessToJobObject(handle, child.as_raw_handle()) == 0
+        {
             return Err(std::io::Error::last_os_error());
         }
         Ok(job)
@@ -158,7 +167,10 @@ fn sanitize_client_tag(client: Option<String>) -> Option<String> {
     if trimmed.is_empty() || trimmed == "app" {
         return None;
     }
-    if trimmed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+    if trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
         Some(trimmed)
     } else {
         None
@@ -261,7 +273,11 @@ impl RuntimeSupervisor {
         let mut st = self.status.lock().unwrap();
         st.connected = connected;
         if connected {
-            st.phase = if st.safe_mode { RuntimePhase::SafeMode } else { RuntimePhase::Ready };
+            st.phase = if st.safe_mode {
+                RuntimePhase::SafeMode
+            } else {
+                RuntimePhase::Ready
+            };
             st.last_error = None;
             st.engine_mismatch = None;
             *self.progress.lock().unwrap() = None;
@@ -306,7 +322,9 @@ impl RuntimeSupervisor {
                 RuntimePhase::Detecting => "Could not locate or prepare the DSH runtime.",
                 RuntimePhase::Downloading => "Could not install DSH. Check the network and retry.",
                 RuntimePhase::Starting => "Could not launch DSH. Check the executable and profile.",
-                RuntimePhase::Ready | RuntimePhase::SafeMode => "Could not connect to the local DSH runtime.",
+                RuntimePhase::Ready | RuntimePhase::SafeMode => {
+                    "Could not connect to the local DSH runtime."
+                }
                 _ => "DSH startup failed.",
             };
             st.phase = RuntimePhase::Error;
@@ -336,14 +354,16 @@ impl RuntimeSupervisor {
         on_progress: impl Fn(&str, u8, &str),
     ) -> Result<LaunchedDsh> {
         let _guard = self.start_gate.lock().await;
-        let result = self.launch(safe_mode, |stage, percent, message| {
-            *self.progress.lock().unwrap() = Some(RuntimeProgress {
-                stage: stage.to_owned(),
-                percent,
-                message: message.to_owned(),
-            });
-            on_progress(stage, percent, message);
-        }).await;
+        let result = self
+            .launch(safe_mode, |stage, percent, message| {
+                *self.progress.lock().unwrap() = Some(RuntimeProgress {
+                    stage: stage.to_owned(),
+                    percent,
+                    message: message.to_owned(),
+                });
+                on_progress(stage, percent, message);
+            })
+            .await;
         if let Err(ref err) = result {
             eprintln!("[dsh-nsh] local runtime startup failed: {err:#}");
             if let Some(mismatch) = err.downcast_ref::<crate::types::EngineMismatch>() {
@@ -357,7 +377,11 @@ impl RuntimeSupervisor {
         result
     }
 
-    async fn try_attach_shared(&self, active_profile: &str, safe_mode: bool) -> Option<LaunchedDsh> {
+    async fn try_attach_shared(
+        &self,
+        active_profile: &str,
+        safe_mode: bool,
+    ) -> Option<LaunchedDsh> {
         let path = shared_endpoint_path(&self.dsh_home, active_profile);
         let raw = fs::read_to_string(&path).ok()?;
         let ep: SharedRuntimeEndpoint = serde_json::from_str(&raw).ok()?;
@@ -438,9 +462,10 @@ impl RuntimeSupervisor {
                 && child.try_wait()?.is_none()
             {
                 let st = self.status.lock().unwrap().clone();
-                if st.safe_mode == safe_mode && st.phase != RuntimePhase::Error
+                if st.safe_mode == safe_mode
+                    && st.phase != RuntimePhase::Error
                     && let (Some(url), Some(tok), Some(bin)) =
-                    (st.dsh_url, self.launch_token(), st.dsh_bin)
+                        (st.dsh_url, self.launch_token(), st.dsh_bin)
                 {
                     return Ok(LaunchedDsh {
                         base_url: url,
@@ -457,11 +482,14 @@ impl RuntimeSupervisor {
         }
         {
             let attached = *self.attached_pid.lock().unwrap();
-            if let Some(pid) = attached && is_pid_alive(pid) {
+            if let Some(pid) = attached
+                && is_pid_alive(pid)
+            {
                 let st = self.status.lock().unwrap().clone();
-                if st.safe_mode == safe_mode && st.phase != RuntimePhase::Error
+                if st.safe_mode == safe_mode
+                    && st.phase != RuntimePhase::Error
                     && let (Some(url), Some(tok), Some(bin)) =
-                    (st.dsh_url, self.launch_token(), st.dsh_bin)
+                        (st.dsh_url, self.launch_token(), st.dsh_bin)
                 {
                     return Ok(LaunchedDsh {
                         base_url: url,
@@ -493,7 +521,11 @@ impl RuntimeSupervisor {
             on_progress("tools", 4, "checking Node.js, npm and pnpm");
             // A missing optional package manager must not break an offline standalone DSH.
             if let Err(error) = crate::tools::ensure(&self.dsh_home).await {
-                on_progress("tools", 5, &format!("tool provisioning failed: {error}; trying DSH directly"));
+                on_progress(
+                    "tools",
+                    5,
+                    &format!("tool provisioning failed: {error}; trying DSH directly"),
+                );
             }
         }
         let binary = ensure_dsh_installed(&self.dsh_home, |stage, pct, msg| {
@@ -555,13 +587,17 @@ impl RuntimeSupervisor {
             }
         }
 
-        self.prepare_credential_lock().await.inspect_err(|error| self.record_error(error))
+        self.prepare_credential_lock()
+            .await
+            .inspect_err(|error| self.record_error(error))
             .map_err(|message| anyhow!(message))?;
         let bin_path = PathBuf::from(&binary.path);
         let mut cmd = build_dsh_command(&bin_path, &self.dsh_home);
         crate::tools::configure(&self.dsh_home, &mut cmd)?;
-        cmd.env_remove("DSH_PROFILE_DIR").env_remove("DSH_PROFILE")
-            .env_remove("DSH_WEB_URL").env_remove("DSH_SESSION_ID")
+        cmd.env_remove("DSH_PROFILE_DIR")
+            .env_remove("DSH_PROFILE")
+            .env_remove("DSH_WEB_URL")
+            .env_remove("DSH_SESSION_ID")
             .env("DSH_HOME", &self.dsh_home)
             .args(["--profile", &active_profile]);
         browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
@@ -591,10 +627,12 @@ impl RuntimeSupervisor {
             .spawn()
             .with_context(|| format!("failed to spawn dsh at {}", binary.path))?;
         #[cfg(windows)]
-        let job = own_process_tree(&child).inspect_err(|_| {
-            let _ = child.kill();
-            let _ = child.wait();
-        }).context("cannot supervise the DSH child process")?;
+        let job = own_process_tree(&child)
+            .inspect_err(|_| {
+                let _ = child.kill();
+                let _ = child.wait();
+            })
+            .context("cannot supervise the DSH child process")?;
         let pid = child.id();
 
         let stdout = child
@@ -627,7 +665,10 @@ impl RuntimeSupervisor {
                 self.record_error(&error.to_string());
                 return Err(error);
             }
-            let failure = hint_rx.try_recv().ok().map(String::from)
+            let failure = hint_rx
+                .try_recv()
+                .ok()
+                .map(String::from)
                 .or_else(|| launch_wait_failure(receive_error, launch_started.elapsed()));
             if let Some(reason) = failure {
                 let _ = child.kill();
@@ -677,7 +718,9 @@ impl RuntimeSupervisor {
         *self.runtime_lease.lock().unwrap() = lease;
         *self.record_path.lock().unwrap() = Some(rec_path);
         #[cfg(windows)]
-        { *self.job.lock().unwrap() = Some(job); }
+        {
+            *self.job.lock().unwrap() = Some(job);
+        }
         *self.child.lock().unwrap() = Some(child);
         *self.launch_token.lock().unwrap() = Some(launch_token.clone());
         {
@@ -732,9 +775,8 @@ impl RuntimeSupervisor {
         *self.bundled_skill_dir.lock().unwrap() = None;
         let saved_path = self.record_path.lock().unwrap().take();
         if let Some(_lock) = self.lock_file.lock().unwrap().take() {
-            let path = saved_path.unwrap_or_else(|| {
-                runtime_record_path_for(&self.dsh_home, self.client.as_deref())
-            });
+            let path = saved_path
+                .unwrap_or_else(|| runtime_record_path_for(&self.dsh_home, self.client.as_deref()));
             let _ = fs::remove_file(path);
         }
         *self.progress.lock().unwrap() = None;
@@ -888,13 +930,20 @@ fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
     let mut reader = BufReader::new(stderr);
     // Watch for known fatal diagnostics while the process is still alive. Never
     // propagate arbitrary plugin output, paths or credentials to the client.
-    for bytes in reader.by_ref().take(1024 * 1024).split(b'\n').map_while(Result::ok) {
+    for bytes in reader
+        .by_ref()
+        .take(1024 * 1024)
+        .split(b'\n')
+        .map_while(Result::ok)
+    {
         let line = String::from_utf8_lossy(&bytes);
         let message = if line.trim() == "nsh-api-entry: startup failed" {
             "DSH API startup failed"
         } else if line.contains("unknown option") && line.contains("--no-open") {
             "DSH CLI rejected --no-open"
-        } else if line.contains(".credentials.yaml.lock") && line.contains("timed out waiting for the writer lock") {
+        } else if line.contains(".credentials.yaml.lock")
+            && line.contains("timed out waiting for the writer lock")
+        {
             credential_lock::BUSY
         } else {
             continue;
@@ -914,7 +963,10 @@ fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
         let Ok(line) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        if let Some(parsed) = line.strip_prefix("nsh-api-entry: ").and_then(parse_login_line) {
+        if let Some(parsed) = line
+            .strip_prefix("nsh-api-entry: ")
+            .and_then(parse_login_line)
+        {
             let _ = tx.send(parsed);
             break;
         }
@@ -989,7 +1041,10 @@ pub fn is_pid_alive(pid: u32) -> bool {
     let Ok(mut sys) = System::new() else {
         return false;
     };
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true);
+    sys.refresh_processes(
+        sysinfo::ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
+        true,
+    );
     sys.process(Pid::from_u32(pid)).is_some()
 }
 
@@ -1041,7 +1096,10 @@ mod tests {
         let dir = tempdir().unwrap();
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
         let (tx, rx) = mpsc::channel();
-        read_login(&b"debug-secret\nnsh-api-entry: http://127.0.0.1:4123/?token=private#secret\n"[..], tx);
+        read_login(
+            &b"debug-secret\nnsh-api-entry: http://127.0.0.1:4123/?token=private#secret\n"[..],
+            tx,
+        );
         let (url, token) = rx.recv().unwrap();
         assert_eq!(token, "private");
         assert_eq!(url, "http://127.0.0.1:4123");
@@ -1192,7 +1250,10 @@ mod tests {
                 .unwrap();
         let bundles = pkg["dsh"]["profile"]["bundles"].as_array().unwrap();
         assert!(bundles.iter().any(|b| b == "@deepseek-ai/dsh-timeline"));
-        assert_eq!(pkg["dsh"]["profile"]["bundles"], serde_json::json!(OFFICIAL_NSH_BUNDLES));
+        assert_eq!(
+            pkg["dsh"]["profile"]["bundles"],
+            serde_json::json!(OFFICIAL_NSH_BUNDLES)
+        );
     }
 
     #[test]
@@ -1212,13 +1273,21 @@ mod tests {
 
     #[tokio::test]
     async fn attaches_to_live_shared_endpoint_and_stop_preserves_secret() {
-        use axum::{Router, http::{HeaderMap, StatusCode, header}, response::IntoResponse, routing::get};
+        use axum::{
+            Router,
+            http::{HeaderMap, StatusCode, header},
+            response::IntoResponse,
+            routing::get,
+        };
 
         let app = Router::new().route(
             "/",
             get(|| async {
                 let mut headers = HeaderMap::new();
-                headers.insert(header::SET_COOKIE, "dsh-auth-test=ok; Path=/".parse().unwrap());
+                headers.insert(
+                    header::SET_COOKIE,
+                    "dsh-auth-test=ok; Path=/".parse().unwrap(),
+                );
                 headers.insert(header::LOCATION, "/".parse().unwrap());
                 (StatusCode::FOUND, headers).into_response()
             }),

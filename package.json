@@ -47,7 +47,8 @@
     "{client,plugins/adapt,plugins/registry}/**/*.{json,css,md,yml,yaml}": "oxfmt --write",
     ".github/scripts/**/*.ts": "oxfmt --write",
     ".github/workflows/{ci,platforms,packages}.yml": "oxfmt --write",
-    "{package.json,.github/package.json}": "oxfmt --write"
+    "{package.json,.github/package.json}": "oxfmt --write",
+    "*.rs": "rustfmt --edition 2024"
   },
   "packageManager": "bun@1.5.0"
 }
