@@ -6,6 +6,7 @@ import type { RemoteHost, RpcParams } from "../../shared/domain-types";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { Onboarding } from "../pages/onboarding";
 import { createModelSetup, ModelSetup } from "../pages/model-setup";
+import { FirstLaunch } from "../ui/first-launch";
 
 mount(() => {
   // This view fixture opens the chooser without a remembered target or via an explicit switch.
@@ -76,5 +77,6 @@ mount(() => {
       </If>
     </If>
     <NoticeToast />
+    <FirstLaunch />
   </View>;
 });

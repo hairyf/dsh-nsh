@@ -1,5 +1,6 @@
 import { viewport as windowSize } from "../../components/native/zoom";
 import { type JSX, platform, Scroll, Text, View } from "nsh";
+import { WelcomeLogo } from "../ui/first-launch";
 import { Button } from "nsh/base";
 import { colors, Spinner } from "../../components/gallery-ui/index";
 import { buttonGlyph, buttonLabel, buttonLook, type ButtonLookOptions } from "../../components/gallery-ui/look/button";
@@ -41,7 +42,8 @@ export function SlideAction(p: {
 // dsh-desktop-next/native-ui/onboarding.css: .next-onboarding-main, slide and copy.
 export const wideSlide = () => windowSize().width > 760;
 const clamp = (min: number, ratio: number, max: number) => Math.max(min, Math.min(max, ratio * windowSize().width));
-const heading = () => wideSlide() ? clamp(34, .044, 60) : 38;
+// Six Chinese characters and the mark share the width inside the slide padding and gap.
+const heading = () => wideSlide() ? clamp(34, .044, 60) : Math.max(24, Math.min(38, (windowSize().width - 64 - 12) / 7));
 
 export function OnboardingSlide(p: { panel: JSX.Element; title: string; children: JSX.Element; actions: JSX.Element }) {
   return <Scroll style={{ flex: 1 }} contentStyle={{ flexGrow: 1, justifyContent: "center", paddingVertical: wideSlide() ? 24 : 20,
@@ -54,7 +56,10 @@ export function OnboardingSlide(p: { panel: JSX.Element; title: string; children
       <View style={{ flex: wideSlide() ? 1.15 : undefined, minHeight: wideSlide() ? Math.min(540, Math.max(0, windowSize().height - 160)) : 0,
         justifyContent: "center", gap: wideSlide() ? 32 : 26 }}>
         <View style={{ gap: 24 }}>
-          <Text style={{ color: colors.text, fontSize: heading(), lineHeight: heading() * 1.22, fontWeight: "500", letterSpacing: -.045 * heading() }}>{p.title}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Text testID="onboarding-title" style={{ flexShrink: 1, color: colors.text, fontSize: heading(), lineHeight: heading() * 1.22, fontWeight: "500", letterSpacing: -.045 * heading() }}>{p.title}</Text>
+            <WelcomeLogo testID="onboarding-logo" size={heading()} />
+          </View>
           {p.children}
         </View>
         <View style={{ alignItems: "flex-start", gap: 8 }}>{p.actions}</View>
