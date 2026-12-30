@@ -135,11 +135,13 @@ dnsh # 或 dsh-nsh
 
 ## 文档
 
+[扩展开发入门](docs/extensions.md) · [DSH 槽位](docs/extension-slots.md) · [App 和 TUI 接口](docs/extension-adapters.md) · [开发者认证](plugins/developers/README.md)
+
 [命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
 
 ## 开发
 
-安装 [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0)、[Rust](https://rustup.rs/) 和 [Bun](https://bun.sh/)，在仓库根目录运行：
+安装 [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1)、[Rust](https://rustup.rs/) 和 [Bun](https://bun.sh/)，在仓库根目录运行：
 
 ```sh
 bun install --frozen-lockfile

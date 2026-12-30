@@ -19,9 +19,17 @@ for (const [platform, width, colorScheme] of [
         await app.press("id:enable");
         await app.waitFor("id:contributed");
         expect(app.count("id:contributed")).toBe(1);
+        expect(app.layout("id:first")!.y < app.layout("id:contributed")!.y).toBe(true);
+        expect(app.shows("id:wrong")).toBe(false);
+        expect(app.shows("id:chain >> text:s") || app.shows("text:s")).toBe(true);
+        expect(app.shows("id:wrap >> id:headline")).toBe(true);
+        for (const id of ["single", "keyed", "chain"]) expect(app.count("id:" + id)).toBe(1);
         await app.press("id:disable");
         await app.waitFor("id:fallback");
         expect(app.shows("id:contributed")).toBe(false);
+        expect(app.shows("id:headline")).toBe(true);
+        for (const id of ["single", "keyed", "chain", "wrap"])
+          expect(app.shows("id:" + id)).toBe(false);
       }
     },
   );

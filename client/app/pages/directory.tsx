@@ -50,6 +50,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
         value={query()}
         change={(value) => query.set(value)}
       />
+      <Slot name="settings.section" store={s} owner={{ query: query(), select: p.select }} />
       <Each of={filtered()} key={(group) => group.id}>
         {(group) => (
           <Card title={group().title} flush>
@@ -278,6 +279,8 @@ export function DisplaySettingsPage(p: PageProps) {
         <Slot name="settings.general.group.interaction.item" store={s} />
         <Slot name="settings.general.group.notifications.item" store={s} />
       </Card>
+      <Slot name="settings.general.group.data.item" store={s} />
+      <Slot name="settings.general.group.updates.item" store={s} />
       <Slot name="settings.general.group" store={s} />
       <Slot name="settings.general.item" store={s} />
       <If when={platform.desktop}>

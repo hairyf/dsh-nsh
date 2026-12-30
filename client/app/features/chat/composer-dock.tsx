@@ -92,11 +92,17 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
         >
           <If when={!props.embedded}>
             <Slot name="conversation.input.left" store={store} />
-            <PermissionTrigger
-              testID="chat-permission"
-              label={permission()}
-              onPress={() => store.overlay.set("permission")}
-            />
+            <Slot
+              name="conversation.input.permission"
+              store={store}
+              owner={{ label: permission(), open: () => store.overlay.set("permission") }}
+            >
+              <PermissionTrigger
+                testID="chat-permission"
+                label={permission()}
+                onPress={() => store.overlay.set("permission")}
+              />
+            </Slot>
           </If>
           <If when={platform.desktop || (chat().backend === "dsh" && efforts().length > 0)}>
             <View
@@ -156,16 +162,25 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
         <Slot name="conversation.composer.dock" store={store} />
         <Slot name="conversation.input.overlay" store={store} />
       </If>
-      <Each of={docks()} key={p => p.meta.id}>{plugin => {
-        const Dock = plugin().composerDock!;
-        return <Dock store={store} />;
-      }}</Each>
-      <If when={!props.embedded && chat().goal.active && !!chat().goal.objective}>
-        <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("todo")}>
-          <Icon name={chat().goal.paused ? "pause" : "flag"} size={18} tint={colors.muted} />
-          <Text style={{ flex: 1, fontSize: 13, numberOfLines: 1, color: colors.text }}>{chat().goal.objective}</Text>
-          <Icon name="chevron" size={16} tint={colors.muted} />
-        </Press>
+      <Each of={docks()} key={(p) => p.meta.id}>
+        {(plugin) => {
+          const Dock = plugin().composerDock!;
+          return <Dock store={store} />;
+        }}
+      </Each>
+      <Slot name="conversation.input.plan" store={store} owner={{ goal: chat().goal }}>
+        <If when={!props.embedded && chat().goal.active && !!chat().goal.objective}>
+          <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("todo")}>
+            <Icon name={chat().goal.paused ? "pause" : "flag"} size={18} tint={colors.muted} />
+            <Text style={{ flex: 1, fontSize: 13, numberOfLines: 1, color: colors.text }}>
+              {chat().goal.objective}
+            </Text>
+            <Icon name="chevron" size={16} tint={colors.muted} />
+          </Press>
+        </If>
+      </Slot>
+      <If when={enabled() && chat().planMode}>
+        <Slot name="conversation.plan-review.actions" store={store} owner={{ goal: chat().goal }} />
       </If>
       <If when={!props.embedded && timeline().tasks.length > 0}>
         <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("timeline")}>

@@ -1,3 +1,4 @@
+import { Slot } from "../../inject/slots";
 import { AppUpdateDialog } from "./app-update";
 import { appUpdate, watchUpdates } from "./update-state";
 import { workspaceCommand } from "../../inject/workspace";
@@ -428,8 +429,8 @@ export function Shell(props: { store: DshStore }) {
       });
     }
   });
-  const openSession=(id:string)=>{
-    if(!store.engineReady())return;
+  const openSession = (id: string) => {
+    if (!store.engineReady()) return;
     store.selectSession(id);
     navigate("chats");
   };
@@ -1067,6 +1068,11 @@ export function Shell(props: { store: DshStore }) {
           </If>
           <Palette store={store} close={() => store.overlay.set(null)} />
           <If when={workspaceCreator.open()}>
+            <Slot
+              name="workspace.dialogs.directoryFlow"
+              store={store}
+              owner={{ creator: workspaceCreator }}
+            />
             <WorkspaceCreatorModal
               creator={workspaceCreator}
               provider={ssh()}
@@ -1108,7 +1114,20 @@ export function Shell(props: { store: DshStore }) {
   return (
     <ZoomRoot>
       <If when={platform.desktop}>
-        <DesktopLifecycle store={store} create={create} canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()} />
+        <DesktopLifecycle
+          store={store}
+          create={create}
+          canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()}
+        />
+      </If>
+      <Slot
+        name="workspace.toast"
+        store={store}
+        entryKey={store.notice()?.level}
+        owner={{ notice: store.notice() }}
+      />
+      <If when={store.overlay() === "doctor"}>
+        <Slot name="devtools.bottom.tab" store={store} />
       </If>
       <AppUpdateDialog zh={zh()} />
       <NoticeToast

@@ -100,6 +100,8 @@ jobs:
           nsh check .
       - name: Check resolved lockfiles
         run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
+      - name: Verify extension SDK, authoring workflow and publisher registry
+        run: bun run test:extensions
       - name: Build App and TUI bytecode
         run: bun run build
       - name: Check lockfiles after build

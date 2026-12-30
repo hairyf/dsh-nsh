@@ -3,6 +3,8 @@ import type { JSX, ViewStyle } from "nsh";
 import type { DshStore } from "../shared/app-store";
 import type { QueuedMessage, TranscriptItem } from "../shared/domain-types";
 import { extensions } from "../../plugins/registry/actions";
+import { computed, effect, untracked } from "nsh";
+import { dynamicActions } from "./dynamic";
 type MenuAction = (props: { icon: IconName; label: string; run: () => void }) => JSX.Element;
 type Action = { active(): boolean; render(): JSX.Element };
 type ComposerAction = Action & { width(): number; cancel(): void };
@@ -28,22 +30,39 @@ export interface ActionExtension {
 
 export function watchActions(store: DshStore) {
   for (const extension of extensions) extension.watch?.(store);
+  effect(() => {
+    const actions = dynamicActions.entries();
+    untracked(() => {
+      for (const action of actions) action.watch?.(store);
+    });
+  });
 }
 export function beforeSend() {
   for (const extension of extensions) extension.beforeSend?.();
+  for (const extension of dynamicActions.entries()) extension.beforeSend?.();
 }
-function group(actions: Action[]) {
+function group(actions: () => Action[]) {
   return {
-    active: () => actions.some((a) => a.active()),
-    render: () => actions.map((a) => a.render()),
+    active: () => actions().some((a) => a.active()),
+    render: () => actions().map((a) => a.render()),
   };
 }
+function createActions<T>(create: (extension: ActionExtension) => T | undefined) {
+  const builtins = extensions.flatMap((e) => create(e) ?? []);
+  return computed(() => {
+    const dynamic = dynamicActions.entries();
+    return [...builtins, ...untracked(() => dynamic.flatMap((e) => create(e) ?? []))];
+  });
+}
 export function composerActions(store: DshStore, editor: ComposerEditor) {
-  const actions = extensions.flatMap((e) => e.composer?.(store, editor) ?? []);
+  const actions = createActions((e) => e.composer?.(store, editor));
   return {
     ...group(actions),
-    width: () => actions.reduce((width, action) => width + action.width(), 0),
-    cancel: () => actions.find((a) => a.active())?.cancel(),
+    width: () => actions().reduce((width, action) => width + action.width(), 0),
+    cancel: () =>
+      actions()
+        .find((a) => a.active())
+        ?.cancel(),
   };
 }
 export function messageActions(
@@ -51,9 +70,14 @@ export function messageActions(
   item: () => TranscriptItem,
   button: () => ViewStyle,
 ) {
-  const actions = extensions.flatMap((e) => e.message?.(store, item, button) ?? []);
-  return { ...group(actions), menu: (action: MenuAction) => actions.map((a) => a.menu?.(action)) };
+  const actions = createActions((e) => e.message?.(store, item, button));
+  return {
+    ...group(actions),
+    menu: (action: MenuAction) => actions().map((a) => a.menu?.(action)),
+  };
 }
 export function pendingActions(store: DshStore, prompt: () => QueuedMessage) {
-  return extensions.map((extension) => extension.pending?.(store, prompt));
+  return [...extensions, ...dynamicActions.entries()].map((extension) =>
+    extension.pending?.(store, prompt),
+  );
 }

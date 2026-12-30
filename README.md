@@ -135,11 +135,13 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
+[Build a signed extension](docs/extensions.md) · [DSH slots](docs/extension-slots.md) · [App and TUI APIs](docs/extension-adapters.md) · [Publisher verification](plugins/developers/README.md)
+
 [Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
 
 ## Development
 
-Install [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
+Install [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
 
 ```sh
 bun install --frozen-lockfile

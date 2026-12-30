@@ -176,7 +176,7 @@ impl Backend {
 
     /// The grants of this receiving device, including revocation markers.
     pub fn extension_grants(&self) -> Result<String, String> {
-        let grants = extension_trust::read(extension_trust::directory()?)?;
+        let grants = extension_trust::visible_grants(extension_trust::directory()?)?;
         serde_json::to_string(&grants).map_err(|e| e.to_string())
     }
 

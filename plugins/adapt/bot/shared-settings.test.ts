@@ -146,7 +146,7 @@ test("Bot footer and search share classic settings without losing the draft or p
     expect(app.shows("id:bot-search")).toBe(false);
     await app.press("id:desktop-title-search");
     expect(app.shows("id:bot-search")).toBe(false);
-    expect(app.shows("text:Search chats on this computer")).toBe(false);
+    expect(app.shows("text:Search chats, workspaces, files, settings and actions")).toBe(false);
     await app.press(section);
     await app.waitFor(workspace);
     for (const id of ["bot-team-settings", "bot-team-plugins", "bot-plugins", "app-nav-plugins", "plugins-page", "mode-plugins-back"]) {

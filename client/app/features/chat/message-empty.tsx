@@ -83,27 +83,55 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
     "Check the folder after switching workspaces.",
   ];
   return (
-    <Scroll testID={props.startingOnly ? "mode-engine-loading" : "app-chat-empty"} style={{ flex: 1 }} contentStyle={{ flexGrow: 1, justifyContent: "center" }}>
-      <View style={{ width: "100%", maxWidth: 600, alignSelf: "center", paddingHorizontal: props.compact ? 12 : 16, paddingVertical: 24, gap: 12 }}>
-        <Appear>
-          <View style={{ alignItems: "center", gap: 8 }}>
-            <Slot name="conversation.hero.brand.mark" store={props.store}>
-              <Icon name="spark" size={36} tint={colors.faint} />
-            </Slot>
-            <Slot name="conversation.hero.headline" store={props.store}>
+    <Scroll
+      testID={props.startingOnly ? "mode-engine-loading" : "app-chat-empty"}
+      style={{ flex: 1 }}
+      contentStyle={{ flexGrow: 1, justifyContent: "center" }}
+    >
+      <View
+        style={{
+          width: "100%",
+          maxWidth: 600,
+          alignSelf: "center",
+          paddingHorizontal: props.compact ? 12 : 16,
+          paddingVertical: 24,
+          gap: 12,
+        }}
+      >
+        <Slot name="conversation.hero.frame" store={store} owner={{ compact: props.compact }}>
+          <Appear>
+            <View style={{ alignItems: "center", gap: 8 }}>
+              <Slot name="conversation.hero.brand.mark" store={props.store}>
+                <Icon name="spark" size={36} tint={colors.faint} />
+              </Slot>
+              <Slot name="conversation.hero.headline" store={props.store}>
+                <Text
+                  style={{
+                    fontSize: props.compact ? 25 : 31,
+                    fontWeight: "600",
+                    color: colors.text,
+                  }}
+                >
+                  {greeting(hour, zh())}
+                </Text>
+              </Slot>
+              <Slot name="conversation.hero.options" store={props.store} />
               <Text
-                style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}
+                style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}
               >
-                {greeting(hour, zh())}
+                {connected() || mobileRemote()
+                  ? zh()
+                    ? "今天想做点什么？"
+                    : "What would you like to do today?"
+                  : starting()
+                    ? startingLabel()
+                    : zh()
+                      ? "引擎未连接"
+                      : "Engine not connected"}
               </Text>
-            </Slot>
-            <Slot name="conversation.hero.options" store={props.store} />
-            <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}>
-              {connected() || mobileRemote() ? (zh() ? "今天想做点什么？" : "What would you like to do today?")
-                : starting() ? startingLabel() : (zh() ? "引擎未连接" : "Engine not connected")}
-            </Text>
-          </View>
-        </Appear>
+            </View>
+          </Appear>
+        </Slot>
         <If when={!connected() && !mobileRemote()}>
           <View style={{ alignItems: "center", gap: 12 }}>
             <If when={starting()} else={
@@ -119,10 +147,46 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
         <If when={connected()}>
           <Appear index={1}>
             <View style={{ alignItems: "center", gap: 8 }}>
-              <Choice icon="folder" title={workspace()} onPress={() => store.overlay.set("workspace")} />
-              <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
-                <Choice icon="sliders" title={store.choiceName("preset", preset())} onPress={() => store.overlay.set("preset")} />
-                <Choice icon="lock" title={store.choiceName("permission", permission())} onPress={() => store.overlay.set("permission")} />
+              <Slot
+                name="conversation.hero.workspace.mark"
+                store={store}
+                owner={{ title: workspace() }}
+              />
+              <Slot
+                name="conversation.hero.workspace"
+                store={store}
+                owner={{ title: workspace(), open: () => store.overlay.set("workspace") }}
+              >
+                <Choice
+                  icon="folder"
+                  title={workspace()}
+                  onPress={() => store.overlay.set("workspace")}
+                />
+              </Slot>
+              <Slot
+                name="conversation.hero.workspace.directoryFlow"
+                store={store}
+                owner={{ title: workspace() }}
+              />
+              <View
+                style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}
+              >
+                <Slot
+                  name="conversation.hero.agentPreset"
+                  store={store}
+                  owner={{ preset: preset(), open: () => store.overlay.set("preset") }}
+                >
+                  <Choice
+                    icon="sliders"
+                    title={store.choiceName("preset", preset())}
+                    onPress={() => store.overlay.set("preset")}
+                  />
+                </Slot>
+                <Choice
+                  icon="lock"
+                  title={store.choiceName("permission", permission())}
+                  onPress={() => store.overlay.set("permission")}
+                />
               </View>
             </View>
           </Appear>

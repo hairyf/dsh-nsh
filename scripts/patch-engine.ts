@@ -24,7 +24,7 @@ try {
     throw Error("Unexpected NSH crate digest");
   const archive = join(stage, name + ".crate");
   await Bun.write(archive, bytes);
-  const unpack = Bun.spawnSync(["tar", "-xzf", archive, "-C", stage]);
+  const unpack = Bun.spawnSync(["tar", "-xzf", name + ".crate"], { cwd: stage });
   if (!unpack.success) throw Error(unpack.stderr.toString());
   const work = join(stage, name);
   const apply = Bun.spawnSync(

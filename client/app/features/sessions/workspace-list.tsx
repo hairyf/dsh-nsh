@@ -38,7 +38,13 @@ function SessionActions(props: { sidebar: Sidebar; session: SessionSummary; inli
   const move = () => t("移至分组", "Move to group");
   return (
     <>
-      <Action label={props.session.pinned ? t("取消置顶", "Unpin") : t("置顶", "Pin")}
+      <Slot
+        name="sidebar.workspaces.session.menu.item"
+        store={store}
+        owner={{ session: props.session, sessionId: props.session.id }}
+      />
+      <Action
+        label={props.session.pinned ? t("取消置顶", "Unpin") : t("置顶", "Pin")}
         disabled={props.session.archived && !props.session.pinned}
         onSelect={() => update("sessions/pin", { sessionId: props.session.id, value: !props.session.pinned })} />
       <Action label={t("重命名", "Rename")} onSelect={() => rename(props.session)} />
@@ -231,7 +237,25 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
         </BaseButton>
       }
     >
-      <SessionActions sidebar={props.sidebar} session={session()} />
+      <Slot
+        name="contextMenu.icon"
+        store={store}
+        entryKey={"session"}
+        owner={{ session: session() }}
+      />
+      <Slot
+        name="contextMenu.content"
+        store={store}
+        entryKey={"session"}
+        owner={{ session: session() }}
+      />
+      <Slot
+        name="sidebar.session.action"
+        store={store}
+        owner={{ session: session(), sessionId: session().id }}
+      >
+        <SessionActions sidebar={props.sidebar} session={session()} />
+      </Slot>
     </ContextMenu>
   );
 }

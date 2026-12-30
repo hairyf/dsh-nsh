@@ -15,6 +15,7 @@
     "test:native": "bun scripts/test-suites.ts app && bun run test:tui",
     "test:tui": "bun scripts/test-suites.ts tui",
     "test:windows": "bun scripts/test-suites.ts windows",
+    "test:extensions": "bun scripts/extension-sdk.ts --check && bun scripts/developers.ts check && bun test ./packages/cli/tests/",
     "build": "nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
     "lint": "oxlint client plugins/adapt plugins/registry",
     "fmt": "oxfmt --write client plugins/adapt plugins/registry",
@@ -31,6 +32,9 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-client-store": "0.4.0-rc.1",
+    "@dsh-nsh/cli": "workspace:*",
+    "@dsh-nsh/sdk": "workspace:*",
+    "@dsh-nsh/ui": "workspace:*",
     "bumpp": "12.2.1",
     "nano-staged": "^1.0.2",
     "oxfmt": "^0.84.0",

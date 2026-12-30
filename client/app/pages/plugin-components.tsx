@@ -74,38 +74,100 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
     }
   });
   const ComponentStatus = () => <Status label={state().label} tone={state().tone} />;
-  const Title = () => <>
-    <If when={p.compact}><Icon name={p.icon} size={18} tint={iconButtonGlyph({ on: true }).tint} /></If>
-    <Text style={{ ...toastTitle(), flexShrink: 1 }}>{p.row.title}</Text>
-    <If when={!!p.link}><Icon name="chevron" {...iconButtonGlyph()} /></If>
-  </>;
-  const layout = { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6,
-    minHeight: controlSize.control, paddingTop: 0, paddingBottom: 0 } as const;
+  const Title = () => (
+    <>
+      <If when={p.compact}>
+        <Icon name={p.icon} size={18} tint={iconButtonGlyph({ on: true }).tint} />
+      </If>
+      <Text style={{ ...toastTitle(), flexShrink: 1 }}>{p.row.title}</Text>
+      <If when={!!p.link}>
+        <Icon name="chevron" {...iconButtonGlyph()} />
+      </If>
+    </>
+  );
+  const layout = {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: controlSize.control,
+    paddingTop: 0,
+    paddingBottom: 0,
+  } as const;
   const hitPadding = (controlSize.row - controlSize.control) / 2;
   const row = listRow({ first: p.first, style: layout });
-  return <View testID={"plugin-component-row-" + p.row.rowId} hoverStyle={p.link ? row.hoverStyle : undefined}
-    style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 12, borderRadius: row.style.borderRadius }}>
-    <RowDivider show={!p.first} />
-    <If when={!p.compact}><IconTile name={p.icon} /></If>
-    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-        <If when={p.link} else={<View style={layout}><Title /></View>}>
-          {link => <NativeButton {...row} hoverStyle={{}} testID={link().testID}
-            hitSlop={{ top: hitPadding, bottom: hitPadding }}
-            accessibilityLabel={t("配置 ", "Configure ") + p.row.title} onPress={() => link().open()}>
-            <Title />
-          </NativeButton>}
+  return (
+    <View
+      testID={"plugin-component-row-" + p.row.rowId}
+      hoverStyle={p.link ? row.hoverStyle : undefined}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 16,
+        paddingVertical: 12,
+        borderRadius: row.style.borderRadius,
+      }}
+    >
+      <RowDivider show={!p.first} />
+      <If when={!p.compact}>
+        <IconTile name={p.icon} />
+      </If>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+          <If
+            when={p.link}
+            else={
+              <View style={layout}>
+                <Title />
+              </View>
+            }
+          >
+            {(link) => (
+              <NativeButton
+                {...row}
+                hoverStyle={{}}
+                testID={link().testID}
+                hitSlop={{ top: hitPadding, bottom: hitPadding }}
+                accessibilityLabel={t("配置 ", "Configure ") + p.row.title}
+                onPress={() => link().open()}
+              >
+                <Title />
+              </NativeButton>
+            )}
+          </If>
+          <If when={!p.compact}>
+            <ComponentStatus />
+          </If>
+          <Switch
+            testID={"plugin-switch-" + p.row.rowId}
+            accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
+            checked={enabled()}
+            disabled={toggle().disabled}
+            onChange={({ checked }) => toggle().change(checked)}
+            hitSlop={switchHitSlop()}
+            trackClass={look.trackClass}
+            trackStyle={look.trackStyle}
+            thumbClass={look.thumbClass}
+            thumbStyle={look.thumbStyle}
+          />
+        </View>
+        <If when={p.compact}>
+          <ComponentStatus />
         </If>
-        <If when={!p.compact}><ComponentStatus /></If>
-        <Switch testID={"plugin-switch-" + p.row.rowId} accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
-          checked={enabled()} disabled={toggle().disabled} onChange={({ checked }) => toggle().change(checked)} hitSlop={switchHitSlop()}
-          trackClass={look.trackClass} trackStyle={look.trackStyle} thumbClass={look.thumbClass} thumbStyle={look.thumbStyle} />
+        <If when={!!p.row.description}>
+          <Caption label={p.row.description} />
+        </If>
+        <Slot
+          name="plugins.row.config"
+          store={p.store}
+          entryKey={p.row.rowId}
+          owner={{ bundle: p.bundle, row: p.row }}
+        />
+        <ComponentIdentity row={p.row} />
       </View>
-      <If when={p.compact}><ComponentStatus /></If>
-      <If when={!!p.row.description}><Caption label={p.row.description} /></If>
-      <ComponentIdentity row={p.row} />
     </View>
-  </View>;
+  );
 }
 
 export function PluginDetails(p: Props & { back: () => void }) {
@@ -156,6 +218,18 @@ export function PluginDetails(p: Props & { back: () => void }) {
             />
           </If>
         </View>
+        <Slot
+          name="plugins.bundle.activation"
+          store={p.store}
+          entryKey={p.bundle.name}
+          owner={{ bundle: p.bundle }}
+        />
+        <Slot
+          name="plugins.section.detail"
+          store={p.store}
+          entryKey={p.bundle.name}
+          owner={{ bundle: p.bundle }}
+        />
         <Slot name="plugins.detail.section" store={p.store} owner={{ bundle: p.bundle }} />
         <Slot name="plugins.bundle.settings" store={p.store} owner={{ bundle: p.bundle }} />
         <Slot

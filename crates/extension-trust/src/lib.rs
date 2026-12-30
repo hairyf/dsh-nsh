@@ -82,6 +82,72 @@ pub fn reserved(id: &str) -> bool {
     id.to_ascii_lowercase().starts_with("dev.dshnsh.")
 }
 
+fn registered_key(id: &str, package: &str) -> Result<PublicKey, String> {
+    let registry: serde_json::Value =
+        serde_json::from_str(include_str!("../../../plugins/developers/verified.json"))
+            .map_err(|e| e.to_string())?;
+    let record = &registry[id];
+    if record["package"] != package {
+        return Err("Developer registration mismatch".into());
+    }
+    PublicKey::from_base64(
+        record["releaseKey"]
+            .as_str()
+            .ok_or("Unknown certified extension")?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+pub fn visible_grants(dir: &Path) -> Result<Grants, String> {
+    let mut grants = read(dir)?;
+    for (id, grant) in &mut grants {
+        if grant.certified {
+            grant.certified = registered_key(id, &grant.package)
+                .and_then(|key| check_release(id, &key.id(), None))
+                .is_ok();
+        }
+    }
+    Ok(grants)
+}
+
+pub fn check_release(
+    id: &str,
+    key_id: &str,
+    certified_package: Option<&str>,
+) -> Result<(), String> {
+    let revoked: Vec<String> =
+        serde_json::from_str(include_str!("../../../plugins/developers/revoked.json"))
+            .map_err(|e| e.to_string())?;
+    for key in revoked {
+        let key = PublicKey::from_base64(&key).map_err(|e| e.to_string())?;
+        if key.id() == key_id {
+            return Err("Revoked extension release key".into());
+        }
+    }
+    if let Some(package) = certified_package {
+        if registered_key(id, package)?.id() != key_id {
+            return Err("Developer registration mismatch".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn check_installed(
+    dir: &Path,
+    id: &str,
+    key_id: &str,
+    roots: &[PublicKey],
+) -> Result<(), String> {
+    if reserved(id) {
+        return Ok(());
+    }
+    let grant = read(dir)?.remove(id).ok_or("Missing project grant")?;
+    if grant.revoked || !grant.certified || !roots.iter().any(|key| key.to_base64() == grant.root) {
+        return Err("Project root or publisher grant changed".into());
+    }
+    check_release(id, key_id, Some(&grant.package))
+}
+
 pub fn publisher(
     dir: &Path,
     host: &str,

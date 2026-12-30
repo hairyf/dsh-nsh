@@ -54,6 +54,7 @@ export function extensionManager(
       if (!current()) return;
       if (!file || file.id !== expected.id || file.root !== expected.root)
         throw Error(t("扩展已变化，请刷新。", "Extension changed. Refresh and try again."));
+      const previous = grant(bundle.name);
       const bytes = await backend.approveExtension(
         bundle.name,
         file.id,
@@ -61,9 +62,18 @@ export function extensionManager(
         file.data,
         chinese(),
       );
-      reload();
-      if (!current() || !bytes.length) return;
-      await host.install(bytes);
+      if (!bytes.length) return;
+      let installed = false;
+      try {
+        if (!current() || !host) return;
+        await host.install(bytes);
+        installed = true;
+      } finally {
+        // Engine verification needs the grant while staging. Keep an existing
+        // working version authorized if an update fails.
+        if (!installed && !previous) backend.revokeExtension?.(file.id);
+        reload();
+      }
       if (current())
         bridge.showNotice(bundle.name, t("已安装本机扩展", "Installed on this device"), "success");
     } catch (error) {

@@ -299,13 +299,32 @@ export function ModelSelector(props: { store: DshStore; dock?: boolean }) {
     (store.activeSessionId() ? store.transcript().model : store.settings().defaultModel) ||
     (zh() ? "模型" : "Model");
   return (
-    <ModelTrigger
-      testID="chat-model"
-      label={label()}
-      dock={props.dock}
-      accessibilityLabel={zh() ? "选择模型" : "Choose model"}
-      onPress={() => store.overlay.set("model")}
-    />
+    <Slot
+      name="conversation.input.model"
+      store={store}
+      owner={{ label: label(), open: () => store.overlay.set("model") }}
+    >
+      <>
+        <Slot
+          name="conversation.input.model.teamIcon"
+          store={store}
+          owner={{ model: store.currentModel() }}
+        />
+        <Slot
+          name="conversation.input.model.label"
+          store={store}
+          owner={{ model: store.currentModel(), label: label() }}
+        >
+          <ModelTrigger
+            testID="chat-model"
+            label={label()}
+            dock={props.dock}
+            accessibilityLabel={zh() ? "选择模型" : "Choose model"}
+            onPress={() => store.overlay.set("model")}
+          />
+        </Slot>
+      </>
+    </Slot>
   );
 }
 
@@ -404,9 +423,17 @@ export function ConversationBar(props: {
         </If>
       </View>
       <View style={{ flex: 1 }} />
+      <Slot name="sidebar.toggle.badge" store={store} />
       <Slot name="conversation.header.leading" store={store} />
+      <Slot
+        name="conversation.session.header.lineage"
+        store={store}
+        owner={{ parent: parent(), child: child() }}
+      />
+      <Slot name="conversation.session.header.views.actions" store={store} owner={{ details }} />
       <Slot name="conversation.session.header.actions" store={store} />
       <Slot name="conversation.session.header.utilities" store={store} />
+      <Slot name="conversation.session.header.corner" store={store} owner={{ details }} />
       <If when={!platform.desktop}>
         <ModelSelector store={store} />
       </If>

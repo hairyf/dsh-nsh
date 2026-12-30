@@ -1,7 +1,7 @@
 import { SlotCore } from "@deepseek-ai/dsh-client-ui-slots/src/client/index.ts";
 import { computed, signal, type JSX } from "nsh";
 import type { DshStore } from "../shared/app-store";
-import { dshSlots } from "./dsh-slots";
+import { dshSlots } from "../../packages/sdk/slots";
 
 type Dispose = () => void;
 type Props = Record<string, unknown>;
@@ -12,6 +12,7 @@ export interface SlotOptions {
   key?: string;
   order?: number;
   priority?: number;
+  scope?: "root" | "session" | "session-maybe";
   select?: (props: Props) => unknown;
   inject?: (props: Props) => Props;
   children?: Record<
@@ -36,7 +37,7 @@ interface NativeCore {
   spec(name: string): { kind: string; scope: string } | undefined;
   subscribeDeclaration(name: string, fn: () => void): Dispose;
   onMutate(fn: (name: string) => void): Dispose;
-  factory(name: string): Entry | undefined;
+  factory(name: string): (SlotOptions & { component: SlotComponent }) | undefined;
 }
 export const slots = new SlotCore() as unknown as NativeCore;
 slots.register({ name: "root", children: dshSlots, priority: 1000 }, () => null);
@@ -72,7 +73,10 @@ export function Slot(p: {
   const render = computed(() => {
     revision();
     const spec = slots.spec(p.name);
-    const entries = slots.entriesOfSlot(p.name);
+    const entries = [...slots.entriesOfSlot(p.name)];
+    if (spec?.kind === "list" || spec?.kind === "hoc") {
+      entries.sort((a, b) => (a.options.order ?? 0) - (b.options.order ?? 0));
+    }
     if (!entries.length) return p.children;
     const props = {
       ...p.owner,
@@ -84,7 +88,7 @@ export function Slot(p: {
       entry.component({ ...props, ...entry.inject?.(props), children });
     if (spec?.kind === "hoc")
       return entries
-        .filter((e) => e.options.key === p.entryKey)
+        .filter((e) => e.options.key === undefined || e.options.key === p.entryKey)
         .reduceRight((child, e) => draw(e, child), p.children);
     if (spec?.kind === "chain") {
       for (const entry of entries) {

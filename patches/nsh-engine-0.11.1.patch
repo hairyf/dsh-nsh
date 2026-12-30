@@ -47,7 +47,7 @@
  ) -> Result<VerifiedPackage, Refused> {
      let incompatible = |reason: String| {
          // The header (its signature checked against its own key) names it.
-@@ -1312,7 +1324,33 @@ fn verify_extension(
+@@ -1312,7 +1324,36 @@ fn verify_extension(
              reason,
          })
      };
@@ -57,7 +57,7 @@
 +        match &result {
 +            Ok(package) => {
 +                // A project signature must not silently take over a community binding.
-+                extension_trust::publisher(dir, &host.app_id, &package.app.id, true)
++                extension_trust::check_installed(dir, &package.app.id, &package.key_id, &host.roots)
 +                    .map_err(Refused::Unavailable)?;
 +            }
 +            Err(nsh_package::Error::UntrustedKey(_)) => {
@@ -73,6 +73,9 @@
 +                    let mut scoped = open_trust(dir, &host.roots).map_err(Refused::Unavailable)?;
 +                    scoped.add_root(root);
 +                    result = scoped.verify(bytes, crate::BYTECODE_VERSION);
++                    if let Ok(package) = &result {
++                        extension_trust::check_release(candidate, &package.key_id, None).map_err(Refused::Unavailable)?;
++                    }
 +                }
 +            }
 +            _ => {}

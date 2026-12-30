@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { signal, Text, View, type JSX, type ViewProps } from "nsh";
 import { Button, colors } from "../../../components/gallery-ui";
 import { Composer, type ComposerProps } from "./composer";
@@ -36,14 +37,43 @@ export function ConversationBody(p: BodyProps) {
     <View class="flex-1 overflow-hidden"
       onFileDragEnter={event => draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))}
       onFileDragLeave={() => draggingFiles.set(false)}
-      onFileDrop={p.embedded || p.readOnly ? undefined : fileDrop}>
-      <MessageList store={p.store} compact={p.compact} source={p.source} mobileConnection={p.mobileConnection}
-        find={p.find} closeFind={p.closeFind}
-        headerHeight={p.headerHeight} listHeader={p.earlier ? Earlier : undefined}
-        bindReveal={p.bindReveal} />
+      onFileDrop={p.embedded || p.readOnly ? undefined : fileDrop}
+    >
+      <Slot
+        name="conversation.chat.flow"
+        store={p.store}
+        owner={{
+          sessionId: p.source?.sessionId() ?? p.store.activeSessionId(),
+          compact: p.compact,
+        }}
+      >
+        <MessageList
+          store={p.store}
+          compact={p.compact}
+          source={p.source}
+          mobileConnection={p.mobileConnection}
+          find={p.find}
+          closeFind={p.closeFind}
+          headerHeight={p.headerHeight}
+          listHeader={p.earlier ? Earlier : undefined}
+          bindReveal={p.bindReveal}
+        />
+      </Slot>
+      <Slot
+        name="conversation.chat.aside"
+        store={p.store}
+        owner={{
+          sessionId: p.source?.sessionId() ?? p.store.activeSessionId(),
+          compact: p.compact,
+        }}
+      />
       {p.children}
-      <If when={!!p.draftError}><Text style={{ padding: 12, color: colors.muted }}>{p.draftError}</Text></If>
-      <If when={!!p.readOnly}><Text style={{ padding: 12, color: colors.muted }}>{p.readOnly}</Text></If>
+      <If when={!!p.draftError}>
+        <Text style={{ padding: 12, color: colors.muted }}>{p.draftError}</Text>
+      </If>
+      <If when={!!p.readOnly}>
+        <Text style={{ padding: 12, color: colors.muted }}>{p.readOnly}</Text>
+      </If>
       <If when={!p.readOnly && !!p.start}>
         <View style={{ alignItems: "center", padding: 12 }}>
           <Button testID={`${p.embedded?.testID}-start`} label={zh() ? "开始会话" : "Start session"}
@@ -51,9 +81,27 @@ export function ConversationBody(p: BodyProps) {
         </View>
       </If>
       <If when={!p.readOnly && (!p.source || p.source.loading() || !!p.source.sessionId())}>
-        <Composer store={p.store} compact={p.compact} embedded={p.embedded} sessionId={p.source?.sessionId}
-          bindFileDrop={handler => { drop = handler; }} draggingFiles={draggingFiles()}
-          bottomInsetHandled={p.bottomInsetHandled} onOpenPage={onOpenPage} />
+        <Slot
+          name="conversation.composer"
+          store={p.store}
+          owner={{
+            sessionId: p.source?.sessionId() ?? p.store.activeSessionId(),
+            compact: p.compact,
+          }}
+        >
+          <Composer
+            store={p.store}
+            compact={p.compact}
+            embedded={p.embedded}
+            sessionId={p.source?.sessionId}
+            bindFileDrop={(handler) => {
+              drop = handler;
+            }}
+            draggingFiles={draggingFiles()}
+            bottomInsetHandled={p.bottomInsetHandled}
+            onOpenPage={onOpenPage}
+          />
+        </Slot>
       </If>
     </View>
   );

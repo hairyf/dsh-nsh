@@ -19,6 +19,13 @@ export function App() {
       <Shell store={store} />
       <Slot name="shell.bottom" store={store} />
       <Slot name="shell.overlay" store={store} />
+      <Slot name="shell.quota-notice" store={store} />
+      <Slot
+        name="app-cast.overlay"
+        store={store}
+        entryKey={store.deviceScope()}
+        owner={{ device: store.deviceScope() }}
+      />
       <If when={platform.desktop}>
         <FirstLaunch />
       </If>

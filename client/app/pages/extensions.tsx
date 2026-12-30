@@ -405,6 +405,12 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
               >
                 <Badge label={t("✓ DSH NSH 认证开发者", "✓ DSH NSH verified developer")} />
               </If>
+              <Slot
+                name="plugins.item.preview"
+                store={s}
+                entryKey={activeItem().name}
+                owner={{ bundle: activeItem() }}
+              />
               <Slot name="plugins.detail.badge" store={s} owner={{ bundle: activeItem() }} />
               <If when={channel()}>
                 {(label) => <Badge label={label() === "beta" ? "preview" : label()} />}
@@ -475,6 +481,12 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                     onPress={() => void openInstallModal(item())}
                   />
                 </If>
+                <Slot
+                  name="plugins.item.control"
+                  store={s}
+                  entryKey={activeItem().name}
+                  owner={{ bundle: activeItem() }}
+                />
                 <Slot name="plugins.detail.actions" store={s} owner={{ bundle: activeItem() }} />
                 <If when={canRemove() || canInstallClient() || !!grant()}>
                   <View style={incompatible() ? row.disabledStyle : undefined}>
@@ -752,6 +764,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                   )}
                 </Each>
               </Menu>
+              <Slot name="plugins.tab" store={s} owner={{ query: query() }} />
               <Slot name="plugins.add.actions" store={s} />
               <Button
                 testID="plugins-manual-install"
@@ -770,6 +783,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                 <Note text={t("未找到匹配的插件", "No matching plugins found")} />
               </View>
             </If>
+            <Slot name="plugins.item" store={s} owner={{ query: query() }} />
             <Each of={groups()} key={(g) => g.id}>
               {(group) => (
                 <LibrarySection

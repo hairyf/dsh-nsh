@@ -127,104 +127,330 @@ export function ChangesView(props: {
         return;
       }
     }
-    drafts.update(items => [...items, item]);
+    drafts.update((items) => [...items, item]);
   }
-  return <View style={{ flex: 1, minHeight: 0 }}>
-    <View style={{ ...row, padding: 8, flexWrap: "wrap" }}>
-      <If when={!!commit() || commits.data() !== null}>
-        <Menu margin={8} offset={4} {...menuPopup({ minWidth: 290 })} open={props.active && menuOpen()}
-          onOpenChange={({ open }) => { menuOpen.set(open); rejected.set(false); shift = false; }} trigger={
-            <NativeButton testID="forge-commit-picker" {...buttonLook("secondary", picker)}>
-              <Text style={buttonLabel("secondary", picker)}>{selected()}</Text>
-              <Icon name="chevron-down" {...buttonGlyph("secondary", picker)} />
-            </NativeButton>
-          }>
-          <If when={commits.loading()}><MenuLabel text={t("正在读取提交…", "Loading commits…")} /></If>
-          <If when={!!commits.error()}>
-            <MenuLabel text={t("无法读取提交", "Could not load commits")} />
-            <MenuItem closeOnSelect={false} {...menuItemLook()} onSelect={commits.retry}><Text style={menuItemLabel()}>{t("重试", "Retry")}</Text></MenuItem>
-          </If>
-          <If when={!commits.loading() && !commits.error()}>
-            <Action label={t("全部提交", "All commits")} checked={!commit()} onSelect={() => { anchor = ""; props.select(null); }} />
-            <If when={entries().length > 1}><MenuLabel text={t("按住 Shift 选择连续多个提交", "Hold Shift to select consecutive commits")} /></If>
-            <Each of={entries()} key={entry => entry.sha}>{entry => (
-              <MenuItem testID={"forge-commit-" + entry().sha} {...menuItemLook()} closeOnSelect={false} checked={included().has(entry().sha)}
-                onMouseMove={event => { shift = event.modifiers.shift; }}
-                onMouseUp={event => { shift = event.modifiers.shift; }} onSelect={() => pick(entry().sha)}>
-                <Text style={menuItemNote()}>{entry().sha.slice(0, 7)}</Text>
-                <Text style={{ ...menuItemLabel(), flex: 1, minWidth: 0 }}>{entry().title}</Text>
-                <Text style={menuItemNote()}>{ago(entry().authoredAt, Date.now(), t)}</Text>
-                <If when={included().has(entry().sha)}><Icon name="check" {...menuItemGlyph()} /></If>
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ ...row, padding: 8, flexWrap: "wrap" }}>
+        <If when={!!commit() || commits.data() !== null}>
+          <Menu
+            margin={8}
+            offset={4}
+            {...menuPopup({ minWidth: 290 })}
+            open={props.active && menuOpen()}
+            onOpenChange={({ open }) => {
+              menuOpen.set(open);
+              rejected.set(false);
+              shift = false;
+            }}
+            trigger={
+              <NativeButton testID="forge-commit-picker" {...buttonLook("secondary", picker)}>
+                <Text style={buttonLabel("secondary", picker)}>{selected()}</Text>
+                <Icon name="chevron-down" {...buttonGlyph("secondary", picker)} />
+              </NativeButton>
+            }
+          >
+            <If when={commits.loading()}>
+              <MenuLabel text={t("正在读取提交…", "Loading commits…")} />
+            </If>
+            <If when={!!commits.error()}>
+              <MenuLabel text={t("无法读取提交", "Could not load commits")} />
+              <MenuItem closeOnSelect={false} {...menuItemLook()} onSelect={commits.retry}>
+                <Text style={menuItemLabel()}>{t("重试", "Retry")}</Text>
               </MenuItem>
-            )}</Each>
-            <If when={commits.data()?.truncated}><MenuLabel text={t(`只列出了最早的 ${entries().length} 个提交`, `Only the earliest ${entries().length} commits are listed`)} /></If>
-            <If when={rejected()}><MenuLabel text={t("这些提交不在同一条提交链上", "These commits do not form one chain")} /></If>
+            </If>
+            <If when={!commits.loading() && !commits.error()}>
+              <Action
+                label={t("全部提交", "All commits")}
+                checked={!commit()}
+                onSelect={() => {
+                  anchor = "";
+                  props.select(null);
+                }}
+              />
+              <If when={entries().length > 1}>
+                <MenuLabel
+                  text={t(
+                    "按住 Shift 选择连续多个提交",
+                    "Hold Shift to select consecutive commits",
+                  )}
+                />
+              </If>
+              <Each of={entries()} key={(entry) => entry.sha}>
+                {(entry) => (
+                  <MenuItem
+                    testID={"forge-commit-" + entry().sha}
+                    {...menuItemLook()}
+                    closeOnSelect={false}
+                    checked={included().has(entry().sha)}
+                    onMouseMove={(event) => {
+                      shift = event.modifiers.shift;
+                    }}
+                    onMouseUp={(event) => {
+                      shift = event.modifiers.shift;
+                    }}
+                    onSelect={() => pick(entry().sha)}
+                  >
+                    <Text style={menuItemNote()}>{entry().sha.slice(0, 7)}</Text>
+                    <Text style={{ ...menuItemLabel(), flex: 1, minWidth: 0 }}>
+                      {entry().title}
+                    </Text>
+                    <Text style={menuItemNote()}>{ago(entry().authoredAt, Date.now(), t)}</Text>
+                    <If when={included().has(entry().sha)}>
+                      <Icon name="check" {...menuItemGlyph()} />
+                    </If>
+                  </MenuItem>
+                )}
+              </Each>
+              <If when={commits.data()?.truncated}>
+                <MenuLabel
+                  text={t(
+                    `只列出了最早的 ${entries().length} 个提交`,
+                    `Only the earliest ${entries().length} commits are listed`,
+                  )}
+                />
+              </If>
+              <If when={rejected()}>
+                <MenuLabel
+                  text={t("这些提交不在同一条提交链上", "These commits do not form one chain")}
+                />
+              </If>
+            </If>
+          </Menu>
+        </If>
+        <Text style={{ ...dialogText(), flex: 1 }}>
+          {t(`${shown().length} 个文件`, `${shown().length} files`)}
+        </Text>
+        <Tool
+          name="search"
+          label={t("搜索文件", "Search files")}
+          selected={searching()}
+          onPress={() => {
+            searching.update((old) => !old);
+            search.set("");
+          }}
+        />
+        <Menu
+          align="end"
+          margin={8}
+          {...menuPopup()}
+          trigger={<Tool name="sliders" label={t("视图选项", "View options")} />}
+        >
+          <Action
+            label={t("统一视图", "Unified")}
+            checked={!split()}
+            onSelect={() => split.set(false)}
+          />
+          <Action
+            label={t("并排视图", "Split")}
+            checked={split()}
+            onSelect={() => split.set(true)}
+          />
+          <Action
+            label={t("隐藏测试文件", "Hide test files")}
+            checked={hideTests()}
+            onSelect={() => {
+              if (layer() === "test") layer.set("all");
+              hideTests.update((old) => !old);
+            }}
+          />
+          <If when={canMark()}>
+            <Action
+              label={t("隐藏已查看的文件", "Hide viewed files")}
+              checked={hideViewed()}
+              onSelect={() => hideViewed.update((old) => !old)}
+            />
           </If>
+          <Action
+            label={t("全部折叠", "Collapse all")}
+            onSelect={() => hidden.set(files().map((entry) => entry.file.path))}
+          />
+          <Action label={t("全部展开", "Expand all")} onSelect={() => hidden.set([])} />
         </Menu>
+        <Menu
+          align="end"
+          margin={8}
+          {...menuPopup()}
+          trigger={
+            <Tool
+              testID="forge-layer"
+              name="layers"
+              selected={layer() !== "all"}
+              label={t("分层透镜", "Layer lens") + " · " + layerNames()[layer()]}
+            />
+          }
+        >
+          <Each of={layers}>
+            {(value) => (
+              <Action
+                label={layerNames()[value()]}
+                checked={layer() === value()}
+                disabled={hideTests() && value() === "test"}
+                onSelect={() => layer.set(value())}
+              />
+            )}
+          </Each>
+        </Menu>
+        <Tool name="reload" label={t("刷新", "Refresh")} onPress={refresh} />
+        <If when={!!data() && (data()?.viewerCanReview || !!drafts().length) && !commit()}>
+          <SubmitReview
+            actions={props.actions}
+            data={data()!}
+            drafts={props.drafts}
+            headSha={head()}
+            done={complete}
+            remove={remove}
+          />
+        </If>
+      </View>
+      <If when={searching()}>
+        <Input
+          {...inputLook()}
+          autoFocus
+          placeholder={t("搜索文件", "Search files")}
+          value={search()}
+          onChange={({ value }) => search.set(value)}
+        />
       </If>
-      <Text style={{ ...dialogText(), flex: 1 }}>{t(`${shown().length} 个文件`, `${shown().length} files`)}</Text>
-      <Tool name="search" label={t("搜索文件", "Search files")} selected={searching()} onPress={() => { searching.update(old => !old); search.set(""); }} />
-      <Menu align="end" margin={8} {...menuPopup()} trigger={<Tool name="sliders" label={t("视图选项", "View options")} />}>
-        <Action label={t("统一视图", "Unified")} checked={!split()} onSelect={() => split.set(false)} />
-        <Action label={t("并排视图", "Split")} checked={split()} onSelect={() => split.set(true)} />
-        <Action label={t("隐藏测试文件", "Hide test files")} checked={hideTests()} onSelect={() => {
-          if (layer() === "test") layer.set("all");
-          hideTests.update(old => !old);
-        }} />
-        <If when={canMark()}><Action label={t("隐藏已查看的文件", "Hide viewed files")} checked={hideViewed()} onSelect={() => hideViewed.update(old => !old)} /></If>
-        <Action label={t("全部折叠", "Collapse all")} onSelect={() => hidden.set(files().map(entry => entry.file.path))} />
-        <Action label={t("全部展开", "Expand all")} onSelect={() => hidden.set([])} />
-      </Menu>
-      <Menu align="end" margin={8} {...menuPopup()} trigger={
-        <Tool testID="forge-layer" name="layers" selected={layer() !== "all"} label={t("分层透镜", "Layer lens") + " · " + layerNames()[layer()]} />
-      }>
-        <Each of={layers}>{value => (
-          <Action label={layerNames()[value()]} checked={layer() === value()} disabled={hideTests() && value() === "test"} onSelect={() => layer.set(value())} />
-        )}</Each>
-      </Menu>
-      <Tool name="reload" label={t("刷新", "Refresh")} onPress={refresh} />
-      <If when={!!data() && (data()?.viewerCanReview || !!drafts().length) && !commit()}>
-        <SubmitReview actions={props.actions} data={data()!} drafts={props.drafts} headSha={head()} done={complete} remove={remove} />
-      </If>
+      <Scroll
+        keyboardShouldPersistTaps="handled"
+        style={{ flex: 1 }}
+        contentStyle={{ gap: 10, padding: 10 }}
+        onScroll={(e) => {
+          if (props.active) props.scroll(e.offset.y, e.contentSize.height, e.size.height);
+        }}
+      >
+        <If when={diff.loading()}>
+          <Text style={dialogText()}>{t("正在读取变更…", "Reading changes…")}</Text>
+        </If>
+        <If
+          when={
+            !!diff.error() ||
+            !!reviews.error() ||
+            !!viewed.error() ||
+            (!diff.loading() && !current())
+          }
+        >
+          <Text style={dialogText()}>
+            {diff.error() ||
+              reviews.error() ||
+              viewed.error() ||
+              t("提交已更新，请刷新。", "The commit changed. Refresh to try again.")}
+          </Text>
+          <Button label={t("重试", "Retry")} size="small" variant="secondary" onPress={refresh} />
+        </If>
+        <If when={current() && !shown().length}>
+          <Text style={dialogText()}>{t("没有可显示的变更", "No changes to show")}</Text>
+        </If>
+        <Each of={current() ? shown() : []} key={(entry) => entry.file.path}>
+          {(entry) => {
+            const path = () => entry().file.path;
+            const collapsed = () => hidden().includes(path());
+            const link = () => diff.data()?.fileUrls[path()];
+            return (
+              <View style={{ ...sectionSurface(), overflow: "hidden" }}>
+                <View style={{ ...row, paddingHorizontal: 6 }}>
+                  <NativeButton
+                    accessibilityLabel={path()}
+                    onPress={() => collapse(path())}
+                    {...disclosureTriggerLook({
+                      first: true,
+                      style: { marginHorizontal: 0, flex: 1, minWidth: 0 },
+                    })}
+                  >
+                    <DisclosureChevron open={!collapsed()} />
+                    <Filename path={path()} />
+                    <Stats added={entry().file.added} removed={entry().file.removed} />
+                  </NativeButton>
+                  <If when={canMark()}>
+                    <Tool
+                      name={marked(path()) ? "check-circle" : "checkbox"}
+                      label={t("已查看", "Viewed")}
+                      selected={marked(path())}
+                      disabled={busy()}
+                      onPress={() => void toggle(path())}
+                    />
+                  </If>
+                  <Tool
+                    name="copy"
+                    label={t("复制路径", "Copy path")}
+                    onPress={() => void copy(path())}
+                  />
+                  <If when={!!link()}>
+                    <Tool
+                      name="external"
+                      label={t("在浏览器中打开", "Open in browser")}
+                      onPress={() => void open(link()!)}
+                    />
+                  </If>
+                </View>
+                <If when={!collapsed()}>
+                  <Diff
+                    store={props.actions.store}
+                    file={entry().file}
+                    t={t}
+                    enabled={props.active}
+                    split={split()}
+                    query={null}
+                    match={0}
+                    loadContext={(first, end) => loadContext(path(), first, end)}
+                    reveal={() => {}}
+                    onQuote={props.quote}
+                    comments={drafts().filter(
+                      (item) =>
+                        item.path === path() &&
+                        item.rangeStart === commit()?.from &&
+                        item.headSha === (commit()?.to || head()),
+                    )}
+                    onComment={(item) =>
+                      void queue({
+                        ...item,
+                        headSha: commit()?.to || head(),
+                        rangeStart: commit()?.from,
+                      })
+                    }
+                    onRemove={remove}
+                  />
+                  <Each
+                    of={data()?.threads.filter((thread) => thread.path === path()) ?? []}
+                    key={(thread) => thread.id}
+                  >
+                    {(thread) => (
+                      <Discussion
+                        actions={props.actions}
+                        headSha={head()}
+                        thread={thread()}
+                        refresh={reviews.retry}
+                        quote={props.quote}
+                        pending={!!data()?.pendingReview}
+                      />
+                    )}
+                  </Each>
+                </If>
+              </View>
+            );
+          }}
+        </Each>
+        <Each
+          of={
+            data()?.threads.filter(
+              (thread) => !files().some((entry) => entry.file.path === thread.path),
+            ) ?? []
+          }
+          key={(thread) => thread.id}
+        >
+          {(thread) => (
+            <Discussion
+              actions={props.actions}
+              headSha={head()}
+              thread={thread()}
+              refresh={reviews.retry}
+              quote={props.quote}
+              pending={!!data()?.pendingReview}
+            />
+          )}
+        </Each>
+      </Scroll>
     </View>
-    <If when={searching()}><Input {...inputLook()} autoFocus placeholder={t("搜索文件", "Search files")} value={search()} onChange={({ value }) => search.set(value)} /></If>
-    <Scroll keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentStyle={{ gap: 10, padding: 10 }}
-      onScroll={e => { if (props.active) props.scroll(e.offset.y, e.contentSize.height, e.size.height); }}>
-      <If when={diff.loading()}><Text style={dialogText()}>{t("正在读取变更…", "Reading changes…")}</Text></If>
-      <If when={!!diff.error() || !!reviews.error() || !!viewed.error() || (!diff.loading() && !current())}>
-        <Text style={dialogText()}>{diff.error() || reviews.error() || viewed.error() || t("提交已更新，请刷新。", "The commit changed. Refresh to try again.")}</Text>
-        <Button label={t("重试", "Retry")} size="small" variant="secondary" onPress={refresh} />
-      </If>
-      <If when={current() && !shown().length}><Text style={dialogText()}>{t("没有可显示的变更", "No changes to show")}</Text></If>
-      <Each of={current() ? shown() : []} key={entry => entry.file.path}>{entry => {
-        const path = () => entry().file.path;
-        const collapsed = () => hidden().includes(path());
-        const link = () => diff.data()?.fileUrls[path()];
-        return <View style={{ ...sectionSurface(), overflow: "hidden" }}>
-          <View style={{ ...row, paddingHorizontal: 6 }}>
-            <NativeButton accessibilityLabel={path()} onPress={() => collapse(path())} {...disclosureTriggerLook({ first: true, style: { marginHorizontal: 0, flex: 1, minWidth: 0 } })}>
-              <DisclosureChevron open={!collapsed()} />
-              <Filename path={path()} />
-              <Stats added={entry().file.added} removed={entry().file.removed} />
-            </NativeButton>
-            <If when={canMark()}><Tool name={marked(path()) ? "check-circle" : "checkbox"} label={t("已查看", "Viewed")} selected={marked(path())} disabled={busy()} onPress={() => void toggle(path())} /></If>
-            <Tool name="copy" label={t("复制路径", "Copy path")} onPress={() => void copy(path())} />
-            <If when={!!link()}><Tool name="external" label={t("在浏览器中打开", "Open in browser")} onPress={() => void open(link()!)} /></If>
-          </View>
-          <If when={!collapsed()}>
-            <Diff file={entry().file} t={t} enabled={props.active} split={split()} query={null} match={0}
-              loadContext={(first, end) => loadContext(path(), first, end)} reveal={() => {}} onQuote={props.quote}
-              comments={drafts().filter(item => item.path === path() && item.rangeStart === commit()?.from && item.headSha === (commit()?.to || head()))}
-              onComment={item => void queue({ ...item, headSha: commit()?.to || head(), rangeStart: commit()?.from })} onRemove={remove} />
-            <Each of={data()?.threads.filter(thread => thread.path === path()) ?? []} key={thread => thread.id}>{thread => (
-              <Discussion actions={props.actions} headSha={head()} thread={thread()} refresh={reviews.retry} quote={props.quote} pending={!!data()?.pendingReview} />
-            )}</Each>
-          </If>
-        </View>;
-      }}</Each>
-      <Each of={data()?.threads.filter(thread => !files().some(entry => entry.file.path === thread.path)) ?? []} key={thread => thread.id}>{thread => (
-        <Discussion actions={props.actions} headSha={head()} thread={thread()} refresh={reviews.retry} quote={props.quote} pending={!!data()?.pendingReview} />
-      )}</Each>
-    </Scroll>
-  </View>;
+  );
 }

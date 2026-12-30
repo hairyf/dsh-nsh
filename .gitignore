@@ -5,3 +5,4 @@ node_modules/
 .githooks/pre-commit
 dist/
 references
+*.secret

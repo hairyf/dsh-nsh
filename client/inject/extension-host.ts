@@ -1,8 +1,23 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import { Extensions } from "nsh/extensions";
+import type { HostUI } from "@dsh-nsh/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Caption,
+  Row,
+  Section,
+  Spinner,
+  Status,
+  Toggle,
+  Meter,
+  Sheet,
+} from "../components/gallery-ui";
 import type { DshStore } from "../shared/app-store";
 import { isPluginInstalled } from "./activation";
-import { dynamicApp, dynamicTui, dynamicCommands } from "./dynamic";
+import { dynamicApp, dynamicTui, dynamicCommands, dynamicActions } from "./dynamic";
+import type { ActionExtension } from "./actions";
 import { slots, inject, Slot, type SlotOptions, type SlotComponent } from "./slots";
 import type { AppPluginAdapter } from "./app-types";
 import type { TuiPluginAdapter } from "./tui-types";
@@ -10,6 +25,7 @@ import type { PluginCommand } from "./commands";
 
 type Dispose = () => void;
 export interface ExtensionContext {
+  ui: HostUI;
   store: DshStore;
   effect(start: () => Dispose | void): Dispose;
   slots: {
@@ -22,6 +38,7 @@ export interface ExtensionContext {
   app: { register(adapter: AppPluginAdapter): Dispose };
   tui: { register(adapter: TuiPluginAdapter): Dispose };
   commands: { register(command: PluginCommand): Dispose };
+  actions: { register(actions: ActionExtension): Dispose };
   request<T>(action: string, args?: Record<string, unknown>): Promise<T>;
 }
 export interface ExtensionDefinition {
@@ -64,6 +81,7 @@ function mountDefinition(store: DshStore, definition: ExtensionDefinition) {
   try {
     track(
       definition.apply({
+        ui: { Badge, Button, Card, Caption, Row, Section, Spinner, Status, Toggle, Meter, Sheet },
         store,
         effect: (start) => track(start()),
         slots: {
@@ -76,6 +94,7 @@ function mountDefinition(store: DshStore, definition: ExtensionDefinition) {
         app: { register: (item) => register(item, dynamicApp.add) },
         tui: { register: (item) => register(item, dynamicTui.add) },
         commands: { register: (item) => register(item, dynamicCommands.add) },
+        actions: { register: (item) => track(dynamicActions.add(item)) },
         async request<T>(action: string, args?: Record<string, unknown>) {
           if (!live) throw Error("Extension disposed");
           const result = await store.requestAsync<T>(action, args);

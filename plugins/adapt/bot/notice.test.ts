@@ -68,9 +68,9 @@ for (const platform of ['windows', 'android'] as const) {
     const app=await open('./notice.fixture.tsx',options);
     await app.waitFor('id:app-composer-input');
     await app.press('id:popup');
-    await app.waitFor('text:Search chats');
+    await app.waitFor("text:Unified search");
     await check(app,'Dialog','Popup failed');
-    expect(app.shows('text:Search chats')).toBe(true);
+    expect(app.shows("text:Unified search")).toBe(true);
   });
 }
 

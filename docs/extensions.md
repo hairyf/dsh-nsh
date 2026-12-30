@@ -1,74 +1,116 @@
-# DSH NSH 客户端扩展 API 1.0
+# 为 DSH 插件添加 NSH 客户端
 
-一个 npm 包可以携带 Cordis 后端、DSH Web 入口和 NSH 签名包。宿主使用 NSH 0.11.1，ID 为 `dev.dshnsh.app`。
+一个 npm 包同时分发 Cordis 后端和签名的 NSH 客户端。已有 Web 客户端的插件可以继续提供各自的 Web 入口。NSH 加载 `client/index.nshpkg`，App 和终端在同一入口里分别注册界面。
 
-```text
-dsh-plugin-greeting/
-  package.json
-  cordis.patch.yml
-  index.js
-  client/index.js
-  client/index.nsh.js
-  client/Greeting.tsx
-  client/nsh.json
-  client/index.nshpkg
-```
+[159 个 DSH 槽位和逐项用法](extension-slots.md) · [15 个 App 入口、终端、命令和动作](extension-adapters.md) · [申请认证、审核和撤销](../plugins/developers/README.md)
 
-## 构建和发布
+## 创建第一个按钮
 
-参考 [NSH 入口](../plugins/adapt/extension-example/client/index.nsh.js) 和 [Host 类型](../client/inject/extension-host.ts)。默认导出调用 `host.define({id, packageName, apply})`，返回它提供的卸载函数。模块求值及默认导出只声明扩展。订阅、请求、UI 注册放在同步的 `apply(ctx)` 中。切换设备、停用或卸载时宿主逆序释放注册和 effect。使用 `ctx.request(action,args)` 的异步调用在上下文失效后拒绝过期结果。
-
-开发者先在 npm 包目录外生成密钥并签发精确 ID 证书。根私钥离线保管。已有证书的开发者从最后一步开始，发布新版本时递增 build。
+准备 [Bun](https://bun.sh/) 和 [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1)，确保 `nsh --version` 显示该版本。当前工具包随源码提供。下面从空的工作目录开始，在宿主仓库旁创建独立插件。
 
 ```sh
-nsh keygen ../keys/root
-nsh keygen ../keys/release
-nsh certify --root ../keys/root.secret --key ../keys/release.pub --apps org.example.dsh.greeting -o ../keys/release.cert
-nsh publish client/index.nsh.js --extension --host dev.dshnsh.app --api 1.0 --id org.example.dsh.greeting --app-version 1.0.0 --build 1 --key ../keys/release.secret --cert ../keys/release.cert -o client/index.nshpkg
+git clone -b feat/nsh-extension-host https://github.com/hairyf/dsh-nsh.git
+bun ./dsh-nsh/packages/cli/index.js create dsh-plugin-greeting --id org.example.dsh.greeting --local ./dsh-nsh
+cd dsh-plugin-greeting
+bun install
+bun run build
+nsh check client
+bun run verify
+bun pm pack --dry-run
 ```
 
-在现有 package.json 添加以下字段，用 root.pub 中的完整 Base64 公钥替换占位符。npm 发布清单需包含客户端产物。已认证开发者使用项目根公钥及对应证书。[申请认证](../plugins/developers/README.md)
+将 `org.example.dsh.greeting` 换成自己控制的反向域名。仅用小写字母、数字、短横线和点，每段以字母开头，`dev.dshnsh.*` 由宿主保留。默认 npm 名取目录名，作用域包可传 `--name @example/dsh-plugin-greeting`。工具发布到 npm 后也可以用 `bunx @dsh-nsh/cli create dsh-plugin-greeting --id org.example.dsh.greeting`。
+
+| 生成的文件 | 用途 | 随插件发布 |
+| --- | --- | --- |
+| `package.json` | npm 名、版本、入口、产物、根公钥和开发依赖 | 是 |
+| `index.js` | Cordis 后端的 `apply(ctx)` | 是 |
+| `cordis.patch.yml` | 通过 `dsh.bundle.patch` 向 DSH 注册后端 | 是 |
+| `client/index.nsh.js` | NSH 默认导出，注册 App 输入区按钮和 TUI 面板 | 编入签名包 |
+| `client/Greeting.tsx` | 原生按钮组件，在这里改标签和交互 | 编入签名包 |
+| `client/nsh.json`、`client/tsconfig.json` | 入口、构建号、原生类型检查 | 开发时使用 |
+| `client/index.nshpkg` | 签名后的代码和资源，最大 8 MiB | 是 |
+
+用 `bun run dev` 监听 client 目录并重新打包。每次向设备发布新包时递增 `client/nsh.json` 的整数 `build`，同步 npm 和客户端版本号，再执行 `bun run build`。`bun run verify` 核对签名、宿主、API、扩展 ID、npm 版本和构建号。`bun pm pack --dry-run` 检查实际发布清单。使用本地源码开发时，发布前应将 `file:` 开发路径换成可供协作者安装的版本并移除本地 overrides。
+
+## 已有 Cordis 插件接入
+
+在空目录按上一步生成示例。把 `client` 内的源码和配置复制到现有插件，已有的 `client/index.js` 可与 `index.nsh.js` 并存。合入示例的 devDependencies、脚本、`dshNsh` 字段和 `files` 里的 `client/index.nshpkg`。确保原有 Cordis 入口和补丁都在发布清单里。将下面示例的 ID 和包名替换为你的值，首次构建会写入 `dshNsh.root`。
 
 ```json
 {
   "name": "dsh-plugin-greeting",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "dshNsh": {
     "id": "org.example.dsh.greeting",
-    "root": "<root.pub>",
     "extension": "./client/index.nshpkg"
   }
 }
 ```
 
-## 安装、更新和撤销
+三个工具包安装在插件的开发依赖里。`--local` 会把它们指向检出的源码。NSH CLI 在 `nsh check client` 时生成 `nsh` 和 `nsh/base` 的类型。宿主提供运行时和 DSH 的 SlotCore。
 
-安装 npm 包后，客户机会从已安装的 profile 直接依赖中读取固定路径的包，大小上限为 8 MiB。已安装插件可从操作菜单选择「安装本机扩展」。配对设备各自确认。原生对话框显示 npm 包名、签名 ID、根指纹和认证状态。允许后扩展可在共享 VM 中使用宿主权限及数据。取消会保留已安装的后端。设备把精确 ID、npm 包名和根公钥保存在本机应用的 updates 目录，项目保留 dev.dshnsh.*。变更绑定时先选择「卸载本机扩展并撤销信任」，再重启应用清空已加载模块。
+- [@dsh-nsh/cli](../packages/cli/README.md) 提供创建、密钥管理、监听、构建、验证和认证申请。
+- [@dsh-nsh/sdk](../packages/sdk/README.md) 提供 `defineExtension`、[上下文及槽位类型](../packages/sdk/index.d.ts) 和 [App、TUI 类型](../packages/sdk/adapters.d.ts)。
+- [@dsh-nsh/ui](../packages/ui/README.md) 提供 `useUI(ctx)`，复用当前设备的原生控件、主题和响应式环境。
 
-## 接口
+## 注册和生命周期
 
-宿主按 [NSH 官方扩展 API](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/website/zh-CN/docs/extensions.md) 调用 `Extensions.activate(host)`。扩展仅导入类型、NSH 模块及自己的组件。宿主在已存在的布局中渲染组件，组件与宿主共享同一个 NSH 实例、主题和响应式图。图片等资源由 NSH 打包到扩展 ID 专属的资源路径。可对照[官方 Android 示例](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/crates/nsh-platform-android/tests/extensions/App.tsx)。
+将下方代码作为 `client/index.nsh.js` 可只注册一个按钮。在 TSX 文件中写 JSX，JS 入口里使用函数调用。完整的双端代码见[脚手架入口](../packages/cli/template/entry.js)和[按钮组件](../packages/cli/template/Greeting.tsx)。
 
-- `ctx.slots.register(options, Component)` 与 `ctx.slots.registerFactory(options, Component)` 直接复用 DSH 0.4.0-rc.1 的 SlotCore。组件使用 NSH，接收 store、sessionId、Slot 和宿主传入的 owner 字段。可使用 id、order、priority、key、children、select 和 inject。chain 选择首个非空匹配并传入 matched。通过 `ctx.slots.inject(name, start)` 跟随声明生命周期，通过 `ctx.slots.Slot` 渲染子槽位，通过 `ctx.slots.factory(name)` 读取组件工厂。
-- [槽位声明](../client/inject/dsh-slots.ts) 覆盖官方发行包中的 159 个静态契约。当前宿主已挂载的原生位置见下表。其他声明可由扩展组合渲染，官方 React hooks、Store seats 和未挂载页面的自动投影仍待适配。
-- `ctx.app.register(adapter)` 和 `ctx.tui.register(adapter)` 使用现有 [App](../client/inject/app-types.ts) 和 [TUI](../client/inject/tui-types.ts) 适配器形状。涵盖模式、设置、工作区、启动器、侧栏、预览、面板及弹层。命令用 `ctx.commands.register(command)`。所有 adapter 的 meta.packageName 与声明的 npm 包名一致。使用 `ctx.effect(() => dispose)` 管理自定义资源。
+```js
+import { defineExtension } from "@dsh-nsh/sdk";
+import { useUI } from "@dsh-nsh/ui";
 
-## 已挂载的原生位置
+export default defineExtension({
+  id: "org.example.dsh.greeting",
+  packageName: "dsh-plugin-greeting",
+  apply(ctx) {
+    const { Button } = useUI(ctx);
+    ctx.slots.register({ name: "conversation.input.right", id: "org.example.greeting" }, () =>
+      Button({
+        label: "Hello",
+        size: "small",
+        onPress: () => ctx.store.showNotice("Greeting", ctx.store.activeSessionId() ?? "Draft"),
+      }),
+    );
+  },
+});
+```
 
-| 宿主位置 | 槽位 |
+NSH 调用默认导出，`defineExtension` 将声明交给 `host.define`。宿主等设备就绪、插件清单可用、后端启用且本机绑定匹配后才调用同步的 `apply(ctx)`。所有订阅和请求都放进这个阶段。每个注册函数返回可提前调用的清理函数，`apply` 也可以返回一个清理函数。
+
+- 在 `ctx.effect(() => subscribe(...))` 中启动订阅并返回取消函数。禁用、卸载、断开或换机时宿主逆序释放资源。
+- `ctx.request(action, args)` 调用当前设备已有的管理 RPC，沿用其权限判断。上下文销毁后请求会拒绝过期结果。捕获错误，回写前核对草稿或会话归属。
+- 在 [DSH 槽位表](extension-slots.md) 中按页面查找 `single`、`list`、`keyed`、`chain` 和 `hoc`。表内标明每个原生位置、键、附加参数及示例。Web 的 React Hooks 和 Store seats 需改写为 NSH 信号及上下文。自有页面、面板和编辑器交互见 [App 与 TUI 扩展](extension-adapters.md)。
+
+## 签名与本机安装
+
+首次构建使用 `~/.nsh/publishers/<id>/`，创建社区根密钥、独立的发布密钥和精确 ID 的证书。可以用 `DSH_NSH_KEYS` 指向仓库外的专用目录。保管好 `root.secret` 和 `release.secret`。日常打包只需发布私钥、证书和根公钥，可把根私钥转移到离线存储。认证为可选流程，具体见[开发者认证](../plugins/developers/README.md)。
+
+1. 在宿主插件管理页安装已发布的 npm 包。已有插件也可以在操作菜单选「安装本机扩展」。宿主读取当前 profile 直接依赖里的固定文件。配对设备经 DSH NSH 管理 RPC 传输，直连官方 DSH gateway 时缺少此接口。
+2. 在接收设备核对 npm 名、签名 ID、SHA-256 根指纹及开发者认证状态。选择「信任并安装」后，扩展在本机共享 VM 内运行，能访问宿主数据和权限。取消只保留后端安装。每台设备自行决定是否授权。
+3. 在 App 新会话输入区找到 Hello，点击应出现通知。在 TUI 的侧栏面板找到 Greeting。禁用插件检查两个入口撤下，重新启用检查入口恢复。
+4. 更新时沿用相同的 ID、包名和根，递增 build。需要换根、改绑或停用发布者时，选择「卸载本机扩展并撤销信任」并重启，清空已载入的模块。新绑定需要再次确认。
+
+| 现象 | 核对项 |
 | --- | --- |
-| [app.tsx](../client/app/app.tsx) | `shell.leading`、`shell.bottom`、`shell.overlay` |
-| [chrome.tsx](../client/app/shell/chrome.tsx) | `conversation.header.leading`、`conversation.session.header.actions`、`conversation.session.header.utilities` |
-| [composer-dock.tsx](../client/app/features/chat/composer-dock.tsx) | `conversation.input.left`、`conversation.input.right`、`conversation.input.dock`、`conversation.composer.dock`、`conversation.input.overlay` |
-| [directory.tsx](../client/app/pages/directory.tsx) | `settings.notice`、`settings.general.group.display.item`、`settings.general.group.interaction.item`、`settings.general.group.notifications.item`、`settings.general.group`、`settings.general.item` |
-| [extensions.tsx](../client/app/pages/extensions.tsx) | `plugins.detail.badge`、`plugins.detail.actions`、`plugins.add.actions` |
-| [message-empty.tsx](../client/app/features/chat/message-empty.tsx) | `conversation.hero.brand.mark`、`conversation.hero.headline`、`conversation.hero.options` |
-| [message-row.tsx](../client/app/features/chat/message-row.tsx) | `conversation.chat.user.before`、`conversation.chat.user.images`、`conversation.chat.user-actions`、`conversation.chat.assistant-actions`、`conversation.chat.turnTail` |
-| [plugin-components.tsx](../client/app/pages/plugin-components.tsx) | `plugins.detail.section`、`plugins.bundle.settings`、`plugins.bundle.config` |
-| [sessions-drawer.tsx](../client/app/features/sessions/sessions-drawer.tsx) | `sidebar.footer.action` |
-| [workspace-list.tsx](../client/app/features/sessions/workspace-list.tsx) | `sidebar.session.row.leading`、`sidebar.session.row.trailing`、`sidebar.session.row.hover`、`sidebar.workspaces.session.row.action` |
+| 插件只有后端 | 检查 profile 直接依赖、发布清单、`dshNsh`、设备管理 RPC 和客户端宿主版本。 |
+| 认证签名无法安装 | 检查客户端版本是否包含该登记、证书有效期、撤销记录和发布公钥，确认本机旧授权已撤销。 |
+| 更新被拒绝 | 比较已安装的 build，检查 `nsh --version`、宿主 `dev.dshnsh.app` 和 API `1.0`，再运行 `bun run verify`。 |
+| 挂载点没有出现 | 核对 `packageName`、ID、后端启用状态和入口触发条件，检查 keyed 的键或 chain 的 select 返回值。 |
 
-## 构建宿主
+## 宿主维护
 
-运行 `cargo fetch --locked` 后，使用 `bun scripts/test-extension-engine.ts` 运行 NSH 更新与本机授权回归测试。
+在宿主根目录执行以下命令。prepare 校验 nsh-engine 0.11.1 的 crate 摘要，在 `.audit/nsh-engine` 应用[引擎补丁](../patches/nsh-engine-0.11.1.patch)。Cargo 和 NSH 生成的原生工作区通过根 Cargo.toml 使用该引擎。
 
-先运行 `bun install --frozen-lockfile`。prepare 解压校验过 SHA-256 的 nsh-engine 0.11.1 到 .audit/nsh-engine 并应用 [补丁](../patches/nsh-engine-0.11.1.patch)。Rust 专项构建可单独执行 `bun scripts/patch-engine.ts`。Cargo 和 NSH 生成的原生工作区继承根 Cargo.toml 的覆盖项。升级 NSH 时同步更新摘要和补丁，复测冷启动、下载、热安装、试运行转正式、撤销和回滚下限。
+```sh
+bun install --frozen-lockfile
+cargo fetch --locked
+nsh check .
+bun run test:extensions
+bun scripts/test-extension-engine.ts
+bun run build
+```
+
+调整适配器合约后运行 `bun scripts/extension-sdk.ts` 重新生成发布类型。升级 NSH 时同步更新补丁及摘要，复测冷启动、热安装、试运行、撤销和回滚。参考 [NSH 扩展指南](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/website/zh-CN/docs/extensions.md) 和 [Android 宿主示例](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/crates/nsh-platform-android/tests/extensions/App.tsx)。

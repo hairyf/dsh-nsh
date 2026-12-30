@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { List, signal, Text, View } from "nsh";
 import { alpha, Badge, colors, Icon, Press, type IconName } from "../../../components/gallery-ui";
 import type { TrajectoryStep } from "../../../shared/domain-types";
@@ -76,34 +77,51 @@ function TurnCard(p: Props & { turn: () => DetailTurn }) {
     }
   };
   const meta = () => {
-    const n = turn().steps.length, total = turn().input + turn().output;
-    return [n ? t(`${n} 步`, `${n} steps`) : "", total ? `${tokens(total)} tokens` : ""].filter(Boolean).join(" · ");
+    const n = turn().steps.length,
+      total = turn().input + turn().output;
+    return [n ? t(`${n} 步`, `${n} steps`) : "", total ? `${tokens(total)} tokens` : ""]
+      .filter(Boolean)
+      .join(" · ");
   };
-  return <View style={{ ...card(), paddingHorizontal: 16, marginBottom: 12 }}>
-    <View style={{ flexDirection: "row" }}>
-      <Press onPress={show} style={{ flex: 1, paddingVertical: 14, gap: 7 }}>
-        <View style={row}>
-          <Text style={{ ...note(), fontWeight: "600", flexShrink: 1 }}>{when()}</Text>
-          <If when={status()}><Badge label={status()} /></If>
-          <View style={{ flex: 1 }} />
-          <Text style={note()}>{clock(elapsed(turn(), m.now()))}</Text>
-        </View>
-        <If when={turn().prompt?.text}><Text style={{ ...body(), fontSize: 15, numberOfLines: 2 }}>{turn().prompt?.text}</Text></If>
-        <If when={meta()}><Text style={note()}>{meta()}</Text></If>
-      </Press>
-      <If when={turn().steps.length}>
-        <Press onPress={toggle} accessibilityLabel={open() ? t("收起", "Collapse") : t("展开步骤", "Show steps")}
-          style={{ paddingTop: 16, paddingLeft: 6, paddingRight: 8, marginRight: -10 }}>
-          <Icon name={open() ? "chevron-up" : "chevron-down"} size={16} tint={colors.muted} />
+  return (
+    <View style={{ ...card(), paddingHorizontal: 16, marginBottom: 12 }}>
+      <View style={{ flexDirection: "row" }}>
+        <Press onPress={show} style={{ flex: 1, paddingVertical: 14, gap: 7 }}>
+          <View style={row}>
+            <Text style={{ ...note(), fontWeight: "600", flexShrink: 1 }}>{when()}</Text>
+            <If when={status()}>
+              <Badge label={status()} />
+            </If>
+            <View style={{ flex: 1 }} />
+            <Text style={note()}>{clock(elapsed(turn(), m.now()))}</Text>
+          </View>
+          <If when={turn().prompt?.text}>
+            <Text style={{ ...body(), fontSize: 15, numberOfLines: 2 }}>{turn().prompt?.text}</Text>
+          </If>
+          <If when={meta()}>
+            <Text style={note()}>{meta()}</Text>
+          </If>
         </Press>
+        <If when={turn().steps.length}>
+          <Press
+            onPress={toggle}
+            accessibilityLabel={open() ? t("收起", "Collapse") : t("展开步骤", "Show steps")}
+            style={{ paddingTop: 16, paddingLeft: 6, paddingRight: 8, marginRight: -10 }}
+          >
+            <Icon name={open() ? "chevron-up" : "chevron-down"} size={16} tint={colors.muted} />
+          </Press>
+        </If>
+      </View>
+      <Slot name="conversation.trajectory.images" store={m.store} owner={{ turn: turn() }} />
+      <If when={open() && turn().steps.length > 0}>
+        <View style={{ borderTopWidth: 0.5, borderTopColor: colors.line, paddingVertical: 7 }}>
+          <Each of={turn().steps} key={(step) => step.id}>
+            {(step) => <Step step={step} turn={turn} model={m} />}
+          </Each>
+        </View>
       </If>
     </View>
-    <If when={open() && turn().steps.length > 0}>
-      <View style={{ borderTopWidth: .5, borderTopColor: colors.line, paddingVertical: 7 }}>
-        <Each of={turn().steps} key={step => step.id}>{step => <Step step={step} turn={turn} model={m} />}</Each>
-      </View>
-    </If>
-  </View>;
+  );
 }
 
 export function Trajectory(p: Props) {

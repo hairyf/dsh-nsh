@@ -208,7 +208,7 @@ test('Shell：经典 → DS Bot → 经典，顶栏与快捷键不串模式', as
   await app.press('id:ready');
   await app.waitFor('id:app-composer-input');
   await app.type('id:app-composer-input', 'Classic only');
-  const classic = 'text:Search chats on this computer';
+  const classic = "text:Search chats, workspaces, files, settings and actions";
   await app.press('id:desktop-title-search');
   await app.waitFor(classic);
   expect(app.shows('id:bot-search')).toBe(false);

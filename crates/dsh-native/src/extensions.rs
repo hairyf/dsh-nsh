@@ -41,21 +41,8 @@ fn candidate(
         verifier.add_root(key);
     }
     let verified = verifier.verify(bytes, "").map_err(|e| e.to_string())?;
-    if certified {
-        let registry: serde_json::Value =
-            serde_json::from_str(include_str!("../../../plugins/developers/verified.json"))
-                .map_err(|e| e.to_string())?;
-        let record = &registry[id];
-        let release = PublicKey::from_base64(
-            record["releaseKey"]
-                .as_str()
-                .ok_or("Unknown certified extension")?,
-        )
-        .map_err(|e| e.to_string())?;
-        if record["package"] != package || release.id() != verified.key_id {
-            return Err("Developer registration mismatch".into());
-        }
-    } else {
+    extension_trust::check_release(id, &verified.key_id, certified.then_some(package.as_str()))?;
+    if !certified {
         // The supplied root must itself certify the package, even if the project could verify it.
         trust(dir, &[key])?
             .verify(bytes, "")
@@ -91,6 +78,9 @@ pub async fn approve(
         return Err("Extension is too large".into());
     }
     let bytes = STANDARD.decode(data).map_err(|e| e.to_string())?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("Extension is too large".into());
+    }
     let (grant, fingerprint) = candidate(dir, package, &id, &root, &bytes)?;
     let status = match (grant.certified, zh) {
         (true, true) => "✓ DSH NSH 认证开发者",
