@@ -129,7 +129,7 @@ pub(super) fn valid_link(link: &str) -> bool {
     let Ok(uri) = Url::parse(link) else {
         return false;
     };
-    if uri.scheme() != "dshgo"
+    if uri.scheme() != "dnsh"
         || !uri
             .host_str()
             .is_some_and(|h| h.eq_ignore_ascii_case("pair"))
@@ -192,7 +192,7 @@ pub(crate) fn command(action: &str, params: &Value) -> Result<Option<Value>> {
             let link = required(params, "link")?;
             ensure!(
                 valid_link(link),
-                "gateway/bad-link: invalid dshgo pairing link"
+                "gateway/bad-link: invalid dnsh pairing link"
             );
             if let Ok(uri) = Url::parse(link)
                 && uri

@@ -139,7 +139,7 @@ export function parseLink(link) {
   let url;
   try { url = new URL(link); } catch { throw new GatewayError('bad-link', 'not a pairing link'); }
   const k = url.searchParams.get('k'), s = url.searchParams.get('s'), a = url.searchParams.get('a'), r = url.searchParams.get('r');
-  if (url.protocol !== 'dshgo:' || url.hostname !== 'pair' || url.searchParams.get('v') !== '1' || !k || !s || Buffer.from(k, 'base64url').length !== 32) {
+  if (url.protocol !== 'dnsh:' || url.hostname !== 'pair' || url.searchParams.get('v') !== '1' || !k || !s || Buffer.from(k, 'base64url').length !== 32) {
     throw new GatewayError('bad-link', 'not a pairing link');
   }
   const addresses = a ? a.split(',').filter(Boolean) : [];
@@ -396,7 +396,7 @@ export class Gateway extends EventEmitter {
       if (message.length > 256) return;
       let find;
       try { find = JSON.parse(message).find; } catch { return; }
-      if (find === this.id) udp.send(JSON.stringify({ dshgo: 1, here: this.id, port }), from.port, from.address);
+      if (find === this.id) udp.send(JSON.stringify({ dnsh: 1, here: this.id, port }), from.port, from.address);
     });
     udp.bind(discoveryPort, host === '::' ? '0.0.0.0' : host);
   }
@@ -407,7 +407,7 @@ export class Gateway extends EventEmitter {
     const cfg = this.#relayConfig();
     let query = `v=1&k=${this.#identity.publicKey}&s=${secret}&n=${encodeURIComponent(this.name)}&a=${addresses.join(',')}`;
     if (cfg.enabled && cfg.url) query += `&r=${encodeURIComponent(cfg.url)}`;
-    return `dshgo://pair?${query}`;
+    return `dnsh://pair?${query}`;
   }
 
   configureRelay({ enabled, url, token } = {}) {
@@ -804,7 +804,7 @@ export class Gateway extends EventEmitter {
       udp.bind(0, () => {
         if (!timer) return;
         udp.setBroadcast(true);
-        const question = JSON.stringify({ dshgo: 1, find: device.id });
+        const question = JSON.stringify({ dnsh: 1, find: device.id });
         for (const target of targets) udp.send(question, port, target, () => {});
       });
     });

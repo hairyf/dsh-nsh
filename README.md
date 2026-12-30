@@ -142,7 +142,7 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/tui/packaging.md).
+The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/dsh-nsh/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 

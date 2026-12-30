@@ -142,7 +142,7 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](https://github.com/hairyf/dsh-nsh/tree/main/client/app/) and [TUI](https://github.com/hairyf/dsh-nsh/tree/main/client/tui/) share a [Rust backend](https://github.com/hairyf/dsh-nsh/tree/main/server/) through the [native bridge](https://github.com/hairyf/dsh-nsh/tree/main/crates/dsh-native/). Keep plugin code in [plugins/adapt/](https://github.com/hairyf/dsh-nsh/tree/main/plugins/adapt/). See the [release workflow](https://github.com/hairyf/dsh-nsh/blob/main/.github/workflows/release.yml) and [TUI packaging guide](https://github.com/hairyf/dsh-nsh/blob/main/packages/tui/packaging.md).
+The [app](https://github.com/hairyf/dsh-nsh/tree/main/client/app/) and [TUI](https://github.com/hairyf/dsh-nsh/tree/main/client/tui/) share a [Rust backend](https://github.com/hairyf/dsh-nsh/tree/main/server/) through the [native bridge](https://github.com/hairyf/dsh-nsh/tree/main/crates/dsh-native/). Keep plugin code in [plugins/adapt/](https://github.com/hairyf/dsh-nsh/tree/main/plugins/adapt/). See the [release workflow](https://github.com/hairyf/dsh-nsh/blob/main/.github/workflows/release.yml) and [TUI packaging guide](https://github.com/hairyf/dsh-nsh/blob/main/packages/dsh-nsh/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](https://github.com/hairyf/dsh-nsh/blob/main/docs/screenshots.md).
 

@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { github, renderReadme } from "./readme.ts";
 
 export const root = resolve(import.meta.dirname, "../../..");
-const sourceDir = join(root, "packages/tui");
+const sourceDir = join(root, "packages/dsh-nsh");
 export const workspace: {
   name: string;
   license: string;
@@ -76,7 +76,7 @@ export function manifest(version: string, platform?: string) {
     repository: {
       type: "git",
       url: repository,
-      directory: "packages/tui",
+      directory: "packages/dsh-nsh",
     },
   };
   if (platform !== undefined) {

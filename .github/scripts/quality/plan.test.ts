@@ -20,7 +20,13 @@ test("an unreachable push base selects the full suites even with a formatting fa
 
 test("release notes do not expand a code change into a full native run", () => {
   assert.deepEqual(
-    plan([notes, "docs/tui-parity.md", "plugins/adapt/bot/tests/unit/read.test.ts"]),
+    plan([
+      notes,
+      "docs/tui-parity.md",
+      "plugins/adapt/bot/tests/unit/read.test.ts",
+      "packages/dsh-nsh-link/index.js",
+      ".github/workflows/release-link.yml",
+    ]),
     empty,
   );
   assert.deepEqual(plan([notes, app]), { ...empty, app: true });
@@ -124,11 +130,11 @@ test("trial builds sample the affected products and release candidates build eve
       packages: offline,
     });
   }
-  assert.deepEqual(plan(["packages/tui/bin/index.js"]).packages, ["dnsh-linux-x64"]);
+  assert.deepEqual(plan(["packages/dsh-nsh/bin/index.js"]).packages, ["dnsh-linux-x64"]);
   const mixed = plan([
     "nsh.lock",
     ".github/scripts/package-ios/package.ts",
-    "packages/tui/package.json",
+    "packages/dsh-nsh/package.json",
   ]);
   assert.deepEqual(mixed.packages, ["dnsh-linux-x64", "mobile-ios"]);
   assert.equal(mixed.platforms.length, 8);

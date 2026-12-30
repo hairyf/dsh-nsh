@@ -62,7 +62,7 @@ function LinkField(p: { store: DshStore; link: () => string; live: () => boolean
   const copied = signal("");
   const preview = computed(() => {
     const key = URL.parse(p.link())?.searchParams.get("k") ?? "";
-    return `dshgo://pair?v=1&k=${key.slice(0, 7)}…`;
+    return `dnsh://pair?v=1&k=${key.slice(0, 7)}…`;
   });
   let timer: number | undefined;
   let mounted = true;

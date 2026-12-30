@@ -2,7 +2,7 @@ use super::*;
 
 fn link() -> String {
     format!(
-        "dshgo://pair?v=1&k={}&s={}&n=Desk%20PC&a=192.168.1.5:9000&r=https%3A%2F%2Frelay.example%2Fhub",
+        "dnsh://pair?v=1&k={}&s={}&n=Desk%20PC&a=192.168.1.5:9000&r=https%3A%2F%2Frelay.example%2Fhub",
         URL_SAFE_NO_PAD.encode([5; 32]),
         URL_SAFE_NO_PAD.encode([7; 16])
     )

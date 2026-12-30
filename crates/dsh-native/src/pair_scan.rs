@@ -76,10 +76,7 @@ mod tests {
 
     #[test]
     fn reads_rotated_camera_jpeg_without_changing_payload() {
-        let link = format!(
-            "dshgo://pair?v=1&k={}&s=AA&a=192.0.2.1:4820",
-            "A".repeat(43)
-        );
+        let link = format!("dnsh://pair?v=1&k={}&s=AA&a=192.0.2.1:4820", "A".repeat(43));
         let mut image = RgbImage::from_pixel(420, 380, Rgb([242, 244, 245]));
         draw(&mut image, 65, &link);
         let photo = jpeg(&image::imageops::rotate90(&image));

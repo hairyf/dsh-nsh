@@ -1,4 +1,4 @@
-//! Client for dsh-go's desktop gateway (`dshgo://pair?v=1&...`).
+//! Client for desktop gateway (`dnsh://pair?v=1&...`).
 //! Speaks Noise IK + u16-framed multiplexed streams and exposes loopback forwarders.
 
 use super::noise_ik::{NoiseIkInitiator, X25519KeyPair, decode_key_32};
@@ -48,11 +48,11 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
     ensure!(super::gateway::valid_link(trimmed), "gateway/bad-link");
     let url = Url::parse(trimmed).context("invalid pairing link URL")?;
     ensure!(
-        url.scheme().eq_ignore_ascii_case("dshgo")
+        url.scheme().eq_ignore_ascii_case("dnsh")
             && url
                 .host_str()
                 .is_some_and(|h| h.eq_ignore_ascii_case("pair")),
-        "expected dshgo://pair link"
+        "expected dnsh://pair link"
     );
     let mut version = None;
     let mut key = None;
@@ -629,10 +629,10 @@ mod tests {
     }
 
     #[test]
-    fn parses_valid_dshgo_pair_link() {
+    fn parses_valid_dnsh_pair_link() {
         let kp = X25519KeyPair::generate().unwrap();
         let link = format!(
-            "dshgo://pair?v=1&k={}&s=c2VjcmV0&n=MyPC&a=192.168.5.8:61868,10.0.0.2:61868",
+            "dnsh://pair?v=1&k={}&s=c2VjcmV0&n=MyPC&a=192.168.5.8:61868,10.0.0.2:61868",
             kp.public_key_b64()
         );
         let parsed = parse_pair_link(&link).unwrap();
@@ -643,7 +643,7 @@ mod tests {
 
         let iroh_id = "0123456789abcdef".repeat(4);
         let iroh_link = format!(
-            "dshgo://pair?v=1&k={}&s=c2VjcmV0&n=MyPC&t=iroh%3A%2F%2F{iroh_id}",
+            "dnsh://pair?v=1&k={}&s=c2VjcmV0&n=MyPC&t=iroh%3A%2F%2F{iroh_id}",
             kp.public_key_b64()
         );
         let parsed_iroh = parse_pair_link(&iroh_link).unwrap();

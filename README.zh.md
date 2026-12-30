@@ -99,7 +99,7 @@
 
 ### 电脑端
 
-在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看安装包。一般选**普通版**，首次启动时会自动下载缺少的依赖。需要断网安装时选 **Offline 版**，内含 DeepSeek Harness、Node.js 和 pnpm。使用云端模型仍需联网。
+在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看安装包。首次启动时会自动下载缺少的依赖。需要断网安装时选 **Offline 版**，内含 DeepSeek Harness、Node.js 和 pnpm。使用云端模型仍需联网。
 
 | 平台 | 普通版 · x64 和 ARM64 | Offline 版 |
 | --- | --- | --- |
@@ -111,19 +111,27 @@
 
 在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看对应版本的附件。
 
-- **Android** — `DSH.NSH_X.Y.Z.apk` 通用包覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
+- **Android** — `DSH.NSH_X.Y.Z.apk` 覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
 - **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机，不适用于模拟器。安装前须自行签名，安装后请配对电脑。iOS 不支持在本机运行 DeepSeek Harness。
 
-[从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。详见[移动端发布工作流](.github/workflows/release-mobile.yml)。
+想在 DSH 官方客户端中连接？你可以通过安装 `dsh-nsh-lnik` 实现：
+
+```
+dsh plugin --profile web add dsh-nsh-link
+```
+
+> [从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。
 
 ### 终端
 
-用 `bun run dev:tui` [从源码启动](#开发)。[TUI 包](https://www.npmjs.com/package/dsh-nsh) 发布到 `alpha` 频道后，可用以下命令安装。需要 Node.js 18+，适用于 Windows、macOS 和 Linux（glibc）的 x64 或 ARM64 环境：
+可用以下命令安装。需要 Node.js 18+，适用于 Windows、macOS 和 Linux（glibc）的 x64 或 ARM64 环境：
 
 ```sh
 npm install -g dsh-nsh@alpha --include=optional
 dnsh # 或 dsh-nsh
 ```
+
+> 用 `bun run dev:tui` [从源码启动](#开发)。[TUI 包](https://www.npmjs.com/package/dsh-nsh)
 
 ## 文档
 
@@ -142,7 +150,7 @@ bun run dev
 <details>
 <summary>源码结构、独立服务与验证命令</summary>
 
-[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/tui/packaging.md)。
+[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/dsh-nsh/packaging.md)。
 
 运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
 
@@ -166,6 +174,10 @@ bun run build
 
 ## 致谢与许可
 
-DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户端。应用和终端界面分别参考了 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 和 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)，Bot 模式改编自 [DS Bot](https://github.com/Fei-Craft/DS-Bot)。感谢这些项目的贡献者。
+DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户端。
+
+应用和终端界面分别参考了 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 和 [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI)，Bot 模式改编自 [DS Bot](https://github.com/Fei-Craft/DS-Bot)。
+
+感谢这些项目的贡献者。
 
 [GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE) © Hairyf。第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

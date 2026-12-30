@@ -26,7 +26,7 @@ test("devices: relay normalization keeps credentials out of URLs and limits plai
 });
 
 test("devices: v1 links require a single key, secret and a usable LAN or relay route", () => {
-  const prefix = `dshgo://pair?v=1&k=${"A".repeat(43)}&s=AA`;
+  const prefix = `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA`;
   const lan = `${prefix}&a=192.168.1.1:4000`;
   expect(parsePairLink(lan)).toEqual({ relay: null });
   expect(parsePairLink(`${prefix}&a=[::1]:4000`)).toEqual({ relay: null });
@@ -52,7 +52,7 @@ test("devices: v1 links require a single key, secret and a usable LAN or relay r
 test("devices: tunnel and iroh pairing links validate endpoints and format short IDs", () => {
   const id = "0123456789abcdef".repeat(4);
   const iroh = `iroh://${id}`;
-  const prefix = `dshgo://pair?v=1&k=${"A".repeat(43)}&s=AA`;
+  const prefix = `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA`;
   expect(normalizedIrohUrl(`iroh://${id.toUpperCase()}`)).toBe(iroh);
   expect(normalizedIrohUrl("iroh://short")).toBe(null);
   expect(normalizedTunnelUrl("https://desk.example.com")).toBe("wss://desk.example.com/");
@@ -119,7 +119,7 @@ test("devices: mobile management displays iroh and tunnel previews and subtitles
   expect(app.texts().some((t) => t.includes("已连接 · iroh P2P"))).toBe(true);
   expect(app.texts().some((t) => t.includes("隧道 · desk.example.invalid"))).toBe(true);
   await app.waitFor("id:mobile-pair-input");
-  const irohLink = `dshgo://pair?v=1&k=${"A".repeat(43)}&s=AA&t=${encodeURIComponent(`iroh://${"0123456789abcdef".repeat(4)}`)}`;
+  const irohLink = `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA&t=${encodeURIComponent(`iroh://${"0123456789abcdef".repeat(4)}`)}`;
   await app.type("id:mobile-pair-input", irohLink);
   await app.waitFor("text:iroh · 01234567…cdef");
 });

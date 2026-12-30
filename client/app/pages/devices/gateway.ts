@@ -261,7 +261,7 @@ export function parsePairLink(text: string) {
   try {
     const url = new URL(text.trim());
     if (
-      url.protocol !== "dshgo:" ||
+      url.protocol !== "dnsh:" ||
       url.hostname.toLowerCase() !== "pair" ||
       url.username ||
       url.password ||

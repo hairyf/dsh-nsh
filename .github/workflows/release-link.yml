@@ -1,0 +1,83 @@
+name: Release Link
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Dry run only (X.Y.Z or X.Y.Z-alpha.N)
+        required: true
+        type: string
+        default: "0.1.0-alpha.2"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'hairyf/dsh-nsh' && github.event.created && !github.event.deleted && !github.event.forced)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install dependencies and test dsh-nsh-link
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          node --test packages/dsh-nsh-link/tests/*.test.js
+      - name: Validate version and pack dsh-nsh-link
+        id: pack
+        env:
+          DRY_VERSION: ${{ inputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node .github/scripts/link/prepare.ts
+      - uses: actions/upload-artifact@v6
+        with:
+          name: npm-link-plugin
+          path: dist/link-npm/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [prepare]
+    if: github.event_name == 'push' && github.repository == 'hairyf/dsh-nsh' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    concurrency: npm-link-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-link-plugin
+          path: dist/link-npm
+          digest-mismatch: error
+      - name: Publish dsh-nsh-link to npm (OIDC)
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node .github/scripts/link/publish.ts

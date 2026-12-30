@@ -11,7 +11,7 @@ test("LAN addresses preserve explicit ports and match only the selected endpoint
 });
 
 test("reject invalid addresses, credentials and pairing secrets before saving", () => {
-  for (const invalid of ["host:0", "host:65536", "host..local", "999.1.1.1", "[garbage]", "http://me@box", "https://box/path", "http://host?s=secret", "dshgo://pair?v=1"]) {
+  for (const invalid of ["host:0", "host:65536", "host..local", "999.1.1.1", "[garbage]", "http://me@box", "https://box/path", "http://host?s=secret", "dnsh://pair?v=1"]) {
     expect(parseDirectAddress(invalid)).toBeNull();
   }
 });

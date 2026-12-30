@@ -148,8 +148,8 @@ export function connectionActions(p: MobileDeviceProps) {
       else
         error.set(
           t(
-            "请输入有效的配对链接（dshgo://pair?...）或主机地址（如 192.168.5.8:61868）",
-            "Enter a valid pairing link (dshgo://pair?...) or host address (e.g. 192.168.5.8:61868)",
+            "请输入有效的配对链接（dnsh://pair?...）或主机地址（如 192.168.5.8:61868）",
+            "Enter a valid pairing link (dnsh://pair?...) or host address (e.g. 192.168.5.8:61868)",
           ),
         );
       return;

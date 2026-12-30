@@ -34,7 +34,7 @@ const SAMPLE_QR = [
 
 function makePairing(suffix: string, expired = false) {
   return {
-    link: `dshgo://pair?v=1&k=${SAMPLE_KEY}&s=c2FtcGxl&n=Workstation&${suffix}`,
+    link: `dnsh://pair?v=1&k=${SAMPLE_KEY}&s=c2FtcGxl&n=Workstation&${suffix}`,
     expires: Date.now() + (expired ? -10_000 : 120_000),
     qrRows: SAMPLE_QR,
   };
