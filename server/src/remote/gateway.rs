@@ -81,11 +81,18 @@ pub(crate) const IROH_ALPN: &[u8] = b"dsh-nsh/gateway/1";
 /// No bearer credentials, query strings, redirects, mixed routes or plaintext WebSocket URLs.
 pub(crate) fn custom_tunnel_url(text: &str) -> Result<String> {
     const INVALID: &str = "gateway/tunnel-address";
-    ensure!(text.len() <= 512 && !text.contains(['?', '#', '\\'])
-        && !text.chars().any(|c| c.is_whitespace() || c.is_control()), INVALID);
+    ensure!(
+        text.len() <= 512
+            && !text.contains(['?', '#', '\\'])
+            && !text.chars().any(|c| c.is_whitespace() || c.is_control()),
+        INVALID
+    );
     let (_, rest) = text.split_once("://").ok_or_else(|| anyhow!(INVALID))?;
     let authority = rest.split('/').next().unwrap_or_default();
-    ensure!(!authority.is_empty() && !authority.contains(['@', '%', ',']) && !authority.ends_with(':'), INVALID);
+    ensure!(
+        !authority.is_empty() && !authority.contains(['@', '%', ',']) && !authority.ends_with(':'),
+        INVALID
+    );
     let mut url = Url::parse(text).map_err(|_| anyhow!(INVALID))?;
     ensure!(url.has_host() && url.port() != Some(0), INVALID);
     match url.scheme() {
@@ -100,8 +107,12 @@ pub(crate) fn custom_tunnel_url(text: &str) -> Result<String> {
 /// A tunnel endpoint in a pairing link: WSS, TCP, or an iroh 32-byte public EndpointId.
 pub(crate) fn tunnel_url(text: &str) -> Result<String> {
     const INVALID: &str = "gateway/tunnel-address";
-    ensure!(text.len() <= 512 && !text.contains(['?', '#', '\\'])
-        && !text.chars().any(|c| c.is_whitespace() || c.is_control()), INVALID);
+    ensure!(
+        text.len() <= 512
+            && !text.contains(['?', '#', '\\'])
+            && !text.chars().any(|c| c.is_whitespace() || c.is_control()),
+        INVALID
+    );
     if let Some(rest) = text.strip_prefix("iroh://") {
         ensure!(
             rest.len() == 64 && rest.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -153,7 +164,10 @@ pub(super) fn valid_link(link: &str) -> bool {
             _ => return false,
         }
     }
-    route && seen.contains("v") && seen.contains("k") && seen.contains("s")
+    route
+        && seen.contains("v")
+        && seen.contains("k")
+        && seen.contains("s")
         && !(seen.contains("t") && (seen.contains("r") || seen.contains("a")))
 }
 
@@ -261,13 +275,24 @@ impl Pairing {
 }
 
 pub(crate) fn tunnel_pairing(pairing: &Value, endpoint: &str) -> Result<Value> {
-    let Some(link) = pairing["link"].as_str() else { return Ok(Value::Null) };
+    let Some(link) = pairing["link"].as_str() else {
+        return Ok(Value::Null);
+    };
     let mut url = Url::parse(link)?;
-    let fields: Vec<_> = url.query_pairs()
+    let fields: Vec<_> = url
+        .query_pairs()
         .filter(|(key, _)| matches!(key.as_ref(), "v" | "k" | "s" | "n"))
-        .map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
-    url.query_pairs_mut().clear().extend_pairs(fields).append_pair("t", endpoint);
-    Pairing { link: url.into(), expires: pairing["expires"].as_u64().unwrap_or_default() }.view()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    url.query_pairs_mut()
+        .clear()
+        .extend_pairs(fields)
+        .append_pair("t", endpoint);
+    Pairing {
+        link: url.into(),
+        expires: pairing["expires"].as_u64().unwrap_or_default(),
+    }
+    .view()
 }
 
 #[derive(Deserialize, Default)]

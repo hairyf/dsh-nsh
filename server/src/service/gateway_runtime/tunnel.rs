@@ -9,8 +9,18 @@ use crate::remote::{
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::{io::{BufRead, BufReader}, path::{Path, PathBuf}, process::{Child, Stdio}, time::Duration};
-use tokio::{net::{TcpListener, TcpStream}, sync::{mpsc, watch}, task::{JoinHandle, JoinSet}, time::timeout};
+use std::{
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Stdio},
+    time::Duration,
+};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::{mpsc, watch},
+    task::{JoinHandle, JoinSet},
+    time::timeout,
+};
 
 #[derive(Debug)]
 enum Status {
@@ -39,7 +49,9 @@ impl Drop for Tunnel {
         if let Some(stop) = self.shutdown.take() {
             let _ = stop.send(true);
         }
-        if let Some(task) = self.task.take() { task.abort(); }
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
     }
 }
 
@@ -53,9 +65,18 @@ async fn listen(port: u16) -> std::io::Result<TcpListener> {
 
 impl Tunnel {
     pub(super) async fn new(home: &Path, root: &Path, target: u16) -> Result<Self> {
-        let saved: Value = std::fs::read(settings(home)).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();
-        let custom = saved["url"].as_str().and_then(|s| custom_tunnel_url(s).ok());
-        let port = saved["port"].as_u64().and_then(|n| u16::try_from(n).ok()).filter(|p| *p >= 1024).unwrap_or(0);
+        let saved: Value = std::fs::read(settings(home))
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
+        let custom = saved["url"]
+            .as_str()
+            .and_then(|s| custom_tunnel_url(s).ok());
+        let port = saved["port"]
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|p| *p >= 1024)
+            .unwrap_or(0);
         let socket = match listen(port).await {
             Ok(socket) => socket,
             Err(_) => listen(0).await?,
@@ -82,8 +103,12 @@ impl Tunnel {
             _ => bail!("gateway/bad-request"),
         };
         let url = if mode == "custom" {
-            Some(custom_tunnel_url(params["url"].as_str().context("gateway/tunnel-address")?)?)
-        } else { None };
+            Some(custom_tunnel_url(
+                params["url"].as_str().context("gateway/tunnel-address")?,
+            )?)
+        } else {
+            None
+        };
         if mode != "stop" && self.task.as_ref().is_some_and(|task| !task.is_finished()) {
             bail!("gateway/tunnel-busy");
         }
@@ -98,11 +123,17 @@ impl Tunnel {
         }
         let (tx, rx) = watch::channel(Status::Off);
         self.status = rx;
-        if mode == "stop" { return Ok(()); }
+        if mode == "stop" {
+            return Ok(());
+        }
         self.mode = mode;
         if let Some(url) = &url {
-            crate::store::write_atomic(&settings(&self.home), &serde_json::to_vec(&json!({"port":self.port,"url":url}))?, true)
-                .context("gateway/tunnel-save")?;
+            crate::store::write_atomic(
+                &settings(&self.home),
+                &serde_json::to_vec(&json!({"port":self.port,"url":url}))?,
+                true,
+            )
+            .context("gateway/tunnel-save")?;
             self.custom = Some(url.clone());
         }
         let home = self.home.clone();
@@ -151,10 +182,16 @@ impl Tunnel {
             "installed":download::installed(&self.home).is_some()});
         let phase = match &*status {
             Status::Off => "off",
-            Status::Downloading(percent) => { info["percent"] = json!(percent); "downloading" },
+            Status::Downloading(percent) => {
+                info["percent"] = json!(percent);
+                "downloading"
+            }
             Status::Verifying => "verifying",
             Status::Starting => "starting",
-            Status::Failed(code) => { info["error"] = json!(code); "error" },
+            Status::Failed(code) => {
+                info["error"] = json!(code);
+                "error"
+            }
             Status::Ready(url) => {
                 info["url"] = json!(url);
                 info["pairing"] = tunnel_pairing(&state["pairing"], url)?;
@@ -202,8 +239,11 @@ fn quick_url(line: &str) -> Option<String> {
     let (_, tail) = line.split_once("https://")?;
     let host = tail.split_whitespace().next()?;
     let label = host.strip_suffix(".trycloudflare.com")?;
-    (!label.is_empty() && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
-        .then(|| format!("wss://{host}/"))
+    (!label.is_empty()
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    .then(|| format!("wss://{host}/"))
 }
 
 async fn quick(home: &Path, port: u16, tx: &watch::Sender<Status>) -> Result<()> {
@@ -214,13 +254,21 @@ async fn quick(home: &Path, port: u16, tx: &watch::Sender<Status>) -> Result<()>
     let config = work.path().join("config.yml");
     std::fs::write(&config, "{}\n")?;
     let mut cmd = crate::install::background_command(binary);
-    cmd.current_dir(work.path()).env_clear()
-        .env("HOME", work.path()).env("USERPROFILE", work.path())
-        .args(["tunnel", "--no-autoupdate", "--config"]).arg(config)
+    cmd.current_dir(work.path())
+        .env_clear()
+        .env("HOME", work.path())
+        .env("USERPROFILE", work.path())
+        .args(["tunnel", "--no-autoupdate", "--config"])
+        .arg(config)
         .args(["--url", &format!("http://127.0.0.1:{port}")])
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
-    cmd.env("SystemRoot", std::env::var_os("SystemRoot").context("SystemRoot")?);
+    cmd.env(
+        "SystemRoot",
+        std::env::var_os("SystemRoot").context("SystemRoot")?,
+    );
     let mut process = Connector(cmd.spawn()?);
     #[cfg(windows)]
     let _job = crate::runtime::own_process_tree(&process.0)?;
@@ -228,7 +276,9 @@ async fn quick(home: &Path, port: u16, tx: &watch::Sender<Status>) -> Result<()>
     let (lines, mut output) = mpsc::channel(32);
     std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            if lines.blocking_send(line).is_err() { break; }
+            if lines.blocking_send(line).is_err() {
+                break;
+            }
         }
     });
     let deadline = tokio::time::sleep(Duration::from_secs(60));

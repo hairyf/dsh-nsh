@@ -37,10 +37,7 @@ async fn roundtrip(mode: TransportMode) -> Result<()> {
         .await
         .context("start isolated DSH")?;
     let created = host
-        .dispatch(
-            "sessions/create",
-            json!({"cwd":desktop.path()}),
-        )
+        .dispatch("sessions/create", json!({"cwd":desktop.path()}))
         .await?;
     let id = created["id"].as_str().context("session id")?;
     host.dispatch("remote/gatewayStart", json!({}))
@@ -64,7 +61,9 @@ async fn roundtrip(mode: TransportMode) -> Result<()> {
     match mode {
         TransportMode::Lan => {}
         TransportMode::CustomTunnel => {
-            let port = state["tunnel"]["localPort"].as_u64().context("tunnel port")?;
+            let port = state["tunnel"]["localPort"]
+                .as_u64()
+                .context("tunnel port")?;
             let url = format!("tcp://127.0.0.1:{port}");
             let ready = start_tunnel(&host, json!({"mode":"custom", "url":url})).await?;
             local = url::Url::parse(ready["pairing"]["link"].as_str().context("tunnel link")?)?;
@@ -164,10 +163,7 @@ async fn roundtrip(mode: TransportMode) -> Result<()> {
             .is_err()
     );
     let created_mobile = mobile
-        .dispatch(
-            "sessions/create",
-            json!({"cwd":desktop.path()}),
-        )
+        .dispatch("sessions/create", json!({"cwd":desktop.path()}))
         .await?;
     let remote_id = created_mobile["id"].as_str().context("mobile session id")?;
     let rows = host.dispatch("sessions/list", json!({})).await?;
@@ -202,7 +198,10 @@ async fn roundtrip(mode: TransportMode) -> Result<()> {
     Ok(())
 }
 
-async fn start_tunnel(host: &DshNshService, params: serde_json::Value) -> Result<serde_json::Value> {
+async fn start_tunnel(
+    host: &DshNshService,
+    params: serde_json::Value,
+) -> Result<serde_json::Value> {
     let mut state = host.dispatch("remote/gatewayTunnel", params).await?;
     loop {
         let tunnel = &state["tunnel"];
@@ -227,14 +226,27 @@ async fn quick_tunnel_pair_and_stop() -> Result<()> {
     let tunnel = start_tunnel(&host, json!({"mode":"quick"})).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
     loop {
-        let error = mobile.dispatch("remote/pairComputer", json!({"link":tunnel["pairing"]["link"]})).await.unwrap_err();
-        if error.to_string().contains("approval-required") { break; }
-        ensure!(tokio::time::Instant::now() < deadline, "pairing failed: {error}");
+        let error = mobile
+            .dispatch(
+                "remote/pairComputer",
+                json!({"link":tunnel["pairing"]["link"]}),
+            )
+            .await
+            .unwrap_err();
+        if error.to_string().contains("approval-required") {
+            break;
+        }
+        ensure!(
+            tokio::time::Instant::now() < deadline,
+            "pairing failed: {error}"
+        );
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     let saved = mobile.dispatch("remote/computers", json!({})).await?;
     ensure!(saved[0]["addresses"][0] == tunnel["url"]);
-    let state = host.dispatch("remote/gatewayTunnel", json!({"mode":"stop"})).await?;
+    let state = host
+        .dispatch("remote/gatewayTunnel", json!({"mode":"stop"}))
+        .await?;
     ensure!(state["tunnel"]["status"] == "off" && state["tunnel"]["pairing"].is_null());
     Ok(())
 }
@@ -263,7 +275,9 @@ async fn iroh_pair_and_stop() -> Result<()> {
     ensure!(saved[0]["addresses"][0] == url);
     let desktop_state = host.dispatch("remote/gatewayStatus", json!({})).await?;
     ensure!(desktop_state["devices"][0]["path"] == "tunnel");
-    let state = host.dispatch("remote/gatewayTunnel", json!({"mode":"stop"})).await?;
+    let state = host
+        .dispatch("remote/gatewayTunnel", json!({"mode":"stop"}))
+        .await?;
     ensure!(state["tunnel"]["status"] == "off" && state["tunnel"]["pairing"].is_null());
     Ok(())
 }

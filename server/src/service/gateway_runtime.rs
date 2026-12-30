@@ -245,7 +245,9 @@ impl DshNshService {
                 ensure!(host.child.try_wait()?.is_none(), FAILED);
                 let tunnel = host.tunnel.as_mut().context(FAILED)?;
                 tunnel.configure(&params).await?;
-                let state = self.gateway("remote/gatewayPair", json!({"renew":true})).await?;
+                let state = self
+                    .gateway("remote/gatewayPair", json!({"renew":true}))
+                    .await?;
                 return tunnel.view(state);
             }
             _ => self.gateway(action, params).await?,
@@ -356,7 +358,8 @@ impl DshNshService {
                 && info.pid == owned.child.id()
                 && info.tunnel_port != 0
             {
-                owned.tunnel = Some(tunnel::Tunnel::new(&self.dsh_home, &root, info.tunnel_port).await?);
+                owned.tunnel =
+                    Some(tunnel::Tunnel::new(&self.dsh_home, &root, info.tunnel_port).await?);
                 break;
             }
             ensure!(Instant::now() < deadline, "{FAILED} (startup timeout)");

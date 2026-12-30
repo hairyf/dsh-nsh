@@ -1,10 +1,7 @@
 //! Built-in iroh QUIC acceptor forwarding authenticated bidirectional streams
 //! into the owned agent-host's loopback Noise socket.
 use super::Status;
-use crate::remote::{
-    gateway::IROH_ALPN,
-    gateway_client::tunnel::load_or_create_iroh_secret,
-};
+use crate::remote::{gateway::IROH_ALPN, gateway_client::tunnel::load_or_create_iroh_secret};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 use std::time::Duration;
