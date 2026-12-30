@@ -231,16 +231,23 @@ test('client.js registers sidebar.footer.action (phone icon) and main panel via 
   assert.ok(loaded);
   assert.equal(loaded.id, 'dsh-nsh-link');
 
+  let stateIdx = 0;
+  let stateValues = [];
   const fakeReact = {
     Fragment: Symbol('Fragment'),
     createElement(type, props, ...children) {
       return { type, props: props ?? {}, children };
     },
     useState(init) {
-      return [typeof init === 'function' ? init() : init, () => {}];
+      const idx = stateIdx++;
+      if (!(idx in stateValues)) {
+        stateValues[idx] = typeof init === 'function' ? init() : init;
+      }
+      return [stateValues[idx], (v) => { stateValues[idx] = typeof v === 'function' ? v(stateValues[idx]) : v; }];
     },
     useEffect() {},
   };
+  let segmentedTabsProps = null;
   const fakePrimitives = {
     Button: () => null,
     Input: () => null,
@@ -249,14 +256,23 @@ test('client.js registers sidebar.footer.action (phone icon) and main panel via 
     Tooltip: (p) => p.children,
     Modal: () => null,
     StateDot: () => null,
+    SegmentedTabs: (p) => {
+      segmentedTabsProps = p;
+      return { type: 'SegmentedTabs', props: p, children: [] };
+    },
   };
 
+  let requiredPrimitivesClient = false;
   const exportsObj = loaded.factory((id) => {
     if (id === 'react') return fakeReact;
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') return fakePrimitives;
+    if (id === '@deepseek-ai/dsh-client-ui-primitives/client') {
+      requiredPrimitivesClient = true;
+      return fakePrimitives;
+    }
     throw new Error(`Unexpected require: ${id}`);
   });
 
+  assert.equal(requiredPrimitivesClient, true, 'must load @deepseek-ai/dsh-client-ui-primitives/client');
   assert.deepEqual(Array.from(exportsObj.inject), ['slots', 'layout']);
 
   const slots = [];
@@ -287,11 +303,35 @@ test('client.js registers sidebar.footer.action (phone icon) and main panel via 
   assert.equal(mainSlot.entry.meta.key, 'dsh-nsh-link');
 
   // Render footer action and simulate click -> selects 'dsh-nsh-link' main panel
+  stateIdx = 0;
+  stateValues = [];
   const tree = footerSlot.entry.component();
   const buttonNode = tree.children[0];
   assert.equal(buttonNode.type, 'button');
   buttonNode.props.onClick();
   assert.deepEqual(selectedPanels, ['dsh-nsh-link']);
+
+  // Render main DevicesPage in enabled state and verify official SegmentedTabs is invoked
+  stateIdx = 0;
+  stateValues = [{ enabled: true, gateway: { name: 'Desk', devices: [], relay: { status: 'off' } }, pairing: null, tunnel: { mode: 'iroh', status: 'off' } }];
+  function walk(node) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (typeof node.type === 'function') {
+      walk(node.type({ ...(node.props ?? {}), children: node.children }));
+      return;
+    }
+    if (Array.isArray(node.children)) node.children.forEach(walk);
+  }
+  walk(mainSlot.entry.component());
+  assert.ok(segmentedTabsProps, 'DevicesPage must render official SegmentedTabs');
+  assert.deepEqual(
+    Array.from(segmentedTabsProps.items, (i) => i.value),
+    ['lan', 'iroh', 'quick', 'custom'],
+  );
+  assert.equal(segmentedTabsProps.size, 'sm');
+  assert.equal(segmentedTabsProps.items[0].id, 'dnl-tab-lan');
+  assert.equal(segmentedTabsProps.items[0].panelId, 'dnl-panel-lan');
 
   // Verify encodeQrRows & customTunnelUrl helpers
   assert.ok(encodeQrRows('dnsh://pair?v=1&k=test').length > 0);

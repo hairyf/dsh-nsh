@@ -10,9 +10,13 @@
 
     var primitives = {};
     try {
-      primitives = require('@deepseek-ai/dsh-client-ui-primitives') || {};
-    } catch (_err) {
-      primitives = {};
+      primitives = require('@deepseek-ai/dsh-client-ui-primitives/client') || {};
+    } catch (_err1) {
+      try {
+        primitives = require('@deepseek-ai/dsh-client-ui-primitives') || {};
+      } catch (_err2) {
+        primitives = {};
+      }
     }
 
     var PANEL_KEY = 'dsh-nsh-link';
@@ -196,9 +200,11 @@
         '.dnl-card-sub{margin:2px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary, rgba(128,128,128,0.88));}',
         '.dnl-divider{height:1px;background:var(--dsw-alias-border-subtle, rgba(128,128,128,0.18));width:100%;}',
         '.dnl-empty-box{border:1px solid var(--dsw-alias-border-subtle, rgba(128,128,128,0.18));border-radius:var(--dsw-radius-md, 10px);padding:28px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;background:var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.03));}',
-        '.dnl-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:3px;border-radius:var(--dsw-radius-md, 10px);background:var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.1));border:1px solid var(--dsw-alias-border-subtle, rgba(128,128,128,0.16));}',
-        '.dnl-tab{border:none;background:transparent;color:var(--dsw-alias-label-secondary, inherit);font-size:12px;font-weight:500;padding:6px 4px;border-radius:7px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s,color .15s;}',
-        '.dnl-tab[data-active="true"]{background:var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #ffffff));color:var(--dsw-alias-label-primary, inherit);box-shadow:0 1px 2px rgba(0,0,0,0.08);}',
+        '.dnl-tabs{--segmented-tabs-inset:2px;position:relative;display:grid;padding:var(--segmented-tabs-inset);border-radius:calc(var(--dsw-radius-md, 10px) + var(--segmented-tabs-inset));background:var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.1)));}',
+        '.dnl-tabs-indicator{position:absolute;inset:var(--segmented-tabs-inset) auto var(--segmented-tabs-inset) var(--segmented-tabs-inset);box-sizing:border-box;border:0.5px solid var(--dsw-alias-border-l3, var(--dsw-alias-border-subtle, rgba(15,23,42,0.14)));border-radius:var(--dsw-radius-md, 10px);background:var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-elevated, #ffffff));transition:transform 180ms ease;pointer-events:none;}',
+        '.dnl-tab{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 8px;border:none;border-radius:var(--dsw-radius-md, 10px);background:transparent;color:var(--dsw-alias-label-secondary, inherit);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color 180ms ease;}',
+        '.dnl-tab[aria-selected="true"]{color:var(--dsw-alias-label-primary, inherit);font-weight:500;}',
+        '.dnl-tab-panel{display:flex;flex-direction:column;gap:14px;}',
         '.dnl-qr-wrap{background:#ffffff;border-radius:12px;padding:14px;display:flex;align-items:center;justify-content:center;align-self:center;width:100%;max-width:252px;box-sizing:border-box;border:1px solid rgba(0,0,0,0.08);}',
         '.dnl-qr-meta{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--dsw-alias-label-secondary, rgba(128,128,128,0.9));}',
         '.dnl-copy-row{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:var(--dsw-radius-md, 8px);border:1px solid var(--dsw-alias-border-subtle, rgba(128,128,128,0.22));background:var(--dsw-alias-bg-base, transparent);}',
@@ -228,17 +234,20 @@
       document.head.appendChild(style);
     }
 
-    // ── Official UI Primitive Wrappers (with clean fallbacks) ────────────────
+    // ── Official UI Primitive Wrappers (aligned with @deepseek-ai/dsh-client-ui-primitives@0.4.0-rc.2) ──
 
     function UiButton(props) {
+      var mergedStyle = props.danger
+        ? Object.assign({ color: '#e5484d', borderColor: 'rgba(229,72,77,0.32)' }, props.style || {})
+        : props.style;
       if (primitives.Button) {
-        var variant = props.primary ? 'primary' : props.danger ? 'danger' : 'secondary';
+        var variant = props.primary ? 'primary' : props.ghost ? 'ghost' : 'outline';
         return h(primitives.Button, {
           variant: variant,
           size: props.size || 'sm',
           disabled: props.disabled,
           onClick: props.onClick,
-          style: props.style,
+          style: mergedStyle,
         }, props.children);
       }
       return h('button', {
@@ -247,8 +256,53 @@
         'data-primary': props.primary ? 'true' : 'false',
         disabled: props.disabled,
         onClick: props.onClick,
-        style: props.style,
+        style: mergedStyle,
       }, props.children);
+    }
+
+    function UiSegmentedTabs(props) {
+      if (primitives.SegmentedTabs) {
+        return h(primitives.SegmentedTabs, {
+          items: props.items,
+          value: props.value,
+          onChange: props.onChange,
+          label: props.label,
+          size: props.size || 'sm',
+        });
+      }
+      var items = props.items || [];
+      var activeIndex = Math.max(0, items.findIndex(function (item) { return item.value === props.value; }));
+      var count = Math.max(1, items.length);
+      return h('div', {
+        role: 'tablist',
+        'aria-label': props.label,
+        'data-size': props.size || 'sm',
+        className: 'dnl-tabs',
+        style: { gridTemplateColumns: 'repeat(' + count + ', minmax(0, 1fr))' },
+      },
+        h('span', {
+          'aria-hidden': 'true',
+          className: 'dnl-tabs-indicator',
+          style: {
+            width: 'calc((100% - 2 * var(--segmented-tabs-inset)) / ' + count + ')',
+            transform: 'translateX(' + (activeIndex * 100) + '%)',
+          },
+        }),
+        items.map(function (item) {
+          var selected = item.value === props.value;
+          return h('button', {
+            key: item.value,
+            id: item.id,
+            type: 'button',
+            role: 'tab',
+            className: 'dnl-tab',
+            'aria-selected': selected ? 'true' : 'false',
+            'aria-controls': item.panelId,
+            tabIndex: selected ? 0 : -1,
+            onClick: function () { props.onChange(item.value); },
+          }, item.label);
+        })
+      );
     }
 
     function UiInput(props) {
@@ -275,6 +329,7 @@
       if (primitives.Switch) {
         return h(primitives.Switch, {
           checked: Boolean(props.checked),
+          label: props.label || '',
           onChange: function (val) {
             props.onChange(typeof val === 'boolean' ? val : Boolean(val && val.target && val.target.checked));
           },
@@ -282,6 +337,7 @@
       }
       return h('input', {
         type: 'checkbox',
+        'aria-label': props.label || '',
         checked: Boolean(props.checked),
         onChange: function (e) { props.onChange(e.target.checked); },
       });
@@ -289,14 +345,14 @@
 
     function UiTag(props) {
       if (primitives.Tag) {
-        return h(primitives.Tag, { color: props.color, size: 'sm' }, props.children);
+        return h(primitives.Tag, { tone: props.tone || 'neutral' }, props.children);
       }
       return h('span', { className: 'dnl-fallback-tag' }, props.children);
     }
 
     function UiStateDot(props) {
       if (primitives.StateDot) {
-        return h(primitives.StateDot, { status: props.online ? 'success' : 'default' });
+        return h(primitives.StateDot, { state: props.online ? 'done' : 'idle' });
       }
       return h('span', {
         style: {
@@ -311,7 +367,7 @@
 
     function UiTooltip(props) {
       if (primitives.Tooltip) {
-        return h(primitives.Tooltip, { content: props.content, title: props.content }, props.children);
+        return h(primitives.Tooltip, { label: props.content, side: props.side || 'right' }, props.children);
       }
       return h('span', { title: props.content }, props.children);
     }
@@ -322,8 +378,9 @@
         return h(primitives.Modal, {
           open: true,
           title: props.title,
+          closeLabel: props.closeLabel || 'Close',
           onClose: props.onClose,
-          onCancel: props.onClose,
+          footer: props.footer,
         }, props.children);
       }
       return h('div', { className: 'dnl-modal-backdrop', onClick: props.onClose },
@@ -335,7 +392,8 @@
             h('h3', { className: 'dnl-card-title' }, props.title),
             h(UiButton, { onClick: props.onClose }, '×')
           ),
-          props.children
+          props.children,
+          props.footer ? h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } }, props.footer) : null
         )
       );
     }
@@ -618,28 +676,23 @@
           );
         }
 
-        var tabs = [
-          ['lan', t.tabLan],
-          ['iroh', t.tabIroh],
-          ['quick', t.tabQuick],
-          ['custom', t.tabCustom],
+        var tabItems = [
+          { value: 'lan', label: t.tabLan, id: 'dnl-tab-lan', panelId: 'dnl-panel-lan' },
+          { value: 'iroh', label: t.tabIroh, id: 'dnl-tab-iroh', panelId: 'dnl-panel-iroh' },
+          { value: 'quick', label: t.tabQuick, id: 'dnl-tab-quick', panelId: 'dnl-panel-quick' },
+          { value: 'custom', label: t.tabCustom, id: 'dnl-tab-custom', panelId: 'dnl-panel-custom' },
         ];
 
-        var tabBar = h('div', { className: 'dnl-tabs', role: 'tablist' },
-          tabs.map(function (item) {
-            return h('button', {
-              key: item[0],
-              type: 'button',
-              role: 'tab',
-              className: 'dnl-tab',
-              'data-active': tab === item[0] ? 'true' : 'false',
-              onClick: function () {
-                setTab(item[0]);
-                setErr(null);
-              },
-            }, item[1]);
-          })
-        );
+        var tabBar = h(UiSegmentedTabs, {
+          items: tabItems,
+          value: tab,
+          onChange: function (nextTab) {
+            setTab(nextTab);
+            setErr(null);
+          },
+          label: t.connectPhone,
+          size: 'sm',
+        });
 
         var body = null;
         if (tab === 'lan') {
@@ -751,7 +804,15 @@
           }
         }
 
-        return h(React.Fragment, null, tabBar, body);
+        return h(React.Fragment, null,
+          tabBar,
+          h('div', {
+            id: 'dnl-panel-' + tab,
+            role: 'tabpanel',
+            'aria-labelledby': 'dnl-tab-' + tab,
+            className: 'dnl-tab-panel',
+          }, body)
+        );
       }
 
       function pathLabel(p) {
@@ -837,7 +898,7 @@
                                 h('span', null, dev.online ? t.online : t.offline),
                                 pText ? h(UiTag, null, pText) : null,
                                 !dev.computer
-                                  ? h(UiTag, { color: dev.sessionAccess ? 'green' : 'orange' },
+                                  ? h(UiTag, { tone: dev.sessionAccess ? 'success' : 'warning' },
                                       dev.sessionAccess ? t.sessionApproved : t.sessionPending
                                     )
                                   : null
@@ -875,7 +936,9 @@
                   h('div', null,
                     h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
                       h('h3', { className: 'dnl-card-title' }, t.selfRelay),
-                      h(UiTag, null, relayStatusLabel(relay.status))
+                      h(UiTag, {
+                        tone: relay.status === 'connected' ? 'success' : relay.status === 'error' ? 'danger' : 'neutral',
+                      }, relayStatusLabel(relay.status))
                     ),
                     h('p', { className: 'dnl-card-sub' }, relay.url || t.selfRelayDesc)
                   ),
@@ -898,17 +961,9 @@
         h(UiModal, {
           open: joinOpen,
           title: t.joinTitle,
+          closeLabel: t.close,
           onClose: function () { setJoinOpen(false); },
-        },
-          h('div', { className: 'dnl-field' },
-            h('label', { className: 'dnl-label' }, t.joinLinkLabel),
-            h(UiInput, { value: joinLink, placeholder: 'dnsh://pair?v=1&...', onChange: setJoinLink })
-          ),
-          h('div', { className: 'dnl-field' },
-            h('label', { className: 'dnl-label' }, t.joinTokenLabel),
-            h(UiInput, { value: joinToken, type: 'password', placeholder: '', onChange: setJoinToken })
-          ),
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+          footer: h(React.Fragment, null,
             h(UiButton, { onClick: function () { setJoinOpen(false); } }, t.close),
             h(UiButton, {
               primary: true,
@@ -924,6 +979,15 @@
                 );
               },
             }, t.joinSubmit)
+          ),
+        },
+          h('div', { className: 'dnl-field' },
+            h('label', { className: 'dnl-label' }, t.joinLinkLabel),
+            h(UiInput, { value: joinLink, placeholder: 'dnsh://pair?v=1&...', onChange: setJoinLink })
+          ),
+          h('div', { className: 'dnl-field' },
+            h('label', { className: 'dnl-label' }, t.joinTokenLabel),
+            h(UiInput, { value: joinToken, type: 'password', placeholder: '', onChange: setJoinToken })
           )
         ),
 
@@ -931,21 +995,9 @@
         h(UiModal, {
           open: relayOpen,
           title: t.relayTitle,
+          closeLabel: t.close,
           onClose: function () { setRelayOpen(false); },
-        },
-          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
-            h('span', { className: 'dnl-label' }, t.relayEnableLabel),
-            h(UiSwitch, { checked: relayEnabled, onChange: setRelayEnabled })
-          ),
-          h('div', { className: 'dnl-field' },
-            h('label', { className: 'dnl-label' }, t.relayUrlLabel),
-            h(UiInput, { value: relayUrl, placeholder: 'https://relay.example.com', onChange: setRelayUrl })
-          ),
-          h('div', { className: 'dnl-field' },
-            h('label', { className: 'dnl-label' }, t.relayTokenLabel),
-            h(UiInput, { value: relayToken, type: 'password', placeholder: '', onChange: setRelayToken })
-          ),
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+          footer: h(React.Fragment, null,
             h(UiButton, { onClick: function () { setRelayOpen(false); } }, t.close),
             h(UiButton, {
               primary: true,
@@ -962,6 +1014,19 @@
                 );
               },
             }, t.save)
+          ),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+            h('span', { className: 'dnl-label' }, t.relayEnableLabel),
+            h(UiSwitch, { checked: relayEnabled, label: t.relayEnableLabel, onChange: setRelayEnabled })
+          ),
+          h('div', { className: 'dnl-field' },
+            h('label', { className: 'dnl-label' }, t.relayUrlLabel),
+            h(UiInput, { value: relayUrl, placeholder: 'https://relay.example.com', onChange: setRelayUrl })
+          ),
+          h('div', { className: 'dnl-field' },
+            h('label', { className: 'dnl-label' }, t.relayTokenLabel),
+            h(UiInput, { value: relayToken, type: 'password', placeholder: '', onChange: setRelayToken })
           )
         )
       );
