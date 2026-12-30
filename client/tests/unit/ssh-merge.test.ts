@@ -52,6 +52,32 @@ test("empty files, repeated lines and a missing final newline round trip", () =>
     }
 });
 
+test("appends still share a position when only one side ends in a newline", () => {
+  const base = "a\nb\n";
+  for (const [draft, server] of [
+    ["a\nb\nc\n", "a\nb\nc"],
+    ["a\nb\nc", "a\nb\nc\n"],
+  ]) {
+    expect(mergeText(base, draft, server).resolve([])).toBe("a\nb\nc");
+    const other = server.replace("c", "d");
+    const merge = mergeText(base, draft, other);
+    expect(merge.conflicts).toEqual([{ line: 3, draft: ["c"], server: ["d"] }]);
+    expect(merge.resolve([])).toBeNull();
+    expect(merge.resolve(["draft"])).toBe(draft);
+    expect(merge.resolve(["server"])).toBe(other);
+  }
+});
+
+test("an append competes with clearing the file or an append inside a final rewrite", () => {
+  const draft = "a\nb\nc\n";
+  for (const server of ["", "a\nB\nc"]) {
+    const merge = mergeText("a\nb\n", draft, server);
+    expect(merge.resolve([])).toBeNull();
+    expect(merge.resolve(["draft"])).toBe(draft);
+    expect(merge.resolve(["server"])).toBe(server);
+  }
+});
+
 test("large rewrites fall back to an explicit choice without truncating either side", () => {
   const local = "mine\n".repeat(3000);
   const remote = "theirs\n".repeat(3000);

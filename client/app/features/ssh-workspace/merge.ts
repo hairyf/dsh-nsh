@@ -58,10 +58,14 @@ function edits(base: string[], next: string[], side: Side): Edit[] {
   return replacement();
 }
 
-const lines = (text: string) => (text ? text.split("\n") : []);
+// A final newline terminates the last line. Treating it as an extra empty
+// line can turn two appends at the same position into an insert and a replace.
+function lines(text: string) {
+  if (!text) return [];
+  return (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
+}
 
-/** All ranges use the common ancestor's line numbers. Insertions at one
- * position overlap each other, but not replacements on either side. */
+/** All ranges use the common ancestor's line numbers. */
 export function mergeText(original: string, draft: string, server: string) {
   const base = lines(original);
   const changes = [
@@ -70,6 +74,9 @@ export function mergeText(original: string, draft: string, server: string) {
   ].sort((a, b) => a.start - b.start || a.end - b.end);
   const parts: (string[] | number)[] = [];
   const conflicts: Conflict[] = [];
+  // A replacement that grows the last block may already include an append.
+  const appends = (edit: Edit) =>
+    edit.end === base.length && edit.lines.length > edit.end - edit.start;
   let cursor = 0;
   for (let i = 0; i < changes.length;) {
     const first = i;
@@ -77,7 +84,11 @@ export function mergeText(original: string, draft: string, server: string) {
     let end = changes[i++].end;
     while (
       i < changes.length &&
-      (changes[i].start < end ||
+      // Clearing a whole file conflicts even with inserts at its boundaries.
+      (!draft ||
+        !server ||
+        changes[i].start < end ||
+        (appends(changes[i - 1]) && appends(changes[i])) ||
         (start === end && changes[i].start === start && changes[i].end === end))
     ) {
       end = Math.max(end, changes[i++].end);
@@ -134,14 +145,21 @@ export function mergeText(original: string, draft: string, server: string) {
       conflicts.push({ line: start + 1, draft: local, server: remote });
     }
   }
-  parts.push(base.slice(cursor));
+  if (cursor < base.length) parts.push(base.slice(cursor));
+  const last = parts.at(-1);
+  const newline = { draft: draft.endsWith("\n"), server: server.endsWith("\n") };
+  const autoEnd = newline.draft === original.endsWith("\n") ? newline.server : newline.draft;
   return {
     conflicts,
     resolve(choices: Side[]) {
       if (conflicts.some((_, i) => !choices[i])) return null;
-      return parts
-        .flatMap((part) => (typeof part === "number" ? conflicts[part][choices[part]] : part))
-        .join("\n");
+      const merged = parts.flatMap((part) =>
+        typeof part === "number" ? conflicts[part][choices[part]] : part,
+      );
+      // A choice at EOF includes that side's line ending. Otherwise keep
+      // whichever side changed the final newline relative to the base.
+      const end = typeof last === "number" ? newline[choices[last]] : autoEnd;
+      return merged.join("\n") + (merged.length && end ? "\n" : "");
     },
   };
 }
