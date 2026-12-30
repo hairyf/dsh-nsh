@@ -186,7 +186,14 @@ impl Backend {
     }
 
     /// Verify an extension and return its bytes only after native consent.
-    pub async fn approve_extension(this: Instance<Self>, name: String, id: String, root: String, data: String, zh: bool) -> Result<Vec<u8>, String> {
+    pub async fn approve_extension(
+        this: Instance<Self>,
+        name: String,
+        id: String,
+        root: String,
+        data: String,
+        zh: bool,
+    ) -> Result<Vec<u8>, String> {
         let _ = this;
         extensions::approve(name, id, root, data, zh).await
     }

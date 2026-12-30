@@ -113,27 +113,59 @@ export function PluginDetails(p: Props & { back: () => void }) {
   const lang = () => p.store.settings().lang;
   const item = () => catalog.display(p.bundle);
   keymap.bind("escape", p.back, { when: "always", overFocused: true });
-  return <Scroll testID="plugin-details" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
-    <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 32,
-      paddingTop: p.compact ? 18 : 36, paddingBottom: 70 }}>
-      <View style={{ alignSelf: "flex-start" }}>
-        <Button testID="plugin-details-back" icon="back" variant="ghost" size="small"
-          label={t("返回插件", "Back to plugins")} onPress={p.back} />
+  return (
+    <Scroll testID="plugin-details" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+      <View
+        style={{
+          width: "100%",
+          maxWidth: 900,
+          alignSelf: "center",
+          paddingHorizontal: p.compact ? 16 : 32,
+          paddingTop: p.compact ? 18 : 36,
+          paddingBottom: 70,
+        }}
+      >
+        <View style={{ alignSelf: "flex-start" }}>
+          <Button
+            testID="plugin-details-back"
+            icon="back"
+            variant="ghost"
+            size="small"
+            label={t("返回插件", "Back to plugins")}
+            onPress={p.back}
+          />
+        </View>
+        <View style={{ marginTop: 20, gap: 8 }}>
+          <Text style={dialogTitle()}>{bundleTitle(item(), lang())}</Text>
+          <If when={bundleTitle(item(), lang()) !== p.bundle.name}>
+            <Caption label={p.bundle.name} />
+          </If>
+          <If when={!!bundleSummary(item(), lang())}>
+            <Caption label={bundleSummary(item(), lang())} />
+          </If>
+          <If when={!!p.store.management.incompatiblePlugins()[p.bundle.name]}>
+            <Note text={t("与当前 DSH 版本不兼容", "Incompatible with this DSH version")} />
+          </If>
+          <If when={!!p.bundle.readOnlyReason}>
+            <Note text={p.bundle.readOnlyReason!} />
+          </If>
+          <If when={!!p.bundle.error}>
+            <Note
+              error
+              text={[p.bundle.error?.code, p.bundle.error?.diagnostic].filter(Boolean).join(" · ")}
+            />
+          </If>
+        </View>
+        <Slot name="plugins.detail.section" store={p.store} owner={{ bundle: p.bundle }} />
+        <Slot name="plugins.bundle.settings" store={p.store} owner={{ bundle: p.bundle }} />
+        <Slot
+          name="plugins.bundle.config"
+          store={p.store}
+          entryKey={p.bundle.name}
+          owner={{ bundle: p.bundle }}
+        />
+        <PluginComponents {...p} />
       </View>
-      <View style={{ marginTop: 20, gap: 8 }}>
-        <Text style={dialogTitle()}>{bundleTitle(item(), lang())}</Text>
-        <If when={bundleTitle(item(), lang()) !== p.bundle.name}><Caption label={p.bundle.name} /></If>
-        <If when={!!bundleSummary(item(), lang())}><Caption label={bundleSummary(item(), lang())} /></If>
-        <If when={!!p.store.management.incompatiblePlugins()[p.bundle.name]}>
-          <Note text={t("与当前 DSH 版本不兼容", "Incompatible with this DSH version")} />
-        </If>
-        <If when={!!p.bundle.readOnlyReason}><Note text={p.bundle.readOnlyReason!} /></If>
-        <If when={!!p.bundle.error}><Note error text={[p.bundle.error?.code, p.bundle.error?.diagnostic].filter(Boolean).join(" · ")} /></If>
-      </View>
-      <Slot name="plugins.detail.section" store={p.store} owner={{bundle:p.bundle}} />
-      <Slot name="plugins.bundle.settings" store={p.store} owner={{bundle:p.bundle}} />
-      <Slot name="plugins.bundle.config" store={p.store} entryKey={p.bundle.name} owner={{bundle:p.bundle}} />
-      <PluginComponents {...p} />
-    </View>
-  </Scroll>;
+    </Scroll>
+  );
 }

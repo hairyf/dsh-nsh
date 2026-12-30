@@ -23,9 +23,14 @@ impl DshNshService {
         if action == "plugins/extension" {
             ensure!(!remote, "Extension packages require a paired NSH host");
             let _writer = self.plugin_write.lock().await;
-            let dir = self.dsh_home.join("profiles").join(self.runtime.status().profile);
+            let dir = self
+                .dsh_home
+                .join("profiles")
+                .join(self.runtime.status().profile);
             let name = require_str(&params, "name")?;
-            return Ok(super::plugin_install::extension::artifact(&dir, &name)?.unwrap_or(Value::Null));
+            return Ok(
+                super::plugin_install::extension::artifact(&dir, &name)?.unwrap_or(Value::Null)
+            );
         }
         let local_plugin_write = !remote
             && matches!(

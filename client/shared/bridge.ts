@@ -3,7 +3,13 @@ import type { BootstrapSnapshot, RuntimeStatus } from "./domain-types";
 
 export interface NativeBackendLike {
   extensionGrants?(): string;
-  approveExtension?(name: string, id: string, root: string, data: string, zh: boolean): Promise<Uint8Array>;
+  approveExtension?(
+    name: string,
+    id: string,
+    root: string,
+    data: string,
+    zh: boolean,
+  ): Promise<Uint8Array>;
   revokeExtension?(id: string): void;
   keepAwake?(enabled: boolean): boolean;
   captureWebviewPng?(rect: string): string;

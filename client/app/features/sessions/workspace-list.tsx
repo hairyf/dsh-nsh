@@ -148,39 +148,89 @@ function SessionRow(props: { sidebar: Sidebar; row: Extract<TreeRow, { kind: "se
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.info }} />
               </View>
             </If>
-            <Slot name="sidebar.session.row.leading" store={store} owner={{session:session(),sessionId:session().id}} />
+            <Slot
+              name="sidebar.session.row.leading"
+              store={store}
+              owner={{ session: session(), sessionId: session().id }}
+            />
             <Each of={leading()} key={(p) => p.meta.id}>
               {(p) => p().sessionBadge!({ store, sessionId: session().id, session, header: false })}
             </Each>
           </View>
-        <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>{title()}</Text>
-        <Slot name="sidebar.session.row.trailing" store={store} owner={{session:session(),sessionId:session().id}} />
-        <If when={session().pinned && !session().archived}><Glyph name="pin" size={13} /></If>
-        <If when={props.sidebar.archiving() !== session().id} else={
-          <Text testID="session-archive-progress" style={{ color: colors.muted, fontSize: 12 }}>
-            {session().archived ? t("恢复中…", "Restoring…") : t("归档中…", "Archiving…")}
+          <Text style={{ ...label(), color: session().archived ? colors.muted : colors.text }}>
+            {title()}
           </Text>
-        }>
-        <If when={ready() && (hovered() || menu())} else={
-          <Text style={{ fontSize: pointer ? 12 : 13, color: colors.muted, fontVariant: ["tabular-nums"] }}>
-            {waiting() ? prompt() : ageLabel(session().updatedAt, now(), t)}
-          </Text>
-        }>
-          <View style={{flexDirection:"row",alignItems:"center",gap:2}}>
-            <Slot name="sidebar.session.row.hover" store={store} owner={{session:session(),sessionId:session().id}} />
-            <Slot name="sidebar.workspaces.session.row.action" store={store} owner={{session:session(),sessionId:session().id}} />
-            <If when={props.sidebar.archiving() === null}><Tool compact name={session().archived ? "unarchive" : "archive"} testID="session-archive-inline"
-              label={session().archived ? t("取消归档", "Unarchive") : t("归档", "Archive")}
-              onPress={() => props.sidebar.archiveSession(session())} /></If>
-            <Menu align="end" margin={8} {...menuPopup()} onOpenChange={({ open }) => menu.set(open)}
-              trigger={<Tool compact name="more-vertical" label={t("会话操作", "Conversation actions")} />}>
-              <SessionActions sidebar={props.sidebar} session={session()} inlineArchive />
-            </Menu>
-          </View>
-        </If>
-        </If>
-      </BaseButton>
-    }>
+          <Slot
+            name="sidebar.session.row.trailing"
+            store={store}
+            owner={{ session: session(), sessionId: session().id }}
+          />
+          <If when={session().pinned && !session().archived}>
+            <Glyph name="pin" size={13} />
+          </If>
+          <If
+            when={props.sidebar.archiving() !== session().id}
+            else={
+              <Text testID="session-archive-progress" style={{ color: colors.muted, fontSize: 12 }}>
+                {session().archived ? t("恢复中…", "Restoring…") : t("归档中…", "Archiving…")}
+              </Text>
+            }
+          >
+            <If
+              when={ready() && (hovered() || menu())}
+              else={
+                <Text
+                  style={{
+                    fontSize: pointer ? 12 : 13,
+                    color: colors.muted,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {waiting() ? prompt() : ageLabel(session().updatedAt, now(), t)}
+                </Text>
+              }
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                <Slot
+                  name="sidebar.session.row.hover"
+                  store={store}
+                  owner={{ session: session(), sessionId: session().id }}
+                />
+                <Slot
+                  name="sidebar.workspaces.session.row.action"
+                  store={store}
+                  owner={{ session: session(), sessionId: session().id }}
+                />
+                <If when={props.sidebar.archiving() === null}>
+                  <Tool
+                    compact
+                    name={session().archived ? "unarchive" : "archive"}
+                    testID="session-archive-inline"
+                    label={session().archived ? t("取消归档", "Unarchive") : t("归档", "Archive")}
+                    onPress={() => props.sidebar.archiveSession(session())}
+                  />
+                </If>
+                <Menu
+                  align="end"
+                  margin={8}
+                  {...menuPopup()}
+                  onOpenChange={({ open }) => menu.set(open)}
+                  trigger={
+                    <Tool
+                      compact
+                      name="more-vertical"
+                      label={t("会话操作", "Conversation actions")}
+                    />
+                  }
+                >
+                  <SessionActions sidebar={props.sidebar} session={session()} inlineArchive />
+                </Menu>
+              </View>
+            </If>
+          </If>
+        </BaseButton>
+      }
+    >
       <SessionActions sidebar={props.sidebar} session={session()} />
     </ContextMenu>
   );

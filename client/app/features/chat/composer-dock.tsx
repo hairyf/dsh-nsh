@@ -141,11 +141,15 @@ export function ComposerDock(props: { store: DshStore; onOpenPage: (cmd: string)
             </Press>
           </If>
         </View>
-        <If when={enabled()}><Slot name="conversation.input.right" store={store} /></If>
-        <Each of={actions()} key={p => p.meta.id}>{plugin => {
-          const Action = plugin().composerEnd!;
-          return <Action store={store} Trigger={DockChoice} />;
-        }}</Each>
+        <If when={enabled()}>
+          <Slot name="conversation.input.right" store={store} />
+        </If>
+        <Each of={actions()} key={(p) => p.meta.id}>
+          {(plugin) => {
+            const Action = plugin().composerEnd!;
+            return <Action store={store} Trigger={DockChoice} />;
+          }}
+        </Each>
       </View>
       <If when={enabled()}>
         <Slot name="conversation.input.dock" store={store} />

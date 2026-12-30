@@ -52,10 +52,14 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
   const hover = signal(false);
   const toggle = () => revealed.set(revealed() === item().id ? "" : item().id);
   return (
-    <View testID={`app-msg-${item().id}`} style={{ alignItems: "flex-end", gap: 5 }}
-      onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)}>
-      <Slot name="conversation.chat.user.before" store={store} owner={{item:item()}} />
-      <Slot name="conversation.chat.user.images" store={store} owner={{item:item()}}>
+    <View
+      testID={`app-msg-${item().id}`}
+      style={{ alignItems: "flex-end", gap: 5 }}
+      onMouseEnter={() => hover.set(true)}
+      onMouseLeave={() => hover.set(false)}
+    >
+      <Slot name="conversation.chat.user.before" store={store} owner={{ item: item() }} />
+      <Slot name="conversation.chat.user.images" store={store} owner={{ item: item() }}>
         <Attachments item={item} store={store} />
       </Slot>
       <If when={item().text}>
@@ -78,8 +82,14 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
         </BaseButton>
       </If>
       <If when={item().text || item().attachments.length}>
-        <MessageActions item={item} store={store} compact={props.compact} copyOnly={props.copyOnly} visible={!item().text || hover() || revealed() === item().id} />
-        <Slot name="conversation.chat.user-actions" store={store} owner={{item:item()}} />
+        <MessageActions
+          item={item}
+          store={store}
+          compact={props.compact}
+          copyOnly={props.copyOnly}
+          visible={!item().text || hover() || revealed() === item().id}
+        />
+        <Slot name="conversation.chat.user-actions" store={store} owner={{ item: item() }} />
       </If>
     </View>
   );
@@ -323,9 +333,18 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         <Text style={{ fontSize: 13, color: colors.muted }}>{zh() ? "已停止" : "Stopped"}</Text>
       </If>
       <If when={row().showActions && !item().streaming}>
-        <MessageActions item={actionItem} store={store} compact={props.compact} copyOnly={props.copyOnly} />
-        <Slot name="conversation.chat.assistant-actions" store={store} owner={{item:actionItem()}} />
-        <Slot name="conversation.chat.turnTail" store={store} owner={{item:actionItem()}} />
+        <MessageActions
+          item={actionItem}
+          store={store}
+          compact={props.compact}
+          copyOnly={props.copyOnly}
+        />
+        <Slot
+          name="conversation.chat.assistant-actions"
+          store={store}
+          owner={{ item: actionItem() }}
+        />
+        <Slot name="conversation.chat.turnTail" store={store} owner={{ item: actionItem() }} />
       </If>
     </View>
   );

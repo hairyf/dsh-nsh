@@ -119,12 +119,39 @@ export function SessionsDrawer(props: SessionsDrawerProps & {
         navigate={navigate} classic={classic} items={items} footerActions={footerActions()} />
     </If>;
     return (
-      <View testID="dsh-nsh-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar, overflow: "hidden" }}>
-        {classic ? <Scroll testID="classic-navigation" style={{ flexGrow: props.rail ? 1 : 0, flexShrink: 1, minHeight: 0 }}><Header /></Scroll> : <Header />}
-        {SidebarBody ? <SidebarBody /> : p.workspace ? <WorkspaceBody sidebar={p.workspace} creator={props.workspaceCreator} /> : <View style={{ flex: 1 }} />}
-        <Slot name="sidebar.footer.action" store={store} owner={{rail:props.rail}} />
-        <AccountFooter disabled={locked} sidebar={sidebar} computerName={props.computerName} activePage={props.activePage}
-          items={footerActions() ? items : undefined} rail={props.rail} mobileConnection={props.mobileConnection} onOpenHostSheet={props.onOpenHostSheet} />
+      <View
+        testID="dsh-nsh-sidebar"
+        class="w-full flex-1"
+        style={{ backgroundColor: colors.sidebar, overflow: "hidden" }}
+      >
+        {classic ? (
+          <Scroll
+            testID="classic-navigation"
+            style={{ flexGrow: props.rail ? 1 : 0, flexShrink: 1, minHeight: 0 }}
+          >
+            <Header />
+          </Scroll>
+        ) : (
+          <Header />
+        )}
+        {SidebarBody ? (
+          <SidebarBody />
+        ) : p.workspace ? (
+          <WorkspaceBody sidebar={p.workspace} creator={props.workspaceCreator} />
+        ) : (
+          <View style={{ flex: 1 }} />
+        )}
+        <Slot name="sidebar.footer.action" store={store} owner={{ rail: props.rail }} />
+        <AccountFooter
+          disabled={locked}
+          sidebar={sidebar}
+          computerName={props.computerName}
+          activePage={props.activePage}
+          items={footerActions() ? items : undefined}
+          rail={props.rail}
+          mobileConnection={props.mobileConnection}
+          onOpenHostSheet={props.onOpenHostSheet}
+        />
       </View>
     );
   }

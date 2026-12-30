@@ -35,7 +35,7 @@ export function createModes(store: DshStore, dismiss: () => void) {
     writes = writes.then(() => Storage.setItem(key, id)).catch(() => {});
   }
   const registered = computed(registeredModes);
-  const requested = computed(() => registered().find(plugin => plugin.meta.id === preferred()));
+  const requested = computed(() => registered().find((plugin) => plugin.meta.id === preferred()));
   // Disconnected and idle must still expose the host's reconnect controls.
   const restoring = computed(() => preferred() === null || (!!requested() && (store.starting() || store.engineReady()) &&
     store.management.pluginDiscovery() === "pending"));
@@ -48,17 +48,33 @@ export function createModes(store: DshStore, dismiss: () => void) {
     return plugin;
   });
   // A transient disconnect suspends live capabilities, not an already mounted mode.
-  const confirmed = computed(() => store.management.pluginDiscovery() === "ready"
-    ? getActiveAppPlugins(store).filter(plugin => registered().includes(plugin)) : []);
-  const available = computed(() => store.engineReady() ? confirmed() : []);
-  const listed = computed(() => store.engineReady() ? registered().filter(plugin => {
-    if (available().includes(plugin)) return true;
-    const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
-    if (!bundle?.enabled || bundle.incompatible || bundle.error?.code === "incompatible-version") return false;
-    const host = bundle.rows?.find(row => row.rowId === plugin.meta.hostRowId);
-    return !store.management.plugins().some(entry => entry.entryId === host?.entryId && !entry.enabled);
-  }) : []);
-  const active = computed(() => confirmed().find(plugin => plugin.meta.id === preferred()));
+  const confirmed = computed(() =>
+    store.management.pluginDiscovery() === "ready"
+      ? getActiveAppPlugins(store).filter((plugin) => registered().includes(plugin))
+      : [],
+  );
+  const available = computed(() => (store.engineReady() ? confirmed() : []));
+  const listed = computed(() =>
+    store.engineReady()
+      ? registered().filter((plugin) => {
+          if (available().includes(plugin)) return true;
+          const bundle = store.management
+            .bundles()
+            .find((row) => row.name === plugin.meta.packageName);
+          if (
+            !bundle?.enabled ||
+            bundle.incompatible ||
+            bundle.error?.code === "incompatible-version"
+          )
+            return false;
+          const host = bundle.rows?.find((row) => row.rowId === plugin.meta.hostRowId);
+          return !store.management
+            .plugins()
+            .some((entry) => entry.entryId === host?.entryId && !entry.enabled);
+        })
+      : [],
+  );
+  const active = computed(() => confirmed().find((plugin) => plugin.meta.id === preferred()));
   effect(() => {
     const plugin = requested();
     if (!plugin || active() || !store.engineReady() || store.management.pluginDiscovery() !== "ready" ||

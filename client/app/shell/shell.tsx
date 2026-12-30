@@ -418,39 +418,65 @@ export function Shell(props: { store: DshStore }) {
       if (chat.sessionId === item.target.path[0] && chat.turnError) banner.set(null);
     }
   });
-  effect(()=>{
-  for (const plugin of registeredAppPlugins()) {
-    const subscription = plugin.notifications;
-    if (!subscription) continue;
-    const enabled = computed(() => modes.available().includes(plugin));
-    effect(() => {
-      if (enabled()) subscription.subscribe(store, scope(), publish);
-    });
-  }
+  effect(() => {
+    for (const plugin of registeredAppPlugins()) {
+      const subscription = plugin.notifications;
+      if (!subscription) continue;
+      const enabled = computed(() => modes.available().includes(plugin));
+      effect(() => {
+        if (enabled()) subscription.subscribe(store, scope(), publish);
+      });
+    }
   });
   const openSession=(id:string)=>{
     if(!store.engineReady())return;
     store.selectSession(id);
     navigate("chats");
   };
-  const modeNotification=signal<NotificationTarget|null>(null);
-  const listener=listenForSessionNotifications(store, id=>{
-    modeNotification.set(null);
-    modes.select("classic");
-    openSession(id);
-  }, isViewingSession, scope, ()=>{
-    modes.select("classic");navigate("devices");
-    store.showNotice(zh()?"设备":"Devices",zh()?"请先连接发送通知的设备":"Connect to the device that sent this notification", "warning");
-  }, target=>{
-    if(!modes.available().some(p=>p.meta.id===target.mode))return;
-    batch(()=>{modes.select(target.mode);modeNotification.set(target);});
-  },{
-    publish,
-    accepts:target=>!!registeredAppPlugins().find(p=>p.meta.id===target.mode)?.notifications?.accepts(target.path),
-    modeReady:id=>store.management.pluginDiscovery()==="ready" && !modes.refreshing() && !modes.failed()
-      ? modes.available().some(p=>p.meta.id===id) : undefined,
-    unavailable:()=>store.showNotice(zh()?"通知":"Notification",zh()?"该模式不可用":"Mode unavailable","warning"),
-  });
+  const modeNotification = signal<NotificationTarget | null>(null);
+  const listener = listenForSessionNotifications(
+    store,
+    (id) => {
+      modeNotification.set(null);
+      modes.select("classic");
+      openSession(id);
+    },
+    isViewingSession,
+    scope,
+    () => {
+      modes.select("classic");
+      navigate("devices");
+      store.showNotice(
+        zh() ? "设备" : "Devices",
+        zh() ? "请先连接发送通知的设备" : "Connect to the device that sent this notification",
+        "warning",
+      );
+    },
+    (target) => {
+      if (!modes.available().some((p) => p.meta.id === target.mode)) return;
+      batch(() => {
+        modes.select(target.mode);
+        modeNotification.set(target);
+      });
+    },
+    {
+      publish,
+      accepts: (target) =>
+        !!registeredAppPlugins()
+          .find((p) => p.meta.id === target.mode)
+          ?.notifications?.accepts(target.path),
+      modeReady: (id) =>
+        store.management.pluginDiscovery() === "ready" && !modes.refreshing() && !modes.failed()
+          ? modes.available().some((p) => p.meta.id === id)
+          : undefined,
+      unavailable: () =>
+        store.showNotice(
+          zh() ? "通知" : "Notification",
+          zh() ? "该模式不可用" : "Mode unavailable",
+          "warning",
+        ),
+    },
+  );
   cleanup(listener);
   effect(()=>{
     const target=modeNotification();

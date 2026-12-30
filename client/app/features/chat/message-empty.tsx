@@ -91,7 +91,11 @@ export function MessageEmpty(props: { store: DshStore; compact: boolean; mobileC
               <Icon name="spark" size={36} tint={colors.faint} />
             </Slot>
             <Slot name="conversation.hero.headline" store={props.store}>
-              <Text style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}>{greeting(hour, zh())}</Text>
+              <Text
+                style={{ fontSize: props.compact ? 25 : 31, fontWeight: "600", color: colors.text }}
+              >
+                {greeting(hour, zh())}
+              </Text>
             </Slot>
             <Slot name="conversation.hero.options" store={props.store} />
             <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: colors.muted }}>

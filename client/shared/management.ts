@@ -685,7 +685,7 @@ export function createManagement(
         await refresh("plugins");
         if (!current()) return false;
         const name = review.identity?.slice(0, review.identity.lastIndexOf("@")) ?? key;
-        const installed = bundles().find(b => b.name === name);
+        const installed = bundles().find((b) => b.name === name);
         if (installed?.dshNsh) await localExtensions.install(installed);
         return (
           result.application === "applied" ||
