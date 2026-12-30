@@ -135,11 +135,13 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
+[Build a signed extension](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md) · [DSH slots](https://github.com/hairyf/dsh-nsh/blob/main/docs/extension-slots.md) · [App and TUI APIs](https://github.com/hairyf/dsh-nsh/blob/main/docs/extension-adapters.md) · [Publisher verification](https://github.com/hairyf/dsh-nsh/blob/main/plugins/developers/README.md)
+
 [Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
 
 ## Development
 
-Install [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
+Install [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
 
 ```sh
 bun install --frozen-lockfile

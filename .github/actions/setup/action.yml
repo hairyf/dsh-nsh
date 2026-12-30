@@ -99,5 +99,5 @@ runs:
       run: |
         cargo fetch --locked --target "$(rustc --print host-tuple)"
         # NSH 0.11 resolves nsh.lock and generates native bindings during check.
-        nsh check .
+        node .github/scripts/setup/check-nsh.ts
         git diff --exit-code -- Cargo.lock bun.lock nsh.lock
