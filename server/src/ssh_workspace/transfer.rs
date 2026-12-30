@@ -46,8 +46,10 @@ impl Workspace {
                 while offset < size {
                     let n = file.read(&mut buf).await.context("local-read")?;
                     ensure!(n > 0 && offset + n as u64 <= size, "transfer-changed");
-                    rpc(json!({"action":"write","offset":offset,"data":STANDARD.encode(&buf[..n])}))
-                        .await?;
+                    rpc(
+                        json!({"action":"write","offset":offset,"data":STANDARD.encode(&buf[..n])}),
+                    )
+                    .await?;
                     offset += n as u64;
                 }
                 let latest = file.metadata().await?;

@@ -13,6 +13,7 @@ import {
   alpha,
   Button,
   colors,
+  diffViewStyles,
   Icon,
   inputLook,
   isDark,
@@ -20,7 +21,7 @@ import {
 } from "../../../components/gallery-ui";
 import { hunks, model, search, type Hunk } from "./diff-model";
 import { modalEscape } from "../../../components/native/modal-escape";
-import { minus, plus, row } from "./parts";
+import { row } from "./parts";
 import type { ReviewFile, ReviewComment, Translate } from "./types";
 
 type Props = {
@@ -49,23 +50,11 @@ const contexts = new WeakMap<ReviewFile, Map<Hunk, string[]>>();
 const active = signal<ReviewFile | null>(null);
 const note = () => ({ fontSize: 12, color: colors.muted });
 
-// The app's general up/down tones are monochrome. Give Git changes the same
-// meaning as the +/- counts, with a stronger tint only on the edited words.
 function changeStyles() {
-  const dark = isDark();
-  const add = dark ? "#42bd82" : plus(),
-    del = minus();
-  const tint = (color: string, word = false) =>
-    `color-mix(in srgb, ${color} ${word ? (dark ? 30 : 19) : dark ? 13 : 8}%, ${colors.background})`;
   return {
-    lineAdded: { backgroundColor: tint(add) },
-    lineDeleted: { backgroundColor: tint(del) },
-    wordAdded: { backgroundColor: tint(add, true) },
-    wordDeleted: { backgroundColor: tint(del, true) },
-    lineNumberAdded: { color: plus() },
-    lineNumberDeleted: { color: del },
-    indicatorAdded: { color: plus() },
-    indicatorDeleted: { color: del },
+    ...diffViewStyles(),
+    lineNumberAdded: { color: colors.up },
+    lineNumberDeleted: { color: colors.down },
   };
 }
 
@@ -114,8 +103,10 @@ export function Diff(p: Props) {
           side,
           path: source().path,
           range: { start: { line, column: hit.from }, end: { line, column: hit.to } },
-          class: i === index ? "text-[#181818]" : undefined,
-          style: { backgroundColor: i === index ? "#f6ac39" : "#e8b93644" },
+          class: i === index ? "text-background" : undefined,
+          style: {
+            backgroundColor: i === index ? colors.warn : alpha(colors.warn, isDark() ? 0.28 : 0.22),
+          },
         });
       mark(hit.side, hit.line);
       if (hit.context) mark("old", hit.old! - 1);
@@ -138,7 +129,8 @@ export function Diff(p: Props) {
   };
   async function expand(gap: number, limit: number) {
     if (loading() || !p.loadContext) return;
-    const file = p.file, h = hunks(file)[gap];
+    const file = p.file,
+      h = hunks(file)[gap];
     const already = expanded().get(h) ?? [];
     const end = h.end - already.length, start = Math.max(h.start, end - limit + 1);
     loading.set(h); error.set("");

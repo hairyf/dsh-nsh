@@ -1,16 +1,18 @@
 import { cleanup, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import type { DshStore } from "../../shared/app-store";
-import { trackRemote } from "../features/ssh-workspace/active";
-import { PreviewForm } from "../features/ssh-workspace/preview-form";
-import type { Remote } from "../features/ssh-workspace/rpc";
-import { Launcher } from "../features/workspace/launcher";
-import type { DetailData } from "../features/workspace/parts";
+import type { DshStore } from "../../../../client/shared/app-store";
+import { trackRemote } from "../../../../client/app/features/ssh-workspace/active";
+import { PreviewForm } from "../../../../client/app/features/ssh-workspace/preview-form";
+import type { Remote } from "../../../../client/app/features/ssh-workspace/rpc";
+import { Launcher } from "../../../../client/app/features/workspace/launcher";
+import type { DetailData } from "../../../../client/app/features/workspace/parts";
 
 mount(() => {
   const workspace = { id: "remote", path: "C:/test/dsh-nsh/ssh-projects/" + "e".repeat(64) };
   const session = signal("current");
   const closed = signal(false);
+  const execHostEnabled = signal(true);
+  const message = signal("预览地址：http://localhost:5173/");
   const requests = signal<string[]>([]);
   const value = signal("");
   const busy = signal(false);
@@ -21,12 +23,39 @@ mount(() => {
     transcript: () => ({
       sessionId: "current",
       cwd: workspace.path,
-      items: [{ role: "assistant", text: "预览地址：http://localhost:5173/" }],
+      items: [{ role: "assistant", text: message() }],
       jobs: [],
       subagents: [],
     }),
     settings: () => ({ lang: "zh-CN" }),
-    management: { plugins: () => [], bundles: () => [] },
+    management: {
+      bundles: () => [
+        {
+          name: "@deepseek-ai/dsh-client-ui-exec-host",
+          enabled: execHostEnabled(),
+          installed: true,
+          official: true,
+          removable: false,
+          availability: "ready",
+          rows: [
+            {
+              rowId: "exec-host",
+              entryId: "entry-exec-host",
+              moduleName: "@deepseek-ai/dsh-client-ui-exec-host",
+              enabled: execHostEnabled(),
+            },
+          ],
+        },
+      ],
+      plugins: () => [
+        {
+          entryId: "entry-exec-host",
+          moduleName: "@deepseek-ai/dsh-client-ui-exec-host",
+          enabled: execHostEnabled(),
+          fiberPhase: execHostEnabled() ? "active" : "inactive",
+        },
+      ],
+    },
   } as unknown as DshStore;
   const model = {
     store,
@@ -69,6 +98,12 @@ mount(() => {
         </Button>
         <Button testID="switch" onPress={() => session.set("next")}>
           <Text>Next</Text>
+        </Button>
+        <Button testID="ipv6" onPress={() => message.set("服务地址：http://[::1]:8080")}>
+          <Text>IPv6</Text>
+        </Button>
+        <Button testID="toggle-exec" onPress={() => execHostEnabled.update((v) => !v)}>
+          <Text>ToggleExec</Text>
         </Button>
       </View>
       <Text testID="requests">{requests().join(",")}</Text>

@@ -70,6 +70,7 @@ export function conversationDrafts(
   const comments = signal<readonly DraftComment[]>([]);
   const images = signal<readonly DraftImage[]>([]);
   const cache = new Map<string, Draft>();
+  const moved = new WeakSet<Draft>();
   const moving = new Map<string, { previous: string; cleared: Draft }>();
   let active = "",
     reading = 0,
@@ -144,9 +145,15 @@ export function conversationDrafts(
     const previous = active;
     active = key;
     if (carry && previous !== key) {
-      const value = cache.get(previous) ?? empty();
+      const value: Draft = {
+        text: text(),
+        quote: quote(),
+        comments: comments(),
+        images: images(),
+      };
       cache.set(key, value);
       const cleared = empty();
+      moved.add(cleared);
       cache.set(previous, cleared);
       // A first prompt may fail after the host has allocated a session ID.
       // Keep its original copy until the new one is durable, and never erase
@@ -156,7 +163,11 @@ export function conversationDrafts(
       return;
     }
     const saved = cache.get(key);
-    display(saved ?? { ...empty(), text: initialText ?? "" });
+    if (saved && !moved.has(saved)) {
+      display(saved);
+      return;
+    }
+    display({ ...empty(), text: initialText ?? "" });
     if (!saved) void restore(key);
   }
 

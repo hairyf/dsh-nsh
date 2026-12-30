@@ -364,3 +364,42 @@ test("corrupt data and a full store preserve new input and avoid repeated warnin
   chat.newDraft();
   expect(chat.draft()).toBe("saved in memory");
 });
+
+test("an unedited template survives a failed first delivery across session switches", async () => {
+  const { storage } = memory();
+  const { chat, mode } = restart(storage);
+  mode.fail = true;
+  const prompt = "Review today's pull requests and summarize blockers.";
+  chat.startTemplate(prompt, "ws-a");
+  expect(chat.draft()).toBe(prompt);
+  expect(chat.submit(chat.draft())).toBeNull();
+  expect(chat.activeSessionId()).toBe("created");
+  expect(chat.draft()).toBe(prompt);
+  chat.selectSession("other");
+  expect(chat.draft()).toBe("");
+  chat.selectSession("created");
+  expect(chat.draft()).toBe(prompt);
+});
+
+test("reusing a template after a successful send prefills again, while manual clear stays empty", async () => {
+  const { storage } = memory();
+  const { chat } = restart(storage);
+  const prompt = "Review today's pull requests and summarize blockers.";
+  chat.startTemplate(prompt, "ws-a");
+  chat.draft.set(prompt + " Focus on security.");
+  expect(chat.submit(chat.draft())).toBeTruthy();
+  expect(chat.activeSessionId()).toBe("created");
+  expect(chat.draft()).toBe("");
+
+  // Reusing the same template in the same workspace must prefill again.
+  chat.startTemplate(prompt, "ws-a");
+  await Bun.sleep(0);
+  expect(chat.draft()).toBe(prompt);
+
+  // Manually clearing the template draft must remain empty when returning.
+  chat.draft.set("");
+  chat.newDraft("/a", "ws-a");
+  chat.startTemplate(prompt, "ws-a");
+  await Bun.sleep(0);
+  expect(chat.draft()).toBe("");
+});

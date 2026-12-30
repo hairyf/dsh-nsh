@@ -39,7 +39,10 @@ pub(super) async fn start(
         let probe = TcpListener::bind(("127.0.0.1", 0)).context("ssh/preview-bind")?;
         probe.local_addr()?.port()
     };
-    let spec = format!("127.0.0.1:{local_port}:{}:{remote_port}", target_host(family));
+    let spec = format!(
+        "127.0.0.1:{local_port}:{}:{remote_port}",
+        target_host(family)
+    );
     let mut args = ssh_args(host, config, broker.is_some(), false);
     // Replace ClearAllForwardings=yes (not needed on this dedicated forward process)
     // by passing ExitOnForwardFailure + -N -L before the host argument.
@@ -86,7 +89,10 @@ pub(super) async fn start(
         anyhow::bail!("ssh/preview-unavailable: ssh exited with {status}");
     }
     let id = uuid::Uuid::new_v4().to_string();
-    Ok((Forward { child }, json!({ "id": id, "localPort": local_port })))
+    Ok((
+        Forward { child },
+        json!({ "id": id, "localPort": local_port }),
+    ))
 }
 
 #[cfg(test)]

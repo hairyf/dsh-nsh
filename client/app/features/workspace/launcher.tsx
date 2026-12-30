@@ -29,22 +29,28 @@ import {
   createPreview,
   invalidPreviewPort,
   previewTarget,
-  suggestedPort,
+  suggestedPreview,
 } from "../ssh-workspace/preview";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
-import { getLauncherPluginItems } from "../../../inject/app";
+import { getLauncherExtensions } from "../../../inject/app";
+import type { LauncherActionButton } from "../../../inject/app-types";
 import { Empty, note, row, type DetailData } from "./parts";
 
 export type LaunchTab = WorkspaceTab;
 
-type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
+type Option = CommandItem & {
+  tab: LaunchTab;
+  icon?: IconName;
+  action?: LauncherActionButton;
+  onSelect?: () => void;
+};
 
 // The workspace can switch before its transcript arrives.
 function sessionPort(store: DetailData["store"]) {
   const transcript = store.transcript();
   return transcript.sessionId === store.activeSessionId()
-    ? suggestedPort(transcript.items ?? [])
+    ? (suggestedPreview(transcript.items ?? [])?.target ?? "")
     : "";
 }
 
@@ -58,39 +64,43 @@ export function Launcher(p: {
 }) {
   const { t, store, data } = p.model;
   const query = signal("");
-  const ssh = () => isSshPath(workspacePath(store));
-  const hint = () =>
-    ssh()
-      ? t("搜索或输入网址、端口", "Search or enter a URL or port")
-      : t("搜索或输入网址", "Search or enter a URL");
-  const suggestion = computed(() =>
-    !query().trim() && activeRemote(workspacePath(store)) ? sessionPort(store) : "",
-  );
-  const badPort = () => ssh() && invalidPreviewPort(query());
-  const heading = (group: string) => group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
+  const ext = computed(() => getLauncherExtensions({ store, query: query(), t, browse: p.browse }));
+  const hint = () => ext().placeholder ?? t("搜索或输入网址", "Search or enter a URL");
+  const heading = (group: string) =>
+    group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
   const count = (group: string) => group === "subagents" ? store.transcript().subagents.length || data().dispatches.length : store.transcript().jobs.length;
   const options = computed(() => {
     const { subagents, jobs } = store.transcript();
     const text = query().trim();
+    const extension = ext();
     const items: Option[] = [];
-    function add(tab: LaunchTab, icon: IconName | undefined, label: string, id: string = tab, group?: string) {
-      items.push({ id, tab, label, icon, group, keywords: group ? [tab, heading(group)] : [tab] });
+    function add(
+      tab: LaunchTab,
+      icon: IconName | undefined,
+      label: string,
+      id: string = tab,
+      group?: string,
+      extra?: Pick<Option, "action" | "onSelect">,
+    ) {
+      items.push({
+        id,
+        tab,
+        label,
+        icon,
+        group,
+        keywords: group ? [tab, heading(group)] : [tab],
+        ...extra,
+      });
     }
     add("changes", "review-files", t("审查", "Review"));
     add("files", "file", t("文件", "Files"));
     add("terminal", "terminal", t("新建终端", "New Terminal"));
-    if (ssh()) {
-      const port = previewTarget(text)?.port;
-      add(
-        "browser",
-        "link",
-        t("预览远程端口", "Preview remote port") + (port ? " " + text : ""),
-        "port",
-      );
-    }
     add("browser", "globe", t("浏览器", "Browser"));
-    for (const pluginItem of getLauncherPluginItems(store, t)) {
-      add(pluginItem.tab, pluginItem.icon, pluginItem.label, pluginItem.id);
+    for (const pluginItem of extension.items) {
+      add(pluginItem.tab, pluginItem.icon, pluginItem.label, pluginItem.id, undefined, {
+        action: pluginItem.action,
+        onSelect: pluginItem.onSelect,
+      });
     }
     const limit = text ? Infinity : 4;
     const agents = subagents.length
@@ -106,7 +116,7 @@ export function Launcher(p: {
       add("jobs", "terminal", job.description ?? job.command, "job:" + job.id, "jobs");
     }
     if (jobs.length) add("jobs", undefined, t("查看全部", "See all"), "all-jobs", "jobs");
-    if (text && !badPort() && !(ssh() && previewTarget(text)) && destination(text))
+    if (text && !extension.emptyError && !extension.suppressNavigate && destination(text))
       add("browser", "search", text, "navigate");
     return items;
   });
@@ -139,9 +149,8 @@ export function Launcher(p: {
           empty={
             <CommandEmpty
               label={
-                badPort()
-                  ? t("请输入 1 到 65535 之间的端口号。", "Enter a port between 1 and 65535.")
-                  : t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")
+                ext().emptyError ??
+                t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")
               }
             />
           }
@@ -201,18 +210,20 @@ export function Launcher(p: {
                 >
                   {entry.label}
                 </Text>
-                <If when={entry.id === "port" && suggestion()}>
-                  <Button
-                    testID="launcher-preview-suggestion"
-                    label={t("打开 ", "Open ") + suggestion()}
-                    accessibilityLabel={t("预览远程端口 ", "Preview remote port ") + suggestion()}
-                    size="small"
-                    variant="secondary"
-                    onPress={() => {
-                      const port = suggestion();
-                      if (port) p.browse(port);
-                    }}
-                  />
+                <If when={!!option(entry.id)?.action}>
+                  {(() => {
+                    const action = option(entry.id)!.action!;
+                    return (
+                      <Button
+                        testID={action.testID}
+                        label={action.label}
+                        accessibilityLabel={action.accessibilityLabel}
+                        size="small"
+                        variant="secondary"
+                        onPress={action.onPress}
+                      />
+                    );
+                  })()}
                 </If>
                 {terminal && p.localShells ? (
                   <ShellMenu
@@ -239,11 +250,11 @@ export function Launcher(p: {
             const item = option(id);
             if (id.startsWith("agent:")) p.openAgent(id.slice(6));
             else if (id === "terminal") p.spawn(p.localShells ? store.preferredShell() : undefined);
-            else if (id === "port") p.browse(previewTarget(query()) ? query().trim() : "");
             else if (id === "navigate") {
               const url = destination(query());
               if (url) p.browse(url);
-            } else if (item) p.open(item.tab);
+            } else if (item?.onSelect) item.onSelect();
+            else if (item) p.open(item.tab);
           }}
         />
         <View style={{ position: "absolute", top: 2, right: 0 }}>

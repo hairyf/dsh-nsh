@@ -4,6 +4,7 @@ import {
   invalidPreviewPort,
   previewTarget,
   suggestedPort,
+  suggestedPreview,
 } from "../../app/features/ssh-workspace/preview";
 import type { Remote } from "../../app/features/ssh-workspace/rpc";
 
@@ -113,4 +114,33 @@ test("invalid SSH port requests do not become external web searches", () => {
     "http://localhost:3000/page?q=1",
   ])
     expect(invalidPreviewPort(text)).toBe(false);
+});
+
+test("suggested preview preserves explicit IPv4 and IPv6 address families identically to manual input", async () => {
+  for (const [url, expectedPort, expectedFamily] of [
+    ["http://[::1]:8080", "8080", 6],
+    ["http://127.0.0.1:8080/app", "8080", 4],
+    ["http://0.0.0.0:3000", "3000", 4],
+    ["http://localhost:5173", "5173", undefined],
+  ] as const) {
+    const suggestion = suggestedPreview([{ role: "assistant", text: `Ready at ${url}` }]);
+    expect(suggestion?.port).toBe(expectedPort);
+    const manualCalls: Array<{ port: number; family?: 4 | 6 }> = [];
+    const suggestionCalls: Array<{ port: number; family?: 4 | 6 }> = [];
+    const makeRemote = (log: Array<{ port: number; family?: 4 | 6 }>) =>
+      ({
+        closed: () => false,
+        call: async (action: string, params: { port: number; family?: 4 | 6 }) => {
+          if (action === "forward") log.push({ port: params.port, family: params.family });
+          return { id: "t", localPort: 45000 };
+        },
+      }) as unknown as Remote;
+
+    const pManual = createPreview(() => makeRemote(manualCalls));
+    const pSuggest = createPreview(() => makeRemote(suggestionCalls));
+    await pManual.open(previewTarget(url)!);
+    await pSuggest.open(previewTarget(suggestion!.target)!);
+    expect(suggestionCalls).toEqual([{ port: Number(expectedPort), family: expectedFamily }]);
+    expect(suggestionCalls).toEqual(manualCalls);
+  }
 });

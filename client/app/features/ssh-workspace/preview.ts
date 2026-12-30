@@ -31,7 +31,14 @@ export function invalidPreviewPort(input: string) {
   );
 }
 
-export function suggestedPort(messages: readonly { text: string; role: string }[]) {
+export interface SuggestedPreview {
+  port: string;
+  target: string;
+}
+
+export function suggestedPreview(
+  messages: readonly { text: string; role: string }[],
+): SuggestedPreview | null {
   for (let i = messages.length - 1; i >= Math.max(0, messages.length - 12); i--) {
     const item = messages[i];
     if (item.role !== "assistant" && item.role !== "tool") continue;
@@ -39,15 +46,26 @@ export function suggestedPort(messages: readonly { text: string; role: string }[
       item.text
         .slice(-6000)
         .matchAll(
-          /(?:^|[\s(（"'=：<[`])(?:http:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})(?![\w@:-]|\.\w)/gi,
+          /(?:^|[\s(（"'=：<[`])(?:http:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})(?![\w@:-]|\.\w)/gi,
         ),
     );
     for (const match of ports.reverse()) {
-      const port = previewTarget(match[1])?.port;
-      if (port) return String(port);
+      const parsed = previewTarget(`${match[1]}:${match[2]}`);
+      if (!parsed) continue;
+      const target =
+        parsed.family === 6
+          ? `[::1]:${parsed.port}`
+          : parsed.family === 4
+            ? `127.0.0.1:${parsed.port}`
+            : String(parsed.port);
+      return { port: String(parsed.port), target };
     }
   }
-  return "";
+  return null;
+}
+
+export function suggestedPort(messages: readonly { text: string; role: string }[]) {
+  return suggestedPreview(messages)?.port ?? "";
 }
 
 interface Lease {

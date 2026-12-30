@@ -6,6 +6,7 @@ import {
   type ListRef,
   signal,
   Text,
+  token,
   untracked,
   View,
   type JSX,
@@ -64,9 +65,9 @@ export interface MessageListProps {
 
 export const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as const;
 
-// Match ChatMarkdown's inline code ink. Tint behind the original content so
+// Use the theme's violet token to tint behind matching messages so
 // rich text, copy ranges and the virtual list's measured heights stay intact.
-const searchInk = () => (isDark() ? "#d8c8ef" : "#704a91");
+const searchInk = () => token("violet");
 
 function SessionStatus(props: MessageListProps) {
   const { store } = props;

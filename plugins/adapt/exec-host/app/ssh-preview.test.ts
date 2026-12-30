@@ -51,3 +51,15 @@ test("a disconnected workspace removes its shortcut and keeps the port editable"
   expect(app.shows(shortcut)).toBe(false);
   expect(app.value(field)).toBe("8080");
 });
+
+test("IPv6 port shortcut preserves family and disabling Execution Host hides the preview entry", async () => {
+  const app = await open(fixture, options);
+  await app.waitFor(shortcut);
+  await app.press("id:ipv6");
+  await app.waitFor("text:打开 8080");
+  await app.press(shortcut);
+  await app.waitUntil(() => app.texts("id:requests").join("") === "[::1]:8080");
+  await app.press("id:toggle-exec");
+  await app.waitUntil(() => !app.shows("id:workspace-launcher >> text:预览远程端口"));
+  expect(app.shows(shortcut)).toBe(false);
+});
