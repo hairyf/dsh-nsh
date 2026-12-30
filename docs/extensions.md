@@ -86,6 +86,8 @@ NSH 调用默认导出，`defineExtension` 将声明交给 `host.define`。宿�
 
 ## 签名与本机安装
 
+验证安装时使用包含本分支改动的打包版 DSH NSH。检查宿主资源目录中的 `nsh/app.json`，应用 ID 应为 `dev.dshnsh.app`。单独执行 `nsh build client/app/app.tsx` 或 `nsh build client/tui/app.tsx` 只用于检查字节码，这两个入口会得到临时应用 ID。开发服务器也使用单独的加载流程。
+
 首次构建使用 `~/.nsh/publishers/<id>/`，创建社区根密钥、独立的发布密钥和精确 ID 的证书。可以用 `DSH_NSH_KEYS` 指向仓库外的专用目录。保管好 `root.secret` 和 `release.secret`。日常打包只需发布私钥、证书和根公钥，可把根私钥转移到离线存储。认证为可选流程，具体见[开发者认证](../plugins/developers/README.md)。
 
 1. 在宿主插件管理页安装已发布的 npm 包。已有插件也可以在操作菜单选「安装本机扩展」。宿主读取当前 profile 直接依赖里的固定文件。配对设备经 DSH NSH 管理 RPC 传输，直连官方 DSH gateway 时缺少此接口。
@@ -112,5 +114,7 @@ bun run test:extensions
 bun scripts/test-extension-engine.ts
 bun run build
 ```
+
+构建桌面宿主时从根目录执行 `nsh package . --target windows -o dist/windows`，其他桌面系统将目标换为 `linux` 或 `macos`。终端版使用[仓库打包脚本](../.github/scripts/tui/build.ts)，它会用终端入口和相同的应用 ID 生成包。NSH 0.11.1 的 TUI 启动器直接读取 bundle，引擎补丁在入口执行前从编译时嵌入的 `nsh.json` 恢复扩展配置。同一用户和应用数据目录下的 App 和 TUI 共用本机信任记录，另一端已在运行时，重启后读取最新安装状态。
 
 调整适配器合约后运行 `bun scripts/extension-sdk.ts` 重新生成发布类型。升级 NSH 时同步更新补丁及摘要，复测冷启动、热安装、试运行、撤销和回滚。参考 [NSH 扩展指南](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/website/zh-CN/docs/extensions.md) 和 [Android 宿主示例](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/crates/nsh-platform-android/tests/extensions/App.tsx)。
