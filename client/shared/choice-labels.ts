@@ -22,6 +22,12 @@ const names: Record<Kind, Record<string, Copy>> = {
   },
 };
 
+// Internal roles still resolve for running sessions. Custom labels can match any role.
+const internalPresets = new Set(["reception", "orchestrator", "manager", "browser"]);
+export function selectablePreset(item: { id: string }) {
+  return !internalPresets.has(item.id);
+}
+
 // Keep catalog IDs and custom display names intact. Labels never go on the wire.
 export function choiceLabel(kind: Kind, id: string, lang: string, fallback?: string) {
   const label = names[kind][id]?.[lang.startsWith("zh") ? 1 : 0];

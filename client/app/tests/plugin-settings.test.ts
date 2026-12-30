@@ -41,7 +41,7 @@ for (const [platform, width, colorScheme] of [
     expect(app.shows("id:plugin-enabled-test-bundled")).toBe(false);
     expect(app.shows("id:plugin-menu-test-optional")).toBe(false);
     expect(app.shows("id:plugin-item-test-legacy >> text:alpha")).toBe(true);
-    expect(app.shows("id:plugin-item-test-optional >> text:beta")).toBe(true);
+    expect(app.shows("id:plugin-item-test-optional >> text:preview")).toBe(true);
     expect(app.shows("id:plugin-item-test-bundled >> text:alpha")).toBe(false);
     for (const selector of [
       chip,

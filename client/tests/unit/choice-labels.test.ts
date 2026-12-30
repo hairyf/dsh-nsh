@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { choiceLabel, choiceText } from "../../shared/choice-labels.ts";
+import { choiceLabel, choiceText, selectablePreset } from "../../shared/choice-labels.ts";
+
+test("mode pickers hide internal IDs while retaining custom names and active labels", () => {
+  for (const id of ["reception", "orchestrator", "manager", "browser"]) {
+    assert.equal(selectablePreset({ id }), false);
+    assert.equal(choiceLabel("preset", id, "en", "Active"), "Active");
+  }
+  const custom = { id: "custom-browser", label: "Browser" };
+  assert.equal(selectablePreset(custom), true);
+});
 
 test("preset and permission menus localize display names but keep searchable catalog IDs", () => {
   for (const [kind, id, en, zh] of [

@@ -352,7 +352,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                   <Badge label={t("官方", "Official")} />
                 </If>
                 <If when={channel()}>
-                  {label => <Badge label={label()} />}
+                  {label => <Badge label={label() === "beta" ? "preview" : label()} />}
                 </If>
             </View>
               <If when={incompatible() ? reason() : bundleSummary(item(), lang()) || item().version ||
