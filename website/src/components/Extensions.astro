@@ -1,0 +1,114 @@
+---
+import MessagesSquare from '@lucide/astro/icons/messages-square'
+import FolderGit from '@lucide/astro/icons/folder-git'
+import History from '@lucide/astro/icons/rotate-ccw'
+import Layers from '@lucide/astro/icons/layers'
+import ShieldCheck from '@lucide/astro/icons/shield-check'
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right'
+import { repo } from '../lib/site'
+
+interface Props { en: boolean }
+const { en } = Astro.props
+const capabilities = [
+  {
+    icon: MessagesSquare, slug: 'plugins/adapt/bot/meta.md',
+    title: en ? 'DS Bot group chats' : 'DS Bot 群聊',
+    copy: en ? 'Give one bot the benchmark and another the edge cases. Follow both on the group task board.' : '让一个 Bot 跑基准测试，另一个核查边界情况。在群任务看板里查看各自的进展。',
+    sample: ['Atlas Search', 'Aria', 'Finn', 'Nova'],
+  },
+  {
+    icon: FolderGit, slug: 'plugins/adapt/exec-host/meta.md',
+    title: en ? 'Multiple workspaces' : '多工作区',
+    copy: en ? 'Open local folders, SSH workspaces or Docker containers. On Windows, add projects from WSL.' : '打开本地文件夹、SSH 工作区或 Docker 容器。在 Windows 上，还可以从 WSL 添加项目。',
+    sample: [en ? 'Workspaces' : '工作区', 'SSH', 'Docker', 'WSL'],
+  },
+  {
+    icon: History, slug: 'plugins/adapt/rewind/meta.md',
+    title: en ? 'Rewind' : '回退改动',
+    copy: en ? 'Preview a message’s file changes before restoring local files with the Rewind plugin.' : '通过 Rewind 插件从消息回看文件变更。先预览影响范围，再恢复本地文件。',
+    sample: [en ? 'Rewind' : '回退预览', 'search.ts', 'index.ts', 'search.test.ts'],
+  },
+  {
+    icon: Layers, slug: 'docs/architecture.md',
+    title: en ? 'Native rendering' : '原生渲染',
+    copy: en ? 'The app and terminal share a Rust backend. Virtualized lists render long conversations in sections.' : '应用和终端共用 Rust 后端。长会话使用虚拟列表，滚动时按需渲染消息。',
+    sample: ['Rust', 'NSH', 'App', 'TUI'],
+  },
+  {
+    icon: ShieldCheck, slug: 'README.zh.md',
+    title: en ? 'Browser permissions' : '浏览器授权',
+    copy: en ? 'Approve the site the agent can access. Follow its pointer and stop browser automation at any time.' : '按站点授权代理访问。在浏览器里跟随代理指针查看操作，随时停止。',
+    sample: [en ? 'Browser' : '浏览器', en ? 'Site' : '站点', en ? 'Allow' : '允许', en ? 'Stop' : '停止'],
+  },
+]
+---
+<section class="extras" id="extensions">
+  <h2>{en ? 'Workspace & plugins' : '工作区与插件'}</h2>
+  <div class="index">
+    <div class="map" aria-hidden="true" hidden>
+      <div class="hub"></div>
+      <div class="branch"></div>
+      <div class="leaves"><span></span><span></span><span></span></div>
+    </div>
+    <div class="list">
+      {capabilities.map(({title, icon: Icon, slug, copy, sample}, i) => (
+        <details name="features" open={i === 0} data-sample={JSON.stringify(sample)}>
+          <summary><Icon size={20}/>{title}<span aria-hidden="true"></span></summary>
+          <p>{copy}</p>
+          <a href={repo + '/blob/main/' + (en && slug === 'README.zh.md' ? 'README.md' : slug)}>{en ? 'Documentation' : '查看文档'} <ArrowUpRight size={14}/></a>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>
+<script>
+  const map = document.querySelector<HTMLElement>('.extras .map')!
+  const labels = map.querySelectorAll('.hub, .leaves span')
+  document.querySelectorAll<HTMLDetailsElement>('.extras details').forEach(item => {
+    function switchMap() {
+      if (!item.open) return
+      const sample = JSON.parse(item.dataset.sample!) as string[]
+      labels.forEach((label, i) => label.textContent = sample[i])
+      map.hidden = false
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        map.animate([{opacity: .35, transform: 'translateY(8px)'}, {opacity: 1}], {duration: 350})
+      }
+    }
+    switchMap()
+    item.addEventListener('toggle', switchMap)
+  })
+</script>
+<style>
+  .extras { padding: clamp(56px, 8vw, 108px) 4% }
+  .index { margin-top: 54px; display: flex; align-items: center; justify-content: space-between; gap: 7% }
+  .list { width: 48%; flex: 1 }
+  details { border-bottom: 1px solid var(--line); color: var(--secondary) }
+  summary { display: flex; align-items: center; gap: 14px; min-height: 70px; font-size: 19px; font-weight: 530; letter-spacing: -.03em; list-style: none }
+  summary::-webkit-details-marker { display: none }
+  summary:hover, [open] summary { color: var(--fg) }
+  summary span { width: 13px; height: 1px; background: currentColor; margin-left: auto }
+  summary span::after { content: ''; display: block; width: 100%; height: 100%; background: currentColor; transform: rotate(90deg) }
+  [open] span::after { display: none }
+  p { line-height: 1.75; margin-block: 0 4px; font-size: 16px; text-wrap: pretty }
+  a { display: inline-flex; gap: 5px; align-items: center; color: var(--fg); font-size: 14px; min-height: 44px; margin-bottom: 12px }
+  .map { width: 48%; display: flex; align-items: center; justify-content: center; font-size: 15px; position: relative; isolation: isolate; min-height: 380px }
+  .map::before { content: ''; position: absolute; inset: 0; z-index: -1; background: repeating-radial-gradient(circle, transparent 0 36px, var(--muted) 37px, transparent 38px); mask-image: radial-gradient(ellipse,#0007,transparent 72%) }
+  .branch::after, .leaves span::after { content: ''; width: 4px; height: 4px; background: var(--fg); box-shadow: 0 0 7px currentColor; border-radius: 50%; position: absolute; margin-top: -1.5px; animation: travel 3s linear infinite; opacity: 0 }
+  .branch { position: relative }
+  .leaves span::after { left: -40px; top: 50%; animation-delay: 1.2s }
+  @keyframes travel { 0% { opacity: 0; transform: translateX(0) } 8%,42% { opacity: 1 } 50%,100% { opacity: 0; transform: translateX(38px) } }
+  .hub, .leaves span { display: grid; place-items: center; font-weight: 500; padding-inline: 15px; height: 48px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised) }
+  .hub { background: var(--fg); color: var(--bg); border-color: transparent }
+  .leaves { display: grid; gap: 36px; width: 32%; min-width: 145px }
+  .leaves span { position: relative }
+  .leaves span::before, .branch { content: ''; height: 1px; background: var(--muted); width: 14% }
+  .leaves span::before { position: absolute; right: 100%; width: 40px }
+  .leaves span:first-child::before, .leaves span:last-child::before { height: 84px; background: transparent; border: solid var(--muted); border-width: 1px 0 0 1px; top: 50%; border-top-left-radius: 14px; box-sizing: border-box }
+  .leaves span:last-child::before { transform: scaleY(-1); top: auto; bottom: 50% }
+  .branch { margin-right: 40px }
+  @media(max-width: 900px) {
+    .extras { padding-inline: 0 }
+    .index { margin-top: 20px }
+    .map { display: none }
+  }
+</style>
