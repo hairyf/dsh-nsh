@@ -16,6 +16,7 @@ import {
   type BufferKind,
   type Document,
 } from "./buffers";
+import { mergeText, type Side } from "./merge";
 import type { Remote } from "./rpc";
 
 interface RemoteFilesOptions {
@@ -27,11 +28,20 @@ interface RemoteFilesOptions {
 }
 type ExplorerAction = "new" | "mkdir" | "rename" | "delete";
 type Operation = ExplorerAction | "copy" | "close" | "reload";
-interface Prompt {
-  action: Operation;
+type Prompt =
+  | {
+      action: Operation;
+      path: string;
+      folder?: boolean;
+      version?: string;
+    }
+  | MergeRequest;
+export interface MergeRequest {
+  action: "merge";
   path: string;
-  folder?: boolean;
-  version?: string;
+  draft: Document;
+  server: Document;
+  merge: ReturnType<typeof mergeText>;
 }
 type Translator = (zh: string, en: string) => string;
 
@@ -40,11 +50,20 @@ export function describeFailure(error: unknown, t: Translator) {
   const code = message.split(":")[0];
   switch (code) {
     case "ssh/host-key-verification-failed":
-      return t("请在终端核对主机指纹后再连接。", "Verify the host fingerprint in a terminal before connecting.");
+      return t(
+        "请在终端核对主机指纹后再连接。",
+        "Verify the host fingerprint in a terminal before connecting.",
+      );
     case "ssh/authentication-failed":
-      return t("SSH 登录失败，请检查用户名、密码或密钥。", "SSH sign-in failed. Check the user, password or key.");
+      return t(
+        "SSH 登录失败，请检查用户名、密码或密钥。",
+        "SSH sign-in failed. Check the user, password or key.",
+      );
     case "ssh/network-error":
-      return t("无法连接到主机，请检查网络、主机地址和端口。", "Cannot reach this host. Check your network, host address and port.");
+      return t(
+        "无法连接到主机，请检查网络、主机地址和端口。",
+        "Cannot reach this host. Check your network, host address and port.",
+      );
     case "ssh/timeout":
       return t("SSH 连接超时，请检查网络后重试。", "SSH timed out. Check the network and retry.");
     case "ssh/reconnecting":
@@ -102,6 +121,7 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       : "",
   );
   const error = signal("");
+  const conflict = signal("");
   const pending = signal("");
   const prompt = signal<Prompt | null>(null);
   const input = signal("");
@@ -210,10 +230,11 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
 
   // Mutations and file opens are serialized. Tree and search own their
   // own read-only requests and do not replace or discard editor contents.
-  async function run(label: string, operation: () => Promise<void>) {
+  async function run(label: string, operation: () => Promise<void>, saving?: Document) {
     if (busy() || disposed || remote.closed()) return;
     pending.set(label);
     error.set("");
+    conflict.set("");
     notice.set("");
     try {
       await operation();
@@ -222,8 +243,17 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       // Failed Save and close leaves the draft open, with access to the
       // server version and Save a copy actions in the editor.
       if (prompt()?.action === "close") prompt.set(null);
-      const message = describeFailure(e, t);
-      error.set(message === reconnecting && remote.latency() !== "reconnecting" ? unconfirmed : message);
+      if (saving && /^conflict(:|$)/.test(e instanceof Error ? e.message : String(e))) {
+        conflict.set(tabId(saving));
+        error.set(
+          t("服务器上的文件已更改，草稿已保留。", "The server file changed. Your draft was kept."),
+        );
+      } else {
+        const message = describeFailure(e, t);
+        error.set(
+          message === reconnecting && remote.latency() !== "reconnecting" ? unconfirmed : message,
+        );
+      }
     } finally {
       if (!disposed) pending.set("");
     }
@@ -251,28 +281,63 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       prompt.set(null);
     });
   }
+  function compare() {
+    const before = current();
+    if (!before || !dirty(before) || prompt()) return;
+    void run(t("读取服务器版本", "Reading server version"), async () => {
+      const { path } = before;
+      const result = await remote.call("read", { path });
+      const draft = current();
+      if (disposed || !draft || tabId(draft) !== tabId(before) || !dirty(draft)) return;
+      const server = document(path, result);
+      prompt.set({
+        action: "merge",
+        path,
+        draft,
+        server,
+        merge: mergeText(draft.original, draft.text, server.text),
+      });
+    });
+  }
+  function applyMerge(choices: Side[]) {
+    const op = prompt();
+    if (op?.action !== "merge" || disposed || busy()) return;
+    const text = op.merge.resolve(choices);
+    if (text === null) return;
+    dismiss();
+    if (current() !== op.draft) {
+      error.set(t("草稿已更改，请重新对比。", "The draft changed. Compare again."));
+      return;
+    }
+    // Rebase the draft only. Saving still has to match this server snapshot.
+    display({ ...op.server, text });
+  }
   function save(closeAfter = false) {
     const sent = current();
     if (!sent || !dirty(sent)) return;
     if (closeAfter ? prompt()?.action !== "close" || prompt()?.path !== sent.path : prompt())
       return;
-    void run(t("保存中", "Saving"), async () => {
-      const { version } = await remote.call("write", {
-        path: sent.path,
-        text: remoteText(sent),
-        version: sent.version,
-      });
-      if (disposed) return;
-      const updated = saved(docs(), sent, version);
-      if (closeAfter) {
-        // Only the exact snapshot sent to the server may be closed.
-        replaceDocuments(
-          updated.filter((d) => tabId(d) !== tabId(sent) || dirty(d) || d.version !== version),
-        );
-        prompt.set(null);
-      } else docs.set(updated);
-      refreshExplorer();
-    });
+    void run(
+      t("保存中", "Saving"),
+      async () => {
+        const { version } = await remote.call("write", {
+          path: sent.path,
+          text: remoteText(sent),
+          version: sent.version,
+        });
+        if (disposed) return;
+        const updated = saved(docs(), sent, version);
+        if (closeAfter) {
+          // Only the exact snapshot sent to the server may be closed.
+          replaceDocuments(
+            updated.filter((d) => tabId(d) !== tabId(sent) || dirty(d) || d.version !== version),
+          );
+          prompt.set(null);
+        } else docs.set(updated);
+        refreshExplorer();
+      },
+      sent,
+    );
   }
   function replaceDocuments(next: Document[]) {
     const oldIndex = docs().findIndex((d) => tabId(d) === selected());
@@ -322,7 +387,7 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
   }
   function confirm() {
     const op = prompt();
-    if (!op || busy()) return;
+    if (!op || op.action === "merge" || busy()) return;
     const { action, path } = op;
     if (action === "close") {
       replaceDocuments(docs().filter((d) => d.kind !== "file" || d.path !== path));
@@ -395,6 +460,9 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
     open,
     close,
     reload,
+    compare,
+    applyMerge,
+    canCompare: () => !!current() && dirty(current()!) && conflict() === selected(),
     save: () => save(),
     saveAndClose: () => save(true),
     request,

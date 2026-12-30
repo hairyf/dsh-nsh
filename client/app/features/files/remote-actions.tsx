@@ -16,6 +16,7 @@ import { Action, Separator, Tool } from "../sessions/controls";
 import { note, row } from "../workspace/parts";
 import { dirty, tabId, type Document } from "../ssh-workspace/buffers";
 import type { RemoteFiles } from "../ssh-workspace/workbench-state";
+import { MergeDialog } from "./merge-dialog";
 
 export function DocumentActions(p: { s: RemoteFiles }) {
   const { s } = p;
@@ -57,6 +58,14 @@ export function DocumentActions(p: { s: RemoteFiles }) {
       >
         <If when={current()}>
           <If when={current()?.kind === "file"}>
+            <If when={changed()}>
+              <Action
+                testID="ssh-compare-file"
+                label={t("对比并合并", "Compare and merge")}
+                disabled={s.busy()}
+                onSelect={s.compare}
+              />
+            </If>
             <Action
               testID="ssh-save-copy"
               label={t("另存为新文件", "Save a copy")}
@@ -103,6 +112,7 @@ export function FilePrompt(p: { s: RemoteFiles; active: boolean }) {
   const { t } = s;
   const op = s.prompt()!;
   const action = op.action;
+  if (action === "merge") return <MergeDialog s={s} active={p.active} op={op} />;
   const needsName = ["new", "mkdir", "rename", "copy"].includes(action);
   const destructive = ["delete", "close", "reload"].includes(action);
   const title = () =>

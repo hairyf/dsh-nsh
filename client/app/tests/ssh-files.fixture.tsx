@@ -15,6 +15,7 @@ mount(() => {
   const files = new Map([
     ["hello.py", "print(42)\r\n"],
     ["other.py", "print(43)\n"],
+    ["merge.txt", "one\nmiddle\nthree\nend\n"],
   ]);
   const log = signal<string[]>([]);
   const quotedText = signal("");
@@ -165,6 +166,10 @@ mount(() => {
           testID="changed"
           onPress={() => {
             version++;
+            files.set(
+              "merge.txt",
+              "remote one\r\nmiddle\r\nremote three\r\nend\r\n" + "added\r\n".repeat(version - 1),
+            );
           }}
         >
           <Text>Change</Text>
