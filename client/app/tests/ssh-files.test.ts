@@ -32,6 +32,40 @@ for (const outcome of ["recover", "reject", "disconnect"] as const) {
   });
 }
 
+test("SSH keeps an offline undo through recovery and comparison after a lost save reply", async () => {
+  const app = await open(fixture, { platform: "windows", width: 860, height: 660 });
+  const state = () => app.texts("id:network").join("");
+  const editor = () => app.value("id:ssh-editor");
+  await app.waitFor("text:merge.txt");
+  await app.press("text:merge.txt");
+  await app.waitFor("id:ssh-editor");
+  const original = "one\nmiddle\nthree\nend\n";
+  await app.clear("id:ssh-editor");
+  await app.type("id:ssh-editor", "sent\nmiddle\nthree\nend\n");
+  await app.press("id:lose-reply");
+  await app.press("id:ssh-save");
+  await app.waitUntil(() => state() === "reconnecting");
+  await app.clear("id:ssh-editor");
+  await app.type("id:ssh-editor", original);
+  await app.press("id:recover");
+  await app.waitUntil(() => state() === "connected");
+  expect(editor()).toBe(original);
+  expect(app.enabled("id:ssh-save")).toBe(true);
+  const next = original + "more\n";
+  await app.clear("id:ssh-editor");
+  await app.type("id:ssh-editor", next);
+  await app.press("id:ssh-save");
+  await app.waitFor("id:ssh-compare");
+  await app.press("id:ssh-compare");
+  await app.waitFor("id:ssh-merge-apply");
+  await app.press("id:ssh-merge-apply");
+  await app.waitUntil(() => !app.shows("id:ssh-merge-dialog"));
+  expect(editor()).toBe(next);
+  await app.press("id:ssh-save");
+  await app.waitFor("text:已保存");
+  expect(editor()).toBe(next);
+});
+
 test("Files uses the SSH workspace identity before the transcript catches up and keeps versioned drafts", async () => {
   const app = await open(fixture, {
     platform: "windows",

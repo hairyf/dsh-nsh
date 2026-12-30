@@ -5,6 +5,8 @@ export interface Document {
   path: string;
   text: string;
   original: string;
+  // A lost reply can leave the server ahead of the last confirmed version.
+  unconfirmed?: string;
   version: string;
   newline: string;
   mixed?: string[];
@@ -44,7 +46,8 @@ export function remoteText(d: Document) {
 }
 
 export const tabId = (d: Pick<Document, "kind" | "path">) => d.kind + ":" + d.path;
-export const dirty = (d: Document) => d.kind === "file" && d.text !== d.original;
+export const dirty = (d: Document) =>
+  d.kind === "file" && (d.unconfirmed !== undefined || d.text !== d.original);
 export const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const dirname = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 export const inside = (path: string, parent: string) =>
@@ -56,14 +59,20 @@ export function childPath(directory: string, name: string) {
   return directory ? directory + "/" + name : name;
 }
 
+function updateSave(docs: Document[], sent: Document, patch: Partial<Document>) {
+  return docs.map((d) =>
+    tabId(d) === tabId(sent) && d.version === sent.version ? { ...d, ...patch } : d,
+  );
+}
+
+export function pendingSave(docs: Document[], sent: Document, unconfirmed: string | undefined) {
+  return updateSave(docs, sent, { unconfirmed });
+}
+
 /** A concurrent keystroke during save belongs to the next edit. The new
  * version represents only the snapshot that was sent, not the current text. */
 export function saved(docs: Document[], sent: Document, version: string) {
-  return docs.map((d) =>
-    tabId(d) === tabId(sent) && d.version === sent.version
-      ? { ...d, original: sent.text, version }
-      : d,
-  );
+  return updateSave(docs, sent, { original: sent.text, version, unconfirmed: undefined });
 }
 
 export function relocated(docs: Document[], path: string, to: string | null) {

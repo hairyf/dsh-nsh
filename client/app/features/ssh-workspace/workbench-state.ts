@@ -8,6 +8,7 @@ import {
   document,
   inside,
   keepDrafts,
+  pendingSave,
   relocated,
   remoteText,
   saved,
@@ -243,7 +244,11 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       // Failed Save and close leaves the draft open, with access to the
       // server version and Save a copy actions in the editor.
       if (prompt()?.action === "close") prompt.set(null);
-      if (saving && /^conflict(:|$)/.test(e instanceof Error ? e.message : String(e))) {
+      const reason = e instanceof Error ? e.message : String(e);
+      if (saving && !/^ssh\/(reconnecting|disconnected|timeout|network-error)(:|$)/.test(reason)) {
+        docs.update((all) => pendingSave(all, saving, saving.unconfirmed));
+      }
+      if (saving && /^conflict(:|$)/.test(reason)) {
         conflict.set(tabId(saving));
         error.set(
           t("服务器上的文件已更改，草稿已保留。", "The server file changed. Your draft was kept."),
@@ -290,12 +295,15 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
       const draft = current();
       if (disposed || !draft || tabId(draft) !== tabId(before) || !dirty(draft)) return;
       const server = document(path, result);
+      // The server may have committed the write before its reply was lost.
+      // In that case an undo since the write is a local change too.
+      const base = draft.unconfirmed === server.text ? server.text : draft.original;
       prompt.set({
         action: "merge",
         path,
         draft,
         server,
-        merge: mergeText(draft.original, draft.text, server.text),
+        merge: mergeText(base, draft.text, server.text),
       });
     });
   }
@@ -320,6 +328,9 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
     void run(
       t("保存中", "Saving"),
       async () => {
+        if (remote.latency() === "reconnecting") throw new Error("ssh/reconnecting");
+        // Protect even edits that return to the original text while the write is in flight.
+        docs.update((all) => pendingSave(all, sent, sent.text));
         const { version } = await remote.call("write", {
           path: sent.path,
           text: remoteText(sent),
