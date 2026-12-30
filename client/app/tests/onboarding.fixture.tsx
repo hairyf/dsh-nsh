@@ -6,6 +6,7 @@ import type { RemoteHost, RpcParams } from "../../shared/domain-types";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { Onboarding } from "../pages/onboarding";
 import { createModelSetup, ModelSetup } from "../pages/model-setup";
+import { FirstLaunch } from "../ui/first-launch";
 
 mount(() => {
   // This view fixture opens the chooser without a remembered target or via an explicit switch.
@@ -19,6 +20,7 @@ mount(() => {
   const remoteHosts = signal<RemoteHost[]>([]);
   void Storage.getItem("fixture.paired").then(value => { if (value === "true") pairedComputers.set([paired]); });
   const connection = {
+    welcomeSeen: () => connected(),
     mode: () => connected() ? { kind: "local" } : null,
     localAvailable: true, chooseLocal: () => { connected.set(true); choosing.set(false); }, reopenOnboarding: () => choosing.set(true),
     leaveLocalSetup() {}, busy: () => false, canReturnToApp: () => false, returnToApp: () => false,
@@ -76,5 +78,6 @@ mount(() => {
       </If>
     </If>
     <NoticeToast />
+    <If when={platform.desktop}><FirstLaunch /></If>
   </View>;
 });
