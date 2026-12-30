@@ -47,6 +47,7 @@ import { SidebarItem } from "../features/sessions/sidebar-item";
 import { StartupRecovery } from "../pages/startup-recovery";
 import { ModelSetup, createModelSetup } from "../pages/model-setup";
 import { Onboarding } from "../pages/onboarding";
+import { PairNavigation } from "../pages/devices/pair-scan-page";
 import type { AppPage } from "../types/navigation";
 import { MobileHostSheet } from "../features/sessions/mobile-host-bar";
 import { observeComputerName } from "../features/sessions/sidebar-state";
@@ -1079,6 +1080,7 @@ export function Shell(props: { store: DshStore }) {
   const ModeFrame: ModeProps["Frame"] = (slots) => <AppFrame mode={slots} />;
   return (
     <ZoomRoot>
+      <PairNavigation>
       <If when={platform.desktop}>
         <DesktopLifecycle store={store} create={create} canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()} />
       </If>
@@ -1184,6 +1186,7 @@ export function Shell(props: { store: DshStore }) {
           </If>
         </If>
       </If>
+      </PairNavigation>
     </ZoomRoot>
   );
 }

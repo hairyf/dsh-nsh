@@ -26,6 +26,7 @@ test("shows live frames until one pairing code arrives and releases the camera",
     await scanPairCode(
       (src) => frames.push(src),
       () => false,
+      () => true,
     ),
   ).toEqual({ status: "ok", value: " raw QR text " });
   expect(frames).toEqual(["first", "second"]);
@@ -37,12 +38,14 @@ test("dismissal ignores a code arriving in flight, then permits another scan", a
   const first = scanPairCode(
     () => {},
     () => cancelled,
+    () => true,
   );
   await Promise.resolve();
   cancelled = true;
   const second = scanPairCode(
     () => {},
     () => false,
+    () => true,
   );
   expect(await first).toEqual({ status: "cancelled" });
   expect((await second).status).toBe("ok");
@@ -61,8 +64,23 @@ test("camera failures close the stream and never disclose raw errors", async () 
       await scanPairCode(
         () => {},
         () => false,
+        () => true,
       ),
     ).toEqual({ status });
   }
   expect(close).toHaveBeenCalledTimes(4);
+});
+
+test("unrelated codes keep the viewfinder open until a valid pairing link arrives", async () => {
+  const seen: string[] = [];
+  nextFrame.mockResolvedValueOnce({ value: "https://example.org/", preview: "live" });
+  nextFrame.mockResolvedValueOnce({ value: "dnsh://pair?valid" });
+  const result = await scanPairCode(
+    (src) => seen.push(src),
+    () => false,
+    (value) => value === "dnsh://pair?valid",
+  );
+  expect(result).toEqual({ status: "ok", value: "dnsh://pair?valid" });
+  expect(seen).toEqual(["live"]);
+  expect(close).toHaveBeenCalledTimes(1);
 });

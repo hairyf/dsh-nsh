@@ -5,6 +5,7 @@ import type { RemoteAccountSnapshot } from "../../shared/contracts/remote-accoun
 import type { RemoteHost, RpcParams } from "../../shared/domain-types";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { Onboarding } from "../pages/onboarding";
+import { PairNavigation } from "../pages/devices/pair-scan-page";
 import { createModelSetup, ModelSetup } from "../pages/model-setup";
 import { FirstLaunch } from "../ui/first-launch";
 
@@ -139,7 +140,11 @@ mount(() => {
     <View style={{ flex: 1 }}>
       <If
         when={connected() && !choosing()}
-        else={<Onboarding store={store} connection={connection} onDone={() => {}} />}
+        else={
+          <PairNavigation>
+            <Onboarding store={store} connection={connection} onDone={() => {}} />
+          </PairNavigation>
+        }
       >
         <If when={setup()} else={<Text testID="chats">Chats</Text>}>
           <ModelSetup store={store} compact={!platform.desktop} connection={connection} />

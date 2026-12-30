@@ -1027,6 +1027,7 @@ dependencies = [
  "image",
  "nsh-camera",
  "nsh-core",
+ "nsh-platform-android",
  "qrcode",
  "quircs",
  "serde",

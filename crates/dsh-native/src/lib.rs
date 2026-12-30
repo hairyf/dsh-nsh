@@ -12,7 +12,14 @@ use tokio::sync::broadcast;
 mod browser_capture;
 mod local_footprint;
 mod pair_scan;
+#[cfg(target_os = "android")]
+mod scan_android;
 mod awake;
+
+#[native_components(android)]
+fn components(components: &nsh::Components) {
+    scan_android::register(components);
+}
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
