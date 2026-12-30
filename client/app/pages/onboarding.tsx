@@ -4,6 +4,7 @@ import { Button, colors } from "../../components/gallery-ui/index";
 import { cancelModal, modalOpen } from "../../components/native/modal-escape";
 import type { DshStore } from "../../shared/app-store";
 import type { AppPage } from "../types/navigation";
+import { FirstLaunch } from "../ui/first-launch";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { MobileDevices } from "./devices/mobile-devices";
 import { LocalInstall } from "./local-install";
@@ -14,6 +15,8 @@ export function Onboarding(props: {
   onDone: (target: AppPage) => void;
 }) {
   const { store, connection } = props;
+  // Wait for device restoration to choose this screen before consuming the first launch.
+  const firstVisit = !connection.mode() && !connection.welcomeSeen() && !connection.canReturnToApp();
   const installing = signal(false);
   const back = () => installing.set(false);
   const runLocal = () => {
@@ -51,6 +54,7 @@ export function Onboarding(props: {
       </If>
       <MobileDevices onboarding onRunLocal={runLocal} store={store} compact mobileConnection={connection}
         navigate={to => { if (to === "chats") done(); }} />
+      <If when={firstVisit}><FirstLaunch /></If>
     </View>
   </If>;
 }

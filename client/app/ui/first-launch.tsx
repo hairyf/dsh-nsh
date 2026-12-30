@@ -50,6 +50,9 @@ function Reveal(p: { finish: () => void }) {
   const travelStart = 3.2;
   const travelDuration = 0.96;
   const travel = () => smooth((seconds() - travelStart) / travelDuration);
+  // On phones the destination is nearly straight above the mark. Curve around the second title line.
+  const arc = () => Math.sin(Math.PI * travel());
+  const sideArc = () => Math.min(size() * 0.68, Math.max(0, -goal.y - Math.abs(goal.x)) * 0.45);
   const opacity = () => smooth((seconds() - 2.68) / 0.42);
   let goal = { x: 0, y: 0, scale: 0 };
   let measured: ViewRef | undefined;
@@ -98,7 +101,7 @@ function Reveal(p: { finish: () => void }) {
       }} />
       <Image testID="launch-mark" src={appIconUri} accessible={false} style={{
         width: size(), height: size(), objectFit: "contain", opacity: opacity(),
-        translate: [goal.x * travel(), goal.y * travel() - 32 * Math.sin(Math.PI * travel())],
+        translate: [goal.x * travel() + sideArc() * arc(), goal.y * travel() - 32 * arc()],
         scale: 1 + (goal.scale - 1) * travel(),
       }} />
     </View>

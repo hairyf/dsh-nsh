@@ -20,6 +20,7 @@ mount(() => {
   const remoteHosts = signal<RemoteHost[]>([]);
   void Storage.getItem("fixture.paired").then(value => { if (value === "true") pairedComputers.set([paired]); });
   const connection = {
+    welcomeSeen: () => connected(),
     mode: () => connected() ? { kind: "local" } : null,
     localAvailable: true, chooseLocal: () => { connected.set(true); choosing.set(false); }, reopenOnboarding: () => choosing.set(true),
     leaveLocalSetup() {}, busy: () => false, canReturnToApp: () => false, returnToApp: () => false,
@@ -77,6 +78,6 @@ mount(() => {
       </If>
     </If>
     <NoticeToast />
-    <FirstLaunch />
+    <If when={platform.desktop}><FirstLaunch /></If>
   </View>;
 });

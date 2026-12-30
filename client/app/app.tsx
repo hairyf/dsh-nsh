@@ -12,7 +12,7 @@ export function App() {
   cleanup(store.startRuntime(platform.desktop));
   return <View style={{ flex: 1 }}>
     <Shell store={store} />
-    <FirstLaunch />
+    <If when={platform.desktop}><FirstLaunch /></If>
   </View>;
 }
 
