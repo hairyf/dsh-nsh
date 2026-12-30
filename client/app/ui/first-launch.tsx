@@ -1,4 +1,16 @@
-import { Canvas, cleanup, computed, effect, Image, reduceMotion, signal, Storage, View, type ViewRef, windowSize } from "nsh";
+import {
+  Canvas,
+  cleanup,
+  computed,
+  effect,
+  Image,
+  reduceMotion,
+  signal,
+  Storage,
+  View,
+  type ViewRef,
+  windowSize,
+} from "nsh";
 import { colors, isDark } from "../../components/gallery-ui/index";
 import { appIconUri } from "./app-icon";
 import { createParticleField, smooth } from "./launch-particles";
@@ -18,7 +30,12 @@ export function WelcomeLogo(p: { testID: string; size: number }) {
     const box = await anchor?.measure();
     if (request !== revision || !anchor || !box?.bounds.size.width) return;
     const { width, height } = box.bounds.size;
-    destination.set({ anchor, x: box.pagePosition.x + width / 2, y: box.pagePosition.y + height / 2, size: width });
+    destination.set({
+      anchor,
+      x: box.pagePosition.x + width / 2,
+      y: box.pagePosition.y + height / 2,
+      size: width,
+    });
   }
   // A parent can move the logo without changing its bounds within the title row.
   effect(() => {
@@ -30,8 +47,14 @@ export function WelcomeLogo(p: { testID: string; size: number }) {
     if (destination()?.anchor === anchor) destination.set(null);
   });
   return (
-    <View ref={anchor} onLayout={place} testID={p.testID}
-      style={{ width: p.size, height: p.size, flexShrink: 0, opacity: showingLaunchMark() ? 0 : 1 }}>
+    <View
+      ref={(node) => {
+        anchor = node;
+      }}
+      onLayout={place}
+      testID={p.testID}
+      style={{ width: p.size, height: p.size, flexShrink: 0, opacity: showingLaunchMark() ? 0 : 1 }}
+    >
       <Image src={appIconUri} accessible={false} style={{ ...cover, objectFit: "contain" }} />
     </View>
   );
@@ -40,9 +63,13 @@ export function WelcomeLogo(p: { testID: string; size: number }) {
 export function FirstLaunch() {
   const state = signal<"checking" | "playing" | "done">("checking");
   let disposed = false;
-  cleanup(() => { disposed = true; });
-  const finish = () => { if (!disposed) state.set("done"); };
-  void Storage.getItem(seenKey).then(seen => {
+  cleanup(() => {
+    disposed = true;
+  });
+  const finish = () => {
+    if (!disposed) state.set("done");
+  };
+  void Storage.getItem(seenKey).then((seen) => {
     if (disposed) return;
     if (seen) return finish();
     void Storage.setItem(seenKey, "1").catch(() => {});
@@ -50,9 +77,14 @@ export function FirstLaunch() {
     else state.set("playing");
   }, finish);
   return (
-    <If when={state() === "playing" && !reduceMotion()} else={
-      <If when={state() === "checking"}><View style={{ ...cover, backgroundColor: colors.background }} /></If>
-    }>
+    <If
+      when={state() === "playing" && !reduceMotion()}
+      else={
+        <If when={state() === "checking"}>
+          <View style={{ ...cover, backgroundColor: colors.background }} />
+        </If>
+      }
+    >
       <Reveal finish={finish} />
     </If>
   );
@@ -87,7 +119,8 @@ function Reveal(p: { finish: () => void }) {
   function tick(now: number) {
     start ??= now;
     const elapsed = (now - start) / 1000;
-    if (elapsed >= travelStart + travelDuration || (elapsed >= travelStart && !destination())) return p.finish();
+    if (elapsed >= travelStart + travelDuration || (elapsed >= travelStart && !destination()))
+      return p.finish();
     seconds.set(elapsed);
     frame = requestAnimationFrame(tick);
   }
@@ -98,17 +131,33 @@ function Reveal(p: { finish: () => void }) {
   });
 
   return (
-    <View testID="first-launch" onPress={p.finish} accessible={false}
-      style={{ ...cover, overflow: "hidden", justifyContent: "center", alignItems: "center" }}>
+    <View
+      testID="first-launch"
+      onPress={p.finish}
+      accessible={false}
+      style={{ ...cover, overflow: "hidden", justifyContent: "center", alignItems: "center" }}
+    >
       <View style={{ ...cover, backgroundColor: colors.background, opacity: 1 - travel() }} />
-      <Canvas style={cover} draw={(ctx, { width, height }) => {
-        ctx.fillStyle = colors.text;
-        field()(ctx, width, height, size(), seconds());
-      }} />
-      <Image testID="launch-mark" src={appIconUri} accessible={false} style={{
-        position: "absolute", width: size(), height: size(), objectFit: "contain",
-        opacity: smooth((seconds() - 2.68) / 0.42), ...position(),
-      }} />
+      <Canvas
+        style={cover}
+        draw={(ctx, { width, height }) => {
+          ctx.fillStyle = colors.text;
+          field()(ctx, width, height, size(), seconds());
+        }}
+      />
+      <Image
+        testID="launch-mark"
+        src={appIconUri}
+        accessible={false}
+        style={{
+          position: "absolute",
+          width: size(),
+          height: size(),
+          objectFit: "contain",
+          opacity: smooth((seconds() - 2.68) / 0.42),
+          ...position(),
+        }}
+      />
     </View>
   );
 }

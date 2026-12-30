@@ -10,10 +10,14 @@ export function App() {
   watchActions(store);
   store.management.watchPlugins(() => lifecycle() !== "background");
   cleanup(store.startRuntime(platform.desktop));
-  return <View style={{ flex: 1 }}>
-    <Shell store={store} />
-    <If when={platform.desktop}><FirstLaunch /></If>
-  </View>;
+  return (
+    <View style={{ flex: 1 }}>
+      <Shell store={store} />
+      <If when={platform.desktop}>
+        <FirstLaunch />
+      </If>
+    </View>
+  );
 }
 
 mount(App);

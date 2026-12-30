@@ -4,20 +4,30 @@ import theme from "../../../theme.json";
 const fixture = "./onboarding.fixture.tsx";
 
 test("first launch settles on the welcome logo and releases both actions", async () => {
-  const app = await open(fixture, { platform: "windows", width: 1080, height: 760, reducedMotion: false });
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 1080,
+    height: 760,
+    reducedMotion: false,
+  });
   await app.waitFor("id:first-launch");
   expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(0);
   await app.setViewport(1200, 760);
   const target = app.layout("id:onboarding-logo")!;
-  await app.waitUntil(() => {
-    const mark = app.layout("id:launch-mark");
-    return !!mark && Math.abs(mark.x + mark.width / 2 - target.x - target.width / 2) < 25;
-  }, { timeout: 6500 });
+  await app.waitUntil(
+    () => {
+      const mark = app.layout("id:launch-mark");
+      return !!mark && Math.abs(mark.x + mark.width / 2 - target.x - target.width / 2) < 25;
+    },
+    { timeout: 6500 },
+  );
   await app.waitUntil(() => app.count("id:first-launch") === 0, { timeout: 8000 });
   expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(1);
-  const logo = app.layout("id:onboarding-logo")!, title = app.layout("id:onboarding-title")!;
+  const logo = app.layout("id:onboarding-logo")!,
+    title = app.layout("id:onboarding-title")!;
   expect(logo.x).toBeGreaterThan(title.x + title.width);
-  const login = app.layout("id:onboarding-login")!, other = app.layout("id:onboarding-other-providers")!;
+  const login = app.layout("id:onboarding-login")!,
+    other = app.layout("id:onboarding-other-providers")!;
   expect(Math.abs(login.x + login.width / 2 - other.x - other.width / 2)).toBeLessThan(1);
   await app.press("id:onboarding-other-providers");
   await app.waitFor("id:provider-search");
@@ -27,7 +37,12 @@ test("first launch settles on the welcome logo and releases both actions", async
 });
 
 test("a tap dismisses the first launch on a phone", async () => {
-  const app = await open(fixture, { platform: "ios", width: 375, height: 812, reducedMotion: false });
+  const app = await open(fixture, {
+    platform: "ios",
+    width: 375,
+    height: 812,
+    reducedMotion: false,
+  });
   await app.waitFor("id:first-launch");
   await app.press("id:first-launch");
   expect(app.count("id:first-launch")).toBe(0);
@@ -36,8 +51,13 @@ test("a tap dismisses the first launch on a phone", async () => {
 });
 
 test("a returning user goes straight to setup in a narrow window", async () => {
-  const app = await open(fixture, { platform: "windows", width: 480, height: 720, reducedMotion: false,
-    storage: { "app.firstLaunch.seen": "1" } });
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 480,
+    height: 720,
+    reducedMotion: false,
+    storage: { "app.firstLaunch.seen": "1" },
+  });
   await app.waitFor("id:onboarding-login");
   expect(app.count("id:first-launch")).toBe(0);
   const logo = app.layout("id:onboarding-logo")!;

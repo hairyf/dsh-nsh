@@ -37,7 +37,9 @@ export function createParticleField(count: number, dark: boolean) {
     const depth = Math.random();
     const distance = Math.random();
     return {
-      target, depth, distance,
+      target,
+      depth,
+      distance,
       arrival: 1.02 + distance * 1.67 + Math.random() * 0.22,
       phase: Math.random() * Math.PI * 2,
       spread: (Math.random() - 0.5) * (0.07 + 0.86 * depth ** 4),
@@ -45,7 +47,13 @@ export function createParticleField(count: number, dark: boolean) {
     };
   });
 
-  return (ctx: CanvasRenderingContext2D, width: number, height: number, size: number, seconds: number) => {
+  return (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    size: number,
+    seconds: number,
+  ) => {
     if (seconds >= 3.1) return;
     const amplitude = Math.min(height * 0.24, width * 0.22);
     const fade = 1 - smooth((seconds - 2.68) / 0.42);
@@ -60,7 +68,7 @@ export function createParticleField(count: number, dark: boolean) {
       const side = Math.sign(target.x);
       const px = side * radius * width + target.x * size;
       // Sample the wave at the current position so every particle rides the same crest.
-      const angle = 11 * Math.abs(px) / width - 1.32 * seconds + 0.4 * side;
+      const angle = (11 * Math.abs(px)) / width - 1.32 * seconds + 0.4 * side;
       const spin = phase + seconds * (1.3 + depth);
       const wave = Math.sin(angle) * 0.43 + Math.cos(1.7 * angle + depth) * 0.14;
       const drift = point.spread + Math.sin(spin) * (0.035 + depth * 0.09);

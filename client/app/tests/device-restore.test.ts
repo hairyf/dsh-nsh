@@ -74,7 +74,12 @@ test("an unreadable device record retries storage instead of starting a local ru
 });
 
 test("first phone launch lands on the welcome mark once and releases the device tabs", async () => {
-  const options = { ...phone, reducedMotion: false, colorScheme: "light", safeArea: { top: 47, bottom: 34 } } as const;
+  const options = {
+    ...phone,
+    reducedMotion: false,
+    colorScheme: "light",
+    safeArea: { top: 47, bottom: 34 },
+  } as const;
   const app = await open(fixture, options);
   await app.waitFor("id:first-launch");
   expect(app.viewStyle("id:mobile-connection-logo")?.opacity).toBe(0);
