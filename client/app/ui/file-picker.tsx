@@ -9,9 +9,11 @@ import {
   dialogCard,
   dialogTitle,
   Icon,
+  ghostOutdent,
   inputLook,
   Spinner,
 } from "../../components/gallery-ui";
+import { InlineError } from "./inline-error";
 import { FileBreadcrumbs } from "./breadcrumb";
 import { modalEscape } from "../../components/native/modal-escape";
 import { FileGlyph } from "../features/files/file-tree";
@@ -51,12 +53,15 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
   const currentOnly = folders && !p.multiple && p.currentFolderOnly;
   const title =
     p.title ?? (folders ? t("选择目录", "Select folders") : t("选择文件", "Select files"));
-  const listing = signal<FilePickerListing | null>(null),
+  const listing = signal<FilePickerListing | null>(
+      p.initialListing && inside(p, p.initialListing.path) ? p.initialListing : null,
+    ),
     busy = signal(false),
     hidden = signal(p.showHidden ?? false);
   const creating = signal(false),
     name = signal(""),
     problem = signal(""),
+    detail = signal(""),
     failed = signal(false);
   const selected = signal(unique(currentOnly ? [] : (p.selected ?? [])));
   const checked = (path: string) =>
@@ -87,6 +92,7 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
   let retryPath = p.directory ?? "";
   const trail = signal<string[]>([]);
   function error(e: unknown) {
+    detail.set(e instanceof Error && typeof e.cause === "string" ? e.cause : "");
     problem.set(e instanceof Error ? e.message : String(e));
   }
   function toggle(path: string) {
@@ -174,7 +180,63 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
   }
   const cancel = () => (creating() ? back() : picker.cancel());
   modalEscape(() => true, cancel);
-  void load(retryPath);
+  if (!listing()) void load(retryPath);
+  // Breadcrumbs inset their label by 4. Hang the first ghost button on that edge.
+  const inset = currentOnly ? { paddingLeft: 4 } : {};
+  function FolderActions() {
+    return (
+      <If when={!!listing() || !!p.home}>
+        <View
+          style={{
+            ...row,
+            flexWrap: "wrap",
+            ...inset,
+            ...(currentOnly ? ghostOutdent("left", "small") : {}),
+          }}
+        >
+          <If when={!!p.home}>
+            <Button
+              testID={id("home")}
+              size="small"
+              variant="ghost"
+              label={t("主目录", "Home")}
+              disabled={busy() || creating()}
+              onPress={() => void load(p.home!)}
+            />
+          </If>
+          <If when={!!listing()}>
+            <Button
+              testID={id("hidden")}
+              size="small"
+              variant="ghost"
+              selected={hidden()}
+              label={t("显示隐藏项", "Show hidden")}
+              disabled={busy() || creating()}
+              onPress={() => {
+                hidden.set(!hidden());
+                void load(current());
+              }}
+            />
+          </If>
+          <If when={!!p.createFolder && !!current() && !failed()}>
+            <Button
+              testID={id("new")}
+              size="small"
+              variant="ghost"
+              label={t("新建文件夹", "New folder")}
+              disabled={busy()}
+              selected={creating()}
+              onPress={() => {
+                name.set("");
+                problem.set("");
+                creating.set(!creating());
+              }}
+            />
+          </If>
+        </View>
+      </If>
+    );
+  }
   return (
     <Dialog
       open
@@ -192,7 +254,7 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
         testID={id("dialog")}
         style={{ ...dialogCard(), padding: 14, gap: 8, flex: 1, minHeight: 0 }}
       >
-        <Text style={{ ...dialogTitle(), numberOfLines: 1 }}>{title}</Text>
+        <Text style={{ ...dialogTitle(), ...inset, numberOfLines: 1 }}>{title}</Text>
         <View style={row}>
           <FileBreadcrumbs
             labels={crumbs().map((c) =>
@@ -203,48 +265,8 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
             onNavigate={(i) => void load(crumbs()[i]!.path)}
           />
         </View>
-        <If when={!!listing() || !!p.home}>
-          <View style={{ ...row, flexWrap: "wrap" }}>
-            <If when={!!p.home}>
-              <Button
-                testID={id("home")}
-                size="small"
-                variant="ghost"
-                label={t("主目录", "Home")}
-                disabled={busy() || creating()}
-                onPress={() => void load(p.home!)}
-              />
-            </If>
-            <If when={!!listing()}>
-              <Button
-                testID={id("hidden")}
-                size="small"
-                variant="ghost"
-                selected={hidden()}
-                label={t("显示隐藏项", "Show hidden")}
-                disabled={busy() || creating()}
-                onPress={() => {
-                  hidden.set(!hidden());
-                  void load(current());
-                }}
-              />
-            </If>
-            <If when={!!p.createFolder && !!current() && !failed()}>
-              <Button
-                testID={id("new")}
-                size="small"
-                variant="ghost"
-                label={t("新建文件夹", "New folder")}
-                disabled={busy()}
-                selected={creating()}
-                onPress={() => {
-                  name.set("");
-                  problem.set("");
-                  creating.set(!creating());
-                }}
-              />
-            </If>
-          </View>
+        <If when={!currentOnly}>
+          <FolderActions />
         </If>
         <If when={creating()}>
           <View style={row}>
@@ -270,13 +292,22 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
           </View>
         </If>
         <If when={!!problem()}>
-          <View style={row}>
-            <Text
-              testID={id("error")}
-              style={{ ...note(), flex: 1, color: colors.danger, numberOfLines: 3 }}
+          <View style={{ ...row, ...inset }}>
+            <If
+              when={currentOnly}
+              else={
+                <Text
+                  testID={id("error")}
+                  style={{ ...note(), flex: 1, color: colors.danger, numberOfLines: 3 }}
+                >
+                  {problem()}
+                </Text>
+              }
             >
-              {problem()}
-            </Text>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <InlineError testID={id("error")} message={problem()} detail={detail()} />
+              </View>
+            </If>
             <If when={failed()}>
               <Button
                 testID={id("retry")}
@@ -290,7 +321,9 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
         </If>
         <Scroll style={{ flex: 1, minHeight: 0 }}>
           <If when={busy()}>
-            <Spinner size={18} tint={colors.muted} />
+            <View style={inset}>
+              <Spinner size={18} tint={colors.muted} />
+            </View>
           </If>
           <If when={!busy() && !creating() && !failed() && !!listing()}>
             <View style={{ gap: 2 }}>
@@ -327,6 +360,7 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
                         flex: 1,
                         minWidth: 0,
                         padding: 8,
+                        paddingLeft: currentOnly ? 2 : 8,
                         borderRadius: 6,
                         backgroundColor: checked(e().path)
                           ? alpha(colors.text, 0.08)
@@ -358,14 +392,16 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
                 )}
               </List>
               <If when={!entries().length}>
-                <Text style={note()}>
+                <Text style={{ ...note(), ...inset }}>
                   {folders
                     ? t("没有子目录", "No subfolders")
                     : t("没有可选文件", "No files available")}
                 </Text>
               </If>
               <If when={!!listing()?.truncated}>
-                <Text style={note()}>{t("部分条目未显示", "Some entries are not shown")}</Text>
+                <Text style={{ ...note(), ...inset }}>
+                  {t("部分条目未显示", "Some entries are not shown")}
+                </Text>
               </If>
             </View>
           </If>
@@ -389,7 +425,10 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
             </View>
           </Scroll>
         </If>
-        <View style={{ ...row, justifyContent: "flex-end" }}>
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          <If when={currentOnly}>
+            <FolderActions />
+          </If>
           <If when={!creating() && (previous() !== undefined || (failed() && !!listing()))}>
             <Button
               testID={id("back")}
@@ -399,26 +438,27 @@ function Browser(props: { picker: Controller; request: PickerRequest }) {
               onPress={back}
               disabled={busy()}
             />
-            <View style={{ flex: 1 }} />
           </If>
-          <Button
-            testID={id("cancel")}
-            label={t("取消", "Cancel")}
-            variant="secondary"
-            onPress={cancel}
-          />
-          <Button
-            testID={id("choose")}
-            label={
-              p.multiple
-                ? t(`选择 (${selected().length})`, `Select (${selected().length})`)
-                : currentOnly
-                  ? t("选择此目录", "Select this folder")
-                  : t("选择", "Select")
-            }
-            disabled={!ready()}
-            onPress={confirm}
-          />
+          <View style={{ ...row, marginLeft: "auto" }}>
+            <Button
+              testID={id("cancel")}
+              label={t("取消", "Cancel")}
+              variant="secondary"
+              onPress={cancel}
+            />
+            <Button
+              testID={id("choose")}
+              label={
+                p.multiple
+                  ? t(`选择 (${selected().length})`, `Select (${selected().length})`)
+                  : currentOnly
+                    ? t("选择此目录", "Select this folder")
+                    : t("选择", "Select")
+              }
+              disabled={!ready()}
+              onPress={confirm}
+            />
+          </View>
         </View>
       </View>
     </Dialog>

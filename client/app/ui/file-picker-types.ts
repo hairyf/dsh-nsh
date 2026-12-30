@@ -28,6 +28,8 @@ export interface FilePickerSource {
 }
 export interface FilePickerOptions extends FilePickerSource, PickerContext {
   mode: "file" | "directory";
+  /** The first directory may already have been read by the connection form. */
+  initialListing?: FilePickerListing;
   home?: string;
   currentFolderOnly?: boolean;
   showHidden?: boolean;

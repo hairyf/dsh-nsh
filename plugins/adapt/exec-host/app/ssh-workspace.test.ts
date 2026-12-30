@@ -134,6 +134,8 @@ test("an SFTP timeout releases the old channel so the folder picker can retry", 
   await app.type("id:ssh-path", "/retry");
   await app.press("id:ssh-browse");
   await app.waitFor("id:ssh-folder-retry");
+  expect(app.shows("id:ssh-folder-dialog")).toBe(false);
+  expect(app.texts("id:ssh-folder-error")).toEqual(["SSH timed out. Check the network and retry."]);
   await app.press("id:ssh-folder-retry");
   await app.waitFor("text:No subfolders");
   await app.press("id:ssh-folder-choose");
@@ -348,6 +350,10 @@ test("the folder picker creates nested folders, keeps mistakes editable and retu
   expect(app.shows("id:ssh-folder-toggle-0")).toBe(false);
   expect(app.shows("id:ssh-folder-back")).toBe(false);
   expect(app.texts("id:ssh-folder-crumb-0")).toEqual(["Root"]);
+  expect(
+    Math.abs(app.layout("id:ssh-folder-home")!.y - app.layout("id:ssh-folder-cancel")!.y),
+  ).toBeLessThan(5);
+  expect(app.layout("id:ssh-folder-new")!.x).toBeLessThan(app.layout("id:ssh-folder-cancel")!.x);
   await app.press("id:ssh-folder-crumb-0");
   await app.waitFor("id:ssh-folder-entry-0 >> text:home");
   expect(app.layout("id:ssh-folder-back")!.x).toBeLessThan(app.layout("id:ssh-folder-cancel")!.x);
