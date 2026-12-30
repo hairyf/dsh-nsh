@@ -1,4 +1,4 @@
-import { platform, Text, View, type JSX } from "nsh";
+import { platform, Scroll, type ScrollRef, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { alpha, colors, Icon, Tip } from "../../components/gallery-ui";
 
@@ -69,5 +69,41 @@ export function BreadcrumbItem(p: {
         </Button>
       </If>
     </View>
+  );
+}
+
+export function FileBreadcrumbs(p: {
+  labels: readonly string[];
+  testID: string;
+  crumbID: (index: number) => string;
+  onNavigate: (index: number) => void;
+  icon?: JSX.Element;
+}) {
+  let bar: ScrollRef | undefined;
+  return (
+    <Scroll
+      horizontal
+      ref={(node) => {
+        bar = node;
+      }}
+      testID={p.testID}
+      scrollbar={false}
+      style={{ flex: 1, minWidth: 0 }}
+    >
+      <View style={{ ...row, gap: 1 }} onLayout={() => bar?.scrollToEnd({ animated: false })}>
+        <Each of={p.labels} key="index">
+          {(name, i) => (
+            <BreadcrumbItem
+              testID={p.crumbID(i())}
+              label={name()}
+              separator={i() > 0}
+              current={i() === p.labels.length - 1}
+              onPress={() => p.onNavigate(i())}
+              icon={<If when={i() === p.labels.length - 1}>{p.icon}</If>}
+            />
+          )}
+        </Each>
+      </View>
+    </Scroll>
   );
 }

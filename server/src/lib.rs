@@ -15,6 +15,7 @@ pub mod pty;
 pub mod remote;
 pub mod runtime;
 pub mod service;
+pub mod ssh_workspace;
 pub mod store;
 pub mod transcript;
 pub mod types;

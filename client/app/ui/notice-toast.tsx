@@ -20,6 +20,7 @@ export function showAppNotice(title: string, detail: string, level: NoticeMessag
 
 export function NoticeToast(p: {
   store?: Pick<DshStore, "notice"> & Partial<Pick<DshStore,"settings">>;
+  formatDetail?: (detail: string, zh: boolean) => string | undefined;
   banner?: () => Banner | null;
   clearBanner?: () => void;
 }) {
@@ -37,7 +38,8 @@ export function NoticeToast(p: {
       if (cancelled) return;
       if (!item) { dismissToast(id); return; }
       const zh = p.store?.settings?.().lang === "zh-CN";
-      const detail = "open" in item ? item.body : item.detail;
+      const detail =
+        "open" in item ? item.body : (p.formatDetail?.(item.detail, zh) ?? item.detail);
       const action = "open" in item ? (zh ? "打开" : "Open") : undefined;
       const choice = await toast({id, title:item.title, description:detail && detail !== item.title ? detail : undefined,
         singleLine:true,

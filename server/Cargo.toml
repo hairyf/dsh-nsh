@@ -45,6 +45,7 @@ url = "2.5"
 uuid = { version = "1", features = ["v4", "v7"] }
 which = "8.0"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
+zeroize = "1"
 zip = { version = "2.6", default-features = false, features = ["deflate"] }
 multer = "3.1.0"
 

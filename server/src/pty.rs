@@ -37,7 +37,8 @@ impl PtyBuffer {
                 Err(err) => {
                     let valid_len = err.valid_up_to();
                     if valid_len > 0 {
-                        let valid = std::str::from_utf8(&slice[cursor..cursor + valid_len]).unwrap();
+                        let valid =
+                            std::str::from_utf8(&slice[cursor..cursor + valid_len]).unwrap();
                         self.data.push_str(valid);
                         cursor += valid_len;
                     }
@@ -100,7 +101,13 @@ pub enum PtyBackend {
 }
 
 impl PtyBackend {
-    pub fn spawn(shell: &str, cwd: &Path, cols: u16, rows: u16, buffer: Arc<Mutex<PtyBuffer>>) -> Result<Self> {
+    pub fn spawn(
+        shell: &str,
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        buffer: Arc<Mutex<PtyBuffer>>,
+    ) -> Result<Self> {
         Self::spawn_with_path(shell, cwd, cols, rows, buffer, None)
     }
 
@@ -122,7 +129,36 @@ impl PtyBackend {
         }
         #[cfg(not(any(windows, unix)))]
         {
-            Ok(Self::Piped(piped::PipedSession::spawn(shell, cwd, buffer, path)?))
+            Ok(Self::Piped(piped::PipedSession::spawn(
+                shell, cwd, buffer, path,
+            )?))
+        }
+    }
+
+    pub(crate) fn spawn_command(
+        program: &str,
+        args: &[String],
+        envs: &[(String, String)],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        buffer: Arc<Mutex<PtyBuffer>>,
+    ) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            win_conpty::ConPtySession::spawn_command(program, args, envs, cwd, cols, rows, buffer)
+                .map(Self::ConPty)
+        }
+        #[cfg(unix)]
+        {
+            unix_pty::UnixPtySession::spawn_command(program, args, envs, cwd, cols, rows, buffer)
+                .map(Self::UnixPty)
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            Ok(Self::Piped(piped::PipedSession::spawn_command(
+                program, args, envs, cwd, buffer,
+            )?))
         }
     }
 
@@ -184,13 +220,34 @@ mod piped {
     }
 
     impl PipedSession {
-        pub fn spawn(shell: &str, cwd: &Path, buffer: Arc<Mutex<PtyBuffer>>, path: Option<OsString>) -> Result<Self> {
-            let mut cmd = Command::new(shell);
-            if let Some(path) = path {
-                cmd.env("PATH", path);
-            }
-            if cfg!(windows) && (shell == "pwsh" || shell == "powershell") {
-                cmd.args(["-NoLogo", "-NoProfile"]);
+        pub fn spawn(
+            shell: &str,
+            cwd: &Path,
+            buffer: Arc<Mutex<PtyBuffer>>,
+            path: Option<OsString>,
+        ) -> Result<Self> {
+            let args: Vec<String> = if cfg!(windows) && (shell == "pwsh" || shell == "powershell") {
+                vec!["-NoLogo".into(), "-NoProfile".into()]
+            } else {
+                Vec::new()
+            };
+            let envs: Vec<(String, String)> = path
+                .map(|p| vec![("PATH".into(), p.to_string_lossy().into_owned())])
+                .unwrap_or_default();
+            Self::spawn_command(shell, &args, &envs, cwd, buffer)
+        }
+
+        pub fn spawn_command(
+            program: &str,
+            args: &[String],
+            envs: &[(String, String)],
+            cwd: &Path,
+            buffer: Arc<Mutex<PtyBuffer>>,
+        ) -> Result<Self> {
+            let mut cmd = Command::new(program);
+            cmd.args(args);
+            for (k, v) in envs {
+                cmd.env(k, v);
             }
             cmd.current_dir(cwd)
                 .stdin(Stdio::piped())
@@ -199,10 +256,19 @@ mod piped {
 
             let mut child = cmd
                 .spawn()
-                .with_context(|| format!("failed to spawn shell `{shell}`"))?;
-            let stdin = child.stdin.take().ok_or_else(|| anyhow!("missing shell stdin"))?;
-            let mut stdout = child.stdout.take().ok_or_else(|| anyhow!("missing shell stdout"))?;
-            let mut stderr = child.stderr.take().ok_or_else(|| anyhow!("missing shell stderr"))?;
+                .with_context(|| format!("failed to spawn `{program}`"))?;
+            let stdin = child
+                .stdin
+                .take()
+                .ok_or_else(|| anyhow!("missing shell stdin"))?;
+            let mut stdout = child
+                .stdout
+                .take()
+                .ok_or_else(|| anyhow!("missing shell stdout"))?;
+            let mut stderr = child
+                .stderr
+                .take()
+                .ok_or_else(|| anyhow!("missing shell stderr"))?;
 
             let out_buf = Arc::clone(&buffer);
             std::thread::spawn(move || {
@@ -258,17 +324,19 @@ mod win_conpty {
     use std::mem::{size_of, zeroed};
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, S_OK, STILL_ACTIVE};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, HANDLE, INVALID_HANDLE_VALUE, S_OK, STILL_ACTIVE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
     use windows_sys::Win32::System::Console::{
         COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole,
     };
     use windows_sys::Win32::System::Pipes::CreatePipe;
     use windows_sys::Win32::System::Threading::{
-        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-        GetExitCodeProcess, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-        PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-        TerminateProcess, UpdateProcThreadAttribute,
+        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
+        EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, InitializeProcThreadAttributeList,
+        LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION,
+        STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
     };
 
     struct SendHandle(HANDLE);
@@ -281,16 +349,39 @@ mod win_conpty {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    // CreateProcessW needs the entire inherited environment when overriding one key.
-    fn environment_block(path: &OsStr) -> Result<Vec<u16>> {
-        anyhow::ensure!(!path.encode_wide().any(|c| c == 0), "invalid terminal PATH");
-        let mut vars: Vec<_> = std::env::vars_os()
-            .filter(|(key, _)| !key.as_encoded_bytes().eq_ignore_ascii_case(b"PATH"))
+    // CreateProcessW needs the entire inherited environment when overriding keys.
+    fn environment_block(path: Option<&OsStr>, extra: &[(String, String)]) -> Result<Vec<u16>> {
+        if let Some(path) = path {
+            anyhow::ensure!(!path.encode_wide().any(|c| c == 0), "invalid terminal PATH");
+        }
+        let mut overrides: Vec<(OsString, OsString)> = extra
+            .iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)))
             .collect();
-        vars.push((OsString::from("PATH"), path.to_owned()));
-        vars.sort_by_cached_key(|(key, _)| key.to_string_lossy().to_uppercase().encode_utf16().collect::<Vec<_>>());
+        if let Some(path) = path {
+            overrides.push((OsString::from("PATH"), path.to_owned()));
+        }
+        let mut vars: Vec<_> = std::env::vars_os()
+            .filter(|(key, _)| {
+                !overrides.iter().any(|(ok, _)| {
+                    key.as_encoded_bytes()
+                        .eq_ignore_ascii_case(ok.as_encoded_bytes())
+                })
+            })
+            .collect();
+        vars.extend(overrides);
+        vars.sort_by_cached_key(|(key, _)| {
+            key.to_string_lossy()
+                .to_uppercase()
+                .encode_utf16()
+                .collect::<Vec<_>>()
+        });
         let mut block = Vec::new();
         for (key, value) in vars {
+            anyhow::ensure!(
+                !key.encode_wide().any(|c| c == 0) && !value.encode_wide().any(|c| c == 0),
+                "invalid env var"
+            );
             block.extend(key.encode_wide());
             block.push(b'=' as u16);
             block.extend(value.encode_wide());
@@ -300,21 +391,69 @@ mod win_conpty {
         Ok(block)
     }
 
+    fn quote_win_arg(arg: &str) -> String {
+        if !arg.is_empty()
+            && !arg
+                .bytes()
+                .any(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\x0b' | b'"'))
+        {
+            return arg.to_owned();
+        }
+        let mut out = String::from("\"");
+        let mut slashes = 0usize;
+        for ch in arg.chars() {
+            match ch {
+                '\\' => slashes += 1,
+                '"' => {
+                    for _ in 0..slashes * 2 + 1 {
+                        out.push('\\');
+                    }
+                    out.push('"');
+                    slashes = 0;
+                }
+                _ => {
+                    for _ in 0..slashes {
+                        out.push('\\');
+                    }
+                    out.push(ch);
+                    slashes = 0;
+                }
+            }
+        }
+        for _ in 0..slashes * 2 {
+            out.push('\\');
+        }
+        out.push('"');
+        out
+    }
+
     fn build_command_line(shell: &str) -> String {
         let resolved = which::which(shell)
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| shell.to_owned());
-        let quoted = if resolved.contains(' ') {
-            format!("\"{resolved}\"")
-        } else {
-            resolved
-        };
+        let quoted = quote_win_arg(&resolved);
         let lower = shell.to_ascii_lowercase();
-        if lower == "pwsh" || lower == "pwsh.exe" || lower == "powershell" || lower == "powershell.exe" {
+        if lower == "pwsh"
+            || lower == "pwsh.exe"
+            || lower == "powershell"
+            || lower == "powershell.exe"
+        {
             format!("{quoted} -NoLogo")
         } else {
             quoted
         }
+    }
+
+    fn build_argv_line(program: &str, args: &[String]) -> String {
+        let resolved = which::which(program)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| program.to_owned());
+        let mut line = quote_win_arg(&resolved);
+        for arg in args {
+            line.push(' ');
+            line.push_str(&quote_win_arg(arg));
+        }
+        line
     }
 
     pub struct ConPtySession {
@@ -332,7 +471,52 @@ mod win_conpty {
             buffer: Arc<Mutex<PtyBuffer>>,
             path: Option<OsString>,
         ) -> Result<Self> {
-            let environment = path.as_deref().map(environment_block).transpose()?;
+            let environment = path
+                .as_deref()
+                .map(|p| environment_block(Some(p), &[]))
+                .transpose()?;
+            Self::spawn_line(
+                &build_command_line(shell),
+                cwd,
+                cols,
+                rows,
+                buffer,
+                environment,
+            )
+        }
+
+        pub fn spawn_command(
+            program: &str,
+            args: &[String],
+            envs: &[(String, String)],
+            cwd: &Path,
+            cols: u16,
+            rows: u16,
+            buffer: Arc<Mutex<PtyBuffer>>,
+        ) -> Result<Self> {
+            let environment = if envs.is_empty() {
+                None
+            } else {
+                Some(environment_block(None, envs)?)
+            };
+            Self::spawn_line(
+                &build_argv_line(program, args),
+                cwd,
+                cols,
+                rows,
+                buffer,
+                environment,
+            )
+        }
+
+        fn spawn_line(
+            command_line: &str,
+            cwd: &Path,
+            cols: u16,
+            rows: u16,
+            buffer: Arc<Mutex<PtyBuffer>>,
+            environment: Option<Vec<u16>>,
+        ) -> Result<Self> {
             unsafe {
                 let mut input_read: HANDLE = null_mut();
                 let mut input_write: HANDLE = null_mut();
@@ -401,7 +585,7 @@ mod win_conpty {
                 si.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
 
                 let mut pi: PROCESS_INFORMATION = zeroed();
-                let mut cmd_wide = to_wide_null(OsStr::new(&build_command_line(shell)));
+                let mut cmd_wide = to_wide_null(OsStr::new(command_line));
                 let cwd_wide = to_wide_null(cwd.as_os_str());
 
                 let created = CreateProcessW(
@@ -411,7 +595,9 @@ mod win_conpty {
                     null(),
                     0,
                     EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
-                    environment.as_ref().map_or(null(), |block| block.as_ptr().cast()),
+                    environment
+                        .as_ref()
+                        .map_or(null(), |block| block.as_ptr().cast()),
                     cwd_wide.as_ptr(),
                     &si.StartupInfo,
                     &mut pi,
@@ -422,7 +608,7 @@ mod win_conpty {
                     ClosePseudoConsole(hpc);
                     CloseHandle(input_write);
                     CloseHandle(output_read);
-                    return Err(anyhow!("CreateProcessW failed for shell `{shell}`"));
+                    return Err(anyhow!("CreateProcessW failed for `{command_line}`"));
                 }
 
                 CloseHandle(pi.hThread);
@@ -443,7 +629,10 @@ mod win_conpty {
                         if ok == 0 || read_bytes == 0 {
                             break;
                         }
-                        buffer.lock().unwrap().push_bytes(&chunk[..read_bytes as usize]);
+                        buffer
+                            .lock()
+                            .unwrap()
+                            .push_bytes(&chunk[..read_bytes as usize]);
                     }
                     CloseHandle(handle.0);
                 });
@@ -559,6 +748,31 @@ mod unix_pty {
             buffer: Arc<Mutex<PtyBuffer>>,
             path: Option<OsString>,
         ) -> Result<Self> {
+            Self::spawn_inner(shell, &[], &[], cwd, cols, rows, buffer, path)
+        }
+
+        pub fn spawn_command(
+            program: &str,
+            args: &[String],
+            envs: &[(String, String)],
+            cwd: &Path,
+            cols: u16,
+            rows: u16,
+            buffer: Arc<Mutex<PtyBuffer>>,
+        ) -> Result<Self> {
+            Self::spawn_inner(program, args, envs, cwd, cols, rows, buffer, None)
+        }
+
+        fn spawn_inner(
+            program: &str,
+            args: &[String],
+            envs: &[(String, String)],
+            cwd: &Path,
+            cols: u16,
+            rows: u16,
+            buffer: Arc<Mutex<PtyBuffer>>,
+            path: Option<OsString>,
+        ) -> Result<Self> {
             unsafe {
                 let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
                 if master < 0 {
@@ -574,7 +788,10 @@ mod unix_pty {
                     return Err(anyhow!("ptsname failed"));
                 }
                 let slave_name = CStr::from_ptr(name_ptr).to_owned();
-                let slave = libc::open(slave_name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+                let slave = libc::open(
+                    slave_name.as_ptr(),
+                    libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+                );
                 if slave < 0 {
                     libc::close(master);
                     return Err(anyhow!("open slave pty failed"));
@@ -593,9 +810,13 @@ mod unix_pty {
                     return Err(err.into());
                 }
 
-                let mut cmd = Command::new(shell);
+                let mut cmd = Command::new(program);
+                cmd.args(args);
                 if let Some(path) = path {
                     cmd.env("PATH", path);
+                }
+                for (k, v) in envs {
+                    cmd.env(k, v);
                 }
                 cmd.current_dir(cwd)
                     .env("TERM", "xterm-256color")
@@ -606,7 +827,10 @@ mod unix_pty {
                         return Err(std::io::Error::last_os_error());
                     }
                     if libc::ioctl(slave, libc::TIOCSCTTY as _, 0) < 0
-                        || libc::dup2(slave, 0) < 0 || libc::dup2(slave, 1) < 0 || libc::dup2(slave, 2) < 0 {
+                        || libc::dup2(slave, 0) < 0
+                        || libc::dup2(slave, 1) < 0
+                        || libc::dup2(slave, 2) < 0
+                    {
                         return Err(std::io::Error::last_os_error());
                     }
                     if slave > 2 {
@@ -735,7 +959,12 @@ mod tests {
         };
         let marker = "dsh-child-path-only";
         let mut pty = PtyBackend::spawn_with_path(
-            shell, dir.path(), 80, 24, Arc::clone(&buffer), Some(marker.into()),
+            shell,
+            dir.path(),
+            80,
+            24,
+            Arc::clone(&buffer),
+            Some(marker.into()),
         )?;
         pty.write(command.as_bytes())?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);

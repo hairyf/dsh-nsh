@@ -1,5 +1,6 @@
 import { terminalCommands } from "../../plugins/registry/terminal";
 import { createExtensions } from "../../plugins/registry/runtime";
+import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
@@ -41,7 +42,9 @@ export function createDshStore(backend: NativeBackendLike) {
     if(!saved) return undefined;
     if(host && host.provider===saved.provider && host.model===saved.model && (host.reasoningEffort ?? "")===(saved.reasoningEffort ?? "")) return undefined;
     return {model:saved};
-  },()=>workspaces()[0]?.path,(id,model)=>{
+    },
+    workspaces,
+    (id, model) => {
     sessionProviders.update(previous=>({...previous,[id]:model.provider}));
   },(provider):boolean=>extensions.modelAvailable(provider),terminal ? reportSessionError : undefined);
   type Catalog=RpcResult<"catalog/read">;
@@ -290,8 +293,16 @@ export function createDshStore(backend: NativeBackendLike) {
     return stopped;
   }
   function runDoctor(){ doctorReport.set(call<DoctorReport>("runtime/doctor")); }
+  const projectPath = (): string | null | undefined =>
+    workspacePath({
+      activeSessionId: chat.activeSessionId,
+      sessions: chat.sessions,
+      transcript: chat.transcript,
+      workspaces,
+    });
+  const remoteProject = () => isSshPath(projectPath());
   function ensureTerminal(){
-    if(terminals().length) return;
+    if (remoteProject() || terminals().length) return;
     const t=call<TerminalSessionInfo>("terminal/create",{shell:preferredShell(),cwd:chat.transcript().cwd});
     if(t){terminals.set([t]);selectedTerminalId.set(t.id);}
   }
@@ -300,7 +311,11 @@ export function createDshStore(backend: NativeBackendLike) {
     pairingUri.set(pair?.link ?? "");
     pairingCode.set(pair?.link.split("?")[0] ?? "");
   }
-  function refreshGit(){const next=call<GitStatusInfo>("git/status",{cwd:chat.transcript().cwd}); if(next)gitStatus.set(next);}
+  function refreshGit() {
+    if (remoteProject()) return;
+    const next = call<GitStatusInfo>("git/status", { cwd: chat.transcript().cwd });
+    if (next) gitStatus.set(next);
+  }
 
   async function inspectHost(cmd:"balance"|"hooks",zh:boolean){
     const sid=chat.activeSessionId(), pid=runtime().dshPid;
@@ -354,7 +369,9 @@ export function createDshStore(backend: NativeBackendLike) {
         showNotice("/feedback",zh?"已记录会话反馈":"Session feedback recorded");return true;
       }
       case "add-dir":{
-        const cwd=chat.transcript().cwd || workspaces()[0]?.path || "—";
+        const path = projectPath() || workspaces()[0]?.path;
+        const ws = workspaces().find((row) => row.path === path);
+        const cwd = isSshPath(path) ? (ws && sshLocation(ws)?.root) || "—" : path || "—";
         showNotice("/add-dir",cwd+"\n"+(zh?"模型使用相对于当前目录的路径。跨目录访问受文件系统策略限制，本命令不授予权限。":"Model paths are relative to this directory. Filesystem policy limits cross-directory access. This command grants no permissions."));return true;
       }
       case "continue": case "panel":
@@ -363,7 +380,10 @@ export function createDshStore(backend: NativeBackendLike) {
         if(!chat.sessions().length)return false;
         chat.selectSession(chat.sessions()[0].id);return true;
       case "bg":if(!route)return false;route("bg","");return true;
-      case "new":chat.newDraft(chat.transcript().cwd ?? undefined);route?.("chat","");return true;
+      case "new":
+        chat.newDraftHere();
+        route?.("chat", "");
+        return true;
       case "lang": {
         const mode = arg.trim().toLowerCase();
         if (!mode) return dialog("lang");
@@ -425,12 +445,25 @@ export function createDshStore(backend: NativeBackendLike) {
         readCatalog(true);showNotice("/logout",zh?"已退出登录":"Signed out");return true;
       }
       case "init":{
-        const cwd=chat.transcript().cwd ?? workspaces()[0]?.path;
+        const cwd = projectPath() ?? workspaces()[0]?.path;
+        const content = "# Project Instructions\n\n";
+        if (isSshPath(cwd)) {
+          if (platform.desktop && route) {
+            route(cmd, content);
+            return true;
+          }
+          showNotice(
+            "/init",
+            zh ? "请在桌面端连接此工作区。" : "Connect to this workspace on desktop.",
+            "warning",
+          );
+          return false;
+        }
         const list=call<[string,string,boolean][]>("agents/instructionsList",{cwd});
         if(list?.some(entry=>entry[0]==="AGENTS.md"&&entry[2])){
           showNotice("/init",zh?"工作区已存在 AGENTS.md":"AGENTS.md already exists");return true;
         }
-        if(!call("agents/instructionsWrite",{cwd,file:"AGENTS.md",content:"# Project Instructions\n\n"}))return false;
+        if (!call("agents/instructionsWrite", { cwd, file: "AGENTS.md", content })) return false;
         showNotice("/init",zh?"已创建 AGENTS.md":"Created AGENTS.md");return true;
       }
       case "clear": case "compact":return change(`sessions/${cmd}`);

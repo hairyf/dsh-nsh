@@ -48,6 +48,7 @@ fn native(registry: &mut Registry) {
 #[class]
 pub struct Backend {
     service: Arc<DshNshService>,
+    ssh: Arc<dsh_nsh_server::ssh_workspace::Workspace>,
     home: String,
     profile: String,
     port: u16,
@@ -128,6 +129,7 @@ impl Backend {
 
         Self {
             service: shared.service,
+            ssh: Default::default(),
             home: resolved_home,
             profile: resolved_profile,
             port: resolved_port,
@@ -333,9 +335,18 @@ impl Backend {
                 .to_string();
             }
         };
-        let svc = this.with(|backend| Arc::clone(&backend.service));
+        let (svc, ssh) =
+            this.with(|backend| (Arc::clone(&backend.service), Arc::clone(&backend.ssh)));
         let outcome = shared_runtime()
-            .spawn(async move { svc.dispatch(&action, params).await })
+            .spawn(async move {
+                // SSH uses the desktop user's agent and known_hosts. Never expose
+                // this channel through the paired-device HTTP dispatcher.
+                if let Some(op) = action.strip_prefix("sshWorkspace/") {
+                    ssh.dispatch(&svc, op, params).await
+                } else {
+                    svc.dispatch(&action, params).await
+                }
+            })
             .await;
         match outcome {
             Ok(Ok(value)) => serde_json::json!({ "ok": true, "value": value }).to_string(),

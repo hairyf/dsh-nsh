@@ -2,9 +2,17 @@ import { cleanup, computed, effect, keymap, Scroll, signal, Text, View } from "n
 import { Editor, Input, type EditorBlock, type EditorRef, type EditorSelection } from "nsh/base";
 import { alpha, Button, colors, RoundButton } from "../../../components/gallery-ui";
 import { modalEscape } from "../../../components/native/modal-escape";
+import type { RemoteFiles } from "../ssh-workspace/workbench-state";
 import { note, row, type DetailData } from "../workspace/parts";
 
-type PreviewProps = { path: string; content: string; model: DetailData; onQuote: (text: string) => void; active?: boolean };
+type PreviewProps = {
+  path: string;
+  content: string;
+  model: DetailData;
+  onQuote: (text: string) => void;
+  active?: boolean;
+  ssh?: RemoteFiles | null;
+};
 type Lines = { start: number; end: number };
 const label = ({ start, end }: Lines) => `L${start + 1}${end === start ? "" : `-${end + 1}`}`;
 
@@ -18,15 +26,38 @@ function selectedLines({ anchor, head }: EditorSelection): Lines | null {
 export function CodePreview(p: PreviewProps) {
   // A new file gets its own native selection, scroll position and fold state.
   const { store } = p.model;
-  const identity = computed(() => JSON.stringify([store.activeSessionId(), store.transcript().cwd, p.path]));
-  return <Each of={[identity()]} key={key => key}>{key =>
-    <Source identity={key()} path={p.path} content={p.content} model={p.model} onQuote={p.onQuote} active={p.active} />}
-  </Each>;
+  const identity = computed(() =>
+    JSON.stringify([
+      store.activeSessionId(),
+      store.transcript().cwd,
+      p.path,
+      p.ssh?.selected(),
+      p.ssh?.editorRevision(),
+    ]),
+  );
+  return (
+    <Each of={[identity()]} key={(key) => key}>
+      {(key) => (
+        <Source
+          identity={key()}
+          path={p.path}
+          content={p.content}
+          model={p.model}
+          onQuote={p.onQuote}
+          active={p.active}
+          ssh={p.ssh}
+        />
+      )}
+    </Each>
+  );
 }
 
 function Source(p: PreviewProps & { identity: string }) {
   const { t, store } = p.model;
-  const active = () => p.active !== false && !store.overlay();
+  const ssh = p.ssh;
+  const id = ssh?.selected();
+  const editable = !!ssh && ssh.current()?.kind === "file";
+  const active = () => p.active !== false && !store.overlay() && !ssh?.prompt();
   const filename = () => p.path.split(/[\\/]/).pop() || p.path;
   const lines = computed(() => p.content.split(/\r?\n/));
   const selection = signal<Lines | null>(null);
@@ -66,6 +97,18 @@ function Source(p: PreviewProps & { identity: string }) {
     toolbarTop.set(y < 0 || y >= height ? null : y >= 46 ? y - 44 : y + 26);
   };
   cleanup(() => { hoverRequest++; caretRequest++; });
+  effect(() => {
+    const spot = ssh?.reveal();
+    if (!active() || !spot || spot.id !== id) return;
+    const timer = setTimeout(() => {
+      const pos = { line: Math.max(0, spot.line), column: 0 };
+      editor?.setSelections([{ anchor: pos, head: pos }]);
+      editor?.revealPosition(pos, true);
+      editor?.focus();
+      ssh?.reveal.set(null);
+    }, 0);
+    return () => clearTimeout(timer);
+  });
 
   const dismiss = () => {
     draft.set(null); text.set("");
@@ -107,8 +150,9 @@ function Source(p: PreviewProps & { identity: string }) {
   effect(() => {
     if (!active() || !within()) return;
     const keys: Record<string, () => void> = {};
+    if (editable && ssh && focused()) keys["mod+s"] = ssh.save;
     if (focused() && selection() && !draft()) {
-      keys.c = () => begin(selection());
+      if (!editable) keys.c = () => begin(selection());
       keys["mod+l"] = quote;
     }
     if (Object.keys(keys).length) return keymap.bind(keys, { when: "always", forFocus: true, overFocused: true });
@@ -155,35 +199,108 @@ function Source(p: PreviewProps & { identity: string }) {
     </View>;
   };
 
-  return <View style={{ flex: 1, overflow: "hidden" }} onFocusIn={() => within.set(true)} onFocusOut={() => within.set(false)}
-    onMouseLeave={clearHover} onLayout={({ bounds }) => { height = bounds.size.height; viewport.set(bounds.size.width); void locateToolbar(); }}>
-    <Editor ref={ref => { editor = ref; }} value={p.content} language={filename()} readOnly highlighting lineNumbers folding indentGuides
-      accessibilityLabel={p.path} placeholder={t("空文件", "Empty file")} fontSize={13} lineHeight={22} softWrap={false}
-      style={{ flex: 1 }} styles={{ gutter: { paddingLeft: 23 }, lineNumber: { color: colors.faint }, activeLineNumber: { color: colors.text } }}
-      blocks={blocks()} renderBlock={renderBlock} decorations={marks()} onLineNumberPress={({ line }) => addAt(line)}
-      onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
-      onMouseMove={({ pagePosition, position, pressedButton }) => {
-        if (position.x > 96 || pressedButton || draft() || !active()) { clearHover(); return; }
-        void hover(pagePosition);
-      }}
-      onSelectionChange={({ selections }) => {
-        selection.set(selections.length === 1 ? selectedLines(selections[0]) : null);
+  return (
+    <View
+      style={{ flex: 1, overflow: "hidden" }}
+      onFocusIn={() => within.set(true)}
+      onFocusOut={() => within.set(false)}
+      onMouseLeave={clearHover}
+      onLayout={({ bounds }) => {
+        height = bounds.size.height;
+        viewport.set(bounds.size.width);
         void locateToolbar();
       }}
-      onScroll={() => { clearHover(); void locateToolbar(); }} />
-    <If when={active() && gutter() && !draft()}>
-      <View style={{ position: "absolute", left: 2, top: (gutter()?.top ?? 0) + 1 }}>
-        <RoundButton icon="plus" size={20} label={t("添加行评论", "Add line comment")} onPress={() => {
-          const target = gutter(); if (target) addAt(target.line);
-        }} />
-      </View>
-    </If>
-    <If when={active() && selection() && !draft() && toolbarTop() != null}>
-      <View style={{ ...row, position: "absolute", top: toolbarTop() ?? 0, right: 14, gap: 3, padding: 3, borderRadius: 10,
-        borderWidth: 1, borderColor: colors.border, backgroundColor: colors.raised }}>
-        <Button size="small" variant="ghost" label={t("评论  C", "Comment  C")} onPress={() => begin(selection())} />
-        <Button size="small" variant="ghost" label={t("引用  Ctrl+L", "Quote  Ctrl+L")} onPress={quote} />
-      </View>
-    </If>
-  </View>;
+    >
+      <Editor
+        testID={ssh ? "ssh-editor" : undefined}
+        ref={(ref) => {
+          editor = ref;
+        }}
+        value={p.content}
+        language={filename()}
+        readOnly={!editable || !!ssh?.prompt()}
+        highlighting
+        lineNumbers
+        folding
+        indentGuides
+        onChange={(e) => {
+          if (id && editable) ssh?.edit(id, e.value);
+        }}
+        accessibilityLabel={p.path}
+        placeholder={t("空文件", "Empty file")}
+        fontSize={13}
+        lineHeight={22}
+        softWrap={false}
+        style={{ flex: 1 }}
+        styles={{
+          gutter: { paddingLeft: 23 },
+          lineNumber: { color: colors.faint },
+          activeLineNumber: { color: colors.text },
+        }}
+        blocks={blocks()}
+        renderBlock={renderBlock}
+        decorations={marks()}
+        onLineNumberPress={({ line }) => addAt(line)}
+        onFocus={() => focused.set(true)}
+        onBlur={() => focused.set(false)}
+        onMouseMove={({ pagePosition, position, pressedButton }) => {
+          if (position.x > 96 || pressedButton || draft() || !active()) {
+            clearHover();
+            return;
+          }
+          void hover(pagePosition);
+        }}
+        onSelectionChange={({ selections }) => {
+          selection.set(selections.length === 1 ? selectedLines(selections[0]) : null);
+          void locateToolbar();
+        }}
+        onScroll={() => {
+          clearHover();
+          void locateToolbar();
+        }}
+      />
+      <If when={active() && gutter() && !draft()}>
+        <View style={{ position: "absolute", left: 2, top: (gutter()?.top ?? 0) + 1 }}>
+          <RoundButton
+            icon="plus"
+            size={20}
+            label={t("添加行评论", "Add line comment")}
+            onPress={() => {
+              const target = gutter();
+              if (target) addAt(target.line);
+            }}
+          />
+        </View>
+      </If>
+      <If when={active() && selection() && !draft() && toolbarTop() != null}>
+        <View
+          style={{
+            ...row,
+            position: "absolute",
+            top: toolbarTop() ?? 0,
+            right: 14,
+            gap: 3,
+            padding: 3,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.raised,
+          }}
+        >
+          <Button
+            size="small"
+            variant="ghost"
+            label={editable ? t("评论", "Comment") : t("评论  C", "Comment  C")}
+            onPress={() => begin(selection())}
+          />
+          <Button
+            size="small"
+            variant="ghost"
+            label={t("引用  Ctrl+L", "Quote  Ctrl+L")}
+            onPress={quote}
+          />
+        </View>
+      </If>
+    </View>
+  );
 }

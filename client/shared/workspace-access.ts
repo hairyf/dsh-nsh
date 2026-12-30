@@ -1,3 +1,4 @@
+import { isSshPath } from "./ssh-workspace";
 import type { DshStore } from "./app-store";
 
 export function displayPath(target: string): string {
@@ -41,7 +42,16 @@ export function localWorkspace(store: DshStore, cwd: string) {
   const session = store.activeSessionId();
   const workspace = session ? store.sessions().find(s => s.id === session)?.workspaceId : undefined;
   const path = cwd || store.workspaces()[0]?.path || "";
-  return !store.workspaces().some(w => w.execHostId && (w.id === workspace || relative(w.path, path) !== null));
+  return (
+    !isSshPath(path) &&
+    !store
+      .workspaces()
+      .some(
+        (w) =>
+          (w.execHostId || isSshPath(w.path)) &&
+          (w.id === workspace || relative(w.path, path) !== null),
+      )
+  );
 }
 
 export function registeredLocalWorkspace(store: DshStore, cwd: string) {

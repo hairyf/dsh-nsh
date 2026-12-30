@@ -2,6 +2,7 @@ import { batch, cleanup, computed, effect, signal, Storage, untracked } from "ns
 import { createFilePicker, isLocalPickerDevice, storePickerSource } from "../../ui/file-picker";
 import type { DshStore } from "../../../shared/app-store";
 import type { TerminalSessionInfo, WorkspaceRecord } from "../../../shared/domain-types";
+import { isSshPath } from "../../../shared/ssh-workspace";
 import {
   buildCloneCommand,
   extractGitError,
@@ -52,10 +53,7 @@ interface TerminalReadResult {
   running: boolean;
 }
 
-export function createWorkspaceCreator(
-  store: DshStore,
-  onCreated: (ws: WorkspaceRecord) => void,
-) {
+export function createWorkspaceCreator(store: DshStore, onCreated: (ws: WorkspaceRecord) => void) {
   const t = (zh: string, en: string) => (store.settings().lang === "zh-CN" ? zh : en);
 
   const open = signal(false);
@@ -69,6 +67,7 @@ export function createWorkspaceCreator(
   const notice = signal<string | null>(null);
   const error = signal<string | null>(null);
 
+  const localWorkspace = (ws: WorkspaceRecord) => !ws.execHostId && !isSshPath(ws.path);
   const picker = createFilePicker(t);
   const defaultDialogDir = () => storePickerSource(store).directory || undefined;
   const fallbackBaseDir = () => parentPath(defaultDialogDir() ?? "");
@@ -119,7 +118,8 @@ export function createWorkspaceCreator(
       pendingQueue.length = 0;
     });
     if (local) void Storage.getItem(key).then(saved => {
-      if (saved && ownerKey === owner && !cloneBaseDir()) cloneBaseDir.set(saved);
+          if (saved && !isSshPath(saved) && ownerKey === owner && !cloneBaseDir())
+            cloneBaseDir.set(saved);
     }, () => {});
   });
 
@@ -132,7 +132,7 @@ export function createWorkspaceCreator(
   const existingByPath = computed(() => {
     const map = new Map<string, WorkspaceRecord>();
     for (const ws of store.workspaces()) {
-      if (!ws.execHostId) map.set(normalizePathKey(ws.path), ws);
+      if (localWorkspace(ws)) map.set(normalizePathKey(ws.path), ws);
     }
     return map;
   });
@@ -147,7 +147,7 @@ export function createWorkspaceCreator(
     const invalidKeys = new Set<string>();
     let firstError: string | null = null;
     const seenNames = new Map<string, string>();
-    const existing = store.workspaces().filter((w) => !w.execHostId);
+    const existing = store.workspaces().filter(localWorkspace);
 
     for (const item of localItems()) {
       const name = effectiveLocalName(item).trim();
@@ -181,7 +181,7 @@ export function createWorkspaceCreator(
     let firstError: string | null = null;
     const seenNames = new Map<string, string>();
     const seenDirs = new Map<string, string>();
-    const existing = store.workspaces().filter((w) => !w.execHostId);
+    const existing = store.workspaces().filter(localWorkspace);
 
     for (const item of remoteItems()) {
       if (item.status === "done") continue;

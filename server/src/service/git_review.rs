@@ -18,6 +18,10 @@ const REFRESH: &str = "The working tree or index changed. Refresh the review.";
 impl DshNshService {
     pub(super) async fn git_review(&self, action: &str, params: Value) -> Result<Value> {
         let cwd = PathBuf::from(require_str(&params, "cwd")?);
+        ensure!(
+            crate::ssh_workspace::project::project_key(&cwd.to_string_lossy()).is_none(),
+            "ssh/remote-only: use the connected SSH workspace"
+        );
         let writing = matches!(action, "git/reviewStage" | "git/reviewCommit");
         let mut session_dir = None;
         if writing {

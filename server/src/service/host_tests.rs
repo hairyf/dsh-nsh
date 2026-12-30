@@ -54,6 +54,51 @@ async fn silent_initial_inventory_times_out_and_can_retry() {
     handle.abort();
 }
 
+#[tokio::test]
+async fn ssh_session_creation_checks_the_request_and_the_hosts_receipt() {
+    let (_dir, svc) = service();
+    let remote = format!("C:/home/dsh-nsh/ssh-projects/{}", "a".repeat(64));
+    let (rows, _) = workspaces::decode(&json!({"items":[
+        {"workspaceId":"local","title":"Local","path":"C:/repo"},
+        {"workspaceId":"ssh","title":"Remote","path":remote}
+    ]}))
+    .unwrap();
+    svc.state.lock().unwrap().workspaces = rows;
+
+    // Conflicting inputs must be rejected before even acquiring a connection.
+    for params in [
+        json!({"workspaceId":"local", "cwd":remote}),
+        json!({"workspaceId":"ssh", "cwd":"C:/repo"}),
+    ] {
+        let error = svc.create_session(params).await.unwrap_err();
+        assert_eq!(error.to_string(), "ssh/session-target-mismatch");
+    }
+    let app = Router::new().route(
+        "/api/session/create",
+        post(|Json(req): Json<Value>| async move {
+            response(
+                &req,
+                json!({"ok":true,"value":{"sessionId":"wrong","workspaceId":"ssh"}}),
+            )
+        }),
+    );
+    let handle = attach(&svc, app).await;
+    let error = svc
+        .create_session(json!({"workspaceId":"local","cwd":"C:/repo"}))
+        .await
+        .unwrap_err();
+    handle.abort();
+    assert_eq!(error.to_string(), "ssh/session-target-mismatch");
+    assert!(
+        !svc.state
+            .lock()
+            .unwrap()
+            .local_sessions
+            .iter()
+            .any(|s| s.id == "wrong")
+    );
+}
+
 pub(super) async fn snapshot_socket(mut socket: WebSocket, snapshot: Value) -> (WebSocket, Value) {
     for (endpoint, value) in [("$events", json!({"type":"ready","clientId":"watch"})),
         ("session/observeProjections", json!({"type":"ready"})),

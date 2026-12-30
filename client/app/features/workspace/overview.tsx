@@ -18,12 +18,21 @@ import {
   type ViewRef,
 } from "nsh";
 import { Button, Popover } from "nsh/base";
-import { alpha, colors, Icon, popupSurface, type IconName } from "../../../components/gallery-ui";
+import {
+  alpha,
+  Button as ActionButton,
+  colors,
+  Icon,
+  popupSurface,
+  type IconName,
+} from "../../../components/gallery-ui";
 import { modalEscape } from "../../../components/native/modal-escape";
 import type { DshStore } from "../../../shared/app-store";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
 import { chrome } from "../../config/layout";
 import { translator } from "../../pages/layout";
+import type { WorkspaceProviderController } from "../../../inject/app-types";
+import { isSshPath, workspacePath } from "../ssh-workspace/active";
 import { Stats } from "../review/parts";
 import { GlassKey } from "../../shell/chrome";
 import { Tool } from "../sessions/controls";
@@ -137,7 +146,7 @@ function OverviewIcon() {
   </View>;
 }
 
-export function Overview(p: OverviewProps) {
+export function Overview(p: OverviewProps & { ssh?: WorkspaceProviderController }) {
   const { overviewOpen: open, overviewPlacement: mode } = p.details;
   const t = translator(p.store);
   const popup = () => !mode() || mode() === "popup";
@@ -147,7 +156,7 @@ export function Overview(p: OverviewProps) {
     () => open.set(false),
   );
   cleanup(() => open.set(false));
-  return (
+  const overview = (
     <If
       when={popup()}
       else={
@@ -181,6 +190,22 @@ export function Overview(p: OverviewProps) {
         </If>
       </Popover>
     </If>
+  );
+  return (
+    <>
+      <If when={p.ssh?.isProject() && !p.ssh.connected()}>
+        <ActionButton
+          size="small"
+          variant="secondary"
+          testID="ssh-resume"
+          busy={p.ssh!.busy()}
+          disabled={p.ssh!.busy()}
+          onPress={() => void p.ssh?.reconnect()}
+          label={t("重新连接", "Reconnect")}
+        />
+      </If>
+      {overview}
+    </>
   );
 }
 
@@ -272,7 +297,7 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
   const s = p.store,
     t = translator(s),
     open = p.details.overviewOpen;
-  const cwd = computed(() => s.transcript().cwd);
+  const cwd = computed(() => workspacePath(s));
   const stats = linkedSignal<{ added: number; removed: number; files: number } | null>(() => {
     cwd();
     return null;
@@ -321,13 +346,13 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
   const select = (tab: WorkspaceTab) => {
     open.set(false);
     if (tab === "terminal") {
-      s.ensureTerminal();
+      if (!isSshPath(cwd())) s.ensureTerminal();
       p.details.openTerminal();
     } else p.details.openWorkspace(tab);
   };
   const counts = computed(() => stats() ?? fallback());
   effect(() => {
-    if (!open() || !cwd()) return;
+    if (!open() || !cwd() || isSshPath(cwd())) return;
     let cancelled = false,
       loading = false;
     const path = cwd();
@@ -396,7 +421,7 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
           </Button>
         )}
       </Each>
-      <Each of={[s.activeSessionId() ?? ""]} key={(id) => id}>
+      <Each of={s.activeSessionId() ? [s.activeSessionId()!] : []} key={(id) => id}>
         {() => (
           <>
             <ActivityGroup

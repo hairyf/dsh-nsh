@@ -1,3 +1,4 @@
+import { disconnectedWorkspace } from "../features/ssh-workspace/active";
 import type { DetailLayout } from "./detail-layout";
 import { BreadcrumbItem } from "../ui/breadcrumb";
 import { UpdateAction } from "./app-update";
@@ -369,7 +370,14 @@ export function ConversationBar(props: {
       >
         <BreadcrumbItem
           testID="chat-title-pill"
-          label={parent()?.title || title()}
+          label={
+            (parent()?.title || title()) +
+            (platform.desktop && disconnectedWorkspace(store)
+              ? zh()
+                ? " · 远程连接已断开"
+                : " · Remote disconnected"
+              : "")
+          }
           current={!child()}
           truncate
           onPress={store.activeSessionId() ? selectMain : undefined}

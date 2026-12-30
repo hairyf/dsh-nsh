@@ -52,3 +52,21 @@ export function findSidebarPlugin(store: DshStore, page: AppPage): AppPluginAdap
     (plugin) => plugin.sidebarPage?.page === page && plugin.sidebarPage.visible?.(store) !== false,
   );
 }
+
+export function getWorkspaceProvider(store: DshStore): AppPluginAdapter | undefined {
+  return getActiveAppPlugins(store, "app.workspace.provider").find(
+    (plugin) => plugin.workspaceProvider,
+  );
+}
+
+export function formatWorkspaceSessionNotice(
+  store: DshStore,
+  detail: string | undefined,
+  zh: boolean,
+): string | undefined {
+  for (const plugin of getActiveAppPlugins(store, "app.workspace.provider")) {
+    const formatted = plugin.workspaceProvider?.sessionNotice?.(detail, zh);
+    if (formatted !== undefined && formatted !== detail) return formatted;
+  }
+  return detail;
+}

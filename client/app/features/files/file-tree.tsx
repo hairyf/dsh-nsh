@@ -2,13 +2,16 @@ import { PathLabel } from "../../../components/native/path-label";
 import { batch, cleanup, Clipboard, computed, effect, linkedSignal, platform, signal, type Signal, Text, View } from "nsh";
 import { ContextMenu, Input, Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { alpha, Button, colors, fieldText, Icon, menuPopup, RoundButton } from "../../../components/gallery-ui";
-import { Action, Separator } from "../sessions/controls";
+import { Action, Separator, Tool } from "../sessions/controls";
 import { SidebarDialog, type Prompt } from "../sessions/sidebar-dialog";
 import type { FileEntry } from "../../../shared/domain-types";
 import type { RpcParams, RpcResult } from "../../../shared/contracts/rpc";
 import { localDropPath } from "../../../shared/file-drop";
 import { previewError } from "../../../shared/file-preview";
-import { registeredLocalWorkspace } from "../../../shared/workspace-access";
+import { localWorkspace, registeredLocalWorkspace } from "../../../shared/workspace-access";
+import { isSshPath, workspacePath } from "../ssh-workspace/active";
+import { basename, dirname } from "../ssh-workspace/buffers";
+import { describeFailure, type RemoteFiles } from "../ssh-workspace/workbench-state";
 import { note, row, type DetailData } from "../workspace/parts";
 
 const folderColors = new Map(Object.entries({
@@ -75,7 +78,12 @@ function treeActions(model: DetailData, copied: Signal<CopiedEntry | null>, refr
   const { store, t } = model;
   const hovered = signal<string | null>(null);
   const busy = signal(false);
-  const enabled = computed(() => platform.desktop && registeredLocalWorkspace(store, store.transcript().cwd ?? ""));
+  const enabled = computed(
+    () =>
+      platform.desktop &&
+      !isSshPath(workspacePath(store)) &&
+      registeredLocalWorkspace(store, store.transcript().cwd ?? ""),
+  );
   const prompt = signal<Prompt | null>(null);
   const cwd = store.transcript().cwd;
   const device = store.deviceScope(), generation = store.draftGeneration();
@@ -219,20 +227,68 @@ function ancestors(path: string) {
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
-type Listing = { entries?: FileEntry[]; error?: string };
-const sorted = (files: FileEntry[]) => files.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
-const failure = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
+type TreeFile = FileEntry & { disabled?: boolean };
+type Listing = { entries?: TreeFile[]; error?: string; truncated?: boolean };
+const sorted = (files: TreeFile[]) =>
+  files.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
 
 export function FileTree(p: {
   model: DetailData;
   copied: Signal<CopiedEntry | null>;
+  ssh?: RemoteFiles | null;
   selected: string;
   directory: string;
   open: (path: string) => void;
   relocate: (from: string, to: string | null) => void;
 }) {
   const { store, t } = p.model;
-  const cwd = computed(() => store.transcript().cwd);
+  const ssh = p.ssh;
+  const cwd = computed(() => {
+    if (ssh) return ssh.remote.root;
+    const path = store.transcript().cwd;
+    if (!path || isSshPath(workspacePath(store)) || !localWorkspace(store, path)) return;
+    return path;
+  });
+  const failure = (e: unknown) => ({
+    error: ssh ? describeFailure(e, t) : e instanceof Error ? e.message : String(e),
+  });
+  async function list(root: string, path: string): Promise<Listing> {
+    if (!ssh)
+      return {
+        entries: sorted(
+          await store.requestAsync<FileEntry[]>("files/list", {
+            cwd: root,
+            path,
+            includeIgnored: true,
+          }),
+        ),
+      };
+    const { entries, truncated } = await ssh.remote.call("list", { path });
+    return {
+      truncated,
+      entries: sorted(
+        entries.map((entry) => ({
+          name: entry.name,
+          path: entry.path,
+          isDir: entry.kind === "dir",
+          sizeBytes: entry.size,
+          disabled: entry.kind !== "file" && entry.kind !== "dir",
+        })),
+      ),
+    };
+  }
+  async function find(root: string, query: string): Promise<Listing> {
+    if (!ssh)
+      return {
+        entries: sorted(
+          await store.requestAsync<FileEntry[]>("files/search", { cwd: root, query, limit: 100 }),
+        ),
+      };
+    const { paths } = await ssh.remote.call("findFiles", { query });
+    return {
+      entries: paths.map((path) => ({ name: basename(path), path, isDir: false, sizeBytes: 0 })),
+    };
+  }
   const revision = signal(0);
   const query = linkedSignal((): string => { cwd(); void p.directory; return ""; });
   const term = computed(() => query().trim());
@@ -258,7 +314,15 @@ export function FileTree(p: {
   const root = drop.target(() => "");
 
   // Each refresh owns its in-flight requests. A late response cannot enter another workspace's cache.
-  const scope = computed(() => ({ cwd: cwd(), revision: revision(), requested: new Set<string>() }));
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+  const scope = computed(() => ({
+    cwd: cwd(),
+    revision: ssh?.refresh() ?? revision(),
+    requested: new Set<string>(),
+  }));
   const cache = linkedSignal(() => { scope(); return new Map<string, Listing>(); });
   effect(() => {
     const owner = scope();
@@ -266,9 +330,10 @@ export function FileTree(p: {
     for (const path of ["", ...expanded()]) {
       if (owner.requested.has(path)) continue;
       owner.requested.add(path);
-      store.requestAsync<FileEntry[]>("files/list", { cwd: owner.cwd, path, includeIgnored: true })
-        .then(entries => ({ entries: sorted(entries) })).catch(failure).then(result => {
-          if (scope() === owner) cache.update(old => new Map(old).set(path, result));
+      list(owner.cwd, path)
+        .catch(failure)
+        .then((result) => {
+          if (!disposed && scope() === owner) cache.update((old) => new Map(old).set(path, result));
         });
     }
   });
@@ -278,47 +343,83 @@ export function FileTree(p: {
     if (!root || !text) return;
     let active = true;
     const timer = setTimeout(() => {
-      store.requestAsync<FileEntry[]>("files/search", { cwd: root, query: text, limit: 100 })
-        .then(entries => ({ entries: sorted(entries) })).catch(failure).then(result => { if (active) matches.set(result); });
+      find(root, text)
+        .catch(failure)
+        .then((result) => {
+          if (active) matches.set(result);
+        });
     }, 200);
     return () => { active = false; clearTimeout(timer); };
   });
 
   const listing = computed(() => term() ? matches() : cache().get(""));
   const rows = computed(() => {
-    const search = !!term(), folders = new Set<string>(), paths = new Set<string>(), open = new Set(expanded());
-    function nodes(entries: FileEntry[], parent: string): TreeItem[] {
-      return entries.map(file => {
-        // List returns absolute paths, search returns workspace-relative paths.
-        const id = search ? file.path.replace(/\\/g, "/") : parent ? `${parent}/${file.name}` : file.name;
-        const item: TreeItem = { id, label: file.name };
-        paths.add(id);
+    const search = !!term(),
+      folders = new Set<string>(),
+      open = new Set(expanded());
+    const available = new Set<string>();
+    function nodes(entries: TreeFile[], parent: string, truncated?: boolean): TreeItem[] {
+      const items = entries.map((file) => {
+        // SSH paths are already relative. Only the local list returns absolute paths.
+        const id = ssh
+          ? file.path
+          : search
+            ? file.path.replace(/\\/g, "/")
+            : parent
+              ? `${parent}/${file.name}`
+              : file.name;
+        const item: TreeItem = { id, label: file.name, disabled: file.disabled };
+        if (!file.disabled) available.add(id);
         if (file.isDir) {
           folders.add(id);
           item.expandable = true;
           if (!search && open.has(id)) {
             const child = cache().get(id);
-            item.children = child?.entries?.length ? nodes(child.entries, id) : [{ id: id + "/", disabled: true,
-              label: child?.error || (child ? t("空目录", "Empty folder") : t("加载中…", "Loading…")) }];
+            item.children = child?.entries?.length
+              ? nodes(child.entries, id, child.truncated)
+              : [
+                  {
+                    id: id + "/",
+                    disabled: true,
+                    label:
+                      child?.error ||
+                      (child ? t("空目录", "Empty folder") : t("加载中…", "Loading…")),
+                  },
+                ];
           }
         }
         return item;
       });
+      if (truncated)
+        items.push({
+          id: parent + "/",
+          disabled: true,
+          label: t("仅列出部分文件", "Listing truncated"),
+        });
+      return items;
     }
-    return { items: nodes(listing()?.entries ?? [], ""), folders, paths };
+    return { items: nodes(listing()?.entries ?? [], "", listing()?.truncated), folders, available };
   });
   effect(() => {
     const path = reveal();
-    if (!path || term() || !rows().paths.has(path)) return;
+    if (!path || term() || !rows().available.has(path)) return;
     const timer = setTimeout(() => { tree?.revealItem(path); reveal.set(""); }, 0);
     return () => clearTimeout(timer);
   });
   const activate = (id: string) => {
+    if (!rows().available.has(id)) return;
     if (!rows().folders.has(id)) return p.open(id);
     if (term()) {
       query.set(""); expanded.set(ancestors(id)); reveal.set(id);
     }
   };
+  const target = () => (rows().available.has(selection()) ? selection() : "");
+  const folder = () => rows().folders.has(target());
+  function create(action: "new" | "mkdir") {
+    const parent = folder() ? target() : dirname(target());
+    if (parent && !expanded().includes(parent)) expanded.update((paths) => [...paths, parent]);
+    ssh?.request(action, parent, true);
+  }
   const hint = () =>
     listing()?.error ||
     (!listing()?.entries
@@ -341,6 +442,7 @@ export function FileTree(p: {
         >
           <Icon name="search" tint={colors.muted} size={14} />
           <Input
+            testID={ssh ? "ssh-find-files" : undefined}
             value={query()}
             placeholder={t("搜索文件", "Search files")}
             accessibilityLabel={t("搜索文件", "Search files")}
@@ -363,50 +465,112 @@ export function FileTree(p: {
           </If>
         </View>
         <Button
+          testID={ssh ? "ssh-tree-refresh" : undefined}
           variant="ghost"
           size="small"
           label={t("刷新", "Refresh")}
           busy={drop.busy()}
-          onPress={() => revision.update((n) => n + 1)}
+          onPress={() => (ssh ? ssh.refreshExplorer() : revision.update((n) => n + 1))}
         />
       </View>
-      <ContextMenu margin={8} disabled={!drop.ready()} {...menuPopup()} trigger={
-        <View testID="file-tree-drop" class={drop.hovered() === "" ? "flex-1 min-h-0 bg-sidebar-accent" : "flex-1 min-h-0"}
-          onFileDragEnter={root.enter} onFileDragLeave={root.leave}
-          onFileDrop={drop.ready() ? root.receive : undefined}>
-          <Tree
-            ref={(node) => {
-              tree = node;
-            }}
-            accessibilityLabel={t("工作区文件", "Workspace files")}
-            style={{ flex: 1 }}
-            items={rows().items}
-            listStyle={{ paddingHorizontal: 5, paddingBottom: 8 }}
-            itemClass="rounded-[5px] hover:bg-hover selected:bg-sidebar-accent focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-60"
-            selected={selection() || null}
-            onSelectedChange={({ selected }) => selection.set(selected)}
-            expanded={term() ? [] : expanded()}
-            onExpandedChange={(e) => {
-              if (!term()) expanded.set(e.expanded);
-            }}
-            onItemPress={(e) => {
-              if (e.clicks < 2) activate(e.id);
-            }}
-            onAction={(e) => activate(e.id)}
-            empty={<Text style={{ ...note(), margin: 10, userSelect: "text" }}>{hint()}</Text>}
-            renderItem={(entry) => (
-              <FileRow
-                entry={entry}
-                drop={drop}
-                expanded={!term() && expanded().includes(entry.id)}
-                search={!!term()}
-              />
-            )}
-          />
-        </View>
-      }>
+      <ContextMenu
+        margin={8}
+        disabled={!drop.ready()}
+        {...menuPopup()}
+        trigger={
+          <View
+            testID="file-tree-drop"
+            class={drop.hovered() === "" ? "flex-1 min-h-0 bg-sidebar-accent" : "flex-1 min-h-0"}
+            onFileDragEnter={root.enter}
+            onFileDragLeave={root.leave}
+            onFileDrop={drop.ready() ? root.receive : undefined}
+          >
+            <Tree
+              testID={ssh ? "ssh-tree" : undefined}
+              ref={(node) => {
+                tree = node;
+              }}
+              accessibilityLabel={t("工作区文件", "Workspace files")}
+              style={{ flex: 1 }}
+              items={rows().items}
+              listStyle={{ paddingHorizontal: 5, paddingBottom: 8 }}
+              itemClass="rounded-[5px] hover:bg-hover selected:bg-sidebar-accent focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-60"
+              selected={selection() || null}
+              onSelectedChange={({ selected }) => selection.set(selected)}
+              expanded={term() ? [] : expanded()}
+              onExpandedChange={(e) => {
+                if (!term()) expanded.set(e.expanded);
+              }}
+              onItemPress={(e) => {
+                if (e.clicks < 2) activate(e.id);
+              }}
+              onAction={(e) => activate(e.id)}
+              empty={<Text style={{ ...note(), margin: 10, userSelect: "text" }}>{hint()}</Text>}
+              renderItem={(entry) => (
+                <FileRow
+                  entry={entry}
+                  drop={drop}
+                  expanded={!term() && expanded().includes(entry.id)}
+                  search={!!term()}
+                />
+              )}
+            />
+          </View>
+        }
+      >
         <TreeMenu actions={drop} directory="" />
       </ContextMenu>
+      <If when={ssh && !term() && listing()?.entries}>
+        <View
+          style={{
+            ...row,
+            minHeight: 34,
+            paddingHorizontal: 6,
+            gap: 3,
+            borderTopWidth: 0.5,
+            borderTopColor: colors.line,
+          }}
+        >
+          <Tool
+            compact
+            name="plus"
+            testID="ssh-new-file"
+            label={t("新建文件", "New file")}
+            onPress={() => create("new")}
+          />
+          <Tool
+            compact
+            name="folder-plus"
+            testID="ssh-new-folder"
+            label={t("新建文件夹", "New folder")}
+            onPress={() => create("mkdir")}
+          />
+          <View style={{ flex: 1 }} />
+          <If when={target()}>
+            <Tool
+              compact
+              name="folder-open"
+              testID="ssh-select-root"
+              label={t("选择根目录", "Select root")}
+              onPress={() => selection.set("")}
+            />
+            <Tool
+              compact
+              name="compose"
+              testID="ssh-rename"
+              label={t("重命名", "Rename")}
+              onPress={() => ssh?.request("rename", target(), folder())}
+            />
+            <Tool
+              compact
+              name="trash"
+              testID="ssh-delete"
+              label={t("删除", "Delete")}
+              onPress={() => ssh?.request("delete", target(), folder())}
+            />
+          </If>
+        </View>
+      </If>
       <If when={drop.prompt()}>
         <SidebarDialog store={store} t={t} prompt={drop.prompt()!} close={() => drop.prompt.set(null)} />
       </If>

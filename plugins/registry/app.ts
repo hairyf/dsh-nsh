@@ -1,5 +1,6 @@
 import type { AppPluginAdapter } from "../../client/inject/app-types";
 import { cuaAnimationsAppPlugin } from "../adapt/cua-animations/app";
+import { execHostAppPlugin } from "../adapt/exec-host/app";
 import { forgeAppPlugin } from "../adapt/forge/app";
 import { readAloudAdapter, voiceInputAdapter } from "../adapt/speech";
 import { thirdKernelAppPlugin } from "../adapt/kernel/app";
@@ -15,6 +16,7 @@ export const adapters: readonly AppPluginAdapter[] = [
   readAloudAdapter,
   voiceInputAdapter,
   cuaAnimationsAppPlugin,
+  execHostAppPlugin,
   forgeAppPlugin,
   connectorsAppPlugin,
 ];

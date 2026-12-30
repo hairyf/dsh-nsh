@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { recentKey, recentSessions, runningSession, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type TreeOptions } from "../../app/features/sessions/workspace-tree";
 import type { SessionSummary, WorkspaceRecord } from "../../shared/domain-types";
+import { sshKey, sshLocation, workspaceLabel } from "../../shared/ssh-workspace";
 
 function row(id: string, updatedAt: number, patch: Partial<SessionSummary> = {}): SessionSummary {
   return { id, updatedAt, state: "idle", workspaceId: "ws", archived: false, pinned: false, ...patch } as SessionSummary;
@@ -35,6 +36,35 @@ test("expanding Recent keeps the full eligible history across projects", () => {
   const expanded = treeRows(recent, [], {}, true, "", false);
   assert.equal(expanded.filter(r => r.kind === "session").length, 246);
   assert.deepEqual(expanded.at(-1), { kind: "more", key: "more", remaining: 241 });
+});
+
+test("SSH and local folders share the sidebar without changing project or session identity", () => {
+  const key = "a".repeat(64);
+  const local = { id: "local", name: "app", path: "C:/work/app", order: 0 } as WorkspaceRecord;
+  const ssh = {
+    id: "ssh",
+    name: "SSH · server · /srv/app",
+    path: "C:/test/dsh-nsh/ssh-projects/" + key,
+    order: 1,
+  } as WorkspaceRecord;
+  const groups = workspaceGroups(
+    [row("remote", 10, { workspaceId: null, cwd: ssh.path.replaceAll("/", "\\") })],
+    [local, ssh],
+    [],
+    { manual: true, archived: false, pinned: [], order: ["local", "ssh"] },
+  );
+  assert.deepEqual(
+    groups.map((g) => [g.id, g.name, g.sessions.length]),
+    [
+      ["local", "app", 0],
+      ["ssh", "app", 1],
+    ],
+  );
+  assert.deepEqual(sshLocation(ssh), { host: "server", root: "/srv/app" });
+  assert.equal(sshKey(ssh.path.toUpperCase()), key);
+  assert.equal(workspaceLabel({ ...ssh, name: "SSH · server · /" }), "server");
+  assert.equal(workspaceLabel({ ...ssh, name: "My workspace" }), "My workspace");
+  assert.equal(workspaceLabel({ ...local, name: ssh.name }), ssh.name);
 });
 
 test("active turns enter Recent before truncation; pins only reorder the visible idle rows", () => {

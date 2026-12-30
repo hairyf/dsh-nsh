@@ -1,4 +1,5 @@
 import { getActiveAppPlugins } from "../../inject/app";
+import { sshLocation, workspaceLabel, workspacePath } from "../../shared/ssh-workspace";
 import { ConfigImport } from "../../components/native/config-import";
 import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
@@ -119,7 +120,20 @@ export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=
     if(extension())return pluginRows();
     switch(key){
       case "migrate":return s.migrations().filter(x=>!confirmSource()||x.source===confirmSource()).map(x=>({id:x.source,label: (confirmSource()?(zh()?"确认导入 · ":"Confirm import · "):"")+x.source+" · "+x.sessionsFound+" · "+x.sourceDir,disabled:!x.sessionsFound}));
-      case "workspace":return s.workspaces().map(w=>({id:w.id,label:w.name,keywords:[w.path],checked:current.cwd===w.path}));
+      case "workspace": {
+        const cwd = workspacePath(s);
+        return s.workspaces().map((w) => {
+          const location = sshLocation(w);
+          const description = location && location.host + " · " + location.root;
+          return {
+            id: w.id,
+            label: workspaceLabel(w),
+            description,
+            keywords: [description ?? w.path],
+            checked: cwd === w.path,
+          };
+        });
+      }
       case "preset":case "permission":return (key==="preset"?s.presets():s.permissions()).map(x=>{
         const {label,keywords}=choiceText(key,x,s.settings().lang);
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};

@@ -7,6 +7,7 @@ import {
 import { tr } from "../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";
+import { activeRemote } from "../ssh-workspace/active";
 import { requestArchive } from "./archive";
 import type { Prompt } from "./sidebar-dialog";
 import { pathKey, recentKey, recentSessions, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
@@ -195,7 +196,34 @@ export function createSidebar(props: SessionsDrawerProps) {
       },
     });
   }
+  function changeConnection(group: Group) {
+    const path = group.workspace?.path;
+    const ssh = props.ssh;
+    if (!path || !ssh) return;
+    const remote = activeRemote(path);
+    if (!remote) return void ssh.reconnect(path);
+    dialog.set({
+      title: t(`断开“${group.name}”的连接？`, `Disconnect from “${group.name}”?`),
+      description: t(
+        "此工作区的远程终端将关闭。",
+        "Remote terminals in this workspace will close.",
+      ),
+      action: t("断开连接", "Disconnect"),
+      onConfirm: async () => {
+        await ssh.disconnect(remote);
+        return true;
+      },
+    });
+  }
   function removeGroup(group: Group) {
+    if (activeRemote(group.workspace?.path)) {
+      store.showNotice(
+        group.name,
+        t("请先断开 SSH 连接，再移除项目。", "Disconnect from SSH before removing this project."),
+        "warning",
+      );
+      return;
+    }
     dialog.set({
       title: t(`移除“${group.name}”？`, `Remove “${group.name}”?`), action: t("移除", "Remove"),
       description: group.folder ? t("只从侧栏移除，不会删除文件或会话。", "Files and conversations will not be deleted.")
@@ -284,6 +312,10 @@ export function createSidebar(props: SessionsDrawerProps) {
     addProject,
     createFolder,
     editingProject,
+    get ssh() {
+      return props.ssh;
+    },
+    changeConnection,
     removeGroup,
     rename,
     removeSession,

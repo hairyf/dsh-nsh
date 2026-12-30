@@ -20,6 +20,7 @@ type PluginMountPoint =
   | "app.launcher"
   | "app.library"
   | "app.workspace.tab"
+  | "app.workspace.provider"
   | "app.sidebar"
   | "app.preview.overlay";
 
@@ -150,6 +151,23 @@ export interface LibraryItemProps {
   itemKey: string;
 }
 
+export interface WorkspaceProviderController {
+  isProject(): boolean;
+  connected(): boolean;
+  busy(): boolean;
+  reveal(): void;
+  reconnect(path?: string): Promise<void>;
+  disconnect(remote: unknown): Promise<void>;
+  initInstructions(content: string): Promise<void>;
+  dispose(): void;
+  Controls: () => JSX.Element;
+}
+
+export interface WorkspaceProvider {
+  create(store: DshStore, onNavigate: () => void): WorkspaceProviderController;
+  sessionNotice?: (detail: string | undefined, zh: boolean) => string | undefined;
+}
+
 export interface AppPluginAdapter {
   library?: {
     page: string;
@@ -169,6 +187,7 @@ export interface AppPluginAdapter {
   notifications?: ModeNotifications;
   renderIcon?: PluginIcon;
   workspaceSlot?: import("./workspace").WorkspaceSlot;
+  workspaceProvider?: WorkspaceProvider;
   meta: PluginMeta;
   mountPoints: readonly PluginMountPoint[];
   palette?: {

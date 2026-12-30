@@ -19,11 +19,14 @@ import {
   menuPopup,
   SubmenuBack,
   SubmenuRow,
+  Tip,
   tooltipLook,
   tooltipNote,
   tooltipText,
 } from "../../../components/gallery-ui/index";
 import type { SessionSummary } from "../../../shared/domain-types";
+import { activeRemote, isSshPath } from "../ssh-workspace/active";
+import { signalBars } from "../ssh-workspace/latency";
 import { Action, feedback, Glyph, label, pointer, rowHeight, rowStyle, Separator, Tool } from "./controls";
 import type { Sidebar } from "./sidebar-state";
 import { ageLabel, pending, recentKey, recentLimit, runningSession, type Group, type TreeRow } from "./workspace-tree";
@@ -208,12 +211,28 @@ function GroupActions(props: { sidebar: Sidebar; group: Group }) {
     <>
       <If when={props.group.workspace}>
         <Action label={text("action.newChat")} onSelect={() => newChat(props.group.workspace)} />
+        <If when={!isSshPath(props.group.workspace?.path)}>
+          <Action
+            label={t("编辑工作区…", "Edit workspace…")}
+            onSelect={() => props.sidebar.editingProject.set(props.group.workspace!)}
+          />
+        </If>
+      </If>
+      <If when={!!props.sidebar.ssh && isSshPath(props.group.workspace?.path)}>
         <Action
-          label={t("编辑工作区…", "Edit workspace…")}
-          onSelect={() => props.sidebar.editingProject.set(props.group.workspace!)}
+          testID="workspace-connection"
+          onSelect={() => props.sidebar.changeConnection(props.group)}
+          label={
+            activeRemote(props.group.workspace?.path)
+              ? t("断开连接", "Disconnect")
+              : t("重新连接", "Reconnect")
+          }
         />
       </If>
-      <Action label={props.group.pinned ? t("取消置顶", "Unpin") : t("置顶", "Pin")} onSelect={() => pinGroup(props.group)} />
+      <Action
+        label={props.group.pinned ? t("取消置顶", "Unpin") : t("置顶", "Pin")}
+        onSelect={() => pinGroup(props.group)}
+      />
       <Action label={t("上移", "Move up")} disabled={!movable(-1)} onSelect={() => move(props.group, -1)} />
       <Action label={t("下移", "Move down")} disabled={!movable(1)} onSelect={() => move(props.group, 1)} />
       <Separator />
@@ -252,15 +271,37 @@ function GroupRow(props: { sidebar: Sidebar; row: HeaderRow }) {
   const group = () => props.row.group;
   const recent = () => group().id === recentKey;
   const popup = menuPopup({ minWidth: recent() ? 144 : undefined });
+  const remote = () => isSshPath(group().workspace?.path);
+  const latency = () => activeRemote(group().workspace?.path)?.latency();
+  const bars = () => signalBars(latency());
+  const status = () => {
+    const value = latency();
+    if (value === undefined) return t("未连接", "Disconnected");
+    if (value === "measuring") return t("已连接，正在测量延迟", "Connected, measuring latency");
+    if (value === "timeout") return t("已连接，延迟测量超时", "Connected, latency check timed out");
+    if (value === "unavailable") return t("已连接，暂无延迟数据", "Connected, latency unavailable");
+    const ms = value === 0 ? "<1" : String(value);
+    return t("已连接，延迟 " + ms + " ms", "Connected, latency " + ms + " ms");
+  };
+  const description = () =>
+    remote() ? group().workspace!.name + " · " + status() : group().workspace?.path;
   const hovered = signal(false);
   const menu = signal(false);
   const showActions = () => hovered() || menu();
   const change = () => batch(() => showGroup(group().id, !props.row.open));
   function Header() {
     return (
-      <BaseButton class="group" role="treeitem" accessibilityLevel={1} expanded={props.row.open}
-        accessibilityLabel={group().name} accessibilityDescription={group().workspace?.path}
-        onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}
+      <BaseButton
+        class="group"
+        role="treeitem"
+        testID={"sidebar-group-" + group().id}
+        accessibilityLevel={1}
+        expanded={props.row.open}
+        accessibilityLabel={group().name}
+        accessibilityDescription={description()}
+        tooltip={remote() ? <Tip label={description()!} placement="right" /> : undefined}
+        onMouseEnter={() => hovered.set(true)}
+        onMouseLeave={() => hovered.set(false)}
         onPress={change}
         style={{ ...rowStyle(menu()), paddingLeft: groupInset }}
         {...feedback()}
@@ -273,6 +314,40 @@ function GroupRow(props: { sidebar: Sidebar; row: HeaderRow }) {
           </View>
         </If>
         <Text style={{ ...label(), color: recent() ? colors.muted : colors.text }}>{group().name}</Text>
+        <If when={remote()}>
+          <View
+            testID={"ssh-signal-" + group().id}
+            accessibilityLabel={status()}
+            style={{
+              flexDirection: "row",
+              alignItems: "flex-end",
+              gap: 1.5,
+              height: 13,
+              flexShrink: 0,
+            }}
+          >
+            <Each of={[1, 2, 3, 4]} key={(level) => level}>
+              {(level) => (
+                <View
+                  testID={"ssh-bar-" + (1 + level() * 3)}
+                  class={
+                    level() <= bars()
+                      ? "bg-green-700 border-green-700 dark:bg-green-500 dark:border-green-500"
+                      : latency() === "measuring"
+                        ? "border-green-700 dark:border-green-500"
+                        : "border-muted-foreground"
+                  }
+                  style={{
+                    height: 1 + level() * 3,
+                    width: 3,
+                    borderRadius: 1,
+                    borderWidth: 1,
+                  }}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
         <If
           when={showActions()}
           else={
@@ -300,7 +375,7 @@ function GroupRow(props: { sidebar: Sidebar; row: HeaderRow }) {
               <Tool
                 compact
                 name="ellipsis"
-                testID={recent() ? "recent-actions" : undefined}
+                testID={recent() ? "recent-actions" : "workspace-actions-" + group().id}
                 label={
                   recent()
                     ? t("最近活动操作", "Recent activity actions")

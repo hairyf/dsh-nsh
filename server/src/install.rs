@@ -500,6 +500,16 @@ pub(crate) fn selected_candidate(
     }
 
     if !managed && let Some(info) = system() {
+        // Electron's V8 wire format can differ from the remote Node daemon.
+        // Prefer the same CLI version under Node without changing the selected release.
+        #[cfg(windows)]
+        if desktop_command(Path::new(&info.path)).is_some()
+            && let Some(native) = managed_candidate(home)
+            && native.source == "managed-npm"
+            && native.version == info.version
+        {
+            return Some(native);
+        }
         return Some(info);
     }
     managed_candidate(home)

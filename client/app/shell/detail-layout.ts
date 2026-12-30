@@ -82,18 +82,61 @@ export function createDetailLayout(
   session: () => string | null,
   sidebar: () => number,
   browserSession = session,
+  draftPath?: () => string | null | undefined,
 ) {
-  const panel = signal(true),
-    terminalMode = signal(false);
-  // Hiding the inspector is not closing its tabs. Reset only for a new session.
-  const browserProgress = linkedSignal<{id:string; childId:string; text:string; thinking:boolean; reasoning:boolean; pending:string}|null>(()=>{browserSession();return null;});
-  const desktopSection = linkedSignal(():WorkspaceTab=>{session();return "new";});
-  const desktopTabs = linkedSignal(():WorkspaceTab[]=>{session();return [];});
-  const workspaceRequest=linkedSignal<{tab:WorkspaceTab;instanceKey?:string;initialValue?:string;agentId?:string;resourceId?:string}|null>(()=>{session();return null;});
-  const maximized = linkedSignal(():boolean=>{session();return false;});
-  const draftOpen = linkedSignal((): boolean => { session(); return false; });
-  const overlay = linkedSignal((): boolean => { session(); return false; });
-  const overviewOpen = linkedSignal((): boolean => { session(); return false; });
+  const panel = signal(true);
+  // Drafts have no session ID. Changing folders must also reset the tabs so
+  // a terminal cannot reopen in a different directory or on another host.
+  const context = computed(() => session() ?? "draft:" + (draftPath?.() ?? ""));
+  const terminalMode = linkedSignal((): boolean => {
+    context();
+    return false;
+  });
+  const browserProgress = linkedSignal<{
+    id: string;
+    childId: string;
+    text: string;
+    thinking: boolean;
+    reasoning: boolean;
+    pending: string;
+  } | null>(() => {
+    browserSession();
+    return null;
+  });
+  const desktopSection = linkedSignal((): WorkspaceTab => {
+    context();
+    return "new";
+  });
+  const desktopTabs = linkedSignal((): WorkspaceTab[] => {
+    context();
+    return [];
+  });
+  const workspaceRequest = linkedSignal<{
+    tab: WorkspaceTab;
+    instanceKey?: string;
+    initialValue?: string;
+    agentId?: string;
+    resourceId?: string;
+  } | null>(() => {
+    context();
+    return null;
+  });
+  const maximized = linkedSignal((): boolean => {
+    context();
+    return false;
+  });
+  const draftOpen = linkedSignal((): boolean => {
+    context();
+    return false;
+  });
+  const overlay = linkedSignal((): boolean => {
+    context();
+    return false;
+  });
+  const overviewOpen = linkedSignal((): boolean => {
+    context();
+    return false;
+  });
   const conversationWidth = signal(0);
   const overviewPlacement = computed<OverviewMode | undefined>((previous) =>
     conversationWidth() ? overviewMode(conversationWidth(), viewport().width, previous) : undefined,
@@ -156,7 +199,7 @@ export function createDetailLayout(
     terminalMode.set(!target && workspaceRequest()?.tab === "terminal");
     if (target) workspaceRequest.set({ tab: target });
     if (wide()) {
-      if (id) setPanel(true);
+      if (id || terminalMode()) setPanel(true);
       else setDraft(true);
     } else {
       overlay.set(true);
