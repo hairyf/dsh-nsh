@@ -206,16 +206,11 @@ export function MobileDevices(p: MobileDeviceProps) {
           <RemoteAccountCard
             store={store}
             inlineLogin
+            onConnect={actions.connect}
+            connecting={busy}
             onSignedInChange={(value) => signedIn.set(value)}
           />
           <If when={signedIn()}>
-            <Caption
-              center
-              text={t(
-                "访问会话需连接已配对的电脑，或使用配对链接。",
-                "To open sessions, connect a paired computer or use a pairing link.",
-              )}
-            />
             <Button
               size="large"
               testID="mobile-remote-pair"
@@ -316,15 +311,7 @@ export function MobileDevices(p: MobileDeviceProps) {
             onDisconnect={actions.disconnect}
             onForget={actions.forget}
           />
-          <RemoteAccountCard store={store} onSignedInChange={(value) => signedIn.set(value)} />
-          <If when={signedIn()}>
-            <Caption
-              text={t(
-                "账号列表只显示在线状态。要访问会话，请使用已配对的电脑或粘贴电脑上的配对链接。",
-                "The account directory shows presence only. To open sessions, choose a paired computer or paste its pairing link.",
-              )}
-            />
-          </If>
+          <RemoteAccountCard store={store} onConnect={actions.connect} connecting={busy} />
           <SshHostsCard store={store} edit={editHost} />
           <If when={lanHosts().length > 0}>
             <View style={{ ...pane(), padding: 16, gap: 8 }}>

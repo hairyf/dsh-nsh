@@ -10,10 +10,30 @@ use std::{
 
 mod copy;
 mod open;
+mod search;
+pub(super) use open::external_document;
 #[cfg(test)]
 mod tests;
 
 impl DshNshService {
+    pub(super) async fn create_project_folder(&self, params: Value) -> Result<Value> {
+        let _guard = self.lifecycle.lock().await;
+        ensure!(
+            cfg!(any(windows, target_os = "linux", target_os = "macos"))
+                && self.active_gateway.lock().unwrap().is_none()
+                && self.runtime_status().connected,
+            "files/local-only"
+        );
+        self.host_connection().await?;
+        let name = require_str(&params, "name")?;
+        tokio::task::spawn_blocking(move || {
+            let home = dirs::home_dir().context("files/no-home")?;
+            let path = create_project(&home, name.trim())?;
+            Ok(json!({"path":path}))
+        })
+        .await?
+    }
+
     pub(super) async fn local_files(&self, action: &str, params: Value) -> Result<Value> {
         // Device changes install the new inventory before replacing the connection.
         // Take the same lifecycle lock when choosing the workspace for this gesture.
@@ -65,6 +85,7 @@ impl DshNshService {
                 "files/import" => workspace.import(params),
                 "files/manage" => workspace.manage(params),
                 "files/open" => open::handle(&workspace, params),
+                "files/searchText" => search::find(&workspace.dir, params),
                 _ => bail!("files/invalid-action"),
             }
         })
@@ -73,6 +94,21 @@ impl DshNshService {
 }
 
 const INVALID: &str = "files/invalid-path";
+
+fn create_project(home: &Path, name: &str) -> Result<PathBuf> {
+    let name = valid_name(name)?;
+    let mut parent = Directory::new(home)?;
+    for part in ["DSH", "Projects"] {
+        if let Err(err) = parent.dir.create_dir(part)
+            && err.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(err.into());
+        }
+        parent = parent.child(part)?;
+    }
+    parent.dir.create_dir(name).map_err(conflict)?;
+    Ok(parent.path.join(name))
+}
 
 fn local_path(value: &str) -> Result<PathBuf> {
     #[cfg(windows)]

@@ -63,6 +63,25 @@ pub(super) fn decode(value: &Value) -> Result<(Vec<WorkspaceRecord>, BTreeMap<St
 impl DshNshService {
     pub(super) async fn workspace_command(&self, action: &str, params: Value) -> Result<Value> {
         let conn = self.host_connection().await?;
+        let _slot = if action == "workspaces/list" {
+            conn.background_read().await
+        } else {
+            None
+        };
+        // Never pin the old host while queued behind a transcript. Reacquire
+        // its lease before the registry lock, and hold it through publication.
+        let lease = self.connection.read().await;
+        anyhow::ensure!(
+            lease
+                .as_ref()
+                .is_some_and(|current| match (&current.gateway, &conn.gateway) {
+                    (Some(active), Some(started)) => Arc::ptr_eq(active, started),
+                    (None, None) =>
+                        current.base_url == conn.base_url && current.cookie == conn.cookie,
+                    _ => false,
+                }),
+            "workspace/connection-retired"
+        );
         let _guard = self.search.registry.lock().await;
         let mut created = None;
         match action {
@@ -119,6 +138,27 @@ impl DshNshService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn queued_gateway_read_cannot_publish_after_switching_computers() {
+        let (_dir, svc) = host_tests::service();
+        let first = host_tests::attach(&svc, axum::Router::new()).await;
+        svc.connection.write().await.as_mut().unwrap().use_gateway();
+        let queued = svc.workspace_command("workspaces/list", json!({}));
+        tokio::pin!(queued);
+        tokio::select! {
+            biased;
+            _ = &mut queued => panic!("gateway read bypassed initial inventory delay"),
+            _ = tokio::task::yield_now() => (),
+        }
+        let second = host_tests::attach(&svc, axum::Router::new()).await;
+        assert_eq!(
+            queued.await.unwrap_err().to_string(),
+            "workspace/connection-retired"
+        );
+        first.abort();
+        second.abort();
+    }
+
     #[test]
     fn host_order_and_membership_override_ambiguous_paths() {
         let (rows,ids)=decode(&json!({"items":[{"workspaceId":"b","title":"default-workspace","path":"/same"},{"workspaceId":"a","title":"Second","path":"/same","sessionIds":["s"]}]})).unwrap();

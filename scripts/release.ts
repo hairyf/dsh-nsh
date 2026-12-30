@@ -60,11 +60,7 @@ async function release() {
     config.updater.github,
     data,
     true,
-    new Set([
-      ...archives(version).tui,
-      `DSH.NSH_${version}.apk`,
-      `DSH.NSH_${version}.unsigned.ipa`,
-    ]),
+    new Set([`DSH.NSH_${version}.apk`, `DSH.NSH_${version}.unsigned.ipa`]),
   );
   if (values["dry-run"]) return console.log(notes.body);
   const direct = process.env.RELEASE_TO_MAIN === "true";

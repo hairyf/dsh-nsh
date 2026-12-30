@@ -2,6 +2,11 @@ import "./mock-conversation-cache";
 import { test, expect, mock } from "bun:test";
 import { IMAGE_LIMIT, imageUploads, pastedTextFile, readDraftFiles, readPasteFiles, validateImages, type DraftImage } from "../../shared/prompt-images.ts";
 import { localDropPath, readDroppedFiles } from "../../shared/file-drop.ts";
+import { sessionToken } from "../../shared/prompt-images.ts";
+
+test("session references escape display labels and serialize opaque JSON IDs as canonical DSH URIs", () => {
+  expect(sessionToken("历史/😀", "Special]\\title")).toBe("@[Special\\]\\\\title](dsh-session:IuWOhuWPsi_wn5iAIg)");
+});
 
 // No clipboard, network, model or persisted state. Exercise the same session
 // methods as the TUI with a memory-only signal and an explicit RPC recorder.

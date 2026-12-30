@@ -124,11 +124,13 @@ fn word_table(table: Node<'_, '_>, output: &mut String) {
 pub(super) fn read(ext: &str, bytes: &[u8], result: &mut Value) -> Result<()> {
     let mut archive = ZipArchive::new(Cursor::new(bytes))?;
     let mut remaining = XML_BUDGET;
+    if matches!(ext, "xlsx" | "xlsm" | "ods") {
+        return workbook(&mut archive, ext, result);
+    }
     let open_document = matches!(ext, "odt" | "odp" | "ods" | "epub");
     let mut parts = match ext {
         "docx" | "docm" => vec!["word/document.xml".to_owned()],
         "odt" | "odp" | "ods" => vec!["content.xml".to_owned()],
-        "xlsx" | "xlsm" => vec!["xl/worksheets/sheet1.xml".to_owned()],
         "epub" => archive
             .file_names()
             .filter(|path| path.ends_with(".xhtml") || path.ends_with(".html"))
@@ -146,14 +148,6 @@ pub(super) fn read(ext: &str, bytes: &[u8], result: &mut Value) -> Result<()> {
     for (index, path) in parts.iter().take(ROWS).enumerate() {
         let text = xml(&mut archive, path, &mut remaining)?;
         let doc = parse(&text)?;
-        if matches!(ext, "xlsx" | "xlsm" | "ods") {
-            let shared = if archive.index_for_name("xl/sharedStrings.xml").is_some() {
-                xml(&mut archive, "xl/sharedStrings.xml", &mut remaining)?
-            } else {
-                "<sst/>".to_owned()
-            };
-            return spreadsheet(doc, parse(&shared)?, result);
-        }
         if parts.len() > 1 {
             output.push_str(&format!("## {}\n\n", index + 1));
         }
@@ -196,8 +190,30 @@ pub(super) fn read(ext: &str, bytes: &[u8], result: &mut Value) -> Result<()> {
     Ok(())
 }
 
-fn spreadsheet(doc: Document<'_>, shared: Document<'_>, result: &mut Value) -> Result<()> {
-    let strings = shared
+fn workbook(archive: &mut ZipArchive<Cursor<&[u8]>>, ext: &str, result: &mut Value) -> Result<()> {
+    let mut budget = XML_BUDGET;
+    let mut remaining = TEXT_LIMIT;
+    let mut sheets = Vec::new();
+    const MAX_SHEETS: usize = 16;
+    if ext == "ods" {
+        let content = xml(archive, "content.xml", &mut budget)?;
+        let doc = parse(&content)?;
+        for table in doc.descendants().filter(|n| n.has_tag_name("table")) {
+            if sheets.len() == MAX_SHEETS || remaining == 0 {
+                result["truncated"] = json!(true);
+                break;
+            }
+            let name = table.attributes().find(|a| a.name() == "name").map(|a| a.value());
+            let rows = spreadsheet(table, &[], result, &mut remaining)?;
+            sheets.push(json!({"name":name, "rows":rows}));
+        }
+    } else {
+        let shared = if archive.index_for_name("xl/sharedStrings.xml").is_some() {
+            xml(archive, "xl/sharedStrings.xml", &mut budget)?
+        } else {
+            "<sst/>".to_owned()
+        };
+        let strings = parse(&shared)?
         .descendants()
         .filter(|n| n.has_tag_name("si"))
         .map(|n| {
@@ -206,8 +222,48 @@ fn spreadsheet(doc: Document<'_>, shared: Document<'_>, result: &mut Value) -> R
             value
         })
         .collect::<Vec<_>>();
+        let mut parts = Vec::new();
+        if archive.index_for_name("xl/workbook.xml").is_some() && archive.index_for_name("xl/_rels/workbook.xml.rels").is_some() {
+            let book = xml(archive, "xl/workbook.xml", &mut budget)?;
+            let rels = xml(archive, "xl/_rels/workbook.xml.rels", &mut budget)?;
+            let rels = parse(&rels)?;
+            let targets = rels.descendants().filter_map(|rel| {
+                let path = rel.attribute("Target")?;
+                let path = path.strip_prefix("/xl/").unwrap_or(path);
+                if !path.starts_with("worksheets/") || !path.ends_with(".xml") { return None; }
+                Some((rel.attribute("Id")?, format!("xl/{path}")))
+            }).collect::<std::collections::HashMap<_, _>>();
+            for sheet in parse(&book)?.descendants().filter(|node| node.has_tag_name("sheet")) {
+                let id = sheet.attributes().find(|a| a.name() == "id").map(|a| a.value());
+                if let Some(path) = id.and_then(|id| targets.get(id)) {
+                    parts.push((path.clone(), sheet.attribute("name").map(str::to_owned)));
+                }
+            }
+        }
+        if parts.is_empty() {
+            parts.extend(archive.file_names().filter(|path| path.starts_with("xl/worksheets/sheet") && path.ends_with(".xml")).map(|p| (p.to_owned(), None)));
+            parts.sort_by_cached_key(|(path, _)| (path.len(), path.clone()));
+        }
+        for (path, name) in parts {
+            if sheets.len() == MAX_SHEETS || remaining == 0 {
+                result["truncated"] = json!(true);
+                break;
+            }
+            let text = xml(archive, &path, &mut budget)?;
+            let rows = spreadsheet(parse(&text)?.root(), &strings, result, &mut remaining)?;
+            sheets.push(json!({"name":name, "rows":rows}));
+        }
+    }
+    ensure!(!sheets.is_empty(), "preview/no-document");
+    result["kind"] = json!("table");
+    result["rows"] = sheets[0]["rows"].clone();
+    if sheets.len() > 1 { result["sheets"] = Value::Array(sheets); }
+    Ok(())
+}
+
+fn spreadsheet(doc: Node<'_, '_>, strings: &[String], result: &mut Value, budget: &mut usize) -> Result<Vec<Vec<String>>> {
     let mut rows = Vec::new();
-    let mut remaining = TEXT_LIMIT;
+    let mut remaining = *budget;
     for row in doc
         .descendants()
         .filter(|n| n.has_tag_name("row") || n.has_tag_name("table-row"))
@@ -269,7 +325,6 @@ fn spreadsheet(doc: Document<'_>, shared: Document<'_>, result: &mut Value) -> R
         }
         rows.push(cells);
     }
-    result["kind"] = json!("table");
-    result["rows"] = json!(rows);
-    Ok(())
+    *budget = remaining;
+    Ok(rows)
 }

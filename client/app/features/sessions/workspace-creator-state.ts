@@ -59,6 +59,7 @@ export function createWorkspaceCreator(store: DshStore, onCreated: (ws: Workspac
   const open = signal(false);
   const minimized = signal(false);
   const tab = signal<CreatorTab>("local");
+  const initialSource = signal<"ssh" | undefined>(undefined);
   const format = signal<NameFormat | null>(null);
   const localItems = signal<PendingFolder[]>([]);
   const loadingSubfolders = signal(false);
@@ -303,6 +304,28 @@ export function createWorkspaceCreator(store: DshStore, onCreated: (ws: Workspac
 
   function removeLocalItem(key: string) {
     localItems.update((list) => list.filter((i) => i.key !== key));
+  }
+
+  async function createProject(name: string) {
+    if (submittingLocal() || !isLocalPickerDevice(store) || localItems().length) return;
+    const token = generation;
+    submittingLocal.set(true);
+    error.set(null);
+    try {
+      const folder = await store.requestAsync<{ path: string }>("workspaces/createProjectFolder", { name: name.trim() });
+      if (token !== generation) return;
+      // Keep the new folder selected if workspace registration needs a retry.
+      mergeLocalPaths([folder.path]);
+    } catch (e) {
+      if (token !== generation) return;
+      error.set(String(e).includes("files/exists")
+        ? t("项目文件夹已存在，请更换名称或选择已有目录。", "This project already exists. Choose another name or open the existing folder.")
+        : t("无法创建项目，请检查项目名称和目录权限。", "Cannot create the project. Check its name and folder permissions."));
+      return;
+    } finally {
+      if (token === generation) submittingLocal.set(false);
+    }
+    confirmLocal();
   }
 
   function confirmLocal(): boolean {
@@ -596,7 +619,7 @@ export function createWorkspaceCreator(store: DshStore, onCreated: (ws: Workspac
     pumpQueue();
   }
 
-  function openModal() {
+  function openModal(source?: "ssh") {
     if (!store.engineReady()) {
       store.showNotice(t("工作区", "Workspace"), t("请先连接 DSH 再添加工作区。", "Connect to DSH before adding a workspace."), "warning");
       return;
@@ -607,11 +630,12 @@ export function createWorkspaceCreator(store: DshStore, onCreated: (ws: Workspac
       submittingLocal.set(false);
       notice.set(null);
       error.set(null);
+      initialSource.set(source);
       if (!isCloning()) {
         if (!remoteItems().some((i) => i.status !== "done")) {
           remoteItems.set([]);
         }
-        tab.set("local");
+        tab.set(source === "ssh" ? "remote" : "local");
       } else {
         tab.set("remote");
       }
@@ -665,6 +689,7 @@ export function createWorkspaceCreator(store: DshStore, onCreated: (ws: Workspac
     open,
     minimized,
     tab,
+    initialSource,
     format,
     localItems,
     loadingSubfolders,
@@ -688,6 +713,7 @@ export function createWorkspaceCreator(store: DshStore, onCreated: (ws: Workspac
     pickLocalSubfolders: () => pickLocalFolders(true),
     renameLocalItem,
     removeLocalItem,
+    createProject,
     confirmLocal,
     addRemoteUrls,
     renameRemoteItem,

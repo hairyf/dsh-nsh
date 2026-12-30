@@ -142,7 +142,8 @@ impl Catalog {
     }
 }
 
-async fn bounded(call: impl Future<Output = Result<Value>>) -> Result<Value> {
+async fn bounded(conn: &DshConnection, call: impl Future<Output = Result<Value>>) -> Result<Value> {
+    let _slot = conn.background_read().await;
     Ok(timeout(Duration::from_secs(15), call).await??)
 }
 
@@ -167,8 +168,8 @@ impl Cache {
         *self.0.lock().unwrap() = cell.clone();
         tokio::spawn(async move {
             let (models, presets) = tokio::join!(
-                bounded(conn.models_catalog()),
-                bounded(conn.rpc_call("agentPresets/list", json!({})))
+                bounded(&conn, conn.models_catalog()),
+                bounded(&conn, conn.rpc_call("agentPresets/list", json!({})))
             );
             let mut c = cell.lock().unwrap();
             match models {
@@ -214,10 +215,17 @@ impl Cache {
         };
         let is_draft = sid.is_none();
         tokio::spawn(async move {
+            if is_draft && conn.gateway.is_some() {
+                conn.wait_for_first_snapshot().await;
+                // The first selected session takes precedence over draft data.
+                if cell.lock().unwrap().revision != revision {
+                    return;
+                }
+            }
             let (skills_res, commands_res) = if let Some(id) = target_sid {
                 let (s, cmd) = tokio::join!(
-                    bounded(conn.skills_list(&id)),
-                    bounded(conn.commands_list(&id))
+                    bounded(&conn, conn.skills_list(&id)),
+                    bounded(&conn, conn.commands_list(&id))
                 );
                 (Some(s), Some(cmd))
             } else {

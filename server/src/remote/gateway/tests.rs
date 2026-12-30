@@ -138,6 +138,16 @@ fn validates_iroh_and_custom_tunnel_links() {
         iroh
     );
     assert!(custom_tunnel_url(&iroh).is_err());
+    assert!(iroh_hints("10.2.3.4:3123,aps1-1.relay.n0.iroh.link.").is_ok());
+    for bad in [
+        "",
+        "127.0.0.1:80",
+        "192.168.1.1:0",
+        "evil.relay.n0.iroh.link.",
+        "1.2.3.4:53",
+    ] {
+        assert!(iroh_hints(bad).is_err());
+    }
     assert_eq!(
         custom_tunnel_url("https://desk.example.com").unwrap(),
         "wss://desk.example.com/"

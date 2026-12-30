@@ -21,7 +21,8 @@ const both = scoped("global");
 // Keep app and terminal bindings separate: e.g. Ctrl+K is search in the app
 // but belongs to the question card in the terminal.
 export const SHORTCUT_SPECS: ShortcutSpec[] = [
-  app("search", "ctrl+k", "搜索对话", "Search chats"),
+  app("search", "ctrl+k", "统一搜索", "Unified search"),
+  app("findInChat", "ctrl+f", "会话内搜索", "Find in chat"),
   app("newChat", "ctrl+n", "新对话", "New chat"),
   app("chats", "ctrl+1", "对话", "Chats"),
   app("devices", "ctrl+2", "设备", "Devices"),

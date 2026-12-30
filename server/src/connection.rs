@@ -16,6 +16,17 @@ pub struct DshConnection {
     pub launch_token: String,
     pub cookie: String,
     http: reqwest::Client,
+    pub(crate) gateway: Option<std::sync::Arc<GatewayTraffic>>,
+}
+
+/// A gateway multiplexes independent DSH sockets over one flow-controlled
+/// channel. Let the first transcript through before starting more inventory.
+#[derive(Debug)]
+pub(crate) struct GatewayTraffic {
+    inventory_after: tokio::time::Instant,
+    background: tokio::sync::Mutex<()>,
+    pub(crate) snapshots: tokio::sync::RwLock<()>,
+    pub(crate) first_snapshot: tokio::sync::watch::Sender<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +96,7 @@ impl DshConnection {
         let parsed = validate_loopback_base(base_url)?;
         let clean_base = parsed.as_str().trim_end_matches('/').to_owned();
         let http = reqwest::Client::builder()
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .pool_idle_timeout(Duration::from_secs(2))
             .tcp_keepalive(Duration::from_secs(30))
@@ -115,11 +127,46 @@ impl DshConnection {
             launch_token: launch_token.to_owned(),
             cookie,
             http,
+            gateway: None,
         })
     }
 
     pub async fn reconnect(&self, answer_interactions: bool) -> Result<Self> {
-        Self::connect(&self.base_url, &self.launch_token, answer_interactions).await
+        let mut next =
+            Self::connect(&self.base_url, &self.launch_token, answer_interactions).await?;
+        next.gateway = self.gateway.clone();
+        Ok(next)
+    }
+
+    pub(crate) async fn background_read(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        let traffic = self.gateway.as_ref()?;
+        if tokio::time::Instant::now() < traffic.inventory_after {
+            tokio::time::sleep_until(traffic.inventory_after).await;
+        }
+        let guard = traffic.background.lock().await;
+        // Wait only for snapshots already loading. A new follow must never
+        // wait for a slow background RPC or another follow.
+        drop(traffic.snapshots.write().await);
+        Some(guard)
+    }
+
+    pub(crate) fn use_gateway(&mut self) {
+        // Leave room for the initial session/follow before filling a relay
+        // with the optional catalog, command and plugin inventories.
+        self.gateway = Some(std::sync::Arc::new(GatewayTraffic {
+            inventory_after: tokio::time::Instant::now() + Duration::from_secs(3),
+            background: Default::default(),
+            snapshots: Default::default(),
+            first_snapshot: tokio::sync::watch::channel(false).0,
+        }));
+    }
+
+    pub(crate) async fn wait_for_first_snapshot(&self) {
+        if let Some(traffic) = &self.gateway {
+            let deadline = traffic.inventory_after + Duration::from_secs(7);
+            let mut ready = traffic.first_snapshot.subscribe();
+            let _ = tokio::time::timeout_at(deadline, ready.wait_for(|loaded| *loaded)).await;
+        }
     }
 
     pub async fn rpc_call(&self, method: &str, args: Value) -> Result<Value> {

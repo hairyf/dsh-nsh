@@ -5,7 +5,7 @@ import { TuiInput } from "./tui-input";
 import type { DshStore } from "../../shared/app-store";
 import type { BackgroundJob, SubagentNode } from "../../shared/domain-types";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
-import { choiceText } from "../../shared/choice-labels";
+import { choiceText, selectablePreset } from "../../shared/choice-labels";
 import { searchSlashCommands } from "../../shared/slash-commands";
 import { CELL_HEIGHT, CELL_WIDTH, tuiTips } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
@@ -441,7 +441,7 @@ function ChoiceOverlay(props: OverlayProps) {
       case "permission": case "preset": {
         const permission = kind() === "permission";
         const id = permission ? sessionId ? current.permission : settings.defaultPermission : sessionId ? current.preset : settings.defaultPreset;
-        return (permission ? props.store.permissions() : props.store.presets()).map(p => ({
+        return (permission ? props.store.permissions() : props.store.presets().filter(selectablePreset)).map(p => ({
           ...choiceText(permission ? "permission" : "preset", p, lang()), active: p.id === id, run: command(`/${kind()} ${p.id}`),
         }));
       }

@@ -81,6 +81,7 @@ export function createSessions(
   onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
   modelAvailable?:(provider:string)=>boolean,
   reportSessionError?:(title:string,detail:string)=>void,
+  gateway = () => false,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -336,13 +337,17 @@ export function createSessions(
       return mergeUnread(row, prior, live);
     }));
   }
-  let nextBackgroundRead=0, readingBackground=false;
-  async function refreshBackground(){
-    if(readingBackground || Date.now()<nextBackgroundRead || !runtime().connected)return;
-    nextBackgroundRead=Date.now()+1500;
-    const running=sessions().filter(row=>inProgress(row.state) && row.id!==activeSessionId() && !row.archived);
-    if(!running.length)return;
-    readingBackground=true;
+  let nextBackgroundRead = 0,
+    readingBackground = false;
+  async function refreshBackground() {
+    if (readingBackground || Date.now() < nextBackgroundRead || !runtime().connected) return;
+    if (gateway() && syncing()) return;
+    nextBackgroundRead = Date.now() + (gateway() ? 5000 : 1500);
+    const running = sessions().filter(
+      (row) => inProgress(row.state) && row.id !== activeSessionId() && !row.archived,
+    );
+    if (!running.length) return;
+    readingBackground = true;
     try {
       const rows=await bridge.requestAsync<SessionSummary[]>("sessions/list");
       if(!runtime().connected)return;
@@ -503,12 +508,16 @@ export function createSessions(
         sending.set(false);
       }
       return value;
-    } catch(error){
-      let reason=error instanceof Error ? error.message : String(error);
-      if(reason.includes("session/snapshot-pending")){
-        if(!deadline) deadline=now+10000;
-        if(now<deadline){syncing.set(true); nextRead=now+100; return null;}
-        reason=settings().lang==="zh-CN"?"对话同步超时":"Conversation sync timed out";
+    } catch (error) {
+      let reason = error instanceof Error ? error.message : String(error);
+      if (reason.includes("session/snapshot-pending")) {
+        if (!deadline) deadline = now + (gateway() ? 32000 : 10000);
+        if (now < deadline) {
+          syncing.set(true);
+          nextRead = now + 100;
+          return null;
+        }
+        reason = settings().lang === "zh-CN" ? "对话同步超时" : "Conversation sync timed out";
       }
       const repeat=syncError()===reason;
       resetSync();

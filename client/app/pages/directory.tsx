@@ -1,6 +1,7 @@
 import { computed, platform, signal, View } from "nsh";
-import { Button as BaseButton, Menu } from "nsh/base";
-import { Button, Card, menuPopup, RowLabel, Segmented, Toggle } from "../../components/gallery-ui/index";
+import { Button as BaseButton, Menu, NumberInput } from "nsh/base";
+import { defaultContentWidth, general, generalError, interfaceSizes, minimumContentWidth, updateGeneral, type CloseBehavior, type InterfaceSize } from "../config/general";
+import { Button, Card, colors, menuPopup, numberInputClasses, numberInputSteps, numberInputText, RowLabel, Segmented, Toggle } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
 import { providerTitle } from "../ui/model-groups";
@@ -191,6 +192,9 @@ export function DisplaySettingsPage(p: PageProps) {
   const t = translator(s);
   return (
     <Page id="settings-display" compact={p.compact} title={t("通用", "General")}>
+      <If when={generalError()}>
+        <Note text={generalError() === "save" ? t("无法保存通用设置", "Could not save general preferences") : t("无法读取通用设置", "Could not read general preferences")} />
+      </If>
       <Card title={t("界面", "Interface")} flush>
         <SettingsRow
           first
@@ -269,6 +273,23 @@ export function DisplaySettingsPage(p: PageProps) {
           />
         </SettingsRow>
       </Card>
+      <If when={platform.desktop}>
+        <Card title={t("窗口与电源", "Window and power")} flush>
+          <SettingsRow first label={t("关闭按钮", "Close button")} detail={t("选择关闭主窗口后的行为。", "Choose what happens when you close the main window.")}>
+            <DisplayChoice<CloseBehavior> id="settings-choice-close" label={t("关闭按钮", "Close button")}
+              value={general().close} change={close => updateGeneral({ close })}
+              options={[
+                { value: "minimize_to_tray", label: t("最小化到托盘", "Minimize to tray"), testID: "close-tray" },
+                { value: "quit", label: t("退出程序", "Quit"), testID: "close-quit" },
+                { value: "ask", label: t("每次询问", "Ask every time"), testID: "close-ask" },
+              ]} />
+          </SettingsRow>
+          <SettingsRow inline label={t("保持电脑唤醒", "Keep the computer awake")} detail={t("任务运行期间防止系统自动休眠。", "Prevent automatic sleep during active runs.")}>
+            <Toggle label={t("保持电脑唤醒", "Keep the computer awake")} value={general().preventSleep}
+              onChange={preventSleep => updateGeneral({ preventSleep })} />
+          </SettingsRow>
+        </Card>
+      </If>
     </Page>
   );
 }
@@ -276,8 +297,12 @@ export function DisplaySettingsPage(p: PageProps) {
 export function AppearancePage(p: PageProps) {
   const s = p.store;
   const t = translator(s);
+  const preview = signal("");
   return (
     <Page id="settings-appearance" compact={p.compact} title={t("外观", "Appearance")}>
+      <If when={generalError()}>
+        <Note text={t("无法读写本机外观设置", "Could not access local appearance preferences")} />
+      </If>
       <Card title={t("显示", "Display")} flush>
         <SettingsRow
           first
@@ -299,6 +324,18 @@ export function AppearancePage(p: PageProps) {
             change={(colorScheme) => s.updateSettings({ colorScheme })}
           />
         </SettingsRow>
+        <SettingsRow label={t("内容宽度", "Content width")} detail={t("会话内容的最大宽度，最小为 600 像素。", "Maximum chat width in pixels, with a minimum of 600.")}>
+          <Actions>
+            <NumberInput testID="settings-content-width" accessibilityLabel={t("内容宽度", "Content width")}
+              value={general().contentWidth} min={minimumContentWidth} step={10}
+              onChange={({ value }) => {
+                if (value != null && Number.isFinite(value)) updateGeneral({ contentWidth: Math.max(minimumContentWidth, Math.round(value)) });
+              }} class={numberInputClasses.frame} style={{ width: 140 }}
+              inputStyle={{ ...numberInputText(), textAlign: "center" }} {...numberInputSteps("split", "w-8", 14)} />
+            <Button testID="settings-content-width-reset" label={t("重置", "Reset")} size="small" variant="ghost"
+              disabled={general().contentWidth === defaultContentWidth} onPress={() => updateGeneral({ contentWidth: defaultContentWidth })} />
+          </Actions>
+        </SettingsRow>
         <SettingsRow
           label={t("聊天字号", "Chat text size")}
           detail={t("调整对话中的文字大小。", "Adjust the text size in chats.")}
@@ -316,6 +353,28 @@ export function AppearancePage(p: PageProps) {
             change={(chatTextSize) => s.updateSettings({ chatTextSize })}
           />
         </SettingsRow>
+      </Card>
+      <Card title={t("界面字号", "Interface text size")} flush right={
+        <Button testID="font-size-reset" size="small" variant="ghost" label={t("重置", "Reset")}
+          disabled={general().interfaceSize === "default" && !generalError()} onPress={() => updateGeneral({ interfaceSize: "default" })} />
+      }>
+        <SettingsRow first inline label={t("界面字号", "Interface text size")}
+          detail={interfaceSizes[general().interfaceSize] + t("px · 当前设备的界面基础字号", "px · Base size on this device")}>
+          <DisplayChoice id="font-level-select" label={t("界面字号", "Interface text size")}
+            options={[
+              { value: "compact", label: t("紧凑", "Compact"), testID: "font-level-compact" },
+              { value: "small", label: t("较小", "Small"), testID: "font-level-small" },
+              { value: "default", label: t("默认", "Default"), testID: "font-level-default" },
+              { value: "medium", label: t("适中", "Medium"), testID: "font-level-medium" },
+              { value: "large", label: t("较大", "Large"), testID: "font-level-large" },
+            ]}
+            value={general().interfaceSize}
+            change={(interfaceSize: InterfaceSize) => updateGeneral({ interfaceSize })} />
+        </SettingsRow>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: 0.5, borderColor: colors.line }}>
+          <Field testID="font-size-preview" label={t("预览", "Preview")} hint={t("输入文字预览字号", "Type to preview the text size")}
+            value={preview()} change={value => preview.set(value)} />
+        </View>
       </Card>
       <Card title={t("工作步骤", "Work details")} flush>
         <WorkPreferences store={s} />

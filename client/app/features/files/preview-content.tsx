@@ -31,15 +31,16 @@ function Picture(p: { file: FilePreview; onError: () => void }) {
 }
 
 export function PreviewContent(p: {
+  line?: number;
   model: DetailData; path: string; file: FilePreview; active: boolean; onQuote: (text: string) => void;
 }) {
   const { t } = p.model;
   const file = p.file;
-  const source = signal(false);
+  const source = signal(!!p.line);
   const failed = signal(false);
   const unsupported = () => <Empty icon="file" title={t("暂不支持预览此文件", "No preview available")} hint={file.name} />;
   const empty = () => <Empty icon="file" title={t("文件内容为空", "Empty file")} />;
-  const code = () => <CodePreview model={p.model} path={p.path} active={p.active}
+  const code = () => <CodePreview model={p.model} path={p.path} active={p.active} line={p.line}
     content={file.content} onQuote={p.onQuote} />;
   switch (file.kind) {
     case "text": return code();
@@ -59,7 +60,23 @@ export function PreviewContent(p: {
           </Scroll>
         </If>
       </>;
-    case "table": return file.rows?.length ? <Spreadsheet rows={file.rows} /> : empty();
+    case "table": {
+      const sheets = file.sheets ?? [{ rows: file.rows ?? [], name: file.name }];
+      const sheet = signal(0);
+      return <>
+        <If when={sheets.length > 1}>
+          <Scroll horizontal style={{ flexGrow: 0, flexShrink: 0 }} contentStyle={{ gap: 6, padding: 8 }}>
+            <Each of={sheets} key="index">{(entry, index) => (
+              <Button testID={"file-sheet-" + index()} size="small" variant={sheet() === index() ? "secondary" : "ghost"}
+                label={entry().name || t("工作表 ", "Sheet ") + (index() + 1)} onPress={() => sheet.set(index())} />
+            )}</Each>
+          </Scroll>
+        </If>
+        <Each of={[sheet()]} key={i => i}>{i => (
+          sheets[i()]?.rows.length ? <Spreadsheet rows={sheets[i()].rows} /> : empty()
+        )}</Each>
+      </>;
+    }
     case "archive": return file.archiveEntries?.length ? (
       <Scroll testID="file-preview-archive" style={{ flex: 1 }} contentStyle={{ padding: 16, gap: 8 }}>
         <Each of={file.archiveEntries} key="index">{name => <Text style={{ ...note(), userSelect: "text" }}>{name()}</Text>}</Each>

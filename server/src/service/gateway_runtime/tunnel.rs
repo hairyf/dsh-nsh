@@ -193,7 +193,10 @@ impl Tunnel {
                 "error"
             }
             Status::Ready(url) => {
-                info["url"] = json!(url);
+                info["url"] = json!(
+                    url.split_once("?via=")
+                        .map_or(url.as_str(), |(base, _)| base)
+                );
                 info["pairing"] = tunnel_pairing(&state["pairing"], url)?;
                 "ready"
             }

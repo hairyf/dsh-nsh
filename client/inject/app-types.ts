@@ -151,7 +151,20 @@ export interface LibraryItemProps {
   itemKey: string;
 }
 
+export interface WorkspaceCreatorActions {
+  close: () => void;
+}
+
+export interface WorkspaceCreatorSource {
+  id: string;
+  label: string;
+  Creator: (props: WorkspaceCreatorActions) => JSX.Element;
+  busy: () => boolean;
+}
+
 export interface WorkspaceProviderController {
+  localSources?: WorkspaceCreatorSource[];
+  Creator?: WorkspaceCreatorSource["Creator"];
   isProject(): boolean;
   connected(): boolean;
   busy(): boolean;
@@ -164,7 +177,8 @@ export interface WorkspaceProviderController {
 }
 
 export interface WorkspaceProvider {
-  create(store: DshStore, onNavigate: () => void): WorkspaceProviderController;
+  OverviewSection?: (props: { store: DshStore }) => JSX.Element;
+  create(store: DshStore, onNavigate: () => void, openCreator: () => void): WorkspaceProviderController;
   sessionNotice?: (detail: string | undefined, zh: boolean) => string | undefined;
 }
 

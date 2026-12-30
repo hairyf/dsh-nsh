@@ -30,10 +30,12 @@ export function isSshPath(path?: string | null) {
 // Keep the original DSH title intact for sync and for distinguishing
 // identically named folders on different servers, even when disconnected.
 export function sshLocation(ws: WorkspaceRecord) {
-  if (!isSshPath(ws.path) || !ws.name.startsWith("SSH · ")) return;
-  const split = ws.name.indexOf(" · /", 6);
+  if (!isSshPath(ws.path)) return;
+  const prefix = /^(?:SSH|Docker|WSL) · /.exec(ws.name);
+  if (!prefix) return;
+  const split = ws.name.indexOf(" · /", prefix[0].length);
   if (split < 0) return;
-  return { host: ws.name.slice(6, split), root: ws.name.slice(split + 3) };
+  return { host: ws.name.slice(prefix[0].length, split), root: ws.name.slice(split + 3) };
 }
 
 export function workspaceLabel(ws: WorkspaceRecord) {

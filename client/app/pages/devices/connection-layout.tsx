@@ -1,9 +1,9 @@
 import { viewport as windowSize } from "../../../components/native/zoom";
-import { Image, type JSX, keyboardFrame, safeArea, Scroll, Text, View } from "nsh";
+import { type JSX, keyboardFrame, safeArea, Scroll, Text, View } from "nsh";
 import { Link, Tab, Tabs } from "nsh/base";
 import { colors } from "../../../components/gallery-ui/index";
 import { segmentedLook } from "../../../components/gallery-ui/look/tabs";
-import { appIconUri } from "../../ui/app-icon";
+import { WelcomeLogo } from "../../ui/first-launch";
 
 const methods = ["scan", "remote", "lan", "ssh"] as const;
 export type ConnectionMethod = (typeof methods)[number];
@@ -71,11 +71,7 @@ export function ConnectionLayout(p: {
               >
                 {p.zh ? "欢迎使用" : "Welcome to"}
               </Text>
-              <Image
-                testID="mobile-connection-logo"
-                src={appIconUri}
-                style={{ width: logo(), height: logo(), objectFit: "contain" }}
-              />
+              <WelcomeLogo testID="mobile-connection-logo" size={logo()} />
             </View>
           </If>
           <Text

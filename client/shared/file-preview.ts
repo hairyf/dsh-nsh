@@ -35,6 +35,8 @@ export function previewError(reason: unknown, t: (cn: string, en: string) => str
   if (message === "files/invalid-path") return t("文件或目录路径无效。", "Invalid file or directory path.");
   if (message === "files/self-copy") return t("无法将目录复制到自身或其子目录。", "Cannot copy a folder into itself or a subfolder.");
   if (message === "files/open-failed") return t("无法使用系统默认应用打开文件。", "Could not open the file with the default app.");
+  if (message === "files/open-unsupported") return t("此附件类型不支持用系统应用打开。", "This attachment type cannot open in the default app.");
+  if (message === "files/download-too-large") return t("只能下载不超过 5 MB 的原文件。", "The original file exceeds the 5 MB download limit.");
   if (message === "files/exists") return t("已存在同名文件或目录。", "A file or folder with this name already exists.");
   if (message === "files/changed") return t("复制期间源文件发生变化，请重试。", "The source changed during the copy. Try again.");
   if (message === "files/too-deep") return t("目录层级过深。", "The directory tree is too deep.");

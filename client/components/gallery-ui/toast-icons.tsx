@@ -11,6 +11,9 @@ export type LucideElement =
   | { tag: "polyline" | "polygon"; points: string };
 
 export const lucide = {
+  "key": [{"tag":"path","d":"m2 21 9.6-9.6"},{"tag":"path","d":"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"},{"tag":"circle","cx":15.5,"cy":7.5,"r":5.5}],
+  "activity": [{"tag":"path","d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}],
+  "server": [{"tag":"rect","width":20,"height":8,"x":2,"y":2,"rx":2},{"tag":"rect","width":20,"height":8,"x":2,"y":14,"rx":2},{"tag":"line","x1":6,"x2":6.01,"y1":6,"y2":6},{"tag":"line","x1":6,"x2":6.01,"y1":18,"y2":18}],
   "folder-search": [{"tag":"path","d":"M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"},{"tag":"path","d":"m21 21-1.9-1.9"},{"tag":"circle","cx":17,"cy":17,"r":3}],
   "rotate-cw": [{"tag":"path","d":"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"},{"tag":"path","d":"M21 3v5h-5"}],
   "list-tree": [{"tag":"path","d":"M8 5h13"},{"tag":"path","d":"M13 12h8"},{"tag":"path","d":"M13 19h8"},{"tag":"path","d":"M3 10a2 2 0 0 0 2 2h3"},{"tag":"path","d":"M3 5v12a2 2 0 0 0 2 2h3"}],

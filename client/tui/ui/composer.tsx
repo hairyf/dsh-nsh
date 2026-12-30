@@ -23,7 +23,9 @@ import { listRow } from "../../components/gallery-ui/look/surface";
 import { Button, Editor, type EditorRef, type EditorSelection, Input } from "nsh/base";
 import type { DshStore } from "../../shared/app-store";
 import { terminalActions, beforeSend } from "../../inject/terminal-actions";
-import { IMAGE_LIMIT, type DraftImage } from "../../shared/prompt-images";
+import { IMAGE_LIMIT, sessionToken, type DraftImage } from "../../shared/prompt-images";
+import { listedMentions, sessionMatches } from "../../shared/mentions";
+import type { FileEntry } from "../../shared/domain-types";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { imageInspectorOpen } from "../prompt/image-inspector";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
@@ -57,7 +59,7 @@ interface ComposerProps {
 }
 
 interface FileCandidate { path: string; isDir: boolean }
-interface Suggestion { title: string; detail: string; value: string; dir?: boolean }
+interface Suggestion { title: string; detail: string; value: string; dir?: boolean; session?: boolean }
 type Placement = "steer" | "interrupt" | "queue";
 
 // The session store owns draft text, including a first send waiting on a host
@@ -243,7 +245,7 @@ export function TuiComposer(props: ComposerProps) {
   const searchTarget = computed(() => {
     const path = cwd();
     const needle = fileQuery();
-    return needle !== null && localWorkspace(store, path) ? { path, needle } : null;
+    return needle !== null && localWorkspace(store, path) ? { path, needle, scope: store.deviceScope(), session: store.activeSessionId() } : null;
   });
   const candidates = linkedSignal<FileCandidate[]>(() => {
     searchTarget();
@@ -255,6 +257,14 @@ export function TuiComposer(props: ComposerProps) {
     // Search walks the workspace in Rust. Only request the last typed prefix.
     const timer = setTimeout(() => {
       if (disposed || target !== searchTarget()) return;
+      if (!target.needle || target.needle.includes("/")) {
+        const parts = target.needle.split("/");
+        const prefix = parts.pop() ?? "";
+        const path = parts.join("/");
+        const entries = store.call<FileEntry[]>("files/list", { cwd: target.path, path });
+        candidates.set(listedMentions(entries ?? [], path, prefix));
+        return;
+      }
       const files = store.call<FileCandidate[]>("files/search", {
         cwd: target.path,
         query: target.needle,
@@ -271,9 +281,16 @@ export function TuiComposer(props: ComposerProps) {
     if (searching()) return matches().map((e) => ({
       title: e.text.replace(/\n/gu, " ↵ "), detail: readableAge(e.ts, lang().startsWith("zh")), value: e.text,
     }));
-    if (fileQuery() !== null) return candidates().map((file) => ({
-      title: file.path + (file.isDir ? "/" : ""), detail: file.isDir ? t("directory", "目录") : "", value: file.path, dir: file.isDir,
-    }));
+    const term = fileQuery();
+    if (term !== null) {
+      const options = candidates().map((file): Suggestion => ({
+        title: file.path + (file.isDir ? "/" : ""), detail: file.isDir ? t("directory", "目录") : "", value: file.path, dir: file.isDir,
+      }));
+      options.splice(4, 0, ...sessionMatches(store, term).map(row => ({
+        title: row.title || row.id, detail: t("chat", "会话"), value: sessionToken(row.id, row.title), session: true,
+      })));
+      return options;
+    }
     const input = commandQuery();
     if (input === null) return [];
     return searchSlashCommands(input, lang(), store.slashContributions()).map((cmd) => ({
@@ -423,6 +440,9 @@ export function TuiComposer(props: ComposerProps) {
       walking.set(-1);
       original = undefined;
       apply(draftOf(row.value), "recall");
+    } else if (token && row.session) {
+      const prefix = store.draft().slice(0, token.start) + row.value + " ";
+      apply(draftOf(prefix + store.draft().slice(token.end), prefix.length));
     } else if (token) apply(completeMention(store.draft(), token, row.value, !!row.dir));
     else if (complete) apply(draftOf(row.value + " "));
     else { submit(row.value); return; }

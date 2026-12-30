@@ -238,7 +238,7 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
   expect(app.shows(overview)).toBe(false);
   singleLine(app, "New chat");
   await app.press("id:desktop-search-icon");
-  await app.waitFor("text:Search chats on this computer");
+  await app.waitFor("text:Search chats, workspaces, files, settings and actions");
   await app.keyboard.press("escape");
 });
 

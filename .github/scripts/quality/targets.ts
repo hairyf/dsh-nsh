@@ -4,6 +4,7 @@ import config from "../../../nsh.json" with { type: "json" };
 import { matrix } from "../release/draft.ts";
 import { mobile } from "../release/release.ts";
 import { appVersion } from "../release/version.ts";
+import { runners } from "../tui/packages.ts";
 
 const systems: Record<string, string> = {
   linux: "Linux",
@@ -13,11 +14,28 @@ const systems: Record<string, string> = {
   ios: "iOS",
 };
 const flavors: Record<string, string> = { standard: "Desktop", offline: "Offline", dnsh: "TUI" };
-const native = matrix(config.version, new Set()).include.map((row) => {
-  const platform = row.platform.replace("darwin", "macos").replace("win32", "windows");
-  const name = flavors[row.flavor] + " (" + systems[platform] + ", " + row.arch + ")";
-  return { ...row, name, platform };
+const tuiTargets = Object.entries(runners).map(([target, defaultRunner]) => {
+  const [rawPlatform, arch] = target.split("-");
+  const platform = rawPlatform.replace("darwin", "macos").replace("win32", "windows");
+  const runner = target === "darwin-arm64" ? "macos-26" : defaultRunner;
+  return {
+    id: `dnsh-${target}`,
+    flavor: "dnsh",
+    platform,
+    arch,
+    target,
+    runner,
+    name: `TUI (${systems[platform]}, ${arch})`,
+  };
 });
+const native = [
+  ...matrix(config.version, new Set()).include.map((row) => {
+    const platform = row.platform.replace("darwin", "macos").replace("win32", "windows");
+    const name = flavors[row.flavor] + " (" + systems[platform] + ", " + row.arch + ")";
+    return { ...row, name, platform };
+  }),
+  ...tuiTargets,
+];
 
 const desktop = { linux: "linux-x64", macos: "darwin-arm64", windows: "win32-x64" };
 const app = { ...desktop, android: desktop.linux, ios: desktop.macos };

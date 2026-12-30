@@ -6,7 +6,7 @@ use crate::remote::{
     build_share_replay,
     gateway_client::{
         ActiveGatewayTunnel, GatewayIdentity, computer_id_from_key, connect_paired_computer,
-        parse_pair_link, touch_now,
+        parse_pair_link, touch_now, tunnel::IrohClient,
     },
     probe_ssh_host,
 };
@@ -93,6 +93,7 @@ pub struct DshNshService {
     account_feed: account::AccountFeed,
     children: children::ChildIndex,
     gateway_process: gateway_runtime::GatewayProcess,
+    iroh_client: IrohClient,
     active_gateway: Mutex<Option<ActiveGatewayTunnel>>,
     update_progress: Mutex<Value>,
     skill_imports: skills::Imports,
@@ -127,6 +128,7 @@ impl DshNshService {
 
         Ok(Self {
             dsh_home,
+            iroh_client: IrohClient::new(store.root()),
             store,
             runtime,
             terminals: TerminalManager::new(),
@@ -436,6 +438,7 @@ impl DshNshService {
             "jobs/kill" => self.kill_job(params).await,
 
             "workspaces/list" | "workspaces/create" | "workspaces/delete" => self.workspace_command(action, params).await,
+            "workspaces/createProjectFolder" => self.create_project_folder(params).await,
 
             "folders/create" => self.create_folder(params),
             "folders/assign" => self.assign_folder(params),
@@ -456,8 +459,9 @@ impl DshNshService {
                 anyhow::ensure!(size == bytes.len() as u64, "image/too-large");
                 clipboard_images::image_url(&bytes)
             }
-            "files/preview" => Box::pin(self.file_preview(params)).await,
-            "files/import" | "files/manage" | "files/open" => Box::pin(self.local_files(action, params)).await,
+            "files/preview" | "files/download" => Box::pin(self.file_preview(params, action == "files/download")).await,
+            "files/openAttachment" => Box::pin(self.open_attachment(params)).await,
+            "files/import" | "files/manage" | "files/open" | "files/searchText" => Box::pin(self.local_files(action, params)).await,
             "files/read" => {
                 let cwd = self.local_cwd(&params)?;
                 let rel = require_str(&params, "path")?;
@@ -576,13 +580,15 @@ impl DshNshService {
                 let list = self.state.lock().unwrap().paired_computers.clone();
                 Ok(self.paired_computers_json(&list))
             }
-            "remote/pairComputer" => self.pair_computer(params).await,
-            "remote/connectComputer" => self.connect_computer(params).await,
+            // Keep transport handshakes off the dispatch future, which also
+            // runs on small mobile and debug-runtime worker stacks.
+            "remote/pairComputer" => Box::pin(self.pair_computer(params)).await,
+            "remote/connectComputer" => Box::pin(self.connect_computer(params)).await,
             "remote/disconnectComputer" => self.disconnect_computer().await,
             "remote/forgetComputer" => self.forget_computer(params).await,
             a if a.starts_with("account/") => self.account(a, params).await,
             a if a.starts_with("remote/gateway") => self.gateway_action(a, params).await,
-            a if a.starts_with("remote/account") => self.remote_account(a, params).await,
+            a if a.starts_with("remote/account") => Box::pin(self.remote_account(a, params)).await,
             "share/exportReplay" => {
                 let sid = require_str(&params, "sessionId")?;
                 let ttl = params.get("ttlDays").and_then(Value::as_u64).unwrap_or(30) as u32;
@@ -1198,13 +1204,10 @@ impl DshNshService {
             .to_owned();
         let platform = std::env::consts::OS.to_owned();
         let identity = GatewayIdentity::load_or_create(self.store.root())?;
-        let iroh_secret =
-            crate::remote::gateway_client::tunnel::load_or_create_iroh_secret(self.store.root())
-                .ok();
         let computer_id = computer_id_from_key(&parsed.key);
 
         let _guard = self.lifecycle.lock().await;
-        let (mut tunnel, agents_port, winning_addr) = connect_paired_computer(
+        let (tunnel, agents_port, winning_addr) = connect_paired_computer(
             &computer_id,
             &parsed.addresses,
             &parsed.key,
@@ -1212,7 +1215,7 @@ impl DshNshService {
             &device_name,
             &platform,
             Some(&parsed.secret),
-            iroh_secret,
+            &self.iroh_client,
         )
         .await?;
 
@@ -1248,28 +1251,7 @@ impl DshNshService {
             self.store.save(&st)?;
         }
 
-        let (dsh_base_url, dsh_token) = tunnel.open_dsh(agents_port).await?;
-        let conn = DshConnection::connect(&dsh_base_url, &dsh_token, true).await
-            .map_err(|_| anyhow!("gateway/session-login-failed"))?;
-        self.children.clear();
-        self.account_feed.clear();
-        self.reset_session_watches();
-        self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
-        self.active_gateway.lock().unwrap().replace(tunnel);
-        self.catalog.refresh(conn.clone());
-        *self.connection.write().await = Some(conn);
-        self.streams.lock().unwrap().clear();
-        self.runtime.set_connected(true);
-
-        let status = self.runtime.status();
-        self.emit(ServerEvent::RuntimeChanged {
-            status: status.clone(),
-        });
-        let mut comp_json = serde_json::to_value(&computer)?;
-        if let Some(obj) = comp_json.as_object_mut() {
-            obj.insert("connected".to_owned(), Value::Bool(true));
-        }
-        Ok(json!({ "computer": comp_json, "status": status }))
+        self.install_gateway(computer, tunnel, agents_port).await
     }
 
     async fn connect_computer(&self, params: Value) -> Result<Value> {
@@ -1283,6 +1265,12 @@ impl DshNshService {
             .find(|c| c.id == id)
             .cloned()
             .ok_or_else(|| anyhow!("paired computer not found: {id}"))?;
+        if let Some(device) = id.strip_prefix("remote-") {
+            return Box::pin(
+                self.connect_account(&json!({"deviceId":device}), Some(&existing.public_key)),
+            )
+            .await;
+        }
         let device_name = params
             .get("deviceName")
             .and_then(Value::as_str)
@@ -1291,12 +1279,9 @@ impl DshNshService {
             .to_owned();
         let platform = std::env::consts::OS.to_owned();
         let identity = GatewayIdentity::load_or_create(self.store.root())?;
-        let iroh_secret =
-            crate::remote::gateway_client::tunnel::load_or_create_iroh_secret(self.store.root())
-                .ok();
 
         let _guard = self.lifecycle.lock().await;
-        let (mut tunnel, agents_port, winning_addr) = connect_paired_computer(
+        let (tunnel, agents_port, winning_addr) = connect_paired_computer(
             &existing.id,
             &existing.addresses,
             &existing.public_key,
@@ -1304,29 +1289,43 @@ impl DshNshService {
             &device_name,
             &platform,
             None,
-            iroh_secret,
+            &self.iroh_client,
         )
         .await?;
 
-        let (dsh_base_url, dsh_token) = tunnel.open_dsh(agents_port).await?;
-        let conn = DshConnection::connect(&dsh_base_url, &dsh_token, true).await
-            .map_err(|_| anyhow!("gateway/session-login-failed"))?;
-        self.children.clear();
-        self.account_feed.clear();
-        self.reset_session_watches();
-        self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
-        self.active_gateway.lock().unwrap().replace(tunnel);
-        self.catalog.refresh(conn.clone());
-        *self.connection.write().await = Some(conn);
-        self.streams.lock().unwrap().clear();
-        self.runtime.set_connected(true);
-
         let mut updated = existing;
-        updated.last_connected_at = touch_now();
         if updated.addresses.first() != Some(&winning_addr) {
             updated.addresses.retain(|a| a != &winning_addr);
             updated.addresses.insert(0, winning_addr);
         }
+        self.install_gateway(updated, tunnel, agents_port).await
+    }
+
+    async fn install_gateway(
+        &self,
+        mut updated: PairedComputer,
+        mut tunnel: ActiveGatewayTunnel,
+        agents_port: u16,
+    ) -> Result<Value> {
+        let (dsh_base_url, dsh_token) = tunnel.open_dsh(agents_port).await?;
+        let mut conn = DshConnection::connect(&dsh_base_url, &dsh_token, true)
+            .await
+            .map_err(|_| anyhow!("gateway/session-login-failed"))?;
+        // Match local startup's lock order: connection before workspace registry.
+        // Nothing from the previous device may publish between inventory and swap.
+        let mut current = self.connection.write().await;
+        self.children.clear();
+        self.account_feed.clear();
+        self.reset_session_watches();
+        self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
+        conn.use_gateway();
+        self.active_gateway.lock().unwrap().replace(tunnel);
+        self.catalog.refresh(conn.clone());
+        *current = Some(conn);
+        drop(current);
+        self.streams.lock().unwrap().clear();
+        self.runtime.set_connected(true);
+        updated.last_connected_at = touch_now();
         {
             let mut st = self.state.lock().unwrap();
             st.paired_computers.retain(|c| c.id != updated.id);
@@ -1347,6 +1346,10 @@ impl DshNshService {
 
     async fn disconnect_computer(&self) -> Result<Value> {
         let _guard = self.lifecycle.lock().await;
+        self.disconnect_gateway_locked().await
+    }
+
+    async fn disconnect_gateway_locked(&self) -> Result<Value> {
         self.active_gateway.lock().unwrap().take();
         *self.connection.write().await = None;
         self.streams.lock().unwrap().clear();

@@ -8,12 +8,15 @@ import { createPreviewCache, previewValue } from "../../shared/conversation-cach
 import { ConversationBar } from "../shell/chrome";
 import type { DetailLayout } from "../shell/detail-layout";
 import { ConversationBody } from "../features/chat/conversation-body";
+import type { FindRequest } from "../features/chat/transcript-find";
 import { column as chatColumn } from "../features/chat/message-list";
 import { DetailContent } from "../features/workspace/session-detail";
 import { OverviewHost } from "../features/workspace/overview";
 import type { MobileConnection } from "../utils/mobile-connection";
 
 type Props = {
+  find?: FindRequest | null;
+  closeFind?: () => void;
   store: DshStore; compact: boolean; menu: () => void; create: () => void;
   onOpenPage: (cmd: string, arg?: string) => void; details: DetailLayout;
   mobileConnection?: MobileConnection;
@@ -113,6 +116,8 @@ export function Chat(p: Props) {
         details={details}
       />
       <ConversationBody
+        find={p.find}
+        closeFind={p.closeFind}
         store={p.store}
         compact={p.compact}
         mobileConnection={p.mobileConnection}

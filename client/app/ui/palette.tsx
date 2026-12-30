@@ -26,7 +26,7 @@ import {
 import type { DshStore } from "../../shared/app-store";
 import { SHORTCUT_SPECS } from "../../shared/keymap-config";
 import { appShortcuts } from "../config/shortcuts";
-import { choiceText } from "../../shared/choice-labels";
+import { choiceText, selectablePreset } from "../../shared/choice-labels";
 
 import type { OverlayKind } from "../../shared/domain-types";
 import { ModelTrigger } from "./conversation-trigger";
@@ -163,7 +163,7 @@ function CommandPalette(p: PaletteProps) {
           };
         });
       }
-      case "preset":case "permission":return (key==="preset"?s.presets():s.permissions()).map(x=>{
+      case "preset":case "permission":return (key==="preset"?s.presets().filter(selectablePreset):s.permissions()).map(x=>{
         const {label,keywords}=choiceText(key,x,s.settings().lang);
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};
       });

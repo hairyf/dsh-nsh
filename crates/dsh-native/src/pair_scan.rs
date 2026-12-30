@@ -1,46 +1,140 @@
 use nsh_core::prelude::*;
-use zune_jpeg::JpegDecoder;
-use zune_jpeg::zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+use std::sync::{Arc, Mutex};
 
-const MAX_SIDE: usize = 1600;
-const MAX_BYTES: usize = 4 * 1024 * 1024;
+#[derive(JsObject)]
+pub struct ScanFrame {
+    pub preview: Option<String>,
+    pub value: Option<String>,
+}
 
-/// Decode on the device, independent of the active (possibly remote) backend.
-#[module]
-pub(crate) struct PairScan;
+/// A camera belongs to one dialog, never to the selected device's backend.
+#[class]
+pub struct PairScan {
+    camera: Arc<Mutex<Option<platform::Camera>>>,
+}
 
-#[module]
+#[class]
 impl PairScan {
-    /// Read a single UTF-8 QR code from a camera JPEG, or null if not unambiguous.
-    pub(crate) async fn decode(jpeg: Vec<u8>) -> Result<Option<String>, String> {
-        super::shared_runtime()
-            .spawn_blocking(move || decode_photo(&jpeg))
-            .await
-            .map_err(|_| "QR decoding failed".to_owned())
+    /// Prepare one scanner. Camera permission is requested on the first frame.
+    pub fn new() -> Self {
+        Self {
+            camera: Arc::default(),
+        }
+    }
+
+    /// Read a live preview and decode a single QR code when visible.
+    pub async fn next_frame(this: Instance<Self>) -> Result<ScanFrame, JsError> {
+        let camera = this.with(|this| Arc::clone(&this.camera));
+        blocking(move || {
+            let mut camera = camera.lock().map_err(|_| "ERR_CAMERA_BACKEND")?;
+            if camera.is_none() {
+                *camera = Some(platform::Camera::open()?);
+            }
+            camera.as_ref().unwrap().next_frame()
+        })
+        .await
+        .unwrap_or(Err("ERR_CAMERA_BACKEND"))
+        .map_err(|code| JsError::Error("Cannot scan pairing code".into()).with_code(code))
+    }
+
+    /// Stop preview and release the camera before opening another scanner.
+    pub async fn close(this: Instance<Self>) {
+        let camera = this.with(|this| Arc::clone(&this.camera));
+        let _ = blocking(move || {
+            if let Ok(mut camera) = camera.lock() {
+                camera.take();
+            }
+        })
+        .await;
     }
 }
 
-fn decode_photo(jpeg: &[u8]) -> Option<String> {
-    if jpeg.is_empty() || jpeg.len() > MAX_BYTES {
-        return None;
+impl Default for PairScan {
+    fn default() -> Self {
+        Self::new()
     }
-    // Decode only the luminance plane and limit dimensions before allocating pixels.
-    let options = DecoderOptions::default()
-        .set_max_width(MAX_SIDE)
-        .set_max_height(MAX_SIDE)
-        .jpeg_set_out_colorspace(ColorSpace::Luma);
-    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(jpeg), options);
-    let pixels = decoder.decode().ok()?;
-    let (width, height) = decoder.dimensions()?;
-    if pixels.len() != width * height {
-        return None;
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod platform {
+    pub struct Camera;
+    impl Camera {
+        pub fn open() -> Result<Self, &'static str> {
+            Err("ERR_CAMERA_NOT_AVAILABLE")
+        }
+        pub fn next_frame(&self) -> Result<super::ScanFrame, &'static str> {
+            Err("ERR_CAMERA_NOT_AVAILABLE")
+        }
     }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod platform {
+    use super::ScanFrame;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use image::{ExtendedColorType, codecs::jpeg::JpegEncoder};
+    use nsh_camera::{CameraDevice, CameraPosition, PermissionState, PreviewStream};
+
+    pub struct Camera {
+        preview: PreviewStream,
+        _device: CameraDevice,
+    }
+
+    impl Camera {
+        pub fn open() -> Result<Self, &'static str> {
+            let camera = nsh_camera::Camera::new();
+            if camera.request_permission().map_err(|e| e.code())? != PermissionState::Granted {
+                return Err("ERR_CAMERA_PERMISSION_DENIED");
+            }
+            let devices = camera.devices().map_err(|e| e.code())?;
+            let selected = devices
+                .iter()
+                .find(|d| d.position == CameraPosition::Back)
+                .or_else(|| devices.first())
+                .ok_or("ERR_CAMERA_NOT_AVAILABLE")?;
+            let device = camera.open(&selected.id).map_err(|e| e.code())?;
+            let preview = device.start_preview().map_err(|e| e.code())?;
+            Ok(Self {
+                preview,
+                _device: device,
+            })
+        }
+
+        pub fn next_frame(&self) -> Result<ScanFrame, &'static str> {
+            let frame = self.preview.next_frame().map_err(|e| e.code())?;
+            let size = frame.resolution;
+            let image = image::RgbaImage::from_raw(size.width, size.height, frame.data)
+                .ok_or("ERR_CAMERA_BACKEND")?;
+            let value = super::decode(&image);
+            if value.is_some() {
+                return Ok(ScanFrame {
+                    preview: None,
+                    value,
+                });
+            }
+            let mut jpeg = Vec::new();
+            let rgb = image::DynamicImage::ImageRgba8(image).into_rgb8();
+            JpegEncoder::new_with_quality(&mut jpeg, 65)
+                .encode(&rgb, size.width, size.height, ExtendedColorType::Rgb8)
+                .map_err(|_| "ERR_CAMERA_BACKEND")?;
+            let preview = format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg));
+            Ok(ScanFrame {
+                preview: Some(preview),
+                value: None,
+            })
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+fn decode(image: &image::RgbaImage) -> Option<String> {
+    let gray = image::imageops::grayscale(image);
     let mut scanner = quircs::Quirc::default();
     let mut codes = scanner
-        .identify(width, height, &pixels)
+        .identify(gray.width() as usize, gray.height() as usize, &gray)
         .flatten()
         .filter_map(|code| code.decode().ok());
-    // Never pick an arbitrary computer if the picture contains several codes.
+    // Never pick an arbitrary computer if the camera sees more than one code.
     let first = codes.next()?;
     if first.payload.is_empty() || codes.next().is_some() {
         return None;
@@ -51,57 +145,35 @@ fn decode_photo(jpeg: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{Rgb, RgbImage, codecs::jpeg::JpegEncoder};
+    use image::{Rgba, RgbaImage};
     use qrcode::{Color, QrCode};
 
-    fn jpeg(image: &RgbImage) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        JpegEncoder::new_with_quality(&mut bytes, 85)
-            .encode_image(image)
-            .unwrap();
-        bytes
-    }
-
-    fn draw(image: &mut RgbImage, left: u32, text: &str) {
+    fn draw(image: &mut RgbaImage, left: u32, text: &str) {
         let code = QrCode::new(text).unwrap();
         let side = code.width() as u32 * 6;
         for y in 0..side {
             for x in 0..side {
                 if code[((x / 6) as usize, (y / 6) as usize)] == Color::Dark {
-                    image.put_pixel(left + x, 40 + y, Rgb([15, 20, 25]));
+                    image.put_pixel(left + x, 40 + y, Rgba([15, 20, 25, 255]));
                 }
             }
         }
     }
 
     #[test]
-    fn reads_rotated_camera_jpeg_without_changing_payload() {
+    fn reads_rotated_preview_without_changing_payload() {
         let link = format!("dnsh://pair?v=1&k={}&s=AA&a=192.0.2.1:4820", "A".repeat(43));
-        let mut image = RgbImage::from_pixel(420, 380, Rgb([242, 244, 245]));
+        let mut image = RgbaImage::from_pixel(420, 380, Rgba([242, 244, 245, 255]));
         draw(&mut image, 65, &link);
-        let photo = jpeg(&image::imageops::rotate90(&image));
-        let result = super::super::shared_runtime().block_on(PairScan::decode(photo));
-        assert_eq!(result, Ok(Some(link)));
+        assert_eq!(decode(&image::imageops::rotate90(&image)), Some(link));
     }
 
     #[test]
-    fn rejects_ambiguous_and_blank_photos() {
-        let mut image = RgbImage::from_pixel(600, 300, Rgb([255; 3]));
-        assert_eq!(decode_photo(&jpeg(&image)), None);
+    fn skips_ambiguous_and_blank_frames() {
+        let mut image = RgbaImage::from_pixel(600, 300, Rgba([255; 4]));
+        assert_eq!(decode(&image), None);
         draw(&mut image, 50, "first");
         draw(&mut image, 365, "second");
-        assert_eq!(decode_photo(&jpeg(&image)), None);
-    }
-
-    #[test]
-    fn rejects_corrupt_and_oversize_photos() {
-        assert_eq!(decode_photo(&[0xff, 0xd8, 0]), None);
-        let mut image = RgbImage::from_pixel(MAX_SIDE as u32 + 1, 300, Rgb([255; 3]));
-        draw(&mut image, 40, "oversize");
-        assert_eq!(decode_photo(&jpeg(&image)), None);
-        let mut bytes = jpeg(&image::imageops::crop_imm(&image, 0, 0, 300, 300).to_image());
-        assert_eq!(decode_photo(&bytes).as_deref(), Some("oversize"));
-        bytes.resize(MAX_BYTES + 1, 0);
-        assert_eq!(decode_photo(&bytes), None);
+        assert_eq!(decode(&image), None);
     }
 }

@@ -11,6 +11,15 @@ import type { DshStore } from "../../../shared/app-store";
 import type { SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
 import type { Navigation } from "../../types/navigation";
 import { sshKey, workspaceLabel } from "../../../shared/ssh-workspace";
+import { fileOpener } from "../../../components/file-opener";
+import { activeRemote, isSshPath, workspacePath } from "../ssh-workspace/active";
+import { isLocalPickerDevice, localWorkspace, registeredLocalWorkspace } from "../../../shared/workspace-access";
+import type { RpcResult } from "../../../shared/contracts/rpc";
+import { pluginSettingsGroups, settingsGroups, type SettingsSection } from "./settings-sidebar";
+import { Glyph, type GlyphName } from "./controls";
+import type { FindRequest } from "../chat/transcript-find";
+import type { AppPage } from "../../types/navigation";
+import { getSidebarPluginItems } from "../../../inject/app";
 
 type Hit = { sessionId: string; snippet: string };
 type Page = {
@@ -150,7 +159,7 @@ function Highlighted(p: { text: string; terms: string[]; title?: boolean; muted?
 }
 
 function SearchResultTile(p: { result?: Result; title: string; terms: string[]; zh: boolean; current: boolean }) {
-  return <View style={{ gap: 3, paddingHorizontal: 12, paddingVertical: 10 }}>
+  return <View testID={"search-hit-" + p.result?.session.id} style={{ gap: 3, paddingHorizontal: 12, paddingVertical: 10 }}>
     <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Highlighted text={p.title} terms={p.terms} title muted={p.result?.session.archived} />
@@ -172,12 +181,17 @@ function SearchResultTile(p: { result?: Result; title: string; terms: string[]; 
   </View>;
 }
 
-export function SessionSearch(p: { store: DshStore; open: boolean; close: () => void; navigate: Navigation; archivedOnly?: boolean }) {
+type Destination = CommandItem & { icon: GlyphName; detail?: string; run: () => void };
+
+export function SessionSearch(p: {
+  store: DshStore; open: boolean; close: () => void; navigate: Navigation; archivedOnly?: boolean;
+  showMatch?: (match: FindRequest) => void; openSettings?: (id: SettingsSection) => void;
+}) {
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
   const t = (cn: string, en: string) => zh() ? cn : en;
   const connected = s.engineReady;
-  const owner = computed(() => connected() ? `${s.runtime().dshPid}` : "");
+  const owner = computed(() => connected() ? JSON.stringify([s.deviceScope(), s.runtime().dshPid]) : "");
   const query = linkedSignal((): string => { void p.open; return ""; });
   const retry = linkedSignal((): number => { void p.open; return 0; });
   const listError = linkedSignal((): boolean => { void p.open; return false; });
@@ -206,10 +220,102 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
   const index = computed(() => inventory(rows(), s.workspaces()));
   const results = computed(() => derive(index(), terms(), page().key === key() ? page().items ?? [] : [], !!p.archivedOnly));
   const title = (row: SessionSummary) => row.title.trim() || t("未命名对话", "Untitled chat");
-  const items = computed<CommandItem[]>(() => [...results().values()].map(({ session }) => ({
+  const chats = computed<CommandItem[]>(() => [...results().values()].map(({ session }) => ({
     id: session.id, label: title(session), disabled: !connected(), checked: session.id === s.activeSessionId(),
-    group: session.archived ? t("已归档", "Archived") : null,
+    group: session.archived ? t("已归档", "Archived") : t("会话", "Chats"),
   })));
+  const lookup = computed(() => {
+    if (!p.open || p.archivedOnly || !owner() || !key() || key().length > 500) return;
+    const cwd = workspacePath(s);
+    if (!cwd || !isLocalPickerDevice(s)) return;
+    const remote = activeRemote(cwd);
+    if (isSshPath(cwd) ? !remote : !localWorkspace(s, cwd)) return;
+    return { cwd, remote, sessionId: s.activeSessionId() ?? undefined, query: query().trim(), retry: retry() };
+  });
+  type FileHit = { path: string; line?: number; snippet?: string };
+  type Files = { rows: FileHit[]; pending?: boolean; failed?: boolean; truncated?: boolean };
+  const files = linkedSignal((): Files => ({ rows: [], pending: !!lookup() }));
+  effect(() => {
+    const request = lookup();
+    if (!request) return;
+    const { cwd, query, remote, sessionId } = request;
+    let live = true;
+    const current = () => live && lookup() === request;
+    const timer = setTimeout(async () => {
+      if (!current()) return;
+      const params = { cwd, query, limit: 30, sessionId };
+      const names = remote ? remote.call("findFiles", { query }).then(result => result.paths)
+        : s.requestAsync<RpcResult<"files/search">>("files/search", params)
+          .then(entries => entries.filter(entry => !entry.isDir).map(entry => entry.path));
+      const contents = remote ? remote.call("search", { query }).then(result => ({
+        items: result.matches.map(({ path, line, text }) => ({ path, line, snippet: text })), truncated: result.truncated,
+      })) : registeredLocalWorkspace(s, cwd)
+        ? s.requestAsync<RpcResult<"files/searchText">>("files/searchText", params)
+        : Promise.resolve({ items: [], truncated: false });
+      const [paths, text] = await Promise.allSettled([names, contents]);
+      if (!current()) return;
+      const rows: FileHit[] = paths.status === "fulfilled" ? paths.value.slice(0, 30).map(path => ({ path })) : [];
+      if (text.status === "fulfilled" && text.value) rows.push(...text.value.items.slice(0, 30));
+      files.set({ rows, failed: paths.status === "rejected" || text.status === "rejected",
+        truncated: text.status === "fulfilled" && (text.value?.truncated || text.value?.items.length > 30) });
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  });
+  const destinations = computed(() => {
+    const out = new Map<string, Destination>();
+    if (p.archivedOnly || !p.open) return out;
+    function add(item: Destination) { out.set(item.id, item); }
+    function matches(value: string) {
+      const folded = fold(value);
+      return terms().every(term => folded.includes(term));
+    }
+    for (const ws of s.workspaces()) {
+      const name = workspaceLabel(ws);
+      if (!matches(name + " " + ws.path)) continue;
+      add({ id: "workspace:" + ws.id, label: name, icon: "folder", detail: sshKey(ws.path) ? "SSH" : ws.path,
+        group: t("工作区", "Workspaces"), disabled: !connected(),
+        run: () => { s.newDraft(ws.path, ws.id); p.navigate("chats"); } });
+    }
+    const request = lookup();
+    for (const hit of files().rows) {
+      add({ id: "file:" + JSON.stringify([hit.path, hit.line]), label: hit.line ? hit.path + ":" + hit.line : hit.path,
+        icon: "file", detail: hit.snippet, group: hit.line ? t("文件正文", "File contents") : t("文件名", "File names"),
+        run: () => {
+          if (!request) return;
+          const { cwd, sessionId, remote } = request;
+          const device = s.deviceScope();
+          p.navigate("chats");
+          requestAnimationFrame(() => {
+            if (device !== s.deviceScope() || workspacePath(s) !== cwd || (s.activeSessionId() ?? undefined) !== sessionId ||
+              remote !== activeRemote(cwd)) return;
+            fileOpener(s)?.open({ name: hit.path, line: hit.line, request: { cwd, path: hit.path, sessionId } });
+          });
+        } });
+    }
+    const actions: [AppPage, GlyphName, string, string][] = [
+      ["settings", "sliders", "设置", "Settings"], ["features", "command", "全部功能", "All features"],
+      ["files", "folder", "文件", "Files"], ["terminal", "terminal", "终端", "Terminal"],
+      ["git", "merge", "代码审查", "Git"], ["plugins", "puzzle", "插件", "Plugins"],
+      ["schedules", "clock", "定时任务", "Scheduled tasks"], ["devices", "monitor", "设备", "Devices"],
+    ];
+    for (const [page, icon, cn, en] of actions) {
+      if (!matches(cn + " " + en)) continue;
+      add({ id: "page:" + page, icon, label: t(cn, en), group: t("功能", "Actions"), run: () => p.navigate(page) });
+    }
+    for (const item of getSidebarPluginItems(s, t)) {
+      if (!matches(item.label + " " + item.id)) continue;
+      add({ id: "page:" + item.page, icon: item.icon, label: item.label, group: t("功能", "Actions"), run: () => p.navigate(item.page) });
+    }
+    if (key() && p.openSettings) for (const group of settingsGroups(s, pluginSettingsGroups(s))) {
+      for (const option of group.rows) {
+        if (!matches([group.title, option.title, option.detail, option.keywords].join(" "))) continue;
+        add({ id: "settings:" + option.id, label: option.title, detail: option.detail, icon: option.icon,
+          group: t("设置", "Settings"), run: () => p.openSettings?.(option.id) });
+      }
+    }
+    return out;
+  });
+  const items = computed<CommandItem[]>(() => [...chats(), ...destinations().values()]);
   const refresh = () => listError.set(!s.reloadSessions() && !s.sessions().length);
   const back = () => {
     if (confirming()) confirming.set(false);
@@ -266,9 +372,17 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
   });
 
   function open(id: string) {
+    const snippet = results().get(id)?.snippet;
+    const phrase = query().trim();
     p.close(); s.selectSession(id); p.navigate("chats");
+    if (snippet && phrase && id === s.activeSessionId()) {
+      const query = fold(snippet).includes(fold(phrase)) ? phrase : phrase.split(/\s+/).find(term => fold(snippet).includes(fold(term)));
+      if (query) p.showMatch?.({ query, snippet });
+    }
   }
   function select(id: string) {
+    const destination = destinations().get(id);
+    if (destination) { p.close(); destination.run(); return; }
     if (!connected()) return;
     const row = results().get(id)?.session;
     if (!row) return;
@@ -308,6 +422,9 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     return t("没有相关对话。换个关键词，或用空格分开多个词", "No matching chats. Try another keyword, or separate words with spaces.");
   };
   const footer = () => {
+    if (files().failed) return t("部分文件搜索失败", "Some files could not be searched");
+    if (files().pending) return t("正在搜索工作区…", "Searching workspace…");
+    if (files().truncated) return t("仅显示部分文件内容匹配项", "Showing partial file content matches");
     if (listError()) return "";
     switch (page().status) {
       case "pending": return t("正在搜索消息内容…", "Searching message content…");
@@ -317,7 +434,7 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
     }
     return "";
   };
-  const hint = () => p.archivedOnly ? t("搜索已归档的对话", "Search archived chats") : t("搜索这台电脑上的对话", "Search chats on this computer");
+  const hint = () => p.archivedOnly ? t("搜索已归档的对话", "Search archived chats") : t("搜索会话、工作区、文件、设置和功能", "Search chats, workspaces, files, settings and actions");
   return <Dialog open={p.open} animation="fade" closeOnEscape={false} closeOnBackdropPress={false} closeOnSwipe={false} onCancel={back}
     backdropStyle={backdrop()} style={{ marginHorizontal: "auto", marginTop: "12%", width: 620, maxWidth: "92%", maxHeight: "74%" }}>
     <If when={!!archive()} else={
@@ -329,11 +446,23 @@ export function SessionSearch(p: { store: DshStore; open: boolean; close: () => 
         searchPrefix={<Icon name="search" size={16} tint={colors.muted} />}
         searchSuffix={<If when={!!query()}><Button size="small" variant="ghost" label={t("清空", "Clear")} onPress={() => query.set("")} /></If>}
         empty={<CommandEmpty label={empty()} />} renderGroup={group => <CommandHeading group={group} />}
-        renderItem={entry => <SearchResultTile result={results().get(entry.id)} title={entry.label} terms={terms()} zh={zh()} current={entry.checked} />}
+        renderItem={entry => <If when={destinations().has(entry.id)} else={
+          <SearchResultTile result={results().get(entry.id)} title={entry.label} terms={terms()} zh={zh()} current={entry.checked} />
+        }>
+          <View class="flex-row gap-2 items-center px-3 py-2">
+            <Glyph name={destinations().get(entry.id)?.icon ?? "file"} tint={colors.muted} />
+            <View class="flex-1 gap-1">
+              <Highlighted text={entry.label} terms={terms()} title />
+              <If when={!!destinations().get(entry.id)?.detail}>
+                <Highlighted text={destinations().get(entry.id)?.detail ?? ""} terms={terms()} excerpt />
+              </If>
+            </View>
+          </View>
+        </If>}
         footer={<If when={!!footer() || listError()}>
           <View class="flex-row items-center gap-2 border-t border-border px-3 py-2">
             <Text style={{ flex: 1, color: colors.muted, fontSize: 12 }}>{footer()}</Text>
-            <If when={listError() || page().status === "failed"}>
+            <If when={listError() || page().status === "failed" || files().failed}>
               <Button variant="ghost" size="small" label={t("重试", "Retry")} onPress={() => listError() ? refresh() : retry.update(n => n + 1)} />
             </If>
           </View>

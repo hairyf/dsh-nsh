@@ -29,6 +29,7 @@ import { createRemoteFiles } from "../ssh-workspace/workbench-state";
 import { FileGlyph, FileTree, type CopiedEntry } from "./file-tree";
 import { CodePreview } from "./code-preview";
 import { ContentSearch } from "./content-search";
+import { FileActions } from "./file-actions";
 import { DocumentActions, FilePrompt } from "./remote-actions";
 import { PreviewContent } from "./preview-content";
 import { Empty, note, row, type DetailData } from "../workspace/parts";
@@ -163,7 +164,7 @@ function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null
     // Workspace links use the bound SSH transport. Attachments keep the normal preview route.
     if (ssh && target?.request && "path" in target.request) {
       selection.set(null);
-      void ssh.open(target.request.path);
+      void ssh.open(target.request.path, "file", target.line);
       return;
     }
     loading.set(!!target);
@@ -175,7 +176,7 @@ function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null
     if (narrow() || !path) requested.set(false);
     try {
       if (!target.request) throw Error("attachment/unavailable");
-      const result = await store.requestAsync<FilePreview>("files/preview", target.request);
+      const result = await store.requestAsync<FilePreview>("files/preview", target.line ? { ...target.request, source: true } : target.request);
       if (!result?.kind) throw Error(t("无法读取文件", "Could not read file"));
       if (current()) file.set({ ...result, revision: key });
     } catch (e) {
@@ -300,6 +301,7 @@ function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null
           <If when={ssh?.docs().length}>
             <DocumentActions s={ssh!} />
           </If>
+          <FileActions model={p.model} target={selection()} />
           <If when={ssh}>
             <Tool
               compact
@@ -399,7 +401,7 @@ function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null
                     {t("文件较大，仅显示部分内容。", "Showing part of this large file.")}
                   </Text>
                 </If>
-                <PreviewContent model={p.model} path={selected()} file={result()}
+                <PreviewContent model={p.model} path={selected()} file={result()} line={selection()?.line}
                   active={p.active !== false && !(narrow() && showTree())} onQuote={quote} />
               </>}</Each>
             </View>

@@ -25,6 +25,14 @@ export function pathToken(path: string): string {
   return /\s/u.test(path) ? '@"' + path + '"' : "@" + path;
 }
 
+// DSH decodes the JSON string from a canonical unpadded base64url URI.
+export function sessionToken(id: string, title: string): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(id));
+  const payload = encodeBytes(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const label = (title || id).replace(/[\\\]]/g, "\\$&");
+  return "@[" + label + "](dsh-session:" + payload + ")";
+}
+
 type Metadata = Omit<DraftImage, "data">;
 export function validateImages(images: readonly Metadata[]) {
   if (images.some(image => image.kind === "file")) throw new Error("image/unsupported");

@@ -1,14 +1,52 @@
 // Offline only: no child processes, listeners, connections or user data.
-import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { afterEach, spyOn, test } from 'bun:test';
-import { deviceHandler, managementHandler } from '../../../runtime/agent-host/host.js';
-import { Gateway, parseLink } from '../../../runtime/agent-host/lib/gateway/gateway.js';
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { randomBytes } from "node:crypto";
+import { inflateRawSync } from "node:zlib";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, spyOn, test } from "bun:test";
+import { deviceHandler, managementHandler } from "../../../runtime/agent-host/host.js";
+import { Gateway, parseLink } from "../../../runtime/agent-host/lib/gateway/gateway.js";
+import { DATA, Wire } from "../../../runtime/agent-host/lib/gateway/wire.js";
+
+test("gateway: compress only negotiated, compressible DATA chunks", () => {
+  const large = Buffer.alloc(16384, 42);
+  const small = Buffer.alloc(100, 42);
+  const random = randomBytes(16384);
+  for (const deflate of [false, true]) {
+    const packets: Buffer[] = [];
+    const socket = Object.assign(new EventEmitter(), {
+      write: (bytes: Buffer) => packets.push(bytes),
+      destroy: () => {},
+    });
+    const wire = new Wire({
+      socket,
+      session: { encrypt: (b: Buffer) => b },
+      initiator: false,
+      messages: {},
+      autostart: false,
+      deflate,
+    });
+    try {
+      for (const bytes of [large, small, random]) {
+        wire.send(DATA, 9, bytes);
+        const sent = packets.shift()!;
+        const compressed = deflate && bytes === large;
+        assert.equal(sent.readUInt16BE(), sent.length - 2);
+        assert.equal(sent[2], compressed ? 8 : DATA);
+        assert.equal(sent.readUInt32BE(3), 9);
+        const body = sent.subarray(7);
+        assert.deepEqual(compressed ? inflateRawSync(body) : body, bytes);
+      }
+    } finally {
+      wire.close();
+    }
+  }
+});
 
 const authorized = { authorization: 'Bearer local-test' };
 const peer = { cookie: 'dsh-go-agents-auth=paired-test' };

@@ -14,7 +14,7 @@ mod office;
 #[cfg(test)]
 mod tests;
 
-const TEXT_LIMIT: usize = 256 * 1024;
+pub(super) const TEXT_LIMIT: usize = 256 * 1024;
 const ROWS: usize = 200;
 const COLUMNS: usize = 50;
 
@@ -55,7 +55,13 @@ impl DshNshService {
         .await?
     }
 
-    pub(super) async fn file_preview(&self, params: Value) -> Result<Value> {
+    pub(super) async fn open_attachment(&self, params: Value) -> Result<Value> {
+        ensure!(params.get("path").is_none(), "preview/invalid-source");
+        let original = self.file_preview(params, true).await?;
+        super::image_viewer::open_document(original).await
+    }
+
+    pub(super) async fn file_preview(&self, params: Value, original: bool) -> Result<Value> {
         let sources = ["attachmentId", "path", "data"];
         ensure!(
             sources
@@ -86,6 +92,10 @@ impl DshNshService {
                 .context("attachment/not-found")?;
             if file.width.is_some() && file.height.is_some() {
                 let url = self.session_image(params).await?;
+                if original {
+                    let (_, data) = url.as_str().and_then(|url| url.split_once(";base64,")).context("image/invalid")?;
+                    return Ok(json!({"name":filename(&file.name)?, "data":data}));
+                }
                 return Ok(
                     json!({"name":file.name, "size":file.size_bytes, "mediaType":file.media_type,
                     "kind":"image", "content":url, "truncated":false}),
@@ -121,17 +131,19 @@ impl DshNshService {
                         && format!("{:x}", Sha256::digest(&bytes)) == hash,
                     "attachment/mismatch"
                 );
-                render(name, &bytes)
+                response(name, &bytes, original)
             })
             .await?;
         }
         if let Some(path) = params["path"].as_str() {
             let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
+            let source = !original && params["source"] == true;
             let (bytes, size) = self.workspace_bytes(&params).await?;
             return spawn_blocking(move || {
-                if size == bytes.len() as u64 {
-                    return render(&name, &bytes);
+                if size == bytes.len() as u64 && !source {
+                    return response(&name, &bytes, original);
                 }
+                ensure!(!original, "files/download-too-large");
                 // A large workspace file can still have a readable text prefix.
                 // A partial binary must never be presented as a complete download.
                 let text = match std::str::from_utf8(&bytes) {
@@ -145,8 +157,9 @@ impl DshNshService {
                     !text.contains('\0') && media(&bytes, "").is_none(),
                     "preview/too-large"
                 );
-                let mut result = render(&name, text.as_bytes())?;
-                result["truncated"] = json!(true);
+                let mut result = render(if source { "source.txt" } else { &name }, text.as_bytes())?;
+                result["name"] = json!(name);
+                if size > bytes.len() as u64 { result["truncated"] = json!(true); }
                 result["size"] = json!(size);
                 Ok(result)
             })
@@ -154,10 +167,17 @@ impl DshNshService {
         }
         spawn_blocking(move || {
             let name = require_str(&params, "name")?;
-            render(filename(&name)?, &payload(&params)?)
+            response(filename(&name)?, &payload(&params)?, original)
         })
         .await?
     }
+}
+
+fn response(name: &str, bytes: &[u8], original: bool) -> Result<Value> {
+    if original {
+        return Ok(json!({"name": filename(name)?, "data": STANDARD.encode(bytes)}));
+    }
+    render(name, bytes)
 }
 
 fn bounded_read(root: &Path, path: &Path) -> Result<(Vec<u8>, u64)> {

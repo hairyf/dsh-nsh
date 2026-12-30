@@ -39,6 +39,16 @@ export function describeFailure(error: unknown, t: Translator) {
   const message = error instanceof Error ? error.message : String(error);
   const code = message.split(":")[0];
   switch (code) {
+    case "ssh/host-key-verification-failed":
+      return t("请在终端核对主机指纹后再连接。", "Verify the host fingerprint in a terminal before connecting.");
+    case "ssh/authentication-failed":
+      return t("SSH 登录失败，请检查用户名、密码或密钥。", "SSH sign-in failed. Check the user, password or key.");
+    case "ssh/network-error":
+      return t("无法连接到主机，请检查网络、主机地址和端口。", "Cannot reach this host. Check your network, host address and port.");
+    case "ssh/timeout":
+      return t("SSH 连接超时，请检查网络后重试。", "SSH timed out. Check the network and retry.");
+    case "ssh/sftp-unavailable":
+      return t("远程主机未启用 SFTP。", "SFTP is unavailable on the remote host.");
     case "conflict":
       return t(
         "文件已在服务器上更改。请查看服务器版本，或另存为新文件。",
@@ -101,8 +111,14 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
   const searching = signal(false);
   if (recovered.length) p.show(recovered[0].path);
   let disposed = false;
+  const filesUpdated = () => {
+    refreshExplorer();
+    void refreshDocuments();
+  };
+  remote.filesUpdated = filesUpdated;
   cleanup(() => {
     disposed = true;
+    if (remote.filesUpdated === filesUpdated) remote.filesUpdated = undefined;
     keepDrafts(remote, docs());
   });
   // Native Agent tools use their own SSH channel. Re-read clean buffers
@@ -111,8 +127,7 @@ export function createRemoteFiles(p: RemoteFilesOptions) {
     p.store.onSessionDone((row) => {
       const ws = remote.workspace;
       if (!ws || (row.workspaceId !== ws.id && row.cwd !== ws.path) || remote.closed()) return;
-      refreshExplorer();
-      void refreshDocuments();
+      filesUpdated();
     }),
   );
   async function refreshDocuments() {

@@ -11,6 +11,7 @@
   "entry": "client/entry.ts",
   "theme": "./theme.json",
   "capabilities": {
+    "application": true,
     "windows": true,
     "clipboard": true,
     "speech": true,
@@ -94,7 +95,6 @@
     "nsh-extra": {
       "version": "0.11.0",
       "features": [
-        "camera",
         "speech"
       ]
     },

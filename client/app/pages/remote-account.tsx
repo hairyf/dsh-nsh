@@ -164,32 +164,99 @@ function ProviderButton(p: { id: string; name: string; label: string; disabled: 
 }
 
 function Directory(p: { account: Account; inline?: boolean }) {
-  const { t, state, server, busy, refresh, logout, failed } = p.account;
-  return <View testID={p.inline ? "mobile-remote-signed-in" : undefined} style={{ gap: 12 }}>
-    <View style={{ gap: 4 }}>
-      <Text testID="devices-remote-account-name" style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.text }}>{state()?.account}</Text>
-      <Caption text={server()} />
-    </View>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-      <View style={{ flex: 1 }}><Heading text={t("其他电脑", "Other computers")} /></View>
-      <Button testID="devices-remote-refresh" icon="undo" variant="ghost" size={platform.desktop ? "small" : undefined}
-        label={t("刷新", "Refresh")} busy={busy() === "refresh"} disabled={!!busy()} onPress={refresh} />
-    </View>
-    <If when={!failed() && !busy() && !state()?.error && !state()?.hosts.length}>
-      <Caption text={t("此账号暂无其他电脑。", "No other computers on this account.")} />
-    </If>
-    <Each of={state()?.hosts ?? []} key={h => h.deviceId}>{h =>
-      <View testID={`devices-remote-host-${h().deviceId}`} style={{ borderTopWidth: 0.5, borderColor: colors.line, paddingTop: 12,
-        flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Icon name="system" size={17} tint={colors.muted} />
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <Text style={{ color: colors.text, fontSize: 14, fontWeight: "500", numberOfLines: 1 }}>{h().name}</Text>
-          <Caption text={[h().platform, h().harnessVersion].filter(Boolean).join(" · ")} />
-        </View>
-        <Caption text={h().online ? t("在线", "Online") : t("离线", "Offline")} />
+  const { t, state, server, busy, refresh, logout, failed, connect, connecting } = p.account;
+  return (
+    <View testID={p.inline ? "mobile-remote-signed-in" : undefined} style={{ gap: 12 }}>
+      <View style={{ gap: 4 }}>
+        <Text
+          testID="devices-remote-account-name"
+          style={{ fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.text }}
+        >
+          {state()?.account}
+        </Text>
+        <Caption text={server()} />
+        <If when={state()?.hosting}>
+          <Caption
+            text={
+              state()?.online
+                ? t("本机在线", "This computer is online")
+                : t("本机正在连接…", "Connecting this computer…")
+            }
+          />
+        </If>
       </View>
-    }</Each>
-    <Button testID="devices-remote-logout" size={platform.desktop ? "small" : undefined} variant="ghost"
-      label={t("退出登录", "Sign out")} disabled={!!busy()} onPress={logout} />
-  </View>;
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Heading text={t("其他电脑", "Other computers")} />
+        </View>
+        <Button
+          testID="devices-remote-refresh"
+          icon="undo"
+          variant="ghost"
+          size={platform.desktop ? "small" : undefined}
+          label={t("刷新", "Refresh")}
+          busy={busy() === "refresh"}
+          disabled={!!busy()}
+          onPress={refresh}
+        />
+      </View>
+      <If when={!failed() && !busy() && !state()?.error && !state()?.hosts.length}>
+        <Caption text={t("此账号暂无其他电脑。", "No other computers on this account.")} />
+      </If>
+      <Each of={state()?.hosts ?? []} key={(h) => h.deviceId}>
+        {(h) => (
+          <View
+            testID={`devices-remote-host-${h().deviceId}`}
+            style={{
+              borderTopWidth: 0.5,
+              borderColor: colors.line,
+              paddingTop: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <Icon name="system" size={17} tint={colors.muted} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text
+                style={{ color: colors.text, fontSize: 14, fontWeight: "500", numberOfLines: 1 }}
+              >
+                {h().name}
+              </Text>
+              <Caption text={[h().platform, h().harnessVersion].filter(Boolean).join(" · ")} />
+            </View>
+            <If
+              when={!!connect && h().online && h().clientVersion?.includes("+dsh-nsh.")}
+              else={
+                <Caption
+                  text={
+                    h().online
+                      ? connect
+                        ? t("需 NSH 桌面端", "Requires NSH desktop")
+                        : t("在线", "Online")
+                      : t("离线", "Offline")
+                  }
+                />
+              }
+            >
+              <Button
+                testID={"devices-remote-connect-" + h().deviceId}
+                label={t("连接", "Connect")}
+                disabled={!!busy() || connecting()}
+                onPress={() => void connect?.(h())}
+              />
+            </If>
+          </View>
+        )}
+      </Each>
+      <Button
+        testID="devices-remote-logout"
+        size={platform.desktop ? "small" : undefined}
+        variant="ghost"
+        label={t("退出登录", "Sign out")}
+        disabled={!!busy() || connecting()}
+        onPress={logout}
+      />
+    </View>
+  );
 }

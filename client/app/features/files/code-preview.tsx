@@ -6,6 +6,7 @@ import type { RemoteFiles } from "../ssh-workspace/workbench-state";
 import { note, row, type DetailData } from "../workspace/parts";
 
 type PreviewProps = {
+  line?: number;
   path: string;
   content: string;
   model: DetailData;
@@ -39,6 +40,7 @@ export function CodePreview(p: PreviewProps) {
     <Each of={[identity()]} key={(key) => key}>
       {(key) => (
         <Source
+          line={p.line}
           identity={key()}
           path={p.path}
           content={p.content}
@@ -98,11 +100,12 @@ function Source(p: PreviewProps & { identity: string }) {
   };
   cleanup(() => { hoverRequest++; caretRequest++; });
   effect(() => {
-    const spot = ssh?.reveal();
+    const spot = ssh?.reveal() ?? (p.line ? { id, line: p.line - 1 } : undefined);
     if (!active() || !spot || spot.id !== id) return;
     const timer = setTimeout(() => {
       const pos = { line: Math.max(0, spot.line), column: 0 };
-      editor?.setSelections([{ anchor: pos, head: pos }]);
+      const head = p.line ? { ...pos, column: lines()[pos.line]?.length ?? 0 } : pos;
+      editor?.setSelections([{ anchor: pos, head }]);
       editor?.revealPosition(pos, true);
       editor?.focus();
       ssh?.reveal.set(null);
@@ -212,7 +215,7 @@ function Source(p: PreviewProps & { identity: string }) {
       }}
     >
       <Editor
-        testID={ssh ? "ssh-editor" : undefined}
+        testID={ssh ? "ssh-editor" : "file-preview-source"}
         ref={(ref) => {
           editor = ref;
         }}

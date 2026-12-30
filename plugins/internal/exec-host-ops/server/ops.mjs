@@ -484,8 +484,20 @@ export async function remoteHandler(req, host) {
   fail("request", `unsupported op: ${op}`);
 }
 
+// DSH 0.4 requires define(fn, { result }) and validates the worker's reply
+// through safeParse before returning it to the HTTP handler. This patch lives
+// outside the engine's node_modules, so use the protocol without importing zod.
+const responseSchema = {
+  safeParse(value) {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      return { success: false, error: new TypeError("Expected a workspace operation result") };
+    }
+    return { success: true, data: value };
+  },
+};
+
 export function apply(ctx) {
-  const runner = ctx.execHosts.define(remoteHandler);
+  const runner = ctx.execHosts.define(remoteHandler, { result: responseSchema });
 
   ctx.effect(
     () =>

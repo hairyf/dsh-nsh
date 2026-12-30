@@ -16,13 +16,22 @@ export type { NativeBackendLike, NoticeMessage } from "./bridge";
 
 type Route = (command: string, arg: string) => void;
 export function createDshStore(backend: NativeBackendLike) {
-  const bridge=connectBridge(backend);
-  const {call, snapshot, showNotice}=bridge;
-  const preferences=signal(snapshot.settings);
-  const runtime=signal(snapshot.runtime);
-  const starting=signal(false);
-  const engineReady=computed(()=>runtime().connected && !starting());
-  const management=createManagement(bridge,()=>runtime().connected?runtime():undefined,engineReady);
+  const bridge = connectBridge(backend);
+  const { call, snapshot, showNotice } = bridge;
+  const preferences = signal(snapshot.settings);
+  const runtime = signal(snapshot.runtime);
+  const starting = signal(false);
+  const engineReady = computed(() => runtime().connected && !starting());
+  const deviceId = signal<string | null>(
+    snapshot.pairedComputers?.find((c) => c.connected)?.id ?? null,
+  );
+  const gateway = () => deviceId() !== null;
+  const management = createManagement(
+    bridge,
+    () => (runtime().connected ? runtime() : undefined),
+    engineReady,
+    gateway,
+  );
   // Keep the failure while retrying; idle snapshots must not reopen it.
   const startupFailure=signal<{message:string; safeMode:boolean}|null>(null);
   let pendingStart:boolean|undefined;
@@ -46,17 +55,23 @@ export function createDshStore(backend: NativeBackendLike) {
     },
     workspaces,
     (id, model) => {
-    sessionProviders.update(previous=>({...previous,[id]:model.provider}));
-  },(provider):boolean=>extensions.modelAvailable(provider),terminal ? reportSessionError : undefined);
-  type Catalog=RpcResult<"catalog/read">;
-  const hostModel=signal<Catalog["selection"]>(null);
-  const hostPreset=signal<string|null>(null);
-  const sessionProviders=signal<Record<string,string>>({});
-  const models=signal(snapshot.models);
-  const modelKey=(m:BootstrapSnapshot["models"][number])=>`${m.provider}/${m.id}`;
-  function findModel(id:string,provider?:string){
-    const matches=models().filter(m=>provider?m.id===id&&m.provider===provider:modelKey(m)===id||m.id===id);
-    return matches.length===1?matches[0]:undefined;
+      sessionProviders.update((previous) => ({ ...previous, [id]: model.provider }));
+    },
+    (provider): boolean => extensions.modelAvailable(provider),
+    terminal ? reportSessionError : undefined,
+    gateway,
+  );
+  type Catalog = RpcResult<"catalog/read">;
+  const hostModel = signal<Catalog["selection"]>(null);
+  const hostPreset = signal<string | null>(null);
+  const sessionProviders = signal<Record<string, string>>({});
+  const models = signal(snapshot.models);
+  const modelKey = (m: BootstrapSnapshot["models"][number]) => `${m.provider}/${m.id}`;
+  function findModel(id: string, provider?: string) {
+    const matches = models().filter((m) =>
+      provider ? m.id === id && m.provider === provider : modelKey(m) === id || m.id === id,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
   }
   const savedModel=computed(()=>{
     const local=preferences();
@@ -85,7 +100,6 @@ export function createDshStore(backend: NativeBackendLike) {
   const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
   let workspaceEpoch=0, nextWorkspaceRead=0, readingWorkspaces=false;
-  const deviceId=signal<string | null>(snapshot.pairedComputers?.find(c=>c.connected)?.id ?? null);
   const deviceScope=computed(()=>JSON.stringify([deviceId() ? "remote" : "local",deviceId(),runtime().profile]));
   const providersByDevice=new Map<string,Record<string,string>>();
   let providerOwner=deviceScope();
@@ -109,10 +123,18 @@ export function createDshStore(backend: NativeBackendLike) {
     workspaceFailure="";
     workspaceEpoch++; nextWorkspaceRead=0; readingWorkspaces=false;
   }
-  async function syncWorkspaces(){
-    if(!engineReady() || readingWorkspaces || Date.now()<nextWorkspaceRead)return;
-    const epoch=workspaceEpoch, owner=workspaceOwner(), before=workspaces();
-    readingWorkspaces=true;
+  async function syncWorkspaces() {
+    if (
+      !engineReady() ||
+      readingWorkspaces ||
+      Date.now() < nextWorkspaceRead ||
+      (gateway() && chat.syncing())
+    )
+      return;
+    const epoch = workspaceEpoch,
+      owner = workspaceOwner(),
+      before = workspaces();
+    readingWorkspaces = true;
     try {
       const rows=await bridge.requestAsync<BootstrapSnapshot["workspaces"]>("workspaces/list");
       if(epoch!==workspaceEpoch || !engineReady() || owner!==workspaceOwner() || before!==workspaces())return;
@@ -127,7 +149,10 @@ export function createDshStore(backend: NativeBackendLike) {
         showNotice(settings().lang.startsWith("zh")?"DSH 工作区同步失败":"DSH workspace sync failed",message,"warning");
       }
     } finally {
-      if(epoch===workspaceEpoch){readingWorkspaces=false;nextWorkspaceRead=Date.now()+5000;}
+      if (epoch === workspaceEpoch) {
+        readingWorkspaces = false;
+        nextWorkspaceRead = Date.now() + (gateway() ? 15000 : 5000);
+      }
     }
   }
   const channels=signal(snapshot.channels),skills=signal(snapshot.skills),hostCommands=signal(snapshot.commands ?? []);
@@ -218,16 +243,24 @@ export function createDshStore(backend: NativeBackendLike) {
   // Terminal ink uses the emulator's default foreground. Its hover palette
   // must use that same terminal's appearance, never a GUI theme override.
   if (!terminal && settings().colorScheme!=="system") setColorScheme(settings().colorScheme);
-  function refreshBootstrap() {
+  function refreshBootstrap(sessionsSynced = false) {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
     if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
     invalidateWorkspaces();
     workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
-    channels.set(s.channels); readCatalog(true);
-    permissions.set(s.permissions); remoteHosts.set(s.remoteHosts); pairedComputers.set(s.pairedComputers ?? []); shells.set(s.shells);
-    if(!s.runtime.connected || !chat.reloadSessions()) chat.replaceSessions(s.sessions,false);
+    // Gateway installation already synced workspace/follow and kicked off
+    // the model/preset refresh. Reuse that generation on initial attachment.
+    if (sessionsSynced) nextWorkspaceRead = Date.now() + 15000;
+    channels.set(s.channels);
+    readCatalog(!sessionsSynced);
+    permissions.set(s.permissions);
+    remoteHosts.set(s.remoteHosts);
+    pairedComputers.set(s.pairedComputers ?? []);
+    shells.set(s.shells);
+    if (sessionsSynced || !s.runtime.connected || !chat.reloadSessions())
+      chat.replaceSessions(s.sessions, false);
   }
   function updateSettings(patch:Partial<AppSettings>){
     const next=call<AppSettings>("settings/update",patch);
@@ -284,9 +317,13 @@ export function createDshStore(backend: NativeBackendLike) {
       }
       void syncWorkspaces();
       chat.tick();
-      readCatalog();
-    },120);
-    return ()=>{clearInterval(timer); invalidateWorkspaces(); chat.invalidate();};
+      if (!gateway() || !chat.syncing()) readCatalog();
+    }, 120);
+    return () => {
+      clearInterval(timer);
+      invalidateWorkspaces();
+      chat.invalidate();
+    };
   }
   function stopRuntime(){
     const stopped=call<RuntimeStatus>("runtime/stop");

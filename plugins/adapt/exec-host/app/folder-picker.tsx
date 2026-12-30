@@ -4,7 +4,11 @@ import type { RemoteHost } from "../../../../client/shared/domain-types";
 import { translator } from "../../../../client/app/pages/layout";
 import { createFilePicker, FilePickerDialog } from "../../../../client/app/ui/file-picker";
 import { childPath } from "../../../../client/app/features/ssh-workspace/buffers";
-import { connectRemote, type Remote } from "../../../../client/app/features/ssh-workspace/rpc";
+import {
+  connectRemote,
+  openingRequest,
+  type Remote,
+} from "../../../../client/app/features/ssh-workspace/rpc";
 import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
 
 export function FolderPicker(p: {
@@ -17,16 +21,36 @@ export function FolderPicker(p: {
   const t = translator(p.store);
   const picker = createFilePicker(t);
   let remote: Remote | undefined;
+  let opening: Promise<Remote> | undefined;
+  let pending: ReturnType<typeof openingRequest> | undefined;
   let disposed = false;
   cleanup(() => {
     disposed = true;
+    void pending?.cancel();
+    void remote?.close().catch(() => {});
   });
 
   // The picker uses absolute paths. Its temporary SSH session is rooted at /.
   async function browse<T>(operation: (session: Remote) => Promise<T>) {
     try {
       if (!remote || remote.closed()) {
-        remote = await connectRemote(p.store, p.host, "/", true, p.password());
+        if (remote) await remote.close().catch(() => {});
+        if (disposed || !picker.dialog()) throw Error("picker/expired");
+        if (!opening) {
+          pending = openingRequest(p.store);
+          opening = connectRemote(
+            p.store,
+            p.host,
+            "/",
+            true,
+            p.password(),
+            pending.requestId,
+          ).finally(() => {
+            pending = undefined;
+            opening = undefined;
+          });
+        }
+        remote = await opening;
         if (disposed || !picker.dialog()) {
           await remote.close();
           throw Error("picker/expired");

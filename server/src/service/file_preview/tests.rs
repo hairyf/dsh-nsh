@@ -73,6 +73,8 @@ async fn file_preview_uses_live_session_and_checks_local_object_integrity() {
     assert_eq!(preview["name"], name);
     assert_eq!(preview["content"], "中文 & English\n下一行\n\n第二段");
     assert_eq!(preview["kind"], "document");
+    let original = svc.dispatch("files/download", json!({"sessionId":"real", "attachmentId":id})).await.unwrap();
+    assert_eq!(original["data"], STANDARD.encode(&bytes));
     assert!(get("unknown").await.is_err());
     std::fs::write(root.join(name), vec![0; bytes.len()]).unwrap();
     assert_eq!(
@@ -131,6 +133,8 @@ async fn drafts_and_workspace_files_share_bounded_preview() {
     assert_eq!(preview["size"], text.len());
     assert_eq!(preview["truncated"], true);
     assert_eq!(preview["content"], &text[..TEXT_LIMIT - 1]);
+    assert!(svc.dispatch("files/download", json!({"cwd":dir.path(),"path":"日志.log"})).await.is_err());
+    assert!(svc.dispatch("files/openAttachment", json!({"name":"a.exe", "data":"TVo="})).await.is_err());
 }
 
 #[test]
@@ -148,6 +152,24 @@ fn word_preserves_headings_and_table_cells() {
         render("简历.docx", &bytes).unwrap()["content"],
         "## 简历\n\n| 姓名 | 技能 |\n| --- | --- |\n| 李林 | A\\|B 中文 |\n|  | 备注 |\n\n结尾"
     );
+}
+
+#[test]
+fn workbook_uses_relationship_order_and_preserves_sheet_names() {
+    let xlsx = archive(&[
+        ("xl/workbook.xml", r#"<workbook xmlns:r="rels"><sheet name="预算" r:id="b"/><sheet name="明细" r:id="a"/></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", r#"<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/><Relationship Id="b" Target="/xl/worksheets/sheet2.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", "<worksheet><row><c><v>1</v></c></row></worksheet>"),
+        ("xl/worksheets/sheet2.xml", "<worksheet><row><c><v>2</v></c></row></worksheet>"),
+    ]);
+    let preview = render("book.xlsx", &xlsx).unwrap();
+    assert_eq!(preview["rows"], json!([["2"]]));
+    assert_eq!(preview["sheets"][0]["name"], "预算");
+    assert_eq!(preview["sheets"][1]["rows"], json!([["1"]]));
+    let ods = archive(&[("content.xml", r#"<document><table name="A"><table-row><table-cell>1</table-cell></table-row></table><table name="B"><table-row><table-cell>2</table-cell></table-row></table></document>"#)]);
+    let preview = render("book.ods", &ods).unwrap();
+    assert_eq!(preview["sheets"][1]["name"], "B");
+    assert_eq!(preview["sheets"][1]["rows"], json!([["2"]]));
 }
 
 #[test]
