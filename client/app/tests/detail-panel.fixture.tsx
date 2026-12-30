@@ -16,6 +16,13 @@ mount(() => {
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
   snapshot.shells = ["fixture-shell"];
   const cwd = "/fixture";
+  if (host.params.mentions) {
+    snapshot.settings.hardwareEnterSends = true;
+    snapshot.sessions = ["detail-panel-test", "历史/😀"].map(id => ({
+      id, title: id === "历史/😀" ? "Special]\\title" : "Active chat", cwd, backend: "dsh",
+      state: "idle", archived: false, createdAt: 10, updatedAt: 10,
+    }));
+  }
   const path = "greeting.txt";
   const content = "Hello workspace";
   let gatewayReads = 0;
@@ -89,6 +96,16 @@ mount(() => {
           rows: 24,
         });
       if (action.startsWith("terminal/")) return ok({ ok: true });
+      if (host.params.mentions && action === "files/list") {
+        if (params.path === "my dir") {
+          const folder = "very-long-directory-name-for-a-narrow-window";
+          return ok([
+            { name: "child.ts", path: cwd + "/my dir/child.ts", isDir: false },
+            { name: folder, path: cwd + "/my dir/" + folder, isDir: true },
+          ]);
+        }
+        return ok([{ name: "my dir", path: cwd + "/my dir", isDir: true }, { name: path, path, isDir: false }]);
+      }
       if (action === "files/list") return ok([{ name: path, path, isDir: false }]);
       if (action === "files/preview") return ok({ name: path, kind: "text", content });
       if (action === "git/review")

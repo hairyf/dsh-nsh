@@ -1,7 +1,7 @@
-//! Native SSH workspace transport powered by DSH's official execution-host
-//! daemon (Node + ripgrep, zero Python) and native OpenSSH PTYs (`ssh -tt`).
+//! Native OpenSSH/SFTP workspaces and DSH execution hosts for local containers.
 use crate::{
     connection::DshConnection,
+    inject::registry::local_workspaces,
     pty::{PtyBackend, PtyBuffer},
     service::DshNshService,
     types::RemoteHost,
@@ -20,9 +20,13 @@ use tokio::{
     time::{Instant, timeout},
 };
 
+mod git;
+mod listeners;
 mod password;
 pub(crate) mod project;
+mod sftp;
 mod ssh_config;
+mod transfer;
 
 const OPS_API: &str = "/api/nsh-exec-host/call";
 const ALIVE_INTERVAL: u64 = 10;
@@ -30,7 +34,10 @@ const ALIVE_MISSES: u64 = 6;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(ALIVE_INTERVAL * (ALIVE_MISSES + 1));
 
 #[derive(Default)]
-pub struct Workspace(Mutex<HashMap<String, Arc<Mutex<Option<Connection>>>>>);
+pub struct Workspace {
+    connections: Mutex<HashMap<String, Arc<Mutex<Option<Connection>>>>>,
+    pending: StdMutex<HashMap<String, tokio::sync::oneshot::Sender<()>>>,
+}
 
 struct RemoteTerminal {
     pty: PtyBackend,
@@ -45,6 +52,8 @@ impl Drop for RemoteTerminal {
 }
 
 struct Connection {
+    transfer: transfer::Manager,
+    sftp: Option<Arc<sftp::Channel>>,
     handle: String,
     root: String,
     host: RemoteHost,
@@ -52,6 +61,23 @@ struct Connection {
     password: Option<password::Broker>,
     _project: Option<Arc<project::Project>>,
     terminals: HashMap<String, RemoteTerminal>,
+}
+
+fn command(
+    host: &RemoteHost,
+    config: Option<&Path>,
+    password: Option<&password::Broker>,
+    subsystem: bool,
+) -> Result<Command> {
+    let mut cmd = ssh_base(host, config, password.is_some())?;
+    if let Some(broker) = password {
+        cmd.envs(broker.askpass_envs());
+    }
+    if subsystem {
+        cmd.arg("-s");
+    }
+    cmd.arg("--").arg(&host.address);
+    Ok(cmd)
 }
 
 fn endpoint(host: &RemoteHost) -> String {
@@ -204,14 +230,42 @@ impl Workspace {
         if op == "aliases" {
             return Ok(ssh_config::aliases()?);
         }
+        if op == "localTargets" {
+            let kind = params["kind"].as_str().context("workspace/invalid-kind")?;
+            return local_workspaces::targets(service, kind, None).await;
+        }
         if op == "open" {
-            return self.open(service, &mut params).await;
+            let Some(request) = params["requestId"].as_str().map(str::to_owned) else {
+                return self.open(service, &mut params).await;
+            };
+            let (cancel, cancelled) = tokio::sync::oneshot::channel();
+            {
+                let mut pending = self.pending.lock().unwrap();
+                ensure!(!pending.contains_key(&request), "ssh/duplicate-request");
+                pending.insert(request.clone(), cancel);
+            }
+            let result = tokio::select! {
+                biased;
+                _ = cancelled => Err(anyhow!("ssh/cancelled")),
+                opened = self.open(service, &mut params) => opened,
+            };
+            self.pending.lock().unwrap().remove(&request);
+            return result;
+        }
+        if op == "cancelOpen" {
+            let id = params["requestId"]
+                .as_str()
+                .context("ssh/invalid-request")?;
+            if let Some(cancel) = self.pending.lock().unwrap().remove(id) {
+                let _ = cancel.send(());
+            }
+            return Ok(json!({}));
         }
         if op == "close" {
             let id = params["connectionId"]
                 .as_str()
                 .context("ssh/invalid-request")?;
-            let removed = self.0.lock().await.remove(id);
+            let removed = self.connections.lock().await.remove(id);
             if let Some(cell) = removed {
                 cell.lock().await.take();
             }
@@ -225,7 +279,7 @@ impl Workspace {
             obj.remove("connectionId");
         }
         let cell = self
-            .0
+            .connections
             .lock()
             .await
             .get(&id)
@@ -235,6 +289,16 @@ impl Workspace {
             let Ok(guard) = cell.try_lock() else {
                 return Ok(json!({ "busy": true }));
             };
+            if let Some(channel) = guard.as_ref().and_then(|c| c.sftp.clone()) {
+                drop(guard);
+                let started = Instant::now();
+                channel
+                    .session
+                    .metadata(channel.root.as_str())
+                    .await
+                    .map_err(sftp::failure)?;
+                return Ok(json!({"latencyMs":started.elapsed().as_millis()}));
+            }
             let handle = guard
                 .as_ref()
                 .context("ssh/disconnected: expired workspace connection")?
@@ -259,6 +323,41 @@ impl Workspace {
             let c = guard
                 .as_ref()
                 .context("ssh/disconnected: expired workspace connection")?;
+            if op == "listeners" {
+                ensure!(
+                    c._project.is_some() && c.host.kind == "ssh",
+                    "ssh/project-required"
+                );
+                let cmd = command(
+                    &c.host,
+                    c.config_file.as_deref(),
+                    c.password.as_ref(),
+                    false,
+                )?;
+                drop(guard);
+                return listeners::detect(cmd).await;
+            }
+            if let Some(channel) = c.sftp.clone() {
+                ensure!(
+                    c._project.is_some() || matches!(op, "list" | "mkdir"),
+                    "ssh/project-required"
+                );
+                if op.starts_with("transfer") {
+                    return c.transfer.call(channel, op, &params);
+                }
+                if matches!(op, "git" | "diff") {
+                    let cmd = command(
+                        &c.host,
+                        c.config_file.as_deref(),
+                        c.password.as_ref(),
+                        false,
+                    )?;
+                    drop(guard);
+                    return git::run(cmd, &channel, op, &params).await;
+                }
+                drop(guard);
+                return channel.call(op, &params).await;
+            }
             (c.handle.clone(), c.root.clone())
         };
         let dsh = service.host_connection().await?;
@@ -268,7 +367,28 @@ impl Workspace {
     async fn open(&self, service: &DshNshService, params: &mut Value) -> Result<Value> {
         let password = password::take(params)?;
         let id = params["hostId"].as_str().context("ssh/host-not-found")?;
-        let host = if let Some(alias) = id.strip_prefix("config:") {
+        let host = if let Some(draft) = params.get("draftHost") {
+            ensure!(
+                params["browseOnly"] == true && id == "draft" && params["path"] == "~",
+                "ssh/invalid-request"
+            );
+            let host: RemoteHost = serde_json::from_value(draft.clone())?;
+            ensure!(
+                host.id == id && host.name == host.address,
+                "ssh/invalid-host"
+            );
+            validate_host(&host)?;
+            host
+        } else if let Some(kind) = local_workspaces::kind(id) {
+            ensure!(password.is_none(), "workspace/invalid-auth");
+            let value = local_workspaces::targets(service, kind, Some(id)).await?;
+            let host: RemoteHost = serde_json::from_value(value)?;
+            ensure!(
+                host.id == id && host.kind == kind,
+                "workspace/invalid-target"
+            );
+            host
+        } else if let Some(alias) = id.strip_prefix("config:") {
             RemoteHost {
                 id: id.into(),
                 kind: "ssh".into(),
@@ -290,8 +410,24 @@ impl Workspace {
             "ssh/host-changed: reselect the host"
         );
         let path = params["path"].as_str().unwrap_or("~").to_owned();
+        if let Some(alias) = id.strip_prefix("config:") {
+            ensure!(
+                ssh_config::aliases()?
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|v| v["alias"] == alias)),
+                "ssh/host-not-found"
+            );
+        }
         let browse_only = params["browseOnly"] == true;
-        let target = project::target(service, &host)?;
+        let target = if local_workspaces::kind(id).is_some() || params.get("draftHost").is_some() {
+            project::Target {
+                host: host.clone(),
+                handle: format!("nsh-{id}"),
+                file: None,
+            }
+        } else {
+            project::target(service, &host)?
+        };
 
         let mut broker = if let Some(secret) = password {
             let file = crate::inject::registry::ssh_hosts_file(
@@ -317,20 +453,33 @@ impl Workspace {
             &json!([service.runtime.profile(), host.id, endpoint(&host), path]).to_string(),
         );
         let alias = format!("m{key}");
-        let (handle, alternate) = if let Some(b) = broker.as_mut() {
+        let sftp = if host.kind == "ssh" {
+            let mut cmd = command(&target.host, target.file.as_deref(), broker.as_ref(), true)?;
+            cmd.arg("sftp");
+            Some(Arc::new(sftp::Channel::start(cmd, &path).await?))
+        } else {
+            None
+        };
+        let (handle, alternate) = if let Some(b) = broker.as_mut().filter(|_| !browse_only) {
             let mux_handle = project::publish_password_alias(service, &alias, b, &target)?;
             (mux_handle, target.handle.clone())
         } else {
             (target.handle.clone(), format!("nsh-mux-{alias}"))
         };
 
-        let dsh = service.host_connection().await?;
-        let info = call_ops_retry_host(&dsh, &handle, "", "info", json!({ "path": path })).await?;
-        let root = info["root"]
-            .as_str()
-            .context("ssh/missing-root")?
-            .to_owned();
-        let home = info["home"].as_str().unwrap_or(&root).to_owned();
+        let (root, home) = if let Some(channel) = &sftp {
+            (channel.root.clone(), channel.home.clone())
+        } else {
+            let dsh = service.host_connection().await?;
+            let info =
+                call_ops_retry_host(&dsh, &handle, "", "info", json!({ "path": path })).await?;
+            let root = info["root"]
+                .as_str()
+                .context("ssh/missing-root")?
+                .to_owned();
+            let home = info["home"].as_str().unwrap_or(&root).to_owned();
+            (root, home)
+        };
 
         let (proj, workspace_json) = if browse_only {
             (None, None)
@@ -356,6 +505,8 @@ impl Workspace {
         }
 
         let conn = Connection {
+            transfer: transfer::Manager::default(),
+            sftp,
             handle,
             root,
             host: target.host,
@@ -364,7 +515,7 @@ impl Workspace {
             _project: proj,
             terminals: HashMap::new(),
         };
-        self.0
+        self.connections
             .lock()
             .await
             .insert(conn_id, Arc::new(Mutex::new(Some(conn))));
@@ -385,18 +536,22 @@ impl Workspace {
             "termOpen" => {
                 let cols = params["cols"].as_u64().unwrap_or(80).clamp(20, 500) as u16;
                 let rows = params["rows"].as_u64().unwrap_or(24).clamp(5, 200) as u16;
-                let mut args = ssh_args(
-                    &conn.host,
-                    conn.config_file.as_deref(),
-                    conn.password.is_some(),
-                    true,
-                );
-                args.push("--".into());
-                args.push(conn.host.address.clone());
-                args.push(format!(
-                    "cd {} && exec \"${{SHELL:-/bin/sh}}\" -l",
-                    shell_quote(&conn.root)
-                ));
+                let (program, args) = local_workspaces::terminal(&conn.host, &conn.root)
+                    .unwrap_or_else(|| {
+                        let mut args = ssh_args(
+                            &conn.host,
+                            conn.config_file.as_deref(),
+                            conn.password.is_some(),
+                            true,
+                        );
+                        args.push("--".into());
+                        args.push(conn.host.address.clone());
+                        args.push(format!(
+                            "cd {} && exec \"${{SHELL:-/bin/sh}}\" -l",
+                            shell_quote(&conn.root)
+                        ));
+                        ("ssh", args)
+                    });
                 let envs = conn
                     .password
                     .as_ref()
@@ -405,7 +560,7 @@ impl Workspace {
                 let buffer = Arc::new(StdMutex::new(PtyBuffer::default()));
                 let cwd = std::env::temp_dir();
                 let pty = PtyBackend::spawn_command(
-                    "ssh",
+                    program,
                     &args,
                     &envs,
                     &cwd,

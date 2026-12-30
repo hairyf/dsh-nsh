@@ -3,7 +3,7 @@ import { Button, colors } from "../../../components/gallery-ui";
 import { Composer, type ComposerProps } from "./composer";
 import { MessageList, type MessageListProps } from "./message-list";
 
-type BodyProps = Pick<MessageListProps, "store" | "compact" | "mobileConnection" | "source" | "bindReveal" | "headerHeight"> & {
+type BodyProps = Pick<MessageListProps, "store" | "compact" | "mobileConnection" | "source" | "bindReveal" | "headerHeight" | "find" | "closeFind"> & {
   onOpenPage?: ComposerProps["onOpenPage"];
   embedded?: ComposerProps["embedded"];
   bottomInsetHandled?: boolean;
@@ -38,6 +38,7 @@ export function ConversationBody(p: BodyProps) {
       onFileDragLeave={() => draggingFiles.set(false)}
       onFileDrop={p.embedded || p.readOnly ? undefined : fileDrop}>
       <MessageList store={p.store} compact={p.compact} source={p.source} mobileConnection={p.mobileConnection}
+        find={p.find} closeFind={p.closeFind}
         headerHeight={p.headerHeight} listHeader={p.earlier ? Earlier : undefined}
         bindReveal={p.bindReveal} />
       {p.children}

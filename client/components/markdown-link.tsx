@@ -133,18 +133,20 @@ export function MarkdownView(
   props: Omit<TextViewProps, "links" | "onLinkPress" | "html" | "document"> & {
     /** Sorted, disjoint ranges in one paragraph. Atomic non-text nodes count as one placeholder. */
     textColors?: (text: string) => TextColor[];
+    decorate?: (document: ReturnType<typeof TextView.parse>) => void;
     files?: FileLinks;
   },
 ) {
-  const [own, rest] = split(props, ["textColors", "files"]);
+  const [own, rest] = split(props, ["textColors", "files", "decorate"]);
   const parsed = computed(() => {
     const source = props.markdown ?? "";
     // Keep the incremental streaming path for documents without link syntax.
-    if (!own.textColors && !/[[<@]|https?:\/\/|www\./i.test(source)) return null;
+    if (!own.textColors && !own.decorate && !/[[<@]|https?:\/\/|www\./i.test(source)) return null;
     const doc = TextView.parse(source, props.options, props.extensions);
     const filter = (content: TextViewInline[]) => filterLinks(content, own.files);
     visitInlines(doc.blocks, filter);
     for (const note of doc.footnotes ?? []) visitInlines(note.children, filter);
+    own.decorate?.(doc);
     return doc;
   });
   const text = computed(() => {

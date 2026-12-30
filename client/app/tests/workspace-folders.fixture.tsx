@@ -17,6 +17,8 @@ mount(() => {
     directories: ["/projects", "/work"],
   };
   const saved = signal("");
+  const created = new Set<string>();
+  let failRegistration = true;
   const store = {
     settings: () => ({ lang: "en" }),
     runtime: () => ({ connected: true }), engineReady: () => true, deviceScope: scope,
@@ -24,8 +26,13 @@ mount(() => {
     workspaces: signal([project]),
     async requestAsync(
       action: string,
-      args: { cwd: string; method: string; args: { request: { resources: { path: string }[] } } },
+      args: { name: string; cwd: string; method: string; args: { request: { resources: { path: string }[] } } },
     ) {
+      if (action === "workspaces/createProjectFolder") {
+        if (args.name === "existing" || created.has(args.name)) throw new Error("files/exists");
+        created.add(args.name);
+        return { path: "/home/dev/DSH/Projects/" + args.name };
+      }
       if (action === "workspaces/list") return [project];
       if (args.method === "workspace/checkResources") return { unavailable: [] };
       if (args.method === "workspace/updateEnvironment") {
@@ -40,13 +47,22 @@ mount(() => {
         name, path: args.cwd + "/" + name, isDir: name !== "a.txt",
       })) : [];
     },
+    async callAsync(action: string, args: { path: string; name: string }) {
+      if (action !== "workspaces/create") throw Error(action);
+      if (failRegistration) {
+        failRegistration = false;
+        saved.set("Retry");
+        return null;
+      }
+      return { ...args, id: "new" };
+    },
   } as unknown as DshStore;
   const sidebar = {
     store,
     t: (_zh: string, en: string) => en,
     editingProject: signal(null),
   } as unknown as Sidebar;
-  const creator = createWorkspaceCreator(store, () => {});
+  const creator = createWorkspaceCreator(store, ws => saved.set("Opened " + ws.path));
   return (
     <View>
       <Button testID="open" onPress={creator.openModal}>

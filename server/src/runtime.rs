@@ -84,6 +84,9 @@ pub struct RuntimeProgress {
     pub message: String,
 }
 
+// Increment when an attached session needs additional workspace routes.
+const WORKSPACE_API_VERSION: u32 = 3;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SharedRuntimeEndpoint {
@@ -94,6 +97,8 @@ struct SharedRuntimeEndpoint {
     safe_mode: bool,
     #[serde(default)]
     ssh_password_hosts: bool,
+    #[serde(default)]
+    workspace_api_version: u32,
     dsh_bin: String,
     dsh_version: Option<String>,
     #[serde(default)]
@@ -368,10 +373,10 @@ impl RuntimeSupervisor {
         if selected.is_some_and(|path| path != Path::new(&ep.dsh_bin)) {
             return None;
         }
-        // Older hosts can accept normal RPCs but never watch mux.conf. Keep
-        // those clients running and use the existing separate-slot fallback.
+        // Older hosts lack some workspace routes. Leave them running and
+        // use the separate slot.
         if !safe_mode
-            && !ep.ssh_password_hosts
+            && !(ep.ssh_password_hosts && ep.workspace_api_version >= WORKSPACE_API_VERSION)
             && inject::registry::exec_host_enabled(&self.dsh_home, active_profile)
         {
             return None;
@@ -649,6 +654,7 @@ impl RuntimeSupervisor {
                 launch_token: launch_token.clone(),
                 safe_mode,
                 ssh_password_hosts,
+                workspace_api_version: WORKSPACE_API_VERSION,
                 dsh_bin: binary.path.clone(),
                 dsh_version: binary.version.clone(),
                 bundled_skill_dir: self.bundled_skill_dir(),
@@ -1225,6 +1231,7 @@ mod tests {
             launch_token: "tok-shared-123".to_owned(),
             safe_mode: false,
             ssh_password_hosts: true,
+            workspace_api_version: WORKSPACE_API_VERSION,
             dsh_bin: crate::install::explicit_dsh()
                 .unwrap_or_else(|| PathBuf::from("dsh"))
                 .to_string_lossy()

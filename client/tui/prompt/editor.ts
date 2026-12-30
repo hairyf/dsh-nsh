@@ -1,3 +1,5 @@
+import type { Mention } from "../../shared/mentions";
+export { mentionAtCaret, type Mention } from "../../shared/mentions";
 import { pathToken } from "../../shared/prompt-images";
 export { pathToken };
 
@@ -123,29 +125,6 @@ export function erase(draft: Draft, target: "start" | "end" | "word"): Draft {
     while (end < hi && text[end] !== "\n") end++;
   }
   return replaceSelection({ ...draft, selection: { start, end } }, "");
-}
-
-export interface Mention extends Range { query: string; suffix: string }
-
-export function mentionAtCaret(text: string, at: number, dismissedStart: number | null = null): Mention | null {
-  const prefix = text.slice(0, at);
-  const trigger = /(?:^|\s)@(?:"([^"\n]*)|([^\s"@]*))$/u.exec(prefix);
-  if (!trigger) return null;
-  const quoted = trigger[1] !== undefined;
-  const body = trigger[1] ?? trigger[2] ?? "";
-  const start = at - body.length - (quoted ? 2 : 1);
-  if (start === dismissedStart) return null;
-  let end = at;
-  if (quoted) {
-    const close = text.indexOf('"', at);
-    if (close >= 0) end = close + 1;
-  } else {
-    while (end < text.length && !/\s/u.test(text[end])) end++;
-  }
-  const raw = quoted ? text.slice(end).match(/^#L\d+(?:-\d+)?(?=\s|$)/u)?.[0] ?? "" : text.slice(start + 1, end);
-  const range = /#L(\d+)(?:-(\d+))?$/u.exec(raw);
-  const suffix = range && (quoted || range.index > 0) && Number(range[1]) > 0 && Number(range[2] ?? range[1]) >= Number(range[1]) ? range[0] : "";
-  return { start, end: end + (quoted ? suffix.length : 0), suffix, query: quoted ? body : body.slice(0, raw.length - suffix.length) };
 }
 
 export function completeMention(text: string, mention: Mention, path: string, directory: boolean): Draft {

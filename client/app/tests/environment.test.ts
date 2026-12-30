@@ -1,5 +1,22 @@
 import { expect, open, test } from "nsh/test";
 
+test("environment opens a local Web client and reports a non-HTML runtime without disclosing credentials", async () => {
+  const app = await open("./environment.fixture.tsx", { platform: "windows", width: 960, height: 900, host: { params: { noWeb: true } } });
+  await app.waitFor("id:open-web-client");
+  await app.press("id:open-web-client");
+  await app.waitFor("text:web requested");
+  await app.waitFor("text:The current engine did not serve a Web client page.");
+  expect(app.texts("id:environment-runtime").join("")).not.toContain("token=");
+});
+
+test("only the local desktop offers a browser launch", async () => {
+  for (const platform of ["windows", "android"] as const) {
+    const app = await open("./environment.fixture.tsx", { platform, width: 430, height: 900, host: { params: { remote: platform === "windows" } } });
+    await app.waitFor("id:environment-runtime");
+    expect(app.shows("id:open-web-client")).toBe(false);
+  }
+});
+
 test("environment shows tool resolution and saves each setting independently", async () => {
   const app = await open("./environment.fixture.tsx", { platform: "windows", width: 960, height: 1100, reducedMotion: true });
   await app.waitFor("text:C:/private/dsh");
@@ -60,7 +77,7 @@ test("the runtime address appears only while hovering the connected badge", asyn
   expect(app.texts("id:environment-runtime").join("")).not.toContain("127.0.0.1");
   await app.hover("text:Connected");
   await app.waitFor(address);
-  await app.hover("text:DeepSeek Harness DSH");
+  await app.hover("text:DeepSeek Harness NSH");
   await app.waitFor(address, { state: "gone" });
 });
 
@@ -87,7 +104,7 @@ for (const [platform, width, colorScheme] of [["windows", 960, "dark"], ["window
     const path = app.layout("text:C:/private/dsh")!;
     const status = app.layout("id:environment-tool-DSH >> text:Compatible")!;
     const connected = app.layout("text:Connected")!;
-    const runtimeTitle = "text:DeepSeek Harness DSH";
+    const runtimeTitle = "text:DeepSeek Harness NSH";
     expect(app.texts("id:environment-runtime")).not.toContain("nsh");
     expect(connected.x).toBeGreaterThan(app.layout(runtimeTitle)!.x + 120);
     expect(app.spanStyle(toolName).color).toBe(app.spanStyle(runtimeTitle).color);

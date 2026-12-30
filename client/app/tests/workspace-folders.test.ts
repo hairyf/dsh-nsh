@@ -1,5 +1,21 @@
 import { expect, open, test } from "nsh/test";
 
+test("a new local project refuses duplicate names and retries registration without repeating mkdir", async () => {
+  const app = await open("./workspace-folders.fixture.tsx", { platform: "windows", width: 900, height: 820, reducedMotion: true });
+  await app.press("id:open");
+  await app.waitFor("id:wc-project-name");
+  await app.type("id:wc-project-name", "existing");
+  await app.press("id:wc-local-confirm");
+  await app.waitFor("text:This project already exists. Choose another name or open the existing folder.");
+  await app.clear("id:wc-project-name");
+  await app.type("id:wc-project-name", "demo");
+  await app.press("id:wc-local-confirm");
+  await app.waitFor("text:Retry");
+  await app.waitFor("id:wc-local-/home/dev/DSH/Projects/demo");
+  await app.press("id:wc-local-confirm");
+  await app.waitFor("text:Opened /home/dev/DSH/Projects/demo");
+});
+
 for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
   test(`edit workspace ${width}: cancel and then save the new main folder`, async () => {
     const app = await open("./workspace-folders.fixture.tsx", {
@@ -25,6 +41,11 @@ for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
   test(`project ${width}: choose folders, cancel, add children and change Git target`, async () => {
     const app = await open("./workspace-folders.fixture.tsx", { platform: "android", width, height: 820, reducedMotion: true, colorScheme });
     await app.press("id:open");
+    const aligned = () => {
+      const field = app.layout("id:wc-field-caption")!, menu = app.layout("id:wc-format-caption")!;
+      expect(Math.abs(field.y + field.height / 2 - menu.y - menu.height / 2) <= 1).toBe(true);
+    };
+    aligned();
     const last = app.layout("id:wc-add-subfolders")!, confirm = app.layout("id:wc-local-confirm")!;
     expect(Math.abs(last.x + last.width - confirm.x - confirm.width) < 2).toBe(true);
     await app.press("id:wc-add-folder");
@@ -41,6 +62,7 @@ for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
     await app.waitFor("id:wc-local-/projects/beta");
     expect(app.shows("text:Add (2)")).toBe(true);
     await app.press("id:wc-tab-remote");
+    aligned();
     await app.type("id:wc-remote-url-input", "https://example.org/demo.git");
     await app.press("id:wc-remote-add");
     await app.press("label:Clone directory");

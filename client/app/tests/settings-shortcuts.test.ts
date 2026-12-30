@@ -13,7 +13,7 @@ test("settings: recording rejects conflicts and updates active shortcuts and hin
   await app.waitFor("id:app-settings-shortcuts-page");
   await app.press("id:shortcut-change-settings");
   await app.keyboard.press("mod+k");
-  await app.waitFor("text:Shortcut already used by Search chats");
+  await app.waitFor("text:Shortcut already used by Unified search");
   await app.keyboard.press("escape");
   await app.waitFor("id:shortcut-change-settings");
   expect(app.shows("id:shortcut-reset-settings")).toBe(false);
@@ -70,7 +70,7 @@ for (const platform of ["windows", "android"] as const) {
     await app.press("id:compact-page-back");
     await app.press("id:settings-entry-shortcuts");
     await app.waitFor("id:shortcut-change-search");
-    const shortcut = app.layout("text:Search chats")!;
+    const shortcut = app.layout("text:Unified search")!;
     expect(app.layout("id:shortcut-change-search")!.y).toBeGreaterThan(shortcut.y + shortcut.height);
     await app.press("id:compact-page-back");
     await app.waitFor("id:settings-entry-display");

@@ -150,7 +150,7 @@ type Cwd = { cwd?: string };
 
 export type FilePreviewRequest =
   | (Session & { attachmentId: string })
-  | (Cwd & { path: string; sessionId?: string })
+  | (Cwd & { path: string; sessionId?: string; source?: boolean })
   | { name: string; mediaType?: string; data: string };
 
 export interface FilePreview {
@@ -161,6 +161,7 @@ export interface FilePreview {
   size: number;
   truncated: boolean;
   rows?: string[][];
+  sheets?: { name?: string | null; rows: string[][] }[];
   archiveEntries?: string[];
 }
 
@@ -340,6 +341,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "jobs/kill": [Session & { jobId: string }, boolean];
 
   "workspaces/list": [NoParams, WorkspaceRecord[]];
+  "workspaces/createProjectFolder": [{ name: string }, { path: string }];
   "workspaces/create": [{ path: string; name?: string; execHostId?: string }, WorkspaceRecord];
   "workspaces/delete": [ById, Ok];
   "folders/create": [{ name: string; icon?: string }, SessionFolder];
@@ -352,6 +354,8 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   ];
   "files/image": [Cwd & { path: string; sessionId: string }, string];
   "files/preview": [FilePreviewRequest, FilePreview];
+  "files/download": [FilePreviewRequest, { name: string; data: string }];
+  "files/openAttachment": [Exclude<FilePreviewRequest, { path: string }>, true];
   "files/open": [
     { cwd: string; path: string; sessionId?: string; preference: NonNullable<AppSettings["fileLinkOpenBehavior"]> },
     { action: "inline_preview" | "opened_external" | "revealed_in_file_manager" },
@@ -362,6 +366,8 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   ];
   "files/read": [Cwd & { path: string }, { path: string; content: string; truncated?:boolean; binary?:boolean }];
   "files/search": [Cwd & { query?: string; limit?: number }, FileEntry[]];
+  "files/searchText": [Cwd & { query: string; limit?: number; sessionId?: string },
+    { items: { path: string; line: number; snippet: string }[]; truncated: boolean }];
   "git/status": [Cwd, GitStatusInfo];
   "git/reviewStats": [{cwd:string}, {added:number;removed:number;files:number}];
   "git/review": [ReviewTarget & {scope:ReviewScope;ignoreWhitespace:boolean}, ReviewSnapshot];

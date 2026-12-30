@@ -26,7 +26,7 @@ pub(crate) struct HostConfig {
 }
 
 pub(super) use cua::COMPANIONS;
-pub(crate) use exec_host::{enabled as exec_host_enabled, hosts_file as ssh_hosts_file};
+pub(crate) use exec_host::{enabled as exec_host_enabled, hosts_file as ssh_hosts_file, local_workspaces};
 pub(crate) use profile::migrate_default as migrate_profile;
 pub(crate) use transcript::replacement_target;
 

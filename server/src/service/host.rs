@@ -1,5 +1,25 @@
 use super::*;
 use tokio::time::{Duration, Instant, timeout_at};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+fn web_client_url(base: &str, token: &str) -> Result<url::Url> {
+    let mut url = crate::connection::validate_loopback_base(base)?;
+    anyhow::ensure!(matches!(url.scheme(), "http" | "https") && url.path() == "/"
+        && url.username().is_empty() && url.password().is_none()
+        && url.query().is_none() && url.fragment().is_none() && !token.is_empty(), "web/invalid-host");
+    url.query_pairs_mut().append_pair("token", token);
+    Ok(url)
+}
+
+#[test]
+fn browser_launch_uses_only_an_unambiguous_local_root() {
+    assert_eq!(web_client_url("http://127.0.0.1:1234", "a+b&c").unwrap().as_str(),
+        "http://127.0.0.1:1234/?token=a%2Bb%26c");
+    for url in ["http://example.org", "http://localhost/api", "http://user@localhost/",
+        "ws://localhost", "http://localhost/?token=x", "http://localhost/#fragment"] {
+        assert!(web_client_url(url, "test").is_err());
+    }
+}
 
 // The follow task owns the sender. Losing that generation retires an
 // operation; it is not a failed cancel and must never trigger a steer.
@@ -43,6 +63,37 @@ pub(super) fn from_summary(s: &SessionSummary) -> TranscriptReducer {
 }
 
 impl DshNshService {
+    /// Desktop-only action. The authenticated launch URL never crosses the JS or RPC bridge.
+    pub async fn open_web_client(&self, cancelled: Arc<AtomicBool>) -> &'static str {
+        if self.active_gateway.lock().unwrap().is_some() || !self.runtime_status().connected {
+            return "disconnected";
+        }
+        let Ok(conn) = self.host_connection().await else { return "disconnected" };
+        if self.runtime.launch_token().as_deref() != Some(conn.launch_token.as_str()) {
+            return "disconnected";
+        }
+        let Ok(url) = web_client_url(&conn.base_url, &conn.launch_token) else { return "disconnected" };
+        let Ok(client) = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(5)).build() else { return "unavailable" };
+        let Ok(page) = client.get(&conn.base_url).header(reqwest::header::COOKIE, &conn.cookie)
+            .header(reqwest::header::ACCEPT, "text/html").send().await else { return "unavailable" };
+        if page.status().as_u16() == 401 || page.status().as_u16() == 403 { return "unauthorized"; }
+        if !page.status().is_success() || !page.headers().get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()).and_then(|v| v.split(';').next())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("text/html")) {
+            return "no-web-app";
+        }
+        let _guard = self.lifecycle.lock().await;
+        if self.active_gateway.lock().unwrap().is_some() || !self.runtime_status().connected
+            || !self.host_connection().await.is_ok_and(|current| current.base_url == conn.base_url
+                && current.launch_token == conn.launch_token) {
+            return "disconnected";
+        }
+        let opened = tokio::task::spawn_blocking(move || !cancelled.load(Ordering::Acquire)
+            && super::image_viewer::launch(std::path::Path::new(url.as_str())).is_ok()).await;
+        if matches!(opened, Ok(true)) { "opened" } else { "browser-failed" }
+    }
+
     pub(crate) async fn host_connection(&self) -> Result<DshConnection> {
         self.connection
             .read()

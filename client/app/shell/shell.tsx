@@ -23,6 +23,7 @@ import {
 } from "nsh";
 import { ZoomRoot, bindZoom, viewport } from "../../components/native/zoom";
 import { Application, currentWindow } from "nsh/desktop";
+import { DesktopLifecycle } from "./desktop-lifecycle";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
@@ -63,6 +64,7 @@ import { WorkspaceCreatorModal } from "../features/sessions/workspace-creator-mo
 import { NoticeToast } from "../ui/notice-toast";
 import { Palette } from "../ui/palette";
 import { SessionSearch } from "../features/sessions/session-search";
+import type { FindRequest } from "../features/chat/transcript-find";
 import { compactWindow, sidebarWidth } from "../utils/geometry";
 import { createMobileConnection } from "../utils/mobile-connection";
 import {
@@ -229,12 +231,22 @@ export function Shell(props: { store: DshStore }) {
   const width = signal<number>(chrome.sidebar.initial);
   const preferredWidth = () => sidebarWidth(width(), viewport().width);
   const chatSession = computed(() => (page() === "chats" ? store.activeSessionId() : null));
+  const findInChat = linkedSignal((): FindRequest | null => {
+    chatSession();
+    store.deviceScope();
+    modes.active();
+    return null;
+  });
+  const closeFind = () => {
+    findInChat.set(null);
+    store.focusRequest.update(value => value + 1);
+  };
   const provider = computed(() => getWorkspaceProvider(store)?.workspaceProvider);
   const ssh = computed(() => {
     const p = provider();
     store.deviceScope();
     if (!p) return undefined;
-    const c = untracked(() => p.create(store, () => navigate("chats")));
+    const c = untracked(() => p.create(store, () => navigate("chats"), () => workspaceCreator.openModal("ssh")));
     cleanup(() => c.dispose());
     return c;
   });
@@ -445,6 +457,7 @@ export function Shell(props: { store: DshStore }) {
   modalEscape(drawer,()=>drawer.set(false));
   const back=()=>{
     if(modalOpen()){cancelModal();return;}
+    if (findInChat()) { closeFind(); return; }
     if (details.overviewOpen()) { details.overviewOpen.set(false); return; }
     if(configuration()){configuration.set("");return;}
     if (directory() && settingsSection().startsWith("about-")) {
@@ -612,6 +625,12 @@ export function Shell(props: { store: DshStore }) {
       [keys.help]: () => store.overlay.set("help"),
     };
     const guarded: Record<string, () => void> = {};
+    if (chatSession() && !(details.shown() && (details.maximized() || details.desktopSection() === "changes"))) {
+      bindings[keys.findInChat] = () => {
+        if (details.shown() && !details.wide()) details.dismiss();
+        findInChat.set({ ...findInChat() });
+      };
+    }
     for (const [key, action] of Object.entries(bindings))
       guarded[key] = () => {
         if (!modalOpen()) action();
@@ -963,6 +982,8 @@ export function Shell(props: { store: DshStore }) {
             <If when={page() === "chats"}>
               <Chat
                 store={store}
+                find={findInChat()}
+                closeFind={closeFind}
                 compact={compact()}
                 menu={() => drawer.set(true)}
                 create={create}
@@ -1004,6 +1025,8 @@ export function Shell(props: { store: DshStore }) {
         <>
           <SessionSearch
             store={store}
+            showMatch={(match) => findInChat.set(match)}
+            openSettings={(id) => { navigate("settings"); selectSection(id); }}
             open={search()}
             close={() => search.set(false)}
             navigate={navigate}
@@ -1018,7 +1041,8 @@ export function Shell(props: { store: DshStore }) {
           <If when={workspaceCreator.open()}>
             <WorkspaceCreatorModal
               creator={workspaceCreator}
-              openSsh={ssh() ? () => ssh()!.reveal() : undefined}
+              provider={ssh()}
+              localSources={ssh()?.localSources}
             />
           </If>
         </>
@@ -1055,6 +1079,9 @@ export function Shell(props: { store: DshStore }) {
   const ModeFrame: ModeProps["Frame"] = (slots) => <AppFrame mode={slots} />;
   return (
     <ZoomRoot>
+      <If when={platform.desktop}>
+        <DesktopLifecycle store={store} create={create} canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()} />
+      </If>
       <AppUpdateDialog zh={zh()} />
       <NoticeToast
         store={store}

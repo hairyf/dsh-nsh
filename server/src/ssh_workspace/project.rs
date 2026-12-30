@@ -32,6 +32,8 @@ pub(super) struct Target {
 }
 
 pub(crate) struct Project {
+    home: Option<String>,
+    verified: Arc<tokio::sync::OnceCell<()>>,
     handle: String,
     root: String,
     alternate: String,
@@ -95,6 +97,8 @@ pub(super) async fn register(
     let key =
         digest(&json!([service.runtime.profile(), host.id, endpoint(host), root]).to_string());
     let project = Arc::new(Project {
+        home: (host.kind == "ssh").then(|| home.to_owned()),
+        verified: Arc::default(),
         handle,
         root: root.to_owned(),
         alternate,
@@ -106,42 +110,49 @@ pub(super) async fn register(
         ensure!(!active.contains_key(&key), "ssh/already-open");
         active.insert(key.clone(), Arc::downgrade(&project));
     }
-    let probe = async {
-        let mut retries = 10;
-        loop {
-            let reply = service
-                .dispatch(
-                    "dsh/rpc",
-                    json!({
-                        "method":"execHostOption/listDirectories",
-                        "args":{"handle":project.handle,"path":project.root}
-                    }),
-                )
-                .await;
-            match reply {
-                Err(err) if retries > 0 && err.to_string().contains("unknown-host") => {
-                    retries -= 1;
-                    tokio::time::sleep(Duration::from_millis(150)).await;
+    if project.home.is_none() {
+        let probe = async {
+            let mut retries = 10;
+            loop {
+                let reply = service
+                    .dispatch(
+                        "dsh/rpc",
+                        json!({
+                            "method":"execHostOption/listDirectories",
+                            "args":{"handle":project.handle,"path":project.root}
+                        }),
+                    )
+                    .await;
+                match reply {
+                    Err(err) if retries > 0 && err.to_string().contains("unknown-host") => {
+                        retries -= 1;
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                    }
+                    other => return other,
                 }
-                other => return other,
             }
-        }
-    };
-    let listing = tokio::time::timeout(Duration::from_secs(120), probe)
-        .await
-        .context("ssh/agent-timeout")?
-        .map_err(|e| anyhow::anyhow!("ssh/agent-unavailable: {e}"))?;
-    ensure!(
-        listing["path"] == project.root && listing["home"] == home,
-        "ssh/agent-target-mismatch"
-    );
+        };
+        let listing = tokio::time::timeout(Duration::from_secs(120), probe)
+            .await
+            .context("ssh/agent-timeout")?
+            .map_err(|e| anyhow::anyhow!("ssh/agent-unavailable: {e}"))?;
+        ensure!(
+            listing["path"] == project.root && listing["home"] == home,
+            "ssh/agent-target-mismatch"
+        );
+    }
     let dir = std::path::absolute(service.dsh_home.join("dsh-nsh/ssh-projects").join(&key))?;
     fs::create_dir_all(&dir)?;
+    let provider = match host.kind.as_str() {
+        "docker" => "Docker",
+        "wsl" => "WSL",
+        _ => "SSH",
+    };
     let ws = service
         .dispatch(
             "workspaces/create",
             json!({
-                "path":dir,"name":format!("SSH · {} · {}",host.name,project.root)
+                "path":dir,"name":format!("{provider} · {} · {}",host.name,project.root)
             }),
         )
         .await?;
@@ -261,6 +272,30 @@ impl Project {
         conn: &DshConnection,
         sid: &str,
     ) -> Result<()> {
+        // Opening files should not start the execution host. Check identity once,
+        // just before handing tools their first session on this connection.
+        let project = binding.upgrade().context("ssh/disconnected")?;
+        let verified = project.verified.clone();
+        let home = project.home.clone();
+        let request = json!({"handle":project.handle,"path":project.root});
+        drop(project);
+        if let Some(home) = home {
+            verified
+                .get_or_try_init(|| async {
+                    let listing = tokio::time::timeout(
+                        Duration::from_secs(120),
+                        conn.rpc_call("execHostOption/listDirectories", request.clone()),
+                    )
+                    .await
+                    .context("ssh/agent-timeout")??;
+                    ensure!(
+                        listing["path"] == request["path"] && listing["home"] == home,
+                        "ssh/agent-target-mismatch"
+                    );
+                    Ok::<(), anyhow::Error>(())
+                })
+                .await?;
+        }
         let args = json!({"sessionId":sid});
         let state = conn.rpc_call("execHostOption/state", args.clone()).await?;
         let project = binding.upgrade().context("ssh/disconnected")?;
@@ -293,6 +328,8 @@ mod tests {
 
     fn fixture() -> Arc<Project> {
         Arc::new(Project {
+            home: None,
+            verified: Arc::default(),
             handle: "ssh-build".into(),
             alternate: "nsh-mux-mtest".into(),
             ready: AtomicBool::new(true),

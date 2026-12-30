@@ -27,6 +27,7 @@ import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
 import { ComposerDock, dockSurface } from "./composer-dock";
 import { chrome } from "../../config/layout";
+import { general } from "../../config/general";
 import { composerActions, beforeSend } from "../../../inject/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles } from "./composer-files";
@@ -196,7 +197,7 @@ export function Composer(props: ComposerProps) {
   return (
     <View style={{ paddingHorizontal: props.compact ? 12 : 24, paddingTop: 6,
       paddingBottom: (props.compact ? 8 : 16) + (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom) }}>
-      <View style={{ width: "100%", maxWidth: 820, alignSelf: "center", gap: 6 }}>
+      <View style={{ width: "100%", maxWidth: general().contentWidth, alignSelf: "center", gap: 6 }}>
         <If when={!textOnly}><ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} /></If>
         {embedded?.beforeInput?.()}
         <View
@@ -258,8 +259,8 @@ export function Composer(props: ComposerProps) {
               onContentSizeChange={({ size }) => content.set(size)}
               onSelectionChange={({ start, end }) => suggestions?.move(start, end)}
               onCompositionChange={({ composing }) => suggestions?.composing.set(composing)}
-              captureKeys={suggestions?.choices().length ? ["up", "down", "escape", "tab"] : "none"}
-              onKeyDown={event => suggestions?.keyDown(event)}
+              onFocus={() => suggestions?.focused.set(true)}
+              onBlur={() => suggestions?.focused.set(false)}
               style={{ height: editorHeight(), fontSize: 15, lineHeight: 22, paddingVertical: 7, color: colors.text,
                 placeholderColor: colors.faint, caretColor: colors.text, selectionColor: alpha(colors.text, 0.2) }}
             />

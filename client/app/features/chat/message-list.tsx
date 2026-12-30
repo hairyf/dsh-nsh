@@ -1,10 +1,12 @@
 import { cleanup, computed, effect, List, type ListRef, signal, Text, View, type JSX } from "nsh";
 import { Button, colors, Icon, RoundButton, Spinner } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
+import { general } from "../../config/general";
 import type { MobileConnection } from "../../utils/mobile-connection";
 import { createChatRowsCache, type ChatRow } from "./chat-rows";
 import { MessageEmpty } from "./message-empty";
 import { ChatMessage } from "./message-row";
+import { createTranscriptFind, FindBar, type FindRequest } from "./transcript-find";
 
 // An independently owned conversation can supply ready-to-render rows without
 // substituting a partial store or reading the active session and its queue.
@@ -26,6 +28,8 @@ export interface MessageSource {
 }
 
 export interface MessageListProps {
+  find?: FindRequest | null;
+  closeFind?: () => void;
   source?: MessageSource;
   store: DshStore;
   compact: boolean;
@@ -39,7 +43,7 @@ export interface MessageListProps {
   extraSelectionActions?: (getText: () => string) => { label: string; onSelect: () => void }[];
 }
 
-export const column = { width: "100%", maxWidth: 820, alignSelf: "center" } as const;
+export const column = { width: "100%", get maxWidth() { return general().contentWidth; }, alignSelf: "center" } as const;
 
 function SessionStatus(props: MessageListProps) {
   const { store } = props;
@@ -118,6 +122,7 @@ function SessionMessages(props: MessageListProps) {
     });
   });
   const following = signal(true);
+  const width = signal(0);
   // NSH core-list-anchor: opting into start paging keeps the first visible
   // row anchored even at offset 0. The header owns manual requests; reaching
   // the start alone must never race a search, retry, or viewport fill.
@@ -136,6 +141,9 @@ function SessionMessages(props: MessageListProps) {
     });
   }
   let list: ListRef | undefined;
+  const find = createTranscriptFind(() => props.find, rows, (index, fraction) => {
+    list?.scrollToIndex({ index, viewPosition: fraction, viewOffset: 84 * (1 - fraction), animated: false });
+  });
   props.bindReveal?.((sessionId, seq) => {
     if (!list || (source ? source.sessionId() : store.transcript().sessionId) !== sessionId) return false;
     const index = rows().findIndex(row => row.kind === "user" && row.item.seq === seq);
@@ -185,7 +193,7 @@ function SessionMessages(props: MessageListProps) {
           <>
             {source?.speaker ? <Speaker row={row} speaker={source.speaker} /> : null}
             {(notice() !== undefined ? source?.renderNotice?.(notice()!) : undefined) ?? (
-              <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} />
+              <ChatMessage row={row} store={store} compact={props.compact} copyOnly={!!source} match={find.mark(row().key)} />
             )}
             {props.renderRowExtra ? props.renderRowExtra(row) : null}
           </>
@@ -196,7 +204,7 @@ function SessionMessages(props: MessageListProps) {
   let selection = "";
   const zh = () => store.settings().lang === "zh-CN";
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} onLayout={e => width.set(e.bounds.size.width)}>
       <View selectable style={{ flex: 1 }}
         onSelectionChange={e => { selection = e.text; }}
         selectionMenu={source ? [] : [
@@ -239,6 +247,9 @@ function SessionMessages(props: MessageListProps) {
         </View>
       </If>
       <SessionStatus store={store} compact={props.compact} source={source} />
+      <If when={!!props.find}>
+        <FindBar find={find} zh={zh()} width={width()} close={() => props.closeFind?.()} />
+      </If>
     </View>
   );
 }
@@ -251,11 +262,13 @@ export function MessageList(props: MessageListProps) {
     !state().running && !state().turnError && !props.store.syncing() && !props.store.syncError();
   return (
     <View class="flex-1">
-      <If when={empty() && !props.listHeader} else={
+      <If when={empty() && !props.listHeader && !props.find} else={
         // A fresh native scroll anchor and selection for each conversation.
         <Each of={[source ? source.sessionId() : state().sessionId]} key={id => id}>
           {() => (
             <SessionMessages
+              find={props.find}
+              closeFind={props.closeFind}
               store={props.store}
               compact={props.compact}
               source={source}

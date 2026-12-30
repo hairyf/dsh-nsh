@@ -148,6 +148,13 @@ function bootstrap(): BootstrapSnapshot {
 
 mount(() => {
   const snapshot = bootstrap();
+  const environment = (kind: string, name: string, running: boolean) => ({
+    running, detail: "",
+    host: { kind, id: kind + ":" + name, name, address: name, port: 0, username: "",
+      connected: false, hasDsh: false, relayUrl: null, fingerprint: null, latencyMs: null },
+  });
+  const environments = [environment("docker", "paused", false), environment("docker", "worker", true), environment("wsl", "Ubuntu", true)];
+  let listeners = 0;
   const opened = signal("");
   const saved = signal("");
   const terminal = signal("");
@@ -160,6 +167,10 @@ mount(() => {
   let workspace: WorkspaceRecord | undefined;
   let transcript: TranscriptState;
   let browsing = false;
+  let timeoutFolder = true;
+  let transferState = "";
+  let failFirstProjectOpen = true;
+  const projects = new Set(["DSH", "DSH/Projects", "DSH/Projects/existing"]);
   const directories = new Set(["home", "home/dev", "home/dev/project"]);
   let active = "";
   let sequence = 0;
@@ -277,15 +288,27 @@ mount(() => {
         prompted.set(session.workspaceId + " received " + p.text);
         return ok(transcript);
       }
+      case "sshWorkspace/localTargets":
+        return ok(environments.filter(row => row.host.kind === p.kind));
       case "sshWorkspace/aliases":
         return ok([
           { alias: "buildbox", hostname: "build.example", username: "builder", port: 2202 },
           { alias: "securebox", hostname: "secure.example", username: "builder", port: 2202 },
         ]);
+      case "sshWorkspace/cancelOpen":
+        return ok({});
       case "sshWorkspace/open": {
+        if (p.hostId === "draft") {
+          if (!p.browseOnly || p.path !== "~" || p.draftHost.address !== "staging.example" ||
+              p.draftHost.port !== 2222 || p.draftHost.username !== "dev" || p.password !== "fixture-login-1" ||
+              snapshot.remoteHosts.some(host => host.id === "saved") || browsing) throw Error("unexpected test target");
+          browsing = true;
+          return ok({ id:"picker", hostId:"draft", home:"/home/dev", root:"/home/dev", endpoint:p.endpoint });
+        }
         if (p.path === "/untrusted") throw Error("Host key verification failed.");
         const alias = p.hostId === "config:buildbox" || p.hostId === "config:securebox";
-        const manual = snapshot.remoteHosts.find((host) => host.id === p.hostId);
+        const manual = snapshot.remoteHosts.find((host) => host.id === p.hostId)
+          ?? environments.find(row => row.running && row.host.id === p.hostId)?.host;
         if (!alias && !manual) throw Error("unknown SSH host");
         const hostName = alias ? p.hostId.slice(7) : manual!.name;
         const endpoint = alias
@@ -305,15 +328,24 @@ mount(() => {
           user: alias ? "builder" : manual!.username,
         };
         if (p.browseOnly) {
+          if (browsing) throw Error("picker reopened before cleanup");
+          if (p.path === "~") {
+            browsing = true;
+            return ok({ ...info, root: info.home, id: "picker" });
+          }
           if (p.path !== "/") throw Error("wrong browsing target");
           browsing = true;
           return ok({ ...info, id: "picker" });
         }
         if (browsing) throw Error("folder picker still connected");
+        if (p.path === "/home/dev/DSH/Projects/demo" && failFirstProjectOpen) {
+          failFirstProjectOpen = false;
+          throw Error("temporary failure");
+        }
         active = "ssh-" + ++sequence;
         workspace = {
           id: "ssh-project",
-          name: "SSH · " + hostName + " · " + p.path,
+          name: (manual?.kind === "docker" ? "Docker" : manual?.kind === "wsl" ? "WSL" : "SSH") + " · " + hostName + " · " + p.path,
           order: 2,
           path: "C:/test/dsh-nsh/ssh-projects/" + "a".repeat(64),
           execHostId: null,
@@ -334,6 +366,11 @@ mount(() => {
         return ok({});
       }
       if (action === "sshWorkspace/mkdir") {
+        if (projects.has(p.path)) throw Error("already-exists: File exists");
+        if (p.path === "DSH/Projects/demo") {
+          projects.add(p.path);
+          return ok({});
+        }
         if (directories.has(p.path)) throw Error("already-exists: File exists");
         if (p.path === "home/dev/locked") throw Error("permission-denied: Permission denied");
         if (p.path !== "home/dev/new project" && p.path !== "home/dev/new project/src")
@@ -342,6 +379,13 @@ mount(() => {
         return ok({});
       }
       if (action !== "sshWorkspace/list") throw Error("unexpected picker operation");
+      if (p.path === "retry") {
+        if (timeoutFolder) {
+          timeoutFolder = false;
+          throw Error("ssh/timeout");
+        }
+        return ok({ entries: [], truncated:false });
+      }
       if (p.path && !directories.has(p.path)) throw Error("not-found: No such directory");
       const entries = [...directories]
         .filter((path) => path.slice(0, Math.max(0, path.lastIndexOf("/"))) === p.path)
@@ -350,6 +394,21 @@ mount(() => {
     }
     if (!active || p.connectionId !== active) throw Error("unexpected SSH connection");
     switch (action) {
+      case "sshWorkspace/transferStart": {
+        if (p.direction !== "download" || p.remotePath !== "hello.py" || p.localPath !== "C:/Downloads") throw Error("wrong transfer paths");
+        if (!p.version) return ok({ id:"job", state:"conflict", version:"previous", destination:"C:/Downloads/hello.py", total:10, done:0 });
+        if (p.version !== "previous") throw Error("missing confirmation");
+        transferState = "running";
+        return ok({id:"job", state:transferState, total:10, done:5});
+      }
+      case "sshWorkspace/transferCancel":
+        transferState = "cancelled";
+        return ok({id:"job", state:transferState, total:10, done:5});
+      case "sshWorkspace/transferStatus":
+        return ok({id:"job", state:transferState, total:10, done:5});
+      case "sshWorkspace/listeners":
+        if (++listeners === 2) throw Error("listeners: unavailable");
+        return ok({ ports: [listeners === 1 ? 3000 : 5173] });
       case "sshWorkspace/findFiles":
         return ok({ paths: p.query === "hel" ? ["src/helper.py"] : [] });
       case "sshWorkspace/list":

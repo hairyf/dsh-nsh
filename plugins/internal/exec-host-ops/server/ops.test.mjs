@@ -5,9 +5,35 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { remoteHandler } from "./ops.mjs";
+import { apply, remoteHandler } from "./ops.mjs";
 
 const execFileAsync = promisify(execFile);
+
+test("registers the authenticated workspace route with DSH 0.4 result validation", async () => {
+  let route;
+  apply({
+    effect: setup => setup(),
+    connection: { fetch: { register: value => { route = value; } } },
+    execHosts: {
+      handle: id => id,
+      capabilities: async () => ({ home: os.homedir() }),
+      define(fn, { result }) {
+        assert.equal(result.safeParse(null).success, false);
+        return async (_, args) => {
+          const parsed = result.safeParse(await fn(args, localHost(os.homedir())));
+          assert.equal(parsed.success, true);
+          return parsed.data;
+        };
+      },
+    },
+  });
+  assert.equal(route.path, "/api/nsh-exec-host/call");
+  const reply = await route.fetch(new Request("http://localhost" + route.path, {
+    method: "POST", body: JSON.stringify({ handle: "test", op: "info", params: { path: "~" } }),
+  }));
+  const body = await reply.json();
+  assert.equal(body.value.root, await fs.realpath(os.homedir()));
+});
 
 function localHost(cwd) {
   return {

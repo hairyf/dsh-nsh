@@ -23,6 +23,7 @@ hmac = "0.12"
 iroh = "1"
 qrcode = { version = "0.14.1", default-features = false }
 ring = "0.17"
+russh-sftp = "4.0.0"
 axum = { version = "0.8", features = ["ws", "json"] }
 dirs = "6.0"
 flate2 = "1.1"

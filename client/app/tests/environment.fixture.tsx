@@ -28,7 +28,8 @@ mount(() => {
   }
   const summary = environmentSummary({ ...report, proxy: "http://secret@private" });
   const store = {
-    deviceScope: () => "local",
+    deviceScope: () => JSON.stringify([host.params.remote ? "remote" : "local", null, "nsh"]),
+    backend: { openWebClient: async () => { saved.set("web requested"); return host.params.noWeb ? "no-web-app" : "opened"; } },
     runtime: () => ({ connected: true, profile: "nsh", serverUrl: "http://127.0.0.1:4820" }),
     settings: () => ({ lang: "en" }),
     async requestAsync(action: string, args: Record<string, unknown>) {

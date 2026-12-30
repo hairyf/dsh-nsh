@@ -433,6 +433,7 @@ impl DshNshService {
             "jobs/kill" => self.kill_job(params).await,
 
             "workspaces/list" | "workspaces/create" | "workspaces/delete" => self.workspace_command(action, params).await,
+            "workspaces/createProjectFolder" => self.create_project_folder(params).await,
 
             "folders/create" => self.create_folder(params),
             "folders/assign" => self.assign_folder(params),
@@ -453,8 +454,9 @@ impl DshNshService {
                 anyhow::ensure!(size == bytes.len() as u64, "image/too-large");
                 clipboard_images::image_url(&bytes)
             }
-            "files/preview" => Box::pin(self.file_preview(params)).await,
-            "files/import" | "files/manage" | "files/open" => Box::pin(self.local_files(action, params)).await,
+            "files/preview" | "files/download" => Box::pin(self.file_preview(params, action == "files/download")).await,
+            "files/openAttachment" => Box::pin(self.open_attachment(params)).await,
+            "files/import" | "files/manage" | "files/open" | "files/searchText" => Box::pin(self.local_files(action, params)).await,
             "files/read" => {
                 let cwd = self.local_cwd(&params)?;
                 let rel = require_str(&params, "path")?;

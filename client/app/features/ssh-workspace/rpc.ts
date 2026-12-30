@@ -34,7 +34,21 @@ type Empty = Record<string, never>;
 type Path = { path: string };
 type Term = { id: string };
 type Size = { cols: number; rows: number };
+export interface TransferStatus {
+  id: string;
+  state: "running" | "conflict" | "cancelled" | "failed" | "done";
+  done: number;
+  total: number;
+  version?: string;
+  error?: string;
+  destination?: string;
+}
+export type TransferDirection = "upload" | "download";
 export interface Operations {
+  transferStart: [{ direction: TransferDirection; localPath: string; remotePath: string; version?: string }, TransferStatus];
+  transferStatus: [Term, TransferStatus];
+  transferCancel: [Term, TransferStatus];
+  listeners: [Empty, { ports: number[] }];
   status: [Empty, SshStatus];
   list: [Path, { entries: RemoteEntry[]; truncated: boolean }];
   read: [Path, { text: string; version: string }];
@@ -53,6 +67,8 @@ export interface Operations {
   termClose: [Term, Empty];
 }
 export interface Remote extends RemoteInfo {
+  transfer?: (direction: TransferDirection, path: string) => void;
+  filesUpdated?: () => void;
   closed(): boolean;
   latency(): SshLatency;
   problem(): string;
@@ -104,12 +120,23 @@ export function rememberAuth(host: RemoteHost, method: AuthMethod) {
   );
 }
 
+let openingSequence = 0;
+
+export function openingRequest(store: DshStore) {
+  const requestId = Date.now().toString(36) + "-" + ++openingSequence;
+  return {
+    requestId,
+    cancel: () => store.requestAsync("sshWorkspace/cancelOpen", { requestId }).catch(() => {}),
+  };
+}
+
 export async function connectRemote(
   store: DshStore,
   host: RemoteHost,
   path: string,
   browseOnly = false,
   password?: string,
+  requestId?: string,
 ): Promise<Remote> {
   const info = await store
     .requestAsync<RemoteInfo>("sshWorkspace/open", {
@@ -117,6 +144,8 @@ export async function connectRemote(
       endpoint: endpointOf(host),
       path,
       browseOnly,
+      requestId,
+      ...(host.id === "draft" && browseOnly ? { draftHost: host } : {}),
       ...(password === undefined ? {} : { password }),
     })
     .catch((error: unknown) => {
@@ -133,6 +162,7 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
   const connectionId = info.id;
   const latency = signal<SshLatency>("measuring");
   let stopHealth: () => void = () => {};
+  let releasing: Promise<void> | undefined;
   const remote: Remote = {
     ...info,
     closed,
@@ -150,19 +180,22 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
         });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
-        if (/^ssh\/(disconnected|timeout):/.test(message)) {
-          stopHealth();
+        if (/^ssh\/(disconnected|timeout|network-error)(?:$|:)/.test(message)) {
           problem.set(message);
-          closed.set(true);
+          await remote.close().catch(() => {});
         }
         throw e;
       }
     },
     async close() {
-      if (closed()) return;
+      if (releasing) return releasing;
       stopHealth();
       closed.set(true);
-      await store.requestAsync("sshWorkspace/close", { connectionId });
+      releasing = store.requestAsync<void>("sshWorkspace/close", { connectionId }).catch(error => {
+        releasing = undefined;
+        throw error;
+      });
+      return releasing;
     },
   };
   // One sampler per open project. Folder pickers never appear in the sidebar.

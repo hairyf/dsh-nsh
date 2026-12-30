@@ -5,7 +5,7 @@ import type { DshStore } from "../../../shared/app-store";
 import type { RemoteHost, RpcResult } from "../../../shared/domain-types";
 import { Tool } from "../../features/sessions/controls";
 import { createSshAuth, SshAuthFields } from "../../features/ssh-workspace/authentication";
-import { folderError, rememberAuth, type AuthMethod } from "../../features/ssh-workspace/rpc";
+import { rememberAuth, type AuthMethod } from "../../features/ssh-workspace/rpc";
 import { Actions, Field, mutate, Note, Remove, Save, translator } from "../layout";
 import { ConnectionField } from "./connection-field";
 import { Caption, DeviceAction, DeviceDialog, Heading, pane, Pill } from "./parts";
@@ -110,7 +110,7 @@ export function sshAddress(user: string | null, host: string, port: number) {
 
 // Accept a copied destination, never a shell command or a URL with credentials.
 // Unbracketed IPv6 addresses always belong to the host field in full.
-function destination(text: string): { host: string; user?: string; port?: string } {
+export function destination(text: string): { host: string; user?: string; port?: string } {
   const match = /^(?:([\w.-]+)@)?(?:\[([\da-f:]*:[\da-f:.]+)\]|([\w.-]+))(?::(\d+))?$/i.exec(
     text.trim(),
   );
@@ -119,7 +119,7 @@ function destination(text: string): { host: string; user?: string; port?: string
     : { host: text.trim() };
 }
 
-function validHost(host: string) {
+export function validHost(host: string) {
   if (!host.includes(":")) return /^(?!-)[\w.-]{1,255}$/.test(host);
   if (!/^[\da-f:.]{2,45}$/i.test(host)) return false;
   try {
@@ -134,11 +134,9 @@ export function HostEditor(p: {
   initial?: RemoteHost;
   inline?: boolean;
   canCancel?: boolean;
-  allowConnect?: boolean;
   close: (
     saved?: RemoteHost,
     method?: AuthMethod,
-    open?: { path: string; password?: string },
   ) => void;
 }) {
   const t = translator(p.store);
@@ -149,7 +147,6 @@ export function HostEditor(p: {
   const username = signal(initial?.username ?? "");
   const auth = createSshAuth(inline ? undefined : initial);
   const { method, password } = auth;
-  const path = signal("~");
   let disposed = false;
   cleanup(() => {
     disposed = true;
@@ -179,11 +176,9 @@ export function HostEditor(p: {
   const unchanged = () => sameEndpoint() && user() === (initial?.username ?? "");
   const valid = () =>
     (!inline || !!name().trim()) && !!method() && validAddress() && validUser() && validPort();
-  const pathError = computed(() => folderError(path(), t));
-  const canConnect = () => valid() && !pathError() && auth.ready();
-  const save = (open = false) => {
+  const save = () => {
     const selected = method();
-    if (!valid() || !selected || (open && !canConnect())) return;
+    if (!valid() || !selected) return;
     const host = p.store.call<RpcResult<"remote/save">>("remote/save", {
       id: initial?.id,
       name: name().trim() || target().host,
@@ -197,9 +192,8 @@ export function HostEditor(p: {
     if (!host) return;
     if (!inline) rememberAuth(host, selected);
     p.store.refreshBootstrap();
-    const secret = open ? auth.secret() : undefined;
     password.set("");
-    p.close(host, selected, open ? { path: path(), password: secret } : undefined);
+    p.close(host, selected);
   };
   const probing = signal(false);
   const test = async () => {
@@ -400,23 +394,7 @@ export function HostEditor(p: {
         <If when={userError()}>
           <Caption error text={userError()!} />
         </If>
-        <SshAuthFields
-          t={t}
-          auth={auth}
-          autoFocus
-          submit={p.allowConnect ? () => save(true) : undefined}
-        />
-        <If when={p.allowConnect}>
-          <Field
-            label={t("远程目录", "Remote folder")}
-            testID="ssh-new-host-path"
-            value={path()}
-            change={(v) => path.set(v)}
-          />
-          <If when={pathError()}>
-            <Caption error text={pathError()} />
-          </If>
-        </If>
+        <SshAuthFields t={t} auth={auth} />
         <If when={initial}>
           <Fingerprint />
           <Actions>
@@ -428,28 +406,7 @@ export function HostEditor(p: {
           <Result />
         </If>
       </Scroll>
-      <If
-        when={p.allowConnect}
-        else={<Save store={p.store} valid={valid()} save={() => save()} cancel={() => p.close()} />}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-          <Button
-            testID="ssh-save-host"
-            variant="ghost"
-            label={t("仅保存", "Save only")}
-            disabled={!valid()}
-            onPress={() => save()}
-          />
-          <View style={{ flex: 1 }} />
-          <Button variant="secondary" label={t("取消", "Cancel")} onPress={() => p.close()} />
-          <Button
-            testID="ssh-save-connect"
-            label={t("保存并连接", "Save and connect")}
-            disabled={!canConnect()}
-            onPress={() => save(true)}
-          />
-        </View>
-      </If>
+      <Save store={p.store} valid={valid()} save={() => save()} cancel={() => p.close()} />
     </DeviceDialog>
   );
 }

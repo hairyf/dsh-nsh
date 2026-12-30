@@ -12,6 +12,7 @@ use tokio::sync::broadcast;
 mod browser_capture;
 mod local_footprint;
 mod pair_scan;
+mod awake;
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
@@ -47,6 +48,8 @@ fn native(registry: &mut Registry) {
 /// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.
 #[class]
 pub struct Backend {
+    awake: Mutex<Option<awake::Guard>>,
+    web_open: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     service: Arc<DshNshService>,
     ssh: Arc<dsh_nsh_server::ssh_workspace::Workspace>,
     home: String,
@@ -128,6 +131,8 @@ impl Backend {
         let rx = shared.service.subscribe();
 
         Self {
+            awake: Mutex::new(None),
+            web_open: Mutex::new(None),
             service: shared.service,
             ssh: Default::default(),
             home: resolved_home,
@@ -137,6 +142,36 @@ impl Backend {
             launching: shared.launching,
             event_rx: Arc::new(Mutex::new(rx)),
         }
+    }
+
+    /// Open the active local workbench without exposing its credentials.
+    pub async fn open_web_client(this: Instance<Self>) -> String {
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let service = this.with(|backend| {
+            backend.cancel_web_client();
+            *backend.web_open.lock().unwrap() = Some(cancelled.clone());
+            Arc::clone(&backend.service)
+        });
+        shared_runtime().spawn(async move { service.open_web_client(cancelled).await })
+            .await.unwrap_or("unavailable").to_owned()
+    }
+
+    /// Cancel a pending Web client launch when its environment page closes or changes devices.
+    pub fn cancel_web_client(&self) {
+        if let Some(cancelled) = self.web_open.lock().unwrap().take() {
+            cancelled.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    /// Hold an idle sleep inhibitor for this desktop client while work is running.
+    pub fn keep_awake(&self, enabled: bool) -> bool {
+        let mut guard = self.awake.lock().unwrap();
+        if !enabled {
+            *guard = None;
+        } else if guard.is_none() {
+            *guard = awake::Guard::acquire();
+        }
+        guard.is_some() == enabled
     }
 
     /// Local only: capture a measured WebView rectangle in logical client coordinates.

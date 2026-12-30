@@ -58,6 +58,10 @@ impl Export {
 
     fn create(root: &Path, params: Value) -> Result<Self> {
         let (bytes, extension) = verified(params)?;
+        Self::write(root, extension, &bytes)
+    }
+
+    fn write(root: &Path, extension: &str, bytes: &[u8]) -> Result<Self> {
         ensure!(root.is_absolute(), "image/temp");
         let dir = root.join(format!("dsh-image-{}", uuid::Uuid::new_v4()));
         #[cfg_attr(not(unix), allow(unused_mut))]
@@ -74,7 +78,7 @@ impl Export {
             let _ = fs::remove_dir(&dir);
         })?;
         let export = Self(path);
-        let result = file.write_all(&bytes);
+        let result = file.write_all(bytes);
         drop(file);
         result?;
         Ok(export)
@@ -125,12 +129,30 @@ pub(super) fn launch(_: &Path) -> Result<()> { anyhow::bail!("image/unsupported-
 impl DshNshService {
     pub(super) async fn image_viewer_action(&self, action: &str, params: Value) -> Result<Value> {
         ensure!(action == "clipboard/viewImage", "image/unsupported");
-        let slot = SLOTS.try_acquire()?;
-        let mut export = tokio::task::spawn_blocking(move || -> Result<Export> {
+        temporary_viewer(move || {
             let export = Export::create(&std::env::temp_dir(), params)?;
             launch(&export.0)?;
             Ok(export)
-        }).await??;
+        }).await
+    }
+}
+
+pub(super) async fn open_document(params: Value) -> Result<Value> {
+    temporary_viewer(move || {
+        let name = super::require_str(&params, "name")?;
+        let extension = Path::new(&name).extension().and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric()))
+            .ok_or_else(|| anyhow::anyhow!("files/open-unsupported"))?;
+        let bytes = super::clipboard_images::payload(&params)?;
+        let export = Export::write(&std::env::temp_dir(), extension, &bytes)?;
+        super::local_files::external_document(&export.0)?;
+        Ok(export)
+    }).await
+}
+
+async fn temporary_viewer(open: impl FnOnce() -> Result<Export> + Send + 'static) -> Result<Value> {
+        let slot = SLOTS.try_acquire()?;
+        let mut export = tokio::task::spawn_blocking(open).await??;
         // Launch success does not mean the viewer has finished reading yet.
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(120)).await;
@@ -142,7 +164,6 @@ impl DshNshService {
             drop(slot);
         });
         Ok(Value::Bool(true))
-    }
 }
 
 #[cfg(test)]

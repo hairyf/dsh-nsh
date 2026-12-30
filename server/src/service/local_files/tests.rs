@@ -15,6 +15,18 @@ fn workspace() -> io::Result<tempfile::TempDir> {
 }
 
 #[test]
+fn project_creation_rejects_traversal_and_existing_projects() -> Result<()> {
+    let home = workspace()?;
+    assert!(create_project(home.path(), "../escape").is_err());
+    let project = create_project(home.path(), "demo")?;
+    assert_eq!(project, home.path().join("DSH/Projects/demo"));
+    assert!(project.is_dir());
+    assert!(create_project(home.path(), "demo").is_err());
+    assert!(create_project(home.path(), "second")?.is_dir());
+    Ok(())
+}
+
+#[test]
 fn imports_mixed_items_without_overwriting_and_skips_recursive_sources() -> Result<()> {
     let root = workspace()?;
     let dest = root.path().join("docs");

@@ -1,7 +1,8 @@
 import { actionError } from "../ui/action-error";
-import { cleanup, signal, Text, View } from "nsh";
-import { Button as NativeButton, Switch } from "nsh/base";
-import { Badge, Button, Card, colors, Icon, Inset, plainRow, Spinner, Tip } from "../../components/gallery-ui/index";
+import { cleanup, effect, platform, signal, Text, View } from "nsh";
+import { Button as NativeButton, Link, Switch } from "nsh/base";
+import { Badge, Button, Card, colors, controlSize, Icon, Inset, linkLook, LinkText, plainRow, RowLabel, Spinner, Tip } from "../../components/gallery-ui/index";
+import { isLocalPickerDevice } from "../../shared/workspace-access";
 import { copyText, PathLabel } from "../../components/native/path-label";
 import type { RpcParams, RpcResult } from "../../shared/domain-types";
 import { switchHitSlop, switchLook } from "../../components/gallery-ui/look/switch";
@@ -118,6 +119,36 @@ function DeviceEnvironment(p: EnvironmentProps) {
     finally { checking.set(false); }
   }
   const runtime = p.store.runtime;
+  const localWeb = () => platform.desktop && isLocalPickerDevice(p.store) && !!p.store.backend?.openWebClient;
+  const opening = signal(false);
+  const waiting = signal(false);
+  cleanup(() => { if (opening()) p.store.backend.cancelWebClient?.(); });
+  async function openWeb() {
+    if (disposed || !localWeb() || opening()) return;
+    clear();
+    if (!runtime().connected) {
+      p.store.ensureRuntime();
+      waiting.set(true);
+      return;
+    }
+    opening.set(true);
+    try {
+      const result = await p.store.backend.openWebClient!();
+      if (disposed || result === "opened") return;
+      if (result === "no-web-app") error.set(t("当前引擎未提供 Web 客户端页面。", "The current engine did not serve a Web client page."));
+      else if (result === "unauthorized") error.set(t("Web 客户端认证失败，请重新连接引擎。", "Web client authentication failed. Reconnect the engine."));
+      else if (result === "browser-failed") error.set(t("无法启动默认浏览器。", "Could not open the default browser."));
+      else error.set(t("本机引擎不可用，请重新连接。", "Local engine unavailable. Reconnect and retry."));
+    } catch {
+      if (!disposed) error.set(t("无法启动 Web 客户端，请重试。", "Could not open the Web client. Try again."));
+    } finally { opening.set(false); }
+  }
+  effect(() => {
+    if (!waiting() || p.store.starting()) return;
+    waiting.set(false);
+    if (runtime().connected) void openWeb();
+    else error.set(t("本机引擎启动失败，请重试。", "The local engine could not start. Try again."));
+  });
   const expanded = signal(true);
   return <Page id="environment" title={t("环境", "Environment")} compact={p.compact}
     actions={<Button icon="copy" variant="secondary" disabled={!report()} label={t("复制环境信息", "Copy environment info")} onPress={copy} />}>
@@ -128,12 +159,22 @@ function DeviceEnvironment(p: EnvironmentProps) {
         onPress={() => { expanded.set(true); void diagnose(); }} />
     }>
       <View testID="environment-runtime">
-        <SettingsRow first inline label="DeepSeek Harness DSH">
+        <View style={{ ...plainRow({ first: true }), flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: localWeb() ? 14 : 10 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2, alignItems: "flex-start" }}>
+            <View style={{ flexDirection: "row", width: "100%" }}><RowLabel strong label="DeepSeek Harness NSH" /></View>
+            <If when={localWeb()}>
+              <Link testID="open-web-client" href="/web-client" openWith="app" onOpen={() => void openWeb()}
+                disabled={opening() || waiting()} {...linkLook()}>
+                <LinkText quiet icon size={controlSize.detail} color={colors.muted}
+                  label={opening() || waiting() ? t("正在启动 Web 客户端…", "Opening Web client…") : t("启动 Web 客户端", "Open Web client")} />
+              </Link>
+            </If>
+          </View>
           <View tooltip={runtime().connected && runtime().serverUrl
             ? <Tip label={runtime().serverUrl} placement="bottom" delay={350} /> : undefined}>
             <Badge label={runtime().connected ? t("已连接", "Connected") : runtime().phase} />
           </View>
-        </SettingsRow>
+        </View>
         <If when={runtime().lastError}><Inset><Note error text={runtime().lastError!} /></Inset></If>
         <If when={report()}>
           <SettingsRow inline label={t("应用版本与平台", "App version & platform")}>

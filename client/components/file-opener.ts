@@ -5,7 +5,7 @@ import { previewError, previewPath } from "../shared/file-preview";
 import { registeredLocalWorkspace } from "../shared/workspace-access";
 import type { DraftImage } from "../shared/prompt-images";
 
-export type FileTarget = { name: string; request?: FilePreviewRequest; draft?: DraftImage };
+export type FileTarget = { name: string; request?: FilePreviewRequest; draft?: DraftImage; line?: number };
 
 // Only the mounted classic chat can route a file to its detail panel.
 const openers = new WeakMap<DshStore, ReturnType<typeof bindFileOpener>>();

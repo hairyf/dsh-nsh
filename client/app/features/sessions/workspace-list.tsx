@@ -219,6 +219,12 @@ function GroupActions(props: { sidebar: Sidebar; group: Group }) {
         </If>
       </If>
       <If when={!!props.sidebar.ssh && isSshPath(props.group.workspace?.path)}>
+        <If when={activeRemote(props.group.workspace?.path)?.transfer}>
+          <Action testID="workspace-upload" label={t("上传…", "Upload…")}
+            onSelect={() => activeRemote(props.group.workspace?.path)?.transfer?.("upload", "")} />
+          <Action testID="workspace-download" label={t("下载…", "Download…")}
+            onSelect={() => activeRemote(props.group.workspace?.path)?.transfer?.("download", "")} />
+        </If>
         <Action
           testID="workspace-connection"
           onSelect={() => props.sidebar.changeConnection(props.group)}

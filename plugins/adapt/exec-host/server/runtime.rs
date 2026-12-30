@@ -1,6 +1,8 @@
 //! Use DSH's own execution host, session selection and tool routing. The
 //! user's SSH config and profile patch are read-only to this integration.
 use anyhow::Result;
+#[path = "local.rs"]
+pub(crate) mod local_workspaces;
 use std::{
     path::{Path, PathBuf},
     process::Command,
@@ -48,8 +50,15 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
     let wrapper = file.with_file_name("ssh-wrapper.cjs");
     crate::store::write_atomic(&wrapper, include_bytes!("ssh-wrapper.cjs"), true)?;
     let patch = file.with_file_name("cordis.patch.yml");
+    crate::store::write_atomic(
+        &file.with_file_name("local-hosts.mjs"),
+        include_bytes!("local-hosts.mjs"),
+        true,
+    )?;
     let config = format!(
         r#"- insert:
+    - id: nsh-local-hosts
+      name: './local-hosts.mjs'
     - id: nsh-exec-hosts
       name: '@deepseek-ai/dsh-exec-host-ssh-config'
       config:
