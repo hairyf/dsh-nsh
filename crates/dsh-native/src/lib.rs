@@ -357,6 +357,8 @@ impl Backend {
                 // this channel through the paired-device HTTP dispatcher.
                 if let Some(op) = action.strip_prefix("sshWorkspace/") {
                     ssh.dispatch(&svc, op, params).await
+                } else if let Some(op) = action.strip_prefix("workspaceImport/") {
+                    svc.workspace_import(op, params).await
                 } else {
                     svc.dispatch(&action, params).await
                 }

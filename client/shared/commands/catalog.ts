@@ -225,6 +225,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   chat("share", "分享", "本地预览会话或配置", "Preview replay or configuration locally", "[config|import|hosted]"),
   chat("hosted-share", "托管分享", "审阅、发布、下载或撤销分享", "Review, publish, download or revoke a share"),
   space("config-import", "导入配置", "预览并选择要导入的项目", "Preview and select configuration changes"),
+  space("workspace-import", "导入工作区", "从 DSH 选择工作区", "Import workspaces from DSH"),
   chat("rename", "重命名", "更改当前会话的标题", "Rename this session", "<title>"),
   chat("recap", "回顾", "概括会话的近期进展", "Recap recent session activity"),
   ...terminalCommands.map(({ name, label, descriptionZh, descriptionEn }) => ({

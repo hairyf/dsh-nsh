@@ -20,6 +20,7 @@ mount(() => {
   const created = new Set<string>();
   let failRegistration = true;
   const store = {
+    overlay: signal(null),
     settings: () => ({ lang: "en" }),
     runtime: () => ({ connected: true }), engineReady: () => true, deviceScope: scope,
     transcript: () => ({ cwd: "/projects" }),
@@ -75,6 +76,7 @@ mount(() => {
         <Text>Edit</Text>
       </Button>
       <Text>{saved()}</Text>
+      <Text testID="workspace-overlay">{store.overlay() ?? ""}</Text>
       <If when={sidebar.editingProject()}>
         <EditProject sidebar={sidebar} />
       </If>
