@@ -88,7 +88,10 @@ export function pathBasename(target: string): string {
 }
 
 export function parentPath(target: string): string {
-  const cleaned = displayPath(target).replace(/[\\/]+$/, "");
+  const path = displayPath(target);
+  // A drive root is its own parent. "C:" alone is drive-relative on Windows.
+  if (/^[A-Z]:[\\/]$/i.test(path)) return path;
+  const cleaned = path.replace(/[\\/]+$/, "");
   const end = Math.max(cleaned.lastIndexOf("/"), cleaned.lastIndexOf("\\"));
   if (end < 0) return cleaned;
   if (cleaned.startsWith("\\\\") && cleaned.split("\\").length <= 4) return cleaned;

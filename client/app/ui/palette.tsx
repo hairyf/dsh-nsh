@@ -2,6 +2,7 @@ import { Slot } from "../../inject/slots";
 import { getActiveAppPlugins } from "../../inject/app";
 import { sshLocation, workspaceLabel, workspacePath } from "../../shared/ssh-workspace";
 import { ConfigImport } from "../../components/native/config-import";
+import { WorkspaceImportDialog } from "./workspace-import-dialog";
 import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
@@ -162,12 +163,25 @@ export function ConversationSelector(p: ConversationSelectorProps) {
   );
 }
 
-export function Palette(p: {
+type PaletteProps = {
   store: DshStore;
   close: () => void;
   pickModel?: (id: string) => void;
   defaultPicker?: boolean;
-}) {
+};
+
+export function Palette(p: PaletteProps) {
+  return (
+    <If
+      when={!p.defaultPicker && p.store.overlay() === "workspace-import"}
+      else={<CommandPalette {...p} />}
+    >
+      <WorkspaceImportDialog store={p.store} onClose={p.close} />
+    </If>
+  );
+}
+
+function CommandPalette(p: PaletteProps) {
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
   const kind = () => (p.defaultPicker ? ("model" as const) : s.overlay());

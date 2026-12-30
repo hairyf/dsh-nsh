@@ -62,6 +62,7 @@ mod plugin_install;
 mod search;
 mod skills;
 mod usage;
+mod workspace_import;
 mod workspaces;
 #[cfg(test)]
 mod host_tests;
@@ -88,6 +89,7 @@ pub struct DshNshService {
     catalog: catalog::Cache,
     remote_account: remote_account::RemoteAccountState,
     config_undo: Mutex<Option<config_import::Undo>>,
+    workspace_import: tokio::sync::Mutex<Option<workspace_import::Plan>>,
     account_feed: account::AccountFeed,
     children: children::ChildIndex,
     gateway_process: gateway_runtime::GatewayProcess,
@@ -144,6 +146,7 @@ impl DshNshService {
             catalog: Default::default(),
             remote_account: Default::default(),
             config_undo: Default::default(),
+            workspace_import: Default::default(),
             account_feed: Default::default(),
             children: Default::default(),
             gateway_process: Default::default(),
