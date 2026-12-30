@@ -5,23 +5,35 @@ export function smooth(value: number) {
   return t * t * (3 - 2 * t);
 }
 
-// Sample the D and its cutout in the 1024-unit coordinate space of assets/icon.svg.
-function sampleMark() {
+// Coordinates from assets/icon.svg, with y mirrored around the horizontal centerline.
+function insideWhiteD(x: number, y: number) {
+  if (x < 192 || y > 360) return false;
+  if (x > 536 && (x - 536) ** 2 + y ** 2 > 360 ** 2) return false;
+  if (x < 256 && y > 296 && (x - 256) ** 2 + (y - 296) ** 2 > 64 ** 2) return false;
+
+  // Rounded inner join and the two caps of the chevron cutout.
+  if (y < 36 && x < 536) return x < 440 || (x - 440) ** 2 + y ** 2 < 2 * 36 ** 2;
+  const along = Math.max(0, Math.min(172, (608 - x + y) / 2));
+  return (x - 608 + along) ** 2 + (y - along) ** 2 > 2 * 48 ** 2;
+}
+
+function sampleMark(dark: boolean) {
   for (;;) {
-    const x = 192 + Math.random() * 704;
-    const y = Math.random() * 720 - 360;
-    if (x > 536 && (x - 536) ** 2 + y * y > 360 ** 2) continue;
-    if (x < 256 && Math.abs(y) > 296 && (x - 256) ** 2 + (Math.abs(y) - 296) ** 2 > 64 ** 2) continue;
-    const along = Math.max(0, Math.min(172, (608 - x + Math.abs(y)) / 2));
-    if ((x - 608 + along) ** 2 + (Math.abs(y) - along) ** 2 < 68 ** 2) continue;
+    const x = Math.random() * 1024;
+    const y = Math.random() * 1024 - 512;
+    const cornerX = Math.max(0, Math.abs(x - 512) - 288);
+    const cornerY = Math.max(0, Math.abs(y) - 288);
+    if (cornerX ** 2 + cornerY ** 2 > 224 ** 2) continue;
+    // In light mode the black surround and chevron carry the particles, leaving the D white.
+    if (insideWhiteD(x, Math.abs(y)) !== dark) continue;
     return { x: (x - 512) / 1024, y: y / 1024 };
   }
 }
 
-export function createParticleField(count: number) {
+export function createParticleField(count: number, dark: boolean) {
   // Keep all randomness outside the frame loop so every point follows a continuous path.
   const particles = Array.from({ length: count }, () => {
-    const target = sampleMark();
+    const target = sampleMark(dark);
     const depth = Math.random();
     const distance = Math.random();
     return {

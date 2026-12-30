@@ -1,19 +1,36 @@
-import { Canvas, cleanup, Image, reduceMotion, signal, Storage, View, type ViewRef, windowSize } from "nsh";
-import { colors } from "../../components/gallery-ui/index";
+import { Canvas, cleanup, computed, effect, Image, reduceMotion, signal, Storage, View, type ViewRef, windowSize } from "nsh";
+import { colors, isDark } from "../../components/gallery-ui/index";
 import { appIconUri } from "./app-icon";
 import { createParticleField, smooth } from "./launch-particles";
 
 const seenKey = "app.firstLaunch.seen";
 const cover = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 } as const;
-let destination: ViewRef | undefined;
+type Destination = { anchor: ViewRef; x: number; y: number; size: number };
+const destination = signal<Destination | null>(null);
 const showingLaunchMark = signal(false);
 
 // Both onboarding layouts supply the actual destination, including scroll and safe-area offsets.
 export function WelcomeLogo(p: { testID: string; size: number }) {
   let anchor: ViewRef | undefined;
-  cleanup(() => { if (destination === anchor) destination = undefined; });
+  let revision = 0;
+  async function place() {
+    const request = ++revision;
+    const box = await anchor?.measure();
+    if (request !== revision || !anchor || !box?.bounds.size.width) return;
+    const { width, height } = box.bounds.size;
+    destination.set({ anchor, x: box.pagePosition.x + width / 2, y: box.pagePosition.y + height / 2, size: width });
+  }
+  // A parent can move the logo without changing its bounds within the title row.
+  effect(() => {
+    windowSize();
+    if (showingLaunchMark()) void place();
+  });
+  cleanup(() => {
+    revision++;
+    if (destination()?.anchor === anchor) destination.set(null);
+  });
   return (
-    <View ref={node => { anchor = destination = node; }} testID={p.testID}
+    <View ref={anchor} onLayout={place} testID={p.testID}
       style={{ width: p.size, height: p.size, flexShrink: 0, opacity: showingLaunchMark() ? 0 : 1 }}>
       <Image src={appIconUri} accessible={false} style={{ ...cover, objectFit: "contain" }} />
     </View>
@@ -46,47 +63,36 @@ function Reveal(p: { finish: () => void }) {
   showingLaunchMark.set(true);
   const seconds = signal(0);
   const size = () => Math.min(164, windowSize().width * 0.32, windowSize().height * 0.29);
-  const drawParticles = createParticleField(windowSize().width < 600 ? 1200 : 2100);
+  const count = windowSize().width < 600 ? 1200 : 2100;
+  const field = computed(() => createParticleField(count, isDark()));
   const travelStart = 3.2;
   const travelDuration = 0.96;
   const travel = () => smooth((seconds() - travelStart) / travelDuration);
   // On phones the destination is nearly straight above the mark. Curve around the second title line.
-  const arc = () => Math.sin(Math.PI * travel());
-  const sideArc = () => Math.min(size() * 0.68, Math.max(0, -goal.y - Math.abs(goal.x)) * 0.45);
-  const opacity = () => smooth((seconds() - 2.68) / 0.42);
-  let goal = { x: 0, y: 0, scale: 0 };
-  let measured: ViewRef | undefined;
-  let measuring = false;
-  let nextMeasure = 0;
-  let stopped = false;
-  async function locate(target: ViewRef) {
-    const box = await target.measure();
-    if (stopped || target !== destination || !box?.bounds.size.width) return;
-    const screen = windowSize();
-    goal = {
-      x: box.pagePosition.x + (box.bounds.size.width - screen.width) / 2,
-      y: box.pagePosition.y + (box.bounds.size.height - screen.height) / 2,
-      scale: box.bounds.size.width / size(),
+  const position = computed(() => {
+    const { width, height } = windowSize();
+    const target = destination();
+    const t = travel();
+    const dx = target ? target.x - width / 2 : 0;
+    const dy = target ? target.y - height / 2 : 0;
+    const arc = Math.sin(Math.PI * t);
+    const sideArc = Math.min(size() * 0.68, Math.max(0, -dy - Math.abs(dx)) * 0.45);
+    return {
+      left: (width - size()) / 2 + dx * t + sideArc * arc,
+      top: (height - size()) / 2 + dy * t - 32 * arc,
+      scale: target ? 1 + (target.size / size() - 1) * t : 1,
     };
-    measured = target;
-  }
+  });
   let start: number | undefined;
   function tick(now: number) {
     start ??= now;
     const elapsed = (now - start) / 1000;
-    if (elapsed >= travelStart + travelDuration) return p.finish();
+    if (elapsed >= travelStart + travelDuration || (elapsed >= travelStart && !destination())) return p.finish();
     seconds.set(elapsed);
-    // Resolve the anchor while particles are moving. Retry if the slide is still laying out.
-    if (!measuring && destination && measured !== destination && elapsed >= nextMeasure && elapsed < travelStart) {
-      measuring = true;
-      nextMeasure = elapsed + 0.1;
-      void locate(destination).catch(() => {}).finally(() => { measuring = false; });
-    }
     frame = requestAnimationFrame(tick);
   }
   let frame = requestAnimationFrame(tick);
   cleanup(() => {
-    stopped = true;
     cancelAnimationFrame(frame);
     showingLaunchMark.set(false);
   });
@@ -97,12 +103,11 @@ function Reveal(p: { finish: () => void }) {
       <View style={{ ...cover, backgroundColor: colors.background, opacity: 1 - travel() }} />
       <Canvas style={cover} draw={(ctx, { width, height }) => {
         ctx.fillStyle = colors.text;
-        drawParticles(ctx, width, height, size(), seconds());
+        field()(ctx, width, height, size(), seconds());
       }} />
       <Image testID="launch-mark" src={appIconUri} accessible={false} style={{
-        width: size(), height: size(), objectFit: "contain", opacity: opacity(),
-        translate: [goal.x * travel() + sideArc() * arc(), goal.y * travel() - 32 * arc()],
-        scale: 1 + (goal.scale - 1) * travel(),
+        position: "absolute", width: size(), height: size(), objectFit: "contain",
+        opacity: smooth((seconds() - 2.68) / 0.42), ...position(),
       }} />
     </View>
   );

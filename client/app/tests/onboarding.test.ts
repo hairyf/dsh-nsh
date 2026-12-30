@@ -7,6 +7,12 @@ test("first launch settles on the welcome logo and releases both actions", async
   const app = await open(fixture, { platform: "windows", width: 1080, height: 760, reducedMotion: false });
   await app.waitFor("id:first-launch");
   expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(0);
+  await app.setViewport(1200, 760);
+  const target = app.layout("id:onboarding-logo")!;
+  await app.waitUntil(() => {
+    const mark = app.layout("id:launch-mark");
+    return !!mark && Math.abs(mark.x + mark.width / 2 - target.x - target.width / 2) < 25;
+  }, { timeout: 6500 });
   await app.waitUntil(() => app.count("id:first-launch") === 0, { timeout: 8000 });
   expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(1);
   const logo = app.layout("id:onboarding-logo")!, title = app.layout("id:onboarding-title")!;
