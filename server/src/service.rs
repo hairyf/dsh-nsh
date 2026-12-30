@@ -394,6 +394,8 @@ impl DshNshService {
             "sessions/create" => self.create_session(params).await,
             "sessions/requestId" => Ok(json!(uuid::Uuid::new_v4().to_string())),
             "clipboard/image" => clipboard_images::read_local().await,
+            "clipboard/paste" => clipboard_images::paste().await,
+            "clipboard/writeText" => clipboard_images::write_text(&params),
             "clipboard/droppedImage" => clipboard_images::dropped_image(params).await,
             "sessions/uploadImage" => self.upload_prompt_image(params).await,
             "clipboard/convertBitmap" => clipboard_images::convert_bitmap(&params),

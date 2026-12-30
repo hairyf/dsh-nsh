@@ -10,6 +10,7 @@ import type { FilePreview } from "../../shared/contracts/rpc";
 import { previewError } from "../../shared/file-preview";
 import { localWorkspace } from "../../shared/workspace-access";
 import { cleanText } from "../messages/transcript-model";
+import { workspaceTitle } from "../utils/labels";
 import { bundleSummary, bundleTitle, tuiBundles, tuiGroup } from "../../shared/management";
 import { bindSurface, cursorFor, Line, Press, Row, Section, type Surface } from "./surface";
 
@@ -166,7 +167,7 @@ export function WorkspacePanel(props: { ctx: Surface }) {
               <Row
                 ctx={props.ctx}
                 selected={cursor.current() === i()}
-                label={`${pathKey(cwd()) === pathKey(ws().path) ? "● " : ""}${ws().name} · ${ws().sessions.length}`}
+                label={`${pathKey(cwd()) === pathKey(ws().path) ? "● " : ""}${workspaceTitle(ws().name, props.ctx.store.settings().lang)} · ${ws().sessions.length}`}
                 detail={ws().path}
                 run={() => cursor.select(i())}
               />

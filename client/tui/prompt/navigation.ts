@@ -5,9 +5,10 @@ export type PromptMenu = "history" | "files" | "commands" | null;
 
 // The shell/host owns exit; an idle empty draft must not consume Ctrl+C/D.
 export function interruptTarget(draft: Draft, running: boolean, key: "c" | "d") {
+  if (key === "c" && draft.selection.start !== draft.selection.end) return "copy";
   if (running) return "stop";
   if (key === "d" || !draft.text) return "host";
-  return draft.selection.start === draft.selection.end ? "clear" : "copy";
+  return "clear";
 }
 
 // NSH owns movement inside a multiline field (including IME, native selection

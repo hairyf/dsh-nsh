@@ -112,8 +112,10 @@ export function Shell(props: {store:DshStore}) {
   }
   function back() {
     store.overlay.set(null);
-    const previous = trail.pop() ?? (store.activeSessionId() ? "chat" : "launchpad");
-    scene.set(previous === "launchpad" ? startupScene(store.settings(), store.skipLaunchpad) : previous);
+    const fallback = store.activeSessionId()
+      ? "chat"
+      : startupScene(store.settings(), store.skipLaunchpad);
+    scene.set(trail.pop() ?? fallback);
   }
   function resume(id: string) {
     if (store.activeSessionId() !== id) store.selectSession(id);
@@ -292,6 +294,8 @@ export function Shell(props: {store:DshStore}) {
       const spec = SHORTCUT_SPECS.find(entry => entry.id === id);
       const chords = spec ? shortcutKeys(spec, keys) : [fallback];
       for (const key of chords) {
+        // Keep other dashboard shortcuts even when the editor owns Ctrl+A.
+        if (id === "dashboard" && key === "ctrl+a" && store.draft() && !panel.focused()) continue;
         // Ctrl+Q is reserved by native Windows/Linux hosts.
         bindings[key.toLowerCase() === "ctrl+q" ? "alt+q" : key] ??= run;
       }
@@ -339,7 +343,6 @@ export function Shell(props: {store:DshStore}) {
         }
       }
     }
-    // Ink stopImmediatePropagation: Ctrl+A must not also select the native draft.
     return keymap.bind(bindings, { when: "always", overFocused: true });
   });
   return (

@@ -4,7 +4,6 @@ import { panelCommandSlot } from "../../inject/panels";
 import {
   batch,
   cleanup,
-  Clipboard,
   computed,
   effect,
   type InputRef,
@@ -27,6 +26,7 @@ import { IMAGE_LIMIT, sessionToken, type DraftImage } from "../../shared/prompt-
 import { listedMentions, sessionMatches } from "../../shared/mentions";
 import type { FileEntry } from "../../shared/domain-types";
 import { ImageStrip, promptPaste } from "../prompt/images";
+import { writeClipboard } from "../prompt/clipboard";
 import { imageInspectorOpen } from "../prompt/image-inspector";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
 import { searchSlashCommands } from "../../shared/slash-commands";
@@ -43,6 +43,7 @@ import { arrowTarget, type Direction, interruptTarget, motionTarget } from "../p
 import { vimCommand } from "../prompt/vim";
 import { promptDocument, promptEdges, stopTurn } from "../status/prompt";
 import { TuiInput, type TuiInputRef } from "./tui-input";
+import { choiceWheel } from "./choice-wheel";
 
 interface ComposerProps {
   store: DshStore;
@@ -304,6 +305,7 @@ export function TuiComposer(props: ComposerProps) {
   const start = computed(() => Math.max(0, Math.min(rows().length - rowCount(), index() - Math.floor(rowCount() / 2))));
   const shown = computed(() => rows().slice(start(), start() + rowCount()));
   const menuOpen = () => searching() || rows().length > 0;
+  const scrollMenu = choiceWheel(index, () => rows().length, selected.set);
   function move(delta: number) {
     const total = rows().length;
     if (total) selected.set((index() + delta + total) % total);
@@ -366,9 +368,16 @@ export function TuiComposer(props: ComposerProps) {
       // Copy the source, not the folded replacement glyph. Keep the selection.
       const { start, end } = current.selection;
       const failed = () => {
-        if (!disposed) store.showNotice(t("Copy", "复制"), t("Could not write to the clipboard.", "无法写入剪贴板。"), "warning");
+        if (!disposed)
+          store.showNotice(
+            t("Copy", "复制"),
+            t("Could not write to the clipboard.", "无法写入剪贴板。"),
+            "warning",
+          );
       };
-      void Clipboard.writeText(current.text.slice(start, end)).then(result => { if (result === "failed") failed(); }, failed);
+      void writeClipboard(store, current.text.slice(start, end)).then((result) => {
+        if (result === "failed") failed();
+      }, failed);
     }
   }
   function withdraw(id: string) {
@@ -406,7 +415,7 @@ export function TuiComposer(props: ComposerProps) {
 
   function submit(raw: string, mode?: Placement) {
     const text = raw.trim();
-    if (!enabled() || composing() || store.sending() || clipboard.busy()) return;
+    if (!enabled() || composing() || store.sending() || clipboard.busy() || tools.active()) return;
     const hasImages = store.draftImages().length > 0;
     const slot = panelCommandSlot(store, /^\/(\S+)/.exec(text)?.[1].toLowerCase());
     if (slot && (hasImages || store.quotedText())) {
@@ -486,7 +495,8 @@ export function TuiComposer(props: ComposerProps) {
 
   function escape(): boolean {
     if (!enabled() || composing()) return false;
-    if (searching()) closeHistory();
+    if (tools.active()) tools.cancel();
+    else if (searching()) closeHistory();
     else if (mention() && rows().length) dismissedMention.set(mention()!.start);
     else if (commandQuery() && rows().length) apply(draftOf(""));
     else if (dock()) dock.set(null);
@@ -633,14 +643,25 @@ export function TuiComposer(props: ComposerProps) {
       for (const key of keys("newline")) bindings[key] = newline;
       motions.home = () => moveCaret(motionTarget(draft(), "home"));
       motions.end = () => moveCaret(motionTarget(draft(), "end"));
-      motions["mod+left"] = motions["alt+left"] = () => moveCaret(motionTarget(draft(), "previous"));
+      motions["mod+left"] = motions["alt+left"] = () =>
+        moveCaret(motionTarget(draft(), "previous"));
       motions["mod+right"] = motions["alt+right"] = () => moveCaret(motionTarget(draft(), "next"));
-      for (const key of keys("undo")) bindings[key] = () => { const previous = undo.pop(); if (previous) apply(previous, "silent"); };
+      for (const key of keys("undo"))
+        bindings[key] = () => {
+          const previous = undo.pop();
+          if (previous) apply(previous, "silent");
+        };
       if (!normal()) {
+        if (store.draft())
+          bindings["ctrl+a"] = () => {
+            cursor.set({ ...draft(), selection: { start: 0, end: store.draft().length } });
+          };
         // Bracketed paste stays on the native route. NSH terminal clipboard
         // events are text-only, so an explicit shortcut also checks for images.
-        for (const key of keys("paste")) if (terminal || key !== "ctrl+v") bindings[key] = clipboard.shortcut;
-        if (store.draftImages().length) bindings["alt+delete"] = () => store.removeImage(store.draftImages().length - 1);
+        for (const key of keys("paste"))
+          if (terminal || key !== "ctrl+v") bindings[key] = clipboard.shortcut;
+        if (store.draftImages().length)
+          bindings["alt+delete"] = () => store.removeImage(store.draftImages().length - 1);
         bindings["mod+u"] = () => apply(erase(draft(), "start"));
         bindings["mod+k"] = () => apply(erase(draft(), "end"));
         bindings["mod+w"] = () => apply(erase(draft(), "word"));
@@ -671,7 +692,18 @@ export function TuiComposer(props: ComposerProps) {
   };
   const at = computed(() => document().position(selection().end));
   const readOnly = () => !enabled() || normal() || searching();
-  const tools = terminalActions(store, () => readOnly() || composing() || store.sending(), pasteText, { bold, muted, line });
+  const tools = terminalActions(
+    store,
+    {
+      testID: "tui-composer",
+      blocked: () => readOnly() || composing() || store.sending(),
+      owner: () =>
+        JSON.stringify([sessionKey(), store.transcript().backend, store.draftGeneration()]),
+      value: store.draft,
+      change: (text) => apply(draftOf(text)),
+    },
+    { bold, muted, line },
+  );
   const inputLabel = () =>
     store.conversation().planMode
       ? t("Describe your plan", "描述你的计划")
@@ -688,19 +720,61 @@ export function TuiComposer(props: ComposerProps) {
     store.conversation().planMode ? "text-xs font-mono text-foreground" : muted;
 
   return (
-    <View onFileDrop={clipboard.drop} testID="tui-composer" class="bg-background" style={{ flexShrink: 0, flexGrow: props.expanded() ? 1 : 0 }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
-      <If when={exitPending()} else={<If when={!props.expanded()}><View style={{ height: CELL_HEIGHT }} /></If>}>
-        <Text class={muted} style={line}>{t("Press Ctrl+C or Ctrl+D again to exit", "再按一次 Ctrl+C 或 Ctrl+D 退出")}</Text>
+    <View
+      onFileDrop={clipboard.drop}
+      testID="tui-composer"
+      class="bg-background"
+      style={{ flexShrink: 0, flexGrow: props.expanded() ? 1 : 0 }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
+      <If
+        when={exitPending()}
+        else={
+          <If when={!props.expanded()}>
+            <View style={{ height: CELL_HEIGHT }} />
+          </If>
+        }
+      >
+        <Text class={muted} style={line}>
+          {t("Press Ctrl+C or Ctrl+D again to exit", "再按一次 Ctrl+C 或 Ctrl+D 退出")}
+        </Text>
       </If>
       <If when={menuOpen()}>
-        <View testID={searching() ? "tui-history-search" : mention() ? "tui-file-picker" : "tui-slash-palette"} class="border border-foreground bg-background" style={{ paddingHorizontal: CELL_WIDTH }}>
+        <View
+          testID={
+            searching() ? "tui-history-search" : mention() ? "tui-file-picker" : "tui-slash-palette"
+          }
+          onWheel={scrollMenu}
+          class="border border-foreground bg-background"
+          style={{ paddingHorizontal: CELL_WIDTH }}
+        >
           <If when={searching()}>
-            <Text class="text-xs font-mono font-bold text-foreground">{t("Input history", "输入历史")}</Text>
-            <TuiInput testID="tui-history-query" ref={node => { search = node; }} autoFocus value={query()} placeholder={t("Search…", "搜索…")}
-              class="text-xs font-mono text-foreground" style={{ height: CELL_HEIGHT }} submitBehavior="submit"
+            <Text class="text-xs font-mono font-bold text-foreground">
+              {t("Input history", "输入历史")}
+            </Text>
+            <TuiInput
+              testID="tui-history-query"
+              ref={(node) => {
+                search = node;
+              }}
+              autoFocus
+              value={query()}
+              placeholder={t("Search…", "搜索…")}
+              class="text-xs font-mono text-foreground"
+              style={{ height: CELL_HEIGHT }}
+              submitBehavior="submit"
               onCompositionChange={({ composing: active }) => composing.set(active)}
-              onChange={({ value }) => { query.set(value); selected.set(0); }} onSubmit={enter} />
-            <If when={!rows().length}><Text class="text-xs font-mono text-muted-foreground">{t("No matches", "没有匹配项")}</Text></If>
+              onChange={({ value }) => {
+                query.set(value);
+                selected.set(0);
+              }}
+              onSubmit={enter}
+            />
+            <If when={!rows().length}>
+              <Text class="text-xs font-mono text-muted-foreground">
+                {t("No matches", "没有匹配项")}
+              </Text>
+            </If>
           </If>
           <Each of={shown()}>
             {(row, i) => (
@@ -862,7 +936,7 @@ export function TuiComposer(props: ComposerProps) {
             onPaste={clipboard.paste}
           />
         </If>
-        <If when={!readOnly() && !composing()}>{tools}</If>
+        <If when={!readOnly() && !composing()}>{tools.render()}</If>
         <If when={!props.expanded()}>
           <If when={running() && hasText() && !menuOpen()}>
             <Button

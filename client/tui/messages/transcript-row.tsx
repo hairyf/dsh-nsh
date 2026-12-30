@@ -1,6 +1,7 @@
 import { MarkdownView, markdownForDisplay } from "../../components/markdown-link";
 import { ImageInspector } from "../prompt/image-inspector";
-import { linkedSignal, Clipboard, computed, effect, Image, signal, Text, View } from "nsh";
+import { linkedSignal, computed, effect, Image, signal, Text, View } from "nsh";
+import { writeClipboard } from "../prompt/clipboard";
 import { Button, Collapsible } from "nsh/base";
 import { buttonLabel, buttonLook } from "../../components/gallery-ui/look/button";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
@@ -260,7 +261,7 @@ function AssistantMessage(props: { row: RowProps; item: () => TranscriptItem; te
   });
   async function copy() {
     try {
-      const result = await Clipboard.writeText(props.text());
+      const result = await writeClipboard(store, props.text());
       if (result === "failed") store.showNotice(label("Copy", "复制"), label("Clipboard unavailable", "剪贴板不可用"), "error");
       else store.showNotice(label("Copy", "复制"), result === "written" ? label("Copied", "已复制") : label("Sent to terminal clipboard", "已请求终端复制"), "info");
     } catch (error) {
