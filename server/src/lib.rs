@@ -48,8 +48,34 @@ pub fn default_home() -> String {
     }
     #[cfg(not(target_os = "android"))]
     dirs::home_dir()
-        .map(|p| p.join(".dsh").to_string_lossy().into_owned())
+        .map(|p| home_under(&p).to_string_lossy().into_owned())
         .unwrap_or_else(|| ".dsh".to_owned())
+}
+
+#[cfg(target_os = "ios")]
+fn home_under(base: &std::path::Path) -> std::path::PathBuf {
+    base.join(".dsh")
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn home_under(base: &std::path::Path) -> std::path::PathBuf {
+    // DSH profiles share a workspace registry. Keep existing NSH installations
+    // on their original home, but never switch an independent install back.
+    let used_by_nsh = |root: &std::path::Path| {
+        root.join("dsh-nsh/state.json").is_file()
+            || root
+                .join("profiles")
+                .join(DEFAULT_PROFILE)
+                .join("package.json")
+                .is_file()
+    };
+    let independent = base.join(".dsh-nsh");
+    let shared = base.join(".dsh");
+    if !used_by_nsh(&independent) && used_by_nsh(&shared) {
+        shared
+    } else {
+        independent
+    }
 }
 
 #[cfg(test)]
@@ -61,5 +87,27 @@ mod tests {
         assert_eq!(DEFAULT_PROFILE, "nsh");
         assert_eq!(DEFAULT_PORT, 4820);
         assert!(!VERSION.is_empty());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[test]
+    fn desktop_home_distinguishes_dsh_data_from_an_nsh_installation() -> std::io::Result<()> {
+        for marker in ["dsh-nsh/state.json", "profiles/nsh/package.json"] {
+            let user = tempfile::tempdir()?;
+            let base = user.path();
+            let shared = base.join(".dsh");
+            let independent = base.join(".dsh-nsh");
+            assert_eq!(home_under(base), independent);
+            std::fs::create_dir_all(shared.join("sessions"))?;
+            assert_eq!(home_under(base), independent);
+            assert!(!independent.exists());
+            for home in [&shared, &independent] {
+                let path = home.join(marker);
+                std::fs::create_dir_all(path.parent().unwrap())?;
+                std::fs::write(path, "{}")?;
+                assert_eq!(home_under(base), *home);
+            }
+        }
+        Ok(())
     }
 }

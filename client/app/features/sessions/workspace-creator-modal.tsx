@@ -1,8 +1,8 @@
-import { FilePickerDialog } from "../../ui/file-picker";
+import { FilePickerDialog, isLocalPickerDevice } from "../../ui/file-picker";
 import { DialogNotice } from "../../ui/notice-toast";
 import { PathLabel } from "../../../components/native/path-label";
 import { modalEscape } from "../../../components/native/modal-escape";
-import { Canvas, Scroll, signal, Text, View } from "nsh";
+import { batch, Canvas, platform, Scroll, signal, Text, View } from "nsh";
 import { Dialog } from "../../../components/native/dialog";
 import { Button as BaseButton, Tab, Tabs, Input, Menu, MenuItem } from "nsh/base";
 import {
@@ -336,6 +336,8 @@ function RemoteCloneCard(props: {
 export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator; openSsh?: () => void }) {
   const { creator } = props;
   const { t } = creator;
+  const canImport = () =>
+    platform.desktop && isLocalPickerDevice(creator.store) && creator.localItems().length === 0;
   const cancel = () => {
     if (creator.picker.dialog()) creator.picker.cancel();
     else if (!creator.submittingLocal()) creator.closeModal();
@@ -594,6 +596,23 @@ export function WorkspaceCreatorModal(props: { creator: WorkspaceCreator; openSs
             </Scroll>
 
             <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+              <If when={canImport()}>
+                <View style={{ flexGrow: 1, alignItems: "flex-start" }}>
+                  <Button
+                    testID="wc-import-dsh"
+                    variant="ghost"
+                    label={t("从 DSH 导入", "Import from DSH")}
+                    disabled={creator.loadingSubfolders() || creator.submittingLocal()}
+                    onPress={() => {
+                      if (!canImport()) return;
+                      batch(() => {
+                        creator.closeModal();
+                        creator.store.overlay.set("workspace-import");
+                      });
+                    }}
+                  />
+                </View>
+              </If>
               <Button testID="wc-add-folder" variant="secondary" icon="plus" label={t("添加目录", "Add Folder")}
                 disabled={creator.loadingSubfolders() || creator.submittingLocal()}
                 onPress={() => void creator.pickLocalFolders()} />

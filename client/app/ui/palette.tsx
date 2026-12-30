@@ -1,6 +1,7 @@
 import { getActiveAppPlugins } from "../../inject/app";
 import { sshLocation, workspaceLabel, workspacePath } from "../../shared/ssh-workspace";
 import { ConfigImport } from "../../components/native/config-import";
+import { WorkspaceImport } from "../../components/native/workspace-import";
 import { Markdown } from "../../components/longbridge/markdown";
 import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
@@ -11,7 +12,18 @@ import { Command, type CommandItem, Button as BaseButton } from "nsh/base";
 import { DialogNotice } from "./notice-toast";
 import { BreadcrumbItem } from "./breadcrumb";
 import { ProviderIcon } from "../features/providers/brand";
-import { backdrop, buttonLabel, buttonLook, Button, colors, commandClasses, CommandEmpty, CommandRow, Icon } from "../../components/gallery-ui";
+import {
+  backdrop,
+  buttonLabel,
+  buttonLook,
+  Button,
+  colors,
+  commandClasses,
+  CommandEmpty,
+  CommandRow,
+  dialogCard,
+  Icon,
+} from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { SHORTCUT_SPECS } from "../../shared/keymap-config";
 import { appShortcuts } from "../config/shortcuts";
@@ -101,7 +113,40 @@ export function ConversationSelector(p: ConversationSelectorProps) {
   </>;
 }
 
-export function Palette(p:{store:DshStore;close:()=>void;pickModel?:(id:string)=>void; defaultPicker?:boolean}) {
+type PaletteProps = {
+  store: DshStore;
+  close: () => void;
+  pickModel?: (id: string) => void;
+  defaultPicker?: boolean;
+};
+
+export function Palette(p: PaletteProps) {
+  return (
+    <If
+      when={!p.defaultPicker && p.store.overlay() === "workspace-import"}
+      else={<CommandPalette {...p} />}
+    >
+      <Dialog
+        open
+        role="dialog"
+        animation="fade"
+        accessibilityLabel={
+          p.store.settings().lang === "zh-CN" ? "导入工作区" : "Import workspaces"
+        }
+        closeOnEscape={false}
+        closeOnBackdropPress={false}
+        closeOnSwipe={false}
+        backdropStyle={backdrop()}
+        style={{ ...dialogCard(540), maxWidth: "92%", maxHeight: "88%" }}
+      >
+        <WorkspaceImport store={p.store} onClose={p.close} />
+        <DialogNotice />
+      </Dialog>
+    </If>
+  );
+}
+
+function CommandPalette(p: PaletteProps) {
   const s=p.store;
   const zh=()=>s.settings().lang==="zh-CN";
   const kind=()=>p.defaultPicker ? "model" as const : s.overlay();

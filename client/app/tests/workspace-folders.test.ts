@@ -1,5 +1,22 @@
 import { expect, open, test } from "nsh/test";
 
+test("import from DSH is available on the local desktop only", async () => {
+  const app = await open("./workspace-folders.fixture.tsx", {
+    platform: "windows",
+    width: 880,
+    height: 740,
+    reducedMotion: true,
+  });
+  await app.press("id:open");
+  await app.waitFor("id:wc-import-dsh");
+  await app.press("id:wc-import-dsh");
+  expect(app.texts("id:workspace-overlay")).toEqual(["workspace-import"]);
+  await app.press("id:remote");
+  await app.press("id:open");
+  await app.waitFor("id:wc-add-folder");
+  expect(app.shows("id:wc-import-dsh")).toBe(false);
+});
+
 for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
   test(`edit workspace ${width}: cancel and then save the new main folder`, async () => {
     const app = await open("./workspace-folders.fixture.tsx", {
@@ -25,6 +42,7 @@ for (const [width, colorScheme] of [[360, "dark"], [880, "light"]] as const) {
   test(`project ${width}: choose folders, cancel, add children and change Git target`, async () => {
     const app = await open("./workspace-folders.fixture.tsx", { platform: "android", width, height: 820, reducedMotion: true, colorScheme });
     await app.press("id:open");
+    expect(app.shows("id:wc-import-dsh")).toBe(false);
     const last = app.layout("id:wc-add-subfolders")!, confirm = app.layout("id:wc-local-confirm")!;
     expect(Math.abs(last.x + last.width - confirm.x - confirm.width) < 2).toBe(true);
     await app.press("id:wc-add-folder");

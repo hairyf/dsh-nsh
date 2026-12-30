@@ -1,6 +1,7 @@
 import { terminalCommands } from "../../plugins/registry/terminal";
 import { createExtensions } from "../../plugins/registry/runtime";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
+import { isLocalPickerDevice } from "./workspace-access";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
@@ -361,6 +362,19 @@ export function createDshStore(backend: NativeBackendLike) {
     if (terminalCommand) return dialog(terminalCommand.name);
     switch(cmd){
       case "config-import": case "hosted-share":return dialog(cmd);
+      case "workspace-import":
+        if (
+          (!platform.desktop && !terminal) ||
+          !isLocalPickerDevice({ deviceScope, pairedComputers })
+        ) {
+          showNotice(
+            "/workspace-import",
+            zh ? "请在本机导入工作区。" : "Import workspaces on the local computer.",
+            "warning",
+          );
+          return false;
+        }
+        return dialog(cmd);
       case "balance":case "hooks":void inspectHost(cmd,zh);return true;
       case "feedback":{
         if(!arg.trim()){showNotice("/feedback",zh?"用法：/feedback <反馈内容>":"Usage: /feedback <message>","warning");return false;}
@@ -544,7 +558,10 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function sendPrompt(raw?:string,mode?:Delivery,route?:Route){
     const text=(raw??chat.draft()).trim();
-    if(chat.quotedText() && /^\/(feedback|hosted-share|config-import|share)(?:\s|$)/i.test(text)){
+    if (
+      chat.quotedText() &&
+      /^\/(feedback|hosted-share|config-import|workspace-import|share)(?:\s|$)/i.test(text)
+    ) {
       showNotice("DSH",settings().lang==="zh-CN"?"请取消引用后再运行此命令。":"Clear the quote before running this command.","warning");return false;
     }
     if(chat.quotedText() || !text.startsWith("/"))return chat.submit(text,mode);
