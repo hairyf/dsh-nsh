@@ -75,7 +75,7 @@ function state(store: DshStore) {
         .requestAsync<SpeechCatalog>("voice/catalog")
         .then(speechCatalog)
         .catch(() => undefined),
-      store.requestAsync<boolean>("voice/inputAvailable").catch(() => false),
+      store.requestAsync<boolean>("voice/inputAvailable").catch(() => undefined),
     ]),
   );
   const status = () => reader.value()?.[0];
@@ -124,6 +124,9 @@ function state(store: DshStore) {
   return {
     readOwner: reader.owner,
     inputOwner: recorder.owner,
+    watchInput: recorder.watch,
+    inputChecked: () => recorder.value() !== undefined,
+    microphone: () => recorder.value()?.[1],
     refreshInput: recorder.refresh,
     dictationOwner: () => (enabled(store, inputBundle) ? recorder.owner() : ""),
     watch,

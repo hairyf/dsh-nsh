@@ -75,7 +75,7 @@ export function tunnelUrl(text) {
   return customTunnelUrl(trimmed);
 }
 
-export function buildTunnelPairingLink(baseLink, endpoint) {
+export function buildTunnelPairingLink(baseLink, endpoint, hints = []) {
   const url = new URL(baseLink);
   const kept = [];
   for (const [k, v] of url.searchParams.entries()) {
@@ -84,6 +84,7 @@ export function buildTunnelPairingLink(baseLink, endpoint) {
   const next = new URL('dnsh://pair');
   for (const [k, v] of kept) next.searchParams.append(k, v);
   next.searchParams.append('t', endpoint);
+  if (endpoint.startsWith('iroh://') && hints.length) next.searchParams.append('i', hints.join(','));
   return next.toString();
 }
 
@@ -301,6 +302,10 @@ export class TunnelManager extends EventEmitter {
     if ('url' in patch) this.#url = patch.url;
     if ('error' in patch) this.#error = patch.error;
     this.emit('change');
+  }
+
+  irohHints() {
+    return this.#iroh?.hints() ?? [];
   }
 
   state() {

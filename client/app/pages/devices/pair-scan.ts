@@ -4,13 +4,14 @@ export type PairScanResult =
   | { status: "ok"; value: string }
   | { status: "cancelled" | "denied" | "unavailable" | "failed" };
 
-// A new dialog must wait for the previous camera to release its capture session.
+// A new page must wait for the previous camera to release its capture session.
 let released = Promise.resolve();
 export function scanPairCode(
   preview: (src: string) => void,
   cancelled: () => boolean,
+  accept: (value: string) => boolean,
 ): Promise<PairScanResult> {
-  const next = released.then(() => readCode(preview, cancelled));
+  const next = released.then(() => readCode(preview, cancelled, accept));
   released = next.then(
     () => {},
     () => {},
@@ -21,6 +22,7 @@ export function scanPairCode(
 async function readCode(
   preview: (src: string) => void,
   cancelled: () => boolean,
+  accept: (value: string) => boolean,
 ): Promise<PairScanResult> {
   if (cancelled()) return { status: "cancelled" };
   const camera = new PairScan();
@@ -28,7 +30,7 @@ async function readCode(
     while (!cancelled()) {
       const frame = await camera.nextFrame();
       if (cancelled()) break;
-      if (frame.value) return { status: "ok", value: frame.value };
+      if (frame.value && accept(frame.value)) return { status: "ok", value: frame.value };
       if (frame.preview) preview(frame.preview);
     }
     return { status: "cancelled" };

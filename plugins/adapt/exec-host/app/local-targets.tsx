@@ -4,6 +4,8 @@ import {
   backdrop, Button, colors, fieldLook, Icon, listboxPopup, listboxPopupStarting, optionClass, OptionRow,
 } from "../../../../client/components/gallery-ui";
 import { translator } from "../../../../client/app/pages/layout";
+import { InlineError } from "../../../../client/app/ui/inline-error";
+import { hostError } from "./host-error";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { RemoteHost } from "../../../../client/shared/domain-types";
 
@@ -53,9 +55,7 @@ export function LocalTargets(p: {
       if (current()) targets.set(rows);
     } catch (error) {
       if (!current()) return;
-      const message = error instanceof Error ? error.message : String(error);
-      problem.set(message.includes("workspace/local-only")
-        ? t("请切换到本机连接。", "Switch to the local computer.") : message);
+      problem.set(error instanceof Error ? error.message : String(error));
     } finally {
       if (current()) loading.set(false);
     }
@@ -94,7 +94,11 @@ export function LocalTargets(p: {
           </BaseButton>
         } />
       <If when={!!problem()}>
-        <Text style={{ ...caption(), color: colors.danger, userSelect: "text" }}>{problem()}</Text>
+        <InlineError
+          testID="workspace-target-error"
+          message={hostError(p.kind, problem(), t)}
+          detail={problem()}
+        />
       </If>
       <If when={!loading() && !problem() && !targets().length}>
         <Text style={caption()}>{docker ? t("未找到容器。", "No containers found.") : t("未找到发行版。", "No distributions found.")}</Text>

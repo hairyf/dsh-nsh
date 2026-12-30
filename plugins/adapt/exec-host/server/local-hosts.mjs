@@ -9,6 +9,14 @@ export const inject = ["connection", "execHosts", "subprocess"];
 
 const run = promisify(execFile);
 
+function commandText(bytes) {
+  // wsl.exe also writes launch failures to stdout as UTF-16LE.
+  return bytes
+    .toString(bytes.includes(0) ? "utf16le" : "utf8")
+    .replace(/^\uFEFF/, "")
+    .trim();
+}
+
 function target(kind, address, name, running, detail) {
   return {
     host: {
@@ -22,9 +30,9 @@ function target(kind, address, name, running, detail) {
 
 export function parseTargets(kind, bytes) {
   if (kind === "wsl") {
-    // wsl.exe emits UTF-16LE when piped, except with WSL_UTF8=1.
-    const text = bytes.toString(bytes.includes(0) ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
-    return text.split(/\r?\n/).map((s) => s.trim())
+    return commandText(bytes)
+      .split(/\r?\n/)
+      .map((s) => s.trim())
       .filter((s) => s && !s.startsWith("-") && !/\p{Cc}/u.test(s))
       .filter((name) => !/^docker-desktop(?:-data)?$/i.test(name))
       .map((name) => target(kind, name, name, true, ""));
@@ -46,7 +54,19 @@ async function discover(ctx, kind, signal) {
   const binary = await ctx.subprocess.resolveExecutable(wsl ? "wsl.exe" : "docker", undefined, signal);
   const args = wsl ? ["--list", "--quiet"] : ["ps", "-a", "--no-trunc", "--format", "{{json .}}"];
   const { stdout } = await run(binary, args, {
-    signal, timeout: 15000, windowsHide: true, encoding: "buffer", maxBuffer: 4194304,
+    signal,
+    timeout: 15000,
+    windowsHide: true,
+    encoding: "buffer",
+    maxBuffer: 4194304,
+  }).catch((error) => {
+    signal.throwIfAborted();
+    const diagnostic = [error.stderr, error.stdout]
+      .filter(Buffer.isBuffer)
+      .map(commandText)
+      .filter(Boolean);
+    if (diagnostic.length) throw Error(diagnostic.join("\n"));
+    throw error;
   });
   return { binary, rows: parseTargets(kind, stdout) };
 }
@@ -64,6 +84,8 @@ function bootstrap() {
   const file = path.join(dir, "daemon.mjs");
   process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
   const data = Buffer.alloc(Number(process.argv[1]));
+  // No RPC bytes can follow this acknowledgement until the parent sends the module.
+  fs.writeSync(1, "\x06");
   for (let offset = 0; offset < data.length;) {
     const n = fs.readSync(0, data, offset, data.length - offset);
     if (!n) throw Error("workspace/incomplete-daemon");
@@ -80,6 +102,36 @@ function bootstrap() {
     }
   }
   import(require("node:url").pathToFileURL(file).href);
+}
+
+// Keep launcher failures outside the framed DSH protocol. In particular, the
+// first four bytes of “无法” from wsl.exe otherwise look like a 3.5 GiB frame.
+export async function waitForBootstrap(child, host, signal) {
+  const abort = () => child.terminate();
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of child.stdout.iterator({ destroyOnReturn: false })) {
+      if (!size && chunk.length === 1 && chunk[0] === 6) return;
+      chunks.push(chunk);
+      size += chunk.length;
+      if (size >= 8192) break;
+    }
+    signal.throwIfAborted();
+    if (size >= 8192) child.terminate();
+    await child.done;
+    const diagnostic = commandText(Buffer.concat(chunks, Math.min(size, 8192)));
+    const stderr = child.collected.stderr?.readFrom(0).text.trim();
+    throw Error(
+      host.name +
+        ": " +
+        ([diagnostic, stderr].filter(Boolean).join("\n") || "workspace/host-exited"),
+    );
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
 }
 
 export function transport(ctx, binary, host) {
@@ -100,6 +152,12 @@ export function transport(ctx, binary, host) {
         (error) => error,
       );
       child.stdin.on("error", () => child.terminate());
+      try {
+        await waitForBootstrap(child, host, signal);
+      } catch (error) {
+        child.terminate();
+        throw error;
+      }
       child.stdin.write(daemon);
       return {
         input: child.stdout, output: child.stdin, ended,

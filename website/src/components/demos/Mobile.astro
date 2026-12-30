@@ -1,0 +1,45 @@
+---
+import Wifi from '@lucide/astro/icons/wifi'
+import Battery from '@lucide/astro/icons/battery-full'
+import Signal from '@lucide/astro/icons/signal'
+import Chevron from '@lucide/astro/icons/chevron-down'
+import Chat from './Chat.astro'
+import { atlas } from './atlas'
+import './demo.css'
+interface Props { en: boolean }
+const { en } = Astro.props
+const sessions = atlas(en)
+---
+<div class="atlas-demo phone" data-atlas>
+  <div class="glass">
+    <div class="bar">10:46 <span></span><Signal size={14}/><Wifi size={14}/><Battery size={18}/></div>
+    <details>
+      <summary>{sessions.map(({title}, i) => <span data-title hidden={i !== 0}>{title}</span>)}<Chevron size={15}/></summary>
+      <div>
+        {sessions.map(({title}, i) => <button data-switch aria-pressed={i === 0}>{title}</button>)}
+      </div>
+    </details>
+    <Chat en={en} />
+  </div>
+</div>
+<script>
+  import './interactive'
+  document.querySelectorAll('.phone details').forEach(menu => {
+    menu.querySelectorAll('button').forEach(button => button.addEventListener('click', () => menu.removeAttribute('open')))
+  })
+</script>
+<style>
+  .phone { max-width: 340px; background: linear-gradient(125deg, var(--border), var(--control), var(--border)); border-radius: 45px; padding: 5px; box-shadow: 0 28px 58px -20px #0007, inset 0 0 0 1px var(--muted) }
+  .glass { background: var(--surface); border-radius: 39px; height: clamp(545px, 204cqw, 670px); padding: 0 12px; font-size: clamp(12px, 4.2cqw, 14px); display: flex; flex-direction: column; transition: background-color .28s }
+  .bar { margin: 10px 12px 14px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600 }
+  .bar span { flex: 1 }
+  .glass::after { content: ''; height: 4px; border-radius: 5px; width: 34%; margin: 17px auto 9px; background: var(--fg) }
+  details { position: relative; z-index: 1; margin-bottom: 8px }
+  summary { list-style: none; border-radius: 10px; border: 1px solid var(--line); display: flex; align-items: center; gap: 10px; font-weight: 600; padding: 9px 12px; width: fit-content; background: var(--control) }
+  summary::-webkit-details-marker { display: none }
+  summary :global(svg) { color: var(--muted); transition: transform .24s }
+  details[open] summary :global(svg) { transform: rotate(180deg) }
+  details div { position: absolute; top: calc(100% + 4px); left: 0; padding: 5px; background: var(--raised); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow) }
+  button { width: 100%; display: block; text-align: left; padding: 9px 12px; border-radius: 8px; transition: background .2s }
+  button:hover, button[aria-pressed=true] { background: var(--bubble) }
+</style>

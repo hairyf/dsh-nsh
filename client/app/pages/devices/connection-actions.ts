@@ -1,4 +1,4 @@
-import { cleanup, effect, lifecycle, signal } from "nsh";
+import { cleanup, signal } from "nsh";
 import type { RemoteAccountHost } from "../../../shared/contracts/remote-account";
 import type { PairedComputer, RemoteHost } from "../../../shared/domain-types";
 import { remoteAdvice, remoteIssue } from "../../utils/remote-issue";
@@ -8,7 +8,7 @@ import { type PageProps, translator } from "../layout";
 import type { ConnectionMethod } from "./connection-layout";
 import { parsePairLink } from "./gateway";
 import { lanEndpoint, matchesEndpoint, parseDirectAddress } from "./lan";
-import { scanPairCode } from "./pair-scan";
+import { PairScanner } from "./pair-scan-page";
 
 export type MobileDeviceProps = PageProps & {
   mobileConnection?: MobileConnection;
@@ -25,16 +25,7 @@ export function connectionActions(p: MobileDeviceProps) {
   const pairedOpen = signal(false);
   const signedIn = signal(false);
   const scanning = signal(false);
-  const preview = signal("");
-  let scannerId = 0;
-  function closeScanner() {
-    scannerId++;
-    scanning.set(false);
-    preview.set("");
-  }
-  effect(() => {
-    if (scanning() && lifecycle() === "background") closeScanner();
-  });
+  const scanner = PairScanner();
   const busy = () => scanning() || !!connection?.busy();
   const lanHosts = () => store.remoteHosts().filter((host) => host.kind === "lan");
   const endpoint = signal("");
@@ -56,7 +47,7 @@ export function connectionActions(p: MobileDeviceProps) {
   let disposed = false;
   cleanup(() => {
     disposed = true;
-    scannerId++;
+    if (scanning()) scanner?.cancel();
   });
 
   function resetTarget(target: string) {
@@ -243,15 +234,12 @@ export function connectionActions(p: MobileDeviceProps) {
   }
   async function scan() {
     if (busy() || disposed || manual()) return;
-    const id = ++scannerId;
+    if (!scanner) return;
     scanning.set(true);
     scanError.set("");
-    const code = await scanPairCode(
-      (src) => preview.set(src),
-      () => id !== scannerId,
-    ).catch(() => ({ status: "failed" }) as const);
-    if (id !== scannerId) return;
-    closeScanner();
+    const code = await scanner.open(t);
+    if (disposed) return;
+    scanning.set(false);
     if (busy() || code.status === "cancelled") return;
     if (code.status === "ok") return pair(code.value.trim(), true);
     hint.set("");
@@ -316,9 +304,6 @@ export function connectionActions(p: MobileDeviceProps) {
     scanError,
     hint,
     busy,
-    scanning,
-    preview,
-    closeScanner,
     scan,
     submit,
     lanHosts,

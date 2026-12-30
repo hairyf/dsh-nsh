@@ -26,6 +26,55 @@ async function expectLocalHover(app: App, ...targets: string[]) {
   return initial;
 }
 
+test("terminal: Ctrl+A, copy and paste work in Home and chat before runtime readiness", async () => {
+  const app = await open("./prompt/clipboard.fixture.tsx", { width: 80 * 8, height: 35 * 16 });
+  for (const input of ["id:tui-launchpad-input", "id:tui-composer-input"]) {
+    await app.waitFor(input);
+    const sample = input.endsWith("launchpad-input") ? "Home 工作区" : "Chat 会话";
+    await app.type(input, sample);
+    await app.keyboard.press("ctrl+a");
+    await app.keyboard.press("ctrl+c");
+    expect(app.value(input)).toBe(sample);
+    await app.keyboard.press("end");
+    await app.keyboard.press("ctrl+v");
+    await app.waitUntil(() => app.value(input) === sample + sample);
+    await app.keyboard.press("ctrl+a");
+    await app.keyboard.press("x");
+    expect(app.value(input)).toBe("x");
+    await app.keyboard.press("ctrl+c");
+    expect(app.value(input)).toBe("");
+    if (input === "id:tui-launchpad-input") await app.keyboard.press("ctrl+n");
+  }
+  await app.press("id:tui-welcome-open");
+  await app.waitFor("id:tui-launchpad-input");
+}, 60_000);
+
+test("terminal: chat startup keeps the model in one clickable location and opens Home from the wordmark", async () => {
+  const app = await open("./prompt/clipboard.fixture.tsx", {
+    width: 100 * 8,
+    height: 30 * 16,
+    host: { params: { chat: true } },
+  });
+  await app.waitFor("id:tui-status-model");
+  await app.hover("id:tui-status-model");
+  const lines = (await screen(app)).map((row) =>
+    row
+      .map((cell) => cell.symbol)
+      .join("")
+      .trim(),
+  );
+  expect(lines.filter((line) => line.includes("NearToken / DeepSeek V4.1 Flash")).length).toBe(1);
+  expect(lines.some((line) => line.includes("/model"))).toBe(true);
+  expect(lines.some((line) => line.includes("magpie") || line.includes("default-workspace"))).toBe(
+    false,
+  );
+  await app.press("text:NearToken / DeepSeek V4.1 Flash");
+  await app.waitFor("id:tui-overlay");
+  await app.keyboard.press("escape");
+  await app.press("id:tui-welcome-open");
+  await app.waitFor("id:tui-launchpad-input");
+});
+
 for (const columns of [80, 120]) {
   test(`terminal: ${columns} columns, startup and editable prompt`, async () => {
     const app = await open("./app.tsx", {width: 8 * columns, height: 16 * 35});

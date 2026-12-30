@@ -1,0 +1,189 @@
+---
+import Monitor from '@lucide/astro/icons/monitor'
+import Sidebar from '@lucide/astro/icons/panel-left'
+import Review from '@lucide/astro/icons/panel-right'
+import ChatIcon from '@lucide/astro/icons/message-square'
+import Folder from '@lucide/astro/icons/folder'
+import History from '@lucide/astro/icons/rotate-ccw-clock'
+import Chevron from '@lucide/astro/icons/chevron-down'
+import Search from '@lucide/astro/icons/search'
+import Check from '@lucide/astro/icons/check'
+import GitBranch from '@lucide/astro/icons/git-branch'
+import Chat from './Chat.astro'
+import { atlas } from './atlas'
+import './demo.css'
+interface Props { en: boolean }
+const { en } = Astro.props
+const sessions = atlas(en)
+const counts = (rows: string[]) => ({ added: rows.filter(s => s.startsWith('+')).length, removed: rows.filter(s => s.startsWith('-')).length })
+function diff(lines: string[]) {
+  let before = 1, after = 1
+  return lines.map(line => ({
+    old: line[0] === '+' ? '' : before++, next: line[0] === '-' ? '' : after++,
+    kind: line[0],
+    tokens: line.slice(1).split(/('.*?'|\b(?:export|import|const|function|return|if|from|new|string|[0-9_]+)\b|\b\w+(?=\())/g),
+  }))
+}
+function style(token: string) {
+  if (token.startsWith("'")) return 'string'
+  if (/^[0-9_]+$/.test(token)) return 'digit'
+  if (/^(export|import|const|function|return|if|from|new|string)$/.test(token)) return 'keyword'
+  return 'call'
+}
+---
+<div class="atlas-demo desktop" data-atlas>
+  <div class="top">
+    <button data-sidebar aria-label={en ? 'Toggle sidebar' : '切换侧栏'}><Sidebar size={17}/></button>
+    <label><Search size={14}/><input type="search" placeholder={en ? 'Search' : '搜索会话'} aria-label={en ? 'Search chats' : '搜索会话'}/></label>
+    <button data-review><Review size={16}/>{en ? 'Review' : '审查'}</button>
+  </div>
+  <div class="panes">
+    <aside>
+      <div class="project"><Folder size={16}/>Atlas</div>
+      <div class="history"><History size={14}/>{en ? 'Recent activity' : '最近活动'}</div>
+      {sessions.map(({title}, i) => (
+        <button data-switch aria-pressed={i === 0}><ChatIcon size={14}/><span>{title}</span><small>{['1m', '12m', '1h'][i]}</small></button>
+      ))}
+      <div class="empty" hidden>{en ? 'No matching chats' : '未找到匹配的会话'}</div>
+      <div class="device"><Monitor size={18}/><span>Studio<small>{en ? 'Connected' : '已连接'}</small></span></div>
+    </aside>
+    <div class="chat">
+      {sessions.map(({title}, i) => <div class="tab" data-title hidden={i !== 0}>{title}</div>)}
+      <Chat en={en} />
+    </div>
+    <div class="review">
+      {sessions.map(({files}, i) => {
+        const totals = counts(files.flatMap(file => file.lines))
+        return <div data-scene hidden={i !== 0}>
+          <div class="branch">
+            <GitBranch size={14}/>main
+            <span class="added">+{totals.added}</span><span class="removed">−{totals.removed}</span>
+            <button aria-pressed="false" data-approve><Check size={14}/><span>{en ? 'Mark reviewed' : '标为已审查'}</span><span>{en ? 'Reviewed' : '已审查'}</span></button>
+          </div>
+          {files.map(({ name, lines }, j) => {
+            const { added, removed } = counts(lines)
+            return <details open={j < 2}>
+              <summary><b>TS</b><span data-path>{name}</span><span class="added">+{added}</span><span class="removed">−{removed}</span><Chevron size={14}/></summary>
+              <div class="code">
+                {diff(lines).map(row => (
+                  <div class="line" data-kind={row.kind}><i>{row.old}</i><i>{row.next}</i><i>{row.kind}</i><code>{row.tokens.map((token, k) => k % 2 ? <span class={style(token)}>{token}</span> : token)}</code></div>
+                ))}
+              </div>
+            </details>
+          })}
+        </div>
+      })}
+    </div>
+  </div>
+</div>
+<script>
+  import './interactive'
+  const desk = document.querySelector<HTMLElement>('.desktop[data-atlas]')!
+  const search = desk.querySelector<HTMLInputElement>('input[type=search]')!
+  const sessions = desk.querySelectorAll<HTMLButtonElement>('[data-switch]')
+  const sidebar = desk.querySelector<HTMLButtonElement>('[data-sidebar]')!
+  const review = desk.querySelector<HTMLButtonElement>('[data-review]')!
+  let narrow = false
+  function panels(left: boolean, right: boolean) {
+    sidebar.setAttribute('aria-expanded', String(left))
+    review.setAttribute('aria-expanded', String(right))
+    desk.classList.toggle('show-sidebar', left)
+    desk.classList.toggle('show-review', right)
+    desk.querySelector('aside')!.inert = !left
+    desk.querySelector<HTMLElement>('.review')!.inert = !right
+    desk.querySelector<HTMLElement>('.chat')!.inert = narrow && (left || right)
+  }
+  new ResizeObserver(([entry]) => {
+    const compact = entry.contentRect.width < 850
+    if (compact !== narrow || !sidebar.hasAttribute('aria-expanded')) {
+      narrow = compact
+      panels(!compact, !compact)
+    }
+  }).observe(desk)
+  const isOpen = (item: Element) => item.getAttribute('aria-expanded') === 'true'
+  sidebar.addEventListener('click', () => panels(!isOpen(sidebar), !narrow && isOpen(review)))
+  review.addEventListener('click', () => panels(!narrow && isOpen(sidebar), !isOpen(review)))
+  search.addEventListener('focus', () => panels(true, !narrow && isOpen(review)))
+  desk.addEventListener('keydown', event => {
+    if (narrow && event.key === 'Escape') panels(false, false)
+  })
+  search.addEventListener('input', () => {
+    const query = search.value.toLowerCase().trim()
+    sessions.forEach(row => { row.hidden = !row.textContent?.toLowerCase().includes(query) })
+    desk.querySelector<HTMLElement>('.empty')!.hidden = [...sessions].some(row => !row.hidden)
+  })
+  sessions.forEach(row => row.addEventListener('click', () => {
+    search.value = ''
+    search.dispatchEvent(new Event('input'))
+    if (narrow) panels(false, false)
+  }))
+  desk.querySelectorAll('[data-approve]').forEach(button => button.addEventListener('click', () => {
+    button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'))
+  }))
+</script>
+<style>
+  .desktop { border-radius: 19px; max-width: 1220px; font-weight: 440 }
+  .top, .top label, button, .history, .device, .branch, summary, .project { display: flex; align-items: center; gap: 8px }
+  .top { height: 47px; padding: 0 11px; justify-content: space-between; font-size: 13px; color: var(--secondary) }
+  .top button { padding: 7px 9px; height: 32px; border-radius: 8px }
+  .top label { position: absolute; width: min(37%, 365px); left: 50%; transform: translateX(-50%); background: var(--control); border: 1px solid var(--border); padding: 0 11px; height: 30px; border-radius: 9px; transition: border-color .18s }
+  .top label:focus-within { border-color: var(--muted) }
+  input { color: var(--fg); font: inherit; width: 100%; min-width: 0; outline: none; border: none; background: none }
+  input::placeholder { color: var(--muted) }
+  button, summary { transition: background .2s, color .2s }
+  .top button:hover, [data-switch]:hover, summary:hover { background: var(--bubble) }
+  .top button[aria-expanded=true] { color: var(--fg) }
+  .panes { display: grid; grid-template-columns: 0fr 1fr 0fr; height: clamp(536px, 50cqw, 613px); font-size: clamp(13px, 1.22cqw, 15px); transition: grid-template-columns .38s cubic-bezier(.18,.8,.24,1); position: relative; overflow: clip }
+  .show-sidebar .panes { grid-template-columns: .25fr 1fr 0fr }
+  .show-review .panes { grid-template-columns: 0fr 1fr 1.12fr }
+  .show-review.show-sidebar .panes { grid-template-columns: .54fr 1fr 1.12fr }
+  .chat, aside, .review { display: flex; flex-direction: column; overflow: hidden; min-width: 0 }
+  .chat { background: var(--surface); border-radius: 15px 0 0; padding: 15px clamp(11px, 1.65cqw, 20px) 18px; transition: background .28s }
+  .tab { font-weight: 600; letter-spacing: -.01em; background: var(--control); border-radius: 10px; border: 1px solid var(--line); padding: .62em 1em; width: fit-content }
+  aside { color: var(--secondary); font-size: .94em; white-space: nowrap; gap: 3px }
+  aside > * { margin-inline: 10px; padding: 9px 10px }
+  .project { font-size: 1.1em; font-weight: 600; border-bottom: 1px solid var(--line); padding-block: 16px; margin-bottom: 11px; color: var(--fg) }
+  [data-switch] { border-radius: 8px }
+  [data-switch] span, [data-path] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto }
+  [data-switch][aria-pressed=true] { color: var(--fg); background: color-mix(in srgb,var(--fg) 10%,var(--raised)) }
+  small, .history { color: var(--muted) }
+  .device { margin-top: auto; margin-bottom: 10px; gap: 12px; color: var(--fg); font-weight: 600 }
+  .device small { display: block; font-weight: 400 }
+  .review { background: var(--surface); box-shadow: inset 1px 0 var(--line); font-size: clamp(11px, 1.06cqw, 13px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; transition: background .28s }
+  .branch { padding: 14px; font-size: 13px; font-weight: 500; white-space: nowrap }
+  .branch button { margin-left: auto; border-radius: 24px; background: #2464d4; color: white; padding: 6px 12px; gap: 4px }
+  .branch button:hover { background: #174ea6 }
+  .branch button[aria-pressed=true] { color: var(--green); background: color-mix(in srgb,var(--green) 12%, transparent) }
+  .branch button[aria-pressed=true] span:first-of-type, .branch button[aria-pressed=false] span:last-of-type { display: none }
+  .review summary, .code { font-family: 'Cascadia Code', Consolas, monospace }
+  summary { padding: 9px 12px; color: var(--secondary); background: var(--raised); border-block: 1px solid var(--line); list-style: none }
+  summary::-webkit-details-marker { display: none }
+  summary :global(svg) { transition: transform .22s; transform: rotate(-90deg) }
+  details[open] summary :global(svg) { transform: none }
+  .code { overflow-x: auto; padding-block: 5px; scrollbar-width: thin }
+  .line { display: flex; line-height: 1.74; min-width: max-content; white-space: pre }
+  code { font-family: inherit; padding-inline: .45em 1em }
+  i { width: 2.3em; font-style: normal; text-align: right; user-select: none; color: var(--muted) }
+  i:last-of-type { width: 1.65em; text-align: center }
+  .line[data-kind='+'] { background: color-mix(in srgb,var(--green) 11%,transparent) }
+  .line[data-kind='-'] { background: color-mix(in srgb,var(--red) 13%,transparent) }
+  .added, .string { color: var(--green) }
+  .removed { color: var(--red) }
+  b, .call { color: var(--blue) }
+  .keyword { color: var(--violet) }
+  .digit { color: var(--gold) }
+  @container (width < 850px) {
+    .panes { display: block; height: 526px }
+    .chat { height: 100%; border-radius: 0 }
+    aside, .review { position: absolute; inset: 0; z-index: 2; visibility: hidden; transition: transform .3s ease, visibility .3s }
+    aside { transform: translateX(-100%); background: var(--raised) }
+    .review { transform: translateX(100%) }
+    .show-sidebar aside, .show-review .review { transform: none; visibility: visible }
+    .top label { left: 43% }
+  }
+  @container (width < 380px) {
+    .top { padding-inline: 4px; font-size: 12px }
+    .top label { left: 39%; padding-inline: 6px; gap: 2px }
+    .branch { gap: 5px; font-size: 12px; padding: 10px }
+  }
+</style>

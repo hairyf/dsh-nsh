@@ -1,7 +1,20 @@
 import { tuiPanels } from "../../inject/panels";
 import { Button, Tab, Tabs } from "nsh/base";
-import { cleanup, Clipboard, computed, effect, keymap, linkedSignal, signal, Scroll, Text, View, type ScrollRef } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  linkedSignal,
+  signal,
+  Scroll,
+  Text,
+  View,
+  type ScrollRef,
+} from "nsh";
+import { writeClipboard } from "../prompt/clipboard";
 import { TuiInput } from "./tui-input";
+import { choiceWheel } from "./choice-wheel";
 import type { DshStore } from "../../shared/app-store";
 import type { BackgroundJob, SubagentNode } from "../../shared/domain-types";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
@@ -11,6 +24,7 @@ import { CELL_HEIGHT, CELL_WIDTH, tuiTips } from "../config";
 import type { TuiPanelId, TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { workspaceTitle } from "../utils/labels";
 import { getActiveTuiPlugins } from "../../inject/tui";
 import { terminalOverlays } from "../../../plugins/registry/tui";
 import { windowOf } from "../pages/session-model";
@@ -61,8 +75,9 @@ function RosterHeader(props: { title: string; summary: string; onClose: () => vo
 
 export function copyText(store: DshStore, text: string) {
   const t = (en: string, zh: string) => localized(store.settings().lang, en, zh);
-  const failed = () => store.showNotice("/copy", t("Could not copy text.", "复制失败。"), "warning");
-  void Clipboard.writeText(text).then(result => {
+  const failed = () =>
+    store.showNotice("/copy", t("Could not copy text.", "复制失败。"), "warning");
+  void writeClipboard(store, text).then((result) => {
     if (result === "failed") failed();
     else store.showNotice("/copy", result === "written" ? t(`Copied ${text.length} characters`, `已复制 ${text.length} 个字符`) : t("Copy requested.", "已请求复制。"));
   }, failed);
@@ -445,28 +460,96 @@ function ChoiceOverlay(props: OverlayProps) {
           ...choiceText(permission ? "permission" : "preset", p, lang()), active: p.id === id, run: command(`/${kind()} ${p.id}`),
         }));
       }
-      case "lang": return ["en", "zh-CN"].map(value => ({ label: value === "en" ? "English" : "简体中文", active: value === lang(), run: command(`/lang ${value}`) }));
-      case "plan": return sessionId ? ["on", "off"].map(value => ({ label: value, run: command(`/plan ${value}`) })) : [{ label: t("Start a conversation to change plan mode", "开始会话后可切换规划模式") }];
-      case "panel": return tuiPanels(props.store).map(tab => ({ label: `${tab.num}  ${tab.label}`, active: tab.id === props.activePanel?.(),
-        run: () => { props.onClose(); props.onSelectPanel(tab.id); } }));
-      case "skills": return props.store.skills().map(s => ({
-        label: `/${s.name}`, detail: s.description, run: () => { props.store.draft.set(`/${s.name} `); props.onClose(); },
-      }));
-      case "workspace": return [{ label: t("Manage workspaces", "管理工作区"), run: () => { props.onClose(); props.onScene("supervisor"); } },
-        ...props.store.workspaces().map(ws => ({ label: ws.name, detail: ws.path, active: current.cwd === ws.path,
-          run: () => { props.store.newDraft(ws.path, ws.id); props.onClose(); props.onScene("chat"); } }))];
-      case "doctor": return (props.store.doctorReport()?.checks ?? []).map(check => ({ label: `${check.ok ? "✓" : "×"} ${check.label}`, detail: `${check.detail} ${check.remediation ?? ""}` }));
-      case "migrate": return props.store.migrations().map(entry => ({ label: entry.source, detail: `${entry.sessionsFound} · ${entry.sourceDir}`, confirm: true,
-        run: () => { if (props.store.call("migrate/run", { source: entry.source, dryRun: false })) { props.store.refreshBootstrap(); props.onClose(); } } }));
-      case "tips": return tuiTips(lang()).map(label => ({ label }));
-      case "help": return commands() ? searchSlashCommands(filter(), lang(), props.store.slashContributions()).map(cmd => ({
-        label: (cmd.source === "skill" ? cmd.name : `/${cmd.name}`) + (cmd.source !== "skill" && cmd.usage ? ` ${cmd.usage}` : ""),
-        detail: cmd.groupLabel ? `[${cmd.groupLabel}] ${cmd.description}` : cmd.description,
-        run: () => { props.store.draft.set(`/${cmd.name} `); props.onClose(); },
-      })) : SHORTCUT_SPECS.filter(spec => spec.scope !== "app").map(spec => ({
-        label: [...new Set(shortcutKeys(spec, settings.shortcuts).map(k => k === "ctrl+q" ? "alt+q" : k))].join(" / "), detail: t(spec.labelEn, spec.labelZh),
-      }));
-      case "mcp": case "plugin": case "provider": {
+      case "lang":
+        return ["en", "zh-CN"].map((value) => ({
+          label: value === "en" ? "English" : "简体中文",
+          active: value === lang(),
+          run: command(`/lang ${value}`),
+        }));
+      case "plan":
+        return sessionId
+          ? ["on", "off"].map((value) => ({ label: value, run: command(`/plan ${value}`) }))
+          : [{ label: t("Start a conversation to change plan mode", "开始会话后可切换规划模式") }];
+      case "panel":
+        return tuiPanels(props.store).map((tab) => ({
+          label: `${tab.num}  ${tab.label}`,
+          active: tab.id === props.activePanel?.(),
+          run: () => {
+            props.onClose();
+            props.onSelectPanel(tab.id);
+          },
+        }));
+      case "skills":
+        return props.store.skills().map((s) => ({
+          label: `/${s.name}`,
+          detail: s.description,
+          run: () => {
+            props.store.draft.set(`/${s.name} `);
+            props.onClose();
+          },
+        }));
+      case "workspace":
+        return [
+          {
+            label: t("Manage workspaces", "管理工作区"),
+            run: () => {
+              props.onClose();
+              props.onScene("supervisor");
+            },
+          },
+          ...props.store.workspaces().map((ws) => ({
+            label: workspaceTitle(ws.name, lang()),
+            detail: ws.path,
+            active: current.cwd === ws.path,
+            run: () => {
+              props.store.newDraft(ws.path, ws.id);
+              props.onClose();
+              props.onScene("chat");
+            },
+          })),
+        ];
+      case "doctor":
+        return (props.store.doctorReport()?.checks ?? []).map((check) => ({
+          label: `${check.ok ? "✓" : "×"} ${check.label}`,
+          detail: `${check.detail} ${check.remediation ?? ""}`,
+        }));
+      case "migrate":
+        return props.store.migrations().map((entry) => ({
+          label: entry.source,
+          detail: `${entry.sessionsFound} · ${entry.sourceDir}`,
+          confirm: true,
+          run: () => {
+            if (props.store.call("migrate/run", { source: entry.source, dryRun: false })) {
+              props.store.refreshBootstrap();
+              props.onClose();
+            }
+          },
+        }));
+      case "tips":
+        return tuiTips(lang()).map((label) => ({ label }));
+      case "help":
+        return commands()
+          ? searchSlashCommands(filter(), lang(), props.store.slashContributions()).map((cmd) => ({
+              label:
+                (cmd.source === "skill" ? cmd.name : `/${cmd.name}`) +
+                (cmd.source !== "skill" && cmd.usage ? ` ${cmd.usage}` : ""),
+              detail: cmd.groupLabel ? `[${cmd.groupLabel}] ${cmd.description}` : cmd.description,
+              run: () => {
+                props.store.draft.set(`/${cmd.name} `);
+                props.onClose();
+              },
+            }))
+          : SHORTCUT_SPECS.filter((spec) => spec.scope !== "app").map((spec) => ({
+              label: [
+                ...new Set(
+                  shortcutKeys(spec, settings.shortcuts).map((k) => (k === "ctrl+q" ? "alt+q" : k)),
+                ),
+              ].join(" / "),
+              detail: t(spec.labelEn, spec.labelZh),
+            }));
+      case "mcp":
+      case "plugin":
+      case "provider": {
         const target = kind() === "mcp" ? "mcp" : kind() === "plugin" ? "plugins" : "providers";
         return [{ label: t("Open manager", "打开管理页"), detail: target, run: () => { props.onClose(); props.onScene(target); } }];
       }
@@ -489,6 +572,7 @@ function ChoiceOverlay(props: OverlayProps) {
   const activeIndex = computed(() => filter() ? 0 : Math.max(0, matches().findIndex(c => c.active)));
   const cursor = linkedSignal(() => { kind(); return activeIndex(); });
   const current = () => Math.min(cursor(), matches().length - 1);
+  const scrollMenu = choiceWheel(current, () => matches().length, cursor.set);
   // screens/chatOverlay.ts: move wraps around the picker, never behind confirm.
   const move = (by: number) => {
     const count = matches().length;
@@ -538,7 +622,12 @@ function ChoiceOverlay(props: OverlayProps) {
     up: () => move(-1), down: () => move(1), pageup: () => move(-size()), pagedown: () => move(size()),
   }, { when: "always", overFocused: true, forFocus: true });
   return (
-    <View testID="tui-overlay" class="absolute inset-x-0 bottom-0 border border-foreground bg-background px-2" style={{ maxHeight: Math.max(5, props.rows() - 1) * CELL_HEIGHT }}>
+    <View
+      testID="tui-overlay"
+      class="absolute inset-x-0 bottom-0 border border-foreground bg-background px-2"
+      onWheel={kind() === "share" || confirm() || prompt() ? undefined : scrollMenu}
+      style={{ maxHeight: Math.max(5, props.rows() - 1) * CELL_HEIGHT }}
+    >
       <View class="flex-row justify-between">
         <Text class={plain}>{`/${kind()?.replace(/^plugin:/, "")}`}</Text>
         <If when={kind() === "help"}>

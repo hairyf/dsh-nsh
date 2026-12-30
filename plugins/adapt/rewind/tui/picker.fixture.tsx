@@ -14,7 +14,14 @@ function message(seq: number, text: string): TranscriptItem {
 mount(() => {
   const snapshot: BootstrapSnapshot = JSON.parse(new Backend().bootstrapJson());
   snapshot.runtime.connected = true;
-  Object.assign(snapshot.settings, { lang: "zh-CN", minimal: true, smoothStreaming: false, turnUsageRow: false, onboardingDone: true });
+  Object.assign(snapshot.settings, {
+    lang: "zh-CN",
+    minimal: true,
+    vimMode: false,
+    smoothStreaming: false,
+    turnUsageRow: false,
+    onboardingDone: true,
+  });
   snapshot.settings.sidePanel.open = false;
   const items = [
     message(1, "查一下文档搜索为什么区分大小写。"),

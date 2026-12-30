@@ -254,6 +254,8 @@ mod tests {
             "share/configApply",
             "share/hostedPublish",
             "clipboard/image",
+            "clipboard/paste",
+            "clipboard/writeText",
             "clipboard/droppedImage",
             "sessions/uploadImage",
             "sessions/uploadFile",

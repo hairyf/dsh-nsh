@@ -1,6 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseTargets } from "./local-hosts.mjs";
+import { PassThrough } from "node:stream";
+import { parseTargets, waitForBootstrap } from "./local-hosts.mjs";
+
+test("WSL launch errors never reach the binary execution host decoder", async () => {
+  const stdout = new PassThrough();
+  const reason =
+    "无法将磁盘 ext4.vhdx 附加到 WSL2\r\nWsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND";
+  const bytes = Buffer.from(reason, "utf16le");
+  assert.equal(bytes.readUInt32BE(), 3764770156);
+  const opening = waitForBootstrap(
+    { stdout, done: Promise.resolve(), collected: {} },
+    { name: "Ubuntu" },
+    new AbortController().signal,
+  );
+  stdout.write(bytes.subarray(0, 3));
+  stdout.end(bytes.subarray(3));
+  await assert.rejects(opening, { message: "Ubuntu: " + reason });
+});
+
+test("the bootstrap acknowledgement leaves the next frame intact", async () => {
+  const stdout = new PassThrough();
+  const opening = waitForBootstrap({ stdout }, { name: "worker" }, new AbortController().signal);
+  stdout.write(Buffer.from([6]));
+  await opening;
+  const frame = Buffer.from([0, 0, 0, 1, 42]);
+  stdout.end(frame);
+  assert.deepEqual(stdout.read(), frame);
+});
 
 test("Docker inventory uses immutable IDs and disables every non-running state", () => {
   const rows = ["running", "paused", "exited", "restarting"].map((state, index) => JSON.stringify({

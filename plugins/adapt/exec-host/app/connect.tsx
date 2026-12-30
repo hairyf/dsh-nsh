@@ -1,4 +1,15 @@
-import { batch, cleanup, computed, Scroll, signal, Storage, Text, View, type ViewRef } from "nsh";
+import {
+  batch,
+  cleanup,
+  computed,
+  linkedSignal,
+  Scroll,
+  signal,
+  Storage,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 import { Button as BaseButton, ContextMenu, Input, Menu, MenuItem } from "nsh/base";
 import { Action, Glyph, Separator } from "../../../../client/app/features/sessions/controls";
 import {
@@ -11,6 +22,7 @@ import {
   menuItemLook,
   menuItemLabel,
   menuItemNote,
+  Spinner,
   fieldLook,
   inputLook,
 } from "../../../../client/components/gallery-ui";
@@ -26,6 +38,8 @@ import {
 import { LocalTargets, type LocalKind } from "./local-targets";
 import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
 import { FolderPicker } from "./folder-picker";
+import { InlineError } from "../../../../client/app/ui/inline-error";
+import { hostError } from "./host-error";
 import {
   endpointOf,
   folderError,
@@ -103,7 +117,16 @@ export function Connect(p: {
   const hostPopup = () =>
     menuPopup({ minWidth: Math.min(hostWidth(), hosts().length > 6 ? 260 : 160) });
   const editing = signal<{ host?: RemoteHost } | null>(null);
-  const browsing = signal<RemoteHost | undefined>(undefined);
+  const browser = linkedSignal((): { host: RemoteHost; loading: boolean } | undefined => {
+    p.store.deviceScope();
+    return undefined;
+  });
+  const browseError = linkedSignal((): string => {
+    p.store.deviceScope();
+    return "";
+  });
+  const browsing = () => browser()?.host;
+  const connecting = () => !!browser()?.loading;
   const selectedId = signal("");
   const localTarget = signal<RemoteHost | undefined>(undefined);
   const selected = () =>
@@ -135,6 +158,10 @@ export function Connect(p: {
     disposed = true;
     p.lockTarget?.(false);
   });
+  function resetBrowser() {
+    browser.set(undefined);
+    browseError.set("");
+  }
   function chooseLocal(host?: RemoteHost) {
     if (host && sameHost(host)) return;
     batch(() => {
@@ -144,8 +171,7 @@ export function Connect(p: {
       selectedEndpoint.set(host ? endpointOf(host) : "");
       path.set("");
       project.set("");
-      browsing.set(undefined);
-      p.lockTarget?.(false);
+      resetBrowser();
       p.clearError();
     });
   }
@@ -159,6 +185,7 @@ export function Connect(p: {
     }
     if (!initial) p.clearError();
     batch(() => {
+      resetBrowser();
       selectedId.set(host.id);
       selectedEndpoint.set(endpointOf(host));
       auth.restore(host, known);
@@ -204,6 +231,7 @@ export function Connect(p: {
         if (!disposed) loading.set(false);
       });
   function edit(host?: RemoteHost) {
+    resetBrowser();
     password.set("");
     p.lockTarget?.(true);
     editing.set({ host });
@@ -239,8 +267,10 @@ export function Connect(p: {
     if (p.busy) return;
     select(host, !revision ? p.path : undefined);
   }
-  const ready = () => !p.busy && authReady() && (project().trim() ? !projectError() : valid());
+  const ready = () =>
+    !p.busy && !browsing() && authReady() && (project().trim() ? !projectError() : valid());
   const picked = (folder: string) => {
+    resetBrowser();
     project.set("");
     path.set(folder);
     p.clearError();
@@ -255,11 +285,11 @@ export function Connect(p: {
     p.onConnect(host, path(), value, name ? { name, created: picked } : undefined);
   };
   function browse() {
-    if (p.busy || !authReady()) return;
+    if (p.busy || browsing() || !authReady()) return;
     revision++;
     p.clearError();
-    p.lockTarget?.(true);
-    browsing.set(selected());
+    browseError.set("");
+    browser.set({ host: selected()!, loading: true });
   }
   function pick(folder?: string) {
     const host = selected(),
@@ -272,12 +302,14 @@ export function Connect(p: {
       endpointOf(host) === endpointOf(target)
     )
       picked(folder);
-    else password.set("");
-    browsing.set(undefined);
-    p.lockTarget?.(false);
+    else {
+      password.set("");
+      resetBrowser();
+    }
   }
   const hint = () => {
     const error = p.problem;
+    if (p.local && !error.startsWith("already-exists:")) return hostError(p.local, error, t);
     if (error.startsWith("already-exists:"))
       return t(
         "项目文件夹已存在，请更换名称或选择已有目录。",
@@ -356,6 +388,15 @@ export function Connect(p: {
             host={browsing()!}
             path={valid() ? path() : "~"}
             password={secret}
+            ready={() => {
+              browser.set({ host: browsing()!, loading: false });
+              p.lockTarget?.(true);
+            }}
+            unlock={() => p.lockTarget?.(false)}
+            failed={(message) => {
+              resetBrowser();
+              browseError.set(message);
+            }}
             done={pick}
           />
         </If>
@@ -366,9 +407,9 @@ export function Connect(p: {
     return (
       <If when={!!p.problem}>
         <View style={row}>
-          <Text style={{ ...note, flex: 1, color: colors.danger, userSelect: "text" }}>
-            {hint()}
-          </Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <InlineError message={hint()} detail={p.problem} />
+          </View>
           <Button
             variant="ghost"
             size="small"
@@ -378,7 +419,7 @@ export function Connect(p: {
           />
         </View>
         <If when={details()}>
-          <Text style={{ ...note, color: colors.muted, userSelect: "text" }}>{p.problem}</Text>
+          <InlineError message={p.problem} />
         </If>
       </If>
     );
@@ -402,7 +443,7 @@ export function Connect(p: {
             <LocalTargets
               store={p.store}
               kind={p.local!}
-              busy={p.busy || !!browsing()}
+              busy={p.busy}
               value={selectedId()}
               choose={chooseLocal}
             />
@@ -571,7 +612,10 @@ export function Connect(p: {
                 t={t}
                 auth={auth}
                 busy={p.busy}
-                clearError={p.clearError}
+                clearError={() => {
+                  resetBrowser();
+                  p.clearError();
+                }}
                 submit={connect}
               />
             </If>
@@ -581,10 +625,15 @@ export function Connect(p: {
             <BaseButton
               {...field()}
               testID="ssh-browse"
-              disabled={p.busy || !authReady()}
+              disabled={p.busy || !!browsing() || !authReady()}
               onPress={browse}
             >
-              <Icon name="folder-open" size={16} tint={colors.muted} />
+              <If
+                when={connecting()}
+                else={<Icon name="folder-open" size={16} tint={colors.muted} />}
+              >
+                <Spinner size={16} tint={colors.muted} />
+              </If>
               <Text
                 style={{
                   flex: 1,
@@ -593,10 +642,31 @@ export function Connect(p: {
                   color: path() ? colors.text : colors.muted,
                 }}
               >
-                {path() || t("选择文件夹", "Select folder")}
+                {connecting()
+                  ? t("连接中…", "Connecting…")
+                  : path() || t("选择文件夹", "Select folder")}
               </Text>
               <Icon name="chevron" size={13} tint={colors.muted} />
             </BaseButton>
+            <If when={!!browseError()}>
+              <View style={row}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <InlineError
+                    testID="ssh-folder-error"
+                    message={hostError(selected()?.kind, browseError(), t)}
+                    detail={browseError()}
+                  />
+                </View>
+                <Button
+                  testID="ssh-folder-retry"
+                  variant="secondary"
+                  size="small"
+                  label={t("重试", "Retry")}
+                  disabled={p.busy || !authReady()}
+                  onPress={browse}
+                />
+              </View>
+            </If>
             <If when={manual()}>
               <Input
                 {...inputLook()}
@@ -639,6 +709,8 @@ export function Connect(p: {
               placeholder={t("项目名称", "Project name")}
               onSubmit={connect}
               onChange={({ value }) => {
+                revision++;
+                resetBrowser();
                 project.set(value);
                 if (value) path.set("");
                 p.clearError();

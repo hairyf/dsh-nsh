@@ -3,6 +3,7 @@ import { test } from "bun:test";
 import { choiceLabel } from "../../shared/choice-labels.ts";
 import { draftOf, nativeEdit, project, replaceSelection, sourceRange } from "../../tui/prompt/editor.ts";
 import { cellWidth } from "../../tui/utils/cells.ts";
+import { modelTitle, workspacePathLabel, workspaceTitle } from "../../tui/utils/labels.ts";
 import { MINIMAL_UI_STATUS_BAR, statusFields } from "../../tui/status/fields.ts";
 import { promptDocument, promptEdges, stopTurn } from "../../tui/status/prompt.ts";
 import { hasContextUsage } from "../../tui/status/status-metrics.ts";
@@ -60,29 +61,64 @@ function fixture() {
   const calls = [];
   const store = {
     choiceName: (kind, id) => choiceLabel(kind, id, "zh-CN"),
-    activeSessionId: () => session.sessionId || null, transcript: () => session,
-    settings: () => ({ lang: "zh-CN", defaultModel: "route/current", defaultEffort: "max", defaultPermission: "workspace-write" }),
-    currentModel: () => ({ label: "Catalog display name", provider: "relay", contextWindow: 64000 }),
-    runtime: () => ({ phase: "ready" }), workspaces: () => [{ path: "G:\\Projects\\dsh-nsh" }],
-    call: (name, params) => calls.push([name, params]), refreshActiveTranscript: () => calls.push("refresh"),
+    activeSessionId: () => session.sessionId || null,
+    transcript: () => session,
+    settings: () => ({
+      lang: "zh-CN",
+      defaultModel: "magpie/neartoken/deepseek-flash",
+      defaultEffort: "max",
+      defaultPermission: "workspace-write",
+    }),
+    currentModel: () =>
+      session.sessionId
+        ? undefined
+        : { label: "DeepSeek V4.1 Flash · NearToken", provider: "magpie", contextWindow: 64000 },
+    runtime: () => ({ phase: "ready" }),
+    workspaces: () => [{ path: "G:\\Projects\\dsh-nsh" }],
+    call: (name, params) => calls.push([name, params]),
+    refreshActiveTranscript: () => calls.push("refresh"),
   };
   return { store, session, calls };
 }
 
-test("compact footer uses a draft's live route, then the bound session, not the catalog label", () => {
+test("compact footer names the model once and follows the bound session's route", () => {
   const { store, session } = fixture();
   const fields = () => statusFields(store, MINIMAL_UI_STATUS_BAR, 120);
-  assert.deepEqual(fields().left.map(field => field.text), ["route/current", "最高", "dsh-nsh"]);
-  assert.match(fields().left[0].detail, /Catalog display name/);
+  assert.deepEqual(
+    fields().left.map((field) => field.text),
+    ["NearToken / DeepSeek V4.1 Flash", "最高", "dsh-nsh"],
+  );
+  assert.equal(fields().left[0].detail, "点击或 /model 切换模型");
   session.sessionId = "live";
   session.cwd = "/work/代码/";
-  assert.deepEqual(fields().left.map(field => field.text), ["route/old", "低", "代码"]);
+  assert.deepEqual(
+    fields().left.map((field) => field.text),
+    ["Route / Old", "低", "代码"],
+  );
   assert.equal(fields().right.length, 0);
   assert.equal(hasContextUsage(session.context), false);
   session.context.totalTokens = 512;
   assert.equal(hasContextUsage(session.context), true);
   assert.equal(fields().right[0].text, "ctx 0.8% (512/64k)");
   assert.equal(hasContextUsage({ ...session.context, maxTokens: 0 }), false);
+});
+
+test("only the internal default workspace receives a localized title", () => {
+  const path = "D:\\Documents\\deepseek-harness\\default-workspace";
+  assert.equal(workspaceTitle("default-workspace", "en"), "Default Workspace");
+  assert.equal(workspacePathLabel(path, [], "zh-CN", true), "默认工作区");
+  assert.equal(
+    workspacePathLabel(path, [{ path, name: "UI Project" }], "zh-CN", true),
+    "UI Project",
+  );
+  assert.equal(workspacePathLabel("/src/default-workspace", [], "en", true), "default-workspace");
+  assert.equal(workspacePathLabel("/src/custom", [], "zh-CN"), "/src/custom");
+});
+
+test("model titles prefer display names and fall back to the last route pair", () => {
+  assert.equal(modelTitle("magpie/cloud-api/my_model"), "Cloud Api / My Model");
+  assert.equal(modelTitle("basic", { provider: "openai", label: "GPT-4.1" }), "Openai / GPT-4.1");
+  assert.equal(modelTitle("local-model"), "Local Model");
 });
 
 test("interrupt only cancels a running, bound session and requests a fresh projection", () => {

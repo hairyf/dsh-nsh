@@ -274,9 +274,48 @@ impl DshNshService {
     }
 }
 
+fn ssh_terminal() -> bool {
+    ["SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+}
+
+// NSH's OSC 52 transport cannot tell whether a terminal accepted the copy.
+// Local Windows terminals can use the same Unicode clipboard as their host
+// directly. Always leave remote terminals to NSH, including over SSH.
+pub(super) fn write_text(_params: &Value) -> Result<Value> {
+    #[cfg(windows)]
+    if !ssh_terminal() {
+        let text = _params["text"]
+            .as_str()
+            .ok_or_else(|| anyhow!("clipboard/invalid-text"))?;
+        ensure!(text.len() <= LIMIT, "clipboard/too-large");
+        return Ok(Value::Bool(
+            clipboard_win::set_clipboard_string(text).is_ok(),
+        ));
+    }
+    Ok(Value::Bool(false))
+}
+
+pub(super) async fn paste() -> Result<Value> {
+    #[cfg(windows)]
+    if !ssh_terminal() {
+        use clipboard_win::{formats, is_format_avail};
+        if is_format_avail(formats::CF_UNICODETEXT) {
+            let text = clipboard_win::get_clipboard_string()
+                .map_err(|_| anyhow!("clipboard/read-failed"))?;
+            ensure!(text.len() <= LIMIT, "clipboard/too-large");
+            return Ok(json!({"text": text}));
+        }
+        if !is_format_avail(formats::CF_DIB) && !is_format_avail(formats::CF_DIBV5) {
+            return Ok(json!({"text": ""}));
+        }
+    }
+    read_local().await
+}
+
 pub(super) async fn read_local() -> Result<Value> {
-    // Never read a remote machine's desktop clipboard over an SSH terminal.
-    if ["SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION"].iter().any(|key| std::env::var_os(key).is_some()) {
+    if ssh_terminal() {
         return Ok(Value::Null);
     }
     match platform::read().await? {

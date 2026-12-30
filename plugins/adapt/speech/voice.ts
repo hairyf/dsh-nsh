@@ -18,7 +18,7 @@ export function stopVoice() {
   current?.stop();
 }
 
-export function dictation(store: DshStore, blocked: () => boolean, insert: (text: string) => void) {
+export function dictation(store: DshStore, editor: ComposerEditor, supported: () => boolean) {
   const phase = signal<"idle" | "starting" | "listening" | "finishing">("idle");
   const preview = signal("");
   const active = () => phase() !== "idle";
@@ -26,8 +26,8 @@ export function dictation(store: DshStore, blocked: () => boolean, insert: (text
   const label = () => phase() === "idle" ? (zh() ? "系统听写（可能联网）" : "System dictation (may use network)")
     : phase() === "listening" ? (zh() ? "结束听写" : "Finish dictation") : (zh() ? "取消听写" : "Cancel dictation");
   let session: SpeechSession | undefined;
-  const enabled = speech(store).dictationOwner;
-  const owner = () => JSON.stringify([enabled(), store.transcript().sessionId, store.transcript().backend, store.draftGeneration()]);
+  const enabled = () => supported() && speech(store).dictationOwner();
+  const owner = () => JSON.stringify([enabled(), editor.owner()]);
   let sid = "";
   const cancel = () => {
     const previous = session;
@@ -38,13 +38,35 @@ export function dictation(store: DshStore, blocked: () => boolean, insert: (text
     previous?.abort();
   };
   cleanup(cancel);
-  const invalid = () => lifecycle() === "background" || blocked() || owner() !== sid;
-  effect(() => { if (active() && invalid()) cancel(); });
+  const invalid = () => lifecycle() !== "active" || editor.blocked() || owner() !== sid;
+  effect(() => {
+    if (!active() || !invalid()) return;
+    const current = session;
+    queueMicrotask(() => {
+      if (session === current) cancel();
+    });
+  });
   function fail(code: string) {
-    const message = code === "not-allowed" ? (zh() ? "请在系统设置中允许麦克风和语音识别。" : "Allow microphone and speech recognition in system settings.")
-      : code === "unavailable" ? (zh() ? "当前平台不支持系统听写。" : "System dictation is unavailable here.")
-      : code === "no-speech" ? (zh() ? "未听到语音。" : "No speech detected.")
-      : (zh() ? `听写失败：${code}` : `Dictation failed: ${code}`);
+    const message =
+      code === "not-allowed"
+        ? zh()
+          ? "请在系统设置中允许麦克风和语音识别。"
+          : "Allow microphone and speech recognition in system settings."
+        : code === "unavailable"
+          ? zh()
+            ? "系统听写暂不可用，请重新检测。"
+            : "System dictation is unavailable. Check again."
+          : code === "audio-capture"
+            ? zh()
+              ? "请检查麦克风连接和使用权限。"
+              : "Check microphone access and connection."
+            : code === "no-speech"
+              ? zh()
+                ? "未听到语音。"
+                : "No speech detected."
+              : zh()
+                ? `听写失败：${code}`
+                : `Dictation failed: ${code}`;
     store.showNotice(zh() ? "听写" : "Dictation", message, "warning");
   }
   function toggle() {
@@ -54,7 +76,7 @@ export function dictation(store: DshStore, blocked: () => boolean, insert: (text
       return;
     }
     if (active()) return cancel();
-    if (!enabled() || blocked() || lifecycle() !== "active") return;
+    if (!enabled() || editor.blocked() || lifecycle() !== "active") return;
     stopVoice();
     sid = owner();
     try {
@@ -77,11 +99,11 @@ export function dictation(store: DshStore, blocked: () => boolean, insert: (text
         if (invalid()) return;
         const text = words.end(!error);
         if (error) fail(error);
-        else if (text) insert(text);
+        else if (text) appendTranscript(editor, text);
       });
     } catch (error) {
       cancel();
-      fail((error as { code?: string }).code === "ERR_ACCESS_DENIED" ? "not-allowed" : "unavailable");
+      fail((error as { code?: string })?.code === "ERR_ACCESS_DENIED" ? "not-allowed" : "failed");
     }
   }
   return { enabled, label, toggle, active, preview, cancel, phase };
@@ -168,6 +190,11 @@ export function audition(store: DshStore) {
   return { current, toggle, stop, loading: () => !!current() && !playing() };
 }
 
+function appendTranscript(editor: ComposerEditor, text: string) {
+  const draft = editor.value();
+  editor.change(draft + (draft && !/\s$/.test(draft) ? " " : "") + text);
+}
+
 export function recording(store: DshStore, editor: ComposerEditor) {
   const audio = speech(store);
   const phase = signal<"idle" | "starting" | "recording" | "transcribing">("idle");
@@ -223,8 +250,7 @@ export function recording(store: DshStore, editor: ComposerEditor) {
       const text=result.text.trim();
       if(!text) return failed(id);
       requestId=""; cancel();
-      const draft = editor.value();
-      editor.change(draft + (draft && !/\s$/.test(draft) ? " " : "") + text);
+      appendTranscript(editor, text);
     } catch { failed(id); }
   }
   async function meter(id:string) {

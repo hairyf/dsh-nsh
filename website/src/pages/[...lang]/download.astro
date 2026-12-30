@@ -1,0 +1,132 @@
+---
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right'
+import ChevronDown from '@lucide/astro/icons/chevron-down'
+import Download from '@lucide/astro/icons/download'
+import Monitor from '@lucide/astro/icons/monitor'
+import Smartphone from '@lucide/astro/icons/smartphone'
+import Terminal from '@lucide/astro/icons/terminal'
+import Layout from '../../components/Layout.astro'
+import { repo, routes, links } from '../../lib/site'
+import { release, asset, systems } from '../../lib/releases'
+
+export const getStaticPaths = routes
+const { en } = Astro.props
+const instructions = {
+  desktop: en ? 'Standard packages fetch dependencies on first launch. Offline packages include DeepSeek Harness, Node.js and pnpm.' : '普通版首次启动会下载所需依赖。离线版已包含 DeepSeek Harness、Node.js 和 pnpm。',
+  Android: en ? 'Run locally on Android or pair with your computer.' : '可在手机上本地运行，也可配对电脑。',
+  iOS: en ? 'Sign the IPA before installation on an ARM64 device. Pair with your computer to use sessions.' : '适用于 ARM64 真机。安装前请自行签名，安装后需配对电脑。',
+}
+function installer(system: string, suffix: string) {
+  const arch = /arm64|aarch64/.test(suffix) ? 'arm64' : 'x64'
+  const offline = suffix.startsWith('Offline')
+  let label = arch === 'arm64' ? 'ARM64' : 'x64'
+  if (system === 'macOS') label = arch === 'arm64' ? (en ? 'Apple silicon' : 'Apple 芯片') : 'Intel'
+  if (system === 'Android') label = 'ARM64 / x86_64'
+  if (system === 'iOS') label = en ? 'Unsigned' : '未签名'
+  if (offline) label += en ? ' · Offline' : ' · 离线版'
+  return { arch, label, format: suffix.split('.').at(-1) }
+}
+---
+<Layout en={en} isDownload>
+  <article>
+    <h1>{en ? 'Download' : '下载'} DSH NSH</h1>
+    <a class="meta" href={repo + '/releases/tag/' + release.tag}>{release.tag} · {en ? 'Release notes' : '版本说明'}<ArrowUpRight size={15}/></a>
+    <div id="recommended"></div>
+    <details id="platforms" open>
+      <summary><span>{en ? 'All platforms' : '全部平台'}</span><ChevronDown size={18}/></summary>
+      {systems.map(({name, files}) => {
+        const mobile = name === 'Android' || name === 'iOS'
+        const Icon = mobile ? Smartphone : Monitor
+        return (
+          <section data-system={name}>
+            <h2><Icon size={20}/>{name}</h2>
+            <p>{instructions[mobile ? name : 'desktop']}</p>
+            <div class="packages">
+              {files.filter(f => release.files.includes(f)).map(suffix => {
+                const { arch, label, format } = installer(name, suffix)
+                return (
+                  <a data-arch={arch} data-standard={!suffix.startsWith('Offline')} href={asset(suffix)} aria-label={(en ? 'Download ' : '下载 ') + name + ' ' + label + ' .' + format}>
+                    {label}<span>.{format}</span><Download size={16}/>
+                  </a>
+                )
+              })}
+            </div>
+          </section>
+        )
+      })}
+    </details>
+    <details>
+      <summary><span><Terminal size={18}/>{en ? 'Terminal' : '终端安装'}</span><ChevronDown size={18}/></summary>
+      <p>{en ? 'Requires Node.js 18+ on Windows, macOS or Linux (glibc), x64 or ARM64.' : '需要 Node.js 18+，支持 Windows、macOS 和 Linux（glibc）的 x64 与 ARM64。'}</p>
+      <pre><code>npm install -g dsh-nsh@alpha --include=optional<br />dnsh</code></pre>
+    </details>
+    <div class="links">
+      <a class="meta" href={links(en).docs}>{en ? 'Installation guide' : '安装指南'}<ArrowUpRight size={15}/></a>
+      <a class="meta" href={repo + '/releases'}>{en ? 'All releases' : '全部版本'}<ArrowUpRight size={15}/></a>
+    </div>
+  </article>
+</Layout>
+<script>
+  const { userAgent, maxTouchPoints } = navigator
+  const hints = (navigator as Navigator & {
+    userAgentData?: {
+      platform?: string
+      getHighEntropyValues?(keys: string[]): Promise<{architecture?: string; bitness?: string}>
+    }
+  }).userAgentData
+  function systemName() {
+    if (/Android/.test(userAgent)) return 'Android'
+    // iPadOS can report a desktop Safari UA. Only override it with corroborating touch input.
+    const tablet = /Macintosh.*AppleWebKit/.test(userAgent) && maxTouchPoints > 1
+      && matchMedia('(pointer: coarse)').matches && !hints?.platform
+    if (/iPhone|iPad|iPod/.test(userAgent) || tablet) return 'iOS'
+    if (/Windows NT/.test(userAgent)) return 'Windows'
+    if (/Macintosh/.test(userAgent)) return 'macOS'
+    if (/Linux/.test(userAgent)) return 'Linux'
+  }
+
+  const system = systemName()
+  const current = document.querySelector<HTMLElement>('[data-system="' + system + '"]')
+  if (current) {
+    const platforms = document.querySelector<HTMLDetailsElement>('#platforms')!
+    const recommended = document.querySelector('#recommended')!
+    platforms.open = false
+    platforms.querySelector('summary span')!.textContent = document.documentElement.lang === 'en' ? 'Other platforms' : '其他平台'
+    recommended.append(current)
+    if (hints?.getHighEntropyValues && system !== 'Android' && system !== 'iOS') {
+      hints.getHighEntropyValues(['architecture','bitness']).then(({ architecture, bitness }) => {
+        if (bitness !== '64' || (architecture !== 'arm' && architecture !== 'x86')) return
+        const arch = architecture === 'arm' ? 'arm64' : 'x64'
+        const best = current.querySelector<HTMLAnchorElement>('[data-standard="true"][data-arch="' + arch + '"]')
+        if (best) {
+          best.classList.add('preferred')
+          best.parentElement!.prepend(best)
+        }
+      }).catch(() => {})
+    }
+  }
+</script>
+<style>
+  article { max-width: 700px; margin: clamp(56px, 9vh, 110px) auto 80px; width: calc(100% - 2 * var(--inset)) }
+  h1 { font-size: clamp(33px, 4.2vw, 56px); font-weight: 600; letter-spacing: -.058em; margin: 0 0 10px }
+  .meta { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 14px; min-height: 30px }
+  .meta:hover { color: var(--fg) }
+  #recommended { margin-top: 36px }
+  section { background: var(--raised); border: 1px solid var(--line); margin-bottom: 18px; padding: clamp(16px, 3vw, 28px); border-radius: 20px }
+  h2, summary span { display: flex; align-items: center; gap: 10px; font-weight: 550; margin: 0 }
+  h2 { font-size: 22px; letter-spacing: -.03em }
+  p { color: var(--secondary); line-height: 1.7; margin: 12px 0 20px; font-size: 14px }
+  .packages { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(100%, 222px),1fr)) }
+  .packages a { display: flex; align-items: center; gap: 10px; background: var(--bg); border: 1px solid var(--border); padding: 14px 16px; font-size: 14px; font-weight: 550; border-radius: 12px; transition: border-color .15s }
+  .packages a:hover { border-color: var(--fg) }
+  .packages span { opacity: .75; margin-right: auto; font-weight: 400 }
+  .packages a.preferred, .packages a:only-child { background: var(--fg); color: var(--bg); grid-column: 1/-1 }
+  .packages a.preferred::before { content: '推荐'; font-weight: 440 }
+  :global([lang=en]) .packages a.preferred::before { content: 'Recommended' }
+  details { border-bottom: 1px solid var(--line) }
+  summary { display: flex; justify-content: space-between; align-items: center; min-height: 66px; list-style: none }
+  summary::-webkit-details-marker { display: none }
+  details[open] summary > :global(svg) { transform: rotate(180deg) }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; border-radius: 12px; background: var(--raised); line-height: 1.8 }
+  .links { margin-top: 26px; display: flex; gap: 24px }
+</style>

@@ -3,6 +3,59 @@ import theme from "../../../theme.json";
 
 const fixture = "./onboarding.fixture.tsx";
 
+test("phone: ignore unrelated QR codes, preserve the permission prompt, and release on background", async () => {
+  const app = await open(fixture, {
+    platform: "android",
+    width: 390,
+    height: 844,
+    reducedMotion: true,
+  });
+  const preview = "id:mobile-scan-preview";
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:mobile-scan-submit");
+  await app.waitFor(preview);
+  await app.setLifecycle("inactive");
+  expect(app.shows(preview)).toBe(true);
+  await app.setLifecycle("active");
+  await app.nativeEvent(preview, "code", { value: "https://example.org/" });
+  await app.waitFor("text:请扫描电脑「设备」页的配对码");
+  expect(app.shows(preview)).toBe(true);
+  await app.setLifecycle("background");
+  await app.waitUntil(() => !app.count(preview));
+  await app.setLifecycle("active");
+  await app.press("id:mobile-scan-submit");
+  await app.waitFor(preview);
+  const value = "dnsh://pair?v=1&k=" + "A".repeat(43) + "&s=AA&a=192.168.1.2:4000";
+  await app.nativeEvent(preview, "code", { value });
+  await app.waitFor("text:配对失败。请检查电脑网络和配对链接是否过期。");
+  expect(app.shows(preview)).toBe(false);
+  expect(app.texts().join("").includes(value)).toBe(false);
+});
+
+test("phone: the scanner gets a full page, returns to the chooser and opens again", async () => {
+  const app = await open(fixture, {
+    platform: "android",
+    width: 360,
+    height: 740,
+    reducedMotion: true,
+  });
+  for (const scheme of ["light", "dark"] as const) {
+    await app.setColorScheme(scheme);
+    await app.waitFor("id:mobile-scan-submit");
+    await app.press("id:mobile-scan-submit");
+    await app.waitFor("id:mobile-scan-guide");
+    const preview = app.layout("id:mobile-scan-preview")!;
+    expect(preview.width).toBe(360);
+    expect(preview.height).toBe(740);
+    const guide = app.layout("id:mobile-scan-guide")!;
+    expect(Math.abs(guide.width - guide.height)).toBeLessThan(1);
+    expect(Math.abs(guide.x + guide.width / 2 - 180)).toBeLessThan(1);
+    await app.press("id:mobile-scan-cancel");
+    await app.waitUntil(() => !app.count("id:mobile-scan-preview"));
+    expect(app.shows("id:mobile-method-scan")).toBe(true);
+  }
+});
+
 test("first launch settles on the welcome logo and releases both actions", async () => {
   const app = await open(fixture, {
     platform: "windows",
