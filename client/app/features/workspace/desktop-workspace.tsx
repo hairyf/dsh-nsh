@@ -241,9 +241,21 @@ export function DesktopWorkspace(p:{model:DetailData;details:DetailLayout;showPr
               }}
               icon={<If when={tab()==="files" && filename()} else={<If when={agentId()} else={<If when={!!slot(tab())?.resources} else={<Icon name={tab()==='browser' && d.browserProgress()?'browser-pointer':display(tab())[0]} size={15} tint={selected()?colors.text:colors.muted} />}>{resourceIcon}</If>}><AgentStatus status={status()}/></If>}><FileGlyph path={filename()} /></If>}
               close={{
-                testID: "detail-close-"+entry().key,
-                label: entry().id?t("关闭终端","Close terminal"):t("关闭标签页","Close tab"),
-                onPress: ()=>isPlugin(tab())?closeInstance(tab(),entry().key):entry().id?closeTerminal(entry().id):close(tab()),
+                testID: "detail-close-" + entry().key,
+                label: remote()
+                  ?.tabs()
+                  .find((item) => item.id === entry().id)
+                  ?.tmux()
+                  ? t("断开终端并保留 tmux 会话", "Detach and keep the tmux session")
+                  : entry().id
+                    ? t("关闭终端", "Close terminal")
+                    : t("关闭标签页", "Close tab"),
+                onPress: () =>
+                  isPlugin(tab())
+                    ? closeInstance(tab(), entry().key)
+                    : entry().id
+                      ? closeTerminal(entry().id)
+                      : close(tab()),
               }}
             />;
       }}

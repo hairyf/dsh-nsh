@@ -47,6 +47,12 @@
 
 主动断开会停止自动重连，关闭文件通道和普通终端。要停止 Agent 任务，请先在主聊天点 **停止**。手动重新连接时，密码登录需重新输入密码。
 
+### 重启后继续使用终端
+
+远程主机装有 tmux 时，打开 **新标签页**，在 **新建终端** 旁的菜单里选择 **新建可恢复终端（tmux）**。关闭标签页或退出 NSH 后，终端仍在服务器上运行。重启客户端后重新连接同一 SSH 工作区，在原菜单的 **重新接入** 下选择之前的终端。接入的是原来的 Shell，目录、环境和进程都会保留。
+
+要结束会话，在终端中执行 `exit`。服务器重启或 tmux 会话结束后无法恢复。普通终端不依赖 tmux，也不会自动转换成可恢复终端。
+
 未保存的草稿只保留在当前进程内。重新连接相同 SSH 地址、账号、远程主机和目录时恢复。退出或重载应用前请保存。覆盖已有文件时，编辑器会检查内容版本，并通过 SFTP 的 `posix-rename` 扩展在同目录原子替换文件。若服务器缺少该扩展，请另存为新文件。保存时沿用普通权限位，硬链接、ACL、扩展属性或文件所有者可能改变。
 
 ## 实现与验证
@@ -62,7 +68,7 @@ DSH 的项目列表使用本机目录作为索引。应用在 DSH 主目录下�
 OpenSSH 连接超时为 10 秒，建立 SFTP 会话最多等待 20 秒，单次 SFTP 请求最多等待 15 秒。工作区连接空闲时，OpenSSH 每 10 秒发送一次保活请求，允许连续 6 次没有回应。临时目录选择器仍需点 **重试**。已打开的工作区在文件通道中断后，依次等待 1、2、4、8 秒再重试，总时限为 45 秒。重试沿用本次连接的认证方式，重新核对目标和目录。认证失败、主机指纹校验失败或目标不匹配时停止重试。自动恢复失败后点 **重新连接**。
 
 ```sh
-bun test client/tests/unit/ssh-workbench.test.ts plugins/internal/exec-host-ops/server/ops.test.mjs
+bun test client/tests/unit/ssh-workbench.test.ts client/tests/unit/ssh-merge.test.ts client/tests/unit/ssh-review.test.ts client/tests/unit/ssh-terminal.test.ts plugins/internal/exec-host-ops/server/ops.test.mjs
 cargo test --locked -p dsh-nsh-server --lib ssh_
 nsh test plugins/adapt/exec-host/app/ssh-workspace.test.ts client/app/tests/ssh-files.test.ts client/app/tests/ssh-review.test.ts
 nsh check .

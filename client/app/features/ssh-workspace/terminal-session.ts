@@ -6,6 +6,15 @@ import type { Remote } from "./rpc";
 // connection owns its PTYs, and a remounted screen resumes the same shell.
 const terminals = new WeakMap<Remote, ReturnType<typeof createTerminals>>();
 
+// The server generates UUIDv7 session names. Show the same local creation
+// time and short identifier in the tab and the reconnect menu.
+export function tmuxLabel(name: string) {
+  if (name === "new") return "tmux";
+  const date = new Date(parseInt(name.slice(0, 12), 16));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `tmux · ${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())} · ${name.slice(-4)}`;
+}
+
 export function terminalsFor(remote: Remote | undefined) {
   if (!remote || remote.closed()) return;
   let group = terminals.get(remote);
@@ -29,10 +38,18 @@ function createTerminals(remote: Remote) {
   const tabs = signal<SshTerminalSession[]>([]);
   const selected = signal<string | null>(null);
   let sequence = 0;
-  function spawn(label: string) {
-    if (remote.closed()) return;
+  function spawn(label: string, tmux?: string) {
+    if (remote.closed() || (tmux && !remote.tmux)) return;
+    if (tmux && tmux !== "new") {
+      const existing = tabs().find((tab) => tab.tmux() === tmux);
+      if (existing) {
+        selected.set(existing.id);
+        void existing.open();
+        return;
+      }
+    }
     const n = ++sequence;
-    const session = createSession(remote, "ssh-" + n, label + " " + n);
+    const session = createSession(remote, "ssh-" + n, label + " " + n, tmux);
     batch(() => {
       tabs.update((list) => [...list, session]);
       selected.set(session.id);
@@ -49,7 +66,8 @@ function createTerminals(remote: Remote) {
 
 export type SshTerminalSession = ReturnType<typeof createSession>;
 
-function createSession(remote: Remote, tabId: string, shell: string) {
+function createSession(remote: Remote, tabId: string, shell: string, target?: string) {
+  const tmux = signal(target);
   const title = signal("");
   const error = signal("");
   const running = signal(false);
@@ -61,7 +79,7 @@ function createSession(remote: Remote, tabId: string, shell: string) {
   let id = "",
     alive = true,
     reading = false,
-    writing = false,
+    writing = "",
     pending = "";
   let cols = 90,
     rows = 22,
@@ -117,23 +135,26 @@ function createSession(remote: Remote, tabId: string, shell: string) {
   async function send(data: string) {
     if (!alive || !running() || !id || remote.closed()) return;
     pending += data;
-    if (writing) return;
-    writing = true;
+    const key = id;
+    if (writing === key) return;
+    writing = key;
     try {
-      while (pending && alive && running()) {
+      while (pending && alive && running() && id === key) {
         let end = Math.min(pending.length, 8192);
         if (end < pending.length && /[\uD800-\uDBFF]/.test(pending[end - 1])) end--;
         const next = pending.slice(0, end);
         pending = pending.slice(end);
-        await remote.call("termWrite", { id, data: next });
+        await remote.call("termWrite", { id: key, data: next });
+        if (id !== key) return;
         idle = 0;
         schedule(0);
       }
     } catch (e) {
+      if (id !== key) return;
       pending = "";
       fail(e);
     } finally {
-      writing = false;
+      if (writing === key) writing = "";
     }
   }
   const release = async (key: string) => {
@@ -152,8 +173,21 @@ function createSession(remote: Remote, tabId: string, shell: string) {
       await release(old);
       if (!alive) return;
       const size = { cols, rows };
-      const next = await remote.call("termOpen", size);
+      const session = tmux();
+      const next = await remote.call("termOpen", session ? { ...size, tmux: session } : size);
       if (!alive) return void release(next.id);
+      if (session) {
+        if (
+          !next.tmux ||
+          !/^[0-9a-f]{32}$/i.test(next.tmux) ||
+          (session !== "new" && next.tmux !== session)
+        ) {
+          void release(next.id);
+          throw new Error("tmux/session-mismatch");
+        }
+        // After the first creation even a manual retry must only reattach.
+        tmux.set(next.tmux);
+      }
       id = next.id;
       history = "";
       title.set("");
@@ -204,8 +238,10 @@ function createSession(remote: Remote, tabId: string, shell: string) {
   return {
     id: tabId,
     shell,
+    tmux,
     get title() {
-      return title();
+      const name = tmux();
+      return name ? tmuxLabel(name) : title();
     },
     setTitle: title.set,
     remote,

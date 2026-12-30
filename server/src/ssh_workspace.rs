@@ -27,6 +27,7 @@ pub(crate) mod project;
 mod reconnect;
 mod sftp;
 mod ssh_config;
+mod tmux;
 mod transfer;
 
 const OPS_API: &str = "/api/nsh-exec-host/call";
@@ -62,6 +63,7 @@ struct Connection {
     password: Option<password::Broker>,
     _project: Option<Arc<project::Project>>,
     recovery: Option<reconnect::Target>,
+    tmux_socket: Option<String>,
     terminals: HashMap<String, RemoteTerminal>,
 }
 
@@ -319,9 +321,9 @@ impl Workspace {
         }
         if matches!(
             op,
-            "termOpen" | "termRead" | "termWrite" | "termResize" | "termClose"
+            "termList" | "termOpen" | "termRead" | "termWrite" | "termResize" | "termClose"
         ) {
-            return self.terminal_op(&cell, op, &params).await;
+            return self.terminal_op(service, &cell, op, &params).await;
         }
         let (handle, root) = {
             let guard = cell.lock().await;
@@ -490,9 +492,14 @@ impl Workspace {
         };
 
         let conn_id = uuid::Uuid::new_v4().to_string();
+        let tmux_socket = workspace_json
+            .as_ref()
+            .filter(|_| host.kind == "ssh")
+            .and_then(|ws| tmux::socket(ws["path"].as_str()?));
         let mut reply = json!({
             "id": conn_id,
             "recoverable": recovery.is_some(),
+            "tmux": tmux_socket.is_some(),
             "root": root,
             "home": home,
             "user": host.username.as_deref().unwrap_or(""),
@@ -515,6 +522,7 @@ impl Workspace {
             password: broker,
             _project: proj,
             recovery,
+            tmux_socket,
             terminals: HashMap::new(),
         };
         self.connections
@@ -526,6 +534,7 @@ impl Workspace {
 
     async fn terminal_op(
         &self,
+        service: &DshNshService,
         cell: &Arc<Mutex<Option<Connection>>>,
         op: &str,
         params: &Value,
@@ -534,10 +543,39 @@ impl Workspace {
         let conn = guard
             .as_mut()
             .context("ssh/disconnected: expired workspace connection")?;
+        if op == "termList" || (op == "termOpen" && params.get("tmux").is_some()) {
+            reconnect::check_target(service, conn)?;
+        }
         match op {
+            "termList" => {
+                let socket = conn
+                    .tmux_socket
+                    .as_deref()
+                    .context("ssh/project-required")?;
+                let mut cmd = command(
+                    &conn.host,
+                    conn.config_file.as_deref(),
+                    conn.password.as_ref(),
+                    false,
+                )?;
+                cmd.arg(tmux::list_command(socket));
+                drop(guard);
+                tmux::list(cmd).await
+            }
             "termOpen" => {
                 let cols = params["cols"].as_u64().unwrap_or(80).clamp(20, 500) as u16;
                 let rows = params["rows"].as_u64().unwrap_or(24).clamp(5, 200) as u16;
+                let tmux = params
+                    .get("tmux")
+                    .map(|target| {
+                        let socket = conn
+                            .tmux_socket
+                            .as_deref()
+                            .context("ssh/project-required")?;
+                        let target = target.as_str().context("tmux/invalid-session")?;
+                        tmux::open(socket, &conn.root, target)
+                    })
+                    .transpose()?;
                 let (program, args) = local_workspaces::terminal(&conn.host, &conn.root)
                     .unwrap_or_else(|| {
                         let mut args = ssh_args(
@@ -548,10 +586,13 @@ impl Workspace {
                         );
                         args.push("--".into());
                         args.push(conn.host.address.clone());
-                        args.push(format!(
-                            "cd {} && exec \"${{SHELL:-/bin/sh}}\" -l",
-                            shell_quote(&conn.root)
-                        ));
+                        args.push(match &tmux {
+                            Some((_, command)) => command.clone(),
+                            None => format!(
+                                "cd {} && exec \"${{SHELL:-/bin/sh}}\" -l",
+                                shell_quote(&conn.root)
+                            ),
+                        });
                         ("ssh", args)
                     });
                 let envs = conn
@@ -579,7 +620,10 @@ impl Workspace {
                         offset: 0,
                     },
                 );
-                Ok(json!({ "id": tid }))
+                Ok(match tmux {
+                    Some((session, _)) => json!({ "id": tid, "tmux": session }),
+                    None => json!({ "id": tid }),
+                })
             }
             "termRead" => {
                 let tid = params["id"].as_str().context("ssh/terminal-not-found")?;

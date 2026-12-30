@@ -12,6 +12,7 @@ import { Button as BaseButton, Command, Menu, type CommandItem } from "nsh/base"
 import { alpha, Button, colors, fieldText, Icon, menuPopup, type IconName } from "../../../components/gallery-ui";
 import { Action, Tool } from "../sessions/controls";
 import { isSshPath, workspacePath } from "../ssh-workspace/active";
+import { RemoteTerminalMenu } from "../ssh-workspace/terminal-menu";
 import { CommandEmpty } from "../../../components/gallery-ui/command";
 import type { DetailLayout, WorkspaceTab } from "../../shell/detail-layout";
 import { getLauncherPluginItems } from "../../../inject/app";
@@ -166,6 +167,8 @@ export function Launcher(p: {
                       />
                     }
                   />
+                ) : terminal ? (
+                  <RemoteTerminalMenu store={store} open={() => p.open("terminal")} />
                 ) : null}
                 {entry.id === "navigate" ? (
                   <Text style={note()}>{t("在浏览器中打开", "Open in browser")}</Text>

@@ -12,6 +12,7 @@ export interface RemoteEntry {
 }
 export interface RemoteInfo {
   workspace?: WorkspaceRecord;
+  tmux?: boolean;
   recoverable?: boolean;
   id: string;
   root: string;
@@ -70,7 +71,8 @@ export interface Operations {
   ];
   search: [{ query: string }, { matches: SearchMatch[]; truncated: boolean }];
   findFiles: [{ query: string }, { paths: string[] }];
-  termOpen: [Size, Term];
+  termList: [Empty, { sessions: string[] }];
+  termOpen: [Size & { tmux?: string }, Term & { tmux?: string }];
   termRead: [Term, { data: string; running: boolean; exitCode: number | null }];
   termWrite: [Term & { data: string }, Empty];
   termResize: [Term & Size, Empty];

@@ -380,10 +380,7 @@ export function ConversationBar(props: {
       >
         <BreadcrumbItem
           testID="chat-title-pill"
-          label={
-            (parent()?.title || title()) +
-            (platform.desktop ? remoteStatus() : "")
-          }
+          label={(parent()?.title || title()) + (platform.desktop ? remoteStatus() : "")}
           current={!child()}
           truncate
           onPress={store.activeSessionId() ? selectMain : undefined}
