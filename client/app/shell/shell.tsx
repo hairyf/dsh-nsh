@@ -398,6 +398,7 @@ export function Shell(props: { store: DshStore }) {
       item.target.owner !== scope() ||
       !store.engineReady() ||
       !store.settings().notificationsEnabled ||
+      (item.preference && store.settings().notificationPreferences?.[item.preference] === false) ||
       (item.target.mode !== "classic" &&
         !modes.available().some((p) => p.meta.id === item.target.mode))
     ) {

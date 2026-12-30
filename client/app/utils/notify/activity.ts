@@ -6,6 +6,7 @@ import type { NotificationTarget } from "../session-notifications";
 import { liveActivityOf, learnLiveTitles, type Pending, type Run } from "./live_activity";
 
 export interface Activity {
+  template: string;
   target: NotificationTarget;
   kind: "running" | "waiting" | "done" | "failed";
   title: string;
@@ -133,6 +134,10 @@ export function classicActivity(
       titles,
       chinese: settings.lang === "zh-CN",
     });
-    update(info ? { ...info, target: { owner, mode: "classic", path: [info.target] } } : null);
+    update(
+      info
+        ? { ...info, template: "classic", target: { owner, mode: "classic", path: [info.target] } }
+        : null,
+    );
   });
 }

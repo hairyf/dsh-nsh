@@ -32,6 +32,7 @@ struct Action {
 // QuickJS handle there. Dropping the sender wakes the old VM on remount.
 struct Listener {
     token: String,
+    #[cfg_attr(not(any(windows, target_vendor = "apple")), allow(dead_code))]
     sender: mpsc::Sender<String>,
     receiver: Arc<tokio::sync::Mutex<mpsc::Receiver<String>>>,
 }

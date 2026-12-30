@@ -11,6 +11,15 @@ private final class Delegate: NSObject, UNUserNotificationCenterDelegate {
   var host: UNUserNotificationCenterDelegate?
   var emit: (@convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void)?
   private var categories = Set<UNNotificationCategory>()
+  private var pending: [String: UUID] = [:]
+
+  func close(_ id: String) {
+    pending[id] = nil
+    let center = UNUserNotificationCenter.current()
+    let identifiers = ["dsh.interactive." + id]
+    center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    center.removeDeliveredNotifications(withIdentifiers: identifiers)
+  }
 
   func install() {
     guard Bundle.main.bundleURL.pathExtension == "app", Bundle.main.bundleIdentifier != nil else { return }
@@ -46,9 +55,14 @@ private final class Delegate: NSObject, UNUserNotificationCenterDelegate {
       let category = "dsh.interactive." + buttons.map { $0.title }.joined(separator: "-")
       content.categoryIdentifier = category
       self.categories.update(with: UNNotificationCategory(identifier: category, actions: buttons,
-        intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: data["publicText"] as? String ?? "", options: []))
+        intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: data["publicText"] as? String ?? "",
+        categorySummaryFormat: nil, options: []))
+      let generation = UUID()
+      self.pending[id] = generation
       center.getNotificationCategories { existing in
         DispatchQueue.main.async {
+          guard self.pending[id] == generation else { return }
+          self.pending[id] = nil
           center.setNotificationCategories(self.categories.union(existing.filter { !$0.identifier.hasPrefix("dsh.interactive.") }))
           center.add(UNNotificationRequest(identifier: "dsh.interactive." + id, content: content, trigger: nil))
         }
@@ -110,8 +124,7 @@ public func notify(_ json: UnsafePointer<CChar>) -> Bool {
   }
   #endif
   if data["close"] as? Bool == true, let id = data["id"] as? String, Bundle.main.bundleIdentifier != nil {
-    let center = UNUserNotificationCenter.current()
-    center.removeDeliveredNotifications(withIdentifiers: ["dsh.interactive." + id])
+    DispatchQueue.main.async { Delegate.shared.close(id) }
     return true
   }
   return Delegate.shared.post(data)

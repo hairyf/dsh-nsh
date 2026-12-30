@@ -157,6 +157,8 @@ function observe(
     const current = roster(next).find(row=>keyOf(row)===selected());
     prefs.preview = notificationEnabled(store.settings(), "preview", false);
     const result = reduceLiveActivity(next as TeamState, {
+      acceptsPending: (item) =>
+        notificationEnabled(store.settings(), item.kind === "question" ? "question" : "approval"),
       hostId: owner,
       prefs,
       locale,
@@ -168,15 +170,11 @@ function observe(
     const payload = result.payload;
     const link = parseOpenChatUrl(payload.deepLink);
     const { kind, title, text, publicText } = payload;
-    const visible =
-      kind !== "waiting" ||
-      pendingItemsOf(next as TeamState).some((item) =>
-        notificationEnabled(store.settings(), item.kind === "question" ? "question" : "approval"),
-      );
     update?.(
-      visible && payload.active && link && kind && title && text && publicText
+      payload.active && link && kind && title && text && publicText
         ? {
             ...payload,
+            template: "bot",
             kind,
             title,
             text,
@@ -222,6 +220,7 @@ function observe(
           eventId: string,
           botId?: string,
           need?: InboxItem["need"],
+          inboxOnly = false,
         ) => {
           const notice = {
             kind,
@@ -245,7 +244,12 @@ function observe(
           const content = formatNoticeNotification(notice, { preview: prefs.preview });
           void publish(
             {
-              target: { owner, mode: dsBotMeta.id, path: [row.kind, row.id] },
+              target: {
+                owner,
+                mode: dsBotMeta.id,
+                path: inboxOnly ? ["needs"] : [row.kind, row.id],
+              },
+              preference,
               eventId,
               ...content,
               urgent,
@@ -260,7 +264,7 @@ function observe(
               notificationEnabled(store.settings(), preference) &&
               store.deviceScope() === owner &&
               store.engineReady() &&
-              (selected() !== key || !foreground()),
+              (inboxOnly || selected() !== key || !foreground()),
           );
         };
         const requests = pending.filter(item=>item.roomId ? row.kind==='room' && item.roomId===row.id :
@@ -271,6 +275,7 @@ function observe(
             item.key,
             item.botId,
             item.need,
+            item.inboxOnly,
           );
         if (requests.length || !prior) continue;
         if (settled?.kind===row.kind && settled.id===row.id && payload.eventId && payload.eventId!==lastSettle) {

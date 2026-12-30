@@ -129,7 +129,12 @@ export function nativeNotifications(
     store.transcript();
     actions.prune();
     const keep = delivered().filter((event) => {
-      if (ready && settings.notificationsEnabled && event.target.owner === owner) {
+      if (
+        ready &&
+        settings.notificationsEnabled &&
+        event.target.owner === owner &&
+        (!event.preference || notificationEnabled(settings, event.preference))
+      ) {
         if (
           event.target.mode !== "classic" &&
           modes.available().some((plugin) => plugin.meta.id === event.target.mode)
@@ -196,6 +201,8 @@ export function nativeNotifications(
       cleanup(() => classic.set(null));
     });
     let last = "";
+    let refresh: ReturnType<typeof setInterval> | undefined;
+    cleanup(() => clearInterval(refresh));
     effect(() => {
       const mode = modes.active()?.meta.id ?? "classic";
       const value = mode === "classic" ? classic() : activity();
@@ -212,6 +219,7 @@ export function nativeNotifications(
       ]);
       if (key === last) return;
       last = key;
+      clearInterval(refresh);
       if (!current) {
         clear();
         return;
@@ -241,30 +249,33 @@ export function nativeNotifications(
           )
         : current.eventId;
       if (canStop && eventId) buttons.push({ id: eventId, label: zh ? "停止" : "Stop" });
-      NativeNotifications.show(
-        JSON.stringify({
-          ...current,
-          id,
-          live: true,
-          active: true,
-          enabled: true,
-          mode: mode === "classic" ? "classic" : "bot",
-          sessionId,
-          host: target.owner,
-          channel: zh ? "实时活动" : "Live Activities",
-          body: text,
-          publicText,
-          requestId: requestId ? buttons[0]?.id.split(":allowed-once")[0] : undefined,
-          eventId,
-          canStop,
-          actions: buttons,
-          deepLink: "dshnsh://notice?id=" + encodeURIComponent(id),
-          labels: {
-            stop: zh ? "停止" : "Stop",
-            stale: zh ? "已暂停更新，打开应用查看" : "Not updating · open the app",
-          },
-        }),
-      );
+      const payload = JSON.stringify({
+        ...current,
+        id,
+        live: true,
+        active: true,
+        enabled: true,
+        mode: current.template,
+        sessionId,
+        host: target.owner,
+        channel: zh ? "实时活动" : "Live Activities",
+        body: text,
+        publicText,
+        requestId: requestId ? buttons[0]?.id.split(":allowed-once")[0] : undefined,
+        eventId,
+        canStop,
+        actions: buttons,
+        deepLink: "dshnsh://notice?id=" + encodeURIComponent(id),
+        labels: {
+          stop: zh ? "停止" : "Stop",
+          stale: zh ? "已暂停更新，打开应用查看" : "Not updating · open the app",
+        },
+      });
+      NativeNotifications.show(payload);
+      // Keep the Android timeout as a safeguard for a lost process, while a
+      // long, quiet turn still owns its notification on a connected device.
+      if (platform.os === "android" && (kind === "running" || kind === "waiting"))
+        refresh = setInterval(() => NativeNotifications.show(payload), 120000);
     });
     cleanup(clear);
   }

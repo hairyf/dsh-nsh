@@ -17,6 +17,7 @@ export interface NotificationEvent {
   title: string;
   body: string;
   kind?: AlertKind;
+  preference?: string;
   requestId?: string;
   publicText?: string;
   urgent?: boolean;
@@ -160,6 +161,7 @@ export function listenForSessionNotifications(
         body: detail || publicText(kind, zh),
         publicText: publicText(kind, zh),
         kind,
+        preference: waiting ? kind : "completion",
         urgent: waiting,
         requestId,
       },

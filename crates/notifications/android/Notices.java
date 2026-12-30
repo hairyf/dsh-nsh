@@ -1,6 +1,7 @@
 package dev.dshnsh;
 
 import android.app.Notification;
+import android.app.KeyguardManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -52,9 +53,10 @@ public final class Notices {
         if (manager.getNotificationChannel(channel).getImportance() == NotificationManager.IMPORTANCE_NONE) return true;
         int icon = app.getApplicationInfo().icon;
         if (icon == 0) icon = android.R.drawable.ic_dialog_info;
-        String body = notice.getString("body");
+        boolean locked = app.getSystemService(KeyguardManager.class).isDeviceLocked();
+        String body = notice.getString(locked ? "publicText" : "body");
         Notification.Builder builder = new Notification.Builder(app, channel)
-            .setSmallIcon(icon).setContentTitle(notice.getString("title")).setContentText(body)
+            .setSmallIcon(icon).setContentTitle(locked ? "DSH NSH" : notice.getString("title")).setContentText(body)
             .setContentIntent(open(app, id)).setAutoCancel(!live)
             .setStyle(new Notification.BigTextStyle().bigText(body))
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -78,7 +80,8 @@ public final class Notices {
             builder.setCategory(urgent ? Notification.CATEGORY_REMINDER : Notification.CATEGORY_MESSAGE);
         }
         JSONArray actions = notice.optJSONArray("actions");
-        for (int i = 0; actions != null && i < actions.length(); i++) {
+        boolean canAuthenticate = !locked || Build.VERSION.SDK_INT >= 31;
+        for (int i = 0; canAuthenticate && actions != null && i < actions.length(); i++) {
             JSONObject item = actions.getJSONObject(i);
             Notification.Action.Builder action = new Notification.Action.Builder(null, item.getString("label"), open(app, item.getString("id")));
             if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true);
