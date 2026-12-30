@@ -649,7 +649,7 @@ impl RuntimeSupervisor {
         std::thread::spawn(move || read_login(stdout, tx));
         let (hint_tx, hint_rx) = mpsc::channel();
         std::thread::spawn(move || read_launch_hint(stderr, hint_tx));
-        let hint = || hint_rx.recv_timeout(Duration::from_millis(150)).ok();
+        let hint = |wait| launch_hint(&hint_rx, wait);
 
         let launch_started = Instant::now();
         let (base_url, launch_token) = loop {
@@ -658,22 +658,22 @@ impl RuntimeSupervisor {
                 Err(err) => err,
             };
             if let Some(exit) = child.try_wait()? {
-                let error = match hint() {
+                let error = match hint(Duration::from_millis(150)) {
                     Some(message) => anyhow!(message),
                     None => anyhow!(StartupExit(exit)),
                 };
                 self.record_error(&error.to_string());
                 return Err(error);
             }
-            let failure = hint_rx
-                .try_recv()
-                .ok()
+            let failure = hint(Duration::ZERO)
                 .map(String::from)
                 .or_else(|| launch_wait_failure(receive_error, launch_started.elapsed()));
             if let Some(reason) = failure {
                 let _ = child.kill();
                 let _ = child.wait();
-                let msg = hint().map(String::from).unwrap_or(reason);
+                let msg = hint(Duration::from_millis(150))
+                    .map(String::from)
+                    .unwrap_or(reason);
                 self.record_error(&msg);
                 bail!("{msg}");
             }
@@ -926,10 +926,23 @@ fn launch_wait_failure(error: mpsc::RecvTimeoutError, elapsed: Duration) -> Opti
     }
 }
 
+const API_STARTUP_FAILED: &str = "DSH API startup failed";
+
+fn launch_hint(rx: &mpsc::Receiver<&'static str>, wait: Duration) -> Option<&'static str> {
+    let hint = rx.recv_timeout(wait).ok()?;
+    // DSH audits the loader just after the API entry reports a missing login URL.
+    // Give its specific, sanitized diagnostic a chance to arrive before killing the child.
+    if hint == API_STARTUP_FAILED {
+        return Some(rx.recv_timeout(Duration::from_millis(500)).unwrap_or(hint));
+    }
+    Some(hint)
+}
+
 fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
     let mut reader = BufReader::new(stderr);
     // Watch for known fatal diagnostics while the process is still alive. Never
     // propagate arbitrary plugin output, paths or credentials to the client.
+    let mut reported_api_failure = false;
     for bytes in reader
         .by_ref()
         .take(1024 * 1024)
@@ -937,9 +950,12 @@ fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
         .map_while(Result::ok)
     {
         let line = String::from_utf8_lossy(&bytes);
-        let message = if line.trim() == "nsh-api-entry: startup failed" {
-            "DSH API startup failed"
-        } else if line.contains("unknown option") && line.contains("--no-open") {
+        if line.trim() == "nsh-api-entry: startup failed" && !reported_api_failure {
+            let _ = tx.send(API_STARTUP_FAILED);
+            reported_api_failure = true;
+            continue;
+        }
+        let message = if line.contains("unknown option") && line.contains("--no-open") {
             "DSH CLI rejected --no-open"
         } else if line.contains(".credentials.yaml.lock")
             && line.contains("timed out waiting for the writer lock")

@@ -22,6 +22,14 @@ async fn api_without_browser_routes() -> Result<()> {
     use reqwest::{Client, StatusCode, header::COOKIE, redirect::Policy};
 
     let home = tempfile::tempdir()?;
+    // Reproduce an interrupted DSH takeover before authentication registers its URL.
+    let lock = home.path().join(".credentials.yaml.lock");
+    std::fs::write(&lock, "2147483647\n")?;
+    let claim = home
+        .path()
+        .join(".credentials.yaml.lock.takeover-4225294e0b1c4799");
+    std::fs::File::create(&claim)?
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(180))?;
     let runtime = RuntimeSupervisor::new(home.path().into(), "nsh".into(), 0);
     let http = Client::builder()
         .no_proxy()
@@ -29,6 +37,7 @@ async fn api_without_browser_routes() -> Result<()> {
         .build()?;
     for safe in [false, true] {
         let host = runtime.ensure_started(safe, |_, _, _| {}).await?;
+        assert!(!claim.exists());
         let conn = DshConnection::connect(&host.base_url, &host.launch_token, false).await?;
         conn.list_sessions().await?;
         let _mux = conn.open_mux().await?;
