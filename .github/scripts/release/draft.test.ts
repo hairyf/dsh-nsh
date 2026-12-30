@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runners } from "../tui/packages.ts";
 import { artifactFiles, groups, matrix, missingTargets, valid } from "./draft.ts";
 const version = "0.1.0-alpha.2";
 const all = groups(version);
@@ -24,9 +25,9 @@ test("single-artifact recovery handles flat downloads and rejects partial or mix
   assert.throws(() => artifactFiles(version, root));
 });
 test("the draft accepts a complete set and resumes a missing platform or archive independently", () => {
-  assert.equal(complete.size, 28);
+  assert.equal(complete.size, 22);
   assert.deepEqual(missingTargets(version, complete), []);
-  assert.equal(matrix(version, new Set()).include.length, 16);
+  assert.equal(matrix(version, new Set()).include.length, 10);
   for (const [group, names] of all) {
     for (const file of names) {
       const partial = new Set(complete);
@@ -35,15 +36,15 @@ test("the draft accepts a complete set and resumes a missing platform or archive
     }
   }
 });
-test("a cancelled TUI build and pending mobile builds do not rebuild desktop installers", () => {
+test("a cancelled desktop build and pending mobile builds do not rebuild other installers", () => {
   const partial = new Set(complete);
-  for (const key of ["mobile-ios", "mobile-android", "dnsh-darwin-arm64"])
+  for (const key of ["mobile-ios", "mobile-android", "standard-macos-arm64"])
     partial.delete(all.get(key)![0]);
   const plan = matrix(version, partial);
   assert(plan.android && plan.ios);
   assert.deepEqual(
     plan.include.map((row) => row.runner),
-    ["macos-26"],
+    [runners["darwin-arm64"]],
   );
 });
 test("only finished assets with size and digest count", () => {

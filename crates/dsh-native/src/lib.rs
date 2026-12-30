@@ -49,7 +49,6 @@ fn native(registry: &mut Registry) {
 #[class]
 pub struct Backend {
     awake: Mutex<Option<awake::Guard>>,
-    web_open: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
     service: Arc<DshNshService>,
     ssh: Arc<dsh_nsh_server::ssh_workspace::Workspace>,
     home: String,
@@ -132,7 +131,6 @@ impl Backend {
 
         Self {
             awake: Mutex::new(None),
-            web_open: Mutex::new(None),
             service: shared.service,
             ssh: Default::default(),
             home: resolved_home,
@@ -141,25 +139,6 @@ impl Backend {
             server_started: shared.server_started,
             launching: shared.launching,
             event_rx: Arc::new(Mutex::new(rx)),
-        }
-    }
-
-    /// Open the active local workbench without exposing its credentials.
-    pub async fn open_web_client(this: Instance<Self>) -> String {
-        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let service = this.with(|backend| {
-            backend.cancel_web_client();
-            *backend.web_open.lock().unwrap() = Some(cancelled.clone());
-            Arc::clone(&backend.service)
-        });
-        shared_runtime().spawn(async move { service.open_web_client(cancelled).await })
-            .await.unwrap_or("unavailable").to_owned()
-    }
-
-    /// Cancel a pending Web client launch when its environment page closes or changes devices.
-    pub fn cancel_web_client(&self) {
-        if let Some(cancelled) = self.web_open.lock().unwrap().take() {
-            cancelled.store(true, std::sync::atomic::Ordering::Release);
         }
     }
 

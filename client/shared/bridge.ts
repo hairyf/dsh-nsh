@@ -3,8 +3,6 @@ import type { BootstrapSnapshot, RuntimeStatus } from "./domain-types";
 
 export interface NativeBackendLike {
   keepAwake?(enabled: boolean): boolean;
-  openWebClient?(): Promise<string>;
-  cancelWebClient?(): void;
   captureWebviewPng?(rect: string): string;
   bootstrapJson(): string;
   dispatch(action: string, params: string): string;
@@ -32,7 +30,7 @@ export interface NoticeMessage {
 export type Startup = {
   busy: boolean;
   status: RuntimeStatus;
-  progress?: {stage: string; percent: number; message: string};
+  progress?: { stage: string; percent: number; message: string };
   error?: string;
 };
 
@@ -40,17 +38,19 @@ export function connectBridge(backend: NativeBackendLike) {
   const notice = signal<NoticeMessage | null>(null);
   let serial = 0;
   function showNotice(title: string, detail: string, level: NoticeMessage["level"] = "info") {
-    notice.set({id: String(++serial), title, detail, level});
+    notice.set({ id: String(++serial), title, detail, level });
   }
   function request<T>(action: string, args: Record<string, unknown> = {}): T {
     const reply = JSON.parse(backend.dispatch(action, JSON.stringify(args))) as
-      | {ok: true; value: T} | {ok: false; error: string};
+      | { ok: true; value: T }
+      | { ok: false; error: string };
     if (!reply.ok) throw new Error(reply.error);
     return reply.value;
   }
   function call<T = unknown>(action: string, args?: Record<string, unknown>): T | null {
-    try { return request<T>(action, args); }
-    catch (error) {
+    try {
+      return request<T>(action, args);
+    } catch (error) {
       showNotice(action, error instanceof Error ? error.message : String(error), "error");
       return null;
     }
@@ -59,17 +59,21 @@ export function connectBridge(backend: NativeBackendLike) {
     const raw = backend.dispatchAsync
       ? await backend.dispatchAsync(action, JSON.stringify(args))
       : backend.dispatch(action, JSON.stringify(args));
-    const reply = JSON.parse(raw) as {ok: true; value: T} | {ok: false; error: string};
+    const reply = JSON.parse(raw) as { ok: true; value: T } | { ok: false; error: string };
     if (!reply.ok) throw new Error(reply.error);
     return reply.value;
   }
-  async function callAsync<T = unknown>(action: string, args?: Record<string, unknown>): Promise<T | null> {
-    try { return await requestAsync<T>(action, args); }
-    catch (error) {
+  async function callAsync<T = unknown>(
+    action: string,
+    args?: Record<string, unknown>,
+  ): Promise<T | null> {
+    try {
+      return await requestAsync<T>(action, args);
+    } catch (error) {
       showNotice(action, error instanceof Error ? error.message : String(error), "error");
       return null;
     }
   }
   const snapshot: BootstrapSnapshot = JSON.parse(backend.bootstrapJson());
-  return {backend, notice, showNotice, call, request, callAsync, requestAsync, snapshot};
+  return { backend, notice, showNotice, call, request, callAsync, requestAsync, snapshot };
 }

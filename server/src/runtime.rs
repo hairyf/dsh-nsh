@@ -1,3 +1,4 @@
+mod api_only;
 mod browser_agent;
 mod bundled_skills;
 mod credential_lock;
@@ -95,6 +96,8 @@ struct SharedRuntimeEndpoint {
     host_url: String,
     launch_token: String,
     safe_mode: bool,
+    #[serde(default)]
+    api_only: bool,
     #[serde(default)]
     ssh_password_hosts: bool,
     #[serde(default)]
@@ -358,7 +361,7 @@ impl RuntimeSupervisor {
         let path = shared_endpoint_path(&self.dsh_home, active_profile);
         let raw = fs::read_to_string(&path).ok()?;
         let ep: SharedRuntimeEndpoint = serde_json::from_str(&raw).ok()?;
-        if ep.profile != active_profile || ep.safe_mode != safe_mode {
+        if !ep.api_only || ep.profile != active_profile || ep.safe_mode != safe_mode {
             return None;
         }
         if !ep
@@ -578,6 +581,7 @@ impl RuntimeSupervisor {
             eprintln!("[dsh-nsh] bundled skills unavailable: {error:#}");
             None
         });
+        api_only::configure(&mut cmd, &self.dsh_home, &active_profile)?;
         cmd.args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -653,6 +657,7 @@ impl RuntimeSupervisor {
                 host_url: base_url.clone(),
                 launch_token: launch_token.clone(),
                 safe_mode,
+                api_only: true,
                 ssh_password_hosts,
                 workspace_api_version: WORKSPACE_API_VERSION,
                 dsh_bin: binary.path.clone(),
@@ -885,7 +890,9 @@ fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
     // propagate arbitrary plugin output, paths or credentials to the client.
     for bytes in reader.by_ref().take(1024 * 1024).split(b'\n').map_while(Result::ok) {
         let line = String::from_utf8_lossy(&bytes);
-        let message = if line.contains("unknown option") && line.contains("--no-open") {
+        let message = if line.trim() == "nsh-api-entry: startup failed" {
+            "DSH API startup failed"
+        } else if line.contains("unknown option") && line.contains("--no-open") {
             "DSH CLI rejected --no-open"
         } else if line.contains(".credentials.yaml.lock") && line.contains("timed out waiting for the writer lock") {
             credential_lock::BUSY
@@ -907,7 +914,7 @@ fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
         let Ok(line) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        if let Some(parsed) = parse_login_line(line) {
+        if let Some(parsed) = line.strip_prefix("nsh-api-entry: ").and_then(parse_login_line) {
             let _ = tx.send(parsed);
             break;
         }
@@ -1023,7 +1030,7 @@ mod tests {
     #[test]
     fn invalid_diagnostic_does_not_hide_a_later_login_line() {
         let (tx, rx) = mpsc::channel();
-        read_login(&b"plugin \xff\xfe\r\nhttp://127.0.0.1:3123/?token=bad\xff\nhttp://127.0.0.1:4123/?token=valid\r\n"[..], tx);
+        read_login(&b"plugin \xff\xfe\r\ndsh web: http://127.0.0.1:3123/?token=web\nnsh-api-entry: http://127.0.0.1:3123/?token=bad\xff\nnsh-api-entry: http://127.0.0.1:4123/?token=valid\r\n"[..], tx);
         let (url, token) = rx.recv().unwrap();
         assert_eq!(url, "http://127.0.0.1:4123");
         assert_eq!(token, "valid");
@@ -1034,7 +1041,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
         let (tx, rx) = mpsc::channel();
-        read_login(&b"debug-secret\nhttp://127.0.0.1:4123/?token=private#secret\n"[..], tx);
+        read_login(&b"debug-secret\nnsh-api-entry: http://127.0.0.1:4123/?token=private#secret\n"[..], tx);
         let (url, token) = rx.recv().unwrap();
         assert_eq!(token, "private");
         assert_eq!(url, "http://127.0.0.1:4123");
@@ -1230,6 +1237,7 @@ mod tests {
             host_url: format!("http://{addr}"),
             launch_token: "tok-shared-123".to_owned(),
             safe_mode: false,
+            api_only: true,
             ssh_password_hosts: true,
             workspace_api_version: WORKSPACE_API_VERSION,
             dsh_bin: crate::install::explicit_dsh()
@@ -1242,11 +1250,13 @@ mod tests {
         };
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
         runtime.ensure_profile_initialized(false).unwrap();
-        let mut legacy = serde_json::to_value(&ep).unwrap();
-        legacy.as_object_mut().unwrap().remove("sshPasswordHosts");
-        crate::store::write_atomic(&secret_path, &serde_json::to_vec(&legacy).unwrap(), true)
-            .unwrap();
-        assert!(runtime.try_attach_shared("nsh", false).await.is_none());
+        for field in ["apiOnly", "sshPasswordHosts"] {
+            let mut legacy = serde_json::to_value(&ep).unwrap();
+            legacy.as_object_mut().unwrap().remove(field);
+            crate::store::write_atomic(&secret_path, &serde_json::to_vec(&legacy).unwrap(), true)
+                .unwrap();
+            assert!(runtime.try_attach_shared("nsh", false).await.is_none());
+        }
         assert!(runtime.status().dsh_pid.is_none());
         crate::store::write_atomic(&secret_path, &serde_json::to_vec(&ep).unwrap(), true).unwrap();
         if crate::install::explicit_dsh().is_none() {
