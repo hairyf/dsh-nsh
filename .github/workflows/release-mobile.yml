@@ -104,6 +104,9 @@ jobs:
       needs.ios.result == 'success' &&
       vars.IOS_TESTFLIGHT_ENABLED == 'true'
     needs: [prepare, ios]
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/release-testflight.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
