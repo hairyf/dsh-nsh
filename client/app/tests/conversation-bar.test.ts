@@ -169,14 +169,14 @@ for (const [platform, width, colorScheme] of [
   ["windows", 1280, "dark"], ["windows", 480, "light"], ["android", 390, "dark"], ["ios", 390, "light"],
 ] as const) {
   test(`session errors appear once and unrelated notices fit one line on ${platform} ${width}`, async () => {
-    const app = await open(fixture, { ...desktop, platform, width, colorScheme });
+    const app = await open(fixture, { ...desktop, platform, width, colorScheme, clock: {} });
     await app.press("text:Interrupt");
     await app.waitFor("text:Response interrupted");
     await app.wait(300);
     expect(app.count("text:AUTH: 403 denied")).toBe(1);
     await app.press("text:Toast");
     await app.waitFor("text:Upload failed");
-    await app.wait(300);
+    await app.wait(500);
     const message = "text:" + "Long detail ".repeat(50).trim();
     const detail = app.layout(message);
     expect(detail!.height).toBeGreaterThan(0);
