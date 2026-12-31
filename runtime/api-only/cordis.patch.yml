@@ -11,6 +11,8 @@
 # Browser bundle routes and rebuild watchers.
 - { id: client-hmr, disabled: true }
 - { id: modules, disabled: true }
+# This stylesheet provider needs clientModules and would block hot activation.
+- { id: dsh-taiwind, disabled: true }
 
 # Web-only registrations with empty host entry points in DSH 0.4.
 # Keep dual-purpose entries such as ui-session-status, ui-chat and ui-trajectory.
