@@ -25,7 +25,7 @@ export function App() {
         owner={{ device: store.deviceScope() }}
       />
       <If when={platform.desktop}>
-        <FirstLaunch />
+        <FirstLaunch pending={() => store.starting() || store.catalogPending()} />
       </If>
     </View>
   );

@@ -55,9 +55,15 @@ mount(() => {
     signedIn = false,
     attempts = 0,
     reads = 0;
+  const starting = signal(false);
+  void Storage.getItem("fixture.slowStart").then((slow) => {
+    if (!slow) return;
+    starting.set(true);
+    setTimeout(() => starting.set(false), 4500);
+  });
   const store = {
     settings: () => ({ lang: "zh-CN" }),
-    starting: () => false,
+    starting,
     runtime: () => ({ connected: connected(), profile: "fixture" }),
     catalogErrors,
     catalogPending: () => false,
@@ -152,7 +158,7 @@ mount(() => {
       </If>
       <NoticeToast />
       <If when={platform.desktop}>
-        <FirstLaunch />
+        <FirstLaunch pending={starting} />
       </If>
     </View>
   );

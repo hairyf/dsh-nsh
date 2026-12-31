@@ -4,6 +4,8 @@ import {
   computed,
   effect,
   Image,
+  keymap,
+  platform,
   reduceMotion,
   signal,
   Storage,
@@ -60,7 +62,7 @@ export function WelcomeLogo(p: { testID: string; size: number }) {
   );
 }
 
-export function FirstLaunch() {
+export function FirstLaunch(props: { pending?: () => boolean }) {
   const state = signal<"checking" | "playing" | "done">("checking");
   let disposed = false;
   cleanup(() => {
@@ -69,6 +71,12 @@ export function FirstLaunch() {
   const finish = () => {
     if (!disposed) state.set("done");
   };
+  if (platform.desktop) {
+    const replay = () => {
+      if (state() === "done" && !reduceMotion()) state.set("playing");
+    };
+    cleanup(keymap.bind("mod+shift+l", replay, { when: "always" }));
+  }
   void Storage.getItem(seenKey).then((seen) => {
     if (disposed) return;
     if (seen) return finish();
@@ -85,12 +93,12 @@ export function FirstLaunch() {
         </If>
       }
     >
-      <Reveal finish={finish} />
+      <Reveal finish={finish} pending={props.pending} />
     </If>
   );
 }
 
-function Reveal(p: { finish: () => void }) {
+function Reveal(p: { finish: () => void; pending?: () => boolean }) {
   // The title reserves the exact landing space. Only the moving mark is visible until handoff.
   showingLaunchMark.set(true);
   const seconds = signal(0);
@@ -99,11 +107,12 @@ function Reveal(p: { finish: () => void }) {
   const field = computed(() => createParticleField(count, isDark()));
   const travelStart = 3.2;
   const travelDuration = 0.96;
+  const landing = signal(false);
   const travel = () => smooth((seconds() - travelStart) / travelDuration);
   // On phones the destination is nearly straight above the mark. Curve around the second title line.
   const position = computed(() => {
     const { width, height } = windowSize();
-    const target = destination();
+    const target = landing() ? destination() : null;
     const t = travel();
     const dx = target ? target.x - width / 2 : 0;
     const dy = target ? target.y - height / 2 : 0;
@@ -116,12 +125,25 @@ function Reveal(p: { finish: () => void }) {
     };
   });
   let start: number | undefined;
+  let readySince: number | undefined;
+  let departure: number | undefined;
   function tick(now: number) {
     start ??= now;
     const elapsed = (now - start) / 1000;
-    if (elapsed >= travelStart + travelDuration || (elapsed >= travelStart && !destination()))
-      return p.finish();
-    seconds.set(elapsed);
+    // Keep the mark centered while startup decides whether to show model setup.
+    // Bound the wait so a stalled runtime can still show recovery controls.
+    if (elapsed >= travelStart && departure === undefined) {
+      if (p.pending?.()) readySince = undefined;
+      else readySince ??= elapsed;
+      const settled = readySince !== undefined && elapsed - readySince >= 0.15;
+      if (destination() || settled || elapsed >= travelStart + 3) {
+        landing.set(!!destination());
+        departure = elapsed;
+      }
+    }
+    const progress = departure === undefined ? 0 : elapsed - departure;
+    if (progress >= travelDuration) return p.finish();
+    seconds.set(Math.min(elapsed, travelStart) + progress);
     frame = requestAnimationFrame(tick);
   }
   let frame = requestAnimationFrame(tick);
@@ -154,7 +176,7 @@ function Reveal(p: { finish: () => void }) {
           width: size(),
           height: size(),
           objectFit: "contain",
-          opacity: smooth((seconds() - 2.68) / 0.42),
+          opacity: smooth((seconds() - 2.68) / 0.42) * (landing() ? 1 : 1 - travel()),
           ...position(),
         }}
       />

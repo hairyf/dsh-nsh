@@ -117,6 +117,30 @@ test("a returning user goes straight to setup in a narrow window", async () => {
   expect(logo.x + logo.width).toBeLessThanOrEqual(480);
 });
 
+test("desktop launch waits for late setup and supports repeated replay and skip", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 480,
+    height: 720,
+    colorScheme: "dark",
+    reducedMotion: false,
+    clock: {},
+    storage: { "fixture.slowStart": "1" },
+  });
+  await app.waitFor("id:chats");
+  await app.waitFor("id:first-launch");
+  await app.waitUntil(() => app.count("id:onboarding-logo") === 1, { timeout: 6000 });
+  expect(app.count("id:first-launch")).toBe(1);
+  expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(0);
+  await app.waitFor("id:first-launch", { state: "gone", timeout: 8000 });
+  for (let replay = 0; replay < 2; replay++) {
+    await app.keyboard.press("mod+shift+l");
+    await app.press("id:first-launch");
+    expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(1);
+  }
+  expect(app.storage()["app.firstLaunch.seen"]).toBe("1");
+});
+
 test("phone: the local link opens setup, account login and provider cancellation", async () => {
   const app = await open(fixture, { platform: "android", width: 360, height: 740, reducedMotion: true });
   await app.waitFor("id:mobile-scan-submit");
