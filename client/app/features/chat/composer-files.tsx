@@ -95,10 +95,12 @@ export function composerFiles(
     }, uris);
   }
   const paste = ({ files, uris, tooLarge, text }: PasteEvent) => {
+    if (target.sending?.()) return;
     if (files.length || uris.length || tooLarge.length) attach(files, uris, !!tooLarge.length);
     else if (text && !attachPastedText(target, text)) field()?.insertText(text);
   };
   const drop: NonNullable<ViewProps["onFileDrop"]> = ({ files = [], uris = [], links = [] }) => {
+    if (target.sending?.()) return;
     if (links.length) {
       field()?.insertText(links.join(" "));
       field()?.focus();
@@ -108,6 +110,7 @@ export function composerFiles(
     attach(readable, uris, readable.length !== files.length);
   };
   function showText(index: number) {
+    if (target.sending?.()) return;
     const text = target.draftImages()[index]?.pasted?.text;
     const input = field();
     if (!text || !input) return;
@@ -199,7 +202,7 @@ export function DraftFiles(p: {
                   <BaseButton
                     testID={`draft-pasted-text-${index()}`}
                     accessibilityLabel={file().pasted?.text ? showLabel() : textLabel()}
-                    disabled={!file().pasted?.text && !opener}
+                    disabled={target.sending?.() || (!file().pasted?.text && !opener)}
                     {...buttonLook("secondary", { style: { width: 190, height: 56 } })}
                     onPress={() => (file().pasted?.text ? p.showText?.(index()) : preview(file()))}
                   >
@@ -222,6 +225,7 @@ export function DraftFiles(p: {
               </If>
               <BaseButton
                 testID={`draft-remove-${index()}`}
+                disabled={target.sending?.()}
                 hitSlop={5}
                 accessibilityLabel={
                   store.settings().lang === "zh-CN" ? "移除附件" : "Remove attachment"

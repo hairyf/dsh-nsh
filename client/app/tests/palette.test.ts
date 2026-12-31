@@ -1,5 +1,24 @@
 import { expect, open, test } from "nsh/test";
 
+test("workspace picker localizes the automatic name and keeps the original searchable", async () => {
+  const app = await open("./palette.fixture.tsx", {
+    platform: "windows",
+    width: 500,
+    height: 800,
+    host: { params: { workspace: true } },
+    reducedMotion: true,
+  });
+  await app.waitFor("text:默认工作区");
+  expect(app.shows("text:My Project")).toBe(true);
+  const search = "label:输入关键词筛选";
+  await app.type(search, "默认");
+  await app.waitFor("text:My Project", { state: "gone" });
+  expect(app.shows("text:默认工作区")).toBe(true);
+  await app.clear(search);
+  await app.type(search, "default-workspace");
+  await app.waitFor("text:默认工作区");
+});
+
 for (const [mode, root, label] of [["model", "模型", "DeepSeek-V4.1-Flash"], ["provider", "提供商", "DeepSeek Official"]]) {
   test(`palette breadcrumb: ${mode} restores the group filter`, async () => {
     const app = await open("./palette.fixture.tsx", { platform: "windows", width: 500, height: 800, reducedMotion: true });

@@ -128,7 +128,8 @@ export function Composer(props: ComposerProps) {
   const content = signal({ width: 0, height: 22 });
   let input: InputRef | undefined;
 
-  const readOnly = () => textOnly?.readOnly?.() ?? false;
+  const locked = () => !embedded && sending();
+  const readOnly = () => locked() || !!textOnly?.readOnly?.();
   const focusRequest = embedded ? textOnly?.focusRequest : store.focusRequest;
   if (focusRequest) {
     let last = focusRequest();
@@ -209,7 +210,7 @@ export function Composer(props: ComposerProps) {
         store.sending() ||
         store.syncing() ||
         !!store.syncError() ||
-        (disconnected() && !stop());
+        (disconnected() && !stop() && !store.canConnectWorkspace?.());
   const resume = () => !embedded && store.canResumeQueue();
   const showEmptyAction = () =>
     empty() && !stop() && !busy() && !tools.active() && !!embedded?.emptyAction?.visible();
@@ -277,6 +278,7 @@ export function Composer(props: ComposerProps) {
         {embedded?.beforeInput?.()}
         <View
           testID={embedded ? embedded.testID + "-composer-surface" : "app-composer-surface"}
+          disabled={locked()}
           onFileDragEnter={() => draggingHere.set(true)}
           onFileDragLeave={() => draggingHere.set(false)}
           onFileDrop={files ? receive : undefined}
@@ -300,7 +302,9 @@ export function Composer(props: ComposerProps) {
               identity={String(store.draftGeneration())}
               zh={zh()}
               comments={comments()}
-              remove={(index) => store.removeDraftComment(store.draftComments()[index])}
+              remove={(index) => {
+                if (!locked()) store.removeDraftComment(store.draftComments()[index]);
+              }}
             />
           </If>
           <If when={!textOnly && !!store.quotedText()}>
@@ -357,6 +361,7 @@ export function Composer(props: ComposerProps) {
                 }}
                 hoverStyle={{ backgroundColor: alpha(colors.text, 0.13) }}
                 accessibilityLabel={zh() ? "取消引用" : "Remove quote"}
+                disabled={locked()}
                 onPress={() => store.quotedText.set(null)}
               >
                 <Icon name="close" size={16} tint={colors.muted} />
@@ -391,6 +396,7 @@ export function Composer(props: ComposerProps) {
               }
               value={draft()}
               readonly={readOnly()}
+              disabled={locked()}
               multiline
               {...(!files
                 ? {}
@@ -408,7 +414,11 @@ export function Composer(props: ComposerProps) {
                 if (textOnly) textOnly.change(value);
                 else suggestions?.change(value);
               }}
-              onSubmit={({ text }) => (textOnly ? submit(text) : suggestions?.enter(text))}
+              onSubmit={({ text }) => {
+                if (readOnly()) return;
+                if (textOnly) submit(text);
+                else suggestions?.enter(text);
+              }}
               onContentSizeChange={({ size }) => content.set(size)}
               onSelectionChange={({ start, end }) => suggestions?.move(start, end)}
               onCompositionChange={({ composing }) => suggestions?.composing.set(composing)}
@@ -428,17 +438,19 @@ export function Composer(props: ComposerProps) {
             <If when={!tools.active()}>
               <View style={{ position: "absolute", left: 0, bottom: 0 }}>
                 <Menu
+                  open={plusOpen() && !locked()}
                   placement="top"
                   align="start"
                   offset={10}
                   {...menuPopup({ side: "top", minWidth: 200 })}
                   onOpenChange={({ open }) => {
-                    plusOpen.set(open);
+                    plusOpen.set(open && !locked());
                     if (open) suggestions?.dismiss();
                   }}
                   trigger={
                     <View
                       testID={embedded ? embedded.testID + "-composer-plus" : "app-composer-plus"}
+                      disabled={locked()}
                       accessibilityLabel={zh() ? "添加与工具" : "Add and tools"}
                       {...roundButtonLook("secondary", { size: 36 })}
                     >

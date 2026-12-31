@@ -32,7 +32,12 @@ import { TransferDialog, type TransferRequest } from "./transfer";
 
 type Recent = { hostId: string; endpoint: string; root: string };
 type Project = { remote: Remote; host: RemoteHost; auth: AuthMethod; untrack: () => void };
-type ReconnectGuard = { device: string; session: string | null; cwd?: string | null };
+type ReconnectGuard = {
+  device: string;
+  session: string | null;
+  cwd?: string | null;
+  draft?: number;
+};
 
 export function sessionNotice(detail: string | undefined, zh: boolean) {
   if (!detail?.startsWith("ssh/")) return detail;
@@ -71,6 +76,24 @@ export function createSshWorkspace(
   const recentKey = (path: string) => "ssh.recent." + path;
   let disposed = false;
   let pending: ReturnType<typeof openingRequest> | undefined;
+  let login: { guard: ReconnectGuard; finish: () => void } | undefined;
+  const unbind = store.bindWorkspaceConnection(() => {
+    const path = cwd();
+    if (!path || !isSshPath(path) || activeRemote(path)) return;
+    return reconnect(path, store.draftGeneration()).then(
+      () => !disposed && cwd() === path && !!activeRemote(path),
+    );
+  });
+
+  function staleTarget(guard: ReconnectGuard) {
+    return (
+      disposed ||
+      guard.device !== store.deviceScope() ||
+      guard.session !== store.activeSessionId() ||
+      guard.cwd !== cwd() ||
+      (guard.draft !== undefined && guard.draft !== store.draftGeneration())
+    );
+  }
 
   function reveal(host?: RemoteHost, path?: string, auth?: AuthMethod) {
     if (disposed || modalOpen() || busy()) return;
@@ -101,11 +124,10 @@ export function createSshWorkspace(
     creation?: { close: () => void; project?: { name: string; created: (path: string) => void } },
   ) {
     if (disposed || busy()) return;
-    const startDevice = guard?.device ?? store.deviceScope();
+    const startDevice = store.deviceScope();
     const stale = () =>
-      disposed ||
-      store.deviceScope() !== startDevice ||
-      (guard !== undefined && (store.activeSessionId() !== guard.session || cwd() !== guard.cwd));
+      guard ? staleTarget(guard) : disposed || store.deviceScope() !== startDevice;
+    if (stale()) return;
     busy.set(true);
     problem.set("");
     const auth = password === undefined ? "key" : "password";
@@ -160,7 +182,10 @@ export function createSshWorkspace(
           void next.close().catch(() => {});
           return;
         }
-        if (!isSshPath(next.workspace?.path)) {
+        if (
+          !isSshPath(next.workspace?.path) ||
+          (guard?.draft !== undefined && next.workspace?.path !== guard.cwd)
+        ) {
           await next.close();
           throw new Error("ssh/invalid-workspace");
         }
@@ -174,6 +199,8 @@ export function createSshWorkspace(
       }
       const { workspace: ws, endpoint, hostId, root: path } = item.remote;
       if (!ws) throw new Error("ssh/missing-workspace");
+      if (guard?.draft !== undefined && ws.path !== guard.cwd)
+        throw new Error("ssh/invalid-workspace");
       if (!localKind(target.id)) rememberAuth(target, item.auth);
       const data = JSON.stringify({ hostId, root: path, endpoint });
       void Storage.setItem(pathKey(target), data).catch(() => {});
@@ -190,7 +217,15 @@ export function createSshWorkspace(
     } catch (e) {
       if (!stale()) {
         problem.set(e instanceof Error ? e.message : String(e));
-        if (!creation && localKind(target.id)) store.showNotice(target.name, problem(), "error");
+        if (!creation && guard?.draft !== undefined) {
+          const detail = describeFailure(e, t);
+          store.showNotice(
+            target.name,
+            sessionNotice(detail, store.settings().lang === "zh-CN") ?? detail,
+            "error",
+          );
+        } else if (!creation && localKind(target.id))
+          store.showNotice(target.name, problem(), "error");
         else if (!creation) openCreator();
       }
     } finally {
@@ -199,20 +234,23 @@ export function createSshWorkspace(
     }
   }
 
-  async function reconnect(path = cwd()) {
+  async function reconnect(path = cwd(), draft?: number) {
     if (disposed || !path || busy() || modalOpen()) return;
     const origin: ReconnectGuard = {
       device: store.deviceScope(),
       session: store.activeSessionId(),
       cwd: cwd(),
+      draft,
     };
-    const obsolete = () =>
-      disposed ||
-      origin.device !== store.deviceScope() ||
-      origin.session !== store.activeSessionId() ||
-      origin.cwd !== cwd() ||
-      busy() ||
-      modalOpen();
+    const obsolete = () => staleTarget(origin) || busy() || modalOpen();
+    const prompt = (host: RemoteHost | undefined, root: string, auth?: AuthMethod) => {
+      if (draft === undefined) return reveal(host, root, auth);
+      if (!store.engineReady()) return;
+      return new Promise<void>((finish) => {
+        login = { guard: origin, finish };
+        reveal(host, root, auth);
+      });
+    };
     const saved = await Storage.getItem(recentKey(path))
       .then((raw) => (raw ? (JSON.parse(raw) as Recent) : null))
       .catch(() => null);
@@ -250,7 +288,7 @@ export function createSshWorkspace(
       if (host && endpointOf(host) === saved.endpoint) {
         const auth = await preferredAuth(host);
         if (obsolete()) return;
-        if (auth === "password") return reveal(host, saved.root, auth);
+        if (auth === "password") return prompt(host, saved.root, auth);
         return connect(host, saved.root, undefined, origin);
       }
     }
@@ -258,7 +296,7 @@ export function createSshWorkspace(
     const location = ws && sshLocation(ws);
     // A synced label is not a host identity. Require an explicit choice
     // if this machine has no matching endpoint for the saved workspace.
-    reveal(undefined, location?.root ?? "~");
+    return prompt(undefined, location?.root ?? "~");
   }
   async function initInstructions(content: string) {
     const remote = activeRemote(cwd());
@@ -283,6 +321,9 @@ export function createSshWorkspace(
   function dispose() {
     if (disposed) return;
     disposed = true;
+    unbind();
+    login?.finish();
+    login = undefined;
     void pending?.cancel();
     transfer.set(undefined);
     busy.set(false);
@@ -294,6 +335,8 @@ export function createSshWorkspace(
   }
   function Creator(p: WorkspaceCreatorActions & { local?: LocalKind; lockTarget?: (locked: boolean) => void }) {
     cleanup(() => {
+      login?.finish();
+      login = undefined;
       initial.set({});
       problem.set("");
     });
@@ -307,7 +350,8 @@ export function createSshWorkspace(
         problem={problem()}
         clearError={() => problem.set("")}
         onConnect={(host, path, password, project) =>
-          connect(host, path, password, undefined, { close: p.close, project })}
+          connect(host, path, password, login?.guard, { close: p.close, project })
+        }
         local={p.local}
         lockTarget={p.lockTarget ?? (value => locked.set(value))}
       />

@@ -296,7 +296,9 @@ export function ModelSelector(props: { store: DshStore; dock?: boolean }) {
   const zh = () => store.settings().lang === "zh-CN";
   const label = () =>
     store.currentModel()?.label ||
-    (store.activeSessionId() ? store.transcript().model : store.settings().defaultModel) ||
+    (store.activeSessionId()
+      ? (store.conversation ?? store.transcript)().model
+      : store.settings().defaultModel) ||
     (zh() ? "模型" : "Model");
   return (
     <Slot

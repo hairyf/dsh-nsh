@@ -53,6 +53,36 @@ function fixture() {
   return { chat, delay, calls, prompts };
 }
 
+test("a reconnect keeps attachments local until ready and delivers a single prompt", async () => {
+  const { chat, calls, prompts } = fixture();
+  chat.selectSession("a");
+  await tick();
+  chat.draft.set("hello");
+  chat.attachImages([{ mediaType: "image/png", size: 1, data: "AA==" }]);
+  const first = Promise.withResolvers<boolean>();
+  const unbind = chat.bindWorkspaceConnection(() => first.promise);
+  chat.submit("hello", "queue", true);
+  expect(chat.submit("hello", "queue", true)).toBeNull();
+  first.resolve(false);
+  await tick();
+  expect(chat.sending()).toBe(false);
+  expect(chat.draftImages()).toHaveLength(1);
+  expect(chat.draft()).toBe("hello");
+  expect(calls.some((call) => call.action === "sessions/uploadImage")).toBe(false);
+  const second = Promise.withResolvers<boolean>();
+  chat.bindWorkspaceConnection(() => second.promise);
+  unbind();
+  chat.submit("hello", "queue", true);
+  expect(chat.sending()).toBe(true);
+  expect(prompts()).toHaveLength(0);
+  second.resolve(true);
+  await tick();
+  expect(prompts()).toHaveLength(1);
+  expect(prompts()[0]).toMatchObject({ text: "hello", mode: "queue", sessionId: "a" });
+  expect(chat.draftImages()).toHaveLength(0);
+  expect(chat.draft()).toBe("");
+});
+
 test("a delayed create never switches back or sends after navigation", async () => {
   const {chat, delay, prompts} = fixture();
   const created = delay("sessions/create");

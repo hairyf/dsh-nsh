@@ -163,7 +163,7 @@ mount(() => {
   const closedCount = signal(0);
   const execHostEnabled = signal(true);
   const deferOpen = signal(false);
-  const delayedSession = signal("");
+  let delayedSession: string[] = [];
   let failDiscovery = false;
   void Storage.getItem("fixture.failDocker").then((v) => {
     failDiscovery = v === "1";
@@ -249,10 +249,10 @@ mount(() => {
           workspaceId: p.workspaceId,
           cwd: workspace.path,
           backend: "dsh",
-          permission: p.permission,
+          permission: delayedSession.length ? "read-only" : p.permission,
           preset: "standard",
           state: "idle" as const,
-          model: null,
+          model: delayedSession.length ? "temporary/raw-model" : null,
           effort: null,
           folderId: null,
           parentSessionId: null,
@@ -271,6 +271,8 @@ mount(() => {
           sessionId: session.id,
           cwd: session.cwd,
           title: session.title,
+          model: session.model ?? transcript.model,
+          permission: session.permission,
         };
         return ok(session);
       }
@@ -294,6 +296,28 @@ mount(() => {
         if (!active) throw Error("ssh/disconnected");
         if (p.text === "simulate wrong target")
           return JSON.stringify({ ok: false, error: "ssh/agent-target-mismatch" });
+        if (p.text === "first message") {
+          transcript = {
+            ...transcript,
+            model: "",
+            permission: "workspace-write",
+            queue: [
+              {
+                id: p.requestId,
+                requestId: p.requestId,
+                inboxId: null,
+                slot: null,
+                failed: false,
+                failureSeq: null,
+                attachments: [],
+                sourceKind: "user",
+                text: p.text,
+                mode: p.mode,
+                createdAt: Date.now(),
+              },
+            ],
+          };
+        }
         prompted.set(session.workspaceId + " received " + p.text);
         return ok(transcript);
       }
@@ -499,9 +523,9 @@ mount(() => {
       return dispatchSync(action, args);
     },
     async dispatchAsync(action, args) {
-      if ((action === "sshWorkspace/open" && deferOpen()) || delayedSession() === action) {
+      if ((action === "sshWorkspace/open" && deferOpen()) || delayedSession[0] === action) {
         deferOpen.set(false);
-        delayedSession.set("");
+        if (delayedSession[0] === action) delayedSession.shift();
         return await new Promise<string>((resolve) => {
           pendingOpen.set({
             resolve: () => {
@@ -593,8 +617,16 @@ mount(() => {
         <Button testID="fixture-defer-open" onPress={() => deferOpen.set(true)}>
           <Text>DeferOpen</Text>
         </Button>
-        <Button testID="fixture-defer-session" onPress={() => delayedSession.set("sessions/get")}>
+        <Button testID="fixture-defer-session" onPress={() => (delayedSession = ["sessions/get"])}>
           <Text>Delay</Text>
+        </Button>
+        <Button
+          testID="fixture-defer-create"
+          onPress={() => {
+            delayedSession = ["sessions/create", "sessions/get", "sessions/prompt"];
+          }}
+        >
+          <Text>Start</Text>
         </Button>
         <Button testID="fixture-resolve-open" onPress={() => pendingOpen()?.resolve()}>
           <Text>ResolveOpen</Text>

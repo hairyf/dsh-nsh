@@ -38,7 +38,8 @@ export function sshLocation(ws: WorkspaceRecord) {
   return { host: ws.name.slice(prefix[0].length, split), root: ws.name.slice(split + 3) };
 }
 
-export function workspaceLabel(ws: WorkspaceRecord) {
+export function workspaceLabel(ws: WorkspaceRecord, defaultTitle = "Default workspace") {
+  if (ws.name === "default-workspace") return defaultTitle;
   const location = sshLocation(ws);
   return location ? location.root.split("/").filter(Boolean).pop() || location.host : ws.name;
 }

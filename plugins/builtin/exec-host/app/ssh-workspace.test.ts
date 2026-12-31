@@ -221,13 +221,92 @@ test("SSH uses the main composer and sends a standard prompt to the remote works
   checkRemote(app);
 });
 
+test("sending reconnects a disconnected workspace before creating or resuming a chat", async () => {
+  const app = await openRepository();
+  const input = "id:app-composer-input";
+  await disconnect(app);
+  await app.type(input, "first prompt");
+  await app.press("id:app-composer-send");
+  await app.waitFor("text:ssh-project received first prompt");
+  await disconnect(app);
+  await app.press("id:fixture-defer-open");
+  await app.type(input, "follow up");
+  await app.submit(input);
+  await app.waitFor("text:OpenPending");
+  expect(app.enabled(input)).toBe(false);
+  expect(app.enabled("id:app-composer-send")).toBe(false);
+  await app.press("id:fixture-resolve-open");
+  await app.waitFor("text:ssh-project received follow up");
+  await app.waitUntil(() => app.enabled(input) && app.value(input) === "");
+  checkRemote(app);
+});
+
+test("reconnect failure preserves the draft and switching chats cancels the retry", async () => {
+  const app = await openRepository();
+  const input = "id:app-composer-input";
+  await disconnect(app);
+  await app.press("id:fixture-defer-open");
+  await app.type(input, "remote draft");
+  await app.press("id:app-composer-send");
+  await app.waitFor("text:OpenPending");
+  await app.press("id:fixture-reject-open");
+  await app.waitUntil(() => app.enabled(input));
+  expect(app.value(input)).toBe("remote draft");
+  await app.press("label:Close");
+  await app.press("id:fixture-defer-open");
+  await app.press("id:app-composer-send");
+  await app.waitFor("text:OpenPending");
+  await app.press("id:fixture-open-local-b");
+  await app.type(input, "other chat");
+  await app.press("id:fixture-resolve-open");
+  await app.waitFor("text:Closed:2");
+  expect(app.value(input)).toBe("other chat");
+  expect(app.shows("text:ssh-project received remote draft")).toBe(false);
+});
+
+test("the first send keeps the welcome composer in place through creation, sync and delivery", async () => {
+  const app = await openRepository();
+  const input = "id:app-composer-input";
+  await app.press("id:fixture-defer-create");
+  await app.type(input, "first message");
+  const y = app.layout(input)!.y;
+  const permission = app.texts("id:chat-permission");
+  const model = app.texts("id:chat-model");
+  await app.press("id:app-composer-send");
+  for (const phase of ["create", "get", "prompt"]) {
+    await app.waitFor("text:OpenPending");
+    await app.wait(150);
+    expect(app.shows("id:app-chat-empty")).toBe(true);
+    expect(app.layout(input)!.y).toBe(y);
+    expect(app.texts("id:chat-permission")).toEqual(permission);
+    expect(app.texts("id:chat-model")).toEqual(model);
+    expect(app.enabled(input)).toBe(false);
+    expect(app.value(input)).toBe("first message");
+    if (phase !== "create") expect(app.shows("text:Session:remote-session")).toBe(true);
+    await app.press("id:fixture-resolve-open");
+  }
+  await app.waitFor("text:ssh-project received first message");
+  await app.waitFor("id:app-chat-empty", { state: "gone" });
+  await app.waitFor("text:Sending…");
+  await app.waitUntil(() => app.enabled(input));
+  expect(app.layout(input)!.y).toBeGreaterThan(y);
+  expect(app.value(input)).toBe("");
+  await app.type(input, "follow up");
+  await app.submit(input);
+  await app.waitFor("text:ssh-project received follow up");
+  expect(app.shows("id:app-chat-empty")).toBe(false);
+});
+
 test("a slow first snapshot allows switching and cannot send into the next chat", async () => {
   const app = await openRepository();
   await app.press("id:fixture-defer-session");
   await app.type("id:app-composer-input", "delayed prompt");
   await app.press("id:app-composer-send");
   await app.waitFor("text:OpenPending");
+  expect(app.enabled("id:app-composer-input")).toBe(false);
+  expect(app.value("id:app-composer-input")).toBe("delayed prompt");
   await app.press("id:fixture-open-local-b");
+  expect(app.enabled("id:app-composer-input")).toBe(true);
   await app.type("id:app-composer-input", "local draft");
   await app.press("id:fixture-resolve-open");
   await app.waitFor("text:OpenIdle");
@@ -245,6 +324,7 @@ test("a rejected execution target preserves the unsent prompt", async () => {
     "text:Session and workspace do not match. Start a new chat in the intended project.",
   );
   expect(app.value("id:app-composer-input")).toBe(prompt);
+  expect(app.enabled("id:app-composer-input")).toBe(true);
   expect(app.shows("text:ssh-project received " + prompt)).toBe(false);
   checkRemote(app);
 });
@@ -296,16 +376,18 @@ test("a saved password host prompts on connect and reconnect and uses the main c
   await app.waitFor("text:ssh-project received Run tests on staging");
   await disconnect(app);
   await app.type("id:app-composer-input", "Check the results");
-  expect(app.enabled("id:app-composer-send")).toBe(false);
-  await app.press("id:ssh-resume");
+  await app.press("id:app-composer-send");
+  await app.waitFor("id:ssh-password");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:ssh-password", { state: "gone" });
+  await app.waitUntil(() => app.enabled("id:app-composer-input"));
+  expect(app.value("id:app-composer-input")).toBe("Check the results");
+  await app.press("id:app-composer-send");
   await app.waitFor("id:ssh-password");
   expect(app.value("id:ssh-password")).toBe("");
   expect(app.value("id:ssh-path")).toBe("/home/dev/project");
   await app.type("id:ssh-password", "fixture-login-2");
   await app.press("id:ssh-connect");
-  await app.waitFor("text:Opened staging /home/dev/project");
-  expect(app.value("id:app-composer-input")).toBe("Check the results");
-  await app.press("id:app-composer-send");
   await app.waitFor("text:ssh-project received Check the results");
   checkRemote(app);
 });

@@ -396,7 +396,7 @@ export function emptyTranscript(store: DshStore) {
     !chat.queue.length &&
     !chat.running &&
     !chat.turnError &&
-    !store.syncing() &&
+    (!store.syncing() || !!store.openingDraft?.()) &&
     !store.syncError()
   );
 }

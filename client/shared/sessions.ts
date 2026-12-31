@@ -128,6 +128,19 @@ export function createSessions(
   const quotedText = signal<string|null>(null);
   const sendMode = signal<Delivery>("steer");
   const sending = signal(false);
+  const openingDraft = signal<Setup | null>(null);
+  function finishSending() {
+    openingDraft.set(null);
+    sending.set(false);
+  }
+  type PrepareWorkspace = () => Promise<boolean> | undefined;
+  const prepareWorkspace = signal<PrepareWorkspace | undefined>(undefined);
+  function bindWorkspaceConnection(prepare: PrepareWorkspace) {
+    prepareWorkspace.set(prepare);
+    return () => {
+      if (prepareWorkspace() === prepare) prepareWorkspace.set(undefined);
+    };
+  }
   const syncing = signal(false);
   const syncError = signal("");
   const inputHistory = signal<string[]>([]);
@@ -146,7 +159,16 @@ export function createSessions(
   let template: {text:string; previous?:Destination} | undefined;
   let generation = 0;
   function submission(text: string, mode: Delivery) {
-    return { generation, text, mode, field: draft(), comments: draftComments(), quote: quotedText(), images: draftImages() };
+    return {
+      generation,
+      text,
+      mode,
+      field: draft(),
+      comments: draftComments(),
+      quote: quotedText(),
+      images: draftImages(),
+      setup: activeSessionId() ? null : draftSetup(),
+    };
   }
   type Submission = ReturnType<typeof submission>;
   function unchanged(wait: Submission) {
@@ -192,14 +214,17 @@ export function createSessions(
     uploads.forget(retries.get(key())?.images ?? [images[index]]);
     retries.delete(key());
     draftImages.set(images.filter((_, i) => i !== index));
-    if (pending) { pending = undefined; sending.set(false); }
+    if (pending) {
+      pending = undefined;
+      finishSending();
+    }
   }
   function resetSync() {
     generation++;
     reading = undefined;
     lastTurnError=undefined;
     pending = undefined;
-    sending.set(false);
+    finishSending();
     syncing.set(false);
     syncError.set("");
     deadline = 0;
@@ -543,19 +568,26 @@ export function createSessions(
       reading = undefined;
       const draftKey = key();
       inFlight.set(draftKey, wait);
-      void Promise.resolve(deliver(wait)).catch(error => {
-        if (inFlight.get(draftKey) === wait && key() === draftKey) showNotice("DSH", String(error), "error");
-      }).finally(() => {
-        if (inFlight.get(draftKey) !== wait) return;
-        inFlight.delete(draftKey);
-        if (key() === draftKey) {
-          sending.set(false);
-          nextRead = 0;
-        }
-      });
+      void Promise.resolve(deliver(wait))
+        .catch((error) => {
+          if (inFlight.get(draftKey) === wait && key() === draftKey)
+            showNotice("DSH", String(error), "error");
+        })
+        .finally(() => {
+          if (inFlight.get(draftKey) !== wait) return;
+          inFlight.delete(draftKey);
+          if (key() === draftKey) {
+            finishSending();
+            nextRead = 0;
+          }
+        });
       return true;
     }
-    try {return deliver(wait);} finally {sending.set(false);}
+    try {
+      return deliver(wait);
+    } finally {
+      finishSending();
+    }
   }
   function refreshActiveTranscript(): TranscriptState|null {
     const sessionId=activeSessionId();
@@ -592,7 +624,7 @@ export function createSessions(
       if(wait){
         pending=undefined;
         if(!expired && unchanged(wait) && runtime().connected) send(wait);
-        else sending.set(false);
+        else finishSending();
         if(expired)showNotice("DSH",settings().lang==="zh-CN"?"同步超时，请重新发送":"Sync timed out. Send again.","warning");
       }
       return value;
@@ -636,7 +668,10 @@ export function createSessions(
   function tick(){
     void refreshBackground();
     if(!activeSessionId()) return;
-    if(pending && !unchanged(pending)) {pending=undefined; sending.set(false);}
+    if (pending && !unchanged(pending)) {
+      pending = undefined;
+      finishSending();
+    }
     if(Date.now()>=nextRead && (syncing() || transcript().running || runtime().connected)) refreshActiveTranscript();
   }
   function canResumeQueue() {
@@ -661,6 +696,11 @@ export function createSessions(
     if (!sessionId || !canResumeQueue()) return;
     if (call("sessions/updateQueue", { sessionId, op: "resume" })) refreshActiveTranscript();
   }
+  function waitForFirstSnapshot(wait: Submission) {
+    pending = { ...wait, generation };
+    openingDraft.set(wait.setup);
+    sending.set(true);
+  }
   async function createRemote(params: NonNullable<ReturnType<typeof sessionParams>>, wait: Submission) {
     try {
       const created = await bridge.requestAsync<SessionSummary>("sessions/create", params);
@@ -668,10 +708,7 @@ export function createSessions(
       if (!created?.id) throw new Error("session/create-failed");
       const shouldSend = unchanged(wait);
       openCreated(created, params.setup, true);
-      if (shouldSend && wait.mode !== "interrupt") {
-        pending = { ...wait, generation };
-        sending.set(true);
-      }
+      if (shouldSend && wait.mode !== "interrupt") waitForFirstSnapshot(wait);
     } catch (error) {
       if (generation === wait.generation) showNotice("DSH", error instanceof Error ? error.message : String(error), "error");
     } finally {
@@ -689,25 +726,47 @@ export function createSessions(
       return null;
     }
     if(!runtime().connected) return null;
+    const prepare = prepareWorkspace();
+    const wait = submission(text, mode);
+    const connecting = prepare?.();
+    if (connecting) {
+      sending.set(true);
+      void connecting
+        .then((connected) => {
+          if (generation !== wait.generation) return;
+          sending.set(false);
+          if (!connected || prepareWorkspace() !== prepare || !unchanged(wait)) return;
+          if (runtime().connected && !syncing() && !syncError()) submitReady(wait);
+        })
+        .catch((error) => {
+          if (generation !== wait.generation) return;
+          sending.set(false);
+          showNotice("DSH", String(error), "error");
+        });
+      return true;
+    }
+    return submitReady(wait);
+  }
+  function submitReady(wait: Submission) {
+    const { images, comments, text, mode } = wait;
     if(!activeSessionId() || transcript().backend!=="dsh"){
       const title=text.slice(0,42) || comments[0]?.comment.slice(0,42) || images[0]?.name?.slice(0,42) || (settings().lang==="zh-CN"?"图片":"Image");
       if (remoteWorkspace()) {
         const params = sessionParams({ title });
         if (!params) return null;
         sending.set(true);
-        void createRemote(params, submission(text, mode));
+        void createRemote(params, wait);
         return true;
       }
       const created=createSession({title},true);
       if(!created || syncError()) return null;
       if(syncing()) {
-        if(mode==="interrupt") return null;
-        pending=submission(text,mode);
-        sending.set(true);
+        if (mode === "interrupt") return null;
+        waitForFirstSnapshot(wait);
         return created;
       }
     }
-    return send(submission(text, mode));
+    return send(generation === wait.generation ? wait : submission(text, mode));
   }
   return {
     hasTranscript,
@@ -724,6 +783,9 @@ export function createSessions(
     quotedText,
     sendMode,
     sending,
+    openingDraft: () => (sending() ? openingDraft() : null),
+    bindWorkspaceConnection,
+    canConnectWorkspace: () => !!prepareWorkspace(),
     syncing,
     syncError,
     inputHistory,

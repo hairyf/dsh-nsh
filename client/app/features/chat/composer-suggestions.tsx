@@ -110,6 +110,7 @@ export function composerSuggestions(
   });
 
   const edit = (value: string, position = value.length) => {
+    if (store.sending?.()) return;
     selected.set(0);
     dismissed.set(false);
     store.draft.set(value);
@@ -170,7 +171,7 @@ export function composerSuggestions(
   });
 
   const choices = computed((): Choice[] => {
-    if (dismissed() || composing()) return [];
+    if (store.sending?.() || dismissed() || composing()) return [];
     if (isSlashMode()) {
       return slashSections().flatMap((s) => s.items.map((entry) => entry.choice));
     }

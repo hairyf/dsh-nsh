@@ -123,7 +123,7 @@ export function MessageEmpty(props: {
     const path = store.transcript().cwd;
     const ws = path && store.workspaces().find((w) => w.path === path);
     const name = ws
-      ? workspaceLabel(ws)
+      ? workspaceLabel(ws, zh() ? "默认工作区" : "Default workspace")
       : isSshPath(path)
         ? "SSH"
         : path?.split(/[\\/]/).filter(Boolean).pop() || path;
@@ -137,9 +137,9 @@ export function MessageEmpty(props: {
         : "Host default folder";
   };
   const preset = () =>
-    store.activeSessionId() ? store.transcript().preset : store.settings().defaultPreset;
+    store.activeSessionId() ? store.conversation().preset : store.settings().defaultPreset;
   const permission = () =>
-    store.activeSessionId() ? store.transcript().permission : store.settings().defaultPermission;
+    store.activeSessionId() ? store.conversation().permission : store.settings().defaultPermission;
   const tip = signal(0);
   const tips = () =>
     zh()
@@ -312,6 +312,7 @@ export function MessageEmpty(props: {
                   {(s) => (
                     <Press
                       accessibilityLabel={`${s().title}. ${s().hint}`}
+                      disabled={store.sending?.()}
                       style={{
                         flexBasis: "46%",
                         flexGrow: 1,

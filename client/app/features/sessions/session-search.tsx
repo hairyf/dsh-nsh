@@ -270,8 +270,8 @@ export function SessionSearch(p: {
       return terms().every(term => folded.includes(term));
     }
     for (const ws of s.workspaces()) {
-      const name = workspaceLabel(ws);
-      if (!matches(name + " " + ws.path)) continue;
+      const name = workspaceLabel(ws, t("默认工作区", "Default workspace"));
+      if (!matches(name + " " + ws.name + " " + ws.path)) continue;
       add({ id: "workspace:" + ws.id, label: name, icon: "folder", detail: sshKey(ws.path) ? "SSH" : ws.path,
         group: t("工作区", "Workspaces"), disabled: !connected(),
         run: () => { s.newDraft(ws.path, ws.id); p.navigate("chats"); } });

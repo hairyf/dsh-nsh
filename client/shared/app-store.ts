@@ -79,12 +79,29 @@ export function createDshStore(backend: NativeBackendLike) {
     const entry=findModel(local.defaultModel);
     return entry ? {provider:entry.provider,model:entry.id,reasoningEffort:local.defaultEffort || undefined} : null;
   });
-  const resolvedModel=computed(()=>chat.draftSetup().model ?? savedModel() ?? hostModel());
+  const displayedSetup = () => chat.openingDraft() ?? chat.draftSetup();
+  const resolvedModel = computed(() => displayedSetup().model ?? savedModel() ?? hostModel());
   const settings=computed(()=>{
-    const local=preferences(), pick=chat.draftSetup(), model=resolvedModel();
+    const local = preferences(),
+      pick = displayedSetup(),
+      model = resolvedModel();
     return {...local,defaultPreset:pick.preset ?? hostPreset() ?? local.defaultPreset,
       defaultPermission:pick.permission ?? local.defaultPermission,
       defaultModel:model?.model ?? "",defaultEffort:model?.reasoningEffort ?? ""};
+  });
+  const conversation = computed(() => {
+    const current = chat.conversation();
+    const draft = chat.openingDraft();
+    if (!draft) return current;
+    const defaults = settings();
+    return {
+      ...current,
+      ...draft,
+      model: defaults.defaultModel,
+      effort: defaults.defaultEffort,
+      permission: defaults.defaultPermission,
+      preset: defaults.defaultPreset,
+    };
   });
   const overlay=signal<OverlayKind>(null);
   const doctorReport=signal<DoctorReport|null>(null);
@@ -249,7 +266,8 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function currentModel(){
     const sid=chat.activeSessionId();
-    if(!sid)return findModel(settings().defaultModel,resolvedModel()?.provider || undefined);
+    if (!sid || chat.openingDraft())
+      return findModel(settings().defaultModel, resolvedModel()?.provider || undefined);
     const id=chat.transcript().model;
     return findModel(id,sessionProviders()[sid]);
   }
@@ -334,7 +352,7 @@ export function createDshStore(backend: NativeBackendLike) {
       }
       void syncWorkspaces();
       chat.tick();
-      if (!gateway() || !chat.syncing()) readCatalog();
+      if (!chat.openingDraft() && (!gateway() || !chat.syncing())) readCatalog();
     }, 120);
     return () => {
       clearInterval(timer);
@@ -628,6 +646,7 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
+    conversation,
     sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
     sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,
