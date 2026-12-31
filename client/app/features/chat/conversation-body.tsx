@@ -1,10 +1,21 @@
 import { Slot } from "../../../inject/slots";
-import { signal, Text, View, type JSX, type ViewProps } from "nsh";
+import { computed, platform, signal, Text, View, type JSX, type ViewProps } from "nsh";
 import { Button, colors } from "../../../components/gallery-ui";
 import { Composer, type ComposerProps } from "./composer";
-import { MessageList, type MessageListProps } from "./message-list";
+import { DesktopStarters } from "./message-empty";
+import { emptyTranscript, MessageList, type MessageListProps } from "./message-list";
 
-type BodyProps = Pick<MessageListProps, "store" | "compact" | "mobileConnection" | "source" | "bindReveal" | "headerHeight" | "find" | "closeFind"> & {
+type BodyProps = Pick<
+  MessageListProps,
+  | "store"
+  | "compact"
+  | "mobileConnection"
+  | "source"
+  | "bindReveal"
+  | "headerHeight"
+  | "find"
+  | "closeFind"
+> & {
   onOpenPage?: ComposerProps["onOpenPage"];
   embedded?: ComposerProps["embedded"];
   bottomInsetHandled?: boolean;
@@ -21,21 +32,38 @@ type BodyProps = Pick<MessageListProps, "store" | "compact" | "mobileConnection"
 export function ConversationBody(p: BodyProps) {
   const zh = () => p.store.settings().lang === "zh-CN";
   const onOpenPage = p.onOpenPage ?? (() => {});
+  const welcome = computed(
+    () =>
+      platform.desktop &&
+      !p.source &&
+      !p.find &&
+      p.store.runtime().connected &&
+      emptyTranscript(p.store),
+  );
   const draggingFiles = signal(false);
   let drop: ViewProps["onFileDrop"];
-  const fileDrop: ViewProps["onFileDrop"] = event => {
+  const fileDrop: ViewProps["onFileDrop"] = (event) => {
     draggingFiles.set(false);
     if (event.files.length || event.uris.length) drop?.({ ...event, links: [] });
   };
   const Earlier = () => (
     <View style={{ alignItems: "center", paddingTop: 6 }}>
-      <Button testID={`${p.embedded?.testID}-earlier`} label={zh() ? "加载更早消息" : "Load earlier messages"}
-        size="small" variant="secondary" busy={p.busy} onPress={() => p.earlier?.()} />
+      <Button
+        testID={`${p.embedded?.testID}-earlier`}
+        label={zh() ? "加载更早消息" : "Load earlier messages"}
+        size="small"
+        variant="secondary"
+        busy={p.busy}
+        onPress={() => p.earlier?.()}
+      />
     </View>
   );
   return (
-    <View class="flex-1 overflow-hidden"
-      onFileDragEnter={event => draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))}
+    <View
+      class="flex-1 overflow-hidden"
+      onFileDragEnter={(event) =>
+        draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))
+      }
       onFileDragLeave={() => draggingFiles.set(false)}
       onFileDrop={p.embedded || p.readOnly ? undefined : fileDrop}
     >
@@ -76,8 +104,13 @@ export function ConversationBody(p: BodyProps) {
       </If>
       <If when={!p.readOnly && !!p.start}>
         <View style={{ alignItems: "center", padding: 12 }}>
-          <Button testID={`${p.embedded?.testID}-start`} label={zh() ? "开始会话" : "Start session"}
-            onPress={() => p.start?.()} busy={p.busy} disabled={p.embedded?.textOnly?.sending()} />
+          <Button
+            testID={`${p.embedded?.testID}-start`}
+            label={zh() ? "开始会话" : "Start session"}
+            onPress={() => p.start?.()}
+            busy={p.busy}
+            disabled={p.embedded?.textOnly?.sending()}
+          />
         </View>
       </If>
       <If when={!p.readOnly && (!p.source || p.source.loading() || !!p.source.sessionId())}>
@@ -90,6 +123,7 @@ export function ConversationBody(p: BodyProps) {
           }}
         >
           <Composer
+            welcome={welcome()}
             store={p.store}
             compact={p.compact}
             embedded={p.embedded}
@@ -102,6 +136,11 @@ export function ConversationBody(p: BodyProps) {
             onOpenPage={onOpenPage}
           />
         </Slot>
+        <If when={welcome()}>
+          <View style={{ flex: 1, paddingHorizontal: 12 }}>
+            <DesktopStarters store={p.store} />
+          </View>
+        </If>
       </If>
     </View>
   );
