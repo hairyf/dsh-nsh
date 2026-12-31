@@ -1,0 +1,187 @@
+name: Release iOS TestFlight
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Verified App version (X.Y.Z or 0.1.0-alpha.1)
+        required: true
+        type: string
+      sha:
+        description: Verified release tag commit
+        type: string
+        default: ""
+    secrets:
+      APPLE_TEAM_ID:
+        required: true
+      IOS_DISTRIBUTION_CERTIFICATE:
+        required: true
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD:
+        required: true
+      IOS_PROVISIONING_PROFILE:
+        required: true
+      IOS_ACTIVITIES_PROVISIONING_PROFILE:
+        required: true
+      APP_STORE_CONNECT_API_KEY:
+        required: true
+      APP_STORE_CONNECT_KEY_ID:
+        required: true
+      APP_STORE_CONNECT_ISSUER_ID:
+        required: true
+  workflow_dispatch:
+    inputs:
+      build_override:
+        description: Optional positive integer CFBundleVersion for manual reruns on main
+        type: string
+        default: ""
+      skip_upload:
+        description: Validate the signed IPA with altool without uploading to App Store Connect
+        type: boolean
+        default: false
+      submit_beta_review:
+        description: Submit external Beta review after upload even if IOS_BETA_REVIEW_ENABLED is false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight-distribution
+  cancel-in-progress: false
+
+jobs:
+  # Standalone manual dispatch builds the unsigned IPA without any signing secrets.
+  build:
+    if: >-
+      github.repository == 'hairyf/dsh-nsh' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.version == ''
+    runs-on: macos-26
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: meta
+        name: Resolve App version from nsh.json
+        run: |
+          VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("nsh.json", "utf8")).version')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Prepare the iPhoneOS SDK and Rust device target
+        run: |
+          xcrun --sdk iphoneos --show-sdk-version
+          rustup target add aarch64-apple-ios
+          cargo fetch --locked --target aarch64-apple-ios
+      - name: Build and verify unsigned iPhoneOS IPA
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: node .github/scripts/package-ios/package.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-ios
+          path: dist/release/DSH.NSH_${{ steps.meta.outputs.version }}.unsigned.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  # Isolated signing, App Store Connect upload, and optional external Beta review job.
+  publish:
+    needs: [build]
+    if: >-
+      !cancelled() &&
+      github.repository == 'hairyf/dsh-nsh' &&
+      ((inputs.version == '' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.build.result == 'success') ||
+       (inputs.version != '' && needs.build.result == 'skipped' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        ((inputs.sha != '' && github.ref == 'refs/heads/main') ||
+         (!inputs.sha && github.ref == format('refs/tags/v{0}', inputs.version)))))
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Recheck tag, default branch ancestry and release version
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          BUILD_VERSION: ${{ needs.build.outputs.version }}
+          RELEASE_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+          VERSION="${INPUT_VERSION:-$BUILD_VERSION}"
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          if [[ -n "$INPUT_VERSION" ]]; then
+            if [[ -n "$RELEASE_SHA" ]]; then
+              VERSION="$VERSION" RELEASE_SHA="$RELEASE_SHA" node .github/scripts/release/draft.ts verify
+            else
+              CALLER_VERSION="$VERSION" node .github/scripts/release/release.ts prepare
+            fi
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.version == '' && 'staging-ios' || 'mobile-ios' }}
+          path: dist/release
+          digest-mismatch: error
+      - name: Install temporary iOS signing keychain, profiles and API key
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          IOS_ACTIVITIES_PROVISIONING_PROFILE: ${{ secrets.IOS_ACTIVITIES_PROVISIONING_PROFILE }}
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: node .github/scripts/apple/keychain.ts install --mode ios
+      - name: Sign and verify App Store Connect IPA
+        env:
+          IOS_USES_NON_EXEMPT_ENCRYPTION: "false"
+          IOS_BUILD_OVERRIDE: ${{ inputs.version == '' && inputs.build_override || '' }}
+        run: node .github/scripts/package-ios/package.ts --sign --skip-build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-appstore-${{ env.VERSION }}
+          path: dist/signed/*.appstore.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+      - name: Validate or upload signed IPA to App Store Connect
+        env:
+          IOS_BUILD_OVERRIDE: ${{ inputs.version == '' && inputs.build_override || '' }}
+        run: |
+          if [[ "${{ inputs.version == '' && inputs.skip_upload }}" == "true" ]]; then
+            node .github/scripts/package-ios/testflight.ts upload --validate-only
+          else
+            node .github/scripts/package-ios/testflight.ts upload
+          fi
+      - name: Submit external Beta review and enable automatic tester notifications
+        if: >-
+          !(inputs.version == '' && inputs.skip_upload) &&
+          (vars.IOS_BETA_REVIEW_ENABLED == 'true' ||
+           (inputs.version == '' && inputs.submit_beta_review))
+        timeout-minutes: 35
+        env:
+          TESTFLIGHT_BETA_GROUP_ID: ${{ vars.TESTFLIGHT_BETA_GROUP_ID }}
+          IOS_BUILD_OVERRIDE: ${{ inputs.version == '' && inputs.build_override || '' }}
+        run: node .github/scripts/package-ios/testflight.ts review
+      - name: Always remove temporary signing keychain and credentials
+        if: always()
+        run: node .github/scripts/apple/keychain.ts cleanup

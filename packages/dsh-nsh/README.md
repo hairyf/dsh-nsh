@@ -137,7 +137,7 @@ dnsh # or dsh-nsh
 
 [Extension development, mount points and publisher verification](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md)
 
-[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md)
+[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [macOS and iOS signing](https://github.com/hairyf/dsh-nsh/blob/main/docs/apple-signing.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md)
 
 ## Development
 

@@ -9,6 +9,8 @@
     "prepare": "bun scripts/patch-engine.ts && git config core.hooksPath .githooks && simple-git-hooks",
     "changes": "bun scripts/changes.ts",
     "release": "bun scripts/release.ts",
+    "sign:ios": "node --env-file-if-exists=\"$HOME/.config/dsh-nsh/apple.env\" .github/scripts/package-ios/package.ts --sign",
+    "sign:macos": "node --env-file-if-exists=\"$HOME/.config/dsh-nsh/apple.env\" .github/scripts/package-macos/package.ts --sign",
     "typecheck": "nsh check .",
     "test": "bun test && bun run test:plugins && bun run test:native",
     "test:plugins": "bun scripts/test-suites.ts plugins",

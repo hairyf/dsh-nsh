@@ -137,7 +137,7 @@ dnsh # 或 dsh-nsh
 
 [扩展开发、挂载点与开发者认证](docs/extensions.md)
 
-[命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md)
+[命令与快捷键](docs/commands.md) · [macOS 和 iOS 签名](docs/apple-signing.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md)
 
 ## 开发
 

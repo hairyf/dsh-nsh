@@ -10,22 +10,26 @@ import {
   statSync,
   symlinkSync,
 } from "node:fs";
-import { machine } from "node:os";
+import { machine, tmpdir } from "node:os";
+import { parseArgs } from "node:util";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import appConfig from "../../../nsh.json" with { type: "json" };
+import { buildEnvironment, verifySignature, type Identity } from "../apple/identity.ts";
+import { macSigning, notarize, signMac } from "./sign.ts";
 import { appVersion, nativeVersion } from "../release/version.ts";
 
-export function macPlan(env: NodeJS.ProcessEnv, native: string) {
+export function macPlan(env: NodeJS.ProcessEnv, native: string, crossSign = false) {
   const { ARCH: arch, FLAVOR: flavor } = env;
   const version = appVersion(env.VERSION);
   assert(arch === "x64" || arch === "arm64", "Unsupported macOS architecture");
   const machine = arch === "x64" ? "x86_64" : "arm64";
-  assert.equal(native, machine, "Expected a native Mac");
+  if (!crossSign) assert.equal(native, machine, "Expected a native Mac");
   assert(flavor === "standard" || flavor === "offline", "Unsupported macOS flavor");
   const suffix = arch === "arm64" ? "aarch64" : "x64";
   return {
     machine,
+    flavor,
     version,
     bundleVersion: nativeVersion(version),
     dmg: `DSH.NSH_${version}.${flavor === "offline" ? "Offline." : ""}${suffix}.dmg`,
@@ -34,7 +38,7 @@ export function macPlan(env: NodeJS.ProcessEnv, native: string) {
 
 type Plan = ReturnType<typeof macPlan>;
 
-export function verifyApp(app: string, plan: Plan) {
+export function verifyApp(app: string, plan: Plan, identity?: Identity) {
   const contents = join(app, "Contents");
   execFileSync("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app], {
     stdio: "inherit",
@@ -43,7 +47,12 @@ export function verifyApp(app: string, plan: Plan) {
   const signature = spawnSync("codesign", ["--display", "--verbose=4", app], { encoding: "utf8" });
   if (signature.error) throw signature.error;
   assert.equal(signature.status, 0, signature.stderr);
-  assert.match(signature.stderr, /^Signature=adhoc$/m);
+  if (identity) {
+    verifySignature(app, identity);
+    assert.match(signature.stderr, /^CodeDirectory .*flags=.*\bruntime\b/m);
+    assert.match(signature.stderr, /^Timestamp=.+/m);
+    execFileSync("xcrun", ["stapler", "validate", app], { stdio: "inherit" });
+  } else assert.match(signature.stderr, /^Signature=adhoc$/m);
   const plist = (key: string) =>
     execFileSync("plutil", ["-extract", key, "raw", join(contents, "Info.plist")], {
       encoding: "utf8",
@@ -77,7 +86,7 @@ export async function diskImage(command: "create" | "attach" | "detach", ...args
   }
 }
 
-async function buildDmg(out: string, plan: Plan) {
+function buildApp(out: string, plan: Plan) {
   const app = "DSH NSH.app";
   execFileSync(
     "nsh",
@@ -99,7 +108,7 @@ async function buildDmg(out: string, plan: Plan) {
       "--out",
       out,
     ],
-    { stdio: "inherit" },
+    { stdio: "inherit", env: buildEnvironment(process.env) },
   );
   if (plan.bundleVersion !== plan.version) {
     // Keep SemVer in NSH's updater, and Apple's numeric version in Info.plist.
@@ -112,8 +121,21 @@ async function buildDmg(out: string, plan: Plan) {
     ]);
     execFileSync("codesign", ["--force", "--sign", "-", join(out, app)]);
   }
-  verifyApp(join(out, app), plan);
-  if (process.env.FLAVOR === "standard") {
+}
+
+export async function buildDmg(out: string, plan: Plan, signing?: ReturnType<typeof macSigning>) {
+  const app = "DSH NSH.app";
+  const path = join(out, app);
+  verifyApp(path, plan);
+  if (signing) {
+    // Notarize the app first so the updater and the DMG carry the same stapled app.
+    signMac(path, signing.identity, true);
+    const zip = join(out, "notarize.zip");
+    execFileSync("ditto", ["-c", "-k", "--keepParent", path, zip]);
+    notarize(path, zip, signing.credentials);
+    verifyApp(path, plan, signing.identity);
+  }
+  if (plan.flavor === "standard") {
     mkdirSync("dist/updates", { recursive: true });
     const arch = plan.machine === "arm64" ? "aarch64" : "x86_64";
     const archive = "DSH-NSH-" + plan.version + "-macos-" + arch + ".tar.gz";
@@ -141,10 +163,15 @@ async function buildDmg(out: string, plan: Plan) {
     volume,
     dmg,
   );
+  if (signing) {
+    signMac(dmg, signing.identity, false);
+    notarize(dmg, dmg, signing.credentials);
+    verifySignature(dmg, signing.identity);
+  }
   execFileSync("hdiutil", ["verify", dmg], { stdio: "inherit" });
   await diskImage("attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg);
   try {
-    verifyApp(join(mount, app), plan);
+    verifyApp(join(mount, app), plan, signing?.identity);
     assert.equal(readlinkSync(join(mount, "Applications")), "/Applications");
   } finally {
     await diskImage("detach", mount);
@@ -153,13 +180,40 @@ async function buildDmg(out: string, plan: Plan) {
   copyFileSync(dmg, join("dist/release", plan.dmg));
 }
 
+async function extractFromDmg(out: string, plan: Plan) {
+  const dmg = join("dist/release", plan.dmg);
+  const mount = join(out, "input-mount");
+  mkdirSync(mount);
+  await diskImage("attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg);
+  try {
+    assert.equal(readlinkSync(join(mount, "Applications")), "/Applications");
+    execFileSync("ditto", [join(mount, "DSH NSH.app"), join(out, "DSH NSH.app")]);
+  } finally {
+    await diskImage("detach", mount);
+  }
+}
+
 if (import.meta.main) {
   assert.equal(process.platform, "darwin");
-  const plan = macPlan(process.env, machine());
-  assert(process.env.RUNNER_TEMP, "Missing RUNNER_TEMP");
-  const out = mkdtempSync(join(process.env.RUNNER_TEMP, "dsh-macos-"));
+  const { values: flags } = parseArgs({
+    options: { sign: { type: "boolean" }, "skip-build": { type: "boolean" } },
+  });
+  assert(!flags["skip-build"] || flags.sign, "--skip-build requires --sign");
+  const plan = macPlan(
+    flags.sign
+      ? { VERSION: appConfig.version, ARCH: process.arch, FLAVOR: "standard", ...process.env }
+      : process.env,
+    machine(),
+    !!flags["skip-build"],
+  );
+  if (flags.sign && !flags["skip-build"] && plan.flavor === "offline")
+    assert(process.env.DSH_NSH_OFFLINE_DIR, "Prepare offline resources before signing");
+  const signing = flags.sign ? macSigning() : undefined;
+  const out = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "dsh-macos-"));
   try {
-    await buildDmg(out, plan);
+    if (flags["skip-build"]) await extractFromDmg(out, plan);
+    else buildApp(out, plan);
+    await buildDmg(out, plan, signing);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

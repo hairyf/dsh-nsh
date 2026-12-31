@@ -105,6 +105,26 @@ export function plan(paths?: string[], release = false) {
       else offlinePackages();
       continue;
     }
+    if (path.startsWith(".github/scripts/apple/")) {
+      app = true;
+      hosts.add("app-ios");
+      hosts.add("app-macos");
+      builds.add("mobile-ios");
+      builds.add("standard-macos-arm64");
+      continue;
+    }
+    if (path === ".github/workflows/sign-macos.yml") {
+      app = true;
+      hosts.add("app-macos");
+      builds.add("standard-macos-arm64");
+      continue;
+    }
+    if (path === ".github/workflows/release-testflight.yml") {
+      app = true;
+      hosts.add("app-ios");
+      builds.add("mobile-ios");
+      continue;
+    }
     const platform = path.match(
       /^\.github\/(?:(?:scripts|actions)\/package-|workflows\/build-(?:test-)?)(android|ios|linux|macos|windows)(?:\/|[.-])/,
     )?.[1];

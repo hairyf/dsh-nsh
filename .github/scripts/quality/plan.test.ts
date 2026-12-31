@@ -184,3 +184,11 @@ test("manual menus and reusable calls resolve the same targets", () => {
   assert.throws(() => selectTargets("platforms", "", "ios", "tui"));
   assert.throws(() => selectTargets("packages", '["mobile-ios","typo"]', "", ""));
 });
+
+test("shared Apple signing helpers check both Apple app packages", () => {
+  const result = plan([".github/scripts/apple/identity.ts"]);
+  assert.deepEqual(result.platforms.sort(), ["app-ios", "app-macos"]);
+  assert.deepEqual(result.packages.sort(), ["mobile-ios", "standard-macos-arm64"]);
+  assert.deepEqual(plan([".github/workflows/sign-macos.yml"]).packages, ["standard-macos-arm64"]);
+  assert.deepEqual(plan([".github/workflows/release-testflight.yml"]).packages, ["mobile-ios"]);
+});

@@ -137,7 +137,7 @@ dnsh # or dsh-nsh
 
 [Extension development, mount points and publisher verification](docs/extensions.md)
 
-[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md)
+[Commands and shortcuts](docs/commands.md) · [macOS and iOS signing](docs/apple-signing.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md)
 
 ## Development
 

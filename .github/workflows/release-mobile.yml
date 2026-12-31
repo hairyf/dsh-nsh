@@ -17,6 +17,22 @@ on:
         required: true
       ANDROID_KEY_PASSWORD:
         required: false
+      APPLE_TEAM_ID:
+        required: false
+      IOS_DISTRIBUTION_CERTIFICATE:
+        required: false
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD:
+        required: false
+      IOS_PROVISIONING_PROFILE:
+        required: false
+      IOS_ACTIVITIES_PROVISIONING_PROFILE:
+        required: false
+      APP_STORE_CONNECT_API_KEY:
+        required: false
+      APP_STORE_CONNECT_KEY_ID:
+        required: false
+      APP_STORE_CONNECT_ISSUER_ID:
+        required: false
   # Dispatch on the published tag itself. No user-supplied target or artifact ID.
   workflow_dispatch:
     inputs:
@@ -81,6 +97,25 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       release: true
+
+  testflight:
+    if: >-
+      inputs.platform != 'android' &&
+      needs.ios.result == 'success' &&
+      vars.IOS_TESTFLIGHT_ENABLED == 'true'
+    needs: [prepare, ios]
+    uses: ./.github/workflows/release-testflight.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+    secrets:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+      IOS_ACTIVITIES_PROVISIONING_PROFILE: ${{ secrets.IOS_ACTIVITIES_PROVISIONING_PROFILE }}
+      APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
 
   publish:
     # A failed signing job must not prevent publication of the other platform.

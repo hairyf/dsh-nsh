@@ -113,6 +113,25 @@ jobs:
           flavor: ${{ matrix.flavor }}
           version: ${{ needs.prepare.outputs.version }}
 
+  sign-macos:
+    needs: [prepare, native]
+    if: >-
+      needs.prepare.outputs.native == 'true' &&
+      needs.native.result == 'success' &&
+      vars.APPLE_SIGNING_ENABLED == 'true'
+    uses: ./.github/workflows/sign-macos.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      sha: ${{ needs.prepare.outputs.sha }}
+      flavor: all
+    secrets:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+
   android:
     needs: prepare
     if: needs.prepare.outputs.android == 'true'
@@ -140,9 +159,34 @@ jobs:
       sha: ${{ needs.prepare.outputs.sha }}
       release: true
 
+  testflight:
+    needs: [prepare, ios]
+    if: >-
+      needs.prepare.outputs.ios == 'true' &&
+      needs.ios.result == 'success' &&
+      vars.IOS_TESTFLIGHT_ENABLED == 'true'
+    uses: ./.github/workflows/release-testflight.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      sha: ${{ needs.prepare.outputs.sha }}
+    secrets:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+      IOS_ACTIVITIES_PROVISIONING_PROFILE: ${{ secrets.IOS_ACTIVITIES_PROVISIONING_PROFILE }}
+      APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+
   collect:
-    needs: [prepare, native, android, ios]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.sha != ''
+    needs: [prepare, native, sign-macos, android, ios]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.sha != '' &&
+      needs.sign-macos.result != 'failure' &&
+      needs.sign-macos.result != 'cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
