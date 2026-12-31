@@ -2,8 +2,13 @@
 import { cleanup, effect, Image, View, Scroll, windowSize } from "nsh";
 import { Button as NativeButton } from "nsh/base";
 import {
+  alpha,
   Button,
   colors,
+  focusRing,
+  hovered,
+  pressFade,
+  radius,
   roundButtonLook,
   Status,
   Tip,
@@ -12,7 +17,7 @@ import { buttonLook } from "../../../../../client/components/gallery-ui/look/but
 import { SpeechWaveform } from "../../../../../client/components/native/speech-waveform";
 import { Actions, Note } from "../../../../../client/app/pages/layout";
 import { Choice } from "../../../../../client/app/features/providers/controls";
-import { feedback, Tool } from "../../../../../client/app/features/sessions/controls";
+import { Tool } from "../../../../../client/app/features/sessions/controls";
 import { inputBundle, type Engine, type Mode, type VoiceStatus } from "../../shared/live/types";
 import { liveInput, providerDestination } from "../../shared/live/services";
 import type { ChatProps } from "../contracts";
@@ -180,7 +185,9 @@ function Controls(
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <NativeButton
           testID="bot-live-bar"
-          {...feedback()}
+          class="group rounded-md transition-opacity duration-150 motion-reduce:transition-none"
+          activeStyle={pressFade}
+          focusVisibleStyle={focusRing(-2)}
           expanded={p.open()}
           accessibilityLabel={phase()}
           style={{
@@ -189,11 +196,21 @@ function Controls(
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            paddingHorizontal: 4,
+            paddingHorizontal: 8,
             height: 34,
           }}
           onPress={() => p.open.set(!p.open())}
         >
+          <View
+            testID="bot-live-hover"
+            accessibilityElementsHidden
+            class="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+            style={{
+              pointerEvents: "none",
+              borderRadius: radius.md,
+              backgroundImage: `linear-gradient(90deg, ${hovered().backgroundColor} 64%, ${alpha(colors.text, 0)} 100%)`,
+            }}
+          />
           <Status tone={call.muted() ? "warn" : "accent"} label={phase()} />
           <If when={call.active()}>
             <SpeechWaveform levels={call.levels()} />

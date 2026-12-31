@@ -35,6 +35,17 @@ for (const view of [
       const bar = app.layout("id:bot-live-bar")!;
       expect(bar.y >= title.y + title.height && bar.y < title.y + title.height + 24).toBe(true);
       expect(bar.clipped).toBe(false);
+      if (view.platform === "windows") {
+        const hover = "id:bot-live-hover";
+        const mute = app.layout("id:bot-live-mute")!;
+        expect(bar.x + bar.width <= mute.x).toBe(true);
+        await app.hover("id:bot-live-bar");
+        expect(app.viewStyle(hover)?.cornerRadii).toEqual([12, 12, 12, 12]);
+        expect(app.viewStyle(hover)?.opacity).toBe(1);
+        await app.hover("id:bot-live-mute");
+        expect(app.viewStyle(hover)?.opacity).toBe(0);
+        expect(app.layout("id:bot-live-bar")).toEqual(bar);
+      }
       expect(app.shows("id:bot-live-append")).toBe(false);
       await app.press("id:bot-live-bar");
       await app.waitFor("id:bot-live-append");
