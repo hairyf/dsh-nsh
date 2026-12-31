@@ -2,8 +2,8 @@
   "name": "dsh-nsh",
   "id": "dev.dshnsh.app",
   "schemes": ["dshnsh"],
-  "version": "0.1.0-alpha.3",
-  "build": 3,
+  "version": "0.1.0-alpha.4",
+  "build": 4,
   "extensions": {
     "api": "1.0",
     "roots": ["8Bc9Q4W4b67uhgpRUfzKkO+cwO6j/kghwJjum7nf+MY="]
