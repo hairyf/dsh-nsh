@@ -1,7 +1,28 @@
 import { computed, platform, signal, View } from "nsh";
+import { Slot } from "../../inject/slots";
 import { Button as BaseButton, Menu, NumberInput } from "nsh/base";
-import { defaultContentWidth, general, generalError, interfaceSizes, minimumContentWidth, updateGeneral, type CloseBehavior, type InterfaceSize } from "../config/general";
-import { Button, Card, colors, menuPopup, numberInputClasses, numberInputSteps, numberInputText, RowLabel, Segmented, Toggle } from "../../components/gallery-ui/index";
+import {
+  defaultContentWidth,
+  general,
+  generalError,
+  interfaceSizes,
+  minimumContentWidth,
+  updateGeneral,
+  type CloseBehavior,
+  type InterfaceSize,
+} from "../config/general";
+import {
+  Button,
+  Card,
+  colors,
+  menuPopup,
+  numberInputClasses,
+  numberInputSteps,
+  numberInputText,
+  RowLabel,
+  Segmented,
+  Toggle,
+} from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
 import { getActiveAppPlugins } from "../../inject/app";
@@ -10,8 +31,22 @@ import { providerTitle } from "../ui/model-groups";
 import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { Choice, SettingsTrigger } from "../features/providers/controls";
 import { Action, type GlyphName } from "../features/sessions/controls";
-import { settingsGroups, settingsKey, type PluginSettingsGroups, type SettingsSection } from "../features/sessions/settings-sidebar";
-import { Actions, Entry, SettingsRow, Field, Note, Page, type PageProps, translator } from "./layout";
+import {
+  settingsGroups,
+  settingsKey,
+  type PluginSettingsGroups,
+  type SettingsSection,
+} from "../features/sessions/settings-sidebar";
+import {
+  Actions,
+  Entry,
+  SettingsRow,
+  Field,
+  Note,
+  Page,
+  type PageProps,
+  translator,
+} from "./layout";
 
 interface Destination {
   id: "files" | "git" | "terminal" | SettingsSection;
@@ -21,20 +56,54 @@ interface Destination {
   keywords?: string;
 }
 
-export function Directory(p: PageProps & { select: (section: SettingsSection) => void; features: boolean; plugins: () => PluginSettingsGroups }) {
+export function Directory(
+  p: PageProps & {
+    select: (section: SettingsSection) => void;
+    features: boolean;
+    plugins: () => PluginSettingsGroups;
+  },
+) {
   const s = p.store;
   const t = translator(s);
   const query = signal("");
   const groups = computed<{ id: string; title: string; rows: Destination[] }[]>(() => [
     ...settingsGroups(s, p.features ? [] : p.plugins()),
-    { id: "workspace", title: t("工作区", "Workspace"), rows: [
-      { id: "files", icon: "folder", title: t("文件", "Files"), detail: t("浏览并预览项目文件", "Browse and preview project files") },
-      { id: "git", icon: "merge", title: "Git", detail: t("当前分支、工作树与变更", "Branch, worktrees and changes") },
-      { id: "terminal", icon: "terminal", title: t("终端", "Terminal"), detail: t("打开工作区终端", "Open a workspace shell") },
-    ] },
+    {
+      id: "workspace",
+      title: t("工作区", "Workspace"),
+      rows: [
+        {
+          id: "files",
+          icon: "folder",
+          title: t("文件", "Files"),
+          detail: t("浏览并预览项目文件", "Browse and preview project files"),
+        },
+        {
+          id: "git",
+          icon: "merge",
+          title: "Git",
+          detail: t("当前分支、工作树与变更", "Branch, worktrees and changes"),
+        },
+        {
+          id: "terminal",
+          icon: "terminal",
+          title: t("终端", "Terminal"),
+          detail: t("打开工作区终端", "Open a workspace shell"),
+        },
+      ],
+    },
   ]);
-  const filtered = () => groups().map(g => ({ ...g, rows: g.rows.filter(row =>
-    `${g.title} ${row.title} ${row.detail} ${row.id} ${row.keywords ?? ""}`.toLowerCase().includes(query().trim().toLowerCase())) })).filter(g => g.rows.length);
+  const filtered = () =>
+    groups()
+      .map((g) => ({
+        ...g,
+        rows: g.rows.filter((row) =>
+          `${g.title} ${row.title} ${row.detail} ${row.id} ${row.keywords ?? ""}`
+            .toLowerCase()
+            .includes(query().trim().toLowerCase()),
+        ),
+      }))
+      .filter((g) => g.rows.length);
   const open = (id: Destination["id"]) => {
     if (id === "files" || id === "git" || id === "terminal") p.navigate(id);
     else p.select(id);
@@ -51,6 +120,7 @@ export function Directory(p: PageProps & { select: (section: SettingsSection) =>
         value={query()}
         change={(value) => query.set(value)}
       />
+      <Slot name="settings.section" store={s} owner={{ query: query(), select: p.select }} />
       <Each of={filtered()} key={(group) => group.id}>
         {(group) => (
           <Card title={group().title} flush>
@@ -200,8 +270,15 @@ export function DisplaySettingsPage(p: PageProps) {
   ]);
   return (
     <Page id="settings-display" compact={p.compact} title={t("通用", "General")}>
+      <Slot name="settings.notice" store={s} />
       <If when={generalError()}>
-        <Note text={generalError() === "save" ? t("无法保存通用设置", "Could not save general preferences") : t("无法读取通用设置", "Could not read general preferences")} />
+        <Note
+          text={
+            generalError() === "save"
+              ? t("无法保存通用设置", "Could not save general preferences")
+              : t("无法读取通用设置", "Could not read general preferences")
+          }
+        />
       </If>
       <Card title={t("界面", "Interface")} flush>
         <SettingsRow
@@ -223,6 +300,7 @@ export function DisplaySettingsPage(p: PageProps) {
             change={(lang) => s.updateSettings({ lang })}
           />
         </SettingsRow>
+        <Slot name="settings.general.group.display.item" store={s} />
       </Card>
       <Card title={t("对话", "Chats")} flush>
         <If when={platform.desktop}>
@@ -298,21 +376,52 @@ export function DisplaySettingsPage(p: PageProps) {
             )}
           </Each>
         </If>
+        <Slot name="settings.general.group.interaction.item" store={s} />
+        <Slot name="settings.general.group.notifications.item" store={s} />
       </Card>
+      <Slot name="settings.general.group.data.item" store={s} />
+      <Slot name="settings.general.group.updates.item" store={s} />
+      <Slot name="settings.general.group" store={s} />
+      <Slot name="settings.general.item" store={s} />
       <If when={platform.desktop}>
         <Card title={t("窗口与电源", "Window and power")} flush>
-          <SettingsRow first label={t("关闭按钮", "Close button")} detail={t("选择关闭主窗口后的行为。", "Choose what happens when you close the main window.")}>
-            <DisplayChoice<CloseBehavior> id="settings-choice-close" label={t("关闭按钮", "Close button")}
-              value={general().close} change={close => updateGeneral({ close })}
+          <SettingsRow
+            first
+            label={t("关闭按钮", "Close button")}
+            detail={t(
+              "选择关闭主窗口后的行为。",
+              "Choose what happens when you close the main window.",
+            )}
+          >
+            <DisplayChoice<CloseBehavior>
+              id="settings-choice-close"
+              label={t("关闭按钮", "Close button")}
+              value={general().close}
+              change={(close) => updateGeneral({ close })}
               options={[
-                { value: "minimize_to_tray", label: t("最小化到托盘", "Minimize to tray"), testID: "close-tray" },
+                {
+                  value: "minimize_to_tray",
+                  label: t("最小化到托盘", "Minimize to tray"),
+                  testID: "close-tray",
+                },
                 { value: "quit", label: t("退出程序", "Quit"), testID: "close-quit" },
                 { value: "ask", label: t("每次询问", "Ask every time"), testID: "close-ask" },
-              ]} />
+              ]}
+            />
           </SettingsRow>
-          <SettingsRow inline label={t("保持电脑唤醒", "Keep the computer awake")} detail={t("任务运行期间防止系统自动休眠。", "Prevent automatic sleep during active runs.")}>
-            <Toggle label={t("保持电脑唤醒", "Keep the computer awake")} value={general().preventSleep}
-              onChange={preventSleep => updateGeneral({ preventSleep })} />
+          <SettingsRow
+            inline
+            label={t("保持电脑唤醒", "Keep the computer awake")}
+            detail={t(
+              "任务运行期间防止系统自动休眠。",
+              "Prevent automatic sleep during active runs.",
+            )}
+          >
+            <Toggle
+              label={t("保持电脑唤醒", "Keep the computer awake")}
+              value={general().preventSleep}
+              onChange={(preventSleep) => updateGeneral({ preventSleep })}
+            />
           </SettingsRow>
         </Card>
       </If>
@@ -350,16 +459,37 @@ export function AppearancePage(p: PageProps) {
             change={(colorScheme) => s.updateSettings({ colorScheme })}
           />
         </SettingsRow>
-        <SettingsRow label={t("内容宽度", "Content width")} detail={t("会话内容的最大宽度，最小为 600 像素。", "Maximum chat width in pixels, with a minimum of 600.")}>
+        <SettingsRow
+          label={t("内容宽度", "Content width")}
+          detail={t(
+            "会话内容的最大宽度，最小为 600 像素。",
+            "Maximum chat width in pixels, with a minimum of 600.",
+          )}
+        >
           <Actions>
-            <NumberInput testID="settings-content-width" accessibilityLabel={t("内容宽度", "Content width")}
-              value={general().contentWidth} min={minimumContentWidth} step={10}
+            <NumberInput
+              testID="settings-content-width"
+              accessibilityLabel={t("内容宽度", "Content width")}
+              value={general().contentWidth}
+              min={minimumContentWidth}
+              step={10}
               onChange={({ value }) => {
-                if (value != null && Number.isFinite(value)) updateGeneral({ contentWidth: Math.max(minimumContentWidth, Math.round(value)) });
-              }} class={numberInputClasses.frame} style={{ width: 140 }}
-              inputStyle={{ ...numberInputText(), textAlign: "center" }} {...numberInputSteps("split", "w-8", 14)} />
-            <Button testID="settings-content-width-reset" label={t("重置", "Reset")} size="small" variant="ghost"
-              disabled={general().contentWidth === defaultContentWidth} onPress={() => updateGeneral({ contentWidth: defaultContentWidth })} />
+                if (value != null && Number.isFinite(value))
+                  updateGeneral({ contentWidth: Math.max(minimumContentWidth, Math.round(value)) });
+              }}
+              class={numberInputClasses.frame}
+              style={{ width: 140 }}
+              inputStyle={{ ...numberInputText(), textAlign: "center" }}
+              {...numberInputSteps("split", "w-8", 14)}
+            />
+            <Button
+              testID="settings-content-width-reset"
+              label={t("重置", "Reset")}
+              size="small"
+              variant="ghost"
+              disabled={general().contentWidth === defaultContentWidth}
+              onPress={() => updateGeneral({ contentWidth: defaultContentWidth })}
+            />
           </Actions>
         </SettingsRow>
         <SettingsRow
@@ -380,13 +510,32 @@ export function AppearancePage(p: PageProps) {
           />
         </SettingsRow>
       </Card>
-      <Card title={t("界面字号", "Interface text size")} flush right={
-        <Button testID="font-size-reset" size="small" variant="ghost" label={t("重置", "Reset")}
-          disabled={general().interfaceSize === "default" && !generalError()} onPress={() => updateGeneral({ interfaceSize: "default" })} />
-      }>
-        <SettingsRow first inline label={t("界面字号", "Interface text size")}
-          detail={interfaceSizes[general().interfaceSize] + t("px · 当前设备的界面基础字号", "px · Base size on this device")}>
-          <DisplayChoice id="font-level-select" label={t("界面字号", "Interface text size")}
+      <Card
+        title={t("界面字号", "Interface text size")}
+        flush
+        right={
+          <Button
+            testID="font-size-reset"
+            size="small"
+            variant="ghost"
+            label={t("重置", "Reset")}
+            disabled={general().interfaceSize === "default" && !generalError()}
+            onPress={() => updateGeneral({ interfaceSize: "default" })}
+          />
+        }
+      >
+        <SettingsRow
+          first
+          inline
+          label={t("界面字号", "Interface text size")}
+          detail={
+            interfaceSizes[general().interfaceSize] +
+            t("px · 当前设备的界面基础字号", "px · Base size on this device")
+          }
+        >
+          <DisplayChoice
+            id="font-level-select"
+            label={t("界面字号", "Interface text size")}
             options={[
               { value: "compact", label: t("紧凑", "Compact"), testID: "font-level-compact" },
               { value: "small", label: t("较小", "Small"), testID: "font-level-small" },
@@ -395,11 +544,24 @@ export function AppearancePage(p: PageProps) {
               { value: "large", label: t("较大", "Large"), testID: "font-level-large" },
             ]}
             value={general().interfaceSize}
-            change={(interfaceSize: InterfaceSize) => updateGeneral({ interfaceSize })} />
+            change={(interfaceSize: InterfaceSize) => updateGeneral({ interfaceSize })}
+          />
         </SettingsRow>
-        <View style={{ paddingHorizontal: 16, paddingVertical: 14, borderTopWidth: 0.5, borderColor: colors.line }}>
-          <Field testID="font-size-preview" label={t("预览", "Preview")} hint={t("输入文字预览字号", "Type to preview the text size")}
-            value={preview()} change={value => preview.set(value)} />
+        <View
+          style={{
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+            borderTopWidth: 0.5,
+            borderColor: colors.line,
+          }}
+        >
+          <Field
+            testID="font-size-preview"
+            label={t("预览", "Preview")}
+            hint={t("输入文字预览字号", "Type to preview the text size")}
+            value={preview()}
+            change={(value) => preview.set(value)}
+          />
         </View>
       </Card>
       <Card title={t("工作步骤", "Work details")} flush>

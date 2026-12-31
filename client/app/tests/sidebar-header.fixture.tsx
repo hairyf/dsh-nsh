@@ -1,7 +1,7 @@
 import { host, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Backend } from "dsh-native";
-import { appPlugins } from "../../inject/app";
+import { dynamicApp } from "../../inject/dynamic";
 import type { AppPluginAdapter } from "../../inject/app-types";
 import { createDshStore } from "../../shared/app-store";
 import { SidebarHeader } from "../features/sessions/sidebar-header";
@@ -14,8 +14,8 @@ mount(() => {
     mountPoints: ["app.sidebar"],
     sidebarItem: t => ({ id: "sample", page: "plugin:sample", icon: "puzzle", label: t(title.zh, title.en) }),
   };
-  (appPlugins as AppPluginAdapter[]).push(sample);
   const store = createDshStore(new Backend());
+  dynamicApp.add(sample, store);
   const page = signal<AppPage>(host.params.classic ? "chats" : "schedules");
   const toggle = () => store.management.plugins.update(rows => rows.length ? [] : [
     { entryId: "sample", moduleName: "sample", enabled: true, fiberPhase: "active" },

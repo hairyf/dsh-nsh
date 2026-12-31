@@ -28,7 +28,7 @@
 
 <img src="docs/assets/gallery/bot.webp" alt="Atlas Search group chat: Aria asks Finn to share the speed test results while Nova checks edge cases" width="100%" />
 
-With [DS Bot](plugins/adapt/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
+With [DS Bot](plugins/builtin/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
 
 ## Models and providers
 
@@ -91,7 +91,7 @@ Full size: [Phone](docs/assets/screens/phone.png) · [Tablet](docs/assets/screen
 
 </details>
 
-In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/adapt/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
+In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/builtin/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
 
 Missing a plugin? [Open an issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml) with a link to the plugin and how you’d use it, or [submit a pull request](https://github.com/hairyf/dsh-nsh/compare).
 
@@ -135,11 +135,13 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
-[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
+[Extension development, mount points and publisher verification](docs/extensions.md)
+
+[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md)
 
 ## Development
 
-Install [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
+Install [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
 
 ```sh
 bun install --frozen-lockfile
@@ -150,11 +152,11 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/dsh-nsh/packaging.md).
+The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). [Built-in extensions](plugins/builtin/) and [external plugins](examples/extension/) share the [Cordis host](client/inject/cordis.ts). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/dsh-nsh/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 
-Run `bun scripts/check-provider-data.ts` to verify [provider data](docs/provider-data.md) offline. No DSH installation or separate repository checkout is required.
+Run `bun scripts/check-provider-data.ts` to verify [provider presets](client/shared/provider-presets.data.ts) and [brand assets](client/app/features/providers/brand-assets.ts) offline.
 
 ```sh
 # Standalone server (127.0.0.1:4820, profile nsh)
@@ -180,6 +182,6 @@ The app and terminal interfaces draw inspiration from [DSH Go](https://github.co
 
 Thanks to the contributors of these projects.
 
-[AGPL-3.0-only](LICENSE) © Hairyf.
+[AGPL-3.0-only](LICENSE) © Hairyf. The `@dsh-nsh/extensions` type declarations use the [MIT license](packages/extensions/LICENSE).
 
-Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).
+Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/builtin/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).

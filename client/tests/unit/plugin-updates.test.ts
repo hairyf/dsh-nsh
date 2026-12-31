@@ -17,7 +17,67 @@ mock.module("nsh", () => ({
   lifecycle: () => "active",
 }));
 const { createManagement } = await import("../../shared/management");
+const { extensionManager } = await import("../../shared/extension-manager");
 mock.restore();
+
+test("failed or stale installs drop new grants and failed upgrades keep the previous grant", async () => {
+  const name = "sample-plugin";
+  const id = "org.example.sample";
+  const root = "test-root";
+  const bundle = { name, dshNsh: { id, root } } as Parameters<
+    ReturnType<typeof extensionManager>["install"]
+  >[0];
+  let current = true;
+  let switchOnApproval = false;
+  let approved = false;
+  let fail = true;
+  let attempts = 0;
+  const manager = extensionManager(
+    {
+      backend: {
+        extensionGrants: () =>
+          JSON.stringify(
+            approved ? { [id]: { package: name, root, certified: false, revoked: false } } : {},
+          ),
+        approveExtension: async () => {
+          approved = true;
+          if (switchOnApproval) current = false;
+          return new Uint8Array([1]);
+        },
+        revokeExtension: () => {
+          approved = false;
+        },
+      },
+      requestAsync: async () => ({ id, root, data: "AQ==" }),
+      showNotice() {},
+    } as unknown as Parameters<typeof extensionManager>[0],
+    () => () => current,
+    () => false,
+  );
+  const dispose = manager.bind({
+    async install() {
+      attempts++;
+      if (fail) throw Error("Installation failed");
+    },
+    async uninstall() {},
+  });
+  await manager.install(bundle);
+  expect(approved).toBe(false);
+  expect(manager.pending()).toBe(false);
+  fail = false;
+  await manager.install(bundle);
+  expect(manager.grant(name)?.[0]).toBe(id);
+  fail = true;
+  await manager.install(bundle);
+  expect(manager.grant(name)?.[0]).toBe(id);
+  await manager.revoke(name);
+  switchOnApproval = true;
+  await manager.install(bundle);
+  expect(attempts).toBe(3);
+  expect(approved).toBe(false);
+  expect(manager.grant(name)).toBeUndefined();
+  dispose();
+});
 
 const update = { name: "sample-plugin", current: "1.0.0", version: "1.2.0", engine: "0.3.0-rc.2" };
 

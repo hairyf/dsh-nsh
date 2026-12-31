@@ -1,11 +1,11 @@
-import { cpSync, copyFileSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { cpSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 
 const root = join(import.meta.dir, '..')
-const app = mkdtempSync(join(tmpdir(), 'dsh-nsh-demo-'))
 const out = join(import.meta.dir, '.local/realdist')
+mkdirSync(dirname(out), { recursive: true })
+const app = mkdtempSync(join(dirname(out), 'dsh-nsh-demo-'))
 
 // Only patch the staged entry. Fail the build if a renamed control no longer matches.
 function configure(file: string, changes: [string, string][]) {
@@ -21,16 +21,17 @@ function configure(file: string, changes: [string, string][]) {
 // NSH ships only assets inside the entry directory. Stage the same TSX and
 // theme that the installed app uses, with browser adapters for OS-only APIs.
 try {
-  for (const path of ['client', 'plugins', 'scripts/screenshots/app', 'assets', 'website/native',
+  for (const path of ['client', 'plugins/builtin', 'scripts/screenshots/app', 'assets', 'website/native',
       'website/src/components/demos/atlas.ts', 'theme.json', 'runtime/agent-host/LICENSE']) {
     cpSync(join(root, path), join(app, path), {
       recursive: true,
       filter: file => !file.endsWith('.nsh') && !file.endsWith('node_modules'),
     })
   }
-  for (const path of ['client/app/pages/devices/pair-scan.ts', 'plugins/adapt/speech/voice.ts',
+  for (const path of ['client/app/pages/devices/pair-scan.ts', 'plugins/builtin/speech/shared/voice.ts',
+      'plugins/builtin/speech/tui/terminal.tsx',
       'client/app/shell/shell.tsx', 'client/app/utils/notify/native.ts',
-      'plugins/adapt/forge/app/settings/editor.ts', 'plugins/adapt/forge/app/worktree/source.ts']) {
+      'plugins/builtin/forge/app/settings/editor.ts', 'plugins/builtin/forge/app/worktree/source.ts']) {
     const file = join(app, path)
     if (!await Bun.file(file).exists()) continue
     const adapter = relative(dirname(file), join(app, 'website/native/hardware')).replaceAll(String.fromCharCode(92), '/')

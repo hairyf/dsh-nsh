@@ -1,7 +1,7 @@
 import { Button } from "nsh/base";
 import { mount, signal, Text } from "nsh";
 import { compactWindow } from "../utils/geometry";
-import { appPlugins } from "../../inject/app";
+import { dynamicApp } from "../../inject/dynamic";
 import type { AppPluginAdapter } from "../../inject/app-types";
 import type { DshStore } from "../../shared/app-store";
 import { createManagement } from "../../shared/management";
@@ -45,7 +45,6 @@ mount(() => {
       ),
     },
   }));
-  (appPlugins as AppPluginAdapter[]).splice(0, appPlugins.length, ...plugins);
   const settings = () => ({ lang: "en" });
   const enabled = new Map(names.map((name) => [name, true]));
   let updated = false,
@@ -147,6 +146,7 @@ mount(() => {
     },
     management,
   } as unknown as DshStore;
+  for (const plugin of plugins) dynamicApp.add(plugin, store);
   return (
     <Plugins
       store={store}

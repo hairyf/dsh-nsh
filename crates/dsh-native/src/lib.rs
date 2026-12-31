@@ -10,6 +10,7 @@ use tokio::sync::broadcast;
 
 #[cfg(windows)]
 mod browser_capture;
+mod extensions;
 mod local_footprint;
 mod pair_scan;
 #[cfg(target_os = "android")]
@@ -179,6 +180,30 @@ impl Backend {
     /// Returns the unified backend crate version string.
     pub fn version(&self) -> String {
         dsh_nsh_server::VERSION.to_owned()
+    }
+
+    /// The grants of this receiving device, including revocation markers.
+    pub fn extension_grants(&self) -> Result<String, String> {
+        let grants = extension_trust::visible_grants(extension_trust::directory()?)?;
+        serde_json::to_string(&grants).map_err(|e| e.to_string())
+    }
+
+    /// Block future activation before requesting runtime uninstall.
+    pub fn revoke_extension(&self, id: String) -> Result<(), String> {
+        extension_trust::change(extension_trust::directory()?, &id, None)
+    }
+
+    /// Verify an extension and return its bytes only after native consent.
+    pub async fn approve_extension(
+        this: Instance<Self>,
+        name: String,
+        id: String,
+        root: String,
+        data: String,
+        zh: bool,
+    ) -> Result<Vec<u8>, String> {
+        let _ = this;
+        extensions::approve(name, id, root, data, zh).await
     }
 
     /// Returns the resolved DSH home directory path.

@@ -39,7 +39,6 @@ runs:
         package-manager-cache: false
 
     - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      if: inputs.profile != 'rust'
       with:
         bun-version: 1.5.0
 
@@ -84,6 +83,11 @@ runs:
       shell: bash
       run: node .github/scripts/setup/install-nsh.ts
 
+    - name: Prepare pinned NSH engine for Cargo
+      if: inputs.profile == 'rust'
+      shell: bash
+      run: bun scripts/patch-engine.ts
+
     - name: Install locked Bun dependencies
       if: inputs.profile != 'rust'
       shell: bash
@@ -95,5 +99,5 @@ runs:
       run: |
         cargo fetch --locked --target "$(rustc --print host-tuple)"
         # NSH 0.11 resolves nsh.lock and generates native bindings during check.
-        nsh check .
+        node .github/scripts/setup/check-nsh.ts
         git diff --exit-code -- Cargo.lock bun.lock nsh.lock

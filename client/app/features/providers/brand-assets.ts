@@ -1,4 +1,4 @@
-// Maintained in this repository. See brand-NOTICES.txt for licenses and docs/provider-data.md for updates.
+// See brand-NOTICES.txt for licenses.
 // oxfmt-ignore
 export const providers: Record<string, string> = {
   "ai21": "Ai21Mono",

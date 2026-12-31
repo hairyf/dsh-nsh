@@ -3,16 +3,10 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
-    "../plugins/adapt/**/*.ts",
-    "../plugins/adapt/**/*.tsx",
-    "../plugins/registry/**/*.ts",
-    "../plugins/registry/**/*.tsx"
+    "../plugins/builtin/**/*.ts",
+    "../plugins/builtin/**/*.tsx",
+    "../examples/extension/**/*.ts",
+    "../examples/extension/**/*.tsx"
   ],
-  "exclude": [
-    "**/target",
-    "**/.nsh",
-    "tests/unit",
-    "../plugins/adapt/**/tests/unit",
-    "../plugins/registry/**/tests/unit"
-  ]
+  "exclude": ["**/target", "**/.nsh", "tests/unit", "../plugins/builtin/**/tests/unit"]
 }

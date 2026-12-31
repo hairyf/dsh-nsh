@@ -1,0 +1,147 @@
+// ds-bot/src/client/locales/zh.js, scoped to the migrated drawer helpers.
+import type { Translate } from "../contracts";
+const ZH: Record<string, string> = {
+  "Follow the profile setting (off unless enabled).": "跟随配置默认设置（未启用时关闭）。",
+  "Follow the profile setting (Layered by default).": "跟随配置默认设置（默认分层并发）。",
+  Layered: "分层并发",
+  "Batch core tools in run_code; discover MCP on demand.":
+    "高频工具在 run_code 中并行编排；长尾 MCP 按需发现。",
+  "Call each tool directly.": "直接逐个调用工具。",
+  Hybrid: "混合",
+  "Direct tools plus run_code; MCP tools run inside scripts.":
+    "常用工具直调与 run_code 并存；MCP 工具在脚本中运行。",
+  "Orchestrate tools via run_code; interactive tools stay direct.":
+    "通过 run_code 编排工具；交互类工具保持直调。",
+  "Code only": "仅代码",
+  "Run all visible tools inside run_code.": "所有可见工具均在 run_code 中运行。",
+  ", ": "、",
+  "{count} members": "{count} 位成员",
+  "Loading…": "加载中…",
+  Edit: "编辑",
+  About: "关于",
+  "Show less": "收起",
+  "Show more": "展开",
+  "Admin leads": "管理员主持",
+  "The admin answers plain messages.": "管理员回答未点名的消息。",
+  Everyone: "所有人",
+  "Every member answers in turn, admin first.": "每位成员轮流回答，管理员先说。",
+  "Admin {name}": "管理员 {name}",
+  "No admin": "无管理员",
+  "Members · {count}": "成员 · {count}",
+  "Shared to-do": "共享待办",
+  "{count} open": "{count} 项未完成",
+  "Clear completed": "清除已完成",
+  "No shared to-dos yet. Ask a Bot in this group to add one.":
+    "还没有共享待办。让群里的一个 Bot 加一条。",
+  "Stop all": "全部停止",
+  "Make admin": "设为管理员",
+  Unset: "取消",
+  "Remove from group": "移出群聊",
+  "Add member": "添加成员",
+  "Choose an admin first": "先选一个管理员",
+  "Waiting for approval": "等你允许",
+  "Use @Name in your message to choose who answers.": "在消息中用 @名字 指定谁来回答。",
+  "Add a Bot first: a group chat needs at least two.": "请先添加一个 Bot：群聊至少要两个。",
+  "As admin, {name} can assign work to members, change group settings, and post here.":
+    "作为管理员，{name} 可以给成员分配任务、修改群设置，也可以在群里发言。",
+  "No admin yet. An admin can assign work to members, change group settings, and post here.":
+    "还没有管理员。管理员可以给成员分配任务、修改群设置，也可以在群里发言。",
+  "Shared instructions every member reads before speaking…": "每位成员发言前都会读到的共同说明…",
+  "DSH default": "DSH 默认",
+  "DS Bot default ({name})": "DS Bot 默认（{name}）",
+  "The standard agent preset": "标准 Agent 预设",
+  "The default for new tasks in DeepSeek Harness.": "DeepSeek Harness 为新任务选择的默认预设。",
+  "Using {name} because Standard is unavailable.": "标准预设不可用，当前改用 {name}。",
+  "Using {name} because Standard is unavailable ({reason}).":
+    "标准预设不可用（{reason}），当前改用 {name}。",
+  "Standard is unavailable; DeepSeek Harness will choose the preset.":
+    "标准预设不可用，将由 DeepSeek Harness 选择预设。",
+  "Standard is unavailable ({reason}); DeepSeek Harness will choose the preset.":
+    "标准预设不可用（{reason}），将由 DeepSeek Harness 选择预设。",
+  "The default agent preset cannot be used for a Bot. Pick another one.":
+    "默认 Agent 预设不能用于 Bot。请换一个。",
+  "The default agent preset ({name}) cannot be used for a Bot ({reason}). Pick another one.":
+    "默认 Agent 预设（{name}）不能用于 Bot（{reason}）。请换一个。",
+  "Missing preset": "找不到这个预设",
+  "This preset cannot start.": "这个预设无法启动。",
+  "This preset cannot start. Pick another one.": "这个预设无法启动。请换一个。",
+  "This preset cannot start ({reason}). Pick another one.":
+    "这个预设无法启动（{reason}）。请换一个。",
+  "This preset is not in the profile anymore. Pick another one.":
+    "这个预设已不在当前 profile 中。请换一个。",
+  "The preset list could not be loaded.": "无法加载预设列表。",
+  "Applies from the next conversation segment.": "从下一段对话开始生效。",
+  Default: "默认",
+  "{tokens} tok · Cache hit {hit}%": "{tokens} tok · 缓存命中 {hit}%",
+  "1 turn": "1 轮",
+  "{count} turns": "{count} 轮",
+  "Cache hit {hit}%": "缓存命中 {hit}%",
+  "Context {percent}%": "上下文 {percent}%",
+  "{used} of {total} tokens of context in use": "上下文已用 {used} / {total} tokens",
+  "Nothing saved yet": "还没有保存内容",
+  "1 entry": "1 条",
+  "{count} entries": "{count} 条",
+  Paused: "已暂停",
+  "Every day": "每天",
+  "Every {count} days": "每 {count} 天",
+  "Every hour": "每小时",
+  "Every {count} hours": "每 {count} 小时",
+  "Every {count} minutes": "每 {count} 分钟",
+  "Once, {time}": "一次，{time}",
+  "Every day at {time}": "每天 {time}",
+  "Every {days} at {time}": "每{days} {time}",
+  "Every weekday at {time}": "每个工作日 {time}",
+  "Every weekend at {time}": "每个周末 {time}",
+  "On the schedule {expression}": "按计划 {expression}",
+  "Custom schedule": "自定义计划",
+  "Next: {time}": "下次 {time}",
+  "Overdue: {time}": "已逾期 {time}",
+  Finished: "已结束",
+  Once: "一次",
+  "Every week": "每周",
+  Repeat: "重复",
+  minutes: "分钟",
+  hours: "小时",
+  days: "天",
+  "Switch on Automation tasks on the Plugins page in Settings.":
+    "在设置的插件页启用「自动化任务」。",
+  "Scheduled tasks are off": "定时任务已关闭",
+  "Restart DS Bot for scheduled tasks to take effect.": "请重启 DS Bot 使定时任务生效。",
+  "Scheduled tasks failed to start": "定时任务启动失败",
+  "Starting scheduled tasks…": "正在启动定时任务…",
+  "No action needed · 0 tokens": "无需处理 · 0 Token",
+  "Would wake Bot": "将唤醒 Bot",
+  "Woke Bot": "已唤醒 Bot",
+  "Check is already running": "检查正在运行",
+  "Checked {checked} · Woke {triggered}": "已检 {checked} 次 · 唤醒 {triggered} 次",
+  "Paused after repeated errors": "连续出错已暂停",
+  "Remove its extra folders first.": "请先移除它的额外工作文件夹。",
+  "Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.":
+    "其他 Bot 不能读取它的文件夹、记忆或对话；它分享给其他 Bot 的内容需要你批准。",
+  "A Main Bot cannot be private.": "主 Bot 不能设为隐私 Bot。",
+  "Leave its group chats before making it private.": "先退出所有群聊，才能设为隐私 Bot。",
+  "Choose a working folder of its own first.": "先选择一个独立的工作文件夹。",
+  active: "个运行中",
+  "Standard mode": "标准模式",
+  "Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.":
+    "处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。",
+  "PTC mode": "PTC 模式",
+  "Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.":
+    "包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。",
+  "Minimal mode": "极简模式",
+  "The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.":
+    "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。",
+  "Creator mode": "创造模式",
+  "Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.":
+    "用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。",
+  Standard: "标准",
+  Script: "脚本",
+  Minimal: "极低",
+  Off: "关",
+};
+export function drawerCopy(translate: Translate) {
+  return (key: string, params: Record<string, unknown> = {}) =>
+    translate(ZH[key] ?? key, key).replace(/\{(\w+)\}/g, (match, k) =>
+      params[k] === undefined ? match : String(params[k]),
+    );
+}

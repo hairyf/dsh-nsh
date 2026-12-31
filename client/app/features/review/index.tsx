@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { computed, effect, keymap, List, type ListRef, Scroll, signal, Text, View } from "nsh";
 import { Button as NativeButton, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { alpha, Button, colors, Icon, Spinner } from "../../../components/gallery-ui";
@@ -132,34 +133,82 @@ function ReviewPane(p: ReviewProps) {
   effect(() => {
     if (s.ssh && p.active !== false) s.loadDiffs(!!find.query());
   });
-  const findOpen=()=>find.open.set(!find.open());
-  modalEscape(()=>p.active!==false && find.open(),()=>find.open.set(false),true);
-  effect(()=>{
-    if(p.active===false || s.preparation())return;
-    return keymap.bind({"mod+f":()=>{if(!modalOpen() || find.open())find.open.set(true);}}, {when:"always"});
+  const findOpen = () => find.open.set(!find.open());
+  modalEscape(
+    () => p.active !== false && find.open(),
+    () => find.open.set(false),
+    true,
+  );
+  effect(() => {
+    if (p.active === false || s.preparation()) return;
+    return keymap.bind(
+      {
+        "mod+f": () => {
+          if (!modalOpen() || find.open()) find.open.set(true);
+        },
+      },
+      { when: "always" },
+    );
   });
-  const quote=(text:string)=>{
-    store.quotedText.update(previous=>[previous,text].filter(Boolean).join("\n\n"));
+  const quote = (text: string) => {
+    store.quotedText.update((previous) => [previous, text].filter(Boolean).join("\n\n"));
     p.onQuote();
   };
-  const reveal=(file:ReviewFile,y:number)=>{
-    if(find.current()?.path!==file.path)return;
-    const index=s.files().indexOf(file);
-    if(index>=0)list?.scrollToIndex({index,viewPosition:0,viewOffset:-Math.max(0,y-40),animated:false});
+  const reveal = (file: ReviewFile, y: number) => {
+    if (find.current()?.path !== file.path) return;
+    const index = s.files().indexOf(file);
+    if (index >= 0)
+      list?.scrollToIndex({
+        index,
+        viewPosition: 0,
+        viewOffset: -Math.max(0, y - 40),
+        animated: false,
+      });
   };
-  return <View testID="review-pane" style={{flex:1,minHeight:0,minWidth:0}} onLayout={e=>width.set(e.bounds.size.width)}>
-    <ReviewToolbar state={s} searching={find.open()} find={findOpen} tree={tree()} toggleTree={()=>customNav.set(!tree())} />
-    <If when={find.open()}><FindBar state={s} search={find} /></If>
-    <If when={s.busy() || s.error() || s.notice()}>
-      <View style={{...row,paddingHorizontal:12,paddingVertical:6,flexWrap:"wrap"}}>
-        <If when={s.busy()}><Spinner size={14} tint={colors.muted} /></If>
-        <Text style={{...note(),flex:1,userSelect:"text",numberOfLines:4}}>{s.busy()?t("正在处理…","Working…"):s.error() || s.notice()}</Text>
-        <If when={!!s.error() && !s.busy()}><Button variant="secondary" size="small" label={t("重试","Retry")} onPress={()=>void s.load(s.isSession()?"all":s.scope())} /></If>
-      </View>
-    </If>
-    <View style={{flex:1,minWidth:0,minHeight:0}}>
-      <ResizablePanelGroup axis="horizontal" handleClass="h-full w-1 bg-transparent" handleThumbClass={handleThumb} handleAccessibilityLabel={t("调整文件列表宽度","Resize file list")}>
-        <ResizablePanel minSize={0}>
+  return (
+    <View
+      testID="review-pane"
+      style={{ flex: 1, minHeight: 0, minWidth: 0 }}
+      onLayout={(e) => width.set(e.bounds.size.width)}
+    >
+      <Slot name="forge.changes.toolbar" store={store} owner={{ state: s }} />
+      <Slot name="forge.change-request.card.actions" store={store} owner={{ state: s }} />
+      <ReviewToolbar
+        state={s}
+        searching={find.open()}
+        find={findOpen}
+        tree={tree()}
+        toggleTree={() => customNav.set(!tree())}
+      />
+      <If when={find.open()}>
+        <FindBar state={s} search={find} />
+      </If>
+      <If when={s.busy() || s.error() || s.notice()}>
+        <View style={{ ...row, paddingHorizontal: 12, paddingVertical: 6, flexWrap: "wrap" }}>
+          <If when={s.busy()}>
+            <Spinner size={14} tint={colors.muted} />
+          </If>
+          <Text style={{ ...note(), flex: 1, userSelect: "text", numberOfLines: 4 }}>
+            {s.busy() ? t("正在处理…", "Working…") : s.error() || s.notice()}
+          </Text>
+          <If when={!!s.error() && !s.busy()}>
+            <Button
+              variant="secondary"
+              size="small"
+              label={t("重试", "Retry")}
+              onPress={() => void s.load(s.isSession() ? "all" : s.scope())}
+            />
+          </If>
+        </View>
+      </If>
+      <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+        <ResizablePanelGroup
+          axis="horizontal"
+          handleClass="h-full w-1 bg-transparent"
+          handleThumbClass={handleThumb}
+          handleAccessibilityLabel={t("调整文件列表宽度", "Resize file list")}
+        >
+          <ResizablePanel minSize={0}>
             <List
               ref={(r) => {
                 list = r;
@@ -231,6 +280,16 @@ function ReviewPane(p: ReviewProps) {
                         tint={colors.muted}
                       />
                     </NativeButton>
+                    <Slot
+                      name="forge.changes.file.menu"
+                      store={store}
+                      owner={{ file: file(), path: path() }}
+                    />
+                    <Slot
+                      name="deliverables.review.file.actions"
+                      store={store}
+                      owner={{ file: file(), path: path() }}
+                    />
                     <If when={expanded()}>
                       <If
                         when={!file().pending && !file().problem}
@@ -254,6 +313,7 @@ function ReviewPane(p: ReviewProps) {
                                   <Text style={{ ...note(), padding: 8 }}>{s.title(scope())}</Text>
                                 </If>
                                 <Diff
+                                  store={store}
                                   enabled={p.active !== false && !s.preparation()}
                                   file={part()}
                                   t={t}
@@ -289,15 +349,38 @@ function ReviewPane(p: ReviewProps) {
                 );
               }}
             </List>
-        </ResizablePanel>
-        <ResizablePanel visible={tree() && !narrow()} minSize={185} maxSize={Math.max(185,width()*.48)} size={Math.min(navWidth(),Math.max(185,width()*.42))} onResize={e=>navWidth.set(e.size)}>
-          <If when={tree() && !narrow()}><Navigator state={s} go={go} selected={selected()} /></If>
-        </ResizablePanel>
-      </ResizablePanelGroup>
-      <If when={tree() && narrow()}>
-        <View style={{position:"absolute",top:0,bottom:0,left:0,right:0,backgroundColor:colors.background}}><Navigator state={s} go={go} selected={selected()} /></View>
+          </ResizablePanel>
+          <ResizablePanel
+            visible={tree() && !narrow()}
+            minSize={185}
+            maxSize={Math.max(185, width() * 0.48)}
+            size={Math.min(navWidth(), Math.max(185, width() * 0.42))}
+            onResize={(e) => navWidth.set(e.size)}
+          >
+            <If when={tree() && !narrow()}>
+              <Navigator state={s} go={go} selected={selected()} />
+            </If>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+        <If when={tree() && narrow()}>
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: 0,
+              right: 0,
+              backgroundColor: colors.background,
+            }}
+          >
+            <Navigator state={s} go={go} selected={selected()} />
+          </View>
+        </If>
+      </View>
+      <Slot name="forge.review.conversation" store={store} owner={{ state: s, path: selected() }} />
+      <If when={s.preparation()}>
+        <CommitDialog state={s} />
       </If>
     </View>
-    <If when={s.preparation()}><CommitDialog state={s} /></If>
-  </View>;
+  );
 }

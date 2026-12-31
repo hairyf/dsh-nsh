@@ -1,0 +1,7 @@
+{
+  "id": "org.example.dsh.greeting",
+  "name": "DSH Greeting",
+  "version": "1.0.0",
+  "build": 1,
+  "entry": "index.nsh.tsx"
+}

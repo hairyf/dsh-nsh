@@ -3,8 +3,8 @@ import type { DshStore } from "../shared/app-store";
 import { TUI_PANELS } from "../tui/config/layout";
 import type { TuiPanelId, TuiPanelSpec } from "../tui/types/navigation";
 import type { Surface } from "../tui/side-panel/surface";
-import { tuiPlugins } from "../../plugins/registry/tui";
 import { getActiveTuiPlugins } from "./tui";
+import { dynamicTui } from "./dynamic";
 import { isAdapterActive } from "./activation";
 
 export interface PanelSlot extends TuiPanelSpec {
@@ -38,23 +38,26 @@ export function createPanelSlots(store: DshStore, visible: (id: TuiPanelId) => b
   const slots = signal(
     new Map<TuiPanelId, ReturnType<PanelSlot["create"]> & Pick<PanelSlot, "labels">>(),
   );
-  for (const { panelSlot, meta } of tuiPlugins) {
-    if (!panelSlot) continue;
-    const { id, labels } = panelSlot;
-    const installed = computed(() =>
-      isAdapterActive(store, meta)
-        ? JSON.stringify([store.deviceScope(), store.runtime().dshPid])
-        : undefined,
-    );
-    effect(() => {
-      const enabled = installed();
-      untracked(() => {
-        const next = new Map(slots());
-        if (enabled) next.set(id, { labels, ...panelSlot.create(store, () => visible(id)) });
-        else next.delete(id);
-        slots.set(next);
+  effect(() => {
+    for (const { panelSlot, meta } of dynamicTui.entries(store)) {
+      if (!panelSlot) continue;
+      const { id, labels } = panelSlot;
+      const installed = computed(() =>
+        isAdapterActive(store, meta)
+          ? JSON.stringify([store.deviceScope(), store.runtime().dshPid])
+          : undefined,
+      );
+      effect(() => {
+        const enabled = installed();
+        untracked(() => {
+          const next = new Map(slots());
+          if (enabled) next.set(id, { labels, ...panelSlot.create(store, () => visible(id)) });
+          else next.delete(id);
+          slots.set(next);
+        });
       });
-    });
-  }
+    }
+    return () => slots.set(new Map());
+  });
   return slots;
 }

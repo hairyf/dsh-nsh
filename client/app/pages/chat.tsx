@@ -1,3 +1,4 @@
+import { Slot } from "../../inject/slots";
 import { computed, effect, linkedSignal, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { colors, Icon } from "../../components/gallery-ui";
@@ -96,108 +97,133 @@ export function Chat(p: Props) {
     if (!details.wide()) details.close();
   };
   return (
-    <ConversationPanels
-      details={details}
-      shown={details.shown()}
-      maximized={details.maximized()}
-      keepMounted={details.desktopTabs().length > 0}
-      compact={p.compact}
-      zh={zh()}
-      testID="session-detail-panel"
-      dismiss={details.dismiss}
-      Panel={() => <DetailContent store={p.store} details={details} showPrompt={showPrompt} />}
-    >
-      <OverviewHost store={p.store} details={details}>
-      <ConversationBar
-        store={p.store}
-        compact={p.compact}
-        create={p.create}
-        menu={p.menu}
-        details={details}
-      />
-      <ConversationBody
-        find={p.find}
-        closeFind={p.closeFind}
-        store={p.store}
-        compact={p.compact}
-        mobileConnection={p.mobileConnection}
-        onOpenPage={p.onOpenPage}
-        bindReveal={(fn) => {
-          reveal = fn;
-        }}
-      >
-        <If when={!!browserSession() && (!!progress() || recent().length > 0)}>
-          <View
-            testID="browser-activity-column"
-            style={{ ...chatColumn, paddingHorizontal: p.compact ? 12 : 16, flexShrink: 0 }}
-          >
-            <If when={expanded() && recent().length > 0}>
-              <View testID="browser-history" style={{ gap: 4, paddingVertical: 6 }}>
-                <Each of={recent()}>
-                  {(item) => (
-                    <Text style={{ fontSize: 13, color: colors.text, numberOfLines: 3 }}>
-                      {item()}
-                    </Text>
-                  )}
-                </Each>
-              </View>
-            </If>
-            <View
-              testID={progress() ? "browser-progress" : "browser-last-step"}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 7,
-                height: 34,
-                flexShrink: 0,
-                cursor: "pointer",
-              }}
+    <Slot name="main" store={p.store} entryKey={"conversation"} owner={{ compact: p.compact }}>
+      <Slot name="main.conversation" store={p.store} owner={{ compact: p.compact }}>
+        <ConversationPanels
+          details={details}
+          shown={details.shown()}
+          maximized={details.maximized()}
+          keepMounted={details.desktopTabs().length > 0}
+          compact={p.compact}
+          zh={zh()}
+          testID="session-detail-panel"
+          dismiss={details.dismiss}
+          Panel={() => (
+            <Slot name="rightbar" store={p.store} owner={{ details }}>
+              <Slot name="rightbar.session" store={p.store} owner={{ details }}>
+                <DetailContent store={p.store} details={details} showPrompt={showPrompt} />
+              </Slot>
+            </Slot>
+          )}
+        >
+          <OverviewHost store={p.store} details={details}>
+            <Slot
+              name="conversation.session.header"
+              store={p.store}
+              owner={{ compact: p.compact, create: p.create }}
             >
-              <BaseButton
-                style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7 }}
-                onPress={() =>
-                  progress() ? details.openWorkspace("browser") : expanded.set(!expanded())
-                }
+              <Slot
+                name="conversation.header"
+                store={p.store}
+                owner={{ compact: p.compact, create: p.create }}
               >
-                <Icon name="globe" size={15} tint={colors.muted} />
-                <Text
-                  style={{
-                    flexShrink: 1,
-                    fontSize: 13,
-                    color: colors.muted,
-                    numberOfLines: 1,
-                  }}
-                >
-                  {!progress()
-                    ? (zh() ? "最近操作 · " : "Last action · ") + recent()[0]
-                    : (zh() ? "正在使用浏览器" : "Using browser") +
-                      (progress()?.reasoning
-                        ? zh()
-                          ? " · 思考中"
-                          : " · Thinking"
-                        : progress()?.thinking && !progress()?.pending
-                          ? recent().length
-                            ? " · " + recent()[0]
-                            : ""
-                          : " · " + progress()?.text)}
-                </Text>
-              </BaseButton>
-              <If when={recent().length > 0}>
-                <BaseButton
-                  testID="browser-history-toggle"
-                  onPress={() => expanded.set(!expanded())}
-                  style={{ paddingHorizontal: 6, paddingVertical: 5, cursor: "pointer" }}
-                >
-                  <Text style={{ fontSize: 12, color: colors.muted }}>
-                    {expanded() ? (zh() ? "收起" : "Hide") : zh() ? "查看记录" : "History"}
-                  </Text>
-                </BaseButton>
-              </If>
-            </View>
-          </View>
-        </If>
-      </ConversationBody>
-      </OverviewHost>
-    </ConversationPanels>
+                <ConversationBar
+                  store={p.store}
+                  compact={p.compact}
+                  create={p.create}
+                  menu={p.menu}
+                  details={details}
+                />
+              </Slot>
+            </Slot>
+            <Slot name="conversation.view" store={p.store} owner={{ compact: p.compact }} />
+            <Slot name="conversation.session" store={p.store} owner={{ compact: p.compact }}>
+              <ConversationBody
+                find={p.find}
+                closeFind={p.closeFind}
+                store={p.store}
+                compact={p.compact}
+                mobileConnection={p.mobileConnection}
+                onOpenPage={p.onOpenPage}
+                bindReveal={(fn) => {
+                  reveal = fn;
+                }}
+              >
+                <If when={!!browserSession() && (!!progress() || recent().length > 0)}>
+                  <View
+                    testID="browser-activity-column"
+                    style={{ ...chatColumn, paddingHorizontal: p.compact ? 12 : 16, flexShrink: 0 }}
+                  >
+                    <If when={expanded() && recent().length > 0}>
+                      <View testID="browser-history" style={{ gap: 4, paddingVertical: 6 }}>
+                        <Each of={recent()}>
+                          {(item) => (
+                            <Text style={{ fontSize: 13, color: colors.text, numberOfLines: 3 }}>
+                              {item()}
+                            </Text>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
+                    <View
+                      testID={progress() ? "browser-progress" : "browser-last-step"}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 7,
+                        height: 34,
+                        flexShrink: 0,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <BaseButton
+                        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 7 }}
+                        onPress={() =>
+                          progress() ? details.openWorkspace("browser") : expanded.set(!expanded())
+                        }
+                      >
+                        <Icon name="globe" size={15} tint={colors.muted} />
+                        <Text
+                          style={{
+                            flexShrink: 1,
+                            fontSize: 13,
+                            color: colors.muted,
+                            numberOfLines: 1,
+                          }}
+                        >
+                          {!progress()
+                            ? (zh() ? "最近操作 · " : "Last action · ") + recent()[0]
+                            : (zh() ? "正在使用浏览器" : "Using browser") +
+                              (progress()?.reasoning
+                                ? zh()
+                                  ? " · 思考中"
+                                  : " · Thinking"
+                                : progress()?.thinking && !progress()?.pending
+                                  ? recent().length
+                                    ? " · " + recent()[0]
+                                    : ""
+                                  : " · " + progress()?.text)}
+                        </Text>
+                      </BaseButton>
+                      <If when={recent().length > 0}>
+                        <BaseButton
+                          testID="browser-history-toggle"
+                          onPress={() => expanded.set(!expanded())}
+                          style={{ paddingHorizontal: 6, paddingVertical: 5, cursor: "pointer" }}
+                        >
+                          <Text style={{ fontSize: 12, color: colors.muted }}>
+                            {expanded() ? (zh() ? "收起" : "Hide") : zh() ? "查看记录" : "History"}
+                          </Text>
+                        </BaseButton>
+                      </If>
+                    </View>
+                  </View>
+                </If>
+              </ConversationBody>
+            </Slot>
+          </OverviewHost>
+        </ConversationPanels>
+      </Slot>
+    </Slot>
   );
 }

@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { cleanup, safeArea, Scroll, signal, Text, View } from "nsh";
 import { alpha, Button, colors, RoundButton } from "../../../components/gallery-ui/index";
 import { computerSubtitle } from "../../utils/remote-issue";
@@ -311,8 +312,11 @@ export function MobileDevices(p: MobileDeviceProps) {
             onDisconnect={actions.disconnect}
             onForget={actions.forget}
           />
-          <RemoteAccountCard store={store} onConnect={actions.connect} connecting={busy} />
+          <Slot name="settings.remoteConnection.content" store={store}>
+            <RemoteAccountCard store={store} onConnect={actions.connect} connecting={busy} />
+          </Slot>
           <SshHostsCard store={store} edit={editHost} />
+          <Slot name="settings.remoteConnection.extensions" store={store} />
           <If when={lanHosts().length > 0}>
             <View style={{ ...pane(), padding: 16, gap: 8 }}>
               <Heading text={t("已保存的局域网地址", "Saved LAN addresses")} />

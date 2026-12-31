@@ -35,7 +35,6 @@ mod clipboard_images;
 mod children;
 mod control;
 mod engine_update;
-#[path = "../../plugins/registry/service.rs"]
 mod extensions;
 mod feedback;
 mod file_preview;

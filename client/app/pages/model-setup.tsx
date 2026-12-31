@@ -1,3 +1,4 @@
+import { Slot } from "../../inject/slots";
 import { OnboardingSlide, SlideAction, SlideDescription, wideSlide } from "./onboarding-layout";
 import { computed, effect, Image, platform, safeArea, signal, linkedSignal, Text, View } from "nsh";
 import { titleBar } from "nsh/desktop";
@@ -120,23 +121,61 @@ function Login(p: { store: DshStore; onOther: () => void }) {
 }
 
 export function ModelSetup(p: { store: DshStore; compact: boolean; connection: MobileConnection }) {
-  const providers = signal(false), t = translator(p.store);
+  const providers = signal(false),
+    t = translator(p.store);
   const back = () => p.connection.reopenOnboarding();
   effect(() => {
-    if (platform.os === "android" && !providers()) return BackHandler.on("press", () => {
-      if (modalOpen()) cancelModal(); else back();
-      return true;
-    });
+    if (platform.os === "android" && !providers())
+      return BackHandler.on("press", () => {
+        if (modalOpen()) cancelModal();
+        else back();
+        return true;
+      });
   });
-  return <View testID="onboarding-model" style={{ flex: 1, backgroundColor: colors.background, paddingTop: safeArea().top, paddingBottom: safeArea().bottom }}>
-    <If when={platform.desktop}><View desktop={{ windowDrag: true }} style={{ height: titleBar().height || 36 }} /></If>
-    <If when={!providers()} else={<Providers store={p.store} compact={p.compact} navigate={() => {}} onReturn={() => providers.set(false)} />}>
-      <If when={!platform.desktop}>
-        <View style={{ alignSelf: "flex-start", paddingHorizontal: 12 }}>
-          <Button testID="onboarding-switch-device" variant="ghost" icon="back" label={t("切换设备", "Switch device")} onPress={back} />
-        </View>
+  return (
+    <View
+      testID="onboarding-model"
+      style={{
+        flex: 1,
+        backgroundColor: colors.background,
+        paddingTop: safeArea().top,
+        paddingBottom: safeArea().bottom,
+      }}
+    >
+      <If when={platform.desktop}>
+        <View desktop={{ windowDrag: true }} style={{ height: titleBar().height || 36 }} />
       </If>
-      <Login store={p.store} onOther={() => providers.set(true)} />
-    </If>
-  </View>;
+      <If
+        when={!providers()}
+        else={
+          <Providers
+            store={p.store}
+            compact={p.compact}
+            navigate={() => {}}
+            onReturn={() => providers.set(false)}
+          />
+        }
+      >
+        <If when={!platform.desktop}>
+          <View style={{ alignSelf: "flex-start", paddingHorizontal: 12 }}>
+            <Button
+              testID="onboarding-switch-device"
+              variant="ghost"
+              icon="back"
+              label={t("切换设备", "Switch device")}
+              onPress={back}
+            />
+          </View>
+        </If>
+        <Slot name="settings.onboarding" store={p.store} owner={{ back }} />
+        <Slot
+          name="settings.models.sign-in"
+          store={p.store}
+          owner={{ back, other: () => providers.set(true) }}
+        >
+          <Login store={p.store} onOther={() => providers.set(true)} />
+        </Slot>
+      </If>
+    </View>
+  );
 }
