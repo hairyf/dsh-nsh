@@ -7,6 +7,7 @@ import { thirdKernelMeta as meta } from "../meta";
 import { isInstallActive, isLoginActive } from "../shared/picker";
 import {
   canUseKernel,
+  KERNEL_IDS,
   KERNEL_META as brands,
   kernelIdFromProvider,
   isKernelId,
@@ -111,12 +112,14 @@ function Picker(props: ComposerEndProps) {
     s.extensions.kernel.target.set(null);
   });
   return (
-    <View>
-      <Trigger
-        testID="chat-kernel"
-        label={active()?.name ?? messages(s).heroTriggerDefault}
-        onPress={open}
-      />
+    <>
+      <If when={!s.activeSessionId()}>
+        <Trigger
+          testID="chat-kernel"
+          label={active()?.name ?? messages(s).heroTriggerDefault}
+          onPress={open}
+        />
+      </If>
       <If when={!!current()}>
         <KernelDialog
           store={s}
@@ -128,7 +131,7 @@ function Picker(props: ComposerEndProps) {
           close={() => s.extensions.kernel.target.set(null)}
         />
       </If>
-    </View>
+    </>
   );
 }
 export const thirdKernelAppPlugin: AppPluginAdapter = {
@@ -167,6 +170,14 @@ export const thirdKernelAppPlugin: AppPluginAdapter = {
   },
   palette: {
     kind: "plugin:kernel",
+    modelProviders: Object.fromEntries(KERNEL_IDS.map((id) => {
+      const local = { codex: "local-codex-cli", claude: "local-claude-code", agy: "local-antigravity" };
+      return [brands[id].provider, {
+        name: "Kernel " + brands[id].shortName,
+        icon: (size: number) => <KernelIcon id={id} size={size} />,
+        replacesDefaultOf: local[id],
+      }];
+    })),
     loading: (s) =>
       s.extensions.kernel.busy() ? (s.settings().lang === "zh-CN" ? "正在检测…" : "Checking…") : "",
     rows(s, close) {

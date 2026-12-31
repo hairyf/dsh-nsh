@@ -415,7 +415,6 @@ export function createDshStore(backend: NativeBackendLike) {
     const terminalCommand = terminalCommands.find((entry) => entry.name === cmd);
     if (terminalCommand) return dialog(terminalCommand.name);
     switch(cmd){
-      case "config-import": case "hosted-share":return dialog(cmd);
       case "workspace-import":
         if (
           (!platform.desktop && !terminal) ||
@@ -540,9 +539,7 @@ export function createDshStore(backend: NativeBackendLike) {
       case "fork":return sessionId?!!chat.branchSession(sessionId):needSession("fork");
       case "share":case "export":{
         if(cmd==="share" && arg){
-          if(arg==="hosted")return dialog("hosted-share");
-          if(arg==="import")return dialog("config-import");
-          if(arg!=="config"){showNotice("/share","/share [config|import|hosted]","warning");return false;}
+          if(arg!=="config"){showNotice("/share","/share [config]","warning");return false;}
           const code=call("share/exportCode");if(!code)return false;
           sharePayload.set(JSON.stringify(code));return dialog("share");
         }
@@ -614,7 +611,7 @@ export function createDshStore(backend: NativeBackendLike) {
     const text=(raw??chat.draft()).trim();
     if (
       chat.quotedText() &&
-      /^\/(feedback|hosted-share|config-import|workspace-import|share)(?:\s|$)/i.test(text)
+      /^\/(feedback|workspace-import|share)(?:\s|$)/i.test(text)
     ) {
       showNotice("DSH",settings().lang==="zh-CN"?"请取消引用后再运行此命令。":"Clear the quote before running this command.","warning");return false;
     }

@@ -9,6 +9,9 @@ for (const platform of ["android", "windows"] as const)
       reducedMotion: true,
     });
     await app.waitFor("text:sidebar:0");
+    expect(app.shows("id:chat-kernel")).toBe(false);
+    await app.press("id:draft");
+    await app.waitFor("id:chat-kernel");
     const trigger = app.layout("id:chat-kernel")!,
       effort = app.layout("id:chat-effort")!;
     expect(app.viewStyle("id:chat-kernel")).toEqual(app.viewStyle("id:chat-effort"));
@@ -32,23 +35,30 @@ for (const platform of ["android", "windows"] as const)
     expect(second.y >= first.y + first.height).toBe(true);
     await app.type("label:输入关键词筛选", "codex");
     expect(app.shows("text:Claude Code")).toBe(false);
+    await app.keyboard.press("escape");
+    await app.press("id:draft");
+    await app.waitFor("id:chat-kernel", { state: "gone" });
+    await app.press("id:kernel-command");
+    await app.waitFor("text:可用");
     await app.press("text:可用");
     await app.waitFor("text:third-kernel-codex");
     await app.waitFor("text:codex-model");
-    await app.press("id:chat-kernel");
+    await app.press("id:kernel-command");
     await app.waitFor("text:正在检测…");
-    expect(app.texts("id:chat-kernel")).toEqual(["Codex"]);
+    expect(app.shows("id:chat-kernel")).toBe(false);
     await app.waitFor("text:恢复原模型");
     await app.keyboard.press("enter");
     await app.waitFor("text:native");
     await app.waitFor("text:original");
-    await app.press("id:chat-kernel");
+    await app.press("id:kernel-command");
     await app.waitFor("text:Claude Code");
     await app.press("text:Claude Code");
     await app.waitFor("id:kernel-activate");
     expect(app.shows("text:original")).toBe(true);
     await app.press("id:kernel-activate");
     await app.waitFor("text:claude-model");
+    await app.press("id:draft");
+    await app.waitFor("id:chat-kernel");
     await app.press("id:disable");
     expect(app.shows("id:chat-kernel")).toBe(false);
   });
@@ -59,6 +69,7 @@ test("resizing keeps the kernel on the permission row and reasoning beside the m
     height: 740,
     reducedMotion: true,
   });
+  await app.press("id:draft");
   await app.waitFor("id:chat-kernel");
   for (const width of [340, 960]) {
     await app.setViewport(width, 740);
@@ -80,7 +91,7 @@ test("recheck Antigravity, preserve original on failure and retry switch", async
     height: 740,
     reducedMotion: true,
   });
-  await app.press("id:chat-kernel");
+  await app.press("id:kernel-command");
   await app.waitFor("text:Antigravity");
   await app.press("text:Antigravity");
   await app.waitFor("id:kernel-activate");
@@ -136,7 +147,7 @@ for (const platform of ["android", "windows"] as const)
       reducedMotion: true,
     });
     await app.press("id:setup");
-    await app.press("id:chat-kernel");
+    await app.press("id:kernel-command");
     await app.waitFor("text:Codex");
     await app.press("text:Codex");
     await app.waitFor("id:kernel-api-key");
@@ -149,7 +160,7 @@ for (const platform of ["android", "windows"] as const)
     expect(Math.abs(chat.y - close.y)).toBeLessThan(3);
     expect(app.shows("id:kernel-version")).toBe(true);
     await app.press("id:kernel-close");
-    await app.press("id:chat-kernel");
+    await app.press("id:kernel-command");
     await app.waitFor("text:Claude Code");
     await app.press("text:Claude Code");
     await app.waitFor("id:kernel-track");
@@ -172,7 +183,7 @@ test("closing while Claude sign-in is starting cancels the returned job", async 
     reducedMotion: true,
   });
   await app.press("id:late");
-  await app.press("id:chat-kernel");
+  await app.press("id:kernel-command");
   await app.waitFor("text:Claude Code");
   await app.press("text:Claude Code");
   await app.waitFor("id:kernel-x");
@@ -190,7 +201,7 @@ test("closing while switching devices never cancels the new device login", async
     reducedMotion: true,
   });
   await app.press("id:late");
-  await app.press("id:chat-kernel");
+  await app.press("id:kernel-command");
   await app.waitFor("text:Claude Code");
   await app.press("text:Claude Code");
   await app.waitFor("id:kernel-x");
@@ -210,12 +221,12 @@ test("picker keeps the original session and offers direct retry after a refused 
     reducedMotion: true,
   });
   await app.press("id:refuse");
-  await app.press("id:chat-kernel");
+  await app.press("id:kernel-command");
   await app.waitFor("text:Codex");
   await app.press("text:Codex");
   await app.waitFor("text:切换失败，点击重试");
   expect(app.shows("text:original")).toBe(true);
-  expect(app.shows("text:选择内核")).toBe(true);
+  expect(app.shows("id:chat-kernel")).toBe(false);
   await app.press("text:切换失败，点击重试");
   await app.waitFor("text:codex-model");
   await app.press("id:kernel-header");

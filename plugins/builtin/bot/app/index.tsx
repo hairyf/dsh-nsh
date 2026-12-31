@@ -1,8 +1,8 @@
 import { panelTools } from "./details/panel-tools";
 import { conversationDraft } from "./conversation/reply-draft";
-import { frameLayout, MIN_CHAT } from "./frame-layout";
 import { watchBotCompletions } from "./conversation/bot-completions";
 import {
+  batch,
   cleanup,
   computed,
   effect,
@@ -26,7 +26,7 @@ import { Button, colors } from "../../../../client/components/gallery-ui";
 import { Actions } from "../../../../client/app/pages/layout";
 import { createConversationCache } from "../../../../client/shared/conversation-cache";
 import type { ModeProps as Props } from "../../../../client/inject/app-types";
-import { GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
+import { DetailPanelKey, GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
 import { watchBotNotifications } from "../notice/subscription";
 import {
   approvals,
@@ -164,11 +164,6 @@ function animatePanels() {
       delete: { type: "easeIn", property: "opacity", duration: 110 },
     });
 }
-function setDetails(details: ChatProps["details"], open: boolean) {
-  if (details() === open) return;
-  animateDetailPanel(open);
-  details.set(open);
-}
 const selections = new Map<string, string>();
 function TeamHome(p: Props) {
   const Frame = p.Frame;
@@ -206,7 +201,7 @@ function TeamHome(p: Props) {
     composing.set(false);
     inbox.set(false);
 
-    if (selected() !== id) setDetails(details, false);
+    if (selected() !== id) setDetails(false);
     selections.set(selectionKey, id);
     selected.set(id);
     void Storage.setItem(selectionKey, id).catch(() => {});
@@ -242,10 +237,10 @@ function TeamHome(p: Props) {
         report(t("此 Agent 的历史对话不可用", "Historical Agent chat unavailable"));
         return;
       }
-      setDetails(details, false);
+      setDetails(false);
       select(id, message);
       initialSettings.set(settingsAfterCreate);
-      if (settingsAfterCreate) setDetails(details, true);
+      if (settingsAfterCreate) setDetails(true);
     } else {
       pendingSettings = settingsAfterCreate;
       pending = id;
@@ -376,7 +371,7 @@ function TeamHome(p: Props) {
     if (creating()) creating.set(null);
     else if (composing()) composing.set(false);
     else if (inbox()) inbox.set(false);
-    else if (details()) setDetails(details, false);
+    else if (details()) setDetails(false);
     else chatBack();
   }
   function compose() {
@@ -398,16 +393,16 @@ function TeamHome(p: Props) {
     composing.set(false);
     inbox.set(open);
   }
-  const frame = computed(() =>
-    frameLayout({
-      viewport: windowSize().width,
-      sidebarWidth: p.desktopSidebar.width(),
-      pref: narrow() ? "hidden" : p.desktopSidebar.folded() ? "rail" : "open",
-      details: !showingPage() && details(),
-    }),
-  );
-  const sizing = createDetailSizing(() => frame().column, "ds-bot.detail.width");
-  const rail = () => frame().left === "rail";
+  const rail = () => !narrow() && p.desktopSidebar.folded();
+  const sidebarWidth = () => rail() ? chrome.sidebar.rail : p.desktopSidebar.width();
+  const sizing = createDetailSizing(sidebarWidth);
+  function setDetails(open: boolean) {
+    if (details() === open) return;
+    batch(() => {
+      if (sizing.wide()) animateDetailPanel(open);
+      details.set(open);
+    });
+  }
   const search = signal<string | null>(null);
   effect(() => {
     const id = visibleChat();
@@ -425,9 +420,7 @@ function TeamHome(p: Props) {
       return;
     }
     animatePanels();
-    // The details panel can temporarily displace an expanded sidebar.
-    if (rail() && !p.desktopSidebar.folded()) details.set(false);
-    else p.desktopSidebar.setFolded(!rail());
+    p.desktopSidebar.setFolded(!rail());
   }
   effect(() => {
     if (platform.os === "android" && showMain() && !covered() && !narrowSidebar())
@@ -568,6 +561,14 @@ function TeamHome(p: Props) {
       </>
     );
   }
+  const panelToggle = signal<(() => void) | undefined>(undefined);
+  function TitleActions() {
+    return (
+      <If when={panelToggle()}>
+        <DetailPanelKey open={details()} zh={p.store.settings().lang.startsWith("zh")} action={() => panelToggle()?.()} />
+      </If>
+    );
+  }
   function TeamContent() {
     return (
       <>
@@ -632,6 +633,11 @@ function TeamHome(p: Props) {
                 suspended={() => !!covered() || showingPage() || (narrow() && narrowSidebar())}
                 compact={narrow()}
                 sizing={sizing}
+                setDetails={setDetails}
+                bindToggle={(toggle) => {
+                  panelToggle.set(toggle);
+                  return () => { if (panelToggle() === toggle) panelToggle.set(undefined); };
+                }}
                 openSettings={p.openSettings}
                 initialSettings={initialSettings()}
                 details={details}
@@ -686,10 +692,10 @@ function TeamHome(p: Props) {
       ids={{ root: "ds-bot-root", sidebar: dsBotStartup.sidebarId, drawer: "bot-mobile-drawer" }}
       layout={{
         rail,
-        width: () => frame().column,
+        width: sidebarWidth,
         minWidth: chrome.sidebar.min,
         maxWidth: chrome.sidebar.max,
-        minContentWidth: MIN_CHAT,
+        minContentWidth: 320,
         resize: p.desktopSidebar.resize,
         fold,
         search: () => search.set(""),
@@ -698,6 +704,7 @@ function TeamHome(p: Props) {
         insetContent: true,
       }}
       SidebarBody={SidebarBody}
+      TitleActions={TitleActions}
       Content={Content}
       Overlays={Overlays}
     />
@@ -707,13 +714,15 @@ function ConversationPane(
   p: ChatProps & {
     previews: ReturnType<typeof createConversationCache<Page>>;
     sizing: ReturnType<typeof createDetailSizing>;
+    setDetails: (open: boolean) => void;
+    bindToggle: (toggle: () => void) => () => void;
     initialSettings: boolean;
     onJump: (message: MessageJump) => void;
   },
 ) {
   const searching = signal(false);
   const headerHeight = signal(60);
-  const { api, t, details, previews, scope } = p;
+  const { api, t, details, setDetails, previews, scope } = p;
   const targetKey = keyOf(p.target);
   const part = currentPart(p.target);
   const previewKey = (id: string) => [scope, targetKey, id];
@@ -780,7 +789,7 @@ function ConversationPane(
       startedSession.set({ id: started.sessionId, previous });
       preview.set(undefined);
       page.set(undefined);
-      setDetails(details, false);
+      setDetails(false);
       p.refresh();
       void poll.refresh();
     } catch (e) {
@@ -853,8 +862,14 @@ function ConversationPane(
   const worker = signal<string | undefined>(undefined);
   const closeDetails = () => {
     worker.set(undefined);
-    setDetails(details, false);
+    setDetails(false);
   };
+  const toggleDetails = () => {
+    if (details()) return closeDetails();
+    if (pendingWorkers(p).length) worker.set("");
+    setDetails(true);
+  };
+  cleanup(p.bindToggle(toggleDetails));
   let detailBack = closeDetails;
   function bindBack(handler: () => void) {
     detailBack = handler;
@@ -862,7 +877,7 @@ function ConversationPane(
   }
   function DetailPane() {
     return (
-      <If when={details()}>
+      <If when={details() || (p.sizing.wide() && tools.tabs().length > 0)}>
         <View testID="bot-detail-pane" style={{ flex: 1 }}>
           <Details
             worker={worker}
@@ -884,6 +899,7 @@ function ConversationPane(
     <ConversationPanels
       details={p.sizing}
       shown={!!details()}
+      keepMounted={tools.tabs().length > 0}
       compact={p.compact}
       zh={p.store.settings().lang.startsWith("zh")}
       dismiss={() => platform.os === "android" ? detailBack() : closeDetails()}
@@ -899,11 +915,7 @@ function ConversationPane(
         }}
       >
         <Header
-          toggleDetails={() => {
-            if (details()) return closeDetails();
-            if (pendingWorkers(p).length) worker.set("");
-            setDetails(details, true);
-          }}
+          toggleDetails={toggleDetails}
           chat={p}
           search={() => searching.set(true)}
         />
@@ -922,7 +934,7 @@ function ConversationPane(
         draft={draft}
         openWorker={(id) => {
           worker.set(id);
-          setDetails(details, true);
+          setDetails(true);
         }}
         chat={p}
         sessionId={session()}

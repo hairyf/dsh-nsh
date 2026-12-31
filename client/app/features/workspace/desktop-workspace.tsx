@@ -2,7 +2,7 @@ import { Slot } from "../../../inject/slots";
 import { batch, computed, effect, platform, Scroll, signal, View, type ScrollRef } from "nsh";
 import { WorkspaceTab, WorkspaceTabStrip } from "./workspace-tabs";
 import { Button, colors, Icon, Spinner, type IconName } from "../../../components/gallery-ui";
-import { TerminalScreen } from "../../../components/terminal/screen";
+import { terminalPane, TerminalScreen } from "../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../shared/domain-types";
 import { GlassKey } from "../../shell/chrome";
 import type { DetailLayout, SessionTab } from "../../shell/detail-layout";
@@ -446,7 +446,7 @@ export function DesktopWorkspace(p: {
       <If when={ssh() && visible().includes("terminal")}>
         <View
           testID="terminal-pane"
-          style={{ flex: 1, minHeight: 0, padding: 8, display: terminalShown() ? "flex" : "none" }}
+          style={{ ...terminalPane, display: terminalShown() ? "flex" : "none" }}
         >
           <If when={!remote()}>
             <Empty icon="terminal" title={t("连接已断开", "Disconnected")} />
@@ -465,7 +465,7 @@ export function DesktopWorkspace(p: {
         </View>
       </If>
       <If when={terminalShown() && !ssh()}>
-        <View testID="terminal-pane" style={{ flex: 1, minHeight: 0, padding: 8 }}>
+        <View testID="terminal-pane" style={terminalPane}>
           <Each
             of={store.terminals().filter((item) => item.id === activeTerminal()?.id)}
             key={(item) => item.id}

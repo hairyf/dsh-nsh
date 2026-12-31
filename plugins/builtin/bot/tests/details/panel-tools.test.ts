@@ -33,9 +33,12 @@ test("Bot 详情：首次浏览、新建浏览器页、切换、关闭与重新�
   await app.hover("id:bot-tab-browser-1");
   await app.press("id:bot-close-browser-1");
   await app.waitFor("id:bot-tool-browser-2");
+  await app.type("label:搜索或输入网址", "keep.example");
   await app.press("id:bot-close-details");
+  await app.waitFor("id:bot-tool-browser-2", { state: "gone" });
   await app.press("id:bot-details");
   await app.waitFor("id:bot-tool-browser-2");
+  expect(app.value("label:搜索或输入网址")).toBe("keep.example");
   await app.hover("id:bot-tab-browser-2");
   await app.press("id:bot-close-browser-2");
   await app.waitFor("id:bot-edit-settings");
@@ -92,6 +95,12 @@ test("详情：文件、开始页和终端使用 Bot 工作区，关闭终端可
   await app.waitFor("id:workspace-launcher");
   await app.press("id:workspace-launcher >> text:新建终端");
   await app.waitFor("id:bot-tool-terminal-3");
+  await app.waitFor("id:terminal-output");
+  const pane = app.layout("id:bot-tool-terminal-3")!;
+  const output = app.layout("id:terminal-output")!;
+  expect(output.x - pane.x).toBe(8);
+  expect(output.y - pane.y).toBe(8);
+  expect(pane.width - output.width).toBe(16);
   await app.hover("id:bot-tab-terminal-3");
   await app.press("id:bot-close-terminal-3");
   await app.waitFor("id:workspace-launcher");

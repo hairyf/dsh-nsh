@@ -908,6 +908,7 @@ export function Shell(props: { store: DshStore }) {
     const mode = p.mode;
     const Conversation = mode?.Content;
     const ModeOverlays = mode?.Overlays;
+    const ModeTitleActions = mode?.TitleActions;
     const layout = () => (mode && !modeSettings() ? mode.layout : classicLayout);
     // A modal drawer covers the title bar, so the switch travels into the drawer.
     const desktopSwitch = () =>
@@ -1159,6 +1160,9 @@ export function Shell(props: { store: DshStore }) {
       );
     }
     function TitleActions() {
+      if (ModeTitleActions) {
+        return <If when={!showSettings() && !sidebarContent.active()}><ModeTitleActions /></If>;
+      }
       return (
         <If when={!mode && page() === "chats" && !sidebarContent.active()}>
           <If when={(!!chatSession() || !!ssh()?.isProject()) && !details.maximized()}>

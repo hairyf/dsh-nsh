@@ -4,8 +4,7 @@ import { Button, colors } from "../../../components/gallery-ui";
 import { viewport } from "../../../components/native/zoom";
 import { chrome } from "../../config/layout";
 import { Composer, type ComposerProps } from "./composer";
-import { DesktopStarters } from "./message-empty";
-import { column, emptyTranscript, MessageList, type MessageListProps } from "./message-list";
+import { emptyTranscript, MessageList, type MessageListProps } from "./message-list";
 
 type BodyProps = Pick<
   MessageListProps,
@@ -44,7 +43,6 @@ export function ConversationBody(p: BodyProps) {
   );
   const draggingFiles = signal(false);
   const shortWindow = () => viewport().height < chrome.wideWindow.height;
-  const starterHeight = signal(0);
   let drop: ViewProps["onFileDrop"];
   const fileDrop: ViewProps["onFileDrop"] = (event) => {
     draggingFiles.set(false);
@@ -141,13 +139,7 @@ export function ConversationBody(p: BodyProps) {
           />
         </Slot>
         <If when={welcome()}>
-          <View
-            style={{ flex: 1, minHeight: starterHeight(), paddingHorizontal: p.compact ? 12 : 24 }}
-          >
-            <View style={column} onLayout={({ bounds }) => starterHeight.set(bounds.size.height)}>
-              <DesktopStarters store={p.store} />
-            </View>
-          </View>
+          <View style={{ flex: 1 }} />
         </If>
       </If>
     </View>

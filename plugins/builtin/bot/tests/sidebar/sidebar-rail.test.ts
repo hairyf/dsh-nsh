@@ -186,7 +186,43 @@ for (const folded of [true, false]) {
   });
 }
 
-test("Shell: a detail panel that temporarily forces a rail never changes the sidebar preference", async () => {
+test("Shell: Classic and Bot share the detail width, title bar toggle and drag preference", async () => {
+  const app = await open(fixture, {
+    platform: "windows", width: 1200, height: 800, colorScheme: "dark", reducedMotion: true,
+    storage: { "desktop.detail.width": "380", "ds-bot.detail.width": "490" },
+  });
+  const expand = "id:chat-panel-key", collapse = "id:panel-collapse";
+  const classic = "id:session-detail-panel", bot = "id:bot-detail-pane";
+  await app.waitFor(expand);
+  await app.press(expand);
+  await app.waitFor(classic);
+  const edge = app.layout(classic)!.x;
+  const key = app.layout(collapse);
+  await app.press(collapse);
+  await app.press(mode);
+  await app.waitFor(atlas);
+  await app.press(atlas);
+  await app.waitFor("text:Hello Atlas");
+  await app.press("id:bot-details");
+  await app.waitFor(bot);
+  expect(Math.abs(app.layout(bot)!.x - edge)).toBeLessThan(2);
+  expect(app.layout(collapse)).toEqual(key);
+  await app.drag("label:Resize details panel", { x: -42, y: 0 });
+  const resized = app.layout(bot)!.x;
+  expect(resized).toBeLessThan(edge);
+  await app.press(collapse);
+  await app.waitFor(bot, { state: "gone" });
+  await app.press(expand);
+  await app.waitFor(bot);
+  expect(app.layout(bot)!.x).toBe(resized);
+  await app.press(mode);
+  await app.waitFor(expand);
+  await app.press(expand);
+  await app.waitFor(classic);
+  expect(Math.abs(app.layout(classic)!.x - resized)).toBeLessThan(2);
+});
+
+test("Shell: Bot details use the Classic sheet without folding the sidebar", async () => {
   const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true,
     storage: { "desktop.sidebar": JSON.stringify({ width: 284, folded: false }) } });
   await app.waitFor(mode);
@@ -196,6 +232,7 @@ test("Shell: a detail panel that temporarily forces a rail never changes the sid
   await app.waitFor("text:Hello Atlas");
   await app.press("id:bot-details");
   await app.waitFor("id:bot-detail-pane");
+  expect(app.layout("id:bot-detail-pane")!.width).toBeLessThanOrEqual(360);
   for (const key of ["ctrl+plus", "ctrl+plus", "ctrl+0"]) {
     await app.keyboard.press(key);
     const details = app.layout("id:bot-detail-pane")!;
@@ -205,12 +242,15 @@ test("Shell: a detail panel that temporarily forces a rail never changes the sid
     expect(messages.x + messages.width <= details.x).toBe(true);
   }
   await app.setViewport(900, 900);
-  checkRail(app, true);
+  await app.waitFor("label:Resize chat details");
+  expect(app.layout(pane)!.width).toBe(284);
   expect(JSON.parse(app.storage()["desktop.sidebar"]).folded).toBe(false);
   await app.setViewport(1280, 900);
+  await app.waitFor("label:Resize details panel");
   navigation(app, true, false);
   await app.setViewport(900, 900);
-  await app.press(fold);
+  await app.waitFor("label:Resize chat details");
+  await app.keyboard.press("escape");
   await app.waitFor("id:bot-detail-pane", { state: "gone" });
   navigation(app, true, false);
   expect(JSON.parse(app.storage()["desktop.sidebar"]).folded).toBe(false);

@@ -434,7 +434,7 @@ export function TuiComposer(props: ComposerProps) {
     const result = hasImages ? store.submit(text, mode, true) : store.sendPrompt(text, mode, props.onCommandRoute);
     if (!result && hasImages && !store.notice()) store.showNotice("DSH", t("Could not send. Your attachments and draft were kept.", "发送失败，已保留附件与草稿。"), "warning");
     if (!result || store.sending()) return;
-    if (text.startsWith("/") && !/^\/(?:feedback|share|hosted-share|config-import)(?:\s|$)/i.test(text) && store.inputHistory() === prior) remember(text, project);
+    if (text.startsWith("/") && !/^\/(?:feedback|share)(?:\s|$)/i.test(text) && store.inputHistory() === prior) remember(text, project);
     if (disposed) return;
     undo.clear();
     vimUndo.clear();

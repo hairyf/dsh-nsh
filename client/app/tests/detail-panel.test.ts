@@ -303,20 +303,16 @@ test("compact terminal: accessory keys remain above the keyboard and Back return
   await app.waitFor(input);
 });
 
-test("desktop: share dialogs preserve the draft without sending or applying", async () => {
+test("desktop: the composer menu keeps the draft and offers chat actions", async () => {
   const app = await open("./attachments.fixture.tsx", { ...desktop, reducedMotion: true });
   await app.waitFor(input);
   await app.type(input, "keep my draft");
-  for (const [label, id] of [["导入配置", "config-import"], ["托管分享", "hosted-share"]]) {
-    await app.press("id:app-composer-plus");
-    await app.waitFor("text:" + label);
-    await app.press("text:" + label);
-    await app.waitFor("id:" + id);
-    expect(app.layout("id:" + id)!.height > 100).toBe(true);
-    await app.keyboard.press("escape");
-    await app.waitUntil(() => !app.shows("id:" + id));
-    expect(app.value(input)).toBe("keep my draft");
-  }
+  await app.press("id:app-composer-plus");
+  await app.waitFor("text:规划模式");
+  expect(app.shows("text:导入配置")).toBe(false);
+  expect(app.shows("text:托管分享")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.value(input)).toBe("keep my draft");
 });
 
 test("desktop: returning from settings keeps the computer name without another gateway request", async () => {

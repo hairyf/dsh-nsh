@@ -173,7 +173,7 @@ export function ComposerDock(props: {
               </If>
             </View>
           </If>
-          <If when={!props.embedded && !!stats()?.steps}>
+          <If when={!props.embedded && !!stats()?.steps && (store.settings().transcriptView !== "compact" || store.verboseTranscript())}>
             <SessionActivity stats={stats()!} zh={zh()} sessionId={chat().sessionId} />
           </If>
           <If when={!props.embedded && chat().planMode}>

@@ -1,4 +1,4 @@
-import { Image, signal, Text, View } from "nsh";
+import { Image, signal, Text, View, type JSX } from "nsh";
 import { colors } from "../../../components/gallery-ui/index";
 import { assets, models, providers } from "./brand-assets";
 
@@ -7,7 +7,7 @@ function modelIcon(model: string) {
   return models.find(([patterns]) => patterns.some(pattern => pattern.test(id)))?.[1];
 }
 
-export function ProviderIcon(p: { id: string; name: string; size?: number; logo?: string; model?: string }) {
+export function ProviderIcon(p: { id: string; name: string; size?: number; logo?: string; model?: string; fallback?: (size: number) => JSX.Element }) {
   const failed = signal("");
   const size = () => p.size ?? (p.model ? 20 : 24);
   const custom = () => p.logo?.trim() || "";
@@ -22,7 +22,7 @@ export function ProviderIcon(p: { id: string; name: string; size?: number; logo?
   return <View style={{ width: size(), height: size(), flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
     {src() ? <Image src={src()} onError={() => failed.set(custom())} style={{ width: size(), height: size(),
       objectFit: key() && key() !== "NearToken" ? "contain" : "cover", borderRadius: key() && key() !== "NearToken" ? 0 : 6 }} />
-      : <View style={{ width: size(), height: size(), borderRadius: 6, backgroundColor: colors.inset, alignItems: "center", justifyContent: "center" }}>
+      : p.fallback ? p.fallback(size()) : <View style={{ width: size(), height: size(), borderRadius: 6, backgroundColor: colors.inset, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ fontSize: 11, fontWeight: "600", color: colors.muted }}>{(p.id || p.name).slice(0, 2).toUpperCase()}</Text>
       </View>}
   </View>;

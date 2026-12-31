@@ -1,10 +1,8 @@
 import { Slot } from "../../inject/slots";
 import { getActiveAppPlugins } from "../../inject/app";
-import { sshLocation, workspaceLabel, workspacePath } from "../../shared/ssh-workspace";
-import { ConfigImport } from "../../components/native/config-import";
+import { workspacePath } from "../../shared/ssh-workspace";
 import { WorkspaceImportDialog } from "./workspace-import-dialog";
 import { Markdown } from "../../components/longbridge/markdown";
-import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
 import { Clipboard, computed, linkedSignal, Scroll, signal, Text, View, type JSX } from "nsh";
 import { modelGroups, providerTitle, type GroupMode } from "./model-groups";
@@ -13,6 +11,7 @@ import { Command, type CommandItem, Button as BaseButton } from "nsh/base";
 import { DialogNotice } from "./notice-toast";
 import { BreadcrumbItem } from "./breadcrumb";
 import { ProviderIcon } from "../features/providers/brand";
+import { WorkspacePicker, workspaceChoices } from "./workspace-picker";
 import {
   backdrop,
   buttonLabel,
@@ -38,6 +37,7 @@ export type ConversationChoice = Pick<CommandItem, "id" | "label" | "keywords" |
   rootChoice?: boolean;
   provider?: string;
   providerName?: string;
+  providerIcon?: (size: number) => JSX.Element;
   description?: string;
   note?: string;
   icon?: () => JSX.Element;
@@ -174,10 +174,35 @@ export function Palette(p: PaletteProps) {
   return (
     <If
       when={!p.defaultPicker && p.store.overlay() === "workspace-import"}
-      else={<CommandPalette {...p} />}
+      else={
+        <If when={!p.defaultPicker && p.store.overlay() === "workspace"} else={<CommandPalette {...p} />}>
+          <DraftWorkspacePicker {...p} />
+        </If>
+      }
     >
       <WorkspaceImportDialog store={p.store} onClose={p.close} />
     </If>
+  );
+}
+
+function DraftWorkspacePicker(p: PaletteProps) {
+  const store = p.store;
+  const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
+  return (
+    <WorkspacePicker
+      id="workspace-picker"
+      mode="workspace"
+      t={t}
+      items={workspaceChoices(store.workspaces(), workspacePath(store), t("默认工作区", "Default workspace"))}
+      close={p.close}
+      select={(id) => {
+        const workspace = store.workspaces().find((w) => w.id === id);
+        if (!workspace) return;
+        p.close();
+        store.newDraft(workspace.path, id);
+      }}
+      footer={() => <Slot name="workspace.picker.directoryFlow" store={store} owner={{ close: p.close }} />}
+    />
   );
 }
 
@@ -185,7 +210,6 @@ function CommandPalette(p: PaletteProps) {
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
   const kind = () => (p.defaultPicker ? ("model" as const) : s.overlay());
-  const special = () => kind() === "hosted-share" || kind() === "config-import";
 
   const confirmSource = linkedSignal((): string => {
     kind();
@@ -203,28 +227,28 @@ function CommandPalette(p: PaletteProps) {
     if(extension())return pluginRows();
     switch(key){
       case "migrate":return s.migrations().filter(x=>!confirmSource()||x.source===confirmSource()).map(x=>({id:x.source,label: (confirmSource()?(zh()?"确认导入 · ":"Confirm import · "):"")+x.source+" · "+x.sessionsFound+" · "+x.sourceDir,disabled:!x.sessionsFound}));
-      case "workspace": {
-        const cwd = workspacePath(s);
-        return s.workspaces().map((w) => {
-          const location = sshLocation(w);
-          const description = location && location.host + " · " + location.root;
-          return {
-            id: w.id,
-            label: workspaceLabel(w),
-            description,
-            keywords: [description ?? w.path],
-            checked: cwd === w.path,
-          };
-        });
-      }
       case "preset":case "permission":return (key==="preset"?s.presets().filter(selectablePreset):s.permissions()).map(x=>{
         const {label,keywords}=choiceText(key,x,s.settings().lang);
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};
       });
       case "model": {
-        const selected=p.defaultPicker?s.defaultModel():s.currentModel();
-        return s.models().map(model=>({id:s.modelKey(model),label:model.label||model.id,
-          modelId:model.id,provider:model.provider,keywords:[model.provider,model.id,s.modelKey(model)],checked:model===selected}));
+        const selected = p.defaultPicker ? s.defaultModel() : s.currentModel();
+        const providers = new Map(getActiveAppPlugins(s, "app.palette").flatMap(
+          (plugin) => Object.entries(plugin.palette?.modelProviders ?? {}),
+        ));
+        const models = s.models();
+        const replaced = new Set(models.map((model) => providers.get(model.provider)?.replacesDefaultOf));
+        return models.filter((model) =>
+          model.id !== "default" || !replaced.has(model.provider) || model === selected,
+        ).map((model) => {
+          const brand = providers.get(model.provider);
+          const id = s.modelKey(model);
+          return {
+            id, label: model.label || model.id, modelId: model.id, provider: model.provider,
+            providerName: brand?.name, providerIcon: brand?.icon,
+            keywords: [model.provider, model.id, id, brand?.name ?? ""], checked: model === selected,
+          };
+        });
       }
       case "skills":return s.skills().map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
@@ -256,8 +280,7 @@ function CommandPalette(p: PaletteProps) {
       return;
     }
     p.close();
-    if(k==="workspace")s.newDraft(s.workspaces().find(w=>w.id===id)?.path,id);
-    else if(k==="skills")s.draft.set(`/${id} `);
+    if(k==="skills")s.draft.set(`/${id} `);
     else if(k)s.executeSlashCommand(`/${k} ${id}`);
   }
   const text=()=>kind()==="share"?s.sharePayload():kind()==="doctor"?s.doctorReport()?.checks.map(x=>`${x.label} · ${x.detail}`).join("\n"):null;
@@ -295,9 +318,6 @@ function CommandPalette(p: PaletteProps) {
               owner={{ rows: items(), close: p.close }}
             />
           </If>
-          <If when={kind() === "workspace"}>
-            <Slot name="workspace.picker.directoryFlow" store={s} owner={{ close: p.close }} />
-          </If>
         </>
       )}
       status={catalogStatus()}
@@ -305,30 +325,8 @@ function CommandPalette(p: PaletteProps) {
       loading={kind() === "model" && s.catalogPending()}
       retryID="model-catalog-retry"
       retry={() => s.readCatalog(true)}
-      special={special()}
       preview={
-        special()
-          ? () => (
-              <View
-                style={{
-                  height: 520,
-                  maxHeight: "100%",
-                  padding: 16,
-                  backgroundColor: colors.surface,
-                  borderRadius: 16,
-                }}
-              >
-                <If
-                  when={kind() === "config-import"}
-                  else={<HostedShare store={s} onClose={p.close} />}
-                >
-                  <Scroll style={{ flex: 1 }}>
-                    <ConfigImport store={s} onClose={p.close} />
-                  </Scroll>
-                </If>
-              </View>
-            )
-          : text()
+          text()
             ? () => (
                 <View
                   style={{
@@ -387,7 +385,6 @@ type PaletteDialogProps = {
   loading?: boolean;
   busy?: boolean;
   disabled?: boolean;
-  special?: boolean;
   preview?: () => JSX.Element;
   footer?: () => JSX.Element;
 };
@@ -411,8 +408,10 @@ export function PaletteDialog(p: PaletteDialogProps) {
   const byKey = computed(() => new Map(visibleRows().map(row => [key(row.id), row])));
   const row = (id: string) => byKey().get(id);
   const brand=(id:string,label:string,size:number)=>{
-    const provider=groups().get(id)?.models[0]?.provider ?? row(id)?.provider ?? label;
-    return <ProviderIcon id={provider} name={label} model={label} size={size}/>;
+    const item = groups().get(id)?.models[0] ?? row(id);
+    if (mode() === "provider" && groups().has(id) && item?.providerIcon) return item.providerIcon(size);
+    const provider = item?.provider ?? label;
+    return <ProviderIcon id={provider} name={label} model={label} size={size} fallback={item?.providerIcon} />;
   };
   const modelNotes=computed(()=>{
     const notes=new Map<string,string>();
@@ -434,7 +433,7 @@ export function PaletteDialog(p: PaletteDialogProps) {
   });
   const back=()=>{if(p.busy)return;groupId.set("");query.set(groupQuery());};
   const cancel=()=>{if(p.busy)return;if(group())back();else p.close();};
-  modalEscape(()=>!!kind() && !p.special,cancel,true);
+  modalEscape(()=>!!kind(),cancel,true);
   const changeMode=(next:GroupMode)=>{
     if(p.busy || mode()===next)return;
     mode.set(next); groupId.set(""); groupQuery.set(""); query.set("");

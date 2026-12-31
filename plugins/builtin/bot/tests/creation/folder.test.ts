@@ -5,6 +5,21 @@ const desktop = { width: 1000, height: 800, platform: "windows" } as const;
 const roomSearch = "label:Search folders or paths";
 const multi = "role:switch[Multiple]";
 
+test("team workspace uses shared names and groups Chinese before case-insensitive English", async () => {
+  const app = await open("./folder.fixture.tsx", { ...desktop, host: { params: { named: true } } });
+  await app.waitFor("id:bot-workspace >> text:DS Bot");
+  await app.press("id:bot-workspace");
+  await app.waitFor("text:代理工作区");
+  const top = (name: string) => app.layout("id:bot-workspace-search >> text:" + name)!.y;
+  expect(top("代理工作区")).toBeLessThan(top("Alpha"));
+  expect(top("默认工作区")).toBeLessThan(top("Alpha"));
+  expect(top("Alpha")).toBeLessThan(top("automations"));
+  expect(top("automations")).toBeLessThan(top("DS Bot"));
+  await app.press("text:代理工作区");
+  await app.waitFor("id:bot-workspace >> text:代理工作区");
+  await app.waitFor("text:team:/work/beta");
+});
+
 for (const view of [desktop, { ...phone, width: 320, colorScheme: "dark" as const }]) {
   test(`DS Bot folders ${view.width}: search contains folders only; footer actions align bottom right`, async () => {
     const app = await open("./folder.fixture.tsx", view);

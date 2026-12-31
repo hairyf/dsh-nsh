@@ -125,7 +125,7 @@ function action(store: DshStore, item: () => Target, button: () => ViewStyle) {
 export const rewindActions: ActionExtension = {
   watch(store) { engines.set(store, capability(store)); },
   message: action,
-  pending(store, item) {
-    return action(store, item, () => ({ alignItems: "center", justifyContent: "center", width: 32, height: 32 })).render();
+  pending(store, item, button) {
+    return action(store, item, button).render();
   },
 };

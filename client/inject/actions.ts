@@ -24,7 +24,7 @@ export interface ActionExtension {
     item: () => TranscriptItem,
     button: () => ViewStyle,
   ): Action & { menu?(action: MenuAction): JSX.Element };
-  pending?(store: DshStore, prompt: () => QueuedMessage): JSX.Element;
+  pending?(store: DshStore, prompt: () => QueuedMessage, button: () => ViewStyle): JSX.Element;
 }
 
 export function watchActions(store: DshStore, item: ActionExtension, order: number) {
@@ -79,6 +79,6 @@ export function messageActions(
     menu: (action: MenuAction) => actions().map((a) => a.menu?.(action)),
   };
 }
-export function pendingActions(store: DshStore, prompt: () => QueuedMessage) {
-  return readyActions.entries(store).map((extension) => extension.pending?.(store, prompt));
+export function pendingActions(store: DshStore, prompt: () => QueuedMessage, button: () => ViewStyle) {
+  return readyActions.entries(store).map((extension) => extension.pending?.(store, prompt, button));
 }

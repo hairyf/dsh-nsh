@@ -324,18 +324,3 @@ test("terminal: image-only history expands and collapses, status commands never 
   const cells = await screen(app);
   expect(cells.some(row => row.some(cell => /[▀▄█]/u.test(cell.symbol)))).toBe(true);
 });
-
-test("terminal: share dialogs open separately and dismiss without publishing", async () => {
-  const app = await open("./app.tsx", { width: 800, height: 560 });
-  const input = "id:tui-launchpad-input";
-  await app.waitFor(input);
-  for (const id of ["config-import", "hosted-share"]) {
-    await app.type(input, "/" + id);
-    await app.waitFor("id:tui-launchpad-command-" + id);
-    await app.press("id:tui-launchpad-command-" + id);
-    await app.waitFor("id:" + id);
-    expect(app.shows("id:tui-overlay")).toBe(false);
-    await app.keyboard.press("escape");
-    await app.waitUntil(() => !app.shows("id:" + id));
-  }
-});

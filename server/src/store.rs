@@ -146,14 +146,6 @@ impl StateStore {
         Ok(path)
     }
 
-    // One rename commits the import. No writes to the secret store, even on rollback.
-    pub(crate) fn commit_config_import(&self, before: &PersistedState, after: &PersistedState) -> Result<PathBuf> {
-        let backup = self.backups_dir().join(format!("{}-config-{}.json", crate::types::now_ms(), uuid::Uuid::new_v4()));
-        write_atomic(&backup, &serde_json::to_vec_pretty(before)?, true)?;
-        write_atomic(&self.state_path(), &serde_json::to_vec_pretty(after)?, true)?;
-        Ok(backup)
-    }
-
     pub fn export_redacted_share_code(&self) -> Result<serde_json::Value> {
         let mut state = self.load()?;
         state.settings.personal_instructions.clear();

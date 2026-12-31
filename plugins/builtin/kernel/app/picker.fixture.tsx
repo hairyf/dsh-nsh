@@ -59,8 +59,9 @@ mount(()=>{
     <Text>{provider()}</Text><Text>{model()}</Text><Text>{`sidebar:${getSidebarPluginItems(store,z=>z).length}`}</Text>
     <Button testID="late" onPress={()=>pending()?finishLogin():pending.set(true)}><Text>{`Late:${cancelled()}`}</Text></Button>
     <If when={pending()}><Button testID="device" onPress={()=>{kernel.reset();device.set('B');void kernel.load('auth')}}><Text>{`Device:${device()}:${kernel.kernels()[0]?.loginJob?.loginId ?? '-'}:${returned()?'done':'pending'}`}</Text></Button></If>
+    <Button testID="kernel-command" onPress={()=>{overlay.set("plugin:kernel");void kernel.load("auth");}}><Text>/kernel</Text></Button>
     <Button testID="setup" onPress={()=>{setup=true}}><Text>Setup</Text></Button>
-    <Button testID="draft" onPress={()=>{draftVersion++;session.set(null);draftSetup.update(old=>({...old}));}}><Text>Draft</Text></Button>
+    <Button testID="draft" onPress={()=>{draftVersion++;session.set(session() ? null : "session-A");draftSetup.update(old=>({...old}));}}><Text>Draft</Text></Button>
     <Button testID="refuse" onPress={()=>{refuse=true;}}><Text>Refuse</Text></Button>
     <Text>{`draft:${draftSetup().model?.provider}/${draftSetup().model?.model}/${draftSetup().model?.reasoningEffort ?? '-'}`}</Text>
     <If when={enabled() && !!session()}>{thirdKernelAppPlugin.sessionBadge!({store,sessionId:'session-A',header:true})}</If>

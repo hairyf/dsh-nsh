@@ -31,6 +31,8 @@ for (const [platform, width] of [
     expect(app.shows("text:1m2s")).toBe(true);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("text:Session statistics"));
+    await app.keyboard.press("mod+shift+0");
+    await app.waitFor("id:session-activity", { state: "gone" });
   });
 }
 

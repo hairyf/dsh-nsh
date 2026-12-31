@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { botApi } from "../../shared/api";
 import type { Workspace } from "../../shared/creation";
 import { Folder } from "../../app/sidebar/folder";
@@ -6,8 +6,12 @@ import { PickOne } from "../../app/selectors/choices";
 import { WorkingFolder } from "../../app/creation/create-folder";
 
 mount(() => {
-  const t = (_zh: string, en: string) => en;
+  const named = !!host.params.named;
+  const t = (zh: string, en: string) => named ? zh : en;
   const api = botApi({
+    workspaces: signal(named ? [
+      { id: "agent", name: "代理工作区", path: "/work/beta", order: 0, execHostId: null, gitBranch: null },
+    ] : []),
     requestAsync: async <T,>(_method: string, params?: unknown) => {
       const { body } = params as {
         body: {
@@ -22,6 +26,11 @@ mount(() => {
             team: "/work",
             picker: "browse",
             folders: [
+              ...(named ? [
+                { title: "workspace", path: "/home/.dsh/bot/workspace" },
+                { title: "default-workspace", path: "/home/default-workspace" },
+                { title: "automations", path: "/automations" },
+              ] : []),
               { title: "Alpha", path: "/work/alpha" },
               { title: "Beta", path: "/work/beta" },
             ],
@@ -54,7 +63,7 @@ mount(() => {
   });
   const writes = signal(0);
   const saved = signal<Workspace>({ workDir: "", extraDirs: [] });
-  const team = signal("/work");
+  const team = signal(named ? "/home/.dsh/bot/workspace" : "/work");
   const mode = signal("auto");
   let failMode = true;
   const save = async (next: Workspace) => {

@@ -154,6 +154,7 @@ mount(() => {
     store.refreshActiveTranscript();
   });
   keymap.bind("mod+shift+8", () => {
+    store.updateSettings({ transcriptView: "standard" });
     const sessionStats = {
       turns: 76,
       steps: 129,
@@ -165,6 +166,9 @@ mount(() => {
       ttftSteps: 2,
     };
     store.transcript.update((t) => ({ ...t, metrics: { ...t.metrics, sessionStats } }));
+  });
+  keymap.bind("mod+shift+0", () => {
+    store.updateSettings({ transcriptView: "compact" });
   });
   keymap.bind("mod+shift+7", () => {
     retrySnapshot = {

@@ -487,6 +487,7 @@ export interface ModeLayout {
 
 export interface ModeFrameProps {
   layout: ModeLayout;
+  TitleActions?: () => JSX.Element;
   SidebarBody: () => JSX.Element;
   Content: () => JSX.Element;
   Overlays?: () => JSX.Element;
@@ -605,6 +606,14 @@ export interface AppPluginAdapter {
   mountPoints: readonly PluginMountPoint[];
   palette?: {
     kind: string;
+    modelProviders?: Record<
+      string,
+      {
+        name: string;
+        icon: (size: number) => JSX.Element;
+        replacesDefaultOf?: string;
+      }
+    >;
     loading: (s: DshStore) => string;
     rows: (
       s: DshStore,
@@ -810,7 +819,7 @@ export interface ActionExtension {
     item: () => TranscriptItem,
     button: () => ViewStyle,
   ): Action & { menu?(action: MenuAction): JSX.Element };
-  pending?(store: DshStore, prompt: () => QueuedMessage): JSX.Element;
+  pending?(store: DshStore, prompt: () => QueuedMessage, button: () => ViewStyle): JSX.Element;
 }
 
 type TerminalStyle = { bold: string; muted: string; line: TextStyle };

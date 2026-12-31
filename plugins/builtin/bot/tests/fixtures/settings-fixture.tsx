@@ -29,7 +29,8 @@ export function fixtureFrame(p: Pick<ModeProps, "compact" | "store">): ModeProps
     const Conversation = slots.Content;
     const Content = () => <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}><Conversation /></View>;
     return <WorkspaceFrame zh={p.store.settings().lang.startsWith("zh")} compact={!platform.desktop || p.compact}
-      ids={slots.ids} layout={slots.layout} Sidebar={slots.SidebarBody} Content={Content} Overlays={slots.Overlays} />;
+      ids={slots.ids} layout={slots.layout} TitleActions={slots.TitleActions}
+      Sidebar={slots.SidebarBody} Content={Content} Overlays={slots.Overlays} />;
   };
 }
 

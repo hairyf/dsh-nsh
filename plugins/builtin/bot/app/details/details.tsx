@@ -119,6 +119,13 @@ export function Details(p: DetailsProps) {
     );
   }
   effect(() => {
+    if (!p.chat.details()) {
+      p.tools.cancelPending();
+      request++;
+      lastScope = "";
+      return;
+    }
+    if (active()) return;
     const scope = JSON.stringify([target().id, parts(), p.running, target().latestTurn]);
     if (scope !== lastScope) {
       lastScope = scope;
@@ -200,7 +207,7 @@ export function Details(p: DetailsProps) {
           close={p.close}
         />
       </If>
-      <If when={workers() && p.worker() !== undefined}>
+      <If when={p.chat.details() && workers() && p.worker() !== undefined}>
         <WorkerPanel
           chat={p.chat}
           selection={p.worker}
@@ -212,19 +219,19 @@ export function Details(p: DetailsProps) {
       </If>
       <ToolPanes
         tools={p.tools}
-        active={p.chat.suspended?.() ? "" : active()}
+        active={!p.chat.details() || p.chat.suspended?.() ? "" : active()}
         select={selectTab}
         attached={() => {
           if (p.chat.compact) p.close();
         }}
       />
       <Each
-        of={active() && !p.tools.find(active()) && p.worker() === undefined ? [active()] : []}
+        of={p.chat.details() && active() && !p.tools.find(active()) && p.worker() === undefined ? [active()] : []}
         key={(id) => id}
       >
         {(id) => <SideChat id={id()} chat={p.chat} />}
       </Each>
-      <If when={!active()}>
+      <If when={p.chat.details() && !active()}>
         <If when={settings() || page() !== null}>
           <View style={toolbar}>
             <Button

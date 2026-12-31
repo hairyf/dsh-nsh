@@ -35,11 +35,17 @@ export function elapsed(ms: number, zh: boolean) {
   return zh ? `${minutes} 分 ${Math.floor(seconds)} 秒` : `${minutes}m ${Math.floor(seconds)}s`;
 }
 
+export function messageActionButton(compact: boolean): ViewStyle {
+  const size = compact ? 38 : 32;
+  return { width: size, height: size, borderRadius: 8, alignItems: "center", justifyContent: "center" };
+}
+
 export function MessageActions(props: MessageProps & { visible?: boolean }) {
   const { item, store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const user = () => item().role === "user";
-  const actions = props.copyOnly ? undefined : messageActions(store, item, () => button());
+  const button = () => messageActionButton(props.compact);
+  const actions = props.copyOnly ? undefined : messageActions(store, item, button);
   const open = signal(false);
   const copied = signal("");
   let timer: number | undefined;
@@ -102,8 +108,6 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     store.overlay.set("share");
   };
   const quote = () => store.quotedText.set(user() ? splitQuote(item().text).body : item().text);
-  const size = () => props.compact ? 38 : 32;
-  const button = (): ViewStyle => ({ width: size(), height: size(), borderRadius: 8, alignItems: "center", justifyContent: "center" });
   const copyLabel = () => copied() === item().id ? (zh() ? "已复制" : "Copied") : (zh() ? "复制" : "Copy");
   const shareLabel = () => zh() ? "分享回复" : "Share reply";
   const moreLabel = () => zh() ? "更多操作" : "More actions";
@@ -161,9 +165,9 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
         </If>
       </Menu>
       </If>
-      <If when={!user() && !props.copyOnly}>
+      <If when={!user() && !props.copyOnly && (store.settings().transcriptView !== "compact" || store.verboseTranscript())}>
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}>
-          <If when={store.settings().turnUsageRow && item().outputTokens > 0 && (store.verboseTranscript() || store.settings().transcriptView !== "compact")}>
+          <If when={store.settings().turnUsageRow && item().outputTokens > 0}>
             <Text class="text-xs tabular-nums text-muted-foreground">{item().inputTokens}</Text>
             <Icon name="arrow-right" size={12} tint={colors.muted} />
             <Text class="text-xs tabular-nums text-muted-foreground">{`${item().outputTokens} tok${item().durationMs > 0 ? " ·" : ""}`}</Text>

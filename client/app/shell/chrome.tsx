@@ -78,7 +78,7 @@ export function TitleBar(props: {
         ? "搜索设置"
         : "Search settings"
       : props.zh
-        ? "统一搜索"
+        ? "搜索"
         : "Search";
   const hover = () => ({ backgroundColor: colors.sidebarSelected });
   return (

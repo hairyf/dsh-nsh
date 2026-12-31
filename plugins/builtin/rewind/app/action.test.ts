@@ -61,6 +61,7 @@ test("withdrawing pending steering preserves an existing draft", async () => {
   const app = await open(fixture, desktop);
   await app.keyboard.press("mod+shift+4");
   await app.waitFor("text:插话内容");
+  expect(app.viewStyle(trigger)).toEqual(app.viewStyle("label:移出队列"));
   await app.press(trigger);
   await app.waitFor("text:确认撤回");
   expect(app.shows(restore)).toBe(false);

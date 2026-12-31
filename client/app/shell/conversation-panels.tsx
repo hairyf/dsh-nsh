@@ -51,6 +51,7 @@ export function ConversationPanels(p: {
               flex: 1,
               minWidth: 0,
               overflow: "hidden",
+              backgroundColor: colors.background,
               borderLeftWidth: 0.5,
               borderLeftColor: colors.line,
             }}

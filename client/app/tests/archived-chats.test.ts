@@ -72,6 +72,22 @@ for (const [platform, width] of [
   );
 }
 
+test("both archive filters remain anchored after scrolling the results", async () => {
+  const app = await settings("windows", 1100);
+  await app.waitFor("id:archive-row-z");
+  await app.setViewport(1100, 480);
+  const toolbar = app.layout("id:archive-toolbar")!;
+  const before = app.layout("id:archive-row-z")!.y;
+  await app.scroll("id:app-settings-archive-page", 160);
+  expect(app.layout("id:archive-row-z")!.y).toBeLessThan(before);
+  expect(app.layout("id:archive-toolbar")).toEqual(toolbar);
+  await app.press("label:Sort by");
+  await app.press("text:Created time");
+  await app.press("label:All projects");
+  await app.press("role:option[Ungrouped]");
+  await app.waitFor("id:archive-row-other");
+});
+
 test("archive retries loading and project deletion includes search-hidden rows only after confirmation", async () => {
   const app = await settings("windows", 1400, { archiveRetry: true });
   await app.waitFor("id:archive-retry");

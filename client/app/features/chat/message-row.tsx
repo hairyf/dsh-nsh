@@ -23,13 +23,13 @@ import {
 import { ChatMarkdown } from "./chat-markdown";
 import { MarkdownView } from "../../../components/markdown-link";
 import { FoundText, markDocument, type FindMark } from "./transcript-find";
-import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../components/gallery-ui/index";
+import { alpha, colors, focusRing, Icon, menuHighlight, menuPressed, Press, Spinner, Tip, type IconName } from "../../../components/gallery-ui/index";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
 import { DshUiCard } from "../../../components/native/dsh-ui-card";
 import { ApprovalCard, QuestionCard } from "../../../components/native/interaction-cards";
 import type { DshStore } from "../../../shared/app-store";
 import type { DiffFileView, JsonValue, ToolCallView, TranscriptItem } from "../../../shared/domain-types";
-import { elapsed, MessageActions, type MessageProps } from "./message-actions";
+import { elapsed, messageActionButton, MessageActions, type MessageProps } from "./message-actions";
 import { splitQuote } from "../../../shared/prompt-text";
 import { pendingActions } from "../../../inject/actions";
 import { Attachments } from "./attachments";
@@ -598,7 +598,8 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
   );
 }
 
-function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
+function Pending(props: { row: () => Row<"pending">; store: DshStore; compact: boolean }) {
+  const button = () => messageActionButton(props.compact);
   const { store, row } = props;
   const prompt = () => row().prompt;
   const zh = () => store.settings().lang === "zh-CN";
@@ -620,14 +621,22 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
           <Text style={{ color: colors.muted, fontSize: 13 }}>{zh() ? `${prompt().attachments.length} 个附件` : `Attachments: ${prompt().attachments.length}`}</Text>
         </If>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
         <Icon name={prompt().failed ? "diagnostics" : "clock"} size={14} tint={colors.muted} />
-        <Text style={{ fontSize: 13, color: colors.muted }}>{status()}</Text>
+        <Text style={{ fontSize: 12, marginHorizontal: 6, color: colors.muted }}>{status()}</Text>
         <If when={!!prompt().inboxId && prompt().sourceKind !== "tool-jobs"}>
-          {pendingActions(store, prompt)}
-          <Press accessibilityLabel={zh() ? "移出队列" : "Remove from queue"} hitSlop={6} onPress={remove}>
+          {pendingActions(store, prompt, button)}
+          <BaseButton
+            accessibilityLabel={zh() ? "移出队列" : "Remove from queue"}
+            tooltip={<Tip label={zh() ? "移出队列" : "Remove from queue"} />}
+            style={button()}
+            hoverStyle={menuHighlight()}
+            activeStyle={menuPressed()}
+            focusVisibleStyle={focusRing()}
+            onPress={remove}
+          >
             <Icon name="close" size={16} tint={colors.muted} />
-          </Press>
+          </BaseButton>
         </If>
       </View>
     </View>
@@ -801,7 +810,7 @@ export function ChatMessage(props: RowProps): JSX.Element {
             case "question":
               return <QuestionCard store={store} request={() => as<"question">().request} />;
             case "pending":
-              return <Pending row={as<"pending">} store={store} />;
+              return <Pending row={as<"pending">} store={store} compact={props.compact} />;
             case "command":
               return (
                 <Slot

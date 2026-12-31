@@ -495,16 +495,6 @@ export function Composer(props: ComposerProps) {
                         />
                       </If>
                       <ToolItem
-                        icon="external"
-                        title={zh() ? "托管分享" : "Hosted links"}
-                        onSelect={() => store.overlay.set("hosted-share")}
-                      />
-                      <ToolItem
-                        icon="file"
-                        title={zh() ? "导入配置" : "Import configuration"}
-                        onSelect={() => store.overlay.set("config-import")}
-                      />
-                      <ToolItem
                         icon="lists"
                         title={zh() ? "规划模式" : "Plan mode"}
                         selected={chat().planMode}

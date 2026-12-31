@@ -22,9 +22,13 @@ export const commandTabs: Record<string, SessionTab> = {
   timeline: "progress", goal: "progress", todo: "progress", agents: "subagents", jobs: "jobs",
 };
 
+// One desktop preference across modes. Each conversation owns its visibility and tabs.
+const storageKey = "desktop.detail.width";
+const customWidth = signal<number | null>(null);
+let widthRequested = false;
+
 export function createDetailSizing(
   sidebar: () => number,
-  storageKey: string,
   terminalMode: () => boolean = () => false,
 ) {
   const layout = computed(() => {
@@ -45,20 +49,20 @@ export function createDetailSizing(
   const wide = () => layout().mode === "panel";
   const available = () =>
     viewport().width - safeArea().left - safeArea().right - (compactWindow() ? 0 : sidebar());
-  const customWidth = signal<number | null>(null);
-  let widthEdited = false;
-  void Storage.getItem(storageKey).then(raw => {
-    if (!raw || widthEdited) return;
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed)) customWidth.set(parsed);
-  }, () => {});
+  if (!widthRequested && platform.desktop) {
+    widthRequested = true;
+    void Storage.getItem(storageKey).then(raw => {
+      if (!raw || customWidth() !== null) return;
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) customWidth.set(parsed);
+    }, () => {});
+  }
   const maxPanelWidth = computed(() => Math.max(minDetailWidth, available() - chatReserve));
   const panelWidth = computed(() => {
-    const base = customWidth() ?? Math.max(layout().size, Math.round(available() * 0.52));
+    const base = customWidth() ?? layout().size;
     return Math.max(minDetailWidth, Math.min(base, maxPanelWidth()));
   });
   const setPanelWidth = (size: number) => {
-    widthEdited = true;
     const clamped = Math.max(minDetailWidth, Math.min(Math.round(size), maxPanelWidth()));
     customWidth.set(clamped);
     void Storage.setItem(storageKey, String(clamped)).catch(() => {});
@@ -141,7 +145,7 @@ export function createDetailLayout(
   const overviewPlacement = computed<OverviewMode | undefined>((previous) =>
     conversationWidth() ? overviewMode(conversationWidth(), viewport().width, previous) : undefined,
   );
-  const sizing = createDetailSizing(sidebar, "desktop.detail.width", terminalMode);
+  const sizing = createDetailSizing(sidebar, terminalMode);
   const { wide } = sizing;
   const shown = () => (!wide() ? overlay() : session() || terminalMode() ? panel() : draftOpen());
   let changed = false;

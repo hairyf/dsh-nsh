@@ -3,7 +3,7 @@ import { Files } from "../../../../../client/app/features/files/files";
 import { BrowserTab, Launcher } from "../../../../../client/app/features/workspace/launcher";
 import { projectTurns } from "../../../../../client/app/features/workspace/session-data";
 import type { IconName } from "../../../../../client/components/gallery-ui";
-import { TerminalScreen } from "../../../../../client/components/terminal/screen";
+import { terminalPane, TerminalScreen } from "../../../../../client/components/terminal/screen";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import type { TerminalSessionInfo } from "../../../../../client/shared/domain-types";
 import { formatComment } from "../../../../../client/shared/draft-comments";
@@ -225,12 +225,14 @@ export function ToolPanes(p: {
               <Files model={model} active={active()} onQuote={attached} />
             </If>
             <If when={tab().kind === "terminal" && active() && !!terminal(tab())}>
-              <TerminalScreen
-                store={model.store}
-                session={() => terminal(tab())!}
-                compact={!platform.desktop}
-                embedded
-              />
+              <View style={terminalPane}>
+                <TerminalScreen
+                  store={model.store}
+                  session={() => terminal(tab())!}
+                  compact={!platform.desktop}
+                  embedded
+                />
+              </View>
             </If>
             <If when={tab().kind === "start" && active()}>
               <Launcher

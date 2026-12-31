@@ -93,31 +93,6 @@ function suggestions(zh: () => boolean) {
   ] as const;
 }
 
-export function DesktopStarters(props: { store: DshStore }) {
-  const { store } = props;
-  const zh = () => store.settings().lang === "zh-CN";
-  return (
-    <View
-      testID="app-starter-cards"
-      style={{ flexDirection: "row", flexWrap: "wrap", paddingLeft: 9, gap: 6 }}
-    >
-      <Each of={suggestions(zh)} key={(s) => s.icon}>
-        {(s) => (
-          <Button
-            variant="ghost"
-            size="small"
-            icon={s().icon}
-            label={s().title}
-            onPress={() =>
-              store.draft.update((d) => (d.trim() ? `${d}\n${s().prompt}` : s().prompt))
-            }
-          />
-        )}
-      </Each>
-    </View>
-  );
-}
-
 export function MessageEmpty(props: {
   store: DshStore;
   compact: boolean;

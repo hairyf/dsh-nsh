@@ -50,8 +50,6 @@ mod branch;
 mod subagents;
 mod commands;
 mod git_review;
-mod config_import;
-mod hosted_share;
 mod image_viewer;
 mod host;
 mod management;
@@ -87,7 +85,6 @@ pub struct DshNshService {
     search: search::SearchState,
     catalog: catalog::Cache,
     remote_account: remote_account::RemoteAccountState,
-    config_undo: Mutex<Option<config_import::Undo>>,
     workspace_import: tokio::sync::Mutex<Option<workspace_import::Plan>>,
     account_feed: account::AccountFeed,
     children: children::ChildIndex,
@@ -144,7 +141,6 @@ impl DshNshService {
             search: Default::default(),
             catalog: Default::default(),
             remote_account: Default::default(),
-            config_undo: Default::default(),
             workspace_import: Default::default(),
             account_feed: Default::default(),
             children: Default::default(),
@@ -422,8 +418,6 @@ impl DshNshService {
             "sessions/updateQueue" => self.update_host_queue(params).await,
             "clipboard/viewImage" => self.image_viewer_action(action, params).await,
             a if a.starts_with("foreign/") => self.foreign_action(a, params).await,
-            a if a.starts_with("share/config") => self.config_import_action(a, params).await,
-            a if a.starts_with("share/hosted") => self.hosted_share_action(a, params).await,
             "sessions/recordFeedback" => self.record_feedback(params).await,
             "sessions/feedback" => self.message_feedback(params).await,
             "sessions/saveDraft" => self.save_draft(params),

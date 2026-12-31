@@ -746,7 +746,7 @@ function createAvatarRefCache(
 }
 
 export function botApi(
-  store: Pick<DshStore, "requestAsync"> & Partial<Pick<DshStore, "deviceScope" | "pairedComputers">>,
+  store: Pick<DshStore, "requestAsync"> & Partial<Pick<DshStore, "deviceScope" | "pairedComputers" | "workspaces">>,
 ) {
   async function call<T>(endpoint: string, payload: JsonValue) {
     const result = await store.requestAsync<
@@ -968,6 +968,7 @@ export function botApi(
         "folders",
         {},
       ),
+    workspaces: () => store.workspaces?.() ?? [],
     pickerDevice: { deviceScope: store.deviceScope, pairedComputers: store.pairedComputers },
     listFolders: (path: string, includeHidden = false) =>
       call<{

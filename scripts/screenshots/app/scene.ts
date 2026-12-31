@@ -31,8 +31,7 @@ for (const [name, viewport] of Object.entries({ desktop, phone })) {
     await app.waitFor("text:Search is 6× faster");
     await app.screenshot(`${out}/${name === "desktop" ? "chat" : "phone"}.png`);
     await app.press("id:chat-conversation-bar >> label:New chat");
-    await app.waitFor("id:app-starter-cards");
-    await app.waitFor("id:app-starter-tip");
+    await app.waitFor("id:app-chat-empty");
     await app.screenshot(`${out}/${name}-home.png`);
   });
 }

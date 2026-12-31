@@ -1,12 +1,15 @@
 // DS-Bot e818174f1: client/folder-menu.js. All workspace fields share the draft and commit path.
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, Text, View } from "nsh";
 import {
   createFilePicker,
   FilePickerDialog,
   isLocalPickerDevice,
 } from "../../../../../client/app/ui/file-picker";
 import { Button, LabeledToggle } from "../../../../../client/components/gallery-ui";
-import { DialogSelect, type DialogChoice } from "../selectors/dialog-select";
+import { pathKey } from "../../../../../client/app/features/sessions/workspace-tree";
+import { workspaceName, type DialogChoice } from "../../../../../client/app/ui/workspace-picker";
+import { dsBotMeta } from "../../meta";
+import { DialogSelect } from "../selectors/dialog-select";
 import type { Workspace } from "../../shared/creation";
 import {
   applyFolderOp,
@@ -65,8 +68,14 @@ export function WorkingFolder(
     return edit && sameSelection(p.value, edit.previous) ? edit.next : p.value;
   };
   const current = () => shown().workDir || (team ? (info().team ?? "") : "");
+  const names = computed(() => new Map(api.workspaces().filter((ws) => !ws.execHostId).map((ws) => [pathKey(ws.path), ws.name])));
+  const displayName = (path: string, fallback = folderName(path)) => {
+    const key = pathKey(path);
+    const name = names().get(key) || (key.endsWith(dsBotMeta.modeWorkspaceSuffix!) ? dsBotMeta.title.en : fallback);
+    return workspaceName(name, t("默认工作区", "Default workspace"));
+  };
   const summary = () =>
-    (current() ? folderName(current()) : teamLabel()) +
+    (current() ? displayName(current()) : teamLabel()) +
     (shown().extraDirs.length ? " +" + shown().extraDirs.length : "");
   const subtitle = () => [current() || teamPath(), ...shown().extraDirs].filter(Boolean).join(", ");
   const primary = (dir: string) => (draft().workDir || teamPath()) === (dir || teamPath());
@@ -236,8 +245,8 @@ export function WorkingFolder(
   const items = (): DialogChoice[] =>
     folders().map(({ path, title }) => ({
       id: path || "default",
-      label: title,
-      keywords: [path || teamPath()],
+      label: path ? displayName(path, title) : title,
+      keywords: [path || teamPath(), title],
       detail: path || teamPath(),
       icon: "folder",
       checked: checked(path),
@@ -335,6 +344,7 @@ export function WorkingFolder(
   return (
     <>
       <DialogSelect
+        folder
         id={id}
         settings={team}
         t={t}

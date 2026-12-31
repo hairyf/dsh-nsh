@@ -1,7 +1,5 @@
 import { startTuiBuiltins } from "../../registry/tui";
 import { panelCommandSlot } from "../../inject/panels";
-import { ConfigImport } from "../../components/native/config-import";
-import { HostedShare } from "../../components/native/hosted-share";
 import { WorkspaceImport } from "../../components/native/workspace-import";
 import { Button, Toast } from "nsh/base";
 import { batch, computed, effect, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
@@ -79,8 +77,7 @@ export function Shell(props: {store:DshStore}) {
     store.overlay() === null &&
     !imageInspectorOpen(store);
   let promptKey: (key: string) => boolean = () => false;
-  const fullOverlay = () =>
-    ["config-import", "hosted-share", "workspace-import"].includes(store.overlay() ?? "");
+  const fullOverlay = () => store.overlay() === "workspace-import";
   function closeShare() {
     store.overlay.set(null);
     if (chatEnabled()) { if (panel.focused()) panel.focusPanel(); else focusPrompt(); }
@@ -421,17 +418,7 @@ export function Shell(props: {store:DshStore}) {
       </If>
       <If when={fullOverlay()}>
         <View class="absolute inset-0 border border-foreground bg-background px-2">
-          <If when={store.overlay() === "workspace-import"}>
-            <WorkspaceImport store={store} onClose={closeShare} />
-          </If>
-          <If when={store.overlay() === "hosted-share"}>
-            <HostedShare store={store} onClose={closeShare} />
-          </If>
-          <If when={store.overlay() === "config-import"}>
-            <Scroll class="flex-1">
-              <ConfigImport store={store} onClose={closeShare} />
-            </Scroll>
-          </If>
+          <WorkspaceImport store={store} onClose={closeShare} />
         </View>
       </If>
       <If when={store.overlay() !== null && !fullOverlay()}>
