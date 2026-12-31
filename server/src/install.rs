@@ -99,6 +99,8 @@ pub fn android_glibc_spec(arch: &str) -> Option<AndroidGlibcSpec> {
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;
+#[cfg(any(test, target_os = "android"))]
+mod ubuntu;
 
 async fn download_with_progress(
     client: &reqwest::Client,

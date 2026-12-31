@@ -75,7 +75,7 @@ pub(super) async fn prepare(home: &Path) -> Result<()> {
             let stage = tempfile::Builder::new()
                 .prefix(".ubuntu-")
                 .tempdir_in(home.join("dsh-runtimes"))?;
-            super::extract_tar_gz_bytes(&bytes, stage.path())?;
+            super::ubuntu::unpack(&bytes, stage.path())?;
             ensure!(complete(stage.path()), "Incomplete Ubuntu runtime");
             fs::write(stage.path().join(".sha256"), spec.sha256)?;
             toolchain::publish(stage.path(), &root)?;
@@ -237,6 +237,9 @@ pub(crate) fn terminal_script(home: &Path, args: &[std::path::PathBuf]) -> Strin
             script.push_str(&format!(" {}={}", name.to_string_lossy(), quote(value)));
         }
     }
+    // Android's env treats APK paths containing '=' as assignments. Pass the
+    // executable as a positional argument to a shell with a fixed path.
+    script.push_str(r#" /system/bin/sh -c 'exec "$@"' sh"#);
     for word in std::iter::once(cmd.get_program()).chain(cmd.get_args()) {
         script.push(' ');
         script.push_str(&quote(word));
