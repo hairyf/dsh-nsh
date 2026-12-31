@@ -712,6 +712,7 @@ export interface AppSettings {
   recapOnOpen: boolean;
   vimMode: boolean;
   notificationsEnabled: boolean;
+  notificationPreferences?: Record<string, boolean>;
   safeMode: boolean;
   autoStartDsh: boolean;
   mediaDailyBudgetUsd: number;

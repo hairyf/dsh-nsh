@@ -1,5 +1,5 @@
 [workspace]
-members = ["server", "crates/dsh-native", "crates/extension-trust"]
+members = ["server", "crates/dsh-native", "crates/extension-trust", "crates/notifications"]
 exclude = [".audit/nsh-engine"]
 resolver = "3"
 

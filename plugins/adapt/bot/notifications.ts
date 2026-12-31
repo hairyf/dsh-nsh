@@ -1,6 +1,9 @@
 import { cleanup, effect, lifecycle, signal, untracked } from "nsh";
 
 import type { DshStore } from "../../../client/shared/app-store";
+import { notificationEnabled } from "../../../client/shared/notification-settings";
+import type { Activity } from "../../../client/app/utils/notify/activity";
+import { snippet } from "../../../client/app/utils/notify/chat_alerts";
 import { currentPart, keyOf, roster, type Team } from "./api";
 import { dsBotMeta } from "./meta";
 
@@ -49,8 +52,10 @@ function teamSessionIds(team: Team) {
 // The mounted mode supplies its existing feed. Otherwise the subscription owns
 // a single incremental poll on the same authenticated connection.
 export const botNotifications: ModeNotifications = {
-  accepts: path => path.length === 2 && ["room", "bot", "agent"].includes(path[0]),
-  subscribe(store, owner, publish) {
+  accepts: (path) =>
+    (path.length === 1 && path[0] === "needs") ||
+    (path.length === 2 && ["room", "bot", "agent"].includes(path[0])),
+  subscribe(store, owner, publish, activity, foreground = () => lifecycle() === "active") {
     const source = sourceFor(store);
     const sessionIds = sessionsFor(store);
     cleanup(() => sessionIds.set(null));
@@ -67,8 +72,23 @@ export const botNotifications: ModeNotifications = {
       const feed = source();
       return feed?.owner === owner ? feed : undefined;
     };
-    const current = () => store.engineReady() && store.deviceScope() === owner && store.settings().notificationsEnabled;
-    const observer = observe(store, owner, () => mounted()?.selected() ?? "", publish);
+    const current = () =>
+      store.engineReady() && store.deviceScope() === owner && store.settings().notificationsEnabled;
+    const observer = observe(
+      store,
+      owner,
+      () => mounted()?.selected() ?? "",
+      publish,
+      activity,
+      foreground,
+    );
+    if (activity)
+      effect(() => {
+        foreground();
+        store.settings();
+        mounted()?.selected();
+        untracked(observer.refresh);
+      });
     effect(() => {
       const feed = mounted();
       const team = feed?.team();
@@ -111,33 +131,74 @@ export function watchBotNotifications(
 }
 
 // Both sources advance the same delta baseline. Keep it while a newly mounted feed is loading.
-function observe(store: DshStore, owner: string, selected: () => string, publish: PublishNotification) {
+function observe(
+  store: DshStore,
+  owner: string,
+  selected: () => string,
+  publish: PublishNotification,
+  update: ((notice: Activity | null) => void) | undefined,
+  foreground: () => boolean,
+) {
   let disposed = false;
   let previous: Team | undefined;
   let activity: LiveActivitySnapshot | undefined;
   let lastSettle: string | undefined;
   let expiry: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => { disposed = true; clearTimeout(expiry); });
-  const prefs = readNotifyPrefsFromRecord({notifyPreview:'off',notifyBgMode:'off'});
+  cleanup(() => {
+    disposed = true;
+    clearTimeout(expiry);
+    update?.(null);
+  });
+  const prefs = readNotifyPrefsFromRecord({ notifyPreview: "off", notifyBgMode: "off" });
   function project(next: Team) {
     clearTimeout(expiry);
     const locale = store.settings().lang.startsWith('zh') ? 'zh' : 'en';
     setLang(locale);
     const current = roster(next).find(row=>keyOf(row)===selected());
-    // The same team protocol feeds the mobile reducer. No native backend is inferred.
-    const result = reduceLiveActivity(next as TeamState, {hostId:owner,prefs,locale,prevSnapshot:activity,
-      isForeground:lifecycle()==='active',activeChat:current ? {kind:current.kind,id:current.id} : null});
+    prefs.preview = notificationEnabled(store.settings(), "preview", false);
+    const result = reduceLiveActivity(next as TeamState, {
+      acceptsPending: (item) =>
+        notificationEnabled(store.settings(), item.kind === "question" ? "question" : "approval"),
+      hostId: owner,
+      prefs,
+      locale,
+      prevSnapshot: activity,
+      isForeground: foreground(),
+      activeChat: current ? { kind: current.kind, id: current.id } : null,
+    });
     activity = result.nextSnapshot;
-    if (result.settleDelayMs) expiry = setTimeout(()=>{
-      if (!disposed && previous===next && store.deviceScope()===owner) project(next);
-    }, result.settleDelayMs);
+    const payload = result.payload;
+    const link = parseOpenChatUrl(payload.deepLink);
+    const { kind, title, text, publicText } = payload;
+    update?.(
+      payload.active && link && kind && title && text && publicText
+        ? {
+            ...payload,
+            template: "bot",
+            kind,
+            title,
+            text,
+            publicText,
+            target: { owner, mode: dsBotMeta.id, path: link.id ? [link.kind, link.id] : ["needs"] },
+          }
+        : null,
+    );
+    if (result.settleDelayMs)
+      expiry = setTimeout(() => {
+        if (!disposed && previous === next && store.deviceScope() === owner) project(next);
+      }, result.settleDelayMs);
     return result.payload;
   }
   function accept(next: Team | undefined) {
     const before = previous;
     previous = next;
-    if (!next) { clearTimeout(expiry); activity=undefined; return; }
-    if (next===before) return;
+    if (!next) {
+      clearTimeout(expiry);
+      activity = undefined;
+      update?.(null);
+      return;
+    }
+    if (next === before) return;
     untracked(() => {
       if (!store.settings().notificationsEnabled) return;
       const payload = project(next);
@@ -159,6 +220,7 @@ function observe(store: DshStore, owner: string, selected: () => string, publish
           eventId: string,
           botId?: string,
           need?: InboxItem["need"],
+          inboxOnly = false,
         ) => {
           const notice = {
             kind,
@@ -167,15 +229,43 @@ function observe(store: DshStore, owner: string, selected: () => string, publish
             roomId: row.kind === "room" ? row.id : undefined,
             name: row.kind === "room" ? next.bots.find((bot) => bot.id === botId)?.name : row.name,
             title: row.kind === "room" ? row.name : undefined,
+            text: kind === "message" || kind === "group" ? snippet(row.preview) : undefined,
           };
           const info = classifyNotice(notice,owner);
           if (!info) return;
-          const content = formatNoticeNotification(notice,{preview:prefs.preview});
-          void publish({
-            target:{owner,mode:dsBotMeta.id,path:[row.kind,row.id]},eventId,...content,
-            sessionUpdate:eventId.startsWith('activity:') && row.sessionId && row.lastAt ? [row.sessionId,row.lastAt] : undefined,
-          },()=>!disposed && store.settings().notificationsEnabled && store.deviceScope()===owner &&
-            store.engineReady() && (selected()!==key || lifecycle()!=='active'));
+          const urgent = info.category === "needs_you";
+          const preference = urgent
+            ? kind === "question"
+              ? "question"
+              : "approval"
+            : row.kind === "room"
+              ? "botGroups"
+              : "botReplies";
+          const content = formatNoticeNotification(notice, { preview: prefs.preview });
+          void publish(
+            {
+              target: {
+                owner,
+                mode: dsBotMeta.id,
+                path: inboxOnly ? ["needs"] : [row.kind, row.id],
+              },
+              preference,
+              eventId,
+              ...content,
+              urgent,
+              publicText: formatNoticeNotification(notice, { preview: false }).body,
+              sessionUpdate:
+                eventId.startsWith("activity:") && row.sessionId && row.lastAt
+                  ? [row.sessionId, row.lastAt]
+                  : undefined,
+            },
+            () =>
+              !disposed &&
+              notificationEnabled(store.settings(), preference) &&
+              store.deviceScope() === owner &&
+              store.engineReady() &&
+              (inboxOnly || selected() !== key || !foreground()),
+          );
         };
         const requests = pending.filter(item=>item.roomId ? row.kind==='room' && item.roomId===row.id :
           item.botId ? row.kind==='bot' && item.botId===row.id : !!item.sessionId && item.sessionId===row.sessionId);
@@ -185,6 +275,7 @@ function observe(store: DshStore, owner: string, selected: () => string, publish
             item.key,
             item.botId,
             item.need,
+            item.inboxOnly,
           );
         if (requests.length || !prior) continue;
         if (settled?.kind===row.kind && settled.id===row.id && payload.eventId && payload.eventId!==lastSettle) {
@@ -197,5 +288,11 @@ function observe(store: DshStore, owner: string, selected: () => string, publish
       }
     });
   }
-  return { accept, snapshot: () => previous };
+  return {
+    accept,
+    snapshot: () => previous,
+    refresh: () => {
+      if (previous && !disposed) project(previous);
+    },
+  };
 }

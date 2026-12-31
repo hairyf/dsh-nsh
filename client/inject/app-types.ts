@@ -135,6 +135,8 @@ export interface ModeNotifications {
     store: DshStore,
     owner: string,
     publish: import("../app/utils/session-notifications").PublishNotification,
+    activity?: (notice: import("../app/utils/notify/activity").Activity | null) => void,
+    foreground?: () => boolean,
   ): void;
 }
 
@@ -199,6 +201,8 @@ export interface AppPluginAdapter {
     }) => JSX.Element;
   };
   notifications?: ModeNotifications;
+  notificationOptions?: readonly import("../shared/notification-settings").NotificationOption[];
+  notificationFilter?: (store: DshStore) => (session: SessionSummary) => boolean;
   renderIcon?: PluginIcon;
   workspaceSlot?: import("./workspace").WorkspaceSlot;
   workspaceProvider?: WorkspaceProvider;

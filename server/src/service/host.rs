@@ -428,6 +428,7 @@ impl DshNshService {
         &self,
         sid: &str,
         event: &str,
+        expected_client: Option<&str>,
         outcome: Value,
         approval: bool,
     ) -> Result<()> {
@@ -450,7 +451,12 @@ impl DshNshService {
             }
             .ok_or_else(|| anyhow!("interaction is no longer pending"))?
         };
+        if expected_client.is_some_and(|expected| expected != client_id) {
+            bail!("interaction is no longer pending");
+        }
+        self.check_follow(&live)?;
         conn.answer_waterfall(&client_id, event, outcome).await?;
+        self.check_follow(&live)?;
         let mut view = live.lock().unwrap();
         if approval {
             view.reducer.resolve_approval(event);

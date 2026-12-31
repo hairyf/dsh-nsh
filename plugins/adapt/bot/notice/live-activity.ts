@@ -106,6 +106,7 @@ export interface LiveActivitySnapshot {
 }
 
 export interface ReduceLiveActivityOptions {
+  acceptsPending?: (item: PendingItem) => boolean;
   hostId?: string
   prefs: Pick<NotifyPrefs, 'enabled' | 'liveActivity' | 'preview'>
   locale: 'zh' | 'en'
@@ -735,7 +736,9 @@ export function reduceLiveActivity(
     const prevTrackedByKey = new Map(prevTracked.map(item => [item.key, item]))
 
     const activeEntries = collectActiveEntries(team, botById, roomById, prevTrackedByKey, hostId, nowMs)
-    const urgentWaiting = collectUrgentWaiting(team, botById)
+    const urgentWaiting = collectUrgentWaiting(team, botById).filter(
+      (item) => opts.acceptsPending?.(item) ?? true,
+    );
 
     // Priority 1: Urgent waiting (decide / fix items from Inbox or approvals)
     if (urgentWaiting.length > 0) {
