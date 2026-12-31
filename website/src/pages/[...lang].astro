@@ -1,8 +1,8 @@
 ---
 import Layout from '../components/Layout.astro'
 import Particles from '../components/Particles.astro'
-import Extensions from '../components/Extensions.astro'
-import metrics from '../../../packages/video/recordings/metrics/tui-win32-x64.json'
+import Brand from '../components/Brand.astro'
+import Metrics from '../components/Metrics.astro'
 import Desktop from '../components/demos/Desktop.astro'
 import Mobile from '../components/demos/Mobile.astro'
 import Terminal from '../components/demos/Terminal.astro'
@@ -16,7 +16,7 @@ import '../styles/home.css'
 
 export const getStaticPaths = routes
 const { en } = Astro.props
-const { docs, download } = links(en)
+const { home, docs, download } = links(en)
 ---
 <Layout en={en}>
   <section class="intro">
@@ -34,22 +34,19 @@ const { docs, download } = links(en)
   <div class="measure">
     <section id="features" aria-label={en ? 'Desktop demo' : '桌面交互演示'}>
       <div class="workbench"><Desktop en={en} /></div>
-      <div class="understage enter">
-        <h2>{en ? 'From request to review' : '在会话旁，审查每一行改动'}</h2>
-        <p>{en ? 'Open Review to inspect the patch alongside the conversation. Send “Run tests” in this demo and follow the same thread on the phone below.' : '点击「审查」，对照会话查看文件差异。在演示中发送「运行测试」，再往下看手机里的同一段对话。'}</p>
-      </div>
     </section>
+    <Metrics en={en} />
     <section id="mobile" class="split">
-      <div class="prose enter">
+      <div class="prose">
         <div class="eyebrow">Android &nbsp; / &nbsp; iOS</div>
         <h2>{en ? 'Leave the desk.' : '离开电脑，'}<br/>{en ? 'Keep the session.' : '会话还在手边。'}</h2>
         <p>{en ? 'Scan the pairing code, then choose which sessions the phone can access. Check test results and ask a follow-up while the work stays on your computer.' : '扫描电脑的配对码，按会话授权手机访问。任务留在电脑上运行，你可以在路上查看测试结果、继续追问。'}</p>
         <a class="text-link" href={download}>{en ? 'Get the mobile app' : '下载移动端'}<ArrowRight size={17}/></a>
       </div>
-      <div class="handset enter"><Mobile en={en} /></div>
+      <div class="handset"><Mobile en={en} /></div>
     </section>
     <section class="split shell">
-      <div class="prose enter">
+      <div class="prose">
         <div class="eyebrow">TUI</div>
         <h2>{en ? 'Stay in the terminal' : '用键盘接着做'}</h2>
         <p>{en ? 'Run dnsh to open the terminal client. Try /resume to switch sessions or /model to choose another model.' : '运行 dnsh 打开终端客户端。试试在终端输入 /resume 切换会话，或用 /model 选择模型。'}</p>
@@ -59,50 +56,24 @@ const { docs, download } = links(en)
         </button>
         <span role="status" class="feedback"></span>
       </div>
-      <div class="term enter"><Terminal en={en} /></div>
+      <div class="term"><Terminal en={en} /></div>
     </section>
-    <section class="metrics enter" aria-label={en ? 'Terminal benchmarks' : '终端实测'}>
-      <dl>
-        <div>
-          <dt>{en ? 'Process launch to first prompt' : '进程启动至首个提示符'}</dt>
-          <dd>{metrics.median.firstScreenMs}<small>ms</small></dd>
-        </div>
-        <div>
-          <dt>{en ? 'Slash command menu' : '输入 / 至命令菜单输出'}</dt>
-          <dd>{metrics.median.slashMenuMs}<small>ms</small></dd>
-        </div>
-        <div>
-          <dt>{en ? 'Compressed TUI packages' : '终端安装包压缩体积'}</dt>
-          <dd>{(metrics.installPackage.bytes / 1e6).toFixed(1)}<small>MB</small></dd>
-        </div>
-      </dl>
-      <p>TUI v{metrics.bundle.version} · Windows 11 x64 · Ryzen 7 9700X · {en ? 'Median of 7 warm-cache ConPTY runs.' : 'ConPTY 实测，预热后 7 次运行计时中位数。'}
-        <a href={repo + '/blob/main/packages/video/README.md#measurements'}>{en ? 'Methodology' : '测试方法'}<ArrowUpRight size={13}/></a>
-      </p>
-    </section>
-    <Extensions en={en} />
-    <section class="outro enter">
-      <h2>{en ? 'Choose your platform' : '在你的设备上使用 DSH NSH'}</h2>
+  </div>
+  <section class="outro">
+    <div class="measure">
+      <div>
+        <h2>{en ? 'Choose your platform' : '选择你的平台'}</h2>
+        <Brand href={home} size={22} />
+      </div>
       <div class="actions">
         <a href={download} class="button primary"><Download size={17}/>{en ? 'Download' : '选择下载版本'}</a>
         <a href={repo} class="text-link">GitHub<ArrowUpRight size={16}/></a>
       </div>
-    </section>
-  </div>
+    </div>
+  </section>
 </Layout>
 <script>
-  import { animate, inView, stagger } from 'motion'
-
-  const motion = matchMedia('(prefers-reduced-motion: no-preference)')
-  if (motion.matches) {
-    const reveal = { opacity: [0.2, 1], transform: ['translateY(26px)', 'translateY(0)'] }
-    animate('.intro .measure > *', reveal, { duration: .65, ease: 'easeOut', delay: stagger(.08) })
-    inView('.enter, .extras', element => {
-      if (!motion.matches) return
-      const targets = element.classList.contains('metrics') ? element.querySelectorAll('dl > div') : element
-      animate(targets, reveal, { duration: .65, delay: stagger(.09), ease: 'easeOut' })
-    }, { margin: '0px 0px -4% 0px' })
-  }
+  import '../lib/scroll'
 
   const install = document.querySelector<HTMLButtonElement>('.install')!
   const feedback = document.querySelector('.feedback')!

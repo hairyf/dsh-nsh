@@ -68,7 +68,7 @@ const commands = [
       <input autocomplete="off" spellcheck="false" maxlength="160" aria-label={en ? 'Terminal demo' : '终端演示'} placeholder={en ? 'Type / for commands' : '输入 / 查看命令'} />
     </form>
     <div class="status">
-      <button data-action="/model">DeepSeek / <span data-model-name>{models[0]}</span></button>
+      <button data-action="/model" data-model-name>{models[0]}</button>
       <button data-action="/resume">main · Atlas</button>
     </div>
   </div>

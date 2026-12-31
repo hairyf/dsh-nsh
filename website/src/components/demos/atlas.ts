@@ -88,4 +88,20 @@ export function atlas(en: boolean) {
   ]
 }
 
-export const models = ['DeepSeek V4 Pro', 'DeepSeek V4 Flash']
+// Same order as the Atlas model picker in scripts/screenshots/app/atlas.ts.
+export const models = [
+  'DeepSeek V4 Pro', 'DeepSeek V4 Flash', 'Claude Sonnet 4.6', 'GPT-5.4',
+  'Gemini 3.1 Pro Preview', 'Kimi K2.5', 'Mistral Large 3',
+]
+
+export function reply(en: boolean, index: number, text: string) {
+  const scene = atlas(en)[index]
+  if (/test|测试|验证/i.test(text)) return scene.tests
+  if (/file|diff|文件|改动/i.test(text)) return scene.files.map(file => file.name).join(' · ')
+  return en ? 'In this demo, try “run tests” or “list files”.' : '演示中可试试「运行测试」或「列出文件」。'
+}
+
+export type AtlasEvent =
+  | { kind: 'session'; index: number }
+  | { kind: 'model'; index: number; model: number }
+  | { kind: 'send'; index: number; text: string }

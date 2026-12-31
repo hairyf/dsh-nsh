@@ -1,11 +1,12 @@
 ---
 import { markPath } from '../lib/icon'
-interface Props { href: string; size: number }
-const { href, size } = Astro.props
+interface Props { href: string; size: number; preview?: boolean }
+const { href, size, preview } = Astro.props
 ---
 <a class="brand" href={href}>
   <svg width={size} height={size} viewBox="192 152 720 720" aria-hidden="true">
     <path d={markPath} fill="currentColor" fill-rule="evenodd" />
   </svg>
   DSH NSH
+  {preview && <span class="preview">Preview</span>}
 </a>

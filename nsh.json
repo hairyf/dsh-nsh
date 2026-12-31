@@ -15,6 +15,11 @@
   },
   "entry": "client/entry.ts",
   "theme": "./theme.json",
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "Scan the pairing code on your computer."
+    }
+  },
   "capabilities": {
     "application": true,
     "windows": true,
