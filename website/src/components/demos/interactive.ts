@@ -8,6 +8,32 @@ const english = document.documentElement.lang === 'en'
 const sessions = atlas(english).map(() => ({ model: 0, messages: [] as string[] }))
 let current = 0
 
+function scrollPage(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey) {
+    // Keep browser zoom available before NSH can consume the gesture.
+    event.stopImmediatePropagation()
+    return
+  }
+  const { deltaMode, deltaX, deltaY } = event
+  if (!deltaY || event.shiftKey || Math.abs(deltaX) > Math.abs(deltaY)) return
+  event.stopImmediatePropagation()
+  if (!event.cancelable || event.defaultPrevented) return
+  event.preventDefault()
+  let pixels = deltaY
+  if (deltaMode === WheelEvent.DOM_DELTA_PAGE) pixels *= window.innerHeight
+  if (deltaMode === WheelEvent.DOM_DELTA_LINE) {
+    const style = getComputedStyle(document.documentElement)
+    pixels *= parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2
+  }
+  window.scrollBy({ top: pixels, behavior: 'instant' })
+}
+
+for (const frame of frames) {
+  const bind = () => frame.contentWindow?.addEventListener('wheel', scrollPage, { capture: true, passive: false })
+  frame.addEventListener('load', bind)
+  bind()
+}
+
 function emit(frame: HTMLIFrameElement, event: AtlasEvent) {
   frame.contentWindow?.postMessage({channel: 'atlas', event}, location.origin)
 }
