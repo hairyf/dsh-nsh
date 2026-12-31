@@ -220,6 +220,7 @@ export function Launcher(p: {
 }
 
 export function BrowserTab(p: {
+  stopSession?: () => Promise<void>;
   progress: ReturnType<DetailLayout["browserProgress"]>;
   model: DetailData;
   url: string;
@@ -232,6 +233,7 @@ export function BrowserTab(p: {
   const src = linkedSignal(() => destination(p.url));
   const address = linkedSignal(() => src());
   const state = signal<WebViewNavigation | null>(null);
+  const navigating = signal(false);
   const error = signal("");
   const available = signal<boolean | null>(null);
   void WebView.available().then(available.set, () => available.set(false));
@@ -247,11 +249,12 @@ export function BrowserTab(p: {
   const title = () => state()?.title || webUrl(currentUrl())?.hostname || "";
   const cursor = browserCursor();
   const bridge = browserBridge(store, {
+    stopSession: p.stopSession,
     onLuminance: cursor.sample,
     progress: () => p.progress,
     page: () => page,
     active: () => p.active && !!available() && !isSshPath(workspacePath(store)),
-    busy: () => inspecting() || !!state()?.loading,
+    busy: () => inspecting() || navigating() || !!state()?.loading,
     url: currentUrl,
     title,
     navigate,
@@ -324,6 +327,7 @@ export function BrowserTab(p: {
     if (!url) return error.set(t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL"));
     error.set("");
     address.set(url);
+    navigating.set(true);
     p.onNavigate?.(url);
     if (!src() || !page) src.set(url);
     else page.load({ src: url });
@@ -415,6 +419,7 @@ export function BrowserTab(p: {
             onLoad={(event) => {
               changed(event);
               page?.injectJavaScript(browserPage);
+              navigating.set(false);
               bridge.redraw();
             }}
             onDownload={(event) =>
@@ -436,6 +441,7 @@ export function BrowserTab(p: {
               changed(event);
             }}
             onError={(e) => {
+              navigating.set(false);
               const last = state();
               if (last) state.set({ ...last, loading: false });
               error.set(e.message || e.code || t("网页加载失败", "Page load failed"));

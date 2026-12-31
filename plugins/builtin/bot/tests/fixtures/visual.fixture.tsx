@@ -164,6 +164,8 @@ mount(() => {
   const memories = new Map<string, { scope: string; topic: null; text: string }[]>();
   const scope = host.params.localTools ? '["local",null,"nsh"]' : "visual-zh";
   let terminalOpen = false;
+  let childStopped = false;
+  let chatStopped = false;
   const store = {
     deviceScope: () => scope,
     overlay: () => null,
@@ -224,9 +226,24 @@ mount(() => {
         return { values: { turnOutline } };
       }
       const { path, body } = request;
+      if (host.params.browserTask && body?.sessionId === "session-chief") {
+        if (path === "/api/browser-agent/next") {
+          if (!body.peek) return { task: null };
+          const activity = { id: "step", childId: "browser-child", intention: "检查网页" };
+          return { activity: childStopped && chatStopped ? null : activity };
+        }
+        if (path === "/api/browser-agent/stop") {
+          childStopped = body.childId === "browser-child";
+          return { accepted: childStopped };
+        }
+      }
       if (method !== 'dsh/http' || path !== '/api/bot') throw Error('Unexpected bridge request');
       const { endpoint, payload } = body;
       const ok = (value: unknown) => ({ ok: true, value });
+      if (host.params.browserTask && endpoint === "stop-chat") {
+        chatStopped = payload.botId === "chief";
+        return ok(chatStopped);
+      }
       const changed = (value: unknown = true) => { revision++; return ok(value); };
       if (endpoint === "state")
         return ok(

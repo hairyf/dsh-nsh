@@ -858,8 +858,14 @@ function ConversationPane(
     );
   }
   const draft = conversationDraft(p, session);
-  const tools = panelTools(p, session, draft);
   const worker = signal<string | undefined>(undefined);
+  const tools = panelTools(p, session, draft, {
+    running: () => running() || !!page()?.running,
+    reveal() {
+      worker.set(undefined);
+      setDetails(true);
+    },
+  });
   const closeDetails = () => {
     worker.set(undefined);
     setDetails(false);

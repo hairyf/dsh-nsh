@@ -1,4 +1,5 @@
 import { Slot } from "../../inject/slots";
+import { watchBrowserActivity } from "../features/browser/browser-activity";
 import { computed, effect, linkedSignal, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { colors, Icon } from "../../components/gallery-ui";
@@ -48,48 +49,32 @@ export function Chat(p: Props) {
     const key = historyKey();
     const cache = history();
     let owner = cache.read(key)?.owner ?? "";
-    let disposed = false;
-    let last = "";
-    const check = async () => {
-      let delay = p.store.transcript().running ? 120 : 500;
-      try {
-        const {pendingId,activity} = await p.store.requestAsync<{pendingId?:string;activity?:{id:string;childId:string;intention:string;thinking?:boolean;reasoning?:boolean}}>('dsh/http', {
-          method:'POST', path:'/api/browser-agent/next', body:{sessionId,peek:true},
-        });
-        if (disposed || browserSession() !== sessionId) return;
-        const id = activity?.id || pendingId;
-        const thinking = !!activity?.thinking || !activity?.intention;
-        const reasoning = activity?.reasoning === true;
-        const prev=progress();
-        const text = activity?.intention?.trim() || prev?.text || (zh()?'打开浏览器':'Opening browser');
-        if(!id) { if(prev) progress.set(null); }
-        else {
-          if(activity?.childId&&owner!==activity.childId){
-            owner = activity.childId;
-            cache.remove(key);
-            recent.set([]);
-            expanded.set(false);
-          }
-          if (activity?.intention && id !== activity.childId && recent()[0] !== text) {
-            const actions = [text, ...recent().slice(0, 4)];
-            recent.set(actions);
-            const preview = previewValue({ owner, actions }, null);
-            if (preview) cache.save(key, preview);
-            else cache.remove(key);
-          }
-          delay = thinking ? 150 : 100;
-          if(prev?.id!==id || prev.text!==text || prev.pending!==(pendingId||'') || prev.thinking!==thinking || prev.reasoning!==reasoning)
-            progress.set({id,childId:activity?.childId ?? '',text,thinking,reasoning,pending:pendingId||''});
+    return watchBrowserActivity(p.store, sessionId, progress, {
+      idleDelay: () => (p.store.transcript().running ? 120 : 500),
+      record(activity) {
+        if (activity.childId && owner !== activity.childId) {
+          owner = activity.childId;
+          cache.remove(key);
+          recent.set([]);
+          expanded.set(false);
         }
-        if (id && id !== last && !p.store.overlay()) {
-          last = id;
-          if (!details.shown() || (details.workspaceRequest()?.tab ?? details.desktopSection()) !== 'browser') details.openWorkspace('browser');
+        const text = activity.intention?.trim();
+        if (text && activity.id !== activity.childId && recent()[0] !== text) {
+          const actions = [text, ...recent().slice(0, 4)];
+          recent.set(actions);
+          const preview = previewValue({ owner, actions }, null);
+          if (preview) cache.save(key, preview);
+          else cache.remove(key);
         }
-      } catch { delay = 1000; }
-      finally { if (!disposed) timer = setTimeout(check,delay); }
-    };
-    let timer = setTimeout(check,0);
-    return () => { disposed = true; clearTimeout(timer); };
+      },
+      reveal() {
+        if (
+          !details.shown() ||
+          (details.workspaceRequest()?.tab ?? details.desktopSection()) !== "browser"
+        )
+          details.openWorkspace("browser");
+      },
+    });
   });
   let reveal: ((sessionId: string, seq: number) => boolean) | undefined;
   const showPrompt = (seq: number) => {

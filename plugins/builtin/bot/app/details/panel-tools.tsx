@@ -1,4 +1,17 @@
-import { cleanup, computed, effect, linkedSignal, platform, signal, untracked, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  lifecycle,
+  linkedSignal,
+  platform,
+  signal,
+  untracked,
+  View,
+  WebView,
+} from "nsh";
+import { watchBrowserActivity } from "../../../../../client/app/features/browser/browser-activity";
+import type { DetailLayout } from "../../../../../client/app/shell/detail-layout";
 import { Files } from "../../../../../client/app/features/files/files";
 import { BrowserTab, Launcher } from "../../../../../client/app/features/workspace/launcher";
 import { projectTurns } from "../../../../../client/app/features/workspace/session-data";
@@ -33,6 +46,7 @@ export function panelTools(
   chat: ChatProps,
   session: () => string,
   draft: ReturnType<typeof conversationDraft>,
+  browser: { running: () => boolean; reveal: () => void },
 ) {
   const { t, store } = chat;
   const device = store.deviceScope?.() ?? chat.scope;
@@ -60,6 +74,14 @@ export function panelTools(
     return untracked(() => blankTranscript(store.settings(), local() ? folder() : undefined));
   });
   const canBrowse = () => chat.target.kind === "bot" && current();
+  const foreground = () => !chat.suspended?.() && lifecycle() !== "background";
+  const browserSession = computed(() =>
+    canBrowse() && foreground() && store.runtime?.().connected ? activeSessionId() : null,
+  );
+  const progress = linkedSignal<ReturnType<DetailLayout["browserProgress"]>>(() => {
+    browserSession();
+    return null;
+  });
 
   function quote(text: string) {
     if (current() && session() && session() === activeSessionId()) draft().quote(text);
@@ -93,6 +115,42 @@ export function panelTools(
   });
   const model = { store: scoped, t, now: Date.now, data: () => projectTurns(transcript()) };
   const find = (key: string) => tabs().find((item) => item.key === key);
+  effect(() => {
+    const id = browserSession();
+    if (!id) return;
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    void WebView.available().then(
+      (supported) => {
+        if (!supported || cancelled) return;
+        stop = watchBrowserActivity(scoped, id, progress, {
+          idleDelay: () => (browser.running() ? 150 : 1800),
+          reveal() {
+            if (browserSession() !== id) return;
+            cancelPending();
+            const existing =
+              find(selected())?.kind === "browser"
+                ? selected()
+                : tabs().findLast((tab) => tab.kind === "browser")?.key;
+            if (existing) selected.set(existing);
+            else void open("browser", selected.set);
+            browser.reveal();
+          },
+        });
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  });
+  async function stopSession() {
+    const id = browserSession();
+    if (!id) throw Error("Inactive browser session");
+    await chat.api.stop(chat.target);
+    if (id === browserSession()) chat.refresh();
+  }
   const terminal = (tab: Tab) => terminals().find((item) => item.id === tab.terminal);
   function remove(tab: Tab, beforeRemove?: () => void) {
     if (tab.terminal) {
@@ -177,6 +235,9 @@ export function panelTools(
     selected,
     available,
     canBrowse,
+    progress,
+    foreground,
+    stopSession,
     cancelPending,
     open,
     remove,
@@ -213,9 +274,10 @@ export function ToolPanes(p: {
             <If when={tab().kind === "browser"}>
               <BrowserTab
                 model={model}
-                active={active()}
+                active={active() && p.tools.foreground()}
                 url={initialUrl}
-                progress={null}
+                progress={active() ? p.tools.progress() : null}
+                stopSession={p.tools.stopSession}
                 onNavigate={(url) => update(tab(), "url", url)}
                 title={(title) => update(tab(), "title", title)}
                 onAttach={attached}

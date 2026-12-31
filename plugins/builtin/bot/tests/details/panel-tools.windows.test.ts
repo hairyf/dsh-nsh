@@ -1,5 +1,18 @@
 import { expect, open, test } from "nsh/test";
 
+test("浏览器任务自动打开当前 Bot 的标签，停止时同时中断子代理和 Bot", async () => {
+  const app = await open("../fixtures/visual.fixture.tsx", {
+    width: 1456,
+    height: 1080,
+    reducedMotion: true,
+    host: { params: { browserTask: true, localTools: true } },
+  });
+  await app.waitFor("id:browser-stop", { timeout: 12000 });
+  await app.press("id:browser-stop");
+  await app.waitFor("id:browser-stop", { state: "gone" });
+  expect(app.shows("id:bot-tool-browser-1")).toBe(true);
+});
+
 test("详情：文件引用只添加到当前 Bot 草稿", async () => {
   const app = await open("../fixtures/visual.fixture.tsx", {
     width: 1456,
