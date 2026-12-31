@@ -80,24 +80,44 @@ function SignIn(p: { account: Account }) {
       <Button testID="devices-remote-server-apply" size={size} disabled={locked()} label={t("应用", "Apply")} onPress={a.applyServer} />
       <Button testID="mobile-remote-edit-server" variant="ghost" label={t("取消", "Cancel")} onPress={a.editServer} />
     </If>
-    <If when={busy() === "oauth"}>
-      <View testID="devices-remote-oauth-waiting" style={{ gap: 12 }}>
-        <Caption text={state()?.waitingForBrowser ? t("等待浏览器授权…", "Waiting for browser approval…") : t("正在授权…", "Authorizing…")} />
-        <If when={!!error()}><ErrorText text={error()} /></If>
-        <Button testID="devices-remote-oauth-reopen" icon="external" label={t("重新打开浏览器", "Reopen browser")}
-          size={size} busy={a.opening()} disabled={!state()?.waitingForBrowser} onPress={a.openBrowser} />
-        <Button
-          testID="devices-remote-oauth-copy"
-          variant="secondary"
-          icon="copy"
-          size={size}
-          label={a.copyResult() || t("复制登录链接", "Copy sign-in link")}
-          disabled={!state()?.waitingForBrowser || a.opening()}
-          onPress={a.copyLoginLink}
-        />
-        <Button testID="devices-remote-oauth-cancel" variant="ghost" label={t("取消", "Cancel")} onPress={cancel} />
-      </View>
-    </If>
+      <If when={busy() === "oauth"}>
+        <View testID="devices-remote-oauth-waiting" style={{ gap: 12 }}>
+          <Caption
+            text={
+              state()?.waitingForBrowser
+                ? t("等待浏览器授权…", "Waiting for browser approval…")
+                : t("正在授权…", "Authorizing…")
+            }
+          />
+          <If when={!!error()}>
+            <ErrorText text={error()} />
+          </If>
+          <Button
+            testID="devices-remote-oauth-reopen"
+            icon="external"
+            label={t("重新打开浏览器", "Reopen browser")}
+            size={size}
+            busy={a.opening()}
+            disabled={!state()?.waitingForBrowser}
+            onPress={a.openBrowser}
+          />
+          <Button
+            testID="devices-remote-oauth-copy"
+            variant="secondary"
+            icon="copy"
+            size={size}
+            label={a.copyResult() || t("复制登录链接", "Copy sign-in link")}
+            disabled={!state()?.waitingForBrowser || a.opening()}
+            onPress={a.copyLoginLink}
+          />
+          <Button
+            testID="devices-remote-oauth-cancel"
+            variant="ghost"
+            label={t("取消", "Cancel")}
+            onPress={cancel}
+          />
+        </View>
+      </If>
     <If when={needsCode()}>
       <ConnectionField label={t("双重验证码", "Two-factor code")} error={error()}>
         <Input {...inputLook({ style: field })} testID="devices-remote-2fa-input" accessibilityLabel={t("双重验证码", "Two-factor code")}
