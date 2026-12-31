@@ -32,12 +32,14 @@ struct State {
     device: Option<Device>,
     profile: Option<(String, String, String)>,
     host_name: Option<String>,
+    retired_host: Option<(String, &'static str)>,
     hosting: bool,
     online: bool,
     maintenance: Option<AbortHandle>,
     relay: Option<AbortHandle>,
     refreshed: Arc<tokio::sync::Notify>,
     hosts: Vec<Value>,
+    removed_host: Option<(String, Value)>,
     generation: u64,
     pending: Option<(&'static str, AbortHandle)>,
     error: Option<&'static str>,
@@ -78,6 +80,7 @@ impl State {
         let profile = self.profile.as_ref();
         json!({
             "serverUrl": self.server(), "signedIn":profile.is_some(), "hosting":self.hosting,"online":self.online,
+            "hostError":self.retired_host.as_ref().map(|(_, reason)| reason),
             "account": profile.map(|p| &p.0), "deviceId":profile.map(|p| &p.1), "provider":profile.map(|p| &p.2),
             "providers":self.providers.iter().map(|p| json!({"id":p.id,"displayName":p.name})).collect::<Vec<_>>(),
             "hosts":self.hosts, "needs2fa":self.challenge.is_some(), "waitingForBrowser":self.browser.is_some(),
@@ -106,9 +109,11 @@ impl State {
         self.hosting = false;
         self.online = false;
         self.host_name = None;
+        self.retired_host = None;
         self.profile = None;
         self.device = None;
         self.hosts.clear();
+        self.removed_host = None;
     }
 }
 
@@ -131,7 +136,10 @@ impl DshNshService {
             let _guard = self.lifecycle.lock().await;
             let id = params["deviceId"].as_str().unwrap_or_default();
             let computer = format!("remote-{id}");
-            self.account_action(action, params).await?;
+            let started = self.account_action(action, params).await?;
+            if started["busy"] != "remove" {
+                return Ok(started);
+            }
             let result = self.remote_account.ready().await.snapshot();
             if result["error"].is_null()
                 && self
@@ -141,7 +149,8 @@ impl DshNshService {
                     .as_ref()
                     .is_some_and(|t| t.computer_id == computer)
             {
-                self.disconnect_gateway_locked().await?;
+                // Local cleanup cannot undo a confirmed server revocation.
+                let _ = self.disconnect_gateway_locked().await;
             }
             return Ok(result);
         }
@@ -278,6 +287,13 @@ impl DshNshService {
             "remote/accountRemoveHost" => {
                 let id = params["deviceId"].as_str().unwrap_or_default();
                 let membership = &params["membershipId"];
+                if state
+                    .removed_host
+                    .as_ref()
+                    .is_some_and(|(removed, member)| removed == id && member == membership)
+                {
+                    return Ok(state.snapshot());
+                }
                 let eligible = device::valid_id(id)
                     && state.device.as_ref().is_some_and(|client| {
                         client.id != id && client.host.as_ref().is_none_or(|host| host.id != id)
@@ -405,7 +421,10 @@ impl Worker {
                 let result = device.remove_host(&api, &id, &membership).await;
                 self.commit(|state| {
                     if result.is_ok() {
-                        state.hosts.retain(|row| row["deviceId"] != id);
+                        state.hosts.retain(|row| {
+                            row["deviceId"] != id || row["membershipId"] != membership
+                        });
+                        state.removed_host = Some((id, membership));
                     }
                     state.device = Some(device);
                 });
@@ -450,7 +469,10 @@ impl Worker {
             }
         });
         let result = self.refresh(&api, &mut device).await;
-        if matches!(result, Err("AUTH_INVALID" | "DEVICE_REVOKED")) {
+        if matches!(
+            result,
+            Err("AUTH_INVALID" | "DEVICE_REVOKED" | "DEVICE_NOT_FOUND")
+        ) {
             if device.host.is_some() {
                 let _ = self.gateway.send(json!({"account":null})).await;
             }
@@ -462,7 +484,15 @@ impl Worker {
 
     async fn publish(&self, api: &Api, host: &mut Device) -> ApiResult<()> {
         host.rotate(api, false).await?;
-        let gateway = api.host_gateway(host.access()).await?;
+        let gateway = match api.host_gateway(host.access()).await {
+            Err("AUTH_INVALID") => {
+                // A stale bearer may be recoverable. Never enroll or replace
+                // the host identity outside an explicit account sign-in.
+                host.rotate(api, true).await?;
+                api.host_gateway(host.access()).await?
+            }
+            result => result?,
+        };
         let config = json!({"server":gateway,"deviceId":host.id,"clientVersion":device::VERSION,
             "privateKey":host.key.private_key,"accessToken":host.access()});
         self.gateway
@@ -481,6 +511,23 @@ impl Worker {
                 None => Ok(()),
             }
         });
+        let retired = match published {
+            Err("DEVICE_REVOKED" | "DEVICE_NOT_FOUND") => Some("HOST_REVOKED"),
+            Err("AUTH_INVALID") => Some("HOST_LOGIN_REQUIRED"),
+            _ => None,
+        };
+        if let Some(reason) = retired
+            && let Some(removed) = host.take()
+        {
+            // The client grant remains usable, including for sign-out. Drop
+            // the host grant now so neither refresh nor logout reuses it.
+            let _ = self.gateway.send(json!({"account":null})).await;
+            self.commit(|state| {
+                state.retired_host = Some((removed.id, reason));
+                state.hosting = false;
+                state.online = false;
+            });
+        }
         device.host = host;
         let mut rows = rows?;
         if let Some(host) = device.host.as_ref().map(|h| h.id.clone()) {
@@ -502,8 +549,26 @@ impl Worker {
                 state.online = online;
             });
         }
-        self.commit(|state| state.hosts = rows);
-        published.map_err(|_| "GATEWAY_FAILED")
+        self.commit(|state| {
+            if let Some((id, _)) = &state.retired_host {
+                rows.retain(|row| row["deviceId"] != *id);
+            }
+            if state.removed_host.as_ref().is_some_and(|(id, membership)| {
+                rows.iter()
+                    .any(|row| row["deviceId"] == *id && row["membershipId"] == *membership)
+            }) {
+                state.removed_host = None;
+            }
+            state.hosts = rows;
+        });
+        match published {
+            Ok(()) => Ok(()),
+            Err(_) if retired.is_some() => Ok(()),
+            Err("RATE_LIMITED") => Err("RATE_LIMITED"),
+            Err("PEER_UNAVAILABLE") => Err("HOST_ACCESS_DENIED"),
+            Err("INVALID_MESSAGE") => Err("INVALID_MESSAGE"),
+            Err(_) => Err("GATEWAY_FAILED"),
+        }
     }
 
     async fn browser_login(&self, api: &Api, provider: Provider) -> ApiResult<Device> {

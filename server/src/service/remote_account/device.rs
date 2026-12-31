@@ -164,7 +164,10 @@ impl Device {
             .await;
         self.tokens = match result.and_then(Tokens::parse) {
             Ok(next) => next,
-            Err(reason @ ("RATE_LIMITED" | "CONNECTION_FAILED")) => return Err(reason),
+            Err(
+                reason @ ("RATE_LIMITED" | "CONNECTION_FAILED" | "DEVICE_REVOKED"
+                | "DEVICE_NOT_FOUND"),
+            ) => return Err(reason),
             Err(_) => return Err("AUTH_INVALID"),
         };
         Ok(())
@@ -172,46 +175,39 @@ impl Device {
 
     pub async fn revoke(mut self, api: &Api) -> ApiResult<()> {
         let host = match self.host.take() {
-            Some(mut host) => host.revoke_one(api).await,
+            Some(mut host) => match host.revoke_one(api).await {
+                Err("DEVICE_REVOKED" | "DEVICE_NOT_FOUND") => Ok(()),
+                result => result,
+            },
             None => Ok(()),
         };
         self.revoke_one(api).await.and(host)
     }
 
     async fn revoke_one(&mut self, api: &Api) -> ApiResult<()> {
-        self.rotate(api, false).await?;
-        api.request(
-            Method::DELETE,
-            "/api/v1/devices/self",
-            Some(&self.tokens.access_token),
-            None,
-        )
-        .await?;
+        self.device_request(api, Method::DELETE, "/api/v1/devices/self")
+            .await?;
         Ok(())
     }
 
-    pub async fn list(&mut self, api: &Api) -> ApiResult<Vec<Value>> {
+    async fn device_request(&mut self, api: &Api, method: Method, path: &str) -> ApiResult<Value> {
         self.rotate(api, false).await?;
-        let mut result = api
-            .request(
-                Method::GET,
-                "/api/v1/devices",
-                Some(&self.tokens.access_token),
-                None,
-            )
+        let result = api
+            .request(method.clone(), path, Some(self.access()), None)
             .await;
         if result == Err("AUTH_INVALID") {
+            // A recently removed device loses its access token immediately.
+            // Refresh distinguishes revocation from a renewable expired bearer.
             self.rotate(api, true).await?;
-            result = api
-                .request(
-                    Method::GET,
-                    "/api/v1/devices",
-                    Some(&self.tokens.access_token),
-                    None,
-                )
-                .await;
+            return api.request(method, path, Some(self.access()), None).await;
         }
-        let body = result?;
+        result
+    }
+
+    pub async fn list(&mut self, api: &Api) -> ApiResult<Vec<Value>> {
+        let body = self
+            .device_request(api, Method::GET, "/api/v1/devices")
+            .await?;
         let mut hosts = Vec::new();
         for item in body["items"].as_array().ok_or(INVALID)? {
             if item["role"] != "host"
@@ -250,7 +246,7 @@ impl Device {
                         }
                     }
                     Err("HOST_OFFLINE") => row["online"] = json!(false),
-                    Err("PEER_UNAVAILABLE") => return None,
+                    Err("PEER_UNAVAILABLE" | "DEVICE_NOT_FOUND" | "DEVICE_REVOKED") => return None,
                     Err("NOT_FOUND") if row["online"].is_null() => {
                         row["online"] = json!(api.presence(access, id).await.ok());
                     }
@@ -264,17 +260,40 @@ impl Device {
             .await)
     }
 
+    // Read the raw directory. A failed descriptor or presence lookup can hide a
+    // visible row from list(), so the rendered list cannot prove deletion.
+    async fn membership_present(
+        &mut self,
+        api: &Api,
+        id: &str,
+        membership: &Value,
+    ) -> ApiResult<bool> {
+        let body = self
+            .device_request(api, Method::GET, "/api/v1/devices")
+            .await?;
+        for row in body["items"].as_array().ok_or(INVALID)? {
+            if row["deviceId"].as_str().ok_or(INVALID)? == id {
+                if row["role"] != "host" || row["membershipId"] != *membership {
+                    return Err("PEER_UNAVAILABLE");
+                }
+                return Ok(true);
+            }
+        }
+        if !body["nextCursor"].is_null() {
+            return Err(INVALID);
+        }
+        Ok(false)
+    }
+
     pub async fn remove_host(&mut self, api: &Api, id: &str, membership: &Value) -> ApiResult<()> {
         self.rotate(api, false).await?;
         match api.descriptor(self.access(), id, membership).await {
             Ok(_) => (),
-            Err("HOST_OFFLINE") => {
-                let current = self.list(api).await.map_err(|_| "REMOVE_FAILED")?;
-                if !current
-                    .iter()
-                    .any(|row| row["deviceId"] == id && row["membershipId"] == *membership)
-                {
-                    return Err("REMOVE_FAILED");
+            Err("HOST_OFFLINE" | "NOT_FOUND" | "DEVICE_REVOKED" | "DEVICE_NOT_FOUND") => {
+                match self.membership_present(api, id, membership).await {
+                    Ok(false) => return Ok(()),
+                    Ok(true) => (),
+                    Err(_) => return Err("REMOVE_FAILED"),
                 }
             }
             Err(_) => return Err("REMOVE_FAILED"),
@@ -295,7 +314,13 @@ impl Device {
             Ok(body) if body.is_null() || body["status"] == "revoked" => Ok(()),
             Err("AUTH_INVALID") => Err("REMOVE_LOGIN_REQUIRED"),
             Err("RATE_LIMITED") => Err("RATE_LIMITED"),
-            _ => Err("REMOVE_FAILED"),
+            // A server can commit the revocation and lose the response. Read
+            // once with the client grant and never replay the account DELETE.
+            _ => match self.membership_present(api, id, membership).await {
+                Ok(false) => Ok(()),
+                Ok(true) => Err("REMOVE_FAILED"),
+                Err(_) => Err("REMOVE_UNCONFIRMED"),
+            },
         }
     }
 }

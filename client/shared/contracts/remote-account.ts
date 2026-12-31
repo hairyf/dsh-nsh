@@ -15,6 +15,7 @@ export interface RemoteAccountSnapshot {
   signedIn: boolean;
   hosting?: boolean;
   online?: boolean;
+  hostError?: string | null;
   account: string | null;
   deviceId: string | null;
   provider: string | null;

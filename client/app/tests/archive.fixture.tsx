@@ -17,11 +17,29 @@ mount(() => {
   }));
   if (host.params.archiveSettings) {
     snapshot.pairedComputers = [];
-    snapshot.workspaces = [{ id: "team", name: "Alpha project", path: "/projects/alpha", execHostId:null, gitBranch:null, order:0 }];
+    const workspaceId = "project-alpha";
+    snapshot.workspaces = [
+      {
+        id: workspaceId,
+        name: "Alpha project",
+        path: "/projects/alpha",
+        execHostId: null,
+        gitBranch: null,
+        order: 0,
+      },
+    ];
     const row = { ...snapshot.sessions[0], archived: true, cwd: "/projects/alpha" };
     snapshot.sessions.push(
       { ...row, id:"z", title:"Zebra", updatedAt:1700300000000, createdAt:1700000000000 },
-      { ...row, id:"a", title:"Amber", workspaceId:"team", cwd:"/elsewhere", updatedAt:1700200000000, createdAt:1700100000000 },
+      {
+        ...row,
+        id: "a",
+        title: "Amber",
+        workspaceId,
+        cwd: "/elsewhere",
+        updatedAt: 1700200000000,
+        createdAt: 1700100000000,
+      },
       { ...row, id:"other", title:"Launch", cwd:null, updatedAt:1700400000000, createdAt:1700200000000 },
       { ...row, id:"blank", title:"Hidden blank", projectionValues:{ blank:true } },
     );

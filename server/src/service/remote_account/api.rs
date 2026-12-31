@@ -62,7 +62,10 @@ fn response_error(status: u16, body: &Value) -> &'static str {
     }
     match body["error"]["code"].as_str().or(body["code"].as_str()) {
         Some("HOST_OFFLINE" | "DEVICE_OFFLINE") => "HOST_OFFLINE",
-        Some("DEVICE_NOT_FOUND" | "MEMBERSHIP_REQUIRED") => "PEER_UNAVAILABLE",
+        Some("DEVICE_NOT_FOUND") => "DEVICE_NOT_FOUND",
+        Some("MEMBERSHIP_REQUIRED" | "DEVICE_SCOPE_REQUIRED" | "DEVICE_OWNERSHIP_REQUIRED") => {
+            "PEER_UNAVAILABLE"
+        }
         Some("DEVICE_REVOKED") => "DEVICE_REVOKED",
         Some("PEER_IDENTITY_MISMATCH") => "PEER_IDENTITY_MISMATCH",
         Some("TOKEN_EXPIRED" | "AUTH_INVALID" | "AUTH_REQUIRED" | "ACCOUNT_AUTH_REQUIRED") => {

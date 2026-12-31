@@ -1,6 +1,13 @@
 import { expect, mock, test } from "bun:test";
 
+const preferences = new Map<string, string>();
 mock.module("nsh", () => ({
+  Storage: {
+    getItem: async (key: string) => preferences.get(key) ?? null,
+    async setItem(key: string, value: string) {
+      preferences.set(key, value);
+    },
+  },
   signal<T>(value: T) {
     return Object.assign(() => value, {
       set(next: T) {

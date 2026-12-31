@@ -262,13 +262,8 @@ export function connectionActions(p: MobileDeviceProps) {
     if (result.ok) {
       store.showNotice(t("已连接", "Connected"), c.name, "success");
       p.navigate("chats");
-    } else if ("deviceId" in c && result.error.includes("gateway/approval-required")) {
-      hint.set(
-        t(
-          "已请求访问会话。请在电脑「设备」中为这台手机点「授权会话」，然后再点「连接」。",
-          "Session access requested. In Devices on your computer, allow sessions for this phone, then tap Connect again.",
-        ),
-      );
+    } else if ("deviceId" in c) {
+      return result.error;
     } else if (!showSessionIssue(result.error)) {
       actionError("connect", remoteAdvice(remoteIssue(result.error), t), t);
     }
@@ -276,13 +271,14 @@ export function connectionActions(p: MobileDeviceProps) {
   function disconnect() {
     if (!connection?.disconnectComputer()) {
       actionError("disconnect", t("无法断开连接，请重试。", "Could not disconnect. Try again."), t);
-      return;
+      return false;
     }
     store.showNotice(
       t("已断开连接", "Disconnected"),
       t("已断开与桌面端的连接", "Disconnected from desktop"),
       "info",
     );
+    return true;
   }
   function forget(c: PairedComputer) {
     if (!connection?.forgetComputer(c.id))

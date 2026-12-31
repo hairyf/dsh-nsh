@@ -4,7 +4,6 @@ import { colors, Icon, inputLook, mono, Press } from "../../components/gallery-u
 import type { DshStore } from "../../shared/app-store";
 import type { RemoteAccountHost } from "../../shared/contracts/remote-account";
 import type { RpcResult } from "../../shared/contracts/rpc";
-import { remoteAdvice, remoteIssue } from "../utils/remote-issue";
 import type { RemoteHost } from "../../shared/domain-types";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { Glyph } from "../features/sessions/controls";
@@ -141,24 +140,14 @@ export function Devices(
       if (!disposed) store.showNotice(t("已连接", "Connected"), computer.name, "success");
     } catch (error) {
       if (disposed || store.deviceScope() !== origin) return;
-      const issue = remoteIssue(String(error));
-      store.showNotice(
-        t("连接失败", "Connection failed"),
-        issue === "approval"
-          ? t(
-              "请在对方电脑的「设备」页授权会话后重试。",
-              "Allow session access in Devices on the other computer, then retry.",
-            )
-          : remoteAdvice(issue, t),
-        "error",
-      );
+      return String(error);
     } finally {
       ticket = undefined;
       connecting.set(false);
     }
   }
   async function returnLocal() {
-    if (!remote() || connecting() || disposed) return;
+    if (!remote() || connecting() || disposed) return false;
     connecting.set(true);
     try {
       const status = await store.requestAsync<RpcResult<"remote/disconnectComputer">>(
@@ -172,6 +161,7 @@ export function Devices(
         store.refreshBootstrap();
         store.ensureRuntime();
       });
+      return true;
     } catch {
       if (!disposed)
         store.showNotice(
@@ -179,6 +169,7 @@ export function Devices(
           t("请重试。", "Please retry."),
           "error",
         );
+      return false;
     } finally {
       connecting.set(false);
     }
@@ -328,7 +319,8 @@ export function Devices(
             <RemoteAccountCard
               store={store}
               onConnect={connect}
-              connecting={connecting}
+              onDisconnect={returnLocal}
+              connecting={() => connecting() || store.starting()}
               onRemoved={(id) => {
                 if (remote() === "remote-" + id) void returnLocal();
               }}

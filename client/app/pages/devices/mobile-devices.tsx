@@ -218,6 +218,7 @@ export function MobileDevices(p: MobileDeviceProps) {
             store={store}
             inlineLogin
             onConnect={actions.connect}
+            onDisconnect={actions.disconnect}
             connecting={busy}
             onSignedInChange={(value) => signedIn.set(value)}
           />
@@ -324,7 +325,12 @@ export function MobileDevices(p: MobileDeviceProps) {
             onForget={actions.forget}
           />
           <Slot name="settings.remoteConnection.content" store={store}>
-            <RemoteAccountCard store={store} onConnect={actions.connect} connecting={busy} />
+            <RemoteAccountCard
+              store={store}
+              onConnect={actions.connect}
+              onDisconnect={actions.disconnect}
+              connecting={busy}
+            />
           </Slot>
           <SshHostsCard store={store} edit={editHost} />
           <Slot name="settings.remoteConnection.extensions" store={store} />

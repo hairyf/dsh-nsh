@@ -226,6 +226,186 @@ async fn host_discovery_uses_host_scope_and_outage_preserves_offline_rows() {
 }
 
 #[tokio::test]
+async fn revoked_host_stops_publishing_without_losing_the_client_or_reenrolling() {
+    let (_dir, svc) = service();
+    let routes = Arc::new(AtomicUsize::new(0));
+    let seen = routes.clone();
+    let revokes = Arc::new(AtomicUsize::new(0));
+    let deleted = revokes.clone();
+    let app = Router::new()
+        .route("/api/v1/auth/login", post(|| async {
+            Json(json!({"account":"demo", "token":"fixture-account-token"}))
+        }))
+        .route("/api/v1/devices/register", post(|Json(body):Json<Value>| async move {
+            pair(body["device"]["role"].as_str().unwrap())
+        }))
+        .route("/api/v1/routing/host", get(move || async move {
+            seen.fetch_add(1, Ordering::SeqCst);
+            (StatusCode::UNAUTHORIZED, Json(json!({"code":"TOKEN_EXPIRED"})))
+        }))
+        .route("/api/v1/auth/refresh", post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["refreshToken"], "fixture-refresh-host");
+            (StatusCode::FORBIDDEN, Json(json!({"code":"DEVICE_REVOKED"})))
+        }))
+        .route("/api/v1/devices", get(|| async {
+            Json(json!({"items":[{"role":"host","deviceId":"other","name":"Hairy","platform":"win32","membershipId":"other","online":false}]}))
+        }))
+        .route("/api/v1/devices/self", delete(move |headers:HeaderMap| async move {
+            assert_eq!(headers["Authorization"], "Bearer fixture-access-client");
+            deleted.fetch_add(1, Ordering::SeqCst);
+            StatusCode::NO_CONTENT
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let worker = Worker {
+        shared: svc.remote_account.0.clone(),
+        generation: 0,
+        server: url.clone(),
+        root: svc.store.root().to_owned(),
+        host_name: Some("Hairy".into()),
+        gateway: Default::default(),
+    };
+    worker.shared.lock().unwrap().server = Some(url);
+    worker.run(Operation::Login(json!({}))).await.unwrap();
+    assert_eq!(settle(&svc).await["hostError"], "HOST_REVOKED");
+    svc.remote_account("remote/accountRefresh", json!({}))
+        .await
+        .unwrap();
+    let state = settle(&svc).await;
+    assert_eq!(state["hostError"], "HOST_REVOKED");
+    assert_eq!(state["signedIn"], true);
+    assert_eq!(state["hosting"], false);
+    assert_eq!(state["hosts"][0]["deviceId"], "other");
+    assert_eq!(routes.load(Ordering::SeqCst), 1);
+    svc.remote_account("remote/accountLogout", json!({}))
+        .await
+        .unwrap();
+    let state = settle(&svc).await;
+    assert!(state["error"].is_null() && state["hostError"].is_null());
+    assert_eq!(revokes.load(Ordering::SeqCst), 1);
+    handle.abort();
+}
+
+#[tokio::test]
+async fn logout_before_maintenance_recognizes_a_revoked_host_and_revokes_the_client() {
+    let (_dir, svc) = service();
+    let deletes = Arc::new(AtomicUsize::new(0));
+    let seen = deletes.clone();
+    let app = Router::new()
+        .route(
+            "/api/v1/devices/register",
+            post(|Json(body): Json<Value>| async move {
+                pair(body["device"]["role"].as_str().unwrap())
+            }),
+        )
+        .route(
+            "/api/v1/devices/self",
+            delete(move |headers: HeaderMap| async move {
+                seen.fetch_add(1, Ordering::SeqCst);
+                if headers["Authorization"] == "Bearer fixture-access-host" {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({"code":"AUTH_INVALID"})),
+                    );
+                }
+                assert_eq!(headers["Authorization"], "Bearer fixture-access-client");
+                (StatusCode::OK, Json(json!({"status":"revoked"})))
+            }),
+        )
+        .route(
+            "/api/v1/auth/refresh",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["refreshToken"], "fixture-refresh-host");
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"code":"DEVICE_REVOKED"})),
+                )
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let worker = Worker {
+        shared: svc.remote_account.0.clone(),
+        generation: 0,
+        server: url.clone(),
+        root: svc.store.root().to_owned(),
+        host_name: Some("Hairy".into()),
+        gateway: Default::default(),
+    };
+    let device = Device::register(
+        &Api::new(url).unwrap(),
+        &json!({"account":"demo", "token":"fixture-account-token"}),
+        "password".into(),
+        &worker,
+    )
+    .await
+    .unwrap();
+    worker.run(Operation::Logout(device)).await.unwrap();
+    assert_eq!(deletes.load(Ordering::SeqCst), 2);
+    handle.abort();
+}
+
+#[tokio::test]
+async fn lost_delete_response_is_reconciled_once_against_the_raw_directory() {
+    let (_dir, svc) = service();
+    let deletions = Arc::new(AtomicUsize::new(0));
+    let seen = deletions.clone();
+    let current = deletions.clone();
+    let app = Router::new()
+        .route("/api/v1/auth/login", post(|| async {
+            Json(json!({"account":"demo", "token":"fixture-account-token"}))
+        }))
+        .route("/api/v1/devices/register", post(|| async {pair("client")}))
+        .route("/api/v1/devices", get(move |headers:HeaderMap| {
+            let count = current.load(Ordering::SeqCst);
+            async move {
+                assert_eq!(headers["Authorization"], "Bearer fixture-access-client");
+                let mut items = vec![json!({"role":"host","deviceId":"new","name":"Hairy","platform":"windows","membershipId":"a"})];
+                if count == 0 {
+                    items.push(json!({"role":"host","deviceId":"old","name":"Hairy","platform":"windows","membershipId":"b"}));
+                }
+                Json(json!({"items":items,"nextCursor":null}))
+            }
+        }))
+        .route("/api/v1/devices/old", get(|| async {
+            Json(json!({"role":"host","deviceId":"old","membershipId":"b"}))
+        }))
+        .route("/api/v1/account/devices/old", delete(move |headers:HeaderMap| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            async move {
+                assert_eq!(headers["Authorization"], "Bearer fixture-account-token");
+                StatusCode::BAD_GATEWAY
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    svc.remote_account(
+        "remote/accountLogin",
+        json!({"serverUrl":url,"email":"test@example.test","password":"test"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(settle(&svc).await["hosts"].as_array().unwrap().len(), 2);
+    let action = "remote/accountRemoveHost";
+    let target = json!({"deviceId":"old", "membershipId":"b"});
+    let (first, duplicate) = tokio::join!(
+        svc.remote_account(action, target.clone()),
+        svc.remote_account(action, target)
+    );
+    for result in [first, duplicate] {
+        let state = result.unwrap();
+        assert!(state["error"].is_null());
+        assert_eq!(state["hosts"].as_array().unwrap().len(), 1);
+        assert_eq!(state["hosts"][0]["deviceId"], "new");
+    }
+    assert_eq!(deletions.load(Ordering::SeqCst), 1);
+    handle.abort();
+}
+
+#[tokio::test]
 async fn live_presence_and_account_delete_are_scoped_to_the_confirmed_host() {
     let (_dir, svc) = service();
     let deletions = Arc::new(AtomicUsize::new(0));

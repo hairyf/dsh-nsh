@@ -101,7 +101,7 @@ test("archive retries loading and project deletion includes search-hidden rows o
   expect(app.shows("id:archive-row-z")).toBe(true);
   await app.type("id:archive-search", "ZEB");
   await app.waitFor("id:archive-row-a", { state: "gone" });
-  await app.press("id:archive-menu-team");
+  await app.press("id:archive-menu-project-alpha");
   await app.press("text:Delete all chats in project");
   await app.waitFor(
     'text:This will permanently delete 2 locally archived chats in "Alpha project".',
@@ -138,7 +138,7 @@ test("an older runtime hides delete controls until a capability check succeeds",
   expect(app.texts("id:archive-feedback").join("")).toContain("Update DSH NSH");
   expect(app.shows("id:archive-delete-all")).toBe(false);
   expect(app.shows("id:archive-delete-a")).toBe(false);
-  expect(app.shows("id:archive-menu-team")).toBe(false);
+  expect(app.shows("id:archive-menu-project-alpha")).toBe(false);
   expect(app.shows("id:archive-restore-a")).toBe(true);
   await app.press("id:archive-retry");
   await app.waitFor("id:archive-delete-a");

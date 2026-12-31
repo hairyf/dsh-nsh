@@ -26,6 +26,9 @@ mount(() => {
     logins = signal(0),
     stale = signal(false);
   const membership = signal("");
+  const connected = signal(false);
+  let requested = false;
+  let refreshes = 0;
   const deletes = signal(0);
   let initial = true,
     verifying = false;
@@ -48,6 +51,8 @@ mount(() => {
   }
   const store = {
     settings: () => ({ lang: locale() }),
+    runtime: () => ({ connected: connected() }),
+    pairedComputers: () => [{ id: "remote-computer", connected: connected() }],
     async requestAsync(action: string, params: Record<string, string>) {
       if (action === "remote/accountRemoveHost") {
         const selected = state.hosts.find(
@@ -55,6 +60,10 @@ mount(() => {
         );
         if (!selected || membership()) throw Error("Unexpected deletion");
         deletes.update((n) => n + 1);
+        if (scenario() === "unconfirmed") {
+          await new Promise<void>((resolve) => setTimeout(resolve, 400));
+          return update({ error: "REMOVE_UNCONFIRMED" });
+        }
         if (deletes() === 1) return update({ error: "REMOVE_FAILED" });
         return update({ hosts: state.hosts.filter((h) => h !== selected) });
       }
@@ -69,6 +78,28 @@ mount(() => {
         initial = false;
         if (scenario() === "failure") throw Error("private-diagnostic");
         if (scenario() === "oauth") return update({ providers });
+        if (scenario() === "revoked")
+          return update({
+            signedIn: true,
+            account: "demo",
+            hostError: "HOST_REVOKED",
+            hosts: [host],
+          });
+        if (scenario() === "approval")
+          return update({
+            signedIn: true,
+            account: "demo",
+            hosts: [
+              host,
+              {
+                ...host,
+                deviceId: "other",
+                membershipId: "other",
+                platform: "win32",
+                harnessVersion: "0.4.1-alpha.1",
+              },
+            ],
+          });
         if (scenario() === "gateway")
           return update({
             signedIn: true,
@@ -105,7 +136,7 @@ mount(() => {
               },
             ],
           });
-        if (scenario() === "signed-in")
+        if (scenario() === "signed-in" || scenario() === "unconfirmed")
           return update({ signedIn: true, account: "demo", hosts: [host] });
         if (scenario() === "connect")
           return update({
@@ -136,6 +167,14 @@ mount(() => {
           return update({ busy: "oauth", waitingForBrowser: true });
         case "refresh":
           if (scenario() === "gateway") return update({ online: true, hosts: [host] });
+          if (scenario() === "unconfirmed") return update({ hosts: [] });
+          if (scenario() === "approval") {
+            refreshes++;
+            const other = state.hosts.filter((h) => h.deviceId === "other");
+            return update({
+              hosts: refreshes === 2 ? other : [{ ...host, online: refreshes > 2 }, ...other],
+            });
+          }
           return update({ hosts: [{ ...host, online: false }] });
         case "logout":
           return update({});
@@ -176,7 +215,13 @@ mount(() => {
         case "remote/accountRefresh":
           return update({ busy: "refresh" });
         case "remote/accountLogout":
-          return update({ busy: "logout", signedIn: false, account: null, hosts: [] });
+          return update({
+            busy: "logout",
+            signedIn: false,
+            account: null,
+            hosts: [],
+            hostError: null,
+          });
         default:
           throw Error(action);
       }
@@ -189,9 +234,26 @@ mount(() => {
           store={store}
           inlineLogin={!platform.desktop}
           onConnect={
-            scenario() === "connect" || scenario() === "delete"
+            scenario() === "approval" || scenario() === "connect" || scenario() === "delete"
               ? async (row) => {
+                  if (scenario() === "approval") {
+                    if (row.deviceId === "other") return "gateway/version";
+                    await new Promise<void>((resolve) => setTimeout(resolve, 500));
+                    if (!requested) {
+                      requested = true;
+                      return "gateway/approval-required";
+                    }
+                    connected.set(true);
+                  }
                   membership.set(row.membershipId);
+                }
+              : undefined
+          }
+          onDisconnect={
+            scenario() === "approval"
+              ? () => {
+                  connected.set(false);
+                  return true;
                 }
               : undefined
           }
@@ -201,7 +263,7 @@ mount(() => {
         <Text>{membership()}</Text>
       </If>
       <Text>{`discovery:${requests()} login:${logins()}`}</Text>
-      <If when={scenario() === "delete"}>
+      <If when={scenario() === "delete" || scenario() === "unconfirmed"}>
         <Text>{"deletes:" + deletes()}</Text>
       </If>
       <If when={stale()}>

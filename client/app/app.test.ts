@@ -74,7 +74,7 @@ for (const platform of ["windows", "android"] as const)
       await app.waitFor("id:mobile-devices-switch-local");
       await app.press("id:mobile-devices-switch-local");
       await app.waitFor("id:local-install-done");
-      expect(app.shows("text:The local runtime is ready.")).toBe(true);
+      expect(app.texts("id:local-install-status")).toEqual(["Installed · Running"]);
       expect(app.shows("id:local-install-start")).toBe(false);
       expect(app.shows("id:local-install-retry")).toBe(false);
       await app.press("id:local-install-remote");

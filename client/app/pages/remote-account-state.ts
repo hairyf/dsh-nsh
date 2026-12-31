@@ -14,7 +14,8 @@ export interface RemoteAccountProps {
   inlineLogin?: boolean;
   onSignedInChange?: (signedIn: boolean) => void;
   onRemoved?: (deviceId: string) => void;
-  onConnect?: (host: RemoteAccountHost) => Promise<void>;
+  onConnect?: (host: RemoteAccountHost) => Promise<void | string>;
+  onDisconnect?: () => boolean | Promise<boolean>;
   connecting?: () => boolean;
 }
 
@@ -141,7 +142,13 @@ export function remoteAccount(props: RemoteAccountProps) {
       resetForm();
     }
     state.set(next);
-    if (action === "remote/accountRemoveHost" && !next.error && "deviceId" in params) {
+    if (
+      action === "remote/accountRemoveHost" &&
+      !next.error &&
+      !next.busy &&
+      "deviceId" in params &&
+      !next.hosts.some((host) => host.deviceId === params.deviceId)
+    ) {
       props.onRemoved?.(String(params.deviceId));
     }
     if (next.signedIn) expanded.set(!!props.inlineLogin);
@@ -231,7 +238,7 @@ export function remoteAccount(props: RemoteAccountProps) {
     if (failed()) return t("无法获取账号状态。", "Could not read account status.");
     if (browserFailed() && state()?.waitingForBrowser)
       return t("无法打开浏览器。", "Could not open the browser.");
-    const error = state()?.error;
+    const error = state()?.error || state()?.hostError;
     if (!error || (editing() && error !== "INVALID_SERVER")) return "";
     switch (error) {
       case "INVALID_SERVER":
@@ -259,6 +266,11 @@ export function remoteAccount(props: RemoteAccountProps) {
           "未能删除电脑，请刷新列表后重试。",
           "Could not delete this computer. Refresh the list and try again.",
         );
+      case "REMOVE_UNCONFIRMED":
+        return t(
+          "暂时无法确认删除结果，请刷新电脑列表查看。",
+          "Could not confirm the removal. Refresh the computer list to check.",
+        );
       case "REMOVE_LOGIN_REQUIRED":
         return t(
           "请重新登录 DSH Remote 后再删除电脑。",
@@ -268,6 +280,21 @@ export function remoteAccount(props: RemoteAccountProps) {
         return t(
           "本机未能连接 DSH Remote 网关，请刷新重试。",
           "This computer could not reach the DSH Remote gateway. Refresh to retry.",
+        );
+      case "HOST_REVOKED":
+        return t(
+          "本机已从 DSH Remote 账号移除。请退出后重新登录，以重新添加本机。",
+          "This computer was removed from your DSH Remote account. Sign out and sign back in to add it again.",
+        );
+      case "HOST_LOGIN_REQUIRED":
+        return t(
+          "本机的 DSH Remote 授权已失效。请退出后重新登录。",
+          "This computer’s DSH Remote authorization expired. Sign out and sign back in.",
+        );
+      case "HOST_ACCESS_DENIED":
+        return t(
+          "本机没有连接 DSH Remote 网关的权限，请检查服务器上的设备授权。",
+          "This computer lacks gateway access. Check its device permissions on the DSH Remote server.",
         );
       case "CONNECTION_FAILED":
         return t(
@@ -319,6 +346,11 @@ export function remoteAccount(props: RemoteAccountProps) {
     message,
     remove,
     connect: props.onConnect,
+    disconnect: props.onDisconnect,
+    connected: (host: RemoteAccountHost) =>
+      !!props.onDisconnect &&
+      store.runtime().connected &&
+      store.pairedComputers().some((c) => c.id === "remote-" + host.deviceId && c.connected),
     connecting: () => !!props.connecting?.(),
     refresh: () => {
       if (signedIn() && !busy()) void run("remote/accountRefresh", {});

@@ -24,7 +24,93 @@ test("Remote: a desktop publishing failure keeps the account directory usable", 
   expect(app.shows(id("error"))).toBe(false);
 });
 
+test("Remote: a revoked host keeps the client directory and offers explicit sign-in", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 560,
+    height: 780,
+    clock: {},
+    storage: { scenario: "revoked" },
+  });
+  const reason =
+    "text:This computer was removed from your DSH Remote account. Sign out and sign back in to add it again.";
+  await app.waitFor(reason);
+  expect(app.layout(id("error"))!.y < app.layout(id("refresh"))!.y).toBe(true);
+  await app.press(id("refresh"));
+  await app.waitFor("text:Offline");
+  expect(app.shows(reason)).toBe(true);
+  await app.press(id("logout"));
+  await app.waitFor("text:Sign in");
+  expect(app.shows(reason)).toBe(false);
+  await app.wait(200);
+  expect(app.enabled("text:Sign in")).toBe(true);
+  await app.press("text:Sign in");
+  await app.waitFor(id("oauth-github"));
+});
+
+test("Remote: unconfirmed removal waits for refresh without resubmitting the deletion", async () => {
+  const app = await phone("unconfirmed");
+  await app.waitFor(id("delete-computer"));
+  await app.press(id("delete-computer"));
+  await app.press(id("delete-confirm"));
+  expect(app.enabled(id("delete-computer"))).toBe(false);
+  expect(app.enabled(id("refresh"))).toBe(false);
+  await app.waitFor("text:Could not confirm the removal. Refresh the computer list to check.");
+  expect(app.shows(id("host-computer"))).toBe(true);
+  await app.press(id("refresh"));
+  await app.waitFor("text:No other computers on this account.");
+  expect(app.shows("text:deletes:1")).toBe(true);
+  expect(app.shows(id("error"))).toBe(false);
+});
+
 for (const platform of ["windows", "android", "ios"] as const) {
+  test(
+    "Remote: approval and compatibility feedback stay inside the selected row on " + platform,
+    async () => {
+      const app = await open(fixture, {
+        platform,
+        width: 320,
+        height: 860,
+        clock: {},
+        reducedMotion: true,
+        storage: { scenario: "approval" },
+        colorScheme: platform === "android" ? "dark" : "light",
+      });
+      const row = id("host-computer") + " >> text:";
+      const other = id("host-other") + " >> text:";
+      await app.waitFor(row + "Connect");
+      await app.press(id("connect-computer"));
+      await app.waitFor(row + "Connecting…");
+      expect(app.enabled(id("action-computer"))).toBe(false);
+      await app.waitFor(row + "Awaiting approval");
+      expect(app.shows(row + "Retry")).toBe(true);
+      expect(app.texts(id("host-computer")).join(" ").includes("allow session access")).toBe(true);
+      expect(app.shows(other + "Connect")).toBe(true);
+      await app.press(id("refresh"));
+      await app.waitFor(row + "Offline");
+      expect(app.texts(id("host-computer")).join(" ").includes("refresh the list")).toBe(true);
+      expect(app.shows(id("action-computer"))).toBe(false);
+      await app.press(id("refresh"));
+      await app.waitFor(
+        "text:Check that “Laptop” is still signed in to the same DSH Remote account, then refresh the list.",
+      );
+      expect(app.shows(other + "Retry")).toBe(false);
+      await app.press(id("refresh"));
+      await app.waitFor(row + "Retry");
+      await app.press(id("action-computer"));
+      await app.waitFor(row + "Connected");
+      expect(app.shows(row + "Disconnect")).toBe(true);
+      expect(app.shows(other + "Connected")).toBe(false);
+      expect(app.layout(id("action-computer"))!.clipped).toBe(false);
+      await app.press(id("action-computer"));
+      await app.waitFor(row + "Connect");
+      await app.press(id("connect-other"));
+      await app.waitFor(other + "NSH desktop required");
+      expect(app.texts(id("host-other")).join(" ").includes("Open NSH desktop")).toBe(true);
+      expect(app.shows(row + "Online")).toBe(true);
+    },
+  );
+
   test("Remote: independent connect and confirmed delete targets on " + platform, async () => {
     const app = await open(fixture, {
       platform,
