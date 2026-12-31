@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
 test("terminal /team off needs confirmation and can cancel and reopen", async () => {
   const app = await open("./terminal.fixture.tsx", {
@@ -16,6 +16,7 @@ test("terminal /team off needs confirmation and can cancel and reopen", async ()
     if (confirm) await app.keyboard.press("down");
     await app.keyboard.press("enter");
     await app.waitFor("text:/team", { state: "gone" });
+    if (!confirm) expect(app.shows("text:Enabled")).toBe(true);
   }
   await app.waitUntil(() => app.texts().some((text) => text.includes("Disabled")));
 });

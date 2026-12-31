@@ -1,4 +1,4 @@
-import { mount, Text, View } from "nsh";
+import { mount, platform, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../../../../client/shared/app-store";
@@ -28,15 +28,45 @@ mount(() => {
     store.replaceSessions([{...row,state:'running'}]);
     store.replaceSessions([{...row,state:'idle',updatedAt:12}]);
   };
-  return <View style={{flex:1}}>
-    <View style={{flexDirection:'row',gap:8}}>
-      <Button testID="success" onPress={() => showAppNotice('Saved','Changes applied','success')}><Text>Save</Text></Button>
-      <Button testID="info" onPress={() => store.showNotice('Status','Ready','info')}><Text>Info</Text></Button>
-      <Button testID="error" onPress={() => store.showNotice('Plugin','Operation failed','error')}><Text>Error</Text></Button>
-      <Button testID="warn" onPress={() => store.showNotice('Preview','Playback failed','warning')}><Text>Warn</Text></Button>
-      <Button testID="popup" onPress={() => {store.overlay.set('help');queueMicrotask(() => store.showNotice('Dialog','Popup failed','error'));}}><Text>Dialog</Text></Button>
+  // Keep the test controls opposite the toast so a second notice can replace it.
+  return (
+    <View style={{ flex: 1, flexDirection: platform.desktop ? "column" : "column-reverse" }}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button
+          testID="success"
+          onPress={() => showAppNotice("Saved", "Changes applied", "success")}
+        >
+          <Text>Save</Text>
+        </Button>
+        <Button testID="info" onPress={() => store.showNotice("Status", "Ready", "info")}>
+          <Text>Info</Text>
+        </Button>
+        <Button
+          testID="error"
+          onPress={() => store.showNotice("Plugin", "Operation failed", "error")}
+        >
+          <Text>Error</Text>
+        </Button>
+        <Button
+          testID="warn"
+          onPress={() => store.showNotice("Preview", "Playback failed", "warning")}
+        >
+          <Text>Warn</Text>
+        </Button>
+        <Button
+          testID="popup"
+          onPress={() => {
+            store.overlay.set("help");
+            queueMicrotask(() => store.showNotice("Dialog", "Popup failed", "error"));
+          }}
+        >
+          <Text>Dialog</Text>
+        </Button>
+      </View>
+      <Button testID="finish" onPress={finish}>
+        <Text>{store.activeSessionId() === "finished" ? "Opened job" : "Finish job"}</Text>
+      </Button>
+      <Shell store={store} />
     </View>
-    <Button testID="finish" onPress={finish}><Text>{store.activeSessionId()==='finished'?'Opened job':'Finish job'}</Text></Button>
-    <Shell store={store}/>
-  </View>;
+  );
 });

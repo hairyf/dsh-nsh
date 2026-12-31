@@ -148,6 +148,9 @@ test("changing devices discards the open plugin settings page", async () => {
   await app.press(section);
   await app.waitFor(workspace);
   await app.keyboard.press("mod+shift+i");
+  await app.waitFor("id:app-composer-input");
+  expect(app.shows(workspace)).toBe(false);
+  await app.press(settings);
   await app.waitFor(general);
   expect(app.shows(workspace)).toBe(false);
 });

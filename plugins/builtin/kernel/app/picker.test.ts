@@ -47,7 +47,8 @@ for (const platform of ["android", "windows"] as const)
     await app.waitFor("text:正在检测…");
     expect(app.shows("id:chat-kernel")).toBe(false);
     await app.waitFor("text:恢复原模型");
-    await app.keyboard.press("enter");
+    if (platform === "windows") await app.keyboard.press("enter");
+    else await app.press("text:恢复原模型");
     await app.waitFor("text:native");
     await app.waitFor("text:original");
     await app.press("id:kernel-command");
@@ -117,7 +118,7 @@ test("fresh draft selects the default wire model and restores its previous effor
   expect(app.shows("text:original")).toBe(true);
   await app.press("id:chat-kernel");
   await app.waitFor("text:恢复原模型");
-  await app.keyboard.press("enter");
+  await app.press("text:恢复原模型");
   await app.waitFor("text:draft:local/prior/high");
 });
 test("draft login enables switching without creating a session", async () => {
