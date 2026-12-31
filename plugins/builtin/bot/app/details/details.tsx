@@ -11,6 +11,7 @@ import { Folder } from "../sidebar/folder";
 import { Management } from "../settings/management";
 import { UsagePanel, MemoryPanel, MemoryRow } from "./detail-history";
 import { detailHeaderInset, NewTab, SideStrip, SideChat, sideChats } from "./detail-side";
+import { workerKey, workerId } from "./panel-tabs";
 import { GroupMode, GroupMembers, GroupTodos, roomSubtitle } from "./detail-group";
 import { InlineText, EngineSettings, About, Privacy } from "./detail-settings";
 import { Schedules } from "./detail-schedules";
@@ -35,6 +36,7 @@ export function Details(p: DetailsProps) {
   const bot = target().kind === "bot",
     room = target().kind === "room";
   const editing = signal(false);
+  const started = signal<string>();
   const settings = signal(!!p.initialSettings),
     page = signal<Page | null>(null),
     side = signal("");
@@ -63,12 +65,12 @@ export function Details(p: DetailsProps) {
   const strip = () => workers() || (bot && sideChats(p.chat).length > 0);
   const active = () =>
     p.worker() !== undefined && workers()
-      ? "@workers"
+      ? workerKey(p.worker()!)
       : sideChats(p.chat).some((chat) => chat.id === side())
         ? side()
         : "";
   function selectTab(id: string) {
-    p.worker.set(id === "@workers" ? "" : undefined);
+    p.worker.set(workerId(id));
     side.set(id);
   }
   let part = currentPart(target());
@@ -147,11 +149,7 @@ export function Details(p: DetailsProps) {
     error.set("");
   }
   // A native sheet receives Android Back before the screen's BackHandler.
-  cleanup(
-    p.bindBack(() =>
-      active() === "@workers" && p.worker() ? p.worker.set("") : active() ? p.close() : back(),
-    ),
-  );
+  cleanup(p.bindBack(() => (p.worker() ? p.worker.set("") : active() ? p.close() : back())));
   async function saveSelection(patch: Parameters<typeof api.update>[1]) {
     if (blocked() || closed) return false;
     working.set(true);
@@ -190,16 +188,24 @@ export function Details(p: DetailsProps) {
         <SideStrip
           chat={p.chat}
           workers={workers()}
+          started={started()}
           active={active()}
           select={selectTab}
           newWorker={canStartWorker() ? () => p.worker.set("@new") : undefined}
           close={p.close}
         />
       </If>
-      <If when={active() === "@workers"}>
-        <WorkerPanel chat={p.chat} selection={p.worker} />
+      <If when={workers() && p.worker() !== undefined}>
+        <WorkerPanel
+          chat={p.chat}
+          selection={p.worker}
+          started={(worker) => {
+            started.set(worker.id);
+            p.worker.set(worker.id);
+          }}
+        />
       </If>
-      <Each of={active() && active() !== "@workers" ? [active()] : []} key={(id) => id}>
+      <Each of={active() && p.worker() === undefined ? [active()] : []} key={(id) => id}>
         {(id) => <SideChat id={id()} chat={p.chat} />}
       </Each>
       <If when={!active()}>

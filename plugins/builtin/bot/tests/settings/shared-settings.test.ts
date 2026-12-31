@@ -9,6 +9,32 @@ const group = "id:settings-group-ds-bot";
 const section = "id:settings-nav-ds-bot-workspace";
 const workspace = "id:app-ds-bot-workspace-page";
 
+for (const platform of ["windows", "android"] as const) {
+  test(platform + " voice settings recheck the selected provider on return", async () => {
+    const mobile = platform === "android";
+    const app = await open(fixture, { ...desktop, platform, width: mobile ? 390 : 1280 });
+    if (mobile) await app.press("id:chat-open-drawer");
+    await app.press(settings);
+    const prefix = mobile ? "id:settings-entry-" : "id:settings-nav-";
+    await app.waitFor(prefix + "providers");
+    expect(app.shows(prefix + "provider-google")).toBe(false);
+    expect(app.shows(prefix + "provider-openai")).toBe(false);
+    await app.press(mobile ? "id:settings-entry-ds-bot-live" : "id:settings-nav-ds-bot-live");
+    await app.press("id:bot-live-providers");
+    await app.waitFor("id:provider-key");
+    if (!mobile) expect(app.accessibility(prefix + "providers")?.selected).toBe(true);
+    expect(app.shows("text:Google")).toBe(true);
+    const toggle = "role:switch[Enable Google]";
+    if (app.accessibility(toggle)?.checked !== "true") await app.press(toggle);
+    await app.type("id:provider-key", "test-only");
+    await app.press("id:key-save");
+    await app.waitFor("text:Configured");
+    if (mobile) await app.back();
+    else await app.press("id:provider-back");
+    await app.waitFor("text:Credentials detected · live-test");
+  });
+}
+
 for (const [platform, width] of [["windows", 1280], ["windows", 500], ["android", 390], ["ios", 390]] as const) {
   test(`${platform} ${width}: Bot sidebar shares plugin details, skills and connectors without losing drafts`, async () => {
     const compact = width < 900;

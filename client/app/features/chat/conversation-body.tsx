@@ -65,7 +65,7 @@ export function ConversationBody(p: BodyProps) {
         draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))
       }
       onFileDragLeave={() => draggingFiles.set(false)}
-      onFileDrop={p.embedded || p.readOnly ? undefined : fileDrop}
+      onFileDrop={p.readOnly || (p.embedded && !p.embedded.attachments) ? undefined : fileDrop}
     >
       <Slot
         name="conversation.chat.flow"

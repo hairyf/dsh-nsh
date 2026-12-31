@@ -9,6 +9,7 @@ import { metadata as speechMetadata } from "../../plugins/builtin/speech/meta";
 import { readAloudMeta, voiceInputMeta } from "../../plugins/builtin/speech/meta";
 import { speechTerminal } from "../../plugins/builtin/speech/tui/terminal";
 import { speech } from "../../plugins/builtin/speech/shared/speech-state";
+import { inputService, stopVoice } from "../../plugins/builtin/speech/shared/voice";
 import { metadata as supermeshMetadata } from "../../plugins/builtin/supermesh/meta";
 import { supermeshMeta } from "../../plugins/builtin/supermesh/meta";
 import { supermeshTuiPlugin } from "../../plugins/builtin/supermesh/tui";
@@ -36,9 +37,10 @@ namespace speechBuiltin {
   export function apply(ctx: ExtensionContext) {
     ctx.inject({ plugins: [readAloudMeta] }, (child) => {
       const { canPlay } = speech(child.store);
-      child.provide("speech", { canPlay });
+      child.provide("speech", { canPlay, stop: stopVoice });
     });
     ctx.inject({ plugins: [voiceInputMeta] }, (child) => {
+      child.provide("speechInput", inputService(child.store));
       child.terminal.register(speechTerminal);
     });
   }

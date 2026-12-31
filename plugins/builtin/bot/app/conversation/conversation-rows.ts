@@ -2,12 +2,27 @@
 // Copyright 2026 Fei2411 and the DS Bot contributors. NSH: map wire items to shared rows.
 import type { ChatRow } from "../../../../../client/app/features/chat/chat-rows";
 import type { TranscriptItem } from "../../../../../client/shared/contracts/models";
-import { sessionEventMessageId, type Message, type Page } from "../../shared/api.ts";
+import { sessionEventMessageId, type Message, type Page, type Target } from "../../shared/api.ts";
+import {
+  asksUser,
+  visibleWorkerReceipt,
+  workerBelongsTo,
+  type Worker,
+} from "../../shared/worker.ts";
 import { t, clockLabel, messageClock as stamp } from "../../notice/i18n.ts";
 import type { MessageJump, Translate } from "../contracts";
 import { systemMessage, type SystemMessage } from './system-message.ts';
 
-import { handoffTitleOf, roundEventText, relayReplyText, settledQuestionPicks, stripLongNote, stripToolCallTags, withLocale } from './conversation-text.ts';
+import {
+  cleanVoiceText,
+  handoffTitleOf,
+  roundEventText,
+  relayReplyText,
+  settledQuestionPicks,
+  stripLongNote,
+  stripToolCallTags,
+  withLocale,
+} from "./conversation-text.ts";
 
 export type Row = Extract<ChatRow, { kind: "user" | "assistant" | "notice" }>;
 
@@ -43,20 +58,44 @@ export function cleanParts(texts: string[]) {
 // mobile/src/screens/chat/items.tsx: retain the wire-level parsing, but project
 // the resulting content to host rows instead of constructing React Native views.
 function content(item: Message) {
-  const wholeFile = item.file?.attachmentId !== undefined ? item.file : item.whole?.file?.attachmentId !== undefined ? item.whole.file : undefined
-  const bodyTexts = item.texts != null && item.texts.length > 0
-    ? item.texts.filter(entry => typeof entry === 'string' && entry.trim() !== '')
-    : (item.text ?? '') !== '' ? [wholeFile !== undefined ? stripLongNote(item.text ?? '') : (item.text ?? '')] : []
-  const bodyJoined = (item.kind === 'bot' || item.kind === 'post'
-    ? cleanParts(bodyTexts) : bodyTexts).join('\n\n')
-  const source = item.answers != null
-    ? item.answers.map(answer => [...(answer.selected ?? []), ...(answer.custom ? [answer.custom] : [])].join(', ')).join('\n')
-    : bodyJoined
-  if (item.kind === 'steps') {
-    const tools = item.tools ?? []
-    const seconds = typeof item.ms === 'number' ? Math.round(item.ms / 1000) : undefined
-    return (tools.length === 1 ? t('Used {count} tool', { count: tools.length }) : t('Used {count} tools', { count: tools.length }))
-      + (seconds !== undefined && seconds > 0 ? t(' · thought for {seconds}s', { seconds }) : '')
+  const wholeFile =
+    item.file?.attachmentId !== undefined
+      ? item.file
+      : item.whole?.file?.attachmentId !== undefined
+        ? item.whole.file
+        : undefined;
+  const bodyTexts =
+    item.texts != null && item.texts.length > 0
+      ? item.texts.filter((entry) => typeof entry === "string" && entry.trim() !== "")
+      : (item.text ?? "") !== ""
+        ? [item.text ?? ""]
+        : [];
+  const joined = (
+    item.kind === "bot" || item.kind === "post" ? cleanParts(bodyTexts) : bodyTexts
+  ).join("\n\n");
+  const bodyJoined =
+    item.kind === "user"
+      ? cleanVoiceText(joined, !!wholeFile)
+      : wholeFile
+        ? stripLongNote(joined)
+        : joined;
+  const source =
+    item.answers != null
+      ? item.answers
+          .map((answer) =>
+            [...(answer.selected ?? []), ...(answer.custom ? [answer.custom] : [])].join(", "),
+          )
+          .join("\n")
+      : bodyJoined;
+  if (item.kind === "steps") {
+    const tools = item.tools ?? [];
+    const seconds = typeof item.ms === "number" ? Math.round(item.ms / 1000) : undefined;
+    return (
+      (tools.length === 1
+        ? t("Used {count} tool", { count: tools.length })
+        : t("Used {count} tools", { count: tools.length })) +
+      (seconds !== undefined && seconds > 0 ? t(" · thought for {seconds}s", { seconds }) : "")
+    );
   }
   if (item.kind === 'divider') return validTime(item.time) ? clockLabel(item.time) : ''
   if (item.kind === "relay" && item.reply?.kind === "worker")
@@ -157,6 +196,61 @@ export const activityKey = 'ds-bot:activity';
 export const activityRow: Row = { kind: 'notice', key: activityKey, stable: false,
   item: transcript({ kind: 'activity' }, activityKey, 'notice', '') };
 
+// Only the last row of a turn owns its receipt. Pagination can put several
+// sessions with the same turn number on screen together.
+export function workerCards(
+  projection: ReturnType<typeof chatRows>,
+  target: Target,
+  session: string,
+) {
+  const { rows, messages } = projection;
+  const cards = new Map<string, Worker>();
+  if (!target.workers?.length || !session) return { rows, cards };
+  const anchors = new Map<string, number>();
+  const turnKey = (id: string | undefined, turn: number) => JSON.stringify([id, turn]);
+  rows.forEach((row, index) => {
+    const item = messages.get(row.key);
+    if (item?.turn != null) anchors.set(turnKey(item.sessionId ?? session, item.turn), index);
+  });
+  const after = new Map<number, Row[]>();
+  for (const worker of target.workers) {
+    if (!workerBelongsTo(target, worker) || !worker.report) continue;
+    const question = asksUser(worker);
+    const owner = worker.resultSessionId ?? worker.parentSessionId;
+    const turn = worker.resultTurn === null ? null : (worker.resultTurn ?? worker.parentTurn);
+    let index = rows.length - 1;
+    if (question) {
+      if (session !== (target.sessionId ?? target.id)) continue;
+    } else {
+      if (!visibleWorkerReceipt(worker)) continue;
+      if (turn != null) {
+        const anchor = anchors.get(turnKey(owner, turn));
+        if (anchor === undefined) continue;
+        index = anchor;
+      } else if (worker.resultTurn !== null || worker.resultSessionId !== session) continue;
+    }
+    const key = JSON.stringify(["worker", worker.id, question ? "ask" : "result", worker.revision]);
+    if (cards.has(key)) continue;
+    cards.set(key, worker);
+    const group = after.get(index) ?? [];
+    group.push({
+      key,
+      kind: "notice",
+      stable: false,
+      item: transcript({ kind: "worker" }, key, "notice", worker.report.summary),
+    });
+    after.set(index, group);
+  }
+  if (!cards.size) return { rows, cards };
+  const combined: Row[] = after.get(-1) ?? [];
+  rows.forEach((row, index) => {
+    combined.push(row);
+    const group = after.get(index);
+    if (group) combined.push(...group);
+  });
+  return { rows: combined, cards };
+}
+
 function toolDetails(m: Message) {
   return (m.tools ?? []).map(tool => (tool.label ? t(tool.label) : tool.name) + (tool.ok === false ? t(' — failed') : ''));
 }
@@ -228,7 +322,7 @@ function projectRows(page: Page | undefined, showSteps: boolean) {
       rows.push({ ...row, kind, details: toolDetails(m) });
     } else rows.push({ ...row, kind });
   }
-  return { rows, messages, notices, neighbors, steps, earlier };
+  return { rows, messages, notices, neighbors, steps, earlier, sessionId: page?.sessionId };
 }
 
 // ds-bot/src/client/message-jump.js. NSH uses row keys rather than DOM nodes.

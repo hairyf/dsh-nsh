@@ -1,5 +1,6 @@
 // DS-Bot e818174f1, Apache-2.0: sidebar.js, inbox-summary.js and cells.js.
 import {
+  cleanVoiceText,
   pendingItems,
   type Target,
   type Team,
@@ -292,8 +293,9 @@ export function rowStatus(s: SidebarProps, target: Target, unread: boolean, now:
   const roster = s.team,
     id = target.id,
     rooms = roster?.work?.rooms ?? {};
-  const preview =
-    target.preview?.replace(/\s+/g, " ").trim() || roster?.botTails?.[id]?.preview || "";
+  const preview = cleanVoiceText(target.preview || roster?.botTails?.[id]?.preview || "", true)
+    .replace(/\s+/g, " ")
+    .trim();
   const normal = { preview, alert: false, waiting: false, state: "idle", time: "" };
   if (!roster) return normal;
   if (target.kind === "room") {

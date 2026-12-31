@@ -46,7 +46,8 @@ test("DS Bot: a different session from the host leaves typing with the original 
   await app.press("id:fixture-release-chat");
   await app.waitFor("text:Hello");
   expect(app.value("id:bot-input")).toBe("");
-  expect(app.enabled("id:bot-send")).toBe(false);
+  expect(app.shows("id:bot-live-voice")).toBe(true);
+  expect(app.shows("id:bot-send")).toBe(false);
   const key = "ds-bot.draft.v2." + JSON.stringify(["one", "bot:a", "s"]);
   expect(JSON.parse(app.storage()[key]).text).toBe("original draft");
 });

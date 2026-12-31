@@ -1,6 +1,7 @@
 import { host, mount, signal, windowSize } from "nsh";
 import { clock as avatarClock } from "../../app/avatar-motion/host";
 import type { DshStore } from "../../../../../client/shared/app-store";
+import type { Worker } from "../../shared/worker";
 import { FixtureRoot } from "./settings-fixture";
 
 // Only the Host is simulated. The normal roster, transcript and dialogs own all navigation.
@@ -59,14 +60,22 @@ const longReply = [
 const reply = (text: string, name = 'Chief', botId = 'chief') => ({ kind: 'bot', text, name, botId });
 const ask = (text: string) => ({ kind: 'user', text });
 const transcript = (id: string) => {
-  if (id === 'cat') return [ask('接入命令行工具需要注意什么？'), reply(longReply, '哈吉米', id)];
-  if (id === 'writer') return [ask('请整理项目说明。'), reply('文档目录已经整理完毕。', 'DSH Agent', id)];
-  if (rooms.some(room => room.id === id)) return [
-    ask('帮我核对一下这次更新的进度。'),
-    reply('已完成新旧样本的回归检查，原始文件保持不变。', '小助', 'helper'),
-    reply('测试覆盖了未压缩与压缩样本、普通 bundle 和幂等验证。', 'Mesh', 'mesh'),
-    { kind: 'divider' }, reply('已确认两处变更。\n\n- `scripts/core-patches.test.mjs`\n- `patches/client.mjs`'),
-  ];
+  if (id === "chief" && host.params.workerCards)
+    return [
+      { ...ask("[Live voice · 10:00]\n检查报告"), turn: 1 },
+      { ...reply("已检查"), turn: 1 },
+    ];
+  if (id === "cat") return [ask("接入命令行工具需要注意什么？"), reply(longReply, "哈吉米", id)];
+  if (id === "writer")
+    return [ask("请整理项目说明。"), reply("文档目录已经整理完毕。", "DSH Agent", id)];
+  if (rooms.some((room) => room.id === id))
+    return [
+      ask("帮我核对一下这次更新的进度。"),
+      reply("已完成新旧样本的回归检查，原始文件保持不变。", "小助", "helper"),
+      reply("测试覆盖了未压缩与压缩样本、普通 bundle 和幂等验证。", "Mesh", "mesh"),
+      { kind: "divider" },
+      reply("已确认两处变更。\n\n- `scripts/core-patches.test.mjs`\n- `patches/client.mjs`"),
+    ];
   return [
     ask('请核对消息来源和侧边栏设置。'),
     reply('现有日志里没有保留原始事件。需要先确认 `mentions` 和 `botAppId`，再判断消息是否正确匹配。'),
@@ -89,15 +98,38 @@ mount(() => {
   const prefs = { ...team.prefs };
   const profiles: { id: string; name: string; model: string }[] = [];
   const oldInspections: (() => void)[] = [];
-  const workers: {
-    id: string;
-    botId: string;
-    revision: number;
-    updatedAt: number;
-    title: string;
-    model: string;
-    status: string;
-  }[] = [];
+  const workers: Worker[] = [];
+  let failedAnswer = "";
+  if (host.params.workerCards) {
+    const task = {
+      botId: "chief",
+      model,
+      revision: 2,
+      updatedAt: epoch,
+      workDir: "/work/team",
+      parentSessionId: "session-chief",
+      parentTurn: 1,
+      look: { shape: "star", color: "blue" },
+    };
+    workers.push(
+      {
+        ...task,
+        id: "review",
+        title: "核对",
+        status: "completed",
+        delivery: "direct",
+        report: { summary: "核对完成", artifacts: "report.md", verification: "OK" },
+      },
+      {
+        ...task,
+        id: "plan",
+        title: "计划",
+        status: "needs_input",
+        report: { summary: "哪一天？" },
+      },
+    );
+    Object.assign(roster[0], { workers });
+  }
   if (host.params.workers) Object.assign(prefs, { workerConfig: { profiles }, restHours: 12 });
   if (host.params.router) Object.assign(roster[0], { workMode: "router" });
   const inbox = {
@@ -131,9 +163,23 @@ mount(() => {
   };
   const memories = new Map<string, { scope: string; topic: null; text: string }[]>();
   const store = {
+    deviceScope: () => "visual-zh",
+    runtime: () => ({ connected: true, dshPid: 1 }),
+    workspaces: () => [],
+    sessions: () => [],
+    activeSessionId: () => null,
     settings: () => ({ lang: 'zh-CN', shortcuts: {} }),
     showNotice: (title: string, detail: string) => console.error(title, detail),
     requestAsync: async (method: string, request: any) => {
+      if (
+        method === "files/preview" &&
+        host.params.workerCards &&
+        request.path === "report.md" &&
+        request.sessionId === "session-chief" &&
+        request.cwd === "/work/team"
+      ) {
+        return { name: "report.md", kind: "markdown", content: "Worker artifact contents" };
+      }
       if (method === 'dsh/rpc' && request.method === 'session/projections') {
         const session = request.args.request.sessionId;
         const turnOutline = session === 'session-cat'
@@ -215,7 +261,29 @@ mount(() => {
         return changed(worker);
       }
       if (endpoint === "worker-page") return ok(workers);
+      if (endpoint === "worker-send" && host.params.workerCards) {
+        if (
+          payload.workerId !== "plan" ||
+          payload.botId !== "chief" ||
+          payload.revision !== 2 ||
+          !payload.requestId ||
+          payload.message !== "Friday"
+        )
+          throw Error("Wrong Worker answer");
+        if (!failedAnswer) {
+          failedAnswer = payload.requestId;
+          return { ok: false, error: { message: "Worker offline" } };
+        }
+        if (failedAnswer !== payload.requestId) throw Error("Lost retry id");
+        Object.assign(workers[1], { status: "running", report: undefined, revision: 3 });
+        return changed();
+      }
       if (endpoint === "worker-inspect") {
+        if (host.params.workerCards)
+          return ok([
+            { role: "request", text: "Request " + payload.workerId },
+            ...[1, 2, 3, 4].map((n) => ({ role: "tool", ok: n !== 3, text: "Operation " + n })),
+          ]);
         if (host.params.delayedInspection && workers[0].status === "running") {
           await new Promise<void>((resolve) => {
             oldInspections.push(resolve);

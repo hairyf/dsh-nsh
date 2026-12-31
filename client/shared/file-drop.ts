@@ -12,12 +12,17 @@ export function localDropPath(uri: string): string {
   return path;
 }
 
-async function droppedItem(uri: string, store: DshStore): Promise<File | DraftImage> {
+async function droppedItem(
+  uri: string,
+  store: DshStore,
+  workspace?: string,
+): Promise<File | DraftImage> {
   const path = localDropPath(uri);
   const stat = await fs.stat(path);
   const name = path.split("/").filter(Boolean).at(-1) || path;
   if (stat.isDirectory()) {
-    if (!localWorkspace(store, store.transcript().cwd ?? "")) throw new Error("file/remote-folder");
+    if (!localWorkspace(store, workspace ?? store.transcript().cwd ?? ""))
+      throw new Error("file/remote-folder");
     return { kind: "file", name, directory: path, mediaType: "inode/directory", data: "", size: 0 };
   }
   if (!stat.isFile() || stat.size > IMAGE_LIMIT) throw new Error("image/too-large");
@@ -25,11 +30,18 @@ async function droppedItem(uri: string, store: DshStore): Promise<File | DraftIm
 }
 
 export async function readDroppedFiles(
-  store: DshStore, files: readonly File[], uris: readonly string[], current: () => boolean,
+  store: DshStore,
+  files: readonly File[],
+  uris: readonly string[],
+  current: () => boolean,
+  existing = store.draftImages(),
+  workspace?: string,
 ) {
-  const existing = store.draftImages();
   if (files.length + uris.length + existing.length > IMAGE_COUNT) throw new Error("image/count");
-  const items = [...files, ...await Promise.all(uris.map(uri => droppedItem(uri, store)))];
+  const items = [
+    ...files,
+    ...(await Promise.all(uris.map((uri) => droppedItem(uri, store, workspace)))),
+  ];
   if (!current()) return [];
   const bytes = items.filter((item): item is File => item instanceof File);
   const encoded = await readDraftFiles(bytes, existing, data => {

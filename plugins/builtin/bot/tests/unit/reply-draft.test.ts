@@ -223,3 +223,54 @@ test("new quote during delivery does not resend the old text and clear does not 
   expect(draft.text()).toBe("");
   expect(draft.quotes()).toEqual([{ text: "next" }]);
 });
+
+test("Attachment outbox keeps bytes in memory, retries the same request, preserves edits and reconciles a matching echo", async () => {
+  const draft = newDraft("with-files");
+  const file = {
+    kind: "file" as const,
+    name: "demo.txt",
+    mediaType: "text/plain",
+    size: 3,
+    data: "YWJj",
+  };
+  draft.attachImages([file]);
+  draft.project(page(user(3)));
+  let request = "";
+  await expect(
+    draft.send(
+      {
+        async send(_, body, id) {
+          expect(body).toBe("");
+          request = id;
+          throw Error("failed");
+        },
+      },
+      "s",
+    ),
+  ).rejects.toThrow("failed");
+  expect(draft.images()).toEqual([file]);
+  const gate = Promise.withResolvers<void>();
+  const sending = draft.send(
+    {
+      async send(_, __, id) {
+        expect(id).toBe(request);
+        return gate.promise;
+      },
+    },
+    "s",
+  );
+  const other = { ...user(4), text: "", fileRefs: [{ name: "other.txt" }] };
+  const local = draft.project(page(user(3), other))!;
+  expect(local.items).toHaveLength(3);
+  expect(local.items[2].fileRefs).toEqual([{ name: file.name, bytes: 3 }]);
+  expect(JSON.stringify(local)).not.toContain(file.data);
+  draft.edit("Next message");
+  gate.resolve();
+  await sending;
+  const echoed = page(user(3), other, { kind: "user", seq: 5, fileRefs: [{ name: file.name }] });
+  expect(draft.project(echoed)).toBe(echoed);
+  expect(draft.images()).toEqual([]);
+  expect(draft.text()).toBe("Next message");
+  await Bun.sleep(0);
+  expect(saved.get("with-files")).not.toContain(file.data);
+});

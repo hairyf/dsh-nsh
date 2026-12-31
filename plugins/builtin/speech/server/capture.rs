@@ -31,7 +31,7 @@ impl Opening {
         *pending = Some(key);
         Ok(Self(key))
     }
-    fn active(&self) -> bool {
+    pub(super) fn active(&self) -> bool {
         *OPENING.lock().unwrap() == Some(self.0)
     }
 }
@@ -126,7 +126,7 @@ mod android {
 #[cfg(target_os = "android")]
 pub(super) use android::request_input;
 
-fn device() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
+pub(super) fn device() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
     let dev = cpal::default_host()
         .default_input_device()
         .ok_or_else(|| anyhow!("No microphone"))?;
@@ -152,11 +152,77 @@ fn device() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
     Ok((dev, config))
 }
 pub(super) fn available() -> bool {
+    #[cfg(target_os = "ios")]
+    return permission_granted();
     #[cfg(target_os = "android")]
-    if !android::available() {
+    if !permission_granted() {
         return false;
     }
+    #[cfg(not(target_os = "ios"))]
     device().is_ok()
+}
+
+#[cfg(target_os = "android")]
+pub(super) fn permission_granted() -> bool {
+    android::available()
+}
+
+#[cfg(target_os = "ios")]
+pub(super) fn permission_granted() -> bool {
+    super::ios::available()
+}
+
+pub(super) struct MonoInput {
+    rate: u32,
+    source: u32,
+    channels: usize,
+    sum: f32,
+    count: u32,
+    clock: u32,
+}
+
+impl MonoInput {
+    pub(super) fn new(config: &cpal::StreamConfig, rate: u32) -> Self {
+        Self {
+            rate,
+            source: config.sample_rate,
+            channels: config.channels as usize,
+            sum: 0.,
+            count: 0,
+            clock: 0,
+        }
+    }
+
+    pub(super) fn push<T: SizedSample>(
+        &mut self,
+        data: &[T],
+        samples: &mut Vec<i16>,
+        limit: usize,
+        peak: &mut f32,
+    ) where
+        f32: FromSample<T>,
+    {
+        for frame in data.chunks_exact(self.channels) {
+            if samples.len() >= limit {
+                break;
+            }
+            let sample =
+                frame.iter().map(|v| f32::from_sample_(*v)).sum::<f32>() / self.channels as f32;
+            *peak = peak.max(sample.abs().min(1.));
+            self.sum += sample;
+            self.count += 1;
+            self.clock += self.rate;
+            if self.clock >= self.source {
+                let pcm = ((self.sum / self.count as f32).clamp(-1., 1.) * 32767.) as i16;
+                while self.clock >= self.source && samples.len() < limit {
+                    samples.push(pcm);
+                    self.clock -= self.source;
+                }
+                self.sum = 0.;
+                self.count = 0;
+            }
+        }
+    }
 }
 
 fn stream<T: SizedSample>(
@@ -167,8 +233,7 @@ fn stream<T: SizedSample>(
 where
     f32: FromSample<T>,
 {
-    let (channels, rate) = (config.channels as usize, config.sample_rate);
-    let (mut sum, mut count, mut clock) = (0.0, 0, 0);
+    let mut input = MonoInput::new(config, 16000);
     Ok(dev.build_input_stream(
         config,
         move |data: &[T], _| {
@@ -176,24 +241,7 @@ where
             let Some(mic) = slot.as_mut().filter(|m| m.key == key) else {
                 return;
             };
-            for frame in data.chunks_exact(channels) {
-                if mic.samples.len() >= mic.limit {
-                    break;
-                }
-                let sample =
-                    frame.iter().map(|v| f32::from_sample_(*v)).sum::<f32>() / channels as f32;
-                mic.peak = mic.peak.max(sample.abs());
-                sum += sample;
-                count += 1;
-                clock += 16000;
-                if clock >= rate {
-                    mic.samples
-                        .push(((sum / count as f32).clamp(-1., 1.) * 32767.) as i16);
-                    clock -= rate;
-                    sum = 0.;
-                    count = 0;
-                }
-            }
+            input.push(data, &mut mic.samples, mic.limit, &mut mic.peak);
         },
         move |_| {
             #[cfg(target_os = "android")]
@@ -223,6 +271,8 @@ pub(super) fn start(opening: &Opening, params: Value, connection: DshConnection)
     if !android::available() {
         bail!("Microphone not verified");
     }
+    #[cfg(target_os = "ios")]
+    let session = super::ios::Session::open()?;
     let (dev, config) = device()?;
     let limit = sample_limit(&params)?;
     let location = require_str(&params, "location")?;
@@ -269,6 +319,8 @@ pub(super) fn start(opening: &Opening, params: Value, connection: DshConnection)
     }
     // Release the device even if a destroyed client never gets to send cancel.
     std::thread::spawn(move || {
+        #[cfg(target_os = "ios")]
+        let _session = session;
         let mut stream = Some(audio);
         let mut progress = (0, Instant::now());
         loop {

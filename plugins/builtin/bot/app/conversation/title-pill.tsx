@@ -22,6 +22,8 @@ import { agentAvatar } from "../../shared/creation";
 import { Avatar } from "../avatar/avatar";
 import type { ChatProps } from "../contracts";
 import { goalFor, GoalPod, GoalTitle } from "../goals/goal";
+import { LiveVoice } from "../live";
+import { liveDraft } from "../live/draft";
 import { WorkerStatus } from "../details/workers";
 
 // motion.js springEasing(400, 31.2): the 25 stops of SPRING_SHAPE's CSS linear().
@@ -174,13 +176,17 @@ export function TitlePill(p: {
     () => hovered() || (focused() && inputModality() === "keyboard") || !!details(),
   );
   const goal = computed(() => goalFor(p.chat));
+  const editor = liveDraft(p.chat);
+  const live = () => !!editor()?.opened() && !p.chat.readOnly && !p.chat.suspended?.();
+  const hasPod = () => !!goal() || live();
   const room = computed(() => goal()?.roomId);
   const open = linkedSignal(() => {
     room();
+    live();
     return false;
   });
   const close = () => open.set(false);
-  const expanded = computed(() => !!goal() && open());
+  const expanded = computed(() => hasPod() && open());
   const expansion = shapeProgress(expanded);
   const radius = () => 20 + 2 * expansion();
   const reserve = platform.desktop ? 60 : 84;
@@ -213,10 +219,10 @@ export function TitlePill(p: {
     <View
       style={{
         pointerEvents: "box-none",
-        maxWidth: goal()
+        maxWidth: hasPod()
           ? "100%"
           : Math.max(0, Math.min(p.available * 0.7, p.available - (p.chat.compact ? 96 : reserve))),
-        width: goal() ? width() : undefined,
+        width: hasPod() ? width() : undefined,
       }}
     >
       <View
@@ -224,8 +230,8 @@ export function TitlePill(p: {
           island = r;
         }}
         style={{
-          ...(goal() ? islandStyle(radius()) : {}),
-          transform: [{ scale: pressed() && !goal() && !reduceMotion() ? 0.965 : 1 }],
+          ...(hasPod() ? islandStyle(radius()) : {}),
+          transform: [{ scale: pressed() && !hasPod() && !reduceMotion() ? 0.965 : 1 }],
           transitionProperty: "transform",
           transitionDuration: reduceMotion() ? 0 : 290,
           transitionTimingFunction: "spring(900, 48)",
@@ -250,7 +256,7 @@ export function TitlePill(p: {
             outlineOffset: goal() ? -2 : 2,
           }}
           style={{
-            ...glass(!!goal(), hovered()),
+            ...glass(hasPod(), hovered()),
             height: 40,
             flexDirection: "row",
             alignItems: "center",
@@ -299,6 +305,17 @@ export function TitlePill(p: {
           <WorkerStatus chat={p.chat} revealed={revealed()} />
           <GoArrow shown={revealed()} flipped={!!details()} />
         </Button>
+        <If when={live()}>
+          <LiveVoice
+            chat={p.chat}
+            draft={editor()!}
+            open={podOpen}
+            close={() => {
+              close();
+              editor()?.opened.set(false);
+            }}
+          />
+        </If>
         <If when={!!goal()}>
           <GoalPod chat={p.chat} view={goal()!} open={podOpen} />
         </If>

@@ -14,6 +14,7 @@ for (const platform of ["windows", "android"] as const) {
     await app.type("id:bot-input", "没什么");
     await app.press("id:bot-send");
     await app.waitFor("id:bot-stop");
+    expect(app.shows("id:bot-live-voice")).toBe(false);
     expect(app.shows("text:Working…")).toBe(false);
     await app.waitFor("id:bot-reply-activity");
     await app.waitFor("text:Opening a file…");
@@ -21,6 +22,7 @@ for (const platform of ["windows", "android"] as const) {
     await app.press("id:bot-stop");
     await app.waitFor("text:Stopped");
     await app.waitFor("id:bot-stop", { state: "gone" });
+    await app.waitFor("id:bot-live-voice");
     await app.waitFor("id:bot-reply-activity", { state: "gone" });
   });
 }

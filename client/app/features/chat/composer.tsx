@@ -42,7 +42,7 @@ import { chrome } from "../../config/layout";
 import { general } from "../../config/general";
 import { composerActions, beforeSend } from "../../../inject/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
-import { composerFiles, DraftFiles } from "./composer-files";
+import { composerFiles, DraftFiles, type AttachmentDraft } from "./composer-files";
 import { FilePickerDialog } from "../../ui/file-picker";
 import { disconnectedWorkspace } from "../ssh-workspace/active";
 
@@ -57,6 +57,8 @@ export interface ComposerProps {
   embedded?: {
     testID: string;
     beforeInput?: () => JSX.Element;
+    emptyAction?: { visible(): boolean; render(): JSX.Element };
+    attachments?: AttachmentDraft;
     placeholder: () => string;
     send: (text: string) => void;
     stop: () => void;
@@ -172,7 +174,10 @@ export function Composer(props: ComposerProps) {
     if (!stacked()) return 36;
     return 14 + Math.max(props.welcome ? 44 : 22, Math.min(6 * 22, room * 0.4, content().height));
   };
-  const files = embedded ? undefined : composerFiles(store, () => input);
+  const files =
+    embedded && !embedded.attachments
+      ? undefined
+      : composerFiles(store, () => input, embedded?.attachments);
   const draggingHere = signal(false);
   const receive: ViewProps["onFileDrop"] = (event) => {
     draggingHere.set(false);
@@ -194,7 +199,10 @@ export function Composer(props: ComposerProps) {
   );
   const busy = () =>
     embedded
-      ? readOnly() || sending() || ((!!textOnly || !stop()) && embedded.blocked())
+      ? readOnly() ||
+        sending() ||
+        files?.loading() ||
+        ((!!textOnly || !stop()) && embedded.blocked())
       : files?.loading() ||
         !store.runtime().connected ||
         store.starting() ||
@@ -203,6 +211,8 @@ export function Composer(props: ComposerProps) {
         !!store.syncError() ||
         (disconnected() && !stop());
   const resume = () => !embedded && store.canResumeQueue();
+  const showEmptyAction = () =>
+    empty() && !stop() && !busy() && !tools.active() && !!embedded?.emptyAction?.visible();
   const disabled = () => tools.active() || busy() || (empty() && !stop() && !resume());
   const hint = () => {
     if (embedded) return embedded.placeholder();
@@ -278,10 +288,10 @@ export function Composer(props: ComposerProps) {
             padding: 6,
           }}
         >
-          <If when={!embedded}>
+          <If when={!!files}>
             <FilePickerDialog picker={files!.picker} />
             <Slot name="conversation.input.attachments" store={store}>
-              <DraftFiles store={store} showText={files!.showText} />
+              <DraftFiles store={store} target={embedded?.attachments} showText={files!.showText} />
             </Slot>
           </If>
           <Slot name="conversation.input.activity" store={store} owner={{ embedded: !!embedded }} />
@@ -444,6 +454,13 @@ export function Composer(props: ComposerProps) {
                     </View>
                   }
                 >
+                  <If when={!!files}>
+                    <ToolItem
+                      icon="folder"
+                      title={zh() ? "选择文件" : "Choose files"}
+                      onSelect={files!.pick}
+                    />
+                  </If>
                   <If when={!!suggestions}>
                     <If
                       when={!embedded}
@@ -463,11 +480,6 @@ export function Composer(props: ComposerProps) {
                         </>
                       }
                     >
-                      <ToolItem
-                        icon="folder"
-                        title={zh() ? "选择文件" : "Choose files"}
-                        onSelect={files!.pick}
-                      />
                       <If when={!platform.desktop}>
                         <ToolItem
                           icon="file"
@@ -550,74 +562,83 @@ export function Composer(props: ComposerProps) {
               </View>
             </If>
             {tools.render()}
-            <BaseButton
-              testID={
-                textOnly
-                  ? `${embedded!.testID}-${stop() ? "stop" : "send"}`
-                  : embedded
-                    ? embedded.testID + "-composer-send"
-                    : "app-composer-send"
-              }
-              disabled={disabled()}
-              onPress={pressSend}
-              accessibilityLabel={
-                resume()
-                  ? zh()
-                    ? "继续队列"
-                    : "Resume queue"
-                  : stop()
-                    ? zh()
-                      ? "停止生成"
-                      : "Stop generating"
-                    : zh()
-                      ? "发送"
-                      : "Send"
-              }
-              accessibilityState={{ disabled: disabled() }}
-              focusVisibleStyle={focusRing()}
-              activeStyle={pressFade}
-              hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
-              style={{
-                position: "absolute",
-                bottom: 0,
-                right: 0,
-                width: 36,
-                height: 36,
-                borderRadius: chrome.composerRadius,
-                borderCurve: "continuous",
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: disabled() ? alpha(colors.text, 0.065) : colors.text,
-              }}
-            >
-              <If
-                when={sending() || files?.loading()}
-                else={
+            <If
+              when={showEmptyAction()}
+              else={
+                <BaseButton
+                  testID={
+                    textOnly
+                      ? `${embedded!.testID}-${stop() ? "stop" : "send"}`
+                      : embedded
+                        ? embedded.testID + "-composer-send"
+                        : "app-composer-send"
+                  }
+                  disabled={disabled()}
+                  onPress={pressSend}
+                  accessibilityLabel={
+                    resume()
+                      ? zh()
+                        ? "继续队列"
+                        : "Resume queue"
+                      : stop()
+                        ? zh()
+                          ? "停止生成"
+                          : "Stop generating"
+                        : zh()
+                          ? "发送"
+                          : "Send"
+                  }
+                  accessibilityState={{ disabled: disabled() }}
+                  focusVisibleStyle={focusRing()}
+                  activeStyle={pressFade}
+                  hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
+                  style={{
+                    position: "absolute",
+                    bottom: 0,
+                    right: 0,
+                    width: 36,
+                    height: 36,
+                    borderRadius: chrome.composerRadius,
+                    borderCurve: "continuous",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: disabled() ? alpha(colors.text, 0.065) : colors.text,
+                  }}
+                >
                   <If
-                    when={stop()}
+                    when={sending() || files?.loading()}
                     else={
-                      <Icon
-                        name={resume() ? "play" : "arrow-up"}
-                        size={21}
-                        weight={2}
-                        tint={disabled() ? colors.faint : colors.surface}
-                      />
+                      <If
+                        when={stop()}
+                        else={
+                          <Icon
+                            name={resume() ? "play" : "arrow-up"}
+                            size={21}
+                            weight={2}
+                            tint={disabled() ? colors.faint : colors.surface}
+                          />
+                        }
+                      >
+                        <View
+                          style={{
+                            width: 13,
+                            height: 13,
+                            borderRadius: 3,
+                            backgroundColor: disabled() ? colors.faint : colors.surface,
+                          }}
+                        />
+                      </If>
                     }
                   >
-                    <View
-                      style={{
-                        width: 13,
-                        height: 13,
-                        borderRadius: 3,
-                        backgroundColor: disabled() ? colors.faint : colors.surface,
-                      }}
-                    />
+                    <Spinner size={16} tint={colors.muted} />
                   </If>
-                }
-              >
-                <Spinner size={16} tint={colors.muted} />
-              </If>
-            </BaseButton>
+                </BaseButton>
+              }
+            >
+              <View style={{ position: "absolute", bottom: 0, right: 0 }}>
+                {embedded?.emptyAction?.render()}
+              </View>
+            </If>
             <If when={!!suggestions}>
               <Suggestions state={suggestions!} anchor={input} />
             </If>

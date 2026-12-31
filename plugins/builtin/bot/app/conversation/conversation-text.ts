@@ -15,7 +15,7 @@ export function withLocale<T>(locale: 'zh' | 'en', fn: () => T): T {
   }
 }
 
-export const stripLongNote = (text: string) => text.replace(/^\[A long message: \d+ characters\.[^\]\n]*\]\r?\n/, '')
+export { stripLongNote, cleanVoiceText } from "../../shared/api.ts";
 
 export function settledQuestionPicks(
   question: SettledQuestionData | undefined,

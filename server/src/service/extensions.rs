@@ -5,6 +5,15 @@ mod archive;
 pub(super) use archive::ARCHIVE_API;
 #[path = "../../../plugins/builtin/bot/server/compatibility.rs"]
 mod bot;
+#[cfg(any(
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "android"
+))]
+#[path = "../../../plugins/builtin/bot/server/live.rs"]
+mod bot_live;
 #[path = "../../../plugins/builtin/connectors/server/service.rs"]
 mod connectors;
 #[path = "../../../plugins/builtin/rewind/server/service.rs"]
@@ -28,6 +37,14 @@ pub(super) fn incompatible_version(name: &str, version: &str, runtime: &semver::
 
 #[derive(Default)]
 pub(super) struct State {
+    #[cfg(any(
+        target_os = "windows",
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "android"
+    ))]
+    live_call: Mutex<Option<bot_live::Call>>,
     connector_accounts: Mutex<BTreeMap<String, connectors::Watch>>,
     rewind_plan: Mutex<Option<rewind::Plan>>,
     side_sessions: Mutex<BTreeMap<String, sidechat::SideSession>>,
@@ -35,6 +52,14 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn reset_watches(&self) {
+        #[cfg(any(
+            target_os = "windows",
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "android"
+        ))]
+        self.live_call.lock().unwrap().take();
         self.connector_accounts.lock().unwrap().clear();
     }
 }
@@ -47,6 +72,14 @@ impl DshNshService {
             "sessions/retractSteering" => self.retract_steering(params).await,
             "sessions/rewindPreview" => self.preview_rewind(params).await,
             "sessions/rewindCommit" => self.commit_rewind(params).await,
+            #[cfg(any(
+                target_os = "windows",
+                target_os = "linux",
+                target_os = "macos",
+                target_os = "ios",
+                target_os = "android"
+            ))]
+            a if a.starts_with("voice/live") => self.live_voice(a, params).await,
             a if a.starts_with("voice/") => self.voice_action(a, params).await,
             "btw/ask" => self.ask_side_question(&params).await,
             "btw/list" => self.list_side_questions(&params).await,

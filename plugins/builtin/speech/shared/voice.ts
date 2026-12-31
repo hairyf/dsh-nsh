@@ -195,6 +195,24 @@ function appendTranscript(editor: ComposerEditor, text: string) {
   editor.change(draft + (draft && !/\s$/.test(draft) ? " " : "") + text);
 }
 
+export function inputService(store: DshStore) {
+  const input = speech(store);
+  return {
+    ready: input.ready,
+    provider: input.provider,
+    refresh: input.refreshInput,
+    stop: stopVoice,
+    claim(cancel: () => void) {
+      stopVoice();
+      cancelMic = cancel;
+      return () => {
+        if (cancelMic === cancel) cancelMic = undefined;
+      };
+    },
+    record: (editor: ComposerEditor) => recording(store, editor),
+  };
+}
+
 export function recording(store: DshStore, editor: ComposerEditor) {
   const audio = speech(store);
   const phase = signal<"idle" | "starting" | "recording" | "transcribing">("idle");

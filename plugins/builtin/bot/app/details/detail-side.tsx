@@ -8,7 +8,8 @@ import { ReplyQuotes } from "../conversation/reply-quotes";
 import { detectSecrets } from "../settings/secret-mask";
 import { SideReply } from "../conversation/reply-row";
 import type { Message } from "../../shared/api";
-import { computed, signal, cleanup } from "nsh";
+import { computed, signal, cleanup, Storage, effect } from "nsh";
+import { afterClose, arrangeTabs, moveTab, workerId, workerKey } from "./panel-tabs";
 import { Menu } from "nsh/base";
 import { Icon, colors, menuPopup } from "../../../../../client/components/gallery-ui";
 import { Tool, Action } from "../../../../../client/app/features/sessions/controls";
@@ -92,6 +93,7 @@ export function NewTab(p: {
 }
 export function SideStrip(p: {
   workers?: boolean;
+  started?: string;
   newWorker?: () => void;
   chat: ChatProps;
   active: string;
@@ -100,7 +102,55 @@ export function SideStrip(p: {
 }) {
   const { t, api } = p.chat;
   const removing = signal("");
+  const order = signal<string[]>([]);
+  const storageKey =
+    "ds-bot.tabs." + JSON.stringify([p.chat.scope, p.chat.target.kind, p.chat.target.id]);
+  const closedTab = signal<{ key: string }>();
+  const opened = computed<{ keys: string[]; removed?: { key: string }; started?: string }>(
+    (prev) => {
+      const removed = closedTab();
+      const active = p.active;
+      let keys = prev?.keys ?? [];
+      if (removed && removed !== prev?.removed) keys = keys.filter((key) => key !== removed.key);
+      const started = p.started;
+      if (started && started !== prev?.started) {
+        keys = keys.map((key) => (key === workerKey("@new") ? workerKey(started) : key));
+      }
+      if (workerId(active) && !keys.includes(active)) keys = [...keys, active];
+      return { keys, removed, started };
+    },
+  );
+  let trail: string[] = [];
+  effect(() => {
+    const key = p.active;
+    trail = [...trail.filter((id) => id !== key), key];
+  });
+  let saved = false;
   let closed = false;
+  let writes = Promise.resolve();
+  void Storage.getItem(storageKey)
+    .then((value) => {
+      if (!value || saved || closed) return;
+      const keys: unknown = JSON.parse(value);
+      if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) order.set(keys);
+    })
+    .catch(() => {});
+  function save(keys: string[]) {
+    saved = true;
+    order.set(keys);
+    writes = writes
+      .then(() => Storage.setItem(storageKey, JSON.stringify(keys.slice(0, 64))))
+      .catch((error) => {
+        if (!closed) p.chat.report(error);
+      });
+  }
+  function forget(key: string) {
+    const keys = entries().map((entry) => entry.key);
+    if (p.active === key) p.select(afterClose(keys, trail, key));
+    trail = trail.filter((id) => id !== key);
+    closedTab.set({ key });
+    if (order().includes(key)) save(order().filter((id) => id !== key));
+  }
   cleanup(() => {
     closed = true;
   });
@@ -111,7 +161,7 @@ export function SideStrip(p: {
       await api.call("side-close", { chatId });
       drafts.delete(keyOf(p.chat, chatId));
       if (!closed) {
-        if (p.active === chatId) p.select("");
+        forget(chatId);
         p.chat.refresh();
       }
     } catch (e) {
@@ -120,31 +170,59 @@ export function SideStrip(p: {
       if (!closed) removing.set("");
     }
   }
-  const entries = computed(() => [
-    { key: "", title: t("详情", "Details") },
-    ...(p.workers ? [{ key: "@workers", title: t("工作会话", "Workers") }] : []),
-    ...sideChats(p.chat).map((chat) => ({
-      key: chat.id,
-      title: masked(chat.entries[0]?.question ?? "").slice(0, 24) || t("侧边对话", "Side chat"),
-    })),
-  ]);
+  const entries = computed(() =>
+    arrangeTabs(
+      [
+        { key: "", title: t("详情", "Details") },
+        ...(p.workers ? [{ key: "@workers", title: t("工作会话", "Workers") }] : []),
+        ...sideChats(p.chat).map((chat) => ({
+          key: chat.id,
+          title: masked(chat.entries[0]?.question ?? "").slice(0, 24) || t("侧边对话", "Side chat"),
+        })),
+        ...opened().keys.map((key) => {
+          const id = workerId(key);
+          const worker = p.chat.target.workers?.find((w) => w.id === id);
+          return {
+            key,
+            title:
+              worker?.title ??
+              (id === "@new" ? t("新工作会话", "New Worker Session") : t("工作会话", "Worker")),
+          };
+        }),
+      ],
+      order(),
+    ),
+  );
   return (
     <WorkspaceTabStrip
       label={t("工作区标签", "Workspace tabs")}
       wide={!p.chat.compact}
       endInset={detailHeaderInset}
       entries={entries()}
-      renderTab={entry => {
+      activeKey={p.active}
+      onReorder={(from, target) =>
+        save(
+          moveTab(
+            entries().map((tab) => tab.key),
+            from,
+            target,
+          ),
+        )
+      }
+      renderTab={(entry) => {
         const id = () => entry().key;
+        const worker = workerId(id());
         const selected = () => p.active === id();
         return (
           <WorkspaceTab
             testID={
               id() === "@workers"
                 ? "bot-tab-workers"
-                : id()
-                  ? "bot-side-tab-" + id()
-                  : "bot-tab-details"
+                : worker
+                  ? "bot-worker-tab-" + worker
+                  : id()
+                    ? "bot-side-tab-" + id()
+                    : "bot-tab-details"
             }
             title={entry().title}
             selected={selected()}
@@ -157,13 +235,19 @@ export function SideStrip(p: {
             }
             onPress={() => p.select(id())}
             close={
-              id() && id() !== "@workers" && !p.chat.readOnly
+              worker
                 ? {
-                    testID: "bot-side-close-" + id(),
-                    label: t("删除侧边对话", "Delete side chat"),
-                    onPress: () => void remove(id()),
+                    testID: "bot-worker-close-" + worker,
+                    label: t("关闭工作会话标签", "Close Worker tab"),
+                    onPress: () => forget(id()),
                   }
-                : undefined
+                : id() && id() !== "@workers" && !p.chat.readOnly
+                  ? {
+                      testID: "bot-side-close-" + id(),
+                      label: t("删除侧边对话", "Delete side chat"),
+                      onPress: () => void remove(id()),
+                    }
+                  : undefined
             }
           />
         );

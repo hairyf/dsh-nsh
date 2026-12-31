@@ -8,18 +8,48 @@ import { attachmentSource, isSessionImage } from "../../../shared/attachment-sou
 import type { DshStore } from "../../../shared/app-store";
 import type { AttachmentRef, TranscriptItem } from "../../../shared/domain-types";
 
-export function Thumbnail(p: { src: string; name: string; testID: string; width: number; height: number; onError?: () => void }) {
+export function Thumbnail(p: {
+  src: string;
+  name: string;
+  testID: string;
+  width: number;
+  height: number;
+  onError?: () => void;
+  onOpen?: () => void;
+}) {
   const viewing = signal<TextViewImage | null>(null);
   const used = signal(false);
-  return <>
-    <BaseButton testID={p.testID} accessibilityLabel={p.name}
-      onPress={() => { used.set(true); viewing.set({ src: p.src, alt: p.name }); }}
-      style={{ width: p.width, maxWidth: "100%", height: p.height, borderWidth: 1, borderColor: colors.border,
-        borderRadius: 12, overflow: "hidden", cursor: "pointer", backgroundColor: colors.surface }}>
-      <Image src={p.src} onError={() => p.onError?.()} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-    </BaseButton>
-    {used() ? <ImageViewer image={viewing()} onClose={() => viewing.set(null)} /> : null}
-  </>;
+  return (
+    <>
+      <BaseButton
+        testID={p.testID}
+        accessibilityLabel={p.name}
+        onPress={() => {
+          if (p.onOpen) return p.onOpen();
+          used.set(true);
+          viewing.set({ src: p.src, alt: p.name });
+        }}
+        style={{
+          width: p.width,
+          maxWidth: "100%",
+          height: p.height,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: 12,
+          overflow: "hidden",
+          cursor: "pointer",
+          backgroundColor: colors.surface,
+        }}
+      >
+        <Image
+          src={p.src}
+          onError={() => p.onError?.()}
+          style={{ width: "100%", height: "100%", objectFit: "contain" }}
+        />
+      </BaseButton>
+      {used() ? <ImageViewer image={viewing()} onClose={() => viewing.set(null)} /> : null}
+    </>
+  );
 }
 
 function HistoryImage(p: { store: DshStore; attachment: () => AttachmentRef }) {

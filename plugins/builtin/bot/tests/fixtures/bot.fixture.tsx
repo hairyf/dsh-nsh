@@ -36,6 +36,7 @@ mount(() => {
     failedMode = false,
     notice = "";
   const toast = signal("");
+  const uploads = signal(0);
   let note = "",
     refusedNote = false,
     cancelled = false,
@@ -90,6 +91,7 @@ mount(() => {
   let failed = false,
     count = 0;
   const store = {
+    deviceScope: scope,
     showNotice(title: string, detail: string, level: string) {
       toast.set(`${++count}:${level}:${title}:${detail}`);
     },
@@ -280,13 +282,22 @@ mount(() => {
       if (endpoint === "room-chat" && payload.roomId === "g")
         return ok({ roomId: "g", running: false, speaking: null, cursor: null,
           items: [{ kind: "bot", botId: "a", name: "Atlas", text: "Group reply" }] });
+      if (endpoint === "stage-upload-start") {
+        if (!payload.final || payload.kind !== "file" || atob(payload.data).length !== payload.size)
+          throw Error("Invalid upload");
+        uploads.update((n) => n + 1);
+        return ok({ id: "upload-" + uploads(), size: payload.size, done: true });
+      }
+      if (endpoint === "stage-upload-abort") return ok(true);
       if (endpoint === "send" && payload.sessionId === "s" && payload.requestId) {
         if (!failed && payload.text === "resend") {
           failed = true;
           throw Error("Message refused");
         }
         running = true;
-        answer = "Reply " + payload.text;
+        answer = payload.files?.length
+          ? "Received " + payload.files.join(",")
+          : "Reply " + payload.text;
         return ok(true);
       }
       if (endpoint === "stop-chat" && payload.botId === "a") {
@@ -299,7 +310,12 @@ mount(() => {
   } as unknown as DshStore;
   return (
     <View style={{ flex: 1 }}>
-      <If when={pinned()}><Text>Atlas pinned by Host</Text></If>
+      <If when={!!host.params.uploads}>
+        <Text>{"Uploads " + uploads()}</Text>
+      </If>
+      <If when={pinned()}>
+        <Text>Atlas pinned by Host</Text>
+      </If>
       <If when={!!toast()}>
         <Text>{toast()}</Text>
       </If>

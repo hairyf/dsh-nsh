@@ -1,6 +1,12 @@
-// Adapted from DS Bot e818174f1 mobile/src/screens/chat/rows.ts (Apache-2.0).
-// Copyright 2026 Fei2411 and the DS Bot contributors. NSH text-only outbox.
+// Adapted from DS Bot a6b1ddc mobile/src/screens/chat/rows.ts (Apache-2.0).
+// Copyright 2026 Fei2411 and the DS Bot contributors.
 import { signal, Storage } from "nsh";
+import {
+  pathToken,
+  validateAttachments,
+  type DraftImage,
+} from "../../../../../client/shared/prompt-images";
+import { uploadName } from "../../shared/uploads";
 import type { Message, Page } from "../../shared/api";
 import type { ChatProps } from "../contracts";
 import { quoteReply } from "./conversation-rows";
@@ -36,6 +42,19 @@ function windowOf(page: Page, session: string) {
 type Baseline = ReturnType<typeof windowOf>["baseline"];
 type Outgoing = { message: Message; from?: Baseline; timer?: number };
 
+function sameMessage(item: Message, sent: Message) {
+  const files = [...(item.fileRefs ?? []), ...(item.files ?? [])];
+  const local = sent.fileRefs ?? [];
+  return (
+    !item.file &&
+    !item.whole?.file &&
+    (item.text ?? "").trim() === sent.text &&
+    (item.imageRefs?.length ?? item.images ?? 0) === (sent.images ?? 0) &&
+    files.length === local.length &&
+    files.every((file, i) => file.name === local[i].name)
+  );
+}
+
 // Acknowledgment may mean queued, not echoed. Bound the lifetime of an
 // acknowledged overlay if the host never returns its journal entry.
 const echoGrace = 120_000;
@@ -52,6 +71,28 @@ export function newDraft(key: string, legacyKey?: string) {
 function createDraft(key: string, legacyKey?: string) {
   const text = signal(""), sending = signal(false), saveFailed = signal(false);
   const quotes = signal<{ text: string }[]>([]);
+  const images = signal<DraftImage[]>([]);
+  const uploading = signal(false);
+  let transfer: AbortController | undefined;
+  function cancelUpload() {
+    transfer?.abort();
+  }
+  function attachImages(files: DraftImage[]) {
+    if (sending() || !files.length) return;
+    const next = [...images(), ...files];
+    validateAttachments(next);
+    let bytes = files.reduce((n, file) => n + file.size, 0);
+    for (const draft of drafts.values()) for (const file of draft.images()) bytes += file.size;
+    if (bytes > 32 * 1024 * 1024) throw Error("image/memory");
+    attempt = "";
+    images.set(next);
+  }
+  function removeImage(index: number) {
+    if (!images()[index]) return;
+    cancelUpload();
+    attempt = "";
+    images.set(images().filter((_, i) => i !== index));
+  }
   let touched = false, textVersion = 0, attempt = "", destination = "", writes = Promise.resolve();
   const legacy = legacyKey && !claimed.has(legacyKey) ? legacyKey : undefined;
   if (legacy) claimed.add(legacy);
@@ -128,19 +169,19 @@ function createDraft(key: string, legacyKey?: string) {
     const local: Message[] = [];
     for (const [request, { message, from }] of outbox) {
       if (message.sessionId !== session) continue;
-      const anchor = from?.tail ? rows.findIndex(row => row.key === from.tail) : -1;
-      const echo = from && users.find(row => {
-        const { item, key, order } = row;
-        if (item.requestId || consumed.has(key) || item.imageRefs?.length || item.images ||
-          item.files?.length || item.fileRefs?.length || item.file || item.whole?.file ||
-          item.text?.trim() !== message.text) return false;
-        if (row.index <= anchor) return false;
-        if (order >= 0 && from.seq >= 0) return order > from.seq;
-        if (item.time && from.time && item.time !== from.time) return item.time > from.time;
-        // No comparable journal position: only trust an append to the known
-        // window, never a replacement page or a history-only prepend.
-        return from.cursor === baseline.cursor && (!from.tail || anchor >= 0);
-      });
+      const anchor = from?.tail ? rows.findIndex((row) => row.key === from.tail) : -1;
+      const echo =
+        from &&
+        users.find((row) => {
+          const { item, key, order } = row;
+          if (item.requestId || consumed.has(key) || !sameMessage(item, message)) return false;
+          if (row.index <= anchor) return false;
+          if (order >= 0 && from.seq >= 0) return order > from.seq;
+          if (item.time && from.time && item.time !== from.time) return item.time > from.time;
+          // No comparable journal position: only trust an append to the known
+          // window, never a replacement page or a history-only prepend.
+          return from.cursor === baseline.cursor && (!from.tail || anchor >= 0);
+        });
       if (echo) {
         consumed.add(echo.key);
         remove(request);
@@ -151,23 +192,52 @@ function createDraft(key: string, legacyKey?: string) {
 
   async function send(api: Pick<ChatProps["api"], "send">, session: string) {
     const submitted = quotes();
-    const body = [...submitted.map(q => quoteReply(q.text)), text().trim()].filter(Boolean).join("\n\n");
-    if (!session || sending() || !body) return;
+    const selected = images();
+    const folders = selected.flatMap((file) => (file.directory ? [pathToken(file.directory)] : []));
+    const items = selected.filter((file) => !file.directory);
+    const body = [...submitted.map((q) => quoteReply(q.text)), text().trim(), ...folders]
+      .filter(Boolean)
+      .join("\n\n");
+    if (!session || sending() || (!body && !items.length)) return;
     if (session !== destination) attempt = "";
     destination = session;
     attempt ||= `nsh-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const request = attempt;
     const submittedVersion = textVersion;
     const entry: Outgoing = {
-      message: { kind: "user", text: body, sessionId: session, requestId: request, id: request, time: Date.now() },
+      message: {
+        kind: "user",
+        text: body,
+        sessionId: session,
+        requestId: request,
+        id: request,
+        time: Date.now(),
+        ...(items.length
+          ? {
+              images: items.filter((file) => !file.kind).length,
+              fileRefs: items
+                .filter((file) => file.kind === "file")
+                .map((file) => ({ name: uploadName(file), bytes: file.size })),
+            }
+          : {}),
+      },
       from: latest?.session === session ? latest : undefined,
     };
     outbox.set(request, entry);
     sending.set(true);
     revision.update(n => n + 1);
     let confirmed = false;
+    const controller = items.length ? new AbortController() : undefined;
+    const ready = () => {
+      transfer = undefined;
+      uploading.set(false);
+    };
     try {
-      await api.send(session, body, request);
+      if (controller) {
+        transfer = controller;
+        uploading.set(true);
+        await api.send(session, body, request, { items, signal: controller.signal, ready });
+      } else await api.send(session, body, request);
       confirmed = true;
       if (outbox.has(request)) entry.timer = setTimeout(() => {
         remove(request);
@@ -179,19 +249,37 @@ function createDraft(key: string, legacyKey?: string) {
       if (outbox.has(request)) {
         remove(request);
         revision.update(n => n + 1);
-        throw error;
+        if (!controller?.signal.aborted) throw error;
+        return;
       }
       confirmed = true;
     } finally {
+      if (controller) ready();
       if (confirmed) {
         // Keep any new input (including dictation) or newly added quote, even
         // when it has the very same contents as a submitted one.
         if (textVersion === submittedVersion) text.set("");
-        quotes.set(quotes().filter(q => !submitted.includes(q)));
+        quotes.set(quotes().filter((q) => !submitted.includes(q)));
+        if (selected.length) images.set(images().filter((file) => !selected.includes(file)));
         save();
       }
       sending.set(false);
     }
   }
-  return { text, quotes, sending, saveFailed, send, edit, quote, removeQuote, project };
+  return {
+    text,
+    quotes,
+    images,
+    attachImages,
+    removeImage,
+    uploading,
+    cancelUpload,
+    sending,
+    saveFailed,
+    send,
+    edit,
+    quote,
+    removeQuote,
+    project,
+  };
 }

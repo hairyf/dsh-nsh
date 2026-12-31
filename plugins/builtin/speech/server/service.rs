@@ -2,9 +2,20 @@
     target_os = "windows",
     target_os = "linux",
     target_os = "macos",
+    target_os = "ios",
     target_os = "android"
 ))]
 mod capture;
+#[cfg(any(
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "android"
+))]
+pub(super) mod duplex;
+#[cfg(target_os = "ios")]
+mod ios;
 use super::*;
 use crate::types::MessageRole;
 use std::time::Duration;
@@ -88,9 +99,15 @@ impl DshNshService {
             target_os = "windows",
             target_os = "linux",
             target_os = "macos",
+            target_os = "ios",
             target_os = "android"
         ))]
         match action {
+            #[cfg(target_os = "ios")]
+            "voice/requestInput" => {
+                let opening = capture::Opening::reserve(key()?)?;
+                return Ok(json!(ios::request().await && opening.active()));
+            }
             #[cfg(target_os = "android")]
             "voice/requestInput" => return Ok(json!(capture::request_input(key()?).await?)),
             "voice/inputAvailable" => return Ok(json!(capture::available())),
@@ -113,6 +130,7 @@ impl DshNshService {
             target_os = "windows",
             target_os = "linux",
             target_os = "macos",
+            target_os = "ios",
             target_os = "android"
         )))]
         match action {

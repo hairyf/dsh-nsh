@@ -1,14 +1,30 @@
 // Adapted from DS Bot a6b1ddc client/worker-view.js and worker-dispatch.js (Apache-2.0).
-import { cleanup, computed, effect, Scroll, signal, untracked, View } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  platform,
+  Scroll,
+  type ScrollRef,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { Input } from "nsh/base";
 import { Actions, Note } from "../../../../../client/app/pages/layout";
-import { Button, Status, inputLook, type Tone } from "../../../../../client/components/gallery-ui";
-import { workPhrase } from "../../notice/phrases";
-import { withLocale } from "../conversation/conversation-text";
+import { Button, Status, inputLook } from "../../../../../client/components/gallery-ui";
+import { Markdown } from "../../../../../client/components/longbridge/gallery-markdown";
+import { WorkerFace, WorkerReport, workerState } from "./worker-card";
+import { Elapsed } from "../conversation/reply-activity";
+import { elapsedLabel } from "../conversation/reply-status";
 import { ConversationSelector } from "../../../../../client/app/ui/palette";
 import type { Message } from "../../shared/api";
 import {
+  asksUser,
+  pending,
   teamRouting,
+  workerBelongsTo,
+  workerHistory,
   workerLabel,
   workerSelection,
   type Worker,
@@ -20,49 +36,17 @@ import { ApprovalCard } from "../conversation/reply-pending";
 import { newDraft } from "../conversation/reply-draft";
 import { Models, Thinking } from "../selectors/bot-selectors";
 
-type Props = { chat: ChatProps; selection: DetailsProps["worker"] };
-const waiting = (w: Worker) => w.status === "needs_input" || w.status === "blocked";
-const pending = (w: Worker) =>
-  waiting(w) || ["queued", "starting", "running", "stopping"].includes(w.status);
-function state(chat: ChatProps, w: Worker): { tone: Tone; label: string } {
-  const { t } = chat;
-  if (chat.team.work?.approvals?.some((a) => a.workerId === w.id))
-    return { tone: "warn", label: t("等待批准", "Waiting for approval") };
-  if (waiting(w) && !w.report?.askRouter)
-    return { tone: "warn", label: t("等待回复", "Waiting for your answer") };
-  switch (w.status) {
-    case "queued":
-      return { tone: "neutral", label: t("已排队", "Queued") };
-    case "running":
-    case "starting": {
-      const doing = chat.team.work?.workers?.[w.id];
-      const label = doing
-        ? withLocale(t("zh", "en") === "zh" ? "zh" : "en", () => workPhrase(doing)) + "…"
-        : t("执行中", "Working");
-      return { tone: "accent", label };
-    }
-    case "stopping":
-      return { tone: "neutral", label: t("正在停止", "Stopping…") };
-    case "stopped":
-      return { tone: "neutral", label: t("已停止", "Stopped") };
-    case "failed":
-      return { tone: "danger", label: t("失败", "Failed") };
-    case "partial":
-      return { tone: "warn", label: t("部分结果", "Partial result") };
-    case "needs_verification":
-      return { tone: "warn", label: t("待验证", "Check required") };
-    case "completed":
-    case "reported":
-      return { tone: "up", label: t("已完成", "Completed") };
-    default:
-      return { tone: "neutral", label: t("受阻", "Blocked") };
-  }
-}
+type Props = {
+  chat: ChatProps;
+  selection: DetailsProps["worker"];
+  started: (worker: Worker) => void;
+};
 
 export function WorkerDispatch(p: { chat: ChatProps; item: Message; open: (id: string) => void }) {
   const { t } = p.chat;
   const reply = p.item.reply ?? p.item;
   const started = p.item.reply?.workers;
+  const worker = (id: string) => p.chat.target.workers?.find((w) => w.id === id);
   const rows =
     started ??
     (reply.workerId
@@ -90,13 +74,18 @@ export function WorkerDispatch(p: { chat: ChatProps; item: Message; open: (id: s
       </If>
       <Each of={rows}>
         {(row) => (
-          <Button
-            testID={"bot-worker-dispatch-" + row().id}
-            variant="ghost"
-            size="small"
-            label={row().title || row().id}
-            onPress={() => p.open(row().id)}
-          />
+          <If when={!!row().id} else={<Note text={row().title ?? ""} />}>
+            <If when={!!worker(row().id)}>
+              <WorkerFace chat={p.chat} worker={worker(row().id)!} size={18} />
+            </If>
+            <Button
+              testID={"bot-worker-dispatch-" + row().id}
+              variant="ghost"
+              size="small"
+              label={row().title || row().id}
+              onPress={() => p.open(row().id)}
+            />
+          </If>
         )}
       </Each>
       <If when={!started && !!reply.text}>
@@ -104,13 +93,6 @@ export function WorkerDispatch(p: { chat: ChatProps; item: Message; open: (id: s
       </If>
     </Actions>
   );
-}
-
-function belongsTo(chat: ChatProps, w: Worker) {
-  const { target } = chat;
-  return target.kind === "room"
-    ? w.roomId === target.id && target.members?.includes(w.botId)
-    : !w.roomId && w.botId === target.id;
 }
 
 function groupWorkers(chat: ChatProps, rows: Worker[]) {
@@ -121,9 +103,7 @@ function groupWorkers(chat: ChatProps, rows: Worker[]) {
     { label: t("已结束", "Finished"), items: [] as Worker[] },
   ];
   for (const w of rows) {
-    const ask =
-      (waiting(w) && !w.report?.askRouter) ||
-      chat.team.work?.approvals?.some((a) => a.workerId === w.id);
+    const ask = asksUser(w) || chat.team.work?.approvals?.some((a) => a.workerId === w.id);
     lists[ask ? 0 : pending(w) ? 1 : 2].items.push(w);
   }
   lists[0].items.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -136,14 +116,14 @@ function groupWorkers(chat: ChatProps, rows: Worker[]) {
 
 export function pendingWorkers(chat: ChatProps) {
   return teamRouting(chat.team)
-    ? (chat.target.workers?.filter((w) => pending(w) && belongsTo(chat, w)) ?? [])
+    ? (chat.target.workers?.filter((w) => pending(w) && workerBelongsTo(chat.target, w)) ?? [])
     : [];
 }
 
 export function WorkerStatus(p: { chat: ChatProps; revealed: boolean }) {
   const rows = computed(() => pendingWorkers(p.chat));
   const first = computed(() => groupWorkers(p.chat, rows())[0]?.items[0]);
-  const status = computed(() => first() && state(p.chat, first()!));
+  const status = computed(() => first() && workerState(p.chat, first()!));
   return (
     <If when={!!status()}>
       <View
@@ -172,7 +152,7 @@ export function WorkerPanel(p: Props) {
   const rows = computed(() => {
     const all = new Map(history()?.rows.map((w) => [w.id, w]));
     for (const worker of live()) all.set(worker.id, worker);
-    return [...all.values()].filter((w) => belongsTo(p.chat, w));
+    return [...all.values()].filter((w) => workerBelongsTo(p.chat.target, w));
   });
   const cursor = () => (history() ? history()?.next : live().find((w) => w.hasOlder));
   const groups = computed(() => groupWorkers(p.chat, rows()));
@@ -214,7 +194,9 @@ export function WorkerPanel(p: Props) {
                     {(worker) => (
                       <View style={{ gap: 4 }}>
                         <Actions>
-                          <Status {...state(p.chat, worker())} />
+                          <WorkerFace chat={p.chat} worker={worker()} size={32} badge />
+                          <Status {...workerState(p.chat, worker())} />
+                          <WorkerTime worker={worker()} />
                           <Button
                             variant="ghost"
                             size="small"
@@ -260,6 +242,88 @@ export function WorkerPanel(p: Props) {
   );
 }
 
+function WorkerTime(p: { worker: Worker }) {
+  return (
+    <If when={!!p.worker.startedAt}>
+      <If when={p.worker.status === "running"}>
+        <Elapsed since={p.worker.startedAt!} dot={false} />
+      </If>
+      <If when={!!p.worker.finishedAt}>
+        <Note text={elapsedLabel(Math.max(1000, p.worker.finishedAt! - p.worker.startedAt!))} />
+      </If>
+    </If>
+  );
+}
+
+function HistoryEntry(p: { chat: ChatProps; entry: ReturnType<typeof workerHistory>[number] }) {
+  const { t } = p.chat;
+  const expanded = signal(false);
+  const toggle = () => expanded.set(!expanded());
+  const tools = () => ("steps" in p.entry ? p.entry.steps : []);
+  const failed = () => tools().filter((step) => step.ok === false).length;
+  const line = () => ("steps" in p.entry ? undefined : p.entry);
+  const text = () => line()?.note || line()?.text || "";
+  const long = () =>
+    line()?.role === "request" && (text().length > 280 || text().split("\n").length > 6);
+  return (
+    <View style={{ gap: 4 }}>
+      <If when={tools().length > 3}>
+        <Button
+          testID="bot-worker-tools"
+          variant="ghost"
+          size="small"
+          label={[
+            expanded() ? t("收起", "Collapse") : t("展开", "Expand"),
+            t(tools().length + " 个步骤", tools().length + " steps"),
+            failed() > 0 && t(failed() + " 个失败", failed() + " failed"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          onPress={toggle}
+        />
+      </If>
+      <Each of={tools().length <= 3 || expanded() ? tools() : []}>
+        {(step) => (
+          <Note
+            error={step().ok === false}
+            text={[
+              step().note ?? [step().text, step().target].filter(Boolean).join(" · "),
+              step().ok === false && t("失败", "Failed"),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+        )}
+      </Each>
+      <If when={line()?.role === "answer"}>
+        <Markdown md={text()} id="worker-answer" />
+      </If>
+      <If when={!!line() && line()?.role !== "answer"}>
+        <Note
+          error={line()?.ok === false}
+          text={[
+            line()?.role === "unapplied" && t("未发送", "Not sent"),
+            long() && !expanded()
+              ? text().split("\n").slice(0, 6).join("\n").slice(0, 280) + "…"
+              : text(),
+            line()?.target,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+        <If when={long()}>
+          <Button
+            variant="ghost"
+            size="small"
+            label={expanded() ? t("收起", "Collapse") : t("展开", "Expand")}
+            onPress={toggle}
+          />
+        </If>
+      </If>
+    </View>
+  );
+}
+
 function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
   const { api, t, target, scope } = p.chat;
   const id = p.id;
@@ -267,7 +331,7 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
   const record = signal<Worker | undefined>(undefined);
   const worker = computed(() => {
     const row = p.listed ?? record();
-    return row && belongsTo(p.chat, row) ? row : undefined;
+    return row && workerBelongsTo(p.chat.target, row) ? row : undefined;
   });
   const bot = () => p.chat.team.bots.find((b) => b.id === (create ? target.id : worker()?.botId));
   const error = signal(""),
@@ -282,6 +346,8 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
   const canWrite = () =>
     !p.chat.readOnly && bot()?.workMode === "router" && worker()?.status !== "stopping";
   const approval = () => p.chat.team.work?.approvals?.find((a) => a.workerId === id);
+  let body: ScrollRef | undefined;
+  let pinned = true;
   let closed = false,
     read = 0;
   cleanup(() => {
@@ -294,17 +360,18 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
       const row = await (p.listed ??
         api.workerPage(target, { workerId: id }).then((rows) => rows[0]));
       if (closed || current !== read || p.selection() !== id) return;
-      if (!row || row.id !== id || !belongsTo(p.chat, row))
+      if (!row || row.id !== id || !workerBelongsTo(p.chat.target, row))
         throw Error(t("找不到工作会话", "Worker not found"));
       record.set(row);
       const lines = await api.inspectWorker(row);
-      if (closed || current !== read || p.selection() !== id || !belongsTo(p.chat, row)) return;
-      const last = lines.at(-1);
-      steps.set(
-        last?.role === "answer" && row.report?.summary.includes(last.text)
-          ? lines.slice(0, -1)
-          : lines,
-      );
+      if (
+        closed ||
+        current !== read ||
+        p.selection() !== id ||
+        !workerBelongsTo(p.chat.target, row)
+      )
+        return;
+      steps.set(lines);
       readError.set("");
     } catch (e) {
       if (!closed && current === read) readError.set(String(e));
@@ -335,12 +402,13 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
       let started: Worker | undefined;
       if (stop && row) await api.stopWorker(row);
       else if (create) started = await api.startWorker(target.id, text, requestId, choice());
-      else if (row) await api.sendWorker(row, text, requestId);
+      else if (row && (await api.sendWorker(row, text, requestId)) === false)
+        throw Error(t("发送失败", "Send failed"));
       if (closed || p.selection() !== id) return;
       if (!stop && draft.text().trim() === text) draft.edit("");
       order = "";
       p.chat.refresh();
-      if (started) p.selection.set(started.id);
+      if (started) p.started(started);
       else if (!p.listed) void load();
     } catch (e) {
       if (!closed) error.set(String(e));
@@ -371,8 +439,21 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
           />
         </If>
       </Actions>
-      <Scroll style={{ flex: 1 }}>
-        <View style={{ gap: 10 }}>
+      <Scroll
+        ref={(ref) => {
+          body = ref;
+        }}
+        style={{ flex: 1 }}
+        onScroll={(e) => {
+          pinned = e.offset.y + e.size.height >= e.contentSize.height - 24;
+        }}
+      >
+        <View
+          style={{ gap: 10 }}
+          onLayout={() => {
+            if (pinned) body?.scrollToEnd({ animated: false });
+          }}
+        >
           <If when={!!readError()}>
             <Note error text={readError()} />
             <Button label={t("重试", "Retry")} onPress={load} />
@@ -381,8 +462,12 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
             <Note text={t("加载中…", "Loading…")} />
           </If>
           <If when={!!worker()}>
-            <Note text={worker()!.title} />
-            <Status {...state(p.chat, worker()!)} />
+            <Actions>
+              <WorkerFace chat={p.chat} worker={worker()!} size={36} />
+              <Note text={worker()!.title} />
+              <Status {...workerState(p.chat, worker()!)} />
+              <WorkerTime worker={worker()!} />
+            </Actions>
             <Note
               text={[
                 worker()?.roomId && bot()?.name,
@@ -392,34 +477,14 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
                 .filter(Boolean)
                 .join(" · ")}
             />
-            <Each of={steps()}>
-              {(step) => (
-                <Note
-                  error={step().ok === false}
-                  text={[
-                    step().role === "unapplied" && t("未发送", "Not sent"),
-                    step().note ?? step().text,
-                    step().target,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-              )}
+            <Each of={workerHistory(steps(), worker()!)} key="index">
+              {(entry) => <HistoryEntry chat={p.chat} entry={entry()} />}
             </Each>
             <If when={!!approval()}>
               <ApprovalCard chat={p.chat} request={approval()!} />
             </If>
             <If when={!!worker()?.report}>
-              <Note
-                text={[
-                  worker()?.report?.summary,
-                  worker()?.report?.gap,
-                  worker()?.report?.artifacts,
-                  worker()?.report?.verification,
-                ]
-                  .filter(Boolean)
-                  .join("\n")}
-              />
+              <WorkerReport chat={p.chat} worker={worker()!} detail />
             </If>
             <If when={!!worker()?.pending}>
               <Note text={t("已排队", "Queued") + " · " + worker()?.pending} />
@@ -471,18 +536,30 @@ function WorkerDetail(p: Props & { id: string; listed?: Worker }) {
           {...inputLook({ multiline: true })}
           multiline
           testID="bot-worker-message"
+          submitBehavior={
+            platform.desktop && p.chat.store.settings().hardwareEnterSends ? "submit" : "newline"
+          }
+          onSubmit={() => act()}
           disabled={blocked()}
           value={draft.text()}
           placeholder={
             create
               ? t("需要完成什么？", "What should be done?")
-              : t("后续消息", "Follow-up message")
+              : worker() && asksUser(worker()!)
+                ? t("回复", "Reply")
+                : t("后续消息", "Follow-up message")
           }
           onChange={(e) => draft.edit(e.value)}
         />
         <Button
           testID="bot-worker-send"
-          label={create ? t("启动工作会话", "Start Worker Session") : t("发送", "Send")}
+          label={
+            error()
+              ? t("重试", "Retry")
+              : create
+                ? t("启动工作会话", "Start Worker Session")
+                : t("发送", "Send")
+          }
           disabled={blocked() || !draft.text().trim()}
           onPress={() => act()}
         />

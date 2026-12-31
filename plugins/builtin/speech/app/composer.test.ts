@@ -26,9 +26,11 @@ for (const [platform, width, colorScheme] of [
     const app = await open(path, { ...desktop, platform, width, colorScheme });
     await chat(app);
     const record = app.layout(mic)!,
-      send = app.layout("id:bot-send")!;
-    expect(!record.clipped && record.x + record.width <= send.x).toBe(true);
+      voice = app.layout("id:bot-live-voice")!;
+    expect(!record.clipped && record.x + record.width <= voice.x).toBe(true);
     await app.type(input, "draft");
+    expect(app.shows("id:bot-live-voice")).toBe(false);
+    expect(app.layout("id:bot-send")?.x).toBe(voice.x);
     await app.press(mic);
     await app.waitFor("text:Cancel 0 Finish 0 Meter true");
     expect(app.shows("id:bot-composer-plus")).toBe(false);

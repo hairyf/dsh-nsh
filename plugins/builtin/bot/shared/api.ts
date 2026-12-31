@@ -4,6 +4,7 @@ import type { DshStore } from "../../../../client/shared/app-store";
 import type { JsonValue } from "../../../../client/shared/contracts/models";
 
 import type { Goal, GoalAction } from "./goal";
+import { withUploads, type Transfer } from "./uploads";
 import type {
   Mode,
   ModeResult,
@@ -192,6 +193,7 @@ export type GroupTask = {
 export type Room = Member & { goal?: Goal; tasks?: Record<string, GroupTask> };
 export type Team = Pick<
   TeamState,
+  | "imageLimits"
   | "secretRequests"
   | "connectorRequests"
   | "mailRequests"
@@ -562,6 +564,16 @@ const HEADER =
   /^\[(Message from|Reply from|Work(?:\s+#W\d+)?(?:\s+from|\s+completed\s+by|\s+cancelled\s+by|\s+·)|Note from|Stopped by|Waiting given up|Group chat|Group post from|Bot team setup|Handoff · part|Secret card)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
 export const currentPart = (bot: Pick<Member, "sessionId" | "id">) => bot.sessionId ?? bot.id;
 const stripHeader = (text: string) => text.replace(HEADER, "");
+export const stripLongNote = (text: string) =>
+  text.replace(/^\[A long message: \d+ characters\.[^\]\n]*\]\r?\n/, "");
+
+// DS Bot a6b1ddc mobile/chat/settled.ts. Either header may wrap the other.
+export function cleanVoiceText(text: string, longNote: boolean) {
+  const body = longNote ? stripLongNote(text) : text;
+  const clean = body.replace(/^\[Live voice · [^\r\n]*\]\r?\n/, "");
+  return longNote ? stripLongNote(clean) : clean;
+}
+
 export const sessionEventMessageId = (seq?: number) =>
   Number.isInteger(seq) ? `event:${seq}` : undefined;
 
@@ -738,9 +750,16 @@ export function botApi(
 ) {
   async function call<T>(endpoint: string, payload: JsonValue) {
     const result = await store.requestAsync<
-      { ok: true; value: T } | { ok: false; error: { message: string } }
+      | { ok: true; value: T }
+      | { ok: false; error: { message: string; code?: string; details?: JsonValue } }
     >("dsh/http", { method: "POST", path: "/api/bot", body: { endpoint, payload } });
-    if (result?.ok !== true) throw new Error(result?.error?.message || "Invalid DS Bot response");
+    if (result?.ok !== true) {
+      const error = result?.error;
+      throw Object.assign(new Error(error?.message || "Invalid DS Bot response"), {
+        code: error?.code,
+        details: error?.details,
+      });
+    }
     return result.value;
   }
   const avatarRefs = createAvatarRefCache(call);
@@ -781,7 +800,8 @@ export function botApi(
           const entry = outline[index];
           if (hidden.includes(entry.turn)) continue;
           for (const role of ["response", "prompt"] as const) {
-            const text = stripHeader(entry[role] ?? "")
+            const raw = stripHeader(entry[role] ?? "");
+            const text = (role === "prompt" ? cleanVoiceText(raw, true) : raw)
               .replace(/\s+/g, " ")
               .trim();
             const at = text.toLowerCase().indexOf(wanted);
@@ -863,9 +883,15 @@ export function botApi(
       if (!Array.isArray(page?.items)) throw new Error("Invalid DS Bot chat");
       return row.kind === "room" && page.roomId === row.id ? withRoomFailures(page, cursor) : page;
     },
-    async send(sessionId: string, text: string, requestId: string) {
-      if ((await call("send", { sessionId, text, requestId })) !== true)
-        throw new Error("DS Bot did not confirm delivery");
+    async send(sessionId: string, text: string, requestId: string, transfer?: Transfer) {
+      async function submit(attachments?: { images: string[]; files: string[] }) {
+        if ((await call("send", { sessionId, text, requestId, ...attachments })) !== true)
+          throw new Error("DS Bot did not confirm delivery");
+      }
+      if (!transfer) return submit();
+      const scope = store.deviceScope?.();
+      if (!scope) throw Error("DS Bot device unavailable");
+      return withUploads(call, transfer, () => scope === store.deviceScope?.(), submit);
     },
     // DS-Bot client/team-core/actions.js: goal identity is independent of the chat part.
     goalDraft: (roomId: string, text: string) => call("goal-draft", { roomId, text }),

@@ -11,6 +11,7 @@ mount(() => {
   snapshot.runtime.connected = true;
   snapshot.settings.lang = "en";
   const inventory = modeInventory(true);
+  let googleReady = false;
   const entry = { entryId: "panel", moduleName: supermeshMeta.packageName, enabled: true, fiberPhase: "active" };
   const team = {
     revision: 1, mainBotId: "chief", bots: [
@@ -38,13 +39,35 @@ mount(() => {
       if (action === "mcp/list") return ok({ available: true, revision: "1", servers: [] });
       if (action === "skills/inventory") return ok({ items: [] });
       if (action === "schedules/list") return ok([]);
+      if (action === "providers/list" || action === "providers/oauthList")
+        return ok({ providers: [], revision: 1 });
+      if (action === "providers/save") {
+        const { provider, apiKey } = JSON.parse(args);
+        googleReady = provider.id === "google" && !!apiKey && provider.enabled;
+        return ok({ providers: [{ ...provider, hasApiKey: !!apiKey }], revision: 2 });
+      }
       if (action === "dsh/http") {
         const request = JSON.parse(args);
         if (request.path === "/api/bot") {
           const endpoint = request.body.endpoint;
-          const value = endpoint === "state" ? team : endpoint === "chat"
-            ? { sessionId: "s", items: [{ kind: "bot", text: "Hello Atlas" }] }
-            : { boot: "test", seq: 0, reset: true, notices: [] };
+          if (endpoint === "voice-status")
+            return ok({
+              ok: true,
+              value: {
+                prefs: { liveEngine: "gemini", liveInputMode: "vad", geminiRealtimeVoice: "Aoede" },
+                realtime: {
+                  wsRelay: true,
+                  gemini: { configured: googleReady, model: "live-test", voices: ["Aoede"] },
+                },
+                tts: {},
+              },
+            });
+          const value =
+            endpoint === "state"
+              ? team
+              : endpoint === "chat"
+                ? { sessionId: "s", items: [{ kind: "bot", text: "Hello Atlas" }] }
+                : { boot: "test", seq: 0, reset: true, notices: [] };
           return ok({ ok: true, value });
         }
       }

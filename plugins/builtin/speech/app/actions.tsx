@@ -1,4 +1,5 @@
 import { SpeechIcon, ReadIcon } from "./speech-icons";
+import { SpeechWaveform } from "../../../../client/components/native/speech-waveform";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import {
@@ -42,12 +43,6 @@ export const voiceInputActions: ActionExtension = {
           : zh()
             ? "开始录音"
             : "Start recording";
-    // Waveform.tsx: map the original 640 x 40 SVG viewBox into the measured NSH row.
-    const bars = Array.from({ length: 80 }, (_, index) => index);
-    const barHeight = (bar: { level: number }) => {
-      const height = 1 + Math.min(1, bar.level * 5) * 17;
-      return ((height * 2) / 40) * 24;
-    };
     return {
       active: mic.active,
       cancel: mic.cancel,
@@ -84,35 +79,7 @@ export const voiceInputActions: ActionExtension = {
               >
                 <SpeechIcon name="close-outline" size={14} tint={colors.text} />
               </Button>
-              <If
-                when={pending()}
-                else={
-                  <View
-                    style={{
-                      flex: 1,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      height: 24,
-                      minWidth: 24,
-                      justifyContent: "space-around",
-                    }}
-                  >
-                    <Each of={bars} key={(i) => i}>
-                      {(i) => (
-                        <View
-                          style={{
-                            width: "0.46875%",
-                            opacity: 0.25 + i() / 120,
-                            height: barHeight({ level: mic.levels()[i()] }),
-                            borderRadius: 2,
-                            backgroundColor: colors.muted,
-                          }}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                }
-              >
+              <If when={pending()} else={<SpeechWaveform levels={mic.levels()} />}>
                 <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>{progress()}</Text>
               </If>
             </If>

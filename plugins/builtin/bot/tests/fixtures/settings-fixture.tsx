@@ -60,7 +60,12 @@ export function FixtureRoot(p: Omit<ModeProps, "desktopSidebar" | "Frame">) {
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1, display: open() ? "none" : "flex" }}>
         <DsBotRoot {...p} Frame={Frame} desktopSidebar={{ folded, setFolded: folded.set }}
-          openSettings={() => open.set(true)} settingsOpen={open} />
+          openSettings={(id) => {
+            open.set(true);
+            if (id && !id.startsWith("configuration:")) select(id as SettingsSection);
+          }}
+          settingsOpen={open}
+        />
       </View>
       <If when={open()}>
         <View style={{ flex: 1, flexDirection: p.compact ? "column" : "row" }}>
@@ -95,6 +100,7 @@ export function FixtureRoot(p: Omit<ModeProps, "desktopSidebar" | "Frame">) {
                 store={store}
                 navigate={back}
                 section={section}
+                openSettings={(id) => select(id as SettingsSection)}
                 plugins={plugins}
                 select={select}
                 back={back}

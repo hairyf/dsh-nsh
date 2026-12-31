@@ -42,3 +42,7 @@ permissions = ["android.permission.RECORD_AUDIO", "android.permission.CAMERA", "
 [package.metadata.nsh.ios.infoPlist]
 NSSupportsLiveActivities = true
 NSCameraUsageDescription = "Scan the pairing code on your computer."
+NSMicrophoneUsageDescription = "Use the microphone for voice input and live calls."
+
+[package.metadata.nsh.macos.infoPlist]
+NSMicrophoneUsageDescription = "Use the microphone for voice input and live calls."

@@ -10,6 +10,9 @@ import {
 import { Choice, Flag } from "../../../../../client/app/features/providers/controls";
 import { restChoices, teamRouting } from "../../shared/worker";
 import { WorkerSettings } from "./workers";
+import { intentSettings } from "../intent";
+import { liveSettings } from "../live";
+import { newsSettings } from "../news";
 import type {
   PluginSettingsPageProps,
   PluginSettingsSection,
@@ -60,6 +63,9 @@ export function dsBotSettings(t: Translate): readonly PluginSettingsSection[] {
       t("自动回忆、记忆回顾与学习", "Auto recall, memory review and learning"),
       "回忆 memory review learning rest hours 休息 对话段",
     ),
+    ...liveSettings(t),
+    ...intentSettings(t),
+    ...newsSettings(t),
   ];
 }
 

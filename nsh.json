@@ -54,6 +54,16 @@
           "schemes": ["https"]
         },
         {
+          "host": "dsbot.app",
+          "methods": ["GET"],
+          "schemes": ["https"]
+        },
+        {
+          "host": "raw.githubusercontent.com",
+          "methods": ["GET"],
+          "schemes": ["https"]
+        },
+        {
           "host": "*.deepseek.com",
           "methods": [
             "GET"

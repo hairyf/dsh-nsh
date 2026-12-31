@@ -10,12 +10,14 @@ import {
   cleanup,
   computed,
   effect,
+  lifecycle,
   linkedSignal,
   platform,
   Scroll,
   signal,
   Storage,
   Text,
+  untracked,
   View,
 } from "nsh";
 import { viewport as windowSize } from "../../../../client/components/native/zoom";
@@ -43,8 +45,9 @@ import {
   type Page,
 } from "../shared/api";
 import { ApprovalCard, QuestionCard, type PendingProps } from "./conversation/reply-pending";
+import { SecretCard, secretKey } from "./conversation/secret-card";
 import type { TeamState, Room } from "../notice/connection";
-import { questionsForChat } from "../notice/pending";
+import { questionsForChat, secretRequestOf } from "../notice/pending";
 import { inboxSummary } from "../notice/shared/inbox-text.js";
 import { t as noticeText } from "../notice/i18n";
 import { withLocale } from "./conversation/conversation-text";
@@ -60,6 +63,8 @@ import { pendingWorkers } from "./details/workers";
 import { Conversation } from "./conversation/conversation";
 import { createHistory, cursorKey } from "./conversation/history";
 import { Inbox } from "./sidebar/inbox";
+import { botImages } from "../shared/images";
+import { BotNews } from "./news";
 function Action(p: {
   id?: string;
   label: string;
@@ -80,14 +85,19 @@ function Action(p: {
 function Note(p: { text: string }) {
   return <Text style={{ padding: 12, fontSize: 14, color: colors.muted }}>{p.text}</Text>;
 }
-function polling(read: () => Promise<void>, delay: number | (() => number)) {
+function polling(
+  read: () => Promise<void>,
+  delay: number | (() => number),
+  foregroundOnly = false,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined,
     closed = false,
     busy = false,
     again = false;
   const error = signal("");
+  const paused = () => foregroundOnly && lifecycle() === "background";
   async function refresh() {
-    if (closed) return;
+    if (closed || paused()) return;
     if (busy) {
       again = true;
       return;
@@ -101,7 +111,11 @@ function polling(read: () => Promise<void>, delay: number | (() => number)) {
       error.set(String(e));
     } finally {
       busy = false;
-      if (!closed) timer = setTimeout(refresh, again ? 0 : error() ? 8000 : typeof delay === "number" ? delay : delay());
+      if (!closed && !paused())
+        timer = setTimeout(
+          refresh,
+          again ? 0 : error() ? 8000 : typeof delay === "number" ? delay : delay(),
+        );
       again = false;
     }
   }
@@ -109,7 +123,12 @@ function polling(read: () => Promise<void>, delay: number | (() => number)) {
     closed = true;
     clearTimeout(timer);
   });
-  void refresh();
+  if (foregroundOnly) {
+    effect(() => {
+      if (paused()) clearTimeout(timer);
+      else untracked(() => void refresh());
+    });
+  } else void refresh();
   return { refresh, error };
 }
 export const dsBotStartup = {
@@ -197,6 +216,8 @@ function TeamHome(p: Props) {
     void Storage.setItem(selectionKey, id).catch(() => {});
   }
   const api = botApi(p.store);
+  const images = botImages(api);
+  cleanup(images.close);
   const previews = createConversationCache<Page>();
   cleanup(previews.clear);
   const t: Translate = (zh, en) => (p.store.settings().lang.startsWith("zh") ? zh : en);
@@ -612,8 +633,11 @@ function TeamHome(p: Props) {
               <ConversationPane
                 {...shared}
                 previews={previews}
+                images={images}
+                suspended={() => !!covered() || showingPage() || (narrow() && narrowSidebar())}
                 compact={narrow()}
                 sizing={sizing}
+                openSettings={p.openSettings}
                 initialSettings={initialSettings()}
                 details={details}
                 jump={jump()}
@@ -635,16 +659,31 @@ function TeamHome(p: Props) {
   }
   function Overlays() {
     return (
-      <If when={search() !== null && !creating() && !covered()}>
-        <Search
-          sidebar={sidebar}
-          start={search()}
-          close={() => search.set(null)}
-          newSection={() => {
-            api.call("section-save", {}).then(poll.refresh).catch(report);
-          }}
-        />
-      </If>
+      <>
+        <If when={!!team()}>
+          <BotNews
+            store={p.store}
+            team={team()!}
+            scope={p.scope}
+            t={t}
+            suspended={
+              !!covered() || showingPage() || !!creating() || composing() || search() !== null
+            }
+            openPlugins={sidebar.openPlugins}
+            openSettings={() => p.openSettings?.("plugin:ds-bot:intent")}
+          />
+        </If>
+        <If when={search() !== null && !creating() && !covered()}>
+          <Search
+            sidebar={sidebar}
+            start={search()}
+            close={() => search.set(null)}
+            newSection={() => {
+              api.call("section-save", {}).then(poll.refresh).catch(report);
+            }}
+          />
+        </If>
+      </>
     );
   }
   return (
@@ -705,24 +744,29 @@ function ConversationPane(
     }
   });
   let revision = 0;
-  const poll = polling(async () => {
-    const before = revision;
-    const result = await api.chat(p.target);
-    if (before !== revision) return;
-    const started = startedSession();
-    if (started && result.sessionId === started.previous && started.previous !== started.id) return;
-    const next = mergeHead(page(), result);
-    if (
-      page()?.sessionId !== next.sessionId ||
-      cursorKey(page()?.cursor) !== cursorKey(next.cursor)
-    ) {
-      revision++;
-      history.reset();
-    }
-    if (JSON.stringify(next) !== JSON.stringify(page())) page.set(next);
-    if (next.sessionId) startedSession.set(undefined);
-    preview.set(undefined);
-  }, 1800);
+  const poll = polling(
+    async () => {
+      const before = revision;
+      const result = await api.chat(p.target);
+      if (before !== revision) return;
+      const started = startedSession();
+      if (started && result.sessionId === started.previous && started.previous !== started.id)
+        return;
+      const next = mergeHead(page(), result);
+      if (
+        page()?.sessionId !== next.sessionId ||
+        cursorKey(page()?.cursor) !== cursorKey(next.cursor)
+      ) {
+        revision++;
+        history.reset();
+      }
+      if (JSON.stringify(next) !== JSON.stringify(page())) page.set(next);
+      if (next.sessionId) startedSession.set(undefined);
+      preview.set(undefined);
+    },
+    1800,
+    true,
+  );
   const session = () =>
     page()?.sessionId ?? startedSession()?.id ?? preview()?.sessionId ??
     (p.target.kind === "room" ? p.target.id : (p.target.sessionId ?? ""));
@@ -763,6 +807,13 @@ function ConversationPane(
       : preview();
   });
   const requests = computed(() => approvals(p.team, p.target, session()));
+  const secrets = computed(() =>
+    p.target.kind === "bot"
+      ? (p.team.secretRequests?.[p.target.id] ?? []).filter(
+          (request) => request.status === "pending" && request.roomId === undefined,
+        )
+      : [],
+  );
   const questions = computed(() => questionsForChat(p.team as TeamState, {
     sessionId: session(), room: p.target.kind === "room" ? p.target as Room : undefined,
   }));
@@ -785,11 +836,14 @@ function ConversationPane(
   }
   function cards() {
     return (
-      <If when={requests().length + questions().length > 0}>
+      <If when={requests().length + questions().length + secrets().length > 0}>
         <Scroll style={{ maxHeight: Math.min(320, windowSize().height * 0.36), flexShrink: 1 }}>
           <View style={{ gap: 8, paddingHorizontal: 12 }}>
             <Each of={requests()} key={(a) => a.id}>
               {(a) => <ApprovalCard chat={p} request={a()} />}
+            </Each>
+            <Each of={secrets()} key={secretKey}>
+              {(request) => <SecretCard chat={p} request={request()} botName={p.target.name} />}
             </Each>
             <Each of={questions()} key={q => JSON.stringify([q.sessionId, q.question.id])}>
               {q => <QuestionCard chat={p} session={q().sessionId} botName={q().botName} question={q().question} />}
@@ -921,6 +975,11 @@ function InboxRow(
     p.item.kind === "approval"
       ? (p.team.work?.approvals ?? []).filter((a) => a.id === p.item.ref)
       : [];
+  const secrets = () => {
+    if (p.item.kind !== "secret") return [];
+    const request = secretRequestOf(p.team as TeamState, p.item);
+    return request?.status === "pending" ? [request] : [];
+  };
   const questions = () => {
     const q =
       p.item.kind === "question" && p.item.sessionId && p.team.questions?.[p.item.sessionId];
@@ -972,16 +1031,32 @@ function InboxRow(
             ? t("需处理", "Needs a fix")
             : t("建议", "Suggestions")}
       </Text>
-      <If when={!requests().length && !questions().length}>
+      <If when={!requests().length && !questions().length && !secrets().length}>
         <Text style={{ color: colors.text }}>{summary()}</Text>
       </If>
       <Each of={requests()} key={(a) => a.id}>
         {(a) => <ApprovalCard chat={p} request={a()} />}
       </Each>
+      <Each of={secrets()} key={secretKey}>
+        {(request) => (
+          <SecretCard
+            chat={p}
+            request={request()}
+            botName={p.team.bots.find((bot) => bot.id === p.item.botId)?.name}
+          />
+        )}
+      </Each>
       <Each of={questions()} key={(q) => q.id}>
         {(q) => <QuestionCard chat={p} session={p.item.sessionId!} question={q()} />}
       </Each>
-      <If when={!!p.target} else={<Note text={t("请在电脑上处理", "Handle on the computer.")} />}>
+      <If
+        when={!!p.target}
+        else={
+          <If when={!secrets().length}>
+            <Note text={t("请在电脑上处理", "Handle on the computer.")} />
+          </If>
+        }
+      >
         <Action
           id={"bot-open-" + p.item.id}
           label={t("打开会话 · ", "Open chat · ") + (p.target?.name ?? "")}

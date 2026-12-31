@@ -1,6 +1,8 @@
 import type { signal } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
+import type { ModeProps } from "../../../../client/inject/app-types";
 import type { Team, Target, Page, botApi } from "../shared/api";
+import type { botImages } from "../shared/images";
 export type Translate = (zh: string, en: string) => string;
 type Base = {
   store: DshStore;
@@ -22,6 +24,9 @@ export type MessageJump = {
   sessionId?: string;
 };
 export type ChatProps = Base & {
+  images?: ReturnType<typeof botImages>;
+  suspended?: () => boolean;
+  openSettings?: ModeProps["openSettings"];
   jump?: MessageJump;
   details: ReturnType<typeof signal<boolean>>;
   openCopy: (id: string) => void;
