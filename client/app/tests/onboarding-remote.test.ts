@@ -114,6 +114,9 @@ test("Remote: OAuth opens once per request, supports browser retry and cancellat
   await app.waitFor("text:Could not open the browser.");
   await app.wait(1100);
   expect(app.openedUrls()).toEqual([url]);
+  await app.press(id("oauth-copy"));
+  await app.waitFor("text:Copy requested");
+  expect(app.clipboard()).toBe(url);
   await app.press(id("oauth-reopen"));
   expect(app.openedUrls()).toEqual([url, url]);
   await app.press(id("oauth-cancel"));

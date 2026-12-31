@@ -86,6 +86,15 @@ function SignIn(p: { account: Account }) {
         <If when={!!error()}><ErrorText text={error()} /></If>
         <Button testID="devices-remote-oauth-reopen" icon="external" label={t("重新打开浏览器", "Reopen browser")}
           size={size} busy={a.opening()} disabled={!state()?.waitingForBrowser} onPress={a.openBrowser} />
+        <Button
+          testID="devices-remote-oauth-copy"
+          variant="secondary"
+          icon="copy"
+          size={size}
+          label={a.copyResult() || t("复制登录链接", "Copy sign-in link")}
+          disabled={!state()?.waitingForBrowser || a.opening()}
+          onPress={a.copyLoginLink}
+        />
         <Button testID="devices-remote-oauth-cancel" variant="ghost" label={t("取消", "Cancel")} onPress={cancel} />
       </View>
     </If>

@@ -1,4 +1,4 @@
-import { cleanup, openUrl, platform, signal } from "nsh";
+import { cleanup, Clipboard, openUrl, platform, signal } from "nsh";
 import type { DshStore } from "../../shared/app-store";
 import type {
   RemoteAccountHost,
@@ -32,6 +32,7 @@ export function remoteAccount(props: RemoteAccountProps) {
   const failed = signal(false);
   const opening = signal(false);
   const browserFailed = signal(false);
+  const copyResult = signal("");
   const signedIn = () => !!state()?.signedIn;
   const busy = () => state()?.busy;
   const needsCode = () => !!state()?.needs2fa;
@@ -62,6 +63,7 @@ export function remoteAccount(props: RemoteAccountProps) {
     browserAttempt++;
     autoOpen = false;
     browserFailed.set(false);
+    copyResult.set("");
     opening.set(false);
   }
 
@@ -70,6 +72,7 @@ export function remoteAccount(props: RemoteAccountProps) {
     const attempt = ++browserAttempt;
     opening.set(true);
     browserFailed.set(false);
+    copyResult.set("");
     let opened = false;
     try {
       const { loginUrl } = store.request<{ loginUrl: string }>("remote/accountOpen");
@@ -78,6 +81,22 @@ export function remoteAccount(props: RemoteAccountProps) {
     if (disposed || attempt !== browserAttempt) return;
     opening.set(false);
     browserFailed.set(!opened && !!state()?.waitingForBrowser);
+  }
+
+  async function copyLoginLink() {
+    if (disposed || busy() !== "oauth" || !state()?.waitingForBrowser || opening()) return;
+    const attempt = browserAttempt;
+    let result = "failed";
+    try {
+      const { loginUrl } = store.request<{ loginUrl: string }>("remote/accountOpen");
+      result = await Clipboard.writeText(loginUrl);
+    } catch {
+      result = "failed";
+    }
+    if (disposed || attempt !== browserAttempt || !state()?.waitingForBrowser) return;
+    if (result === "written") copyResult.set(t("已复制链接", "Link copied"));
+    else if (result === "requested") copyResult.set(t("已请求复制", "Copy requested"));
+    else copyResult.set(t("复制失败，请重试", "Copy failed. Retry"));
   }
 
   const status = () => run("remote/accountStatus", {});
@@ -233,6 +252,8 @@ export function remoteAccount(props: RemoteAccountProps) {
     submit,
     oauth,
     openBrowser,
+    copyLoginLink,
+    copyResult,
     message,
     connect: props.onConnect,
     connecting: () => !!props.connecting?.(),
