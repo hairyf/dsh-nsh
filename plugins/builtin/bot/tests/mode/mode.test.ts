@@ -68,7 +68,7 @@ for (const folded of [false, true]) test(`desktop startup keeps the disabled mod
   await app.press('id:restore');
   await app.waitFor('id:mode-restoring >> id:bot-sidebar-pane');
   const before = app.layout('id:bot-sidebar-pane')!;
-  expect(before.width).toBe(folded ? 68 : 280);
+  expect(before.width).toBe(folded ? 68 : 310);
   for (const id of ['desktop-fold','desktop-title-search','mode-switch','bot-compose','bot-plugins','bot-inbox','app-nav-devices','app-nav-schedules','app-nav-settings']) {
     expect(app.accessibility('id:' + id)?.disabled).toBe(true);
   }

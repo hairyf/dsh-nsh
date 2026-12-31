@@ -8,9 +8,7 @@ export const MIN_CHAT = 420;
 export const RAIL_WIDTH = chrome.sidebar.rail;
 export const RAIL_ITEM = RAIL_WIDTH - 2 * 6;
 export const RAIL_AVATAR = RAIL_ITEM - 2 * 6;
-export const SIDEBAR_MIN = 264;
-export const SIDEBAR_MAX = 420;
-export const FALLBACK_SIDEBAR_WIDTH = 280;
+
 export function frameLayout({
   viewport,
   sidebarWidth,

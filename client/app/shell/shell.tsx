@@ -310,6 +310,11 @@ export function Shell(props: { store: DshStore }) {
   });
   const desktopSidebar: ModeProps["desktopSidebar"] = {
     folded,
+    width: preferredWidth,
+    resize(size) {
+      width.set(sidebarWidth(size, viewport().width));
+      save();
+    },
     setFolded(value) {
       if (compact() || value === folded()) return;
       folded.set(value);
@@ -764,10 +769,7 @@ export function Shell(props: { store: DshStore }) {
     minWidth: chrome.sidebar.min,
     maxWidth: chrome.sidebar.max,
     minContentWidth: 320,
-    resize(size) {
-      width.set(sidebarWidth(size, viewport().width));
-      save();
-    },
+    resize: desktopSidebar.resize,
     fold,
     search: openSearch,
     drawerOpen: drawer,

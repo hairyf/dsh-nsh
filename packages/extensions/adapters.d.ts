@@ -499,7 +499,12 @@ export interface ModeProps {
   scope: string;
   switchMode: () => void;
   // Only the user's desktop preference is shared, never a drawer or a forced rail.
-  desktopSidebar: { folded: () => boolean; setFolded: (folded: boolean) => void };
+  desktopSidebar: {
+    folded: () => boolean;
+    setFolded: (folded: boolean) => void;
+    width: () => number;
+    resize: (width: number) => void;
+  };
   openSettings?: (destination?: SettingsDestination) => void;
   settingsOpen?: () => boolean;
   /** The mode stays mounted under a host flow, but must not claim input or present overlays. */
@@ -633,7 +638,7 @@ export interface AppPluginAdapter {
   /** Presentation only, before the host has verified any plugin capabilities. */
   modeStartup?: {
     sidebarId: string;
-    width: number;
+    width?: number;
     SidebarBody: (props: { rail: boolean; compact: boolean; zh: boolean }) => JSX.Element;
   };
   modeSidebarActions?: "header" | "footer";

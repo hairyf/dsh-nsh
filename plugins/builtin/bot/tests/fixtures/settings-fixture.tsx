@@ -15,6 +15,13 @@ import { metadata } from "../../meta";
 import * as plugin from "../../apply";
 import { DsBotRoot } from "../../app";
 import { WorkspaceFrame } from "../../../../../client/app/shell/workspace-frame";
+import { chrome } from "../../../../../client/app/config/layout";
+
+export function fixtureSidebar(): ModeProps["desktopSidebar"] {
+  const folded = signal(false);
+  const width = signal<number>(chrome.sidebar.initial);
+  return { folded, setFolded: folded.set, width, resize: width.set };
+}
 
 // Isolated business fixtures omit host navigation but exercise the real frame.
 export function fixtureFrame(p: Pick<ModeProps, "compact" | "store">): ModeProps["Frame"] {
@@ -29,7 +36,7 @@ export function fixtureFrame(p: Pick<ModeProps, "compact" | "store">): ModeProps
 // Direct mode fixtures mock shell navigation only. Registration, directory, sidebar and pages are real.
 export function FixtureRoot(p: Omit<ModeProps, "desktopSidebar" | "Frame">) {
   const Frame = fixtureFrame(p);
-  const folded = signal(false);
+  const desktopSidebar = fixtureSidebar();
   const open = signal(false);
   const selected = signal<SettingsSection | null>(null);
   const inventory = modeInventory(true);
@@ -59,7 +66,7 @@ export function FixtureRoot(p: Omit<ModeProps, "desktopSidebar" | "Frame">) {
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1, display: open() ? "none" : "flex" }}>
-        <DsBotRoot {...p} Frame={Frame} desktopSidebar={{ folded, setFolded: folded.set }}
+        <DsBotRoot {...p} Frame={Frame} desktopSidebar={desktopSidebar}
           openSettings={(id) => {
             open.set(true);
             if (id && !id.startsWith("configuration:")) select(id as SettingsSection);

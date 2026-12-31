@@ -2,7 +2,7 @@ import { mount, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import { DsBotRoot } from "../../app";
-import { fixtureFrame } from "../fixtures/settings-fixture";
+import { fixtureFrame, fixtureSidebar } from "../fixtures/settings-fixture";
 
 const row = (seq: number, text = `Line ${seq}`) => ({ kind: "user", seq, turn: seq, text });
 const rows = (start: number, count: number) => Array.from({ length: count }, (_, i) => row(start + i));
@@ -11,7 +11,7 @@ const ids = ["fill", "empty", "retry", "stalled", "slow", "search", "scan", "cac
 
 mount(() => {
   const scope = signal("first"), trace = signal(""), notice = signal("");
-  const folded = signal(false);
+  const desktopSidebar = fixtureSidebar();
   let session = "slow", release: (() => void) | undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let attempts = 0;
@@ -93,7 +93,7 @@ mount(() => {
       </View>
       <DsBotRoot store={store} scope={scope()} compact={windowSize().width < 640}
         Frame={fixtureFrame({ store, get compact() { return windowSize().width < 640; } })}
-        desktopSidebar={{ folded, setFolded: folded.set }} switchMode={() => scope.set("second")} />
+        desktopSidebar={desktopSidebar} switchMode={() => scope.set("second")} />
     </View>
   );
 });

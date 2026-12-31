@@ -1,10 +1,4 @@
-import {
-  frameLayout,
-  FALLBACK_SIDEBAR_WIDTH,
-  MIN_CHAT,
-  SIDEBAR_MIN,
-  SIDEBAR_MAX,
-} from "./frame-layout";
+import { frameLayout, MIN_CHAT } from "./frame-layout";
 import { watchBotCompletions } from "./conversation/bot-completions";
 import {
   cleanup,
@@ -22,6 +16,7 @@ import {
 } from "nsh";
 import { viewport as windowSize } from "../../../../client/components/native/zoom";
 import { ConversationPanels } from "../../../../client/app/shell/conversation-panels";
+import { chrome } from "../../../../client/app/config/layout";
 import { appShortcuts } from "../../../../client/app/config/shortcuts";
 import { animateDetailPanel, createDetailSizing } from "../../../../client/app/shell/detail-layout";
 import { BackHandler } from "nsh/mobile";
@@ -133,7 +128,6 @@ function polling(
 }
 export const dsBotStartup = {
   sidebarId: "bot-sidebar-pane",
-  width: FALLBACK_SIDEBAR_WIDTH,
   SidebarBody: StartupSidebar,
 };
 
@@ -402,11 +396,10 @@ function TeamHome(p: Props) {
     composing.set(false);
     inbox.set(open);
   }
-  const sidebarWidth = signal(FALLBACK_SIDEBAR_WIDTH);
   const frame = computed(() =>
     frameLayout({
       viewport: windowSize().width,
-      sidebarWidth: sidebarWidth(),
+      sidebarWidth: p.desktopSidebar.width(),
       pref: narrow() ? "hidden" : p.desktopSidebar.folded() ? "rail" : "open",
       details: !showingPage() && details(),
     }),
@@ -692,10 +685,10 @@ function TeamHome(p: Props) {
       layout={{
         rail,
         width: () => frame().column,
-        minWidth: SIDEBAR_MIN,
-        maxWidth: SIDEBAR_MAX,
+        minWidth: chrome.sidebar.min,
+        maxWidth: chrome.sidebar.max,
         minContentWidth: MIN_CHAT,
-        resize: (size) => sidebarWidth.set(size),
+        resize: p.desktopSidebar.resize,
         fold,
         search: () => search.set(""),
         drawerOpen: () => narrowSidebar() && !covered(),

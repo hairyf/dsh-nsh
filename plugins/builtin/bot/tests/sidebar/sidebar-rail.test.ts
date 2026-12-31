@@ -76,9 +76,11 @@ for (const colorScheme of ["dark", "light"] as const) {
     await app.waitFor(plugin);
     await app.waitFor("id:mode-icon-ds-bot");
     navigation(app, false, false);
+    const expandedEdge = app.layout(surface)!.x;
     await app.press(mode);
     await app.waitFor(atlas);
     navigation(app, true, false);
+    expect(app.layout(surface)!.x).toBe(expandedEdge);
     const originalWidth = app.layout(pane)!.width;
     await app.press(mode);
     await app.waitFor("id:app-composer-input");
@@ -114,6 +116,31 @@ for (const colorScheme of ["dark", "light"] as const) {
     navigation(app, false, false);
   });
 }
+
+test("Shell: resizing either sidebar moves the same edge and saves the expanded width", async () => {
+  const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true });
+  await app.waitFor(mode);
+  const handle = "label:Resize sidebar";
+  const classic = "id:app-sidebar-pane";
+  await app.drag(handle, { x: 50, y: 0 });
+  const wider = app.layout(classic)!.width;
+  expect(wider).toBeGreaterThan(chrome.sidebar.initial);
+  const edge = app.layout(surface)!.x;
+  await app.press(mode);
+  await app.waitFor(atlas);
+  expect(app.layout(pane)!.width).toBe(wider);
+  expect(app.layout(surface)!.x).toBe(edge);
+  await app.drag(handle, { x: 200, y: 0 });
+  expect(app.layout(pane)!.width).toBe(chrome.sidebar.max);
+  await app.drag(handle, { x: -250, y: 0 });
+  expect(app.layout(pane)!.width).toBe(chrome.sidebar.min);
+  expect(JSON.parse(app.storage()["desktop.sidebar"]).width).toBe(chrome.sidebar.min);
+  const narrowEdge = app.layout(surface)!.x;
+  await app.press(mode);
+  await app.waitFor("id:app-composer-input");
+  expect(app.layout(classic)!.width).toBe(chrome.sidebar.min);
+  expect(app.layout(surface)!.x).toBe(narrowEdge);
+});
 
 for (const folded of [true, false]) {
   test(`Shell: desktop.sidebar folded=${folded} survives a mode drawer and switches both ways`, async () => {
