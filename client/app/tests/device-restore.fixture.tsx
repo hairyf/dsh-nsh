@@ -20,12 +20,63 @@ mount(() => {
     settings: { lang: "en", colorScheme: "system", profile: "test", defaultModel: "example/demo", defaultPreset: "standard",
       defaultPermission: "ask", defaultEffort: "", safeMode: false, chatTextSize: "medium",
       shortcuts: {}, statusBar: {}, sidePanel: { splitEnabled: false, open: false, ratio: 0.5, activePanel: "" } },
-    workspaces: [], folders: [], terminals: [], sessions: [], shells: [], remoteHosts: [], channels: [], skills: [], presets: [], permissions: [],
+    inventoryDevice: host.params.inventoryDevice,
+    sessions: host.params.inventoryDevice
+      ? [
+          {
+            id: "cached",
+            backend: "dsh",
+            title: "Cached conversation",
+            state: "idle",
+            createdAt: 1,
+            updatedAt: 1,
+            messageCount: 1,
+          },
+        ]
+      : [],
+    workspaces: [],
+    folders: [],
+    terminals: [],
+    shells: [],
+    remoteHosts: [],
+    channels: [],
+    skills: [],
+    presets: [],
+    permissions: [],
     git: { isRepo: false, branch: "", headShort: "", dirtyCount: 0, worktrees: [], changedFiles: [], pullRequest: null },
   };
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
-  const runtimeSnapshot = () => JSON.stringify({ status: runtime, busy: false });
+  const runtimeSnapshot = () => {
+    const busy = runtime.phase === "starting";
+    const progress = busy ? { stage: "plugins", percent: 85, message: "" } : undefined;
+    return JSON.stringify({ status: runtime, busy, progress });
+  };
+  function finishLocal() {
+    runtime.connected = true;
+    runtime.phase = "ready";
+  }
+  if (host.params.liveDevice) {
+    finishLocal();
+    for (const computer of computers) computer.connected = computer.id === host.params.liveDevice;
+  }
+  let ticket = 0;
+  let installed = host.params.installed === true;
   function dispatch(action: string) {
+    if (action === "mobile/beginSwitch") return ok(String(++ticket));
+    if (action === "mobile/cancelSwitch") {
+      calls.update((list) => [...list, "cancel"]);
+      return ok(true);
+    }
+    if (action === "mobile/installed") return ok(installed);
+    if (action === "mobile/uninstall") {
+      calls.update((list) => [...list, "uninstall"]);
+      installed = false;
+      if (!computers.some((computer) => computer.connected)) {
+        runtime.connected = false;
+        runtime.phase = "stopped";
+      }
+      return ok({ status: runtime });
+    }
     if (action === "bootstrap") return ok(snapshot);
     if (action === "catalog/read") return ok({ models, commands: [], skills: [], presets: [], errors: [], pending: false, selection: null });
     if (action === "sessions/list" || action === "sessions/cached" || action === "workspaces/list") return ok([]);
@@ -41,11 +92,22 @@ mount(() => {
       queueMicrotask(() => foreground.update((events) => [...events, value]));
     },
     async dispatchAsync(action, params) {
-      if (action !== "remote/connectComputer") return dispatch(action);
-      const { id } = JSON.parse(params);
+      if (action !== "remote/connectComputer" && action !== "mobile/switch")
+        return dispatch(action);
+      const { id, local } = JSON.parse(params);
+      if (local) {
+        if (!installed) return ok({ needsSetup: true });
+        calls.update((list) => [...list, "local"]);
+        if (host.params.waitLocal) return new Promise<string>(() => {});
+        for (const item of computers) item.connected = false;
+        finishLocal();
+        return ok({ status: runtime });
+      }
       const computer = computers.find(c => c.id === id);
       calls.update(list => [...list, id]);
-      if (id === "waiting") return new Promise<string>(() => {});
+      if (id === "waiting" || (id === "saved" && fault() && host.params.waitReconnect)) {
+        return new Promise<string>(() => {});
+      }
       if (!computer || (id === "approval" && calls().length === 1)) return JSON.stringify({ ok: false, error: "gateway/approval-required" });
       if (fault() || id === "offline" || (id === "recovery" && calls().length === 1)) {
         return JSON.stringify({ ok: false, error: fault() || "Network is unreachable: wss://private.invalid?token=secret" });
@@ -61,8 +123,8 @@ mount(() => {
         const lastError = "Could not set up the bundled iOS runtime.";
         return JSON.stringify({ status: { ...runtime, phase: "error", lastError }, busy: false });
       }
-      runtime.connected = true;
-      runtime.phase = "ready";
+      if (host.params.waitLocal) runtime.phase = "starting";
+      else finishLocal();
       return runtimeSnapshot();
     },
     startServer: () => "", pollEventsJson: () => "[]", version: () => "", profile: () => "test",
@@ -79,8 +141,14 @@ mount(() => {
       <If when={!preview()}>
         <Text testID="device-calls">{"calls:" + calls().join(",")}</Text>
       </If>
+      <If when={!!host.params.liveDevice}>
+        <Text testID="device-status">{store.engineReady() ? "Online" : "Offline"}</Text>
+      </If>
       <If when={foreground().length > 0}>
         <Text testID="device-foreground">{foreground().join(",")}</Text>
+      </If>
+      <If when={host.params.waitLocal && store.starting()}>
+        <Button testID="finish-local" label="Finish" onPress={finishLocal} />
       </If>
       <If when={!preview() && calls()[0] === "saved"}>
         <View style={{ flexDirection: "row" }}>

@@ -18,13 +18,54 @@ function noWelcome(app: App) {
 
 test("pending cold start opens the shell without exposing an unverified session", async () => {
   const app = await launch(remote("waiting"));
-  await app.waitFor("text:Connecting…");
+  await app.waitFor("id:host-option-computer-waiting >> text:Loading…");
   expect(app.shows("id:chat-open-drawer")).toBe(true);
-  expect(app.shows("id:remote-devices")).toBe(true);
+  expect(app.shows("id:mobile-host-sheet")).toBe(true);
   expect(app.texts("id:device-calls")).toEqual(["calls:waiting"]);
   noWelcome(app);
   expect(app.shows("id:startup-recovery")).toBe(false);
-  expect(app.shows("id:app-composer-input")).toBe(false);
+  expect(app.shows("id:app-composer-input")).toBe(true);
+  await app.back();
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
+  await app.type("id:app-composer-input", "offline draft");
+  await app.press("id:chat-open-drawer");
+  await app.waitFor("id:app-nav-devices");
+  expect(app.texts("id:device-calls")).toEqual(["calls:waiting,cancel"]);
+});
+
+test("the offline drawer restores only the selected computer’s cached conversations", async () => {
+  for (const inventoryDevice of ["other", "waiting"]) {
+    const app = await open(fixture, {
+      ...phone,
+      storage: { [key]: remote("waiting") },
+      host: { params: { inventoryDevice } },
+    });
+    await app.waitFor("id:host-option-computer-waiting >> text:Loading…");
+    await app.back();
+    await app.press("id:chat-open-drawer");
+    await app.waitFor("id:app-nav-devices");
+    expect(app.shows("text:Cached conversation")).toBe(inventoryDevice === "waiting");
+  }
+});
+
+test("a different live native runtime cannot enable sends after cancelling restore", async () => {
+  const app = await open(fixture, {
+    ...phone,
+    clock: {},
+    storage: { [key]: remote("waiting") },
+    host: { params: { liveDevice: "other", inventoryDevice: "other" } },
+  });
+  await app.waitFor("id:host-option-computer-waiting >> text:Loading…");
+  await app.back();
+  await app.wait(3_500);
+  expect(app.texts("id:device-status")).toEqual(["Offline"]);
+  await app.press("id:chat-open-drawer");
+  expect(app.shows("text:Cached conversation")).toBe(false);
+  await app.press("id:app-nav-devices");
+  await app.press("id:host-option-computer-other");
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
+  expect(app.texts("id:device-status")).toEqual(["Online"]);
+  expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("other");
 });
 
 test("cold start enters the saved host, not the first pairing, without confirmation or login", async () => {
@@ -38,14 +79,14 @@ test("cold start enters the saved host, not the first pairing, without confirmat
 test("approval failure retains the target and retries only that host", async () => {
   const raw = remote("approval");
   const app = await launch(raw);
-  await app.waitFor("id:remote-retry");
+  await app.waitFor("id:host-option-computer-approval");
   expect(app.shows("id:startup-recovery")).toBe(false);
   noWelcome(app);
   expect(app.shows("text:approval PC")).toBe(true);
   expect(app.shows("text:Start in safe mode")).toBe(false);
   expect(app.storage()[key]).toBe(raw);
-  await app.press("text:Retry");
-  await app.waitFor("id:app-composer-input");
+  await app.press("id:host-option-computer-approval");
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
   noWelcome(app);
   expect(app.texts("id:device-calls")).toEqual(["calls:approval,approval"]);
 });
@@ -57,6 +98,55 @@ test("a local device starts once even when the computer list is populated", asyn
   expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
   expect(app.shows("id:device-foreground")).toBe(false);
 });
+
+for (const platform of ["android", "ios"] as const) {
+  test(platform + ": chat keeps the composer above the keyboard on focus and reopen", async () => {
+    const app = await open(fixture, {
+      ...phone,
+      platform,
+      safeArea: { top: 48, bottom: 24 },
+      storage: { [key]: JSON.stringify({ mode: { kind: "local" } }) },
+      host: { params: { bundled: true } },
+    });
+    const input = "id:app-composer-input";
+    const surface = "id:app-composer-surface";
+    await app.waitFor(input);
+    const initial = app.layout(surface)!;
+    await app.setKeyboardHeight(328);
+    await app.type(input, "unsent");
+    for (const height of [328, 0, 260]) {
+      await app.setKeyboardHeight(height);
+      const box = app.layout(surface)!;
+      expect(box.clipped || box.hidden).toBe(false);
+      expect(box.y + box.height).toBe(
+        height ? phone.height - height - 8 : initial.y + initial.height,
+      );
+      expect(app.value(input)).toBe("unsent");
+    }
+  });
+
+  test(platform + ": a local cold start shows progress in chat and keeps the draft", async () => {
+    const app = await open(fixture, {
+      ...phone,
+      platform,
+      width: 320,
+      storage: { [key]: JSON.stringify({ mode: { kind: "local" } }) },
+      host: { params: { bundled: true, waitLocal: true } },
+    });
+    await app.waitFor("id:app-chat-empty");
+    expect(app.texts("id:app-chat-empty").join(" ")).toContain("Loading DSH plugins");
+    expect(app.shows("id:chat-open-drawer")).toBe(true);
+    noWelcome(app);
+    const input = "id:app-composer-input";
+    await app.type(input, "unsent");
+    await app.press("id:finish-local");
+    await app.waitFor("id:draft-choices");
+    expect(app.shows("id:app-starter-cards")).toBe(false);
+    expect(app.shows("id:app-starter-tip")).toBe(false);
+    expect(app.value(input)).toBe("unsent");
+    expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
+  });
+}
 
 test("iOS: a bundled engine starts on demand, follows app lifecycle and restores on cold start", async () => {
   const options = { ...phone, platform: "ios", host: { params: { bundled: true } } } as const;
@@ -93,7 +183,7 @@ test("iOS: a failed local restore waits for an explicit retry and never dials a 
     ...phone,
     platform: "ios",
     storage: { [key]: saved },
-    host: { params: { bundled: true, failOnce: true } },
+    host: { params: { bundled: true, failOnce: true, waitLocal: true } },
   });
   await app.waitFor("id:startup-recovery");
   expect(app.texts().join(" ")).toContain("Check free storage on your phone");
@@ -101,7 +191,10 @@ test("iOS: a failed local restore waits for an explicit retry and never dials a 
   expect(app.storage()[key]).toBe(saved);
   expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
   await app.press("text:Retry");
-  await app.waitFor("id:app-composer-input");
+  await app.waitFor("id:app-chat-empty");
+  expect(app.shows("id:startup-recovery")).toBe(false);
+  await app.press("id:finish-local");
+  await app.waitFor("id:draft-choices");
   expect(app.texts("id:device-calls")).toEqual(["calls:local,local"]);
 });
 
@@ -263,25 +356,27 @@ function timed(id: string, platform: "ios" | "android" = "android") {
   return open(fixture, { ...phone, platform, clock: {}, colorScheme: platform === "ios" ? "dark" : "light", storage: { [key]: remote(id) } });
 }
 
-test("transient cold failure retries only the saved computer, pausing when backgrounded", async () => {
+test("iOS: a cold failure stays in the row through foregrounding and retries on tap", async () => {
   const app = await timed("recovery", "ios");
-  await app.waitFor("id:remote-retry");
-  expect(app.shows("text:Error details")).toBe(false);
-  expect(app.texts("id:remote-connection").join(" ").includes("private.invalid")).toBe(false);
+  const row = "id:host-option-computer-recovery";
+  await app.waitFor(row);
+  expect(app.texts(row).join(" ")).toContain("Tap to retry");
+  expect(app.texts().join(" ").includes("private.invalid")).toBe(false);
   await app.setLifecycle("background");
   await app.wait(5_000);
-  expect(app.texts("id:device-calls")).toEqual(["calls:recovery"]);
   await app.setLifecycle("active");
-  await app.waitFor("id:app-composer-input");
+  await app.wait(2_500);
+  expect(app.texts("id:device-calls")).toEqual(["calls:recovery"]);
+  await app.press(row);
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
   expect(app.texts("id:device-calls")).toEqual(["calls:recovery,recovery"]);
-  expect(app.shows("id:remote-connection")).toBe(false);
   noWelcome(app);
 });
 
-test("opening device management stops retries; switching persists only the chosen computer", async () => {
+test("opening device management stops retries and keeps the chosen computer", async () => {
   const app = await timed("offline");
-  await app.waitFor("id:remote-retry");
-  await app.press("id:remote-devices");
+  await app.waitFor("id:host-manage-devices");
+  await app.press("id:host-manage-devices");
   await app.waitFor("id:app-devices-page");
   noWelcome(app);
   await app.wait(4_500);
@@ -294,88 +389,114 @@ test("opening device management stops retries; switching persists only the chose
   expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("other");
 });
 
-test("an active link loss retains the draft and delays the unobtrusive status until 1.5 seconds", async () => {
+test("an active link loss retains the draft and shows progress in the conversation", async () => {
   const app = await timed("saved");
   const input = "id:app-composer-input";
   await app.waitFor(input);
   await app.type(input, "unsent");
+  const composerY = app.layout(input)!.y;
   await app.press("id:drop-link");
-  await app.wait(1_000);
-  expect(app.shows("id:remote-reconnecting")).toBe(false);
+  await app.wait(200);
+  expect(app.count("id:remote-reconnecting")).toBe(1);
+  const notice = app.layout("id:remote-reconnecting")!;
+  const header = app.layout("id:chat-conversation-bar")!;
+  expect(Math.abs(2 * notice.x + notice.width - phone.width) <= 1).toBe(true);
+  expect(notice.height).toBe(30);
+  expect(Math.abs(notice.y - header.y - header.height) <= 8).toBe(true);
+  expect(app.layout(input)!.y).toBe(composerY);
+  expect(app.shows("id:mobile-host-sheet")).toBe(false);
   expect(app.shows("id:startup-recovery")).toBe(false);
   expect(app.value(input)).toBe("unsent");
-  await app.wait(600);
-  expect(app.shows("text:Reconnecting…")).toBe(true);
-  expect(app.shows("id:remote-connection")).toBe(false);
+  await app.setLifecycle("background");
+  await app.wait(4_500);
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved"]);
   await app.press("id:restore-link");
+  await app.setLifecycle("active");
   await app.waitFor("id:remote-reconnecting", { state: "gone" });
   expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved,saved"]);
   expect(app.value(input)).toBe("unsent");
 });
 
-test("a session approval failure immediately offers action without auto-dialing", async () => {
+test("a session approval failure immediately offers inline retry without auto-dialing", async () => {
   const app = await timed("saved", "ios");
   await app.waitFor("id:app-composer-input");
   await app.press("id:block-link");
   await app.wait(200);
-  expect(app.shows("id:remote-retry")).toBe(true);
-  expect(app.shows("id:remote-devices")).toBe(true);
+  expect(app.shows("id:reconnect-retry")).toBe(true);
+  expect(app.count("id:remote-reconnecting")).toBe(1);
+  expect(app.shows("id:mobile-host-sheet")).toBe(false);
   await app.wait(5_000);
   expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved"]);
   await app.press("id:restore-link");
-  await app.press("id:remote-retry");
+  await app.press("id:reconnect-retry");
   await app.waitFor("id:remote-reconnecting", { state: "gone" });
   expect(app.shows("id:app-composer-input")).toBe(true);
 });
 
-test("device management can be closed and reopened without losing the original retry target", async () => {
-  const app = await timed("offline");
-  await app.waitFor("id:remote-retry");
+test("opening the menu cancels a stalled reconnect and accepts a different computer", async () => {
+  const app = await open(fixture, {
+    ...phone,
+    clock: {},
+    storage: { [key]: remote("saved") },
+    host: { params: { waitReconnect: true } },
+  });
+  await app.waitFor("id:app-composer-input");
+  await app.press("id:drop-link");
+  await app.wait(200);
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved"]);
+  await app.press("id:restore-link");
   await app.press("id:chat-open-drawer");
   await app.press("id:app-nav-devices");
-  await app.waitFor("id:app-devices-page");
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved,cancel"]);
+  await app.press("id:host-option-computer-other");
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
+  expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("other");
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved,cancel,other"]);
+});
+
+test("cancelling a cold switch never redials or reopens the sheet", async () => {
+  const app = await timed("waiting");
+  await app.waitFor("id:mobile-host-sheet");
   await app.back();
-  await app.waitFor("id:remote-connection");
-  await app.wait(2_200);
-  expect(app.texts("id:device-calls")).toEqual(["calls:offline,offline"]);
-  await app.press("id:remote-devices");
-  await app.waitFor("id:app-devices-page");
-  await app.press("id:compact-page-back");
-  await app.waitFor("id:remote-connection");
-  await app.press("id:remote-retry");
-  expect(app.texts("id:device-calls")).toEqual(["calls:offline,offline,offline"]);
-  expect(app.storage()[key]).toBe(remote("offline"));
+  await app.wait(46_000);
+  expect(app.shows("id:mobile-host-sheet")).toBe(false);
+  expect(app.shows("id:app-composer-input")).toBe(true);
+  expect(app.texts("id:device-calls")).toEqual(["calls:waiting,cancel"]);
+  await app.press("id:chat-open-drawer");
+  await app.press("id:app-nav-devices");
+  await app.press("id:host-option-computer-other");
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
+  expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("other");
 });
 
-test("the pending shell stays actionable after resizing and hides sensitive connection diagnostics", async () => {
-  const app = await timed("offline", "ios");
-  await app.waitFor("id:remote-retry");
-  for (const [width, height] of [[320, 568], [568, 320], [1024, 768]]) {
-    await app.setViewport(width, height);
-    for (const id of ["remote-retry", "remote-devices"]) {
-      expect(app.layout("id:" + id)?.clipped).toBe(false);
-      expect(app.layout("id:" + id)!.height).toBeGreaterThanOrEqual(44);
-    }
-    expect(app.shows("id:app-composer-input")).toBe(false);
-    expect(app.texts("id:remote-connection").join(" ").includes("private.invalid")).toBe(false);
-  }
+test("iOS: a switch timeout keeps the row actionable and the current computer saved", async () => {
+  const app = await timed("waiting", "ios");
+  const row = "id:host-option-computer-waiting";
+  await app.waitFor(row);
+  await app.wait(45_100);
+  expect(app.texts(row).join(" ")).toContain("Connection timed out");
+  expect(app.storage()[key]).toBe(remote("waiting"));
+  await app.press(row);
+  await app.waitFor(row + " >> text:Loading…");
+  expect(app.texts("id:device-calls")).toEqual(["calls:waiting,cancel,waiting"]);
 });
 
-// Native targets use their own window size, actual controls and clock.
 test("Android native remote recovery preview", async () => {
   const app = await open(fixture, {
-    platform: "android", reducedMotion: true,
+    platform: "android",
+    reducedMotion: true,
     storage: { [key]: remote("offline"), "fixture.preview": "1" },
   });
-  await app.waitFor("id:remote-retry");
+  await app.waitFor("id:host-option-computer-offline");
   expect(app.shows("id:device-calls")).toBe(false);
   expect(app.shows("id:startup-recovery")).toBe(false);
-  expect(app.shows("id:app-composer-input")).toBe(false);
-  await app.press("id:remote-devices");
+  expect(app.shows("id:app-composer-input")).toBe(true);
+  await app.press("id:host-manage-devices");
   await app.waitFor("id:app-devices-page");
+  await app.waitFor("text:Details", { state: "gone" });
   await app.press("id:compact-page-back");
-  await app.waitFor("id:remote-connection");
-  expect(app.shows("id:remote-retry")).toBe(true);
+  await app.waitFor("id:app-composer-input");
+  expect(app.shows("id:mobile-host-sheet")).toBe(false);
 });
 
 test("a device sheet pauses retries, masks stale connection state and keeps native errors private", async () => {
@@ -393,9 +514,93 @@ test("a device sheet pauses retries, masks stale connection state and keeps nati
   await app.waitFor("text:Could not reach the computer. Check the network and the connection service on your computer.");
   expect(app.shows("text:Network is unreachable")).toBe(false);
   expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved,other"]);
+  expect(app.shows("id:mobile-host-sheet")).toBe(true);
+  expect(app.texts("id:host-option-computer-other").join(" ")).toContain("Tap to retry");
+  await app.back();
   await app.wait(2_100);
   expect(app.texts("id:device-calls")).toEqual(["calls:saved,saved,other,saved"]);
   expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("saved");
+});
+
+test("Android: cancelling device switches preserves the remote draft and allows a retry", async () => {
+  const app = await open(fixture, {
+    ...phone,
+    storage: { [key]: remote("saved") },
+    host: { params: { installed: true, waitLocal: true } },
+  });
+  const input = "id:app-composer-input";
+  await app.waitFor(input);
+  await app.type(input, "keep this draft");
+  for (const target of ["computer-waiting", "local"]) {
+    await app.press("id:chat-open-drawer");
+    await app.press("id:app-nav-devices");
+    const row = "id:host-option-" + target;
+    await app.press(row);
+    await app.waitFor(row + " >> text:Loading…");
+    if (target === "local") await app.back();
+    else await app.keyboard.press("escape");
+    await app.waitFor("id:mobile-host-sheet", { state: "gone" });
+    expect(app.value(input)).toBe("keep this draft");
+    expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("saved");
+  }
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,waiting,cancel,local,cancel"]);
+});
+
+test("Android: the sheet starts an installed engine and management confirms removal", async () => {
+  const app = await open(fixture, {
+    ...phone,
+    storage: { [key]: remote("saved") },
+    host: { params: { installed: true } },
+  });
+  await app.waitFor("id:app-composer-input");
+  await app.press("id:chat-open-drawer");
+  await app.press("id:app-nav-devices");
+  await app.press("id:host-option-local");
+  await app.waitFor("id:mobile-host-sheet", { state: "gone" });
+  expect(JSON.parse(app.storage()[key]!).mode.kind).toBe("local");
+  expect(app.shows("id:mobile-local-install")).toBe(false);
+  await app.press("id:chat-open-drawer");
+  await app.press("id:app-nav-devices");
+  await app.press("id:host-manage-devices");
+  await app.scroll("id:app-devices-page", 2000);
+  await app.press("id:mobile-devices-switch-local");
+  await app.waitFor("text:Installed · Running");
+  await app.press("id:local-install-uninstall");
+  await app.press("text:Cancel");
+  await app.press("id:local-install-uninstall");
+  await app.press("text:Confirm uninstall");
+  await app.waitFor("id:local-install-start");
+  expect(app.shows("id:local-install-uninstall")).toBe(false);
+  expect(JSON.parse(app.storage()[key]!).mode).toBe(null);
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,local,uninstall"]);
+});
+
+test("iOS: uninstalling the stopped runtime preserves the remote connection and draft", async () => {
+  const app = await open(fixture, {
+    ...phone,
+    platform: "ios",
+    clock: {},
+    host: { params: { bundled: true, installed: true } },
+    storage: { [key]: remote("saved") },
+  });
+  const input = "id:app-composer-input";
+  await app.waitFor(input);
+  await app.type(input, "remote draft");
+  await app.press("id:chat-open-drawer");
+  await app.press("id:app-nav-devices");
+  await app.press("id:host-manage-devices");
+  await app.scroll("id:app-devices-page", 2000);
+  await app.press("id:mobile-devices-switch-local");
+  await app.waitFor("text:Installed · Stopped");
+  await app.press("id:local-install-uninstall");
+  await app.press("text:Confirm uninstall");
+  await app.waitFor("text:Not installed");
+  await app.wait(5_200);
+  await app.press("id:compact-page-back");
+  await app.waitFor(input);
+  expect(app.value(input)).toBe("remote draft");
+  expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("saved");
+  expect(app.texts("id:device-calls")).toEqual(["calls:saved,uninstall"]);
 });
 
 test("Android: local setup from the sheet returns directly to the connected app; computer setup stays reachable", async () => {

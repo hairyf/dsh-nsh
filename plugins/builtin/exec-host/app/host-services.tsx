@@ -53,8 +53,14 @@ export function HostServices(p: { store: DshStore }) {
       <View testID="ssh-services" style={{ borderTopWidth: 0.5, borderTopColor: colors.line, marginTop: 4, padding: 8, gap: 4 }}>
         <View style={{ ...row, justifyContent: "space-between" }}>
           <Text style={{ ...note(), fontWeight: "600" }}>{t("开发服务", "Development services")}</Text>
-          <Tool compact testID="ssh-services-refresh" name="rotate-cw" disabled={loading()}
-            label={error() ? t("重试", "Retry") : t("刷新", "Refresh")} onPress={() => retry.update(value => value + 1)} />
+          <Tool
+            compact
+            testID="ssh-services-refresh"
+            name="reload"
+            disabled={loading()}
+            label={error() ? t("重试", "Retry") : t("刷新", "Refresh")}
+            onPress={() => retry.update((value) => value + 1)}
+          />
         </View>
         <If when={!ports().length}>
           <Text style={note()}>{error() ? t("无法读取监听端口，请重试。", "Cannot read listening ports. Retry.")

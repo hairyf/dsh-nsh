@@ -142,10 +142,11 @@ export function createSessions(
     };
   }
   const syncing = signal(false);
+  const reconnectingSession = signal(false);
   const syncError = signal("");
   const inputHistory = signal<string[]>([]);
   const drafts = new Map<string,{text:string;quote:string|null;comments?:readonly DraftComment[];images?:readonly DraftImage[]}>();
-  const retries = new Map<string,{text:string;mode:Delivery;requestId:string;images:readonly DraftImage[]}>();
+  const retries = new Map<string, { text: string; requestId: string; wait: Submission }>();
   const choices = new Map<string,Setup>();
   const draftSetup = signal<Setup>({});
   function chooseSetup(pick:Setup){
@@ -179,6 +180,9 @@ export function createSessions(
     return isSshPath(destination.cwd) || isSshPath(transcript().cwd) ||
       !!destination.workspaceId && workspaces().some(w => w.id === destination.workspaceId && isSshPath(w.path));
   }
+  // Local and paired hosts use the same RPCs as SSH. Only synchronous adapters
+  // without a native async dispatcher need the immediate return path.
+  const asyncSession = () => !!bridge.backend?.dispatchAsync || remoteWorkspace();
   let pending: Submission | undefined;
   let reading: Promise<TranscriptState> | undefined;
   const inFlight = new Map<string, Submission>();
@@ -189,6 +193,7 @@ export function createSessions(
   const key = (id = activeSessionId()) => JSON.stringify([owner, id, id ? null : destination.workspaceId ?? destination.cwd ?? "", template?.text]);
   function switchOwner(next: string) {
     if (owner === next) return false;
+    inFlight.clear();
     sentFiles.clear();
     previews.clear();
     if (!owner) { owner = next; return false; }
@@ -211,7 +216,7 @@ export function createSessions(
   function removeImage(index: number) {
     const images = draftImages();
     if (!images[index]) return;
-    uploads.forget(retries.get(key())?.images ?? [images[index]]);
+    uploads.forget(retries.get(key())?.wait.images ?? [images[index]]);
     retries.delete(key());
     draftImages.set(images.filter((_, i) => i !== index));
     if (pending) {
@@ -226,16 +231,25 @@ export function createSessions(
     pending = undefined;
     finishSending();
     syncing.set(false);
+    reconnectingSession.set(false);
     syncError.set("");
     deadline = 0;
+    nextRead = 0;
   }
-  function invalidate() {
+  function invalidate(keepTranscript = false) {
     inFlight.clear();
+    resetSync();
+    if (keepTranscript) {
+      if (activeSessionId()) {
+        syncing.set(true);
+        reconnectingSession.set(true);
+      }
+      return;
+    }
     sentFiles.clear();
     previews.clear();
     previewState.set(null);
     hasTranscript.set(false);
-    resetSync();
   }
   const previewKey = (row: SessionSummary) => [owner, row.backend, row.id, row.createdAt];
   function switchTo(id:string|null, target:Destination, carry=false, nextOwner=owner, initialText?:string) {
@@ -307,7 +321,7 @@ export function createSessions(
         : null,
     );
     if(id) {
-      if (remoteWorkspace()) syncing.set(true);
+      if (asyncSession()) syncing.set(true);
       if (inFlight.has(key())) sending.set(true);
       refreshActiveTranscript();
     }
@@ -410,20 +424,61 @@ export function createSessions(
       nextBackgroundRead=Date.now()+4000;
     } finally { readingBackground=false; }
   }
-  function reloadSessions(){
-    const rows=call<SessionSummary[]>("sessions/list");
-    if(rows) replaceSessions(rows);
-    return rows;
-  }
-  function branchSession(sessionId:string, seq?:number) {
-    const zh=settings().lang==="zh-CN";
-    if(seq!=null && (activeSessionId()!==sessionId || transcript().running || syncing() || sending())) {
-      showNotice("DSH",zh?"请等当前轮次和同步结束再试。":"Wait for the turn and sync to finish.","warning");
+  // A reply belongs to the active device and conversation that initiated it.
+  // Retire stale errors too, so they cannot open a notice over another chat.
+  async function sessionCall<T>(action: string, params: Record<string, unknown> = {}) {
+    const started = generation;
+    try {
+      const result = await bridge.requestAsync<T>(action, params);
+      return started === generation ? result : null;
+    } catch (error) {
+      if (started === generation && runtime().connected)
+        showNotice(action, error instanceof Error ? error.message : String(error), "error");
       return null;
     }
-    const branch=call<BranchOutcome>("sessions/fork",{sessionId,seq});
+  }
+  let listRevision = 0;
+  async function reloadSessions() {
+    const revision = ++listRevision;
+    const rows = await sessionCall<SessionSummary[]>("sessions/list");
+    if (!rows || revision !== listRevision) return null;
+    replaceSessions(rows);
+    return rows;
+  }
+  const commands = new Set<string>();
+  async function sessionCommand<T>(action: string, params: Record<string, unknown>) {
+    const id = JSON.stringify([generation, action, params.sessionId, params.id, params.eventId]);
+    if (commands.has(id)) return null;
+    commands.add(id);
+    try {
+      const result = await sessionCall<T>(action, params);
+      if (result && action !== "sessions/fork" && params.sessionId === activeSessionId()) {
+        reading = undefined;
+        refreshActiveTranscript();
+      }
+      return result;
+    } finally {
+      commands.delete(id);
+    }
+  }
+  async function branchSession(sessionId: string, seq?: number) {
+    const zh = settings().lang === "zh-CN";
+    if (
+      seq != null &&
+      (activeSessionId() !== sessionId || transcript().running || syncing() || sending())
+    ) {
+      showNotice(
+        "DSH",
+        zh ? "请等当前轮次和同步结束再试。" : "Wait for the turn and sync to finish.",
+        "warning",
+      );
+      return null;
+    }
+    const branch = await sessionCommand<BranchOutcome>("sessions/fork", { sessionId, seq });
     if(!branch?.id) return null;
-    const rows=reloadSessions();
+    const started = generation;
+    const rows = await reloadSessions();
+    if (generation !== started) return null;
     if(!rows?.some(row=>row.id===branch.id)) {
       showNotice("DSH",zh?`已创建分支 ${branch.id}，请刷新会话列表。`:`Branch ${branch.id} was created. Refresh the session list.`,"warning");
       return null;
@@ -476,20 +531,54 @@ export function createSessions(
     if (saved.text === wait.field) saved.text = "";
     if (saved.quote === wait.quote) saved.quote = null;
   }
+  function confirmDelivery(
+    draftKey: string,
+    sessionId: string,
+    requestId: string,
+    wait: Submission,
+  ) {
+    retries.delete(draftKey);
+    uploads.forget(wait.images);
+    clearSent(draftKey, wait);
+    if (key() !== draftKey) return;
+    rememberFiles(
+      sessionId,
+      requestId,
+      wait.images.filter((file) => !file.directory),
+    );
+    if (wait.text)
+      inputHistory.update((list) =>
+        [wait.text, ...list.filter((v) => v !== wait.text)].slice(0, 200),
+      );
+  }
   function deliver(wait: Submission) {
     const { text, mode, quote, images, comments } = wait;
     const sessionId=activeSessionId();
     if(!sessionId) return null;
-    const remote = remoteWorkspace();
-    const draftKey=key(sessionId);
-    const valid = () => wait.generation === generation || inFlight.get(draftKey) === wait;
-    const current=transcript();
-    const question=current.questions.length===1?current.questions[0]:undefined;
-    if(!comments.length && !images.length && !quote && mode==="steer" && !current.approvals.length && question?.questions.length===1 &&
-        !question.questions[0].hideCustomInput && !question.questions[0].secret && !question.intent && !question.questions[0].intent){
-      const params={sessionId,clientId:question.clientId,eventId:question.eventId,
-        answers:[{id:question.questions[0].id,selected:[],custom:text}]};
-      type Answer = {ok:boolean;eventId:string};
+    const remote = asyncSession();
+    const draftKey = key(sessionId);
+    const valid = () => (remote ? inFlight.get(draftKey) === wait : wait.generation === generation);
+    const current = transcript();
+    const question = current.questions.length === 1 ? current.questions[0] : undefined;
+    if (
+      !comments.length &&
+      !images.length &&
+      !quote &&
+      mode === "steer" &&
+      !current.approvals.length &&
+      question?.questions.length === 1 &&
+      !question.questions[0].hideCustomInput &&
+      !question.questions[0].secret &&
+      !question.intent &&
+      !question.questions[0].intent
+    ) {
+      const params = {
+        sessionId,
+        clientId: question.clientId,
+        eventId: question.eventId,
+        answers: [{ id: question.questions[0].id, selected: [], custom: text }],
+      };
+      type Answer = { ok: boolean; eventId: string };
       const answered = (ok: Answer | null) => {
         if(!valid() || !ok?.ok || ok.eventId!==question.eventId)return null;
         clearSent(draftKey, wait);
@@ -507,14 +596,27 @@ export function createSessions(
     const prompt=quote ? `> ${quote.replace(/\n/g,"\n> ")}\n\n${text}` : text;
     const folders = images.flatMap(file => file.directory ? [pathToken(file.directory)] : []);
     const body = [...comments.map(formatComment), prompt, ...folders].filter(Boolean).join("\n\n");
-    const retry=retries.get(draftKey);
-    const same = retry?.text===body && retry.mode===mode && (retry.images===images || !retry.images.length && !images.length);
-    const requestId=same ? retry.requestId : call<string>("sessions/requestId");
-    if(!requestId)return null;
-    if(retry && !same) { uploads.forget(retry.images); retries.delete(draftKey); }
-    const uploadArgs = (image: DraftImage) => [image.kind === "file" ? "sessions/uploadFile" : "sessions/uploadImage", {
-      sessionId, name: image.name, mediaType: image.mediaType, data: image.data,
-    }] as const;
+    const retry = retries.get(draftKey);
+    const same =
+      retry?.text === body &&
+      retry.wait.mode === mode &&
+      (retry.wait.images === images || (!retry.wait.images.length && !images.length));
+    const requestId = same ? retry.requestId : call<string>("sessions/requestId");
+    if (!requestId) return null;
+    if (retry && !same) {
+      uploads.forget(retry.wait.images);
+      retries.delete(draftKey);
+    }
+    const uploadArgs = (image: DraftImage) =>
+      [
+        image.kind === "file" ? "sessions/uploadFile" : "sessions/uploadImage",
+        {
+          sessionId,
+          name: image.name,
+          mediaType: image.mediaType,
+          data: image.data,
+        },
+      ] as const;
     const uploadFailed = () => {
       if (!unchanged(wait)) return null;
       showNotice("DSH",settings().lang==="zh-CN"?"附件上传失败，未发送。请检查格式、大小及连接后重试。":"Attachment upload failed. Nothing was sent. Check the format, size and connection before retrying.","error");
@@ -523,27 +625,36 @@ export function createSessions(
     const failed = (e: unknown) => {
       if (!valid()) return null;
       const reason=e instanceof Error?e.message:String(e);
-      if(reason.startsWith("session/outcome-unknown:"))retries.set(draftKey,{text:body,mode,requestId,images});
-      else uploads.forget(images);
-      if (draftKey === key()) showNotice("DSH",reason,"error");
+      if (!reason.startsWith("session/outcome-unknown:") && reason !== "session/prompt-in-flight") {
+        retries.delete(draftKey);
+        uploads.forget(images);
+      }
+      if (draftKey === key()) {
+        if (reason.includes("session/follow disconnected:")) {
+          syncing.set(true);
+          reconnectingSession.set(true);
+        } else if (runtime().connected) showNotice("DSH", reason, "error");
+      }
       return null;
     };
     const delivered = (value: TranscriptState) => {
       if (!valid()) return null;
       if (value?.sessionId !== sessionId) return failed("session/snapshot-mismatch");
-      uploads.forget(images);
-      clearSent(draftKey, wait);
+      confirmDelivery(draftKey, sessionId, requestId, wait);
       if (wait.generation !== generation) return null;
-      rememberFiles(sessionId, requestId, images.filter(file => !file.directory));
+      // A poll started while sending may still carry the previous snapshot.
+      reading = undefined;
       transcript.set(value);
-      if(text) inputHistory.update(list=>[text,...list.filter(v=>v!==text)].slice(0,200));
       sessions.update(rows=>rows.map(s=>s.id===sessionId?{...s,preview:text || comments[0]?.comment || "",state:transcriptStatus(value),updatedAt:Date.now()}:s));
       nextRead=0;
       return value;
     };
     const sendPrompt = (attachments: ImageReceipt[]) => {
       if (!unchanged(wait) || !runtime().connected) return null;
-      retries.delete(draftKey);
+      // A lost transport can retire this callback before an acknowledgement.
+      // Keep the id and receipts until a definitive reply or a matching echo.
+      retries.set(draftKey, { text: body, requestId, wait });
+      nextRead = 0;
       const params = {sessionId,mode,text:body,requestId,...(attachments.length ? {attachments} : {})};
       if (remote) return bridge.requestAsync<TranscriptState>("sessions/prompt", params).then(delivered, failed);
       try {return delivered(request<TranscriptState>("sessions/prompt", params));}
@@ -563,7 +674,7 @@ export function createSessions(
   }
   function send(wait: Submission) {
     sending.set(true);
-    if (remoteWorkspace()) {
+    if (asyncSession()) {
       // Ignore a background poll started before this prompt.
       reading = undefined;
       const draftKey = key();
@@ -592,7 +703,8 @@ export function createSessions(
   function refreshActiveTranscript(): TranscriptState|null {
     const sessionId=activeSessionId();
     if(!sessionId) return null;
-    const remote = remoteWorkspace();
+    if (gateway() && !runtime().connected) return null;
+    const remote = asyncSession();
     const started = generation;
     const received = (value: TranscriptState) => {
       if(value.sessionId!==sessionId) throw new Error("session/snapshot-mismatch");
@@ -600,11 +712,26 @@ export function createSessions(
       const state = transcriptStatus(value);
       const current = sessions().find(row => row.id === sessionId);
       const ended = !inProgress(state) && (transcript().running || (current && inProgress(current.state)));
+      const draftKey = key(sessionId);
+      const retry = retries.get(draftKey);
+      if (
+        retry &&
+        (value.items?.some((item) => item.role === "user" && item.requestId === retry.requestId) ||
+          value.queue?.some((item) => item.inboxId && item.requestId === retry.requestId))
+      ) {
+        confirmDelivery(draftKey, sessionId, retry.requestId, retry.wait);
+        // A follow echo is authoritative even if the HTTP receipt is delayed.
+        if (inFlight.get(draftKey) === retry.wait) {
+          inFlight.delete(draftKey);
+          finishSending();
+        }
+      }
       transcript.set(value);
       previewState.set(null);
       hasTranscript.set(true);
       const expired=deadline!==0 && Date.now()>=deadline;
       syncing.set(false); deadline=0; syncError.set("");
+      reconnectingSession.set(false);
       // Follow text at the runtime tick rate; keep slower polling for tool-only work.
       nextRead=now+(value.running ? (value.items.at(-1)?.streaming ? 100 : 200) : 2000);
       if (current && (ended || current.state !== state)) {
@@ -632,9 +759,13 @@ export function createSessions(
     const failed = (error: unknown) => {
       const now = Date.now();
       let reason = error instanceof Error ? error.message : String(error);
-      if (reason.includes("session/snapshot-pending")) {
+      const lost =
+        reason.startsWith("session/follow disconnected:") ||
+        (gateway() && reason.startsWith("runtime/not-connected"));
+      if (reason.includes("session/snapshot-pending") || lost) {
         if (!deadline) deadline = now + (gateway() ? 32000 : 10000);
         if (now < deadline) {
+          if (lost && !syncError()) reconnectingSession.set(true);
           syncing.set(true);
           nextRead = now + 100;
           return null;
@@ -650,7 +781,7 @@ export function createSessions(
       return null;
     };
     if (remote) {
-      if (reading || (sending() && !syncing() && !syncError())) return null;
+      if (reading || (sending() && !syncing() && !syncError() && !retries.has(key()))) return null;
       if (!hasTranscript()) syncing.set(true);
       const read = reading = bridge.requestAsync<TranscriptState>("sessions/get", {sessionId});
       void read.then(value => {
@@ -667,12 +798,12 @@ export function createSessions(
   }
   function tick(){
     void refreshBackground();
-    if(!activeSessionId()) return;
+    if (!activeSessionId() || !runtime().connected) return;
     if (pending && !unchanged(pending)) {
       pending = undefined;
       finishSending();
     }
-    if(Date.now()>=nextRead && (syncing() || transcript().running || runtime().connected)) refreshActiveTranscript();
+    if (Date.now() >= nextRead) refreshActiveTranscript();
   }
   function canResumeQueue() {
     const chat = transcript();
@@ -694,7 +825,7 @@ export function createSessions(
   function resumeQueue() {
     const sessionId = activeSessionId();
     if (!sessionId || !canResumeQueue()) return;
-    if (call("sessions/updateQueue", { sessionId, op: "resume" })) refreshActiveTranscript();
+    void sessionCommand("sessions/updateQueue", { sessionId, op: "resume" });
   }
   function waitForFirstSnapshot(wait: Submission) {
     pending = { ...wait, generation };
@@ -751,7 +882,7 @@ export function createSessions(
     const { images, comments, text, mode } = wait;
     if(!activeSessionId() || transcript().backend!=="dsh"){
       const title=text.slice(0,42) || comments[0]?.comment.slice(0,42) || images[0]?.name?.slice(0,42) || (settings().lang==="zh-CN"?"图片":"Image");
-      if (remoteWorkspace()) {
+      if (asyncSession()) {
         const params = sessionParams({ title });
         if (!params) return null;
         sending.set(true);
@@ -787,6 +918,7 @@ export function createSessions(
     bindWorkspaceConnection,
     canConnectWorkspace: () => !!prepareWorkspace(),
     syncing,
+    reconnectingSession,
     syncError,
     inputHistory,
     draftComments,
@@ -808,6 +940,8 @@ export function createSessions(
     draftSetup,
     refreshActiveTranscript,
     reloadSessions,
+    sessionCall,
+    sessionCommand,
     submit,
     invalidate,
     tick,

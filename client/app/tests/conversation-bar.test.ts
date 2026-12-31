@@ -12,13 +12,62 @@ for (const colorScheme of ["light", "dark"] as const) {
     const bar = app.layout("id:desktop-draft-bar")!;
     const card = app.layout("id:app-composer-surface")!;
     expect(logo.width).toBe(38);
+    expect(logo.height).toBe(title.height);
+    expect(logo.y - title.y).toBe(1);
     expect(logo.x + logo.width <= title.x).toBe(true);
     expect(Math.abs(logo.x + title.x + title.width - 2 * card.x - card.width) <= 2).toBe(true);
     expect(bar.x).toBe(card.x);
     expect(bar.width).toBe(card.width);
     expect(bar.y + bar.height <= card.y).toBe(true);
+    await app.setViewport(480, desktop.height);
+    await app.press("id:fixture-en");
+    const narrowLogo = app.layout("id:welcome-logo")!;
+    const english = app.layout("text:What would you like to do?")!;
+    expect(narrowLogo.height).toBe(english.height);
+    expect(narrowLogo.y - english.y).toBe(2);
   });
 }
+test("a slow send keeps the draft editable and a lost follow reconnects above existing content", async () => {
+  const app = await open(fixture, {
+    ...desktop,
+    platform: "android",
+    width: 390,
+    clock: {},
+    host: { params: { slowSend: true } },
+  });
+  await app.keyboard.press("mod+shift+3");
+  await app.waitFor("text:Snapshot 1");
+  const input = "id:app-composer-input";
+  await app.type(input, "hello");
+  await app.press("id:app-composer-send");
+  await app.waitFor("text:Sent 1");
+  await app.type(input, " again");
+  expect(app.value(input)).toBe("hello again");
+  await app.press("id:drop-follow");
+  await app.waitFor("id:remote-reconnecting");
+  expect(app.count("id:remote-reconnecting")).toBe(1);
+  expect(app.shows("text:Snapshot 1")).toBe(true);
+  expect(app.shows("text:Retry sync")).toBe(false);
+  expect(app.texts().join(" ").includes("WebSocket")).toBe(false);
+  await app.press("id:chat-open-drawer");
+  await app.waitFor("id:app-nav-settings");
+  await app.back();
+  await app.press("id:release-send");
+  await app.press("id:restore-follow");
+  await app.wait(200);
+  await app.press("id:poll-follow");
+  await app.waitFor("id:remote-reconnecting", { state: "gone" });
+  await app.press("id:drop-follow");
+  await app.wait(11000);
+  await app.press("id:poll-follow");
+  await app.waitFor("text:Retry sync");
+  await app.press("id:restore-follow");
+  await app.press("text:Retry sync");
+  await app.waitFor("text:Retry sync", { state: "gone" });
+  expect(app.value(input)).toBe("hello again");
+  expect(app.shows("text:Sent 1")).toBe(true);
+});
+
 test("sidebar prioritizes live questions and approvals over running and shows turn errors", async () => {
   const app = await open(fixture, desktop);
   await app.keyboard.press("mod+shift+1");
@@ -188,7 +237,7 @@ function aligned(app: App, left: 12 | 20, ...keys: string[]) {
 for (const [platform, width, colorScheme] of [
   ["windows", 1280, "dark"], ["windows", 480, "light"], ["android", 390, "dark"], ["ios", 390, "light"],
 ] as const) {
-  test(`session errors appear once and unrelated notices fit one line on ${platform} ${width}`, async () => {
+  test(`session errors appear once and full notices are accessible on ${platform} ${width}`, async () => {
     const app = await open(fixture, { ...desktop, platform, width, colorScheme, clock: {} });
     await app.press("text:Interrupt");
     await app.waitFor("text:Response interrupted");
@@ -200,12 +249,21 @@ for (const [platform, width, colorScheme] of [
     const message = "text:" + "Long detail ".repeat(50).trim();
     const detail = app.layout(message);
     expect(detail!.height).toBeGreaterThan(0);
-    expect(detail!.height).toBeLessThanOrEqual(22);
     if (platform === "windows") {
+      expect(detail!.height).toBeLessThanOrEqual(22);
       await app.hover(message);
       await app.waitUntil(() => app.count(message) > 1);
       await app.hover(title);
       await app.waitUntil(() => app.count(message) === 1);
+    } else {
+      expect(detail!.height).toBeLessThanOrEqual(22);
+      expect(detail!.y).toBeLessThan(150);
+      await app.press(message);
+      await app.waitFor("id:notice-details");
+      expect(app.texts("id:notice-details").join(" ")).toContain("Long detail ".repeat(49));
+      await app.setViewport(width, 400);
+      await app.scroll("id:notice-details", 180);
+      await app.setViewport(width, desktop.height);
     }
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("text:Upload failed"));

@@ -63,6 +63,9 @@ export function ConversationBody(p: BodyProps) {
   return (
     <View
       class="flex-1 overflow-hidden"
+      style={{
+        paddingBottom: platform.desktop || p.bottomInsetHandled ? 0 : "env(keyboard-inset-height)",
+      }}
       onFileDragEnter={(event) =>
         draggingFiles.set(!!drop && (!event.links.length || !!event.uris.length))
       }

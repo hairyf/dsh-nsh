@@ -85,7 +85,7 @@ for (const [platform, width, height, colorScheme] of [
       }
       if (platform !== "windows") {
         expect(app.shows("id:host-reopen-onboarding")).toBe(false);
-        await app.waitFor("id:mobile-pair-input");
+        await app.waitFor("id:mobile-scan-submit");
         if (platform === "android" && action === "system") {
           const local = "id:mobile-devices-switch-local";
           const entry = app.layout(local)!;
@@ -98,7 +98,7 @@ for (const [platform, width, height, colorScheme] of [
           expect(app.count("id:compact-page-back")).toBe(1);
           expect(app.shows("id:host-reopen-onboarding")).toBe(false);
           await app.back();
-          await app.waitFor("id:mobile-pair-input");
+          await app.waitFor("id:mobile-scan-submit");
           expect(app.count("id:compact-page-back")).toBe(1);
         }
       } else await app.waitFor("id:devices-ssh-add");
@@ -244,6 +244,9 @@ for (const platform of ["android", "ios"] as const) {
       else if (action === "escape") await app.keyboard.press("escape");
       else {
         await app.press("id:host-option-remote");
+        await app.waitFor("id:mobile-scan-submit");
+        expect(app.shows("id:mobile-pair-input")).toBe(false);
+        await app.press("id:mobile-pair-toggle");
         await app.waitFor("id:mobile-pair-input");
         await app.press("id:compact-page-back");
       }
@@ -320,11 +323,14 @@ test("Android: paired device failure keeps the current draft and success restore
     await app.press(devices);
     await app.waitFor(hostSheet);
     await app.press(`id:host-option-computer-${id}`);
-    await app.waitFor(hostSheet, { state: "gone" });
     if (id === "pc-0") {
+      expect(app.texts("id:host-option-computer-pc-0").join(" ")).toContain("Tap to retry");
+      await app.back();
+      await app.waitFor("text:Details", { state: "gone" });
       expect(app.value("id:bot-input")).toBe("draft on this phone");
       expect(app.storage()["mobile.connection.v1"]).toBe(undefined);
     }
+    await app.waitFor(hostSheet, { state: "gone" });
   }
   await app.waitFor(`${devices} >> text:Computer 1`);
   expect(JSON.parse(app.storage()["mobile.connection.v1"]).mode.computerId).toBe("pc-1");

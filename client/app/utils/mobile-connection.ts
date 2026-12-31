@@ -47,7 +47,11 @@ function supportsLocalRuntime(store: DshStore) {
   }
 }
 
-export function createMobileConnection(store: DshStore, choosingDevice: () => boolean = () => false) {
+export function createMobileConnection(
+  store: DshStore,
+  choosingDevice: () => boolean = () => false,
+  openSavedDevice?: (computerId: string) => void,
+) {
   const isMobile = !platform.desktop;
   const localAvailable = supportsLocalRuntime(store);
   if (platform.os === "ios" && localAvailable) {
@@ -181,6 +185,108 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
     }
   }
 
+  let switching:
+    | { ticket: string; background: boolean; cancel: (error: Error) => void }
+    | undefined;
+  function cancelSwitch(reason = "mobile/cancelled") {
+    if (!switching) return;
+    const { ticket, cancel } = switching;
+    // A false reply means the native commit already won. Apply that reply even
+    // if the panel closes in the interval before the bridge delivers it.
+    try {
+      if (store.request<boolean>("mobile/cancelSwitch", { ticket }) === false) return;
+    } catch {
+      // A disconnected bridge cannot acknowledge cancellation. Retire its reply locally.
+    }
+    switching = undefined;
+    cancel(new Error(reason));
+    busy.set(false);
+  }
+
+  async function switchDevice(id?: string, background = false) {
+    if (disposed || busy() || pendingLocal() || store.starting()) throw new Error("mobile/busy");
+    let ticket: string;
+    try {
+      ticket = store.request<string>("mobile/beginSwitch");
+      if (!ticket) throw new Error("mobile/unavailable");
+    } catch {
+      // A development host can predate native switching. Setup remains reachable.
+      if (!id) return "setup";
+      throw new Error("mobile/unavailable");
+    }
+    const origin = store.deviceScope();
+    const cancelled = new Promise<never>((_, cancel) => {
+      switching = { ticket, background, cancel };
+    });
+    busy.set(true);
+    let committed = false;
+    const timer = setTimeout(() => {
+      if (switching?.ticket === ticket) cancelSwitch("mobile/timeout");
+    }, 45_000);
+    try {
+      const request = store.requestAsync<{
+        computer?: PairedComputer;
+        status: RuntimeStatus;
+        needsSetup?: boolean;
+      }>("mobile/switch", {
+        ticket,
+        id,
+        local: !id,
+        safeMode: store.settings().safeMode,
+        deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
+      });
+      const result = await Promise.race([request, cancelled]);
+      if (disposed || switching?.ticket !== ticket || origin !== store.deviceScope())
+        return "cancelled";
+      if (!id && result.needsSetup) return "setup";
+      if (!result.status.connected) throw new Error("mobile/disconnected");
+      // Changing the device scope closes its sheet synchronously. The native
+      // request has committed, so the sheet's cleanup must not cancel it.
+      committed = true;
+      switching = undefined;
+      if (id) {
+        const computer = result.computer;
+        if (computer?.id !== id) throw new Error("Unexpected remote computer");
+        batch(() => applyConnected(computer, result.status));
+      } else {
+        batch(() => {
+          store.runtime.set(result.status);
+          store.activateDevice(null);
+          store.refreshBootstrap(true);
+          persist({ welcomeSeen: true, mode: { kind: "local" } });
+          forcingOnboarding.set(false);
+        });
+      }
+      return "connected";
+    } finally {
+      clearTimeout(timer);
+      if (committed || switching?.ticket === ticket) {
+        switching = undefined;
+        busy.set(false);
+      }
+    }
+  }
+
+  async function uninstallLocal() {
+    if (disposed || busy() || pendingLocal() || store.starting()) return false;
+    busy.set(true);
+    try {
+      const result = await store.requestAsync<{ status: RuntimeStatus }>("mobile/uninstall");
+      batch(() => {
+        if (mode()?.kind === "local") {
+          persist({ welcomeSeen: true, mode: null });
+          store.runtime.set(result.status);
+        }
+      });
+      await writes;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      busy.set(false);
+    }
+  }
+
   function disconnectComputer() {
     if (busy() || pendingLocal()) return false;
     try {
@@ -226,8 +332,19 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
       restoreError.set(null);
       return;
     }
-    const result = await connectComputer(target.computerId);
-    if (!disposed && !result.ok && mode() === target && forcingOnboarding() !== "setup") restoreError.set(result.error || "Remote runtime unavailable");
+    try {
+      await switchDevice(target.computerId, true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        !disposed &&
+        message !== "mobile/cancelled" &&
+        mode() === target &&
+        forcingOnboarding() !== "setup"
+      ) {
+        restoreError.set(message || "Remote runtime unavailable");
+      }
+    }
   }
 
   if (isMobile) {
@@ -246,17 +363,38 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
           persist({ welcomeSeen: true, mode: { kind: "local" } });
           forcingOnboarding.set(false);
         } else return;
-        pendingLocal.set(null);
-        ready.set(true);
+        batch(() => {
+          pendingLocal.set(null);
+          ready.set(true);
+        });
       });
     });
 
-    cleanup(() => { disposed = true; });
+    cleanup(() => {
+      disposed = true;
+      cancelSwitch();
+    });
+    effect(() => {
+      if (!busy() || !switching?.background || (!choosingDevice() && lifecycle() === "active"))
+        return;
+      const attempt = switching;
+      queueMicrotask(() => {
+        if (switching === attempt) cancelSwitch();
+      });
+    });
     // Native gateway operations change the active transport. Never race a user's
     // choice with a background dial, or schedule two retries for the same loss.
-    const mayRetry = () => !disposed && lifecycle() === "active" && remoteOffline() &&
-      !busy() && !choosingDevice() && !localSetupOpen() && !pendingLocal() && !store.starting() &&
-      !!activeComputer() && issue() === "network";
+    const mayRetry = () =>
+      !disposed &&
+      lifecycle() === "active" &&
+      reconnecting() &&
+      !busy() &&
+      !choosingDevice() &&
+      !localSetupOpen() &&
+      !pendingLocal() &&
+      !store.starting() &&
+      !!activeComputer() &&
+      issue() === "network";
     effect(() => {
       if (!mayRetry()) return;
       const target = mode();
@@ -279,12 +417,17 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
       if (loaded.mode?.kind === "local") {
         // A remote-only IPA can replace a local build. Keep the previous choice until
         // another device actually connects, without offering an impossible retry.
-        if (localAvailable) resumeLocal();
-        else forcingOnboarding.set("setup");
+        if (localAvailable) {
+          if (!store.runtime().connected) store.restoreCachedDevice?.(null);
+          resumeLocal();
+        } else forcingOnboarding.set("setup");
       } else if (loaded.mode?.computerId) {
-        // Reading the preference, not opening the network, completes boot.
+        const computerId = loaded.mode.computerId;
+        if (!activeConnected()) store.restoreCachedDevice?.(computerId);
         ready.set(true);
-        if (lifecycle() === "active") await resumeRemote();
+        if (activeConnected()) linkedScope.set(store.deviceScope());
+        else if (openSavedDevice) openSavedDevice(computerId);
+        else if (lifecycle() === "active") await resumeRemote();
       } else if (loaded.mode?.hostId) {
         // Legacy probes never authenticated a session. Keep the host, not the launch target.
         persist({ welcomeSeen: true, mode: null });
@@ -422,6 +565,9 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
     leaveLocalSetup,
     chooseLocal,
     chooseRemote,
+    switchDevice,
+    cancelSwitch,
+    uninstallLocal,
     pairComputer,
     connectComputer,
     disconnectComputer,

@@ -130,6 +130,9 @@ test("devices: mobile management displays iroh and tunnel previews and subtitles
   await app.waitFor("id:mobile-paired-computers");
   expect(app.texts().some((t) => t.includes("已连接 · iroh P2P"))).toBe(true);
   expect(app.texts().some((t) => t.includes("隧道 · desk.example.invalid"))).toBe(true);
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.shows("id:mobile-pair-input")).toBe(false);
+  await app.press("id:mobile-pair-toggle");
   await app.waitFor("id:mobile-pair-input");
   const irohLink = `dnsh://pair?v=1&k=${"A".repeat(43)}&s=AA&t=${encodeURIComponent(`iroh://${"0123456789abcdef".repeat(4)}`)}`;
   await app.type("id:mobile-pair-input", irohLink);

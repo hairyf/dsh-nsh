@@ -432,6 +432,15 @@ impl Backend {
             }
         };
 
+        if action == "mobile/beginSwitch" {
+            let ticket = self.service.begin_mobile_switch();
+            return serde_json::json!({"ok":true, "value":ticket}).to_string();
+        }
+        if action == "mobile/cancelSwitch" {
+            let ticket = params["ticket"].as_str().unwrap_or_default();
+            let cancelled = self.service.cancel_mobile_switch(ticket);
+            return serde_json::json!({"ok":true, "value":cancelled}).to_string();
+        }
         if action == "runtime/stop"
             && let Some(response) = cancel_launch(self)
         {
@@ -468,6 +477,28 @@ impl Backend {
         }
         let (svc, ssh) =
             this.with(|backend| (Arc::clone(&backend.service), Arc::clone(&backend.ssh)));
+        // Device selection and removal are local UI operations, never HTTP RPCs.
+        if matches!(
+            action.as_str(),
+            "mobile/switch" | "mobile/uninstall" | "mobile/installed"
+        ) {
+            let outcome = shared_runtime()
+                .spawn_blocking(move || match action.as_str() {
+                    "mobile/switch" => shared_runtime().block_on(svc.switch_mobile(params)),
+                    "mobile/uninstall" => shared_runtime().block_on(svc.uninstall_mobile_runtime()),
+                    _ => Ok(serde_json::json!(svc.local_installed())),
+                })
+                .await;
+            return match outcome {
+                Ok(Ok(value)) => serde_json::json!({ "ok": true, "value": value }).to_string(),
+                Ok(Err(err)) => {
+                    serde_json::json!({ "ok": false, "error": err.to_string() }).to_string()
+                }
+                Err(err) => {
+                    serde_json::json!({ "ok": false, "error": err.to_string() }).to_string()
+                }
+            };
+        }
         let outcome = shared_runtime()
             .spawn(async move {
                 // SSH uses the desktop user's agent and known_hosts. Never expose

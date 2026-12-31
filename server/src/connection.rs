@@ -92,6 +92,14 @@ impl std::fmt::Display for MissingModelCatalog {
 impl std::error::Error for MissingModelCatalog {}
 
 impl DshConnection {
+    pub(crate) fn same_host(&self, other: &Self) -> bool {
+        match (&self.gateway, &other.gateway) {
+            (Some(active), Some(started)) => std::sync::Arc::ptr_eq(active, started),
+            (None, None) => self.base_url == other.base_url && self.cookie == other.cookie,
+            _ => false,
+        }
+    }
+
     pub async fn connect(base_url: &str, launch_token: &str, _answer_interactions: bool) -> Result<Self> {
         let parsed = validate_loopback_base(base_url)?;
         let clean_base = parsed.as_str().trim_end_matches('/').to_owned();
@@ -179,13 +187,19 @@ impl DshConnection {
             "payload": { "args": args }
         });
 
-        let resp = self
+        let request = self
             .http
             .post(&url)
             .header(reqwest::header::COOKIE, &self.cookie)
-            .json(&body)
-            .send()
-            .await?;
+            .json(&body);
+        // A gateway can accept the local HTTP socket, then stop forwarding.
+        // Bound the whole RPC, including a response body that never finishes.
+        let request = if method.starts_with("session/") || method == "$events/result" {
+            request.timeout(Duration::from_secs(60))
+        } else {
+            request
+        };
+        let resp = request.send().await?;
 
         let status = resp.status();
         if !status.is_success() {
@@ -368,6 +382,7 @@ impl DshConnection {
             .post(url)
             .header(reqwest::header::COOKIE, &self.cookie)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .timeout(Duration::from_secs(60))
             .body(bytes)
             .send()
             .await?;

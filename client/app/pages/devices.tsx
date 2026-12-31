@@ -1,7 +1,10 @@
-import { platform, Scroll, signal, Text, View } from "nsh";
+import { batch, cleanup, platform, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { colors, Icon, inputLook, mono, Press } from "../../components/gallery-ui/index";
 import type { DshStore } from "../../shared/app-store";
+import type { RemoteAccountHost } from "../../shared/contracts/remote-account";
+import type { RpcResult } from "../../shared/contracts/rpc";
+import { remoteAdvice, remoteIssue } from "../utils/remote-issue";
 import type { RemoteHost } from "../../shared/domain-types";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { Glyph } from "../features/sessions/controls";
@@ -9,7 +12,7 @@ import { observeGateway, type GatewayController } from "./devices/gateway";
 import { JoinDialog, KnownDevices } from "./devices/known";
 import { MobileDevices } from "./devices/mobile-devices";
 import { GatewayPairCard } from "./devices/pair-card";
-import { Caption, Heading, pane } from "./devices/parts";
+import { Caption, DeviceAction, Heading, pane } from "./devices/parts";
 import { RelayCard } from "./devices/relay-card";
 import { HostEditor, SshHostsCard } from "./devices/ssh-hosts";
 import { type PageProps, translator } from "./layout";
@@ -100,6 +103,86 @@ export function Devices(
   const t = translator(store);
   const controller = observeGateway(store);
   const { gateway } = controller;
+  const connecting = signal(false);
+  const remote = signal(
+    store.pairedComputers().find((c) => c.connected && c.id.startsWith("remote-"))?.id,
+  );
+  let ticket: string | undefined;
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+    if (ticket && store.request<boolean>("mobile/cancelSwitch", { ticket })) ticket = undefined;
+  });
+  async function connect(host: RemoteAccountHost) {
+    if (disposed || connecting() || store.starting()) return;
+    const origin = store.deviceScope();
+    connecting.set(true);
+    try {
+      ticket = store.request<string>("mobile/beginSwitch");
+      const { computer, status } = await store.requestAsync<RpcResult<"remote/accountConnect">>(
+        "mobile/switch",
+        {
+          ticket,
+          deviceId: host.deviceId,
+          membershipId: host.membershipId,
+          deviceName: gateway()?.name || "DSH NSH",
+        },
+      );
+      if (!ticket || store.deviceScope() !== origin) return;
+      if (!status.connected || !computer.connected || computer.id !== "remote-" + host.deviceId)
+        throw Error("Unexpected remote computer");
+      batch(() => {
+        remote.set(computer.id);
+        store.runtime.set(status);
+        store.activateDevice(computer.id);
+        store.starting.set(false);
+        store.refreshBootstrap(true);
+      });
+      if (!disposed) store.showNotice(t("已连接", "Connected"), computer.name, "success");
+    } catch (error) {
+      if (disposed || store.deviceScope() !== origin) return;
+      const issue = remoteIssue(String(error));
+      store.showNotice(
+        t("连接失败", "Connection failed"),
+        issue === "approval"
+          ? t(
+              "请在对方电脑的「设备」页授权会话后重试。",
+              "Allow session access in Devices on the other computer, then retry.",
+            )
+          : remoteAdvice(issue, t),
+        "error",
+      );
+    } finally {
+      ticket = undefined;
+      connecting.set(false);
+    }
+  }
+  async function returnLocal() {
+    if (!remote() || connecting() || disposed) return;
+    connecting.set(true);
+    try {
+      const status = await store.requestAsync<RpcResult<"remote/disconnectComputer">>(
+        "remote/disconnectComputer",
+        {},
+      );
+      batch(() => {
+        remote.set(undefined);
+        store.runtime.set(status);
+        store.activateDevice(null);
+        store.refreshBootstrap();
+        store.ensureRuntime();
+      });
+    } catch {
+      if (!disposed)
+        store.showNotice(
+          t("无法返回本机", "Could not return to this computer"),
+          t("请重试。", "Please retry."),
+          "error",
+        );
+    } finally {
+      connecting.set(false);
+    }
+  }
   const width = signal(p.compact ? 390 : 960);
   const side = () => width() >= 760;
   const narrow = () => !side();
@@ -234,9 +317,23 @@ export function Devices(
                 <RelayCard store={store} controller={controller} />
               </View>
             </If>
+            <If when={remote()}>
+              <DeviceAction
+                testID="devices-remote-local"
+                label={t("返回本机", "Return to this computer")}
+                disabled={connecting()}
+                onPress={returnLocal}
+              />
+            </If>
             <RemoteAccountCard
               store={store}
+              onConnect={connect}
+              connecting={connecting}
+              onRemoved={(id) => {
+                if (remote() === "remote-" + id) void returnLocal();
+              }}
               onSignedInChange={(signedIn) => {
+                if (!signedIn && remote()) void returnLocal();
                 if (signedIn && controller.unavailable()) void controller.retry();
               }}
             />

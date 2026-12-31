@@ -72,6 +72,7 @@ export interface CatalogOption {
 
 export interface BootstrapSnapshot {
   version: string;
+  inventoryDevice?: string | null;
   skipLaunchpad?: boolean;
   runtime: RuntimeStatus;
   settings: AppSettings;

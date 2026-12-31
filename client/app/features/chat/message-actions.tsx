@@ -66,26 +66,36 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     store.branchSession(sessionId, item().seq);
   };
   const loaded = signal<{ sessionId: string; messageId: string; value: MessageFeedback | null } | null>(null);
-  const onMenuOpen = (next: boolean) => {
+  let selection = 0;
+  const onMenuOpen = async (next: boolean) => {
+    const revision = ++selection;
     open.set(next);
     if (!next) return;
     loaded.set(null);
     const { sessionId, backend } = store.transcript();
     const { feedbackMessageId: messageId, role, streaming } = item();
     if (!sessionId || backend !== "dsh" || role !== "assistant" || streaming || !messageId) return;
-    const reply = store.call<RpcResult<"sessions/feedback">>("sessions/feedback", { sessionId, messageId, op: "ensure" });
+    const reply = await store.sessionCall<RpcResult<"sessions/feedback">>("sessions/feedback", {
+      sessionId,
+      messageId,
+      op: "ensure",
+    });
+    if (revision !== selection || messageId !== item().feedbackMessageId) return;
     if (reply?.ok) loaded.set({ sessionId, messageId, value: reply.value });
   };
-  const feedback = (rating: MessageFeedback["rating"]) => {
+  const feedback = async (rating: MessageFeedback["rating"]) => {
     const current = loaded();
     if (!current || current.messageId !== item().feedbackMessageId || current.sessionId !== store.transcript().sessionId) return;
     const { sessionId, messageId, value } = current;
-    const args: RpcParams<"sessions/feedback"> = value?.rating === rating
-      ? { sessionId, messageId, op: "delete", ifVersion: value.version }
-      : { sessionId, messageId, op: "put", rating, ifVersion: value?.version ?? null };
-    const reply = store.call<RpcResult<"sessions/feedback">>("sessions/feedback", args);
+    const args: RpcParams<"sessions/feedback"> =
+      value?.rating === rating
+        ? { sessionId, messageId, op: "delete", ifVersion: value.version }
+        : { sessionId, messageId, op: "put", rating, ifVersion: value?.version ?? null };
+    const reply = await store.sessionCommand<RpcResult<"sessions/feedback">>(
+      "sessions/feedback",
+      args,
+    );
     if (!reply) return;
-    store.refreshActiveTranscript();
     if (!reply.ok) {
       store.showNotice("DSH", zh() ? "评价已在别处更改，已刷新，请重新选择。" : "Feedback changed elsewhere. Review the updated rating and try again.", "warning");
     } else if (reply.value) {
@@ -94,11 +104,14 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
       store.showNotice("DSH", zh() ? "已撤回评价" : "Feedback removed", "success");
     }
   };
-  const share = () => {
+  const share = async () => {
     const { sessionId } = store.transcript();
     if (!sessionId) return;
-    const replay = store.call<RpcResult<"share/exportReplay">>("share/exportReplay", { sessionId });
-    if (!replay) return;
+    const message = item();
+    const replay = await store.sessionCall<RpcResult<"share/exportReplay">>("share/exportReplay", {
+      sessionId,
+    });
+    if (!replay || item().id !== message.id) return;
     const text = sharedMessageText(replay.transcript, sessionId, item());
     if (text === null) {
       store.showNotice("DSH", zh() ? "没有可分享的消息" : "No message available to share", "warning");

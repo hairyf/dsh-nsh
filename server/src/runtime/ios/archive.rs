@@ -125,6 +125,16 @@ fn extract(mut input: impl Read, member: &Member, target: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "ios")]
+pub(in crate::runtime) fn installed(root: &Path) -> bool {
+    root.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+        && root
+            .join("manifest.json")
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        && REQUIRED.iter().all(|path| root.join(path).is_file())
+}
+
 pub(super) fn install(payload: &Path, root: &Path, progress: impl Fn(u8)) -> Result<()> {
     let base = root.parent().unwrap();
     fs::create_dir_all(base)?;

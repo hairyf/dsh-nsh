@@ -18,6 +18,11 @@ type Route = (command: string, arg: string) => void;
 export function createDshStore(backend: NativeBackendLike) {
   const bridge = connectBridge(backend);
   const { call, snapshot, showNotice } = bridge;
+  // Mobile boot reads the saved target asynchronously. Never render a different
+  // computer's cached rows during that read, even for the first frame.
+  const mobile = platform.os === "android" || platform.os === "ios";
+  const cached = mobile && !snapshot.runtime.connected ? snapshot : undefined;
+  if (cached) bridge.snapshot = { ...snapshot, sessions: [], workspaces: [], folders: [] };
   const preferences = signal(snapshot.settings);
   const runtime = signal(snapshot.runtime);
   const starting = signal(false);
@@ -43,7 +48,8 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   const progress=signal<StartupProgress | undefined>(undefined);
   let stepStartedAt: number | undefined;
-  const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
+  const workspaces = signal(bridge.snapshot.workspaces);
+  const folders = signal(bridge.snapshot.folders);
   const terminal = platform.idiom === "terminal";
   // The app renders interruption and sync errors inline with the conversation.
   const reportSessionError = (title:string, detail:string) => showNotice(title,detail,"error");
@@ -122,7 +128,20 @@ export function createDshStore(backend: NativeBackendLike) {
   const providersByDevice=new Map<string,Record<string,string>>();
   let providerOwner=deviceScope();
   chat.switchOwner(providerOwner);
+  let awaitingRemoteLogin = false;
+  function restoreCachedDevice(id: string | null) {
+    // A hot reload can leave a different native runtime alive. Its status
+    // alone cannot authorize sends or populate the remembered computer.
+    if (id && runtime().connected) runtime.update((status) => ({ ...status, connected: false }));
+    activateDevice(id);
+    awaitingRemoteLogin = id !== null;
+    if (!cached || cached.inventoryDevice !== (id ?? "local")) return;
+    workspaces.set(cached.workspaces);
+    folders.set(cached.folders);
+    chat.replaceSessions(cached.sessions, false);
+  }
   function activateDevice(id:string | null) {
+    awaitingRemoteLogin = false;
     deviceId.set(id);
     if (!chat.switchOwner(deviceScope())) return;
     providersByDevice.set(providerOwner,sessionProviders());
@@ -207,25 +226,37 @@ export function createDshStore(backend: NativeBackendLike) {
   const catalogErrors=signal<string[]>([]);
   const catalogPending=signal(false);
   let catalogKey:string|undefined;
-  function readCatalog(refresh=false){
-    const sessionId=chat.transcript().backend==="dsh"?chat.activeSessionId():null;
-    const active=sessionId?chat.sessions().find(s=>s.id===sessionId):undefined;
-    const preset=(sessionId?chat.transcript().preset||active?.preset:settings().defaultPreset) || null;
-    const cwd=chat.transcript().cwd || workspaces()[0]?.path || null;
-    const nextKey=`${sessionId ?? ""}|${preset ?? ""}|${cwd ?? ""}`;
-    if(!runtime().connected || starting())return;
-    if(!refresh && nextKey===catalogKey && !catalogPending())return;
-    catalogKey=nextKey;
+  let catalogEpoch = 0;
+  let readingCatalog = false;
+  async function readCatalog(refresh = false) {
+    const sessionId = chat.transcript().backend === "dsh" ? chat.activeSessionId() : null;
+    const active = sessionId ? chat.sessions().find((s) => s.id === sessionId) : undefined;
+    const preset =
+      (sessionId ? chat.transcript().preset || active?.preset : settings().defaultPreset) || null;
+    const cwd = chat.transcript().cwd || workspaces()[0]?.path || null;
+    const nextKey = `${sessionId ?? ""}|${preset ?? ""}|${cwd ?? ""}`;
+    if (!runtime().connected || starting()) return;
+    if (!refresh && nextKey === catalogKey && (readingCatalog || !catalogPending())) return;
+    catalogKey = nextKey;
+    const epoch = ++catalogEpoch;
+    readingCatalog = true;
+    catalogPending.set(true);
     let result:Catalog;
     try {
-      result=bridge.request<Catalog>("catalog/read",{sessionId,preset,cwd,refresh});
+      const params = { sessionId, preset, cwd, refresh };
+      result = backend.dispatchAsync
+        ? await bridge.requestAsync<Catalog>("catalog/read", params)
+        : bridge.request<Catalog>("catalog/read", params);
+      if (epoch !== catalogEpoch || !engineReady()) return;
       if(!result)throw new Error(preferences().lang==="zh-CN"?"无法读取模型目录":"Model catalog unavailable");
-      catalogPending.set(!!result.pending);
     } catch(error) {
-      catalogPending.set(false);
+      if (epoch !== catalogEpoch || !engineReady()) return;
       skills.set([]);hostCommands.set([]);
       catalogErrors.set([error instanceof Error?error.message:String(error)]);
+      catalogPending.set(false);
       return;
+    } finally {
+      if (epoch === catalogEpoch) readingCatalog = false;
     }
     models.set(result.models);
     skills.set(result.skills);
@@ -234,6 +265,7 @@ export function createDshStore(backend: NativeBackendLike) {
     hostModel.set(result.selection);
     hostPreset.set(result.defaultPreset);
     catalogErrors.set(result.errors);
+    catalogPending.set(!!result.pending);
     if (
       !result.pending &&
       !result.errors?.length &&
@@ -249,6 +281,8 @@ export function createDshStore(backend: NativeBackendLike) {
     }
   }
   function resetCatalog(){
+    catalogEpoch++;
+    readingCatalog = false;
     catalogKey=undefined; catalogPending.set(false);catalogErrors.set([]);
     skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);
   }
@@ -277,6 +311,15 @@ export function createDshStore(backend: NativeBackendLike) {
   function refreshBootstrap(sessionsSynced = false) {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
+    if (
+      awaitingRemoteLogin ||
+      (mobile && !s.runtime.connected && s.inventoryDevice !== (deviceId() ?? "local"))
+    ) {
+      if (!s.runtime.connected) runtime.set(s.runtime);
+      remoteHosts.set(s.remoteHosts);
+      pairedComputers.set(s.pairedComputers ?? []);
+      return;
+    }
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
     if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
     invalidateWorkspaces();
@@ -290,8 +333,10 @@ export function createDshStore(backend: NativeBackendLike) {
     remoteHosts.set(s.remoteHosts);
     pairedComputers.set(s.pairedComputers ?? []);
     shells.set(s.shells);
-    if (sessionsSynced || !s.runtime.connected || !chat.reloadSessions())
-      chat.replaceSessions(s.sessions, false);
+    chat.replaceSessions(s.sessions, false);
+    if (!sessionsSynced && s.runtime.connected) void chat.reloadSessions();
+    if (sessionsSynced && s.runtime.connected && chat.activeSessionId())
+      chat.refreshActiveTranscript();
   }
   function updateSettings(patch:Partial<AppSettings>){
     const next=call<AppSettings>("settings/update",patch);
@@ -299,6 +344,7 @@ export function createDshStore(backend: NativeBackendLike) {
     return next;
   }
   function accept(raw:string){
+    if (awaitingRemoteLogin && pendingStart === undefined) return;
     const {status,busy,progress:step,error}=JSON.parse(raw) as Startup;
     if(!busy){
       if(status.connected && startupFailure())startupFailure.set(null);
@@ -323,7 +369,7 @@ export function createDshStore(backend: NativeBackendLike) {
     }
     if(!busy && changed){
       if(status.connected)activateDevice(deviceId());
-      chat.invalidate();
+      chat.invalidate(gateway());
       resetCatalog();
       if(status.connected){const rows=call<SessionSummary[]>("sessions/cached");if(rows)chat.replaceSessions(rows,false);chat.refreshActiveTranscript();}
     }
@@ -559,7 +605,11 @@ export function createDshStore(backend: NativeBackendLike) {
       case "clear": case "compact":return change(`sessions/${cmd}`);
       case "rename":if(!arg.trim()){showNotice("/rename",zh?"用法：/rename <标题>":"Usage: /rename <title>","warning");return false;}if(!sessionId)return needSession("rename");if(change("sessions/rename",{title:arg})){chat.reloadSessions();return true;}return false;
       case "tree":if(sessionId)sessionTree.set(call<SessionTreeNode[]>("sessions/tree",{sessionId})??[]);break;
-      case "fork":return sessionId?!!chat.branchSession(sessionId):needSession("fork");
+      case "fork": {
+        if (!sessionId) return needSession("fork");
+        void chat.branchSession(sessionId);
+        return true;
+      }
       case "share":case "export":{
         if(cmd==="share" && arg){
           if(arg!=="config"){showNotice("/share","/share [config]","warning");return false;}
@@ -625,6 +675,7 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
+    restoreCachedDevice,
     conversation,
     sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,

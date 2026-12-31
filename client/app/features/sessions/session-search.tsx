@@ -316,7 +316,11 @@ export function SessionSearch(p: {
     return out;
   });
   const items = computed<CommandItem[]>(() => [...chats(), ...destinations().values()]);
-  const refresh = () => listError.set(!s.reloadSessions() && !s.sessions().length);
+  const refresh = async () => {
+    const host = owner();
+    const rows = await s.reloadSessions();
+    if (p.open && host === owner()) listError.set(!rows && !s.sessions().length);
+  };
   const back = () => {
     if (confirming()) confirming.set(false);
     else if (archive()) archive.set(null);

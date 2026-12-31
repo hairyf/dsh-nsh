@@ -283,9 +283,10 @@ export function MobileDevices(p: MobileDeviceProps) {
       else={
         <LocalInstall
           onStart={p.mobileConnection?.chooseLocal}
+          onUninstall={p.mobileConnection?.uninstallLocal}
           onLeave={p.mobileConnection?.leaveLocalSetup}
           store={store}
-          topInsetHandled={!!p.mobileConnection && !p.mobileConnection.awaitingRemote()}
+          topInsetHandled={!!p.mobileConnection}
           onBack={
             localInstallOpen() === "sheet"
               ? () => p.navigate("chats")

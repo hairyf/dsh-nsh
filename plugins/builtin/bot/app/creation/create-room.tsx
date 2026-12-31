@@ -1,4 +1,14 @@
-import { cleanup, computed, Image, signal, Text, View, windowSize, type InputRef } from "nsh";
+import {
+  cleanup,
+  computed,
+  Image,
+  platform,
+  signal,
+  Text,
+  View,
+  windowSize,
+  type InputRef,
+} from "nsh";
 import { Button as BaseButton, Command, Input, type CommandItem, type CommandRef } from "nsh/base";
 import { alpha, Button, colors } from "../../../../../client/components/gallery-ui";
 import { groupSender, foldPastedText } from "./create-send";
@@ -100,13 +110,13 @@ export function GroupChat(p: CreationProps) {
     if (!owner()) admin.set(value);
     else picked.set([...picked(), value]);
     query.set("");
-    input?.focus();
+    if (platform.desktop) input?.focus();
   }
   function remove(id: string) {
     if (disabled()) return;
     if (id === admin()) admin.set("");
     else picked.set(picked().filter((x) => x !== id));
-    input?.focus();
+    if (platform.desktop) input?.focus();
   }
   async function create() {
     const selection = group();
@@ -148,7 +158,7 @@ export function GroupChat(p: CreationProps) {
             input = v;
           }}
           testID="bot-recipient"
-          autoFocus
+          autoFocus={platform.desktop}
           searchable
           filterable={false}
           style={{ flexShrink: 1 }}

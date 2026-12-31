@@ -206,7 +206,7 @@ export function Schedules(p: PageProps & {
             <Button
               label={t("刷新", "Refresh")}
               variant="ghost"
-              icon="undo"
+              icon="reload"
               onPress={() => {
                 state.closeDetail();
                 void m.refresh("schedules");

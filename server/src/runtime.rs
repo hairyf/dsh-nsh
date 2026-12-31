@@ -35,6 +35,16 @@ pub fn ios_runtime_available() -> bool {
 }
 
 #[cfg(target_os = "ios")]
+pub(crate) fn ios_installed(root: &Path) -> bool {
+    ios::archive::installed(root)
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) async fn wait_ios_stopped() -> Result<()> {
+    ios::wait_stopped().await
+}
+
+#[cfg(target_os = "ios")]
 pub fn set_ios_foreground(foreground: bool) {
     ios::set_foreground(foreground);
 }
@@ -317,6 +327,16 @@ impl RuntimeSupervisor {
 
     pub fn startup_progress(&self) -> Option<RuntimeProgress> {
         self.progress.lock().unwrap().clone()
+    }
+
+    pub(crate) fn restore_remote_status(&self, previous: RuntimeStatus) {
+        *self.status.lock().unwrap() = previous;
+    }
+
+    pub(crate) fn clear_installation(&self) {
+        let mut status = self.status.lock().unwrap();
+        status.dsh_bin = None;
+        status.dsh_version = None;
     }
 
     // Windows can close the socket before the process handle signals exit.

@@ -50,7 +50,11 @@ test("phone: the scanner gets a full page, returns to the chooser and opens agai
     const guide = app.layout("id:mobile-scan-guide")!;
     expect(Math.abs(guide.width - guide.height)).toBeLessThan(1);
     expect(Math.abs(guide.x + guide.width / 2 - 180)).toBeLessThan(1);
-    await app.press("id:mobile-scan-cancel");
+    const back = "id:mobile-scan-cancel";
+    expect(app.layout(back)?.width).toBe(36);
+    expect(app.layout(back)?.height).toBe(36);
+    expect(app.accessibility(back)?.label).toBe("返回");
+    await app.press(back);
     await app.waitUntil(() => !app.count("id:mobile-scan-preview"));
     expect(app.shows("id:mobile-method-scan")).toBe(true);
   }

@@ -34,6 +34,46 @@ pub(super) fn response(req: &Value, result: Value) -> Json<Value> {
 }
 
 #[tokio::test]
+async fn delayed_inventory_cannot_hold_a_switch_or_publish_to_the_replacement() {
+    let (_dir, svc) = service();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let app = Router::new().route(
+        "/api/session/list",
+        post({
+            let started = started.clone();
+            let release = release.clone();
+            move |Json(req): Json<Value>| async move {
+                started.notify_one();
+                release.notified().await;
+                response(
+                    &req,
+                    json!({"ok":true,"value":{"items":[{"sessionId":"old"}]}}),
+                )
+            }
+        }),
+    );
+    let first = attach(&svc, app).await;
+    let read = svc.list_sessions(json!({}));
+    tokio::pin!(read);
+    tokio::select! {
+        _ = started.notified() => (),
+        result = &mut read => panic!("early list reply: {result:?}"),
+    }
+    let second = timeout(Duration::from_secs(2), attach(&svc, Router::new()))
+        .await
+        .unwrap();
+    release.notify_one();
+    assert_eq!(
+        read.await.unwrap_err().to_string(),
+        "session/connection-retired"
+    );
+    assert!(svc.session_summary("old").is_err());
+    first.abort();
+    second.abort();
+}
+
+#[tokio::test]
 async fn silent_initial_inventory_times_out_and_can_retry() {
     let (_dir, svc) = service();
     let first = Arc::new(AtomicBool::new(true));

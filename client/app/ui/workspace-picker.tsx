@@ -1,4 +1,4 @@
-import { computed, signal, type JSX } from "nsh";
+import { computed, platform, signal, type JSX } from "nsh";
 import { Dialog } from "../../components/native/dialog";
 import { Command, type CommandItem } from "nsh/base";
 import { DialogNotice } from "./notice-toast";
@@ -99,7 +99,7 @@ export function ChoiceDialog(p: Props) {
     >
       <Command
         testID={p.id + "-search"}
-        autoFocus
+        autoFocus={platform.desktop}
         query={query()}
         onQueryChange={(e) => query.set(e.query)}
         placeholder={search()}

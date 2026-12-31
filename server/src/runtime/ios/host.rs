@@ -182,6 +182,25 @@ pub(in crate::runtime) fn running() -> bool {
         .is_some_and(|host| host.state().is_ok_and(|state| state.phase == "running"))
 }
 
+pub(in crate::runtime) async fn wait_stopped() -> Result<()> {
+    let Some(host) = NATIVE.get() else {
+        return Ok(());
+    };
+    let start = Instant::now();
+    while host.state()?.phase == "stopping" {
+        ensure!(
+            start.elapsed() < Duration::from_secs(15),
+            "iOS engine is still stopping"
+        );
+        sleep(Duration::from_millis(100)).await;
+    }
+    ensure!(
+        matches!(host.state()?.phase.as_str(), "idle" | "exited" | "error"),
+        "iOS engine is running"
+    );
+    Ok(())
+}
+
 pub(in crate::runtime) fn stop() -> Result<()> {
     if let Some(host) = NATIVE.get() {
         // Asynchronous. The next start waits for State() to join the worker.
@@ -227,18 +246,7 @@ pub(in crate::runtime) async fn start(
         );
     }
     let host = Host::load(&app)?;
-    let stopping = Instant::now();
-    while host.state()?.phase == "stopping" {
-        ensure!(
-            stopping.elapsed() < Duration::from_secs(15),
-            "iOS engine is still stopping"
-        );
-        sleep(Duration::from_millis(100)).await;
-    }
-    ensure!(
-        matches!(host.state()?.phase.as_str(), "idle" | "exited" | "error"),
-        "Another iOS engine is running"
-    );
+    wait_stopped().await?;
     progress("verify", 5, "verifying iOS runtime");
     let payload = app.join(PAYLOAD);
     let destination = tree.clone();

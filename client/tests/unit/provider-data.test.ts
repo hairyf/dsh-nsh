@@ -50,7 +50,7 @@ test("provider data checks run offline in a minimal checkout and reject unsafe o
     const result = check();
     expect(result.stderr.toString()).toBe("");
     expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain("91 brand mappings, 105 model rules, 147 assets");
+    expect(result.stdout.toString()).toContain("94 brand mappings, 105 model rules, 150 assets");
     expect(readFileSync(join(repo, catalog), "utf8") === presets).toBe(true);
     expect(readFileSync(join(repo, brands), "utf8") === icons).toBe(true);
 

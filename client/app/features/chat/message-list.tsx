@@ -379,7 +379,11 @@ function SessionMessages(props: MessageListProps) {
           />
         </View>
       </If>
-      <SessionStatus store={store} compact={props.compact} source={source} />
+      <If
+        when={!props.mobileConnection?.reconnecting() && (source || !store.reconnectingSession())}
+      >
+        <SessionStatus store={store} compact={props.compact} source={source} />
+      </If>
       <If when={!!props.find}>
         <FindBar find={find} zh={zh()} width={width()} close={() => props.closeFind?.()} />
       </If>
@@ -417,6 +421,7 @@ export function MessageList(props: MessageListProps) {
           <Each of={[source ? source.sessionId() : state().sessionId]} key={(id) => id}>
             {() => (
               <SessionMessages
+                mobileConnection={props.mobileConnection}
                 find={props.find}
                 closeFind={props.closeFind}
                 store={props.store}

@@ -6,6 +6,7 @@ use std::{collections::HashSet, time::Duration};
 use url::{Host, Url};
 
 pub(super) const DEFAULT_SERVER: &str = "https://dsh.r2049.cn";
+const HOST_ROUTE: &str = "/api/v1/routing/host";
 
 fn private(host: Host<&str>) -> bool {
     match host {
@@ -60,6 +61,8 @@ fn response_error(status: u16, body: &Value) -> &'static str {
         return "CONNECTION_FAILED";
     }
     match body["error"]["code"].as_str().or(body["code"].as_str()) {
+        Some("HOST_OFFLINE" | "DEVICE_OFFLINE") => "HOST_OFFLINE",
+        Some("DEVICE_NOT_FOUND" | "MEMBERSHIP_REQUIRED") => "PEER_UNAVAILABLE",
         Some("DEVICE_REVOKED") => "DEVICE_REVOKED",
         Some("PEER_IDENTITY_MISMATCH") => "PEER_IDENTITY_MISMATCH",
         Some("TOKEN_EXPIRED" | "AUTH_INVALID" | "AUTH_REQUIRED" | "ACCOUNT_AUTH_REQUIRED") => {
@@ -103,6 +106,91 @@ pub(super) struct BrowserLogin {
 }
 
 impl Api {
+    // A publishing host requests its own route with its host credential.
+    // Only a client can resolve a peer's route through its membership.
+    pub async fn host_gateway(&self, access: &str) -> ApiResult<String> {
+        self.route(access, HOST_ROUTE).await
+    }
+
+    pub async fn gateway(&self, access: &str, host: &str) -> ApiResult<String> {
+        self.route(access, &format!("/api/v1/routing/hosts/{host}"))
+            .await
+    }
+
+    // Only the authenticated endpoint pair can redirect device credentials.
+    async fn route(&self, access: &str, path: &str) -> ApiResult<String> {
+        let route = match self.request(Method::GET, path, Some(access), None).await {
+            Err("NOT_FOUND") => return Ok(self.origin.clone()),
+            result => result?,
+        };
+        let standard = match route["lane"].as_str() {
+            Some("standard") => true,
+            Some("pro") => false,
+            _ => return Err(INVALID),
+        };
+        if let Some(id) = route.get("gatewayId") {
+            if !standard || id.as_str().is_none_or(|v| v.trim().is_empty()) {
+                return Err(INVALID);
+            }
+        } else if standard
+            && route.get("deviceWsUrl").is_none()
+            && (route.get("apiBaseUrl").is_none() || route["apiBaseUrl"] == self.origin)
+        {
+            return Ok(self.origin.clone());
+        }
+        let base = route["apiBaseUrl"].as_str().ok_or(INVALID)?;
+        if (base != self.origin && !base.starts_with("https://"))
+            || origin(base).as_deref() != Ok(base)
+            || route["deviceWsUrl"] != format!("{}/ws/v1/connect", base.replacen("http", "ws", 1))
+        {
+            return Err(INVALID);
+        }
+        Ok(base.to_owned())
+    }
+
+    pub async fn presence(&self, access: &str, host: &str) -> ApiResult<bool> {
+        let data = self
+            .request(
+                Method::GET,
+                &format!("/api/v1/devices/{host}/presence"),
+                Some(access),
+                None,
+            )
+            .await?;
+        if !data["deviceId"].is_null() && data["deviceId"] != host {
+            return Err(INVALID);
+        }
+        data["online"].as_bool().ok_or(INVALID)
+    }
+
+    pub async fn descriptor(
+        &self,
+        access: &str,
+        host: &str,
+        membership: &Value,
+    ) -> ApiResult<Value> {
+        let info = self
+            .request(
+                Method::GET,
+                &format!("/api/v1/devices/{host}"),
+                Some(access),
+                None,
+            )
+            .await?;
+        if info["deviceId"] != host || info["role"] != "host" || info["membershipId"] != *membership
+        {
+            return Err("PEER_UNAVAILABLE");
+        }
+        Ok(info)
+    }
+
+    pub async fn online(&self, access: &str, host: &str, info: &Value) -> ApiResult<bool> {
+        match info["online"].as_bool() {
+            Some(value) => Ok(value),
+            None => self.presence(access, host).await,
+        }
+    }
+
     pub fn new(origin: String) -> ApiResult<Self> {
         let client = Client::builder()
             .timeout(Duration::from_secs(10))
@@ -126,7 +214,11 @@ impl Api {
         let mut request = self
             .client
             .request(method, url)
-            .header("Accept", "application/json");
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-store");
+        if path == HOST_ROUTE {
+            request = request.header("X-DSH-Shared-Gateway", "1");
+        }
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
         }

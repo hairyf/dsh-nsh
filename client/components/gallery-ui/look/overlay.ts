@@ -159,8 +159,8 @@ export function dialogText(): TextStyle {
  * A toast (`nsh/base`'s `Toast`'s `style`): a row 12 points apart. With a
  * pointer, a card of `radius.card` corners, 12 by 14 points of padding, on
  * a menu's glass (`finish.menu`). On a
- * touch screen, a capsule across the width above the bottom edge: fully
- * round ends, 14 by 20 points of padding, the light glass of a bar
+ * touch screen, a multiline card across the width with
+ * 14 points of padding, the light glass of a bar
  * (`finish.glass`, blurred behind) and a floating surface's soft shadow
  * (`finish.menu`) to stand off the content it covers. Its title takes
  * `toastTitle`, its description `toastText`.
@@ -185,8 +185,8 @@ export function toastLook(): ViewStyle {
     gap: 12,
     minHeight: 56,
     paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderRadius: 999,
+    paddingHorizontal: 14,
+    borderRadius: radius.card,
     borderCurve: "continuous",
     borderWidth: 1,
     ...finish.glass,

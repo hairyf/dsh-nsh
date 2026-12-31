@@ -16,15 +16,19 @@ type CardProps<T extends Pending> = { store: DshStore; request: () => T };
 
 function responder(store: DshStore, request: () => Pending) {
   const busy = signal(false);
-  function reply(payload: Record<string, unknown>) {
+  async function reply(payload: Record<string, unknown>) {
     const { sessionId, clientId, eventId } = request();
     if (busy() || store.transcript().sessionId !== sessionId || store.overlay()) return false;
     const action = "questions" in request() ? "questions/respond" : "approvals/respond";
     busy.set(true);
     try {
-      const result = store.call<{ ok: boolean }>(action, { sessionId, clientId, eventId, ...payload });
-      if (result?.ok) store.refreshActiveTranscript();
-      return !!result?.ok;
+      const result = await store.sessionCommand<{ ok: boolean; eventId: string }>(action, {
+        sessionId,
+        clientId,
+        eventId,
+        ...payload,
+      });
+      return result?.ok && result.eventId === eventId;
     } finally {
       busy.set(false);
     }
@@ -170,11 +174,11 @@ function Questions(props: CardProps<UserQuestionRequest>) {
     return { id: q.id, selected, ...(custom ? { custom } : {}) };
   }));
   const complete = () => answers().length > 0 && answers().every((a) => !!(a.selected.length || a.custom));
-  function submit() {
-    if (complete() && reply({ answers: answers() })) cache.delete(key);
+  async function submit() {
+    if (complete() && (await reply({ answers: answers() }))) cache.delete(key);
   }
-  function cancel() {
-    if (reply({ cancel: true })) cache.delete(key);
+  async function cancel() {
+    if (await reply({ cancel: true })) cache.delete(key);
   }
   if (terminal) keymap.bind({ "ctrl+enter": submit, escape: cancel, "ctrl+c": cancel }, { when: "always" });
   return (

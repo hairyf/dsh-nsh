@@ -111,7 +111,7 @@ export function Recipients(p: {
       <Command
         testID="bot-recipient"
         style={{ flexShrink: 1 }}
-        autoFocus
+        autoFocus={platform.desktop}
         searchable
         filterable={false}
         items={options()}

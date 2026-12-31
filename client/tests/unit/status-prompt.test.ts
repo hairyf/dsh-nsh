@@ -75,8 +75,7 @@ function fixture() {
         : { label: "DeepSeek V4.1 Flash · NearToken", provider: "magpie", contextWindow: 64000 },
     runtime: () => ({ phase: "ready" }),
     workspaces: () => [{ path: "G:\\Projects\\dsh-nsh" }],
-    call: (name, params) => calls.push([name, params]),
-    refreshActiveTranscript: () => calls.push("refresh"),
+    sessionCommand: (name, params) => calls.push([name, params]),
   };
   return { store, session, calls };
 }
@@ -130,5 +129,5 @@ test("interrupt only cancels a running, bound session and requests a fresh proje
   stopTurn(store);
   session.running = false;
   stopTurn(store);
-  assert.deepEqual(calls, [["sessions/cancel", { sessionId: "live" }], "refresh"]);
+  assert.deepEqual(calls, [["sessions/cancel", { sessionId: "live" }]]);
 });

@@ -35,6 +35,8 @@ pub struct PersistedState {
     pub mcp_servers: Vec<McpServerEntry>,
     pub plugins: Vec<PluginEntry>,
     pub local_sessions: Vec<SessionSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory_device: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

@@ -95,18 +95,21 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
       targetId.set(null); railFocus.set(false); cursor.set(row.id); review.set(pending);
     });
   }
-  function confirmArchive() {
+  async function confirmArchive() {
     const pending = review();
     if (!pending) return;
     review.set(null);
     const store = props.store;
     const current = store.sessions().find(s => s.id === pending.row.id);
     if (!archiveRequest(pending, current, store.activeSessionId(), ready())) return unavailable();
-    const rows = store.reloadSessions();
+    const rows = await store.reloadSessions();
     if (!rows) return;
     const request = archiveRequest(pending, rows.find(s => s.id === pending.row.id), store.activeSessionId(), ready());
     if (!request) return unavailable();
-    const reply = store.call<{ sessionId: string; flag: string; value: boolean }>("sessions/archive", request);
+    const reply = await store.sessionCall<{ sessionId: string; flag: string; value: boolean }>(
+      "sessions/archive",
+      request,
+    );
     if (!reply) return;
     if (!archiveAcknowledged(pending, reply)) return unavailable();
     store.sessions.update(list => list.map(s => s.id === request.sessionId ? { ...s, archived: request.value } : s));
@@ -127,7 +130,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     props.store.sessions.update(list => list.map(s => s.id === result.sessionId ? { ...s, pinned: result.value } : s));
     targetId.set(null);
   }
-  function sessionAction(i: number) {
+  async function sessionAction(i: number) {
     const session = target();
     if (!session || session.archived || i === sessionActions().length - 1) { rename.set(null); targetId.set(null); return; }
     if (rename() !== null) {
@@ -142,7 +145,7 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     else if (i === 2) rename.set(session.title);
     else if (i === 4) beginArchive(session);
     else if (i === 3 && !props.store.sending()) {
-      const child = props.store.branchSession(session.id);
+      const child = await props.store.branchSession(session.id);
       if (child) props.onSelect(child.id);
     }
   }
@@ -157,10 +160,11 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
     props.store.newDraft(ws?.path || undefined, ws?.registered ? ws.id : undefined);
     props.onNew();
   }
-  function stop() {
+  async function stop() {
     const target = focused();
     if (!target || target.archived || target.state !== "running" || target.id === props.store.activeSessionId()) return;
-    if (props.store.call("sessions/cancel", { sessionId: target.id })) props.store.refreshBootstrap();
+    if (await props.store.sessionCommand("sessions/cancel", { sessionId: target.id }))
+      void props.store.reloadSessions();
   }
   function move(by: number) {
     if (review() || confirming() || rename() !== null) return;

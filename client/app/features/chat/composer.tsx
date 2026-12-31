@@ -139,7 +139,7 @@ export function Composer(props: ComposerProps) {
   let input: InputRef | undefined;
 
   const locked = () => !embedded && sending();
-  const readOnly = () => locked() || !!textOnly?.readOnly?.();
+  const readOnly = () => !!textOnly?.readOnly?.();
   const focusRequest = embedded ? textOnly?.focusRequest : store.focusRequest;
   if (focusRequest) {
     let last = focusRequest();
@@ -265,7 +265,7 @@ export function Composer(props: ComposerProps) {
     if (!stop()) return submit(draft());
     if (embedded) return embedded.stop();
     const sessionId = store.activeSessionId();
-    if (sessionId && store.call("sessions/cancel", { sessionId })) store.refreshActiveTranscript();
+    if (sessionId) void store.sessionCommand("sessions/cancel", { sessionId });
   };
 
   return (
@@ -290,7 +290,6 @@ export function Composer(props: ComposerProps) {
         {embedded?.beforeInput?.()}
         <View
           testID={embedded ? embedded.testID + "-composer-surface" : "app-composer-surface"}
-          disabled={locked()}
           onFileDragEnter={() => draggingHere.set(true)}
           onFileDragLeave={() => draggingHere.set(false)}
           onFileDrop={files ? receive : undefined}
@@ -408,7 +407,6 @@ export function Composer(props: ComposerProps) {
               }
               value={draft()}
               readonly={readOnly()}
-              disabled={locked()}
               multiline
               {...(!files
                 ? {}

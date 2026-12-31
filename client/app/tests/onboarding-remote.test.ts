@@ -6,6 +6,97 @@ const phone = (scenario: string) => open(fixture, { platform: "android", width: 
 const id = (key: string) => `id:devices-remote-${key}`;
 const email = id("email-input"), password = id("password-input"), server = id("server-input");
 const edit = "id:mobile-remote-edit-server";
+
+test("Remote: a desktop publishing failure keeps the account directory usable", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 560,
+    height: 780,
+    clock: {},
+    storage: { scenario: "gateway" },
+  });
+  await app.waitFor(id("error"));
+  expect(app.shows("text:Offline")).toBe(true);
+  expect(app.shows(id("host-computer"))).toBe(true);
+  await app.press(id("refresh"));
+  await app.waitFor("text:This computer is online");
+  expect(app.shows("text:Online")).toBe(true);
+  expect(app.shows(id("error"))).toBe(false);
+});
+
+for (const platform of ["windows", "android", "ios"] as const) {
+  test("Remote: independent connect and confirmed delete targets on " + platform, async () => {
+    const app = await open(fixture, {
+      platform,
+      width: 320,
+      height: 850,
+      clock: {},
+      reducedMotion: true,
+      storage: { scenario: "delete" },
+      colorScheme: platform === "android" ? "dark" : "light",
+    });
+    await app.waitFor(id("delete-computer"));
+    const title = app.layout(platform === "windows" ? "text:DSH Remote" : id("account-name"))!;
+    const logout = app.layout(id("logout"))!;
+    expect(logout.clipped).toBe(false);
+    expect(logout.x >= title.x + title.width).toBe(true);
+    expect(logout.y < title.y + title.height && title.y < logout.y + logout.height).toBe(true);
+    if (platform === "windows") expect(app.shows("text:This computer is offline")).toBe(true);
+    const row = app.layout(id("connect-computer"))!;
+    const trash = app.layout(id("delete-computer"))!;
+    expect(trash.clipped).toBe(false);
+    expect(row.x + row.width <= trash.x).toBe(true);
+    expect(app.shows(id("connect-offline"))).toBe(false);
+    await app.press(id("delete-computer"));
+    await app.waitFor(id("delete-cancel"));
+    expect(app.shows("text:Linux · 1.2 · computer")).toBe(true);
+    await app.press(id("delete-cancel"));
+    expect(app.shows("text:deletes:0")).toBe(true);
+    await app.press(id("delete-offline"));
+    await app.waitFor("text:win32 · 1.2 · offline");
+    await app.press(id("delete-confirm"));
+    await app.waitFor("text:Could not delete this computer. Refresh the list and try again.");
+    expect(app.shows(id("host-offline"))).toBe(true);
+    await app.press(id("delete-offline"));
+    await app.press(id("delete-confirm"));
+    await app.waitFor("text:deletes:2");
+    expect(app.shows(id("host-offline"))).toBe(false);
+    expect(app.shows("text:member")).toBe(false);
+    await app.press(id("connect-computer"));
+    await app.waitFor("text:member");
+  });
+
+  test("Remote: provider brands and responsive sign-in on " + platform, async () => {
+    const app = await open(fixture, {
+      platform,
+      width: 560,
+      height: 1050,
+      clock: {},
+      reducedMotion: true,
+      storage: { scenario: "brands" },
+      colorScheme: "light",
+    });
+    if (platform === "windows") await app.press("text:Sign in");
+    await app.waitFor(id("oauth-dsbot"));
+    for (const width of [560, 320, 970]) {
+      await app.setViewport(width, 1050);
+      await app.setColorScheme(width === 320 ? "dark" : "light");
+      const buttons = ["github", "google", "zhihu", "qq", "dsbot"].map((key) =>
+        app.layout(id("oauth-" + key))!,
+      );
+      expect(buttons.every((b) => !b.clipped)).toBe(true);
+      expect(buttons[0].y === buttons[1].y).toBe(platform === "windows" && width > 320);
+      expect(buttons[4].width).toBe(app.layout(id("password-submit"))!.width);
+      for (const key of ["zhihu", "qq", "dsbot"])
+        expect(app.texts(id("oauth-" + key)).length).toBe(1);
+    }
+    await app.press(id("oauth-github"));
+    await app.waitFor(id("oauth-cancel"));
+    await app.press(id("oauth-cancel"));
+    await app.waitFor(id("oauth-dsbot"));
+  });
+}
+
 async function credentials(app: App) {
   await app.type(email, "demo@example.invalid");
   await app.type(password, "test-only");
@@ -147,6 +238,10 @@ test("Remote: device management keeps its own disclosure and shares the challeng
 function signedInBadge(app: App, label: string) {
   const badge = app.layout(id("status"))!;
   const title = app.layout("text:DSH Remote")!;
+  const logout = app.layout(id("logout"))!;
+  expect(logout.clipped).toBe(false);
+  expect(logout.x >= title.x + title.width).toBe(true);
+  expect(logout.y < badge.y).toBe(true);
   const text = app.layout(`${id("status")} >> text:${label}`)!;
   expect(badge.clipped).toBe(false);
   expect(badge.x).toBe(title.x);

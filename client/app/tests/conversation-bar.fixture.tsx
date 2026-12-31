@@ -1,4 +1,4 @@
-import { keymap, mount, Text, View } from "nsh";
+import { host, keymap, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../shared/app-store";
@@ -18,9 +18,27 @@ mount(() => {
   let retrySnapshot: unknown;
   let failSync = false;
   let waiting = false;
+  const sends = signal(0);
+  let release: (() => void) | undefined;
+  let followError = "";
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
+    dispatchAsync: host.params.slowSend
+      ? async (action: string, params: string): Promise<string> => {
+          if (action === "sessions/prompt") {
+            sends.update((value) => value + 1);
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            return JSON.stringify({ ok: true, value: retrySnapshot });
+          }
+          if (action === "sessions/get" && followError)
+            return JSON.stringify({ ok: false, error: followError });
+          return store.backend.dispatch(action, params);
+        }
+      : undefined,
     dispatch: (action, payload) => {
+      if (action === "sessions/requestId") return JSON.stringify({ ok: true, value: "prompt" });
       if (action === "sessions/updateQueue" && JSON.parse(payload).op === "resume") {
         retrySnapshot = { ...store.transcript(), running: true, queue: [] };
         return JSON.stringify({ ok: true, value: [] });
@@ -219,24 +237,92 @@ mount(() => {
     else if (!chat.approvals.length) store.transcript.set({ ...chat, approvals: [approval] });
     else store.transcript.set({ ...chat, running: false, workingActivity: "", approvals: [] });
   };
-  return <View style={{ flex: 1 }}>
-    <Shell store={store} />
-    <View style={{ flexDirection: "row", gap: 8 }}>
-      <Button testID="fixture-work" onPress={advance}>
-        <Text>{store.transcript().approvals.length ? "Approval" : store.transcript().workingActivity ? "Activity" : store.transcript().running ? "Running" : "Idle"}</Text>
-      </Button>
-      <Button onPress={() => store.runtime.update(r => ({ ...r, connected: !r.connected }))}><Text>Toggle link</Text></Button>
-      <Button onPress={() => store.starting.update(value => !value)}><Text>Start</Text></Button>
-      <Button onPress={() => store.syncing.update(value => !value)}><Text>Sync</Text></Button>
-      <Button onPress={() => store.syncError.set("timeout")}><Text>Fail sync</Text></Button>
+  return (
+    <View style={{ flex: 1 }}>
+      <Shell store={store} />
+      <If when={host.params.slowSend}>
+        <View style={{ flexDirection: "row", gap: 4 }}>
+          <Text>{"Sent " + sends()}</Text>
+          <Button testID="release-send" onPress={() => release?.()}>
+            <Text>Release</Text>
+          </Button>
+          <Button
+            testID="drop-follow"
+            onPress={() => {
+              followError =
+                "session/follow disconnected: read: WebSocket protocol error: Connection reset without closing handshake";
+              store.refreshActiveTranscript();
+            }}
+          >
+            <Text>Drop</Text>
+          </Button>
+          <Button
+            testID="restore-follow"
+            onPress={() => {
+              followError = "";
+            }}
+          >
+            <Text>Restore</Text>
+          </Button>
+          <Button testID="poll-follow" onPress={() => store.tick()}>
+            <Text>Poll</Text>
+          </Button>
+        </View>
+      </If>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button testID="fixture-work" onPress={advance}>
+          <Text>
+            {store.transcript().approvals.length
+              ? "Approval"
+              : store.transcript().workingActivity
+                ? "Activity"
+                : store.transcript().running
+                  ? "Running"
+                  : "Idle"}
+          </Text>
+        </Button>
+        <Button onPress={() => store.runtime.update((r) => ({ ...r, connected: !r.connected }))}>
+          <Text>Toggle link</Text>
+        </Button>
+        <Button onPress={() => store.starting.update((value) => !value)}>
+          <Text>Start</Text>
+        </Button>
+        <Button onPress={() => store.syncing.update((value) => !value)}>
+          <Text>Sync</Text>
+        </Button>
+        <Button onPress={() => store.syncError.set("timeout")}>
+          <Text>Fail sync</Text>
+        </Button>
+      </View>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button testID="fixture-zh" onPress={() => draft("zh-CN")}>
+          <Text>ZH</Text>
+        </Button>
+        <Button testID="fixture-en" onPress={() => draft("en")}>
+          <Text>EN</Text>
+        </Button>
+        <Button testID="fixture-long" onPress={longTitle}>
+          <Text>Long</Text>
+        </Button>
+        <Button onPress={interrupt}>
+          <Text>Interrupt</Text>
+        </Button>
+        <Button
+          onPress={() => {
+            failSync = true;
+            store.refreshActiveTranscript();
+          }}
+        >
+          <Text>Offline</Text>
+        </Button>
+        <Button
+          onPress={() =>
+            store.showNotice("Upload failed", "Long detail ".repeat(50).trim(), "error")
+          }
+        >
+          <Text>Toast</Text>
+        </Button>
+      </View>
     </View>
-    <View style={{ flexDirection: "row", gap: 8 }}>
-      <Button testID="fixture-zh" onPress={() => draft("zh-CN")}><Text>ZH</Text></Button>
-      <Button testID="fixture-en" onPress={() => draft("en")}><Text>EN</Text></Button>
-      <Button testID="fixture-long" onPress={longTitle}><Text>Long</Text></Button>
-      <Button onPress={interrupt}><Text>Interrupt</Text></Button>
-      <Button onPress={() => { failSync = true; store.refreshActiveTranscript(); }}><Text>Offline</Text></Button>
-      <Button onPress={() => store.showNotice("Upload failed", "Long detail ".repeat(50).trim(), "error")}><Text>Toast</Text></Button>
-    </View>
-  </View>;
+  );
 });

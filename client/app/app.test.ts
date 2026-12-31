@@ -48,34 +48,41 @@ test("desktop: navigation stays on the selected destination and local search sta
   expect(app.value("id:app-composer-input")).toBe("draft only");
 });
 
-for (const platform of ["windows", "android"] as const) test(`sidebar placement: ${platform}`, async () => {
-  const app = await open("./tests/detail-panel.fixture.tsx", { platform, width: 500, height: 802, reducedMotion: true });
-  await app.waitFor("id:chat-open-drawer");
-  expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
-  expect(app.shows("id:mobile-connection-welcome")).toBe(false);
-  expect(app.shows("id:startup-recovery")).toBe(false);
-  expect(app.count("id:chat-open-drawer")).toBe(1);
-  const key = app.layout("id:chat-open-drawer")!;
-  const pill = app.layout("id:chat-title-pill")!;
-  expect(key.y + key.height <= pill.y).toBe(platform === "windows");
-  await app.press("id:chat-open-drawer");
-  await app.waitFor("id:app-nav-devices");
-  expect(app.shows("id:app-account-menu")).toBe(false);
-  await app.press("id:app-nav-devices");
-  await app.waitFor(platform === "windows" ? "id:app-devices-page" : "id:mobile-host-sheet");
-  if (platform === "android") {
-    await app.press("id:host-manage-devices");
-    await app.waitFor("id:mobile-devices-switch-local");
-    await app.press("id:mobile-devices-switch-local");
-    await app.waitFor("id:local-install-done");
-    expect(app.shows("text:The local runtime is ready.")).toBe(true);
-    expect(app.shows("id:local-install-start")).toBe(false);
-    expect(app.shows("id:local-install-retry")).toBe(false);
-    await app.press("id:local-install-remote");
-    await app.waitFor("id:mobile-pair-input");
+for (const platform of ["windows", "android"] as const)
+  test(`sidebar placement: ${platform}`, async () => {
+    const app = await open("./tests/detail-panel.fixture.tsx", {
+      platform,
+      width: 500,
+      height: 802,
+      reducedMotion: true,
+    });
+    await app.waitFor("id:chat-open-drawer");
     expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
-  }
-});
+    expect(app.shows("id:mobile-connection-welcome")).toBe(false);
+    expect(app.shows("id:startup-recovery")).toBe(false);
+    expect(app.count("id:chat-open-drawer")).toBe(1);
+    const key = app.layout("id:chat-open-drawer")!;
+    const pill = app.layout("id:chat-title-pill")!;
+    expect(key.y + key.height <= pill.y).toBe(platform === "windows");
+    await app.press("id:chat-open-drawer");
+    await app.waitFor("id:app-nav-devices");
+    expect(app.shows("id:app-account-menu")).toBe(false);
+    await app.press("id:app-nav-devices");
+    await app.waitFor(platform === "windows" ? "id:app-devices-page" : "id:mobile-host-sheet");
+    if (platform === "android") {
+      await app.press("id:host-manage-devices");
+      await app.waitFor("id:mobile-devices-switch-local");
+      await app.press("id:mobile-devices-switch-local");
+      await app.waitFor("id:local-install-done");
+      expect(app.shows("text:The local runtime is ready.")).toBe(true);
+      expect(app.shows("id:local-install-start")).toBe(false);
+      expect(app.shows("id:local-install-retry")).toBe(false);
+      await app.press("id:local-install-remote");
+      await app.waitFor("id:mobile-scan-submit");
+      expect(app.shows("id:mobile-pair-input")).toBe(false);
+      expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
+    }
+  });
 
 test("desktop: settings and chat share the same collapsible sidebar", async () => {
   const app = await open("./tests/detail-panel.fixture.tsx", { platform: "windows", width: 1280, height: 800, reducedMotion: true });
@@ -404,23 +411,21 @@ test("phone: a missing saved computer keeps the shell and can open Devices witho
     platform: "android", width: 390, height: 844, reducedMotion: true, storage: { "mobile.connection.v1": saved },
   });
   const checkRecovery = () => {
-    expect(app.shows("id:remote-connection")).toBe(true);
+    expect(app.shows("id:host-option-missing")).toBe(true);
     expect(app.shows("text:Work laptop")).toBe(true);
     expect(app.shows("id:startup-recovery")).toBe(false);
     expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
     expect(app.shows("id:mobile-connection-welcome")).toBe(false);
     expect(app.shows("id:mobile-method-lan")).toBe(false);
     expect(app.shows("id:local-install-start")).toBe(false);
-    expect(app.shows("id:app-composer-input")).toBe(false);
+    expect(app.shows("id:app-composer-input")).toBe(true);
     expect(app.storage()["mobile.connection.v1"]).toBe(saved);
   };
-  await app.waitFor("id:remote-retry");
+  await app.waitFor("id:host-option-missing");
   await app.waitFor("text:Work laptop");
-  checkRecovery();
-  await app.press("text:Retry");
   await app.waitFor("text:Could not verify this computer. Check its pairing in Devices.");
   checkRecovery();
-  await app.press("text:Switch device");
+  await app.press("id:host-option-missing");
   await app.waitFor("id:app-devices-page");
   expect(app.shows("id:mobile-onboarding-devices")).toBe(false);
   expect(app.shows("id:startup-recovery")).toBe(false);

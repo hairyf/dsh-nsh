@@ -1,5 +1,5 @@
 import { SearchIcon } from "./icons";
-import { signal } from "nsh";
+import { platform, signal } from "nsh";
 import { Command, type CommandItem } from "nsh/base";
 import {
   colors,
@@ -28,7 +28,7 @@ export function ChoiceCommand(p: {
       query={query()}
       onQueryChange={({ query: value }) => query.set(value)}
       onCancel={p.onCancel}
-      autoFocus
+      autoFocus={platform.desktop}
       placeholder={p.placeholder}
       accessibilityLabel={p.placeholder}
       onSelect={({ id }) => p.onSelect(id)}

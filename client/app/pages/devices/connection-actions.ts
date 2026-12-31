@@ -21,7 +21,7 @@ export function connectionActions(p: MobileDeviceProps) {
   const { store, mobileConnection: connection } = p;
   const t = translator(store);
   const method = signal<ConnectionMethod>("scan");
-  const manual = signal(!p.onboarding);
+  const manual = signal(false);
   const pairedOpen = signal(false);
   const signedIn = signal(false);
   const scanning = signal(false);

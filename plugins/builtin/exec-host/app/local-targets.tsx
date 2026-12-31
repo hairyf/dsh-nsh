@@ -68,9 +68,16 @@ export function LocalTargets(p: {
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <Text style={caption()}>{title}</Text>
-        <Button testID="workspace-discover" variant="ghost" size="small" icon="undo"
-          busy={loading()} disabled={p.busy || loading()} onPress={() => void refresh()}
-          label={problem() ? t("重试", "Retry") : t("刷新", "Refresh")} />
+        <Button
+          testID="workspace-discover"
+          variant="ghost"
+          size="small"
+          icon="reload"
+          busy={loading()}
+          disabled={p.busy || loading()}
+          onPress={() => void refresh()}
+          label={problem() ? t("重试", "Retry") : t("刷新", "Refresh")}
+        />
       </View>
       <Select value={p.value || null} disabled={p.busy || !targets().length}
         accessibilityLabel={title} searchable={targets().length > 6}

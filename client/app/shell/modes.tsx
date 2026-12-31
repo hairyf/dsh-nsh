@@ -1,4 +1,4 @@
-import { computed, effect, linkedSignal, Storage, Text, View } from "nsh";
+import { computed, effect, linkedSignal, platform, Storage, Text, View } from "nsh";
 import { Button, Menu } from "nsh/base";
 import { buttonGlyph, buttonLabel, buttonLook, Icon, menuPopup, radius, Tip } from "../../components/gallery-ui";
 import { SidebarItem } from "../features/sessions/sidebar-item";
@@ -54,7 +54,7 @@ export function createModes(
   }
   const restoring = computed(() => {
     const plugin = requested();
-    if (!plugin) return preferred() === null;
+    if (!plugin) return platform.desktop && preferred() === null;
     if (store.management.pluginDiscovery() === "pending")
       return store.starting() || store.engineReady();
     return store.management.pluginDiscovery() === "ready" && !active() && pending(plugin);

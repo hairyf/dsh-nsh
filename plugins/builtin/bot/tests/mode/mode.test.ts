@@ -34,33 +34,41 @@ for (const platform of ['windows', 'android'] as const) test(`${platform}: enabl
   expect(app.shows('id:mode-switch')).toBe(false);
 });
 
-for (const platform of ['windows', 'android'] as const) test(`${platform}: restore Bot without mounting classic during startup or discovery`, async () => {
-  const app = await open('./mode.fixture.tsx', { ...options, platform, width: platform === 'android' ? 390 : options.width,
-    storage: { 'app.mode': 'ds-bot', 'mobile.connection.v1': JSON.stringify({ mode: { kind: 'local' } }) } });
-  expect(app.count('id:app-composer-input')).toBe(0);
-  await app.waitFor('id:mode-restoring');
-  await app.waitFor('id:mode-engine-loading >> text:Starting engine…');
-  expect(app.shows('id:bot-compose')).toBe(false);
-  await app.press('id:restore');
-  await app.waitFor('text:Startup inventory');
-  await app.waitFor('id:bot-compose');
-  expect(app.accessibility('id:bot-compose')?.disabled).toBe(true);
-  expect(app.count('id:app-composer-input')).toBe(0);
-  expect(app.count('id:ds-bot-root')).toBe(0);
-  await app.press('id:ready');
-  await app.waitFor('text:Checking inventory');
-  await app.waitFor('id:mode-restoring');
-  expect(app.count('id:app-main-surface')).toBe(1);
-  expect(app.shows('text:Premature RPC')).toBe(false);
-  expect(app.shows('id:app-starter-cards')).toBe(false);
-  expect(app.count('id:ds-bot-root')).toBe(0);
-  await app.press('id:release');
-  await app.waitFor('id:ds-bot-root');
-  expect(app.count('id:app-composer-input')).toBe(0);
-  await app.press('id:mode-switch');
-  await app.waitFor('id:app-composer-input');
-  expect(app.storage()['app.mode']).toBe('classic');
-});
+for (const platform of ["windows", "android"] as const)
+  test(`${platform}: restore Bot without mounting classic during startup or discovery`, async () => {
+    const app = await open("./mode.fixture.tsx", {
+      ...options,
+      platform,
+      width: platform === "android" ? 390 : options.width,
+      storage: {
+        "app.mode": "ds-bot",
+        "mobile.connection.v1": JSON.stringify({ mode: { kind: "local" } }),
+      },
+    });
+    expect(app.count("id:app-composer-input")).toBe(0);
+    await app.waitFor("id:mode-restoring");
+    await app.waitFor("id:mode-engine-loading >> text:Starting engine…");
+    expect(app.shows("id:bot-compose")).toBe(false);
+    await app.press("id:restore");
+    await app.waitFor("text:Startup inventory");
+    await app.waitFor("id:bot-compose");
+    expect(app.accessibility("id:bot-compose")?.disabled).toBe(true);
+    expect(app.count("id:app-composer-input")).toBe(0);
+    expect(app.count("id:ds-bot-root")).toBe(0);
+    await app.press("id:ready");
+    await app.waitFor("text:Checking inventory");
+    await app.waitFor("id:mode-restoring");
+    expect(app.count("id:app-main-surface")).toBe(1);
+    expect(app.shows("text:Premature RPC")).toBe(false);
+    expect(app.shows("id:draft-choices")).toBe(false);
+    expect(app.count("id:ds-bot-root")).toBe(0);
+    await app.press("id:release");
+    await app.waitFor("id:ds-bot-root");
+    expect(app.count("id:app-composer-input")).toBe(0);
+    await app.press("id:mode-switch");
+    await app.waitFor("id:app-composer-input");
+    expect(app.storage()["app.mode"]).toBe("classic");
+  });
 
 for (const folded of [false, true]) test(`desktop startup keeps the disabled mode frame in place, folded=${folded}`, async () => {
   const app = await open('./mode.fixture.tsx', { ...options, width:1804, height:1162, colorScheme:folded ? 'dark' : 'light',

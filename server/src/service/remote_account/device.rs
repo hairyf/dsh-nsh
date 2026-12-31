@@ -2,6 +2,7 @@
 use super::{ApiResult, INVALID, Worker, api::Api};
 use crate::remote::{gateway_client::GatewayIdentity, noise_ik::X25519KeyPair};
 use crate::types::now_ms;
+use futures_util::{StreamExt, stream};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -9,6 +10,10 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(super) const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+dsh-nsh.1");
+
+pub(super) fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
 
 #[derive(Serialize, Deserialize)]
 struct Identity {
@@ -65,6 +70,8 @@ pub(super) struct Device {
     pub provider: String,
     pub key: GatewayIdentity,
     pub host: Option<Box<Device>>,
+    // The login grant stays in the native client, separate from both device tokens.
+    account_token: Option<String>,
     tokens: Tokens,
 }
 
@@ -129,6 +136,7 @@ impl Device {
                 provider,
                 key,
                 host: None,
+                account_token: (role == "client").then(|| token.to_owned()),
                 tokens: Tokens::parse(result?)?,
             });
         }
@@ -207,7 +215,7 @@ impl Device {
         let mut hosts = Vec::new();
         for item in body["items"].as_array().ok_or(INVALID)? {
             if item["role"] != "host"
-                || !item["deviceId"].is_string()
+                || !item["deviceId"].as_str().is_some_and(valid_id)
                 || !item["platform"].is_string()
                 || !item["name"].is_string()
                 || item["membershipId"].as_str().is_none_or(str::is_empty)
@@ -216,11 +224,78 @@ impl Device {
             }
             hosts.push(json!({
                 "deviceId":item["deviceId"], "membershipId":item["membershipId"], "name":item["name"],
-                "platform":item["platform"], "online":item["online"] == true,
+                "platform":item["platform"], "online":item["online"].as_bool(),
                 "clientVersion":item["clientVersion"].as_str(), "harnessVersion":item["harnessVersion"].as_str(),
                 "lastSeenAt":item["lastSeenAt"].as_u64().filter(|v| *v > 0),
             }));
         }
-        Ok(hosts)
+        // Directory rows may be cached. Resolve each current membership while
+        // retaining list-only servers and bounding simultaneous requests.
+        let access = self.access();
+        Ok(stream::iter(hosts)
+            .map(|mut row| async move {
+                let id = row["deviceId"].as_str().unwrap();
+                match api.descriptor(access, id, &row["membershipId"]).await {
+                    Ok(info) => {
+                        if let Ok(online) = api.online(access, id, &info).await {
+                            row["online"] = json!(online);
+                        }
+                        for field in ["clientVersion", "harnessVersion"] {
+                            if info[field].is_string() {
+                                row[field] = info[field].clone();
+                            }
+                        }
+                        if info["lastSeenAt"].as_u64().is_some_and(|v| v > 0) {
+                            row["lastSeenAt"] = info["lastSeenAt"].clone();
+                        }
+                    }
+                    Err("HOST_OFFLINE") => row["online"] = json!(false),
+                    Err("PEER_UNAVAILABLE") => return None,
+                    Err("NOT_FOUND") if row["online"].is_null() => {
+                        row["online"] = json!(api.presence(access, id).await.ok());
+                    }
+                    Err(_) => (),
+                }
+                Some(row)
+            })
+            .buffered(6)
+            .filter_map(std::future::ready)
+            .collect()
+            .await)
+    }
+
+    pub async fn remove_host(&mut self, api: &Api, id: &str, membership: &Value) -> ApiResult<()> {
+        self.rotate(api, false).await?;
+        match api.descriptor(self.access(), id, membership).await {
+            Ok(_) => (),
+            Err("HOST_OFFLINE") => {
+                let current = self.list(api).await.map_err(|_| "REMOVE_FAILED")?;
+                if !current
+                    .iter()
+                    .any(|row| row["deviceId"] == id && row["membershipId"] == *membership)
+                {
+                    return Err("REMOVE_FAILED");
+                }
+            }
+            Err(_) => return Err("REMOVE_FAILED"),
+        }
+        let token = self
+            .account_token
+            .as_deref()
+            .ok_or("REMOVE_LOGIN_REQUIRED")?;
+        match api
+            .request(
+                Method::DELETE,
+                &format!("/api/v1/account/devices/{id}"),
+                Some(token),
+                None,
+            )
+            .await
+        {
+            Ok(body) if body.is_null() || body["status"] == "revoked" => Ok(()),
+            Err("AUTH_INVALID") => Err("REMOVE_LOGIN_REQUIRED"),
+            Err("RATE_LIMITED") => Err("RATE_LIMITED"),
+            _ => Err("REMOVE_FAILED"),
+        }
     }
 }

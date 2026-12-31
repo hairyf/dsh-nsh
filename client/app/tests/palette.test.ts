@@ -1,5 +1,25 @@
 import { expect, open, test } from "nsh/test";
 
+for (const platform of ["android", "ios", "windows"] as const) {
+  for (const workspace of [true, false]) {
+    test(`${platform}: ${workspace ? "workspace" : "model"} picker search focus`, async () => {
+      const app = await open("./palette.fixture.tsx", {
+        platform,
+        width: 390,
+        height: 800,
+        host: { params: { workspace } },
+        reducedMotion: true,
+      });
+      const search = "label:输入关键词筛选";
+      await app.waitFor(search);
+      await app.keyboard.press("d");
+      expect(app.value(search)).toBe(platform === "windows" ? "d" : "");
+      await app.type(search, "e");
+      expect(app.value(search)).toBe(platform === "windows" ? "de" : "e");
+    });
+  }
+}
+
 test("workspace picker localizes the automatic name and keeps the original searchable", async () => {
   const app = await open("./palette.fixture.tsx", {
     platform: "windows",

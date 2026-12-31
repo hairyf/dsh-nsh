@@ -18,6 +18,7 @@ function fixture(){
     bootstrapJson:()=>JSON.stringify({runtime:status,settings:{lang:'en',colorScheme:'system'},workspaces:[],models:[],sessions:[],terminals:[],skills:[]}),
     startRuntime:()=>JSON.stringify({status,busy:false}),dispatch:(action:string)=>JSON.stringify(action==='catalog/read'?{ok:false,error:'catalog offline'}:{ok:true,value:[]}),
     async dispatchAsync(action:string,raw:string){
+      if (action === "catalog/read") return JSON.stringify({ ok: false, error: "catalog offline" });
       if(action==='plugins/toggleBundle'||action==='plugins/toggle'){
         host.writes++;
         if(host.apply)host.enabled=JSON.parse(raw).enabled;
@@ -62,9 +63,9 @@ test('connected startup can toggle an installation-supplied bundle without a pro
   expect(store.notice()).toBeNull();
 });
 
-test('catalog errors stay in the selector and do not create a second notice',()=>{
+test("catalog errors stay in the selector and do not create a second notice", async () => {
   const {store}=fixture();
-  store.readCatalog(true);
+  await store.readCatalog(true);
   expect(store.catalogErrors()).toEqual(['catalog offline']);
   expect(store.notice()).toBeNull();
 });

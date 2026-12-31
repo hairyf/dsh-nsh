@@ -465,56 +465,158 @@ export function PaletteDialog(p: PaletteDialogProps) {
     const choice = row(id);
     if (choice && !choice.disabled) p.select(choice.id, () => query.set(""));
   }
-  const hint=()=>zh()?"输入关键词筛选":"Filter choices";
-  return <Dialog open={!!kind()} animation="fade" onOpenChange={({open})=>{if(!open && !p.busy)p.close();}}
-    backdropStyle={backdrop()} style={{marginHorizontal:"auto",marginTop:"12%",width:560,maxWidth:"92%",maxHeight:"74%"}}>
-    <If when={!!p.preview} else={
-      <View testID="conversation-choice-dialog" class={commandClasses.root} style={{position:"relative",maxHeight:"100%"}}>
-      <Command style={{flexShrink:1}} items={items()} query={query()} onQueryChange={({query:q})=>query.set(q)} onCancel={cancel} autoFocus
-        searchBarStyle={kind()==="model" ? {marginBottom:group()?82:44} : undefined}
-        placeholder={hint()} accessibilityLabel={hint()} onSelect={({id})=>select(id)}
-        searchBarClass={commandClasses.searchBar} searchClass={commandClasses.search} listClass={`${commandClasses.list} max-h-96`}
-        itemClass={commandClasses.item} searchPrefix={<Icon name="search" size={16} tint={colors.muted}/>}
-        empty={<CommandEmpty label={p.empty || (!items().length && catalogStatus()) || (zh()?"没有匹配的结果":"No results")}/>}
-        footer={<><If when={!!catalogStatus() && (!!items().length || (!p.loading && !!p.retry))}>
-          <View class="flex-row items-center gap-2 border-t border-border px-3 py-2">
-            <Text style={{flex:1,color:colors.muted,fontSize:12}}>{items().length ? catalogStatus() : ""}</Text>
-            <If when={!p.loading && !!p.retry}>
-              <Button testID={p.retryID} variant="ghost" size="small" label={zh()?"重试":"Retry"} onPress={()=>p.retry?.()} />
-            </If>
-          </View>
-        </If>{p.footer?.()}</>}
-        renderItem={entry=>row(entry.id)?.icon?
-          <View style={{flexDirection:'row',alignItems:'center',paddingLeft:8}}>
-            {row(entry.id)?.icon?.()}
-            <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} note={row(entry.id)?.note} detail={row(entry.id)?.description}/></View>
-          </View>:kind()!=="model" || entry.id === resetKey || row(entry.id)?.rootChoice ? <CommandRow entry={entry} detail={row(entry.id)?.description} note={row(entry.id)?.note}/> :
-          <View style={{flexDirection:"row",alignItems:"center",paddingLeft:8}}>
-            <View testID="palette-row-icon">{brand(entry.id,entry.label,18)}</View>
-            <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} drillDown={!group() && !entry.checked} note={row(entry.id)?.note ?? modelNotes().get(entry.id)} detail={row(entry.id)?.description}/></View>
-          </View>}/>
-        <If when={kind()==="model"}>
-          <View style={{position:"absolute",top:54,left:14,right:14,gap:8}}>
-            <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
-              <Each of={modes} key={key=>key}>{key=>{
-                const selected=()=>mode()===key();
-                return <BaseButton testID={'model-group-'+key()} accessibilityLabel={modeLabel(key())}
-                  disabled={p.busy} selected={selected()} onPress={()=>changeMode(key())} {...buttonLook("secondary",{selected})}>
-                  <Text style={buttonLabel("secondary",{selected})}>{modeLabel(key())}</Text>
-                </BaseButton>;
-              }}</Each>
-            </View>
-            <If when={group()}>
-              <View style={{flexDirection:"row",alignItems:"center",gap:1}}>
-                <BreadcrumbItem testID="model-group-back" label={modeLabel(mode())} onPress={back}/>
-                <BreadcrumbItem testID="model-group-current" separator label={group()?.label ?? ""}
-                  icon={brand(groupId(),group()?.label ?? "",16)}/>
+  const hint = () => (zh() ? "输入关键词筛选" : "Filter choices");
+  return (
+    <Dialog
+      open={!!kind()}
+      animation="fade"
+      onOpenChange={({ open }) => {
+        if (!open && !p.busy) p.close();
+      }}
+      backdropStyle={backdrop()}
+      style={{
+        marginHorizontal: "auto",
+        marginTop: "12%",
+        width: 560,
+        maxWidth: "92%",
+        maxHeight: "74%",
+      }}
+    >
+      <If
+        when={!!p.preview}
+        else={
+          <View
+            testID="conversation-choice-dialog"
+            class={commandClasses.root}
+            style={{ position: "relative", maxHeight: "100%" }}
+          >
+            <Command
+              style={{ flexShrink: 1 }}
+              items={items()}
+              query={query()}
+              onQueryChange={({ query: q }) => query.set(q)}
+              onCancel={cancel}
+              autoFocus={platform.desktop}
+              searchBarStyle={kind() === "model" ? { marginBottom: group() ? 82 : 44 } : undefined}
+              placeholder={hint()}
+              accessibilityLabel={hint()}
+              onSelect={({ id }) => select(id)}
+              searchBarClass={commandClasses.searchBar}
+              searchClass={commandClasses.search}
+              listClass={`${commandClasses.list} max-h-96`}
+              itemClass={commandClasses.item}
+              searchPrefix={<Icon name="search" size={16} tint={colors.muted} />}
+              empty={
+                <CommandEmpty
+                  label={
+                    p.empty ||
+                    (!items().length && catalogStatus()) ||
+                    (zh() ? "没有匹配的结果" : "No results")
+                  }
+                />
+              }
+              footer={
+                <>
+                  <If when={!!catalogStatus() && (!!items().length || (!p.loading && !!p.retry))}>
+                    <View class="flex-row items-center gap-2 border-t border-border px-3 py-2">
+                      <Text style={{ flex: 1, color: colors.muted, fontSize: 12 }}>
+                        {items().length ? catalogStatus() : ""}
+                      </Text>
+                      <If when={!p.loading && !!p.retry}>
+                        <Button
+                          testID={p.retryID}
+                          variant="ghost"
+                          size="small"
+                          label={zh() ? "重试" : "Retry"}
+                          onPress={() => p.retry?.()}
+                        />
+                      </If>
+                    </View>
+                  </If>
+                  {p.footer?.()}
+                </>
+              }
+              renderItem={(entry) =>
+                row(entry.id)?.icon ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 8 }}>
+                    {row(entry.id)?.icon?.()}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <CommandRow
+                        entry={entry}
+                        note={row(entry.id)?.note}
+                        detail={row(entry.id)?.description}
+                      />
+                    </View>
+                  </View>
+                ) : kind() !== "model" || entry.id === resetKey || row(entry.id)?.rootChoice ? (
+                  <CommandRow
+                    entry={entry}
+                    detail={row(entry.id)?.description}
+                    note={row(entry.id)?.note}
+                  />
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 8 }}>
+                    <View testID="palette-row-icon">{brand(entry.id, entry.label, 18)}</View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <CommandRow
+                        entry={entry}
+                        drillDown={!group() && !entry.checked}
+                        note={row(entry.id)?.note ?? modelNotes().get(entry.id)}
+                        detail={row(entry.id)?.description}
+                      />
+                    </View>
+                  </View>
+                )
+              }
+            />
+            <If when={kind() === "model"}>
+              <View style={{ position: "absolute", top: 54, left: 14, right: 14, gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Each of={modes} key={(key) => key}>
+                    {(key) => {
+                      const selected = () => mode() === key();
+                      return (
+                        <BaseButton
+                          testID={"model-group-" + key()}
+                          accessibilityLabel={modeLabel(key())}
+                          disabled={p.busy}
+                          selected={selected()}
+                          onPress={() => changeMode(key())}
+                          {...buttonLook("secondary", { selected })}
+                        >
+                          <Text style={buttonLabel("secondary", { selected })}>
+                            {modeLabel(key())}
+                          </Text>
+                        </BaseButton>
+                      );
+                    }}
+                  </Each>
+                </View>
+                <If when={group()}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 1 }}>
+                    <BreadcrumbItem
+                      testID="model-group-back"
+                      label={modeLabel(mode())}
+                      onPress={back}
+                    />
+                    <BreadcrumbItem
+                      testID="model-group-current"
+                      separator
+                      label={group()?.label ?? ""}
+                      icon={brand(groupId(), group()?.label ?? "", 16)}
+                    />
+                  </View>
+                </If>
               </View>
             </If>
           </View>
-        </If>
-      </View>
-    }>{p.preview?.()}</If>
-    <If when={!!kind()}><DialogNotice/></If>
-  </Dialog>;
+        }
+      >
+        {p.preview?.()}
+      </If>
+      <If when={!!kind()}>
+        <DialogNotice />
+      </If>
+    </Dialog>
+  );
 }

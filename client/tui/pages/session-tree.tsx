@@ -88,7 +88,7 @@ export function SessionTreeScene(props: SessionProps) {
     }
     batch(() => { menu.set(entry); actionIndex.set(0); });
   }
-  function run(op: Operation) {
+  async function run(op: Operation) {
     const target = source();
     if (op === "cancel") { closeMenu(); return; }
     if (!target || !actions().some(action => action.op === op)) {
@@ -116,7 +116,7 @@ export function SessionTreeScene(props: SessionProps) {
     if (confirm() !== op) { show(entry); confirm.set(op); return; }
     const draft = op === "adopt" ? store.draft() : "";
     const quote = op === "adopt" ? store.quotedText() : null;
-    const child = store.branchSession(sid, entry.item?.seq);
+    const child = await store.branchSession(sid, entry.item?.seq);
     closeMenu();
     if (!child || store.activeSessionId() !== child.id || child.id === sid) return;
     if (op === "adopt") {

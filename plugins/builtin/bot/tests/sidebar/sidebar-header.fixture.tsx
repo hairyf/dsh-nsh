@@ -26,8 +26,11 @@ mount(() => {
     dispatch(action, args) {
       if (action === "bootstrap") return ok(snapshot);
       if (platform.desktop && action === "remote/gatewayStatus") return ok({ name: "Development workstation with a deliberately long device name" });
-      if (action === "remote/connectComputer") {
-        const { id } = JSON.parse(args);
+      if (action === "mobile/beginSwitch") return ok("switch");
+      if (action === "mobile/installed") return ok(false);
+      if (action === "mobile/switch" || action === "remote/connectComputer") {
+        const { id, local } = JSON.parse(args);
+        if (local) return ok({ needsSetup: true });
         const computer = snapshot.pairedComputers.find((c: { id: string }) => c.id === id);
         if (!computer || id === "pc-0") return JSON.stringify({ ok: false, error: "Offline" });
         for (const c of snapshot.pairedComputers) c.connected = c === computer;

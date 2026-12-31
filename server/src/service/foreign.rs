@@ -19,12 +19,11 @@ impl DshNshService {
                 let key = require_str(&params, "key")?;
                 let revision = require_str(&params, "revision")?;
                 let home = self.dsh_home.clone();
-                let lease = self.connection.read().await;
-                let Some(conn) = lease.as_ref() else { bail!("runtime/not-connected"); };
+                let conn = self.host_connection().await?;
                 let id = tokio::task::spawn_blocking(move || {
                     migrate::import_foreign(&source, &root, &home, &key, &revision)
                 }).await??;
-                self.sync_host_sessions(conn).await?;
+                self.sync_host_sessions(&conn).await?;
                 if !self.session_summary(&id).is_ok_and(|s| s.backend == "dsh") {
                     bail!("foreign/import-not-visible: refresh the host session list");
                 }

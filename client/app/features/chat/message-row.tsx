@@ -611,7 +611,12 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore; compact: b
   };
   const remove = () => {
     const sessionId = store.activeSessionId();
-    if (sessionId && store.call("sessions/updateQueue", { sessionId, op: "remove", id: prompt().id })) store.refreshActiveTranscript();
+    if (sessionId)
+      void store.sessionCommand("sessions/updateQueue", {
+        sessionId,
+        op: "remove",
+        id: prompt().id,
+      });
   };
   return (
     <View style={{ alignItems: "flex-end", gap: 5 }}>

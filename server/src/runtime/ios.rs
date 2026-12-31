@@ -1,5 +1,5 @@
 //! DSH Go's in-process NodeMobile runtime, pinned by the iOS build.
-mod archive;
+pub(super) mod archive;
 #[cfg(target_os = "ios")]
 mod host;
 
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(target_os = "ios")]
-pub(super) use host::{available, running, set_foreground, start, stop};
+pub(super) use host::{available, running, set_foreground, start, stop, wait_stopped};
 
 pub(super) const DSH_VERSION: &str = "0.3.0-rc.2";
 
