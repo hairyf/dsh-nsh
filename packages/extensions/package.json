@@ -1,9 +1,10 @@
 {
   "name": "@dsh-nsh/extensions",
   "version": "0.1.0-alpha.1",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "files": [
-    "*.d.ts"
+    "*.d.ts",
+    "LICENSE"
   ],
   "types": "./index.d.ts",
   "publishConfig": {

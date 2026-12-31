@@ -53,6 +53,9 @@ test("the published types and official NSH commands work outside the workspace",
     manifest.devDependencies["@dsh-nsh/extensions"] = "file:../types.tgz";
     writeFileSync(path, JSON.stringify(manifest));
     run(plugin, ["bun", "install", "--ignore-scripts"]);
+    const installed = join(plugin, "node_modules/@dsh-nsh/extensions");
+    expect(JSON.parse(read(join(installed, "package.json"))).license).toBe("MIT");
+    expect(read(join(installed, "LICENSE"))).toBe(read(join(repo, "packages/extensions/LICENSE")));
     writeFileSync(join(plugin, "Examples.tsx"), examples());
     run(plugin, ["nsh", "check", "."]);
     for (const key of ["root", "release", "other"]) run(work, ["nsh", "keygen", key]);

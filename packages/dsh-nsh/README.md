@@ -182,6 +182,6 @@ The app and terminal interfaces draw inspiration from [DSH Go](https://github.co
 
 Thanks to the contributors of these projects.
 
-[AGPL-3.0-only](https://github.com/hairyf/dsh-nsh/blob/main/LICENSE) © Hairyf.
+[AGPL-3.0-only](https://github.com/hairyf/dsh-nsh/blob/main/LICENSE) © Hairyf. The `@dsh-nsh/extensions` type declarations use the [MIT license](https://github.com/hairyf/dsh-nsh/blob/main/packages/extensions/LICENSE).
 
 Third-party terms: [NSH Gallery](https://github.com/hairyf/dsh-nsh/blob/main/client/components/gallery-ui/NOTICE.md) · [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/bot/NOTICE.txt) · [Provider icons](https://github.com/hairyf/dsh-nsh/blob/main/client/app/features/providers/brand-NOTICES.txt).

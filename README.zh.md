@@ -182,6 +182,6 @@ DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户
 
 感谢这些项目的贡献者。
 
-[AGPL-3.0-only](LICENSE) © Hairyf。
+[AGPL-3.0-only](LICENSE) © Hairyf。`@dsh-nsh/extensions` 类型声明采用 [MIT 许可](packages/extensions/LICENSE)。
 
 第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

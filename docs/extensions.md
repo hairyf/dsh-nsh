@@ -1,6 +1,6 @@
 # 开发 DSH NSH 扩展
 
-一个 npm 包可以同时提供 Cordis 后端、NSH 的 App 与终端界面，以及原有的 Web 客户端。用 NSH 0.11.1 官方命令检查、签名和打包。[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 只提供 TypeScript 声明，运行时 API 由宿主传给扩展。
+一个 npm 包可以同时提供 Cordis 后端、NSH 的 App 与终端界面，以及原有的 Web 客户端。用 NSH 0.11.1 官方命令检查、签名和打包。[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 采用 [MIT 许可](../packages/extensions/LICENSE)，只提供 TypeScript 声明。运行时 API 由宿主传给扩展。
 
 [创建插件](#创建插件) · [签名与打包](#签名与打包) · [本机安装](#本机安装) · [开发者认证](#开发者认证) · [App 与终端](#app-与终端) · [159 个 DSH 槽位](#dsh-原生槽位参考) · [宿主维护](#宿主维护)
 
