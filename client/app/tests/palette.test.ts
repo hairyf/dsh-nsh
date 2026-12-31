@@ -1,5 +1,44 @@
 import { expect, open, test } from "nsh/test";
 
+for (const platform of ["android", "ios", "windows"] as const) {
+  for (const workspace of [true, false]) {
+    test(`${platform}: ${workspace ? "workspace" : "model"} picker search focus`, async () => {
+      const app = await open("./palette.fixture.tsx", {
+        platform,
+        width: 390,
+        height: 800,
+        host: { params: { workspace } },
+        reducedMotion: true,
+      });
+      const search = "label:输入关键词筛选";
+      await app.waitFor(search);
+      await app.keyboard.press("d");
+      expect(app.value(search)).toBe(platform === "windows" ? "d" : "");
+      await app.type(search, "e");
+      expect(app.value(search)).toBe(platform === "windows" ? "de" : "e");
+    });
+  }
+}
+
+test("workspace picker localizes the automatic name and keeps the original searchable", async () => {
+  const app = await open("./palette.fixture.tsx", {
+    platform: "windows",
+    width: 500,
+    height: 800,
+    host: { params: { workspace: true } },
+    reducedMotion: true,
+  });
+  await app.waitFor("text:默认工作区");
+  expect(app.shows("text:My Project")).toBe(true);
+  const search = "label:输入关键词筛选";
+  await app.type(search, "默认");
+  await app.waitFor("text:My Project", { state: "gone" });
+  expect(app.shows("text:默认工作区")).toBe(true);
+  await app.clear(search);
+  await app.type(search, "default-workspace");
+  await app.waitFor("text:默认工作区");
+});
+
 for (const [mode, root, label] of [["model", "模型", "DeepSeek-V4.1-Flash"], ["provider", "提供商", "DeepSeek Official"]]) {
   test(`palette breadcrumb: ${mode} restores the group filter`, async () => {
     const app = await open("./palette.fixture.tsx", { platform: "windows", width: 500, height: 800, reducedMotion: true });

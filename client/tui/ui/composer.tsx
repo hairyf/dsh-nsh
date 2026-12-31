@@ -1,4 +1,4 @@
-import { emptyPromptAction } from "../../../plugins/registry/terminal";
+import { emptyPromptAction } from "../../registry/terminal";
 import { localWorkspace } from "../../shared/workspace-access";
 import { panelCommandSlot } from "../../inject/panels";
 import {
@@ -380,25 +380,38 @@ export function TuiComposer(props: ComposerProps) {
       }, failed);
     }
   }
-  function withdraw(id: string) {
+  async function withdraw(id: string) {
     const entry = store.transcript().queue.find((item) => item.id === id);
     if (!entry || !sid()) return;
     const label = t("Queued", "排队");
     // Do not lose opaque attachments: the text editor has no restaging API.
-    if (entry.sourceKind !== "user" || entry.attachments.length || !entry.text || !entry.inboxId ||
-        store.call("sessions/updateQueue", { sessionId: sid(), op: "remove", id }) === null) {
-      store.showNotice(label, t("Could not withdraw the queued copy.", "未能撤回队列中的消息。"), "warning");
+    if (
+      entry.sourceKind !== "user" ||
+      entry.attachments.length ||
+      !entry.text ||
+      !entry.inboxId ||
+      (await store.sessionCommand("sessions/updateQueue", {
+        sessionId: sid(),
+        op: "remove",
+        id,
+      })) === null
+    ) {
+      store.showNotice(
+        label,
+        t("Could not withdraw the queued copy.", "未能撤回队列中的消息。"),
+        "warning",
+      );
       return;
     }
-    store.refreshActiveTranscript();
     store.showNotice(label, t("Message withdrawn for editing.", "已撤回消息，可重新编辑。"));
     return entry;
   }
-  function retract(id: string, replace = false) {
+  async function retract(id: string, replace = false) {
     if (!enabled() || composing() || searching() || (!replace && store.draft())) return;
-    const entry = withdraw(id);
-    if (!entry) return;
-    apply(draftOf(entry.text));
+    const previous = store.draft();
+    const entry = await withdraw(id);
+    if (!entry || disposed) return;
+    apply(draftOf(store.draft() === previous ? entry.text : store.draft() + "\n" + entry.text));
     focus();
   }
   function pullBackLast() {
@@ -408,9 +421,8 @@ export function TuiComposer(props: ComposerProps) {
   }
   function clearQueue() {
     if (!sid()) return;
-    store.call("sessions/updateQueue", { sessionId: sid(), op: "clear" });
+    void store.sessionCommand("sessions/updateQueue", { sessionId: sid(), op: "clear" });
     dock.set(null);
-    store.refreshActiveTranscript();
   }
 
   function submit(raw: string, mode?: Placement) {
@@ -427,14 +439,14 @@ export function TuiComposer(props: ComposerProps) {
       else if (props.expanded()) props.onToggleExpand();
       return;
     }
-    beforeSend();
+    beforeSend(store);
     const project = workspace();
     const prior = store.inputHistory();
     editor?.commitComposition();
     const result = hasImages ? store.submit(text, mode, true) : store.sendPrompt(text, mode, props.onCommandRoute);
     if (!result && hasImages && !store.notice()) store.showNotice("DSH", t("Could not send. Your attachments and draft were kept.", "发送失败，已保留附件与草稿。"), "warning");
     if (!result || store.sending()) return;
-    if (text.startsWith("/") && !/^\/(?:feedback|share|hosted-share|config-import)(?:\s|$)/i.test(text) && store.inputHistory() === prior) remember(text, project);
+    if (text.startsWith("/") && !/^\/(?:feedback|share)(?:\s|$)/i.test(text) && store.inputHistory() === prior) remember(text, project);
     if (disposed) return;
     undo.clear();
     vimUndo.clear();

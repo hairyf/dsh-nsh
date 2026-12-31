@@ -57,7 +57,10 @@ export function isPluginInstalled(
     : !!bundle;
 }
 
-export function isAdapterActive(store: PluginInventory, meta: PluginMeta) {
+export function isAdapterActive(
+  store: PluginInventory,
+  meta: Pick<PluginMeta, "packageName" | "hostRowId" | "embeddedIn" | "requiredRows">,
+) {
   if (!isPluginInstalled(store, meta.packageName, meta.hostRowId, meta.embeddedIn)) return false;
   if (!meta.requiredRows) return true;
   const bundle = store.management.bundles().find((b) => b.name === meta.packageName);

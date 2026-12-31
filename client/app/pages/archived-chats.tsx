@@ -337,63 +337,62 @@ function ArchiveView(p: PageProps) {
           />
         </If>
       }
-    >
-      <View
-        testID="archive-toolbar"
-        onLayout={({ bounds }) => toolbarWidth.set(bounds.size.width)}
-        style={{
-          position: "sticky",
-          top: 0,
-          zIndex: 2,
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-          paddingVertical: 8,
-          backgroundColor: colors.background,
-        }}
-      >
-        <View style={{ flexBasis: 220, flexGrow: 1, minWidth: 0 }}>
-          <Search
-            testID="archive-search"
-            hint={t("搜索已归档的聊天", "Search archived chats")}
-            value={query()}
-            change={query.set}
-          />
-        </View>
+      toolbar={
         <View
+          testID="archive-toolbar"
+          onLayout={({ bounds }) => toolbarWidth.set(bounds.size.width)}
           style={{
             flexDirection: "row",
             flexWrap: "wrap",
             alignItems: "center",
             gap: 8,
-            width: separateFilters() ? "100%" : undefined,
-            maxWidth: "100%",
+            paddingVertical: 8,
+            backgroundColor: colors.background,
           }}
         >
-          <View testID="archive-sort" style={pickerStyle()}>
-            <Choice
-              settings
-              label={t("排序方式", "Sort by")}
-              value={sort()}
-              items={sorts()}
-              change={(value) => sort.set(value as Sort)}
+          <View style={{ flexBasis: 220, flexGrow: 1, minWidth: 0 }}>
+            <Search
+              testID="archive-search"
+              hint={t("搜索已归档的聊天", "Search archived chats")}
+              value={query()}
+              change={query.set}
             />
           </View>
-          <View testID="archive-project" style={pickerStyle()}>
-            <Choice
-              settings
-              label={projectLabel()}
-              value={selected()}
-              items={[
-                { value: "all", title: projectLabel() },
-                ...groups().map((group) => ({ value: group.id, title: group.name })),
-              ]}
-              change={project.set}
-            />
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 8,
+              width: separateFilters() ? "100%" : undefined,
+              maxWidth: "100%",
+            }}
+          >
+            <View testID="archive-sort" style={pickerStyle()}>
+              <Choice
+                settings
+                label={t("排序方式", "Sort by")}
+                value={sort()}
+                items={sorts()}
+                change={(value) => sort.set(value as Sort)}
+              />
+            </View>
+            <View testID="archive-project" style={pickerStyle()}>
+              <Choice
+                settings
+                label={projectLabel()}
+                value={selected()}
+                items={[
+                  { value: "all", title: projectLabel() },
+                  ...groups().map((group) => ({ value: group.id, title: group.name })),
+                ]}
+                change={project.set}
+              />
+            </View>
           </View>
         </View>
-      </View>
+      }
+    >
       <If when={!store.engineReady()}>
         <Note
           text={t("连接设备后可查看已归档的聊天。", "Connect to a device to view archived chats.")}

@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { viewport as windowSize } from "../../../components/native/zoom";
 import { computed, linkedSignal, Scroll, View } from "nsh";
 import { ContextMenu, Popover } from "nsh/base";
@@ -89,26 +90,74 @@ export function SidebarHeader(p: {
       </If>
     );
   }
-  return <View style={{ flexShrink: 0, alignSelf: "stretch" }}>
-    <View role="navigation" style={{ paddingHorizontal: p.rail ? 0 : 10, paddingTop: p.rail ? 6 : 4,
-      alignItems: p.rail ? "center" : "stretch", gap: gap() }}>
-      <If when={!!p.modes}>
-        <ModeMenu modes={p.modes!} zh={p.store.settings().lang === "zh-CN"} rail={p.rail} />
-      </If>
-      <If when={!!p.classic}>
-        <SidebarItem testID="app-nav-chats" icon="plus" label={text("nav.chats")} rail={p.rail}
-          selected={p.activePage() === "chats" && !p.store.activeSessionId()} press={() => p.classic!.newChat()} />
-      </If>
-      <Each of={pinned()} key={item => item.page}>{item => <ShortcutRow item={item()} />}</Each>
-      <If when={!!p.classic}>
-        <SidebarItem testID="app-nav-plugins" icon="puzzle" label={text("nav.plugins")} rail={p.rail}
-          selected={p.activePage() === "plugins"} press={() => p.classic!.plugins()}
-          renderAction={hovered => <If when={!p.rail && more().length > 0}><More hovered={hovered} /></If>} />
-        <If when={p.rail && more().length > 0}><More /></If>
+  return (
+    <View style={{ flexShrink: 0, alignSelf: "stretch" }}>
+      <View
+        role="navigation"
+        style={{
+          paddingHorizontal: p.rail ? 0 : 10,
+          paddingTop: p.rail ? 6 : 4,
+          alignItems: p.rail ? "center" : "stretch",
+          gap: gap(),
+        }}
+      >
+        <Slot name="sidebar.brand.mark" store={p.store} owner={{ rail: p.rail }} />
+        <If when={!p.rail}>
+          <Slot name="sidebar.brand.name" store={p.store} />
+        </If>
+        <If when={!!p.modes}>
+          <ModeMenu modes={p.modes!} zh={p.store.settings().lang === "zh-CN"} rail={p.rail} />
+        </If>
+        <If when={!!p.classic}>
+          <Slot
+            name="sidebar.chat.conversation"
+            store={p.store}
+            owner={{ newChat: p.classic!.newChat, rail: p.rail }}
+          >
+            <SidebarItem
+              testID="app-nav-chats"
+              icon="plus"
+              label={text("nav.chats")}
+              rail={p.rail}
+              selected={p.activePage() === "chats" && !p.store.activeSessionId()}
+              press={() => p.classic!.newChat()}
+            />
+          </Slot>
+        </If>
+        <Each of={pinned()} key={(item) => item.page}>
+          {(item) => <ShortcutRow item={item()} />}
+        </Each>
+        <If when={!!p.classic}>
+          <SidebarItem
+            testID="app-nav-plugins"
+            icon="puzzle"
+            label={text("nav.plugins")}
+            rail={p.rail}
+            selected={p.activePage() === "plugins"}
+            press={() => p.classic!.plugins()}
+            renderAction={(hovered) => (
+              <If when={!p.rail && more().length > 0}>
+                <More hovered={hovered} />
+              </If>
+            )}
+          />
+          <If when={p.rail && more().length > 0}>
+            <More />
+          </If>
+        </If>
+      </View>
+      <If when={!p.rail || !p.classic}>
+        <View
+          testID="sidebar-header-divider"
+          style={{
+            height: 1,
+            backgroundColor: colors.sidebarBorder,
+            marginTop: 10,
+            marginBottom: p.rail ? 0 : 10,
+            marginHorizontal: 18,
+          }}
+        />
       </If>
     </View>
-    <If when={!p.rail || !p.classic}>
-      <View testID="sidebar-header-divider" style={{ height: 1, backgroundColor: colors.sidebarBorder, marginTop: 10, marginBottom: p.rail ? 0 : 10, marginHorizontal: 18 }} />
-    </If>
-  </View>;
+  );
 }

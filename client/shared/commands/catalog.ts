@@ -1,4 +1,4 @@
-import { terminalCommands } from "../../../plugins/registry/terminal";
+import { terminalCommands } from "../../registry/terminal";
 
 // Names are the wire spelling. A usage string is only a hint, never part of the completion.
 export type CommandSource = "local" | "host" | "plugin" | "skill";
@@ -222,9 +222,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   chat("clear", "清空", "清空当前对话", "Clear the current conversation"),
   chat("resume", "恢复会话", "继续已保存的会话", "Resume a saved session", "[session]"),
   chat("continue", "继续", "继续上次会话", "Continue the last session"),
-  chat("share", "分享", "本地预览会话或配置", "Preview replay or configuration locally", "[config|import|hosted]"),
-  chat("hosted-share", "托管分享", "审阅、发布、下载或撤销分享", "Review, publish, download or revoke a share"),
-  space("config-import", "导入配置", "预览并选择要导入的项目", "Preview and select configuration changes"),
+  chat("share", "分享", "本地预览会话或配置", "Preview replay or configuration locally", "[config]"),
   space("workspace-import", "导入工作区", "从 DSH 选择工作区", "Import workspaces from DSH"),
   chat("rename", "重命名", "更改当前会话的标题", "Rename this session", "<title>"),
   chat("recap", "回顾", "概括会话的近期进展", "Recap recent session activity"),
@@ -242,7 +240,6 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   chat("status", "状态", "查看当前会话状态", "Show session status"),
   chat("cost", "用量", "查看会话的令牌用量", "Inspect session token usage", undefined, ["tokens"]),
   chat("agents", "子代理", "查看当前会话的子代理", "List subagents in this session"),
-  chat("team", "团队", "查看或切换团队协作", "Inspect or toggle agent teams", "[status|on|off]"),
   chat("jobs", "任务", "查看当前会话的后台任务", "List background jobs in this session"),
 
   model("preset", "预设", "切换代理预设", "Switch the agent preset", "[preset]"),

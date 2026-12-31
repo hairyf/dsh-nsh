@@ -277,7 +277,9 @@ if (import.meta.main) {
       if (run.event === "workflow_dispatch") {
         assert.equal(run.head_branch, "main");
         assert.equal(run.display_title, "Release " + version);
-        git("merge-base", "--is-ancestor", sha, run.head_sha);
+        if (git("rev-parse", `${sha}^`) !== run.head_sha) {
+          git("merge-base", "--is-ancestor", sha, run.head_sha);
+        }
         git("merge-base", "--is-ancestor", run.head_sha, "refs/remotes/origin/main");
         const artifacts = JSON.parse(
           gh("api", `repos/{owner}/{repo}/actions/runs/${runId}/artifacts?per_page=100`),

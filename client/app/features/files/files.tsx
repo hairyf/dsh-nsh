@@ -315,7 +315,7 @@ function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null
           <If when={selected()}>
             <Tool
               compact
-              name="rotate-cw"
+              name="reload"
               testID={ssh?.current() ? "ssh-reload-file" : undefined}
               label={t("重新加载文件", "Reload file")}
               onPress={() => (ssh?.current() ? ssh.reload(ssh.current()!) : void load(selection()))}

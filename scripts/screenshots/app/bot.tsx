@@ -1,8 +1,8 @@
 import { host, mount, signal, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { colors } from "../../../client/components/gallery-ui";
-import { DsBotRoot } from "../../../plugins/adapt/bot/app";
-import { fixtureFrame } from "../../../plugins/adapt/bot/settings-fixture";
+import { DsBotRoot } from "../../../plugins/builtin/bot/app";
+import { fixtureFrame, fixtureSidebar } from "../../../plugins/builtin/bot/tests/fixtures/settings-fixture";
 import type { ModeFrameProps } from "../../../client/inject/app-types";
 import { atlasStore } from "./atlas";
 
@@ -137,7 +137,7 @@ mount(() => {
   };
   const store = atlasStore(data);
   const notification = signal<string[] | undefined>(["room", "0"]);
-  const folded = signal(false);
+  const desktopSidebar = fixtureSidebar();
   const Frame = tablet ? TabletFrame : fixtureFrame({ store, compact: false });
   return (
     <DsBotRoot
@@ -145,7 +145,7 @@ mount(() => {
       compact={false}
       scope="atlas"
       Frame={Frame}
-      desktopSidebar={{ folded, setFolded: folded.set }}
+      desktopSidebar={desktopSidebar}
       notificationPath={notification}
       consumeNotification={() => notification.set(undefined)}
       switchMode={() => {}}

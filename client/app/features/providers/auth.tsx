@@ -3,7 +3,7 @@ import { cleanup, Clipboard, openUrl, signal, Text, View } from "nsh";
 import { Badge, Button, colors } from "../../../components/gallery-ui/index";
 import { showAppNotice } from "../../ui/notice-toast";
 import { isOAuth, type OAuthAttempt, type OAuthId, type OAuthList } from "../../../shared/provider-auth";
-import type { Provider } from "../../../shared/providers";
+import { credentialUnknown, type Provider } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, translator } from "../../pages/layout";
 import { createAccount } from "../sessions/account-state";
 import { Choice, row } from "./controls";
@@ -29,9 +29,12 @@ export function createProviderAuth(store: PageProps["store"], ready: () => boole
   }
   async function save(provider: Provider) {
     if (!data() || !isOAuth(provider.id)) return false;
-    update(await store.requestAsync<OAuthList>("providers/oauthSave", {
+    const request = ++epoch;
+    const result = await store.requestAsync<OAuthList>("providers/oauthSave", {
       id: provider.id, revision: data()!.revision, enabled: provider.enabled, models: provider.models,
-    }));
+    });
+    if (request !== epoch) return false;
+    update(result);
     return true;
   }
   function reset() { epoch++; data.set(null); failed.set(false); }
@@ -42,10 +45,23 @@ export type ProviderAuth = ReturnType<typeof createProviderAuth>;
 export function StatusChip(p: { auth: ProviderAuth; provider: Provider }) {
   const t = translator(p.auth.store);
   const signed = () => p.auth.signedIn(p.provider.id);
-  const label = () => p.provider.id === "neartoken" ? t("暂不支持", "Not supported yet")
-    : !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id)) ? t("待同步", "Not synced")
-    : signed() ? t("已登录", "Signed in") : p.provider.hasApiKey ? t("已配置", "Configured") : t("未配置", "Not configured");
-  return <View testID={`auth-status-${p.provider.id}`}><Badge tone={signed() || p.provider.hasApiKey ? "up" : "neutral"} label={label()} /></View>;
+  const label = () =>
+    p.provider.id === "neartoken"
+      ? t("暂不支持", "Not supported yet")
+      : !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
+        ? t("待同步", "Not synced")
+        : signed()
+          ? t("已登录", "Signed in")
+          : credentialUnknown(p.provider)
+            ? t("状态未知", "Status unknown")
+            : p.provider.hasApiKey
+              ? t("已配置", "Configured")
+              : t("未配置", "Not configured");
+  return (
+    <View testID={`auth-status-${p.provider.id}`}>
+      <Badge tone={signed() || p.provider.hasApiKey ? "up" : "neutral"} label={label()} />
+    </View>
+  );
 }
 
 export function ProviderLogin(p: { auth: ProviderAuth; provider: Provider; changed: () => void }) {

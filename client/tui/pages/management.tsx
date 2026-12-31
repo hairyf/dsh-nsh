@@ -1,4 +1,4 @@
-import { catalog } from "../../../plugins/registry/catalog";
+import { catalog } from "../../registry/catalog";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
@@ -154,29 +154,90 @@ function CatalogScene(props: ManagementProps) {
           actions: !item.installTarget?.spec ? [] : [{ label: t("Review", "核对来源"),
             run: () => inspect(item.installTarget!.spec, { name: item.name, version: item.installTarget!.version }) }] }));
         const bundle = details();
-        if (bundle) return pluginComponents(bundle, m().plugins(), settings.lang).map(component => {
-          const toggle = componentSwitch(m(), bundle, component);
-          return {
-            title: `${component.title}  ${state(toggle.enabled)}`,
-            detail: component.description ?? component.moduleName,
-            actions: toggle.disabled ? [] : [{ label: flip(toggle.enabled), confirm: true, run: () => toggle.change(!toggle.enabled) }],
-          };
-        });
-        return tuiBundles(m().bundles()).map(catalog.display).map((b): Entry => {
-          const writable = tuiGroup(b) !== "base" && !b.readOnlyReason;
-          const actions: Action[] = [];
-          if (b.enabled && b.rows?.length) actions.push({ label: t("Components", "组件"), run: () => selectedBundle.set(b.name) });
-          if (writable) actions.push({ label: flip(b.enabled), confirm: true,
-            run: () => void m().pluginChange("plugins/toggleBundle", { name: b.name, enabled: !b.enabled }) });
-          if (writable && b.removable) actions.push({ label: t("Remove", "移除"), confirm: true,
-            run: () => void m().pluginChange("plugins/remove", { name: b.name }) });
-          return {
-            bundle: b.name,
-            title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
-            detail: [tuiGroup(b), b.name, state(b.enabled), b.readOnlyReason, b.error?.code, bundleSummary(b, settings.lang)].filter(Boolean).join("  "),
-            actions,
-          };
-        });
+        if (bundle)
+          return pluginComponents(bundle, m().plugins(), settings.lang).map((component) => {
+            const toggle = componentSwitch(m(), bundle, component);
+            return {
+              title: `${component.title}  ${state(toggle.enabled)}`,
+              detail: component.description ?? component.moduleName,
+              actions: toggle.disabled
+                ? []
+                : [
+                    {
+                      label: flip(toggle.enabled),
+                      confirm: true,
+                      run: () => toggle.change(!toggle.enabled),
+                    },
+                  ],
+            };
+          });
+        const local = m().builtins.local.map((item): Entry => ({
+          title: item.id + "  " + state(item.enabled()),
+          detail: t("Local extension", "本机扩展"),
+          actions: [{ label: flip(item.enabled()), run: () => void item.toggle() }],
+        }));
+        return tuiBundles(m().bundles())
+          .map(catalog.display)
+          .map((b): Entry => {
+            const writable = tuiGroup(b) !== "base" && !b.readOnlyReason;
+            const actions: Action[] = [];
+            const builtin = m().builtins.control(b.name);
+            if (builtin)
+              actions.push({
+                label: builtin.enabled()
+                  ? t("Disable local adapter", "停用本机适配")
+                  : t("Enable local adapter", "启用本机适配"),
+                run: () => void builtin.toggle(),
+              });
+            if (b.dshNsh)
+              actions.push({
+                label: t("Install local extension", "安装本机扩展"),
+                run: () => void m().localExtensions.install(b),
+              });
+            if (m().localExtensions.grant(b.name))
+              actions.push({
+                label: t("Uninstall locally and revoke trust", "卸载本机扩展并撤销信任"),
+                confirm: true,
+                run: () => void m().localExtensions.revoke(b.name),
+              });
+            if (b.enabled && b.rows?.length)
+              actions.push({
+                label: t("Components", "组件"),
+                run: () => selectedBundle.set(b.name),
+              });
+            if (writable)
+              actions.push({
+                label: flip(b.enabled),
+                confirm: true,
+                run: () =>
+                  void m().pluginChange("plugins/toggleBundle", {
+                    name: b.name,
+                    enabled: !b.enabled,
+                  }),
+              });
+            if (writable && b.removable)
+              actions.push({
+                label: t("Remove", "移除"),
+                confirm: true,
+                run: () => void m().pluginChange("plugins/remove", { name: b.name }),
+              });
+            return {
+              bundle: b.name,
+              title: `${bundleTitle(b, settings.lang)}  ${b.version ?? ""}`,
+              detail: [
+                tuiGroup(b),
+                b.name,
+                state(b.enabled),
+                b.readOnlyReason,
+                b.error?.code,
+                bundleSummary(b, settings.lang),
+              ]
+                .filter(Boolean)
+                .join("  "),
+              actions,
+            };
+          })
+          .concat(local);
       }
       case "providers": return props.store.channels().map(c => ({ title: c.name, detail: `${c.protocol}  ${c.baseUrl}  ${c.models.join(", ")}`,
         actions: [{ label: t("Test", "测试"), run: () => {

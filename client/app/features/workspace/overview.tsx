@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { agentTab, workspaceSlots } from "../../../inject/workspace";
 import { getWorkspaceProvider } from "../../../inject/app";
 import {
@@ -43,6 +44,8 @@ import { projectTurns } from "./session-data";
 
 type Activity = { title: string; status: string; select?: () => void };
 function ActivityGroup(p: {
+  store: DshStore;
+  kind: string;
   title: string;
   icon: IconName;
   entries: Activity[];
@@ -93,6 +96,12 @@ function ActivityGroup(p: {
         >
           <Text style={{ ...note(), fontSize: 11, fontWeight: "600" }}>{p.entries.length}</Text>
         </View>
+        <Slot
+          name="conversation.session.panel.section.actions"
+          store={p.store}
+          entryKey={p.kind}
+          owner={{ kind: p.kind, showAll: p.showAll }}
+        />
         <If when={p.entries.length}>
           <Icon name={expanded() ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
         </If>
@@ -104,23 +113,58 @@ function ActivityGroup(p: {
             hoverStyle={hover()}
             style={{ ...row, height: 33, paddingHorizontal: 9, gap: 8, borderRadius: 7 }}
           >
-            <If
-              when={p.icon === "person"}
-              else={
-                <Icon
-                  name={p.icon}
-                  size={14}
-                  tint={entry().status === "running" ? colors.accent : colors.muted}
-                />
-              }
+            <Slot
+              name="conversation.session.panel.activity.icon"
+              store={p.store}
+              entryKey={p.kind}
+              owner={{ activity: entry(), kind: p.kind }}
             >
-              <AgentStatus status={entry().status} />
+              <If
+                when={p.icon === "person"}
+                else={
+                  <Icon
+                    name={p.icon}
+                    size={14}
+                    tint={entry().status === "running" ? colors.accent : colors.muted}
+                  />
+                }
+              >
+                <AgentStatus status={entry().status} />
+              </If>
+            </Slot>
+            <Slot
+              name="conversation.session.panel.activity.item.content"
+              store={p.store}
+              entryKey={p.kind}
+              owner={{ activity: entry(), kind: p.kind }}
+            >
+              <Text style={{ color: colors.text, flex: 1, numberOfLines: 1, fontSize: 13 }}>
+                {entry().title}
+              </Text>
+            </Slot>
+            <Slot
+              name="conversation.session.panel.activity.item.actions"
+              store={p.store}
+              entryKey={p.kind}
+              owner={{ activity: entry(), kind: p.kind }}
+            />
+            <If when={expanded()}>
+              <Slot
+                name="conversation.session.panel.activity.item.details"
+                store={p.store}
+                entryKey={p.kind}
+                owner={{ activity: entry(), kind: p.kind }}
+              />
             </If>
-            <Text style={{ color: colors.text, flex: 1, numberOfLines: 1, fontSize: 13 }}>
-              {entry().title}
-            </Text>
             <If when={expanded() && p.icon !== "person"}>
-              <Text style={note()}>{entry().status}</Text>
+              <Slot
+                name="conversation.session.panel.activity.item.status"
+                store={p.store}
+                entryKey={p.kind}
+                owner={{ activity: entry(), kind: p.kind }}
+              >
+                <Text style={note()}>{entry().status}</Text>
+              </Slot>
             </If>
           </Button>
         )}
@@ -423,8 +467,13 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
           </Button>
         )}
       </Each>
+      <Slot
+        name="conversation.session.panel.environment.row"
+        store={s}
+        owner={{ details: p.details }}
+      />
       <Each of={open() && providerSection() ? [providerSection()!] : []}>
-        {item => {
+        {(item) => {
           const Section = item();
           return <Section store={s} />;
         }}
@@ -433,11 +482,18 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
         {() => (
           <>
             <ActivityGroup
+              store={s}
+              kind="subagents"
               title={t("子代理", "Subagents")}
               entries={agents()}
               icon="person"
               showAll={() => select("subagents")}
               allLabel={t("查看全部子代理", "View all subagents")}
+            />
+            <Slot
+              name="conversation.session.panel.section"
+              store={s}
+              owner={{ details: p.details }}
             />
             <Each of={workspaceSlots(s).filter((slot) => slot.resources)} key={(slot) => slot.tab}>
               {(slot) =>
@@ -452,6 +508,8 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
               }
             </Each>
             <ActivityGroup
+              store={s}
+              kind="jobs"
               title={t("后台任务", "Background tasks")}
               entries={jobs()}
               icon="terminal"

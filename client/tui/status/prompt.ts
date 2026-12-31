@@ -47,6 +47,5 @@ export function promptEdges(columns: number) {
 export function stopTurn(store: DshStore) {
   const sessionId = store.activeSessionId();
   if (!sessionId || !store.transcript().running) return;
-  store.call("sessions/cancel", { sessionId });
-  store.refreshActiveTranscript();
+  void store.sessionCommand("sessions/cancel", { sessionId });
 }

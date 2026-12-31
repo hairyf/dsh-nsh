@@ -22,6 +22,10 @@ export function plan(paths?: string[], release = false) {
     for (const row of packages) builds.add(row.id);
   }
   for (const path of paths ?? []) {
+    if (path === "docs/extensions.md") {
+      app = true;
+      continue;
+    }
     if (
       /^(docs|packages\/video|\.agents|\.codex\/skills|\.github\/ISSUE_TEMPLATE|\.github\/release-notes)\//.test(
         path,
@@ -56,7 +60,7 @@ export function plan(paths?: string[], release = false) {
       allPlatforms();
       continue;
     }
-    if (path.startsWith("server/src/") || /^plugins\/adapt\/.*(?:\/server\/|\.rs$)/.test(path)) {
+    if (path.startsWith("server/src/") || /^plugins\/builtin\/.*(?:\/server\/|\.rs$)/.test(path)) {
       app = tui = rust = true;
       if (path === "server/src/pty.rs") terminals();
       if (path.includes("/speech/")) {
@@ -101,6 +105,32 @@ export function plan(paths?: string[], release = false) {
       else offlinePackages();
       continue;
     }
+    if (path.startsWith(".github/scripts/apple/")) {
+      app = true;
+      hosts.add("app-ios");
+      hosts.add("app-macos");
+      builds.add("mobile-ios");
+      builds.add("standard-macos-arm64");
+      continue;
+    }
+    if (path === ".github/workflows/sign-macos.yml") {
+      app = true;
+      hosts.add("app-macos");
+      builds.add("standard-macos-arm64");
+      continue;
+    }
+    if (path === ".github/workflows/release-testflight.yml" || path === "runtime/ios/host.patch") {
+      app = true;
+      hosts.add("app-ios");
+      builds.add("mobile-ios");
+      continue;
+    }
+    if (/^scripts\/android-(proot|runtime)\.ts$/.test(path)) {
+      app = true;
+      hosts.add("app-android");
+      builds.add("mobile-android");
+      continue;
+    }
     const platform = path.match(
       /^\.github\/(?:(?:scripts|actions)\/package-|workflows\/build-(?:test-)?)(android|ios|linux|macos|windows)(?:\/|[.-])/,
     )?.[1];
@@ -121,7 +151,7 @@ export function plan(paths?: string[], release = false) {
       allPlatforms();
       continue;
     }
-    const client = /^(client|plugins\/adapt|plugins\/registry)\//.test(path);
+    const client = /^(client|plugins\/builtin|examples\/extension)\//.test(path);
     if (client && path.includes("/tests/unit/")) continue;
     if (path.startsWith("client/app/") && path !== "client/app/tests/sunset.test.png") app = true;
     else if (path.startsWith("client/tui/")) tui = true;

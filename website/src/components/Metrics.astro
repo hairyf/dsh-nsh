@@ -1,0 +1,78 @@
+---
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right'
+import sample from '../../../packages/video/recordings/metrics/tui-win32-x64.json'
+import { repo } from '../lib/site'
+
+interface Props { en: boolean }
+const { en } = Astro.props
+const { median, samples, installPackage } = sample
+const figures = [
+  { label: en ? 'Launch to first prompt' : '原生启动至首屏输出', value: Math.round(median.firstScreenMs), unit: 'ms' },
+  { label: en ? 'Type / to see commands' : '键入 / 至命令候选', value: Math.round(median.slashMenuMs), unit: 'ms' },
+  { label: en ? 'Compressed package size' : '安装包压缩体积', value: (installPackage.bytes / 1e6).toFixed(1), unit: 'MB' },
+]
+---
+<section class="metrics" aria-label={en ? 'Terminal benchmarks' : '终端实测'}>
+  <dl>
+    {figures.map(({ label, value, unit }) => (
+      <div>
+        <dt>{label}</dt>
+        <dd aria-label={value + ' ' + unit}>
+          <span aria-hidden="true">{value}</span><small aria-hidden="true">{unit}</small>
+        </dd>
+      </div>
+    ))}
+  </dl>
+  <p>TUI v{sample.bundle.version} · Windows x64 · {en
+    ? `Median of ${samples.length} warm runs, excluding npm and kernel startup.`
+    : `预热后 ${samples.length} 次计时中位数，排除 npm 与内核启动时间。`}
+    <a href={repo + '/blob/main/packages/video/README.md#measurements'}>{en ? 'Methodology' : '测试方法'}<ArrowUpRight size={13}/></a>
+  </p>
+</section>
+
+<script>
+  import { animate, inView, scopeMotion } from 'motion'
+
+  // Use the film's 30 fps cues. Each figure starts from the preceding value.
+  const cues = [[-6, 24], [19, 48], [43, 77]]
+  scopeMotion(() => {
+    const figures = [...document.querySelectorAll('.metrics dd span')]
+    const values = figures.map(figure => figure.textContent!)
+    inView('.metrics dl', () => {
+      figures.forEach((figure, i) => {
+        const [start, end] = cues[i]
+        const delay = (start - cues[0][0]) / 30
+        const from = Number(values[i - 1] ?? 0)
+        const precision = values[i].includes('.') ? 1 : 0
+        animate(figure.closest('div')!, {
+          opacity: [0, 1], filter: ['blur(6px)', 'blur(0px)'], y: [22, 0],
+        }, { duration: (end - start - 5) / 30, delay, ease: 'easeInOut' })
+        animate(from, Number(values[i]), {
+          duration: (end - start) / 30, delay, ease: t => Math.sin(t * Math.PI / 2),
+          onUpdate: n => { figure.textContent = n.toFixed(precision) },
+        })
+      })
+    }, { amount: .12 })
+    return () => figures.forEach((figure, i) => { figure.textContent = values[i] })
+  }, { matchMedia: '(prefers-reduced-motion: no-preference)' })
+</script>
+
+<style>
+  .metrics { padding: clamp(64px, 7.5vw, 108px) 0 }
+  dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 }
+  dl > div { position: relative; display: flex; flex-direction: column-reverse; justify-content: end; gap: 16px; text-align: center }
+  dl > div + div::before { content: ''; position: absolute; left: 0; height: 64%; top: 4%; width: 1px; background: var(--border) }
+  dt { font-size: clamp(13px, 1.4vw, 17px); color: var(--secondary) }
+  dd { margin: 0; font-size: clamp(40px, 6.8vw, 94px); letter-spacing: -.06em; line-height: 1; font-weight: 660; font-variant-numeric: tabular-nums }
+  dd span { display: inline-block; min-width: 2ch; text-align: right }
+  small { margin-left: .2em; color: var(--secondary); font-size: .36em; letter-spacing: -.025em; font-weight: 550 }
+  p { margin: 36px auto 0; font-size: 13px; line-height: 1.8; color: var(--muted); text-align: center; text-wrap: balance }
+  a { display: inline-flex; align-items: center; gap: 3px; color: var(--fg) }
+  @media(max-width: 600px) {
+    dl > div { gap: 10px; justify-content: end }
+    dd { font-size: clamp(25px, 7.7vw, 40px) }
+    dt { padding-inline: 6px; font-size: 12px; text-wrap: balance }
+    dl > div + div::before { height: 36%; top: 7% }
+    p { margin-top: 24px; font-size: 12px }
+  }
+</style>

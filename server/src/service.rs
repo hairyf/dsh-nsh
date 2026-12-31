@@ -35,7 +35,6 @@ mod clipboard_images;
 mod children;
 mod control;
 mod engine_update;
-#[path = "../../plugins/registry/service.rs"]
 mod extensions;
 mod feedback;
 mod file_preview;
@@ -51,13 +50,12 @@ mod branch;
 mod subagents;
 mod commands;
 mod git_review;
-mod config_import;
-mod hosted_share;
 mod image_viewer;
 mod host;
 mod management;
 mod providers;
 mod markdown;
+mod mobile;
 mod plugin_install;
 mod search;
 mod skills;
@@ -82,13 +80,13 @@ pub struct DshNshService {
     connection: RwLock<Option<DshConnection>>,
     streams: Mutex<BTreeMap<String, remote_stream::Subscription>>,
     lifecycle: tokio::sync::Mutex<()>,
+    mobile_switch: mobile::Switch,
     follow: Mutex<Option<follow::Follow>>,
     extensions: extensions::State,
     subagent_watches: Mutex<BTreeMap<(String, String), Option<follow::Follow>>>,
     search: search::SearchState,
     catalog: catalog::Cache,
     remote_account: remote_account::RemoteAccountState,
-    config_undo: Mutex<Option<config_import::Undo>>,
     workspace_import: tokio::sync::Mutex<Option<workspace_import::Plan>>,
     account_feed: account::AccountFeed,
     children: children::ChildIndex,
@@ -138,6 +136,7 @@ impl DshNshService {
             connection: RwLock::new(None),
             streams: Mutex::default(),
             lifecycle: tokio::sync::Mutex::new(()),
+            mobile_switch: Default::default(),
             ssh_projects: Default::default(),
             follow: Mutex::default(),
             extensions: Default::default(),
@@ -145,7 +144,6 @@ impl DshNshService {
             search: Default::default(),
             catalog: Default::default(),
             remote_account: Default::default(),
-            config_undo: Default::default(),
             workspace_import: Default::default(),
             account_feed: Default::default(),
             children: Default::default(),
@@ -168,6 +166,9 @@ impl DshNshService {
     }
 
     pub fn runtime_status(&self) -> RuntimeStatus {
+        if let Some(status) = self.mobile_switch.previous_status() {
+            return status;
+        }
         if self.active_gateway.lock().unwrap().as_ref().is_some_and(|t| t.session.is_closed()) {
             self.runtime.set_connected(false);
         }
@@ -194,6 +195,36 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        self.ensure_connected_locked(safe_mode).await
+    }
+
+    /// Stop a cancelled native launch under its own lifecycle guard, before
+    /// a subsequent retry or a connection to another device can take over.
+    pub async fn start_local_runtime(
+        &self,
+        safe_mode: bool,
+        mut cancel: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<RuntimeStatus> {
+        let _guard = self.lifecycle.lock().await;
+        if cancel.try_recv().is_ok() {
+            return Ok(self.runtime.status());
+        }
+        tokio::select! {
+            biased;
+            _ = &mut cancel => self.stop_locked().await,
+            result = self.ensure_connected_locked(safe_mode) => {
+                // A stop may have arrived in the final synchronous poll.
+                cancel.close();
+                if cancel.try_recv().is_ok() {
+                    self.stop_locked().await
+                } else {
+                    result
+                }
+            }
+        }
+    }
+
+    async fn ensure_connected_locked(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let before = self.runtime.status();
         let status = self.connect_with_retry_locked(safe_mode).await?;
         if !before.connected || before.dsh_pid != status.dsh_pid {
@@ -234,32 +265,14 @@ impl DshNshService {
             })
             .await?;
 
-        let mut current = self.connection.write().await;
-        if current.as_ref().is_none_or(|conn| conn.base_url != launched.base_url || conn.launch_token != launched.launch_token) {
+        let replace = self.connection.read().await.as_ref().is_none_or(|conn| {
+            conn.base_url != launched.base_url || conn.launch_token != launched.launch_token
+        });
+        if replace {
             if before.connected && before.safe_mode == safe_mode {
                 self.send_grant(json!({"id":null,"target":null})).await?;
             }
-            self.active_gateway.lock().unwrap().take();
-            *current = None;
-            self.streams.lock().unwrap().clear();
-            self.children.clear();
-            self.account_feed.clear();
-            self.reset_session_watches();
-            let handshake = async {
-                let conn = DshConnection::connect(&launched.base_url, &launched.launch_token, true)
-                    .await?;
-                // A cookie alone does not prove the Gateway accepts it.
-                self.initial_inventory(&conn, std::time::Duration::from_secs(30))
-                    .await?;
-                Ok(conn)
-            }
-            .await;
-            let conn = self
-                .runtime
-                .check_handshake(launched.pid, handshake)
-                .await?;
-            self.catalog.refresh(conn.clone());
-            *current = Some(conn);
+            self.install_local_connection(&launched, None).await?;
         }
         self.runtime.set_connected(true);
         let st = self.runtime.status();
@@ -305,6 +318,7 @@ impl DshNshService {
             "workspaces": st.workspaces,
             "folders": st.folders,
             "sessions": st.local_sessions,
+            "inventoryDevice": st.inventory_device,
             "channels": st.channels,
             "models": catalog["models"],
             "remoteHosts": st.remote_hosts,
@@ -423,15 +437,13 @@ impl DshNshService {
             "sessions/updateQueue" => self.update_host_queue(params).await,
             "clipboard/viewImage" => self.image_viewer_action(action, params).await,
             a if a.starts_with("foreign/") => self.foreign_action(a, params).await,
-            a if a.starts_with("share/config") => self.config_import_action(a, params).await,
-            a if a.starts_with("share/hosted") => self.hosted_share_action(a, params).await,
             "sessions/recordFeedback" => self.record_feedback(params).await,
             "sessions/feedback" => self.message_feedback(params).await,
             "sessions/saveDraft" => self.save_draft(params),
 
             "approvals/respond" => self.respond_approval(params).await,
             "questions/respond" => self.respond_question(params).await,
-            "goal/set" | "todos/set" | "timeline/edit" | "team/update" => self.control(action, params).await,
+            "goal/set" | "todos/set" | "timeline/edit" => self.control(action, params).await,
             "trajectory/query" => self.query_trajectory(params),
             "subagents/get" | "subagents/prompt" | "subagents/close" | "subagents/selectModel" => {
                 self.subagent_action(action, &params).await
@@ -627,20 +639,14 @@ impl DshNshService {
             "dsh/rpc" => {
                 let method = require_str(&params, "method")?;
                 let args = params.get("args").cloned().unwrap_or_else(|| json!({}));
-                let guard = self.connection.read().await;
-                let conn = guard
-                    .as_ref()
-                    .ok_or_else(|| anyhow!("DSH runtime is not connected"))?;
+                let conn = self.host_connection().await?;
                 conn.rpc_call(&method, args).await
             }
             "dsh/http" => {
                 let method = require_str(&params, "method")?;
                 let path = require_str(&params, "path")?;
                 let body = params.get("body").cloned();
-                let guard = self.connection.read().await;
-                let conn = guard
-                    .as_ref()
-                    .ok_or_else(|| anyhow!("DSH runtime is not connected"))?;
+                let conn = self.host_connection().await?;
                 conn.http_request(&method, &path, body).await
             }
 
@@ -650,12 +656,14 @@ impl DshNshService {
 
     async fn list_sessions(&self, params: Value) -> Result<Value> {
         let cwd = params.get("cwd").and_then(Value::as_str);
-        let lease = self.connection.read().await;
-        if let Some(conn) = lease.as_ref() {
+        let connection = self.connection.read().await.clone();
+        if let Some(conn) = &connection {
             self.sync_host_sessions(conn).await?;
         }
         let mut list = self.state.lock().unwrap().local_sessions.clone();
-        if params["archivedMetadata"] == true && let Some(conn) = lease.as_ref() {
+        if params["archivedMetadata"] == true
+            && let Some(conn) = &connection
+        {
             self.archive_dates(conn, &mut list).await;
         }
         if let Some(dir) = cwd {
@@ -700,8 +708,8 @@ impl DshNshService {
             &self.state.lock().unwrap().workspaces,
         )?;
         self.ssh_projects.resolve(Some(&cwd), None)?;
+        let conn = self.host_connection().await?;
         let session_id = {
-            let conn = self.host_connection().await?;
             let agent_preset = params["preset"].as_str().filter(|p|!p.is_empty());
             let created = conn.create_session_in(workspace_id.as_deref(), &cwd, agent_preset).await?;
             crate::ssh_workspace::project::check_session_target(
@@ -719,6 +727,7 @@ impl DshNshService {
             id
         };
 
+        let _lease = self.current_connection(&conn).await?;
         let ts = now_ms();
         let summary = SessionSummary {
             id: session_id.clone(),
@@ -794,7 +803,6 @@ impl DshNshService {
             require_str(&params, "text")?
         };
 
-        self.apply_owed_setup(&sid).await?;
         self.prompt_host_session(session, &text, mode, &attachments, params["requestId"].as_str()).await
     }
 
@@ -957,7 +965,9 @@ impl DshNshService {
             "next" => json!({"kind":"next"}),
             _ => bail!("invalid approval decision"),
         };
-        self.answer_pending(&sid, &event_id, outcome, true).await?;
+        let client = params["clientId"].as_str();
+        self.answer_pending(&sid, &event_id, client, outcome, true)
+            .await?;
         Ok(json!({ "ok": true, "eventId": event_id, "decision": decision }))
     }
 
@@ -970,7 +980,9 @@ impl DshNshService {
             let answers = params["answers"].as_array().ok_or_else(|| anyhow!("missing answers"))?;
             json!({"kind":"result","value":{"answers":answers}})
         };
-        self.answer_pending(&sid, &event_id, outcome, false).await?;
+        let client = params["clientId"].as_str();
+        self.answer_pending(&sid, &event_id, client, outcome, false)
+            .await?;
         Ok(json!({ "ok": true, "eventId": event_id }))
     }
 
@@ -1253,10 +1265,16 @@ impl DshNshService {
             self.store.save(&st)?;
         }
 
-        self.install_gateway(computer, tunnel, agents_port).await
+        self.install_gateway(computer, tunnel, agents_port, None)
+            .await
     }
 
     async fn connect_computer(&self, params: Value) -> Result<Value> {
+        let _guard = self.lifecycle.lock().await;
+        self.connect_computer_locked(params, None).await
+    }
+
+    async fn connect_computer_locked(&self, params: Value, ticket: Option<&str>) -> Result<Value> {
         let id = require_str(&params, "id")?;
         let existing = self
             .state
@@ -1268,9 +1286,11 @@ impl DshNshService {
             .cloned()
             .ok_or_else(|| anyhow!("paired computer not found: {id}"))?;
         if let Some(device) = id.strip_prefix("remote-") {
-            return Box::pin(
-                self.connect_account(&json!({"deviceId":device}), Some(&existing.public_key)),
-            )
+            return Box::pin(self.connect_account_locked(
+                &json!({"deviceId":device}),
+                Some(&existing.public_key),
+                ticket,
+            ))
             .await;
         }
         let device_name = params
@@ -1282,7 +1302,6 @@ impl DshNshService {
         let platform = std::env::consts::OS.to_owned();
         let identity = GatewayIdentity::load_or_create(self.store.root())?;
 
-        let _guard = self.lifecycle.lock().await;
         let (tunnel, agents_port, winning_addr) = connect_paired_computer(
             &existing.id,
             &existing.addresses,
@@ -1300,7 +1319,8 @@ impl DshNshService {
             updated.addresses.retain(|a| a != &winning_addr);
             updated.addresses.insert(0, winning_addr);
         }
-        self.install_gateway(updated, tunnel, agents_port).await
+        self.install_gateway(updated, tunnel, agents_port, ticket)
+            .await
     }
 
     async fn install_gateway(
@@ -1308,18 +1328,23 @@ impl DshNshService {
         mut updated: PairedComputer,
         mut tunnel: ActiveGatewayTunnel,
         agents_port: u16,
+        ticket: Option<&str>,
     ) -> Result<Value> {
         let (dsh_base_url, dsh_token) = tunnel.open_dsh(agents_port).await?;
         let mut conn = DshConnection::connect(&dsh_base_url, &dsh_token, true)
             .await
             .map_err(|_| anyhow!("gateway/session-login-failed"))?;
-        // Match local startup's lock order: connection before workspace registry.
-        // Nothing from the previous device may publish between inventory and swap.
+        let inventory = self
+            .initial_inventory(&conn, std::time::Duration::from_secs(30))
+            .await?;
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let _ = self.send_grant(json!({"id":null,"target":null})).await;
         let mut current = self.connection.write().await;
-        self.children.clear();
-        self.account_feed.clear();
-        self.reset_session_watches();
-        self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
+        let _registry = self.search.registry.lock().await;
+        updated.last_connected_at = touch_now();
+        self.publish_inventory(&conn, inventory, ticket, Some(&updated))?;
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.runtime.stop()?;
         conn.use_gateway();
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());
@@ -1327,14 +1352,6 @@ impl DshNshService {
         drop(current);
         self.streams.lock().unwrap().clear();
         self.runtime.set_connected(true);
-        updated.last_connected_at = touch_now();
-        {
-            let mut st = self.state.lock().unwrap();
-            st.paired_computers.retain(|c| c.id != updated.id);
-            st.paired_computers.insert(0, updated.clone());
-            self.store.save(&st)?;
-        }
-
         let status = self.runtime.status();
         self.emit(ServerEvent::RuntimeChanged {
             status: status.clone(),

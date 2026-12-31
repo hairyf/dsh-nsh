@@ -29,6 +29,8 @@ const MOBILE_KEYS: { label: string; icon?: IconName; data: string; clear?: boole
   { label: "~", data: "~" },
 ];
 
+export const terminalPane = { flex: 1, minHeight: 0, padding: 8 } as const;
+
 export function TerminalScreen(props: { store: DshStore; session: () => TerminalSessionInfo; compact?: boolean; embedded?: boolean }) {
   const { store, session } = props;
   const id = session().id;

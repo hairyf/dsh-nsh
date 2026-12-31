@@ -1,3 +1,6 @@
+DSH Remote sign-in marks: QQ and DS Bot from dsh-supermesh (src/client/components/icons.tsx).
+Zhihu from Simple Icons (CC0, https://simpleicons.org), via ds-harness-remote (packages/app-core/src/ui/brand-icons.tsx).
+
 Provider and model logo selection, NearToken PNG: dsh-unified-provider (src/client).
 MIT License
 

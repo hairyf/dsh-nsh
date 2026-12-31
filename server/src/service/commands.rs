@@ -159,6 +159,9 @@ impl DshNshService {
             params["sessionId"]=json!(sid);
             self.select_model(params).await?;
         }
+        if let Some(active) = setup.plan_mode {
+            self.set_plan_mode(json!({"sessionId":sid,"active":active})).await?;
+        }
         Ok(())
     }
 
@@ -264,6 +267,11 @@ impl DshNshService {
             .execute_command(&sid, if active { "/plan" } else { "/plan off" })
             .await?;
         self.update_command_view(&sid, |tr| tr.plan_mode = active);
+        let mut state = self.state.lock().unwrap();
+        if state.owed_setups.get(&sid).is_some_and(|setup| setup.plan_mode.is_some()) {
+            Self::settle_pick(&mut state, &sid, |setup| setup.plan_mode = None);
+            self.store.save(&state)?;
+        }
         result["planMode"] = active.into();
         Ok(result)
     }

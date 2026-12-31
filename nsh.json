@@ -1,8 +1,13 @@
 {
   "name": "dsh-nsh",
   "id": "dev.dshnsh.app",
-  "version": "0.1.0-alpha.3",
-  "build": 3,
+  "schemes": ["dshnsh"],
+  "version": "0.1.0-alpha.4",
+  "build": 4,
+  "extensions": {
+    "api": "1.0",
+    "roots": ["8Bc9Q4W4b67uhgpRUfzKkO+cwO6j/kghwJjum7nf+MY="]
+  },
   "updater": {
     "github": "hairyf/dsh-nsh",
     "source": "runtime",
@@ -10,6 +15,23 @@
   },
   "entry": "client/entry.ts",
   "theme": "./theme.json",
+  "android": {
+    "targetSdk": 28,
+    "extractNativeLibs": true,
+    "permissions": ["ACCESS_NETWORK_STATE"],
+    "libraries": [".nsh/android-proot.aar", ".nsh/android-runtime.aar"]
+  },
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "Scan the pairing code on your computer.",
+      "NSMicrophoneUsageDescription": "Use the microphone for voice input and live calls."
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "Use the microphone for voice input and live calls."
+    }
+  },
   "capabilities": {
     "application": true,
     "windows": true,
@@ -40,6 +62,16 @@
       "http": [
         {
           "host": "api.github.com",
+          "methods": ["GET"],
+          "schemes": ["https"]
+        },
+        {
+          "host": "dsbot.app",
+          "methods": ["GET"],
+          "schemes": ["https"]
+        },
+        {
+          "host": "raw.githubusercontent.com",
           "methods": ["GET"],
           "schemes": ["https"]
         },

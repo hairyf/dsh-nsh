@@ -21,8 +21,6 @@ for (const platform of ["linux", "macos", "windows", "android", "ios"] as const)
     expect(app.value(input)).toBe(draft);
 
     if (platform === "android" || platform === "ios") {
-      // A tap inside the chat scroll view dismisses the iOS keyboard and brings the header back.
-      if (platform === "ios") await app.press("id:app-starter-tip");
       await app.waitFor("id:chat-open-drawer");
       await app.press("id:chat-open-drawer");
       await app.waitFor("id:app-nav-devices");

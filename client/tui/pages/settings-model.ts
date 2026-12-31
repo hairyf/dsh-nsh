@@ -1,5 +1,6 @@
 import type { AppSettings, RuntimeStatus, StatusBarConfig } from "../../shared/contracts/models";
 import { localized } from "../utils/locale.ts";
+import { notificationOptions, notificationValue } from "../../shared/notification-settings";
 
 export type Setting = {
   id: string;
@@ -91,8 +92,19 @@ export function settingRows(s: AppSettings, runtime: Pick<RuntimeStatus, "phase"
     ], cacheScope => ({ statusBar: { ...bar, cacheScope } }), hint);
   }
 
-  group = t("Runtime", "运行环境");
+  group = t("Notifications", "通知");
   toggle("notificationsEnabled", "Notifications (preference only)", "通知（仅保存偏好）");
+  if (s.notificationsEnabled)
+    for (const option of notificationOptions) {
+      const value = notificationValue(s, option);
+      rows.push({
+        ...field(option.id, option.title[1], option.title[0]),
+        kind: "toggle",
+        value,
+        patch: () => ({ notificationPreferences: { [option.id]: !value } }),
+      });
+    }
+  group = t("Runtime", "运行环境");
   rows.push({ ...field("doctor", "DSH diagnostics", "DSH 诊断", runtime.lastError ?? undefined), kind: "action", action: "doctor",
     value: [runtime.phase, runtime.dshVersion, "›"].filter(Boolean).join(" ") });
   if (!runtime.connected) rows.push({ ...field("retry", "Reconnect to DSH", "重新连接 DSH"), kind: "action", action: "retry", value: t("Retry ›", "重试 ›") });

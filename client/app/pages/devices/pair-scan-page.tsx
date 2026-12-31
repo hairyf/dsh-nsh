@@ -12,9 +12,9 @@ import {
   View,
   windowSize,
 } from "nsh";
-import { createNavStack, NavPage, NavStack } from "nsh/base";
+import { Button, createNavStack, NavPage, NavStack } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
-import { Button, colors, Spinner } from "../../../components/gallery-ui/index";
+import { colors, Icon, roundButtonLook, Spinner } from "../../../components/gallery-ui/index";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { parsePairLink } from "./gateway";
 import { type PairScanResult, scanPairCode } from "./pair-scan";
@@ -211,12 +211,12 @@ function ScanPage(props: { t: Translate; finish: Capture["finish"] }) {
       <View style={{ position: "absolute", left: safeArea().left + 16, top: safeArea().top + 12 }}>
         <Button
           testID="mobile-scan-cancel"
-          icon="back"
-          variant="secondary"
-          size="large"
-          label={t("返回", "Back")}
+          accessibilityLabel={t("返回", "Back")}
+          {...roundButtonLook("secondary", { size: 36 })}
           onPress={cancel}
-        />
+        >
+          <Icon name="back" size={18} tint={colors.text} />
+        </Button>
       </View>
       <View
         style={{

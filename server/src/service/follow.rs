@@ -42,6 +42,7 @@ pub(super) struct Inbox {
 }
 
 const TARGETS: [&str; 2] = ["next-step", "next-turn"];
+const ECHO_TIMEOUT_MS: u64 = 30_000;
 
 fn queued(message: &Value, target: &str) -> Result<QueuedMessage> {
     let id = require_str(message, "id")?;
@@ -119,6 +120,18 @@ impl Inbox {
             return Err(error);
         }
         Ok(())
+    }
+
+    // An accepted RPC can lose its splice and user echo on a half-open mux.
+    // Reconcile with a fresh snapshot once, without replaying the prompt.
+    fn missing_echo(&self, now: u64) -> bool {
+        self.delivering.is_empty()
+            && self.local.iter().any(|p| {
+                !p.failed
+                    && now.saturating_sub(p.created_at) >= ECHO_TIMEOUT_MS
+                    && self.held(&p.request_id).is_none()
+                    && !self.claimed.contains_key(&p.request_id)
+            })
     }
 
     pub fn forget(&mut self, id: &str) {
@@ -237,8 +250,12 @@ impl Inbox {
                 self.settle(event["seq"].as_u64().unwrap_or_default(), &event["data"]["reason"]);
             }
         }
-        if baseline.is_object() && self.delivering.is_empty() {
+        if self.delivering.is_empty() {
+            let now = now_ms();
             for p in &mut self.local {
+                if !baseline.is_object() && now.saturating_sub(p.created_at) < ECHO_TIMEOUT_MS {
+                    continue;
+                }
                 if !p.failed && !self.claimed.contains_key(&p.request_id)
                     && !self.slots.iter().flatten().any(|q| q.source_kind == "user" && q.request_id == p.request_id) {
                     p.failed = true;
@@ -287,7 +304,12 @@ impl DshNshService {
         let sid = reducer.state.session_id.clone();
         let previous = slot.as_ref().filter(|f| f.sid == sid);
         if let Some(f) = previous && !f.task.is_finished() {
-            return f.live.clone();
+            let mut old = f.live.lock().unwrap();
+            if !old.ready || !old.inbox.missing_echo(now_ms()) {
+                return f.live.clone();
+            }
+            old.ready = false;
+            old.failure_reported = true;
         }
         let (changed, changes) = watch::channel(());
 
@@ -324,6 +346,13 @@ impl DshNshService {
                 let mut state = target.lock().unwrap();
                 state.failure = Some(error.to_string());
                 state.ready = false;
+                if state
+                    .failure
+                    .as_deref()
+                    .is_some_and(|e| e.starts_with("session/follow disconnected:"))
+                {
+                    return;
+                }
                 let mut transcript = state.current().visible();
                 transcript.turn_error = state.failure.clone();
                 let _ = tx.send(ServerEvent::TranscriptUpdated { transcript });
@@ -769,6 +798,35 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].description.as_deref(), Some("Build"));
         assert_eq!(rows[0].command, "bun run build");
+    }
+
+    #[test]
+    fn silent_ack_is_reconciled_once_and_never_replayed() {
+        let mut inbox = Inbox::default();
+        let pending = QueuedMessage {
+            request_id: "receipt".into(),
+            created_at: 1,
+            ..Default::default()
+        };
+        assert!(inbox.begin(pending).unwrap());
+        assert!(!inbox.missing_echo(30_001));
+        inbox.finish("receipt", Ok(Value::Null)).unwrap();
+        assert!(!inbox.missing_echo(30_000));
+        assert!(inbox.missing_echo(30_001));
+        assert!(
+            inbox
+                .begin(QueuedMessage {
+                    request_id: "newer".into(),
+                    created_at: now_ms(),
+                    ..Default::default()
+                })
+                .unwrap()
+        );
+        inbox.finish("newer", Ok(Value::Null)).unwrap();
+        inbox.snapshot(&Value::Null, &[], 2).unwrap();
+        assert!(inbox.placed()[0].failed);
+        assert!(!inbox.placed()[1].failed);
+        assert!(!inbox.missing_echo(60_001));
     }
 
     #[test]

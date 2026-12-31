@@ -1,17 +1,17 @@
+import { Slot } from "../../inject/slots";
 import { getActiveAppPlugins } from "../../inject/app";
-import { sshLocation, workspaceLabel, workspacePath } from "../../shared/ssh-workspace";
-import { ConfigImport } from "../../components/native/config-import";
+import { workspacePath } from "../../shared/ssh-workspace";
 import { WorkspaceImportDialog } from "./workspace-import-dialog";
 import { Markdown } from "../../components/longbridge/markdown";
-import { HostedShare } from "../../components/native/hosted-share";
 import { modalEscape } from "../../components/native/modal-escape";
-import { Clipboard, computed, linkedSignal, Scroll, signal, Text, View, type JSX } from "nsh";
+import { Clipboard, computed, linkedSignal, platform, Scroll, signal, Text, View, type JSX } from "nsh";
 import { modelGroups, providerTitle, type GroupMode } from "./model-groups";
 import { Dialog } from "../../components/native/dialog";
 import { Command, type CommandItem, Button as BaseButton } from "nsh/base";
 import { DialogNotice } from "./notice-toast";
 import { BreadcrumbItem } from "./breadcrumb";
 import { ProviderIcon } from "../features/providers/brand";
+import { WorkspacePicker, workspaceChoices } from "./workspace-picker";
 import {
   backdrop,
   buttonLabel,
@@ -37,6 +37,7 @@ export type ConversationChoice = Pick<CommandItem, "id" | "label" | "keywords" |
   rootChoice?: boolean;
   provider?: string;
   providerName?: string;
+  providerIcon?: (size: number) => JSX.Element;
   description?: string;
   note?: string;
   icon?: () => JSX.Element;
@@ -89,27 +90,77 @@ export function ConversationSelector(p: ConversationSelectorProps) {
   const retry = () => {
     const failed = failure();
     if (!failed) return p.retry;
-    if (p.disabled || !rows().some(row => row.id === failed.id && !row.disabled)) return undefined;
+    if (p.disabled || !rows().some((row) => row.id === failed.id && !row.disabled))
+      return undefined;
     return () => void select(failed.id);
   };
-  const status = () => saving() ? (p.zh ? "正在保存…" : "Saving…") : failure()?.message ||
-    (p.loading ? (p.zh ? "正在加载…" : "Loading…") : p.error || (!rows().length ? p.empty || (p.zh ? "暂无可用选项" : "No choices available") : ""));
-  const accessibilityLabel = () => p.accessibilityLabel ?? (p.kind === "model" ? (p.zh ? "选择模型" : "Choose model") :
-    p.kind === "effort" ? (p.zh ? "选择思考强度" : "Choose reasoning effort") : p.label);
-  return <>
-    <If when={p.settings} else={<ModelTrigger dock field shield={p.kind === "permission"} testID={p.testID}
-      label={p.label} onPress={show} disabled={p.disabled}
-      accessibilityLabel={accessibilityLabel()}/> }>
-      <BaseButton testID={p.testID} accessibilityLabel={accessibilityLabel()} onPress={show} disabled={p.disabled}>
-        <SettingsTrigger title={p.label} />
-      </BaseButton>
-    </If>
-    <If when={open()}>
-      <PaletteDialog kind={p.kind} zh={p.zh} rows={rows()} select={select} close={() => open.set(false)}
-        status={status()} loading={p.loading || saving()} busy={saving()} disabled={p.disabled}
-        retry={retry()} retryID={p.testID + "-retry"} footer={p.footer}/>
-    </If>
-  </>;
+  const status = () =>
+    saving()
+      ? p.zh
+        ? "正在保存…"
+        : "Saving…"
+      : failure()?.message ||
+        (p.loading
+          ? p.zh
+            ? "正在加载…"
+            : "Loading…"
+          : p.error ||
+            (!rows().length ? p.empty || (p.zh ? "暂无可用选项" : "No choices available") : ""));
+  const accessibilityLabel = () =>
+    p.accessibilityLabel ??
+    (p.kind === "model"
+      ? p.zh
+        ? "选择模型"
+        : "Choose model"
+      : p.kind === "effort"
+        ? p.zh
+          ? "选择思考强度"
+          : "Choose reasoning effort"
+        : p.label);
+  return (
+    <>
+      <If
+        when={p.settings}
+        else={
+          <ModelTrigger
+            dock
+            field
+            shield={p.kind === "permission"}
+            testID={p.testID}
+            label={p.label}
+            onPress={show}
+            disabled={p.disabled}
+            accessibilityLabel={accessibilityLabel()}
+          />
+        }
+      >
+        <BaseButton
+          testID={p.testID}
+          accessibilityLabel={accessibilityLabel()}
+          onPress={show}
+          disabled={p.disabled}
+        >
+          <SettingsTrigger title={p.label} />
+        </BaseButton>
+      </If>
+      <If when={open()}>
+        <PaletteDialog
+          kind={p.kind}
+          zh={p.zh}
+          rows={rows()}
+          select={select}
+          close={() => open.set(false)}
+          status={status()}
+          loading={p.loading || saving()}
+          busy={saving()}
+          disabled={p.disabled}
+          retry={retry()}
+          retryID={p.testID + "-retry"}
+          footer={p.footer}
+        />
+      </If>
+    </>
+  );
 }
 
 type PaletteProps = {
@@ -123,20 +174,52 @@ export function Palette(p: PaletteProps) {
   return (
     <If
       when={!p.defaultPicker && p.store.overlay() === "workspace-import"}
-      else={<CommandPalette {...p} />}
+      else={
+        <If when={!p.defaultPicker && p.store.overlay() === "workspace"} else={<CommandPalette {...p} />}>
+          <DraftWorkspacePicker {...p} />
+        </If>
+      }
     >
       <WorkspaceImportDialog store={p.store} onClose={p.close} />
     </If>
   );
 }
 
-function CommandPalette(p: PaletteProps) {
-  const s=p.store;
-  const zh=()=>s.settings().lang==="zh-CN";
-  const kind=()=>p.defaultPicker ? "model" as const : s.overlay();
-  const special=()=>kind()==="hosted-share"||kind()==="config-import";
+function DraftWorkspacePicker(p: PaletteProps) {
+  const store = p.store;
+  const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
+  return (
+    <WorkspacePicker
+      id="workspace-picker"
+      mode="workspace"
+      t={t}
+      items={workspaceChoices(store.workspaces(), workspacePath(store), t("默认工作区", "Default workspace"))}
+      close={p.close}
+      select={(id) => {
+        const workspace = store.workspaces().find((w) => w.id === id);
+        if (!workspace) return;
+        p.close();
+        store.newDraft(workspace.path, id);
+      }}
+      footer={() => <Slot name="workspace.picker.directoryFlow" store={store} owner={{ close: p.close }} />}
+    />
+  );
+}
 
-  const confirmSource=linkedSignal(():string=>{kind();return "";});
+function CommandPalette(p: PaletteProps) {
+  const s = p.store;
+  const zh = () => s.settings().lang === "zh-CN";
+  const kind = () => (p.defaultPicker ? ("model" as const) : s.overlay());
+  const pane = linkedSignal((): { key: string; title: string } | null => {
+    kind();
+    s.activeSessionId?.();
+    return null;
+  });
+
+  const confirmSource = linkedSignal((): string => {
+    kind();
+    return "";
+  });
   const extension = computed(() =>
     kind()?.startsWith("plugin:")
       ? getActiveAppPlugins(s, "app.palette").find((p) => p.palette?.kind === kind())?.palette
@@ -149,28 +232,28 @@ function CommandPalette(p: PaletteProps) {
     if(extension())return pluginRows();
     switch(key){
       case "migrate":return s.migrations().filter(x=>!confirmSource()||x.source===confirmSource()).map(x=>({id:x.source,label: (confirmSource()?(zh()?"确认导入 · ":"Confirm import · "):"")+x.source+" · "+x.sessionsFound+" · "+x.sourceDir,disabled:!x.sessionsFound}));
-      case "workspace": {
-        const cwd = workspacePath(s);
-        return s.workspaces().map((w) => {
-          const location = sshLocation(w);
-          const description = location && location.host + " · " + location.root;
-          return {
-            id: w.id,
-            label: workspaceLabel(w),
-            description,
-            keywords: [description ?? w.path],
-            checked: cwd === w.path,
-          };
-        });
-      }
       case "preset":case "permission":return (key==="preset"?s.presets().filter(selectablePreset):s.permissions()).map(x=>{
         const {label,keywords}=choiceText(key,x,s.settings().lang);
         return {id:x.id,label,keywords,checked:x.id===(s.activeSessionId()?current[key]:key==="preset"?s.settings().defaultPreset:s.settings().defaultPermission)};
       });
       case "model": {
-        const selected=p.defaultPicker?s.defaultModel():s.currentModel();
-        return s.models().map(model=>({id:s.modelKey(model),label:model.label||model.id,
-          modelId:model.id,provider:model.provider,keywords:[model.provider,model.id,s.modelKey(model)],checked:model===selected}));
+        const selected = p.defaultPicker ? s.defaultModel() : s.currentModel();
+        const providers = new Map(getActiveAppPlugins(s, "app.palette").flatMap(
+          (plugin) => Object.entries(plugin.palette?.modelProviders ?? {}),
+        ));
+        const models = s.models();
+        const replaced = new Set(models.map((model) => providers.get(model.provider)?.replacesDefaultOf));
+        return models.filter((model) =>
+          model.id !== "default" || !replaced.has(model.provider) || model === selected,
+        ).map((model) => {
+          const brand = providers.get(model.provider);
+          const id = s.modelKey(model);
+          return {
+            id, label: model.label || model.id, modelId: model.id, provider: model.provider,
+            providerName: brand?.name, providerIcon: brand?.icon,
+            keywords: [model.provider, model.id, id, brand?.name ?? ""], checked: model === selected,
+          };
+        });
       }
       case "skills":return s.skills().map(x=>({id:x.name,label:`/${x.name}`,keywords:[x.description]}));
       case "effort":return (s.currentModel()?.efforts??[]).map(id=>({id,label:s.choiceName("effort",id),keywords:[id],checked:id===(s.activeSessionId()?current.effort:s.settings().defaultEffort)}));
@@ -202,33 +285,96 @@ function CommandPalette(p: PaletteProps) {
       return;
     }
     p.close();
-    if(k==="workspace")s.newDraft(s.workspaces().find(w=>w.id===id)?.path,id);
-    else if(k==="skills")s.draft.set(`/${id} `);
+    if(k==="skills")s.draft.set(`/${id} `);
     else if(k)s.executeSlashCommand(`/${k} ${id}`);
   }
   const text=()=>kind()==="share"?s.sharePayload():kind()==="doctor"?s.doctorReport()?.checks.map(x=>`${x.label} · ${x.detail}`).join("\n"):null;
   const catalogStatus = () => {
     if (kind() !== "model") return "";
     if (s.catalogPending()) return zh() ? "正在加载模型…" : "Loading models…";
-    return s.catalogErrors()[0] || (!items().length ? (zh() ? "没有可用模型，请检查模型设置" : "No models available. Check model settings.") : "");
+    return (
+      s.catalogErrors()[0] ||
+      (!items().length
+        ? zh()
+          ? "没有可用模型，请检查模型设置"
+          : "No models available. Check model settings."
+        : "")
+    );
   };
-  return <PaletteDialog kind={kind()} zh={zh()} rows={items()} select={select} close={p.close}
-    status={catalogStatus()} empty={extension()?.loading(s)} loading={kind()==="model" && s.catalogPending()}
-    retryID="model-catalog-retry" retry={()=>s.readCatalog(true)} special={special()}
-    preview={special() ? () => (
-      <View style={{height:520,maxHeight:"100%",padding:16,backgroundColor:colors.surface,borderRadius:16}}>
-        <If when={kind()==="config-import"} else={<HostedShare store={s} onClose={p.close}/>}><Scroll style={{flex:1}}><ConfigImport store={s} onClose={p.close}/></Scroll></If>
-      </View>
-    ) : text() ? () => (
-      <View style={{maxHeight:"100%",padding:16,backgroundColor:colors.surface,borderRadius:16,gap:12}}>
-        <Scroll testID="palette-preview" style={{maxHeight:360,flexShrink:1}}>
-          <If when={kind()==="share"} else={<Text style={{fontSize:14,lineHeight:21,userSelect:"text",color:colors.text}}>{text()}</Text>}>
-            <Markdown store={s} text={text()??""}/>
+  return (
+    <PaletteDialog
+      kind={kind()}
+      zh={zh()}
+      rows={items()}
+      select={select}
+      close={p.close}
+      footer={() => (
+        <>
+          <If when={kind() === "model" && !platform.desktop && !p.pickModel && !p.defaultPicker}>
+            <If when={!!pane()} else={
+              <Slot name="conversation.input.model.options" store={s}
+                owner={{ rows: items(), close: p.close, openPane: pane.set, dismiss: p.close }} />
+            }>
+              <Button label={pane()?.title ?? ""} variant="ghost" icon="back" onPress={() => pane.set(null)} />
+            </If>
+            <Slot
+              name="conversation.input.model.pane"
+              store={s}
+              entryKey={pane()?.key ?? "model"}
+              owner={{ rows: items(), close: p.close, dismiss: p.close }}
+            />
           </If>
-        </Scroll>
-        <Button label={zh()?"复制":"Copy"} onPress={()=>{void Clipboard.writeText(text()??"");p.close();}}/>
-      </View>
-    ) : undefined} />;
+        </>
+      )}
+      status={catalogStatus()}
+      empty={extension()?.loading(s)}
+      loading={kind() === "model" && s.catalogPending()}
+      retryID="model-catalog-retry"
+      retry={() => s.readCatalog(true)}
+      preview={
+          text()
+            ? () => (
+                <View
+                  style={{
+                    maxHeight: "100%",
+                    padding: 16,
+                    backgroundColor: colors.surface,
+                    borderRadius: 16,
+                    gap: 12,
+                  }}
+                >
+                  <Scroll testID="palette-preview" style={{ maxHeight: 360, flexShrink: 1 }}>
+                    <If
+                      when={kind() === "share"}
+                      else={
+                        <Text
+                          style={{
+                            fontSize: 14,
+                            lineHeight: 21,
+                            userSelect: "text",
+                            color: colors.text,
+                          }}
+                        >
+                          {text()}
+                        </Text>
+                      }
+                    >
+                      <Markdown store={s} text={text() ?? ""} />
+                    </If>
+                  </Scroll>
+                  <Button
+                    label={zh() ? "复制" : "Copy"}
+                    onPress={() => {
+                      void Clipboard.writeText(text() ?? "");
+                      p.close();
+                    }}
+                  />
+                </View>
+              )
+            : undefined
+      }
+    />
+  );
 }
 
 type PaletteRow = ConversationChoice & CommandItem;
@@ -245,7 +391,6 @@ type PaletteDialogProps = {
   loading?: boolean;
   busy?: boolean;
   disabled?: boolean;
-  special?: boolean;
   preview?: () => JSX.Element;
   footer?: () => JSX.Element;
 };
@@ -269,8 +414,10 @@ export function PaletteDialog(p: PaletteDialogProps) {
   const byKey = computed(() => new Map(visibleRows().map(row => [key(row.id), row])));
   const row = (id: string) => byKey().get(id);
   const brand=(id:string,label:string,size:number)=>{
-    const provider=groups().get(id)?.models[0]?.provider ?? row(id)?.provider ?? label;
-    return <ProviderIcon id={provider} name={label} model={label} size={size}/>;
+    const item = groups().get(id)?.models[0] ?? row(id);
+    if (mode() === "provider" && groups().has(id) && item?.providerIcon) return item.providerIcon(size);
+    const provider = item?.provider ?? label;
+    return <ProviderIcon id={provider} name={label} model={label} size={size} fallback={item?.providerIcon} />;
   };
   const modelNotes=computed(()=>{
     const notes=new Map<string,string>();
@@ -292,7 +439,7 @@ export function PaletteDialog(p: PaletteDialogProps) {
   });
   const back=()=>{if(p.busy)return;groupId.set("");query.set(groupQuery());};
   const cancel=()=>{if(p.busy)return;if(group())back();else p.close();};
-  modalEscape(()=>!!kind() && !p.special,cancel,true);
+  modalEscape(()=>!!kind(),cancel,true);
   const changeMode=(next:GroupMode)=>{
     if(p.busy || mode()===next)return;
     mode.set(next); groupId.set(""); groupQuery.set(""); query.set("");
@@ -318,56 +465,158 @@ export function PaletteDialog(p: PaletteDialogProps) {
     const choice = row(id);
     if (choice && !choice.disabled) p.select(choice.id, () => query.set(""));
   }
-  const hint=()=>zh()?"输入关键词筛选":"Filter choices";
-  return <Dialog open={!!kind()} animation="fade" onOpenChange={({open})=>{if(!open && !p.busy)p.close();}}
-    backdropStyle={backdrop()} style={{marginHorizontal:"auto",marginTop:"12%",width:560,maxWidth:"92%",maxHeight:"74%"}}>
-    <If when={!!p.preview} else={
-      <View testID="conversation-choice-dialog" class={commandClasses.root} style={{position:"relative",maxHeight:"100%"}}>
-      <Command style={{flexShrink:1}} items={items()} query={query()} onQueryChange={({query:q})=>query.set(q)} onCancel={cancel} autoFocus
-        searchBarStyle={kind()==="model" ? {marginBottom:group()?82:44} : undefined}
-        placeholder={hint()} accessibilityLabel={hint()} onSelect={({id})=>select(id)}
-        searchBarClass={commandClasses.searchBar} searchClass={commandClasses.search} listClass={`${commandClasses.list} max-h-96`}
-        itemClass={commandClasses.item} searchPrefix={<Icon name="search" size={16} tint={colors.muted}/>}
-        empty={<CommandEmpty label={p.empty || (!items().length && catalogStatus()) || (zh()?"没有匹配的结果":"No results")}/>}
-        footer={<><If when={!!catalogStatus() && (!!items().length || (!p.loading && !!p.retry))}>
-          <View class="flex-row items-center gap-2 border-t border-border px-3 py-2">
-            <Text style={{flex:1,color:colors.muted,fontSize:12}}>{items().length ? catalogStatus() : ""}</Text>
-            <If when={!p.loading && !!p.retry}>
-              <Button testID={p.retryID} variant="ghost" size="small" label={zh()?"重试":"Retry"} onPress={()=>p.retry?.()} />
-            </If>
-          </View>
-        </If>{p.footer?.()}</>}
-        renderItem={entry=>row(entry.id)?.icon?
-          <View style={{flexDirection:'row',alignItems:'center',paddingLeft:8}}>
-            {row(entry.id)?.icon?.()}
-            <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} note={row(entry.id)?.note} detail={row(entry.id)?.description}/></View>
-          </View>:kind()!=="model" || entry.id === resetKey || row(entry.id)?.rootChoice ? <CommandRow entry={entry} detail={row(entry.id)?.description} note={row(entry.id)?.note}/> :
-          <View style={{flexDirection:"row",alignItems:"center",paddingLeft:8}}>
-            <View testID="palette-row-icon">{brand(entry.id,entry.label,18)}</View>
-            <View style={{flex:1,minWidth:0}}><CommandRow entry={entry} drillDown={!group() && !entry.checked} note={row(entry.id)?.note ?? modelNotes().get(entry.id)} detail={row(entry.id)?.description}/></View>
-          </View>}/>
-        <If when={kind()==="model"}>
-          <View style={{position:"absolute",top:54,left:14,right:14,gap:8}}>
-            <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
-              <Each of={modes} key={key=>key}>{key=>{
-                const selected=()=>mode()===key();
-                return <BaseButton testID={'model-group-'+key()} accessibilityLabel={modeLabel(key())}
-                  disabled={p.busy} selected={selected()} onPress={()=>changeMode(key())} {...buttonLook("secondary",{selected})}>
-                  <Text style={buttonLabel("secondary",{selected})}>{modeLabel(key())}</Text>
-                </BaseButton>;
-              }}</Each>
-            </View>
-            <If when={group()}>
-              <View style={{flexDirection:"row",alignItems:"center",gap:1}}>
-                <BreadcrumbItem testID="model-group-back" label={modeLabel(mode())} onPress={back}/>
-                <BreadcrumbItem testID="model-group-current" separator label={group()?.label ?? ""}
-                  icon={brand(groupId(),group()?.label ?? "",16)}/>
+  const hint = () => (zh() ? "输入关键词筛选" : "Filter choices");
+  return (
+    <Dialog
+      open={!!kind()}
+      animation="fade"
+      onOpenChange={({ open }) => {
+        if (!open && !p.busy) p.close();
+      }}
+      backdropStyle={backdrop()}
+      style={{
+        marginHorizontal: "auto",
+        marginTop: "12%",
+        width: 560,
+        maxWidth: "92%",
+        maxHeight: "74%",
+      }}
+    >
+      <If
+        when={!!p.preview}
+        else={
+          <View
+            testID="conversation-choice-dialog"
+            class={commandClasses.root}
+            style={{ position: "relative", maxHeight: "100%" }}
+          >
+            <Command
+              style={{ flexShrink: 1 }}
+              items={items()}
+              query={query()}
+              onQueryChange={({ query: q }) => query.set(q)}
+              onCancel={cancel}
+              autoFocus={platform.desktop}
+              searchBarStyle={kind() === "model" ? { marginBottom: group() ? 82 : 44 } : undefined}
+              placeholder={hint()}
+              accessibilityLabel={hint()}
+              onSelect={({ id }) => select(id)}
+              searchBarClass={commandClasses.searchBar}
+              searchClass={commandClasses.search}
+              listClass={`${commandClasses.list} max-h-96`}
+              itemClass={commandClasses.item}
+              searchPrefix={<Icon name="search" size={16} tint={colors.muted} />}
+              empty={
+                <CommandEmpty
+                  label={
+                    p.empty ||
+                    (!items().length && catalogStatus()) ||
+                    (zh() ? "没有匹配的结果" : "No results")
+                  }
+                />
+              }
+              footer={
+                <>
+                  <If when={!!catalogStatus() && (!!items().length || (!p.loading && !!p.retry))}>
+                    <View class="flex-row items-center gap-2 border-t border-border px-3 py-2">
+                      <Text style={{ flex: 1, color: colors.muted, fontSize: 12 }}>
+                        {items().length ? catalogStatus() : ""}
+                      </Text>
+                      <If when={!p.loading && !!p.retry}>
+                        <Button
+                          testID={p.retryID}
+                          variant="ghost"
+                          size="small"
+                          label={zh() ? "重试" : "Retry"}
+                          onPress={() => p.retry?.()}
+                        />
+                      </If>
+                    </View>
+                  </If>
+                  {p.footer?.()}
+                </>
+              }
+              renderItem={(entry) =>
+                row(entry.id)?.icon ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 8 }}>
+                    {row(entry.id)?.icon?.()}
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <CommandRow
+                        entry={entry}
+                        note={row(entry.id)?.note}
+                        detail={row(entry.id)?.description}
+                      />
+                    </View>
+                  </View>
+                ) : kind() !== "model" || entry.id === resetKey || row(entry.id)?.rootChoice ? (
+                  <CommandRow
+                    entry={entry}
+                    detail={row(entry.id)?.description}
+                    note={row(entry.id)?.note}
+                  />
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 8 }}>
+                    <View testID="palette-row-icon">{brand(entry.id, entry.label, 18)}</View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <CommandRow
+                        entry={entry}
+                        drillDown={!group() && !entry.checked}
+                        note={row(entry.id)?.note ?? modelNotes().get(entry.id)}
+                        detail={row(entry.id)?.description}
+                      />
+                    </View>
+                  </View>
+                )
+              }
+            />
+            <If when={kind() === "model"}>
+              <View style={{ position: "absolute", top: 54, left: 14, right: 14, gap: 8 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Each of={modes} key={(key) => key}>
+                    {(key) => {
+                      const selected = () => mode() === key();
+                      return (
+                        <BaseButton
+                          testID={"model-group-" + key()}
+                          accessibilityLabel={modeLabel(key())}
+                          disabled={p.busy}
+                          selected={selected()}
+                          onPress={() => changeMode(key())}
+                          {...buttonLook("secondary", { selected })}
+                        >
+                          <Text style={buttonLabel("secondary", { selected })}>
+                            {modeLabel(key())}
+                          </Text>
+                        </BaseButton>
+                      );
+                    }}
+                  </Each>
+                </View>
+                <If when={group()}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 1 }}>
+                    <BreadcrumbItem
+                      testID="model-group-back"
+                      label={modeLabel(mode())}
+                      onPress={back}
+                    />
+                    <BreadcrumbItem
+                      testID="model-group-current"
+                      separator
+                      label={group()?.label ?? ""}
+                      icon={brand(groupId(), group()?.label ?? "", 16)}
+                    />
+                  </View>
+                </If>
               </View>
             </If>
           </View>
-        </If>
-      </View>
-    }>{p.preview?.()}</If>
-    <If when={!!kind()}><DialogNotice/></If>
-  </Dialog>;
+        }
+      >
+        {p.preview?.()}
+      </If>
+      <If when={!!kind()}>
+        <DialogNotice />
+      </If>
+    </Dialog>
+  );
 }

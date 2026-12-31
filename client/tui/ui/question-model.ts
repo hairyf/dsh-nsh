@@ -146,9 +146,20 @@ export function optionWindow(heights: number[], focus: number, rows: number) {
   }
 }
 
-export function respond(request: UserQuestionRequest, answers: Answer[] | null,
-  call: (action: string, payload: Record<string, unknown>) => { ok: boolean; eventId: string } | null) {
+export async function respond(
+  request: UserQuestionRequest,
+  answers: Answer[] | null,
+  call: (
+    action: string,
+    payload: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; eventId: string } | null>,
+) {
   const { sessionId, clientId, eventId } = request;
-  const receipt = call("questions/respond", { sessionId, clientId, eventId, ...(answers ? { answers } : { cancel: true }) });
+  const receipt = await call("questions/respond", {
+    sessionId,
+    clientId,
+    eventId,
+    ...(answers ? { answers } : { cancel: true }),
+  });
   return receipt?.ok === true && receipt.eventId === eventId;
 }

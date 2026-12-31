@@ -56,12 +56,20 @@ export interface SidebarPluginPageProps {
   openConfiguration?: () => void;
 }
 
+export type SettingsDestination =
+  | "providers"
+  | `provider:${string}`
+  | `plugin:${string}:${string}`
+  | `configuration:${string}`;
+
 export interface PluginSettingsPageProps {
   store: DshStore;
   compact: boolean;
   back: () => void;
   /** Local id within this adapter's settings group. */
   select: (id: string) => void;
+  openSettings?: (destination: SettingsDestination) => void;
+  navigate?: Navigation;
 }
 
 export interface PluginSettingsSection {
@@ -101,6 +109,7 @@ export interface ModeLayout {
 
 export interface ModeFrameProps {
   layout: ModeLayout;
+  TitleActions?: () => JSX.Element;
   SidebarBody: () => JSX.Element;
   Content: () => JSX.Element;
   Overlays?: () => JSX.Element;
@@ -113,8 +122,13 @@ export interface ModeProps {
   scope: string;
   switchMode: () => void;
   // Only the user's desktop preference is shared, never a drawer or a forced rail.
-  desktopSidebar: { folded: () => boolean; setFolded: (folded: boolean) => void };
-  openSettings?: () => void;
+  desktopSidebar: {
+    folded: () => boolean;
+    setFolded: (folded: boolean) => void;
+    width: () => number;
+    resize: (width: number) => void;
+  };
+  openSettings?: (destination?: SettingsDestination) => void;
   settingsOpen?: () => boolean;
   /** The mode stays mounted under a host flow, but must not claim input or present overlays. */
   suspended?: () => boolean;
@@ -135,6 +149,8 @@ export interface ModeNotifications {
     store: DshStore,
     owner: string,
     publish: import("../app/utils/session-notifications").PublishNotification,
+    activity?: (notice: import("../app/utils/notify/activity").Activity | null) => void,
+    foreground?: () => boolean,
   ): void;
 }
 
@@ -199,6 +215,8 @@ export interface AppPluginAdapter {
     }) => JSX.Element;
   };
   notifications?: ModeNotifications;
+  notificationOptions?: readonly import("../shared/notification-settings").NotificationOption[];
+  notificationFilter?: (store: DshStore) => (session: SessionSummary) => boolean;
   renderIcon?: PluginIcon;
   workspaceSlot?: import("./workspace").WorkspaceSlot;
   workspaceProvider?: WorkspaceProvider;
@@ -206,6 +224,11 @@ export interface AppPluginAdapter {
   mountPoints: readonly PluginMountPoint[];
   palette?: {
     kind: string;
+    modelProviders?: Record<string, {
+      name: string;
+      icon: (size: number) => JSX.Element;
+      replacesDefaultOf?: string;
+    }>;
     loading: (s: DshStore) => string;
     rows: (
       s: DshStore,
@@ -239,7 +262,7 @@ export interface AppPluginAdapter {
   /** Presentation only, before the host has verified any plugin capabilities. */
   modeStartup?: {
     sidebarId: string;
-    width: number;
+    width?: number;
     SidebarBody: (props: { rail: boolean; compact: boolean; zh: boolean }) => JSX.Element;
   };
   modeSidebarActions?: "header" | "footer";

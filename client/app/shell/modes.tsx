@@ -1,11 +1,13 @@
-import { computed, effect, linkedSignal, Storage, Text, View } from "nsh";
+import { computed, effect, linkedSignal, platform, Storage, Text, View } from "nsh";
 import { Button, Menu } from "nsh/base";
 import { buttonGlyph, buttonLabel, buttonLook, Icon, menuPopup, radius, Tip } from "../../components/gallery-ui";
 import { SidebarItem } from "../features/sessions/sidebar-item";
 import type { DshStore } from "../../shared/app-store";
+import { isAdapterActive } from "../../inject/activation";
 import { pluginActivationIssue } from "../../inject/diagnostics";
+import type { AppPluginAdapter } from "../../inject/app-types";
 import type { PluginMeta } from "../../inject/types";
-import { getActiveAppPlugins, registeredModes } from "../../inject/app";
+import { getActiveAppPlugins, registeredAppPlugins } from "../../inject/app";
 import { Action, Tool } from "../features/sessions/controls";
 
 // Existing installations saved the default local profile under this key.
@@ -13,7 +15,11 @@ function preferenceKey(scope: string) {
   return scope === '["local",null,"nsh"]' ? "app.mode" : "app.mode:" + scope;
 }
 
-export function createModes(store: DshStore, dismiss: () => void) {
+export function createModes(
+  store: DshStore,
+  builtins: readonly AppPluginAdapter[],
+  dismiss: () => void,
+) {
   // The connection observer may have read the inventory while the engine was still starting.
   store.management.observe(store, () => (store.engineReady() ? "plugins" : null), true);
   const preferred = linkedSignal((): string | null => {
@@ -34,11 +40,25 @@ export function createModes(store: DshStore, dismiss: () => void) {
     preferred.set(id);
     writes = writes.then(() => Storage.setItem(key, id)).catch(() => {});
   }
-  const registered = registeredModes();
-  const requested = computed(() => registered.find(plugin => plugin.meta.id === preferred()));
-  // Disconnected and idle must still expose the host's reconnect controls.
-  const restoring = computed(() => preferred() === null || (!!requested() && (store.starting() || store.engineReady()) &&
-    store.management.pluginDiscovery() === "pending"));
+  const registered = computed(() => {
+    const modes = registeredAppPlugins(store).filter(
+      (plugin) => plugin.mode && plugin.mountPoints.includes("app.mode"),
+    );
+    return [...new Set([...builtins, ...modes])];
+  });
+  const requested = computed(() => registered().find((plugin) => plugin.meta.id === preferred()));
+  function pending(plugin: AppPluginAdapter) {
+    return (
+      store.engineReady() && isAdapterActive(store, plugin.meta) && !confirmed().includes(plugin)
+    );
+  }
+  const restoring = computed(() => {
+    const plugin = requested();
+    if (!plugin) return platform.desktop && preferred() === null;
+    if (store.management.pluginDiscovery() === "pending")
+      return store.starting() || store.engineReady();
+    return store.management.pluginDiscovery() === "ready" && !active() && pending(plugin);
+  });
   // A saved choice alone cannot establish that this host still has the plugin.
   const preview = computed(() => {
     const plugin = restoring() ? requested() : undefined;
@@ -48,17 +68,38 @@ export function createModes(store: DshStore, dismiss: () => void) {
     return plugin;
   });
   // A transient disconnect suspends live capabilities, not an already mounted mode.
-  const confirmed = computed(() => store.management.pluginDiscovery() === "ready"
-    ? getActiveAppPlugins(store).filter(plugin => registered.includes(plugin)) : []);
-  const available = computed(() => store.engineReady() ? confirmed() : []);
-  const listed = computed(() => store.engineReady() ? registered.filter(plugin => {
-    if (available().includes(plugin)) return true;
-    const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
-    if (!bundle?.enabled || bundle.incompatible || bundle.error?.code === "incompatible-version") return false;
-    const host = bundle.rows?.find(row => row.rowId === plugin.meta.hostRowId);
-    return !store.management.plugins().some(entry => entry.entryId === host?.entryId && !entry.enabled);
-  }) : []);
-  const active = computed(() => confirmed().find(plugin => plugin.meta.id === preferred()));
+  const confirmed = computed(() =>
+    store.management.pluginDiscovery() === "ready"
+      ? getActiveAppPlugins(store).filter((plugin) => registered().includes(plugin))
+      : [],
+  );
+  const available = computed(() => (store.engineReady() ? confirmed() : []));
+  const listed = computed(() =>
+    store.engineReady()
+      ? registered().filter((plugin) => {
+          if (available().includes(plugin)) return true;
+          const bundle = store.management
+            .bundles()
+            .find((row) => row.name === plugin.meta.packageName);
+          if (
+            !bundle?.enabled ||
+            bundle.incompatible ||
+            bundle.error?.code === "incompatible-version"
+          )
+            return false;
+          const host = bundle.rows?.find((row) => row.rowId === plugin.meta.hostRowId);
+          return !store.management
+            .plugins()
+            .some((entry) => entry.entryId === host?.entryId && !entry.enabled);
+        })
+      : [],
+  );
+  const active = computed<AppPluginAdapter | undefined>((previous) => {
+    const candidate = requested();
+    if (!candidate || store.management.pluginDiscovery() !== "ready") return;
+    if (confirmed().includes(candidate)) return candidate;
+    if (previous === candidate && isAdapterActive(store, candidate.meta)) return candidate;
+  });
   effect(() => {
     const plugin = requested();
     if (!plugin || active() || !store.engineReady() || store.management.pluginDiscovery() !== "ready" ||
@@ -66,6 +107,7 @@ export function createModes(store: DshStore, dismiss: () => void) {
     const bundle = store.management.bundles().find(row => row.name === plugin.meta.packageName);
     const host = bundle?.rows?.find(row => row.rowId === plugin.meta.hostRowId);
     const entry = store.management.plugins().find(row => row.entryId === host?.entryId);
+    if (isAdapterActive(store, plugin.meta)) return;
     if (bundle?.enabled && !bundle.incompatible && !bundle.error && bundle.availability !== "missing" &&
         entry?.enabled && (entry.fiberPhase === "pending" || entry.fiberPhase === "loading")) return;
     // Recheck after device resets and inventory publication finish in this turn.
@@ -82,15 +124,36 @@ export function createModes(store: DshStore, dismiss: () => void) {
     const ids = ["classic", ...available().map(plugin => plugin.meta.id)];
     if (ids.length > 1) select(ids[(ids.indexOf(active()?.meta.id ?? "classic") + 1) % ids.length]);
   }
-  return { available, listed, active, restoring, preview, select, cycle,
-    issue: (meta: PluginMeta, zh: boolean, steps = false) => pluginActivationIssue(store, meta, zh, steps),
+  function ready(id: string) {
+    if (
+      store.management.pluginDiscovery() !== "ready" ||
+      store.management.loading().plugins ||
+      store.management.errors().plugins
+    )
+      return;
+    const plugin = registered().find((candidate) => candidate.meta.id === id);
+    if (plugin && pending(plugin)) return;
+    return !!plugin && available().includes(plugin);
+  }
+  return {
+    available,
+    listed,
+    active,
+    restoring,
+    preview,
+    select,
+    cycle,
+    registered,
+    ready,
+    issue: (meta: PluginMeta, zh: boolean, steps = false) =>
+      pluginActivationIssue(store, meta, zh, steps),
     refreshing: () => !!store.management.loading().plugins,
     failed: () => store.engineReady() && !!store.management.errors().plugins,
     retry: () => { if (store.engineReady()) void store.management.refresh("plugins"); },
   };
 }
 
-export type Modes = Omit<ReturnType<typeof createModes>, "preview">;
+export type Modes = Omit<ReturnType<typeof createModes>, "preview" | "registered" | "ready">;
 
 export function primaryMode(modes: Modes) {
   return modes.active() ?? modes.available()[0] ?? modes.listed()[0];

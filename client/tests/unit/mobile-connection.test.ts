@@ -52,7 +52,12 @@ async function launch(mode: object | null, connected = false, raw = JSON.stringi
       if (id === "a") store.pairedComputers.set([computer]);
       return { computer, status: { connected: id === "a" } };
     },
-    request() { store.pairedComputers.set([]); store.runtime.set({ connected: false }); },
+    request(action: string) {
+      if (action === "mobile/beginSwitch") return "ticket";
+      if (action === "mobile/cancelSwitch") return true;
+      store.pairedComputers.set([]);
+      store.runtime.set({ connected: false });
+    },
     activateDevice() {}, refreshBootstrap() {}, reloadSessions() {}, readCatalog() {},
   };
   const connection = createMobileConnection(store as unknown as DshStore);

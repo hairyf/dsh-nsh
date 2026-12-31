@@ -41,7 +41,7 @@ function prepareSdk(plan: Plan, build: boolean) {
   const packages = [`build-tools;${tools}`];
   if (build) {
     run("rustup", "target", "add", "aarch64-linux-android", "x86_64-linux-android");
-    packages.push("platforms;android-36", `ndk;${ndk}`);
+    packages.push("platforms;android-28", "platforms;android-36", `ndk;${ndk}`);
     appendFileSync(env, `ANDROID_NDK_HOME=${join(plan.sdk, "ndk", ndk)}\n`);
   }
   run(join(plan.sdk, "cmdline-tools/latest/bin/sdkmanager"), ...packages);
@@ -51,6 +51,7 @@ export function verifyContents(plan: Plan, badging: string, listing: string) {
   const identity = `package: name='dev.dshnsh.app' versionCode='${plan.build}' versionName='${plan.version}'`;
   assert(badging.startsWith(identity), "Wrong Android identity, version or build number");
   assert(!/^application-debuggable\b/m.test(badging), "Debuggable APK");
+  assert.match(badging, /^targetSdkVersion:'28'$/m, "Unexpected local engine target SDK");
   const entries = new Map<string, number>();
   for (const line of listing.split(/\r?\n/)) {
     const match = /^\s*(\d+)\s+\d{2,4}-\d\d-\d{2,4}\s+\d\d:\d\d\s+(.+)$/.exec(line);
@@ -67,7 +68,15 @@ export function verifyContents(plan: Plan, badging: string, listing: string) {
     "assets/nsh/bundle.nshc",
     "assets/nsh/app.json",
     "assets/nsh/capabilities.json",
-    ...abis.map((abi) => `lib/${abi}/libnsh.so`),
+    "assets/runtime/pnpm.tgz",
+    ...abis.flatMap((abi) => [
+      ...["nsh", "proot", "proot-loader", "talloc", "android-shmem"].map(
+        (name) => `lib/${abi}/lib${name}.so`,
+      ),
+      ...["ubuntu.tar.gz", "node.tar.gz", "dsh.tgz", "dsh.sha256"].map(
+        (name) => `assets/runtime/${abi}/${name}`,
+      ),
+    ]),
   ]) {
     assert(entries.get(file), `Missing or empty ${file}`);
   }
@@ -104,6 +113,7 @@ export function verifyApk(plan: Plan, fingerprint?: string) {
 }
 
 function buildApk(plan: Plan) {
+  run("bun", "run", "prepare:android");
   const out = join(plan.temp, "nsh-apk");
   run(
     "nsh",

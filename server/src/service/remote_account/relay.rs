@@ -8,7 +8,6 @@ use crate::types::{PairedComputer, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
-use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::io::DuplexStream;
@@ -142,13 +141,19 @@ impl DshNshService {
         expected_key: Option<&str>,
     ) -> Result<Value> {
         let _guard = self.lifecycle.lock().await;
+        self.connect_account_locked(params, expected_key, None)
+            .await
+    }
+
+    pub(in crate::service) async fn connect_account_locked(
+        &self,
+        params: &Value,
+        expected_key: Option<&str>,
+        ticket: Option<&str>,
+    ) -> Result<Value> {
         let host = params["deviceId"]
             .as_str()
-            .filter(|id| {
-                !id.is_empty()
-                    && id.len() <= 64
-                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            })
+            .filter(|id| device::valid_id(id))
             .ok_or_else(|| anyhow!(INVALID))?;
         let (server, id, key, access, membership) = {
             let state = self.remote_account.ready().await;
@@ -175,21 +180,15 @@ impl DshNshService {
         };
         let api = Api::new(server.clone()).map_err(|_| anyhow!(FAILED))?;
         let info = api
-            .request(
-                Method::GET,
-                &format!("/api/v1/devices/{host}"),
-                Some(&access),
-                None,
-            )
+            .descriptor(&access, host, &membership)
             .await
             .map_err(|_| anyhow!(FAILED))?;
         ensure!(
-            info["deviceId"] == host
-                && info["membershipId"] == membership
-                && info["role"] == "host",
-            INVALID
+            api.online(&access, host, &info)
+                .await
+                .map_err(|_| anyhow!(FAILED))?,
+            FAILED
         );
-        ensure!(info["online"] == true, FAILED);
         ensure!(
             info["clientVersion"]
                 .as_str()
@@ -214,7 +213,11 @@ impl DshNshService {
         {
             ensure!(existing.public_key == host_key, "gateway/identity-changed");
         }
-        let (socket, link) = timeout(Duration::from_secs(15), dial(&server, &id, &access, host))
+        let gateway = api
+            .gateway(&access, host)
+            .await
+            .map_err(|_| anyhow!(FAILED))?;
+        let (socket, link) = timeout(Duration::from_secs(15), dial(&gateway, &id, &access, host))
             .await
             .map_err(|_| anyhow!("gateway/timeout"))?
             .map_err(|_| anyhow!(FAILED))?;
@@ -253,7 +256,7 @@ impl DshNshService {
             relay.abort();
             bail!("gateway/account-required");
         }
-        let result = self.install_gateway(computer, tunnel, port).await?;
+        let result = self.install_gateway(computer, tunnel, port, ticket).await?;
         {
             let mut state = self.remote_account.0.lock().unwrap();
             if state.profile.as_ref().is_some_and(|p| p.1 == id) {

@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { cleanup, safeArea, Scroll, signal, Text, View } from "nsh";
 import { alpha, Button, colors, RoundButton } from "../../../components/gallery-ui/index";
 import { computerSubtitle } from "../../utils/remote-issue";
@@ -196,6 +197,16 @@ export function MobileDevices(p: MobileDeviceProps) {
         choose={choose}
         onRunLocal={p.mobileConnection?.localAvailable ? p.onRunLocal : undefined}
       >
+        <If
+          when={p.mobileConnection?.mode()?.kind === "local" && !p.mobileConnection.localAvailable}
+        >
+          <Caption
+            text={t(
+              "此版本未包含本机运行环境，请连接电脑。",
+              "This build has no local runtime. Connect to a computer to continue.",
+            )}
+          />
+        </If>
         <If when={method() === "scan"}>
           <PairForm actions={actions} />
         </If>
@@ -207,6 +218,7 @@ export function MobileDevices(p: MobileDeviceProps) {
             store={store}
             inlineLogin
             onConnect={actions.connect}
+            onDisconnect={actions.disconnect}
             connecting={busy}
             onSignedInChange={(value) => signedIn.set(value)}
           />
@@ -272,9 +284,10 @@ export function MobileDevices(p: MobileDeviceProps) {
       else={
         <LocalInstall
           onStart={p.mobileConnection?.chooseLocal}
+          onUninstall={p.mobileConnection?.uninstallLocal}
           onLeave={p.mobileConnection?.leaveLocalSetup}
           store={store}
-          topInsetHandled={!!p.mobileConnection && !p.mobileConnection.awaitingRemote()}
+          topInsetHandled={!!p.mobileConnection}
           onBack={
             localInstallOpen() === "sheet"
               ? () => p.navigate("chats")
@@ -311,8 +324,16 @@ export function MobileDevices(p: MobileDeviceProps) {
             onDisconnect={actions.disconnect}
             onForget={actions.forget}
           />
-          <RemoteAccountCard store={store} onConnect={actions.connect} connecting={busy} />
+          <Slot name="settings.remoteConnection.content" store={store}>
+            <RemoteAccountCard
+              store={store}
+              onConnect={actions.connect}
+              onDisconnect={actions.disconnect}
+              connecting={busy}
+            />
+          </Slot>
           <SshHostsCard store={store} edit={editHost} />
+          <Slot name="settings.remoteConnection.extensions" store={store} />
           <If when={lanHosts().length > 0}>
             <View style={{ ...pane(), padding: 16, gap: 8 }}>
               <Heading text={t("已保存的局域网地址", "Saved LAN addresses")} />

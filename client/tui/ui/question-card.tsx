@@ -116,11 +116,13 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
   };
   const failed = signal(false);
   let busy = false;
-  function reply(answers: Answer[] | null) {
+  async function reply(answers: Answer[] | null) {
     if (!active() || busy) return;
     busy = true;
     try {
-      if (!respond(request(), answers, store.call)) {
+      const confirmed = await respond(request(), answers, store.sessionCommand);
+      if (!confirmed) {
+        if (!active()) return;
         failed.set(true);
         if (secret)
           store.showNotice(
@@ -132,7 +134,6 @@ function QuestionBatch(props: CardProps & { request: () => UserQuestionRequest }
       }
       cache.delete(id);
       sent.set(true);
-      store.refreshActiveTranscript();
     } finally {
       busy = false;
     }

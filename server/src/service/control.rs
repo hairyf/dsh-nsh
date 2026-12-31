@@ -36,48 +36,9 @@ impl DshNshService {
                 self.edit_timeline_host(&conn, session, params, observed.and_then(|o| o.1))
                     .await
             }
-            "team/update" => {
-                let enabled = params["enabled"]
-                    .as_bool()
-                    .ok_or_else(|| anyhow!("team/update requires enabled"))?;
-                let result = conn
-                    .rpc_call(
-                        "agentTeams/setEnabled",
-                        json!({"agentId":sid,"enabled":enabled}),
-                    )
-                    .await?;
-                if !result.is_null() {
-                    bail!("invalid agentTeams/setEnabled response");
-                }
-                let saved = save_team_default(&conn, enabled).await.is_ok();
-                Ok(json!({"ok":true,"defaultSaved":saved}))
-            }
             _ => bail!("unsupported control: {action}"),
         }
     }
-}
-
-async fn save_team_default(conn: &DshConnection, enabled: bool) -> Result<()> {
-    let settings = conn.rpc_call("settings/describe", json!({})).await?;
-    let view = settings["namespaces"]
-        .as_array()
-        .and_then(|rows| rows.iter().find(|row| row["ns"] == "agent-team"))
-        .ok_or_else(|| anyhow!("agent-team settings unavailable"))?;
-    if view["value"]["defaultEnabled"] == enabled {
-        return Ok(());
-    }
-    let revision = view["revision"]
-        .as_u64()
-        .ok_or_else(|| anyhow!("missing agent-team settings revision"))?;
-    let result = conn
-        .rpc_call(
-            "settings/mutate",
-            json!({"ns":"agent-team","expectedRevision":revision,
-                "ops":[{"op":"set","path":["defaultEnabled"],"value":enabled}]}),
-        )
-        .await?;
-    anyhow::ensure!(result["value"]["defaultEnabled"] == enabled);
-    Ok(())
 }
 
 fn goal_ref(value: &Value) -> Result<Value> {
@@ -221,6 +182,8 @@ fn team_task(value: &Value) -> Option<TeamTask> {
         .join("\n");
     Some(TeamTask {
         id: value["id"].as_str()?.into(),
+        description: value["description"].as_str().map(str::to_owned),
+        ready: value["ready"].as_bool(),
         title: value["subject"].as_str()?.into(),
         status: value["status"].as_str()?.into(),
         assignee: value["ownerName"]
@@ -305,6 +268,8 @@ pub(super) fn apply_snapshot(state: &mut TranscriptState, snapshot: &Value) {
         state.todos = todos(items);
     }
     if let Some(team) = values.get("agentTeam") {
+        state.team.failure = team["failure"].as_str().map(str::to_owned);
+        state.team.last_used = values["modelSelection"].get("lastUsed").map(|v| !v.is_null());
         state.team.enabled = team["enabled"] == true;
         state.team.tasks = rows(&team["tasks"]).iter().filter_map(team_task).collect();
     }

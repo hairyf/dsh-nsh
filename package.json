@@ -6,33 +6,45 @@
     "packages/*"
   ],
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks && simple-git-hooks",
+    "prepare": "bun scripts/patch-engine.ts && git config core.hooksPath .githooks && simple-git-hooks",
     "changes": "bun scripts/changes.ts",
     "release": "bun scripts/release.ts",
+    "sign:ios": "node --env-file-if-exists=\"$HOME/.config/dsh-nsh/apple.env\" .github/scripts/package-ios/package.ts --sign",
+    "sign:macos": "node --env-file-if-exists=\"$HOME/.config/dsh-nsh/apple.env\" .github/scripts/package-macos/package.ts --sign",
     "typecheck": "nsh check .",
     "test": "bun test && bun run test:plugins && bun run test:native",
     "test:plugins": "bun scripts/test-suites.ts plugins",
     "test:native": "bun scripts/test-suites.ts app && bun run test:tui",
     "test:tui": "bun scripts/test-suites.ts tui",
     "test:windows": "bun scripts/test-suites.ts windows",
-    "build": "nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
-    "lint": "oxlint client plugins/adapt plugins/registry",
-    "fmt": "oxfmt --write client plugins/adapt plugins/registry",
-    "fmt:check": "oxfmt --check client plugins/adapt plugins/registry",
+    "test:extensions": "bun scripts/builtins.ts --check && bun scripts/extension-types.ts --check && bun scripts/check-verified.ts && bun test ./packages/extensions/tests/",
+    "build": "bun scripts/check-provider-data.ts --check && bun scripts/builtins.ts && nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
+    "lint": "oxlint client plugins/builtin examples/extension",
+    "fmt": "oxfmt --write client plugins/builtin examples/extension",
+    "fmt:check": "oxfmt --check client plugins/builtin examples/extension",
     "dev": "nsh run client/app/app.tsx",
-    "dev:android": "nsh run client/app/app.tsx --target android",
+    "prepare:android": "bun scripts/android-proot.ts && bun scripts/android-runtime.ts",
+    "dev:android": "bun run prepare:android && nsh run . --target android",
     "dev:ios": "nsh run client/app/app.tsx --target ios",
     "dev:tui": "nsh run client/tui/app.tsx --target tui",
     "screenshots": "bun scripts/screenshots.ts",
     "server": "cargo run -p dsh-nsh-server -- serve"
   },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "model-bank": "1.0.20261230020909"
+  },
   "devDependencies": {
+    "@deepseek-ai/dsh-client-store": "0.4.0-rc.1",
+    "@dsh-nsh/extensions": "workspace:*",
     "bumpp": "12.2.1",
     "nano-staged": "^1.0.2",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "sharp": "^0.34.5",
-    "simple-git-hooks": "^2.14.0"
+    "simple-git-hooks": "^2.14.0",
+    "typescript": "5.9.3"
   },
   "peerDependencies": {},
   "simple-git-hooks": {
@@ -40,11 +52,11 @@
     "preserveUnused": true
   },
   "nano-staged": {
-    "{client,plugins/adapt,plugins/registry}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": [
+    "{client,plugins/builtin,examples/extension}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": [
       "oxlint --fix",
       "oxfmt --write"
     ],
-    "{client,plugins/adapt,plugins/registry}/**/*.{json,css,md,yml,yaml}": "oxfmt --write",
+    "{client,plugins/builtin,examples/extension}/**/*.{json,css,md,yml,yaml}": "oxfmt --write",
     ".github/scripts/**/*.ts": "oxfmt --write",
     ".github/workflows/{ci,platforms,packages}.yml": "oxfmt --write",
     "{package.json,.github/package.json}": "oxfmt --write",

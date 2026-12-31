@@ -629,11 +629,19 @@ export function Section(props: { title: string; note?: string; style?: ViewStyle
  * knob springs across, the track changes color natively, and it sounds
  * `toggle`, a little lower turning off.
  */
-export function Toggle(props: { value: boolean; onChange: (value: boolean) => void; label?: string }) {
+export function Toggle(props: { value: boolean; onChange: (value: boolean) => void; label?: string; busy?: boolean }) {
   const look = switchLook(() => props.value);
   return (
     <Switch
       checked={props.value}
+      disabled={props.busy}
+      thumb={
+        <If when={props.busy && !terminal}>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <Spinner size={pointer ? 10 : 16} tint={colors.muted} />
+          </View>
+        </If>
+      }
       onChange={({ checked }) => {
         play("toggle", { rate: checked ? 1 : 0.9 });
         props.onChange(checked);

@@ -1,4 +1,4 @@
-import { terminalCommands } from "../../../plugins/registry/terminal";
+import { terminalCommands } from "../../registry/terminal";
 import { batch, computed, effect, keymap, linkedSignal, openUrl, signal, Text, View } from "nsh";
 import { Tab, Tabs } from "nsh/base";
 import { preferenceColumn, PreferenceRow } from "../ui/preference-row";

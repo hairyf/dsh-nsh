@@ -1,5 +1,106 @@
 # Changelog
 
+## v0.1.0-alpha.4
+2026-12-31
+
+### Features
+
+- Reference other DeepSeek Harness conversations from the mention picker in the app and terminal.
+- Customize the shortcuts for unified search and finding text in the current chat.
+- Download original attachments and workspace files or open them in the system app from the desktop preview.
+- Switch worksheets while previewing Excel and OpenDocument spreadsheets.
+- Search chats, workspaces, files, settings and actions together with Ctrl+K.
+- Press Ctrl+F in a chat to highlight every match and step through the results.
+- Search workspace file contents and open a result directly at the matching line.
+- New desktop and terminal installations use a separate data folder and let you import selected DSH workspaces with their chat history.
+- Adjust the chat column width in Appearance and reset it to 760 pixels.
+- Choose whether closing the desktop window minimizes to the tray, quits or asks each time.
+- Show or hide the desktop window, start a chat, restart or quit from the system tray.
+- Keep the computer awake during active runs with a new General preference.
+- Create workspaces from local folders, new projects, SSH hosts or Git clones in one dialog.
+- Open folders in running Docker containers as workspaces and run project tools in the selected container.
+- Browse WSL distributions on Windows and open projects with tools running inside the selected distribution.
+- The overview lists listening development ports for the active SSH workspace and refreshes them automatically.
+- Choose and preview five interface text sizes, remembered on the current device.
+- A skippable particle animation forms the app logo on first launch and respects reduced motion.
+- The model setup heading now includes the app logo.
+- Allow or reject a pending tool request from a native notification.
+- Reply to supported questions one by one in desktop notifications.
+- Track classic session progress and pending requests in mobile Live Activities.
+- Follow Bot tasks in mobile Live Activities and open the corresponding mode and conversation from notifications.
+- Choose which conversations and requests trigger alerts and whether to show message previews.
+- Opt in to notifications for Supermesh sessions in settings.
+- Edit and manage remote files over SFTP from the workspace file tree, with conflict checks before saving and deleting.
+- Upload and download files and directories over SSH with progress, cancellation, retries and overwrite confirmation.
+- The first mobile connection screen opens with particles forming the logo beside the welcome heading.
+- macOS builds can now be signed and notarized, including the app in the update archive.
+- iOS builds can now produce a signed App Store Connect IPA alongside the unsigned download.
+- Open pairing in a dedicated full-screen scanner with a back button.
+- Explore real desktop, phone and terminal interfaces on the new bilingual website.
+- The download page recommends a build for your device and groups other platforms in a collapsible list.
+- Install signed NSH client extensions from DSH plugin packages and manage publisher trust on each device.
+- Check the publisher fingerprint and DSH NSH developer verification status before installing a client extension.
+- Try a shared example session across the desktop, mobile and terminal demos on the website.
+- The terminal wordmark animates into view on startup without blocking input.
+- The download section now spans the viewport with slowly moving contour lines.
+- The desktop demo now leads into three animated TUI benchmark figures from the product video.
+- Scrolling now animates the product demos and download section while respecting reduced motion preferences.
+- The website now runs the desktop and mobile client interfaces with their original dialogs and local sample data.
+- Switch between Classic and DS Bot group chats in the desktop demo.
+- The website now marks the first public version of DSH NSH as Preview.
+- Build App and TUI extensions with the official NSH tools and shared TypeScript declarations.
+- The three website demos now share all seven sample models and keep each session’s selection in sync.
+- Use the extension API type declarations under the MIT license.
+- Extensions can now share Cordis services and activate automatically when their DSH dependencies are ready.
+- DS Bot 0.5.0-alpha.5 supports team work modes, Worker profiles and sessions, and a configurable break before a fresh conversation part.
+
+### Bug Fixes
+
+- Hide internal orchestration and browser presets from the app and terminal mode pickers.
+- Label beta plugin versions as preview in the plugin list.
+- Use Tab to enter folders and the arrow keys to navigate file suggestions in the composer.
+- Correct the runtime name in Environment to DeepSeek Harness NSH.
+- Browse and open SSH workspaces over native SFTP in the workspace dialog without starting the DSH execution host.
+- Align icons, names and paths vertically in the mention picker.
+- The provider selection link now sits centered below the DeepSeek sign-in button.
+- On light backgrounds the launch particles form the rounded frame and chevron around a white D.
+- The launch logo tracks the welcome heading when the window is resized or the animation replays.
+- The app and terminal now recover stale DSH credential takeover locks automatically at startup and report active lock contention.
+- Scan pairing codes in a live camera preview on mobile.
+- Phones now discover nearby iroh computers directly and load the synced session list as soon as access is granted.
+- DSH Remote now keeps signed-in NSH desktops online and lets phones open their sessions after desktop approval.
+- Use a continuous Android camera preview and higher-resolution frames to read dense pairing codes.
+- Docker workspace errors distinguish an unavailable engine from missing permissions or an absent client.
+- WSL workspaces show the actual startup error when a distribution cannot mount its disk.
+- Workspace connection errors fit on one line with full details on hover.
+- Align the remote folder browser and move its navigation and folder actions to the footer.
+- The folder selector shows connection progress until the first remote listing is ready.
+- Keep model names readable in the single-row mobile composer toolbar.
+- Pair the standalone DSH link plugin using correctly oriented QR codes.
+- Restore iroh pairing, session reuse and negotiated compression in the standalone DSH link plugin.
+- Start the terminal on the launchpad by default and let an empty session return to it.
+- Use Ctrl+A, Ctrl+C and Ctrl+V to select, copy and paste text in the terminal prompt.
+- Show the built-in workspace name in the selected terminal language.
+- Show the provider and model once in the terminal using their display names.
+- Terminal dictation uses the configured recognizer and shows microphone levels and setup errors.
+- Scroll terminal command lists with the mouse wheel while keeping keyboard selection in sync.
+- Simplified the website navigation and locked both the home and download pages to the dark theme.
+- Removed the workspace and plugin overview from the homepage.
+- Moved the DSH NSH logo below the platform heading and removed the separate footer.
+- The website demo keeps the sidebar controls for new chats, schedules, plugins, devices and settings visible but inactive.
+- The homepage now renders the metallic D as a scalable SVG with the same finish and perspective.
+- The metallic DSH NSH logo fades into place on the homepage and stays still when clicked.
+- The homepage particle ribbon flows continuously through pointer movement, clicks and taps.
+- The website now scrolls when the pointer is over the embedded desktop or phone demo.
+- Keep the platform download section steady as the website scrolls.
+- Local DSH startup now shows the current stage and elapsed time and allows slow profiles to finish while loading progresses.
+- Windows plugin updates can now proceed when another plugin has an unchanged native dependency open and identify the file to close if a replacement is blocked.
+- Switching plugins in API-only mode no longer fails when the web-only dsh-taiwind stylesheet provider waits for browser services.
+
+### Refactoring
+
+- The local DSH engine now serves only the API in normal and safe mode, and Environment no longer offers a Web client launcher.
+
 ## v0.1.0-alpha.3
 2026-12-30
 

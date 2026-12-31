@@ -37,15 +37,8 @@ export interface ToastContent {
 
 /** How many show at once. */
 const LIMIT = 3;
-/** A pointer and a keyboard: toasts in the bottom right corner, as cards
- * that come up from below and are swiped right. On a touch screen (a phone,
- * a tablet, a phone's browser) they are capsules across the width at the
- * bottom of the safe area, over the bottom toolbar's reach, that rise in,
- * stack with the next one peeking behind and are swiped down. */
+/** Touch notifications sit below the status bar, clear of the composer and keyboard. */
 const pointer = platform.desktop;
-/** On a touch screen, the room a toast leaves under it for the bottom
- * toolbar most screens keep there (a 44-point bar and its margins). */
-const TOOLBAR = 64;
 /** How often the lifecycle advances while a toast is mounted. */
 const TICK = 50;
 
@@ -111,6 +104,7 @@ export function toast(content: ToastContent): Promise<string | null> {
   // others.
   if (terminal) for (const e of shown()) if (e.id !== id) manager.dismiss(e.id);
   answers.get(id)?.(null);
+  chosen.delete(id);
   lingering.delete(id);
   contents.set({ ...contents(), [id]: content });
   // The manager holds the id alone: the content stays in `contents`, where
@@ -229,7 +223,11 @@ function Item(props: { entry: ToastEntry }) {
   const content = () => contents()[props.entry.id] ?? { title: "" };
   const kind = computed(() => content().kind);
   const progress = () => Math.max(0, Math.min(1, content().progress ?? 0));
-  const lines = () => content().singleLine ? 1 : undefined;
+  const lines = (max: number) => (content().singleLine ? 1 : pointer ? undefined : max);
+  const pressAction = () => {
+    const action = content().action;
+    if (action) choose(props.entry.id, action);
+  };
   const fullMessage = () => pointer && content().singleLine ? (
     <Tooltip placement="top" align="end" offset={8}>
       <View class={tooltipLook({ rich: true }).class} style={{ maxWidth: Math.min(480, windowSize().width - 32) }}>
@@ -247,17 +245,21 @@ function Item(props: { entry: ToastEntry }) {
       accessibilityLabel={[content().title, content().description].filter(Boolean).join(". ")}
       onDismissRequest={() => dismissToast(props.entry.id)}
       class="transition-all duration-200 ease-out"
-      startingClass="opacity-0 translate-y-4"
+      startingClass={pointer ? "opacity-0 translate-y-4" : "opacity-0 -translate-y-4"}
       endingClass="opacity-0 scale-95"
       swipingClass="transition-none"
-      swipeDirection={pointer ? "right" : "down"}
+      swipeDirection={pointer ? "right" : "up"}
       style={toastLook()}
     >
       {() => (kind() ? <KindIcon kind={kind()!} /> : null)}
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ ...toastTitle(), numberOfLines: lines() }}>{content().title}</Text>
+      <View
+        style={{ flex: 1, minWidth: 0, gap: 2 }}
+        role={!pointer && content().action ? "button" : undefined}
+        onPress={!pointer && content().action ? pressAction : undefined}
+      >
+        <Text style={{ ...toastTitle(), numberOfLines: lines(2) }}>{content().title}</Text>
         <If when={content().description}>
-          <Text style={{ ...toastText(), numberOfLines: lines() }}>{content().description}</Text>
+          <Text style={{ ...toastText(), numberOfLines: lines(1) }}>{content().description}</Text>
         </If>
         <If when={content().progress !== undefined}>
           <View style={{ height: 4, marginTop: 6, borderRadius: 2, overflow: "hidden", backgroundColor: colors.track }}>
@@ -295,10 +297,7 @@ function Item(props: { entry: ToastEntry }) {
   );
 }
 
-/** Where the toasts show, inside the safe area: in the bottom right corner
- * with a pointer, across the width above the bottom toolbar on a touch
- * screen; a
- * terminal's on its bottom row. */
+/** Desktop uses the bottom right, touch the top center and terminal the bottom row. */
 export function Toaster() {
   if (terminal) {
     return (
@@ -319,11 +318,21 @@ export function Toaster() {
       style={
         pointer
           ? { pointerEvents: "box-none", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 16, paddingBottom: safeArea().bottom + 16, alignItems: "flex-end" }
-          : { pointerEvents: "box-none", left: 0, right: 0, bottom: 0, paddingTop: 16, paddingBottom: safeArea().bottom + TOOLBAR, paddingLeft: safeArea().left + 12, paddingRight: safeArea().right + 12, alignItems: "center" }
+          : {
+              pointerEvents: "box-none",
+              left: 0,
+              right: 0,
+              top: 0,
+              paddingTop: safeArea().top + 8,
+              paddingBottom: 16,
+              paddingLeft: safeArea().left + 12,
+              paddingRight: safeArea().right + 12,
+              alignItems: "center",
+            }
       }
     >
       <ToastStack
-        placement={pointer ? "bottomRight" : "bottomCenter"}
+        placement={pointer ? "bottomRight" : "topCenter"}
         style={pointer ? { width: 340, maxWidth: "100%" } : { width: "100%", maxWidth: 480 }}
         onExpandedChange={({ expanded: open }) => expanded.set(open)}
         onCancel={() => {

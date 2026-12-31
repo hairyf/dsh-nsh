@@ -28,7 +28,7 @@
 
 <img src="https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/assets/gallery/bot.webp" alt="Atlas Search group chat: Aria asks Finn to share the speed test results while Nova checks edge cases" width="100%" />
 
-With [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
+With [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/builtin/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
 
 ## Models and providers
 
@@ -91,7 +91,7 @@ Full size: [Phone](https://raw.githubusercontent.com/hairyf/dsh-nsh/main/docs/as
 
 </details>
 
-In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
+In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](https://github.com/hairyf/dsh-nsh/blob/main/plugins/builtin/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
 
 Missing a plugin? [Open an issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml) with a link to the plugin and how you’d use it, or [submit a pull request](https://github.com/hairyf/dsh-nsh/compare).
 
@@ -112,7 +112,7 @@ Check [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) for installe
 Check the assets for your version on [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases).
 
 - **Android** — `DSH.NSH_X.Y.Z.apk` covers both `arm64-v8a` and `x86_64`. Choose **Run on this phone** or paste a pairing link from **Devices** on your computer.
-- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices, not the simulator. Sign it yourself before installing, then pair with a computer. Harness doesn’t run locally on iOS.
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices. Sign the embedded frameworks, extension and app before installing. Choose **Run on this phone** to use the bundled engine or pair with a computer.
 
 Want to connect from the official DSH desktop app? Install `dsh-nsh-link`:
 
@@ -120,7 +120,7 @@ Want to connect from the official DSH desktop app? Install `dsh-nsh-link`:
 dsh plugin --profile web add dsh-nsh-link
 ```
 
-> [Run from source](https://github.com/hairyf/dsh-nsh#development): `bun run dev:android` or `bun run dev:ios` (macOS and Xcode).
+> [Run from source](https://github.com/hairyf/dsh-nsh#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). The iOS development host supports pairing. [Package the device app](https://github.com/hairyf/dsh-nsh/blob/main/docs/apple-signing.md) for the embedded engine.
 
 ### Terminal
 
@@ -135,11 +135,13 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
-[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
+[Extension development, mount points and publisher verification](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md)
+
+[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [macOS and iOS signing](https://github.com/hairyf/dsh-nsh/blob/main/docs/apple-signing.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md)
 
 ## Development
 
-Install [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
+Install [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1), [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). From the repository root:
 
 ```sh
 bun install --frozen-lockfile
@@ -150,11 +152,11 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](https://github.com/hairyf/dsh-nsh/tree/main/client/app/) and [TUI](https://github.com/hairyf/dsh-nsh/tree/main/client/tui/) share a [Rust backend](https://github.com/hairyf/dsh-nsh/tree/main/server/) through the [native bridge](https://github.com/hairyf/dsh-nsh/tree/main/crates/dsh-native/). Keep plugin code in [plugins/adapt/](https://github.com/hairyf/dsh-nsh/tree/main/plugins/adapt/). See the [release workflow](https://github.com/hairyf/dsh-nsh/blob/main/.github/workflows/release.yml) and [TUI packaging guide](https://github.com/hairyf/dsh-nsh/blob/main/packages/dsh-nsh/packaging.md).
+The [app](https://github.com/hairyf/dsh-nsh/tree/main/client/app/) and [TUI](https://github.com/hairyf/dsh-nsh/tree/main/client/tui/) share a [Rust backend](https://github.com/hairyf/dsh-nsh/tree/main/server/) through the [native bridge](https://github.com/hairyf/dsh-nsh/tree/main/crates/dsh-native/). [Built-in extensions](https://github.com/hairyf/dsh-nsh/tree/main/plugins/builtin/) and [external plugins](https://github.com/hairyf/dsh-nsh/tree/main/examples/extension/) share the [Cordis host](https://github.com/hairyf/dsh-nsh/blob/main/client/inject/cordis.ts). See the [release workflow](https://github.com/hairyf/dsh-nsh/blob/main/.github/workflows/release.yml) and [TUI packaging guide](https://github.com/hairyf/dsh-nsh/blob/main/packages/dsh-nsh/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](https://github.com/hairyf/dsh-nsh/blob/main/docs/screenshots.md).
 
-Run `bun scripts/check-provider-data.ts` to verify [provider data](https://github.com/hairyf/dsh-nsh/blob/main/docs/provider-data.md) offline. No DSH installation or separate repository checkout is required.
+Provider and model defaults come from `model-bank`. Add or override providers, models and capabilities by upstream ID in [config/providers.ts](https://github.com/hairyf/dsh-nsh/blob/main/config/providers.ts). After editing the patch or updating the dependency with `bun add --exact model-bank@<version>`, run `bun scripts/check-provider-data.ts` to regenerate the catalog. Use `--check` to verify it and the [brand assets](https://github.com/hairyf/dsh-nsh/blob/main/client/app/features/providers/brand-assets.ts) offline.
 
 ```sh
 # Standalone server (127.0.0.1:4820, profile nsh)
@@ -180,6 +182,6 @@ The app and terminal interfaces draw inspiration from [DSH Go](https://github.co
 
 Thanks to the contributors of these projects.
 
-[AGPL-3.0-only](https://github.com/hairyf/dsh-nsh/blob/main/LICENSE) © Hairyf.
+[AGPL-3.0-only](https://github.com/hairyf/dsh-nsh/blob/main/LICENSE) © Hairyf. The `@dsh-nsh/extensions` type declarations use the [MIT license](https://github.com/hairyf/dsh-nsh/blob/main/packages/extensions/LICENSE).
 
-Third-party terms: [NSH Gallery](https://github.com/hairyf/dsh-nsh/blob/main/client/components/gallery-ui/NOTICE.md) · [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/adapt/bot/NOTICE.txt) · [Provider icons](https://github.com/hairyf/dsh-nsh/blob/main/client/app/features/providers/brand-NOTICES.txt).
+Third-party terms: [NSH Gallery](https://github.com/hairyf/dsh-nsh/blob/main/client/components/gallery-ui/NOTICE.md) · [DS Bot](https://github.com/hairyf/dsh-nsh/blob/main/plugins/builtin/bot/NOTICE.txt) · [Provider icons](https://github.com/hairyf/dsh-nsh/blob/main/client/app/features/providers/brand-NOTICES.txt).

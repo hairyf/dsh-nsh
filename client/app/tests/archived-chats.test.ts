@@ -72,6 +72,22 @@ for (const [platform, width] of [
   );
 }
 
+test("both archive filters remain anchored after scrolling the results", async () => {
+  const app = await settings("windows", 1100);
+  await app.waitFor("id:archive-row-z");
+  await app.setViewport(1100, 480);
+  const toolbar = app.layout("id:archive-toolbar")!;
+  const before = app.layout("id:archive-row-z")!.y;
+  await app.scroll("id:app-settings-archive-page", 160);
+  expect(app.layout("id:archive-row-z")!.y).toBeLessThan(before);
+  expect(app.layout("id:archive-toolbar")).toEqual(toolbar);
+  await app.press("label:Sort by");
+  await app.press("text:Created time");
+  await app.press("label:All projects");
+  await app.press("role:option[Ungrouped]");
+  await app.waitFor("id:archive-row-other");
+});
+
 test("archive retries loading and project deletion includes search-hidden rows only after confirmation", async () => {
   const app = await settings("windows", 1400, { archiveRetry: true });
   await app.waitFor("id:archive-retry");
@@ -85,7 +101,7 @@ test("archive retries loading and project deletion includes search-hidden rows o
   expect(app.shows("id:archive-row-z")).toBe(true);
   await app.type("id:archive-search", "ZEB");
   await app.waitFor("id:archive-row-a", { state: "gone" });
-  await app.press("id:archive-menu-team");
+  await app.press("id:archive-menu-project-alpha");
   await app.press("text:Delete all chats in project");
   await app.waitFor(
     'text:This will permanently delete 2 locally archived chats in "Alpha project".',
@@ -122,7 +138,7 @@ test("an older runtime hides delete controls until a capability check succeeds",
   expect(app.texts("id:archive-feedback").join("")).toContain("Update DSH NSH");
   expect(app.shows("id:archive-delete-all")).toBe(false);
   expect(app.shows("id:archive-delete-a")).toBe(false);
-  expect(app.shows("id:archive-menu-team")).toBe(false);
+  expect(app.shows("id:archive-menu-project-alpha")).toBe(false);
   expect(app.shows("id:archive-restore-a")).toBe(true);
   await app.press("id:archive-retry");
   await app.waitFor("id:archive-delete-a");

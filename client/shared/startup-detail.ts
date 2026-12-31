@@ -3,13 +3,23 @@ import type { Startup } from "./bridge";
 type Translate = (zh: string, en: string) => string;
 export type StartupProgress = NonNullable<Startup["progress"]> & { elapsedSeconds?: number };
 
-export function isNpmInstall(step?: StartupProgress) {
-  return step?.stage === "npm" || step?.stage === "npm-resolve" || step?.stage === "npm-verify";
+export function timedStep(step?: StartupProgress) {
+  switch (step?.stage) {
+    case "npm":
+    case "npm-resolve":
+    case "npm-verify":
+      return "npm";
+    case "start":
+    case "plugins":
+    case "workspace":
+    case "sessions":
+      return "launch";
+  }
 }
 
 // Older runtimes report 65 for the entire npm install. npm has no known total.
 export function startupPercent(step?: StartupProgress) {
-  if (!step || isNpmInstall(step) || !step.percent) return undefined;
+  if (!step || timedStep(step) || !step.percent) return undefined;
   return step.percent;
 }
 
@@ -19,15 +29,21 @@ export function startupProgress(step: StartupProgress | undefined, t: Translate,
     if (phase === "downloading") return t("正在下载 DSH…", "Downloading DSH…");
     return phase ? t("正在启动 DSH…", "Starting DSH…") : "";
   }
-  if (isNpmInstall(step)) {
+  const timed = timedStep(step);
+  if (timed) {
     const resolving = step.stage === "npm-resolve";
     const verifying = step.stage === "npm-verify";
-    const status = verifying ? t("正在校验 DSH 版本", "Verifying DSH version")
-      : resolving ? t("npm 正在解析依赖", "npm is resolving dependencies")
-      : t("正在通过 npm 安装 DSH", "Installing DSH via npm");
+    const status =
+      timed === "launch"
+        ? stageLabel(step, t)
+        : verifying
+          ? t("正在校验 DSH 版本", "Verifying DSH version")
+          : resolving
+            ? t("npm 正在解析依赖", "npm is resolving dependencies")
+            : t("正在通过 npm 安装 DSH", "Installing DSH via npm");
     const parts = [status];
     const count = step.message.match(/· (\d+) packages?$/)?.[1];
-    if (!verifying && count) {
+    if (timed === "npm" && !verifying && count) {
       const packages = count === "1" ? "1 package" : count + " packages";
       parts.push(resolving
         ? t(`已解析 ${count} 个包`, packages + " resolved")
@@ -44,20 +60,40 @@ export function startupProgress(step: StartupProgress | undefined, t: Translate,
 
 function stageLabel(step: StartupProgress, t: Translate) {
   switch (step.stage) {
-    case "detect": return t("正在检查运行环境", "Checking runtime environment");
-    case "tools": return t("正在检查 Node.js、npm 和 pnpm", "Checking Node.js, npm and pnpm");
-    case "fallback": return t("正在切换到 npm 安装", "Switching to npm installation");
-    case "metadata": return t("正在获取 DSH 版本信息", "Fetching DSH version information");
-    case "download": return t("正在下载 DSH", "Downloading DSH");
-    case "verify": return t("正在校验 DSH 安装包", "Verifying DSH package");
-    case "extract": return t("正在解压 DSH", "Extracting DSH");
-    case "glibc-download": return t("正在下载 glibc 兼容层", "Downloading glibc compatibility layer");
-    case "glibc-verify": return t("正在校验 glibc 兼容层", "Verifying glibc compatibility layer");
-    case "glibc-extract": return t("正在解压 glibc 兼容层", "Extracting glibc compatibility layer");
-    case "ready": return t("DSH 已安装", "DSH installed");
-    case "start": return t("正在启动 DSH", "Starting DSH");
-    case "connect": return t("正在连接 DSH", "Connecting to DSH");
-    default: return startupDetail(step.message);
+    case "detect":
+      return t("正在检查运行环境", "Checking runtime environment");
+    case "tools":
+      return t("正在检查 Node.js、npm 和 pnpm", "Checking Node.js, npm and pnpm");
+    case "fallback":
+      return t("正在切换到 npm 安装", "Switching to npm installation");
+    case "metadata":
+      return t("正在获取 DSH 版本信息", "Fetching DSH version information");
+    case "download":
+      return t("正在下载 DSH", "Downloading DSH");
+    case "verify":
+      return t("正在校验 DSH 安装包", "Verifying DSH package");
+    case "extract":
+      return t("正在解压 DSH", "Extracting DSH");
+    case "glibc-download":
+      return t("正在下载 glibc 兼容层", "Downloading glibc compatibility layer");
+    case "glibc-verify":
+      return t("正在校验 glibc 兼容层", "Verifying glibc compatibility layer");
+    case "glibc-extract":
+      return t("正在解压 glibc 兼容层", "Extracting glibc compatibility layer");
+    case "ready":
+      return t("DSH 已安装", "DSH installed");
+    case "start":
+      return t("正在启动 DSH", "Starting DSH");
+    case "plugins":
+      return t("正在加载 DSH 插件", "Loading DSH plugins");
+    case "workspace":
+      return t("正在打开工作区", "Opening workspace");
+    case "sessions":
+      return t("正在恢复会话", "Restoring sessions");
+    case "connect":
+      return t("正在连接 DSH", "Connecting to DSH");
+    default:
+      return startupDetail(step.message);
   }
 }
 
@@ -69,6 +105,21 @@ export function startupDetail(raw: string | null | undefined) {
 }
 
 export function startupAdvice(message: string, t: Translate) {
+  if (/The local iOS runtime exited/i.test(message))
+    return t(
+      "本机内核已退出。请重试以重新启动内核，或连接电脑。",
+      "The local runtime stopped. Retry to restart it or connect to a computer.",
+    );
+  if (/Android denied execution of the local runtime/i.test(message))
+    return t(
+      "Android 已阻止本机运行环境启动。请安装支持本机运行的应用版本，或连接电脑。",
+      "Android blocked the local runtime. Install a build that supports running on this phone or connect to a computer.",
+    );
+  if (/Could not set up the bundled (?:Android|iOS) runtime/i.test(message))
+    return t(
+      "无法准备应用内的运行环境。请检查手机可用存储空间后重试，或连接电脑。",
+      "Could not prepare the bundled runtime. Check free storage on your phone and retry, or connect to a computer.",
+    );
   if (/npm install timed out/i.test(message))
     return t("npm 安装 DSH 超时。请检查网络和 npm 镜像源，然后重试。", "Installing DSH timed out. Check your network and npm registry, then retry.");
   if (/npm install failed/i.test(message))
@@ -83,6 +134,21 @@ export function startupAdvice(message: string, t: Translate) {
     return t("当前 DSH 不支持启动参数 --no-open。请检查 CLI 版本，以及 headless 与 Web 应用插件是否冲突。可先尝试安全模式。", "DSH rejected --no-open. Check the CLI version and look for conflicts between headless and web app plugins. Try safe mode first.");
   if (/already running|in use|lock file|locked|another instance/i.test(message))
     return t("配置可能正被另一个实例使用。请关闭占用它的实例后重试。", "Another instance may be using this profile. Close that instance and retry.");
+  if (message.includes("(stage: workspace)"))
+    return t(
+      "打开工作区时启动失败。请检查工作区目录是否可访问，然后重试。",
+      "Startup failed while opening the workspace. Check access to the workspace directory and retry.",
+    );
+  if (message.includes("(stage: sessions)"))
+    return t(
+      "恢复会话时启动失败。请重试，若仍失败，请运行诊断检查会话存储。",
+      "Startup failed while restoring sessions. Retry, then run diagnostics to check session storage if it fails again.",
+    );
+  if (message.includes("(stage: plugins)"))
+    return t(
+      "加载插件时启动失败。请尝试安全模式，并检查最近变更的插件。",
+      "Startup failed while loading plugins. Try safe mode and check recently changed plugins.",
+    );
   if (/timed out.*local launch url/i.test(message))
     return t(
       "本地内核启动超时，请重试。若仍然超时，请运行诊断。",

@@ -1,15 +1,16 @@
 use dsh_nsh_server::http::start_http_server;
 use dsh_nsh_server::service::DshNshService;
-use dsh_nsh_server::types::{RuntimePhase, ServerEvent};
+use dsh_nsh_server::types::{RuntimePhase, RuntimeStatus, ServerEvent};
 use nsh_core::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Runtime;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 
 #[cfg(windows)]
 mod browser_capture;
+mod extensions;
 mod local_footprint;
 mod pair_scan;
 #[cfg(target_os = "android")]
@@ -23,11 +24,17 @@ fn components(components: &nsh::Components) {
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
+struct Launch {
+    safe_mode: bool,
+    cancel: Option<oneshot::Sender<()>>,
+    id: Arc<()>,
+}
+
 #[derive(Clone)]
 struct SharedBackend {
     service: Arc<DshNshService>,
     server_started: Arc<Mutex<bool>>,
-    launching: Arc<Mutex<Option<bool>>>,
+    launching: Arc<Mutex<Option<Launch>>>,
 }
 
 static SHARED_BACKENDS: OnceLock<Mutex<HashMap<(String, String), SharedBackend>>> = OnceLock::new();
@@ -50,6 +57,7 @@ fn shared_runtime() -> &'static Runtime {
 fn native(registry: &mut Registry) {
     registry.class::<Backend>();
     registry.class::<pair_scan::PairScan>();
+    registry.module::<dsh_notifications::NativeNotifications>();
 }
 
 /// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.
@@ -62,8 +70,7 @@ pub struct Backend {
     profile: String,
     port: u16,
     server_started: Arc<Mutex<bool>>,
-    // Some(safe_mode) reserves one launch through the end of the /connect handshake.
-    launching: Arc<Mutex<Option<bool>>>,
+    launching: Arc<Mutex<Option<Launch>>>,
     event_rx: Arc<Mutex<broadcast::Receiver<ServerEvent>>>,
 }
 
@@ -71,29 +78,69 @@ pub struct Backend {
 fn start_if_needed(
     backend: &Backend,
     safe_mode: bool,
-    connect: impl FnOnce(Arc<DshNshService>) -> bool + Send + 'static,
+    connect: impl FnOnce(Arc<DshNshService>, oneshot::Receiver<()>) -> bool + Send + 'static,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let mut launching = backend.launching.lock().unwrap();
     let status = backend.service.runtime_status();
-    if launching.is_some() || (status.connected && status.safe_mode == safe_mode) {
+    if launching
+        .as_ref()
+        .is_some_and(|attempt| attempt.cancel.is_some())
+        || (launching.is_none() && status.connected && status.safe_mode == safe_mode)
+    {
         return None;
     }
-    *launching = Some(safe_mode);
+    let id = Arc::new(());
+    let (cancel, cancelled) = oneshot::channel();
+    *launching = Some(Launch {
+        safe_mode,
+        cancel: Some(cancel),
+        id: id.clone(),
+    });
     let running = Arc::clone(&backend.launching);
     let service = Arc::clone(&backend.service);
     Some(shared_runtime().spawn(async move {
         // The installer and child supervision contain synchronous I/O. Keep them off
         // both the native UI thread and Tokio's async worker pool.
         let worker = Arc::clone(&service);
-        let result = tokio::task::spawn_blocking(move || connect(worker)).await;
-        if !matches!(result, Ok(true)) {
+        let result = tokio::task::spawn_blocking(move || connect(worker, cancelled)).await;
+        let mut current = running.lock().unwrap();
+        // An immediate retry may already have reserved the next launch.
+        if !current
+            .as_ref()
+            .is_some_and(|attempt| Arc::ptr_eq(&attempt.id, &id))
+        {
+            return;
+        }
+        let attempt = current.take().unwrap();
+        if attempt.cancel.is_some() && !matches!(result, Ok(true)) {
             service.runtime.record_startup_failure();
             service.emit(ServerEvent::RuntimeChanged {
                 status: service.runtime_status(),
             });
         }
-        *running.lock().unwrap() = None;
     }))
+}
+
+fn cancelled_status(mut status: RuntimeStatus) -> RuntimeStatus {
+    status.phase = RuntimePhase::Stopped;
+    status.connected = false;
+    status.dsh_pid = None;
+    status.dsh_url = None;
+    status.last_error = None;
+    status.engine_mismatch = None;
+    status
+}
+
+// Cancellation only signals the worker. Never wait for extraction, a login
+// timeout or child reaping on the thread serving the UI's stop action.
+fn cancel_launch(backend: &Backend) -> Option<String> {
+    let mut launching = backend.launching.lock().unwrap();
+    let attempt = launching.as_mut()?;
+    if let Some(cancel) = attempt.cancel.take() {
+        cancel.send(()).ok()?;
+    }
+    let status = cancelled_status(backend.service.runtime_status());
+    Some(serde_json::json!({ "ok": true, "value": status }).to_string())
 }
 
 #[class]
@@ -180,6 +227,30 @@ impl Backend {
         dsh_nsh_server::VERSION.to_owned()
     }
 
+    /// The grants of this receiving device, including revocation markers.
+    pub fn extension_grants(&self) -> Result<String, String> {
+        let grants = extension_trust::visible_grants(extension_trust::directory()?)?;
+        serde_json::to_string(&grants).map_err(|e| e.to_string())
+    }
+
+    /// Block future activation before requesting runtime uninstall.
+    pub fn revoke_extension(&self, id: String) -> Result<(), String> {
+        extension_trust::change(extension_trust::directory()?, &id, None)
+    }
+
+    /// Verify an extension and return its bytes only after native consent.
+    pub async fn approve_extension(
+        this: Instance<Self>,
+        name: String,
+        id: String,
+        root: String,
+        data: String,
+        zh: bool,
+    ) -> Result<Vec<u8>, String> {
+        let _ = this;
+        extensions::approve(name, id, root, data, zh).await
+    }
+
     /// Returns the resolved DSH home directory path.
     pub fn default_home(&self) -> String {
         self.home.clone()
@@ -210,6 +281,27 @@ impl Backend {
         self.service.bootstrap_snapshot().to_string()
     }
 
+    /// Whether this app can start a local engine from its bundled resources.
+    pub fn local_runtime_available(&self) -> bool {
+        #[cfg(target_os = "ios")]
+        {
+            std::path::Path::new(&self.home).ends_with("rootfs/root/.dsh")
+                && dsh_nsh_server::runtime::ios_runtime_available()
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            true
+        }
+    }
+
+    /// Forward app lifecycle changes to the in-process NodeMobile host.
+    pub fn set_local_runtime_foreground(&self, foreground: bool) {
+        #[cfg(target_os = "ios")]
+        dsh_nsh_server::runtime::set_ios_foreground(foreground);
+        #[cfg(not(target_os = "ios"))]
+        let _ = foreground;
+    }
+
     /// Measure the client device without starting or dispatching to a runtime.
     pub async fn local_footprint(this: Instance<Self>) -> Result<String, String> {
         let home = this.with(|backend| PathBuf::from(&backend.home));
@@ -221,9 +313,9 @@ impl Backend {
 
     /// Starts detection, verified installation if needed, launch and login off the UI thread.
     pub fn start_runtime(&self, safe_mode: bool) -> String {
-        drop(start_if_needed(self, safe_mode, move |service| {
+        drop(start_if_needed(self, safe_mode, move |service, cancel| {
             shared_runtime()
-                .block_on(service.ensure_dsh_connected(safe_mode))
+                .block_on(service.start_local_runtime(safe_mode, cancel))
                 .is_ok_and(|status| status.connected)
         }));
         self.runtime_snapshot()
@@ -231,10 +323,18 @@ impl Backend {
 
     /// Returns only in-memory public state, without draining the application's event stream.
     pub fn runtime_snapshot(&self) -> String {
-        let launching = *self.launching.lock().unwrap();
+        let launching = self.launching.lock().unwrap();
         let mut status = self.service.runtime_status();
+        if launching
+            .as_ref()
+            .is_some_and(|attempt| attempt.cancel.is_none())
+        {
+            return serde_json::json!({ "busy": false, "status": cancelled_status(status) })
+                .to_string();
+        }
         let mut snapshot = serde_json::json!({ "busy": launching.is_some() });
-        if let Some(safe_mode) = launching {
+        if let Some(attempt) = launching.as_ref() {
+            let safe_mode = attempt.safe_mode;
             if status.safe_mode != safe_mode
                 || matches!(status.phase, RuntimePhase::Stopped | RuntimePhase::Error)
             {
@@ -332,6 +432,20 @@ impl Backend {
             }
         };
 
+        if action == "mobile/beginSwitch" {
+            let ticket = self.service.begin_mobile_switch();
+            return serde_json::json!({"ok":true, "value":ticket}).to_string();
+        }
+        if action == "mobile/cancelSwitch" {
+            let ticket = params["ticket"].as_str().unwrap_or_default();
+            let cancelled = self.service.cancel_mobile_switch(ticket);
+            return serde_json::json!({"ok":true, "value":cancelled}).to_string();
+        }
+        if action == "runtime/stop"
+            && let Some(response) = cancel_launch(self)
+        {
+            return response;
+        }
         let svc = Arc::clone(&self.service);
         let outcome = shared_runtime().block_on(async move { svc.dispatch(&action, params).await });
         match outcome {
@@ -356,8 +470,35 @@ impl Backend {
                 .to_string();
             }
         };
+        if action == "runtime/stop"
+            && let Some(response) = this.with(cancel_launch)
+        {
+            return response;
+        }
         let (svc, ssh) =
             this.with(|backend| (Arc::clone(&backend.service), Arc::clone(&backend.ssh)));
+        // Device selection and removal are local UI operations, never HTTP RPCs.
+        if matches!(
+            action.as_str(),
+            "mobile/switch" | "mobile/uninstall" | "mobile/installed"
+        ) {
+            let outcome = shared_runtime()
+                .spawn_blocking(move || match action.as_str() {
+                    "mobile/switch" => shared_runtime().block_on(svc.switch_mobile(params)),
+                    "mobile/uninstall" => shared_runtime().block_on(svc.uninstall_mobile_runtime()),
+                    _ => Ok(serde_json::json!(svc.local_installed())),
+                })
+                .await;
+            return match outcome {
+                Ok(Ok(value)) => serde_json::json!({ "ok": true, "value": value }).to_string(),
+                Ok(Err(err)) => {
+                    serde_json::json!({ "ok": false, "error": err.to_string() }).to_string()
+                }
+                Err(err) => {
+                    serde_json::json!({ "ok": false, "error": err.to_string() }).to_string()
+                }
+            };
+        }
         let outcome = shared_runtime()
             .spawn(async move {
                 // SSH uses the desktop user's agent and known_hosts. Never expose
@@ -394,12 +535,12 @@ mod tests {
         };
         assert_eq!(snapshot()["status"]["phase"], "stopped");
         let (release, wait) = std::sync::mpsc::channel();
-        let first = start_if_needed(&backend, false, move |_| {
+        let first = start_if_needed(&backend, false, move |_, _| {
             wait.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
             false
         }).unwrap();
         assert_eq!(snapshot()["busy"], true);
-        assert!(start_if_needed(&backend, false, |_| unreachable!()).is_none());
+        assert!(start_if_needed(&backend, false, |_, _| unreachable!()).is_none());
         release.send(()).unwrap();
         shared_runtime().block_on(first).unwrap();
 
@@ -410,7 +551,7 @@ mod tests {
         let events: serde_json::Value = serde_json::from_str(&backend.poll_events_json()).unwrap();
         assert_eq!(events[0]["type"], "runtime-changed");
 
-        let retry = start_if_needed(&backend, false, |service| {
+        let retry = start_if_needed(&backend, false, |service, _| {
             service.runtime.set_connected(true);
             true
         }).unwrap();
@@ -419,7 +560,44 @@ mod tests {
         assert_eq!(ready["busy"], false);
         assert_eq!(ready["status"]["connected"], true);
         assert!(ready.get("error").is_none());
-        assert!(start_if_needed(&backend, false, |_| unreachable!()).is_none());
+        assert!(start_if_needed(&backend, false, |_, _| unreachable!()).is_none());
+        let _ = std::fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn cancelled_launch_releases_the_ui_and_late_failure_cannot_replace_retry() {
+        let tmp = std::env::temp_dir().join(format!("dsh-cancel-test-{}", std::process::id()));
+        let backend = Backend::new(
+            Some(tmp.to_string_lossy().into_owned()),
+            None,
+            Some(0),
+            None,
+        );
+        let (release, wait) = std::sync::mpsc::channel();
+        let first = start_if_needed(&backend, false, move |_, cancel| {
+            cancel.blocking_recv().unwrap();
+            wait.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            false
+        })
+        .unwrap();
+        let stopped: serde_json::Value =
+            serde_json::from_str(&backend.dispatch("runtime/stop".to_owned(), "{}".to_owned()))
+                .unwrap();
+        assert_eq!(stopped["value"]["phase"], "stopped");
+        let snapshot =
+            || serde_json::from_str::<serde_json::Value>(&backend.runtime_snapshot()).unwrap();
+        assert_eq!(snapshot()["busy"], false);
+        let retry = start_if_needed(&backend, true, |service, _| {
+            service.runtime.set_connected(true);
+            true
+        })
+        .unwrap();
+        shared_runtime().block_on(retry).unwrap();
+        release.send(()).unwrap();
+        shared_runtime().block_on(first).unwrap();
+        assert_eq!(snapshot()["status"]["connected"], true);
+        assert_eq!(backend.poll_events_json(), "[]");
         let _ = std::fs::remove_dir_all(tmp);
     }
 

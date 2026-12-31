@@ -84,14 +84,30 @@ export function ForeignSessions(props: SessionProps & { source: () => string; cy
     const source = props.source();
     const token = ++generation;
     importing.set(true);
-    void store.requestAsync<{ sessionId: string }>("foreign/import", importRequest(source, pending)).then(reply => {
-      if (token !== generation || source !== props.source()) return;
-      const session = store.reloadSessions()?.find(s => s.id === reply.sessionId && s.backend === "dsh");
-      if (session && !session.archived) props.onSelect(session.id);
-      else store.showNotice("DSH", t("Check DSH sessions and archived copies before opening.", "请检查 DSH 会话及归档副本后再打开。"), "warning");
-    }).catch(error => {
-      if (token === generation) store.showNotice(source, String(error), "error");
-    }).finally(() => { if (token === generation) importing.set(false); });
+    void store
+      .requestAsync<{ sessionId: string }>("foreign/import", importRequest(source, pending))
+      .then(async (reply) => {
+        if (token !== generation || source !== props.source()) return;
+        const rows = await store.reloadSessions();
+        if (token !== generation || source !== props.source()) return;
+        const session = rows?.find((s) => s.id === reply.sessionId && s.backend === "dsh");
+        if (session && !session.archived) props.onSelect(session.id);
+        else
+          store.showNotice(
+            "DSH",
+            t(
+              "Check DSH sessions and archived copies before opening.",
+              "请检查 DSH 会话及归档副本后再打开。",
+            ),
+            "warning",
+          );
+      })
+      .catch((error) => {
+        if (token === generation) store.showNotice(source, String(error), "error");
+      })
+      .finally(() => {
+        if (token === generation) importing.set(false);
+      });
   }
   function escape() {
     if (review()) review.set(null);

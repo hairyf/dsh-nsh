@@ -42,6 +42,12 @@ pub(super) fn from_summary(s: &SessionSummary) -> TranscriptReducer {
     r
 }
 
+#[derive(Debug)]
+pub(super) struct Inventory {
+    pub(super) sessions: Value,
+    pub(super) workspaces: Option<Value>,
+}
+
 impl DshNshService {
     pub(crate) async fn host_connection(&self) -> Result<DshConnection> {
         self.connection
@@ -65,29 +71,108 @@ impl DshNshService {
 
     // The connection is not ready until the initial inventory is accepted.
     // Never keep the lifecycle gate indefinitely on a silent session/list.
-    pub(super) async fn initial_inventory(&self, conn: &DshConnection, limit: Duration) -> Result<()> {
-        tokio::time::timeout(limit, self.sync_host_sessions(conn))
+    pub(super) async fn initial_inventory(
+        &self,
+        conn: &DshConnection,
+        limit: Duration,
+    ) -> Result<Inventory> {
+        let sessions = tokio::time::timeout(limit, conn.list_sessions())
             .await
-            .map_err(|_| anyhow!("runtime/initial-inventory-timeout: session sync timed out; retry the connection"))?
+            .map_err(|_| anyhow!("runtime/initial-inventory-timeout: session sync timed out; retry the connection"))??;
+        let rows = sessions["items"]
+            .as_array()
+            .ok_or_else(|| anyhow!("session/list missing items"))?;
+        for row in rows.iter().filter(|row| row["origin"] != "subagent") {
+            require_str(row, "sessionId")?;
+        }
+        let workspaces =
+            tokio::time::timeout(Duration::from_secs(8), search::workspace_baseline(conn))
+                .await
+                .ok()
+                .and_then(Result::ok);
+        Ok(Inventory {
+            sessions,
+            workspaces,
+        })
     }
 
+    pub(super) async fn current_connection(
+        &self,
+        conn: &DshConnection,
+    ) -> Result<tokio::sync::RwLockReadGuard<'_, Option<DshConnection>>> {
+        let lease = self.connection.read().await;
+        anyhow::ensure!(
+            lease
+                .as_ref()
+                .is_some_and(|current| current.same_host(conn)),
+            "session/connection-retired"
+        );
+        Ok(lease)
+    }
+
+    // Polling must never keep the old device's read lease while the gateway is
+    // unreachable. Recheck the transport before publishing either inventory.
     pub(super) async fn sync_host_sessions(&self, conn: &DshConnection) -> Result<()> {
         let refresh = self.children.begin_list();
         let remote = conn.list_sessions().await?;
         let rows = remote["items"]
             .as_array()
             .ok_or_else(|| anyhow!("session/list missing items"))?;
-        self.sync_search_registry(conn, &remote).await;
+        let baseline = search::read_workspaces(conn).await;
+        let _lease = self.current_connection(conn).await?;
+        let _registry = self.search.registry.lock().await;
+        self.update_search_rows(conn, &remote);
+        if let Ok(baseline) = baseline {
+            let _ = self.apply_workspaces(&mut self.state.lock().unwrap(), &baseline);
+        }
         self.install_host_inventory(refresh, rows)
     }
 
     pub(super) fn install_host_inventory(&self, refresh: children::Refresh, rows: &[Value]) -> Result<()> {
+        let device = self
+            .active_gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|gateway| gateway.computer_id.clone());
+        self.install_device_inventory(
+            Some(refresh),
+            rows,
+            device.as_deref().unwrap_or("local"),
+            None,
+            None,
+        )
+    }
+
+    pub(super) fn install_device_inventory(
+        &self,
+        refresh: Option<children::Refresh>,
+        rows: &[Value],
+        device: &str,
+        computer: Option<&PairedComputer>,
+        baseline: Option<&Value>,
+    ) -> Result<()> {
         // Keep the parent catalogs and the children's own projections, but
         // never put subagents in the sidebar or persisted roots.
-        let lineage = children::Lineage::from_rows(rows);
-        let mut st = self.state.lock().unwrap();
+        let mut current = self.state.lock().unwrap();
+        // Stage switches against a private copy, so a failed save or malformed
+        // inventory leaves the previous device and concurrent edits intact.
+        let mut staged = refresh.is_none().then(|| current.clone());
+        let st = staged.as_mut().unwrap_or(&mut current);
         let mut host = BTreeMap::new();
         let mut sides = BTreeMap::new();
+        let same_device = st.inventory_device.as_deref() == Some(device)
+            || (st.inventory_device.is_none()
+                && device == "local"
+                && !cfg!(any(target_os = "android", target_os = "ios")));
+        if !same_device && refresh.is_none() {
+            st.workspaces.clear();
+            st.workspace_membership.clear();
+            st.archived_sessions.clear();
+        }
+        if let Some(snapshot) = baseline {
+            let _ = self.apply_workspaces(st, snapshot);
+        }
         let previous: BTreeMap<_, _> = st
             .local_sessions
             .iter()
@@ -103,6 +188,7 @@ impl DshNshService {
             if old.is_some_and(|s| s.backend != "dsh") {
                 continue;
             }
+            let old = old.filter(|_| same_device);
             let values = &row["projections"]["values"];
             let model = &values["modelSelection"];
             let selection = if model["next"].is_object() {
@@ -137,7 +223,7 @@ impl DshNshService {
                     .as_str()
                     .or_else(|| row["projectionValues"]["title"].as_str())
                     .map(str::to_owned)
-                    .or_else(|| st.session_titles.get(&id).cloned())
+                    .or_else(|| st.session_titles.get(&id).filter(|_| same_device).cloned())
                     .or_else(|| old.map(|s| s.title.clone()))
                     .unwrap_or_else(|| "New Session".into()),
                 cwd,
@@ -172,8 +258,15 @@ impl DshNshService {
             }
         }
         // Replace the DSH cache only after the complete authoritative list decoded.
-        if !refresh.commit(lineage) {
+        if let Some(refresh) = refresh
+            && !refresh.commit(children::Lineage::from_rows(rows))
+        {
             return Ok(());
+        }
+        st.inventory_device = Some(device.to_owned());
+        if let Some(computer) = computer {
+            st.paired_computers.retain(|c| c.id != computer.id);
+            st.paired_computers.insert(0, computer.clone());
         }
         st.local_sessions
             .retain(|s| s.backend != "dsh");
@@ -183,8 +276,15 @@ impl DshNshService {
                 .cmp(&a.pinned)
                 .then(b.updated_at.cmp(&a.updated_at))
         });
+        self.store.save(st)?;
+        if let Some(next) = staged {
+            *current = next;
+            self.children.clear();
+            self.children
+                .begin_list()
+                .commit(children::Lineage::from_rows(rows));
+        }
         self.update_side_inventory(sides);
-        self.store.save(&st)?;
         Ok(())
     }
 
@@ -194,6 +294,7 @@ impl DshNshService {
             Err(_) => {
                 let conn = self.host_connection().await?;
                 let _ = self.sync_host_sessions(&conn).await;
+                let _lease = self.current_connection(&conn).await?;
                 match self.session_summary(sid) {
                     Ok(found) => found,
                     Err(_) => {
@@ -301,6 +402,8 @@ impl DshNshService {
                 .resolve(s.cwd.as_deref(), workspace.map(|w| w.path.as_str()))?
         };
         let live = self.watch_session(conn.clone(), &s);
+        // A delayed setup must never reattach this session after the user switches away.
+        self.apply_owed_setup(sid).await?;
         let deadline = Instant::now() + Duration::from_secs(10);
         if mode != "interrupt" && !wait_for_follow(&live, deadline, |v| v.ready).await? {
             bail!("session/snapshot-pending");
@@ -353,13 +456,24 @@ impl DshNshService {
                 crate::ssh_workspace::project::Project::bind(project, &conn, sid).await?;
                 self.check_follow(&live)?;
             }
-            conn.prompt_session(sid, &request, text, wire, attachments).await.map_err(|error| {
-                if error.downcast_ref::<reqwest::Error>().is_some_and(|e|!e.is_decode()&&!e.is_builder())
-                   || (!attachments.is_empty() && error.to_string().starts_with("DSH RPC session/prompt RESPONSE_TOO_LARGE:")) {
-                    anyhow!("session/outcome-unknown: {error}")
-                } else {error}
-            })
-        }.await;
+            conn.prompt_session(sid, &request, text, wire, attachments)
+                .await
+                .map_err(|error| {
+                    if error
+                        .downcast_ref::<reqwest::Error>()
+                        .is_some_and(|e| !e.is_builder())
+                        || (!attachments.is_empty()
+                            && error
+                                .to_string()
+                                .starts_with("DSH RPC session/prompt RESPONSE_TOO_LARGE:"))
+                    {
+                        anyhow!("session/outcome-unknown: {error}")
+                    } else {
+                        error
+                    }
+                })
+        }
+        .await;
         let mut view = live.lock().unwrap();
         let delivered = view.inbox.finish(&request, result);
         let transcript = view.current().visible();
@@ -428,6 +542,7 @@ impl DshNshService {
         &self,
         sid: &str,
         event: &str,
+        expected_client: Option<&str>,
         outcome: Value,
         approval: bool,
     ) -> Result<()> {
@@ -450,7 +565,12 @@ impl DshNshService {
             }
             .ok_or_else(|| anyhow!("interaction is no longer pending"))?
         };
+        if expected_client.is_some_and(|expected| expected != client_id) {
+            bail!("interaction is no longer pending");
+        }
+        self.check_follow(&live)?;
         conn.answer_waterfall(&client_id, event, outcome).await?;
+        self.check_follow(&live)?;
         let mut view = live.lock().unwrap();
         if approval {
             view.reducer.resolve_approval(event);

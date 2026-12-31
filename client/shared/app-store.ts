@@ -1,11 +1,11 @@
-import { terminalCommands } from "../../plugins/registry/terminal";
-import { createExtensions } from "../../plugins/registry/runtime";
+import { terminalCommands } from "../registry/terminal";
+import { createExtensions } from "../registry/runtime";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { isLocalPickerDevice } from "./workspace-access";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
-import { isNpmInstall, type StartupProgress } from "./startup-detail";
+import { timedStep, type StartupProgress } from "./startup-detail";
 import { createSessions, type Delivery } from "./sessions";
 import { createManagement } from "./management";
 import { allSlashContributions, resolveSlashCommand } from "./slash-commands";
@@ -18,6 +18,11 @@ type Route = (command: string, arg: string) => void;
 export function createDshStore(backend: NativeBackendLike) {
   const bridge = connectBridge(backend);
   const { call, snapshot, showNotice } = bridge;
+  // Mobile boot reads the saved target asynchronously. Never render a different
+  // computer's cached rows during that read, even for the first frame.
+  const mobile = platform.os === "android" || platform.os === "ios";
+  const cached = mobile && !snapshot.runtime.connected ? snapshot : undefined;
+  if (cached) bridge.snapshot = { ...snapshot, sessions: [], workspaces: [], folders: [] };
   const preferences = signal(snapshot.settings);
   const runtime = signal(snapshot.runtime);
   const starting = signal(false);
@@ -42,8 +47,9 @@ export function createDshStore(backend: NativeBackendLike) {
     startupFailure.set(message?{message,safeMode}:null);
   }
   const progress=signal<StartupProgress | undefined>(undefined);
-  let npmStartedAt: number | undefined;
-  const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
+  let stepStartedAt: number | undefined;
+  const workspaces = signal(bridge.snapshot.workspaces);
+  const folders = signal(bridge.snapshot.folders);
   const terminal = platform.idiom === "terminal";
   // The app renders interruption and sync errors inline with the conversation.
   const reportSessionError = (title:string, detail:string) => showNotice(title,detail,"error");
@@ -79,18 +85,36 @@ export function createDshStore(backend: NativeBackendLike) {
     const entry=findModel(local.defaultModel);
     return entry ? {provider:entry.provider,model:entry.id,reasoningEffort:local.defaultEffort || undefined} : null;
   });
-  const resolvedModel=computed(()=>chat.draftSetup().model ?? savedModel() ?? hostModel());
+  const displayedSetup = () => chat.openingDraft() ?? chat.draftSetup();
+  const resolvedModel = computed(() => displayedSetup().model ?? savedModel() ?? hostModel());
   const settings=computed(()=>{
-    const local=preferences(), pick=chat.draftSetup(), model=resolvedModel();
+    const local = preferences(),
+      pick = displayedSetup(),
+      model = resolvedModel();
     return {...local,defaultPreset:pick.preset ?? hostPreset() ?? local.defaultPreset,
       defaultPermission:pick.permission ?? local.defaultPermission,
       defaultModel:model?.model ?? "",defaultEffort:model?.reasoningEffort ?? ""};
+  });
+  const conversation = computed(() => {
+    const current = chat.conversation();
+    const draft = chat.openingDraft();
+    if (!draft) return current;
+    const defaults = settings();
+    return {
+      ...current,
+      ...draft,
+      model: defaults.defaultModel,
+      effort: defaults.defaultEffort,
+      permission: defaults.defaultPermission,
+      preset: defaults.defaultPreset,
+    };
   });
   const overlay=signal<OverlayKind>(null);
   const doctorReport=signal<DoctorReport|null>(null);
   const sessionTree=signal<SessionTreeNode[]>([]);
   const migrations=signal<MigrationPreview[]>([]);
-  const visibleTerminals = (list: TerminalSessionInfo[]) => list.filter(t => t.owner !== "@clone");
+  const visibleTerminals = (list: TerminalSessionInfo[]) =>
+    list.filter((t) => t.owner !== "@clone" && !t.owner?.startsWith("plugin:"));
   const initialTerminals = visibleTerminals(snapshot.terminals);
   const selectedTerminalId=signal<string|null>(initialTerminals[0]?.id ?? null);
   const pairingUri=signal("");
@@ -104,7 +128,20 @@ export function createDshStore(backend: NativeBackendLike) {
   const providersByDevice=new Map<string,Record<string,string>>();
   let providerOwner=deviceScope();
   chat.switchOwner(providerOwner);
+  let awaitingRemoteLogin = false;
+  function restoreCachedDevice(id: string | null) {
+    // A hot reload can leave a different native runtime alive. Its status
+    // alone cannot authorize sends or populate the remembered computer.
+    if (id && runtime().connected) runtime.update((status) => ({ ...status, connected: false }));
+    activateDevice(id);
+    awaitingRemoteLogin = id !== null;
+    if (!cached || cached.inventoryDevice !== (id ?? "local")) return;
+    workspaces.set(cached.workspaces);
+    folders.set(cached.folders);
+    chat.replaceSessions(cached.sessions, false);
+  }
   function activateDevice(id:string | null) {
+    awaitingRemoteLogin = false;
     deviceId.set(id);
     if (!chat.switchOwner(deviceScope())) return;
     providersByDevice.set(providerOwner,sessionProviders());
@@ -189,29 +226,54 @@ export function createDshStore(backend: NativeBackendLike) {
   const catalogErrors=signal<string[]>([]);
   const catalogPending=signal(false);
   let catalogKey:string|undefined;
-  function readCatalog(refresh=false){
-    const sessionId=chat.transcript().backend==="dsh"?chat.activeSessionId():null;
-    const active=sessionId?chat.sessions().find(s=>s.id===sessionId):undefined;
-    const preset=(sessionId?chat.transcript().preset||active?.preset:settings().defaultPreset) || null;
-    const cwd=chat.transcript().cwd || workspaces()[0]?.path || null;
-    const nextKey=`${sessionId ?? ""}|${preset ?? ""}|${cwd ?? ""}`;
-    if(!runtime().connected || starting())return;
-    if(!refresh && nextKey===catalogKey && !catalogPending())return;
-    catalogKey=nextKey;
+  let catalogEpoch = 0;
+  let readingCatalog = false;
+  async function readCatalog(refresh = false) {
+    const sessionId = chat.transcript().backend === "dsh" ? chat.activeSessionId() : null;
+    const active = sessionId ? chat.sessions().find((s) => s.id === sessionId) : undefined;
+    const preset =
+      (sessionId ? chat.transcript().preset || active?.preset : settings().defaultPreset) || null;
+    const cwd = chat.transcript().cwd || workspaces()[0]?.path || null;
+    const nextKey = `${sessionId ?? ""}|${preset ?? ""}|${cwd ?? ""}`;
+    if (!runtime().connected || starting()) return;
+    if (!refresh && nextKey === catalogKey && (readingCatalog || !catalogPending())) return;
+    catalogKey = nextKey;
+    const epoch = ++catalogEpoch;
+    readingCatalog = true;
+    catalogPending.set(true);
     let result:Catalog;
     try {
-      result=bridge.request<Catalog>("catalog/read",{sessionId,preset,cwd,refresh});
+      const params = { sessionId, preset, cwd, refresh };
+      result = backend.dispatchAsync
+        ? await bridge.requestAsync<Catalog>("catalog/read", params)
+        : bridge.request<Catalog>("catalog/read", params);
+      if (epoch !== catalogEpoch || !engineReady()) return;
       if(!result)throw new Error(preferences().lang==="zh-CN"?"无法读取模型目录":"Model catalog unavailable");
-      catalogPending.set(!!result.pending);
     } catch(error) {
-      catalogPending.set(false);
+      if (epoch !== catalogEpoch || !engineReady()) return;
       skills.set([]);hostCommands.set([]);
       catalogErrors.set([error instanceof Error?error.message:String(error)]);
+      catalogPending.set(false);
       return;
+    } finally {
+      if (epoch === catalogEpoch) readingCatalog = false;
     }
-    models.set(result.models);skills.set(result.skills);hostCommands.set(result.commands ?? []);presets.set(result.presets);
-    hostModel.set(result.selection);hostPreset.set(result.defaultPreset);catalogErrors.set(result.errors);
-    if(result.models.length>0 && preferences().defaultModel && !findModel(preferences().defaultModel) && result.selection){
+    models.set(result.models);
+    skills.set(result.skills);
+    hostCommands.set(result.commands ?? []);
+    presets.set(result.presets);
+    hostModel.set(result.selection);
+    hostPreset.set(result.defaultPreset);
+    catalogErrors.set(result.errors);
+    catalogPending.set(!!result.pending);
+    if (
+      !result.pending &&
+      !result.errors?.length &&
+      result.models.length > 0 &&
+      preferences().defaultModel &&
+      !findModel(preferences().defaultModel) &&
+      result.selection
+    ) {
       updateSettings({
         defaultModel:`${result.selection.provider}/${result.selection.model}`,
         defaultEffort:result.selection.reasoningEffort ?? "",
@@ -219,6 +281,8 @@ export function createDshStore(backend: NativeBackendLike) {
     }
   }
   function resetCatalog(){
+    catalogEpoch++;
+    readingCatalog = false;
     catalogKey=undefined; catalogPending.set(false);catalogErrors.set([]);
     skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);
   }
@@ -236,7 +300,8 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   function currentModel(){
     const sid=chat.activeSessionId();
-    if(!sid)return findModel(settings().defaultModel,resolvedModel()?.provider || undefined);
+    if (!sid || chat.openingDraft())
+      return findModel(settings().defaultModel, resolvedModel()?.provider || undefined);
     const id=chat.transcript().model;
     return findModel(id,sessionProviders()[sid]);
   }
@@ -246,6 +311,15 @@ export function createDshStore(backend: NativeBackendLike) {
   function refreshBootstrap(sessionsSynced = false) {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
+    if (
+      awaitingRemoteLogin ||
+      (mobile && !s.runtime.connected && s.inventoryDevice !== (deviceId() ?? "local"))
+    ) {
+      if (!s.runtime.connected) runtime.set(s.runtime);
+      remoteHosts.set(s.remoteHosts);
+      pairedComputers.set(s.pairedComputers ?? []);
+      return;
+    }
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
     if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
     invalidateWorkspaces();
@@ -259,8 +333,10 @@ export function createDshStore(backend: NativeBackendLike) {
     remoteHosts.set(s.remoteHosts);
     pairedComputers.set(s.pairedComputers ?? []);
     shells.set(s.shells);
-    if (sessionsSynced || !s.runtime.connected || !chat.reloadSessions())
-      chat.replaceSessions(s.sessions, false);
+    chat.replaceSessions(s.sessions, false);
+    if (!sessionsSynced && s.runtime.connected) void chat.reloadSessions();
+    if (sessionsSynced && s.runtime.connected && chat.activeSessionId())
+      chat.refreshActiveTranscript();
   }
   function updateSettings(patch:Partial<AppSettings>){
     const next=call<AppSettings>("settings/update",patch);
@@ -268,6 +344,7 @@ export function createDshStore(backend: NativeBackendLike) {
     return next;
   }
   function accept(raw:string){
+    if (awaitingRemoteLogin && pendingStart === undefined) return;
     const {status,busy,progress:step,error}=JSON.parse(raw) as Startup;
     if(!busy){
       if(status.connected && startupFailure())startupFailure.set(null);
@@ -278,17 +355,21 @@ export function createDshStore(backend: NativeBackendLike) {
     if(changed)invalidateWorkspaces();
     if(runtime().profile!==status.profile)workspaces.set([]);
     runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy);
-    if (busy && step && isNpmInstall(step)) {
+    if (busy && step && timedStep(step)) {
       const now = Date.now();
-      npmStartedAt ??= now;
-      progress.set({ ...step, elapsedSeconds: Math.max(0, Math.floor((now - npmStartedAt) / 1000)) });
+      if (stepStartedAt === undefined || timedStep(progress()) !== timedStep(step))
+        stepStartedAt = now;
+      progress.set({
+        ...step,
+        elapsedSeconds: Math.max(0, Math.floor((now - stepStartedAt) / 1000)),
+      });
     } else {
-      npmStartedAt = undefined;
+      stepStartedAt = undefined;
       progress.set(step);
     }
     if(!busy && changed){
       if(status.connected)activateDevice(deviceId());
-      chat.invalidate();
+      chat.invalidate(gateway());
       resetCatalog();
       if(status.connected){const rows=call<SessionSummary[]>("sessions/cached");if(rows)chat.replaceSessions(rows,false);chat.refreshActiveTranscript();}
     }
@@ -296,7 +377,7 @@ export function createDshStore(backend: NativeBackendLike) {
   function ensureRuntime(safeMode=settings().safeMode){
     if(starting()) return;
     pendingStart=safeMode;
-    npmStartedAt = undefined;
+    stepStartedAt = undefined;
     chat.invalidate(); starting.set(true); progress.set(undefined);
     try {accept(backend.startRuntime(safeMode));}
     catch(e){failedStart(e);}
@@ -317,7 +398,7 @@ export function createDshStore(backend: NativeBackendLike) {
       }
       void syncWorkspaces();
       chat.tick();
-      if (!gateway() || !chat.syncing()) readCatalog();
+      if (!chat.openingDraft() && (!gateway() || !chat.syncing())) readCatalog();
     }, 120);
     return () => {
       clearInterval(timer);
@@ -398,7 +479,6 @@ export function createDshStore(backend: NativeBackendLike) {
     const terminalCommand = terminalCommands.find((entry) => entry.name === cmd);
     if (terminalCommand) return dialog(terminalCommand.name);
     switch(cmd){
-      case "config-import": case "hosted-share":return dialog(cmd);
       case "workspace-import":
         if (
           (!platform.desktop && !terminal) ||
@@ -470,7 +550,12 @@ export function createDshStore(backend: NativeBackendLike) {
         if(selected.defaultSave?.status==="saved")readCatalog(true);
         chat.refreshActiveTranscript();return true;
       }
-      case "plan":return !sessionId?dialog("plan"):change("sessions/setPlanMode",{active:arg==="on" || (arg!=="off"&&!chat.transcript().planMode)});
+      case "plan": {
+        if (sessionId) return change("sessions/setPlanMode", {active: arg === "on" || (arg !== "off" && !chat.transcript().planMode)});
+        if (arg !== "on" && arg !== "off") return dialog("plan");
+        chat.chooseSetup({planMode: arg === "on" || undefined});
+        return true;
+      }
       case "doctor":runDoctor();return dialog("doctor");
       case "migrate": {
         const source = arg.trim().toLowerCase();
@@ -520,12 +605,14 @@ export function createDshStore(backend: NativeBackendLike) {
       case "clear": case "compact":return change(`sessions/${cmd}`);
       case "rename":if(!arg.trim()){showNotice("/rename",zh?"用法：/rename <标题>":"Usage: /rename <title>","warning");return false;}if(!sessionId)return needSession("rename");if(change("sessions/rename",{title:arg})){chat.reloadSessions();return true;}return false;
       case "tree":if(sessionId)sessionTree.set(call<SessionTreeNode[]>("sessions/tree",{sessionId})??[]);break;
-      case "fork":return sessionId?!!chat.branchSession(sessionId):needSession("fork");
+      case "fork": {
+        if (!sessionId) return needSession("fork");
+        void chat.branchSession(sessionId);
+        return true;
+      }
       case "share":case "export":{
         if(cmd==="share" && arg){
-          if(arg==="hosted")return dialog("hosted-share");
-          if(arg==="import")return dialog("config-import");
-          if(arg!=="config"){showNotice("/share","/share [config|import|hosted]","warning");return false;}
+          if(arg!=="config"){showNotice("/share","/share [config]","warning");return false;}
           const code=call("share/exportCode");if(!code)return false;
           sharePayload.set(JSON.stringify(code));return dialog("share");
         }
@@ -540,32 +627,6 @@ export function createDshStore(backend: NativeBackendLike) {
           arg === "pause" ? {action:"pause"} : arg === "resume" ? {action:"resume"} : arg === "clear" ? {action:"clear"}
             : {action:ref ? "edit" : "create", objective:arg}) })) return false;
         break;
-      }
-      case "team": {
-        const mode = arg.trim().toLowerCase();
-        if (mode === "on" || mode === "off") {
-          if (!sessionId) return needSession("team");
-          const result = call<{ defaultSaved: boolean }>("team/update", {
-            sessionId,
-            enabled: mode === "on",
-          });
-          if (!result) return false;
-          chat.refreshActiveTranscript();
-          if (result.defaultSaved === false)
-            showNotice(
-              "/team",
-              zh
-                ? "已切换当前会话，未能保存新会话的默认值。"
-                : "Team mode changed for this session. The default for new sessions could not be saved.",
-              "warning",
-            );
-          return true;
-        }
-        if (mode && mode !== "status") { showNotice("/team", "/team [status|on|off]", "warning"); return false; }
-        if (!sessionId) return needSession("team");
-        const team = chat.transcript().team;
-        showNotice("/team", zh ? `${team.enabled ? "已开启" : "已关闭"} · ${team.members.length} 位成员` : `${team.enabled ? "On" : "Off"} · ${team.members.length} members`);
-        return true;
       }
       case "update":
         if (!route) return false;
@@ -597,7 +658,7 @@ export function createDshStore(backend: NativeBackendLike) {
     const text=(raw??chat.draft()).trim();
     if (
       chat.quotedText() &&
-      /^\/(feedback|hosted-share|config-import|workspace-import|share)(?:\s|$)/i.test(text)
+      /^\/(feedback|workspace-import|share)(?:\s|$)/i.test(text)
     ) {
       showNotice("DSH",settings().lang==="zh-CN"?"请取消引用后再运行此命令。":"Clear the quote before running this command.","warning");return false;
     }
@@ -614,6 +675,8 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
+    restoreCachedDevice,
+    conversation,
     sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
     sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,

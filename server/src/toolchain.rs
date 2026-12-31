@@ -83,44 +83,7 @@ pub(crate) fn publish(stage: &Path, root: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "android")]
-fn android_shims(stage: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let spec = crate::install::android_glibc_spec(ARCH).context("Unsupported Android ABI")?;
-    let bin = stage.join("android-bin");
-    fs::create_dir(&bin)?;
-    let write = |name: &str, script: String| -> Result<()> {
-        let path = bin.join(name);
-        fs::write(&path, format!("#!/system/bin/sh\n{script}\n"))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
-        Ok(())
-    };
-    write(
-        "node",
-        format!(
-            r#"bin="${{0%/*}}"
-root="$bin/../../android-glibc"
-unset LD_LIBRARY_PATH LD_PRELOAD
-exec "$root/{}" --library-path "$root/usr/lib/{1}:$root/lib/{1}:$root/usr/lib:$root/lib" "$bin/../bin/node" "$@""#,
-            spec.loader_rel_path, spec.lib_triplet
-        ),
-    )?;
-    for name in ["npm", "npx"] {
-        write(
-            name,
-            format!(
-                r#"exec "${{0%/*}}/node" "${{0%/*}}/../lib/node_modules/npm/bin/{name}-cli.js" "$@""#
-            ),
-        )?;
-    }
-    Ok(())
-}
-
 fn complete(root: &Path, digest: &str) -> bool {
-    #[cfg(target_os = "android")]
-    if !root.join("android-bin/node").is_file() {
-        return false;
-    }
     let files = if cfg!(windows) {
         ["node.exe", "npm.cmd", "node_modules/npm/bin/npm-cli.js"]
     } else {
@@ -165,6 +128,9 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
 
     let bytes = match &crate::offline::BUNDLE {
         Some(bundle) => Cow::Borrowed(bundle.node),
+        #[cfg(target_os = "android")]
+        None => Cow::Owned(crate::install::android::asset("node.tar.gz").await?),
+        #[cfg(not(target_os = "android"))]
         None => Cow::Owned(download(home, &name).await?),
     };
 
@@ -176,8 +142,6 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         fs::create_dir(&stage)?;
         let result = (|| -> Result<PathBuf> {
             extract(&bytes, &name, &stage)?;
-            #[cfg(target_os = "android")]
-            android_shims(&stage)?;
             fs::write(stage.join(".sha256"), digest)?;
             ensure!(complete(&stage, digest), "Incomplete Node/npm distribution");
             publish(&stage, &root)?;
@@ -189,6 +153,7 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
     .await?
 }
 
+#[cfg(not(target_os = "android"))]
 async fn download(home: &Path, name: &str) -> Result<Vec<u8>> {
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
     let url = format!("https://nodejs.org/dist/v{VERSION}/{name}.{ext}");

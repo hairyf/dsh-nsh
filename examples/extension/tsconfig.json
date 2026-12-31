@@ -1,0 +1,7 @@
+{
+  "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": {
+    "skipLibCheck": false
+  },
+  "include": ["*.tsx", "*.ts", "client/**/*.tsx", "client/**/*.ts"]
+}

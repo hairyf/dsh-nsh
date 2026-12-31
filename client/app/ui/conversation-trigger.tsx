@@ -51,13 +51,17 @@ function Shield() {
   );
 }
 
-export function PermissionTrigger(p: TriggerProps) {
+export function PermissionTrigger(p: TriggerProps & { inline?: boolean; compact?: boolean }) {
   return (
     <BaseButton testID={p.testID} disabled={p.disabled} accessibilityLabel={p.accessibilityLabel ?? p.label}
-      onPress={p.onPress} style={{ ...dockSurface(), ...dockRow, height: 34, gap: 6, maxWidth: "55%", flexShrink: 1 }}>
+      onPress={p.onPress} hoverStyle={{ backgroundColor: colors.raised }}
+      style={p.inline ? { ...dockRow, height: 28, gap: 4, paddingHorizontal: 6, borderRadius: 6 }
+        : { ...dockSurface(), ...dockRow, height: 34, gap: 6, maxWidth: "55%", flexShrink: 1 }}>
       <Shield />
-      <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text, flexShrink: 1, numberOfLines: 1 }}>{p.label}</Text>
-      <Icon name="chevron" size={16} tint={colors.muted} />
+      <If when={!p.compact}>
+        <Text style={{ fontSize: 13, fontWeight: "500", color: colors.text, flexShrink: 1, numberOfLines: 1 }}>{p.label}</Text>
+      </If>
+      <Icon name={p.inline ? "chevron-down" : "chevron"} size={p.inline ? 12 : 16} tint={colors.muted} />
     </BaseButton>
   );
 }

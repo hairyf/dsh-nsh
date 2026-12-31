@@ -3,6 +3,8 @@ import { viewport as windowSize } from "../../components/native/zoom";
 import { computed, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { Button, colors, Meter } from "../../components/gallery-ui/index";
+import { cancelModal, modalOpen } from "../../components/native/modal-escape";
+import { SidebarDialog, type Prompt } from "../features/sessions/sidebar-dialog";
 import type { DshStore } from "../../shared/app-store";
 import { readLocalFootprint, type LocalFootprint } from "../../shared/local-footprint";
 import { startupAdvice, startupDetail, startupPercent, startupProgress } from "../../shared/startup-detail";
@@ -26,6 +28,7 @@ export function LocalInstall(props: {
   store: DshStore;
   topInsetHandled?: boolean;
   onStart?: () => void;
+  onUninstall?: () => Promise<boolean>;
   onLeave?: () => void;
   onBack: () => void;
   onDone: () => void;
@@ -34,6 +37,10 @@ export function LocalInstall(props: {
   const { store } = props;
   const t = (zh: string, en: string) => store.settings().lang === "zh-CN" ? zh : en;
   const attempted = signal(false);
+  const removing = signal(false);
+  const installed = signal(false);
+  const checking = signal(!!props.onUninstall);
+  const prompt = signal<Prompt | null>(null);
   const remote = () => store.pairedComputers().some(c => c.connected);
   const busy = computed(() => store.starting() || (!remote() && ["detecting", "downloading", "starting"].includes(store.runtime().phase)));
   const ready = () => !busy() && !remote() && store.runtime().connected;
@@ -44,8 +51,19 @@ export function LocalInstall(props: {
   const footprint = signal<LocalFootprint | null>(null);
   // Measure on entry and after setup settles, not on every progress event.
   effect(() => {
-    if (busy()) return;
+    if (busy() || removing()) return;
     let active = true;
+    if (store.requestAsync && props.onUninstall) {
+      void store
+        .requestAsync<boolean>("mobile/installed")
+        .then((value) => {
+          if (active) installed.set(value === true);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) checking.set(false);
+        });
+    }
     void readLocalFootprint(store.backend).then(report => { if (active) footprint.set(report); });
     return () => { active = false; };
   });
@@ -57,21 +75,55 @@ export function LocalInstall(props: {
   };
   // File size alone says nothing about executability or connection state.
   const action = () => {
+    if (checking()) return t("正在检查运行环境…", "Checking runtime…");
     if (busy()) return t("正在准备运行环境…", "Preparing runtime…");
     if (ready()) return t("继续", "Continue");
     if (failed()) return launch() ? t("重新启动", "Retry startup") : t("重试", "Retry");
-    if (!remote() && store.runtime().dshBin) return t("启动运行环境", "Start runtime");
+    if (installed()) return t("启动运行环境", "Start runtime");
     return t("设置并启动", "Set up and start");
   };
   const start = () => {
-    if (busy()) return;
+    if (busy() || checking() || removing()) return;
     if (ready()) return props.onDone();
     attempted.set(true);
     if (props.onStart) props.onStart();
     else store.ensureRuntime(store.settings().safeMode);
   };
   const engine = engineRecovery(store, start);
+  function confirmUninstall() {
+    const uninstall = props.onUninstall;
+    if (!uninstall || busy() || removing()) return;
+    prompt.set({
+      title: t("卸载本机运行环境？", "Uninstall the local runtime?"),
+      description: t(
+        "将停止本机运行环境并移除运行文件。配置、会话、配对和工作区都会保留。",
+        "This stops the local runtime and removes its files. Settings, chats, pairings and workspaces are kept.",
+      ),
+      action: t("确认卸载", "Confirm uninstall"),
+      onConfirm: async () => {
+        removing.set(true);
+        try {
+          if (!(await uninstall())) {
+            store.showNotice(
+              t("卸载失败", "Uninstall failed"),
+              t("请稍后重试。", "Try again later."),
+              "error",
+            );
+            return false;
+          }
+          attempted.set(false);
+          installed.set(false);
+          footprint.set(null);
+          store.showNotice(t("已卸载本机运行环境", "Local runtime uninstalled"), "", "success");
+          return true;
+        } finally {
+          removing.set(false);
+        }
+      },
+    });
+  }
   const leave = (next: () => void) => {
+    if (modalOpen()) return cancelModal();
     if (props.onLeave) props.onLeave();
     else if (store.starting() && !store.runtime().connected) store.stopRuntime();
     next();
@@ -119,6 +171,18 @@ export function LocalInstall(props: {
             )}
           </Text>
         </View>
+        <If when={!!props.onUninstall && !busy() && !checking()}>
+          <Text
+            testID="local-install-status"
+            style={{ color: ready() ? colors.up : colors.muted, fontSize: 14, lineHeight: 20 }}
+          >
+            {ready()
+              ? t("已安装 · 运行中", "Installed · Running")
+              : installed()
+                ? t("已安装 · 未启动", "Installed · Stopped")
+                : t("未安装", "Not installed")}
+          </Text>
+        </If>
         <View
           testID="local-install-resources"
           style={{
@@ -189,13 +253,17 @@ export function LocalInstall(props: {
             </If>
           </View>
         </If>
-        <If when={!busy() && !failed()}>
+        <If
+          when={
+            !checking() && !busy() && !failed() && !installed() && !(props.onUninstall && ready())
+          }
+        >
           <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
             {ready()
               ? t("本机运行环境已就绪。", "The local runtime is ready.")
               : t(
-                  "按需下载并解压运行环境。启动后即可选择模型服务。",
-                  "Setup downloads and unpacks missing files. Choose a model provider after startup.",
+                  "首次启动会解压应用内的运行环境。启动后即可选择模型服务。",
+                  "First launch unpacks the bundled runtime. Choose a model provider after startup.",
                 )}
           </Text>
         </If>
@@ -211,12 +279,12 @@ export function LocalInstall(props: {
           <Button
             size="large"
             variant={failed() && engine.canInstall() ? "secondary" : "primary"}
-            busy={busy()}
-            disabled={engine.pending()}
+            busy={busy() || checking()}
+            disabled={engine.pending() || removing()}
             label={action()}
             onPress={start}
             testID={
-              busy()
+              busy() || checking()
                 ? "local-install-busy"
                 : ready()
                   ? "local-install-done"
@@ -225,6 +293,16 @@ export function LocalInstall(props: {
                     : "local-install-start"
             }
           />
+          <If when={!!props.onUninstall && installed() && !busy()}>
+            <Button
+              size="large"
+              variant="danger"
+              testID="local-install-uninstall"
+              disabled={engine.pending() || removing()}
+              label={t("卸载运行环境", "Uninstall runtime")}
+              onPress={confirmUninstall}
+            />
+          </If>
           <Button
             size="large"
             variant="secondary"
@@ -237,6 +315,11 @@ export function LocalInstall(props: {
             }
           />
         </View>
+        <If when={prompt()}>
+          {(value) => (
+            <SidebarDialog prompt={value()} store={store} t={t} close={() => prompt.set(null)} />
+          )}
+        </If>
       </View>
     </Scroll>
   );

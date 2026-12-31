@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { cleanup, Clipboard, signal, Text, View, type ViewStyle } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import {
@@ -34,11 +35,17 @@ export function elapsed(ms: number, zh: boolean) {
   return zh ? `${minutes} 分 ${Math.floor(seconds)} 秒` : `${minutes}m ${Math.floor(seconds)}s`;
 }
 
+export function messageActionButton(compact: boolean): ViewStyle & { height: number } {
+  const size = compact ? 38 : 32;
+  return { width: size, height: size, borderRadius: 8, alignItems: "center", justifyContent: "center" };
+}
+
 export function MessageActions(props: MessageProps & { visible?: boolean }) {
   const { item, store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const user = () => item().role === "user";
-  const actions = props.copyOnly ? undefined : messageActions(store, item, () => button());
+  const button = () => messageActionButton(props.compact);
+  const actions = props.copyOnly ? undefined : messageActions(store, item, button);
   const open = signal(false);
   const copied = signal("");
   let timer: number | undefined;
@@ -59,26 +66,36 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     store.branchSession(sessionId, item().seq);
   };
   const loaded = signal<{ sessionId: string; messageId: string; value: MessageFeedback | null } | null>(null);
-  const onMenuOpen = (next: boolean) => {
+  let selection = 0;
+  const onMenuOpen = async (next: boolean) => {
+    const revision = ++selection;
     open.set(next);
     if (!next) return;
     loaded.set(null);
     const { sessionId, backend } = store.transcript();
     const { feedbackMessageId: messageId, role, streaming } = item();
     if (!sessionId || backend !== "dsh" || role !== "assistant" || streaming || !messageId) return;
-    const reply = store.call<RpcResult<"sessions/feedback">>("sessions/feedback", { sessionId, messageId, op: "ensure" });
+    const reply = await store.sessionCall<RpcResult<"sessions/feedback">>("sessions/feedback", {
+      sessionId,
+      messageId,
+      op: "ensure",
+    });
+    if (revision !== selection || messageId !== item().feedbackMessageId) return;
     if (reply?.ok) loaded.set({ sessionId, messageId, value: reply.value });
   };
-  const feedback = (rating: MessageFeedback["rating"]) => {
+  const feedback = async (rating: MessageFeedback["rating"]) => {
     const current = loaded();
     if (!current || current.messageId !== item().feedbackMessageId || current.sessionId !== store.transcript().sessionId) return;
     const { sessionId, messageId, value } = current;
-    const args: RpcParams<"sessions/feedback"> = value?.rating === rating
-      ? { sessionId, messageId, op: "delete", ifVersion: value.version }
-      : { sessionId, messageId, op: "put", rating, ifVersion: value?.version ?? null };
-    const reply = store.call<RpcResult<"sessions/feedback">>("sessions/feedback", args);
+    const args: RpcParams<"sessions/feedback"> =
+      value?.rating === rating
+        ? { sessionId, messageId, op: "delete", ifVersion: value.version }
+        : { sessionId, messageId, op: "put", rating, ifVersion: value?.version ?? null };
+    const reply = await store.sessionCommand<RpcResult<"sessions/feedback">>(
+      "sessions/feedback",
+      args,
+    );
     if (!reply) return;
-    store.refreshActiveTranscript();
     if (!reply.ok) {
       store.showNotice("DSH", zh() ? "评价已在别处更改，已刷新，请重新选择。" : "Feedback changed elsewhere. Review the updated rating and try again.", "warning");
     } else if (reply.value) {
@@ -87,11 +104,14 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
       store.showNotice("DSH", zh() ? "已撤回评价" : "Feedback removed", "success");
     }
   };
-  const share = () => {
+  const share = async () => {
     const { sessionId } = store.transcript();
     if (!sessionId) return;
-    const replay = store.call<RpcResult<"share/exportReplay">>("share/exportReplay", { sessionId });
-    if (!replay) return;
+    const message = item();
+    const replay = await store.sessionCall<RpcResult<"share/exportReplay">>("share/exportReplay", {
+      sessionId,
+    });
+    if (!replay || item().id !== message.id) return;
     const text = sharedMessageText(replay.transcript, sessionId, item());
     if (text === null) {
       store.showNotice("DSH", zh() ? "没有可分享的消息" : "No message available to share", "warning");
@@ -101,8 +121,6 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     store.overlay.set("share");
   };
   const quote = () => store.quotedText.set(user() ? splitQuote(item().text).body : item().text);
-  const size = () => props.compact ? 38 : 32;
-  const button = (): ViewStyle => ({ width: size(), height: size(), borderRadius: 8, alignItems: "center", justifyContent: "center" });
   const copyLabel = () => copied() === item().id ? (zh() ? "已复制" : "Copied") : (zh() ? "复制" : "Copy");
   const shareLabel = () => zh() ? "分享回复" : "Share reply";
   const moreLabel = () => zh() ? "更多操作" : "More actions";
@@ -114,12 +132,21 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     <View style={{ flexDirection: "row", alignItems: "center", marginLeft: user() ? 0 : -7,
       pointerEvents: props.visible === false && !open() && !actions?.active() ? "none" : "auto", opacity: props.visible === false && !open() && !actions?.active() ? 0 : 1 }}
       focusWithinStyle={{ opacity: 1 }}>
+      <Slot name="conversation.chat.selection-actions" store={store} owner={{ item: item() }} />
+      <Slot
+        name="conversation.chat.text-interaction"
+        store={store}
+        entryKey={item().role}
+        owner={{ item: item() }}
+      />
       <If when={user() && item().timestamp > 0}>
-        <Text style={{ userSelect: "none", fontSize: 12, color: colors.muted, marginRight: 6 }}>{stamp()}</Text>
+        <Text style={{ userSelect: "none", fontSize: 12, color: colors.muted, marginRight: 6 }}>
+          {stamp()}
+        </Text>
       </If>
       <BaseButton accessibilityLabel={copyLabel()} tooltip={<Tip label={copyLabel()} />} onPress={copy}
         hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
-        <Icon name={copied() === item().id ? "check" : "copy"} size={16} tint={colors.muted} />
+        <Icon name={copied() === item().id ? "check" : "copy"} size={user() ? 14 : 16} tint={colors.muted} />
       </BaseButton>
       <If when={!props.copyOnly}>
       <If when={!user()}>
@@ -133,7 +160,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
         trigger={
           <View accessibilityLabel={moreLabel()} tooltip={<Tip label={moreLabel()} />} style={button()}
             hoverStyle={menuHighlight()} activeStyle={menuPressed()} focusVisibleStyle={focusRing()}>
-            <Text style={{ color: colors.muted, fontSize: 19, userSelect: "none" }}>⋯</Text>
+            <Text style={{ color: colors.muted, fontSize: user() ? 16 : 19, userSelect: "none" }}>⋯</Text>
           </View>
         }>
         <Action icon="copy" label={copyLabel()} run={copy} />
@@ -151,9 +178,9 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
         </If>
       </Menu>
       </If>
-      <If when={!user() && !props.copyOnly}>
+      <If when={!user() && !props.copyOnly && (store.settings().transcriptView !== "compact" || store.verboseTranscript())}>
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 4 }}>
-          <If when={store.settings().turnUsageRow && item().outputTokens > 0 && (store.verboseTranscript() || store.settings().transcriptView !== "compact")}>
+          <If when={store.settings().turnUsageRow && item().outputTokens > 0}>
             <Text class="text-xs tabular-nums text-muted-foreground">{item().inputTokens}</Text>
             <Icon name="arrow-right" size={12} tint={colors.muted} />
             <Text class="text-xs tabular-nums text-muted-foreground">{`${item().outputTokens} tok${item().durationMs > 0 ? " ·" : ""}`}</Text>

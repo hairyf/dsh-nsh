@@ -30,7 +30,11 @@ mount(() => {
       if (action === "providers/save") {
         const d = args.provider;
         status.set(`${args.revision}:${d.id}:${d.models.length}:${d.protocol}:${args.apiKey ? "key" : "unchanged"}`);
-        return { revision: 5, providers: [{ ...d, hasApiKey: true }] };
+        if (d.id === "openai") {
+          const asr = d.models.filter((m) => m.type === "asr" && m.enabled !== false);
+          status.set([args.revision, d.enabled, !!args.apiKey, asr.length].join(":"));
+        }
+        return { revision: args.revision + 1, providers: [{ ...d, hasApiKey: true }] };
       }
       throw Error("private details");
     },

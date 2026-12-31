@@ -67,12 +67,23 @@ fn available_storage(path: &Path) -> Option<u64> {
 // PyPI reports compressed wheel bytes, not the selected subtree's expanded size.
 // Count only published payloads, never downloads, staging trees or user data.
 fn unpacked_bytes(home: &Path, os: &str, arch: &str) -> Option<u64> {
+    #[cfg(target_os = "ios")]
+    if os == "ios" {
+        let tree = dsh_nsh_server::runtime::ios_runtime_dir(home);
+        if !nonempty_file(&tree.join("manifest.json"))
+            || !nonempty_file(&tree.join("node_modules/@deepseek-ai/dsh/lib/bin.js"))
+        {
+            return None;
+        }
+        return payload_bytes(&tree);
+    }
     let runtime = install::managed_runtime_dir(home);
     let wheel = install::platform_target_for(os, arch)
         .is_some_and(|target| nonempty_file(&runtime.join(target.binary_name)));
+    let npm = runtime.join("npm");
     if !wheel
-        && (os == "android"
-            || !nonempty_file(&runtime.join("npm/node_modules/@deepseek-ai/dsh/lib/bin.js")))
+        && (npm.join(".nsh-installing").exists()
+            || !nonempty_file(&npm.join("node_modules/@deepseek-ai/dsh/lib/bin.js")))
     {
         return None;
     }
@@ -183,6 +194,12 @@ mod tests {
         }
         assert_eq!(size(), Some(11));
         fs::remove_file(runtime.join(target.binary_name)).unwrap();
+        assert_eq!(size(), None);
+        let entry = runtime.join("npm/node_modules/@deepseek-ai/dsh/lib/bin.js");
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        fs::write(entry, b"npm").unwrap();
+        assert_eq!(size(), Some(11));
+        fs::write(runtime.join("npm/.nsh-installing"), b"").unwrap();
         assert_eq!(size(), None);
     }
 

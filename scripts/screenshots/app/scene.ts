@@ -30,9 +30,8 @@ for (const [name, viewport] of Object.entries({ desktop, phone })) {
     await app.waitFor("id:app-composer-input");
     await app.waitFor("text:Search is 6× faster");
     await app.screenshot(`${out}/${name === "desktop" ? "chat" : "phone"}.png`);
-    await app.press("id:chat-conversation-bar >> label:New chat");
-    await app.waitFor("id:app-starter-cards");
-    await app.waitFor("id:app-starter-tip");
+    await app.press(name === "desktop" ? "text:New chat" : "id:chat-conversation-bar >> label:New chat");
+    await app.waitFor("id:app-chat-empty");
     await app.screenshot(`${out}/${name}-home.png`);
   });
 }
@@ -55,6 +54,7 @@ test("Atlas code review", async () => {
 test("Atlas model picker", async () => {
   const app = await open("./fixture.tsx", desktop);
   await app.press("id:chat-model");
+  await app.press("id:chat-model-options");
   await app.waitFor("label:Filter choices");
   await app.waitFor("id:model-group-provider");
   await app.waitUntil(() => app.count("id:palette-row-icon") === 7);

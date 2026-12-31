@@ -1,19 +1,69 @@
-import { platform, Scroll, signal, Text, View, type JSX, type ScrollRef } from "nsh";
+import {
+  effect,
+  platform,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type JSX,
+  type ScrollRef,
+  type ViewRef,
+} from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
 import { alpha, colors, Icon } from "../../../components/gallery-ui";
 import { workspaceHeader } from "../../shell/chrome";
 import { row } from "./parts";
+
+let nextStrip = 0;
 
 export function WorkspaceTabStrip<T extends { key: string }>(p: {
   label: string;
   wide: boolean;
   endInset?: number;
   entries: T[];
+  activeKey?: string;
+  onReorder?: (key: string, target: string) => void;
   renderTab: (entry: () => T) => JSX.Element;
   bindScroll?: (ref: ScrollRef) => void;
   add: JSX.Element;
   trailing: JSX.Element;
 }) {
+  const strip = ++nextStrip;
+  function draggable(entry: () => T) {
+    if (!p.onReorder) return p.renderTab(entry);
+    const key = entry().key;
+    let ref: ViewRef | undefined;
+    const accepts = (value: unknown): value is { strip: number; key: string } =>
+      !!value &&
+      typeof value === "object" &&
+      "strip" in value &&
+      value.strip === strip &&
+      "key" in value &&
+      typeof value.key === "string" &&
+      value.key !== key;
+    effect(() => {
+      if (p.activeKey !== key) return;
+      const frame = requestAnimationFrame(() =>
+        ref?.reveal({ horizontal: "nearest", animated: false }),
+      );
+      return () => cancelAnimationFrame(frame);
+    });
+    return (
+      <View
+        ref={(node) => {
+          ref = node;
+        }}
+        dragValue={{ strip, key }}
+        canDrop={accepts}
+        onDrop={({ value }) => {
+          if (accepts(value)) p.onReorder?.(value.key, key);
+        }}
+        class="rounded-full data-dragging:opacity-40 data-drag-over:opacity-70"
+      >
+        {p.renderTab(entry)}
+      </View>
+    );
+  }
   return (
     <View
       style={{
@@ -34,7 +84,9 @@ export function WorkspaceTabStrip<T extends { key: string }>(p: {
         contentStyle={{ alignItems: "center" }}
       >
         <Tabs accessibilityLabel={p.label} style={{ ...row, gap: 3 }}>
-          <Each of={p.entries} key={entry => entry.key}>{entry => p.renderTab(entry)}</Each>
+          <Each of={p.entries} key={(entry) => entry.key}>
+            {(entry) => draggable(entry)}
+          </Each>
         </Tabs>
       </Scroll>
       {p.add}

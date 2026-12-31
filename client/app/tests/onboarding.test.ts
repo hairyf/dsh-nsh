@@ -50,7 +50,11 @@ test("phone: the scanner gets a full page, returns to the chooser and opens agai
     const guide = app.layout("id:mobile-scan-guide")!;
     expect(Math.abs(guide.width - guide.height)).toBeLessThan(1);
     expect(Math.abs(guide.x + guide.width / 2 - 180)).toBeLessThan(1);
-    await app.press("id:mobile-scan-cancel");
+    const back = "id:mobile-scan-cancel";
+    expect(app.layout(back)?.width).toBe(36);
+    expect(app.layout(back)?.height).toBe(36);
+    expect(app.accessibility(back)?.label).toBe("返回");
+    await app.press(back);
     await app.waitUntil(() => !app.count("id:mobile-scan-preview"));
     expect(app.shows("id:mobile-method-scan")).toBe(true);
   }
@@ -115,6 +119,30 @@ test("a returning user goes straight to setup in a narrow window", async () => {
   expect(app.count("id:first-launch")).toBe(0);
   const logo = app.layout("id:onboarding-logo")!;
   expect(logo.x + logo.width).toBeLessThanOrEqual(480);
+});
+
+test("desktop launch waits for late setup and supports repeated replay and skip", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 480,
+    height: 720,
+    colorScheme: "dark",
+    reducedMotion: false,
+    clock: {},
+    storage: { "fixture.slowStart": "1" },
+  });
+  await app.waitFor("id:chats");
+  await app.waitFor("id:first-launch");
+  await app.waitUntil(() => app.count("id:onboarding-logo") === 1, { timeout: 6000 });
+  expect(app.count("id:first-launch")).toBe(1);
+  expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(0);
+  await app.waitFor("id:first-launch", { state: "gone", timeout: 8000 });
+  for (let replay = 0; replay < 2; replay++) {
+    await app.keyboard.press("mod+shift+l");
+    await app.press("id:first-launch");
+    expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(1);
+  }
+  expect(app.storage()["app.firstLaunch.seen"]).toBe("1");
 });
 
 test("phone: the local link opens setup, account login and provider cancellation", async () => {

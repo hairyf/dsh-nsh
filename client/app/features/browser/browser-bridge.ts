@@ -3,19 +3,33 @@ import type { DshStore } from '../../../shared/app-store';
 import { drive, webUrl, type BrowserTask } from './browser-driver';
 
 // Only the visible pane may claim a DSH child command. Page messages never enter this path.
-export function browserBridge(store: DshStore, view: {
-  progress: () => {childId:string;text:string;thinking:boolean;pending:string}|null;
-  onLuminance:(grid:unknown)=>void;
-  active: () => boolean; page: () => WebViewRef | undefined; busy: () => boolean;
-  url: () => string; title: () => string; navigate: (url: string) => void;
-}) {
-  const question = signal('');
-  const status = signal('');
-  let thinking=false, wake:(()=>void)|undefined;
-  const redraw = () => view.page()?.injectJavaScript(`window.__dshPage?.('activity',${JSON.stringify({intention:status(),thinking})})`);
-  const show = (text:string,waiting=false) => {
-    if(status()===text && thinking===waiting)return;
-    thinking=waiting;
+export function browserBridge(
+  store: DshStore,
+  view: {
+    stopSession?: () => Promise<void>;
+    progress: () => { childId: string; text: string; thinking: boolean; pending: string } | null;
+    onLuminance: (grid: unknown) => void;
+    active: () => boolean;
+    page: () => WebViewRef | undefined;
+    busy: () => boolean;
+    url: () => string;
+    title: () => string;
+    navigate: (url: string) => void;
+  },
+) {
+  const question = signal("");
+  const status = signal("");
+  let thinking = false,
+    wake: (() => void) | undefined;
+  const redraw = () =>
+    view
+      .page()
+      ?.injectJavaScript(
+        `window.__dshPage?.('activity',${JSON.stringify({ intention: status(), thinking })})`,
+      );
+  const show = (text: string, waiting = false) => {
+    if (status() === text && thinking === waiting) return;
+    thinking = waiting;
     status.set(text);
     redraw();
   };
@@ -43,13 +57,16 @@ export function browserBridge(store: DshStore, view: {
     // Start both requests before either can settle and retire the child progress.
     const [child,root]=await Promise.allSettled([
       post<{accepted:boolean}>('stop',{sessionId,childId}),
-      store.requestAsync<{ok:boolean}>('sessions/cancel',{sessionId}),
+      view.stopSession
+        ? view.stopSession().then(() => ({ ok: true }))
+        : store.requestAsync<{ ok: boolean }>("sessions/cancel", { sessionId }),
     ]);
-    if(store.activeSessionId()!==sessionId)return;
-    const zh=store.settings().lang==='zh-CN';
-    const failures:string[]=[];
-    if(root.status==='fulfilled'&&root.value?.ok)store.refreshActiveTranscript();
-    else failures.push(zh?'主会话':'Main conversation');
+    if (store.activeSessionId() !== sessionId) return;
+    const zh = store.settings().lang === "zh-CN";
+    const failures: string[] = [];
+    if (root.status !== "fulfilled" || !root.value?.ok)
+      failures.push(zh ? "主会话" : "Main conversation");
+    else if (!view.stopSession) store.refreshActiveTranscript();
     if(view.progress()?.childId===childId && (child.status==='rejected'||!child.value?.accepted)){
       stopping.set('');
       failures.push(zh?'浏览器子代理':'Browser agent');

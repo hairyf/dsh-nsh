@@ -28,7 +28,7 @@
 
 <img src="docs/assets/gallery/bot.webp" alt="Atlas Search 群聊：Aria 请 Finn 分享测速结果，Nova 核查边界情况" width="100%" />
 
-在主机上启用 [DS Bot](plugins/adapt/bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
+在主机上启用 [DS Bot](plugins/builtin/bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
 
 ## 模型与提供商
 
@@ -91,7 +91,7 @@
 
 </details>
 
-终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/adapt/kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
+终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/builtin/kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
 
 想用的插件还没适配？欢迎[提 Issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml)，附上插件链接和使用场景，或[提交 PR](https://github.com/hairyf/dsh-nsh/compare)。
 
@@ -112,7 +112,7 @@
 在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看对应版本的附件。
 
 - **Android** — `DSH.NSH_X.Y.Z.apk` 覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
-- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机，不适用于模拟器。安装前须自行签名，安装后请配对电脑。iOS 不支持在本机运行 DeepSeek Harness。
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机。安装前须自行签名内嵌框架、扩展和主应用。选择「在手机上运行」即可使用内置引擎，也可配对电脑。
 
 想在 DSH 官方客户端中连接？你可以通过安装 `dsh-nsh-link` 实现：
 
@@ -120,7 +120,7 @@
 dsh plugin --profile web add dsh-nsh-link
 ```
 
-> [从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。
+> [从源码运行](#开发)可用 `bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。iOS 开发宿主支持配对电脑，使用内置引擎需[打包真机版](docs/apple-signing.md)。
 
 ### 终端
 
@@ -135,11 +135,13 @@ dnsh # 或 dsh-nsh
 
 ## 文档
 
-[命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
+[扩展开发、挂载点与开发者认证](docs/extensions.md)
+
+[命令与快捷键](docs/commands.md) · [macOS 和 iOS 签名](docs/apple-signing.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md)
 
 ## 开发
 
-安装 [NSH 0.11.0](https://github.com/longbridge/nsh/releases/tag/v0.11.0)、[Rust](https://rustup.rs/) 和 [Bun](https://bun.sh/)，在仓库根目录运行：
+安装 [NSH 0.11.1](https://github.com/longbridge/nsh/releases/tag/v0.11.1)、[Rust](https://rustup.rs/) 和 [Bun](https://bun.sh/)，在仓库根目录运行：
 
 ```sh
 bun install --frozen-lockfile
@@ -150,11 +152,11 @@ bun run dev
 <details>
 <summary>源码结构、独立服务与验证命令</summary>
 
-[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/dsh-nsh/packaging.md)。
+[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。[内置扩展](plugins/builtin/)与[外部插件](examples/extension/)共用 [Cordis 宿主](client/inject/cordis.ts)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/dsh-nsh/packaging.md)。
 
 运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
 
-运行 `bun scripts/check-provider-data.ts` 可离线校验[提供商数据](docs/provider-data.md)，无需预装 DSH 或克隆其他仓库。
+提供商和模型预设来自 `model-bank`。在 [config/providers.ts](config/providers.ts) 按上游 ID 新增或覆盖提供商、模型和能力。修改配置或用 `bun add --exact model-bank@<版本>` 升级依赖后，运行 `bun scripts/check-provider-data.ts` 重新生成目录。加 `--check` 可离线校验目录和[品牌图标](client/app/features/providers/brand-assets.ts)。
 
 ```sh
 # 独立服务（127.0.0.1:4820，配置档 nsh）
@@ -180,6 +182,6 @@ DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户
 
 感谢这些项目的贡献者。
 
-[AGPL-3.0-only](LICENSE) © Hairyf。
+[AGPL-3.0-only](LICENSE) © Hairyf。`@dsh-nsh/extensions` 类型声明采用 [MIT 许可](packages/extensions/LICENSE)。
 
-第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。
+第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/builtin/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

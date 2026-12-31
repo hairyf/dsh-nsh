@@ -3,7 +3,7 @@ export interface RemoteAccountHost {
   deviceId: string;
   name: string;
   platform: string;
-  online: boolean;
+  online: boolean | null;
   membershipId: string;
   clientVersion: string | null;
   harnessVersion: string | null;
@@ -15,12 +15,13 @@ export interface RemoteAccountSnapshot {
   signedIn: boolean;
   hosting?: boolean;
   online?: boolean;
+  hostError?: string | null;
   account: string | null;
   deviceId: string | null;
   provider: string | null;
   hosts: RemoteAccountHost[];
   providers: { id: string; displayName: string }[];
-  busy: "providers" | "login" | "verify" | "oauth" | "refresh" | "logout" | null;
+  busy: "providers" | "login" | "verify" | "oauth" | "refresh" | "remove" | "logout" | null;
   needs2fa: boolean;
   waitingForBrowser: boolean;
   error: string | null;
@@ -42,5 +43,9 @@ export interface RemoteAccountRpc {
   "remote/accountOpen": [Empty, { loginUrl: string }];
   "remote/accountCancel": [Empty, RemoteAccountSnapshot];
   "remote/accountRefresh": [Empty, RemoteAccountSnapshot];
+  "remote/accountRemoveHost": [
+    Pick<RemoteAccountHost, "deviceId" | "membershipId">,
+    RemoteAccountSnapshot,
+  ];
   "remote/accountLogout": [Empty, RemoteAccountSnapshot];
 }

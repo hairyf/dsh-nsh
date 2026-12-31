@@ -25,6 +25,89 @@ function fixture(){
   return {store:createDshStore(backend),calls};
 }
 const model={provider:'alternate',model:'default'};
+
+for (const device of [null, "computer"]) {
+  test(`slow first send remains single and reconciles a lost reply on ${device ?? "local"}`, async () => {
+    const { store } = fixture();
+    store.activateDevice(device);
+    const reply = Promise.withResolvers<string>();
+    const actions: string[] = [];
+    const ok = (value: unknown) => JSON.stringify({ ok: true, value });
+    let acknowledged = false;
+    store.backend.dispatch = (action) => {
+      expect(action).toBe("sessions/requestId");
+      return ok("stable-id");
+    };
+    store.backend.dispatchAsync = async (action) => {
+      actions.push(action);
+      if (action === "sessions/create") return ok({ id: "first", backend: "dsh" });
+      if (action === "sessions/prompt") return reply.promise;
+      if (action === "sessions/get")
+        return ok({
+          ...store.transcript(),
+          sessionId: "first",
+          items: acknowledged ? [{ role: "user", requestId: "stable-id", text: "one" }] : [],
+        });
+      throw Error(action);
+    };
+    store.draft.set("one");
+    expect(store.sendPrompt()).toBeTruthy();
+    await Bun.sleep(0);
+    expect(store.sending()).toBe(true);
+    expect(store.sendPrompt()).toBeNull();
+    expect(actions).toEqual(["sessions/create", "sessions/get", "sessions/prompt"]);
+    if (device) store.invalidate(true);
+    acknowledged = true;
+    store.refreshActiveTranscript();
+    await Bun.sleep(0);
+    expect(store.sending()).toBe(false);
+    expect(store.draft()).toBe("");
+    expect(store.transcript().items[0].text).toBe("one");
+    store.draft.set("new");
+    reply.resolve(ok({ sessionId: "first", items: [] }));
+    await Bun.sleep(0);
+    expect(store.transcript().items[0].text).toBe("one");
+    expect(store.draft()).toBe("new");
+    expect(actions.filter((action) => action === "sessions/prompt")).toHaveLength(1);
+  });
+}
+
+test("a stale device reply cannot overwrite the next device or show its error", async () => {
+  const { store } = fixture();
+  const result = Promise.withResolvers<string>();
+  store.backend.dispatchAsync = () => result.promise;
+  const first = store.sessionCommand("sessions/cancel", { sessionId: "42" });
+  const duplicate = store.sessionCommand("sessions/cancel", { sessionId: "42" });
+  expect(await duplicate).toBeNull();
+  store.activateDevice("other");
+  result.reject(new Error("stale"));
+  expect(await first).toBeNull();
+  expect(store.notice()).toBeNull();
+});
+
+test("partial provider refreshes never overwrite a saved default", () => {
+  const { store } = fixture();
+  const writes: string[] = [];
+  let snapshot = { pending: true, errors: [] as string[] };
+  store.backend.dispatch = (action) => {
+    if (action !== "catalog/read") writes.push(action);
+    const value = {
+      ...snapshot,
+      models: [{ provider: "alternate", id: "default", efforts: [] }],
+      selection: model,
+      presets: [],
+      skills: [],
+    };
+    return JSON.stringify({ ok: true, value });
+  };
+  store.readCatalog(true);
+  snapshot = { pending: false, errors: ["provider unavailable"] };
+  store.readCatalog(true);
+  expect(writes).toEqual([]);
+  snapshot.errors = [];
+  store.readCatalog(true);
+  expect(writes).toEqual(["settings/update"]);
+});
 test('terminal reports interruption and sync errors once per failure',()=>{
   const {store}=fixture();
   store.activeSessionId.set('42');

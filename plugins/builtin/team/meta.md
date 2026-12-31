@@ -1,0 +1,6 @@
+# Agent teamwork · 智能体团队协作
+
+- Upstream UI [@deepseek-ai/dsh-client-ui-agent-team](https://github.com/deepseek-ai/deepseek-harness/tree/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/client/ui-agent-team) and Host [@deepseek-ai/dsh-agent-team](https://github.com/deepseek-ai/deepseek-harness/tree/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/team/agent-team), 0.4.1-alpha.1, MIT, Copyright (c) 2026 DeepSeek.
+- The Host supplies the agent-team service. The native adapter follows its activation independently of the web UI bundle. Use the model menu on desktop or mobile and open Agent teamwork. In a draft, the switch reads or changes the Host default. In a root session it changes the current session and saves the next-session default. Disabling after use prompts for confirmation.
+- App and TUI accept `/team [status|on|off]`. Inspect shared tasks under Overview or the terminal Agents panel. The session projection supplies task status, description, owner, blocked dependencies and errors. Earlier hosts may omit readiness and descriptions. The client derives blocking from known dependencies when readiness is absent.
+- Tested with simulated Host responses and the in-memory terminal. Real multi-agent runs and mobile devices require separate verification.

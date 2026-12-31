@@ -143,19 +143,30 @@ async function encodeFiles(files: readonly File[], metadata: Metadata[]) {
 // outcome. The host binds each receipt to one Session and one request id.
 export function imageUploads() {
   const receipts = new WeakMap<DraftImage, { sessionId: string; receipt: ImageReceipt }>();
+  function cached(sessionId: string, image: DraftImage) {
+    const saved = receipts.get(image);
+    return saved?.sessionId === sessionId ? saved.receipt : undefined;
+  }
+  function save(sessionId: string, image: DraftImage, receipt: ImageReceipt) {
+    if (receipt?.type !== "file" || !receipt.receiptId?.trim()) throw new Error("image/invalid-receipt");
+    receipts.set(image, { sessionId, receipt });
+    return receipt;
+  }
   function stage(sessionId: string, images: readonly DraftImage[], upload: Upload) {
     validateAttachments(images);
-    return images.filter(image => !image.directory).map(image => {
-      const saved = receipts.get(image);
-      if (saved?.sessionId === sessionId) return saved.receipt;
-      const receipt = upload(image);
-      if (receipt?.type !== "file" || !receipt.receiptId?.trim()) throw new Error("image/invalid-receipt");
-      receipts.set(image, { sessionId, receipt });
-      return receipt;
-    });
+    return images.filter(image => !image.directory).map(image =>
+      cached(sessionId, image) ?? save(sessionId, image, upload(image)));
+  }
+  async function stageAsync(sessionId: string, images: readonly DraftImage[], upload: (image: DraftImage) => Promise<ImageReceipt>) {
+    validateAttachments(images);
+    const result: ImageReceipt[] = [];
+    for (const image of images) {
+      if (!image.directory) result.push(cached(sessionId, image) ?? save(sessionId, image, await upload(image)));
+    }
+    return result;
   }
   function forget(images: readonly DraftImage[]) {
     for (const image of images) receipts.delete(image);
   }
-  return { stage, forget };
+  return { stage, stageAsync, forget };
 }

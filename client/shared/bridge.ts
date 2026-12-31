@@ -2,6 +2,15 @@ import { signal } from "nsh";
 import type { BootstrapSnapshot, RuntimeStatus } from "./domain-types";
 
 export interface NativeBackendLike {
+  extensionGrants?(): string;
+  approveExtension?(
+    name: string,
+    id: string,
+    root: string,
+    data: string,
+    zh: boolean,
+  ): Promise<Uint8Array>;
+  revokeExtension?(id: string): void;
   keepAwake?(enabled: boolean): boolean;
   captureWebviewPng?(rect: string): string;
   bootstrapJson(): string;
@@ -10,6 +19,8 @@ export interface NativeBackendLike {
   sessionImage?(sessionId: string, attachmentId: string): Promise<string>;
   startRuntime(safeMode: boolean): string;
   runtimeSnapshot(): string;
+  localRuntimeAvailable?(): boolean;
+  setLocalRuntimeForeground?(foreground: boolean): void;
   localFootprint?(): Promise<string>;
   startServer(): string;
   pollEventsJson(): string;

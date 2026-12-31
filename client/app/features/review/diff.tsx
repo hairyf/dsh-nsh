@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { cleanup, computed, effect, keymap, linkedSignal, signal, Text, View } from "nsh";
 import { Button as BaseButton, DiffView, Input, Toolbar, type DiffAnnotation, type DiffDecoration, type DiffLineRange, type DiffViewRef } from "nsh/base";
 import { alpha, Button, colors, Icon, inputLook, Tip } from "../../../components/gallery-ui";
@@ -8,10 +9,18 @@ import { row } from "./parts";
 import type { ReviewFile, ReviewComment, Translate } from "./types";
 
 type Props = {
-  enabled?: boolean; file: ReviewFile; split: boolean; t: Translate;
+  store: import("../../../shared/app-store").DshStore;
+  enabled?: boolean;
+  file: ReviewFile;
+  split: boolean;
+  t: Translate;
   loadContext?: (start: number, end: number) => Promise<string[]>;
-  onQuote: (text: string) => void; query: RegExp | null; match: number;
-  comments: ReviewComment[]; onComment: (item: ReviewComment) => void; onRemove: (item: ReviewComment) => void;
+  onQuote: (text: string) => void;
+  query: RegExp | null;
+  match: number;
+  comments: ReviewComment[];
+  onComment: (item: ReviewComment) => void;
+  onRemove: (item: ReviewComment) => void;
   reveal: (y: number) => void;
 };
 
@@ -145,63 +154,197 @@ export function Diff(p: Props) {
     return items;
   });
   const viewport = signal(0);
-  const card = () => ({ maxWidth: Math.max(0, viewport() / (p.split ? 2 : 1) - 24),
-    marginHorizontal: 12, marginVertical: 6, borderRadius: 10, backgroundColor: colors.surface });
-  const annotation = (id: string) => id !== "selection" ? (
-    <View style={{ ...row, ...card(), padding: 9 }}>
-      <Text style={{ flex: 1, color: colors.text, fontSize: 13, userSelect: "text" }}>{p.comments[Number(id)]?.comment}</Text>
-      <Button label={t("删除", "Delete")} variant="ghost" size="small" onPress={() => p.onRemove(p.comments[Number(id)])} />
-    </View>
-  ) : (
-    <View style={{ ...card(), padding: 9, gap: 6 }}>
-      <If when={editing()}>
-        <Input autoFocus multiline testID="review-comment-input" value={draft()} onChange={({ value }) => draft.set(value)}
-          onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && (e.modifiers.control || e.modifiers.platform)) save(); }}
-          placeholder={t("添加评论…", "Add a comment…")} {...inputLook({ style: { height: 74, padding: 9 } })} />
-      </If>
-      <Toolbar accessibilityLabel={t("所选行", "Selected lines")} style={{ ...row, flexWrap: "wrap" }}>
-        <Text style={note()}>{`L${selected()?.label ?? ""}`}</Text>
-        <If when={editing()} else={<>
-          <Button label={t("评论  C", "Comment  C")} variant="secondary" size="small" onPress={() => editing.set(true)} />
-          <Button label={t("引用  Ctrl+L", "Quote  Ctrl+L")} variant="secondary" size="small" onPress={quote} />
-        </>}>
-          <Button label={t("添加评论", "Add comment")} size="small" onPress={save} disabled={!draft().trim()} />
+  const card = () => ({
+    maxWidth: Math.max(0, viewport() / (p.split ? 2 : 1) - 24),
+    marginHorizontal: 12,
+    marginVertical: 6,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+  });
+  const annotation = (id: string) =>
+    id !== "selection" ? (
+      <View style={{ ...row, ...card(), padding: 9 }}>
+        <Text style={{ flex: 1, color: colors.text, fontSize: 13, userSelect: "text" }}>
+          {p.comments[Number(id)]?.comment}
+        </Text>
+        <Slot
+          name="forge.diff.comment.actions"
+          store={p.store}
+          owner={{ file: p.file, comment: p.comments[Number(id)] }}
+        />
+        <Button
+          label={t("删除", "Delete")}
+          variant="ghost"
+          size="small"
+          onPress={() => p.onRemove(p.comments[Number(id)])}
+        />
+      </View>
+    ) : (
+      <View style={{ ...card(), padding: 9, gap: 6 }}>
+        <If when={editing()}>
+          <Input
+            autoFocus
+            multiline
+            testID="review-comment-input"
+            value={draft()}
+            onChange={({ value }) => draft.set(value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.isComposing &&
+                (e.modifiers.control || e.modifiers.platform)
+              )
+                save();
+            }}
+            placeholder={t("添加评论…", "Add a comment…")}
+            {...inputLook({ style: { height: 74, padding: 9 } })}
+          />
         </If>
-        <Button label={t("取消", "Cancel")} variant="ghost" size="small" onPress={close} />
-      </Toolbar>
+        <Toolbar
+          accessibilityLabel={t("所选行", "Selected lines")}
+          style={{ ...row, flexWrap: "wrap" }}
+        >
+          <Text style={note()}>{`L${selected()?.label ?? ""}`}</Text>
+          <If
+            when={editing()}
+            else={
+              <>
+                <Button
+                  label={t("评论  C", "Comment  C")}
+                  variant="secondary"
+                  size="small"
+                  onPress={() => editing.set(true)}
+                />
+                <Button
+                  label={t("引用  Ctrl+L", "Quote  Ctrl+L")}
+                  variant="secondary"
+                  size="small"
+                  onPress={quote}
+                />
+              </>
+            }
+          >
+            <Button
+              label={t("添加评论", "Add comment")}
+              size="small"
+              onPress={save}
+              disabled={!draft().trim()}
+            />
+          </If>
+          <Button label={t("取消", "Cancel")} variant="ghost" size="small" onPress={close} />
+        </Toolbar>
+      </View>
+    );
+
+  return (
+    <View onLayout={({ bounds }) => viewport.set(bounds.size.width)} style={{ flexShrink: 0 }}>
+      <If
+        when={hunks(p.file).length}
+        else={
+          <Text style={{ ...note(), padding: 14 }}>
+            {p.file.binary
+              ? t("二进制文件", "Binary file")
+              : t("没有可显示的文本差异", "No text diff available")}
+          </Text>
+        }
+      >
+        <DiffView
+          ref={(r) => {
+            view = r;
+          }}
+          patch={source().patch}
+          language={p.file.path}
+          layout={p.split ? "split" : "unified"}
+          indicators="classic"
+          lineHeight={22}
+          fontSize={12.5}
+          highlighting
+          lineNumbers
+          inline="wordAlt"
+          style={{ maxHeight: 440, flexShrink: 0 }}
+          styles={{
+            ...diffViewStyles(),
+            addAnnotation: {
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "flex-end",
+            },
+            lineNumber: { color: colors.muted },
+            separator: { backgroundColor: alpha(colors.text, 0.045) },
+            lineSelected: { backgroundColor: "#397ce933" },
+          }}
+          decorations={decorations()}
+          annotations={annotations()}
+          onLineSelectionChange={({ range }) => select(range)}
+          renderAnnotation={(a) => (
+            <Slot
+              name="forge.diff.line.annotation"
+              store={p.store}
+              entryKey={a.id === "selection" ? "selection" : "comment"}
+              owner={{ file: p.file, annotation: a }}
+            >
+              {annotation(a.id)}
+            </Slot>
+          )}
+          renderAddAnnotation={(range) => (
+            <BaseButton
+              accessibilityLabel={t("添加评论", "Add comment")}
+              onPress={() => comment(range)}
+              tooltip={<Tip label={t("添加评论", "Add comment")} />}
+              style={{
+                width: 20,
+                height: 20,
+                borderRadius: 5,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#296cdb",
+              }}
+            >
+              <Icon name="plus" size={15} weight={2} tint="#ffffff" />
+            </BaseButton>
+          )}
+          renderSeparator={(sep) => (
+            <View style={{ ...row, flex: 1, paddingHorizontal: 8 }}>
+              <If when={remaining(sep.gap) > 0 && (p.file.staged || p.file.unstaged)}>
+                <If when={remaining(sep.gap) > 10}>
+                  <BaseButton
+                    disabled={!!loading()}
+                    onPress={() => void expand(sep.gap, 10)}
+                    style={{ paddingHorizontal: 7 }}
+                  >
+                    <Text style={{ ...note(), color: colors.info }}>
+                      {t("↑ 10 行", "↑ 10 lines")}
+                    </Text>
+                  </BaseButton>
+                </If>
+                <BaseButton disabled={!!loading()} onPress={() => void expand(sep.gap, 2000)}>
+                  <Text style={{ ...note(), color: colors.info }}>
+                    {loading() === hunks(p.file)[sep.gap]
+                      ? "…"
+                      : remaining(sep.gap) > 2000
+                        ? t("展开 2000 行", "Show 2000 lines")
+                        : t(
+                            `展开全部 ${remaining(sep.gap)} 行`,
+                            `Show all ${remaining(sep.gap)} lines`,
+                          )}
+                  </Text>
+                </BaseButton>
+              </If>
+              <Text style={{ ...note(), flex: 1, fontFamily: "monospace", numberOfLines: 1 }}>
+                {sep.header || `@@ ${hunks(p.file)[sep.gap]?.next ?? 1} @@`}
+              </Text>
+            </View>
+          )}
+        />
+      </If>
+      <If when={error()}>
+        <Text style={{ ...note(), color: colors.danger, padding: 10 }}>{error()}</Text>
+      </If>
+      <If when={p.file.truncated}>
+        <Text style={{ ...note(), padding: 10 }}>
+          {t("差异过大，仅显示部分内容。", "Large diff. Only part of this file is shown.")}
+        </Text>
+      </If>
     </View>
   );
-
-  return <View onLayout={({bounds}) => viewport.set(bounds.size.width)} style={{ flexShrink: 0 }}>
-    <If when={hunks(p.file).length} else={
-      <Text style={{ ...note(), padding: 14 }}>{p.file.binary ? t("二进制文件", "Binary file") : t("没有可显示的文本差异", "No text diff available")}</Text>
-    }>
-      <DiffView ref={r => { view = r; }} patch={source().patch} language={p.file.path} layout={p.split ? "split" : "unified"}
-        indicators="classic" lineHeight={22} fontSize={12.5} highlighting lineNumbers inline="wordAlt"
-        style={{ maxHeight: 440, flexShrink: 0 }} styles={{ ...diffViewStyles(), addAnnotation: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }, lineNumber: { color: colors.muted },
-          separator: { backgroundColor: alpha(colors.text, .045) }, lineSelected: { backgroundColor: "#397ce933" } }}
-        decorations={decorations()} annotations={annotations()} onLineSelectionChange={({ range }) => select(range)}
-        renderAnnotation={a => annotation(a.id)}
-        renderAddAnnotation={range => <BaseButton accessibilityLabel={t("添加评论", "Add comment")} onPress={() => comment(range)}
-          tooltip={<Tip label={t("添加评论", "Add comment")} />} style={{ width: 20, height: 20, borderRadius: 5, alignItems: "center", justifyContent: "center", backgroundColor: "#296cdb" }}>
-          <Icon name="plus" size={15} weight={2} tint="#ffffff" />
-        </BaseButton>}
-        renderSeparator={sep => <View style={{ ...row, flex: 1, paddingHorizontal: 8 }}>
-          <If when={remaining(sep.gap) > 0 && (p.file.staged || p.file.unstaged)}>
-            <If when={remaining(sep.gap) > 10}>
-              <BaseButton disabled={!!loading()} onPress={() => void expand(sep.gap, 10)} style={{ paddingHorizontal: 7 }}>
-                <Text style={{ ...note(), color: colors.info }}>{t("↑ 10 行", "↑ 10 lines")}</Text>
-              </BaseButton>
-            </If>
-            <BaseButton disabled={!!loading()} onPress={() => void expand(sep.gap, 2000)}>
-              <Text style={{ ...note(), color: colors.info }}>{loading() === hunks(p.file)[sep.gap] ? "…" : remaining(sep.gap) > 2000
-                ? t("展开 2000 行", "Show 2000 lines") : t(`展开全部 ${remaining(sep.gap)} 行`, `Show all ${remaining(sep.gap)} lines`)}</Text>
-            </BaseButton>
-          </If>
-          <Text style={{ ...note(), flex: 1, fontFamily: "monospace", numberOfLines: 1 }}>{sep.header || `@@ ${hunks(p.file)[sep.gap]?.next ?? 1} @@`}</Text>
-        </View>} />
-    </If>
-    <If when={error()}><Text style={{ ...note(), color: colors.danger, padding: 10 }}>{error()}</Text></If>
-    <If when={p.file.truncated}><Text style={{ ...note(), padding: 10 }}>{t("差异过大，仅显示部分内容。", "Large diff. Only part of this file is shown.")}</Text></If>
-  </View>;
 }

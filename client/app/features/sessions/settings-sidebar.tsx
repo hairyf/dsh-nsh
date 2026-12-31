@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { computed, platform, Scroll, signal, Text, View, type InputRef } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import { colors, fieldLook, fieldText, Icon, Tip } from "../../../components/gallery-ui/index";
@@ -11,6 +12,7 @@ export type SettingsSection =
   | "shortcuts"
   | "personal"
   | "providers"
+  | `provider:${string}`
   | "usage"
   | "archive"
   | "environment"
@@ -115,19 +117,32 @@ export function SettingsSidebar(props: {
   const railButton = { width: 42, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", alignSelf: "center" } as const;
   const back = () => t("返回应用", "Back to app");
   return (
-    <View testID="settings-sidebar" class="w-full flex-1" style={{ backgroundColor: colors.sidebar }}>
+    <View
+      testID="settings-sidebar"
+      class="w-full flex-1"
+      style={{ backgroundColor: colors.sidebar }}
+    >
+      <Slot name="settings.header" store={props.store} owner={{ close: props.onBack }} />
       <View style={{ paddingHorizontal: 10, paddingTop: props.collapsed ? 6 : 4, gap: 10 }}>
-        <BaseButton
-          testID="settings-back-to-app"
-          accessibilityLabel={back()}
-          tooltip={props.collapsed ? <Tip label={back()} placement="right" /> : undefined}
-          onPress={props.onBack}
-          {...feedback(false)}
-          style={props.collapsed ? railButton : { ...rowStyle(false), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }}
-        >
-          <Icon name="back" size={18} tint={colors.text} />
-          <If when={!props.collapsed}><Text style={{ ...label(), fontWeight: "600" }}>{back()}</Text></If>
-        </BaseButton>
+        <Slot name="settings.close" store={props.store} owner={{ close: props.onBack }}>
+          <BaseButton
+            testID="settings-back-to-app"
+            accessibilityLabel={back()}
+            tooltip={props.collapsed ? <Tip label={back()} placement="right" /> : undefined}
+            onPress={props.onBack}
+            {...feedback(false)}
+            style={
+              props.collapsed
+                ? railButton
+                : { ...rowStyle(false), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }
+            }
+          >
+            <Icon name="back" size={18} tint={colors.text} />
+            <If when={!props.collapsed}>
+              <Text style={{ ...label(), fontWeight: "600" }}>{back()}</Text>
+            </If>
+          </BaseButton>
+        </Slot>
 
         <If when={!props.collapsed}>
         <View {...fieldLook({ style: { height: 34, paddingLeft: 10, paddingRight: 4 } })}>
@@ -149,38 +164,95 @@ export function SettingsSidebar(props: {
         </If>
       </View>
 
-      <Scroll class="flex-1" contentStyle={{ paddingHorizontal: 10, paddingTop: props.collapsed ? 4 : 10, paddingBottom: 16, gap: props.collapsed ? 4 : 2 }}>
-        <Each of={filtered()} key={group => group.id}>{group =>
-          <View style={{ gap: props.collapsed ? 4 : 2 }}>
-            <If when={!props.collapsed && groups().length > 1}>
-              <Text testID={`settings-group-${group().id}`} style={{ color: colors.muted, fontSize: 12, fontWeight: "600", paddingHorizontal: 9, paddingTop: 10, paddingBottom: 5 }}>{group().title}</Text>
-            </If>
-            <Each of={group().rows} key={item => item.id}>
-              {(item) => {
+      <Scroll
+        class="flex-1"
+        contentStyle={{
+          paddingHorizontal: 10,
+          paddingTop: props.collapsed ? 4 : 10,
+          paddingBottom: 16,
+          gap: props.collapsed ? 4 : 2,
+        }}
+      >
+        <Slot
+          name="settings.action"
+          store={props.store}
+          owner={{ select: props.onSelect, close: props.onBack }}
+        />
+        <Slot
+          name="settings.section"
+          store={props.store}
+          owner={{ select: props.onSelect, query: query() }}
+        />
+        <Each of={filtered()} key={(group) => group.id}>
+          {(group) => (
+            <View style={{ gap: props.collapsed ? 4 : 2 }}>
+              <If when={!props.collapsed && groups().length > 1}>
+                <Text
+                  testID={`settings-group-${group().id}`}
+                  style={{
+                    color: colors.muted,
+                    fontSize: 12,
+                    fontWeight: "600",
+                    paddingHorizontal: 9,
+                    paddingTop: 10,
+                    paddingBottom: 5,
+                  }}
+                >
+                  {group().title}
+                </Text>
+              </If>
+              <Each of={group().rows} key={(item) => item.id}>
+                {(item) => {
                   const selected = () =>
                     props.section() === item().id ||
+                    (item().id === "providers" && props.section().startsWith("provider:")) ||
                     (item().id === "about" && props.section().startsWith("about-"));
-                return (
-                  <BaseButton
-                    testID={`settings-nav-${settingsKey(item().id)}`}
-                    accessibilityLabel={item().title}
-                    tooltip={props.collapsed ? <Tip label={item().title} placement="right" /> : undefined}
-                    selected={selected()}
-                    onPress={() => props.onSelect(item().id)}
-                    {...feedback(selected())}
-                    style={props.collapsed ? { ...railButton, backgroundColor: selected() ? colors.sidebarSelected : "transparent" }
-                      : { ...rowStyle(selected()), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }}
-                  >
-                    <Glyph name={item().icon} size={props.collapsed ? 19 : 18} tint={props.collapsed || selected() ? colors.text : colors.muted} />
-                    <If when={!props.collapsed}>
-                      <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>{item().title}</Text>
-                    </If>
-                  </BaseButton>
-                );
-              }}
-            </Each>
-          </View>
-        }</Each>
+                  return (
+                    <BaseButton
+                      testID={`settings-nav-${settingsKey(item().id)}`}
+                      accessibilityLabel={item().title}
+                      tooltip={
+                        props.collapsed ? <Tip label={item().title} placement="right" /> : undefined
+                      }
+                      selected={selected()}
+                      onPress={() => props.onSelect(item().id)}
+                      {...feedback(selected())}
+                      style={
+                        props.collapsed
+                          ? {
+                              ...railButton,
+                              backgroundColor: selected() ? colors.sidebarSelected : "transparent",
+                            }
+                          : {
+                              ...rowStyle(selected()),
+                              height: pointer ? 36 : 44,
+                              gap: 10,
+                              paddingHorizontal: 9,
+                            }
+                      }
+                    >
+                      <Slot
+                        name="settings.section.icon"
+                        store={props.store}
+                        owner={{ section: item() }}
+                      />
+                      <Glyph
+                        name={item().icon}
+                        size={props.collapsed ? 19 : 18}
+                        tint={props.collapsed || selected() ? colors.text : colors.muted}
+                      />
+                      <If when={!props.collapsed}>
+                        <Text style={{ ...label(), fontWeight: selected() ? "600" : "500" }}>
+                          {item().title}
+                        </Text>
+                      </If>
+                    </BaseButton>
+                  );
+                }}
+              </Each>
+            </View>
+          )}
+        </Each>
         <If when={!filtered().length}>
           <Text style={{ color: colors.muted, fontSize: 13, paddingHorizontal: 10, paddingVertical: 8 }}>
             {t("没有匹配项", "No matches")}

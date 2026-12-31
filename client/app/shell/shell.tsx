@@ -1,4 +1,9 @@
+import { ActionWatchers } from "../../inject/action-watchers";
+import { builtinModes, startAppBuiltins } from "../../registry/app";
+import { Slot } from "../../inject/slots";
+import type { SettingsDestination } from "../../inject/app-types";
 import { AppUpdateDialog } from "./app-update";
+import { nativeNotifications } from "../utils/notify/native";
 import { appUpdate, watchUpdates } from "./update-state";
 import { workspaceCommand } from "../../inject/workspace";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
@@ -26,9 +31,8 @@ import { Application, currentWindow } from "nsh/desktop";
 import { DesktopLifecycle } from "./desktop-lifecycle";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
-import { colors, Icon, Spinner } from "../../components/gallery-ui";
+import { colors, Icon } from "../../components/gallery-ui";
 import {
-  appPlugins,
   findSidebarPlugin,
   formatWorkspaceSessionNotice,
   getSidebarPluginItems,
@@ -42,8 +46,7 @@ import { PageHost, SettingsHost } from "../pages";
 import { Directory } from "../pages/directory";
 import { Chat } from "../pages/chat";
 import { MessageEmpty } from "../features/chat/message-empty";
-import { ReconnectNotice, RemoteConnection } from "../pages/remote-connection";
-import { SidebarItem } from "../features/sessions/sidebar-item";
+import { ReconnectNotice } from "../pages/remote-connection";
 import { StartupRecovery } from "../pages/startup-recovery";
 import { ModelSetup, createModelSetup } from "../pages/model-setup";
 import { Onboarding } from "../pages/onboarding";
@@ -77,7 +80,7 @@ import {
 } from "../utils/session-notifications";
 import { createModes, primaryMode } from "./modes";
 import { Overview } from "../features/workspace/overview";
-import { DetailPanelKey } from "./chrome";
+import { DetailPanelKey, workspaceHeader } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
@@ -118,9 +121,11 @@ export function Shell(props: { store: DshStore }) {
     });
   }
   const store = props.store;
+  startAppBuiltins(store);
   const mobileConnection = createMobileConnection(
     store,
-    () => hostSheet() || activePage() === "devices",
+    () => !!hostSheet() || activePage() === "devices",
+    (computerId) => hostSheet.set(computerId),
   );
   const modelSetup = createModelSetup(store, mobileConnection);
   const schedulesState = createSchedulesState();
@@ -129,12 +134,17 @@ export function Shell(props: { store: DshStore }) {
     scope();
     return "";
   });
-  const modes = createModes(store, () => {
+  const modes = createModes(store, builtinModes, () => {
     if (modeSettings()) exitSettings();
     drawer.set(false);
     search.set(false);
     store.overlay.set(null);
     modePane.set(null);
+  });
+  const hostSheet = linkedSignal((): boolean | string => {
+    scope();
+    modes.active();
+    return false;
   });
   const modePane = linkedSignal((): SidebarDestination | "devices" | "plugins" | null => {
     scope();
@@ -146,21 +156,15 @@ export function Shell(props: { store: DshStore }) {
     modePane();
     return "";
   });
-  const hostSheet = linkedSignal(() => {
-    scope();
-    modes.active();
-    mobileConnection.awaitingRemote();
-    return false;
-  });
   const recovering = computed(() =>
     platform.desktop
       ? !!store.startupFailure()
-      : mobileConnection.mode()?.kind !== "remote" && !!mobileConnection.resumeFailure(),
+      : !mobileConnection.restoringLocal() &&
+        mobileConnection.mode()?.kind !== "remote" &&
+        !!mobileConnection.resumeFailure(),
   );
-  // Device management during verification belongs to the connection screen;
-  // never carry it into a newly authenticated workspace (or back out of one).
   const page = linkedSignal<AppPage>(() => {
-    mobileConnection.awaitingRemote();
+    scope();
     return "chats";
   });
   const modeSettings = linkedSignal(() => {
@@ -178,8 +182,24 @@ export function Shell(props: { store: DshStore }) {
     scope();
     return null;
   });
+  const providerOrigin = linkedSignal((): SettingsSection | null => {
+    scope();
+    return null;
+  });
+  const providerSource = () =>
+    plugins()
+      .flatMap((group) => group.rows)
+      .find((row) => row.id === providerOrigin());
+  let providerBack: (() => void) | undefined;
+  function bindProviderBack(handler: () => void) {
+    providerBack = handler;
+    return () => {
+      if (providerBack === handler) providerBack = undefined;
+    };
+  }
   const selectSection = (id: SettingsSection) =>
     batch(() => {
+      providerOrigin.set(null);
       if (workspaceOrigin()) {
         page.set(workspaceOrigin()!);
         workspaceOrigin.set(null);
@@ -240,14 +260,20 @@ export function Shell(props: { store: DshStore }) {
   });
   const closeFind = () => {
     findInChat.set(null);
-    store.focusRequest.update(value => value + 1);
+    store.focusRequest.update((value) => value + 1);
   };
   const provider = computed(() => getWorkspaceProvider(store)?.workspaceProvider);
   const ssh = computed(() => {
     const p = provider();
     store.deviceScope();
     if (!p) return undefined;
-    const c = untracked(() => p.create(store, () => navigate("chats"), () => workspaceCreator.openModal("ssh")));
+    const c = untracked(() =>
+      p.create(
+        store,
+        () => navigate("chats"),
+        () => workspaceCreator.openModal("ssh"),
+      ),
+    );
     cleanup(() => c.dispose());
     return c;
   });
@@ -283,6 +309,11 @@ export function Shell(props: { store: DshStore }) {
   });
   const desktopSidebar: ModeProps["desktopSidebar"] = {
     folded,
+    width: preferredWidth,
+    resize(size) {
+      width.set(sidebarWidth(size, viewport().width));
+      save();
+    },
     setFolded(value) {
       if (compact() || value === folded()) return;
       folded.set(value);
@@ -307,6 +338,7 @@ export function Shell(props: { store: DshStore }) {
     batch(() => {
       modeSettings.set(false);
       page.set(lastAppPage());
+      providerOrigin.set(null);
       selected.set(null);
       workspaceOrigin.set(null);
     });
@@ -349,11 +381,25 @@ export function Shell(props: { store: DshStore }) {
       details.dismiss();
       if (to === "terminal") store.ensureTerminal();
     });
-  const openSettings = () =>
+  const openSettings = (destination?: SettingsDestination) =>
     batch(() => {
-      if (modeSettings()) return;
-      modeSettings.set(true);
-      navigate("settings");
+      if (destination && destination !== "providers" && destination.startsWith("configuration:")) {
+        navigate("plugins");
+        const detail = modes.active() ? modeConfiguration : configuration;
+        detail.set(destination.slice("configuration:".length));
+        return;
+      }
+      if (modes.active() && !modeSettings()) {
+        modeSettings.set(true);
+        navigate("settings");
+      }
+      if (destination) {
+        const origin = selected();
+        selectSection(destination as SettingsSection);
+        if (destination.startsWith("provider:") && origin?.startsWith("plugin:")) {
+          providerOrigin.set(origin);
+        }
+      }
     });
   const fromSettings = (to: AppPage) => {
     if (to === "providers") {
@@ -385,18 +431,24 @@ export function Shell(props: { store: DshStore }) {
     store.activeSessionId() === id &&
     foreground();
   const banner = signal<Banner | null>(null);
+  const native = nativeNotifications(store, modes, foreground, (target) => listener.route(target));
   const publish: PublishNotification = (event, eligible) =>
-    showNotification(event, eligible, (notice) => {
-      if (!foreground()) return false;
-      banner.set({
-        ...notice,
-        open: () => {
-          banner.set(null);
-          listener.route(notice.target);
-        },
-      });
-      return true;
-    });
+    showNotification(
+      event,
+      eligible,
+      (notice) => {
+        if (!foreground()) return false;
+        banner.set({
+          ...notice,
+          open: () => {
+            banner.set(null);
+            listener.route(notice.target);
+          },
+        });
+        return true;
+      },
+      native.deliver,
+    );
   effect(() => {
     const item = banner();
     if (!item) return;
@@ -404,6 +456,7 @@ export function Shell(props: { store: DshStore }) {
       item.target.owner !== scope() ||
       !store.engineReady() ||
       !store.settings().notificationsEnabled ||
+      (item.preference && store.settings().notificationPreferences?.[item.preference] === false) ||
       (item.target.mode !== "classic" &&
         !modes.available().some((p) => p.meta.id === item.target.mode))
     ) {
@@ -419,48 +472,84 @@ export function Shell(props: { store: DshStore }) {
       if (chat.sessionId === item.target.path[0] && chat.turnError) banner.set(null);
     }
   });
-  for (const plugin of appPlugins) {
-    const subscription = plugin.notifications;
-    if (!subscription) continue;
-    const enabled = computed(() => modes.available().includes(plugin));
-    effect(() => {
-      if (enabled()) subscription.subscribe(store, scope(), publish);
-    });
-  }
-  const openSession=(id:string)=>{
-    if(!store.engineReady())return;
+  native.subscribe(publish);
+  const openSession = (id: string) => {
+    if (!store.engineReady()) return;
     store.selectSession(id);
     navigate("chats");
   };
-  const modeNotification=signal<NotificationTarget|null>(null);
-  const listener=listenForSessionNotifications(store, id=>{
-    modeNotification.set(null);
-    modes.select("classic");
-    openSession(id);
-  }, isViewingSession, scope, ()=>{
-    modes.select("classic");navigate("devices");
-    store.showNotice(zh()?"设备":"Devices",zh()?"请先连接发送通知的设备":"Connect to the device that sent this notification", "warning");
-  }, target=>{
-    if(!modes.available().some(p=>p.meta.id===target.mode))return;
-    batch(()=>{modes.select(target.mode);modeNotification.set(target);});
-  },{
-    publish,
-    accepts:target=>!!appPlugins.find(p=>p.meta.id===target.mode)?.notifications?.accepts(target.path),
-    modeReady:id=>store.management.pluginDiscovery()==="ready" && !modes.refreshing() && !modes.failed()
-      ? modes.available().some(p=>p.meta.id===id) : undefined,
-    unavailable:()=>store.showNotice(zh()?"通知":"Notification",zh()?"该模式不可用":"Mode unavailable","warning"),
-  });
+  const modeNotification = signal<NotificationTarget | null>(null);
+  const listener = listenForSessionNotifications(
+    store,
+    (id) => {
+      modeNotification.set(null);
+      modes.select("classic");
+      openSession(id);
+    },
+    isViewingSession,
+    scope,
+    () => {
+      modes.select("classic");
+      navigate("devices");
+      store.showNotice(
+        zh() ? "设备" : "Devices",
+        zh() ? "请先连接发送通知的设备" : "Connect to the device that sent this notification",
+        "warning",
+      );
+    },
+    (target) => {
+      if (!modes.available().some((p) => p.meta.id === target.mode)) return;
+      batch(() => {
+        modes.select(target.mode);
+        modeNotification.set(target);
+      });
+    },
+    {
+      publish,
+      allow: native.allow,
+      action: native.action,
+      accepts: (target) =>
+        !!modes
+          .registered()
+          .find((p) => p.meta.id === target.mode)
+          ?.notifications?.accepts(target.path),
+      modeReady: modes.ready,
+      unavailable: () =>
+        store.showNotice(
+          zh() ? "通知" : "Notification",
+          zh() ? "该模式不可用" : "Mode unavailable",
+          "warning",
+        ),
+    },
+  );
   cleanup(listener);
-  effect(()=>{
-    const target=modeNotification();
-    if(target && (target.owner!==scope() || target.mode!==modes.active()?.meta.id))modeNotification.set(null);
+  effect(() => {
+    const target = modeNotification();
+    if (target && (target.owner !== scope() || target.mode !== modes.active()?.meta.id))
+      modeNotification.set(null);
   });
-  modalEscape(drawer,()=>drawer.set(false));
-  const back=()=>{
-    if(modalOpen()){cancelModal();return;}
-    if (findInChat()) { closeFind(); return; }
-    if (details.overviewOpen()) { details.overviewOpen.set(false); return; }
-    if(configuration()){configuration.set("");return;}
+  modalEscape(drawer, () => drawer.set(false));
+  const back = () => {
+    if (modalOpen()) {
+      cancelModal();
+      return;
+    }
+    if (findInChat()) {
+      closeFind();
+      return;
+    }
+    if (details.overviewOpen()) {
+      details.overviewOpen.set(false);
+      return;
+    }
+    if (configuration()) {
+      configuration.set("");
+      return;
+    }
+    if (directory() && settingsSection().startsWith("provider:") && providerBack) {
+      providerBack();
+      return;
+    }
     if (directory() && settingsSection().startsWith("about-")) {
       selectSection(settingsSection().startsWith("about-license:") ? "about-licenses" : "about");
       return;
@@ -475,6 +564,9 @@ export function Shell(props: { store: DshStore }) {
   const backToDirectory = () => !!workspaceOrigin() || (directory() && !!selected());
   const backLabel = () => {
     if (configuration()) return zh() ? "返回插件" : "Back to plugins";
+    if (settingsSection().startsWith("provider:")) {
+      return providerSource()?.title ?? (zh() ? "返回提供商" : "Back to providers");
+    }
     if (settingsSection().startsWith("about-license:"))
       return zh() ? "第三方许可证" : "Third-party licenses";
     if (settingsSection().startsWith("about-")) return zh() ? "关于" : "About";
@@ -508,7 +600,8 @@ export function Shell(props: { store: DshStore }) {
   const startChat = (prompt?: string) => {
     const cwd = workspacePath(store) ?? undefined;
     if (prompt) {
-      const workspace = cwd && store.workspaces().find(item => pathKey(item.path) === pathKey(cwd));
+      const workspace =
+        cwd && store.workspaces().find((item) => pathKey(item.path) === pathKey(cwd));
       store.startTemplate(prompt, workspace ? workspace.id : undefined);
     } else store.newDraftHere(cwd);
     navigate("chats");
@@ -592,8 +685,6 @@ export function Shell(props: { store: DshStore }) {
       drawer()
     )
       return;
-    if (mobileConnection.awaitingRemote())
-      return keymap.bind({ escape: back, [shortcut().sidebar]: fold }, { when: "always" });
     if (modes.active()) {
       const shortcuts: Record<string, () => void> = {
         [shortcut().switchMode]: () => {
@@ -626,7 +717,10 @@ export function Shell(props: { store: DshStore }) {
       [keys.help]: () => store.overlay.set("help"),
     };
     const guarded: Record<string, () => void> = {};
-    if (chatSession() && !(details.shown() && (details.maximized() || details.desktopSection() === "changes"))) {
+    if (
+      chatSession() &&
+      !(details.shown() && (details.maximized() || details.desktopSection() === "changes"))
+    ) {
       bindings[keys.findInChat] = () => {
         if (details.shown() && !details.wide()) details.dismiss();
         findInChat.set({ ...findInChat() });
@@ -661,7 +755,7 @@ export function Shell(props: { store: DshStore }) {
     else if (to === "chats") closePane();
   };
   const sidebarContent: NonNullable<ModeProps["sidebarContent"]> = {
-    active: (page) => page ? modePane() === page : !!modePane(),
+    active: (page) => (page ? modePane() === page : !!modePane()),
     openPlugins: () => navigatePane("plugins"),
     back: backPane,
     close: closePane,
@@ -672,83 +766,13 @@ export function Shell(props: { store: DshStore }) {
     minWidth: chrome.sidebar.min,
     maxWidth: chrome.sidebar.max,
     minContentWidth: 320,
-    resize(size) {
-      width.set(sidebarWidth(size, viewport().width));
-      save();
-    },
+    resize: desktopSidebar.resize,
     fold,
     search: openSearch,
     drawerOpen: drawer,
     setDrawer: (open) => drawer.set(open),
     drawerOnRail: forcedRail,
   };
-  // Before verification the shell exposes device management, never another
-  // runtime's workspace list, composer, plugin capabilities or settings.
-  function ConnectionFrame() {
-    const devices = () => navigate("devices");
-    const managing = () => page() === "devices";
-    function Sidebar(p: { rail: boolean }) {
-      return (
-        <View style={{ flex: 1, paddingTop: safeArea().top + 12, paddingHorizontal: 8, gap: 12 }}>
-          <If when={!p.rail}>
-            <Text style={{ fontSize: 13, color: colors.muted, textAlign: "center" }}>
-              {zh() ? "正在连接…" : "Connecting…"}
-            </Text>
-          </If>
-          <View style={{ flex: 1 }} />
-          <SidebarItem
-            rail={p.rail}
-            testID="app-nav-devices"
-            icon="system"
-            label={mobileConnection.activeTitle(zh())}
-            press={devices}
-            selected={managing()}
-          />
-          <View style={{ height: safeArea().bottom + 8 }} />
-        </View>
-      );
-    }
-    function Content() {
-      return (
-        <If
-          when={managing()}
-          else={
-            <RemoteConnection
-              connection={mobileConnection}
-              zh={zh()}
-              compact={compact()}
-              menu={fold}
-              devices={devices}
-            />
-          }
-        >
-          <If when={!mobileConnection.localSetupOpen()}>
-            <View style={{ paddingTop: safeArea().top, paddingLeft: 8 }}>
-              <CompactBack label={backLabel()} onPress={back} />
-            </View>
-          </If>
-          <PageHost
-            page={page}
-            store={store}
-            compact={compact()}
-            navigate={navigate}
-            back={back}
-            mobileConnection={mobileConnection}
-          />
-        </If>
-      );
-    }
-    return (
-      <WorkspaceFrame
-        zh={zh()}
-        searchShortcut={shortcut().search}
-        compact={compact()}
-        layout={classicLayout}
-        Sidebar={Sidebar}
-        Content={Content}
-      />
-    );
-  }
   function StartupFrame() {
     const startup = modes.preview()?.modeStartup;
     const titleSwitch = () => platform.desktop && modes.preview()?.desktopModeSwitch === "titleBar";
@@ -814,10 +838,13 @@ export function Shell(props: { store: DshStore }) {
     const mode = p.mode;
     const Conversation = mode?.Content;
     const ModeOverlays = mode?.Overlays;
+    const ModeTitleActions = mode?.TitleActions;
     const layout = () => (mode && !modeSettings() ? mode.layout : classicLayout);
     // A modal drawer covers the title bar, so the switch travels into the drawer.
-    const desktopSwitch = () => platform.desktop && primaryMode(modes)?.desktopModeSwitch === "titleBar";
-    const titleSwitch = () => desktopSwitch() && !((compact() || layout().drawerOnRail?.()) && layout().drawerOpen());
+    const desktopSwitch = () =>
+      platform.desktop && primaryMode(modes)?.desktopModeSwitch === "titleBar";
+    const titleSwitch = () =>
+      desktopSwitch() && !((compact() || layout().drawerOnRail?.()) && layout().drawerOpen());
     const route = (): AppPage => (mode ? (modePane() ?? "chats") : page());
     const detail = mode ? modeConfiguration : configuration;
     const showSettings = () => (mode ? modeSettings() : directory());
@@ -877,10 +904,11 @@ export function Shell(props: { store: DshStore }) {
     }
     function HostedPage(props: { workspace?: boolean }) {
       const fromMode = !!mode && !props.workspace;
-      const startFromLibrary = (prompt?: string) => batch(() => {
-        modes.select("classic");
-        startChat(prompt);
-      });
+      const startFromLibrary = (prompt?: string) =>
+        batch(() => {
+          modes.select("classic");
+          startChat(prompt);
+        });
       return (
         <PageHost
           page={props.workspace ? page : route}
@@ -917,7 +945,11 @@ export function Shell(props: { store: DshStore }) {
                 <SettingsHost
                   section={settingsSection}
                   plugins={plugins}
+                  providerOrigin={() => providerSource()?.title}
+                  returnFromProvider={() => selectSection(providerSource()?.id ?? "providers")}
+                  bindProviderBack={bindProviderBack}
                   select={selectSection}
+                  openSettings={openSettings}
                   back={back}
                   store={store}
                   compact={compact()}
@@ -997,9 +1029,14 @@ export function Shell(props: { store: DshStore }) {
           <If when={!platform.desktop && !showSettings() && route() === "chats"}>
             <ReconnectNotice
               connection={mobileConnection}
+              session={!mode && store.reconnectingSession() && store.runtime().connected}
               zh={zh()}
-              devices={() => go("devices")}
-              inset={layout().insetContent ? 0 : safeArea().top}
+              top={
+                (layout().insetContent ? 0 : safeArea().top) +
+                workspaceHeader.height -
+                workspaceHeader.paddingBottom +
+                2
+              }
             />
           </If>
         </>
@@ -1008,15 +1045,6 @@ export function Shell(props: { store: DshStore }) {
     function Overlays() {
       return (
         <>
-          <If when={!platform.desktop}>
-            <MobileHostSheet
-              open={hostSheet}
-              onClose={() => hostSheet.set(false)}
-              store={store}
-              connection={mobileConnection}
-              onNavigate={go}
-            />
-          </If>
           {mode ? ModeOverlays && <ModeOverlays /> : <ClassicOverlays />}
         </>
       );
@@ -1027,7 +1055,10 @@ export function Shell(props: { store: DshStore }) {
           <SessionSearch
             store={store}
             showMatch={(match) => findInChat.set(match)}
-            openSettings={(id) => { navigate("settings"); selectSection(id); }}
+            openSettings={(id) => {
+              navigate("settings");
+              selectSection(id);
+            }}
             open={search()}
             close={() => search.set(false)}
             navigate={navigate}
@@ -1040,6 +1071,11 @@ export function Shell(props: { store: DshStore }) {
           </If>
           <Palette store={store} close={() => store.overlay.set(null)} />
           <If when={workspaceCreator.open()}>
+            <Slot
+              name="workspace.dialogs.directoryFlow"
+              store={store}
+              owner={{ creator: workspaceCreator }}
+            />
             <WorkspaceCreatorModal
               creator={workspaceCreator}
               provider={ssh()}
@@ -1050,6 +1086,9 @@ export function Shell(props: { store: DshStore }) {
       );
     }
     function TitleActions() {
+      if (ModeTitleActions) {
+        return <If when={!showSettings() && !sidebarContent.active()}><ModeTitleActions /></If>;
+      }
       return (
         <If when={!mode && page() === "chats" && !sidebarContent.active()}>
           <If when={(!!chatSession() || !!ssh()?.isProject()) && !details.maximized()}>
@@ -1081,43 +1120,40 @@ export function Shell(props: { store: DshStore }) {
   return (
     <ZoomRoot>
       <PairNavigation>
-      <If when={platform.desktop}>
-        <DesktopLifecycle store={store} create={create} canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()} />
-      </If>
-      <AppUpdateDialog zh={zh()} />
-      <NoticeToast
-        store={store}
-        formatDetail={(detail, zh) => formatWorkspaceSessionNotice(store, detail, zh)}
-        banner={banner}
-        clearBanner={() => banner.set(null)}
-      />
-      <If
-        when={
-          platform.desktop ||
-          mobileConnection.ready() ||
-          (mobileConnection.restoringLocal() && modes.restoring())
-        }
-        else={
-          <View
-            testID="app-root"
-            style={{
-              flex: 1,
-              backgroundColor: colors.background,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <If when={mobileConnection.restoringLocal()}>
-              <Text style={{ fontSize: 15, color: colors.muted }}>
-                {zh() ? "正在启动本地内核…" : "Starting local runtime…"}
-              </Text>
-            </If>
-            <If when={!mobileConnection.restoringLocal()}>
-              <Spinner size={18} tint={colors.accent} />
-            </If>
-          </View>
-        }
-      >
+        <ActionWatchers store={store} />
+        <If when={platform.desktop}>
+          <DesktopLifecycle
+            store={store}
+            create={create}
+            canCreate={!modes.active() && !modes.restoring() && !mobileConnection.needsOnboarding()}
+          />
+        </If>
+        <Slot
+          name="workspace.toast"
+          store={store}
+          entryKey={store.notice()?.level}
+          owner={{ notice: store.notice() }}
+        />
+        <If when={store.overlay() === "doctor"}>
+          <Slot name="devtools.bottom.tab" store={store} />
+        </If>
+        <AppUpdateDialog zh={zh()} />
+        <NoticeToast
+          store={store}
+          formatDetail={(detail, zh) => formatWorkspaceSessionNotice(store, detail, zh)}
+          banner={banner}
+          clearBanner={() => banner.set(null)}
+        />
+        <If when={!platform.desktop}>
+          <MobileHostSheet
+            open={() => !!hostSheet()}
+            restore={() => hostSheet()}
+            onClose={() => hostSheet.set(false)}
+            store={store}
+            connection={mobileConnection}
+            onNavigate={(target) => (modes.active() ? navigatePane(target) : navigate(target))}
+          />
+        </If>
         <If
           when={!recovering()}
           else={<StartupRecovery store={store} connection={mobileConnection} />}
@@ -1134,58 +1170,55 @@ export function Shell(props: { store: DshStore }) {
             <View
               style={{ flex: 1, display: mobileConnection.needsOnboarding() ? "none" : "flex" }}
             >
-              <If when={!mobileConnection.awaitingRemote()} else={<ConnectionFrame />}>
-                <If
-                  when={!modelSetup()}
-                  else={
-                    <ModelSetup store={store} compact={compact()} connection={mobileConnection} />
-                  }
+              <If
+                when={!modelSetup()}
+                else={
+                  <ModelSetup store={store} compact={compact()} connection={mobileConnection} />
+                }
+              >
+                <Each
+                  of={modes.active() ? [modes.active()!] : []}
+                  key={(plugin) => JSON.stringify([scope(), plugin.meta.id])}
                 >
-                  <Each
-                    of={modes.active() ? [modes.active()!] : []}
-                    key={(plugin) => JSON.stringify([scope(), plugin.meta.id])}
-                  >
-                    {(plugin) => {
-                      const Root = plugin().mode!;
-                      const notificationPath = () => {
-                        const target = modeNotification();
-                        return target?.mode === plugin().meta.id && target.owner === scope()
-                          ? target.path
-                          : undefined;
-                      };
-                      return (
-                        <Root
-                          store={store}
-                          compact={compact()}
-                          scope={scope()}
-                          switchMode={() => modes.select("classic")}
-                          desktopSidebar={desktopSidebar}
-                          Frame={ModeFrame}
-                          sidebarContent={sidebarContent}
-                          openSettings={openSettings}
-                          settingsOpen={modeSettings}
-                          suspended={mobileConnection.needsOnboarding}
-                          notificationPath={notificationPath}
-                          consumeNotification={() => modeNotification.set(null)}
-                        />
-                      );
-                    }}
-                  </Each>
-                  <Each
-                    of={modes.restoring() ? [modes.preview()] : []}
-                    key={(plugin) => plugin?.meta.id ?? "pending"}
-                  >
-                    {() => <StartupFrame />}
-                  </Each>
-                  <If when={!modes.restoring() && !modes.active()}>
-                    <AppFrame />
-                  </If>
+                  {(plugin) => {
+                    const Root = plugin().mode!;
+                    const notificationPath = () => {
+                      const target = modeNotification();
+                      return target?.mode === plugin().meta.id && target.owner === scope()
+                        ? target.path
+                        : undefined;
+                    };
+                    return (
+                      <Root
+                        store={store}
+                        compact={compact()}
+                        scope={scope()}
+                        switchMode={() => modes.select("classic")}
+                        desktopSidebar={desktopSidebar}
+                        Frame={ModeFrame}
+                        sidebarContent={sidebarContent}
+                        openSettings={openSettings}
+                        settingsOpen={modeSettings}
+                        suspended={mobileConnection.needsOnboarding}
+                        notificationPath={notificationPath}
+                        consumeNotification={() => modeNotification.set(null)}
+                      />
+                    );
+                  }}
+                </Each>
+                <Each
+                  of={modes.restoring() ? [modes.preview()] : []}
+                  key={(plugin) => plugin?.meta.id ?? "pending"}
+                >
+                  {() => <StartupFrame />}
+                </Each>
+                <If when={!modes.restoring() && !modes.active()}>
+                  <AppFrame />
                 </If>
               </If>
             </View>
           </If>
         </If>
-      </If>
       </PairNavigation>
     </ZoomRoot>
   );

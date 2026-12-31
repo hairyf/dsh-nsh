@@ -581,7 +581,7 @@ export class Gateway extends EventEmitter {
   }
 
   setAccount(config) {
-    if (config && config.deviceId === this.#account?.deviceId) {
+    if (config && config.deviceId === this.#account?.deviceId && config.server === this.#account.config.server) {
       this.#account.config.accessToken = config.accessToken;
       return;
     }

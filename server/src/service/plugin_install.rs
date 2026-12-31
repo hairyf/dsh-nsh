@@ -10,6 +10,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
+pub(super) mod extension;
+
 const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(10);
 

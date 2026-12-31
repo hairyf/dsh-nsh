@@ -1,8 +1,8 @@
 /*!
  * Provider catalog adapted from dsh-unified-provider 7ec0bee95da29f671f8f1bfecf75b1fa8017bd64,
- * model-bank@1.0.20261217035847 and LobeHub localized descriptions/runtime data:
+ * model-bank (version pinned in package.json) and LobeHub localized descriptions:
  * https://github.com/lobehub/lobehub/tree/93383707733ffaa22c06ea45fe5288c7cd188776
- * Filtered to the reference grid and mapped to DSH provider and model fields.
+ * Mapped to DSH provider and model fields in scripts/provider-catalog.ts.
  * MIT License
  *
  * Copyright (c) 2025-PRESENT dsh-tauri-desk
@@ -51,7 +51,10 @@
  * Apart from the specific conditions mentioned above, all other rights and restrictions follow the Apache License 2.0. Detailed information about the Apache License 2.0 can be found at http://www.apache.org/licenses/LICENSE-2.0.
  */
 import type { ProviderModel } from "./providers";
+import type { AiModelType, ModelAbilities } from "model-bank";
 import { catalog } from "./provider-presets.data";
+
+export type ProviderModelType = AiModelType;
 
 export interface ProviderPreset {
   id: string;
@@ -66,6 +69,7 @@ export interface ProviderPreset {
   unavailable?: boolean;
   icon?: string;
   enabled?: boolean;
+  capabilities?: Partial<Record<ProviderModelType, boolean>>;
   supportsHeaders?: boolean;
   supportsResponses?: boolean;
   supportsFetch?: boolean;
@@ -74,8 +78,24 @@ export interface ProviderPreset {
   settings?: Record<string, unknown>;
 }
 
+export type CatalogModel = [
+  id: string,
+  name: string,
+  type: ProviderModelType,
+  enabled: boolean,
+  contextWindow: number | null,
+  maxTokens: number | null,
+  abilities: ModelAbilities,
+  efforts?: string[] | ProviderModel["reasoningEfforts"],
+];
+
+export type CatalogEntry = Omit<ProviderPreset, "models"> & { models: CatalogModel[] };
+
 // model-bank names the API values; DSH uses a separate canonical key for Off.
-export function catalogEfforts(model: ProviderModel, api: string): ProviderModel["reasoningEfforts"] {
+export function catalogEfforts(
+  model: ProviderModel,
+  api: string,
+): ProviderModel["reasoningEfforts"] {
   if (model.reasoningEfforts !== undefined) return model.reasoningEfforts;
   const settings = model.settings as { reasoningEffort?: { levels?: string[] } } | undefined;
   const levels = settings?.reasoningEffort?.levels;
@@ -84,15 +104,33 @@ export function catalogEfforts(model: ProviderModel, api: string): ProviderModel
   for (const wire of levels) {
     const level = wire === "none" || wire === "no_think" ? "off" : wire;
     if (api === "google-generative-ai" && (level === "off" || level === "max")) continue;
-    if (["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(level)) map[level] = wire;
+    if (["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(level))
+      map[level] = wire;
   }
-  return Object.keys(map).some(level => level !== "off") ? map : undefined;
+  return Object.keys(map).some((level) => level !== "off") ? map : undefined;
 }
 
-export const providerPresets: ProviderPreset[] = catalog.map(provider => ({
+export const providerPresets: ProviderPreset[] = catalog.map((provider) => ({
   ...provider,
-  models: provider.models.map(model => {
-    const reasoningEfforts = catalogEfforts(model, provider.api);
-    return reasoningEfforts === undefined ? model : { ...model, reasoningEfforts };
-  }),
+  models: provider.models.map(
+    ([id, name, type, enabled, contextWindow, maxTokens, abilities, efforts]) => {
+      const model: ProviderModel = {
+        id,
+        name,
+        type,
+        enabled,
+        abilities,
+        providerId: provider.icon,
+        source: "builtin",
+        contextWindow: contextWindow ?? undefined,
+        maxTokens: maxTokens ?? undefined,
+        input: type === "asr" ? ["audio"] : abilities.vision ? ["text", "image"] : ["text"],
+      };
+      if (Array.isArray(efforts)) model.settings = { reasoningEffort: { levels: efforts } };
+      else if (efforts !== undefined) model.reasoningEfforts = efforts;
+      const mapped = catalogEfforts(model, provider.api);
+      if (mapped !== undefined) model.reasoningEfforts = mapped;
+      return model;
+    },
+  ),
 }));

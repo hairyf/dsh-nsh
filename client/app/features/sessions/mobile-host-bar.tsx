@@ -1,5 +1,5 @@
 import { modalEscape } from "../../../components/native/modal-escape";
-import { safeArea, Scroll, Text, View } from "nsh";
+import { cleanup, effect, linkedSignal, safeArea, Scroll, signal, Text, View } from "nsh";
 import { Sheet } from "nsh/base";
 import {
   alpha,
@@ -8,6 +8,7 @@ import {
   Icon,
   Press,
   sheetPanel,
+  Spinner,
   type IconName,
 } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
@@ -24,13 +25,16 @@ function SheetRow(props: {
   subtitle?: string;
   active?: boolean;
   connected?: boolean;
+  loading?: string;
+  failure?: string;
   onPress: () => void;
 }) {
   return (
     <Press
       testID={props.testID}
       onPress={props.onPress}
-      accessibilityLabel={props.title}
+      disabled={!!props.loading}
+      accessibilityLabel={props.loading ?? props.title}
       accessibilityState={{ selected: props.active }}
       hoverStyle={{ backgroundColor: alpha(colors.text, 0.06) }}
       style={{
@@ -86,13 +90,23 @@ function SheetRow(props: {
             />
           </If>
         </View>
-        <If when={!!props.subtitle}>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: colors.muted, numberOfLines: 1 }}>
-            {props.subtitle}
+        <If when={!!props.subtitle || !!props.failure || !!props.loading}>
+          <Text
+            style={{
+              fontSize: 12,
+              lineHeight: 16,
+              color: props.failure ? colors.danger : colors.muted,
+              numberOfLines: props.failure ? 3 : 1,
+            }}
+          >
+            {props.loading || props.failure || props.subtitle}
           </Text>
         </If>
       </View>
-      <If when={!!props.active}>
+      <If when={!!props.loading}>
+        <Spinner size={18} tint={colors.text} />
+      </If>
+      <If when={!!props.active && !props.loading}>
         <Icon name="check" size={18} tint={colors.text} />
       </If>
     </Press>
@@ -101,41 +115,119 @@ function SheetRow(props: {
 
 export function MobileHostSheet(props: {
   open: () => boolean;
+  restore: () => string | boolean;
   onClose: () => void;
   store: DshStore;
   connection: MobileConnection;
   onNavigate: (page: AppPage) => void;
 }) {
   const { store, connection } = props;
-  modalEscape(
-    () => props.open(),
-    () => props.onClose(),
-  );
+  const loading = signal("");
+  const failure = signal<{ row: string; message: string; notice?: string } | null>(null);
+  const installed = linkedSignal((): boolean | null => {
+    props.open();
+    return null;
+  });
+  let attempt = 0;
+  function clearFailure() {
+    const notice = failure()?.notice;
+    if (notice && store.notice()?.id === notice) store.notice.set(null);
+    failure.set(null);
+  }
+  function cancel() {
+    attempt++;
+    if (loading()) connection.cancelSwitch();
+    loading.set("");
+    clearFailure();
+  }
+  function close() {
+    cancel();
+    props.onClose();
+  }
+  cleanup(cancel);
+  modalEscape(props.open, close);
+  effect(() => {
+    if (!props.open()) {
+      queueMicrotask(() => {
+        if (!props.open()) cancel();
+      });
+      return;
+    }
+    if (!connection.localAvailable) return;
+    let active = true;
+    void store
+      .requestAsync<boolean>("mobile/installed")
+      .then((value) => {
+        if (active && typeof value === "boolean") installed.set(value);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  });
   const t = (zh: string, en: string) => (store.settings().lang === "zh-CN" ? zh : en);
   const isLocal = () =>
     connection.mode()?.kind === "local" ||
     (!connection.mode() && !store.pairedComputers().some((c) => c.connected));
   const computers = () => store.pairedComputers();
   const remoteHosts = () => store.remoteHosts();
+  const missing = () => connection.mode()?.kind === "remote" && !connection.activeComputer();
+  effect(() => {
+    const target = props.restore();
+    if (typeof target !== "string") return;
+    queueMicrotask(() => {
+      if (props.restore() === target && !missing()) {
+        void pick(connection.activeTitle(store.settings().lang === "zh-CN"), target, true);
+      }
+    });
+  });
 
-  const pickLocal = () => {
-    props.onClose();
-    if (isLocal() && connection.activeConnected()) return;
-    connection.localSetupOpen.set("sheet");
-    props.onNavigate("devices");
-  };
-  const pickComputer = async (id: string, name: string) => {
-    props.onClose();
-    const res = await connection.connectComputer(id);
-    if (res.ok) store.showNotice(t("已连接", "Connected"), name, "success");
-    else store.showNotice(name, remoteAdvice(remoteIssue(res.error), t), "error");
-  };
+  const progress = (row: string) => (loading() === row ? t("加载中…", "Loading…") : undefined);
+  const issue = (row: string) => (failure()?.row === row ? failure()?.message : undefined);
+  async function pick(name: string, id?: string, restoring = false) {
+    if (loading()) return;
+    if (connection.activeConnected() && (id ? connection.activeComputer()?.id === id : isLocal())) {
+      close();
+      return;
+    }
+    const current = ++attempt;
+    const row = id ?? "local";
+    clearFailure();
+    loading.set(row);
+    try {
+      const result = await connection.switchDevice(id);
+      if (current !== attempt || result === "cancelled") return;
+      close();
+      if (result === "setup") {
+        connection.localSetupOpen.set("sheet");
+        props.onNavigate("devices");
+      } else if (!restoring) store.showNotice(t("已连接", "Connected"), name, "success");
+    } catch (error) {
+      if (current !== attempt) return;
+      const reason = String(error);
+      const detail = reason.includes("timeout")
+        ? t("连接超时，请重试。", "Connection timed out. Try again.")
+        : reason.includes("mobile/unavailable")
+          ? t("请更新客户端后再切换设备。", "Update the app to switch devices.")
+          : id
+            ? remoteAdvice(remoteIssue(reason), t)
+            : t("本机运行环境启动失败，请重试。", "Could not start the local runtime. Try again.");
+      store.showNotice(name, detail, "error");
+      failure.set({
+        row,
+        message: t("点击重试 · ", "Tap to retry · ") + detail,
+        notice: store.notice()?.id,
+      });
+    } finally {
+      if (current === attempt) loading.set("");
+    }
+  }
   const manageDevices = () => {
-    props.onClose();
+    close();
     props.onNavigate("devices");
   };
   const reopen = () => {
-    props.onClose();
+    close();
     connection.reopenOnboarding("app");
   };
 
@@ -144,7 +236,7 @@ export function MobileHostSheet(props: {
       side="bottom"
       open={props.open()}
       onOpenChange={({ open }) => {
-        if (!open) props.onClose();
+        if (!open) close();
       }}
       backdropStyle={backdrop()}
       popupStyle={{
@@ -170,6 +262,15 @@ export function MobileHostSheet(props: {
         </Text>
 
         <View style={{ gap: 6 }}>
+          <If when={missing()}>
+            <SheetRow
+              testID="host-option-missing"
+              laptop
+              title={connection.activeTitle(store.settings().lang === "zh-CN")}
+              failure={remoteAdvice("pairing", t)}
+              onPress={manageDevices}
+            />
+          </If>
           <If when={connection.localAvailable}>
             <SheetRow
               testID="host-option-local"
@@ -179,12 +280,18 @@ export function MobileHostSheet(props: {
                 store.runtime().connected && isLocal()
                   ? t("运行中", "Running")
                   : store.starting()
-                    ? t("正在下载/启动…", "Installing / starting…")
-                    : t("查看本机运行要求", "Review local setup")
+                    ? t("正在准备运行环境…", "Preparing runtime…")
+                    : installed() === true
+                      ? t("已安装 · 点击启动", "Installed · Tap to start")
+                      : installed() === false
+                        ? t("未安装", "Not installed")
+                        : t("查看本机运行要求", "Review local setup")
               }
               active={isLocal()}
               connected={isLocal() && store.runtime().connected}
-              onPress={pickLocal}
+              loading={progress("local")}
+              failure={issue("local")}
+              onPress={() => void pick(t("本机运行时", "Local runtime"))}
             />
           </If>
 
@@ -201,7 +308,9 @@ export function MobileHostSheet(props: {
                   (connection.mode() as { computerId?: string }).computerId === c().id
                 }
                 connected={store.runtime().connected && !!c().connected}
-                onPress={() => pickComputer(c().id, c().name)}
+                loading={progress(c().id)}
+                failure={issue(c().id)}
+                onPress={() => void pick(c().name, c().id)}
               />
             )}
           </Each>

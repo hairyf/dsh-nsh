@@ -2,7 +2,6 @@
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
-    time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
@@ -19,12 +18,7 @@ const SHIM: (&str, &str) = (
     "pnpm.cmd",
     "@echo off\r\n@node.exe \"%~dp0pnpm.mjs\" %*\r\n",
 );
-#[cfg(target_os = "android")]
-const SHIM: (&str, &str) = (
-    "pnpm",
-    "#!/system/bin/sh\nexec node \"${0%/*}/pnpm.mjs\" \"$@\"\n",
-);
-#[cfg(not(any(windows, target_os = "android")))]
+#[cfg(not(windows))]
 const SHIM: (&str, &str) = (
     "pnpm",
     "#!/bin/sh\nexec node \"$(dirname \"$0\")/pnpm.mjs\" \"$@\"\n",
@@ -73,7 +67,10 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
 
     let bytes = match &crate::offline::BUNDLE {
         Some(bundle) => std::borrow::Cow::Borrowed(bundle.pnpm),
+        #[cfg(not(target_os = "android"))]
         None => std::borrow::Cow::Owned(download(home).await?),
+        #[cfg(target_os = "android")]
+        None => std::borrow::Cow::Owned(crate::install::android::asset("pnpm.tgz").await?),
     };
     tokio::task::spawn_blocking(move || {
         // Keep the cross-process lock through publication even if the caller cancels.
@@ -85,11 +82,12 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
     Ok(bin)
 }
 
+#[cfg(not(target_os = "android"))]
 async fn download(home: &Path) -> Result<Vec<u8>> {
     let mut response = crate::environment::client(
         home,
         reqwest::Client::builder()
-            .timeout(Duration::from_secs(120))
+            .timeout(std::time::Duration::from_secs(120))
             .redirect(reqwest::redirect::Policy::none()),
     )
     .build()?

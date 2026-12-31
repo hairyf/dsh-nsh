@@ -116,8 +116,7 @@ impl DshNshService {
         Ok(json!({"id":id}))
     }
 
-    // session/list contains both partitions; workspace/follow owns membership.
-    pub(super) async fn sync_search_registry(&self, conn: &DshConnection, remote: &Value) {
+    pub(super) fn update_search_rows(&self, conn: &DshConnection, remote: &Value) {
         let (_, cache) = self.search.client(conn);
         let rows: Vec<_> = remote["items"]
             .as_array()
@@ -144,26 +143,28 @@ impl DshNshService {
             cache.remote.retain(|id, _| ids.contains(id));
             cache.rows = rows;
         }
-        let _guard = self.search.registry.lock().await;
-        // Do not erase a known registry if an older Host has no workspace stream.
-        let _ = self.refresh_workspaces(conn).await;
     }
 
     pub(super) async fn refresh_workspaces(&self, conn: &DshConnection) -> Result<()> {
-        let budget = if conn.gateway.is_some() { 20 } else { 8 };
-        let baseline = timeout(Duration::from_secs(budget), workspace_baseline(conn)).await??;
-        if let Ok(ids) = archived_ids(&baseline) {
-            self.set_registry(ids);
+        let baseline = read_workspaces(conn).await?;
+        self.apply_workspaces(&mut self.state.lock().unwrap(), &baseline)
+    }
+
+    pub(super) fn apply_workspaces(
+        &self,
+        state: &mut PersistedState,
+        baseline: &Value,
+    ) -> Result<()> {
+        if let Ok(ids) = archived_ids(baseline) {
+            Self::set_registry(state, ids);
         }
-        let (rows, membership) = workspaces::decode(&baseline)?;
-        let mut state = self.state.lock().unwrap();
+        let (rows, membership) = workspaces::decode(baseline)?;
         state.workspaces = rows;
         state.workspace_membership = membership;
         Ok(())
     }
 
-    fn set_registry(&self, mut ids: BTreeSet<String>) {
-        let mut st = self.state.lock().unwrap();
+    fn set_registry(st: &mut PersistedState, mut ids: BTreeSet<String>) {
         for s in &mut st.local_sessions {
             if s.backend == "dsh" {
                 s.archived = ids.contains(&s.id);
@@ -245,7 +246,7 @@ impl DshNshService {
         if ids.contains(&sid) != archive {
             bail!("workspace/archive-mismatch");
         }
-        self.set_registry(ids);
+        Self::set_registry(&mut self.state.lock().unwrap(), ids);
         self.store.save(&self.state.lock().unwrap())?;
         Ok(json!({"sessionId":sid,"value":archive,"flag":"archive"}))
     }
@@ -264,7 +265,12 @@ fn archived_ids(value: &Value) -> Result<BTreeSet<String>> {
     Ok(serde_json::from_value(value["archivedSessionIds"].clone())?)
 }
 
-async fn workspace_baseline(conn: &DshConnection) -> Result<Value> {
+pub(super) async fn read_workspaces(conn: &DshConnection) -> Result<Value> {
+    let budget = if conn.gateway.is_some() { 20 } else { 8 };
+    timeout(Duration::from_secs(budget), workspace_baseline(conn)).await?
+}
+
+pub(super) async fn workspace_baseline(conn: &DshConnection) -> Result<Value> {
     super::management::watch_snapshot(conn, "workspace/follow").await
 }
 

@@ -63,23 +63,25 @@ pub(super) fn decode(value: &Value) -> Result<(Vec<WorkspaceRecord>, BTreeMap<St
 impl DshNshService {
     pub(super) async fn workspace_command(&self, action: &str, params: Value) -> Result<Value> {
         let conn = self.host_connection().await?;
-        let _slot = if action == "workspaces/list" {
-            conn.background_read().await
-        } else {
-            None
-        };
+        if action == "workspaces/list" {
+            let _slot = conn.background_read().await;
+            let baseline = search::read_workspaces(&conn).await;
+            let _lease = self
+                .current_connection(&conn)
+                .await
+                .map_err(|_| anyhow!("workspace/connection-retired"))?;
+            let _registry = self.search.registry.lock().await;
+            let mut state = self.state.lock().unwrap();
+            self.apply_workspaces(&mut state, &baseline?)?;
+            return Ok(serde_json::to_value(&state.workspaces)?);
+        }
         // Never pin the old host while queued behind a transcript. Reacquire
         // its lease before the registry lock, and hold it through publication.
         let lease = self.connection.read().await;
         anyhow::ensure!(
             lease
                 .as_ref()
-                .is_some_and(|current| match (&current.gateway, &conn.gateway) {
-                    (Some(active), Some(started)) => Arc::ptr_eq(active, started),
-                    (None, None) =>
-                        current.base_url == conn.base_url && current.cookie == conn.cookie,
-                    _ => false,
-                }),
+                .is_some_and(|current| current.same_host(&conn)),
             "workspace/connection-retired"
         );
         let _guard = self.search.registry.lock().await;
@@ -115,7 +117,6 @@ impl DshNshService {
                     "workspace/delete missing receipt"
                 );
             }
-            "workspaces/list" => (),
             _ => bail!("unknown workspace command"),
         }
         self.refresh_workspaces(&conn).await?;

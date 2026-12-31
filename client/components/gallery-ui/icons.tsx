@@ -29,6 +29,7 @@ export type IconName =
   | "clock"
   | "calendar"
   | "person"
+  | "people"
   | "leaf"
   | "food"
   | "car"
@@ -141,7 +142,12 @@ const wave = (cx: CanvasRenderingContext2D, r: number) => {
   cx.stroke();
 };
 
-const glyphs: Record<IconName, Draw> = {
+// Lucide users-round, ISC / MIT, https://unpkg.com/lucide-static@1.74.0/icons/users-round.svg
+const peopleUri = "data:image/svg+xml," + encodeURIComponent(
+  '<svg width="24" height="24" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 21a8 8 0 0 0-16 0" /> <circle cx="10" cy="8" r="5" /> <path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3" /></svg>',
+);
+
+const glyphs: Record<Exclude<IconName, "people">, Draw> = {
   "check-circle": c => { circle(c,10,10,7.5); line(c,[6.5,10,9,12.5,13.5,7.5]); },
   "review-files": c => {
     line(c,[3,6,3,18,13,18]); line(c,[6,2,13,2,17,6,17,15,6,15,6,2]);
@@ -793,6 +799,9 @@ export function Icon(props: { name: IconName; size?: number; tint: string; weigh
   // The terminal draws no icons; a check is a mark there too (a chosen
   // option, the command in effect, a step done), so it keeps its glyph.
   if (terminal && props.name === "check") return <Text style={{ color: props.tint }}>✓</Text>;
+  if (props.name === "people") {
+    return <Image src={peopleUri} style={{ pointerEvents: "none", width: size, height: size, tintColor: props.tint }} />;
+  }
   return (
     <Canvas
       class={directional.has(props.name) ? "rtl:-scale-x-100" : undefined}
@@ -804,7 +813,7 @@ export function Icon(props: { name: IconName; size?: number; tint: string; weigh
         cx.lineWidth = props.weight ?? 1.6;
         cx.lineCap = "round";
         cx.lineJoin = "round";
-        glyphs[props.name](cx);
+        if (props.name !== "people") glyphs[props.name](cx);
       }}
     />
   );

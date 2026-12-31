@@ -1,9 +1,13 @@
 import { cleanup, computed, effect, linkedSignal, platform, signal, Storage } from "nsh";
-import type { RpcAction, RpcParams, RpcResult, SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
-import {
-  defaultPinnedWorkspaces,
-  isAdapterDefaultWorkspace,
-} from "../../../../plugins/registry/catalog";
+import type {
+  RpcAction,
+  RpcParams,
+  RpcResult,
+  SessionFolder,
+  SessionSummary,
+  WorkspaceRecord,
+} from "../../../shared/domain-types";
+import { defaultPinnedWorkspaces, isAdapterDefaultWorkspace } from "../../../registry/catalog";
 import { tr } from "../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";

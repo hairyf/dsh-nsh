@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 pub(crate) const ENTRY: &str = "node_modules/@deepseek-ai/dsh/lib/bin.js";
 
-fn lock_file(home: &Path, dir: &Path) -> Result<File> {
+pub(crate) fn lock_file(home: &Path, dir: &Path) -> Result<File> {
     let name = dir
         .file_name()
         .and_then(|s| s.to_str())
@@ -88,7 +88,7 @@ pub(crate) fn npm_version(dir: &Path) -> Option<Version> {
 
 // Existing wheel installs predate metadata markers. Require the platform-specific
 // runtime and its bundled search helper, without executing either file.
-fn installed_version(dir: &Path) -> Option<Version> {
+pub(crate) fn installed_version(dir: &Path) -> Option<Version> {
     if !plain_dir(dir) {
         return None;
     }

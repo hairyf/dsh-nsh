@@ -79,6 +79,7 @@ export interface Operations {
   termClose: [Term, Empty];
 }
 export interface Remote extends RemoteInfo {
+  readonly recovery?: Promise<void>;
   transfer?: (direction: TransferDirection, path: string) => void;
   filesUpdated?: () => void;
   closed(): boolean;
@@ -176,14 +177,13 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
   let stopHealth: () => void = () => {};
   let releasing: Promise<void> | undefined;
   let generation = 0;
-  let recovering = false;
+  let recovery: Promise<void> | undefined;
   function measure() {
     stopHealth = monitorLatency(() => remote.call("status", {}), latency.set);
   }
   // Rebuild only the failed transport. Never repeat the operation that noticed
   // the failure: a write can have succeeded before its reply was lost.
   async function recover() {
-    recovering = true;
     generation++;
     stopHealth();
     latency.set("reconnecting");
@@ -197,12 +197,15 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
       return;
     }
     if (closed()) return;
-    recovering = false;
+    recovery = undefined;
     measure();
     remote.filesUpdated?.();
   }
   const remote: Remote = {
     ...info,
+    get recovery() {
+      return recovery;
+    },
     closed,
     latency,
     problem,
@@ -214,7 +217,7 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
       // Existing PTYs have independent transports. Keep draining their output
       // and allow cancelling a transfer during a file-channel outage.
       if (
-        recovering &&
+        recovery &&
         ![
           "termRead",
           "termResize",
@@ -236,11 +239,11 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
         if (
           !closed() &&
           issued === generation &&
-          !recovering &&
+          !recovery &&
           /^ssh\/(disconnected|timeout|network-error)(?:$|:)/.test(message)
         ) {
           if (info.workspace && info.recoverable) {
-            void recover();
+            recovery = recover();
             throw new Error("ssh/reconnecting");
           }
           problem.set(message);

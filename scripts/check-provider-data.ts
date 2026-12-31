@@ -1,7 +1,8 @@
-// Offline, read-only checks for the same data the client imports. See docs/provider-data.md.
 import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { assets, models, providers } from "../client/app/features/providers/brand-assets";
-import { catalog } from "../client/shared/provider-presets.data";
+import { providerPatches } from "../config/providers";
+import { providerCatalog, renderCatalog } from "./provider-catalog";
 
 const args = Bun.argv.slice(2);
 if (args.length && (args.length !== 1 || args[0] !== "--check")) {
@@ -17,6 +18,7 @@ function credential(key: string) {
 
 function checkPublicData(value: unknown, path: string): void {
   if (typeof value === "string" && /^https?:\/\//i.test(value)) {
+    assert(URL.canParse(value), `Invalid URL at ${path}`);
     const url = new URL(value);
     assert(
       !url.username && !url.password && ![...url.searchParams.keys()].some(credential),
@@ -30,32 +32,34 @@ function checkPublicData(value: unknown, path: string): void {
   }
 }
 
+checkPublicData(providerPatches, "patches");
+const catalog = providerCatalog(providerPatches);
 checkPublicData(catalog, "catalog");
 assert(catalog.length && models.length, "Missing provider data or model icon rules");
 const ids = new Set<string>();
 let modelCount = 0;
 for (const provider of catalog) {
   const { id, icon, settings } = provider;
-  assert(id && !ids.has(id), `Missing or duplicate provider ID: ${id}`);
+  assert(/^[a-z][a-z0-9-]*$/.test(id) && !ids.has(id), `Invalid or duplicate provider ID: ${id}`);
   ids.add(id);
-  assert(icon && Object.hasOwn(providers, icon), `Missing brand mapping for ${id}`);
-  const unavailable =
-    settings?.authType !== "oauthDeviceFlow" &&
-    (!provider.api || !provider.baseURL || !!settings?.authType);
-  assert(provider.unavailable === unavailable, `Inconsistent availability for ${id}`);
+  assert(icon && provider.name, `Missing brand identity for ${id}`);
+  if (!provider.unavailable && settings?.authType !== "oauthDeviceFlow") {
+    assert(provider.api && /^https?:\/\//i.test(provider.baseURL), `Missing endpoint for ${id}`);
+    const url = new URL(provider.baseURL);
+    assert(!url.search && !url.hash, `Unexpected query or fragment in endpoint for ${id}`);
+  }
   const modelIds = new Set<string>();
-  for (const model of provider.models) {
-    const name = `${id}/${model.id}`;
-    assert(model.id && !modelIds.has(model.id), `Missing or duplicate model ID: ${name}`);
-    modelIds.add(model.id);
-    assert(
-      model.providerId === icon && typeof model.enabled === "boolean",
-      `Invalid model: ${name}`,
-    );
-    assert(
-      model.contextWindow === model.contextWindowTokens && model.maxTokens === model.maxOutput,
-      `Inconsistent model limits: ${name}`,
-    );
+  for (const [modelId, name, type, enabled, context, output] of provider.models) {
+    const key = `${id}/${modelId}`;
+    assert(modelId && !modelIds.has(modelId), `Missing or duplicate model ID: ${key}`);
+    modelIds.add(modelId);
+    assert(name && type && typeof enabled === "boolean", `Invalid model: ${key}`);
+    for (const limit of [context, output]) {
+      assert(
+        limit === null || (Number.isSafeInteger(limit) && limit > 0),
+        `Invalid model limit: ${key}`,
+      );
+    }
     modelCount++;
   }
 }
@@ -74,8 +78,8 @@ for (const key of used) {
 }
 for (const [key, image] of Object.entries(assets)) {
   assert(used.has(key), `Unused brand asset: ${key}`);
-  if (key === "NearToken") {
-    assert(image.startsWith("data:image/png;base64,iVBORw0KGgo"), "Invalid NearToken PNG");
+  if (key === "NearToken" || key === "QQColor") {
+    assert(image.startsWith("data:image/png;base64,iVBORw0KGgo"), `Invalid ${key} PNG`);
   } else {
     assert(image.startsWith("<svg") && image.endsWith("</svg>"), `Invalid SVG: ${key}`);
     assert(
@@ -83,6 +87,15 @@ for (const [key, image] of Object.entries(assets)) {
       `Unexpected active or external SVG content: ${key}`,
     );
   }
+}
+
+const target = new URL("../client/shared/provider-presets.data.ts", import.meta.url);
+const current = existsSync(target) ? readFileSync(target, "utf8").replaceAll("\r\n", "\n") : "";
+const generated = renderCatalog(catalog);
+if (current !== generated) {
+  if (args.includes("--check"))
+    throw new Error("Provider catalog is stale. Run bun scripts/check-provider-data.ts.");
+  writeFileSync(target, generated);
 }
 
 console.log(

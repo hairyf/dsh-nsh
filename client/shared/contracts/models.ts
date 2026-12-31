@@ -356,6 +356,8 @@ export interface TeamMember {
 
 export interface TeamTask {
   id: string;
+  description?: string | null;
+  ready?: boolean | null;
   title: string;
   assignee: string | null;
   status: string;
@@ -372,6 +374,8 @@ export interface TeamMessage {
 }
 
 export interface TeamState {
+  failure?: string | null;
+  lastUsed?: boolean | null;
   enabled: boolean;
   members: TeamMember[];
   tasks: TeamTask[];
@@ -712,6 +716,7 @@ export interface AppSettings {
   recapOnOpen: boolean;
   vimMode: boolean;
   notificationsEnabled: boolean;
+  notificationPreferences?: Record<string, boolean>;
   safeMode: boolean;
   autoStartDsh: boolean;
   mediaDailyBudgetUsd: number;

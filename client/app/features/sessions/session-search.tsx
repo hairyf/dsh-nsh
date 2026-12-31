@@ -270,8 +270,8 @@ export function SessionSearch(p: {
       return terms().every(term => folded.includes(term));
     }
     for (const ws of s.workspaces()) {
-      const name = workspaceLabel(ws);
-      if (!matches(name + " " + ws.path)) continue;
+      const name = workspaceLabel(ws, t("默认工作区", "Default workspace"));
+      if (!matches(name + " " + ws.name + " " + ws.path)) continue;
       add({ id: "workspace:" + ws.id, label: name, icon: "folder", detail: sshKey(ws.path) ? "SSH" : ws.path,
         group: t("工作区", "Workspaces"), disabled: !connected(),
         run: () => { s.newDraft(ws.path, ws.id); p.navigate("chats"); } });
@@ -316,7 +316,11 @@ export function SessionSearch(p: {
     return out;
   });
   const items = computed<CommandItem[]>(() => [...chats(), ...destinations().values()]);
-  const refresh = () => listError.set(!s.reloadSessions() && !s.sessions().length);
+  const refresh = async () => {
+    const host = owner();
+    const rows = await s.reloadSessions();
+    if (p.open && host === owner()) listError.set(!rows && !s.sessions().length);
+  };
   const back = () => {
     if (confirming()) confirming.set(false);
     else if (archive()) archive.set(null);

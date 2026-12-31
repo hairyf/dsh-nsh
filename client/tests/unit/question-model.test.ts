@@ -104,7 +104,7 @@ test("peek, backtrack, edit a previous commit and fill the last gap without losi
   ]);
 });
 
-test("native secret flag survives; failed or wrong-event receipts keep the draft, retry sends real text", () => {
+test("native secret flag survives; failed or wrong-event receipts keep the draft, retry sends real text", async () => {
   const request = ask(item("secret", { secret: true, options: [] }));
   const q = questionAt(request, 0);
   const batch = beginBatch(request);
@@ -112,7 +112,7 @@ test("native secret flag survives; failed or wrong-event receipts keep the draft
   batch.drafts[0] = pasteAnswer(q, batch.drafts[0], "测试🐕");
   for (const receipt of [null, { ok: false, eventId: "e" }, { ok: true, eventId: "other" }, { ok: true, eventId: "e" }]) {
     const answers = commitAnswer(batch, answerFor(q, batch.drafts[0]));
-    const ok = respond(request, answers, (action, payload) => {
+    const ok = await respond(request, answers, async (action, payload) => {
       assert.equal(action, "questions/respond");
       assert.deepEqual(payload, { sessionId: "s", clientId: "c", eventId: "e", answers: [{ id: "secret", selected: [], custom: "测试🐕" }] });
       return receipt;
@@ -121,7 +121,7 @@ test("native secret flag survives; failed or wrong-event receipts keep the draft
     assert.equal(batch.answers[0], undefined);
     assert.equal(batch.drafts[0].text, "测试🐕");
   }
-  respond(request, null, (_, payload) => {
+  await respond(request, null, async (_, payload) => {
     assert.deepEqual(payload, { sessionId: "s", clientId: "c", eventId: "e", cancel: true });
     return null;
   });

@@ -86,8 +86,6 @@ async fn dispatch_transport(svc: &DshNshService, action: &str, params: Value) ->
         "runtime/update",
         "skills/",
         "foreign/",
-        "share/config",
-        "share/hosted",
         "voice/",
     ]
     .iter()
@@ -251,8 +249,6 @@ mod tests {
             "sessions/rewindPreview",
             "sessions/rewindCommit",
             "foreign/import",
-            "share/configApply",
-            "share/hostedPublish",
             "clipboard/image",
             "clipboard/paste",
             "clipboard/writeText",

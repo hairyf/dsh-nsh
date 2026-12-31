@@ -1,4 +1,5 @@
-import { createDshStore } from "../../../client/shared/app-store";
+import { createDshStore, type NativeBackendLike } from "../../../client/shared/app-store";
+import type { TranscriptState } from "../../../client/shared/domain-types";
 import { providerPresets } from "../../../client/shared/provider-presets";
 
 const branch = "perf/search",
@@ -88,7 +89,7 @@ const messages = [
   "### Search is 6× faster\n\nRepeat queries dropped from **48 ms** to **8 ms** on an index of 50,000 documents.\n\n- Normalized case and whitespace in `search.ts`\n- Cached the last **256** queries\n- Added a 60-second expiry\n\n**All 12 tests passed.** The top 10 results matched the original ranking for every query.",
 ];
 
-export function atlasStore(bot: Record<string, unknown> = {}) {
+export function atlasScene(bot: Record<string, unknown> = {}) {
   const now = Date.now();
   const sessions = [
     "Speed up Atlas search",
@@ -183,7 +184,7 @@ export function atlasStore(bot: Record<string, unknown> = {}) {
       selection: null,
     },
   };
-  const store = createDshStore({
+  const backend: NativeBackendLike = {
     bootstrapJson: () => JSON.stringify(snapshot),
     // Both the app bridge and the nested Bot endpoint stay in memory.
     dispatch(action, params) {
@@ -202,20 +203,36 @@ export function atlasStore(bot: Record<string, unknown> = {}) {
     defaultHome: () => "",
     serverUrl: () => "",
     port: () => 0,
-  });
-  const { id: sessionId, title } = sessions[0];
+  };
+  return { backend, snapshot, now };
+}
+
+export function atlasStore(bot: Record<string, unknown> = {}) {
+  const { backend, snapshot, now } = atlasScene(bot);
+  const store = createDshStore(backend);
+  const session = snapshot.sessions[0];
+  store.activeSessionId.set(session.id);
+  store.transcript.set(atlasTranscript(store.transcript(), session, messages, now));
+  return store;
+}
+
+export function atlasTranscript(
+  blank: TranscriptState,
+  { id: sessionId, title }: { id: string; title: string },
+  lines: string[],
+  now: number,
+): TranscriptState {
   const start = now - 120000;
   const durationMs = 18000;
-  store.activeSessionId.set(sessionId);
-  store.transcript.update((s) => ({
-    ...s,
+  return {
+    ...blank,
     sessionId,
     cwd,
     title,
     model,
     backend: "dsh",
     turns: [{ turn: 1, start, startSeq: 1, endSeq: 2, endReason: "completed", durationMs }],
-    items: messages.map((text, i) => ({
+    items: lines.map((text, i) => ({
       id: `message-${i}`,
       seq: i + 1,
       turn: 1,
@@ -244,6 +261,5 @@ export function atlasStore(bot: Record<string, unknown> = {}) {
       versionIndex: 1,
       versionCount: 1,
     })),
-  }));
-  return store;
+  };
 }

@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from 'nsh';
 import { Button, Input } from 'nsh/base';
 import { Backend } from 'dsh-native';
-import { appPlugins } from "../../inject/app";
+import { dynamicApp } from "../../inject/dynamic";
 import type { AppPluginAdapter } from "../../inject/app-types";
 import { createDshStore } from '../../shared/app-store';
 import { Shell } from '../shell/shell';
@@ -39,7 +39,6 @@ mount(() => {
       }}/>;
     },
   };
-  (appPlugins as AppPluginAdapter[]).splice(0, appPlugins.length, sample);
   const snapshot = JSON.parse(new Backend().bootstrapJson());
   snapshot.settings.lang = 'en';
   snapshot.runtime.connected = false;
@@ -65,6 +64,7 @@ mount(() => {
     startRuntime:()=>'', runtimeSnapshot:()=>'', startServer:()=>'', pollEventsJson:()=>'[]',
     version:()=>'', profile:()=>'', defaultHome:()=>'', serverUrl:()=>'', port:()=>0,
   });
+  dynamicApp.add(sample, store);
   return <View style={{flex:1}}>
     <Button testID="ready" onPress={() => {store.runtime.update(r=>({...r,connected:true}));store.starting.set(false);}}><Text>Ready</Text></Button>
     <Shell store={store}/>

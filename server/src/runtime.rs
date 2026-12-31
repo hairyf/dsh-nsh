@@ -2,6 +2,8 @@ mod api_only;
 mod browser_agent;
 mod bundled_skills;
 mod credential_lock;
+#[cfg(any(test, target_os = "ios"))]
+mod ios;
 pub(crate) mod managed;
 mod oauth;
 
@@ -21,6 +23,31 @@ use std::time::{Duration, Instant};
 use sysinfo::{Pid, System};
 use tokio::time::timeout;
 use url::Url;
+
+#[cfg(target_os = "ios")]
+pub fn ios_runtime_dir(home: &Path) -> PathBuf {
+    ios::runtime_dir(home)
+}
+
+#[cfg(target_os = "ios")]
+pub fn ios_runtime_available() -> bool {
+    ios::available()
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn ios_installed(root: &Path) -> bool {
+    ios::archive::installed(root)
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) async fn wait_ios_stopped() -> Result<()> {
+    ios::wait_stopped().await
+}
+
+#[cfg(target_os = "ios")]
+pub fn set_ios_foreground(foreground: bool) {
+    ios::set_foreground(foreground);
+}
 
 // A native host can exit without dropping JS-owned Rust objects. The kernel
 // still closes its private handle, including during a failed launch.
@@ -95,7 +122,7 @@ pub struct RuntimeProgress {
 }
 
 // Increment when an attached session needs additional workspace routes.
-const WORKSPACE_API_VERSION: u32 = 3;
+const WORKSPACE_API_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -235,6 +262,20 @@ impl RuntimeSupervisor {
     }
 
     pub fn status(&self) -> RuntimeStatus {
+        #[cfg(target_os = "ios")]
+        {
+            // The app PID survives a NodeMobile exit. Only the owning local
+            // supervisor has a host URL, never a remote-only connection.
+            let mut st = self.status.lock().unwrap();
+            if st.dsh_url.is_some() && !ios::running() {
+                st.connected = false;
+                st.phase = RuntimePhase::Error;
+                st.last_error = Some("The local iOS runtime exited.".to_owned());
+                st.dsh_pid = None;
+                st.dsh_url = None;
+                self.launch_token.lock().unwrap().take();
+            }
+        }
         // Never wait behind stop(), which may be reaping the child on a worker thread.
         if let Ok(mut guard) = self.child.try_lock()
             && let Some(child) = guard.as_mut()
@@ -288,9 +329,25 @@ impl RuntimeSupervisor {
         self.progress.lock().unwrap().clone()
     }
 
+    pub(crate) fn restore_remote_status(&self, previous: RuntimeStatus) {
+        *self.status.lock().unwrap() = previous;
+    }
+
+    pub(crate) fn clear_installation(&self) {
+        let mut status = self.status.lock().unwrap();
+        status.dsh_bin = None;
+        status.dsh_version = None;
+    }
+
     // Windows can close the socket before the process handle signals exit.
     // Only wait on failure, and only for the child that supplied this URL.
     pub(crate) async fn check_handshake<T>(&self, pid: u32, result: Result<T>) -> Result<T> {
+        #[cfg(target_os = "ios")]
+        if result.is_err() || !ios::running() {
+            self.stop()?;
+            self.record_error("Could not connect to the local DSH runtime.");
+            bail!("Could not connect to the local DSH runtime.");
+        }
         let deadline = Instant::now() + Duration::from_millis(250);
         loop {
             let exit = {
@@ -319,7 +376,13 @@ impl RuntimeSupervisor {
         let mut st = self.status.lock().unwrap();
         if st.phase != RuntimePhase::Error {
             let message = match st.phase {
+                RuntimePhase::Downloading if cfg!(target_os = "ios") => {
+                    "Could not set up the bundled iOS runtime."
+                }
                 RuntimePhase::Detecting => "Could not locate or prepare the DSH runtime.",
+                RuntimePhase::Downloading if cfg!(target_os = "android") => {
+                    "Could not set up the bundled Android runtime."
+                }
                 RuntimePhase::Downloading => "Could not install DSH. Check the network and retry.",
                 RuntimePhase::Starting => "Could not launch DSH. Check the executable and profile.",
                 RuntimePhase::Ready | RuntimePhase::SafeMode => {
@@ -451,6 +514,67 @@ impl RuntimeSupervisor {
         })
     }
 
+    #[cfg(target_os = "ios")]
+    async fn launch(
+        &self,
+        safe_mode: bool,
+        on_progress: impl Fn(&str, u8, &str),
+    ) -> Result<LaunchedDsh> {
+        let st = self.status();
+        if st.safe_mode == safe_mode
+            && st.phase != RuntimePhase::Error
+            && let (Some(base_url), Some(launch_token), Some(path)) =
+                (st.dsh_url, self.launch_token(), st.dsh_bin)
+        {
+            return Ok(LaunchedDsh {
+                base_url,
+                launch_token,
+                pid: std::process::id(),
+                binary: DshBinaryInfo {
+                    path,
+                    source: "bundled-ios".to_owned(),
+                    version: st.dsh_version,
+                },
+            });
+        }
+        self.stop()?;
+        self.update_phase(RuntimePhase::Downloading, safe_mode, None);
+        on_progress("detect", 0, "checking bundled iOS runtime");
+        anyhow::ensure!(ios::available(), "The bundled iOS runtime is missing");
+        let profile = self.ensure_profile_initialized(safe_mode)?;
+        if !safe_mode {
+            let dir = self.dsh_home.join("profiles").join(&profile);
+            crate::plugin_guard::disable_incompatible(&dir, ios::DSH_VERSION).await?;
+        }
+        self.prepare_credential_lock()
+            .await
+            .inspect_err(|error| self.record_error(error))
+            .map_err(|message| anyhow!(message))?;
+        let host = ios::start(
+            &self.dsh_home,
+            &profile,
+            safe_mode,
+            |stage, percent, message| {
+                if stage == "start" {
+                    self.update_phase(RuntimePhase::Starting, safe_mode, None);
+                }
+                on_progress(stage, percent, message);
+            },
+        )
+        .await?;
+        // The server still needs to exchange the token and load the inventory
+        // before set_connected(true) can mark this session ready.
+        let mut st = self.status.lock().unwrap();
+        *self.launch_token.lock().unwrap() = Some(host.launch_token.clone());
+        st.profile = profile;
+        st.dsh_url = Some(host.base_url.clone());
+        st.dsh_pid = Some(host.pid);
+        st.dsh_bin = Some(host.binary.path.clone());
+        st.dsh_version = host.binary.version.clone();
+        Ok(host)
+    }
+
+    #[cfg(not(target_os = "ios"))]
     async fn launch(
         &self,
         safe_mode: bool,
@@ -538,7 +662,7 @@ impl RuntimeSupervisor {
 
         self.update_phase(RuntimePhase::Starting, safe_mode, None);
         let lease = managed::binary_lease(&self.dsh_home, Path::new(&binary.path))?;
-        on_progress("start", 95, "starting local DSH runtime");
+        on_progress("start", 0, "starting local DSH runtime");
 
         // Coordinate a single shared DSH host per profile across processes.
         // If another process holds the primary lock while starting up, wait briefly
@@ -600,12 +724,8 @@ impl RuntimeSupervisor {
             .env_remove("DSH_SESSION_ID")
             .env("DSH_HOME", &self.dsh_home)
             .args(["--profile", &active_profile]);
-        browser_agent::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        let host_config =
-            inject::registry::configure_host(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        oauth::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
-        let ssh_password_hosts = host_config.ssh_password_hosts;
-        inject::runtime::configure(&mut cmd, &self.dsh_home, &active_profile, safe_mode);
+        let ssh_password_hosts =
+            configure_overlays(&mut cmd, &self.dsh_home, &active_profile, safe_mode)?;
         let bundled_skill_dir = bundled_skills::configure(
             &mut cmd,
             &self.dsh_home,
@@ -623,16 +743,16 @@ impl RuntimeSupervisor {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("failed to spawn dsh at {}", binary.path))?;
+        let child = cmd.spawn();
+        #[cfg(target_os = "android")]
+        if matches!(&child, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied) {
+            self.record_error("Android denied execution of the local runtime.");
+        }
+        let child = child.with_context(|| format!("failed to spawn dsh at {}", binary.path))?;
+        let mut pending = PendingChild(Some(child));
+        let child = pending.0.as_mut().unwrap();
         #[cfg(windows)]
-        let job = own_process_tree(&child)
-            .inspect_err(|_| {
-                let _ = child.kill();
-                let _ = child.wait();
-            })
-            .context("cannot supervise the DSH child process")?;
+        let job = own_process_tree(child).context("cannot supervise the DSH child process")?;
         let pid = child.id();
 
         let stdout = child
@@ -645,35 +765,52 @@ impl RuntimeSupervisor {
             .ok_or_else(|| anyhow!("failed to capture dsh stderr"))?;
 
         // A login line contains a bearer token. Keep child output out of all snapshots/events.
-        let (tx, rx) = mpsc::channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         std::thread::spawn(move || read_login(stdout, tx));
         let (hint_tx, hint_rx) = mpsc::channel();
         std::thread::spawn(move || read_launch_hint(stderr, hint_tx));
-        let hint = |wait| launch_hint(&hint_rx, wait);
 
         let launch_started = Instant::now();
+        let mut last_progress = launch_started;
+        let mut stage = "start";
         let (base_url, launch_token) = loop {
-            let receive_error = match rx.recv_timeout(Duration::from_millis(120)) {
-                Ok(found) => break found,
-                Err(err) => err,
+            let disconnected = match timeout(Duration::from_millis(120), rx.recv()).await {
+                Ok(Some(LaunchEvent::Login(url, token))) => break (url, token),
+                Ok(Some(LaunchEvent::Progress(next, message))) => {
+                    last_progress = Instant::now();
+                    if stage != next {
+                        stage = next;
+                        on_progress(stage, 0, message);
+                    }
+                    false
+                }
+                Ok(None) => true,
+                Err(_) => false,
             };
+            let hint = |wait| launch_hint(&hint_rx, wait);
             if let Some(exit) = child.try_wait()? {
                 let error = match hint(Duration::from_millis(150)) {
                     Some(message) => anyhow!(message),
                     None => anyhow!(StartupExit(exit)),
                 };
+                let message = format!("{error} (stage: {stage})");
+                let error = error.context(message);
                 self.record_error(&error.to_string());
                 return Err(error);
             }
-            let failure = hint(Duration::ZERO)
-                .map(String::from)
-                .or_else(|| launch_wait_failure(receive_error, launch_started.elapsed()));
+            let failure = hint(Duration::ZERO).map(String::from).or_else(|| {
+                launch_wait_failure(
+                    disconnected,
+                    launch_started.elapsed(),
+                    last_progress.elapsed(),
+                )
+            });
             if let Some(reason) = failure {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop_child(child);
                 let msg = hint(Duration::from_millis(150))
                     .map(String::from)
                     .unwrap_or(reason);
+                let msg = format!("{msg} (stage: {stage})");
                 self.record_error(&msg);
                 bail!("{msg}");
             }
@@ -721,7 +858,7 @@ impl RuntimeSupervisor {
         {
             *self.job.lock().unwrap() = Some(job);
         }
-        *self.child.lock().unwrap() = Some(child);
+        *self.child.lock().unwrap() = pending.0.take();
         *self.launch_token.lock().unwrap() = Some(launch_token.clone());
         {
             let mut st = self.status.lock().unwrap();
@@ -757,12 +894,15 @@ impl RuntimeSupervisor {
     }
 
     pub fn stop(&self) -> Result<()> {
+        #[cfg(target_os = "ios")]
+        if self.status.lock().unwrap().dsh_url.is_some() {
+            ios::stop()?;
+        }
         #[cfg(windows)]
         self.job.lock().unwrap().take();
         let owned_child = self.child.lock().unwrap().take();
         if let Some(mut child) = owned_child {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop_child(&mut child);
             if let Some(secret_path) = self.shared_secret_path.lock().unwrap().take() {
                 let _ = fs::remove_file(secret_path);
             }
@@ -879,6 +1019,65 @@ impl Drop for RuntimeSupervisor {
     }
 }
 
+fn configure_overlays(
+    cmd: &mut std::process::Command,
+    home: &Path,
+    profile: &str,
+    safe_mode: bool,
+) -> Result<bool> {
+    browser_agent::configure(cmd, home, profile, safe_mode)?;
+    let config = inject::registry::configure_host(cmd, home, profile, safe_mode)?;
+    oauth::configure(cmd, home, profile, safe_mode)?;
+    inject::runtime::configure(cmd, home, profile, safe_mode);
+    Ok(config.ssh_password_hosts)
+}
+
+// Waiting for the login URL is cancellable. A child becomes the supervisor's
+// responsibility only after its credentials and ownership records are ready.
+#[cfg(not(target_os = "ios"))]
+struct PendingChild(Option<Child>);
+
+#[cfg(not(target_os = "ios"))]
+impl Drop for PendingChild {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            stop_child(child);
+        }
+    }
+}
+
+fn stop_child(child: &mut Child) {
+    // PRoot handles SIGQUIT by terminating its tracees. Give it time to reap
+    // Node and workers before falling back to a forced stop.
+    #[cfg(target_os = "android")]
+    if matches!(child.try_wait(), Ok(None))
+        && unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGQUIT) } == 0
+    {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(any(test, target_os = "ios"))]
+fn configure_ios(
+    cmd: &mut std::process::Command,
+    home: &Path,
+    profile: &str,
+    safe_mode: bool,
+) -> Result<()> {
+    // The embedded host owns Node options, the profile and the sandbox.
+    // Forward the same launch overlays without constructing a child process.
+    configure_overlays(cmd, home, profile, safe_mode)?;
+    api_only::configure(cmd, home, profile)
+}
+
 pub(crate) fn profile_manifest(profile: &str, bundles: &[&str]) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec_pretty(&serde_json::json!({
         "name": format!("dsh-profile-{profile}"),
@@ -909,21 +1108,23 @@ pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -
     Ok(dir)
 }
 
-// A cold profile can take over 30 seconds to initialize. Process exit and
-// closed output still fail immediately without waiting for the full budget.
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
+enum LaunchEvent {
+    Progress(&'static str, &'static str),
+    Login(String, String),
+}
 
-fn launch_wait_failure(error: mpsc::RecvTimeoutError, elapsed: Duration) -> Option<String> {
-    match error {
-        mpsc::RecvTimeoutError::Disconnected => {
-            Some("dsh closed stdout before providing a local launch URL".into())
-        }
-        mpsc::RecvTimeoutError::Timeout if elapsed >= LAUNCH_TIMEOUT => Some(format!(
-            "dsh timed out after {}s waiting for a local launch URL",
-            LAUNCH_TIMEOUT.as_secs()
-        )),
-        mpsc::RecvTimeoutError::Timeout => None,
+fn launch_wait_failure(disconnected: bool, elapsed: Duration, idle: Duration) -> Option<String> {
+    if disconnected {
+        return Some("dsh closed stdout before providing a local launch URL".into());
     }
+    // Only a change to the loader's pending tasks buys more time, up to three minutes.
+    if idle < Duration::from_secs(90) && elapsed < Duration::from_secs(180) {
+        return None;
+    }
+    Some(format!(
+        "dsh timed out after {}s waiting for a local launch URL",
+        elapsed.as_secs()
+    ))
 }
 
 const API_STARTUP_FAILED: &str = "DSH API startup failed";
@@ -971,7 +1172,16 @@ fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
     let _ = std::io::copy(&mut reader, &mut std::io::sink());
 }
 
-fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
+fn launch_progress(line: &str) -> Option<(&'static str, &'static str)> {
+    match line.trim_end().strip_prefix("nsh-api-progress: ")? {
+        "plugins" => Some(("plugins", "loading DSH plugins")),
+        "workspace" => Some(("workspace", "opening DSH workspace")),
+        "sessions" => Some(("sessions", "restoring DSH sessions")),
+        _ => None,
+    }
+}
+
+fn read_login(stdout: impl Read, tx: tokio::sync::mpsc::UnboundedSender<LaunchEvent>) {
     let mut reader = BufReader::new(stdout);
     // A plugin may print diagnostics in the Windows system encoding. Skip
     // that line, but never decode a malformed credential with substitutions.
@@ -979,11 +1189,13 @@ fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
         let Ok(line) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        if let Some(parsed) = line
+        if let Some((stage, message)) = launch_progress(line) {
+            let _ = tx.send(LaunchEvent::Progress(stage, message));
+        } else if let Some((url, token)) = line
             .strip_prefix("nsh-api-entry: ")
             .and_then(parse_login_line)
         {
-            let _ = tx.send(parsed);
+            let _ = tx.send(LaunchEvent::Login(url, token));
             break;
         }
     }
@@ -1084,25 +1296,40 @@ mod tests {
 
     #[test]
     fn slow_launch_is_distinct_from_closed_output() {
-        use mpsc::RecvTimeoutError::{Disconnected, Timeout};
-        assert!(launch_wait_failure(Timeout, Duration::from_secs(31)).is_none());
+        let seconds = Duration::from_secs;
+        assert!(launch_wait_failure(false, seconds(179), seconds(89)).is_none());
+        assert!(launch_wait_failure(false, seconds(180), seconds(0)).is_some());
         assert!(
-            launch_wait_failure(Timeout, LAUNCH_TIMEOUT)
+            launch_wait_failure(false, seconds(121), seconds(90))
                 .unwrap()
                 .contains("timed out")
         );
         assert!(
-            launch_wait_failure(Disconnected, Duration::ZERO)
+            launch_wait_failure(true, Duration::ZERO, Duration::ZERO)
                 .unwrap()
                 .contains("closed stdout")
         );
     }
 
     #[test]
+    fn only_known_progress_can_extend_launch() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        read_login(&b"nsh-api-progress: secret\nnsh-api-progress: workspace\r\nnsh-api-progress: sessions\nnsh-api-progress: plugins\n"[..], tx);
+        for expected in ["workspace", "sessions", "plugins"] {
+            assert!(
+                matches!(rx.blocking_recv(), Some(LaunchEvent::Progress(stage, _)) if stage == expected)
+            );
+        }
+        assert!(rx.blocking_recv().is_none());
+    }
+
+    #[test]
     fn invalid_diagnostic_does_not_hide_a_later_login_line() {
-        let (tx, rx) = mpsc::channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         read_login(&b"plugin \xff\xfe\r\ndsh web: http://127.0.0.1:3123/?token=web\nnsh-api-entry: http://127.0.0.1:3123/?token=bad\xff\nnsh-api-entry: http://127.0.0.1:4123/?token=valid\r\n"[..], tx);
-        let (url, token) = rx.recv().unwrap();
+        let LaunchEvent::Login(url, token) = rx.blocking_recv().unwrap() else {
+            panic!()
+        };
         assert_eq!(url, "http://127.0.0.1:4123");
         assert_eq!(token, "valid");
     }
@@ -1111,12 +1338,14 @@ mod tests {
     fn login_output_and_token_stay_out_of_status_on_failure() {
         let dir = tempdir().unwrap();
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
-        let (tx, rx) = mpsc::channel();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         read_login(
             &b"debug-secret\nnsh-api-entry: http://127.0.0.1:4123/?token=private#secret\n"[..],
             tx,
         );
-        let (url, token) = rx.recv().unwrap();
+        let LaunchEvent::Login(url, token) = rx.blocking_recv().unwrap() else {
+            panic!()
+        };
         assert_eq!(token, "private");
         assert_eq!(url, "http://127.0.0.1:4123");
         *runtime.launch_token.lock().unwrap() = Some(token);
@@ -1335,7 +1564,7 @@ mod tests {
         };
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
         runtime.ensure_profile_initialized(false).unwrap();
-        for field in ["apiOnly", "sshPasswordHosts"] {
+        for field in ["apiOnly", "sshPasswordHosts", "workspaceApiVersion"] {
             let mut legacy = serde_json::to_value(&ep).unwrap();
             legacy.as_object_mut().unwrap().remove(field);
             crate::store::write_atomic(&secret_path, &serde_json::to_vec(&legacy).unwrap(), true)

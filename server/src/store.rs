@@ -35,10 +35,14 @@ pub struct PersistedState {
     pub mcp_servers: Vec<McpServerEntry>,
     pub plugins: Vec<PluginEntry>,
     pub local_sessions: Vec<SessionSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory_device: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct OwedSetup {
+    #[serde(rename = "planMode", skip_serializing_if = "Option::is_none")]
+    pub plan_mode: Option<bool>,
     pub preset: Option<String>,
     pub permission: Option<String>,
     pub model: Option<ModelPick>,
@@ -144,14 +148,6 @@ impl StateStore {
         let bytes = serde_json::to_vec_pretty(&current)?;
         write_atomic(&path, &bytes, true)?;
         Ok(path)
-    }
-
-    // One rename commits the import. No writes to the secret store, even on rollback.
-    pub(crate) fn commit_config_import(&self, before: &PersistedState, after: &PersistedState) -> Result<PathBuf> {
-        let backup = self.backups_dir().join(format!("{}-config-{}.json", crate::types::now_ms(), uuid::Uuid::new_v4()));
-        write_atomic(&backup, &serde_json::to_vec_pretty(before)?, true)?;
-        write_atomic(&self.state_path(), &serde_json::to_vec_pretty(after)?, true)?;
-        Ok(backup)
     }
 
     pub fn export_redacted_share_code(&self) -> Result<serde_json::Value> {
