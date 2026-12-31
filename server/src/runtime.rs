@@ -95,7 +95,7 @@ pub struct RuntimeProgress {
 }
 
 // Increment when an attached session needs additional workspace routes.
-const WORKSPACE_API_VERSION: u32 = 3;
+const WORKSPACE_API_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1377,7 +1377,7 @@ mod tests {
         };
         let runtime = RuntimeSupervisor::new(dir.path().to_owned(), "nsh".to_owned(), 0);
         runtime.ensure_profile_initialized(false).unwrap();
-        for field in ["apiOnly", "sshPasswordHosts"] {
+        for field in ["apiOnly", "sshPasswordHosts", "workspaceApiVersion"] {
             let mut legacy = serde_json::to_value(&ep).unwrap();
             legacy.as_object_mut().unwrap().remove(field);
             crate::store::write_atomic(&secret_path, &serde_json::to_vec(&legacy).unwrap(), true)

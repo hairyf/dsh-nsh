@@ -1,9 +1,11 @@
 // Remote workspace file, search and Git operations executed through DSH's
 // official execution-host daemon (Node >= 24 + ripgrep). Zero Python required.
 import { createHash } from "node:crypto";
+import { readFile, realpath } from "node:fs/promises";
+import { join } from "node:path";
 
 export const name = "nsh-exec-host-ops";
-export const inject = ["connection", "execHosts"];
+export const inject = ["connection", "execHosts", "execHostPolicy", "typert", "workingDirectory"];
 
 export async function remoteHandler(req, host) {
   const { fs, path, exec } = host;
@@ -496,7 +498,52 @@ const responseSchema = {
   },
 };
 
-export function apply(ctx) {
+// NSH projects predate DSH's workspace store. Their stable local placeholder
+// keeps old sessions together. Only a verified connection can issue a binding.
+async function bindSession(ctx, projects, { handle, root, params }, signal) {
+  const { binding, sessionId } = params ?? {};
+  if (
+    typeof binding !== "string" || !/^[a-f0-9]{32}$/.test(binding) ||
+    typeof sessionId !== "string" || !sessionId
+  ) throw Error("ssh/invalid-request");
+  const file = join(projects, binding + ".json");
+  const record = JSON.parse(await readFile(file, "utf8").catch(() => {
+    throw Error("ssh/disconnected");
+  }));
+  if (!/^[a-f0-9]{64}$/.test(record.project) || record.handle !== handle || record.cwd !== root) {
+    throw Error("ssh/agent-target-mismatch");
+  }
+  const directory = join(await realpath(projects), record.project);
+  const lookup = ctx.typert.lookups.get("agent");
+  if (!lookup) throw Error("ssh/agent-host-unavailable");
+  const agent = await lookup.resolve(sessionId);
+  const { session } = agent;
+  const policy = ctx.execHostPolicy;
+  if (session.id !== sessionId || session.header.cwd !== directory ||
+      ctx.workingDirectory.get(session) !== directory) {
+    throw Error("ssh/session-target-mismatch");
+  }
+  if (handle === policy.localAlias || !ctx.execHosts.list().some(host => host.handle === handle)) {
+    throw Error("ssh/agent-host-unavailable");
+  }
+  const matches = host => host.kind === "exec-host" && host.id === handle && host.cwd === root;
+  const current = policy.currentHost(session);
+  const previousLogin = current.kind === "exec-host" && current.id === record.alternate && current.cwd === root;
+  if (current.kind !== "local" && !matches(current) && !previousLogin) {
+    throw Error("ssh/agent-target-mismatch");
+  }
+  signal.throwIfAborted();
+  const target = { kind: "exec-host", id: handle, cwd: root };
+  policy.setAllowedHosts(session, [target]);
+  if (!matches(current)) await policy.setCurrentHost(agent, target, signal);
+  const allowed = policy.allowedHosts(session);
+  if (allowed.length !== 1 || !matches(allowed[0]) || !matches(policy.currentHost(session))) {
+    throw Error("ssh/agent-not-selected");
+  }
+  return target;
+}
+
+export function apply(ctx, config) {
   const runner = ctx.execHosts.define(remoteHandler, { result: responseSchema });
 
   ctx.effect(
@@ -511,6 +558,10 @@ export function apply(ctx) {
             return Response.json({ ok: false, error: "request: invalid payload" }, { status: 400 });
           }
           try {
+            if (body.op === "bind") {
+              const value = await bindSession(ctx, config.projects, body, request.signal);
+              return Response.json({ ok: true, value });
+            }
             const handle = ctx.execHosts.handle(body.handle);
             const params = body.params && typeof body.params === "object" ? { ...body.params } : {};
             if (body.op === "info") {

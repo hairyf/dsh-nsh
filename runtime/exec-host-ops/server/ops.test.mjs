@@ -9,6 +9,83 @@ import { apply, remoteHandler } from "./ops.mjs";
 
 const execFileAsync = promisify(execFile);
 
+test("bind restores only the verified workspace's execution host before a turn", async () => {
+  const projects = await fs.mkdtemp(path.join(os.tmpdir(), "nsh-projects-"));
+  try {
+    const project = "a".repeat(64);
+    const binding = "b".repeat(32);
+    const dir = path.join(await fs.realpath(projects), project);
+    await fs.mkdir(dir);
+    const root = "/srv/app";
+    const session = { id: "s", header: { cwd: dir } };
+    const agent = { session };
+    let cwd = dir;
+    let route, allowed, selected, hosts;
+    let changes = 0;
+    const ctx = {
+      effect: setup => setup(),
+      connection: { fetch: { register: value => { route = value; } } },
+      execHosts: { handle: id => id, list: () => hosts, define: () => () => assert.fail("worker called") },
+      typert: { lookups: { get: key => {
+        assert.equal(key, "agent");
+        return { resolve: async id => { assert.equal(id, session.id); return agent; } };
+      } } },
+      workingDirectory: { get: () => cwd },
+      execHostPolicy: {
+        localAlias: "local",
+        currentHost: () => selected,
+        allowedHosts: () => allowed,
+        setAllowedHosts: (_, list) => { allowed = list; },
+        setCurrentHost: async (target, host) => {
+          assert.equal(target, agent);
+          assert.deepEqual(allowed, [host]);
+          selected = host;
+          changes++;
+        },
+      },
+    };
+    apply(ctx, { projects });
+    for (const handle of ["ssh-dev", "nsh-docker:container", "nsh-wsl:Ubuntu"]) {
+      const target = { kind: "exec-host", id: handle, cwd: root };
+      const bind = async () => {
+        const response = await route.fetch(new Request("http://localhost" + route.path, {
+          method: "POST", body: JSON.stringify({ op: "bind", handle, root, params: { binding, sessionId: "s" } }),
+        }));
+        return response.json();
+      };
+      hosts = [{ handle }];
+      selected = { kind: "local" };
+      allowed = [selected];
+      changes = 0;
+      assert.equal((await bind()).ok, false);
+      await fs.writeFile(path.join(projects, binding + ".json"), JSON.stringify({ project, handle, alternate: "nsh-mux-old", cwd: root }));
+      session.header.cwd = projects;
+      assert.equal((await bind()).ok, false);
+      session.header.cwd = dir;
+      cwd = projects;
+      assert.equal((await bind()).ok, false);
+      cwd = dir;
+      hosts = [];
+      assert.equal((await bind()).ok, false);
+      hosts = [{ handle }];
+      assert.equal(changes, 0);
+      assert.deepEqual(await bind(), { ok: true, value: target });
+      assert.deepEqual(await bind(), { ok: true, value: target });
+      assert.equal(changes, 1);
+      selected = { ...target, id: "another" };
+      assert.equal((await bind()).ok, false);
+      selected = { ...target, cwd: "/other" };
+      assert.equal((await bind()).ok, false);
+      assert.equal(changes, 1);
+      selected = { ...target, id: "nsh-mux-old" };
+      assert.deepEqual(await bind(), { ok: true, value: target });
+      assert.equal(changes, 2);
+    }
+  } finally {
+    await fs.rm(projects, { recursive: true, force: true });
+  }
+});
+
 test("registers the authenticated workspace route with DSH 0.4 result validation", async () => {
   let route;
   apply({

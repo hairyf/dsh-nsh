@@ -2,8 +2,6 @@ use crate::store::write_atomic;
 use anyhow::Result;
 use std::{path::Path, process::Command};
 
-const PATCH: &str = "- insert:\n    - id: nsh-exec-host-ops\n      name: './ops.mjs'\n";
-
 pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: bool) -> Result<()> {
     if safe {
         return Ok(());
@@ -15,7 +13,12 @@ pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: boo
     )?;
     let patch = dir.join("cordis.patch.yml");
     write_atomic(&dir.join("ops.mjs"), include_bytes!("ops.mjs"), true)?;
-    write_atomic(&patch, PATCH.as_bytes(), true)?;
+    let projects = std::path::absolute(home.join("dsh-nsh/ssh-projects"))?;
+    let config = format!(
+        "- insert:\n    - id: nsh-exec-host-ops\n      name: './ops.mjs'\n      config:\n        projects: {}\n",
+        serde_json::to_string(&projects)?
+    );
+    write_atomic(&patch, config.as_bytes(), true)?;
     cmd.arg("--patch").arg(patch);
     Ok(())
 }

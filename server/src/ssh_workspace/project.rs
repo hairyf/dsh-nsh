@@ -32,8 +32,9 @@ pub(super) struct Target {
 }
 
 pub(crate) struct Project {
+    directory: PathBuf,
     home: Option<String>,
-    verified: Arc<tokio::sync::OnceCell<()>>,
+    verified: Arc<tokio::sync::OnceCell<tempfile::TempPath>>,
     handle: String,
     root: String,
     alternate: String,
@@ -96,7 +97,9 @@ pub(super) async fn register(
     );
     let key =
         digest(&json!([service.runtime.profile(), host.id, endpoint(host), root]).to_string());
+    let dir = std::path::absolute(service.dsh_home.join("dsh-nsh/ssh-projects").join(&key))?;
     let project = Arc::new(Project {
+        directory: dir.clone(),
         home: (host.kind == "ssh").then(|| home.to_owned()),
         verified: Arc::default(),
         handle,
@@ -141,7 +144,6 @@ pub(super) async fn register(
             "ssh/agent-target-mismatch"
         );
     }
-    let dir = std::path::absolute(service.dsh_home.join("dsh-nsh/ssh-projects").join(&key))?;
     fs::create_dir_all(&dir)?;
     let provider = match host.kind.as_str() {
         "docker" => "Docker",
@@ -247,24 +249,18 @@ impl Registry {
 }
 
 impl Project {
-    fn selected(&self, state: &Value) -> Result<bool> {
-        ensure!(
-            state["hosts"]
-                .as_array()
-                .is_some_and(|hosts| hosts.iter().any(|h| h["handle"] == self.handle)),
-            "ssh/agent-host-unavailable"
-        );
-        if state.get("selection") == Some(&Value::Null) {
-            return Ok(false);
-        }
-        if state["selection"]["host"] == self.alternate && state["selection"]["cwd"] == self.root {
-            return Ok(false);
-        }
-        ensure!(
-            state["selection"]["host"] == self.handle && state["selection"]["cwd"] == self.root,
-            "ssh/agent-target-mismatch"
-        );
-        Ok(true)
+    // The host reads the verified target outside the empty workspace. A new
+    // connection gets a different file, removed when the project closes.
+    fn publish_binding(&self) -> Result<tempfile::TempPath> {
+        let file = self
+            .directory
+            .with_file_name(format!("{}.json", uuid::Uuid::new_v4().simple()));
+        let record = json!({
+            "project": self.directory.file_name().and_then(|s| s.to_str()).context("ssh/invalid-workspace")?,
+            "handle": self.handle, "alternate": self.alternate, "cwd": self.root,
+        });
+        crate::store::write_atomic(&file, &serde_json::to_vec(&record)?, true)?;
+        Ok(tempfile::TempPath::try_from_path(file)?)
     }
 
     pub(crate) async fn bind(
@@ -277,42 +273,54 @@ impl Project {
         let project = binding.upgrade().context("ssh/disconnected")?;
         let verified = project.verified.clone();
         let home = project.home.clone();
-        let request = json!({"handle":project.handle,"path":project.root});
+        let handle = project.handle.clone();
+        let root = project.root.clone();
         drop(project);
-        if let Some(home) = home {
-            verified
-                .get_or_try_init(|| async {
+        let file = verified
+            .get_or_try_init(|| async {
+                if let Some(home) = home {
                     let listing = tokio::time::timeout(
                         Duration::from_secs(120),
-                        conn.rpc_call("execHostOption/listDirectories", request.clone()),
+                        conn.rpc_call(
+                            "execHostOption/listDirectories",
+                            json!({"handle":handle,"path":root}),
+                        ),
                     )
                     .await
                     .context("ssh/agent-timeout")??;
                     ensure!(
-                        listing["path"] == request["path"] && listing["home"] == home,
+                        listing["path"] == root && listing["home"] == home,
                         "ssh/agent-target-mismatch"
                     );
-                    Ok::<(), anyhow::Error>(())
-                })
-                .await?;
-        }
-        let args = json!({"sessionId":sid});
-        let state = conn.rpc_call("execHostOption/state", args.clone()).await?;
-        let project = binding.upgrade().context("ssh/disconnected")?;
-        if !project.selected(&state)? {
-            let selection = json!({"sessionId":sid,"handle":project.handle,"cwd":project.root});
-            drop(project);
-            conn.rpc_call("execHostOption/setSelection", selection)
-                .await?;
-            let state = conn.rpc_call("execHostOption/state", args).await?;
-            ensure!(
+                }
                 binding
                     .upgrade()
                     .context("ssh/disconnected")?
-                    .selected(&state)?,
-                "ssh/agent-not-selected"
-            );
-        }
+                    .publish_binding()
+            })
+            .await?;
+        let token = file
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .context("ssh/invalid-workspace")?
+            .to_owned();
+        drop(verified);
+        ensure!(binding.upgrade().is_some(), "ssh/disconnected");
+        let target = super::call_ops(
+            conn,
+            &handle,
+            &root,
+            "bind",
+            json!({"sessionId":sid,"binding":token}),
+        )
+        .await?;
+        let project = binding.upgrade().context("ssh/disconnected")?;
+        ensure!(
+            target["kind"] == "exec-host"
+                && target["id"] == project.handle
+                && target["cwd"] == project.root,
+            "ssh/agent-target-mismatch"
+        );
         Ok(())
     }
 }
@@ -328,6 +336,7 @@ mod tests {
 
     fn fixture() -> Arc<Project> {
         Arc::new(Project {
+            directory: PathBuf::from("C:/home/dsh-nsh/ssh-projects").join(digest("build")),
             home: None,
             verified: Arc::default(),
             handle: "ssh-build".into(),
@@ -428,63 +437,65 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn selection_must_match_both_host_and_directory() {
-        let project = fixture();
-        let hosts = json!([{"handle":project.handle}]);
-        let previous_login =
-            json!({"hosts":hosts,"selection":{"host":project.alternate,"cwd":project.root}});
-        assert!(!project.selected(&previous_login).unwrap());
-        for invalid in [
-            json!({"hosts":hosts,"selection":{"host":project.alternate,"cwd":"/other"}}),
-            json!({}),
-            json!({"hosts":[],"selection":null}),
-            json!({"hosts":hosts,"selection":{"host":"ssh-other","cwd":project.root}}),
-            json!({"hosts":hosts,"selection":{"host":project.handle,"cwd":"/tmp"}}),
-            json!({"hosts":hosts}),
-        ] {
-            assert!(project.selected(&invalid).is_err(), "{invalid}");
-        }
-    }
-
     #[tokio::test]
     async fn binds_first_turn_then_rechecks_without_retargeting() -> Result<()> {
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = calls.clone();
-        let app = Router::new().route("/",get(|| async {
-            (axum::http::StatusCode::SEE_OTHER,[("set-cookie","dsh-auth-test=local; Path=/")],"")
-        })).route("/api/execHostOption/{method}",post(move |Json(req): Json<Value>|{
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().to_owned();
+        let bind = move |Json(req): Json<Value>| {
             let index = counter.fetch_add(1, Ordering::SeqCst);
+            let dir = dir.clone();
             async move {
-                let selection = json!({"host":"ssh-build","cwd":"/srv/app"});
-                let args = &req["payload"]["args"];
-                let result = if index==1 {
-                    assert_eq!(req["method"],"execHostOption/setSelection");
-                    assert_eq!(*args,json!({"sessionId":"s","handle":"ssh-build","cwd":"/srv/app"}));
-                    selection
-                } else {
-                    assert_eq!(req["method"],"execHostOption/state");
-                    assert_eq!(*args,json!({"sessionId":"s"}));
-                    let selection = match index {
-                        0 => Value::Null,
-                        2 | 3 => selection,
-                        _ => json!({"host":"ssh-other","cwd":"/srv/app"}),
-                    };
-                    json!({"hosts":[{"handle":"ssh-build"}],"selection":selection})
-                };
-                Json(json!({"type":"server-response","rpcId":req["rpcId"],"result":{"ok":true,"value":result}}))
+                assert_eq!(req["op"], "bind");
+                assert_eq!(req["params"]["sessionId"], "s");
+                let token = req["params"]["binding"].as_str().unwrap();
+                let file = dir.join(format!("{token}.json"));
+                let record: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+                assert_eq!(
+                    record,
+                    json!({
+                        "project": digest("build"), "handle": "ssh-build",
+                        "alternate": "nsh-mux-mtest", "cwd": "/srv/app"
+                    })
+                );
+                let mut target = json!({"kind":"exec-host", "id":req["handle"], "cwd":req["root"]});
+                if index == 2 {
+                    target["id"] = json!("ssh-other");
+                }
+                if index == 3 {
+                    target["cwd"] = json!("/tmp");
+                }
+                Json(json!({"ok":true,"value":target}))
             }
-        }));
+        };
+        let app = Router::new()
+            .route(
+                "/",
+                get(|| async {
+                    (
+                        axum::http::StatusCode::SEE_OTHER,
+                        [("set-cookie", "dsh-auth-test=local; Path=/")],
+                        "",
+                    )
+                }),
+            )
+            .route(super::super::OPS_API, post(bind));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let conn = DshConnection::connect(&format!("http://{addr}"), "test", true).await?;
-        let project = fixture();
+        let mut project = fixture();
+        Arc::get_mut(&mut project).unwrap().directory = tmp.path().join(digest("build"));
         let binding = Arc::downgrade(&project);
         Project::bind(&binding, &conn, "s").await?;
         Project::bind(&binding, &conn, "s").await?;
         assert!(Project::bind(&binding, &conn, "s").await.is_err());
-        assert_eq!(calls.load(Ordering::SeqCst), 5);
+        assert!(Project::bind(&binding, &conn, "s").await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+        assert_eq!(fs::read_dir(tmp.path())?.count(), 1);
+        drop(project);
+        assert_eq!(fs::read_dir(tmp.path())?.count(), 0);
         task.abort();
         Ok(())
     }

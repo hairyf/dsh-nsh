@@ -4,16 +4,16 @@
 "use strict";
 module.exports = {
   name: "nsh-remote-bash",
-  inject: ["tools", "shell", "systemPrompt", "shellEnv", "workingDirectory", "toolExecHosts"],
+  inject: ["tools", "shell", "systemPrompt", "shellEnv", "workingDirectory", "execHostPolicy"],
   apply(ctx, config) {
     const bash = require(config.path);
-    const selected = scope => scope?.session && ctx.toolExecHosts.selectionOf(scope.session);
+    const selected = scope => scope?.session && ctx.execHostPolicy.currentHost(scope.session).kind === "exec-host";
     const tools = {
       register(def) {
         const remote = {
           ...def,
           execute(args, exec) {
-            if (!exec.host) throw new Error("Bash requires an active SSH host.");
+            if (!exec.host) throw new Error("Bash requires an active execution host.");
             return def.execute(args, exec);
           },
         };
@@ -34,7 +34,7 @@ module.exports = {
           required: true,
           interpolate: false,
           text: ({ agent }) => selected(agent)
-            ? "Use bash for commands in this remote SSH workspace. PowerShell is local-only. " + section.text
+            ? "Use bash for commands in this remote workspace. PowerShell is local-only. " + section.text
             : "",
         });
       },
