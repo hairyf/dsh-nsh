@@ -43,7 +43,7 @@ test("the published types and official NSH commands work outside the workspace",
   try {
     const archive = join(work, "types.tgz");
     run(join(repo, "packages/extensions"), ["bun", "pm", "pack", "--filename", archive]);
-    cpSync(join(repo, "plugins/adapt/extension-example"), plugin, {
+    cpSync(join(repo, "examples/extension"), plugin, {
       recursive: true,
       filter: (path) =>
         !/[\\/](node_modules|\.nsh|.*\.secret|root\.pub|index\.nshpkg|bun\.lock)$/.test(path),

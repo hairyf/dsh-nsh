@@ -1,0 +1,78 @@
+import { metadata as rewindMetadata } from "../../plugins/builtin/rewind/meta";
+import type { ExtensionContext } from "../inject/extension-context";
+import { rewindCommand } from "../../plugins/builtin/rewind/shared/command";
+import { RewindPicker } from "../../plugins/builtin/rewind/tui/picker";
+import { metadata as sidechatMetadata } from "../../plugins/builtin/sidechat/meta";
+import { sidechatCommand } from "../../plugins/builtin/sidechat/meta";
+import { sidechatTuiPlugin } from "../../plugins/builtin/sidechat/tui";
+import { metadata as speechMetadata } from "../../plugins/builtin/speech/meta";
+import { readAloudMeta, voiceInputMeta } from "../../plugins/builtin/speech/meta";
+import { speechTerminal } from "../../plugins/builtin/speech/tui/terminal";
+import { speech } from "../../plugins/builtin/speech/shared/speech-state";
+import { metadata as supermeshMetadata } from "../../plugins/builtin/supermesh/meta";
+import { supermeshMeta } from "../../plugins/builtin/supermesh/meta";
+import { supermeshTuiPlugin } from "../../plugins/builtin/supermesh/tui";
+import { metadata as kernelMetadata } from "../../plugins/builtin/kernel/meta";
+import { thirdKernelMeta } from "../../plugins/builtin/kernel/meta";
+import { thirdKernelTuiPlugin } from "../../plugins/builtin/kernel/tui";
+namespace rewindBuiltin {
+  export const policy = "required";
+  export const inject = {};
+  export function apply(ctx: ExtensionContext) {
+    ctx.terminal.overlay(rewindCommand.name, RewindPicker);
+  }
+}
+namespace sidechatBuiltin {
+  export const policy = "managed";
+  export const inject = { plugins: ["@deepseek-ai/dsh-client-ui-sidechat"] };
+  export function apply(ctx: ExtensionContext) {
+    ctx.commands.register(sidechatCommand);
+    ctx.tui.register(sidechatTuiPlugin);
+  }
+}
+namespace speechBuiltin {
+  export const policy = "required";
+  export const inject = {};
+  export function apply(ctx: ExtensionContext) {
+    ctx.inject({ plugins: [readAloudMeta] }, (child) => {
+      const { canPlay } = speech(child.store);
+      child.provide("speech", { canPlay });
+    });
+    ctx.inject({ plugins: [voiceInputMeta] }, (child) => {
+      child.terminal.register(speechTerminal);
+    });
+  }
+}
+namespace supermeshBuiltin {
+  export const policy = "managed";
+  export const inject = { plugins: ["dsh-supermesh"] };
+  export function apply(ctx: ExtensionContext) {
+    ctx.commands.register({ name: supermeshMeta.id, meta: supermeshMeta });
+    ctx.tui.register(supermeshTuiPlugin);
+  }
+}
+namespace kernelBuiltin {
+  export const policy = "managed";
+  export const inject = { plugins: ["dsh-third-kernel"] };
+  export function apply(ctx: ExtensionContext) {
+    ctx.tui.register(thirdKernelTuiPlugin);
+    const picker = ctx.store.extensions.kernel;
+    ctx.commands.register({
+      name: "kernel",
+      meta: thirdKernelMeta,
+      overlay: "plugin:kernel",
+      start() {
+        picker.target.set(null);
+        void picker.load();
+      },
+    });
+    return () => picker.invalidate();
+  }
+}
+export const entries = [
+  { metadata: rewindMetadata, ...rewindBuiltin },
+  { metadata: sidechatMetadata, ...sidechatBuiltin },
+  { metadata: speechMetadata, ...speechBuiltin },
+  { metadata: supermeshMetadata, ...supermeshBuiltin },
+  { metadata: kernelMetadata, ...kernelBuiltin },
+] as const;

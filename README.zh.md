@@ -28,7 +28,7 @@
 
 <img src="docs/assets/gallery/bot.webp" alt="Atlas Search 群聊：Aria 请 Finn 分享测速结果，Nova 核查边界情况" width="100%" />
 
-在主机上启用 [DS Bot](plugins/adapt/bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
+在主机上启用 [DS Bot](plugins/builtin/bot/meta.md) 后，群聊与经典模式共用连接，各自保留草稿。
 
 ## 模型与提供商
 
@@ -91,7 +91,7 @@
 
 </details>
 
-终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/adapt/kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
+终端里用 `/resume` 继续会话，按 `Ctrl+B` 开关侧栏。启用[第三方内核](plugins/builtin/kernel/meta.md)后，`/kernel` 只切换当前会话的内核。
 
 想用的插件还没适配？欢迎[提 Issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml)，附上插件链接和使用场景，或[提交 PR](https://github.com/hairyf/dsh-nsh/compare)。
 
@@ -152,7 +152,7 @@ bun run dev
 <details>
 <summary>源码结构、独立服务与验证命令</summary>
 
-[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。插件适配代码放在 [plugins/adapt/](plugins/adapt/)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/dsh-nsh/packaging.md)。
+[应用](client/app/)与 [TUI](client/tui/) 通过[原生桥接](crates/dsh-native/)共用 [Rust 后端](server/)。[内置扩展](plugins/builtin/)与[外部插件](examples/extension/)共用 [Cordis 宿主](client/inject/cordis.ts)。详见[发布工作流](.github/workflows/release.yml)和 [TUI 打包指南](packages/dsh-nsh/packaging.md)。
 
 运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
 
@@ -184,4 +184,4 @@ DSH NSH 是基于 [NSH](https://github.com/longbridge/nsh) 的独立社区客户
 
 [AGPL-3.0-only](LICENSE) © Hairyf。`@dsh-nsh/extensions` 类型声明采用 [MIT 许可](packages/extensions/LICENSE)。
 
-第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。
+第三方声明：[NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/builtin/bot/NOTICE.txt) · [提供商图标](client/app/features/providers/brand-NOTICES.txt)。

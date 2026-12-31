@@ -28,7 +28,7 @@
 
 <img src="docs/assets/gallery/bot.webp" alt="Atlas Search group chat: Aria asks Finn to share the speed test results while Nova checks edge cases" width="100%" />
 
-With [DS Bot](plugins/adapt/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
+With [DS Bot](plugins/builtin/bot/meta.md) enabled on the host, group chats and Classic share a connection but keep separate drafts.
 
 ## Models and providers
 
@@ -91,7 +91,7 @@ Full size: [Phone](docs/assets/screens/phone.png) · [Tablet](docs/assets/screen
 
 </details>
 
-In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/adapt/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
+In the terminal, `/resume` reopens a session and `Ctrl+B` toggles the side panel. With [Third Kernel](plugins/builtin/kernel/meta.md) enabled, `/kernel` switches kernels for this session only.
 
 Missing a plugin? [Open an issue](https://github.com/hairyf/dsh-nsh/issues/new?template=feature_request.yml) with a link to the plugin and how you’d use it, or [submit a pull request](https://github.com/hairyf/dsh-nsh/compare).
 
@@ -152,7 +152,7 @@ bun run dev
 <details>
 <summary>Source layout, server and checks</summary>
 
-The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). Keep plugin code in [plugins/adapt/](plugins/adapt/). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/dsh-nsh/packaging.md).
+The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) through the [native bridge](crates/dsh-native/). [Built-in extensions](plugins/builtin/) and [external plugins](examples/extension/) share the [Cordis host](client/inject/cordis.ts). See the [release workflow](.github/workflows/release.yml) and [TUI packaging guide](packages/dsh-nsh/packaging.md).
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 
@@ -184,4 +184,4 @@ Thanks to the contributors of these projects.
 
 [AGPL-3.0-only](LICENSE) © Hairyf. The `@dsh-nsh/extensions` type declarations use the [MIT license](packages/extensions/LICENSE).
 
-Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/adapt/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).
+Third-party terms: [NSH Gallery](client/components/gallery-ui/NOTICE.md) · [DS Bot](plugins/builtin/bot/NOTICE.txt) · [Provider icons](client/app/features/providers/brand-NOTICES.txt).

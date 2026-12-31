@@ -1,4 +1,4 @@
-import { catalog } from "../../../plugins/registry/catalog";
+import { catalog } from "../../registry/catalog";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
@@ -171,11 +171,24 @@ function CatalogScene(props: ManagementProps) {
                   ],
             };
           });
+        const local = m().builtins.local.map((item): Entry => ({
+          title: item.id + "  " + state(item.enabled()),
+          detail: t("Local extension", "本机扩展"),
+          actions: [{ label: flip(item.enabled()), run: () => void item.toggle() }],
+        }));
         return tuiBundles(m().bundles())
           .map(catalog.display)
           .map((b): Entry => {
             const writable = tuiGroup(b) !== "base" && !b.readOnlyReason;
             const actions: Action[] = [];
+            const builtin = m().builtins.control(b.name);
+            if (builtin)
+              actions.push({
+                label: builtin.enabled()
+                  ? t("Disable local adapter", "停用本机适配")
+                  : t("Enable local adapter", "启用本机适配"),
+                run: () => void builtin.toggle(),
+              });
             if (b.dshNsh)
               actions.push({
                 label: t("Install local extension", "安装本机扩展"),
@@ -223,7 +236,8 @@ function CatalogScene(props: ManagementProps) {
                 .join("  "),
               actions,
             };
-          });
+          })
+          .concat(local);
       }
       case "providers": return props.store.channels().map(c => ({ title: c.name, detail: `${c.protocol}  ${c.baseUrl}  ${c.models.join(", ")}`,
         actions: [{ label: t("Test", "测试"), run: () => {

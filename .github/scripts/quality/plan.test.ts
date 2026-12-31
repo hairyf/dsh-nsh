@@ -23,7 +23,7 @@ test("release notes do not expand a code change into a full native run", () => {
     plan([
       notes,
       "docs/tui-parity.md",
-      "plugins/adapt/bot/tests/unit/read.test.ts",
+      "plugins/builtin/bot/tests/unit/read.test.ts",
       "packages/dsh-nsh-link/index.js",
       ".github/workflows/release-link.yml",
     ]),
@@ -32,7 +32,7 @@ test("release notes do not expand a code change into a full native run", () => {
   assert.deepEqual(plan([notes, app]), { ...empty, app: true });
   assert.deepEqual(plan([notes, tui]), { ...empty, tui: true });
   assert.deepEqual(plan([app, tui]), { ...empty, app: true, tui: true });
-  assert.deepEqual(plan([notes, "plugins/adapt/bot/app/detail-avatar.tsx"]), {
+  assert.deepEqual(plan([notes, "plugins/builtin/bot/app/details/detail-avatar.tsx"]), {
     ...empty,
     app: true,
     tui: true,
@@ -43,9 +43,10 @@ test("release notes do not expand a code change into a full native run", () => {
 test("cross-host moves and shared inputs select both suites", () => {
   for (const path of [
     "client/shared/sessions.ts",
-    "plugins/adapt/search/actions.tsx",
+    "plugins/builtin/sidechat/apply.ts",
+    "examples/extension/index.nsh.tsx",
     "client/inject/actions.ts",
-    "plugins/registry/app.ts",
+    "client/registry/app.ts",
     "client/app/tests/sunset.test.png",
   ]) {
     assert.deepEqual(plan([path]), { ...empty, app: true, tui: true });
@@ -76,7 +77,10 @@ test("cross-host moves and shared inputs select both suites", () => {
 test("backend work uses the core suites and terminal changes add PTY checks", () => {
   const core = { ...empty, rust: true, app: true, tui: true };
   assert.deepEqual(plan(["packages/video/covers/cover-4x3.jpg"]), empty);
-  assert.deepEqual(plan(["server/src/service.rs", "plugins/adapt/rewind/server/runtime.rs"]), core);
+  assert.deepEqual(
+    plan(["server/src/service.rs", "plugins/builtin/rewind/server/runtime.rs"]),
+    core,
+  );
   assert.deepEqual(plan(["server/src/pty.rs"]), {
     ...core,
     platforms: ["tui-linux", "tui-macos", "tui-windows"],
@@ -87,9 +91,9 @@ test("unknown inputs, native bridge and absent ranges cover all platforms", () =
   assert.equal(platforms.length, 8);
   for (const path of [
     "crates/dsh-native/src/lib.rs",
-    "plugins/registry/runtime.rs",
+    "runtime/archive/server/runtime.rs",
     "runtime/agent-host/index.js",
-    "plugins/internal/browser-agent/index.mjs",
+    "runtime/browser-agent/index.mjs",
     "nsh.lock",
     "new-input",
     undefined,

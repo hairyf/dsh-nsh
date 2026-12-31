@@ -27,7 +27,7 @@
 | [分栏](../client/tui/layout/split-side-panel.tsx) | 对应 | 允许分栏且至少 93 列时按 `Ctrl+B`。1–9 依次为目标、信息、任务、旁问、轨迹、子代理、工作区、插件、时间线。`Alt+Z` 缩放，`±` 或拖动分隔线调宽。旁问优先移动光标。聊天区至少 64 列，面板至少 28 列。 |
 | [轨迹和子代理](../client/tui/pages/trajectory-model.ts) | 部分 | 侧栏与全屏共用波形和热点。组合 `tool:`、`kind:`、`turn:`、`err:`、`>10s`、`tok>1k` 筛选。可按代理、父轮次和后代查看摘要，子会话转录有限。 |
 | [会话](../client/tui/pages/sessions.tsx) | 部分 | 84 列起双栏。按工作区分组，支持搜索、`Ctrl+P` 置顶、`Ctrl+R` 改名、`Shift+F10` 操作、分叉和新建。跨后端标签、归档和批量迁移有限。 |
-| [分支与撤回](../client/tui/pages/session-tree.tsx) | 部分 | 100 列起并排预览，`#序号` 或 `T轮次` 筛选。`Ctrl+O` 切过滤，`Ctrl+F` 从会话末尾或已完成回复处分叉。`Ctrl+B` 在目标末尾接续新分支，可复制草稿和引用，需手动发送。`/rewind` 或空输入框双击 Esc 进入[撤回选择器](../plugins/adapt/rewind/tui/picker.tsx)，可撤回消息或等待中的插话、预览和恢复文件。 |
+| [分支与撤回](../client/tui/pages/session-tree.tsx) | 部分 | 100 列起并排预览，`#序号` 或 `T轮次` 筛选。`Ctrl+O` 切过滤，`Ctrl+F` 从会话末尾或已完成回复处分叉。`Ctrl+B` 在目标末尾接续新分支，可复制草稿和引用，需手动发送。`/rewind` 或空输入框双击 Esc 进入[撤回选择器](../plugins/builtin/rewind/tui/picker.tsx)，可撤回消息或等待中的插话、预览和恢复文件。 |
 | [引导与设置](../client/tui/pages/settings.tsx) | 部分 | 接入、外观、模型、按键四步，用户发起登录。支持搜索和保存中英文内置设置。厂商登录、插件动态设置和通知渠道有限。 |
 | [扩展与管理](../client/tui/pages/management.tsx) | 部分 | 安装前核对来源并确认，市场校验版本。脚本、权限和版本豁免需另行批准。[本机扩展](extensions.md#本机安装)逐设备授权。MCP、定时任务、提供商和设备的部分高级表单与历史仅在图形端提供。 |
 | [外部会话](../server/src/migrate.rs) | 部分 | `/migrate` 支持 `claude-code`、`codex`、`omp`、`zcode`、`grok-build` 的 JSONL。每来源最多预览 64 文件、执行 200 文件。仅转换识别出的用户和助手文本。 |

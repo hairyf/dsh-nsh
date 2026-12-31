@@ -59,7 +59,7 @@ function check(): void {
     git("diff", "--find-renames", "--diff-filter=R", "--name-status", "-z", base, "HEAD"),
   );
   const rust = differences("cargo", "fmt", "--all", "--", "--check", "--files-with-diff");
-  const client = clientDifferences("client", "plugins/adapt", "plugins/registry");
+  const client = clientDifferences("client", "plugins/builtin", "examples/extension");
   const debt = new Set(
     [...rust, ...client].map((file) =>
       relative(toNamespacedPath(process.cwd()), toNamespacedPath(file)).replaceAll("\\", "/"),

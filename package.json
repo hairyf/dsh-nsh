@@ -15,11 +15,11 @@
     "test:native": "bun scripts/test-suites.ts app && bun run test:tui",
     "test:tui": "bun scripts/test-suites.ts tui",
     "test:windows": "bun scripts/test-suites.ts windows",
-    "test:extensions": "bun scripts/extension-types.ts --check && bun scripts/check-verified.ts && bun test ./packages/extensions/tests/",
-    "build": "nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
-    "lint": "oxlint client plugins/adapt plugins/registry",
-    "fmt": "oxfmt --write client plugins/adapt plugins/registry",
-    "fmt:check": "oxfmt --check client plugins/adapt plugins/registry",
+    "test:extensions": "bun scripts/builtins.ts --check && bun scripts/extension-types.ts --check && bun scripts/check-verified.ts && bun test ./packages/extensions/tests/",
+    "build": "bun scripts/builtins.ts && nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
+    "lint": "oxlint client plugins/builtin examples/extension",
+    "fmt": "oxfmt --write client plugins/builtin examples/extension",
+    "fmt:check": "oxfmt --check client plugins/builtin examples/extension",
     "dev": "nsh run client/app/app.tsx",
     "dev:android": "nsh run client/app/app.tsx --target android",
     "dev:ios": "nsh run client/app/app.tsx --target ios",
@@ -28,6 +28,7 @@
     "server": "cargo run -p dsh-nsh-server -- serve"
   },
   "dependencies": {
+    "@deepseek-ai/cordis": "4.3.0",
     "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1"
   },
   "devDependencies": {
@@ -38,7 +39,8 @@
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "sharp": "^0.34.5",
-    "simple-git-hooks": "^2.14.0"
+    "simple-git-hooks": "^2.14.0",
+    "typescript": "5.9.3"
   },
   "peerDependencies": {},
   "simple-git-hooks": {
@@ -46,11 +48,11 @@
     "preserveUnused": true
   },
   "nano-staged": {
-    "{client,plugins/adapt,plugins/registry}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": [
+    "{client,plugins/builtin,examples/extension}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": [
       "oxlint --fix",
       "oxfmt --write"
     ],
-    "{client,plugins/adapt,plugins/registry}/**/*.{json,css,md,yml,yaml}": "oxfmt --write",
+    "{client,plugins/builtin,examples/extension}/**/*.{json,css,md,yml,yaml}": "oxfmt --write",
     ".github/scripts/**/*.ts": "oxfmt --write",
     ".github/workflows/{ci,platforms,packages}.yml": "oxfmt --write",
     "{package.json,.github/package.json}": "oxfmt --write",

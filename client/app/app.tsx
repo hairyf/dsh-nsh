@@ -1,4 +1,3 @@
-import { watchActions } from "../inject/actions";
 import { startExtensionHost } from "../inject/extension-host";
 import { Slot } from "../inject/slots";
 import { cleanup, lifecycle, mount, platform, View } from "nsh";
@@ -10,7 +9,6 @@ import { FirstLaunch } from "./ui/first-launch";
 export function App() {
   const store = createDshStore(new Backend());
   startExtensionHost(store);
-  watchActions(store);
   store.management.watchPlugins(() => lifecycle() !== "background");
   cleanup(store.startRuntime(platform.desktop));
   return (

@@ -1,6 +1,6 @@
 import type { DshStore } from "../shared/app-store";
 import type { AppPage } from "../app/types/navigation";
-import { adapters } from "../../plugins/registry/app";
+import { adapterOrder, catalog } from "../registry/catalog";
 import { dynamicApp } from "./dynamic";
 import { supportsPluginUI } from "./visibility";
 import { isAdapterActive } from "./activation";
@@ -8,31 +8,19 @@ import type { AppPluginAdapter, LauncherPluginItem, SidebarPluginItem } from "./
 
 // Market and installed lists may also contain host-supplied rows for hidden adapters.
 const hiddenPackages = new Set(
-  adapters.filter((p) => !supportsPluginUI(p.meta)).map((p) => p.meta.packageName),
+  adapterOrder.filter((name) => !supportsPluginUI(catalog.meta(name)!)),
 );
 export const isAppPackageVisible = (name: string) => !hiddenPackages.has(name);
-export const appPlugins: readonly AppPluginAdapter[] = adapters.filter((p) =>
-  isAppPackageVisible(p.meta.packageName),
-);
-
-export const registeredAppPlugins = () => [
-  ...appPlugins,
-  ...dynamicApp.entries().filter((p) => supportsPluginUI(p.meta)),
-];
+export const registeredAppPlugins = (store: DshStore) =>
+  dynamicApp.entries(store).filter((p) => supportsPluginUI(p.meta));
 
 export function getActiveAppPlugins(
   store: DshStore,
   point?: AppPluginAdapter["mountPoints"][number],
 ): AppPluginAdapter[] {
-  return registeredAppPlugins().filter(
+  return registeredAppPlugins(store).filter(
     ({ meta, mountPoints }) =>
       (!point || mountPoints.includes(point)) && isAdapterActive(store, meta),
-  );
-}
-
-export function registeredModes() {
-  return registeredAppPlugins().filter(
-    (plugin) => plugin.mode && plugin.mountPoints.includes("app.mode"),
   );
 }
 

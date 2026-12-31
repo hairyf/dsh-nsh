@@ -1,7 +1,8 @@
 import { batch, computed, effect, signal } from "nsh";
+import { builtinPolicy } from "../inject/builtin-policy";
 import { extensionManager } from "./extension-manager";
 import { local, type PluginComponent, type PluginSettings } from "./plugin-catalog";
-import { catalog } from "../../plugins/registry/catalog";
+import { catalog } from "../registry/catalog";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
@@ -712,6 +713,7 @@ export function createManagement(
   }
   return {
     resetDevice,
+    builtins: builtinPolicy((message) => showNotice("DSH NSH", message, "error")),
     localExtensions,
     tasks,
     bundles,

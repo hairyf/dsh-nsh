@@ -1,3 +1,4 @@
+import { startTuiBuiltins } from "../../registry/tui";
 import { panelCommandSlot } from "../../inject/panels";
 import { ConfigImport } from "../../components/native/config-import";
 import { HostedShare } from "../../components/native/hosted-share";
@@ -41,6 +42,7 @@ const panelCommands = new Map<string, TuiPanelId>([
 
 export function Shell(props: {store:DshStore}) {
   const store=props.store;
+  startTuiBuiltins(store);
   store.management.observe(store,()=>store.runtime().connected ? "plugins" : null);
   const sessionFlag = () => linkedSignal((): boolean => { store.activeSessionId(); return false; });
   const scene = signal<TuiScene>(store.activeSessionId() ? "chat" : startupScene(store.settings(), store.skipLaunchpad));

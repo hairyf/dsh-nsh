@@ -6,7 +6,7 @@ import { LibraryCard, libraryCardButton, libraryColumn, libraryExpansion, Librar
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
 import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
-import { adapterOrder, catalog, officialAdapters } from "../../../plugins/registry/catalog";
+import { adapterOrder, catalog, officialAdapters } from "../../registry/catalog";
 import { isBundlePresent } from "../../shared/plugin-catalog";
 import { PluginComponents, PluginDetails } from "./plugin-components";
 import { PathLabel } from "../../components/native/path-label";
@@ -84,7 +84,8 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
   m.observe(s, () => (plugins() || connectors() ? "plugins" : null));
   m.observe(s, () => (plugins() ? "market" : null));
   const lang = () => s.settings().lang;
-  const iconFor = (name: string) => registeredAppPlugins().find((a) => a.meta.packageName === name);
+  const iconFor = (name: string) =>
+    registeredAppPlugins(s).find((a) => a.meta.packageName === name);
   function settingsFor(name: string) {
     if (m.incompatiblePlugins()[name]) return;
     const config = iconFor(name)?.configuration;
@@ -333,7 +334,8 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
             .version?.match(/^v?\d+\.\d+\.\d+-(alpha|beta)(?:[.+]|$)/i)?.[1]
             ?.toLowerCase()
         : undefined;
-    const iconSize = iconFor(item().name)?.meta.cardIconSize ?? 19;
+    const iconSize =
+      catalog.meta(item().name)?.cardIconSize ?? iconFor(item().name)?.meta.cardIconSize ?? 19;
     const incompatible = () => !!m.incompatiblePlugins()[item().name];
     const writable = () => isInstalled() && !activeItem().readOnlyReason;
     const canToggle = () =>
@@ -343,6 +345,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
       activeItem().availability !== "missing";
     const canRemove = () =>
       writable() && activeItem().removable && !catalog.embedded(activeItem().name);
+    const builtin = () => m.builtins.control(item().name);
     const grant = () => m.localExtensions.grant(item().name);
     const canInstallClient = () => isInstalled() && !!activeItem().dshNsh && !incompatible();
     const offer = () => m.pluginUpdates()[item().name];
@@ -385,7 +388,12 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
         >
           <LibraryIcon>
             {iconFor(item().name)?.renderIcon?.(icon()) ?? (
-              <Icon name={iconFor(item().name)?.meta.icon ?? "puzzle"} {...icon()} />
+              <Icon
+                name={
+                  iconFor(item().name)?.meta.icon ?? catalog.meta(item().name)?.icon ?? "puzzle"
+                }
+                {...icon()}
+              />
             )}
           </LibraryIcon>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -488,7 +496,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                   owner={{ bundle: activeItem() }}
                 />
                 <Slot name="plugins.detail.actions" store={s} owner={{ bundle: activeItem() }} />
-                <If when={canRemove() || canInstallClient() || !!grant()}>
+                <If when={canRemove() || canInstallClient() || !!grant() || !!builtin()}>
                   <View style={incompatible() ? row.disabledStyle : undefined}>
                     <Menu
                       align="end"
@@ -504,6 +512,18 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                         />
                       }
                     >
+                      <If when={builtin()}>
+                        {(control) => (
+                          <Action
+                            label={
+                              control().enabled()
+                                ? t("停用本机适配", "Disable local adapter")
+                                : t("启用本机适配", "Enable local adapter")
+                            }
+                            onSelect={() => void control().toggle()}
+                          />
+                        )}
+                      </If>
                       <If when={canInstallClient()}>
                         <Action
                           label={
@@ -749,6 +769,15 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                 />
                 <Separator />
                 <Action label={t("刷新列表", "Refresh list")} onSelect={refreshAll} />
+                <Each of={m.builtins.local} key={(item) => item.id}>
+                  {(item) => (
+                    <Action
+                      label={t("本机扩展 · ", "Local extension · ") + item().id}
+                      checked={item().enabled()}
+                      onSelect={() => void item().toggle()}
+                    />
+                  )}
+                </Each>
                 <Each
                   of={Object.values(m.localExtensions.grants()).filter(
                     (g) => !g.revoked && !m.bundles().some((b) => b.name === g.package),

@@ -2,14 +2,14 @@
 
 同一 npm 包可提供 Cordis 后端、NSH App、终端和 Web 客户端。用 NSH 0.11.1 检查、签名和打包。[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 仅提供 [MIT](../packages/extensions/LICENSE) 类型声明，运行时 API 由宿主传入。
 
-[创建插件](#创建插件) · [签名与打包](#签名与打包) · [本机安装](#本机安装) · [开发者认证](#开发者认证) · [App 与终端](#app-与终端) · [159 个 DSH 槽位](#dsh-原生槽位参考) · [宿主维护](#宿主维护)
+[创建插件](#创建插件) · [依赖与服务](#依赖与服务) · [签名与打包](#签名与打包) · [本机安装](#本机安装) · [开发者认证](#开发者认证) · [内置扩展](#内置扩展) · [App 与终端](#app-与终端) · [159 个 DSH 槽位](#dsh-原生槽位参考) · [宿主维护](#宿主维护)
 
 ## 创建插件
 
-在 `dsh-nsh` 的上级目录复制[双端示例](../plugins/adapt/extension-example)，将类型依赖指回仓库。
+在 `dsh-nsh` 的上级目录复制[双端示例](../examples/extension)，将类型依赖指回仓库。
 
 ```sh
-cp -R dsh-nsh/plugins/adapt/extension-example dsh-plugin-greeting
+cp -R dsh-nsh/examples/extension dsh-plugin-greeting
 cd dsh-plugin-greeting
 bun add -d @dsh-nsh/extensions@file:../dsh-nsh/packages/extensions
 nsh --version
@@ -26,7 +26,7 @@ nsh check .
 | `tsconfig.json` | 继承 `nsh check .` 生成的 `.nsh/tsconfig.json` | 开发时使用 |
 | `index.nsh.tsx` | 默认导出激活函数，可导入 `client/` 下的组件 | 开发时使用 |
 | `root.pub` | 本次签发用的根公钥，单行 Base64 | 是 |
-| `index.nshpkg` | 官方签名的 NSH 扩展，最大 8 MiB | 是 |
+| `index.nshpkg` | 由 NSH 签名的扩展，最大 8 MiB | 是 |
 | `client/index.js` | 可选的 DSH Web 入口 | 按需 |
 
 NSH 从入口目录查找 `tsconfig.json`，两个配置和入口均放根目录。ID 使用自有反向域名，至少两段，最多 200 字符。每段以小写字母开头，可含小写字母、数字和短横线。宿主保留 `dev.dshnsh.*`。
@@ -50,6 +50,48 @@ export default function activate(api: DshNshAPI) {
 - `ctx.effect(start)` 立即执行并托管返回的取消函数。注册和订阅可提前释放，回调也可返回清理函数。
 - `ctx.request<T>(action, args)` 沿用当前设备管理 RPC 权限，拒绝失效上下文的结果。异步写回前核对草稿或会话归属。
 - NSH 0.11.1 扩展包不支持 `rust/root`。独立后端使用 Cordis。调用宿主已编译的原生模块时，用 `--app ../dsh-nsh` 替换打包参数 `--host dev.dshnsh.app --api 1.0`。
+
+## 依赖与服务
+
+[客户端宿主](../client/inject/cordis.ts)使用 `@deepseek-ai/cordis` 4.3.0。通过 `api.onEnabled(id, { inject, apply })` 为整个扩展追加依赖。宿主自动要求本包后端启用，并核对逐设备授权、包名、ID 和根公钥。若整个 App 插件依赖 Bot，在 `activate` 内改用 `return registerBotTools(api, "org.example.dsh.greeting")`。
+
+```tsx
+export function registerBotTools(api: DshNshAPI, id: string) {
+  return api.onEnabled(id, {
+    inject: { plugins: ["ds-bot"], services: ["bot"] },
+    apply(ctx) {
+      const { Badge } = ctx.ui;
+      ctx.slots.register({ name: "conversation.input.right", id }, () => (
+        <Badge label={String(ctx.bot.sessionIds().length)} />
+      ));
+    },
+  });
+}
+```
+
+- `inject.plugins` 填 DSH 包名。用 `{ name, components }` 指定包内组件的 `rowId`，所有组件都要启用且处于 `active`。
+- `inject.services` 填当前设备和进程中的客户端服务名。宿主等待全部依赖就绪，用 `ctx.bot` 或 `ctx.services.bot` 取值。切换设备或后端进程会重建上下文。
+- `ctx.inject` 只控制回调内的注册。依赖失效时清理这一组，恢复后重新执行。数组写法等价于 `{ services: [...] }`。
+- `ctx.provide(name, value)` 发布服务，返回的函数可提前撤回服务。自定义名称以字母开头，可含数字、点、短横线和下划线。用 TypeScript 模块扩充为 `@dsh-nsh/extensions` 的 `Services` 声明类型。
+
+[Bot](../plugins/builtin/bot/apply.ts) 仅在 App 提供 `bot.sessionIds(): string[]`。[语音](../plugins/builtin/speech/apply.ts) 独立加载语音输入与朗读。朗读包启用后，`speech.canPlay(): boolean` 反映实际播放能力。若仅部分功能依赖服务，在普通 `onEnabled` 回调中调用 `registerOptionalTools(ctx)`。
+
+```tsx
+export function registerOptionalTools(ctx: import("@dsh-nsh/extensions").ExtensionContext) {
+  ctx.inject(["speech"], child => {
+    const { Badge } = child.ui;
+    child.slots.register({ name: "conversation.input.right", id: "speech-status" }, () => (
+      <Badge label={child.speech.canPlay() ? "Audio ready" : "Audio unavailable"} />
+    ));
+  });
+  ctx.inject({ plugins: [{
+    name: "@deepseek-ai/dsh-experimental-forge-bundle",
+    components: ["worktree", "worktree-ui"],
+  }] }, child => {
+    child.provide("org.example.workspace", { current: () => child.store.deviceScope() });
+  });
+}
+```
 
 ## 签名与打包
 
@@ -142,6 +184,39 @@ git diff -- plugins/verified
 - **撤销** 将完整发布公钥加入 [revoked.json](../plugins/verified/revoked.json)，重新生成并提交名单。宿主更新后拒绝该密钥签名的所有插件，包括社区签名。用户可立即撤销本机信任。
 - **换钥** 撤销旧公钥，提交新公钥和证明。维护者移出旧证书，重新审核、签发并更新名单。
 
+## 内置扩展
+
+在 `plugins/builtin/<插件>/meta.ts` 导出 `metadata`，包含稳定的 `id`、排序值 `order` 和 DSH 包元数据 `packages`。客户端共用一个 [apply.ts](../plugins/builtin/sidechat/apply.ts) 入口。以[旁问](../plugins/builtin/sidechat/meta.ts)为例，`/btw`、App 标签页和 TUI 侧栏随主机插件一起启停。
+
+```ts
+import type { ExtensionContext } from "../../../client/inject/extension-context";
+import { sidechatCommand } from "./meta";
+import { sidechatAppPlugin } from "./app";
+import { sidechatTuiPlugin } from "./tui";
+
+export const policy = "managed";
+export const inject = { plugins: ["@deepseek-ai/dsh-client-ui-sidechat"] };
+
+export function apply(ctx: ExtensionContext) {
+  ctx.commands.register(sidechatCommand);
+  ctx.app.register(sidechatAppPlugin);
+  ctx.tui.register(sidechatTuiPlugin);
+}
+```
+
+| `policy` | 启动条件 | 本机开关 |
+| --- | --- | --- |
+| `required` | 宿主必备，仍须满足 `inject`。撤回常驻，Bot 等待 `ds-bot`。 | 无 |
+| `managed` | `inject.plugins` 至少声明一个包，跟随 DSH 启停。 | 无 |
+| `enabled` | 默认启用，等待依赖。 | 可关闭 |
+| `disabled` | 本机启用后等待依赖。 | 可开启 |
+
+DSH 开关只管理后端。本机选择按扩展 ID 保存。有后端包时在插件操作菜单切换，纯客户端扩展填 `packages: []`，在 App 的插件筛选菜单或终端的插件列表切换。使用 `ctx.inject` 分别挂载可选功能，参见 [Forge](../plugins/builtin/forge/apply.ts)。
+
+`app/` 和 `tui/` 目录决定各端收录的插件。状态与 RPC 放在 `shared/`，Rust 实现放在各插件的 `server/`，按需接入[启动钩子](../server/src/inject/registry.rs)或[服务表](../server/src/service/extensions.rs)。
+
+双端插件从 `./app` 或其子目录具名导入 App 组件，单独调用 `ctx.app.register(组件)` 或 `ctx.actions.register(动作)`。运行 `bun scripts/builtins.ts` 生成[客户端清单](../client/registry/)并随代码提交。生成器从终端入口移除这些导入和注册，保留共享命令、服务和清理函数。
+
 ## App 与终端
 
 在 `onEnabled` 内同步注册两端，共享 `meta` 和业务状态。`meta.id` 标识适配器，`meta.packageName` 匹配 npm 包名。标题和描述提供中英文。宿主检查安装、启用、可用性与 `requiredRows` 指定的 Cordis 组件。`desktopOnly` 限制图形入口。以下示例注册编辑器按钮和侧栏页面。
@@ -191,7 +266,7 @@ ctx.app.register({
 
 ### 终端和命令
 
-`tui.side-panel` 的 `panelSlot` 提供侧栏，使用 `plugin:` 前缀的 id，num 为插入顺序，commands 中写去掉斜杠的命令。create(store, visible) 返回 pending、submit、render 三个函数。按 visible() 控制轮询，render(surface) 可使用 width()、rows()、scroll(by)、hint(read) 和 panel.bind(handler)。终端的 surface.t 参数顺序是英文、中文。参见[双端示例](../plugins/adapt/extension-example/index.nsh.tsx)。
+`tui.side-panel` 的 `panelSlot` 提供侧栏，使用 `plugin:` 前缀的 id，num 为插入顺序，commands 中写去掉斜杠的命令。create(store, visible) 返回 pending、submit、render 三个函数。按 visible() 控制轮询，render(surface) 可使用 width()、rows()、scroll(by)、hint(read) 和 panel.bind(handler)。终端的 surface.t 参数顺序是英文、中文。参见[双端示例](../examples/extension/index.nsh.tsx)。
 
 ```ts
 ctx.commands.register({ meta, name: "notes", overlay: "plugin:notes", start() {} });
@@ -205,6 +280,24 @@ ctx.tui.register({
 ```
 
 `overlay.id` 与命令的 overlay 及 App palette.kind 一致。drafts 允许草稿态，choices 可指定 confirm，密钥输入使用 secret.valid 和 secret.submit。直接转交 DSH 的命令用 `ctx.commands.register({ meta, name: "notes", usage: "notes <text>" })`。命令名应与后端已实现的命令一致。
+
+需要自绘终端弹层时，用 `ctx.terminal.overlay` 替换上例的 `ctx.tui.register`。保留同名命令，弹层名须唯一并以 `plugin:` 开头。`rows()` 返回可用行数。`ctx.terminal.register` 为终端编辑器提供动作，`beforeSend` 在发送前运行。
+
+```tsx
+ctx.terminal.overlay("plugin:notes", p => (
+  <Button label={p.rows() < 8 ? "Close" : "Close notes"} onPress={p.onClose} />
+));
+ctx.terminal.register({
+  terminal(store, editor) {
+    return {
+      active: () => false,
+      cancel() {},
+      render: () => <Button label="Note" disabled={editor.blocked()}
+        onPress={() => editor.change(editor.value() + " #note")} />,
+    };
+  },
+});
+```
 
 ### 编辑器、消息与队列
 

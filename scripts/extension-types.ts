@@ -11,7 +11,7 @@ function excerpt(file: string, from: string, until?: string) {
 }
 const declarations = [
   excerpt("app/utils/notify/chat_alerts.ts", "export type AlertKind", "\n"),
-  'import type { JSX, ViewStyle } from "nsh";',
+  'import type { JSX, TextStyle, ViewStyle } from "nsh";',
   'import type { DshStore, Bundle, SessionSummary, TranscriptItem, QueuedMessage } from "./index";',
   "export type SlotName = " +
     Object.keys(dshSlots)
@@ -38,6 +38,11 @@ const declarations = [
     "export type Banner",
   ),
   excerpt("inject/types.ts", "export interface PluginMeta"),
+  excerpt(
+    "inject/builtin-types.ts",
+    "export type PluginRequirement",
+    "export interface BuiltinManifest",
+  ),
   excerpt("inject/app-types.ts", "type PluginMountPoint").replaceAll(/import\("[^"\n]+"\)\./g, ""),
   excerpt("app/features/workspace/parts.tsx", "export type DetailData", "export const row").replace(
     "ReturnType<typeof projectTurns>",
@@ -65,6 +70,7 @@ const declarations = [
     "export function createPluginCommands",
   ),
   excerpt("inject/actions.ts", "type MenuAction", "export function watchActions"),
+  excerpt("inject/terminal-actions.ts", "type TerminalStyle", "export interface TerminalOverlay {"),
 ];
 const file = "packages/extensions/adapters.d.ts";
 const { code, errors } = await format(file, declarations.join("\n"));

@@ -26,7 +26,7 @@ import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
 import { workspaceTitle } from "../utils/labels";
 import { getActiveTuiPlugins } from "../../inject/tui";
-import { terminalOverlays } from "../../../plugins/registry/tui";
+import { terminalOverlays } from "../../inject/dynamic";
 import { windowOf } from "../pages/session-model";
 
 import type { TuiOverlayChoice } from "../../inject/tui-types";
@@ -395,7 +395,9 @@ interface OverlayProps {
 export function TuiOverlayHost(props: OverlayProps) {
   const extension = () => {
     const kind = props.store.overlay();
-    return kind && terminalOverlays[kind];
+    return (
+      kind && terminalOverlays.entries(props.store).find((entry) => entry.name === kind)?.render
+    );
   };
   return <If when={extension()} else={<ChoiceOverlay {...props} />}>{render => render()(props)}</If>;
 }

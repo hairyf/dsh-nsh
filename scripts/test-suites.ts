@@ -26,9 +26,9 @@ const files = [
   "client/app",
   "client/tui",
   "client/inject",
-  "plugins/adapt",
-  "plugins/internal",
-  "plugins/registry",
+  "client/registry",
+  "plugins/builtin",
+  "runtime",
 ]
   .flatMap((dir) => [...glob.scanSync(dir)].map((file) => `./${dir}/${file.replaceAll("\\", "/")}`))
   .filter((file) => {

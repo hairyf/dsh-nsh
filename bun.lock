@@ -5,6 +5,7 @@
     "": {
       "name": "dsh-nsh-monorepo",
       "dependencies": {
+        "@deepseek-ai/cordis": "4.3.0",
         "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
       },
       "devDependencies": {
@@ -16,6 +17,7 @@
         "oxlint": "^1.99.0",
         "sharp": "^0.34.5",
         "simple-git-hooks": "^2.14.0",
+        "typescript": "5.9.3",
       },
     },
     "packages/dsh-nsh": {

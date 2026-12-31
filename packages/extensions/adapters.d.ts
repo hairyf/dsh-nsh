@@ -1,5 +1,5 @@
 export type AlertKind = "done" | "failed" | "stopped" | "approval" | "question";
-import type { JSX, ViewStyle } from "nsh";
+import type { JSX, TextStyle, ViewStyle } from "nsh";
 import type { DshStore, Bundle, SessionSummary, TranscriptItem, QueuedMessage } from "./index";
 export type SlotName =
   | "app-cast.overlay"
@@ -374,6 +374,15 @@ export interface PluginMeta {
   description: { zh: string; en: string };
   icon: IconName;
   cardIconSize?: number;
+}
+
+export type PluginRequirement =
+  | string
+  | { name: string; components?: readonly string[] }
+  | Pick<PluginMeta, "packageName" | "hostRowId" | "embeddedIn" | "requiredRows">;
+export interface PluginDependencies {
+  plugins?: readonly PluginRequirement[];
+  services?: readonly string[];
 }
 
 type PluginMountPoint =
@@ -789,4 +798,19 @@ export interface ActionExtension {
     button: () => ViewStyle,
   ): Action & { menu?(action: MenuAction): JSX.Element };
   pending?(store: DshStore, prompt: () => QueuedMessage): JSX.Element;
+}
+
+type TerminalStyle = { bold: string; muted: string; line: TextStyle };
+export interface TerminalAction {
+  beforeSend?(): void;
+  terminal?(
+    store: DshStore,
+    editor: ComposerEditor,
+    style: TerminalStyle,
+  ): { active(): boolean; cancel(): void; render(): JSX.Element };
+}
+export interface TerminalOverlayProps {
+  store: DshStore;
+  rows: () => number;
+  onClose: () => void;
 }

@@ -5,30 +5,30 @@ use std::{path::Path, process::Command};
 const MODULES: &[(&str, &[u8])] = &[
     (
         "quickjs.LICENSE",
-        include_bytes!("../../../plugins/internal/browser-agent/quickjs.LICENSE"),
+        include_bytes!("../../../runtime/browser-agent/quickjs.LICENSE"),
     ),
     (
         "script.mjs",
-        include_bytes!("../../../plugins/internal/browser-agent/script.mjs"),
+        include_bytes!("../../../runtime/browser-agent/script.mjs"),
     ),
     (
         "quickjs.cjs",
-        include_bytes!("../../../plugins/internal/browser-agent/quickjs.cjs"),
+        include_bytes!("../../../runtime/browser-agent/quickjs.cjs"),
     ),
     (
         "reference.mjs",
-        include_bytes!("../../../plugins/internal/browser-agent/reference.mjs"),
+        include_bytes!("../../../runtime/browser-agent/reference.mjs"),
     ),
     (
         "delegate.mjs",
-        include_bytes!("../../../plugins/internal/browser-agent/delegate.mjs"),
+        include_bytes!("../../../runtime/browser-agent/delegate.mjs"),
     ),
     (
         "index.mjs",
-        include_bytes!("../../../plugins/internal/browser-agent/index.mjs"),
+        include_bytes!("../../../runtime/browser-agent/index.mjs"),
     ),
 ];
-const PATCH: &str = include_str!("../../../plugins/internal/browser-agent/cordis.patch.yml");
+const PATCH: &str = include_str!("../../../runtime/browser-agent/cordis.patch.yml");
 
 pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str, safe: bool) -> Result<()> {
     if safe {

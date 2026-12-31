@@ -24,7 +24,9 @@ flowchart TB
 
 ### Client and plugin boundaries
 
-[Client extension points](../client/inject/) and [native hooks](../server/src/inject/) define the contracts. The [registry](../plugins/registry/) selects [adapters](adapt.md) by host. [Bundled plugins](../plugins/internal/) include the browser agent. [Third-party extensions](extensions.md) require local trust on each receiving device.
+The [client registry](../client/registry/) loads [built-ins](../plugins/builtin/) by target. The [Cordis host](../client/inject/cordis.ts) scopes built-ins and [third-party extensions](extensions.md) to the selected device and engine process. Each receiving device authorizes third-party code locally.
+
+[Native hooks](../server/src/inject/registry.rs) and [RPC services](../server/src/service/extensions.rs) link each plugin’s `server/` module. [Runtime helpers](../runtime/) include the browser agent and API-only overlay.
 
 ## Zero-config runtime lifecycle
 
@@ -36,7 +38,7 @@ Desktop and TUI use `DSH_HOME` if set, otherwise `~/.dsh-nsh`. Upgrades keep `~/
 2. **Settings → Environment** selects Node.js, npm and pnpm individually for new terminals and the next start. Auto prefers compatible local tools. Desktop verifies managed Node with SHA-256 and pnpm with SHA-512 under `$DSH_HOME/dsh-runtimes/`. Private PATH entries apply only to child processes. The memory limit covers Node old-space.
 3. Refresh [dsh.lock](../server/dsh.lock) with the engine pin. Offline builds embed Bun dependencies installed with scripts disabled. Online installation tries the pinned PyPI wheel then exact npm `@deepseek-ai/dsh`. Verify the archive and probe the staged CLI before publishing. Android uses the Linux Node distribution with the standalone glibc loader.
 4. Initialize `$DSH_HOME/profiles/nsh` with DSH base, Web and optional bundles. Preserve the user's `cordis.patch.yml`. Under the profile writer lock, remove incompatible bundles from `dsh.profile.bundles` while keeping dependencies installed for updates.
-5. Apply the [API-only overlay](../plugins/internal/api-only/cordis.patch.yml) last in normal and safe modes. It keeps loopback, auth, controllers and uploads, disabling HTML fallback and browser plugin routes. Rust reads the launch URL from private child stdout, exchanges `GET /?token=<tok>` for a cookie and opens `/api/remote.mux`. Shared hosts must advertise `apiOnly`.
+5. Apply the [API-only overlay](../runtime/api-only/cordis.patch.yml) last in normal and safe modes. It keeps loopback, auth, controllers and uploads, disabling HTML fallback and browser plugin routes. Rust reads the launch URL from private child stdout, exchanges `GET /?token=<tok>` for a cookie and opens `/api/remote.mux`. Shared hosts must advertise `apiOnly`.
 
 ## Security boundaries
 

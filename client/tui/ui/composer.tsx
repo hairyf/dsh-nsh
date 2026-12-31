@@ -1,4 +1,4 @@
-import { emptyPromptAction } from "../../../plugins/registry/terminal";
+import { emptyPromptAction } from "../../registry/terminal";
 import { localWorkspace } from "../../shared/workspace-access";
 import { panelCommandSlot } from "../../inject/panels";
 import {
@@ -427,7 +427,7 @@ export function TuiComposer(props: ComposerProps) {
       else if (props.expanded()) props.onToggleExpand();
       return;
     }
-    beforeSend();
+    beforeSend(store);
     const project = workspace();
     const prior = store.inputHistory();
     editor?.commitComposition();

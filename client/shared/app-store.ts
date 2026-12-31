@@ -1,5 +1,5 @@
-import { terminalCommands } from "../../plugins/registry/terminal";
-import { createExtensions } from "../../plugins/registry/runtime";
+import { terminalCommands } from "../registry/terminal";
+import { createExtensions } from "../registry/runtime";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { isLocalPickerDevice } from "./workspace-access";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";

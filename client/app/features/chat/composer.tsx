@@ -173,7 +173,7 @@ export function Composer(props: ComposerProps) {
       if (resume()) store.resumeQueue();
       return;
     }
-    beforeSend();
+    beforeSend(store);
     input?.commitComposition();
     if (embedded) { if (!stop()) embedded.send(value); return; }
     const command = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value.trim());

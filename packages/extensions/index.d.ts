@@ -6,6 +6,9 @@ import type {
   AppPluginAdapter,
   PluginCommand,
   TuiPluginAdapter,
+  TerminalAction,
+  TerminalOverlayProps,
+  PluginDependencies,
 } from "./adapters";
 export type * from "./adapters";
 export type * from "./ui";
@@ -90,8 +93,23 @@ export interface SlotOptions {
     }
   >;
 }
+export interface Services {
+  bot: { sessionIds(): string[] };
+  speech: { canPlay(): boolean };
+  [name: string]: unknown;
+}
+export type Injected<K extends string> = ExtensionContext & Pick<Services, K>;
+export type Dependencies<K extends string = string> = Omit<PluginDependencies, "services"> & {
+  services?: readonly K[];
+};
 export interface ExtensionContext {
   readonly packageName: string;
+  readonly services: Readonly<Partial<Services>>;
+  provide<K extends string>(name: K, value: Services[K]): Dispose;
+  inject<K extends string = never>(
+    dependencies: readonly K[] | Dependencies<K>,
+    start: (ctx: Injected<K>) => Dispose | void,
+  ): Dispose;
   store: DshStore;
   ui: HostUI;
   effect(start: () => Dispose | void): Dispose;
@@ -110,7 +128,21 @@ export interface ExtensionContext {
   tui: { register(adapter: TuiPluginAdapter): Dispose };
   commands: { register(command: PluginCommand): Dispose };
   actions: { register(actions: ActionExtension): Dispose };
+  terminal: {
+    register(action: TerminalAction): Dispose;
+    overlay(
+      name: `plugin:${string}`,
+      render: (props: TerminalOverlayProps) => JSX.Element,
+    ): Dispose;
+  };
 }
 export interface DshNshAPI {
-  onEnabled(id: string, start: (ctx: ExtensionContext) => Dispose | void): Dispose;
+  onEnabled(id: string, apply: (ctx: ExtensionContext) => Dispose | void): Dispose;
+  onEnabled<K extends string = never>(
+    id: string,
+    plugin: {
+      inject?: Dependencies<K>;
+      apply(ctx: Injected<K>): Dispose | void;
+    },
+  ): Dispose;
 }

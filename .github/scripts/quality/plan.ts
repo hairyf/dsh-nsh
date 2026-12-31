@@ -60,7 +60,7 @@ export function plan(paths?: string[], release = false) {
       allPlatforms();
       continue;
     }
-    if (path.startsWith("server/src/") || /^plugins\/adapt\/.*(?:\/server\/|\.rs$)/.test(path)) {
+    if (path.startsWith("server/src/") || /^plugins\/builtin\/.*(?:\/server\/|\.rs$)/.test(path)) {
       app = tui = rust = true;
       if (path === "server/src/pty.rs") terminals();
       if (path.includes("/speech/")) {
@@ -125,7 +125,7 @@ export function plan(paths?: string[], release = false) {
       allPlatforms();
       continue;
     }
-    const client = /^(client|plugins\/adapt|plugins\/registry)\//.test(path);
+    const client = /^(client|plugins\/builtin|examples\/extension)\//.test(path);
     if (client && path.includes("/tests/unit/")) continue;
     if (path.startsWith("client/app/") && path !== "client/app/tests/sunset.test.png") app = true;
     else if (path.startsWith("client/tui/")) tui = true;

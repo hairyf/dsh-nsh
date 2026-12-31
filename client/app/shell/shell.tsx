@@ -1,3 +1,5 @@
+import { ActionWatchers } from "../../inject/action-watchers";
+import { builtinModes, startAppBuiltins } from "../../registry/app";
 import { Slot } from "../../inject/slots";
 import { AppUpdateDialog } from "./app-update";
 import { nativeNotifications } from "../utils/notify/native";
@@ -30,7 +32,6 @@ import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon, Spinner } from "../../components/gallery-ui";
 import {
-  registeredAppPlugins,
   findSidebarPlugin,
   formatWorkspaceSessionNotice,
   getSidebarPluginItems,
@@ -120,6 +121,7 @@ export function Shell(props: { store: DshStore }) {
     });
   }
   const store = props.store;
+  startAppBuiltins(store);
   const mobileConnection = createMobileConnection(
     store,
     () => hostSheet() || activePage() === "devices",
@@ -131,7 +133,7 @@ export function Shell(props: { store: DshStore }) {
     scope();
     return "";
   });
-  const modes = createModes(store, () => {
+  const modes = createModes(store, builtinModes, () => {
     if (modeSettings()) exitSettings();
     drawer.set(false);
     search.set(false);
@@ -471,13 +473,11 @@ export function Shell(props: { store: DshStore }) {
       allow: native.allow,
       action: native.action,
       accepts: (target) =>
-        !!registeredAppPlugins()
+        !!modes
+          .registered()
           .find((p) => p.meta.id === target.mode)
           ?.notifications?.accepts(target.path),
-      modeReady: (id) =>
-        store.management.pluginDiscovery() === "ready" && !modes.refreshing() && !modes.failed()
-          ? modes.available().some((p) => p.meta.id === id)
-          : undefined,
+      modeReady: modes.ready,
       unavailable: () =>
         store.showNotice(
           zh() ? "通知" : "Notification",
@@ -1145,6 +1145,7 @@ export function Shell(props: { store: DshStore }) {
   return (
     <ZoomRoot>
       <PairNavigation>
+        <ActionWatchers store={store} />
         <If when={platform.desktop}>
           <DesktopLifecycle
             store={store}

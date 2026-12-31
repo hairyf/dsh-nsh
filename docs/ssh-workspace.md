@@ -49,15 +49,15 @@
 
 ## 实现与验证
 
-- [执行主机适配](../plugins/adapt/exec-host/)通过桌面原生 `sshWorkspace/*` 请求连接[后端](../server/src/ssh_workspace.rs)，仅限本机。目录选择用临时 SFTP，文件、搜索和传输共享持久 SFTP。Git 和端口发现另开 SSH，终端用 `ssh -tt`。主聊天经 `sessions/prompt` 和 `execHostOption` 绑定主机与目录。
+- [执行主机适配](../plugins/builtin/exec-host/)通过桌面原生 `sshWorkspace/*` 请求连接[后端](../server/src/ssh_workspace.rs)，仅限本机。目录选择用临时 SFTP，文件、搜索和传输共享持久 SFTP。Git 和端口发现另开 SSH，终端用 `ssh -tt`。主聊天经 `sessions/prompt` 和 `execHostOption` 绑定主机与目录。
 - `$DSH_HOME/dsh-nsh/ssh-projects/` 下的空目录只作索引，源码留在服务器。手动主机存入 profile 的 `.nsh/ssh-hosts/hosts.conf`，不含私钥。用户 SSH 配置由用户维护。
 - 密码由本机 Node.js 运行的 `SSH_ASKPASS` 脚本经回环代理从内存获取。断开即清零并删除临时路由文件。密码不进入配置、磁盘、参数、环境变量或模型消息。
 - OpenSSH 连接、SFTP 建连和单次 SFTP 请求超时分别为 10、20 和 15 秒。空闲时每 10 秒保活，允许连续 6 次无回应。
 
 ```sh
-bun test client/tests/unit/ssh-workbench.test.ts plugins/internal/exec-host-ops/server/ops.test.mjs
+bun test client/tests/unit/ssh-workbench.test.ts runtime/exec-host-ops/server/ops.test.mjs
 cargo test --locked -p dsh-nsh-server --lib ssh_
-nsh test plugins/adapt/exec-host/app/ssh-workspace.test.ts client/app/tests/ssh-files.test.ts client/app/tests/ssh-review.test.ts
+nsh test plugins/builtin/exec-host/app/ssh-workspace.test.ts client/app/tests/ssh-files.test.ts client/app/tests/ssh-review.test.ts
 nsh check .
 ```
 

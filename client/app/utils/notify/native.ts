@@ -48,7 +48,7 @@ export function nativeNotifications(
   const chinese = () => store.settings().lang === "zh-CN";
   const filters = signal<(() => ((row: SessionSummary) => boolean) | null)[]>([]);
   effect(() => {
-    const current = registeredAppPlugins()
+    const current = registeredAppPlugins(store)
       .filter((plugin) => plugin.notificationFilter)
       .map((plugin) => {
         const filter = signal<((row: SessionSummary) => boolean) | null>(null);
@@ -169,7 +169,7 @@ export function nativeNotifications(
   const activity = signal<Activity | null>(null);
   function subscribe(publish: PublishNotification) {
     effect(() => {
-      for (const plugin of registeredAppPlugins()) {
+      for (const plugin of registeredAppPlugins(store)) {
         const source = plugin.notifications;
         if (!source) continue;
         const enabled = computed(() => modes.available().includes(plugin));

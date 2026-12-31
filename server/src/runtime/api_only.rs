@@ -2,8 +2,8 @@
 use anyhow::Result;
 use std::{path::Path, process::Command};
 
-const MODULE: &[u8] = include_bytes!("../../../plugins/internal/api-only/index.mjs");
-const PATCH: &[u8] = include_bytes!("../../../plugins/internal/api-only/cordis.patch.yml");
+const MODULE: &[u8] = include_bytes!("../../../runtime/api-only/index.mjs");
+const PATCH: &[u8] = include_bytes!("../../../runtime/api-only/cordis.patch.yml");
 
 pub(super) fn configure(cmd: &mut Command, home: &Path, profile: &str) -> Result<()> {
     let dir = home.join("profiles").join(profile).join(".nsh/api-only");

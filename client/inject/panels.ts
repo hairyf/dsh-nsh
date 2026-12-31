@@ -3,7 +3,8 @@ import type { DshStore } from "../shared/app-store";
 import { TUI_PANELS } from "../tui/config/layout";
 import type { TuiPanelId, TuiPanelSpec } from "../tui/types/navigation";
 import type { Surface } from "../tui/side-panel/surface";
-import { getActiveTuiPlugins, registeredTuiPlugins } from "./tui";
+import { getActiveTuiPlugins } from "./tui";
+import { dynamicTui } from "./dynamic";
 import { isAdapterActive } from "./activation";
 
 export interface PanelSlot extends TuiPanelSpec {
@@ -38,7 +39,7 @@ export function createPanelSlots(store: DshStore, visible: (id: TuiPanelId) => b
     new Map<TuiPanelId, ReturnType<PanelSlot["create"]> & Pick<PanelSlot, "labels">>(),
   );
   effect(() => {
-    for (const { panelSlot, meta } of registeredTuiPlugins()) {
+    for (const { panelSlot, meta } of dynamicTui.entries(store)) {
       if (!panelSlot) continue;
       const { id, labels } = panelSlot;
       const installed = computed(() =>

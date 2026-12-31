@@ -1,7 +1,7 @@
 import { effect, host, mount, setColorScheme, Storage } from 'nsh'
 import { Shell } from '../../client/app/shell/shell'
 import { createDshStore } from '../../client/shared/app-store'
-import { modeInventory } from '../../plugins/adapt/bot/mode-inventory'
+import { modeInventory } from '../../plugins/builtin/bot/shared/mode-inventory'
 import { atlasScene, atlasTranscript } from '../../scripts/screenshots/app/atlas'
 import { atlas, reply, type AtlasEvent } from '../src/components/demos/atlas'
 import { team } from './bot'
