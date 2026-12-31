@@ -164,15 +164,30 @@ fn copy_metadata(from: &Value, to: &mut Value) {
     }
 }
 
+// The pi-ai route accepts text/image chat models only. Keep other selections in
+// the companion, including older audio-only presets saved without a type.
+fn chat_model(model: &Value) -> bool {
+    if model["type"].as_str().is_some_and(|kind| kind != "chat") {
+        return false;
+    }
+    model["input"].as_array().is_none_or(|inputs| {
+        inputs.is_empty() || inputs.iter().any(|item| item == "text" || item == "image")
+    })
+}
+
 fn split(mut p: Value) -> (Value, Value) {
     let mut active = vec![];
     let mut disabled = vec![];
     for (i, m) in p["models"].as_array().unwrap().iter().enumerate() {
-        if m["enabled"] == false {
+        if m["enabled"] == false || !chat_model(m) {
             disabled.push(json!({"index":i,"model":m}));
         } else {
             let mut m = m.clone();
             m.as_object_mut().unwrap().remove("enabled");
+            m.as_object_mut().unwrap().remove("type");
+            if let Some(inputs) = m.get_mut("input").and_then(Value::as_array_mut) {
+                inputs.retain(|item| item == "text" || item == "image");
+            }
             active.push(m);
         }
     }
@@ -255,6 +270,9 @@ fn profile(old: &Value, d: &Value, key: Option<&str>, id: &str) -> Result<Value>
         if m["input"].is_null() && row["inputModalities"].is_array() {
             m["input"] = row["inputModalities"].clone();
         }
+        if let Some(kind) = row["type"].as_str().filter(|kind| *kind != "chat") {
+            m["type"] = json!(kind);
+        }
         for k in ["maxTokens", "contextWindow"] {
             ensure!(
                 m[k].is_null() || m[k].as_u64().is_some_and(|v| v > 0),
@@ -300,10 +318,14 @@ async fn snapshot(conn: &DshConnection, view: &Value, parked: &Value) -> Result<
         if oauth::reserved(&id) && p["baseURL"].is_null() {
             continue;
         }
-        let mut out = json!({"id":id,"enabled":p["enabled"],"protocol":p["api"].as_str().unwrap_or_default(),"baseURL":p["baseURL"].as_str().unwrap_or_default(),"hasApiKey":false});
+        let mut out = json!({"id":id,"enabled":p["enabled"],"protocol":p["api"].as_str().unwrap_or_default(),"baseURL":p["baseURL"].as_str().unwrap_or_default()});
         if let Some(r) = p["apiKeyEnv"].as_str() {
             out["apiKeyEnv"] = json!(r);
-            out["hasApiKey"] = json!(info[r]["configured"] == true);
+            if let Some(configured) = info[r]["configured"].as_bool() {
+                out["hasApiKey"] = json!(configured);
+            }
+        } else {
+            out["hasApiKey"] = json!(false);
         }
         copy_metadata(&parked[&id], &mut out);
         let remote: BTreeSet<_> = parked[&id]["remoteModelIds"]
@@ -327,6 +349,11 @@ async fn snapshot(conn: &DshConnection, view: &Value, parked: &Value) -> Result<
                     let mut row = json!({"enabled":m["enabled"]!=false});
                     if m["id"].as_str().is_some_and(|id| remote.contains(id)) {
                         row["source"] = json!("remote");
+                    }
+                    if let Some(kind) = m["type"].as_str() {
+                        row["type"] = json!(kind);
+                    } else if m["input"] == json!(["audio"]) {
+                        row["type"] = json!("asr");
                     }
                     for k in MODEL_FIELDS {
                         if !m[k].is_null() {
@@ -631,6 +658,9 @@ mod tests {
                                 Value::Null
                             }
                             "credentials/describe" => {
+                                if a["refs"] == json!(["UNREADABLE"]) {
+                                    return Json(json!({"rpcId":req["rpcId"],"result":{"ok":false,"error":"unavailable"}}));
+                                }
                                 json!({(key_ref("demo",&json!("openai-completions"),&json!("https://example.org"))):{"configured":true}})
                             }
                             "credentials/unset" => {
@@ -657,6 +687,14 @@ mod tests {
                 .await
                 .unwrap(),
         );
+        let unknown = snapshot(
+            &service.host_connection().await.unwrap(),
+            &json!({"revision":1,"user":{"providers":{"demo":{"apiKeyEnv":"UNREADABLE"}}}}),
+            &json!({}),
+        )
+        .await
+        .unwrap();
+        assert!(unknown["providers"][0].get("hasApiKey").is_none());
         let start = service
             .providers("providers/list", json!({}))
             .await
@@ -733,6 +771,34 @@ mod tests {
         let mut empty = Value::Null;
         copy_metadata(&json!({"description":"  ","logo":""}), &mut empty);
         assert!(empty.is_null());
+    }
+    #[test]
+    fn chat_routes_keep_non_chat_selections_in_the_companion() {
+        let draft = json!({"protocol":"openai-completions","baseURL":"https://api.openai.com/v1","enabled":true,"models":[
+            {"id":"whisper-1","input":["audio"],"enabled":true},
+            {"id":"gpt","input":["text","image","audio"],"type":"chat","enabled":true},
+            {"id":"embed","input":["text"],"type":"embedding","enabled":true},
+            {"id":"transcribe","input":["audio"],"type":"asr","enabled":false}
+        ]});
+        let route = profile(&Value::Null, &draft, Some("fixture"), "openai").unwrap();
+        let (active, backup) = split(route.clone());
+        assert_eq!(
+            active["models"],
+            json!([{"id":"gpt","input":["text","image"]}])
+        );
+        assert_eq!(active["apiKeyEnv"], route["apiKeyEnv"]);
+        let mut restored = routes(
+            &json!({"user":{"providers":{"openai":active}}}),
+            &json!({"openai":backup}),
+        );
+        let mut restored = restored.remove("openai").unwrap();
+        for i in [0, 2, 3] {
+            assert_eq!(restored["models"][i], route["models"][i]);
+        }
+        restored["models"][1]["enabled"] = json!(false);
+        let (inactive, saved) = split(restored.clone());
+        assert!(inactive.is_null());
+        assert_eq!(saved["profile"], restored);
     }
     #[test]
     fn no_empty_catalog_fallback() {

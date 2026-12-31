@@ -1,5 +1,21 @@
 import { expect, test } from "bun:test";
-import { mergeModels, readHeaders } from "../../shared/providers";
+import { chatModel, credentialUnknown, mergeModels, readHeaders } from "../../shared/providers";
+
+test("provider checks keep legacy and model-bank non-chat models out of chat", () => {
+  expect(chatModel({ id: "text" })).toBe(true);
+  expect(chatModel({ id: "mixed", input: ["image", "text", "audio"] })).toBe(true);
+  expect(chatModel({ id: "speech", input: ["audio"] })).toBe(false);
+  expect(chatModel({ id: "speech", inputModalities: ["audio"] })).toBe(false);
+  expect(chatModel({ id: "asr", type: "asr", input: ["text"] })).toBe(false);
+  expect(chatModel({ id: "embed", type: "embedding", input: ["text"] })).toBe(false);
+});
+
+test("a saved key reference with no credential response has unknown status", () => {
+  const route = { id: "google", enabled: false, baseURL: "", protocol: "", models: [] };
+  expect(credentialUnknown(route)).toBe(false);
+  expect(credentialUnknown({ ...route, apiKeyEnv: "FAKE" })).toBe(true);
+  expect(credentialUnknown({ ...route, apiKeyEnv: "FAKE", hasApiKey: false })).toBe(false);
+});
 
 test("discovery preserves disabled models, manual entries and unknown model settings", () => {
   const existing = [{ id: "vendor/model", enabled: false, extra: 1 }, { id: "manual" }];

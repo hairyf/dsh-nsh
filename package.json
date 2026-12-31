@@ -18,7 +18,7 @@
     "test:tui": "bun scripts/test-suites.ts tui",
     "test:windows": "bun scripts/test-suites.ts windows",
     "test:extensions": "bun scripts/builtins.ts --check && bun scripts/extension-types.ts --check && bun scripts/check-verified.ts && bun test ./packages/extensions/tests/",
-    "build": "bun scripts/builtins.ts && nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
+    "build": "bun scripts/check-provider-data.ts --check && bun scripts/builtins.ts && nsh build client/app/app.tsx -o dist/app && nsh build client/tui/app.tsx -o dist/tui",
     "lint": "oxlint client plugins/builtin examples/extension",
     "fmt": "oxfmt --write client plugins/builtin examples/extension",
     "fmt:check": "oxfmt --check client plugins/builtin examples/extension",
@@ -31,7 +31,8 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "4.3.0",
-    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1"
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "model-bank": "1.0.20261230020909"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-client-store": "0.4.0-rc.1",

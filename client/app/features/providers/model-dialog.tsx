@@ -18,7 +18,7 @@ import {
 } from "../../../components/gallery-ui";
 import { Choice } from "./controls";
 import { modalEscape } from "../../../components/native/modal-escape";
-import type { ProviderModel } from "../../../shared/providers";
+import { chatModel, type ProviderModel } from "../../../shared/providers";
 import { type PageProps, translator } from "../../pages/layout";
 import {
   changeLevel,
@@ -114,8 +114,14 @@ function Reasoning(p: {
     <View style={{ gap: 8 }}>
       <View class="flex-row items-center gap-2">
         <Text style={dialogText()}>{title}</Text>
-        <Press testID="reasoning-info" hitSlop={6} accessibilityLabel={t("推理等级说明", "About reasoning levels")}
-          onPress={() => help.set(!help())}><InfoIcon /></Press>
+        <Press
+          testID="reasoning-info"
+          hitSlop={6}
+          accessibilityLabel={t("推理等级说明", "About reasoning levels")}
+          onPress={() => help.set(!help())}
+        >
+          <InfoIcon />
+        </Press>
         <View style={{ flex: 1 }} />
         <Toggle
           label={title}
@@ -123,11 +129,11 @@ function Reasoning(p: {
           onChange={(on) =>
             p.write(
               on
-                ? p.defaults ?? [
+                ? (p.defaults ?? [
                     ["low", "low"],
                     ["medium", "medium"],
                     ["high", "high"],
-                  ]
+                  ])
                 : undefined,
             )
           }
@@ -270,7 +276,7 @@ export function ModelDialog(p: Props) {
     attempted.set(true);
     if (
       Object.values(errors()).some(Boolean) ||
-      (!native && entries() && reasoningError(entries()!, fixed))
+      (chatModel(initial) && !native && entries() && reasoningError(entries()!, fixed))
     )
       return;
     p.onSave({ ...model(), id: model().id.trim() });
@@ -330,90 +336,97 @@ export function ModelDialog(p: Props) {
                 }
               />
             </View>
-            <View style={pair}>
-              <ModelField
-                field="contextWindow"
-                label={t("上下文窗口", "Context window")}
-                initial={formatCapacity(initial.contextWindow)}
-                placeholder={native ? t("使用提供商默认值", "Uses the provider default") : "1M"}
-                normalize={normalize}
-                update={(value) => patch("contextWindow", parseCapacity(value))}
-                error={
-                  attempted() && errors().contextWindow
-                    ? t(
-                        "上下文窗口必须是正数，例如 131072、256K 或 1M。",
-                        "Context window must be a positive count, like 131072, 256K, or 1M.",
-                      )
-                    : undefined
-                }
-              />
-              <ModelField
-                field="maxTokens"
-                label={t("最大输出 token 数", "Max output tokens")}
-                initial={formatCapacity(initial.maxTokens)}
-                placeholder={native ? t("使用提供商默认值", "Uses the provider default") : "128K"}
-                normalize={normalize}
-                update={(value) => patch("maxTokens", parseCapacity(value))}
-                error={
-                  attempted() && errors().maxTokens
-                    ? t(
-                        "最大输出 token 数必须是正数，例如 8192、64K 或 1M。",
-                        "Max output tokens must be a positive count, like 8192, 64K, or 1M.",
-                      )
-                    : undefined
-                }
-              />
-            </View>
-            <Text style={dialogText()}>{t("输入类型", "Input types")}</Text>
-            <View class="flex-row items-center gap-4">
-              <Each of={["text", "image"]} key={(item) => item}>
-                {(item) => {
-                  const checked = () => inputs().includes(item());
-                  return (
-                    <Checkbox
-                      checked={checked()}
-                      disabled={checked() && inputs().length === 1}
-                      onChange={({ checked: on }) =>
-                        model.set(
-                          withInputs(
-                            model(),
-                            native,
-                            ["text", "image"].filter((type) =>
-                              type === item() ? on : inputs().includes(type),
-                            ),
-                          ),
+            <If when={chatModel(initial)}>
+              <View style={pair}>
+                <ModelField
+                  field="contextWindow"
+                  label={t("上下文窗口", "Context window")}
+                  initial={formatCapacity(initial.contextWindow)}
+                  placeholder={native ? t("使用提供商默认值", "Uses the provider default") : "1M"}
+                  normalize={normalize}
+                  update={(value) => patch("contextWindow", parseCapacity(value))}
+                  error={
+                    attempted() && errors().contextWindow
+                      ? t(
+                          "上下文窗口必须是正数，例如 131072、256K 或 1M。",
+                          "Context window must be a positive count, like 131072, 256K, or 1M.",
                         )
-                      }
-                      style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-                      {...checkboxLook()}
-                      indicator={<CheckboxMark mark={checked() ? "check" : null} />}
-                    >
-                      <Text style={dialogText()}>
-                        {item() === "text" ? t("文本", "Text") : t("图片", "Image")}
-                      </Text>
-                    </Checkbox>
-                  );
-                }}
-              </Each>
-            </View>
-            <If when={!native}>
-              <Reasoning
-                t={t}
-                fixed={fixed}
-                entries={entries()}
-                defaults={initial.reasoningEfforts ? Object.entries(initial.reasoningEfforts) : undefined}
-                write={(rows) =>
-                  patch("reasoningEfforts", rows ? Object.fromEntries(rows) : false)
-                }
-              />
+                      : undefined
+                  }
+                />
+                <ModelField
+                  field="maxTokens"
+                  label={t("最大输出 token 数", "Max output tokens")}
+                  initial={formatCapacity(initial.maxTokens)}
+                  placeholder={native ? t("使用提供商默认值", "Uses the provider default") : "128K"}
+                  normalize={normalize}
+                  update={(value) => patch("maxTokens", parseCapacity(value))}
+                  error={
+                    attempted() && errors().maxTokens
+                      ? t(
+                          "最大输出 token 数必须是正数，例如 8192、64K 或 1M。",
+                          "Max output tokens must be a positive count, like 8192, 64K, or 1M.",
+                        )
+                      : undefined
+                  }
+                />
+              </View>
+              <Text style={dialogText()}>{t("输入类型", "Input types")}</Text>
+              <View class="flex-row items-center gap-4">
+                <Each of={["text", "image"]} key={(item) => item}>
+                  {(item) => {
+                    const checked = () => inputs().includes(item());
+                    return (
+                      <Checkbox
+                        checked={checked()}
+                        disabled={checked() && inputs().length === 1}
+                        onChange={({ checked: on }) =>
+                          model.set(
+                            withInputs(
+                              model(),
+                              native,
+                              ["text", "image"].filter((type) =>
+                                type === item() ? on : inputs().includes(type),
+                              ),
+                            ),
+                          )
+                        }
+                        style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                        {...checkboxLook()}
+                        indicator={<CheckboxMark mark={checked() ? "check" : null} />}
+                      >
+                        <Text style={dialogText()}>
+                          {item() === "text" ? t("文本", "Text") : t("图片", "Image")}
+                        </Text>
+                      </Checkbox>
+                    );
+                  }}
+                </Each>
+              </View>
+              <If when={!native}>
+                <Reasoning
+                  t={t}
+                  fixed={fixed}
+                  entries={entries()}
+                  defaults={
+                    initial.reasoningEfforts ? Object.entries(initial.reasoningEfforts) : undefined
+                  }
+                  write={(rows) =>
+                    patch("reasoningEfforts", rows ? Object.fromEntries(rows) : false)
+                  }
+                />
+              </If>
             </If>
           </View>
         </Scroll>
         <View class="flex-row flex-wrap justify-end gap-2">
           <If when={p.model}>
-            <Button variant={removing() ? "danger" : "ghost"} disabled={p.busy}
+            <Button
+              variant={removing() ? "danger" : "ghost"}
+              disabled={p.busy}
               label={removing() ? t("确认删除", "Confirm") : t("删除", "Delete")}
-              onPress={() => removing() ? p.onRemove() : removing.set(true)} />
+              onPress={() => (removing() ? p.onRemove() : removing.set(true))}
+            />
           </If>
           <Button
             variant="secondary"

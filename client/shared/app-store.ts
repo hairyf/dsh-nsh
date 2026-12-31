@@ -209,9 +209,21 @@ export function createDshStore(backend: NativeBackendLike) {
       catalogErrors.set([error instanceof Error?error.message:String(error)]);
       return;
     }
-    models.set(result.models);skills.set(result.skills);hostCommands.set(result.commands ?? []);presets.set(result.presets);
-    hostModel.set(result.selection);hostPreset.set(result.defaultPreset);catalogErrors.set(result.errors);
-    if(result.models.length>0 && preferences().defaultModel && !findModel(preferences().defaultModel) && result.selection){
+    models.set(result.models);
+    skills.set(result.skills);
+    hostCommands.set(result.commands ?? []);
+    presets.set(result.presets);
+    hostModel.set(result.selection);
+    hostPreset.set(result.defaultPreset);
+    catalogErrors.set(result.errors);
+    if (
+      !result.pending &&
+      !result.errors?.length &&
+      result.models.length > 0 &&
+      preferences().defaultModel &&
+      !findModel(preferences().defaultModel) &&
+      result.selection
+    ) {
       updateSettings({
         defaultModel:`${result.selection.provider}/${result.selection.model}`,
         defaultEffort:result.selection.reasoningEffort ?? "",

@@ -156,7 +156,7 @@ bun run dev
 
 运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
 
-运行 `bun scripts/check-provider-data.ts` 可离线校验[提供商预设](client/shared/provider-presets.data.ts)和[品牌图标](client/app/features/providers/brand-assets.ts)。
+提供商和模型预设来自 `model-bank`。在 [config/providers.ts](config/providers.ts) 按上游 ID 新增或覆盖提供商、模型和能力。修改配置或用 `bun add --exact model-bank@<版本>` 升级依赖后，运行 `bun scripts/check-provider-data.ts` 重新生成目录。加 `--check` 可离线校验目录和[品牌图标](client/app/features/providers/brand-assets.ts)。
 
 ```sh
 # 独立服务（127.0.0.1:4820，配置档 nsh）

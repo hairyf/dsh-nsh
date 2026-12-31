@@ -1,5 +1,8 @@
+import type { ProviderModelType } from "./provider-presets";
+
 export interface ProviderModel {
   id: string;
+  type?: ProviderModelType;
   name?: string;
   enabled?: boolean;
   contextWindow?: number;
@@ -26,6 +29,16 @@ export interface Provider {
 export interface ProviderSnapshot { providers: Provider[]; revision: number }
 export interface ProviderRequest { provider: Provider; apiKey?: string }
 export interface ProviderTest { ok: boolean; message: string; latencyMs: number }
+
+export function chatModel(model: ProviderModel) {
+  if (model.type && model.type !== "chat") return false;
+  const inputs = model.input ?? model.inputModalities;
+  return !inputs?.length || inputs.some((input) => input === "text" || input === "image");
+}
+
+export function credentialUnknown(provider?: Provider) {
+  return !!provider?.apiKeyEnv && provider.hasApiKey === undefined;
+}
 
 // Discovery is additive. It must not reset edits, re-enable disabled rows or
 // remove manually added models missing from the gateway's current response.

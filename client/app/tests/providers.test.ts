@@ -31,6 +31,46 @@ test("gateway discovery and API key write are independent", async () => {
   await app.waitFor("text:5:gateway:2:openai-completions:key");
 });
 
+test("OpenAI saves the key, provider switch and transcription choices independently", async () => {
+  const app = await desktop();
+  await app.waitFor("id:provider-openai");
+  await app.press("id:provider-openai");
+  await app.type("id:provider-key", "test-only");
+  await app.press("id:key-save");
+  await app.waitFor("text:4:false:true:2");
+  await app.waitFor("text:Configured");
+  await app.press("role:switch[Enable OpenAI]");
+  await app.waitFor("text:5:true:false:2");
+  await app.press("id:model-tab-asr");
+  await app.press("role:switch[Whisper]");
+  await app.waitFor("text:6:true:false:1");
+  await app.press("id:model-edit-whisper-1");
+  expect(app.shows("text:Input types")).toBe(false);
+  expect(app.shows("id:reasoning-info")).toBe(false);
+});
+
+test("a stale revision reloads and a previous device cannot finish saving on the new one", async () => {
+  const app = await open("./provider-conflict.fixture.tsx", {
+    platform: "android",
+    width: 360,
+    height: 840,
+    colorScheme: "dark",
+    reducedMotion: true,
+  });
+  await app.waitFor("text:Status unknown. Retry");
+  expect(app.shows("text:Not configured")).toBe(false);
+  await app.type("id:provider-key", "test-only");
+  await app.press("id:key-save");
+  await app.waitFor("text:Settings changed. Review the latest settings and retry.");
+  await app.press("id:key-save");
+  await app.waitFor("text:waiting 2");
+  await app.press("text:Switch device");
+  await app.waitFor("text:Not configured");
+  await app.press("text:Complete previous save");
+  expect(app.shows("text:Configured")).toBe(false);
+  expect(app.value("id:provider-key")).toBe("");
+});
+
 test("phone shows a single column and protects unsaved changes", async () => {
   const app = await open("./providers.fixture.tsx", { platform: "android", width: 360, height: 780, reducedMotion: true });
   await app.waitFor("id:provider-gateway");

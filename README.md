@@ -156,7 +156,7 @@ The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) th
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 
-Run `bun scripts/check-provider-data.ts` to verify [provider presets](client/shared/provider-presets.data.ts) and [brand assets](client/app/features/providers/brand-assets.ts) offline.
+Provider and model defaults come from `model-bank`. Add or override providers, models and capabilities by upstream ID in [config/providers.ts](config/providers.ts). After editing the patch or updating the dependency with `bun add --exact model-bank@<version>`, run `bun scripts/check-provider-data.ts` to regenerate the catalog. Use `--check` to verify it and the [brand assets](client/app/features/providers/brand-assets.ts) offline.
 
 ```sh
 # Standalone server (127.0.0.1:4820, profile nsh)

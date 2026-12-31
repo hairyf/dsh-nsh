@@ -5,8 +5,8 @@ import { cancelModal, modalEscape, modalOpen } from "../../components/native/mod
 import { platform, cleanup, computed, effect, untracked, Scroll, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Press } from "../../components/gallery-ui/index";
 import { showAppNotice } from "../ui/notice-toast";
-import { providerPresets } from "../../shared/provider-presets";
-import type { Provider, ProviderSnapshot } from "../../shared/providers";
+import { directory, presets } from "../../shared/provider-directory";
+import { chatModel, type Provider, type ProviderSnapshot } from "../../shared/providers";
 import { Flag, row, Search } from "../features/providers/controls";
 import { ProviderIcon } from "../features/providers/brand";
 import { ProviderDetail } from "../features/providers/detail";
@@ -17,41 +17,34 @@ import { isOAuth } from "../../shared/provider-auth";
 import { createProviderAuth, StatusChip } from "../features/providers/auth";
 import { AccountDialog } from "../features/sessions/account-footer";
 
-const presets = new Map(providerPresets.map(p => [p.id, p]));
-function directory(saved: Provider[]) {
-  const byId = new Map(saved.map(p => [p.id, p]));
-  const items = providerPresets.map((preset): Provider => {
-    const existing = byId.get(preset.id);
-    const defaults = { id: preset.id, displayName: preset.name, protocol: preset.api, baseURL: preset.baseURL,
-      enabled: !preset.unavailable && !!preset.enabled, models: preset.models };
-    if (!existing) return defaults;
-    const catalog = new Map(preset.models.map(m => [m.id, m]));
-    return { ...defaults, ...existing, models: existing.models.map(m => {
-      const base = catalog.get(m.id);
-      const reasoningEfforts = m.reasoningEfforts ?? (existing.protocol === preset.api ? base?.reasoningEfforts : undefined);
-      return { ...m, abilities: base?.abilities, type: base?.type, reasoningEfforts };
-    }) };
-  });
-  return items.concat(saved.filter(p => !presets.has(p.id)));
-}
-
-export function Providers(p: PageProps & { onReturn?: () => void }) {
-  const s = p.store, t = translator(s);
-  const width = signal(0), narrow = () => width() ? width() < 620 : p.compact;
-  const snapshot = signal<ProviderSnapshot | null>(null), error = signal(false);
-  const query = signal(""), selected = signal(""), busy = signal(false);
+export function Providers(
+  p: PageProps & {
+    onReturn?: () => void;
+    initialProvider?: string;
+    originTitle?: string;
+    leaveDetail?: () => void;
+    bindProviderBack?: (handler: () => void) => () => void;
+  },
+) {
+  const s = p.store,
+    t = translator(s);
+  const width = signal(0),
+    narrow = () => (width() ? width() < 620 : p.compact);
+  const snapshot = signal<ProviderSnapshot | null>(null),
+    error = signal(false);
+  const query = signal("");
+  const selected = signal(p.initialProvider ?? "");
+  const busy = signal(false);
   const dirty = signal(false), pending = signal(false), adding = signal(false);
   const ready = () => !!snapshot() && !error() && !!host();
-  const host = computed(() => s.runtime().connected && !s.starting() ? `${s.runtime().profile}:${s.runtime().dshPid}:${s.runtime().dshUrl}` : "");
+  const host = computed(() => {
+    const runtime = s.runtime();
+    if (!runtime.connected || s.starting()) return "";
+    return JSON.stringify([s.deviceScope?.(), runtime.profile, runtime.dshPid, runtime.dshUrl]);
+  });
   const auth = createProviderAuth(s, ready);
-  const items = computed(() => directory(snapshot()?.providers ?? []).map(item => {
-    const route = auth.route(item.id);
-    if (!route || !route.available) return item;
-    // OAuth routes accept only the models advertised by this DSH installation.
-    const catalog = new Map(item.models.map(m => [m.id, m]));
-    const models = route.models.map(m => ({ ...catalog.get(m.id), ...m }));
-    return { ...item, enabled: route.enabled, models };
-  }));
+  const items = computed(() => directory(snapshot()?.providers ?? [], auth.route));
+  const detailId = () => (items().some((item) => item.id === selected()) ? selected() : "");
   const description = (item: Provider) => {
     const preset = presets.get(item.id);
     return item.description || t(preset?.description || "暂无描述", preset?.descriptionEn || "No description");
@@ -69,35 +62,48 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
   const cellWidth = () => Math.max(1, Math.floor((width() + 12) / columns()) - 12);
   let disposed = false, generation = 0;
   cleanup(() => { disposed = true; generation++; });
-  async function load() {
-    if (!host()) return;
-    const request = ++generation;
-    error.set(false);
+  async function load(request = ++generation) {
+    const connection = host();
+    if (!connection) return;
+    const current = () => !disposed && request === generation && connection === host();
     try {
       const data = await s.requestAsync<ProviderSnapshot>("providers/list");
-      if (!disposed && request === generation) {
+      if (current()) {
         if (selected() && !presets.has(selected()) && !data.providers.some(item => item.id === selected())) back();
         snapshot.set(data);
+        error.set(false);
       }
-    } catch { if (!disposed && request === generation) error.set(true); }
+    } catch {
+      if (current()) error.set(true);
+    }
   }
   effect(() => {
     const connection = host();
     untracked(() => {
       generation++;
-      if (selected() && !presets.has(selected())) back();
+      busy.set(false);
+      dirty.set(false);
+      pending.set(false);
+      adding.set(false);
+      if (selected() && !presets.has(selected()) && !p.initialProvider) back();
       snapshot.set(null); error.set(false); auth.reset();
       if (connection) { void load(); void auth.refresh(); }
     });
   });
-  function back() { selected.set(""); dirty.set(false); pending.set(false); }
+  function back() {
+    dirty.set(false);
+    pending.set(false);
+    if (p.leaveDetail) p.leaveDetail();
+    else selected.set("");
+  }
   function goBack() {
     if (busy()) return;
     if (pending()) pending.set(false);
     else if (dirty()) pending.set(true);
-    else if (selected()) back();
+    else if (selected() || p.leaveDetail) back();
     else p.onReturn?.();
   }
+  if (p.initialProvider && p.bindProviderBack) cleanup(p.bindProviderBack(goBack));
   if (p.onReturn) {
     if (platform.os === "android") {
       effect(() => BackHandler.on("press", () => {
@@ -109,17 +115,19 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
   async function persist(provider: Provider, apiKey?: string, remove = false) {
     if (busy() || !ready()) return false;
     const connection = host();
+    const request = ++generation;
+    const current = () => !disposed && request === generation && connection === host();
     busy.set(true);
     try {
       if (isOAuth(provider.id)) {
-        if (!await auth.save(provider)) return false;
-        await load();
-        return true;
+        if (!(await auth.save(provider)) || !current()) return false;
+        await load(request);
+        return current();
       }
       const revision = snapshot()!.revision;
       const data = remove ? await s.requestAsync<ProviderSnapshot>("providers/delete", { id: provider.id, revision })
         : await s.requestAsync<ProviderSnapshot>("providers/save", { provider, apiKey, revision });
-      if (disposed || connection !== host()) return false;
+      if (!current()) return false;
       snapshot.set(data);
       void auth.refresh();
       if (remove) back();
@@ -128,24 +136,45 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
         selected.set(provider.id);
       }
       s.readCatalog(true);
-      showAppNotice(
-        remove ? t("已移除提供商配置", "Configuration removed") : t("已保存", "Saved"),
-        "",
-        "success",
-      );
+      let message = t("已保存", "Saved");
+      if (remove) message = t("已移除提供商配置", "Configuration removed");
+      else if (apiKey && !provider.enabled) {
+        message = t("密钥已保存，请打开提供商开关。", "Key saved. Enable the provider to use it.");
+      } else if (
+        provider.enabled &&
+        !provider.models.some((m) => m.enabled !== false && chatModel(m))
+      ) {
+        message = t("已保存，请至少启用一个对话模型。", "Saved. Enable at least one chat model.");
+      }
+      showAppNotice(message, "", "success");
       return true;
-    } catch {
-      showAppNotice(
-        t(
-          "未能保存，请检查配置或重新加载后再试",
-          "Could not save. Check settings or reload and retry.",
-        ),
-        "",
-        "error",
+    } catch (cause) {
+      if (!current()) return false;
+      const reason = String(cause);
+      let message = t(
+        "未能保存，请检查提供商地址和模型配置后重试。",
+        "Check the endpoint and model settings, then retry.",
       );
+      if (reason.includes("配置已变化") || reason.includes("凭据更新失败")) {
+        await load(request);
+        if (!current()) return false;
+        void auth.refresh();
+        message = reason.includes("凭据更新失败")
+          ? t(
+              "配置已保存，密钥更新失败，请核对后重试。",
+              "Settings saved. Check the key and retry updating it.",
+            )
+          : t(
+              "配置已变化，请核对最新配置后重试。",
+              "Settings changed. Review the latest settings and retry.",
+            );
+      } else if (reason.includes("配置只读")) {
+        message = t("当前设备的 DSH 配置只读。", "DSH settings on this device are read-only.");
+      }
+      showAppNotice(message, "", "error");
       return false;
     } finally {
-      busy.set(false);
+      if (current()) busy.set(false);
     }
   }
   return (
@@ -162,7 +191,7 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
           />
         </View>
       </If>
-      <Each of={[selected()]} key={(id) => id}>
+      <Each of={[detailId()]} key={(id) => JSON.stringify([host(), id])}>
         {(id) => (
           <Scroll style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
             <View
@@ -370,7 +399,11 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
                         testID="provider-back"
                         variant="ghost"
                         icon="back"
-                        label={t("返回提供商", "Back to providers")}
+                        label={
+                          p.originTitle
+                            ? t("返回" + p.originTitle, "Back to " + p.originTitle)
+                            : t("返回提供商", "Back to providers")
+                        }
                         disabled={busy()}
                         onPress={goBack}
                       />
@@ -388,7 +421,9 @@ export function Providers(p: PageProps & { onReturn?: () => void }) {
                     </If>
                     <ProviderDetail
                       auth={auth}
-                      changed={() => void load()}
+                      changed={() => {
+                        if (!busy()) void load();
+                      }}
                       store={s}
                       compact={narrow()}
                       initial={items().find((item) => item.id === id())!}
