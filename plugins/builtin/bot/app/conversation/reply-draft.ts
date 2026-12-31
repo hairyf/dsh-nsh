@@ -1,13 +1,13 @@
 // Adapted from DS Bot a6b1ddc mobile/src/screens/chat/rows.ts (Apache-2.0).
 // Copyright 2026 Fei2411 and the DS Bot contributors.
-import { signal, Storage } from "nsh";
+import { computed, signal, Storage } from "nsh";
 import {
   pathToken,
   validateAttachments,
   type DraftImage,
 } from "../../../../../client/shared/prompt-images";
 import { uploadName } from "../../shared/uploads";
-import type { Message, Page } from "../../shared/api";
+import { keyOf, type Message, type Page } from "../../shared/api";
 import type { ChatProps } from "../contracts";
 import { quoteReply } from "./conversation-rows";
 
@@ -62,6 +62,17 @@ const drafts = new Map<string, ReturnType<typeof createDraft>>();
 // The old plain-text key was shared across all sessions of a target. Only
 // the first opened session may import it, even if navigation races storage.
 const claimed = new Set<string>();
+export function conversationDraft(chat: ChatProps, session: () => string) {
+  const owner = [chat.scope, keyOf(chat.target)];
+  return computed(() => {
+    const id = session();
+    return newDraft(
+      "ds-bot.draft.v2." + JSON.stringify([...owner, id]),
+      id ? "ds-bot.draft." + JSON.stringify(owner) : undefined,
+    );
+  });
+}
+
 export function newDraft(key: string, legacyKey?: string) {
   const draft = drafts.get(key) ?? createDraft(key, legacyKey);
   drafts.set(key, draft);

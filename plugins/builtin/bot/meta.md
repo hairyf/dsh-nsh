@@ -6,7 +6,9 @@ Under **Models**, choose **Work directly** or **Router** for new Bots, apply the
 
 In a Router Bot's details, use **+** to start a Worker Session. Open **Workers** to inspect progress, approve requests, send follow-ups or stop work. While a Worker is active, select the conversation title to open the list directly. Group Workers appear in the group's details. The independent desktop and mobile clients manage their own release channels and pairing.
 
-Open a Worker result in the conversation to inspect its files or answer a follow-up. Drag detail tabs to reorder them. Workspace images load through the current Bot session. Handle private key requests in the Bot conversation or the inbox for group requests.
+In a Bot’s details, use **+** to open a browser tab, side chat or start page. Local workspaces also offer files and terminals in Bot and group details. Drag tabs to reorder them. Closing the drawer keeps the tabs open. Changing conversations closes the tools and their terminals.
+
+Open a Worker result in the conversation to inspect its files or answer a follow-up. Workspace images load through the current Bot session. Handle private key requests in the Bot conversation or the inbox for group requests.
 
 Open **Settings → Providers → Google** for Gemini Live or **Settings → Providers → OpenAI** for OpenAI Realtime. Save an official API key, enable the provider and keep at least one chat model enabled. Return to **Live voice** to check the detected voice model and choose an input mode and voice. DS Bot selects its own realtime model. Direct calls require a compatible relay on the selected host. With an empty direct-message draft, press the waveform in the send position and grant microphone access. Tap the status bar below the conversation title to expand captions and controls. Review any transcript in the draft before sending. Live calls support spoken responses. To send a task to a Bot, add the transcript to the draft and send it manually.
 

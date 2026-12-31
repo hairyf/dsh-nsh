@@ -23,17 +23,25 @@ type Option = CommandItem & { tab: LaunchTab; icon?: IconName };
 
 export function Launcher(p: {
   model: DetailData;
-  openAgent: (id: string) => void;
+  openAgent?: (id: string) => void;
   open: (tab: LaunchTab) => void;
   spawn: (shell?: string) => void;
   localShells: boolean;
+  tools?: readonly LaunchTab[];
   browse: (url: string) => void;
 }) {
   const { t, store, data } = p.model;
   const query = signal("");
-  const hint = () => t("搜索或输入网址", "Search or enter a URL");
-  const heading = (group: string) => group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
-  const count = (group: string) => group === "subagents" ? store.transcript().subagents.length || data().dispatches.length : store.transcript().jobs.length;
+  const hint = () =>
+    p.tools && !p.tools.includes("browser")
+      ? t("搜索", "Search")
+      : t("搜索或输入网址", "Search or enter a URL");
+  const heading = (group: string) =>
+    group === "subagents" ? t("子代理", "Subagents") : t("后台任务", "Background Tasks");
+  const count = (group: string) =>
+    group === "subagents"
+      ? store.transcript().subagents.length || data().dispatches.length
+      : store.transcript().jobs.length;
   const options = computed(() => {
     const { subagents, jobs } = store.transcript();
     const text = query().trim();
@@ -41,10 +49,16 @@ export function Launcher(p: {
     function add(tab: LaunchTab, icon: IconName | undefined, label: string, id: string = tab, group?: string) {
       items.push({ id, tab, label, icon, group, keywords: group ? [tab, heading(group)] : [tab] });
     }
-    add("changes", "review-files", t("审查", "Review"));
-    add("files", "file", t("文件", "Files"));
-    add("terminal", "terminal", t("新建终端", "New Terminal"));
-    add("browser", "globe", t("浏览器", "Browser"));
+    if (!p.tools) add("changes", "review-files", t("审查", "Review"));
+    if (!p.tools || p.tools.includes("files")) add("files", "file", t("文件", "Files"));
+    if (!p.tools || p.tools.includes("terminal"))
+      add("terminal", "terminal", t("新建终端", "New Terminal"));
+    if (!p.tools || p.tools.includes("browser")) add("browser", "globe", t("浏览器", "Browser"));
+    if (p.tools) {
+      if (text && p.tools.includes("browser") && destination(text))
+        add("browser", "search", text, "navigate");
+      return items;
+    }
     for (const pluginItem of getLauncherPluginItems(store, t)) {
       add(pluginItem.tab, pluginItem.icon, pluginItem.label, pluginItem.id);
     }
@@ -86,14 +100,18 @@ export function Launcher(p: {
             borderRadius: 17,
             borderColor: alpha(colors.text, 0.15),
             backgroundColor: colors.surface,
-            marginRight: 36,
+            marginRight: p.tools ? 0 : 36,
             marginBottom: 14,
           }}
           searchStyle={{ ...fieldText({ inWell: true }), flex: 1 }}
           listStyle={{ flex: 1 }}
           empty={
             <CommandEmpty
-              label={t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")}
+              label={
+                p.tools && !p.tools.includes("browser")
+                  ? t("没有匹配项", "No matches")
+                  : t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL")
+              }
             />
           }
           itemClass="rounded-[8px] hover:bg-hover focus:bg-hover active:opacity-70"
@@ -175,7 +193,7 @@ export function Launcher(p: {
           }}
           onSelect={({ id }) => {
             const item = option(id);
-            if (id.startsWith("agent:")) p.openAgent(id.slice(6));
+            if (id.startsWith("agent:")) p.openAgent?.(id.slice(6));
             else if (id === "terminal") p.spawn(p.localShells ? store.preferredShell() : undefined);
             else if (id === "navigate") {
               const url = destination(query());
@@ -183,17 +201,19 @@ export function Launcher(p: {
             } else if (item) p.open(item.tab);
           }}
         />
-        <View style={{ position: "absolute", top: 2, right: 0 }}>
-          <Menu
-            {...menuPopup()}
-            align="end"
-            trigger={<Tool name="more-vertical" label={t("更多", "More")} />}
-          >
-            <Action label={t("轨迹", "Trace")} onSelect={() => p.open("trajectory")} />
-            <Action label={t("进度", "Progress")} onSelect={() => p.open("progress")} />
-            <Action label={t("上下文", "Context")} onSelect={() => p.open("context")} />
-          </Menu>
-        </View>
+        <If when={!p.tools}>
+          <View style={{ position: "absolute", top: 2, right: 0 }}>
+            <Menu
+              {...menuPopup()}
+              align="end"
+              trigger={<Tool name="more-vertical" label={t("更多", "More")} />}
+            >
+              <Action label={t("轨迹", "Trace")} onSelect={() => p.open("trajectory")} />
+              <Action label={t("进度", "Progress")} onSelect={() => p.open("progress")} />
+              <Action label={t("上下文", "Context")} onSelect={() => p.open("context")} />
+            </Menu>
+          </View>
+        </If>
       </View>
     </View>
   );
@@ -206,6 +226,7 @@ export function BrowserTab(p: {
   active: boolean;
   onAttach: () => void;
   title: (title: string) => void;
+  onNavigate?: (url: string) => void;
 }) {
   const { t } = p.model;
   const src = linkedSignal(() => destination(p.url));
@@ -303,6 +324,7 @@ export function BrowserTab(p: {
     if (!url) return error.set(t("请输入有效的 HTTP 或 HTTPS 网址", "Enter a valid HTTP or HTTPS URL"));
     error.set("");
     address.set(url);
+    p.onNavigate?.(url);
     if (!src() || !page) src.set(url);
     else page.load({ src: url });
   }
@@ -310,7 +332,10 @@ export function BrowserTab(p: {
     const previous = state()?.url;
     state.set(event);
     if (!/^https?:\/\//i.test(event.url)) return;
-    if (event.url !== previous) address.set(event.url);
+    if (event.url !== previous) {
+      address.set(event.url);
+      p.onNavigate?.(event.url);
+    }
     p.title(event.title || URL.parse(event.url)?.hostname || t("浏览器", "Browser"));
   }
   async function external() {
@@ -328,7 +353,7 @@ export function BrowserTab(p: {
         navigate={navigate}
         state={state()}
         page={() => page}
-        enabled={!!src()}
+        enabled={!!available() && !!src()}
         inspecting={inspecting()}
         inspect={inspect}
         sending={store.sending()}

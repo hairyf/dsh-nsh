@@ -4,7 +4,6 @@ import { Button } from "../../../../../client/components/gallery-ui";
 import type { AttachmentDraft } from "../../../../../client/app/features/chat/composer-files";
 import { localWorkspace } from "../../../../../client/shared/workspace-access";
 import { column, type MessageSource } from "../../../../../client/app/features/chat/message-list";
-import { keyOf } from "../../shared/api";
 import { validateUploads } from "../../shared/uploads";
 import {
   activityKey,
@@ -25,20 +24,15 @@ import { bindLiveDraft } from "../live/draft";
 import { teamRouting } from "../../shared/worker";
 import type { ConversationProps } from "../contracts";
 
-import { newDraft } from "./reply-draft";
+import { conversationDraft } from "./reply-draft";
 import { ReplyQuotes } from "./reply-quotes";
 
 export function Conversation(p: ConversationProps & { headerHeight?: number; hidden?: boolean }) {
   const { api, t } = p.chat;
-  const owner = [p.chat.scope, keyOf(p.chat.target)];
   const focusRequest = signal(0);
   const stopping = signal(false);
   const session = computed(() => p.sessionId);
-  const draft = computed(() => {
-    const id = session();
-    return newDraft("ds-bot.draft.v2." + JSON.stringify([...owner, id]),
-      id ? "ds-bot.draft." + JSON.stringify(owner) : undefined);
-  });
+  const draft = p.draft ?? conversationDraft(p.chat, session);
   const hasContent = () => draft().quotes().length > 0 || draft().images().length > 0;
   const workspace = () => p.chat.target.workDir ?? p.chat.team.workspace ?? "";
   const attachments: AttachmentDraft = {

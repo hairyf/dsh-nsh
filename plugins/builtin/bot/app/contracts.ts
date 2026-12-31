@@ -57,6 +57,7 @@ export type SidebarProps = Base & {
   switchMode: () => void;
 };
 export type DetailsProps = {
+  tools: import("./details/panel-tools").PanelTools;
   worker: ReturnType<typeof signal<string | undefined>>;
   bindBack: (handler: () => void) => () => void;
   initialSettings?: boolean;
@@ -68,6 +69,7 @@ export type DetailsProps = {
   busy: boolean;
 };
 export type ConversationProps = {
+  draft?: ReturnType<typeof import("./conversation/reply-draft").conversationDraft>;
   openWorker?: (id: string) => void;
   pending: () => ReturnType<typeof import("nsh").View>;
   chat: ChatProps;

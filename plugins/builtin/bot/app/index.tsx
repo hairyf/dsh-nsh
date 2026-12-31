@@ -1,3 +1,5 @@
+import { panelTools } from "./details/panel-tools";
+import { conversationDraft } from "./conversation/reply-draft";
 import { frameLayout, MIN_CHAT } from "./frame-layout";
 import { watchBotCompletions } from "./conversation/bot-completions";
 import {
@@ -846,6 +848,8 @@ function ConversationPane(
       </If>
     );
   }
+  const draft = conversationDraft(p, session);
+  const tools = panelTools(p, session, draft);
   const worker = signal<string | undefined>(undefined);
   const closeDetails = () => {
     worker.set(undefined);
@@ -862,6 +866,7 @@ function ConversationPane(
         <View testID="bot-detail-pane" style={{ flex: 1 }}>
           <Details
             worker={worker}
+            tools={tools}
             chat={p}
             bindBack={bindBack}
             close={closeDetails}
@@ -914,6 +919,7 @@ function ConversationPane(
         />
       </If>
       <Conversation
+        draft={draft}
         openWorker={(id) => {
           worker.set(id);
           setDetails(details, true);

@@ -3,8 +3,21 @@ import { Button as BaseButton, MenuItem, MenuSeparator } from "nsh/base";
 import type { SidebarPluginItem } from "../../../inject/app-types";
 import { lucide, LucideIcon, type LucideName } from "../../../components/gallery-ui/toast-icons";
 import {
-  alpha, colors, focusRing, Icon, type IconName, iconButtonLook, menuIndicator, menuItemLabel, menuItemLook,
-  menuItemSize, MenuMark, menuSeparator, pressFade, pressTransition,
+  alpha,
+  colors,
+  focusRing,
+  Icon,
+  type IconName,
+  iconButtonLook,
+  menuIndicator,
+  menuItemGlyph,
+  menuItemLabel,
+  menuItemLook,
+  menuItemSize,
+  MenuMark,
+  menuSeparator,
+  pressFade,
+  pressTransition,
   Tip,
 } from "../../../components/gallery-ui/index";
 
@@ -101,13 +114,28 @@ export function Tool(props: {
 }
 
 export function Action(props: {
+  icon?: IconName;
   label: string; onSelect: () => void; testID?: string; checked?: boolean; danger?: boolean; disabled?: boolean;
 }) {
   return (
-    <MenuItem testID={props.testID} accessibilityLabel={props.label} onSelect={props.onSelect} disabled={props.disabled}
-      checked={props.checked} destructive={props.danger} indicatorClass={menuIndicator}
-      indicator={props.checked === undefined ? undefined : <MenuMark size={menuItemSize.icon} tint={colors.text} />}
-      {...menuItemLook()}>
+    <MenuItem
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      onSelect={props.onSelect}
+      disabled={props.disabled}
+      checked={props.checked}
+      destructive={props.danger}
+      indicatorClass={menuIndicator}
+      indicator={
+        props.checked === undefined ? undefined : (
+          <MenuMark size={menuItemSize.icon} tint={colors.text} />
+        )
+      }
+      {...menuItemLook()}
+    >
+      <If when={props.icon}>
+        <Icon name={props.icon!} {...menuItemGlyph()} />
+      </If>
       <Text style={menuItemLabel({ danger: props.danger })}>{props.label}</Text>
     </MenuItem>
   );

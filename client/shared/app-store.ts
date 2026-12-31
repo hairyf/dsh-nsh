@@ -90,7 +90,8 @@ export function createDshStore(backend: NativeBackendLike) {
   const doctorReport=signal<DoctorReport|null>(null);
   const sessionTree=signal<SessionTreeNode[]>([]);
   const migrations=signal<MigrationPreview[]>([]);
-  const visibleTerminals = (list: TerminalSessionInfo[]) => list.filter(t => t.owner !== "@clone");
+  const visibleTerminals = (list: TerminalSessionInfo[]) =>
+    list.filter((t) => t.owner !== "@clone" && !t.owner?.startsWith("plugin:"));
   const initialTerminals = visibleTerminals(snapshot.terminals);
   const selectedTerminalId=signal<string|null>(initialTerminals[0]?.id ?? null);
   const pairingUri=signal("");

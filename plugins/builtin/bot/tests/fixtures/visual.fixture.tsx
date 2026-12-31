@@ -162,8 +162,29 @@ mount(() => {
       answer: '已完成样本检查。', status: 'answered' }] }],
   };
   const memories = new Map<string, { scope: string; topic: null; text: string }[]>();
+  const scope = host.params.localTools ? '["local",null,"nsh"]' : "visual-zh";
+  let terminalOpen = false;
   const store = {
-    deviceScope: () => "visual-zh",
+    deviceScope: () => scope,
+    overlay: () => null,
+    shells: signal(["pwsh"]),
+    preferredShell: () => "pwsh",
+    call(method: string, args: any) {
+      if (
+        method === "terminal/create" &&
+        args.cwd === "/work/team" &&
+        args.owner === "plugin:ds-bot" &&
+        !terminalOpen
+      ) {
+        terminalOpen = true;
+        return { ...args, id: "shell", title: "Bot shell", cols: 80, rows: 24, running: true };
+      }
+      if (args.id !== "shell" || !terminalOpen) throw Error(method);
+      if (method === "terminal/close") terminalOpen = false;
+      if (method === "terminal/read")
+        return { offset: 0, running: true, title: "Bot shell", data: "" };
+      return { ok: true };
+    },
     runtime: () => ({ connected: true, dshPid: 1 }),
     workspaces: () => [],
     sessions: () => [],
@@ -171,6 +192,21 @@ mount(() => {
     settings: () => ({ lang: 'zh-CN', shortcuts: {} }),
     showNotice: (title: string, detail: string) => console.error(title, detail),
     requestAsync: async (method: string, request: any) => {
+      if (host.params.localTools && request.cwd === "/work/team") {
+        if (method === "files/list")
+          return [
+            { name: "hello.md", isDir: false, path: "/work/team/hello.md", sizeBytes: 12 },
+            { name: "sample.txt", isDir: false, path: "/work/team/sample.txt", sizeBytes: 3200 },
+          ];
+        if (method === "files/preview" && request.path === "sample.txt")
+          return { name: "sample.txt", kind: "text", content: "Bot file sample\n".repeat(200) };
+        if (
+          method === "files/preview" &&
+          request.sessionId === "session-chief" &&
+          request.path === "hello.md"
+        )
+          return { name: "hello.md", kind: "markdown", content: "Bot document" };
+      }
       if (
         method === "files/preview" &&
         host.params.workerCards &&
@@ -197,6 +233,7 @@ mount(() => {
           JSON.parse(
             JSON.stringify({
               ...team,
+              readOnly: host.params.readOnly,
               revision,
               prefs,
               inbox,
@@ -386,12 +423,23 @@ mount(() => {
       if (endpoint === 'presets') return ok({ presets: [] });
       if (endpoint === 'schedules') return ok({ available: true, tasks: [] });
       if (endpoint === 'avatar-library') return ok({ items: [], total: 0, next: 0 });
-      if (endpoint === 'folders') return ok({ picker: 'browse', team: '/work/team' });
+      if (endpoint === "folders") {
+        if (host.params.delayedFolders) await new Promise((resolve) => setTimeout(resolve, 1200));
+        return ok({ picker: "browse", team: "/work/team" });
+      }
       if (endpoint === 'folder-list') return ok({ path: payload.path || '/work/team', entries: !payload.path || payload.path === '/work/team'
         ? [{ name: 'Project', path: '/work/team/Project' }] : [] });
       throw Error(`Unexpected visual fixture request: ${endpoint}`);
     },
   } as unknown as DshStore;
-  return <FixtureRoot store={store} compact={windowSize().width < 640} scope="visual-zh"
-    notificationPath={notification} consumeNotification={() => notification.set(undefined)} switchMode={() => {}} />;
+  return (
+    <FixtureRoot
+      store={store}
+      compact={windowSize().width < 640}
+      scope={scope}
+      notificationPath={notification}
+      consumeNotification={() => notification.set(undefined)}
+      switchMode={() => {}}
+    />
+  );
 });

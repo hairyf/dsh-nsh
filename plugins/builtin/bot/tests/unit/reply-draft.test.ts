@@ -5,6 +5,7 @@ import { chatRows } from "../../app/conversation/conversation-rows";
 const saved = new Map<string, string>();
 let writes = 0;
 mock.module("nsh", () => ({
+  computed: <T>(read: () => T) => read,
   Storage: {
     async getItem(key: string) { return saved.get(key); },
     async setItem(key: string, value: string) { saved.set(key, value); },

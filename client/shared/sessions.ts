@@ -44,6 +44,8 @@ function blank(settings: AppSettings, cwd?: string): TranscriptState {
   };
 }
 
+export { blank as blankTranscript };
+
 function conversationPreview(state: TranscriptState) {
   const items = previewItems(state.items);
   const first = items[0]?.seq;

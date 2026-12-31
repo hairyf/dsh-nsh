@@ -11,6 +11,7 @@ import { Folder } from "../sidebar/folder";
 import { Management } from "../settings/management";
 import { UsagePanel, MemoryPanel, MemoryRow } from "./detail-history";
 import { detailHeaderInset, NewTab, SideStrip, SideChat, sideChats } from "./detail-side";
+import { ToolPanes } from "./panel-tools";
 import { workerKey, workerId } from "./panel-tabs";
 import { GroupMode, GroupMembers, GroupTodos, roomSubtitle } from "./detail-group";
 import { InlineText, EngineSettings, About, Privacy } from "./detail-settings";
@@ -39,7 +40,7 @@ export function Details(p: DetailsProps) {
   const started = signal<string>();
   const settings = signal(!!p.initialSettings),
     page = signal<Page | null>(null),
-    side = signal("");
+    side = p.tools.selected;
   const stats = signal<RunStats | undefined>(undefined),
     working = signal(false),
     error = signal("");
@@ -62,14 +63,16 @@ export function Details(p: DetailsProps) {
   const workers = () =>
     teamRouting(p.chat.team) &&
     (target().workMode === "router" || !!target().workers?.length || p.worker() !== undefined);
-  const strip = () => workers() || (bot && sideChats(p.chat).length > 0);
+  const strip = () =>
+    p.tools.tabs().length > 0 || workers() || (bot && sideChats(p.chat).length > 0);
   const active = () =>
     p.worker() !== undefined && workers()
       ? workerKey(p.worker()!)
-      : sideChats(p.chat).some((chat) => chat.id === side())
+      : p.tools.find(side()) || sideChats(p.chat).some((chat) => chat.id === side())
         ? side()
         : "";
   function selectTab(id: string) {
+    p.tools.cancelPending();
     p.worker.set(workerId(id));
     side.set(id);
   }
@@ -78,6 +81,7 @@ export function Details(p: DetailsProps) {
     request = 0,
     lastScope = "";
   cleanup(() => {
+    p.tools.cancelPending();
     closed = true;
     request++;
   });
@@ -186,12 +190,13 @@ export function Details(p: DetailsProps) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={strip()}>
         <SideStrip
+          tools={p.tools}
           chat={p.chat}
           workers={workers()}
           started={started()}
           active={active()}
           select={selectTab}
-          newWorker={canStartWorker() ? () => p.worker.set("@new") : undefined}
+          newWorker={canStartWorker() ? () => selectTab(workerKey("@new")) : undefined}
           close={p.close}
         />
       </If>
@@ -205,7 +210,18 @@ export function Details(p: DetailsProps) {
           }}
         />
       </If>
-      <Each of={active() && p.worker() === undefined ? [active()] : []} key={(id) => id}>
+      <ToolPanes
+        tools={p.tools}
+        active={p.chat.suspended?.() ? "" : active()}
+        select={selectTab}
+        attached={() => {
+          if (p.chat.compact) p.close();
+        }}
+      />
+      <Each
+        of={active() && !p.tools.find(active()) && p.worker() === undefined ? [active()] : []}
+        key={(id) => id}
+      >
         {(id) => <SideChat id={id()} chat={p.chat} />}
       </Each>
       <If when={!active()}>
@@ -243,8 +259,8 @@ export function Details(p: DetailsProps) {
                 <Image src={gear(colors.muted)} style={{ width: 16, height: 16 }} />
               </NativeButton>
             </If>
-            <If when={bot && !strip()}>
-              <NewTab chat={p.chat} selected={(id) => side.set(id)} />
+            <If when={!strip() && (bot || (room && !!p.tools.available().length))}>
+              <NewTab tools={p.tools} chat={p.chat} selected={selectTab} />
             </If>
             <If when={!strip()}>
               <Tool
