@@ -11,6 +11,7 @@ import { Devices } from "./devices";
 import { AppearancePage, DisplaySettingsPage, PersonalSettingsPage } from "./directory";
 import { ShortcutsPage } from "./shortcuts";
 import { EnvironmentPage } from "./environment";
+import { DiagnosticsPage } from "./diagnostics";
 import { Plugins } from "./extensions";
 import type { PageProps } from "./layout";
 import { Providers } from "./providers";
@@ -41,6 +42,9 @@ export function SettingsHost(
     <View style={{ flex: 1 }}>
       <If when={p.section() === "environment"}>
         <EnvironmentPage {...p} />
+      </If>
+      <If when={p.section() === "diagnostics"}>
+        <DiagnosticsPage {...p} />
       </If>
       <If when={p.section().startsWith("about")}>
         <AboutPage {...p} />

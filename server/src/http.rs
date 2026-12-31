@@ -82,6 +82,7 @@ async fn state_handler(
 async fn dispatch_transport(svc: &DshNshService, action: &str, params: Value) -> Result<Value> {
     if [
         "runtime/environment",
+        "runtime/logging",
         "runtime/proxyTest",
         "runtime/update",
         "skills/",
@@ -235,6 +236,11 @@ mod tests {
         let svc = DshNshService::new(dir.path().into(), "nsh".into(), 0).unwrap();
         for action in [
             "runtime/environment",
+            "runtime/loggingInfo",
+            "runtime/loggingUpdate",
+            "runtime/loggingOpen",
+            "runtime/loggingExport",
+            "runtime/loggingRead",
             "runtime/environmentSave",
             "runtime/proxyTest",
             "runtime/updateCheck",

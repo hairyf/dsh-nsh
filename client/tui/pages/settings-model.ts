@@ -11,7 +11,7 @@ export type Setting = {
 } & (
   | { kind: "toggle"; value: boolean; patch: (step: number) => Partial<AppSettings> }
   | { kind: "choice"; value: string; patch: (step: number) => Partial<AppSettings> }
-  | { kind: "action"; value: string; action: "help" | "doctor" | "retry" }
+  | { kind: "action"; value: string; action: "help" | "doctor" | "retry" | "diagnostics" }
 );
 
 type ToggleKey = { [K in keyof AppSettings]-?: AppSettings[K] extends boolean ? K : never }[keyof AppSettings];
@@ -105,9 +105,30 @@ export function settingRows(s: AppSettings, runtime: Pick<RuntimeStatus, "phase"
       });
     }
   group = t("Runtime", "运行环境");
-  rows.push({ ...field("doctor", "DSH diagnostics", "DSH 诊断", runtime.lastError ?? undefined), kind: "action", action: "doctor",
-    value: [runtime.phase, runtime.dshVersion, "›"].filter(Boolean).join(" ") });
-  if (!runtime.connected) rows.push({ ...field("retry", "Reconnect to DSH", "重新连接 DSH"), kind: "action", action: "retry", value: t("Retry ›", "重试 ›") });
+  rows.push({
+    ...field(
+      "diagnostics",
+      "Logs & diagnostics",
+      "日志与诊断",
+      t("Log level, sensitive context, ZIP and recovery", "日志级别、敏感上下文、ZIP 与异常恢复"),
+    ),
+    kind: "action",
+    action: "diagnostics",
+    value: "›",
+  });
+  rows.push({
+    ...field("doctor", "DSH diagnostics", "DSH 诊断", runtime.lastError ?? undefined),
+    kind: "action",
+    action: "doctor",
+    value: [runtime.phase, runtime.dshVersion, "›"].filter(Boolean).join(" "),
+  });
+  if (!runtime.connected)
+    rows.push({
+      ...field("retry", "Reconnect to DSH", "重新连接 DSH"),
+      kind: "action",
+      action: "retry",
+      value: t("Retry ›", "重试 ›"),
+    });
   return rows;
 }
 

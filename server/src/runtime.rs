@@ -170,6 +170,7 @@ impl StartupExit {
 }
 
 pub struct RuntimeSupervisor {
+    pub(crate) logs: std::sync::Arc<crate::diagnostics::Logs>,
     dsh_home: PathBuf,
     profile: String,
     client: Option<String>,
@@ -216,6 +217,7 @@ impl RuntimeSupervisor {
         client: Option<String>,
     ) -> Self {
         Self {
+            logs: std::sync::Arc::new(crate::diagnostics::Logs::start(&dsh_home)),
             dsh_home,
             profile: profile.clone(),
             client: sanitize_client_tag(client),
@@ -268,6 +270,7 @@ impl RuntimeSupervisor {
             // supervisor has a host URL, never a remote-only connection.
             let mut st = self.status.lock().unwrap();
             if st.dsh_url.is_some() && !ios::running() {
+                self.logs.crash("ios", "NodeMobile exited");
                 st.connected = false;
                 st.phase = RuntimePhase::Error;
                 st.last_error = Some("The local iOS runtime exited.".to_owned());
@@ -283,6 +286,7 @@ impl RuntimeSupervisor {
         {
             let mut st = self.status.lock().unwrap();
             if st.connected {
+                self.logs.crash("runtime", &exit.to_string());
                 st.connected = false;
                 st.phase = RuntimePhase::Error;
                 st.last_error = Some(format!("DSH exited with {exit}"));
@@ -358,6 +362,7 @@ impl RuntimeSupervisor {
                 child.try_wait().ok().flatten()
             };
             if let Some(status) = exit {
+                self.logs.crash("handshake", &status.to_string());
                 let exit = StartupExit(status);
                 self.stop()?;
                 self.record_error(&exit.to_string());
@@ -789,6 +794,7 @@ impl RuntimeSupervisor {
             };
             let hint = |wait| launch_hint(&hint_rx, wait);
             if let Some(exit) = child.try_wait()? {
+                self.logs.crash("startup", &exit.to_string());
                 let error = match hint(Duration::from_millis(150)) {
                     Some(message) => anyhow!(message),
                     None => anyhow!(StartupExit(exit)),

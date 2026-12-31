@@ -225,6 +225,28 @@ test("terminal: open management pages and return to chat without saving", async 
   }
 });
 
+test("terminal: diagnostic settings cancel export before returning to the filter", async () => {
+  const app = await open("./app.tsx", { width: 94 * 8, height: 36 * 16 });
+  await app.waitFor("id:tui-launchpad-input");
+  await app.keyboard.press("ctrl+n");
+  await app.waitFor("id:tui-composer-input");
+  await app.keyboard.press("ctrl+,");
+  await app.waitFor("id:tui-settings-search");
+  await app.press("id:tui-settings-search");
+  await app.type("id:tui-settings-filter", "logs");
+  await app.waitFor("id:tui-setting-diagnostics");
+  await app.keyboard.press("enter");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:tui-logging-level");
+  for (let index = 0; index < 3; index++) await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:tui-logging-confirm");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:tui-logging-level");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:tui-setting-diagnostics");
+});
+
 test("terminal: official controls support search, menu dismissal and plugin navigation", async () => {
   const app = await open("./app.tsx", { width: 94 * 8, height: 36 * 16 });
   await app.waitFor("id:tui-launchpad-input");

@@ -118,7 +118,7 @@ fn decide(
 }
 
 #[cfg(windows)]
-fn reveal(path: &Path) -> Result<()> {
+pub(in crate::service) fn reveal(path: &Path) -> Result<()> {
     use std::{ffi::c_void, os::windows::ffi::OsStrExt, ptr};
     #[link(name = "ole32")]
     unsafe extern "system" {
@@ -157,7 +157,7 @@ fn reveal(path: &Path) -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn reveal(path: &Path) -> Result<()> {
+pub(in crate::service) fn reveal(path: &Path) -> Result<()> {
     ensure!(
         std::process::Command::new("/usr/bin/open")
             .arg("-R")
@@ -170,7 +170,7 @@ fn reveal(path: &Path) -> Result<()> {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-fn reveal(path: &Path) -> Result<()> {
+pub(in crate::service) fn reveal(path: &Path) -> Result<()> {
     image_viewer::launch(path.parent().context(INVALID)?)
 }
 

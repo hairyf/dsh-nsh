@@ -5,6 +5,7 @@ import { TuiInput } from "../ui/tui-input";
 import type { DshStore } from "../../shared/app-store";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { localized } from "../utils/locale";
+import { TuiDiagnostics } from "./diagnostics";
 import { filterSettings, settingLines, settingRows, windowStart } from "./settings-model";
 
 const muted = "font-mono text-xs text-muted-foreground";
@@ -16,6 +17,7 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
   const t = (en: string, zh: string) => localized(store.settings().lang, en, zh);
   const query = signal("");
   const editing = signal(false);
+  const diagnostics = signal(false);
   const cursor = signal(0);
   const start = signal(0);
   const size = signal(20);
@@ -49,10 +51,11 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
     if (row.kind !== "action") store.updateSettings(row.patch(step || 1));
     else if (row.action === "help") store.overlay.set("help");
     else if (row.action === "doctor") store.executeSlashCommand("/doctor");
+    else if (row.action === "diagnostics") diagnostics.set(true);
     else store.ensureRuntime();
   }
   effect(() => {
-    if (store.overlay()) return;
+    if (store.overlay() || diagnostics()) return;
     const opts = { when: "always", overFocused: true, forFocus: true } as const;
     const stopMove = keymap.bind({ up: () => move(-1), down: () => move(1),
       pageup: () => move(-Math.max(1, size() - 2)), pagedown: () => move(Math.max(1, size() - 2)),
@@ -78,115 +81,126 @@ export function TuiSettingsScene(props: { store: DshStore; onBack: () => void })
             "↑↓ 移动   ←→ 改值   Enter 选择   / 搜索   Esc 返回",
           );
   return (
-    <View
-      testID="tui-settings-scene"
-      class="flex-1 bg-background px-2"
-      style={{ overflow: "hidden" }}
-    >
-      <View class="flex-row justify-between" style={line}>
-        <Text class="font-mono text-xs font-bold text-foreground" style={text}>
-          {t("Settings", "设置")}
-        </Text>
-        <Text
-          class={muted}
-          testID="tui-settings-count"
-          style={text}
-        >{`${index() + 1}/${matches().length}`}</Text>
-      </View>
-      <View class="flex-row items-center" style={line}>
-        <Tabs orientation="horizontal" class="flex-row">
-          <Tab
-            focusable={false}
-            selected={!searching()}
-            onPress={general}
-            testID="tui-settings-general"
-          >
-            <Text class="font-mono text-xs" style={text}>
-              {t("General", "常规")}
-            </Text>
-          </Tab>
-          <Tab
-            focusable={false}
-            selected={searching()}
-            onPress={search}
-            testID="tui-settings-search"
-          >
-            <Text class="font-mono text-xs" style={text}>
-              {t("Search", "搜索")}
-            </Text>
-          </Tab>
-        </Tabs>
-        <If
-          when={editing()}
-          else={
-            <Text class={muted} style={{ ...text, flex: 1 }}>
-              {query() ? `  / ${query()}` : "  Tab"}
-            </Text>
-          }
-        >
-          <TuiInput
-            autoFocus
-            testID="tui-settings-filter"
-            class="flex-1 text-xs font-mono text-foreground"
-            style={{ height: CELL_HEIGHT }}
-            placeholder={t("Filter settings…", "筛选设置…")}
-            value={query()}
-            onChange={({ value }) => filter(value)}
-          />
-        </If>
-      </View>
-      <View
-        class="flex-1 overflow-hidden"
-        onWheel={(event) => move(Math.sign(event.delta.y))}
-        onLayout={({ bounds }) => {
-          size.set(Math.max(1, Math.floor(bounds.size.height / CELL_HEIGHT)));
-          columns.set(Math.max(1, Math.floor(bounds.size.width / CELL_WIDTH)));
-        }}
-      >
-        <If when={!matches().length}>
-          <Text class={muted} style={text}>
-            {t("No matching settings", "没有匹配的设置")}
-          </Text>
-        </If>
-        <Each of={visible()} key={(item) => item.key}>
-          {(item) => {
-            const focused = () => item().index === index();
-            const choose = () => {
-              cursor.set(item().index);
-              editing.set(false);
-              activate();
-            };
-            const row = () => matches()[item().index];
-            return (
-              <If
-                when={item().index >= 0}
-                else={<Text class={muted} style={{ ...line, ...text }}>{`─ ${item().title}`}</Text>}
-              >
-                <PreferenceRow
-                  testID={`tui-setting-${item().key}`}
-                  title={item().title}
-                  value={row()?.value}
-                  focused={focused()}
-                  column={column()}
-                  columns={columns()}
-                  onPress={choose}
-                />
-              </If>
-            );
-          }}
+    <If
+      when={!diagnostics()}
+      else={
+        <Each of={[store.deviceScope()]} key={(device) => device}>
+          {() => <TuiDiagnostics store={store} onBack={() => diagnostics.set(false)} />}
         </Each>
-      </View>
-      <Text class={muted} style={{ ...line, ...text, textOverflow: "clip" }}>
-        {"─".repeat(columns())}
-      </Text>
-      <View class="flex-row" style={line}>
-        <Text class={muted} style={{ ...text, flex: 1, minWidth: 0 }}>
-          {current()?.hint ?? current()?.group ?? ""}
+      }
+    >
+      <View
+        testID="tui-settings-scene"
+        class="flex-1 bg-background px-2"
+        style={{ overflow: "hidden" }}
+      >
+        <View class="flex-row justify-between" style={line}>
+          <Text class="font-mono text-xs font-bold text-foreground" style={text}>
+            {t("Settings", "设置")}
+          </Text>
+          <Text
+            class={muted}
+            testID="tui-settings-count"
+            style={text}
+          >{`${index() + 1}/${matches().length}`}</Text>
+        </View>
+        <View class="flex-row items-center" style={line}>
+          <Tabs orientation="horizontal" class="flex-row">
+            <Tab
+              focusable={false}
+              selected={!searching()}
+              onPress={general}
+              testID="tui-settings-general"
+            >
+              <Text class="font-mono text-xs" style={text}>
+                {t("General", "常规")}
+              </Text>
+            </Tab>
+            <Tab
+              focusable={false}
+              selected={searching()}
+              onPress={search}
+              testID="tui-settings-search"
+            >
+              <Text class="font-mono text-xs" style={text}>
+                {t("Search", "搜索")}
+              </Text>
+            </Tab>
+          </Tabs>
+          <If
+            when={editing()}
+            else={
+              <Text class={muted} style={{ ...text, flex: 1 }}>
+                {query() ? `  / ${query()}` : "  Tab"}
+              </Text>
+            }
+          >
+            <TuiInput
+              autoFocus
+              testID="tui-settings-filter"
+              class="flex-1 text-xs font-mono text-foreground"
+              style={{ height: CELL_HEIGHT }}
+              placeholder={t("Filter settings…", "筛选设置…")}
+              value={query()}
+              onChange={({ value }) => filter(value)}
+            />
+          </If>
+        </View>
+        <View
+          class="flex-1 overflow-hidden"
+          onWheel={(event) => move(Math.sign(event.delta.y))}
+          onLayout={({ bounds }) => {
+            size.set(Math.max(1, Math.floor(bounds.size.height / CELL_HEIGHT)));
+            columns.set(Math.max(1, Math.floor(bounds.size.width / CELL_WIDTH)));
+          }}
+        >
+          <If when={!matches().length}>
+            <Text class={muted} style={text}>
+              {t("No matching settings", "没有匹配的设置")}
+            </Text>
+          </If>
+          <Each of={visible()} key={(item) => item.key}>
+            {(item) => {
+              const focused = () => item().index === index();
+              const choose = () => {
+                cursor.set(item().index);
+                editing.set(false);
+                activate();
+              };
+              const row = () => matches()[item().index];
+              return (
+                <If
+                  when={item().index >= 0}
+                  else={
+                    <Text class={muted} style={{ ...line, ...text }}>{`─ ${item().title}`}</Text>
+                  }
+                >
+                  <PreferenceRow
+                    testID={`tui-setting-${item().key}`}
+                    title={item().title}
+                    value={row()?.value}
+                    focused={focused()}
+                    column={column()}
+                    columns={columns()}
+                    onPress={choose}
+                  />
+                </If>
+              );
+            }}
+          </Each>
+        </View>
+        <Text class={muted} style={{ ...line, ...text, textOverflow: "clip" }}>
+          {"─".repeat(columns())}
         </Text>
-        <Text class={muted} style={{ ...text, flexShrink: 0 }}>
-          {keys()}
-        </Text>
+        <View class="flex-row" style={line}>
+          <Text class={muted} style={{ ...text, flex: 1, minWidth: 0 }}>
+            {current()?.hint ?? current()?.group ?? ""}
+          </Text>
+          <Text class={muted} style={{ ...text, flexShrink: 0 }}>
+            {keys()}
+          </Text>
+        </View>
       </View>
-    </View>
+    </If>
   );
 }

@@ -34,6 +34,7 @@ mod account;
 mod clipboard_images;
 mod children;
 mod control;
+mod diagnostics;
 mod engine_update;
 mod extensions;
 mod feedback;
@@ -334,6 +335,12 @@ impl DshNshService {
     }
 
     pub async fn dispatch(&self, action: &str, params: Value) -> Result<Value> {
+        let result = self.dispatch_inner(action, params).await;
+        self.runtime.logs.rpc(action, result.is_ok());
+        result
+    }
+
+    async fn dispatch_inner(&self, action: &str, params: Value) -> Result<Value> {
         // Historical sessions have no host. Only local history operations may address them.
         if !matches!(action, "sessions/get" | "sessions/export" | "sessions/copyReply"
             | "sessions/recap" | "sessions/tree" | "sessions/pin" | "sessions/rename"
@@ -356,6 +363,7 @@ impl DshNshService {
             | "skills/install" | "skills/import" | "skills/toggle" | "skills/remove" => Box::pin(self.skills(action, params)).await,
             "markdown/export" => markdown::export(self.store.root(), serde_json::from_value(params)?),
             "runtime/status" => Ok(serde_json::to_value(self.runtime_status())?),
+            a if a.starts_with("runtime/logging") => self.logging_action(a, params).await,
             "runtime/environment" => crate::tools::report(&self.dsh_home, self.runtime_status()).await,
             "runtime/environmentSave" => {
                 Box::pin(crate::environment::apply(&self.dsh_home, params)).await?;

@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod recovery;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedState {
@@ -84,14 +86,7 @@ impl StateStore {
     }
 
     pub fn load(&self) -> Result<PersistedState> {
-        let path = self.state_path();
-        if !path.exists() {
-            return Ok(default_seeded_state());
-        }
-        let raw = fs::read_to_string(&path)
-            .with_context(|| format!("failed to read {}", path.display()))?;
-        let mut parsed: PersistedState = serde_json::from_str(&raw)
-            .with_context(|| format!("failed to parse {}", path.display()))?;
+        let mut parsed = self.read_state()?;
         if let Ok(secrets) = self.load_secrets() {
             for ch in &mut parsed.channels {
                 if let Some(secret) = secrets.get(&ch.id) {
@@ -104,7 +99,7 @@ impl StateStore {
     }
 
     pub fn save(&self, state: &PersistedState) -> Result<()> {
-        fs::create_dir_all(&self.root)?;
+        let _guard = self.state_write_lock()?;
         let mut secrets = self.load_secrets().unwrap_or_default();
         let mut clean = state.clone();
         for ch in &mut clean.channels {
@@ -117,7 +112,11 @@ impl StateStore {
         }
         self.save_secrets(&secrets)?;
         let bytes = serde_json::to_vec_pretty(&clean)?;
-        write_atomic(&self.state_path(), &bytes, false)
+        write_atomic(&self.state_path(), &bytes, false)?;
+        // Mirror the committed, secret-free projection. A failed backup must
+        // not report a failed save after the live file was already replaced.
+        let _ = write_atomic(&self.known_good_path(), &bytes, true);
+        Ok(())
     }
 
     pub fn load_secrets(&self) -> Result<BTreeMap<String, String>> {
@@ -186,6 +185,18 @@ pub(crate) fn shareable_endpoint(raw: &str) -> bool {
             && matches!(url.path(), "/" | "/v1" | "/v1/" | "/api" | "/api/" | "/api/v1" | "/api/v1/")
             && (raw == url.as_str() || raw == url.as_str().trim_end_matches('/'))
     })
+}
+
+pub(crate) fn lock_for_write(path: &Path) -> Result<fs::File> {
+    // Windows LockFileEx requires generic read/write access, not append-only.
+    let file = fs::File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    fs2::FileExt::lock_exclusive(&file)?;
+    Ok(file)
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8], restrictive: bool) -> Result<()> {

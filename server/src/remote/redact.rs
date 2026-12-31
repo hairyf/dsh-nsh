@@ -28,7 +28,7 @@ pub(super) fn replay(source: &TranscriptState) -> serde_json::Result<TranscriptS
     serde_json::from_value(snapshot)
 }
 
-fn scrub(value: &mut Value, metadata: bool) {
+pub(crate) fn scrub(value: &mut Value, metadata: bool) {
     match value {
         Value::String(s) => {
             *s = text(s);

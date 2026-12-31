@@ -7,7 +7,7 @@ use std::process::Command;
 pub(crate) mod gateway;
 pub(crate) mod gateway_client;
 pub(crate) mod noise_ik;
-mod redact;
+pub(crate) mod redact;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

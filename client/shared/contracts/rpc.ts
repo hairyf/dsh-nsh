@@ -108,6 +108,24 @@ export interface DiagnosticsExport {
   config: ShareCode;
 }
 
+export interface LoggingSettings {
+  level: "trace" | "debug" | "info" | "warn" | "error";
+  includeSensitive: boolean;
+}
+
+export interface LoggingInfo extends LoggingSettings {
+  dir: string;
+  files: string[];
+  crashes: { at: number; stage: string; reason: string; dir: string }[];
+  recovery: {
+    at: number;
+    source: string | null;
+    preserved: string;
+    line: number;
+    column: number;
+  } | null;
+}
+
 type ModelPick = { provider: string; model: string; reasoningEffort?: string };
 type CatalogSnapshot = Pick<BootstrapSnapshot, "models" | "skills" | "presets"> & {
   commands?: HostCommandEntry[];
@@ -276,6 +294,14 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "runtime/stop": [NoParams, RuntimeStatus];
   "runtime/doctor": [NoParams, DoctorReport];
   "runtime/diagnosticsExport": [NoParams, DiagnosticsExport];
+  "runtime/loggingInfo": [NoParams, LoggingInfo];
+  "runtime/loggingUpdate": [Partial<LoggingSettings>, LoggingInfo];
+  "runtime/loggingRead": [{ name: string }, string];
+  "runtime/loggingOpen": [NoParams, true];
+  "runtime/loggingExport": [
+    { includeSensitive: boolean; reveal?: boolean; download?: boolean },
+    { path: string; revealed?: boolean; base64?: string },
+  ];
   "settings/get": [NoParams, AppSettings];
   "settings/update": [SettingsPatch, AppSettings];
   "settings/reload": [NoParams, AppSettings];

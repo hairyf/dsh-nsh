@@ -11,7 +11,7 @@ use std::{
 mod copy;
 mod open;
 mod search;
-pub(super) use open::external_document;
+pub(super) use open::{external_document, reveal};
 #[cfg(test)]
 mod tests;
 
