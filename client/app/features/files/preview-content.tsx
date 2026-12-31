@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { Image, Scroll, signal, Text, View } from "nsh";
 import { Button as BaseButton, DataTable, type TextViewImage } from "nsh/base";
 import { Button, dataTableClasses } from "../../../components/gallery-ui";
@@ -30,69 +31,201 @@ function Picture(p: { file: FilePreview; onError: () => void }) {
   </>;
 }
 
-export function PreviewContent(p: {
+type PreviewProps = {
   line?: number;
-  model: DetailData; path: string; file: FilePreview; active: boolean; onQuote: (text: string) => void;
-}) {
+  model: DetailData;
+  path: string;
+  file: FilePreview;
+  active: boolean;
+  onQuote: (text: string) => void;
+};
+export function PreviewContent(p: PreviewProps) {
+  const file = p.file;
+  return (
+    <>
+      <Slot
+        name="sidebar.right.tab.document.actions"
+        store={p.model.store}
+        owner={{ file, path: p.path, active: p.active }}
+      />
+      <Slot
+        name="sidebar.right.tab.document.action"
+        store={p.model.store}
+        entryKey={file.kind}
+        owner={{ file, path: p.path, active: p.active }}
+      />
+      <Slot
+        name="sidebar.right.tab.document"
+        store={p.model.store}
+        entryKey={file.kind}
+        owner={{ file, path: p.path, active: p.active }}
+      >
+        <Content {...p} />
+      </Slot>
+    </>
+  );
+}
+function Content(p: PreviewProps) {
   const { t } = p.model;
   const file = p.file;
   const source = signal(!!p.line);
   const failed = signal(false);
-  const unsupported = () => <Empty icon="file" title={t("暂不支持预览此文件", "No preview available")} hint={file.name} />;
+  const unsupported = () => (
+    <Slot
+      name="sidebar.right.tab.document.unpreviewable"
+      store={p.model.store}
+      owner={{ file, path: p.path, active: p.active }}
+    >
+      <Empty icon="file" title={t("暂不支持预览此文件", "No preview available")} hint={file.name} />
+    </Slot>
+  );
   const empty = () => <Empty icon="file" title={t("文件内容为空", "Empty file")} />;
-  const code = () => <CodePreview model={p.model} path={p.path} active={p.active} line={p.line}
-    content={file.content} onQuote={p.onQuote} />;
+  const code = () => (
+    <CodePreview
+      model={p.model}
+      path={p.path}
+      active={p.active}
+      line={p.line}
+      content={file.content}
+      onQuote={p.onQuote}
+    />
+  );
   switch (file.kind) {
-    case "text": return code();
+    case "text":
+      return code();
     case "document":
     case "markdown":
       if (!file.content) return empty();
-      return <>
-        <If when={file.kind === "markdown"}>
-          <View class="items-end px-2 pt-2">
-            <Button size="small" variant="secondary" label={source() ? t("预览", "Preview") : t("源码", "Source")}
-              onPress={() => source.set(!source())} />
-          </View>
-        </If>
-        <If when={!source()} else={code()}>
-          <Scroll testID={"file-preview-" + file.kind} style={{ flex: 1 }} contentStyle={{ padding: 16 }}>
-            <Markdown md={file.content} id={file.name} />
-          </Scroll>
-        </If>
-      </>;
+      return (
+        <>
+          <If when={file.kind === "markdown"}>
+            <View class="items-end px-2 pt-2">
+              <Button
+                size="small"
+                variant="secondary"
+                label={source() ? t("预览", "Preview") : t("源码", "Source")}
+                onPress={() => source.set(!source())}
+              />
+            </View>
+          </If>
+          <If when={!source()} else={code()}>
+            <Slot
+              name="sidebar.right.tab.document.office.native.action"
+              store={p.model.store}
+              owner={{ file, path: p.path, active: p.active }}
+            />
+            <Slot
+              name="sidebar.right.tab.document.office.native"
+              store={p.model.store}
+              owner={{ file, path: p.path, active: p.active }}
+            >
+              <Scroll
+                testID={"file-preview-" + file.kind}
+                style={{ flex: 1 }}
+                contentStyle={{ padding: 16 }}
+              >
+                <Markdown md={file.content} id={file.name} />
+              </Scroll>
+            </Slot>
+          </If>
+        </>
+      );
     case "table": {
       const sheets = file.sheets ?? [{ rows: file.rows ?? [], name: file.name }];
       const sheet = signal(0);
-      return <>
-        <If when={sheets.length > 1}>
-          <Scroll horizontal style={{ flexGrow: 0, flexShrink: 0 }} contentStyle={{ gap: 6, padding: 8 }}>
-            <Each of={sheets} key="index">{(entry, index) => (
-              <Button testID={"file-sheet-" + index()} size="small" variant={sheet() === index() ? "secondary" : "ghost"}
-                label={entry().name || t("工作表 ", "Sheet ") + (index() + 1)} onPress={() => sheet.set(index())} />
-            )}</Each>
-          </Scroll>
-        </If>
-        <Each of={[sheet()]} key={i => i}>{i => (
-          sheets[i()]?.rows.length ? <Spreadsheet rows={sheets[i()].rows} /> : empty()
-        )}</Each>
-      </>;
+      return (
+        <>
+          <If when={sheets.length > 1}>
+            <Scroll
+              horizontal
+              style={{ flexGrow: 0, flexShrink: 0 }}
+              contentStyle={{ gap: 6, padding: 8 }}
+            >
+              <Each of={sheets} key="index">
+                {(entry, index) => (
+                  <Button
+                    testID={"file-sheet-" + index()}
+                    size="small"
+                    variant={sheet() === index() ? "secondary" : "ghost"}
+                    label={entry().name || t("工作表 ", "Sheet ") + (index() + 1)}
+                    onPress={() => sheet.set(index())}
+                  />
+                )}
+              </Each>
+            </Scroll>
+          </If>
+          <Each of={[sheet()]} key={(i) => i}>
+            {(i) =>
+              sheets[i()]?.rows.length ? (
+                <Slot
+                  name="sidebar.right.tab.document.office.spreadsheet"
+                  store={p.model.store}
+                  entryKey={file.kind}
+                  owner={{ file, sheet: sheets[i()] }}
+                >
+                  <Spreadsheet rows={sheets[i()].rows} />
+                </Slot>
+              ) : (
+                empty()
+              )
+            }
+          </Each>
+        </>
+      );
     }
-    case "archive": return file.archiveEntries?.length ? (
-      <Scroll testID="file-preview-archive" style={{ flex: 1 }} contentStyle={{ padding: 16, gap: 8 }}>
-        <Each of={file.archiveEntries} key="index">{name => <Text style={{ ...note(), userSelect: "text" }}>{name()}</Text>}</Each>
-      </Scroll>
-    ) : empty();
-    case "image": return <If when={!failed()} else={unsupported()}>
-      <Picture file={file} onError={() => failed.set(true)} />
-    </If>;
-    case "pdf": case "video": case "audio": {
+    case "archive":
+      return file.archiveEntries?.length ? (
+        <Scroll
+          testID="file-preview-archive"
+          style={{ flex: 1 }}
+          contentStyle={{ padding: 16, gap: 8 }}
+        >
+          <Each of={file.archiveEntries} key="index">
+            {(name) => <Text style={{ ...note(), userSelect: "text" }}>{name()}</Text>}
+          </Each>
+        </Scroll>
+      ) : (
+        empty()
+      );
+    case "image":
+      return (
+        <If when={!failed()} else={unsupported()}>
+          <Picture file={file} onError={() => failed.set(true)} />
+        </If>
+      );
+    case "pdf":
+    case "video":
+    case "audio": {
       const kind = file.kind;
-      return <If when={!failed()} else={unsupported()}>
-        <If when={p.active}>
-          <MediaPreview kind={kind} src={file.content} onError={() => failed.set(true)} />
+      return (
+        <If when={!failed()} else={unsupported()}>
+          <If when={p.active}>
+            <If
+              when={kind === "pdf"}
+              else={
+                <MediaPreview kind={kind} src={file.content} onError={() => failed.set(true)} />
+              }
+            >
+              <Slot
+                name="sidebar.right.tab.document.office.pdf.action"
+                store={p.model.store}
+                entryKey={file.kind}
+                owner={{ file, path: p.path, active: p.active }}
+              />
+              <Slot
+                name="sidebar.right.tab.document.office.pdf"
+                store={p.model.store}
+                entryKey={file.kind}
+                owner={{ file, path: p.path, active: p.active }}
+              >
+                <MediaPreview kind={kind} src={file.content} onError={() => failed.set(true)} />
+              </Slot>
+            </If>
+          </If>
         </If>
-      </If>;
+      );
     }
-    default: return unsupported();
+    default:
+      return unsupported();
   }
 }

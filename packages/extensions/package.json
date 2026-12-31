@@ -1,0 +1,13 @@
+{
+  "name": "@dsh-nsh/extensions",
+  "version": "0.1.0-alpha.1",
+  "license": "MIT",
+  "files": [
+    "*.d.ts",
+    "LICENSE"
+  ],
+  "types": "./index.d.ts",
+  "publishConfig": {
+    "access": "public"
+  }
+}

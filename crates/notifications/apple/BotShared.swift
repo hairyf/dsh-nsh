@@ -1,4 +1,4 @@
-// Adapted for NSH from DS Bot e818174 (Apache-2.0, see plugins/adapt/bot/NOTICE.txt)
+// Adapted for NSH from DS Bot e818174 (Apache-2.0, see plugins/builtin/bot/NOTICE.txt)
 // DS-Bot/mobile/plugins/ios-native/DsBotLiveActivityShared.swift
 import ActivityKit
 import Foundation

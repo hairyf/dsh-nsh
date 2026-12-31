@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { platform, Text, View } from "nsh";
@@ -44,38 +45,99 @@ export function AccountFooter(props: {
       </Menu>
     );
   }
-  function Shortcut(p: Pick<SidebarPluginItem, "icon" | "label" | "renderIcon"> & { testID: string; page: AppPage }) {
+  function Shortcut(
+    p: Pick<SidebarPluginItem, "icon" | "label" | "renderIcon"> & { testID: string; page: AppPage },
+  ) {
     const selected = () => props.activePage() === p.page;
     const press = () => navigate(p.page);
-    return <If when={props.rail} else={
-      <Tool disabled={props.disabled} testID={p.testID} name={p.icon} renderIcon={p.renderIcon} label={p.label} selected={selected()} onPress={press} />
-    }>
-      <SidebarItem disabled={props.disabled} rail testID={p.testID} icon={p.icon} renderIcon={p.renderIcon} label={p.label} selected={selected()} press={press} />
-    </If>;
+    return (
+      <If
+        when={props.rail}
+        else={
+          <Tool
+            disabled={props.disabled}
+            testID={p.testID}
+            name={p.icon}
+            renderIcon={p.renderIcon}
+            label={p.label}
+            selected={selected()}
+            onPress={press}
+          />
+        }
+      >
+        <SidebarItem
+          disabled={props.disabled}
+          rail
+          testID={p.testID}
+          icon={p.icon}
+          renderIcon={p.renderIcon}
+          label={p.label}
+          selected={selected()}
+          press={press}
+        />
+      </If>
+    );
   }
   function Actions() {
-    return <>
-      <If when={!!props.items}>
-        {/* Schedules always takes one of the two direct shortcut slots. */}
-        <If when={plugins().length > 1} else={
-          <Each of={plugins()} key={item => item.id}>{item =>
-            <Shortcut testID={`app-nav-plugin-${item().id}`} page={item().page} icon={item().icon}
-              renderIcon={item().renderIcon} label={item().label} />
-          }</Each>
-        }>
-          <MorePlugins />
+    return (
+      <>
+        <If when={!!props.items}>
+          {/* Schedules always takes one of the two direct shortcut slots. */}
+          <If
+            when={plugins().length > 1}
+            else={
+              <Each of={plugins()} key={(item) => item.id}>
+                {(item) => (
+                  <Shortcut
+                    testID={`app-nav-plugin-${item().id}`}
+                    page={item().page}
+                    icon={item().icon}
+                    renderIcon={item().renderIcon}
+                    label={item().label}
+                  />
+                )}
+              </Each>
+            }
+          >
+            <MorePlugins />
+          </If>
+          <Shortcut
+            testID="app-nav-schedules"
+            page="schedules"
+            icon="clock"
+            label={text("nav.schedules")}
+          />
         </If>
-        <Shortcut testID="app-nav-schedules" page="schedules" icon="clock" label={text("nav.schedules")} />
-      </If>
-      <Shortcut testID="app-nav-settings" page="settings" icon="sliders" label={text("nav.settings")} />
-    </>;
+        <Slot name="settings.launcher" store={store} owner={{ navigate }} />
+        <Slot name="settings.launcher.notifications" store={store} owner={{ navigate }} />
+        <Slot name="settings.trigger" store={store} owner={{ navigate }}>
+          <Slot name="sidebar.settings" store={store} owner={{ navigate }}>
+            <Shortcut
+              testID="app-nav-settings"
+              page="settings"
+              icon="sliders"
+              label={text("nav.settings")}
+            />
+          </Slot>
+        </Slot>
+      </>
+    );
   }
   const mobile = platform.desktop ? undefined : props.mobileConnection;
-  const title = () => mobile?.mode() ? mobile.activeTitle(store.settings().lang === "zh-CN")
-    : platform.desktop ? props.computerName() || t("这台电脑", "This computer") : t("这台手机", "This phone");
-  const status = () => mobile?.busy() ? t("正在连接…", "Connecting…")
-    : store.starting() ? t("正在启动…", "Starting…")
-    : store.runtime().connected ? t("已连接", "Connected") : t("未连接", "Disconnected");
+  const title = () =>
+    mobile?.mode()
+      ? mobile.activeTitle(store.settings().lang === "zh-CN")
+      : platform.desktop
+        ? props.computerName() || t("这台电脑", "This computer")
+        : t("这台手机", "This phone");
+  const status = () =>
+    mobile?.busy()
+      ? t("正在连接…", "Connecting…")
+      : store.starting()
+        ? t("正在启动…", "Starting…")
+        : store.runtime().connected
+          ? t("已连接", "Connected")
+          : t("未连接", "Disconnected");
   const selected = () => props.activePage() === "devices";
   const deviceLabel = () => text("nav.devices") + ", " + title() + ", " + status();
   return (

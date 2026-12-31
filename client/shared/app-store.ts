@@ -1,11 +1,11 @@
-import { terminalCommands } from "../../plugins/registry/terminal";
-import { createExtensions } from "../../plugins/registry/runtime";
+import { terminalCommands } from "../registry/terminal";
+import { createExtensions } from "../registry/runtime";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { isLocalPickerDevice } from "./workspace-access";
 import { computed, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
-import { isNpmInstall, type StartupProgress } from "./startup-detail";
+import { timedStep, type StartupProgress } from "./startup-detail";
 import { createSessions, type Delivery } from "./sessions";
 import { createManagement } from "./management";
 import { allSlashContributions, resolveSlashCommand } from "./slash-commands";
@@ -42,7 +42,7 @@ export function createDshStore(backend: NativeBackendLike) {
     startupFailure.set(message?{message,safeMode}:null);
   }
   const progress=signal<StartupProgress | undefined>(undefined);
-  let npmStartedAt: number | undefined;
+  let stepStartedAt: number | undefined;
   const workspaces=signal(snapshot.workspaces), folders=signal(snapshot.folders);
   const terminal = platform.idiom === "terminal";
   // The app renders interruption and sync errors inline with the conversation.
@@ -278,12 +278,16 @@ export function createDshStore(backend: NativeBackendLike) {
     if(changed)invalidateWorkspaces();
     if(runtime().profile!==status.profile)workspaces.set([]);
     runtime.set({...status,lastError:error ?? status.lastError}); starting.set(busy);
-    if (busy && step && isNpmInstall(step)) {
+    if (busy && step && timedStep(step)) {
       const now = Date.now();
-      npmStartedAt ??= now;
-      progress.set({ ...step, elapsedSeconds: Math.max(0, Math.floor((now - npmStartedAt) / 1000)) });
+      if (stepStartedAt === undefined || timedStep(progress()) !== timedStep(step))
+        stepStartedAt = now;
+      progress.set({
+        ...step,
+        elapsedSeconds: Math.max(0, Math.floor((now - stepStartedAt) / 1000)),
+      });
     } else {
-      npmStartedAt = undefined;
+      stepStartedAt = undefined;
       progress.set(step);
     }
     if(!busy && changed){
@@ -296,7 +300,7 @@ export function createDshStore(backend: NativeBackendLike) {
   function ensureRuntime(safeMode=settings().safeMode){
     if(starting()) return;
     pendingStart=safeMode;
-    npmStartedAt = undefined;
+    stepStartedAt = undefined;
     chat.invalidate(); starting.set(true); progress.set(undefined);
     try {accept(backend.startRuntime(safeMode));}
     catch(e){failedStart(e);}

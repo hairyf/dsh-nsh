@@ -1,6 +1,8 @@
 import { batch, computed, effect, signal } from "nsh";
+import { builtinPolicy } from "../inject/builtin-policy";
+import { extensionManager } from "./extension-manager";
 import { local, type PluginComponent, type PluginSettings } from "./plugin-catalog";
-import { catalog } from "../../plugins/registry/catalog";
+import { catalog } from "../registry/catalog";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
@@ -153,6 +155,7 @@ export function createManagement(
   }
   let lang: string = bridge.snapshot.settings.lang;
   const t = (zh: string, en: string) => lang === "zh-CN" ? zh : en;
+  const localExtensions = extensionManager(bridge, installScope, () => lang === "zh-CN");
 
   function describeSettings() {
     return requestAsync<PluginSettings>("dsh/rpc", { method: "settings/describe", args: {} });
@@ -530,6 +533,7 @@ export function createManagement(
       await refresh("plugins");
       if (!live()) return false;
       if (action === "plugins/install" || action === "plugins/remove") void refresh("market");
+      if (action === "plugins/remove" && applied) await localExtensions.revoke(String(args.name));
       return applied || result.application === "restart-required" || result.application === "overridden";
     });
     return ok ?? false;
@@ -678,10 +682,12 @@ export function createManagement(
         installError.set("");
         installLine.set("");
         if (update) updateRequiresRestart.set(result.application === "restart-required");
-        if (!update) {
-          void refresh("plugins");
-          void refresh("market");
-        }
+        void refresh("market");
+        await refresh("plugins");
+        if (!current()) return false;
+        const name = review.identity?.slice(0, review.identity.lastIndexOf("@")) ?? key;
+        const installed = bundles().find((b) => b.name === name);
+        if (installed?.dshNsh) await localExtensions.install(installed);
         return (
           result.application === "applied" ||
           result.application === "restart-required" ||
@@ -691,7 +697,7 @@ export function createManagement(
         if (current()) installError.set(e instanceof Error ? e.message : String(e));
         return false;
       } finally {
-        if (update && current()) {
+        if (update && current() && installError()) {
           // The Host may have restored the old version or failed during
           // removal. Refresh even when the reply was lost, without replaying.
           await refresh("plugins");
@@ -707,6 +713,8 @@ export function createManagement(
   }
   return {
     resetDevice,
+    builtins: builtinPolicy((message) => showNotice("DSH NSH", message, "error")),
+    localExtensions,
     tasks,
     bundles,
     plugins,

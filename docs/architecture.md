@@ -1,12 +1,12 @@
 # Architecture
 
-`dsh-nsh` uses NSH hybrid mode so one Rust backend powers two distinct clients. `client/app/` implements a native desktop and Android client modeled after `dsh-go`. `client/tui/` implements a keyboard-first terminal client modeled after `dsh-tui`. Both clients share one root `nsh.json` manifest, one root `tsconfig.json`, and one Rust backend crate.
+The [NSH manifest](../nsh.json) and [TypeScript config](../tsconfig.json) cover the App and TUI. Both embed the same Rust backend.
 
 ## Topology
 
 ```mermaid
 flowchart TB
-  App["client/app (Windows, macOS, Linux, Android)"] --> Bridge["crates/dsh-native (nshm FFI)"]
+  App["client/app (Windows, macOS, Linux, Android, iOS)"] --> Bridge["crates/dsh-native (nshm FFI)"]
   Tui["client/tui (NSH --target tui)"] --> Bridge
   Shared["client/shared/ + client/components/"] --> App
   Shared --> Tui
@@ -18,36 +18,27 @@ flowchart TB
 
 ## Workspace layout
 
-All source files use `kebab-case` names.
-
-| Path | Responsibility |
-| --- | --- |
-| `nsh.json` | Single root NSH manifest shared by `client/app/app.tsx` and `client/tui/app.tsx`. |
-| `theme.json` | Native NSH theme overlay that keeps default NSH tokens and sets accent colors to pure white in dark mode and pure black in light mode. |
-| `server/` | Unified Rust backend (`dsh-nsh-server`). Handles zero-config `dsh` detection, private DSH installation, profile `nsh` setup, token-to-cookie authentication, `/api/remote.mux` streaming, transcript reduction, 3-protocol custom model channels, SSH hosts and pairing, local terminals, git status, foreign session migration, and the Axum server on port `4820`. |
-| `crates/dsh-native/` | NSH native module (`#[native_module("dsh-native")]`) that embeds `server/` in-process with `bootstrapJson()`, `dispatch(action, paramsJson)`, `startServer()`, and `pollEventsJson()`. |
-| `client/shared/` | Shared TypeScript types (`domain-types.ts`), reactive Signal store (`app-store.ts`), bilingual `en` and `zh-CN` strings (`i18n-catalog.ts`), slash-command matcher (`slash-commands.ts`), and shortcut validator (`keymap-config.ts`). |
-| `client/components/native/` | Content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`). |
-| `client/components/terminal/` | The built-in `nsh/base` Terminal owns emulation, rendering and keyboard input. `screen.tsx` forwards raw input, resize and incremental output to/from `server/src/pty.rs` (ConPTY on Windows, Unix PTYs elsewhere). `index.tsx` manages the tabs and shell menu. |
-| `client/app/` | DSH Nsh desktop and mobile client: session and desktop settings navigation in `features/sessions/`, chat in `pages/chat.tsx`, session details and docked terminal in `features/workspace/session-detail.tsx`, full-screen mobile terminal in `pages/index.tsx`. |
-| `client/tui/` | Dedicated `dsh-tui` client with its own configuration (`tui-config.ts`), terminal Launchpad (`ui/launchpad-screen.tsx`), bottom-anchored transcript (`ui/tui-chat-screen.tsx`), right-gutter turn rail (`ui/timeline-rail.tsx`), 3-row telemetry footer (`ui/tui-status-line.tsx`), `Ctrl+B` 9-tab split panel (`ui/split-side-panel.tsx`), floating overlays (`ui/tui-overlays.tsx`), and fullscreen scenes (`ui/tui-scenes.tsx`). |
+- [Shared client](../client/shared/) owns state, protocols, translations and [commands](commands.md). [App](../client/app/) and [TUI](../client/tui/) own layout, navigation and input. Both render [native content blocks](../client/components/native/).
+- The NSH Terminal handles emulation and keyboard input. Its [screen](../client/components/terminal/screen.tsx) forwards input, resize and incremental output to [ConPTY or Unix PTYs](../server/src/pty.rs).
+- [dsh-native](../crates/dsh-native/) embeds the [server](../server/) for in-process requests and events. Paired devices use HTTP and WebSocket.
 
 ### Client and plugin boundaries
 
-- `client/app/shell/` owns window layout and navigation. `client/app/features/` groups chat, sessions, browser, side-chat, files, review and workspace. Native integration tests and their fixtures live in `client/app/tests/`; shared Bun tests live in `client/tests/unit/`.
-- [Client extension points](../client/inject/) and [native hooks](../server/src/inject/) define the host contracts. The [registry](../plugins/registry/) selects adapters for each host.
-- [Adapters](../plugins/adapt/) own their metadata, shared logic, views, services and tests. `plugins/internal/` contains bundled host plugins, including the browser agent embedded by the Rust runtime. These paths are distinct from the host's `plugins/*` RPC names.
+The [client registry](../client/registry/) loads [built-ins](../plugins/builtin/) by target. The [Cordis host](../client/inject/cordis.ts) scopes built-ins and [third-party extensions](extensions.md) to the selected device and engine process. Each receiving device authorizes third-party code locally.
+
+[Native hooks](../server/src/inject/registry.rs) and [RPC services](../server/src/service/extensions.rs) link each plugin’s `server/` module. [Runtime helpers](../runtime/) include the browser agent and API-only overlay.
 
 ## Zero-config runtime lifecycle
 
-New desktop and TUI installations share `~/.dsh-nsh`. An explicit `DSH_HOME` takes precedence. If only `~/.dsh` has an NSH state file or NSH profile, upgrades keep using it. Mobile data directories are unchanged.
+Desktop and TUI use `DSH_HOME` if set, otherwise `~/.dsh-nsh`. Upgrades keep `~/.dsh` when only that directory contains NSH state or a profile.
 
-On a local desktop, choose **Add workspace → This computer → Import from DSH**. In the TUI, run `/workspace-import`. Opening the importer reads the DSH workspace registry and v4 session headers from `~/.dsh`. The desktop can also select another DSH data folder. Confirmation registers the selected local folders in the running host and copies their chat history and referenced attachments. Existing sessions are skipped. Project files stay in place. Accounts, provider settings and plugins stay in their original home.
+**Add workspace → This computer → Import from DSH** or TUI `/workspace-import` previews the workspace registry and v4 session headers in `~/.dsh`. Desktop also accepts another data folder. Confirmation registers selected folders and copies missing chats and referenced attachments. Project files, accounts, provider settings and plugins stay in place.
 
-1. The local DSH compatibility baseline is `server/dsh-version.txt`. Stable builds accept changes to the patch number (`0.4.x`). Prereleases keep the full core version and prerelease prefix fixed and accept changes to the final counter (`0.4.0-rc.x`). Explicit `DSH_BIN` takes priority and must be compatible. A compatible private update selected by the user takes precedence over automatic discovery. Auto checks all `PATH` and Desktop CLI candidates for a compatible DSH and falls back to the managed runtime. The desktop sidebar offers newer compatible npm releases for locally owned engines and restores the previous selection if restart fails. Auto prefers compatible user installations of Node.js, npm and pnpm independently. The Environment page can force a managed copy per tool or for all tools. NSH verifies managed tools before saving the selection for new terminals and the next engine start. Desktop fallbacks use SHA-256-pinned Node distributions (including npm) from nodejs.org and SHA-512-pinned pnpm from the npm registry under `$DSH_HOME/dsh-runtimes/`. Only child processes receive private PATH entries.
-2. Offline builds embed a native dependency tree installed by Bun from `server/dsh.lock` with scripts disabled. Refresh that lock alongside the engine pin. The installer verifies the archive and probes the staged CLI before publishing it. Online installs try the pinned PyPI wheel first, then install the exact npm version of `@deepseek-ai/dsh`. Android runs the private Linux Node distribution through the same glibc loader as the standalone runtime. Settings → Environment reports versions and sources, controls tool selection and allows testing a download proxy. The memory setting controls Node old-space, not total process RSS.
-3. Initialize `$DSH_HOME/profiles/nsh` with `@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`, and the shipped optional bundles without overwriting an existing user `cordis.patch.yml`. Before starting DSH, remove incompatible installed bundles from `dsh.profile.bundles` under the profile writer lock. Their dependencies stay installed for compatible updates.
-4. Apply the [API-only overlay](../plugins/internal/api-only/cordis.patch.yml) last in both normal and safe mode. It keeps the Web bundle's loopback listener, authentication, controllers and uploads, disables the HTML fallback and browser plugin routes, and announces the token provider's URL on the private child stdout pipe. Rust exchanges `GET /?token=<tok>` for a cookie and connects to `/api/remote.mux`. Shared hosts must advertise `apiOnly`.
+1. [DSH compatibility](../server/dsh-version.txt) allows stable patch changes or changes to the final prerelease counter. An explicit `DSH_BIN` must match. Otherwise prefer a selected private update, compatible PATH or Desktop CLI candidates, then the managed runtime. A failed update restart restores the prior selection.
+2. **Settings → Environment** selects Node.js, npm and pnpm individually for new terminals and the next start. Auto prefers compatible local tools. Desktop verifies managed Node with SHA-256 and pnpm with SHA-512 under `$DSH_HOME/dsh-runtimes/`. Private PATH entries apply only to child processes. The memory limit covers Node old-space.
+3. Refresh [dsh.lock](../server/dsh.lock) with the engine pin. Offline builds embed Bun dependencies installed with scripts disabled. Online installation tries the pinned PyPI wheel then exact npm `@deepseek-ai/dsh`. Verify the archive and probe the staged CLI before publishing. Android uses the Linux Node distribution with the standalone glibc loader.
+4. Initialize `$DSH_HOME/profiles/nsh` with DSH base, Web and optional bundles. Preserve the user's `cordis.patch.yml`. Under the profile writer lock, remove incompatible bundles from `dsh.profile.bundles` while keeping dependencies installed for updates.
+5. Apply the [API-only overlay](../runtime/api-only/cordis.patch.yml) last in normal and safe modes. It keeps loopback, auth, controllers and uploads, disabling HTML fallback and browser plugin routes. Rust reads the launch URL from private child stdout, exchanges `GET /?token=<tok>` for a cookie and opens `/api/remote.mux`. Shared hosts must advertise `apiOnly`.
 
 ## Security boundaries
 

@@ -1,5 +1,5 @@
 import type { SessionFolder, SessionSummary, WorkspaceRecord } from "../../../shared/domain-types";
-import { isModeWorkspace } from "../../../../plugins/registry/catalog";
+import { isModeWorkspace } from "../../../registry/catalog";
 import { workspaceLabel } from "../../../shared/ssh-workspace";
 
 export type Status = "all" | "running" | "pending" | "unread";

@@ -9,7 +9,7 @@ import {
   UrlScheme,
 } from "nsh";
 import { NativeNotifications } from "dsh-native";
-import { appPlugins, getActiveAppPlugins } from "../../../inject/app";
+import { registeredAppPlugins, getActiveAppPlugins } from "../../../inject/app";
 import type { DshStore } from "../../../shared/app-store";
 import type { SessionSummary } from "../../../shared/contracts/models";
 import { notificationEnabled } from "../../../shared/notification-settings";
@@ -46,24 +46,28 @@ export function nativeNotifications(
 ) {
   const mobile = platform.os === "android" || platform.os === "ios";
   const chinese = () => store.settings().lang === "zh-CN";
-  const filters = appPlugins
-    .filter((plugin) => plugin.notificationFilter)
-    .map((plugin) => {
-      const filter = signal<((row: SessionSummary) => boolean) | null>(null);
-      const enabled = computed(
-        () => store.engineReady() && getActiveAppPlugins(store).includes(plugin),
-      );
-      effect(() => {
-        if (!enabled()) return;
-        const check = plugin.notificationFilter!(store);
-        untracked(() => filter.set(check));
-        cleanup(() => filter.set(null));
+  const filters = signal<(() => ((row: SessionSummary) => boolean) | null)[]>([]);
+  effect(() => {
+    const current = registeredAppPlugins(store)
+      .filter((plugin) => plugin.notificationFilter)
+      .map((plugin) => {
+        const filter = signal<((row: SessionSummary) => boolean) | null>(null);
+        const enabled = computed(
+          () => store.engineReady() && getActiveAppPlugins(store).includes(plugin),
+        );
+        effect(() => {
+          if (!enabled()) return;
+          const check = plugin.notificationFilter!(store);
+          untracked(() => filter.set(check));
+          cleanup(() => filter.set(null));
+        });
+        return filter;
       });
-      return filter;
-    });
+    untracked(() => filters.set(current));
+  });
   const allow = (row: SessionSummary) =>
     !modes.available().some((plugin) => plugin.modeSessionIds?.(store)?.has(row.id)) &&
-    filters.every((filter) => filter()?.(row) !== false);
+    filters().every((filter) => filter()?.(row) !== false);
   const permitted = (id: string) =>
     store.sessions().some((row) => row.id === id && !row.archived && allow(row));
   const show = (event: Interactive) => {
@@ -164,27 +168,29 @@ export function nativeNotifications(
   });
   const activity = signal<Activity | null>(null);
   function subscribe(publish: PublishNotification) {
-    for (const plugin of appPlugins) {
-      const source = plugin.notifications;
-      if (!source) continue;
-      const enabled = computed(() => modes.available().includes(plugin));
-      effect(() => {
-        if (!enabled()) return;
-        const owner = store.deviceScope();
-        source.subscribe(
-          store,
-          owner,
-          publish,
-          mobile
-            ? (item) =>
-                untracked(() => {
-                  if (item || activity()?.target.mode === plugin.meta.id) activity.set(item);
-                })
-            : undefined,
-          foreground,
-        );
-      });
-    }
+    effect(() => {
+      for (const plugin of registeredAppPlugins(store)) {
+        const source = plugin.notifications;
+        if (!source) continue;
+        const enabled = computed(() => modes.available().includes(plugin));
+        effect(() => {
+          if (!enabled()) return;
+          const owner = store.deviceScope();
+          source.subscribe(
+            store,
+            owner,
+            publish,
+            mobile
+              ? (item) =>
+                  untracked(() => {
+                    if (item || activity()?.target.mode === plugin.meta.id) activity.set(item);
+                  })
+              : undefined,
+            foreground,
+          );
+        });
+      }
+    });
   }
   const clear = () => NativeNotifications.show(JSON.stringify({ live: true, close: true }));
   if (mobile) {

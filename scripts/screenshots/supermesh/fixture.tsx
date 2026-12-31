@@ -2,14 +2,14 @@
 import { keymap, mount, signal, Scroll, View } from "nsh";
 import { QueryClient, QueryClientProvider } from "nsh-query";
 import type { DshStore } from "../../../client/shared/app-store";
-import { bindSupermeshStore } from "../../../plugins/adapt/supermesh/app/apis";
-import { colors } from "../../../plugins/adapt/supermesh/app/components/primitives";
-import { bindPluginContext } from "../../../plugins/adapt/supermesh/app/config/context";
-import { createTranslator } from "../../../plugins/adapt/supermesh/app/hooks/use-translation";
-import { Panel } from "../../../plugins/adapt/supermesh/app/panel";
-import { Ticket } from "../../../plugins/adapt/supermesh/app/pages/ticket/page";
-import { createAppStore } from "../../../plugins/adapt/supermesh/app/store";
-import type { ClientContext } from "../../../plugins/adapt/supermesh/app/types/context";
+import { bindSupermeshStore } from "../../../plugins/builtin/supermesh/app/apis";
+import { colors } from "../../../plugins/builtin/supermesh/app/components/primitives";
+import { bindPluginContext } from "../../../plugins/builtin/supermesh/app/config/context";
+import { createTranslator } from "../../../plugins/builtin/supermesh/app/hooks/use-translation";
+import { Panel } from "../../../plugins/builtin/supermesh/app/panel";
+import { Ticket } from "../../../plugins/builtin/supermesh/app/pages/ticket/page";
+import { createAppStore } from "../../../plugins/builtin/supermesh/app/store";
+import type { ClientContext } from "../../../plugins/builtin/supermesh/app/types/context";
 
 function queryParams(search: string): Record<string, string> {
   const out: Record<string, string> = {};

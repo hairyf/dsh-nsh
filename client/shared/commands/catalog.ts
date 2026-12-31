@@ -1,4 +1,4 @@
-import { terminalCommands } from "../../../plugins/registry/terminal";
+import { terminalCommands } from "../../registry/terminal";
 
 // Names are the wire spelling. A usage string is only a hint, never part of the completion.
 export type CommandSource = "local" | "host" | "plugin" | "skill";

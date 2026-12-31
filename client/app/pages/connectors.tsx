@@ -1,3 +1,4 @@
+import { Slot } from "../../inject/slots";
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { Button as NativeButton, Checkbox, Switch } from "nsh/base";
 import {
@@ -101,7 +102,12 @@ export function ConnectorsContent(p: ConnectorProps) {
   const scope = () => JSON.stringify([p.store.deviceScope(), p.store.runtime().profile]);
   return (
     <Each of={[scope()]} key={(key) => key}>
-      {() => <ConnectorsPage {...p} />}
+      {() => (
+        <>
+          <ConnectorsPage {...p} />
+          <Slot name="connectors.custom" store={p.store} />
+        </>
+      )}
     </Each>
   );
 }

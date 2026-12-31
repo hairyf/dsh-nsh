@@ -1,4 +1,5 @@
 import {expect,open,test} from 'nsh/test';
+import { defaultContentWidth } from "../config/general";
 
 test('stop during browser thinking interrupts the child and main turn once and leaves the tab open',async()=>{
   const app=await open('./browser-stop.fixture.tsx',{platform:'windows',width:2100,height:850,reducedMotion:false});
@@ -23,7 +24,7 @@ test('stop during browser thinking interrupts the child and main turn once and l
   await app.waitFor('id:browser-history');
   await app.waitFor('id:browser-history >> text:Read the search results');
   const column=app.layout('id:browser-activity-column')!, row=app.layout('id:browser-last-step')!;
-  expect(Math.abs(column.width-820)<1).toBe(true);
+  expect(Math.abs(column.width - defaultContentWidth) < 1).toBe(true);
   expect(Math.abs(row.x-column.x-16)<1).toBe(true);
   expect(app.layout('id:browser-history')!.x).toBe(row.x);
   await app.keyboard.press("mod+shift+2");

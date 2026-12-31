@@ -16,6 +16,7 @@ mount(()=>{
     dispatch(action,args):string {
       if(action==='bootstrap')return ok(snapshot);
       if(action==='sessions/list')return ok(snapshot.sessions);
+      if (action === "sessions/get") return ok(store.transcript());
       if(action==='sessions/archive'){
         if(active||rootStops!==1||JSON.parse(args).sessionId!=='root')throw Error('Unexpected archive');
         snapshot.sessions[0].archived=true;

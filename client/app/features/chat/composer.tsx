@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { workspaceCommand } from "../../../inject/workspace";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel } from "./message-context";
@@ -172,7 +173,7 @@ export function Composer(props: ComposerProps) {
       if (resume()) store.resumeQueue();
       return;
     }
-    beforeSend();
+    beforeSend(store);
     input?.commitComposition();
     if (embedded) { if (!stop()) embedded.send(value); return; }
     const command = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value.trim());
@@ -195,10 +196,23 @@ export function Composer(props: ComposerProps) {
   };
 
   return (
-    <View style={{ paddingHorizontal: props.compact ? 12 : 24, paddingTop: 6,
-      paddingBottom: (props.compact ? 8 : 16) + (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom) }}>
-      <View style={{ width: "100%", maxWidth: general().contentWidth, alignSelf: "center", gap: 6 }}>
-        <If when={!textOnly}><ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} /></If>
+    <View
+      style={{
+        paddingHorizontal: props.compact ? 12 : 24,
+        paddingTop: 6,
+        paddingBottom:
+          (props.compact ? 8 : 16) +
+          (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom),
+      }}
+    >
+      <View
+        style={{ width: "100%", maxWidth: general().contentWidth, alignSelf: "center", gap: 6 }}
+      >
+        <If when={!textOnly}>
+          <Slot name="conversation.composer.bar" store={store} owner={{ embedded: !!embedded }}>
+            <ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} />
+          </Slot>
+        </If>
         {embedded?.beforeInput?.()}
         <View
           testID={embedded ? embedded.testID + "-composer-surface" : "app-composer-surface"}
@@ -208,31 +222,94 @@ export function Composer(props: ComposerProps) {
         >
           <If when={!embedded}>
             <FilePickerDialog picker={files!.picker} />
-            <DraftFiles store={store} showText={files!.showText} />
+            <Slot name="conversation.input.attachments" store={store}>
+              <DraftFiles store={store} showText={files!.showText} />
+            </Slot>
           </If>
+          <Slot name="conversation.input.activity" store={store} owner={{ embedded: !!embedded }} />
           <If when={!embedded && store.draftComments().length > 0}>
-            <ContextSummary identity={String(store.draftGeneration())} zh={zh()} comments={comments()}
-              remove={index => store.removeDraftComment(store.draftComments()[index])} />
+            <ContextSummary
+              identity={String(store.draftGeneration())}
+              zh={zh()}
+              comments={comments()}
+              remove={(index) => store.removeDraftComment(store.draftComments()[index])}
+            />
           </If>
           <If when={!textOnly && !!store.quotedText()}>
-            <View style={{ flexDirection: "row", gap: 7, alignItems: "center", marginVertical: 5,
-              borderRadius: 12, paddingLeft: 10, paddingRight: 6, paddingVertical: 5, backgroundColor: alpha(colors.text, 0.05) }}>
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 7,
+                alignItems: "center",
+                marginVertical: 5,
+                borderRadius: 12,
+                paddingLeft: 10,
+                paddingRight: 6,
+                paddingVertical: 5,
+                backgroundColor: alpha(colors.text, 0.05),
+              }}
+            >
+              <Slot
+                name="conversation.input.reference.icon"
+                store={store}
+                entryKey={browserLabel() ? "browser" : codeQuote() ? "code" : "text"}
+                owner={{ quote: store.quotedText() }}
+              />
               <If when={browserLabel()}>
-                <View style={{ flex: 1 }}><ContextSummary identity={store.quotedText() ?? ""} zh={zh()} title={browserLabel()} quote={store.quotedText() ?? ""} /></View>
+                <View style={{ flex: 1 }}>
+                  <ContextSummary
+                    identity={store.quotedText() ?? ""}
+                    zh={zh()}
+                    title={browserLabel()}
+                    quote={store.quotedText() ?? ""}
+                  />
+                </View>
               </If>
-              <If when={!browserLabel() && !codeQuote()}><View style={{ width: 2, alignSelf: "stretch", backgroundColor: colors.faint }} /></If>
-              <If when={!browserLabel() && !codeQuote()}><Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>{store.quotedText()}</Text></If>
+              <If when={!browserLabel() && !codeQuote()}>
+                <View style={{ width: 2, alignSelf: "stretch", backgroundColor: colors.faint }} />
+              </If>
+              <If when={!browserLabel() && !codeQuote()}>
+                <Text style={{ flex: 1, color: colors.muted, numberOfLines: 2, fontSize: 13 }}>
+                  {store.quotedText()}
+                </Text>
+              </If>
               <If when={codeQuote()}>
                 <FileGlyph path={codeQuote()?.[1] ?? ""} />
-                <Text style={{flex:1,fontSize:13,color:"#5498dc",numberOfLines:1}}>{(codeQuote()?.[1].split("/").at(-1) ?? "")+"#L"+codeQuote()?.[2]}</Text>
+                <Text style={{ flex: 1, fontSize: 13, color: "#5498dc", numberOfLines: 1 }}>
+                  {(codeQuote()?.[1].split("/").at(-1) ?? "") + "#L" + codeQuote()?.[2]}
+                </Text>
               </If>
-              <BaseButton style={{width:24,height:24,borderRadius:5,alignItems:"center",justifyContent:"center"}} hoverStyle={{backgroundColor:alpha(colors.text,.13)}} accessibilityLabel={zh() ? "取消引用" : "Remove quote"} onPress={() => store.quotedText.set(null)}>
+              <BaseButton
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 5,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+                hoverStyle={{ backgroundColor: alpha(colors.text, 0.13) }}
+                accessibilityLabel={zh() ? "取消引用" : "Remove quote"}
+                onPress={() => store.quotedText.set(null)}
+              >
                 <Icon name="close" size={16} tint={colors.muted} />
               </BaseButton>
             </View>
           </If>
-          <View onLayout={({ bounds }) => width.set(bounds.size.width)}
-            style={{ paddingLeft: stacked() ? 12 : 52, paddingRight: stacked() ? 12 : 52 + toolWidth(), paddingBottom: stacked() ? 40 : 0 }}>
+          <View
+            onLayout={({ bounds }) => width.set(bounds.size.width)}
+            style={{
+              paddingLeft: stacked() ? 12 : 52,
+              paddingRight: stacked() ? 12 : 52 + toolWidth(),
+              paddingBottom: stacked() ? 40 : 0,
+            }}
+          >
+            <If when={empty()}>
+              <Slot
+                name="conversation.input.placeholder"
+                store={store}
+                owner={{ placeholder: hint() }}
+              />
+            </If>
             <Input
               ref={(node) => {
                 input = node;

@@ -97,9 +97,11 @@ jobs:
       - name: Resolve native dependencies and check types
         run: |
           cargo fetch --locked --target "$(rustc --print host-tuple)"
-          nsh check .
+          node .github/scripts/setup/check-nsh.ts
       - name: Check resolved lockfiles
         run: git diff --exit-code -- Cargo.lock bun.lock nsh.lock
+      - name: Verify extension types, authoring workflow and publisher registry
+        run: bun run test:extensions
       - name: Build App and TUI bytecode
         run: bun run build
       - name: Check lockfiles after build

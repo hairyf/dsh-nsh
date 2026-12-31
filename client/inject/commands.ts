@@ -1,29 +1,31 @@
 import type { connectBridge } from "../shared/bridge";
 import type { PluginMeta } from "./types";
-import { supportsPluginUI } from "./visibility";
+import { platform } from "nsh";
+import { desktopCommands } from "../registry/catalog";
+import type { createManagement } from "../shared/management";
 
-type PluginCommand = { name: string; meta: PluginMeta; aliases?: string[]; usage?: string } & (
-  | { overlay?: undefined }
-  | { overlay: `plugin:${string}`; start(): void }
-);
+import { dynamicCommands } from "./dynamic";
+export type PluginCommand = {
+  name: string;
+  meta: PluginMeta;
+  aliases?: string[];
+  usage?: string;
+} & ({ overlay?: undefined } | { overlay: `plugin:${string}`; start(): void });
 
 export function createPluginCommands(
   bridge: ReturnType<typeof connectBridge>,
   chinese: () => boolean,
   enabled: (meta: PluginMeta) => boolean,
-  commands: readonly PluginCommand[],
+  management: ReturnType<typeof createManagement>,
 ) {
   // A remote host may advertise the same command independently of the local adapter.
-  const hidden = new Set(
-    commands
-      .filter((c) => !supportsPluginUI(c.meta))
-      .flatMap((c) => [c.name, ...(c.aliases ?? [])]),
-  );
-  const commandVisible = (name: string) => !hidden.has(name.toLowerCase());
+  const commandVisible = (name: string) =>
+    platform.desktop || platform.idiom === "terminal" || !desktopCommands.has(name.toLowerCase());
   return {
     commandVisible,
     commands: () =>
-      commands
+      dynamicCommands
+        .entries({ management })
         .filter((c) => commandVisible(c.name) && enabled(c.meta))
         .map((c) => ({
           name: c.name,
@@ -45,7 +47,7 @@ export function createPluginCommands(
         bridge.showNotice("/" + name, chinese() ? "命令不可用" : "Command unavailable", "warning");
         return false;
       }
-      const command = commands.find((c) => c.name === name);
+      const command = dynamicCommands.entries({ management }).find((c) => c.name === name);
       if (!command) return undefined;
       if (!enabled(command.meta)) {
         bridge.showNotice(

@@ -31,6 +31,7 @@ export interface PluginRow {
   entryId: string; moduleName: string; meta?: PluginMeta; enabled: boolean; fiberPhase?: string; readOnlyReason?: string;
 }
 export interface Bundle {
+  dshNsh?: { id: string; root: string };
   name: string;
   enabled: boolean;
   installed: boolean;

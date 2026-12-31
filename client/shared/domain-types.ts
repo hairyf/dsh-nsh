@@ -1,4 +1,4 @@
-import type { TerminalCommand } from "../../plugins/registry/terminal";
+import type { TerminalCommand } from "../registry/terminal";
 export type * from "./contracts/models";
 export type * from "./contracts/rpc";
 

@@ -20,6 +20,18 @@ impl DshNshService {
     async fn management_request(
         &self, conn: DshConnection, action: &str, params: Value, remote: bool,
     ) -> Result<Value> {
+        if action == "plugins/extension" {
+            ensure!(!remote, "Extension packages require a paired NSH host");
+            let _writer = self.plugin_write.lock().await;
+            let dir = self
+                .dsh_home
+                .join("profiles")
+                .join(self.runtime.status().profile);
+            let name = require_str(&params, "name")?;
+            return Ok(
+                super::plugin_install::extension::artifact(&dir, &name)?.unwrap_or(Value::Null)
+            );
+        }
         let local_plugin_write = !remote
             && matches!(
                 action,
@@ -138,6 +150,7 @@ impl DshNshService {
             let blocked = self.incompatible_plugins(false).unwrap_or_default();
             let dir = self.dsh_home.join("profiles").join(self.runtime.status().profile);
             super::plugin_install::profile::fill_missing_versions(&dir, rows);
+            super::plugin_install::extension::annotate(&dir, rows);
             for row in rows {
                 if blocked.iter().any(|name| row["name"] == *name) {
                     row["incompatible"] = true.into();

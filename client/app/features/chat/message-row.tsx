@@ -1,4 +1,5 @@
 import { Button as BaseButton } from "nsh/base";
+import { Slot } from "../../../inject/slots";
 import { PathLabel, copyText } from "../../../components/native/path-label";
 import { fileOpener } from "../../../components/file-opener";
 import { previewPath } from "../../../shared/file-preview";
@@ -51,9 +52,16 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
   const hover = signal(false);
   const toggle = () => revealed.set(revealed() === item().id ? "" : item().id);
   return (
-    <View testID={`app-msg-${item().id}`} style={{ alignItems: "flex-end", gap: 5 }}
-      onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)}>
-      <Attachments item={item} store={store} />
+    <View
+      testID={`app-msg-${item().id}`}
+      style={{ alignItems: "flex-end", gap: 5 }}
+      onMouseEnter={() => hover.set(true)}
+      onMouseLeave={() => hover.set(false)}
+    >
+      <Slot name="conversation.chat.user.before" store={store} owner={{ item: item() }} />
+      <Slot name="conversation.chat.user.images" store={store} owner={{ item: item() }}>
+        <Attachments item={item} store={store} />
+      </Slot>
       <If when={item().text}>
         <BaseButton style={{ maxWidth: "82%", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, borderCurve: "continuous",
           gap: 6, backgroundColor: alpha(colors.text, 0.075) }} onPress={toggle}>
@@ -69,12 +77,39 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
             </View>
           </If>
           <If when={content().body}>
-            <Text style={{ userSelect: "text", fontSize: textSize(store), lineHeight: textSize(store) + 8, color: colors.text }}><FoundText text={content().body} before={content().quote ?? ""} mark={props.match} /></Text>
+            <Slot
+              name="conversation.user.text.node"
+              store={store}
+              entryKey={"text"}
+              owner={{ item: item(), text: content().body }}
+            >
+              <Text
+                style={{
+                  userSelect: "text",
+                  fontSize: textSize(store),
+                  lineHeight: textSize(store) + 8,
+                  color: colors.text,
+                }}
+              >
+                <FoundText
+                  text={content().body}
+                  before={content().quote ?? ""}
+                  mark={props.match}
+                />
+              </Text>
+            </Slot>
           </If>
         </BaseButton>
       </If>
       <If when={item().text || item().attachments.length}>
-        <MessageActions item={item} store={store} compact={props.compact} copyOnly={props.copyOnly} visible={!item().text || hover() || revealed() === item().id} />
+        <MessageActions
+          item={item}
+          store={store}
+          compact={props.compact}
+          copyOnly={props.copyOnly}
+          visible={!item().text || hover() || revealed() === item().id}
+        />
+        <Slot name="conversation.chat.user-actions" store={store} owner={{ item: item() }} />
       </If>
     </View>
   );
@@ -106,21 +141,45 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: (
   return (
     <View style={{ gap: 10 }}>
       <If when={markdown()}>
-        <If when={!!props.match} else={<ChatMarkdown
-          store={store}
-          text={markdown()}
-          streaming={writing()}
-          animate={item().streaming && animate()}
-        />}>
-          <MarkdownView files={fileOpener(store)} selectable markdown={markdown()} options={{ html: false }}
-            styles={{ root: { fontSize: textSize(store), lineHeight: 28, color: colors.text }, link: { color: colors.accent } }}
-            decorate={document => { if (props.match) markDocument(document, props.match); }} />
+        <If
+          when={!!props.match}
+          else={
+            <Slot
+              name="conversation.chat.markdown.fence"
+              store={store}
+              entryKey={markdown().match(/^[~`]{3,}([^\s]*)/m)?.[1]}
+              owner={{ item: item(), text: markdown() }}
+            >
+              <ChatMarkdown
+                store={store}
+                text={markdown()}
+                streaming={writing()}
+                animate={item().streaming && animate()}
+              />
+            </Slot>
+          }
+        >
+          <MarkdownView
+            files={fileOpener(store)}
+            selectable
+            markdown={markdown()}
+            options={{ html: false }}
+            styles={{
+              root: { fontSize: textSize(store), lineHeight: 28, color: colors.text },
+              link: { color: colors.accent },
+            }}
+            decorate={(document) => {
+              if (props.match) markDocument(document, props.match);
+            }}
+          />
         </If>
       </If>
       <If when={visual()}>
         <Each of={blocks()} key="index">{block => <DshUiCard store={store} block={block} />}</Each>
       </If>
-      <Attachments item={item} store={store} />
+      <Slot name="conversation.chat.message.images" store={store} owner={{ item: item() }}>
+        <Attachments item={item} store={store} />
+      </Slot>
     </View>
   );
 }
@@ -304,8 +363,17 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         >
           <If when={open()}>
             <WorkViewport nested={props.nested}>
-              <View testID={`app-thought-body-${item().id}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-                <ChatMarkdown store={store} secondary text={reasoning()} streaming={thinking()} />
+              <View
+                testID={`app-thought-body-${item().id}`}
+                style={{ paddingLeft: 21, paddingVertical: 3 }}
+              >
+                <Slot
+                  name="conversation.chat.reasoning.body"
+                  store={store}
+                  owner={{ item: item(), text: reasoning() }}
+                >
+                  <ChatMarkdown store={store} secondary text={reasoning()} streaming={thinking()} />
+                </Slot>
               </View>
             </WorkViewport>
           </If>
@@ -318,7 +386,18 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         <Text style={{ fontSize: 13, color: colors.muted }}>{zh() ? "已停止" : "Stopped"}</Text>
       </If>
       <If when={row().showActions && !item().streaming}>
-        <MessageActions item={actionItem} store={store} compact={props.compact} copyOnly={props.copyOnly} />
+        <MessageActions
+          item={actionItem}
+          store={store}
+          compact={props.compact}
+          copyOnly={props.copyOnly}
+        />
+        <Slot
+          name="conversation.chat.assistant-actions"
+          store={store}
+          owner={{ item: actionItem() }}
+        />
+        <Slot name="conversation.chat.turnTail" store={store} owner={{ item: actionItem() }} />
       </If>
     </View>
   );
@@ -366,17 +445,50 @@ function CallView(props: { call: () => Call; store: DshStore; placement?: Row<"t
   return (
     <View style={{ gap: 6 }}>
       <If when={props.placement !== "cardOnly"}>
-        <ToolStep tool={() => call().tool} store={store} />
-        <Each of={call().approvals} key={r => r.eventId}>{request => <ApprovalCard store={store} request={request} />}</Each>
+        <Slot
+          name="tool.call.toolview"
+          store={store}
+          entryKey={call().tool.name}
+          owner={{ tool: call().tool }}
+        >
+          <ToolStep tool={() => call().tool} store={store} />
+        </Slot>
+        <Each of={call().approvals} key={(r) => r.eventId}>
+          {(request) => <ApprovalCard store={store} request={request} />}
+        </Each>
       </If>
       <If when={props.placement !== "rowOnly"}>
-        <If when={view()}><DshUiCard store={store} block={view} /></If>
+        <If when={view()}>
+          <Slot
+            name="tool.view.cordis"
+            store={store}
+            entryKey={call().tool.name}
+            owner={{ tool: call().tool, block: view() }}
+          >
+            <DshUiCard store={store} block={view} />
+          </Slot>
+        </If>
         <If when={media()}>
-          <View style={{ borderRadius: 12, padding: 12, gap: 5, backgroundColor: alpha(colors.text, 0.05) }}>
-            <Text style={{ color: colors.muted, fontSize: 13, userSelect: "text" }}>{mediaLabel()}</Text>
-            <Each of={media()?.paths ?? []} key="index">
-              {path => <FileLink store={store} path={path()} />}
-            </Each>
+          <View
+            style={{
+              borderRadius: 12,
+              padding: 12,
+              gap: 5,
+              backgroundColor: alpha(colors.text, 0.05),
+            }}
+          >
+            <Text style={{ color: colors.muted, fontSize: 13, userSelect: "text" }}>
+              {mediaLabel()}
+            </Text>
+            <Slot
+              name="tool.call.images"
+              store={store}
+              owner={{ tool: call().tool, paths: media()?.paths }}
+            >
+              <Each of={media()?.paths ?? []} key="index">
+                {(path) => <FileLink store={store} path={path()} />}
+              </Each>
+            </Slot>
           </View>
         </If>
         <Each of={replies()} key={r => r.id}>
@@ -527,61 +639,214 @@ export function ChatMessage(props: RowProps): JSX.Element {
   const zh = () => store.settings().lang === "zh-CN";
   // Recycled list cells must not carry a disclosure into another turn. The
   // outer List keeps the same key when a pending bubble becomes a user row.
-  return <Each of={[props.row()]} key={r => `${r.kind}:${r.key}`}>
-    {row => {
-      const as = <K extends ChatRow["kind"],>() => row() as Row<K>;
-      switch (row().kind) {
-        case "user": return <UserMessage match={props.match} copyOnly={props.copyOnly} item={() => as<"user">().item} store={store} compact={props.compact} />;
-        case "assistant": return <AssistantMessage match={props.match} copyOnly={props.copyOnly} nested={props.nested} row={as<"assistant">} store={store} compact={props.compact} />;
-        case "notice": {
-          const item = () => as<"notice">().item;
-          if (item().noticeKind === "separator") return (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 6, paddingBottom: 2 }}>
-              <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
-              <If when={item().text}><Text style={{ color: colors.muted, fontSize: 11, lineHeight: 14 }}>{item().text}</Text></If>
-              <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
-            </View>
-          );
-          if (item().noticeKind === "caption") {
-            const open = signal(false);
-            const details = () => as<"notice">().details ?? [];
-            const caption = { color: colors.muted, fontSize: 12, lineHeight: 16, textAlign: "center" } as const;
-            return (
-              <View style={{ alignSelf: "center", maxWidth: "92%" }}>
-                <If when={details().length > 0} else={<Text style={caption}>{item().text}</Text>}>
-                  <BaseButton accessibilityLabel={item().text} accessibilityState={{ expanded: open() }}
-                    onPress={() => open.set(!open())} activeStyle={{ opacity: 0.7 }}>
-                    <Text style={caption}>{item().text}</Text>
-                  </BaseButton>
-                  <If when={open()}><Text style={caption}>{details().join("\n")}</Text></If>
-                </If>
-              </View>
-            );
+  return (
+    <Slot
+      name="conversation.chat.node"
+      store={store}
+      entryKey={props.row().kind}
+      owner={{ row: props.row() }}
+    >
+      <Each of={[props.row()]} key={(r) => `${r.kind}:${r.key}`}>
+        {(row) => {
+          const as = <K extends ChatRow["kind"]>() => row() as Row<K>;
+          switch (row().kind) {
+            case "user":
+              return (
+                <UserMessage
+                  match={props.match}
+                  copyOnly={props.copyOnly}
+                  item={() => as<"user">().item}
+                  store={store}
+                  compact={props.compact}
+                />
+              );
+            case "assistant":
+              return (
+                <AssistantMessage
+                  match={props.match}
+                  copyOnly={props.copyOnly}
+                  nested={props.nested}
+                  row={as<"assistant">}
+                  store={store}
+                  compact={props.compact}
+                />
+              );
+            case "notice": {
+              const item = () => as<"notice">().item;
+              if (item().noticeKind === "separator")
+                return (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                      paddingTop: 6,
+                      paddingBottom: 2,
+                    }}
+                  >
+                    <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+                    <If when={item().text}>
+                      <Text style={{ color: colors.muted, fontSize: 11, lineHeight: 14 }}>
+                        {item().text}
+                      </Text>
+                    </If>
+                    <View style={{ flex: 1, height: 1, backgroundColor: colors.line }} />
+                  </View>
+                );
+              if (item().noticeKind === "caption") {
+                const open = signal(false);
+                const details = () => as<"notice">().details ?? [];
+                const caption = {
+                  color: colors.muted,
+                  fontSize: 12,
+                  lineHeight: 16,
+                  textAlign: "center",
+                } as const;
+                return (
+                  <View style={{ alignSelf: "center", maxWidth: "92%" }}>
+                    <If
+                      when={details().length > 0}
+                      else={<Text style={caption}>{item().text}</Text>}
+                    >
+                      <BaseButton
+                        accessibilityLabel={item().text}
+                        accessibilityState={{ expanded: open() }}
+                        onPress={() => open.set(!open())}
+                        activeStyle={{ opacity: 0.7 }}
+                      >
+                        <Text style={caption}>{item().text}</Text>
+                      </BaseButton>
+                      <If when={open()}>
+                        <Text style={caption}>{details().join("\n")}</Text>
+                      </If>
+                    </If>
+                  </View>
+                );
+              }
+              return (
+                <Text
+                  testID={`app-msg-${item().id}`}
+                  style={{ color: colors.muted, fontSize: 13, lineHeight: 20, userSelect: "text" }}
+                >
+                  {item().text}
+                </Text>
+              );
+            }
+            case "process":
+            case "group":
+            case "peer":
+              return (
+                <Run
+                  nested={props.nested}
+                  row={as<"process" | "group" | "peer">}
+                  store={store}
+                  compact={props.compact}
+                />
+              );
+            case "tool":
+              return (
+                <CallView
+                  store={store}
+                  call={() => as<"tool">().call}
+                  placement={as<"tool">().placement}
+                />
+              );
+            case "changes":
+              return (
+                <ChangedFiles
+                  store={store}
+                  files={() => as<"changes">().files}
+                  anchor={row().key}
+                />
+              );
+            case "artifacts":
+              return (
+                <View style={{ gap: 6 }}>
+                  <Each of={as<"artifacts">().files} key={(file) => file.id}>
+                    {(file) => (
+                      <View
+                        style={{
+                          padding: 12,
+                          backgroundColor: alpha(colors.text, 0.045),
+                          borderRadius: 12,
+                        }}
+                      >
+                        <Slot
+                          name="deliverables.file.actions"
+                          store={store}
+                          owner={{ file: file() }}
+                        />
+                        <FileLink
+                          store={store}
+                          testID={"artifact-file-" + file().id}
+                          path={file().path}
+                          name={file().name}
+                          description={file().description}
+                        />
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              );
+            case "approval":
+              return (
+                <Slot
+                  name="conversation.approval.detail"
+                  store={store}
+                  owner={{ request: as<"approval">().request }}
+                >
+                  <ApprovalCard store={store} request={() => as<"approval">().request} />
+                </Slot>
+              );
+            case "question":
+              return <QuestionCard store={store} request={() => as<"question">().request} />;
+            case "pending":
+              return <Pending row={as<"pending">} store={store} />;
+            case "command":
+              return (
+                <Slot
+                  name="conversation.chat.commandview"
+                  store={store}
+                  entryKey={as<"command">().command.text.split(" ")[0]}
+                  owner={{ command: as<"command">().command }}
+                >
+                  <Text
+                    style={{
+                      color: colors.muted,
+                      fontSize: 13,
+                      lineHeight: 20,
+                      userSelect: "text",
+                    }}
+                  >
+                    {as<"command">().command.text}
+                  </Text>
+                </Slot>
+              );
+            case "footnote": {
+              const trace = () => as<"footnote">().trace;
+              const label = () =>
+                trace().endReason === "completed"
+                  ? zh()
+                    ? "已完成"
+                    : "Completed"
+                  : trace().endReason === "aborted"
+                    ? zh()
+                      ? "已停止"
+                      : "Stopped"
+                    : zh()
+                      ? "已中断"
+                      : "Interrupted";
+              return (
+                <Text style={{ color: colors.muted, fontSize: 12, textAlign: "right" }}>
+                  {trace().durationMs
+                    ? `${label()} · ${elapsed(trace().durationMs!, zh())}`
+                    : label()}
+                </Text>
+              );
+            }
           }
-          return <Text testID={`app-msg-${item().id}`} style={{ color: colors.muted, fontSize: 13, lineHeight: 20, userSelect: "text" }}>{item().text}</Text>;
-        }
-        case "process": case "group": case "peer": return <Run nested={props.nested} row={as<"process" | "group" | "peer">} store={store} compact={props.compact} />;
-        case "tool": return <CallView store={store} call={() => as<"tool">().call} placement={as<"tool">().placement} />;
-        case "changes": return <ChangedFiles store={store} files={() => as<"changes">().files} anchor={row().key} />;
-        case "artifacts": return <View style={{ gap: 6 }}>
-          <Each of={as<"artifacts">().files} key={file => file.id}>{file => (
-            <View style={{ padding: 12, backgroundColor: alpha(colors.text, 0.045), borderRadius: 12 }}>
-              <FileLink store={store} testID={"artifact-file-" + file().id} path={file().path}
-                name={file().name} description={file().description} />
-            </View>
-          )}</Each>
-        </View>;
-        case "approval": return <ApprovalCard store={store} request={() => as<"approval">().request} />;
-        case "question": return <QuestionCard store={store} request={() => as<"question">().request} />;
-        case "pending": return <Pending row={as<"pending">} store={store} />;
-        case "command": return <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 20, userSelect: "text" }}>{as<"command">().command.text}</Text>;
-        case "footnote": {
-          const trace = () => as<"footnote">().trace;
-          const label = () => trace().endReason === "completed" ? (zh() ? "已完成" : "Completed")
-            : trace().endReason === "aborted" ? (zh() ? "已停止" : "Stopped") : (zh() ? "已中断" : "Interrupted");
-          return <Text style={{ color: colors.muted, fontSize: 12, textAlign: "right" }}>{trace().durationMs ? `${label()} · ${elapsed(trace().durationMs!, zh())}` : label()}</Text>;
-        }
-      }
-    }}
-  </Each>;
+        }}
+      </Each>
+    </Slot>
+  );
 }

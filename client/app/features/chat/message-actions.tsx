@@ -1,3 +1,4 @@
+import { Slot } from "../../../inject/slots";
 import { cleanup, Clipboard, signal, Text, View, type ViewStyle } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import {
@@ -114,8 +115,17 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     <View style={{ flexDirection: "row", alignItems: "center", marginLeft: user() ? 0 : -7,
       pointerEvents: props.visible === false && !open() && !actions?.active() ? "none" : "auto", opacity: props.visible === false && !open() && !actions?.active() ? 0 : 1 }}
       focusWithinStyle={{ opacity: 1 }}>
+      <Slot name="conversation.chat.selection-actions" store={store} owner={{ item: item() }} />
+      <Slot
+        name="conversation.chat.text-interaction"
+        store={store}
+        entryKey={item().role}
+        owner={{ item: item() }}
+      />
       <If when={user() && item().timestamp > 0}>
-        <Text style={{ userSelect: "none", fontSize: 12, color: colors.muted, marginRight: 6 }}>{stamp()}</Text>
+        <Text style={{ userSelect: "none", fontSize: 12, color: colors.muted, marginRight: 6 }}>
+          {stamp()}
+        </Text>
       </If>
       <BaseButton accessibilityLabel={copyLabel()} tooltip={<Tip label={copyLabel()} />} onPress={copy}
         hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>

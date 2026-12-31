@@ -212,13 +212,13 @@ impl Stage {
             stage: self.dir,
             moved: Vec::new(),
         };
-        let staging = published.stage.path();
+        let staging = published.stage.path().to_owned();
         let previous = staging.join("previous");
         fs::create_dir(&previous)?;
         // Windows pnpm saves the absolute path in .modules.yaml even with
         // the hoisted linker. Keep subsequent Host operations on the live tree.
         #[cfg(windows)]
-        relocate_store(staging, profile)?;
+        relocate_store(&staging, profile)?;
         for name in ["node_modules", LOCKFILE, WORKSPACE, "package.json"] {
             let from = staging.join(name);
             let live = profile.join(name);
@@ -234,14 +234,18 @@ impl Stage {
                 // the Host throughout the switch, including inventory polls.
                 fs::copy(&live, previous.join(name))?;
                 fs::rename(&from, &live).with_context(|| format!("plugins/publish: {name}"))?;
-                published.moved.push((name, true));
+                published.moved.push((name.into(), true));
                 continue;
             }
-            if existed {
-                fs::rename(&live, previous.join(name))
-                    .with_context(|| format!("plugins/backup: {name}"))?;
+            if existed && let Err(error) = fs::rename(&live, previous.join(name)) {
+                #[cfg(windows)]
+                if is_busy(&error) {
+                    published.publish_children(Path::new(name))?;
+                    continue;
+                }
+                return Err(error).with_context(|| format!("plugins/backup: {name}"));
             }
-            published.moved.push((name, existed));
+            published.moved.push((name.into(), existed));
             fs::rename(&from, &live).with_context(|| format!("plugins/publish: {name}"))?;
         }
         dependency_versions(profile, &manifest(profile)?)?;
@@ -250,7 +254,20 @@ impl Stage {
 }
 
 #[cfg(windows)]
+fn is_busy(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+#[cfg(windows)]
 fn relocate_store(stage: &Path, profile: &Path) -> Result<()> {
+    let modules = stage.join("node_modules");
+    if !modules.try_exists()? {
+        return Ok(());
+    }
+    ensure!(
+        crate::runtime::managed::plain_dir(&modules),
+        "plugins/unsafe-module-metadata"
+    );
     let file = stage.join("node_modules/.modules.yaml");
     if !file.try_exists()? {
         return Ok(());
@@ -299,20 +316,113 @@ async fn hydrate(home: &Path, dir: &Path, args: &[String], frozen: bool) -> Resu
 struct Publication {
     profile: PathBuf,
     stage: TempDir,
-    moved: Vec<(&'static str, bool)>,
+    moved: Vec<(PathBuf, bool)>,
 }
 
 impl Publication {
+    // A loaded native library prevents renaming every parent on Windows. Split
+    // only the busy directories, keeping all other moves in the same journal.
+    #[cfg(windows)]
+    fn publish_children(&mut self, parent: &Path) -> Result<()> {
+        use crate::runtime::managed::plain_dir;
+        use std::collections::BTreeSet;
+        let live = self.profile.join(parent);
+        let from = self.stage.path().join(parent);
+        ensure!(
+            plain_dir(&live) && plain_dir(&from),
+            "plugins/unsafe-module: {}",
+            parent.display()
+        );
+        let previous = self.stage.path().join("previous").join(parent);
+        fs::create_dir(&previous)?;
+        let entries = |dir: &Path| -> std::io::Result<BTreeSet<_>> {
+            fs::read_dir(dir)?
+                .map(|entry| entry.map(|item| item.file_name()))
+                .collect()
+        };
+        let old = entries(&live)?;
+        let new = entries(&from)?;
+        for name in old.union(&new) {
+            let path = parent.join(name);
+            let source = from.join(name);
+            let target = live.join(name);
+            let existed = old.contains(name);
+            let incoming = new.contains(name);
+            if existed && let Err(error) = fs::rename(&target, previous.join(name)) {
+                if !is_busy(&error) {
+                    return Err(error)
+                        .with_context(|| format!("plugins/backup: {}", path.display()));
+                }
+                if incoming && plain_dir(&target) && plain_dir(&source) {
+                    self.publish_children(&path)?;
+                    continue;
+                }
+                if incoming && same_module_file(&target, &source).unwrap_or(false) {
+                    continue;
+                }
+                anyhow::bail!(
+                    "plugins/module-busy: {} — Close DSH instances and other programs using this file, then retry ({error})",
+                    path.display()
+                );
+            }
+            self.moved.push((path.clone(), existed));
+            if incoming {
+                fs::rename(&source, &target)
+                    .with_context(|| format!("plugins/publish: {}", path.display()))?;
+            }
+        }
+        Ok(())
+    }
+
     fn commit(mut self) {
         self.moved.clear();
     }
 }
 
+#[cfg(windows)]
+fn same_module_file(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let open = |path: &Path| {
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    };
+    let mut a = open(a)?;
+    let mut b = open(b)?;
+    let mut len = a.metadata()?.len();
+    for meta in [a.metadata()?, b.metadata()?] {
+        if !meta.is_file()
+            || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || meta.len() != len
+        {
+            return Ok(false);
+        }
+    }
+    let mut left = [0; 16384];
+    let mut right = [0; 16384];
+    while len > 0 {
+        let size = len.min(left.len() as u64) as usize;
+        a.read_exact(&mut left[..size])?;
+        b.read_exact(&mut right[..size])?;
+        if left[..size] != right[..size] {
+            return Ok(false);
+        }
+        len -= size as u64;
+    }
+    Ok(true)
+}
+
 impl Drop for Publication {
     fn drop(&mut self) {
         for (name, existed) in self.moved.drain(..).rev() {
-            let live = self.profile.join(name);
-            if (live.exists() && fs::rename(&live, self.stage.path().join(name)).is_err())
+            let live = self.profile.join(&name);
+            if (live.symlink_metadata().is_ok()
+                && fs::rename(&live, self.stage.path().join(&name)).is_err())
                 || (existed
                     && fs::rename(self.stage.path().join("previous").join(name), live).is_err())
             {
@@ -620,6 +730,61 @@ impl DshNshService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn publication_preserves_locked_native_modules_and_rolls_back_changes() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let home = tempfile::tempdir()?;
+        let profile = home.path().join("live");
+        let native = "node_modules/@tailwindcss/oxide/native.node";
+        let plugin = "node_modules/@deepseek-ai/sidechat/package.json";
+        let populate = |dir: &Path, version: &str, binary: &str| -> Result<()> {
+            fs::create_dir_all(dir.join("node_modules/@tailwindcss/oxide"))?;
+            fs::create_dir_all(dir.join("node_modules/@deepseek-ai/sidechat"))?;
+            fs::write(dir.join(native), binary)?;
+            fs::write(dir.join(plugin), version)?;
+            fs::write(
+                dir.join("package.json"),
+                serde_json::to_vec(&json!({"version": version}))?,
+            )?;
+            Ok(())
+        };
+        populate(&profile, "rc.1", "original")?;
+        fs::write(profile.join("node_modules/.removed"), "old")?;
+        let _lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(profile.join(native))?;
+        let publish = |binary| -> Result<Publication> {
+            let dir = tempfile::tempdir_in(home.path())?;
+            populate(dir.path(), "rc.2", binary)?;
+            fs::write(dir.path().join("node_modules/.added"), "new")?;
+            Stage {
+                dir,
+                original: manifest(&profile)?,
+                versions: Versions::new(),
+                pnpm: None,
+            }
+            .publish(&profile)
+        };
+        let failed = publish("modified").err().expect("locked change must fail");
+        assert!(failed.to_string().contains("native.node"), "{failed:#}");
+        assert_eq!(fs::read_to_string(profile.join(plugin))?, "rc.1");
+        let pending = publish("original")?;
+        assert_eq!(fs::read_to_string(profile.join(plugin))?, "rc.2");
+        assert!(!profile.join("node_modules/.removed").exists());
+        drop(pending);
+        assert_eq!(manifest(&profile)?["version"], "rc.1");
+        assert_eq!(fs::read_to_string(profile.join(plugin))?, "rc.1");
+        assert!(profile.join("node_modules/.removed").exists());
+        assert!(!profile.join("node_modules/.added").exists());
+        publish("original")?.commit();
+        assert_eq!(manifest(&profile)?["version"], "rc.2");
+        assert_eq!(fs::read_to_string(profile.join(plugin))?, "rc.2");
+        assert_eq!(fs::read_to_string(profile.join(native))?, "original");
+        Ok(())
+    }
 
     #[test]
     fn publication_restores_modules_and_manifest_unless_confirmed() -> Result<()> {

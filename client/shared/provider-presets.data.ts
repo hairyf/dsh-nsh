@@ -1,4 +1,4 @@
-// Maintained in this repository. See provider-presets.ts for licenses and docs/provider-data.md for updates.
+// See provider-presets.ts for licenses.
 import type { ProviderPreset } from "./provider-presets";
 
 // Keep each provider header and model on its own line for review.

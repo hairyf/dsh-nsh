@@ -1,6 +1,6 @@
 import { computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button as NativeButton, Input, Switch } from "nsh/base";
-import { catalog } from "../../../plugins/registry/catalog";
+import { catalog } from "../../registry/catalog";
 import {
   Button, buttonLabel, Caption, controlSize, dialogTitle, Icon, iconButtonGlyph, IconTile, inputLook,
   listRow, RowDivider, Status, switchHitSlop, switchLook, toastTitle, type IconName, type Tone,
@@ -10,6 +10,7 @@ import type { Bundle } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, componentSwitch } from "../../shared/management";
 import { pluginComponents, type PluginComponent } from "../../shared/plugin-catalog";
 import { Note, translator } from "./layout";
+import { Slot } from "../../inject/slots";
 
 type Props = { store: DshStore; bundle: Bundle; compact: boolean };
 type ComponentLink = { testID: string; open: () => void };
@@ -73,38 +74,100 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
     }
   });
   const ComponentStatus = () => <Status label={state().label} tone={state().tone} />;
-  const Title = () => <>
-    <If when={p.compact}><Icon name={p.icon} size={18} tint={iconButtonGlyph({ on: true }).tint} /></If>
-    <Text style={{ ...toastTitle(), flexShrink: 1 }}>{p.row.title}</Text>
-    <If when={!!p.link}><Icon name="chevron" {...iconButtonGlyph()} /></If>
-  </>;
-  const layout = { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6,
-    minHeight: controlSize.control, paddingTop: 0, paddingBottom: 0 } as const;
+  const Title = () => (
+    <>
+      <If when={p.compact}>
+        <Icon name={p.icon} size={18} tint={iconButtonGlyph({ on: true }).tint} />
+      </If>
+      <Text style={{ ...toastTitle(), flexShrink: 1 }}>{p.row.title}</Text>
+      <If when={!!p.link}>
+        <Icon name="chevron" {...iconButtonGlyph()} />
+      </If>
+    </>
+  );
+  const layout = {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: controlSize.control,
+    paddingTop: 0,
+    paddingBottom: 0,
+  } as const;
   const hitPadding = (controlSize.row - controlSize.control) / 2;
   const row = listRow({ first: p.first, style: layout });
-  return <View testID={"plugin-component-row-" + p.row.rowId} hoverStyle={p.link ? row.hoverStyle : undefined}
-    style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 12, borderRadius: row.style.borderRadius }}>
-    <RowDivider show={!p.first} />
-    <If when={!p.compact}><IconTile name={p.icon} /></If>
-    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-        <If when={p.link} else={<View style={layout}><Title /></View>}>
-          {link => <NativeButton {...row} hoverStyle={{}} testID={link().testID}
-            hitSlop={{ top: hitPadding, bottom: hitPadding }}
-            accessibilityLabel={t("配置 ", "Configure ") + p.row.title} onPress={() => link().open()}>
-            <Title />
-          </NativeButton>}
+  return (
+    <View
+      testID={"plugin-component-row-" + p.row.rowId}
+      hoverStyle={p.link ? row.hoverStyle : undefined}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 16,
+        paddingVertical: 12,
+        borderRadius: row.style.borderRadius,
+      }}
+    >
+      <RowDivider show={!p.first} />
+      <If when={!p.compact}>
+        <IconTile name={p.icon} />
+      </If>
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+          <If
+            when={p.link}
+            else={
+              <View style={layout}>
+                <Title />
+              </View>
+            }
+          >
+            {(link) => (
+              <NativeButton
+                {...row}
+                hoverStyle={{}}
+                testID={link().testID}
+                hitSlop={{ top: hitPadding, bottom: hitPadding }}
+                accessibilityLabel={t("配置 ", "Configure ") + p.row.title}
+                onPress={() => link().open()}
+              >
+                <Title />
+              </NativeButton>
+            )}
+          </If>
+          <If when={!p.compact}>
+            <ComponentStatus />
+          </If>
+          <Switch
+            testID={"plugin-switch-" + p.row.rowId}
+            accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
+            checked={enabled()}
+            disabled={toggle().disabled}
+            onChange={({ checked }) => toggle().change(checked)}
+            hitSlop={switchHitSlop()}
+            trackClass={look.trackClass}
+            trackStyle={look.trackStyle}
+            thumbClass={look.thumbClass}
+            thumbStyle={look.thumbStyle}
+          />
+        </View>
+        <If when={p.compact}>
+          <ComponentStatus />
         </If>
-        <If when={!p.compact}><ComponentStatus /></If>
-        <Switch testID={"plugin-switch-" + p.row.rowId} accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
-          checked={enabled()} disabled={toggle().disabled} onChange={({ checked }) => toggle().change(checked)} hitSlop={switchHitSlop()}
-          trackClass={look.trackClass} trackStyle={look.trackStyle} thumbClass={look.thumbClass} thumbStyle={look.thumbStyle} />
+        <If when={!!p.row.description}>
+          <Caption label={p.row.description} />
+        </If>
+        <Slot
+          name="plugins.row.config"
+          store={p.store}
+          entryKey={p.row.rowId}
+          owner={{ bundle: p.bundle, row: p.row }}
+        />
+        <ComponentIdentity row={p.row} />
       </View>
-      <If when={p.compact}><ComponentStatus /></If>
-      <If when={!!p.row.description}><Caption label={p.row.description} /></If>
-      <ComponentIdentity row={p.row} />
     </View>
-  </View>;
+  );
 }
 
 export function PluginDetails(p: Props & { back: () => void }) {
@@ -112,24 +175,71 @@ export function PluginDetails(p: Props & { back: () => void }) {
   const lang = () => p.store.settings().lang;
   const item = () => catalog.display(p.bundle);
   keymap.bind("escape", p.back, { when: "always", overFocused: true });
-  return <Scroll testID="plugin-details" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
-    <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: p.compact ? 16 : 32,
-      paddingTop: p.compact ? 18 : 36, paddingBottom: 70 }}>
-      <View style={{ alignSelf: "flex-start" }}>
-        <Button testID="plugin-details-back" icon="back" variant="ghost" size="small"
-          label={t("返回插件", "Back to plugins")} onPress={p.back} />
+  return (
+    <Scroll testID="plugin-details" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+      <View
+        style={{
+          width: "100%",
+          maxWidth: 900,
+          alignSelf: "center",
+          paddingHorizontal: p.compact ? 16 : 32,
+          paddingTop: p.compact ? 18 : 36,
+          paddingBottom: 70,
+        }}
+      >
+        <View style={{ alignSelf: "flex-start" }}>
+          <Button
+            testID="plugin-details-back"
+            icon="back"
+            variant="ghost"
+            size="small"
+            label={t("返回插件", "Back to plugins")}
+            onPress={p.back}
+          />
+        </View>
+        <View style={{ marginTop: 20, gap: 8 }}>
+          <Text style={dialogTitle()}>{bundleTitle(item(), lang())}</Text>
+          <If when={bundleTitle(item(), lang()) !== p.bundle.name}>
+            <Caption label={p.bundle.name} />
+          </If>
+          <If when={!!bundleSummary(item(), lang())}>
+            <Caption label={bundleSummary(item(), lang())} />
+          </If>
+          <If when={!!p.store.management.incompatiblePlugins()[p.bundle.name]}>
+            <Note text={t("与当前 DSH 版本不兼容", "Incompatible with this DSH version")} />
+          </If>
+          <If when={!!p.bundle.readOnlyReason}>
+            <Note text={p.bundle.readOnlyReason!} />
+          </If>
+          <If when={!!p.bundle.error}>
+            <Note
+              error
+              text={[p.bundle.error?.code, p.bundle.error?.diagnostic].filter(Boolean).join(" · ")}
+            />
+          </If>
+        </View>
+        <Slot
+          name="plugins.bundle.activation"
+          store={p.store}
+          entryKey={p.bundle.name}
+          owner={{ bundle: p.bundle }}
+        />
+        <Slot
+          name="plugins.section.detail"
+          store={p.store}
+          entryKey={p.bundle.name}
+          owner={{ bundle: p.bundle }}
+        />
+        <Slot name="plugins.detail.section" store={p.store} owner={{ bundle: p.bundle }} />
+        <Slot name="plugins.bundle.settings" store={p.store} owner={{ bundle: p.bundle }} />
+        <Slot
+          name="plugins.bundle.config"
+          store={p.store}
+          entryKey={p.bundle.name}
+          owner={{ bundle: p.bundle }}
+        />
+        <PluginComponents {...p} />
       </View>
-      <View style={{ marginTop: 20, gap: 8 }}>
-        <Text style={dialogTitle()}>{bundleTitle(item(), lang())}</Text>
-        <If when={bundleTitle(item(), lang()) !== p.bundle.name}><Caption label={p.bundle.name} /></If>
-        <If when={!!bundleSummary(item(), lang())}><Caption label={bundleSummary(item(), lang())} /></If>
-        <If when={!!p.store.management.incompatiblePlugins()[p.bundle.name]}>
-          <Note text={t("与当前 DSH 版本不兼容", "Incompatible with this DSH version")} />
-        </If>
-        <If when={!!p.bundle.readOnlyReason}><Note text={p.bundle.readOnlyReason!} /></If>
-        <If when={!!p.bundle.error}><Note error text={[p.bundle.error?.code, p.bundle.error?.diagnostic].filter(Boolean).join(" · ")} /></If>
-      </View>
-      <PluginComponents {...p} />
-    </View>
-  </Scroll>;
+    </Scroll>
+  );
 }
