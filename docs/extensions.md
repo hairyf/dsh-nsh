@@ -1,12 +1,12 @@
 # 开发 DSH NSH 扩展
 
-一个 npm 包可以同时提供 Cordis 后端、NSH 的 App 与终端界面，以及原有的 Web 客户端。用 NSH 0.11.1 官方命令检查、签名和打包。[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 采用 [MIT 许可](../packages/extensions/LICENSE)，只提供 TypeScript 声明。运行时 API 由宿主传给扩展。
+同一 npm 包可提供 Cordis 后端、NSH App、终端和 Web 客户端。用 NSH 0.11.1 检查、签名和打包。[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 仅提供 [MIT](../packages/extensions/LICENSE) 类型声明，运行时 API 由宿主传入。
 
 [创建插件](#创建插件) · [签名与打包](#签名与打包) · [本机安装](#本机安装) · [开发者认证](#开发者认证) · [App 与终端](#app-与终端) · [159 个 DSH 槽位](#dsh-原生槽位参考) · [宿主维护](#宿主维护)
 
 ## 创建插件
 
-从本仓库的[双端示例](../plugins/adapt/extension-example)开始。下面的命令在本仓库的上一级目录执行，假设检出目录叫 `dsh-nsh`。示例的开发依赖指向仓库内的类型包，复制到仓库外后把路径指回检出目录。
+在 `dsh-nsh` 的上级目录复制[双端示例](../plugins/adapt/extension-example)，将类型依赖指回仓库。
 
 ```sh
 cp -R dsh-nsh/plugins/adapt/extension-example dsh-plugin-greeting
@@ -16,7 +16,7 @@ nsh --version
 nsh check .
 ```
 
-已有插件可直接合入示例的 `nsh.json`、`tsconfig.json` 和 `index.nsh.tsx`，并将 `nsh.json`、`root.pub`、`index.nshpkg` 加入 npm 的 `files`。将示例包名和 ID 换成自己的值，保留现有后端入口、补丁和 Web 文件。
+替换示例包名和 ID。已有插件合入 `nsh.json`、`tsconfig.json` 和 `index.nsh.tsx`，保留后端、补丁和 Web 文件，按下表补齐 npm `files`。
 
 | 根目录文件 | 用途 | 随 npm 分发 |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ nsh check .
 | `index.nshpkg` | 官方签名的 NSH 扩展，最大 8 MiB | 是 |
 | `client/index.js` | 可选的 DSH Web 入口 | 按需 |
 
-NSH 0.11.1 按入口所在目录查找 `tsconfig.json`。把入口与两个配置文件放在根目录。使用自己控制的反向域名作为 ID，至少两段，每段以小写字母开头，可含小写字母、数字、短横线，总长最多 200 个字符。`dev.dshnsh.*` 由宿主保留。
+NSH 从入口目录查找 `tsconfig.json`，两个配置和入口均放根目录。ID 使用自有反向域名，至少两段，最多 200 字符。每段以小写字母开头，可含小写字母、数字和短横线。宿主保留 `dev.dshnsh.*`。
 
 ```tsx
 import type { DshNshAPI } from "@dsh-nsh/extensions";
@@ -44,16 +44,16 @@ export default function activate(api: DshNshAPI) {
 }
 ```
 
-NSH 调用默认导出并接收清理函数。每个扩展为自己的 `nsh.json` 中的 ID 注册一次 `api.onEnabled`。宿主在当前设备就绪、本机授权匹配且后端启用时执行同步回调，`ctx.packageName` 取自已授权的包。将订阅和注册放在回调内，禁用、断开、切换设备或后端重启时宿主释放资源，重新就绪后再挂载。
+默认导出为 `nsh.json` 的 ID 注册一次 `api.onEnabled`，返回清理函数。设备就绪、授权匹配且后端启用时，宿主执行同步回调。禁用、断开、换机或后端重启时逆序清理，重新就绪后再挂载。
 
-- `ctx.ui` 提供宿主的 [Button、Badge、Sheet 等控件](../packages/extensions/ui.d.ts)。`ctx.store` 可读取会话、设备和语言，并显示提示。
-- `ctx.effect(start)` 立即调用 `start` 并托管它返回的取消函数。注册和订阅均可提前释放。回调也可以返回清理函数，资源按注册逆序释放。
-- `ctx.request<T>(action, args)` 通过当前设备的管理 RPC 发起请求，遵循现有权限。上下文失效后拒绝旧结果，写回前还需核对草稿或会话归属。
-- NSH 0.11.1 的扩展包不能自带 `rust/root`。需调用宿主已编译的原生模块时，打包命令可用 `--app ../dsh-nsh` 代替 `--host dev.dshnsh.app --api 1.0`。独立后端能力由 Cordis 插件提供。
+- `ctx.packageName` 来自已授权包。`ctx.ui` 提供[控件](../packages/extensions/ui.d.ts)，`ctx.store` 读取会话、设备、语言并显示提示。
+- `ctx.effect(start)` 立即执行并托管返回的取消函数。注册和订阅可提前释放，回调也可返回清理函数。
+- `ctx.request<T>(action, args)` 沿用当前设备管理 RPC 权限，拒绝失效上下文的结果。异步写回前核对草稿或会话归属。
+- NSH 0.11.1 扩展包不支持 `rust/root`。独立后端使用 Cordis。调用宿主已编译的原生模块时，用 `--app ../dsh-nsh` 替换打包参数 `--host dev.dshnsh.app --api 1.0`。
 
 ## 签名与打包
 
-社区插件可以直接发布，用户在接收设备上自行决定是否信任。首次在**仓库外的专用目录**生成根密钥和发布密钥，用根私钥为具体 ID 签发证书。以下示例从插件根目录开始，使用相邻的 `greeting-keys` 目录。
+社区插件可自行签名。首次在插件根目录运行，密钥目录须在仓库外。
 
 ```sh
 mkdir ../greeting-keys
@@ -63,7 +63,7 @@ nsh certify --root ../greeting-keys/root.secret --key ../greeting-keys/release.p
 cp ../greeting-keys/root.pub ./root.pub
 ```
 
-将根私钥离线保管。日常发版使用发布私钥、证书和根公钥。每次更新递增 `nsh.json` 的整数 `build`，同步两个清单的版本。以下 `nsh publish` 把签名产物写入本地文件。
+离线保管根私钥。每次发布递增 `nsh.json` 的整数 `build`，同步两份清单的版本。`nsh publish` 将签名产物写入本地。
 
 ```sh
 nsh check .
@@ -72,16 +72,16 @@ nsh verify index.nshpkg --root root.pub
 bun pm pack --dry-run
 ```
 
-核对验签输出中的 ID、宿主、API、版本和构建号。发布清单应包含上表的必需文件，所有 `.secret` 都保存在包外。用既有 npm 流程发布。
+核对 ID、宿主、API、版本、构建号与 npm 文件清单。所有 `.secret` 留在包外，再按原 npm 流程发布。
 
 ## 本机安装
 
-验证安装时使用包含本分支改动的打包版 DSH NSH。检查宿主资源目录中的 `nsh/app.json`，应用 ID 应为 `dev.dshnsh.app`。单独执行 `nsh build client/app/app.tsx` 或 `nsh build client/tui/app.tsx` 只用于检查字节码，这两个入口会得到临时应用 ID。开发服务器也使用单独的加载流程。
+使用支持扩展的打包版宿主，核对资源 `nsh/app.json` 中的 ID 为 `dev.dshnsh.app`。单入口 `nsh build` 使用临时 ID，开发服务器另有加载流程。
 
-1. 在宿主插件管理页安装已发布的 npm 包。已有插件也可以在操作菜单选「安装本机扩展」。宿主读取当前 profile 直接依赖里的固定文件。配对设备经 DSH NSH 管理 RPC 传输，直连官方 DSH gateway 时缺少此接口。
-2. 在接收设备核对 npm 名、签名 ID、SHA-256 根指纹及开发者认证状态。选择「信任并安装」后，扩展在本机共享 VM 内运行，能访问宿主数据和权限。取消只保留后端安装。每台设备自行决定是否授权。
-3. 在 App 新会话输入区找到 Hello，点击应出现通知。在 TUI 的侧栏面板找到 Greeting。禁用插件检查两个入口撤下，重新启用检查入口恢复。
-4. 更新时沿用相同的 ID、包名和根，递增 build。需要换根、改绑或停用发布者时，选择「卸载本机扩展并撤销信任」并重启，清空已载入的模块。新绑定需要再次确认。
+1. 在插件管理页安装 npm 包，已有插件选「安装本机扩展」。宿主只读当前 profile 的直接依赖。配对设备通过 DSH NSH 管理 RPC 接收，直连官方 DSH gateway 缺少该接口。
+2. 每台接收设备核对包名、签名 ID、SHA-256 根指纹和认证状态。「信任并安装」允许扩展在本机共享 VM 中访问宿主数据和权限。取消仅保留后端。
+3. 在 App 新会话点击 Hello 查看通知，在 TUI 侧栏查看 Greeting。禁用再启用，核对两个入口随之消失和恢复。
+4. 更新沿用 ID、包名和根，递增 `build`。换根、改绑或停用发布者时，选「卸载本机扩展并撤销信任」再重启以清空已载入模块。新绑定需重新确认。
 
 | 现象 | 核对项 |
 | --- | --- |
@@ -92,14 +92,14 @@ bun pm pack --dry-run
 
 ## 开发者认证
 
-认证标表示 DSH NSH 已核验开发者、npm 包、扩展 ID 与发布公钥的对应关系。认证可选，每台设备仍需用户授权。审核通过后开发者可在证书范围和有效期内自行签名发版。
+认证标表示 DSH NSH 已核验开发者、npm 包、扩展 ID 与发布公钥的绑定。认证可选，用户仍须逐设备授权。开发者可在证书范围和有效期内自行签名。
 
 ### 申请 PR
 
-按[PR 模板](../.github/PULL_REQUEST_TEMPLATE/verification.md) 提交申请。创建 PR 时可在比较页面的 URL 中添加 `template=verification.md` 查询参数。使用小写 GitHub 账号或组织名作为目录名，例如 `plugins/verified/alice/`。首次提交两份公开文件。
+按 [PR 模板](../.github/PULL_REQUEST_TEMPLATE/verification.md) 申请，可在比较页 URL 加 `template=verification.md`。在 `plugins/verified/<小写 GitHub 账号或组织名>/` 仅提交两份公开文件。
 
-1. `release.pub` 是 `nsh keygen` 生成的发布公钥。附上可从 npm 维护者身份和源码仓库独立核验的公钥链接。
-2. `developer.json` 按以下格式列出插件，`name` 为开发者显示名，`plugins[].name` 是实际 npm 包名。提供源码仓库、npm 版本、提交和控制权证明。
+1. `release.pub` 为 `nsh keygen` 生成的发布公钥。附上能通过 npm 维护者身份和源码仓库独立核验的公钥链接。
+2. `developer.json` 的 `name` 为显示名，`plugins[].name` 为 npm 包名。附上仓库、npm 版本、提交和控制权证明。
 
 ```json
 {
@@ -116,18 +116,18 @@ bun pm pack --dry-run
 }
 ```
 
-同一开发者新增插件时向 `plugins` 追加一项。CI 检查格式、重复包名、重复 ID、公钥、证书和撤销名单。待签发项显示 `Awaiting maintainer review`。原证书只覆盖已获批的 ID。
+新增插件时追加到 `plugins`。CI 显示 `Awaiting maintainer review` 表示待审核，原证书只覆盖已批准 ID。
 
 ### 维护者审核与签发
 
-1. 审核 PR 的文件范围。独立核对申请人对 GitHub 账号、源码仓库、npm 包和 ID 的控制权，以及发布公钥指纹、代码提交和撤销记录。在 PR 记录审核人和结论。
-2. 合并通过的公开材料。核实宿主 `nsh.json` 中 `extensions.roots[0]` 与离线项目根公钥一致。在离线签发机上用官方 NSH 命令为获批 ID 签发 365 天证书。多个 ID 逐个重复 `--apps`，只填写精确 ID。使用已审核的公钥，根私钥留在离线介质。
+1. 检查 PR 文件范围，独立核对 GitHub 账号、仓库、npm 包和 ID 控制权，以及发布公钥指纹、提交和撤销记录。在 PR 记录审核人和结论。
+2. 合并获批材料。核对宿主 `nsh.json` 的 `extensions.roots[0]` 与离线根公钥一致。在离线机上用已审核公钥签发 365 天证书。每个精确 ID 单列一个 `--apps`。根私钥留在离线介质。
 
 ```sh
 nsh certify --root /offline/project-root.secret --key plugins/verified/alice/release.pub --apps org.example.dsh.greeting --days 365 -o plugins/verified/alice/release.cert
 ```
 
-3. 将公开的 `release.cert` 带回维护工作树，在仓库根目录运行以下检查。提交证书和自动生成的 [verified.json](../plugins/verified/verified.json)，关联申请 PR，请另一名维护者复核授权范围、包名、密钥与有效期。名单随宿主版本分发。
+3. 将 `release.cert` 带回维护工作树，在根目录运行检查。提交证书和生成的 [verified.json](../plugins/verified/verified.json)，关联申请 PR。另一名维护者复核范围、包名、密钥和有效期。名单随宿主发布。
 
 ```sh
 bun scripts/check-verified.ts --write
@@ -137,16 +137,14 @@ git diff -- plugins/verified
 
 ### 使用认证证书及撤销
 
-- **认证发布** 从审核通过的仓库版本取出 `release.cert`，在签名命令的 `--cert` 中指定该文件。将该版本 `nsh.json` 的 `extensions.roots[0]` 字符串原样写入插件的 `root.pub`，保留同一发布私钥。重新打包、验签，使用已包含登记记录的宿主安装。由社区根切换到项目根时，用户先撤销旧绑定、重启并重新授权。
-- **续签或增加 ID** 复核后移出旧证书，为所有仍有效的 ID 重新签发，更新证书及名单。开发者用新证书重新打包。NSH 在验签时检查有效期。
-- **撤销** 将完整发布公钥加入 [revoked.json](../plugins/verified/revoked.json)，重新生成并提交名单。宿主更新后拒绝该发布密钥签名的所有插件，包括社区签名。用户可立即在本机撤销信任。
-- **换钥** 撤销旧公钥，提交新公钥和证明，维护者移出旧证书后重新审核、签发并更新名单。
+- **发布** 用获批版本的 `release.cert` 作为 `--cert`，把该版宿主 `nsh.json` 的 `extensions.roots[0]` 原样写入插件 `root.pub`。沿用发布私钥打包并验签，安装到含登记记录的宿主。从社区根切换到项目根时先撤销旧绑定、重启并重新授权。
+- **续签或增加 ID** 复核并移出旧证书，为全部有效 ID 重签，更新证书和名单。开发者重新打包，NSH 验签时检查有效期。
+- **撤销** 将完整发布公钥加入 [revoked.json](../plugins/verified/revoked.json)，重新生成并提交名单。宿主更新后拒绝该密钥签名的所有插件，包括社区签名。用户可立即撤销本机信任。
+- **换钥** 撤销旧公钥，提交新公钥和证明。维护者移出旧证书，重新审核、签发并更新名单。
 
 ## App 与终端
 
-在同一个 `onEnabled` 回调内同步注册两端。`meta.id` 标识适配器，`meta.packageName` 必须匹配 npm 包名。多个入口可以共享同一份 `meta` 和业务状态。内置状态检查会核对插件是否安装、启用、可用及其必需组件。`requiredRows` 是需要启用的 Cordis 组件 ID，`desktopOnly` 限制图形入口，`title` 和 `description` 同时提供简体中文和英文。
-
-**编辑器末尾按钮和侧栏页面**
+在 `onEnabled` 内同步注册两端，共享 `meta` 和业务状态。`meta.id` 标识适配器，`meta.packageName` 匹配 npm 包名。标题和描述提供中英文。宿主检查安装、启用、可用性与 `requiredRows` 指定的 Cordis 组件。`desktopOnly` 限制图形入口。以下示例注册编辑器按钮和侧栏页面。
 
 ```tsx
 const meta = {
@@ -169,7 +167,7 @@ ctx.app.register({
 
 ### App 注册表
 
-把下表的名称放入 `mountPoints`，并在同一个适配器上提供对应字段。例如会话行前缀和标题共用一个 `sessionBadge`，按 `header` 区分。表中的 `t` 接收中文、英文两个参数。
+将名称加入 `mountPoints` 并提供对应字段。会话行和标题共用 `sessionBadge`，按 `header` 区分。`t` 参数依次为中文、英文。
 
 | 挂载点 | 字段与写法 | 触发及约束 |
 | --- | --- | --- |
@@ -212,8 +210,6 @@ ctx.tui.register({
 
 ```tsx
 ctx.actions.register({
-  watch(store) { /* 在这里订阅设备状态，使用 NSH cleanup 清理 */ },
-  beforeSend() { /* 发送前收起临时界面 */ },
   composer(store, editor) {
     return {
       active: () => false, width: () => 32, cancel() {},
@@ -232,11 +228,11 @@ ctx.actions.register({
 });
 ```
 
-编辑器的 owner() 标识草稿归属，异步完成后先核对归属。active() 表示组件正在占用交互，cancel() 负责放弃临时输入。message 的 item 是访问器，button() 提供宿主按钮样式。pending 仅用于可操作的排队消息。
+用 `watch(store)` 订阅设备状态，NSH `cleanup` 清理订阅，`beforeSend()` 收起临时界面。异步写回前核对编辑器 `owner()`。`active()` 表示占用交互，`cancel()` 放弃输入。`message` 的 `item` 是访问器，`button()` 提供按钮样式。`pending` 仅用于可操作的排队消息。
 
 ## DSH 原生槽位参考
 
-在 `onEnabled` 回调中放入下方公共代码，再复制任意表格最后一列的调用。示例用小标签定位挂载点。对编辑器、审批、导航和文件预览这类替换位置，正式组件需要实现表中所述交互。卸载时宿主自动释放注册，也可提前调用返回的函数。
+在 `onEnabled` 内加入公共代码和任意行的注册示例。标签仅定位挂载点，替换编辑器、审批、导航或文件预览时需实现相应交互。注册返回的函数可提前卸载。
 
 ```tsx
 const add = ctx.slots.register;
@@ -246,14 +242,14 @@ const Wrap: import("@dsh-nsh/extensions").SlotComponent = p => <>{p.children}<Ma
 const Match: import("@dsh-nsh/extensions").SlotComponent = p => <Badge label={String(p.matched)} />;
 ```
 
-组件总能读取 `p.store`、`p.Slot` 和 `p.sessionId`。行内还可以读取表格第一列列出的字段。会话行传入该行的 ID，其他位置默认跟随活动会话。`root` 作用于应用，`session` 和 `session-maybe` 沿用上游声明。新草稿、欢迎区和未打开会话时可能缺少 ID，涉及会话写入的操作先检查 ID。`key` 是运行时匹配值，表中的包名、设备、行类型和工具名应换成实际目标。
+组件可读 `p.store`、`p.Slot`、`p.sessionId` 和第一列的附加字段。会话行使用该行 ID，其他位置默认跟随活动会话。`root` 作用于应用，`session` 和 `session-maybe` 沿用上游声明。草稿、欢迎区或未打开会话时可能缺 ID，写入前先检查。将 `key` 换成目标包名、设备、行类型或工具名。
 
 - `single` 使用一个组件。`keyed` 为每个键选一个组件。缺少匹配时显示原有内容。
 - `list` 要求唯一的 `id`，按 `order` 升序展示。`hoc` 同样要求 `id`，按 `order` 从外到内包裹，未指定键的包装器匹配所有键。
 - `priority` 默认为 0，较小的值优先。同一位置同一优先级重复声明会报错。`chain` 依次运行 `select`，首个非空值成为 `matched`，返回 `null` 或 `undefined` 继续尝试。
 - `inject: p => ({ ... })` 计算附加字段。`ctx.slots.inject(name, start)` 在声明出现时启动并在消失时执行返回的清理函数。`registerFactory` 使用带 `scope` 的选项，`factory(name)?.component` 读取工厂组件。自定义子槽由父注册的 `children` 声明，父组件中用 `<p.Slot store={p.store} name="org.example.child" owner={{ value: 1 }} />` 渲染。
 
-以下 159 个入口映射到 NSH 控件。菜单、选择区、Markdown 和工作区等传入 NSH 页面数据。Web 侧 React hooks 和 Store seats 需要由作者改写为 NSH 信号和上下文。
+以下入口使用 NSH 页面数据。请将 Web 的 React hooks 和 Store seats 改写为 NSH 信号和上下文。
 
 ### 应用框架与菜单
 
@@ -471,7 +467,7 @@ const Match: import("@dsh-nsh/extensions").SlotComponent = p => <Badge label={St
 
 ## 宿主维护
 
-在宿主根目录执行以下命令。prepare 校验 nsh-engine 0.11.1 的 crate 摘要，在 `.audit/nsh-engine` 应用[引擎补丁](../patches/nsh-engine-0.11.1.patch)。Cargo 和 NSH 生成的原生工作区通过根 Cargo.toml 使用该引擎。
+在宿主根目录执行。`prepare` 校验 nsh-engine 0.11.1 crate 摘要，在 `.audit/nsh-engine` 应用[引擎补丁](../patches/nsh-engine-0.11.1.patch)，由根 Cargo.toml 引用。
 
 ```sh
 bun install --frozen-lockfile
@@ -482,6 +478,6 @@ bun scripts/test-extension-engine.ts
 bun run build
 ```
 
-构建桌面宿主时从根目录执行 `nsh package . --target windows -o dist/windows`，其他桌面系统将目标换为 `linux` 或 `macos`。终端版使用[仓库打包脚本](../.github/scripts/tui/build.ts)，它会用终端入口和相同的应用 ID 生成包。NSH 0.11.1 的 TUI 启动器直接读取 bundle，引擎补丁在入口执行前从编译时嵌入的 `nsh.json` 恢复扩展配置。同一用户和应用数据目录下的 App 和 TUI 共用本机信任记录，另一端已在运行时，重启后读取最新安装状态。
+桌面执行 `nsh package . --target windows -o dist/windows`，按平台替换为 `linux` 或 `macos`。终端用[打包脚本](../.github/scripts/tui/build.ts)保持相同应用 ID。TUI 启动器直接读取 bundle，补丁在入口执行前从内嵌 `nsh.json` 恢复配置。同一用户和数据目录的两端共享信任记录，已运行的另一端重启后读取新状态。
 
 调整适配器合约后运行 `bun scripts/extension-types.ts` 重新生成发布类型。升级 NSH 时同步更新补丁及摘要，复测冷启动、热安装、试运行、撤销和回滚。参考 [NSH 扩展指南](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/website/zh-CN/docs/extensions.md) 和 [Android 宿主示例](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/crates/nsh-platform-android/tests/extensions/App.tsx)。
