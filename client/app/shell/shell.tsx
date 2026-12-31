@@ -1,6 +1,7 @@
 import { ActionWatchers } from "../../inject/action-watchers";
 import { builtinModes, startAppBuiltins } from "../../registry/app";
 import { Slot } from "../../inject/slots";
+import type { SettingsDestination } from "../../inject/app-types";
 import { AppUpdateDialog } from "./app-update";
 import { nativeNotifications } from "../utils/notify/native";
 import { appUpdate, watchUpdates } from "./update-state";
@@ -182,8 +183,24 @@ export function Shell(props: { store: DshStore }) {
     scope();
     return null;
   });
+  const providerOrigin = linkedSignal((): SettingsSection | null => {
+    scope();
+    return null;
+  });
+  const providerSource = () =>
+    plugins()
+      .flatMap((group) => group.rows)
+      .find((row) => row.id === providerOrigin());
+  let providerBack: (() => void) | undefined;
+  function bindProviderBack(handler: () => void) {
+    providerBack = handler;
+    return () => {
+      if (providerBack === handler) providerBack = undefined;
+    };
+  }
   const selectSection = (id: SettingsSection) =>
     batch(() => {
+      providerOrigin.set(null);
       if (workspaceOrigin()) {
         page.set(workspaceOrigin()!);
         workspaceOrigin.set(null);
@@ -317,6 +334,7 @@ export function Shell(props: { store: DshStore }) {
     batch(() => {
       modeSettings.set(false);
       page.set(lastAppPage());
+      providerOrigin.set(null);
       selected.set(null);
       workspaceOrigin.set(null);
     });
@@ -359,11 +377,25 @@ export function Shell(props: { store: DshStore }) {
       details.dismiss();
       if (to === "terminal") store.ensureTerminal();
     });
-  const openSettings = () =>
+  const openSettings = (destination?: SettingsDestination) =>
     batch(() => {
-      if (modeSettings()) return;
-      modeSettings.set(true);
-      navigate("settings");
+      if (destination && destination !== "providers" && destination.startsWith("configuration:")) {
+        navigate("plugins");
+        const detail = modes.active() ? modeConfiguration : configuration;
+        detail.set(destination.slice("configuration:".length));
+        return;
+      }
+      if (modes.active() && !modeSettings()) {
+        modeSettings.set(true);
+        navigate("settings");
+      }
+      if (destination) {
+        const origin = selected();
+        selectSection(destination as SettingsSection);
+        if (destination.startsWith("provider:") && origin?.startsWith("plugin:")) {
+          providerOrigin.set(origin);
+        }
+      }
     });
   const fromSettings = (to: AppPage) => {
     if (to === "providers") {
@@ -510,6 +542,10 @@ export function Shell(props: { store: DshStore }) {
       configuration.set("");
       return;
     }
+    if (directory() && settingsSection().startsWith("provider:") && providerBack) {
+      providerBack();
+      return;
+    }
     if (directory() && settingsSection().startsWith("about-")) {
       selectSection(settingsSection().startsWith("about-license:") ? "about-licenses" : "about");
       return;
@@ -524,6 +560,9 @@ export function Shell(props: { store: DshStore }) {
   const backToDirectory = () => !!workspaceOrigin() || (directory() && !!selected());
   const backLabel = () => {
     if (configuration()) return zh() ? "返回插件" : "Back to plugins";
+    if (settingsSection().startsWith("provider:")) {
+      return providerSource()?.title ?? (zh() ? "返回提供商" : "Back to providers");
+    }
     if (settingsSection().startsWith("about-license:"))
       return zh() ? "第三方许可证" : "Third-party licenses";
     if (settingsSection().startsWith("about-")) return zh() ? "关于" : "About";
@@ -973,7 +1012,11 @@ export function Shell(props: { store: DshStore }) {
                 <SettingsHost
                   section={settingsSection}
                   plugins={plugins}
+                  providerOrigin={() => providerSource()?.title}
+                  returnFromProvider={() => selectSection(providerSource()?.id ?? "providers")}
+                  bindProviderBack={bindProviderBack}
                   select={selectSection}
+                  openSettings={openSettings}
                   back={back}
                   store={store}
                   compact={compact()}

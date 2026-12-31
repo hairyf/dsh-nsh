@@ -12,6 +12,7 @@ export type SettingsSection =
   | "shortcuts"
   | "personal"
   | "providers"
+  | `provider:${string}`
   | "usage"
   | "archive"
   | "environment"
@@ -204,6 +205,7 @@ export function SettingsSidebar(props: {
                 {(item) => {
                   const selected = () =>
                     props.section() === item().id ||
+                    (item().id === "providers" && props.section().startsWith("provider:")) ||
                     (item().id === "about" && props.section().startsWith("about-"));
                   return (
                     <BaseButton

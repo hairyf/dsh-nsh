@@ -93,11 +93,57 @@ export interface SlotOptions {
     }
   >;
 }
+export type ProviderCapability =
+  | "chat"
+  | "image"
+  | "video"
+  | "asr"
+  | "tts"
+  | "realtime"
+  | "embedding"
+  | "text2music"
+  | "decision";
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  enabled: boolean;
+  configured?: boolean;
+  capabilities: ProviderCapability[];
+  destination: `provider:${string}`;
+}
+export interface ProviderModelInfo {
+  id: string;
+  name: string;
+  provider: string;
+  capability: ProviderCapability;
+  enabled: boolean;
+}
+export interface ProviderService {
+  destination(id: string): `provider:${string}`;
+  list(filter?: { capability?: ProviderCapability; enabled?: boolean }): Promise<ProviderInfo[]>;
+  models(filter?: {
+    provider?: string;
+    capability?: ProviderCapability;
+    enabled?: boolean;
+  }): Promise<ProviderModelInfo[]>;
+}
 export interface Services {
+  providers: ProviderService;
   bot: { sessionIds(): string[] };
-  speech: { canPlay(): boolean };
+  speech: { canPlay(): boolean; stop?(): void };
   [name: string]: unknown;
 }
+type SettingControl<T> = {
+  id: string;
+  title: string;
+  get(): T;
+  set(value: T): void | Promise<void>;
+};
+/** Public, non-secret settings eligible for suggestions by the current model. */
+export type ExtensionSetting =
+  | (SettingControl<boolean> & { kind: "switch" })
+  | (SettingControl<string> & { kind: "choice"; options: readonly (readonly [string, string])[] })
+  | (SettingControl<number> & { kind: "number"; min: number; max: number; step: number });
 export type Injected<K extends string> = ExtensionContext & Pick<Services, K>;
 export type Dependencies<K extends string = string> = Omit<PluginDependencies, "services"> & {
   services?: readonly K[];
@@ -128,6 +174,7 @@ export interface ExtensionContext {
   tui: { register(adapter: TuiPluginAdapter): Dispose };
   commands: { register(command: PluginCommand): Dispose };
   actions: { register(actions: ActionExtension): Dispose };
+  settings: { register(setting: ExtensionSetting): Dispose };
   terminal: {
     register(action: TerminalAction): Dispose;
     overlay(

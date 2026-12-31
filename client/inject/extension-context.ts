@@ -12,13 +12,14 @@ import {
   Sheet,
 } from "../components/gallery-ui";
 import type { DshStore } from "../shared/app-store";
-import type { Dependencies, Services } from "@dsh-nsh/extensions";
+import type { Dependencies, Services, ExtensionSetting } from "@dsh-nsh/extensions";
 import type { ExtensionScope } from "./cordis";
 import {
   dynamicApp,
   dynamicTui,
   dynamicCommands,
   dynamicActions,
+  dynamicSettings,
   terminalExtensions,
   terminalOverlays,
 } from "./dynamic";
@@ -36,6 +37,38 @@ export type ExtensionContext = ReturnType<typeof contextAPI> &
 export type Apply = (ctx: ExtensionContext) => Dispose | void;
 type Owner = { packageName: string; order: number; builtin: boolean };
 const ui = { Badge, Button, Card, Caption, Row, Section, Spinner, Status, Toggle, Meter, Sheet };
+
+function validSetting(setting: ExtensionSetting) {
+  if (
+    typeof setting.id !== "string" ||
+    !/^[a-zA-Z0-9_.-]+$/.test(setting.id) ||
+    typeof setting.title !== "string" ||
+    !setting.title.trim() ||
+    typeof setting.get !== "function" ||
+    typeof setting.set !== "function"
+  )
+    return false;
+  if (setting.kind === "number") {
+    const { min, max, step } = setting;
+    return [min, max, step].every(Number.isFinite) && min <= max && step > 0;
+  }
+  if (setting.kind === "choice") {
+    const { options } = setting;
+    return (
+      Array.isArray(options) &&
+      options.length > 0 &&
+      options.every(
+        (pair) =>
+          Array.isArray(pair) &&
+          typeof pair[0] === "string" &&
+          !!pair[0] &&
+          typeof pair[1] === "string",
+      ) &&
+      new Set(options.map(([key]) => key)).size === options.length
+    );
+  }
+  return setting.kind === "switch";
+}
 
 function contextAPI(store: DshStore, owner: Owner, scope: ExtensionScope) {
   function register<T>(source: { add(item: T, store: DshStore, order: number): Dispose }, item: T) {
@@ -71,6 +104,15 @@ function contextAPI(store: DshStore, owner: Owner, scope: ExtensionScope) {
     app: registry(dynamicApp),
     tui: registry(dynamicTui),
     commands: registry(dynamicCommands),
+    settings: {
+      register(setting: ExtensionSetting) {
+        const id = owner.packageName + ":" + setting.id;
+        if (id.length > 200 || !validSetting(setting)) throw Error("Invalid extension setting");
+        if (dynamicSettings.entries(store).some((entry) => entry.id === id))
+          throw Error("Duplicate extension setting: " + id);
+        return register(dynamicSettings, { id, setting });
+      },
+    },
     actions: {
       register: (item: Parameters<typeof dynamicActions.add>[0]) => register(dynamicActions, item),
     },

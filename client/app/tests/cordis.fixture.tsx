@@ -23,10 +23,25 @@ mount(() => {
     runtime: () => ({ dshPid: pid() }),
     engineReady: () => true,
     showNotice: (_: string, detail: string) => error.set(detail),
-    requestAsync: () =>
-      new Promise<string>((done) => {
+    requestAsync: async (method: string) => {
+      if (method === "providers/list")
+        return {
+          providers: [
+            {
+              id: "google",
+              enabled: true,
+              hasApiKey: true,
+              apiKeyEnv: "PRIVATE",
+              headers: { internal: "private" },
+              models: [{ id: "custom", enabled: true }],
+            },
+          ],
+        };
+      if (method === "providers/oauthList") return { providers: [] };
+      return new Promise<string>((done) => {
         resolve = done;
-      }),
+      });
+    },
     management: {
       builtins: controls,
       pluginDiscovery: () => "ready",
@@ -54,6 +69,30 @@ mount(() => {
   const api = extensionAPI(store);
   api.onEnabled(id, (ctx) => {
     ctx.provide("org.example.owner", device());
+    ctx.inject(["providers"], (child) => {
+      child.slots.register({ name: "conversation.input.right", id: "providers" }, () => (
+        <Button
+          testID="providers"
+          onPress={async () => {
+            const list = await child.providers.list({ capability: "realtime", enabled: true });
+            const google = list.find((item) => item.id === "google");
+            const models = await child.providers.models({
+              provider: "google",
+              capability: "chat",
+              enabled: true,
+            });
+            if (!google || "apiKeyEnv" in google || "headers" in google) return;
+            answer.set(
+              [google.destination, google.configured, models.map((model) => model.id).join()].join(
+                "/",
+              ),
+            );
+          }}
+        >
+          <Text>Providers</Text>
+        </Button>
+      ));
+    });
     ctx.slots.register({ name: "shell.leading" }, () => <Text>Authorized</Text>);
     ctx.inject(["speech"], (child) => {
       const speech = child.speech;

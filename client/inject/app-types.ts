@@ -56,12 +56,20 @@ export interface SidebarPluginPageProps {
   openConfiguration?: () => void;
 }
 
+export type SettingsDestination =
+  | "providers"
+  | `provider:${string}`
+  | `plugin:${string}:${string}`
+  | `configuration:${string}`;
+
 export interface PluginSettingsPageProps {
   store: DshStore;
   compact: boolean;
   back: () => void;
   /** Local id within this adapter's settings group. */
   select: (id: string) => void;
+  openSettings?: (destination: SettingsDestination) => void;
+  navigate?: Navigation;
 }
 
 export interface PluginSettingsSection {
@@ -114,7 +122,7 @@ export interface ModeProps {
   switchMode: () => void;
   // Only the user's desktop preference is shared, never a drawer or a forced rail.
   desktopSidebar: { folded: () => boolean; setFolded: (folded: boolean) => void };
-  openSettings?: () => void;
+  openSettings?: (destination?: SettingsDestination) => void;
   settingsOpen?: () => boolean;
   /** The mode stays mounted under a host flow, but must not claim input or present overlays. */
   suspended?: () => boolean;

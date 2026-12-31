@@ -1,4 +1,5 @@
 import { signal, type Signal } from "nsh";
+import type { ExtensionSetting } from "@dsh-nsh/extensions";
 import type { DshStore } from "../shared/app-store";
 import type { AppPluginAdapter } from "./app-types";
 import type { TuiPluginAdapter } from "./tui-types";
@@ -33,5 +34,6 @@ export const dynamicApp = registry<AppPluginAdapter>();
 export const dynamicTui = registry<TuiPluginAdapter>();
 export const dynamicCommands = registry<PluginCommand>();
 export const dynamicActions = registry<ActionExtension>();
+export const dynamicSettings = registry<{ id: string; setting: ExtensionSetting }>();
 export const terminalExtensions = registry<TerminalAction>();
 export const terminalOverlays = registry<TerminalOverlay>();

@@ -1,6 +1,7 @@
 import { Context, type Fiber } from "@deepseek-ai/cordis";
 import { cleanup, computed, effect, untracked } from "nsh";
 import type { DshStore } from "../shared/app-store";
+import { providerService } from "./providers";
 import { isAdapterActive, isPluginInstalled } from "./activation";
 import type { PluginDependencies, PluginRequirement } from "./builtin-types";
 
@@ -32,6 +33,7 @@ function serviceKey(name: string) {
 
 function deviceContext(store: DshStore, current: () => boolean) {
   const root = new Context();
+  root.provide(serviceKey("providers"), providerService(store, current));
   const active = root.fiber.state;
   const running = new WeakMap<Fiber, Dispose>();
   const checks = new Map<string, { refresh(): void; dispose(): void; users: number }>();

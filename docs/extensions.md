@@ -60,6 +60,7 @@ export default function activate(api: DshNshAPI) {
 * **全局 / 局部依赖**：全局用 `api.onEnabled(id, { inject, apply })`；局部用 `ctx.inject(deps, child => ...)`（数组等价 `{ services: [...] }`，依赖失效仅清理该组，恢复后重执行）。
 * **声明与读取**：`inject.plugins` 填包名或 `{ name, components }`（指定组件 `rowId` 须全部启用且 `active`）；`inject.services` 填服务名，就绪后通过 `ctx.<name>` 或 `ctx.services.<name>` 读取（换设备/进程重建上下文）。
 * **发布与内置服务**：`ctx.provide(name, value)` 发布服务并返回撤回函数（名称 `[a-zA-Z][a-zA-Z0-9._-]*`，通过模块扩充 `@dsh-nsh/extensions` 的 `Services` 声明类型）。内置 [Bot](../plugins/builtin/bot/apply.ts)（仅 App）提供 `bot.sessionIds()`；[语音](../plugins/builtin/speech/apply.ts)启用朗读包后提供 `speech.canPlay()`。
+* **提供商**：`ctx.inject(["providers"], c => { ... })` 内用 `await c.providers.list({ capability: "realtime" })` 查询提供商，用 `await c.providers.models({ provider: "google", capability: "chat", enabled: true })` 查询已启用模型。`configured` 未知时为 `undefined`，凭据由后端读取。用 `openSettings?.(c.providers.destination("google"))` 直达配置。
 
 ```tsx
 import type { DshNshAPI, ExtensionContext } from "@dsh-nsh/extensions";
@@ -98,6 +99,7 @@ export function registerOptionalTools(ctx: ExtensionContext) {
 * **App 注册**（`ctx.app.register`）：将挂载点名加入 `mountPoints` 并提供对应字段；`t(zh, en)` 顺序为**中、英**。通知适配器支持 `notificationOptions`、`notificationFilter(store)`；模式插件在 `notifications.subscribe` 发事件并用 NSH `cleanup` 清理。
 * **TUI 与命令**：`tui.side-panel` 的 `panelSlot` 用 `plugin:` 前缀 `id`、`num` 排序、无斜杠 `commands`（`create(store, visible)` 返 `{ pending, submit, render }`，**`surface.t(en, zh)` 顺序为英、中**，见[双端示例](../examples/extension/index.nsh.tsx)）。`overlay.id` 与命令 `overlay` 及 App `palette.kind` 一致；直转 DSH 命令用 `{ meta, name, usage }`；自绘弹层用 `ctx.terminal.overlay` 替换 `ctx.tui.register`，`ctx.terminal.register` 提供终端编辑器动作。
 * **动作扩展**（`ctx.actions.register`）：支持 `composer`、`message`（`item` 为访问器、`button()` 供样式）、`pending`（仅可操作排队消息）；用 `watch(store)` 订阅、`cleanup` 清理、`beforeSend()` 收临时界面、异步写回前核对 `owner()`。
+* **设置声明**（`ctx.settings.register`）将公开的开关、枚举或数值纳入设置建议。当前模型可读取标题、选项和当前值，请排除凭据及私密数据。宿主按包名隔离 `id`，用户确认后调用 `set`，保存失败请抛出异常。扩展停用或切换设备时自动注销。
 
 ```tsx
 const meta = {
@@ -106,6 +108,12 @@ const meta = {
 } as const;
 const { Badge, Button } = ctx.ui;
 const show = () => ctx.store.showNotice("Notes", ctx.store.activeSessionId() ?? "Draft");
+
+let pinned = false;
+ctx.settings.register({
+  id: "pin", kind: "switch", title: "置顶笔记",
+  get: () => pinned, set: (value) => { pinned = value; },
+});
 
 ctx.app.register({
   meta, mountPoints: ["app.composer.end", "app.sidebar"],
@@ -134,7 +142,7 @@ ctx.actions.register({
 | `app.session.hover` | `sessionHover(s, item) => { icon, label, note } \| null` — 悬停只读摘要。 |
 | `app.composer.end` / `dock` | `composerEnd: ({ Trigger }) => ...`（右侧入口，继承宽度/无障碍）；`composerDock`（工具行下方）。 |
 | `app.mode` | `mode: ({ Frame }) => ...` — 提供 `ModeLayout` 状态；按 `scope` 存草稿，`suspended()` 收弹层，`modeSessionIds` 隔离会话，`notifications.accepts`/`subscribe` 分发通知。 |
-| `app.settings` | `settings: t => [{ id, title, icon, detail, keywords, render }]` — `select(id)` 组内导航，`settingsGroupTitle` 覆写组标题。 |
+| `app.settings` | `settings: t => [{ id, title, icon, detail, keywords, render }]` — `select(id)` 组内导航，`openSettings?.(目标)` 支持 `providers`、`provider:提供商ID`、`plugin:示例:页面`、`configuration:包名`，`navigate?.(page)` 打开宿主页面，`settingsGroupTitle` 覆写组标题。 |
 | `app.configuration` | `configuration: { render }` — `visible` 控入口；仅必配项提供 `configured`（离线/权限未知返 `undefined`）。 |
 | `app.launcher` | `launcherItem: t => ({ id, tab, icon, label })` — `tab` 与 `workspaceSlot.tab` 一致。 |
 | `app.library` | `library: { page: "connectors", section, itemExtras }` — 首分区收 `actions`，按 `single`/`narrow` 响应布局。 |

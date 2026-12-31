@@ -1,5 +1,13 @@
 import { expect, open, test } from "nsh/test";
 
+test("provider service filters the active device catalog and exposes no credential details", async () => {
+  const app = await open("./cordis.fixture.tsx");
+  await app.press("id:providers");
+  await app.waitFor("text:provider:google/true/custom");
+  await app.press("id:revoke");
+  await app.waitUntil(() => !app.shows("id:providers"));
+});
+
 test("a local extension consumes a built-in service only while its DSH component and grant are active", async () => {
   const app = await open("./cordis.fixture.tsx");
   await app.waitFor("text:Authorized");
