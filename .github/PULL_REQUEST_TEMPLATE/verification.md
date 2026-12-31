@@ -8,5 +8,5 @@
 | --- | --- | --- | --- | --- |
 | | | | | |
 
-- [ ] 已按[开发者认证](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md#开发者认证)填写 plugins/verified/ 下本人或组织的 developer.json 和 release.pub。
+- [ ] 已按[开发者认证](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md#进阶与维护)填写 plugins/verified/ 下本人或组织的 developer.json 和 release.pub。
 - [ ] 提交内容仅含公开资料。续签或换钥时已附原认证链接和变更原因。

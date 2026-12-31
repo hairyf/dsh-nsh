@@ -1,4 +1,3 @@
-// Offline, read-only checks for the same data the client imports. See docs/provider-data.md.
 import assert from "node:assert/strict";
 import { assets, models, providers } from "../client/app/features/providers/brand-assets";
 import { catalog } from "../client/shared/provider-presets.data";

@@ -57,6 +57,7 @@ namespace kernelBuiltin {
   export function apply(ctx: ExtensionContext) {
     ctx.tui.register(thirdKernelTuiPlugin);
     const picker = ctx.store.extensions.kernel;
+    const generation = picker.generation();
     ctx.commands.register({
       name: "kernel",
       meta: thirdKernelMeta,
@@ -66,7 +67,10 @@ namespace kernelBuiltin {
         void picker.load();
       },
     });
-    return () => picker.invalidate();
+    return () => {
+      // A device reset can start the next detection before the old scope disposes.
+      if (picker.generation() === generation) picker.invalidate();
+    };
   }
 }
 export const entries = [

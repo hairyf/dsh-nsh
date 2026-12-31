@@ -8,7 +8,7 @@
 
 1. Check the license. Record the source and revision in `meta.md`. For updates, port the diff. Compare upstream UI, dialogs, API calls and permissions on each platform.
 2. Keep code and tests in `plugins/builtin/<directory>/`. Preserve the saved ID and package name independently of the directory. Share state and RPC between App and TUI. Add only generic hooks in `client/`.
-3. Follow [Sidechat](#sidechat) and select a [startup policy](extensions.md#内置扩展). Track installation, enablement, configuration and availability separately. Remove entries, cancel subscriptions and discard late responses on disable, uninstall or device switch.
+3. Follow [Sidechat](#sidechat) and select a [startup policy](extensions.md#进阶与维护). Track installation, enablement, configuration and availability separately. Remove entries, cancel subscriptions and discard late responses on disable, uninstall or device switch.
 4. Run the [checks](#checks). Compare light and dark themes at matching sizes on desktop, narrow windows, mobile and TUI. Exercise the main action, cancel, reopen and retry. Report the revision, gaps, simulated and device results and untested cases.
 
 ## 中文
@@ -17,7 +17,7 @@
 
 1. 核对许可，在 `meta.md` 记录上游来源和版本或提交号。更新时只同步差异。逐平台对照界面、弹窗、接口和权限。
 2. 代码和测试放在 `plugins/builtin/<目录>/`。保留原插件 ID 和真实包名，两者独立于目录名。App 和 TUI 共用状态与 RPC，`client/` 只补通用扩展点。
-3. 参照[旁问](#sidechat)选择[启动策略](extensions.md#内置扩展)。分别判断安装、启用、必配项与可用性。禁用、卸载或换机时移除入口、取消订阅并丢弃过期响应。
+3. 参照[旁问](#sidechat)选择[启动策略](extensions.md#进阶与维护)。分别判断安装、启用、必配项与可用性。禁用、卸载或换机时移除入口、取消订阅并丢弃过期响应。
 4. 运行[检查](#checks)。在桌面、窄窗、移动端和 TUI 同尺寸对照深浅主题，实测主操作、取消、重开和重试。PR 写明版本、差异、模拟结果、真机结果和未测项。
 
 ## Sidechat

@@ -137,7 +137,7 @@ dnsh # or dsh-nsh
 
 [Extension development, mount points and publisher verification](docs/extensions.md)
 
-[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
+[Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md)
 
 ## Development
 
@@ -156,7 +156,7 @@ The [app](client/app/) and [TUI](client/tui/) share a [Rust backend](server/) th
 
 Run `bun run screenshots` to refresh the [README screenshots](docs/screenshots.md).
 
-Run `bun scripts/check-provider-data.ts` to verify [provider data](docs/provider-data.md) offline. No DSH installation or separate repository checkout is required.
+Run `bun scripts/check-provider-data.ts` to verify [provider presets](client/shared/provider-presets.data.ts) and [brand assets](client/app/features/providers/brand-assets.ts) offline.
 
 ```sh
 # Standalone server (127.0.0.1:4820, profile nsh)

@@ -137,7 +137,7 @@ dnsh # 或 dsh-nsh
 
 [扩展开发、挂载点与开发者认证](docs/extensions.md)
 
-[命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
+[命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md)
 
 ## 开发
 
@@ -156,7 +156,7 @@ bun run dev
 
 运行 `bun run screenshots` 更新 [README 截图](docs/screenshots.md)。
 
-运行 `bun scripts/check-provider-data.ts` 可离线校验[提供商数据](docs/provider-data.md)，无需预装 DSH 或克隆其他仓库。
+运行 `bun scripts/check-provider-data.ts` 可离线校验[提供商预设](client/shared/provider-presets.data.ts)和[品牌图标](client/app/features/providers/brand-assets.ts)。
 
 ```sh
 # 独立服务（127.0.0.1:4820，配置档 nsh）

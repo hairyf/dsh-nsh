@@ -137,7 +137,7 @@ dnsh # or dsh-nsh
 
 [Extension development, mount points and publisher verification](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md)
 
-[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
+[Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md)
 
 ## Development
 
@@ -156,7 +156,7 @@ The [app](https://github.com/hairyf/dsh-nsh/tree/main/client/app/) and [TUI](htt
 
 Run `bun run screenshots` to refresh the [README screenshots](https://github.com/hairyf/dsh-nsh/blob/main/docs/screenshots.md).
 
-Run `bun scripts/check-provider-data.ts` to verify [provider data](https://github.com/hairyf/dsh-nsh/blob/main/docs/provider-data.md) offline. No DSH installation or separate repository checkout is required.
+Run `bun scripts/check-provider-data.ts` to verify [provider presets](https://github.com/hairyf/dsh-nsh/blob/main/client/shared/provider-presets.data.ts) and [brand assets](https://github.com/hairyf/dsh-nsh/blob/main/client/app/features/providers/brand-assets.ts) offline.
 
 ```sh
 # Standalone server (127.0.0.1:4820, profile nsh)

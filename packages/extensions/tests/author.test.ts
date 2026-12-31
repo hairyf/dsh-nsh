@@ -10,24 +10,72 @@ const read = (path: string) => readFileSync(path, "utf8").trim();
 const guide = read(join(repo, "docs/extensions.md"));
 const id = "org.example.dsh.greeting";
 
-function examples() {
-  const slots = guide.split("## DSH 原生槽位参考")[1].split("## 宿主维护")[0];
-  const adapters = guide.split("## App 与终端")[1].split("## DSH 原生槽位参考")[0];
-  const blocks = (text: string) =>
-    Array.from(text.matchAll(/```tsx?\s*([\s\S]+?)```/g), (m) => m[1]);
-  const calls = Array.from(slots.matchAll(/`(add\(.*?\))`/g), (m) => m[1]);
-  expect(calls.length).toBe(Object.keys(dshSlots).length);
+const slotGuide = guide.split("## DSH 原生槽位参考")[1];
+
+function slotNames(cell: string) {
+  const [first, ...suffixes] = cell.replaceAll("`", "").split(" / ");
+  const group = first.match(/\{([^}]+)\}/);
+  if (group) return group[1].split(",").map((part) => first.replace(group[0], part));
+  const parts = first.split(".");
   return [
-    ...blocks(guide.split("## 签名与打包")[0]),
-    'import type { ExtensionContext } from "@dsh-nsh/extensions";',
-    "export function mountSlots(ctx: ExtensionContext) {",
-    ...blocks(slots),
-    ...calls,
-    "}",
-    "export function mountAdapters(ctx: ExtensionContext) {",
-    ...blocks(adapters),
-    "}",
-  ].join("\n");
+    first,
+    ...suffixes.map((suffix) => {
+      for (let i = parts.length; i >= 0; i--) {
+        const name = [...parts.slice(0, i), suffix].join(".");
+        if (Object.hasOwn(dshSlots, name)) return name;
+      }
+      throw Error("Unknown slot in " + cell);
+    }),
+  ];
+}
+
+function slotExamples() {
+  const examples = new Map<string, string>();
+  for (const row of slotGuide.split("\n")) {
+    if (!row.startsWith("| `")) continue;
+    const [, cell, types, details] = row.split("|").map((value) => value.trim());
+    const labels = types.split(" / ");
+    const keys = Array.from(details.matchAll(/`(key: [^`]+)`/g), (m) => m[1]);
+    const select = details.match(/`(select: [^`]+)`/)?.[1];
+    for (const [index, name] of slotNames(cell).entries()) {
+      if (!Object.hasOwn(dshSlots, name)) throw Error("Unknown slot " + name);
+      if (examples.has(name)) throw Error("Duplicate slot " + name);
+      const { kind, scope } = dshSlots[name as keyof typeof dshSlots];
+      const label = labels.length === 1 ? labels[0] : labels[index];
+      expect([kind, scope, kind + "·" + scope], name).toContain(label);
+      const key = keys.length === 1 ? keys[0] : keys[index];
+      if ((kind === "keyed" && !key) || (kind === "chain" && !select))
+        throw Error("Missing example for " + name);
+      const options = [`name: "${name}" satisfies SlotName`];
+      if (kind === "list" || kind === "hoc") options.push('id: "demo", order: 20');
+      if (kind === "chain" && select) options.push(select);
+      if ((kind === "keyed" || kind === "hoc") && key) options.push(key);
+      const component = kind === "hoc" ? "Wrap" : kind === "chain" ? "Match" : "Mark";
+      examples.set(name, `add({ ${options.join(", ")} }, ${component});`);
+    }
+  }
+  return examples;
+}
+
+function writeExamples(plugin: string) {
+  const blocks = Array.from(guide.matchAll(/```tsx?\s*([\s\S]+?)```/g), (m) => m[1]);
+  expect(blocks).toHaveLength(4);
+  const [entry, dependencies, adapters, slots] = blocks;
+  writeFileSync(join(plugin, "Entry.tsx"), entry);
+  writeFileSync(join(plugin, "Dependencies.tsx"), dependencies);
+  writeFileSync(
+    join(plugin, "Examples.tsx"),
+    [
+      'import type { ExtensionContext, SlotName } from "@dsh-nsh/extensions";',
+      "export function mountAdapters(ctx: ExtensionContext) {",
+      adapters,
+      "}",
+      "export function mountSlots(ctx: ExtensionContext) {",
+      slots,
+      ...slotExamples().values(),
+      "}",
+    ].join("\n"),
+  );
 }
 
 function run(cwd: string, args: string[], fail = false) {
@@ -56,7 +104,7 @@ test("the published types and official NSH commands work outside the workspace",
     const installed = join(plugin, "node_modules/@dsh-nsh/extensions");
     expect(JSON.parse(read(join(installed, "package.json"))).license).toBe("MIT");
     expect(read(join(installed, "LICENSE"))).toBe(read(join(repo, "packages/extensions/LICENSE")));
-    writeFileSync(join(plugin, "Examples.tsx"), examples());
+    writeExamples(plugin);
     run(plugin, ["nsh", "check", "."]);
     for (const key of ["root", "release", "other"]) run(work, ["nsh", "keygen", key]);
     run(work, [
@@ -188,5 +236,5 @@ test("every DSH slot has a native outlet and a documented usage", () => {
       names.add(name);
   }
   expect([...names].sort()).toEqual(Object.keys(dshSlots).sort());
-  for (const name of names) expect(guide).toContain('name: "' + name + '"');
+  expect([...slotExamples().keys()].sort()).toEqual(Object.keys(dshSlots).sort());
 });

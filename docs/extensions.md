@@ -1,37 +1,44 @@
 # 开发 DSH NSH 扩展
 
-同一 npm 包可提供 Cordis 后端、NSH App、终端和 Web 客户端。用 NSH 0.11.1 检查、签名和打包。[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 仅提供 [MIT](../packages/extensions/LICENSE) 类型声明，运行时 API 由宿主传入。
+同一 npm 包可同时提供 Cordis 后端、NSH App、TUI 和 Web 客户端。使用 NSH `0.11.1` 检查、签名与打包；[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 仅提供 [MIT](../packages/extensions/LICENSE) 类型声明，运行时 API 由宿主注入。
 
-[创建插件](#创建插件) · [依赖与服务](#依赖与服务) · [签名与打包](#签名与打包) · [本机安装](#本机安装) · [开发者认证](#开发者认证) · [内置扩展](#内置扩展) · [App 与终端](#app-与终端) · [159 个 DSH 槽位](#dsh-原生槽位参考) · [宿主维护](#宿主维护)
+[快速开始](#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B) · [依赖与服务](#%E4%BE%9D%E8%B5%96%E4%B8%8E%E6%9C%8D%E5%8A%A1) · [App 与终端](#app-%E4%B8%8E%E7%BB%88%E7%AB%AF) · [签名与安装](#%E7%AD%BE%E5%90%8D%E4%B8%8E%E5%AE%89%E8%A3%85) · [进阶与维护](#%E8%BF%9B%E9%98%B6%E4%B8%8E%E7%BB%B4%E6%8A%A4) · [159 槽位参考](#dsh-%E5%8E%9F%E7%94%9F%E6%A7%BD%E4%BD%8D%E5%8F%82%E8%80%83)
 
-## 创建插件
+---
 
-在 `dsh-nsh` 的上级目录复制[双端示例](../examples/extension)，将类型依赖指回仓库。
+## 快速开始
+
+在 `dsh-nsh` 上级目录复制[双端示例](../examples/extension)并校验：
 
 ```sh
-cp -R dsh-nsh/examples/extension dsh-plugin-greeting
-cd dsh-plugin-greeting
+cp -R dsh-nsh/examples/extension dsh-plugin-greeting && cd dsh-plugin-greeting
 bun add -d @dsh-nsh/extensions@file:../dsh-nsh/packages/extensions
-nsh --version
-nsh check .
+nsh --version && nsh check .
 ```
 
-替换示例包名和 ID。已有插件合入 `nsh.json`、`tsconfig.json` 和 `index.nsh.tsx`，保留后端、补丁和 Web 文件，按下表补齐 npm `files`。
+替换示例包名和 ID（已有插件合入 `nsh.json`、`tsconfig.json`、`index.nsh.tsx` 并补齐 `package.json` 的 `files`）：
 
-| 根目录文件 | 用途 | 随 npm 分发 |
-| --- | --- | --- |
-| `package.json` | 包名、版本、入口、`dsh.bundle.patch`、发布清单 | 是 |
-| `index.js`、`cordis.patch.yml` | Cordis 后端与组件注册 | 是 |
-| `nsh.json` | `id`、`name`、`version`、`build`、`entry` | 是 |
-| `tsconfig.json` | 继承 `nsh check .` 生成的 `.nsh/tsconfig.json` | 开发时使用 |
-| `index.nsh.tsx` | 默认导出激活函数，可导入 `client/` 下的组件 | 开发时使用 |
-| `root.pub` | 本次签发用的根公钥，单行 Base64 | 是 |
-| `index.nshpkg` | 由 NSH 签名的扩展，最大 8 MiB | 是 |
-| `client/index.js` | 可选的 DSH Web 入口 | 按需 |
+```text
+dsh-plugin-greeting/
+├── package.json         # [npm 分发] 包名、版本、入口、dsh.bundle.patch、发布清单
+├── index.js             # [npm 分发] Cordis 后端入口
+├── cordis.patch.yml     # [npm 分发] Cordis 组件注册
+├── nsh.json             # [npm 分发] id、name、version、build、entry
+├── root.pub             # [npm 分发] 签发用根公钥（单行 Base64）
+├── index.nshpkg         # [npm 分发] NSH 签名扩展包（最大 8 MiB）
+├── tsconfig.json        # [仅开发]   继承 nsh check . 生成的 .nsh/tsconfig.json
+├── index.nsh.tsx        # [仅开发]   默认导出激活函数，可导入 client/ 下组件
+└── client/
+    └── index.js         # [按需分发] 可选的 DSH Web 入口
+```
 
-NSH 从入口目录查找 `tsconfig.json`，两个配置和入口均放根目录。ID 使用自有反向域名，至少两段，最多 200 字符。每段以小写字母开头，可含小写字母、数字和短横线。宿主保留 `dev.dshnsh.*`。
+* **路径与 ID**：配置与入口均放根目录（NSH 从入口目录查找 `tsconfig.json`）。ID 为反向域名（≥2 段、≤200 字符，每段 `[a-z][a-z0-9-]*`），`dev.dshnsh.*` 归宿主保留。
+* **生命周期**：默认导出对 `nsh.json` 的 ID 注册一次 `api.onEnabled` 并返回清理函数。设备就绪、授权匹配且后端启用时同步执行；禁用/断开/换机/重启时逆序清理，就绪后再挂载。
+* **核心 API**：`ctx.packageName`（已授权包名）、`ctx.ui`（[控件](../packages/extensions/ui.d.ts)）、`ctx.store`（会话/设备/语言/提示）、`ctx.effect(start)`（立即执行并托管取消函数）、`ctx.request<T>(action, args)`（沿用设备管理 RPC，拒绝失效上下文结果，异步写回前核对归属）。
+* **原生限制**：NSH `0.11.1` 不支持 `rust/root`，独立后端用 Cordis；调用宿主已编译原生模块时，打包用 `--app ../dsh-nsh` 替换 `--host dev.dshnsh.app --api 1.0`。
 
 ```tsx
+// index.nsh.tsx
 import type { DshNshAPI } from "@dsh-nsh/extensions";
 
 export default function activate(api: DshNshAPI) {
@@ -44,182 +51,53 @@ export default function activate(api: DshNshAPI) {
 }
 ```
 
-默认导出为 `nsh.json` 的 ID 注册一次 `api.onEnabled`，返回清理函数。设备就绪、授权匹配且后端启用时，宿主执行同步回调。禁用、断开、换机或后端重启时逆序清理，重新就绪后再挂载。
-
-- `ctx.packageName` 来自已授权包。`ctx.ui` 提供[控件](../packages/extensions/ui.d.ts)，`ctx.store` 读取会话、设备、语言并显示提示。
-- `ctx.effect(start)` 立即执行并托管返回的取消函数。注册和订阅可提前释放，回调也可返回清理函数。
-- `ctx.request<T>(action, args)` 沿用当前设备管理 RPC 权限，拒绝失效上下文的结果。异步写回前核对草稿或会话归属。
-- NSH 0.11.1 扩展包不支持 `rust/root`。独立后端使用 Cordis。调用宿主已编译的原生模块时，用 `--app ../dsh-nsh` 替换打包参数 `--host dev.dshnsh.app --api 1.0`。
+---
 
 ## 依赖与服务
 
-[客户端宿主](../client/inject/cordis.ts)使用 `@deepseek-ai/cordis` 4.3.0。通过 `api.onEnabled(id, { inject, apply })` 为整个扩展追加依赖。宿主自动要求本包后端启用，并核对逐设备授权、包名、ID 和根公钥。若整个 App 插件依赖 Bot，在 `activate` 内改用 `return registerBotTools(api, "org.example.dsh.greeting")`。
+[客户端宿主](../client/inject/cordis.ts)基于 `@deepseek-ai/cordis` `4.3.0`，自动要求本包后端启用并核对逐设备授权、包名、ID 与根公钥。
+
+* **全局 / 局部依赖**：全局用 `api.onEnabled(id, { inject, apply })`；局部用 `ctx.inject(deps, child => ...)`（数组等价 `{ services: [...] }`，依赖失效仅清理该组，恢复后重执行）。
+* **声明与读取**：`inject.plugins` 填包名或 `{ name, components }`（指定组件 `rowId` 须全部启用且 `active`）；`inject.services` 填服务名，就绪后通过 `ctx.<name>` 或 `ctx.services.<name>` 读取（换设备/进程重建上下文）。
+* **发布与内置服务**：`ctx.provide(name, value)` 发布服务并返回撤回函数（名称 `[a-zA-Z][a-zA-Z0-9._-]*`，通过模块扩充 `@dsh-nsh/extensions` 的 `Services` 声明类型）。内置 [Bot](../plugins/builtin/bot/apply.ts)（仅 App）提供 `bot.sessionIds()`；[语音](../plugins/builtin/speech/apply.ts)启用朗读包后提供 `speech.canPlay()`。
 
 ```tsx
-export function registerBotTools(api: DshNshAPI, id: string) {
-  return api.onEnabled(id, {
+import type { DshNshAPI, ExtensionContext } from "@dsh-nsh/extensions";
+
+// 全局依赖：在 activate 内直接 return registerBotTools(api, id)
+export const registerBotTools = (api: DshNshAPI, id: string) =>
+  api.onEnabled(id, {
     inject: { plugins: ["ds-bot"], services: ["bot"] },
-    apply(ctx) {
+    apply: (ctx) => {
       const { Badge } = ctx.ui;
       ctx.slots.register({ name: "conversation.input.right", id }, () => (
         <Badge label={String(ctx.bot.sessionIds().length)} />
       ));
     },
   });
+
+// 局部依赖：在 onEnabled 回调内调用
+export function registerOptionalTools(ctx: ExtensionContext) {
+  ctx.inject(["speech"], (c) =>
+    c.slots.register({ name: "conversation.input.right", id: "speech-status" }, () => (
+      <c.ui.Badge label={c.speech.canPlay() ? "Audio ready" : "Audio unavailable"} />
+    )));
+  ctx.inject(
+    { plugins: [{ name: "@deepseek-ai/dsh-experimental-forge-bundle", components: ["worktree", "worktree-ui"] }] },
+    (c) => c.provide("org.example.workspace", { current: () => c.store.deviceScope() }),
+  );
 }
 ```
 
-- `inject.plugins` 填 DSH 包名。用 `{ name, components }` 指定包内组件的 `rowId`，所有组件都要启用且处于 `active`。
-- `inject.services` 填当前设备和进程中的客户端服务名。宿主等待全部依赖就绪，用 `ctx.bot` 或 `ctx.services.bot` 取值。切换设备或后端进程会重建上下文。
-- `ctx.inject` 只控制回调内的注册。依赖失效时清理这一组，恢复后重新执行。数组写法等价于 `{ services: [...] }`。
-- `ctx.provide(name, value)` 发布服务，返回的函数可提前撤回服务。自定义名称以字母开头，可含数字、点、短横线和下划线。用 TypeScript 模块扩充为 `@dsh-nsh/extensions` 的 `Services` 声明类型。
-
-[Bot](../plugins/builtin/bot/apply.ts) 仅在 App 提供 `bot.sessionIds(): string[]`。[语音](../plugins/builtin/speech/apply.ts) 独立加载语音输入与朗读。朗读包启用后，`speech.canPlay(): boolean` 反映实际播放能力。若仅部分功能依赖服务，在普通 `onEnabled` 回调中调用 `registerOptionalTools(ctx)`。
-
-```tsx
-export function registerOptionalTools(ctx: import("@dsh-nsh/extensions").ExtensionContext) {
-  ctx.inject(["speech"], child => {
-    const { Badge } = child.ui;
-    child.slots.register({ name: "conversation.input.right", id: "speech-status" }, () => (
-      <Badge label={child.speech.canPlay() ? "Audio ready" : "Audio unavailable"} />
-    ));
-  });
-  ctx.inject({ plugins: [{
-    name: "@deepseek-ai/dsh-experimental-forge-bundle",
-    components: ["worktree", "worktree-ui"],
-  }] }, child => {
-    child.provide("org.example.workspace", { current: () => child.store.deviceScope() });
-  });
-}
-```
-
-## 签名与打包
-
-社区插件可自行签名。首次在插件根目录运行，密钥目录须在仓库外。
-
-```sh
-mkdir ../greeting-keys
-nsh keygen ../greeting-keys/root
-nsh keygen ../greeting-keys/release
-nsh certify --root ../greeting-keys/root.secret --key ../greeting-keys/release.pub --apps org.example.dsh.greeting --days 365 -o ../greeting-keys/release.cert
-cp ../greeting-keys/root.pub ./root.pub
-```
-
-离线保管根私钥。每次发布递增 `nsh.json` 的整数 `build`，同步两份清单的版本。`nsh publish` 将签名产物写入本地。
-
-```sh
-nsh check .
-nsh publish . --extension --host dev.dshnsh.app --api 1.0 --key ../greeting-keys/release.secret --cert ../greeting-keys/release.cert -o index.nshpkg
-nsh verify index.nshpkg --root root.pub
-bun pm pack --dry-run
-```
-
-核对 ID、宿主、API、版本、构建号与 npm 文件清单。所有 `.secret` 留在包外，再按原 npm 流程发布。
-
-## 本机安装
-
-使用支持扩展的打包版宿主，核对资源 `nsh/app.json` 中的 ID 为 `dev.dshnsh.app`。单入口 `nsh build` 使用临时 ID，开发服务器另有加载流程。
-
-1. 在插件管理页安装 npm 包，已有插件选「安装本机扩展」。宿主只读当前 profile 的直接依赖。配对设备通过 DSH NSH 管理 RPC 接收，直连官方 DSH gateway 缺少该接口。
-2. 每台接收设备核对包名、签名 ID、SHA-256 根指纹和认证状态。「信任并安装」允许扩展在本机共享 VM 中访问宿主数据和权限。取消仅保留后端。
-3. 在 App 新会话点击 Hello 查看通知，在 TUI 侧栏查看 Greeting。禁用再启用，核对两个入口随之消失和恢复。
-4. 更新沿用 ID、包名和根，递增 `build`。换根、改绑或停用发布者时，选「卸载本机扩展并撤销信任」再重启以清空已载入模块。新绑定需重新确认。
-
-| 现象 | 核对项 |
-| --- | --- |
-| 插件只有后端 | 检查 profile 直接依赖、发布清单、`nsh.json`、`root.pub`、`index.nshpkg`、设备管理 RPC 和客户端宿主版本。 |
-| 认证签名无法安装 | 检查客户端版本是否包含该登记、证书有效期、撤销记录和发布公钥，确认本机旧授权已撤销。 |
-| 更新被拒绝 | 比较已安装的 build，检查 `nsh --version`、宿主 `dev.dshnsh.app` 和 API `1.0`，再运行 `nsh verify index.nshpkg --root root.pub`。 |
-| 挂载点没有出现 | 核对 `packageName`、ID、后端启用状态和入口触发条件，检查 keyed 的键或 chain 的 select 返回值。 |
-
-## 开发者认证
-
-认证标表示 DSH NSH 已核验开发者、npm 包、扩展 ID 与发布公钥的绑定。认证可选，用户仍须逐设备授权。开发者可在证书范围和有效期内自行签名。
-
-### 申请 PR
-
-按 [PR 模板](../.github/PULL_REQUEST_TEMPLATE/verification.md) 申请，可在比较页 URL 加 `template=verification.md`。在 `plugins/verified/<小写 GitHub 账号或组织名>/` 仅提交两份公开文件。
-
-1. `release.pub` 为 `nsh keygen` 生成的发布公钥。附上能通过 npm 维护者身份和源码仓库独立核验的公钥链接。
-2. `developer.json` 的 `name` 为显示名，`plugins[].name` 为 npm 包名。附上仓库、npm 版本、提交和控制权证明。
-
-```json
-{
-  "name": "Alice",
-  "github": "alice",
-  "plugins": [
-    {
-      "name": "dsh-plugin-greeting",
-      "id": "org.example.dsh.greeting",
-      "repository": "https://github.com/alice/dsh-plugin-greeting",
-      "proof": "https://www.npmjs.com/package/dsh-plugin-greeting/v/1.0.0"
-    }
-  ]
-}
-```
-
-新增插件时追加到 `plugins`。CI 显示 `Awaiting maintainer review` 表示待审核，原证书只覆盖已批准 ID。
-
-### 维护者审核与签发
-
-1. 检查 PR 文件范围，独立核对 GitHub 账号、仓库、npm 包和 ID 控制权，以及发布公钥指纹、提交和撤销记录。在 PR 记录审核人和结论。
-2. 合并获批材料。核对宿主 `nsh.json` 的 `extensions.roots[0]` 与离线根公钥一致。在离线机上用已审核公钥签发 365 天证书。每个精确 ID 单列一个 `--apps`。根私钥留在离线介质。
-
-```sh
-nsh certify --root /offline/project-root.secret --key plugins/verified/alice/release.pub --apps org.example.dsh.greeting --days 365 -o plugins/verified/alice/release.cert
-```
-
-3. 将 `release.cert` 带回维护工作树，在根目录运行检查。提交证书和生成的 [verified.json](../plugins/verified/verified.json)，关联申请 PR。另一名维护者复核范围、包名、密钥和有效期。名单随宿主发布。
-
-```sh
-bun scripts/check-verified.ts --write
-bun scripts/check-verified.ts
-git diff -- plugins/verified
-```
-
-### 使用认证证书及撤销
-
-- **发布** 用获批版本的 `release.cert` 作为 `--cert`，把该版宿主 `nsh.json` 的 `extensions.roots[0]` 原样写入插件 `root.pub`。沿用发布私钥打包并验签，安装到含登记记录的宿主。从社区根切换到项目根时先撤销旧绑定、重启并重新授权。
-- **续签或增加 ID** 复核并移出旧证书，为全部有效 ID 重签，更新证书和名单。开发者重新打包，NSH 验签时检查有效期。
-- **撤销** 将完整发布公钥加入 [revoked.json](../plugins/verified/revoked.json)，重新生成并提交名单。宿主更新后拒绝该密钥签名的所有插件，包括社区签名。用户可立即撤销本机信任。
-- **换钥** 撤销旧公钥，提交新公钥和证明。维护者移出旧证书，重新审核、签发并更新名单。
-
-## 内置扩展
-
-在 `plugins/builtin/<插件>/meta.ts` 导出 `metadata`，包含稳定的 `id`、排序值 `order` 和 DSH 包元数据 `packages`。客户端共用一个 [apply.ts](../plugins/builtin/sidechat/apply.ts) 入口。以[旁问](../plugins/builtin/sidechat/meta.ts)为例，`/btw`、App 标签页和 TUI 侧栏随主机插件一起启停。
-
-```ts
-import type { ExtensionContext } from "../../../client/inject/extension-context";
-import { sidechatCommand } from "./meta";
-import { sidechatAppPlugin } from "./app";
-import { sidechatTuiPlugin } from "./tui";
-
-export const policy = "managed";
-export const inject = { plugins: ["@deepseek-ai/dsh-client-ui-sidechat"] };
-
-export function apply(ctx: ExtensionContext) {
-  ctx.commands.register(sidechatCommand);
-  ctx.app.register(sidechatAppPlugin);
-  ctx.tui.register(sidechatTuiPlugin);
-}
-```
-
-| `policy` | 启动条件 | 本机开关 |
-| --- | --- | --- |
-| `required` | 宿主必备，仍须满足 `inject`。撤回常驻，Bot 等待 `ds-bot`。 | 无 |
-| `managed` | `inject.plugins` 至少声明一个包，跟随 DSH 启停。 | 无 |
-| `enabled` | 默认启用，等待依赖。 | 可关闭 |
-| `disabled` | 本机启用后等待依赖。 | 可开启 |
-
-DSH 开关只管理后端。本机选择按扩展 ID 保存。有后端包时在插件操作菜单切换，纯客户端扩展填 `packages: []`，在 App 的插件筛选菜单或终端的插件列表切换。使用 `ctx.inject` 分别挂载可选功能，参见 [Forge](../plugins/builtin/forge/apply.ts)。
-
-`app/` 和 `tui/` 目录决定各端收录的插件。状态与 RPC 放在 `shared/`，Rust 实现放在各插件的 `server/`，按需接入[启动钩子](../server/src/inject/registry.rs)或[服务表](../server/src/service/extensions.rs)。
-
-双端插件从 `./app` 或其子目录具名导入 App 组件，单独调用 `ctx.app.register(组件)` 或 `ctx.actions.register(动作)`。运行 `bun scripts/builtins.ts` 生成[客户端清单](../client/registry/)并随代码提交。生成器从终端入口移除这些导入和注册，保留共享命令、服务和清理函数。
+---
 
 ## App 与终端
 
-在 `onEnabled` 内同步注册两端，共享 `meta` 和业务状态。`meta.id` 标识适配器，`meta.packageName` 匹配 npm 包名。标题和描述提供中英文。宿主检查安装、启用、可用性与 `requiredRows` 指定的 Cordis 组件。`desktopOnly` 限制图形入口。以下示例注册编辑器按钮和侧栏页面。
+在 `onEnabled` 内同步注册双端，共享 `meta`（`id`、`packageName`、中英文 `title`/`description`，可选 `requiredRows`、`desktopOnly`）。完整类型见 [AppPluginAdapter](../packages/extensions/adapters.d.ts)。
+
+* **App 注册**（`ctx.app.register`）：将挂载点名加入 `mountPoints` 并提供对应字段；`t(zh, en)` 顺序为**中、英**。通知适配器支持 `notificationOptions`、`notificationFilter(store)`；模式插件在 `notifications.subscribe` 发事件并用 NSH `cleanup` 清理。
+* **TUI 与命令**：`tui.side-panel` 的 `panelSlot` 用 `plugin:` 前缀 `id`、`num` 排序、无斜杠 `commands`（`create(store, visible)` 返 `{ pending, submit, render }`，**`surface.t(en, zh)` 顺序为英、中**，见[双端示例](../examples/extension/index.nsh.tsx)）。`overlay.id` 与命令 `overlay` 及 App `palette.kind` 一致；直转 DSH 命令用 `{ meta, name, usage }`；自绘弹层用 `ctx.terminal.overlay` 替换 `ctx.tui.register`，`ctx.terminal.register` 提供终端编辑器动作。
+* **动作扩展**（`ctx.actions.register`）：支持 `composer`、`message`（`item` 为访问器、`button()` 供样式）、`pending`（仅可操作排队消息）；用 `watch(store)` 订阅、`cleanup` 清理、`beforeSend()` 收临时界面、异步写回前核对 `owner()`。
 
 ```tsx
 const meta = {
@@ -228,349 +106,312 @@ const meta = {
 } as const;
 const { Badge, Button } = ctx.ui;
 const show = () => ctx.store.showNotice("Notes", ctx.store.activeSessionId() ?? "Draft");
+
 ctx.app.register({
-  meta,
-  mountPoints: ["app.composer.end", "app.sidebar"],
+  meta, mountPoints: ["app.composer.end", "app.sidebar"],
   composerEnd: ({ Trigger }) => <Trigger testID="notes" label="Notes" onPress={show} />,
-  sidebarItem: t => ({ id: meta.id, icon: "puzzle", page: "plugin:notes", label: t("笔记", "Notes") }),
-  sidebarPage: {
-    page: "plugin:notes",
-    render: p => <Button label={p.compact ? "Back" : "Back to chat"} onPress={() => p.navigate("chats")} />,
-  },
+  sidebarItem: (t) => ({ id: meta.id, icon: "puzzle", page: "plugin:notes", label: t("笔记", "Notes") }),
+  sidebarPage: { page: "plugin:notes", render: (p) => <Button label={p.compact ? "Back" : "Back to chat"} onPress={() => p.navigate("chats")} /> },
 });
-```
-
-### App 注册表
-
-将名称加入 `mountPoints` 并提供对应字段。会话行和标题共用 `sessionBadge`，按 `header` 区分。`t` 参数依次为中文、英文。
-
-| 挂载点 | 字段与写法 | 触发及约束 |
-| --- | --- | --- |
-| `app.palette` | `palette: { kind: "plugin:notes", loading: () => "Loading", rows: (s, close) => [{ id: "open", label: "Notes", run: close }] }` | 选择器按 kind 匹配，支持 keywords、note、checked、disabled，配合下文命令使用。 |
-| `app.session.leading` | `sessionBadge: p => <Badge label={p.session?.().unread ? "New" : "N"} />` | 会话行状态列，内置状态和归档会话优先。使用列出的 session 快照。 |
-| `app.session.header` | `sessionBadge: p => <Badge label={p.sessionId} />` | 活动会话标题，header 为 true，session 快照可缺省。 |
-| `app.session.hover` | `sessionHover: (s, item) => ({ icon: "puzzle", label: item.title, note: item.preview })` | 悬停只读摘要，无内容返回 null。 |
-| `app.composer.end` | `composerEnd: p => <p.Trigger testID="note" label="Notes" onPress={show} />` | 主 DSH 编辑器右侧入口，Trigger 继承宿主宽度和无障碍设置。 |
-| `app.composer.dock` | `composerDock: () => <Badge label="Notes" />` | 主 DSH 编辑器工具行下方。 |
-| `app.mode` | `mode: p => <p.Frame layout={layout} SidebarBody={Sidebar} Content={Content} />` | 提供 ModeLayout 的尺寸、折叠、搜索和抽屉状态。按 scope 保存草稿，suspended() 时收起弹层。modeSessionIds 可隔离模式会话，notifications.accepts 和 subscribe 按设备与路径分发通知。 |
-| `app.settings` | `settings: t => [{ id: "notes", title: t("笔记", "Notes"), icon: "puzzle", detail: "", keywords: "notes", render: p => <Button label="Back" onPress={p.back} /> }]` | 设置分区，select(id) 在组内导航，settingsGroupTitle 可覆盖组标题。 |
-| `app.configuration` | `configuration: { render: p => <>{p.components}</> }` | 插件详情配置页，visible 控制入口。只有必配项才提供 configured，离线或权限未知返回 undefined。 |
-| `app.launcher` | `launcherItem: t => ({ id: meta.id, tab: "plugin:notes", icon: "puzzle", label: t("笔记", "Notes") })` | 工作区新标签页，tab 与 workspaceSlot.tab 一致。 |
-| `app.library` | `library: { page: "connectors", section: p => <>{p.actions}</>, itemExtras: p => <Badge label={p.itemKey} /> }` | 连接器页分区和每项详情，首个分区收到 actions，按 single、narrow 响应布局。 |
-| `app.workspace.tab` | `workspaceSlot: { tab: "plugin:notes", commands: ["notes"], display: ["puzzle", "笔记", "Notes"], render: p => <Badge label={p.initialValue ?? "Notes"} /> }` | 按 tab 和实例键挂载。active() 控制后台工作，resources 可向概览提供资源列表和图标。 |
-| `app.workspace.provider` | `workspaceProvider: { create: (s, navigate, openCreator) => controller }` | 选第一个活动提供方。控制器实现 isProject、connected、busy、reveal、reconnect、disconnect、initInstructions、Controls 和 dispose。可提供 localSources、Creator、OverviewSection、sessionNotice。 |
-| `app.sidebar` | `sidebarItem` 和 `sidebarPage` 见上方完整示例 | 两者 page 同为 plugin: 前缀。visible(store) 控制展示，order 小的靠前。 |
-| `app.preview.overlay` | `previewOverlay: { key: "notes", render: p => <Badge label={String(p.frameRate)} /> }` | 仅当预览数据含同键图层时挂载，接收 data、width、height、frameRate。图层忽略指针事件。 |
-
-通知适配器可用 `notificationOptions` 声明开关，用 `notificationFilter(store)` 过滤会话。模式插件可在 `notifications.subscribe` 内发布事件、更新实时活动，并用 NSH 的 `cleanup` 清理订阅。对应类型见 [AppPluginAdapter](../packages/extensions/adapters.d.ts)。
-
-### 终端和命令
-
-`tui.side-panel` 的 `panelSlot` 提供侧栏，使用 `plugin:` 前缀的 id，num 为插入顺序，commands 中写去掉斜杠的命令。create(store, visible) 返回 pending、submit、render 三个函数。按 visible() 控制轮询，render(surface) 可使用 width()、rows()、scroll(by)、hint(read) 和 panel.bind(handler)。终端的 surface.t 参数顺序是英文、中文。参见[双端示例](../examples/extension/index.nsh.tsx)。
-
-```ts
 ctx.commands.register({ meta, name: "notes", overlay: "plugin:notes", start() {} });
 ctx.tui.register({
   meta, mountPoints: [],
-  overlay: {
-    id: "plugin:notes", drafts: true,
-    choices: (store, close) => [{ label: "Show notes", run: () => { show(); close(); } }],
-  },
+  overlay: { id: "plugin:notes", drafts: true, choices: (_, close) => [{ label: "Show notes", run: () => { show(); close(); } }] },
 });
-```
-
-`overlay.id` 与命令的 overlay 及 App palette.kind 一致。drafts 允许草稿态，choices 可指定 confirm，密钥输入使用 secret.valid 和 secret.submit。直接转交 DSH 的命令用 `ctx.commands.register({ meta, name: "notes", usage: "notes <text>" })`。命令名应与后端已实现的命令一致。
-
-需要自绘终端弹层时，用 `ctx.terminal.overlay` 替换上例的 `ctx.tui.register`。保留同名命令，弹层名须唯一并以 `plugin:` 开头。`rows()` 返回可用行数。`ctx.terminal.register` 为终端编辑器提供动作，`beforeSend` 在发送前运行。
-
-```tsx
-ctx.terminal.overlay("plugin:notes", p => (
-  <Button label={p.rows() < 8 ? "Close" : "Close notes"} onPress={p.onClose} />
-));
-ctx.terminal.register({
-  terminal(store, editor) {
-    return {
-      active: () => false,
-      cancel() {},
-      render: () => <Button label="Note" disabled={editor.blocked()}
-        onPress={() => editor.change(editor.value() + " #note")} />,
-    };
-  },
-});
-```
-
-### 编辑器、消息与队列
-
-```tsx
 ctx.actions.register({
-  composer(store, editor) {
-    return {
-      active: () => false, width: () => 32, cancel() {},
-      render: () => <Button label="+" disabled={editor.blocked()}
-        onPress={() => editor.change(editor.value() + " #note")} />,
-    };
-  },
-  message(store, item, button) {
-    return {
-      active: () => false,
-      render: () => <Badge label={String(item().turn)} />,
-      menu: Action => <Action icon="puzzle" label="Notes" run={show} />,
-    };
-  },
-  pending: (store, prompt) => <Badge label={prompt().failed ? "Retry" : "Queued"} />,
+  composer: (_, ed) => ({ active: () => false, width: () => 32, cancel() {}, render: () => <Button label="+" disabled={ed.blocked()} onPress={() => ed.change(ed.value() + " #note")} /> }),
+  message: (_, item) => ({ active: () => false, render: () => <Badge label={String(item().turn)} />, menu: (A) => <A icon="puzzle" label="Notes" run={show} /> }),
+  pending: (_, prompt) => <Badge label={prompt().failed ? "Retry" : "Queued"} />,
 });
 ```
 
-用 `watch(store)` 订阅设备状态，NSH `cleanup` 清理订阅，`beforeSend()` 收起临时界面。异步写回前核对编辑器 `owner()`。`active()` 表示占用交互，`cancel()` 放弃输入。`message` 的 `item` 是访问器，`button()` 提供按钮样式。`pending` 仅用于可操作的排队消息。
+<details> <summary>展开：App 注册表（15 个挂载点速查）</summary>
+
+| 挂载点 | 字段与要点 |
+| --- | --- |
+| `app.palette` | `palette: { kind, loading, rows(s, close) }` — 支持 `keywords`/`note`/`checked`/`disabled`，配合命令。 |
+| `app.session.leading` / `header` | 共用 `sessionBadge(p)`（按 `header` 区分）；leading 读 `session` 快照（内置/归档优先），header 时快照可缺省。 |
+| `app.session.hover` | `sessionHover(s, item) => { icon, label, note } \| null` — 悬停只读摘要。 |
+| `app.composer.end` / `dock` | `composerEnd: ({ Trigger }) => ...`（右侧入口，继承宽度/无障碍）；`composerDock`（工具行下方）。 |
+| `app.mode` | `mode: ({ Frame }) => ...` — 提供 `ModeLayout` 状态；按 `scope` 存草稿，`suspended()` 收弹层，`modeSessionIds` 隔离会话，`notifications.accepts`/`subscribe` 分发通知。 |
+| `app.settings` | `settings: t => [{ id, title, icon, detail, keywords, render }]` — `select(id)` 组内导航，`settingsGroupTitle` 覆写组标题。 |
+| `app.configuration` | `configuration: { render }` — `visible` 控入口；仅必配项提供 `configured`（离线/权限未知返 `undefined`）。 |
+| `app.launcher` | `launcherItem: t => ({ id, tab, icon, label })` — `tab` 与 `workspaceSlot.tab` 一致。 |
+| `app.library` | `library: { page: "connectors", section, itemExtras }` — 首分区收 `actions`，按 `single`/`narrow` 响应布局。 |
+| `app.workspace.tab` | `workspaceSlot: { tab, commands, display, render }` — 按 `tab`+实例键挂载；`active()` 控后台，`resources` 供概览。 |
+| `app.workspace.provider` | `workspaceProvider: { create(s, navigate, openCreator) }` — 取首个活动方；实现 `isProject`/`connected`/`busy`/`reveal`/`reconnect`/`disconnect`/`initInstructions`/`Controls`/`dispose`，可选 `localSources`/`Creator`/`OverviewSection`/`sessionNotice`。 |
+| `app.sidebar` | `sidebarItem` + `sidebarPage` — 同 `plugin:` 前缀 `page`，`visible(store)` 控显隐，`order` 升序。 |
+| `app.preview.overlay` | `previewOverlay: { key, render }` — 预览含同键图层时挂载，收 `data`/`width`/`height`/`frameRate`，忽略指针事件。 |
+
+</details>
+
+---
+
+## 签名与安装
+
+密钥放仓库外、离线保管根私钥。每次发布递增 `nsh.json` 的整数 `build` 并同步两份清单版本，确保 `.secret` 不入包：
+
+```sh
+# 首次生成密钥与证书
+mkdir ../greeting-keys && nsh keygen ../greeting-keys/root && nsh keygen ../greeting-keys/release
+nsh certify --root ../greeting-keys/root.secret --key ../greeting-keys/release.pub --apps org.example.dsh.greeting --days 365 -o ../greeting-keys/release.cert
+cp ../greeting-keys/root.pub ./root.pub
+
+# 每次发布检查、打包、验签
+nsh check .
+nsh publish . --extension --host dev.dshnsh.app --api 1.0 --key ../greeting-keys/release.secret --cert ../greeting-keys/release.cert -o index.nshpkg
+nsh verify index.nshpkg --root root.pub && bun pm pack --dry-run
+```
+
+* **本机安装**：使用打包版宿主并核对 `nsh/app.json` 的 ID 为 `dev.dshnsh.app`（`nsh build` 用临时 ID）。在插件管理页安装或选「安装本机扩展」（仅读当前 profile 直接依赖；配对设备走管理 RPC，直连官方 gateway 无此接口）。
+* **授权与更新**：每台设备核对包名、ID、SHA-256 根指纹与认证状态后「信任并安装」（取消仅留后端）。常规更新递增 `build`；换根/改绑/停用发布者须先「卸载本机扩展并撤销信任」并重启，新绑定重新确认。
+
+<details> <summary>展开：常见排错表</summary>
+
+| 现象 | 核对项 |
+| --- | --- |
+| 只有后端 | profile 直接依赖、发布清单、`nsh.json`/`root.pub`/`index.nshpkg`、设备管理 RPC、宿主版本 |
+| 认证签名装不上 | 客户端是否含该登记、证书有效期、撤销记录、发布公钥、旧授权是否已撤销 |
+| 更新被拒 | 已装 `build`、`nsh --version`、宿主 `dev.dshnsh.app` 与 API `1.0`、`nsh verify` |
+| 挂载点未现 | `packageName`、ID、后端启用态、触发条件、`keyed` 键或 `chain` 的 `select` 返回值 |
+
+</details>
+
+---
+
+## 进阶与维护
+
+<details> <summary><b>开发者认证（申请、审核签发、撤销与换钥）</b></summary>
+
+认证可选（用户仍须逐设备授权），核验开发者、npm 包、扩展 ID 与发布公钥绑定，有效期内可自签。
+
+1. **申请 PR**：按 [PR 模板](../.github/PULL_REQUEST_TEMPLATE/verification.md)（URL 可加 `template=verification.md`）在 `plugins/verified/<小写 GitHub 名>/` 仅提交 `release.pub`（附独立核验链接）与 `developer.json`（含 `name`、`github`、`plugins[{ name, id, repository, proof }]`）。新增插件追加 `plugins`；CI 显示 `Awaiting maintainer review` 待审。
+2. **审核与签发**：核对控制权、公钥指纹与撤销记录并合并；确认宿主 `nsh.json` 的 `extensions.roots[0]` 与离线根一致后离线签 365 天证书（每 ID 单列 `--apps`）：
+
+   ```sh
+   nsh certify --root /offline/project-root.secret --key plugins/verified/alice/release.pub --apps org.example.dsh.greeting --days 365 -o plugins/verified/alice/release.cert
+   ```
+
+   带回工作树运行 `bun scripts/check-verified.ts --write && bun scripts/check-verified.ts`，提交证书及 [verified.json](../plugins/verified/verified.json) 由另一维护者复核随宿主发布。
+3. **发布 / 续签 / 撤销 / 换钥**：
+   * **发布**：`--cert` 用获批 `release.cert`，将宿主 `extensions.roots[0]` 原样写入插件 `root.pub`（社区根切项目根须先撤销旧绑定并重启）。
+   * **续签/增 ID**：移出旧证书，为全部有效 ID 重签并更新名单，开发者重打包。
+   * **撤销/换钥**：完整公钥加入 [revoked.json](../plugins/verified/revoked.json) 并更新名单（宿主更新后拒签含社区签名）；换钥则撤销旧钥后重审签发。
+
+</details>
+
+<details> <summary><b>内置扩展开发（policy、目录约定与清单生成）</b></summary>
+
+在 `plugins/builtin/<插件>/meta.ts` 导出 `metadata`（`id`/`order`/`packages`），客户端共用 `apply.ts`（如[旁问](../plugins/builtin/sidechat/apply.ts)）。`app/`、`tui/` 决定各端收录，`shared/` 放状态与 RPC，`server/` 放 Rust 实现并按需接[启动钩子](../server/src/inject/registry.rs)或[服务表](../server/src/service/extensions.rs)。
+
+| `policy` | 启动条件 | 本机开关 |
+| --- | --- | --- |
+| `required` | 宿主必备，仍须满足 `inject`（撤回常驻，Bot 等 `ds-bot`） | 无 |
+| `managed` | `inject.plugins` ≥1 个包，跟随 DSH 启停 | 无 |
+| `enabled` / `disabled` | 默认启用 / 本机启用后等待依赖 | 可关闭 / 可开启 |
+
+* DSH 开关仅管后端，本机选择按 ID 保存（纯客户端填 `packages: []`）。可选功能用 `ctx.inject`（见 [Forge](../plugins/builtin/forge/apply.ts)）。
+* 双端插件从 `./app` 具名导入并单独调用 `ctx.app.register` / `ctx.actions.register`，运行 `bun scripts/builtins.ts` 生成[客户端清单](../client/registry/)提交（自动从终端剥离 App 注册）。
+
+</details>
+
+<details> <summary><b>宿主维护与构建</b></summary>
+
+在宿主根目录执行（`prepare` 自动校验 `nsh-engine 0.11.1` 摘要并在 `.audit/nsh-engine` 应用[引擎补丁](../patches/nsh-engine-0.11.1.patch)）：
+
+```sh
+bun install --frozen-lockfile && cargo fetch --locked
+nsh check . && bun run test:extensions && bun scripts/test-extension-engine.ts && bun run build
+nsh package . --target windows -o dist/windows   # 或 linux / macos
+```
+
+* 终端用[打包脚本](../.github/scripts/tui/build.ts)保持同 ID（TUI 直读 bundle，补丁从内嵌 `nsh.json` 恢复配置）；同用户/数据目录双端共享信任记录，已运行端重启生效。
+* 改适配器合约后运行 `bun scripts/extension-types.ts`；升级 NSH 同步更新补丁及摘要并复测冷启动/热安装/试运行/撤销/回滚。参考 [NSH 扩展指南](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/website/zh-CN/docs/extensions.md) · [Android 示例](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/crates/nsh-platform-android/tests/extensions/App.tsx)。
+
+</details>
+
+---
 
 ## DSH 原生槽位参考
 
-在 `onEnabled` 内加入公共代码和任意行的注册示例。标签仅定位挂载点，替换编辑器、审批、导航或文件预览时需实现相应交互。注册返回的函数可提前卸载。
-
 ```tsx
 const add = ctx.slots.register;
-const { Badge } = ctx.ui;
-const Mark = () => <Badge label="Demo" />;
-const Wrap: import("@dsh-nsh/extensions").SlotComponent = p => <>{p.children}<Mark /></>;
-const Match: import("@dsh-nsh/extensions").SlotComponent = p => <Badge label={String(p.matched)} />;
+const Mark = () => <ctx.ui.Badge label="Demo" />;
+const Wrap: import("@dsh-nsh/extensions").SlotComponent = (p) => <>{p.children}<Mark /></>;
+const Match: import("@dsh-nsh/extensions").SlotComponent = (p) => <ctx.ui.Badge label={String(p.matched)} />;
+// single: add({ name }, Mark) | list: add({ name, id, order }, Mark) | keyed: add({ name, key }, Mark)
+// hoc:    add({ name, id, order, key? }, Wrap) | chain: add({ name, select }, Match)
 ```
 
-组件可读 `p.store`、`p.Slot`、`p.sessionId` 和第一列的附加字段。会话行使用该行 ID，其他位置默认跟随活动会话。`root` 作用于应用，`session` 和 `session-maybe` 沿用上游声明。草稿、欢迎区或未打开会话时可能缺 ID，写入前先检查。将 `key` 换成目标包名、设备、行类型或工具名。
+> **规则**：可读 `p.store`、`p.Slot`、`p.sessionId`（草稿/欢迎区可能缺 ID，写前核对）及附加字段；`priority` 默认 `0`（小者优先，同位同优先级报错）；支持 `inject: p => ({...})`、`ctx.slots.inject(name, start)`、`registerFactory`、父 `children` 子槽（`<p.Slot store={p.store} name="..." owner={...} />`）。Web hooks/Store seats 须改写为 NSH 信号与上下文。
 
-- `single` 使用一个组件。`keyed` 为每个键选一个组件。缺少匹配时显示原有内容。
-- `list` 要求唯一的 `id`，按 `order` 升序展示。`hoc` 同样要求 `id`，按 `order` 从外到内包裹，未指定键的包装器匹配所有键。
-- `priority` 默认为 0，较小的值优先。同一位置同一优先级重复声明会报错。`chain` 依次运行 `select`，首个非空值成为 `matched`，返回 `null` 或 `undefined` 继续尝试。
-- `inject: p => ({ ... })` 计算附加字段。`ctx.slots.inject(name, start)` 在声明出现时启动并在消失时执行返回的清理函数。`registerFactory` 使用带 `scope` 的选项，`factory(name)?.component` 读取工厂组件。自定义子槽由父注册的 `children` 声明，父组件中用 `<p.Slot store={p.store} name="org.example.child" owner={{ value: 1 }} />` 渲染。
+<details> <summary><b>应用框架与菜单（12）</b></summary>
 
-以下入口使用 NSH 页面数据。请将 Web 的 React hooks 和 Store seats 改写为 NSH 信号和上下文。
-
-### 应用框架与菜单
-
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键或 select |
 | --- | --- | --- |
-| 按设备作用域附加投屏层，读取 device。 | keyed · root | `add({ name: "app-cast.overlay", key: ctx.store.deviceScope() }, Mark)` |
-| 会话右键菜单内容，读取 session。 | keyed · root | `add({ name: "contextMenu.content", key: "session" }, Mark)` |
-| 会话右键菜单图标，读取 session。 | keyed · root | `add({ name: "contextMenu.icon", key: "session" }, Mark)` |
-| 诊断浮层打开时，在宿主根页面追加诊断内容。 | list · root | `add({ name: "devtools.bottom.tab", id: "org.example.demo", order: 20 }, Mark)` |
-| 按页面键接管对话页，读取 compact。 | keyed · root | `add({ name: "main", key: "conversation" }, Mark)` |
-| 接管对话页主体及详情布局，读取 compact。 | single · session-maybe | `add({ name: "main.conversation" }, Mark)` |
-| 接管对话页详情面板，读取 details。 | single · root | `add({ name: "rightbar" }, Mark)` |
-| 会话详情内容，读取 details，外层为 rightbar。 | single · session | `add({ name: "rightbar.session" }, Mark)` |
-| 应用主布局下方的单个常驻区域。 | single · root | `add({ name: "shell.bottom" }, Mark)` |
-| 应用主布局之前的全局区域。 | single · root | `add({ name: "shell.leading" }, Mark)` |
-| 主布局之后挂载弹层，组件自行控制 Sheet 的 open。 | list · root | `add({ name: "shell.overlay", id: "org.example.demo", order: 20 }, Mark)` |
-| 按业务状态选择配额提示，返回 null 让下一项尝试。 | chain · root | `add({ name: "shell.quota-notice", select: p => p.store.engineReady() ? true : null }, Match)` |
+| `app-cast.overlay` | keyed·root | 投屏层，读 `device`；`key: ctx.store.deviceScope()` |
+| `contextMenu.content` / `icon` | keyed·root | 会话右键菜单内容/图标，读 `session`；`key: "session"` |
+| `devtools.bottom.tab` | list·root | 诊断浮层打开时根页追加诊断内容 |
+| `main` | keyed·root | 按页键接管对话页，读 `compact`；`key: "conversation"` |
+| `main.conversation` | single·session-maybe | 接管对话页主体及详情布局，读 `compact` |
+| `rightbar` / `rightbar.session` | single·root / session | 接管详情面板 / 会话详情内容（外层 `rightbar`），读 `details` |
+| `shell.bottom` / `leading` | single·root | 主布局下方常驻区 / 主布局前全局区 |
+| `shell.overlay` | list·root | 主布局后挂弹层，自行控 Sheet `open` |
+| `shell.quota-notice` | chain·root | 配额提示；`select: p => p.store.engineReady() ? true : null` |
 
-### 插件管理
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>插件管理（14）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
-| 连接器列表末尾添加自定义连接器入口。 | single · root | `add({ name: "connectors.custom" }, Mark)` |
-| 插件搜索栏手动安装前追加动作。 | list · root | `add({ name: "plugins.add.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 插件详情页按 npm 包名显示启用信息，读取 bundle。 | keyed · root | `add({ name: "plugins.bundle.activation", key: "dsh-plugin-example" }, Mark)` |
-| 插件详情按 npm 包名渲染配置，读取 bundle。 | keyed · root | `add({ name: "plugins.bundle.config", key: "dsh-plugin-example" }, Mark)` |
-| 插件详情配置前追加设置行，按 bundle.name 过滤。 | list · root | `add({ name: "plugins.bundle.settings", id: "org.example.demo", order: 20 }, Mark)` |
-| 插件卡片操作区追加动作，读取 bundle。 | list · root | `add({ name: "plugins.detail.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 插件名和版本旁添加标签，读取 bundle。 | list · root | `add({ name: "plugins.detail.badge", id: "org.example.demo", order: 20 }, Mark)` |
-| 插件详情组件列表前追加说明，读取 bundle。 | list · root | `add({ name: "plugins.detail.section", id: "org.example.demo", order: 20 }, Mark)` |
-| 插件列表分组前插入条目，读取 query 自行筛选。 | list · root | `add({ name: "plugins.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 插件卡片操作区按 npm 包名匹配控件，读取 bundle。 | keyed · root | `add({ name: "plugins.item.control", key: "dsh-plugin-example" }, Mark)` |
-| 插件标题行按 npm 包名匹配预览，读取 bundle。 | keyed · root | `add({ name: "plugins.item.preview", key: "dsh-plugin-example" }, Mark)` |
-| 组件行配置，key 为 row.rowId，读取 row、bundle。 | keyed · root | `add({ name: "plugins.row.config", key: "org-example-dsh-greeting" }, Mark)` |
-| 详情页按 npm 包名添加专属分区，读取 bundle。 | keyed · root | `add({ name: "plugins.section.detail", key: "dsh-plugin-example" }, Mark)` |
-| 插件搜索工具行追加切换入口，读取 query。 | list · root | `add({ name: "plugins.tab", id: "org.example.demo", order: 20 }, Mark)` |
+| `connectors.custom` | single·root | 连接器列表末尾自定义入口 |
+| `plugins.add.actions` | list·root | 插件搜索栏手动安装前动作 |
+| `plugins.bundle.activation` / `config` | keyed·root | 详情页按包名显启用信息 / 渲染配置，读 `bundle`；`key: "dsh-plugin-example"` |
+| `plugins.bundle.settings` | list·root | 详情配置前设置行，按 `bundle.name` 过滤 |
+| `plugins.detail.actions` / `badge` / `section` | list·root | 卡片操作区 / 名与版本旁标签 / 组件列表前说明，读 `bundle` |
+| `plugins.item` / `tab` | list·root | 列表分组前条目 / 搜索工具行切换入口，读 `query` |
+| `plugins.item.control` / `preview` | keyed·root | 卡片操作控件 / 标题行预览，按包名，读 `bundle`；`key: "dsh-plugin-example"` |
+| `plugins.row.config` | keyed·root | 组件行配置，`key` 为 `row.rowId`，读 `row`/`bundle`；`key: "org-example-dsh-greeting"` |
+| `plugins.section.detail` | keyed·root | 详情页专属分区，按包名，读 `bundle`；`key: "dsh-plugin-example"` |
 
-### 对话与欢迎页
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>对话与欢迎页（25）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键或 select |
 | --- | --- | --- |
-| 独立审批卡，读取 request 并保留明确的用户决策入口。 | single · session | `add({ name: "conversation.approval.detail" }, Mark)` |
-| 按 sessionId 和 compact 选择自定义编辑器，匹配后接管输入和发送。 | chain · session | `add({ name: "conversation.composer", select: p => p.sessionId ?? null }, Match)` |
-| 替换编辑器上方的控制栏，读取 embedded。 | single · session-maybe | `add({ name: "conversation.composer.bar" }, Mark)` |
-| 主 DSH 编辑器控制栏下追加整行，位于 input.dock 之后。 | list · session | `add({ name: "conversation.composer.dock", id: "org.example.demo", order: 20 }, Mark)` |
-| 替换对话标题栏，读取 compact，调用 create() 开新对话。 | single · session-maybe | `add({ name: "conversation.header" }, Mark)` |
-| 在标题栏操作按钮前显示单个控件。 | single · root | `add({ name: "conversation.header.leading" }, Mark)` |
-| 已连接空会话中的预设按钮，读取 preset，调用 open()。 | single · session-maybe | `add({ name: "conversation.hero.agentPreset" }, Mark)` |
-| 空会话欢迎区顶部，替换默认星形图标。 | single · root | `add({ name: "conversation.hero.brand.mark" }, Mark)` |
-| 包裹欢迎图标、问候和提示，读取 compact，渲染 children。 | hoc · root | `add({ name: "conversation.hero.frame", id: "org.example.demo", order: 20 }, Wrap)` |
-| 包裹问候标题，渲染 children 保留本地化问候。 | hoc · root | `add({ name: "conversation.hero.headline", id: "org.example.demo", order: 20 }, Wrap)` |
-| 问候标题下追加空会话选项，此时 sessionId 可为空。 | list · session | `add({ name: "conversation.hero.options", id: "org.example.demo", order: 20 }, Mark)` |
-| 已连接欢迎页的工作区按钮，使用 title 和 open()。 | single · root | `add({ name: "conversation.hero.workspace" }, Mark)` |
-| 工作区选择按钮下展示目录操作，读取 title。 | single · root | `add({ name: "conversation.hero.workspace.directoryFlow" }, Mark)` |
-| 工作区按钮前的标记，读取 title。 | list · session | `add({ name: "conversation.hero.workspace.mark", id: "org.example.demo", order: 20 }, Mark)` |
-| 主 DSH 编辑器处于计划模式时追加审核操作，读取 goal。 | list · session | `add({ name: "conversation.plan-review.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 替换对话主体，读取 compact，标题与右栏由外层提供。 | single · session | `add({ name: "conversation.session" }, Mark)` |
-| 会话标题栏外层，读取 compact 和 create，优先于 conversation.header。 | single · session | `add({ name: "conversation.session.header" }, Mark)` |
-| 标题栏右侧追加会话操作。 | list · session | `add({ name: "conversation.session.header.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 标题栏工具区末端显示角标，读取 details。 | single · session | `add({ name: "conversation.session.header.corner" }, Mark)` |
-| 在标题栏补充父子会话关系，读取 parent、child。 | single · session | `add({ name: "conversation.session.header.lineage" }, Mark)` |
-| 会话操作后追加辅助按钮。 | list · session | `add({ name: "conversation.session.header.utilities", id: "org.example.demo", order: 20 }, Mark)` |
-| 标题栏追加视图切换，读取 details。 | list · root | `add({ name: "conversation.session.header.views.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 轨迹每轮展开步骤前的图片，读取 turn。 | single · session | `add({ name: "conversation.trajectory.images" }, Mark)` |
-| 用户消息普通文本正文，读取 item、text。 | keyed · session | `add({ name: "conversation.user.text.node", key: "text" }, Mark)` |
-| 对话标题栏和会话主体之间追加视图，读取 compact。 | list · session | `add({ name: "conversation.view", id: "org.example.demo", order: 20 }, Mark)` |
+| `conversation.approval.detail` | single·session | 独立审批卡，读 `request`（保留决策入口） |
+| `conversation.composer` | chain·session | 按 `sessionId`/`compact` 选自定义编辑器；`select: p => p.sessionId ?? null` |
+| `conversation.composer.bar` / `dock` | single·session-maybe / list·session | 替换控制栏（读 `embedded`）/ 控制栏下整行（`input.dock` 后） |
+| `conversation.header` / `leading` | single·session-maybe / single·root | 替换标题栏（`compact`/`create()`）/ 操作按钮前控件 |
+| `conversation.hero.agentPreset` | single·session-maybe | 空会话预设按钮，读 `preset`，调 `open()` |
+| `conversation.hero.brand.mark` | single·root | 空会话欢迎区顶部，替换星形图标 |
+| `conversation.hero.frame` / `headline` | hoc·root | 包裹欢迎区（`compact`）/ 包裹问候标题，渲染 `children` |
+| `conversation.hero.options` | list·session | 问候标题下空会话选项（`sessionId` 可空） |
+| `conversation.hero.workspace` / `directoryFlow` / `mark` | single·root / single·root / list·session | 工作区按钮（`title`/`open()`）/ 目录操作（`title`）/ 按钮前标记（`title`） |
+| `conversation.plan-review.actions` | list·session | 计划模式审核操作，读 `goal` |
+| `conversation.session` | single·session | 替换对话主体，读 `compact` |
+| `conversation.session.header` | single·session | 标题栏外层（`compact`/`create`），优先于 `conversation.header` |
+| `conversation.session.header.actions` / `utilities` | list·session | 标题栏右侧会话操作 / 会话操作后辅助按钮 |
+| `conversation.session.header.corner` / `lineage` | single·session | 工具区末端角标（`details`）/ 父子会话关系（`parent`/`child`） |
+| `conversation.session.header.views.actions` | list·root | 标题栏视图切换，读 `details` |
+| `conversation.trajectory.images` | single·session | 轨迹每轮展开步骤前图片，读 `turn` |
+| `conversation.user.text.node` | keyed·session | 用户消息文本正文，读 `item`/`text`；`key: "text"` |
+| `conversation.view` | list·session | 标题栏与会话主体间视图，读 `compact` |
 
-### 消息与回复
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>消息与回复（14）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键或 select |
 | --- | --- | --- |
-| 消息列表与编辑器之间，读取 compact。 | single · session | `add({ name: "conversation.chat.aside" }, Mark)` |
-| 回复停止流式输出且操作区可见时追加按钮，读取 item。 | list · session | `add({ name: "conversation.chat.assistant-actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 命令行按 command.text 的第一个词匹配，读取 command。 | keyed · session | `add({ name: "conversation.chat.commandview", key: "/help" }, Mark)` |
-| 替换消息列表，读取 compact 和当前来源的 sessionId。 | single · session | `add({ name: "conversation.chat.flow" }, Mark)` |
-| 包装整段助手 Markdown，key 取首个围栏语言，读取 item、text 并返回 children。 | hoc · session | `add({ name: "conversation.chat.markdown.fence", id: "org.example.demo", order: 20, key: "ts" }, Wrap)` |
-| 替换助手附件区，使用 item.attachments。 | single · session | `add({ name: "conversation.chat.message.images" }, Mark)` |
-| 按 row.kind 选择整行渲染器，读取 row，可取 user、assistant、tool、notice 等。 | keyed · session | `add({ name: "conversation.chat.node", key: "notice" }, Mark)` |
-| 展开单条思考时渲染 text，读取 item。 | single · session | `add({ name: "conversation.chat.reasoning.body" }, Mark)` |
-| 消息操作栏中追加选区操作，读取 item，选区由组件维护。 | list · session | `add({ name: "conversation.chat.selection-actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 消息操作栏按 item.role 匹配交互组件。 | keyed · session | `add({ name: "conversation.chat.text-interaction", key: "assistant" }, Mark)` |
-| 助手回复操作区末尾追加本轮摘要，读取 item.turn。 | list · session | `add({ name: "conversation.chat.turnTail", id: "org.example.demo", order: 20 }, Mark)` |
-| 有正文或附件的用户消息下方，读取 item。 | list · session | `add({ name: "conversation.chat.user-actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 在附件和正文前显示匹配结果，select 从 item 取值。 | chain · session | `add({ name: "conversation.chat.user.before", select: p => p.item?.text ?? null }, Match)` |
-| 替换用户附件区，读取 item.attachments。 | single · session | `add({ name: "conversation.chat.user.images" }, Mark)` |
+| `conversation.chat.aside` / `flow` | single·session | 消息与编辑器间 / 替换消息列表，读 `compact`（`flow` 含 `sessionId`） |
+| `conversation.chat.assistant-actions` / `user-actions` | list·session | 助手回复停流后 / 有正文或附件用户消息下方按钮，读 `item` |
+| `conversation.chat.commandview` | keyed·session | 命令行按 `command.text` 首词匹配，读 `command`；`key: "/help"` |
+| `conversation.chat.markdown.fence` | hoc·session | 包装助手 Markdown，`key` 取首围栏语言，读 `item`/`text` 返 `children`；`key: "ts"` |
+| `conversation.chat.message.images` / `user.images` | single·session | 替换助手 / 用户附件区，读 `item.attachments` |
+| `conversation.chat.node` | keyed·session | 按 `row.kind`（`user`/`assistant`/`tool`/`notice` 等）选整行渲染器，读 `row`；`key: "notice"` |
+| `conversation.chat.reasoning.body` | single·session | 展开单条思考渲染 `text`，读 `item` |
+| `conversation.chat.selection-actions` | list·session | 消息操作栏选区操作，读 `item` |
+| `conversation.chat.text-interaction` | keyed·session | 消息操作栏按 `item.role` 匹配交互；`key: "assistant"` |
+| `conversation.chat.turnTail` | list·session | 助手操作区末尾本轮摘要，读 `item.turn` |
+| `conversation.chat.user.before` | chain·session | 附件与正文前显示匹配；`select: p => p.item?.text ?? null` |
 
-### 输入框与模型
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>输入框与模型（15）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键或 select |
 | --- | --- | --- |
-| 输入框附件后、草稿评论前的状态区，读取 embedded。 | single · session | `add({ name: "conversation.input.activity" }, Mark)` |
-| 主输入框已选文件列表，接管附件展示。 | single · session-maybe | `add({ name: "conversation.input.attachments" }, Mark)` |
-| 主 DSH 输入工具行下方，位于 composer.dock 前。 | list · session | `add({ name: "conversation.input.dock", id: "org.example.demo", order: 20 }, Mark)` |
-| 非嵌入编辑器权限按钮前，适合短按钮。 | list · session | `add({ name: "conversation.input.left", id: "org.example.demo", order: 20 }, Mark)` |
-| 桌面工具行或移动标题栏的整个模型选择器，使用 label、open()。 | single · session | `add({ name: "conversation.input.model" }, Mark)` |
-| 模型选择器内部的触发按钮，读取 model、label。 | single · session | `add({ name: "conversation.input.model.label" }, Mark)` |
-| 主模型选择浮层底部追加选项，读取 rows，调用 close()。 | list · session | `add({ name: "conversation.input.model.options", id: "org.example.demo", order: 20 }, Mark)` |
-| 主模型浮层底部自定义面板，读取 rows 和 close。 | keyed · session | `add({ name: "conversation.input.model.pane", key: "model" }, Mark)` |
-| 模型按钮前的团队图标，读取 model。 | single · session | `add({ name: "conversation.input.model.teamIcon" }, Mark)` |
-| 主 DSH 输入工具栏下的弹层入口，组件可返回 Sheet。 | list · session | `add({ name: "conversation.input.overlay", id: "org.example.demo", order: 20 }, Mark)` |
-| 非嵌入编辑器权限按钮，使用 label 和 open()。 | single · session | `add({ name: "conversation.input.permission" }, Mark)` |
-| 草稿和附件均为空时在输入控件前显示辅助提示，读取 placeholder。 | chain · session | `add({ name: "conversation.input.placeholder", select: p => p.placeholder ?? null }, Match)` |
-| 工具栏中目标卡的位置，检查 goal.active 后渲染目标。 | single · session | `add({ name: "conversation.input.plan" }, Mark)` |
-| 引用条按 browser、code、text 选择图标，读取 quote。 | keyed · session | `add({ name: "conversation.input.reference.icon", key: "code" }, Mark)` |
-| 主 DSH 编辑器就绪后，在内置扩展动作前追加控件。 | list · session | `add({ name: "conversation.input.right", id: "org.example.demo", order: 20 }, Mark)` |
+| `conversation.input.activity` / `attachments` | single·session / session-maybe | 附件后草稿前状态区（`embedded`）/ 接管已选文件列表 |
+| `conversation.input.dock` / `overlay` | list·session | 输入工具行下（`composer.dock` 前）/ 工具栏下弹层（可返 `Sheet`） |
+| `conversation.input.left` / `right` | list·session | 权限按钮前短按钮 / 内置扩展动作前控件 |
+| `conversation.input.model` / `label` / `teamIcon` | single·session | 整个模型选择器（`label`/`open()`）/ 内部触发（`model`/`label`）/ 团队图标（`model`） |
+| `conversation.input.model.options` / `pane` | list·session / keyed·session | 模型浮层底部选项 / 自定义面板（`key: "model"`），读 `rows`/`close()` |
+| `conversation.input.permission` / `plan` | single·session | 权限按钮（`label`/`open()`）/ 目标卡（查 `goal.active`） |
+| `conversation.input.placeholder` | chain·session | 草稿与附件均空时提示；`select: p => p.placeholder ?? null` |
+| `conversation.input.reference.icon` | keyed·session | 引用条图标（`browser`/`code`/`text`），读 `quote`；`key: "code"` |
 
-### 会话概览
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>会话概览（8）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
-| 概览活动行图标，按 subagents 或 jobs，读取 activity、kind。 | keyed · session | `add({ name: "conversation.session.panel.activity.icon", key: "jobs" }, Mark)` |
-| 概览活动行标题后添加动作，读取 activity、kind。 | keyed · session | `add({ name: "conversation.session.panel.activity.item.actions", key: "subagents" }, Mark)` |
-| 概览活动行标题，读取 activity.title、kind。 | keyed · session | `add({ name: "conversation.session.panel.activity.item.content", key: "jobs" }, Mark)` |
-| 展开概览分组时的附加详情，读取 activity、kind。 | keyed · session | `add({ name: "conversation.session.panel.activity.item.details", key: "subagents" }, Mark)` |
-| 展开后台任务分组时替换状态，读取 activity.status。 | keyed · session | `add({ name: "conversation.session.panel.activity.item.status", key: "jobs" }, Mark)` |
-| 概览工具后、工作区提供方前添加环境信息，读取 details。 | list · session | `add({ name: "conversation.session.panel.environment.row", id: "org.example.demo", order: 20 }, Mark)` |
-| 有活动会话时向概览追加分组，读取 details。 | list · session | `add({ name: "conversation.session.panel.section", id: "org.example.demo", order: 20 }, Mark)` |
-| 概览分组标题动作，读取 kind，调用 showAll()。 | keyed · session | `add({ name: "conversation.session.panel.section.actions", key: "subagents" }, Mark)` |
+| `conversation.session.panel.activity.icon` | keyed·session | 活动行图标（`subagents`/`jobs`），读 `activity`/`kind`；`key: "jobs"` |
+| `conversation.session.panel.activity.item.actions` / `details` | keyed·session | 标题后动作 / 展开详情，读 `activity`/`kind`；`key: "subagents"` |
+| `conversation.session.panel.activity.item.content` / `status` | keyed·session | 活动行标题（`activity.title`/`kind`）/ 替换状态（`activity.status`）；`key: "jobs"` |
+| `conversation.session.panel.environment.row` / `section` | list·session | 概览环境信息行 / 追加概览分组，读 `details` |
+| `conversation.session.panel.section.actions` | keyed·session | 分组标题动作，读 `kind`，调 `showAll()`；`key: "subagents"` |
 
-### 变更审查
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>变更审查（8）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
-| 交付文件链接前追加动作，读取 file.path。 | list · session | `add({ name: "deliverables.file.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 变更文件头后添加交付审核操作，读取 file、path。 | list · session | `add({ name: "deliverables.review.file.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 变更面板工具栏前追加请求操作，读取 state。 | list · session | `add({ name: "forge.change-request.card.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 变更文件标题下追加菜单入口，读取 file、path。 | list · session | `add({ name: "forge.changes.file.menu", id: "org.example.demo", order: 20 }, Mark)` |
-| 变更工具栏前追加动作，读取 state。 | list · session | `add({ name: "forge.changes.toolbar", id: "org.example.demo", order: 20 }, Mark)` |
-| 已存在的行评论旁追加操作，读取 file、comment。 | list · session | `add({ name: "forge.diff.comment.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 按 comment 或 selection 选择差异标注，读取 file、annotation。 | keyed · session | `add({ name: "forge.diff.line.annotation", key: "comment" }, Mark)` |
-| 变更面板末尾展示审核会话，读取 state、path。 | single · session | `add({ name: "forge.review.conversation" }, Mark)` |
+| `deliverables.file.actions` / `review.file.actions` | list·session | 交付文件链接前（`file.path`）/ 变更文件头后（`file`/`path`）动作 |
+| `forge.change-request.card.actions` / `changes.toolbar` | list·session | 变更面板工具栏前请求操作 / 变更工具栏前动作，读 `state` |
+| `forge.changes.file.menu` | list·session | 变更文件标题下菜单，读 `file`/`path` |
+| `forge.diff.comment.actions` / `line.annotation` | list·session / keyed·session | 行评论旁操作（`file`/`comment`）/ 差异标注（`file`/`annotation`，`key: "comment"` 或 `selection`） |
+| `forge.review.conversation` | single·session | 变更面板末尾审核会话，读 `state`/`path` |
 
-### 设置与设备
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>设置与设备（22）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
-| 桌面设置侧栏列表前追加动作，使用 select、close。 | list · root | `add({ name: "settings.action", id: "org.example.demo", order: 20 }, Mark)` |
-| 替换设置返回按钮，调用 close()。 | single · root | `add({ name: "settings.close" }, Mark)` |
-| 通用设置内置分组后追加一组设置。 | list · root | `add({ name: "settings.general.group", id: "org.example.demo", order: 20 }, Mark)` |
-| 通用设置对话卡片下追加数据管理行。 | list · root | `add({ name: "settings.general.group.data.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 界面卡片底部添加显示选项。 | list · root | `add({ name: "settings.general.group.display.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 对话卡片底部添加交互设置。 | list · root | `add({ name: "settings.general.group.interaction.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 对话卡片交互设置之后添加通知设置。 | list · root | `add({ name: "settings.general.group.notifications.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 通用设置数据管理行下方追加更新选项。 | list · root | `add({ name: "settings.general.group.updates.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 通用设置扩展分组后追加独立项目。 | list · root | `add({ name: "settings.general.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 设置侧栏顶部添加标题内容，使用 close。 | single · root | `add({ name: "settings.header" }, Mark)` |
-| 账户菜单设置入口前添加快捷入口，使用 navigate。 | single · root | `add({ name: "settings.launcher" }, Mark)` |
-| 账户菜单设置前添加通知入口，使用 navigate。 | single · root | `add({ name: "settings.launcher.notifications" }, Mark)` |
-| 提供商列表或详情下方追加说明，读取 providerId。 | list · root | `add({ name: "settings.models.footer", id: "org.example.demo", order: 20 }, Mark)` |
-| 按提供商 ID 在卡片底部添加内容，读取 provider。 | keyed · root | `add({ name: "settings.models.provider-card", key: "deepseek" }, Mark)` |
-| 首次模型设置登录区，使用 back、other 处理导航。 | single · root | `add({ name: "settings.models.sign-in" }, Mark)` |
-| 通用设置顶部显示单条提示。 | single · root | `add({ name: "settings.notice" }, Mark)` |
-| 首次模型设置登录前显示引导，使用 back。 | list · root | `add({ name: "settings.onboarding", id: "org.example.demo", order: 20 }, Mark)` |
-| 移动设备管理页远程账户卡片位置。 | single · root | `add({ name: "settings.remoteConnection.content" }, Mark)` |
-| 移动设备管理页 SSH 卡片之后添加连接方式。 | list · root | `add({ name: "settings.remoteConnection.extensions", id: "org.example.demo", order: 20 }, Mark)` |
-| 设置目录和侧栏列表前追加分区，读取 query、select。 | list · root | `add({ name: "settings.section", id: "org.example.demo", order: 20 }, Mark)` |
-| 桌面设置导航行图标前追加标记，读取 section。 | list · root | `add({ name: "settings.section.icon", id: "org.example.demo", order: 20 }, Mark)` |
-| 账户菜单的设置总入口，使用 navigate。 | single · root | `add({ name: "settings.trigger" }, Mark)` |
+| `settings.action` / `section` | list·root | 桌面侧栏动作（`select`/`close`）/ 设置目录与侧栏分区（`query`/`select`） |
+| `settings.close` / `header` / `notice` | single·root | 替换返回（`close()`）/ 侧栏顶部标题（`close`）/ 通用设置顶部提示 |
+| `settings.general.group` / `item` | list·root | 通用设置内置分组后追加分组 / 扩展分组后独立项 |
+| `settings.general.group.{data,display,interaction,notifications,updates}.item` | list·root | 对应通用设置卡片内追加项（数据/显示/交互/通知/更新） |
+| `settings.launcher` / `launcher.notifications` / `trigger` | single·root | 账户菜单设置前快捷入口 / 通知入口 / 设置总入口，用 `navigate` |
+| `settings.models.footer` / `provider-card` | list·root / keyed·root | 提供商下方说明（`providerId`）/ 卡片底部内容（`provider`，`key: "deepseek"`） |
+| `settings.models.sign-in` / `onboarding` | single·root / list·root | 首次模型登录区（`back`/`other`）/ 登录前引导（`back`） |
+| `settings.remoteConnection.content` / `extensions` | single·root / list·root | 移动设备管理远程账户卡 / SSH 卡后连接方式 |
+| `settings.section.icon` | list·root | 桌面设置导航行图标前标记，读 `section` |
 
-### 侧栏与工作区
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>侧栏与工作区（22）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
-| 接管侧栏整体，读取 rail、navigate。 | single · root | `add({ name: "sidebar" }, Mark)` |
-| 侧栏导航开头的品牌图标，读取 rail。 | single · root | `add({ name: "sidebar.brand.mark" }, Mark)` |
-| 展开侧栏时显示品牌名称。 | single · root | `add({ name: "sidebar.brand.name" }, Mark)` |
-| 经典模式新会话按钮，调用 newChat()，读取 rail。 | single · session | `add({ name: "sidebar.chat.conversation" }, Mark)` |
-| 账号区域上方追加动作，读取 rail。 | list · root | `add({ name: "sidebar.footer.action", id: "org.example.demo", order: 20 }, Mark)` |
-| 侧栏头部与内容间插入面板列表，读取 rail。 | list · root | `add({ name: "sidebar.panellist", id: "org.example.demo", order: 20 }, Mark)` |
-| 侧栏面板列表之后追加动作，读取 rail。 | list · root | `add({ name: "sidebar.panellist.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 侧栏内容底部、页脚动作之前追加内容，读取 rail。 | list · root | `add({ name: "sidebar.panellist.trailing", id: "org.example.demo", order: 20 }, Mark)` |
-| 包裹会话右键菜单，读取 session，渲染 children 保留内置操作。 | hoc · root | `add({ name: "sidebar.session.action", id: "org.example.demo", order: 20 }, Wrap)` |
-| 就绪会话悬停或菜单打开时出现，读取 session。 | list · root | `add({ name: "sidebar.session.row.hover", id: "org.example.demo", order: 20 }, Mark)` |
-| 会话行状态栏加入图标，读取 session。 | list · root | `add({ name: "sidebar.session.row.leading", id: "org.example.demo", order: 20 }, Mark)` |
-| 会话标题之后追加标记，读取 session。 | list · root | `add({ name: "sidebar.session.row.trailing", id: "org.example.demo", order: 20 }, Mark)` |
-| 设置触发控件内层，调用 navigate。 | single · root | `add({ name: "sidebar.settings" }, Mark)` |
-| 会话标题栏侧栏控制区标记。 | single · root | `add({ name: "sidebar.toggle.badge" }, Mark)` |
-| 展开经典侧栏时接管工作区工具栏和列表。 | single · root | `add({ name: "sidebar.workspaces" }, Mark)` |
-| 工作区创建器可用时添加目录入口，读取 creator。 | single · root | `add({ name: "sidebar.workspaces.directoryFlow" }, Mark)` |
-| 工作区栏处于非搜索状态时追加动作。 | list · root | `add({ name: "sidebar.workspaces.header.action", id: "org.example.demo", order: 20 }, Mark)` |
-| 会话行菜单和右键菜单追加菜单项，读取 session。 | list · root | `add({ name: "sidebar.workspaces.session.menu.item", id: "org.example.demo", order: 20 }, Mark)` |
-| 会话悬停操作与归档按钮之间添加动作，读取 session。 | list · root | `add({ name: "sidebar.workspaces.session.row.action", id: "org.example.demo", order: 20 }, Mark)` |
-| 创建工作区弹层打开时附加目录流程，读取 creator。 | single · root | `add({ name: "workspace.dialogs.directoryFlow" }, Mark)` |
-| 工作区选择浮层底部追加目录操作，使用 close。 | single · root | `add({ name: "workspace.picker.directoryFlow" }, Mark)` |
-| 按通知级别追加工作区提示，读取 notice。 | keyed · root | `add({ name: "workspace.toast", key: "success" }, Mark)` |
+| `sidebar` / `brand.mark` / `brand.name` | single·root | 接管侧栏（`rail`/`navigate`）/ 品牌图标（`rail`）/ 品牌名 |
+| `sidebar.chat.conversation` | single·session | 经典模式新会话按钮，调 `newChat()`，读 `rail` |
+| `sidebar.footer.action` / `panellist` / `panellist.actions` / `panellist.trailing` | list·root | 页脚上方动作 / 面板列表 / 列表后动作 / 内容底部追加，读 `rail` |
+| `sidebar.session.action` | hoc·root | 包裹会话右键菜单，读 `session`，渲染 `children` |
+| `sidebar.session.row.{hover,leading,trailing}` | list·root | 会话行悬停/菜单 / 状态栏图标 / 标题后标记，读 `session` |
+| `sidebar.settings` / `toggle.badge` | single·root | 设置触发内层（`navigate`）/ 标题栏侧栏控制区标记 |
+| `sidebar.workspaces` / `directoryFlow` / `header.action` | single·root / single·root / list·root | 接管工作区 / 目录入口（`creator`）/ 非搜索态动作 |
+| `sidebar.workspaces.session.{menu.item,row.action}` | list·root | 会话菜单项 / 悬停与归档间动作，读 `session` |
+| `workspace.dialogs.directoryFlow` / `picker.directoryFlow` | single·root | 创建弹层目录流程（`creator`）/ 选择浮层底部目录操作（`close`） |
+| `workspace.toast` | keyed·root | 按级别追加工作区提示，读 `notice`；`key: "success"` |
 
-### 详情与文件预览
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>详情与文件预览（16）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键或 select |
 | --- | --- | --- |
-| 按活动 tab 在详情内容前加入自定义视图，读取 tab、open。 | keyed · session | `add({ name: "sidebar.right.pane.tab", key: "files" }, Mark)` |
-| 按 tab 替换完整页签按钮，读取 tab、title、selected。 | keyed · session | `add({ name: "sidebar.right.pane.tab.title", key: "changes" }, Mark)` |
-| 按 file.kind 替换文件预览，读取 file、path、active。 | keyed · session | `add({ name: "sidebar.right.tab.document", key: "markdown" }, Mark)` |
-| 按 file.kind 添加文件动作，读取 file、path、active。 | keyed · session | `add({ name: "sidebar.right.tab.document.action", key: "text" }, Mark)` |
-| 文件预览之前追加通用动作，读取 file、path、active。 | list · session | `add({ name: "sidebar.right.tab.document.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 替换文档或 Markdown 的富文本预览，读取 file、path、active。 | single · session | `add({ name: "sidebar.right.tab.document.office.native" }, Mark)` |
-| 富文本预览上方添加动作，读取 file、path、active。 | single · session | `add({ name: "sidebar.right.tab.document.office.native.action" }, Mark)` |
-| PDF 预览可见时接管内容，读取 file、path、active。 | keyed · session | `add({ name: "sidebar.right.tab.document.office.pdf", key: "pdf" }, Mark)` |
-| PDF 预览顶部动作，读取 file、path、active。 | keyed · session | `add({ name: "sidebar.right.tab.document.office.pdf.action", key: "pdf" }, Mark)` |
-| 替换非空表格，读取 file 和当前 sheet。 | keyed · session | `add({ name: "sidebar.right.tab.document.office.spreadsheet", key: "table" }, Mark)` |
-| 文件无法预览时提供打开方式，读取 file、path、active。 | list · session | `add({ name: "sidebar.right.tab.document.unpreviewable", id: "org.example.demo", order: 20 }, Mark)` |
-| 文件页签内容前追加动作，读取 name。 | list · session | `add({ name: "sidebar.right.tab.files.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 接管新页签启动器，使用 open 和 browse。 | chain · session | `add({ name: "sidebar.right.tab.guide", select: p => p.open ?? null }, Match)` |
-| 新页签顶部的快捷操作，使用 open。 | list · root | `add({ name: "sidebar.right.tab.guide.actions", id: "org.example.demo", order: 20 }, Mark)` |
-| 新页签启动器前的入口，使用 open。 | keyed · session | `add({ name: "sidebar.right.tab.guide.entry", key: "new" }, Mark)` |
-| 详情页签条之前添加菜单，读取 tab、open。 | list · session | `add({ name: "sidebar.right.tab.menu.item", id: "org.example.demo", order: 20 }, Mark)` |
+| `sidebar.right.pane.tab` / `tab.title` | keyed·session | 详情内容前视图（`tab`/`open`，`key: "files"`）/ 替换页签按钮（`tab`/`title`/`selected`，`key: "changes"`） |
+| `sidebar.right.tab.document` / `action` / `actions` | keyed / keyed / list·session | 替换预览（`key: "markdown"`）/ 按类型动作（`key: "text"`）/ 通用动作，读 `file`/`path`/`active` |
+| `sidebar.right.tab.document.office.native` / `action` | single·session | 替换富文本预览 / 上方动作，读 `file`/`path`/`active` |
+| `sidebar.right.tab.document.office.pdf` / `action` | keyed·session | PDF 接管 / 顶部动作，读 `file`/`path`/`active`；`key: "pdf"` |
+| `sidebar.right.tab.document.office.spreadsheet` | keyed·session | 替换非空表格，读 `file`/`sheet`；`key: "table"` |
+| `sidebar.right.tab.document.unpreviewable` | list·session | 无法预览时打开方式，读 `file`/`path`/`active` |
+| `sidebar.right.tab.files.actions` / `menu.item` | list·session | 文件页签前动作（`name`）/ 页签条前菜单（`tab`/`open`） |
+| `sidebar.right.tab.guide` / `actions` / `entry` | chain·session / list·root / keyed·session | 接管新页签启动器（`open`/`browse`，`select: p => p.open ?? null`）/ 顶部快捷（`open`）/ 启动器前入口（`open`，`key: "new"`） |
 
-### 工具调用
+</details>
 
-| 位置与附加字段 | 类型与作用域 | 注册示例 |
+<details> <summary><b>工具调用（3）</b></summary>
+
+| 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
-| 工具媒体卡中的文件链接位置，读取 tool、paths。 | single · session | `add({ name: "tool.call.images" }, Mark)` |
-| 按 tool.name 替换工具步骤，读取 tool。 | keyed · session | `add({ name: "tool.call.toolview", key: "read" }, Mark)` |
-| 工具返回可视卡片时按工具名渲染，读取 tool、block。 | keyed · session | `add({ name: "tool.view.cordis", key: "read" }, Mark)` |
+| `tool.call.images` | single·session | 工具媒体卡文件链接位置，读 `tool`/`paths` |
+| `tool.call.toolview` / `tool.view.cordis` | keyed·session | 按 `tool.name` 替换工具步骤（`tool`）/ 渲染可视卡片（`tool`/`block`）；`key: "read"` |
 
-## 宿主维护
-
-在宿主根目录执行。`prepare` 校验 nsh-engine 0.11.1 crate 摘要，在 `.audit/nsh-engine` 应用[引擎补丁](../patches/nsh-engine-0.11.1.patch)，由根 Cargo.toml 引用。
-
-```sh
-bun install --frozen-lockfile
-cargo fetch --locked
-nsh check .
-bun run test:extensions
-bun scripts/test-extension-engine.ts
-bun run build
-```
-
-桌面执行 `nsh package . --target windows -o dist/windows`，按平台替换为 `linux` 或 `macos`。终端用[打包脚本](../.github/scripts/tui/build.ts)保持相同应用 ID。TUI 启动器直接读取 bundle，补丁在入口执行前从内嵌 `nsh.json` 恢复配置。同一用户和数据目录的两端共享信任记录，已运行的另一端重启后读取新状态。
-
-调整适配器合约后运行 `bun scripts/extension-types.ts` 重新生成发布类型。升级 NSH 时同步更新补丁及摘要，复测冷启动、热安装、试运行、撤销和回滚。参考 [NSH 扩展指南](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/website/zh-CN/docs/extensions.md) 和 [Android 宿主示例](https://github.com/longbridge/nsh/blob/a19b7ae7327820fb7e9a2a806ca58af050150a7c/crates/nsh-platform-android/tests/extensions/App.tsx)。
+</details>
