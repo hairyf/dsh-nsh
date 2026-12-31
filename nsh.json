@@ -17,7 +17,13 @@
   "theme": "./theme.json",
   "ios": {
     "infoPlist": {
-      "NSCameraUsageDescription": "Scan the pairing code on your computer."
+      "NSCameraUsageDescription": "Scan the pairing code on your computer.",
+      "NSMicrophoneUsageDescription": "Use the microphone for voice input and live calls."
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "Use the microphone for voice input and live calls."
     }
   },
   "capabilities": {
