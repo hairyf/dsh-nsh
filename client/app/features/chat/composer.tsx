@@ -445,7 +445,20 @@ export function Composer(props: ComposerProps) {
                 selectionColor: alpha(colors.text, 0.2),
               }}
             />
-            <View style={desktop ? { marginTop: 16, minHeight: 32 } : { position: "absolute", left: 0, right: 0, bottom: 0, height: 36 }}>
+            <View
+              style={
+                desktop
+                  ? { marginTop: 16, minHeight: 32 }
+                  : {
+                      position: "absolute",
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 36,
+                      pointerEvents: "box-none",
+                    }
+              }
+            >
             <If when={desktop && !tools.active()}>
               <DesktopControls store={store} width={width()} trailing={toolWidth()} />
             </If>
