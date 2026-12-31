@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import config from "../../../nsh.json" with { type: "json" };
 import { buildEnvironment, selectIdentity } from "./identity.ts";
@@ -129,7 +130,7 @@ test("CI keychain helpers validate inputs and restrict cleanup to RUNNER_TEMP", 
   assert.throws(() => validateApiIds("bad", "8fbd0529-23a5-4c18-bb13-a1db8403b7ca"));
   assert.equal(
     validateCleanupRoot("/tmp/runner/apple-signing-1234", "/tmp/runner"),
-    "/tmp/runner/apple-signing-1234",
+    resolve("/tmp/runner/apple-signing-1234"),
   );
   assert.throws(() => validateCleanupRoot("/tmp/other/apple-signing-1234", "/tmp/runner"));
   assert.throws(() => validateCleanupRoot("/tmp/runner/wrong-prefix", "/tmp/runner"));
