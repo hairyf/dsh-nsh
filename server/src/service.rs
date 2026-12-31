@@ -793,7 +793,6 @@ impl DshNshService {
             require_str(&params, "text")?
         };
 
-        self.apply_owed_setup(&sid).await?;
         self.prompt_host_session(session, &text, mode, &attachments, params["requestId"].as_str()).await
     }
 

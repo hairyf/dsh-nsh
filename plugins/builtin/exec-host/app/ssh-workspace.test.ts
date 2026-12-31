@@ -221,6 +221,21 @@ test("SSH uses the main composer and sends a standard prompt to the remote works
   checkRemote(app);
 });
 
+test("a slow first snapshot allows switching and cannot send into the next chat", async () => {
+  const app = await openRepository();
+  await app.press("id:fixture-defer-session");
+  await app.type("id:app-composer-input", "delayed prompt");
+  await app.press("id:app-composer-send");
+  await app.waitFor("text:OpenPending");
+  await app.press("id:fixture-open-local-b");
+  await app.type("id:app-composer-input", "local draft");
+  await app.press("id:fixture-resolve-open");
+  await app.waitFor("text:OpenIdle");
+  expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);
+  expect(app.value("id:app-composer-input")).toBe("local draft");
+  expect(app.shows("text:ssh-project received delayed prompt")).toBe(false);
+});
+
 test("a rejected execution target preserves the unsent prompt", async () => {
   const app = await openRepository();
   const prompt = "simulate wrong target";

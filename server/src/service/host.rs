@@ -301,6 +301,8 @@ impl DshNshService {
                 .resolve(s.cwd.as_deref(), workspace.map(|w| w.path.as_str()))?
         };
         let live = self.watch_session(conn.clone(), &s);
+        // A delayed setup must never reattach this session after the user switches away.
+        self.apply_owed_setup(sid).await?;
         let deadline = Instant::now() + Duration::from_secs(10);
         if mode != "interrupt" && !wait_for_follow(&live, deadline, |v| v.ready).await? {
             bail!("session/snapshot-pending");

@@ -99,6 +99,11 @@ for (const [provider, name] of [["docker", "worker"], ["wsl", "Ubuntu"]] as cons
     await app.press("id:ssh-connect");
     await app.waitFor("text:Opened " + name + " /home/dev/project");
     expect(app.shows("id:workspace-creator-modal")).toBe(false);
+    const prompt = "Check " + name;
+    await app.type("id:app-composer-input", prompt);
+    await app.press("id:app-composer-send");
+    await app.waitFor("text:ssh-project received " + prompt);
+    expect(app.value("id:app-composer-input")).toBe("");
   });
 }
 

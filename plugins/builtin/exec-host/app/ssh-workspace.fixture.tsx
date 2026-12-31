@@ -163,6 +163,7 @@ mount(() => {
   const closedCount = signal(0);
   const execHostEnabled = signal(true);
   const deferOpen = signal(false);
+  const delayedSession = signal("");
   let failDiscovery = false;
   void Storage.getItem("fixture.failDocker").then((v) => {
     failDiscovery = v === "1";
@@ -492,10 +493,15 @@ mount(() => {
   };
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
-    dispatch: dispatchSync,
+    dispatch(action, args) {
+      if (["sessions/create", "sessions/get", "sessions/prompt"].includes(action) &&
+          JSON.parse(args).sessionId !== "local-session-b") throw Error("Blocking remote RPC: " + action);
+      return dispatchSync(action, args);
+    },
     async dispatchAsync(action, args) {
-      if (action === "sshWorkspace/open" && deferOpen()) {
+      if ((action === "sshWorkspace/open" && deferOpen()) || delayedSession() === action) {
         deferOpen.set(false);
+        delayedSession.set("");
         return await new Promise<string>((resolve) => {
           pendingOpen.set({
             resolve: () => {
@@ -586,6 +592,9 @@ mount(() => {
         </Button>
         <Button testID="fixture-defer-open" onPress={() => deferOpen.set(true)}>
           <Text>DeferOpen</Text>
+        </Button>
+        <Button testID="fixture-defer-session" onPress={() => delayedSession.set("sessions/get")}>
+          <Text>Delay</Text>
         </Button>
         <Button testID="fixture-resolve-open" onPress={() => pendingOpen()?.resolve()}>
           <Text>ResolveOpen</Text>
