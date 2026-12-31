@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
+    "dev": "bun package-native.ts && astro dev",
     "check": "astro check",
-    "build": "astro build",
+    "build": "bun package-native.ts && astro build",
     "preview": "astro preview"
   },
   "dependencies": {

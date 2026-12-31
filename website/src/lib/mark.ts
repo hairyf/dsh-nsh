@@ -1,36 +1,12 @@
-// Extrude the app mark along the x-axis and use the same contour for the particle mask.
-function silver(ctx: CanvasRenderingContext2D, mark: Path2D, shift: number, light: boolean) {
-  const edge = ctx.createLinearGradient(0, 152, 0, 872)
-  const edgeColors = ['#101014', '#f9f9ff', '#48484c', '#101013', '#b9b9c1', '#222225', '#111114', '#eeeeef', '#4d4d52']
-  edgeColors.forEach((color, index) => edge.addColorStop(index / 8, color))
-  ctx.fillStyle = edge
-  ctx.strokeStyle = light ? '#76767c' : '#e0e0e7'
-  ctx.lineWidth = 1.6
-  ctx.translate(91, 0)
-  ctx.stroke(mark)
-  for (let i = 0; i < 13; i++) {
-    ctx.fill(mark, 'evenodd')
-    ctx.translate(-7, 0)
-  }
-  const sheen = ctx.createLinearGradient(220, 132 + shift, 876, 886 + shift)
-  const bands = ['#7c7c83', '#fafaff', '#c3c3ca', '#f7f7f9', '#88888f', '#b5b5bc', '#fbfbff', '#c3c3c8']
-  bands.forEach((color, index) => sheen.addColorStop(index / 7, color))
-  ctx.fillStyle = sheen
-  ctx.fill(mark, 'evenodd')
-  ctx.lineWidth = 6
-  ctx.strokeStyle = light ? '#86868b' : '#fdfdff'
-  ctx.stroke(mark)
-  ctx.save()
-  ctx.clip(mark, 'evenodd')
-  ctx.lineWidth = 13
-  ctx.strokeStyle = '#00000020'
-  ctx.stroke(mark)
-  ctx.restore()
+function smooth(value: number) {
+  const u = Math.max(0, Math.min(1, value))
+  return u * u * (3 - 2 * u)
 }
 
 export function mountMark(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
-  const mark = new Path2D(canvas.dataset.mark!)
+  const face = canvas.nextElementSibling as SVGSVGElement
+  const mark = new Path2D(face.querySelector('path')!.getAttribute('d')!)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const hero = canvas.closest('section')!
   const dots = Array.from({ length: 13800 }, () => {
@@ -41,71 +17,94 @@ export function mountMark(canvas: HTMLCanvasElement) {
     } while (!ctx.isPointInPath(mark, x + 192, y + 152, 'evenodd'))
     return {
       x: x / 720 - .5, y: y / 720 - .5,
-      noise: Math.random(), phase: Math.random() * Math.PI * 2,
+      depth: Math.random() - .5,
+      source: Math.random(),
+      departure: Math.random() * 1.07 + Math.random() * .09,
       scatter: (Math.random() - .5) * Math.random() ** 3,
       radius: .65 + Math.random() * 1.1,
     }
   })
   let width = 0, height = 0, frame = 0, prev = 0
-  let visible = false, hover = false, light = false
-  let px = 0, py = 0, offsetX = 0, offsetY = 0
+  let visible = false, hover = false
+  let px = 0, py = 0, influence = 0
   const start = performance.now()
 
   function draw(now: number) {
     const still = reduced.matches
     const t = still ? 0 : now * .00065
     const mobile = width <= 760
-    const size = mobile ? 166 : Math.min(width * .226, height * .55, 310)
-    const cx = mobile ? width / 2 : width / 2 + Math.min(width * .238, 315)
-    const cy = mobile ? 133 : height * .427
-    const progress = still ? 0 : Math.min(1, Math.max(0, -hero.getBoundingClientRect().top / height))
-    const intro = still ? 1 : Math.min(1, (now - start) / 1150)
-    const drift = Math.min(1, (1 - intro) ** 3 + progress ** 1.7)
-    offsetX += ((hover && !still ? (px - cx) * .065 : 0) - offsetX) * .14
-    offsetY += ((hover && !still ? (py - cy) * .068 : 0) - offsetY) * .14
+    const bounds = face.getBoundingClientRect()
+    const rect = canvas.getBoundingClientRect()
+    const size = bounds.width
+    const cx = bounds.left - rect.left + size / 2, cy = bounds.top - rect.top + size / 2
+    const seconds = still ? 3.1 : (now - start) * .000635
+    const fade = 1 - smooth((seconds - 2.68) / .42)
+    influence += ((hover && !still ? 1 : 0) - influence) * .16
+    face.style.opacity = String(smooth((seconds - 2.32) / .72))
     ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = light ? '#181818' : '#f7f7f7'
+    ctx.fillStyle = '#f7f7f7'
     const count = mobile ? 8400 : Math.min(dots.length, Math.round(width * 13))
-    const spread = mobile ? width : Math.min(width, 1800)
     const band = mobile ? 234 : height * .856
-    const rise = mobile ? 145 : height * .52
-    const logoX = cx + offsetX - size * .052
-    const logoY = cy + offsetY
-    const tilt = offsetY * .22 + 8
-    const face = Math.max(0, 1 - drift * 3.6)
-    ctx.save()
-    ctx.globalAlpha = face
-    ctx.translate(logoX, logoY)
-    ctx.transform(size * .895 / 720, tilt / 720, 0, size / 720, 0, 0)
-    ctx.translate(-552, -512)
-    silver(ctx, mark, Math.sin(t) * 44 + offsetX * 2, light)
-    ctx.restore()
+    const rise = mobile ? 112 : height * .52
+    const wave = (u: number, depth: number, scatter: number) => {
+      const x = u * width
+      const crest = Math.sin(10 * u + depth * 1.1 + t * .86) * (mobile ? 12 : 38)
+      const offset = (x - cx) / size
+      // Bend the entire ribbon under the logo, keeping the outer strand continuous.
+      const floor = cy + size * .64 - size * .99 * offset ** 4
+      const y = band + crest - rise * u ** 8
+      const arc = (floor + y + Math.sqrt((floor - y) ** 2 + 1600)) / 2
+      return arc + (depth * depth + scatter) * (mobile ? 38 : 68)
+    }
     for (let i = 0; i < count; i++) {
       const point = dots[i]
       const u = i / count
-      const depth = point.noise - .5
-      const wave = Math.sin(10 * u + depth * 1.1 + t * .86) * (mobile ? 16 : 44)
-      const wx = width / 2 + (u - .5) * spread
-      const wy = band + wave + (depth * depth + point.scatter) * 95 - rise * u ** 8
+      const {depth, scatter} = point
+      const wx = u * width
+      const wy = wave(u, depth, scatter)
+      const dx = wx - px, dy = wy - py
+      const push = influence * (.09 + point.radius * .09) * Math.max(0, 1 - (dx * dx + dy * dy) / 16000) ** 2
       const intensity = (1 - Math.abs(depth)) * (mobile ? .32 : Math.min(1, u * 1.25))
-      ctx.globalAlpha = intensity * (light ? .95 : .77)
-      ctx.fillRect(wx, wy, point.radius, point.radius)
+      ctx.globalAlpha = intensity * .77
+      ctx.fillRect(wx + dx * push, wy + dy * push, point.radius, point.radius)
 
-      if (face > .98 && point.noise > .16) continue
-      const loose = point.scatter * (mobile ? 96 : 168)
-      const x = logoX + point.x * size * .895 + loose * Math.cos(t + point.phase)
-      const y = logoY + point.y * size + Math.sin(t + point.phase) * loose + point.x * tilt
-      const dx = px - x, dy = py - y
-      const pull = hover && !still ? .23 * Math.max(0, 1 - (dx * dx + dy * dy) / 9800) ** 2 : 0
-      const dissolve = Math.min(1, drift * (1 + point.noise))
-      const radius = point.radius * (1 + .72 * drift)
-      ctx.globalAlpha = Math.min(1, 1 - face + Math.abs(point.scatter) * .9) * (1 - dissolve * .8)
-      ctx.fillRect(x + dx * pull + (wx - x) * dissolve, y + dy * pull + (wy - y) * dissolve, radius, radius)
+      const age = seconds - point.departure
+      if (!fade || age <= 0) continue
+      // Each grain lifts off from its own place on the moving ribbon. Match the
+      // local tangent there and the orbital velocity at the other end of the arc.
+      const source = mobile ? .12 + point.source * .76 : .39 + point.source * .51
+      const origin = source * width
+      const side = origin < cx ? 1 : -1
+      const distance = Math.min(1, Math.abs(cx - origin) / (size * 1.65))
+      const climb = .32 + .17 * distance
+      const phase = Math.max(0, age - climb)
+      const angle = .58 + .67 * distance + .22 * depth + phase * 5.8
+      const radius = size * (.78 + depth * .11 + scatter * .14)
+      const sin = Math.sin(angle), cos = Math.cos(angle)
+      let startX = cx + side * radius * sin
+      let startY = cy + radius * (.68 * cos + .25 * sin)
+      if (age < climb) {
+        const p = age / climb, q = 1 - p
+        const y = wave(source, depth, scatter)
+        const slope = wave(source + 1 / width, depth, scatter) - y
+        const run = side * (.3 * Math.abs(origin - cx) + radius * .27) / Math.hypot(1, slope)
+        const velocity = climb * radius * 5.8
+        const blend = smooth(p)
+        startX = origin + blend * (startX - origin) + 3 * p * q * q * run - q * p * p * velocity * side * cos
+        startY = y + blend * (startY - y) + 3 * p * q * q * run * slope - q * p * p * velocity * (.25 * cos - .68 * sin)
+      }
+      const remaining = Math.max(0, 1.24 - phase)
+      const lock = 1 - smooth(remaining / 1.04)
+      const targetX = cx + (point.x * .895 - .052) * size
+      const targetY = cy + (point.y + point.x * 8 / 720) * size
+      const enter = smooth(age / .15)
+      ctx.globalAlpha = fade * enter * (.47 + .25 * lock + .21 * depth)
+      ctx.fillRect(startX + (targetX - startX) * lock, startY + (targetY - startY) * lock, point.radius, point.radius)
     }
   }
 
   function tick(now: number) {
-    if (now - prev >= 30) {
+    if (now - start < 4900 || now - prev >= 30) {
       draw(now)
       prev = now
     }
@@ -114,7 +113,6 @@ export function mountMark(canvas: HTMLCanvasElement) {
   function update() {
     cancelAnimationFrame(frame)
     if (!visible || document.hidden) return
-    light = document.documentElement.dataset.theme === 'light'
     draw(performance.now())
     if (!reduced.matches) frame = requestAnimationFrame(tick)
   }
@@ -138,7 +136,6 @@ export function mountMark(canvas: HTMLCanvasElement) {
     visible = entry.isIntersecting
     update()
   }).observe(canvas)
-  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   reduced.addEventListener('change', update)
   document.addEventListener('visibilitychange', update)
 }

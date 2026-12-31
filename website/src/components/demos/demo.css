@@ -1,11 +1,7 @@
 .atlas-demo {
   --surface: #111;
-  --control: #1e1e1e;
   --bubble: #252525;
   --blue: #86adff;
-  --green: #87d66d;
-  --red: #ff7976;
-  --violet: #c8a6ff;
   --gold: #ffd057;
   --shadow: 0 26px 90px -20px #0007;
   position: relative;
@@ -23,19 +19,8 @@
   overflow: hidden;
   transition: background-color .3s, color .3s, box-shadow .3s;
 }
-[data-theme='light'] .atlas-demo {
-  --surface: #fff;
-  --control: #f5f5f5;
-  --bubble: #eaeaea;
-  --blue: #1d55d6;
-  --green: #237414;
-  --red: #c22d2b;
-  --violet: #6b3fd0;
-  --gold: #8a5a00;
-  --shadow: 0 24px 72px -22px #0003;
-}
 .atlas-demo :focus-visible:not(input, select) { outline: 2px solid var(--blue); outline-offset: -2px }
-.atlas-demo [data-conversation], .atlas-demo [data-scene], .atlas-demo [data-replies] > *, .atlas-demo details[open] > div {
+.atlas-demo [data-replies] > *, .atlas-demo details[open] > div {
   animation: atlas-show .32s cubic-bezier(.18,.8,.24,1) both;
 }
 .atlas-demo [data-replies] > p { animation-delay: .25s }

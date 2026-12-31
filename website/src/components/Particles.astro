@@ -1,17 +1,37 @@
 ---
-import { markPath as path } from '../lib/icon'
+import { markPath } from '../lib/icon'
+const edge = ['#101014', '#f9f9ff', '#48484c', '#101013', '#b9b9c1', '#222225', '#111114', '#eeeeef', '#4d4d52']
+const face = ['#7c7c83', '#fafaff', '#c3c3ca', '#f7f7f9', '#88888f', '#b5b5bc', '#fbfbff', '#c3c3c8']
 ---
 <div class="art" aria-hidden="true">
-  <canvas data-mark={path}></canvas>
-  <noscript><svg viewBox="0 0 1024 1024"><path d={path} fill="currentColor" fill-rule="evenodd"/></svg></noscript>
+  <canvas></canvas>
+  <svg viewBox="-360 -360 720 720" class="silver">
+    <defs>
+      <path id="app-mark" d={markPath} fill-rule="evenodd" clip-rule="evenodd" />
+      <clipPath id="mark-clip"><use href="#app-mark" /></clipPath>
+      <linearGradient id="edge" x1="0" y1="152" x2="0" y2="872" gradientUnits="userSpaceOnUse">
+        {edge.map((color, i) => <stop offset={i / 8} stop-color={color} />)}
+      </linearGradient>
+      <linearGradient id="face" x1="220" y1="132" x2="876" y2="886" gradientUnits="userSpaceOnUse">
+        {face.map((color, i) => <stop offset={i / 7} stop-color={color} />)}
+      </linearGradient>
+    </defs>
+    <g transform="translate(-37.44 0) matrix(.895 .011111 0 1 0 0) translate(-552 -512)">
+      <use href="#app-mark" x="91" stroke="#e0e0e7" stroke-width="1.6" fill="none" />
+      {Array.from({length: 13}, (_, i) => <use href="#app-mark" x={91 - i * 7} fill="url(#edge)"/>)}
+      <use href="#app-mark" fill="url(#face)" stroke="#fdfdff" stroke-width="6" />
+      <use href="#app-mark" fill="none" clip-path="url(#mark-clip)" stroke="#00000020" stroke-width="13" />
+    </g>
+  </svg>
 </div>
 <style>
-  .art { position: absolute; inset: 0; pointer-events: none; overflow: clip }
+  .art { position: absolute; inset: 0; pointer-events: none; overflow: clip; container-type: size }
   canvas { width: 100%; height: 100%; display: block }
-  noscript svg { position: absolute; top: 8%; right: 7%; height: 80% }
-  @media(max-width: 760px) {noscript svg { left: 12%; height: 38%; margin: auto }}
+  .silver { position: absolute; top: 42.7%; left: calc(50% + min(23.8vw, 315px)); transform: translate(-50%, -50%); width: min(22.6vw, 55cqh, 310px); overflow: visible }
+  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) { .silver { opacity: 0 } }
+  @media(max-width: 760px) { .silver { left: 50%; top: 133px; width: 166px } }
 </style>
 <script>
   import { mountMark } from '../lib/mark'
-  mountMark(document.querySelector('canvas[data-mark]')!)
+  mountMark(document.querySelector('.art canvas')!)
 </script>
