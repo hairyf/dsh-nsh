@@ -63,7 +63,7 @@ export function nativeNotifications(
         });
         return filter;
       });
-    filters.set(current);
+    untracked(() => filters.set(current));
   });
   const allow = (row: SessionSummary) =>
     !modes.available().some((plugin) => plugin.modeSessionIds?.(store)?.has(row.id)) &&
