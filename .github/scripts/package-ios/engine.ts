@@ -25,7 +25,7 @@ export function buildEngine(app: string, out: string) {
   run("git", "-c", "core.autocrlf=false", "checkout", "--detach", revision);
   // Composition checks the unmodified shared host's runtime dependencies first.
   run("bash", "tooling/ios/prepare-engine.sh");
-  run("git", "apply", join(import.meta.dirname, "host.patch"));
+  run("git", "apply", join(import.meta.dirname, "../../../runtime/ios/host.patch"));
   run("bash", "tooling/ios/build-engine-native.sh", "iphoneos", join(app, "Frameworks"));
   // The direct clang builds emit minimal plists without Xcode's device metadata.
   for (const { name, dir } of engineFrameworks(app)) {

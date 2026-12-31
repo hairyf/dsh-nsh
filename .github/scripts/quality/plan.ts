@@ -119,7 +119,7 @@ export function plan(paths?: string[], release = false) {
       builds.add("standard-macos-arm64");
       continue;
     }
-    if (path === ".github/workflows/release-testflight.yml") {
+    if (path === ".github/workflows/release-testflight.yml" || path === "runtime/ios/host.patch") {
       app = true;
       hosts.add("app-ios");
       builds.add("mobile-ios");
