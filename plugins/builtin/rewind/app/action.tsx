@@ -43,7 +43,7 @@ function action(store: DshStore, item: () => Target, button: () => ViewStyle) {
           }}
           trigger={<BaseButton testID="rewind-message" accessibilityLabel={label()} tooltip={<Tip label={label()} />}
             disabled={blocked()} style={button()} hoverStyle={menuHighlight()} activeStyle={menuPressed()} focusVisibleStyle={focusRing()}>
-            <Icon name="undo" size={16} tint={colors.muted} />
+            <Icon name="undo" size={14} tint={colors.muted} />
           </BaseButton>}
           popupStyle={popoverLook({ width: Math.min(300, windowSize().width - 76) })}>
           <If when={!impact()}>

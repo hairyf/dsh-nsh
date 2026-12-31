@@ -68,6 +68,12 @@ mount(() => {
         draft.set("other");
         release();
       },
+      "mod+shift+5": () => {
+        prompt.inboxId = "";
+        prompt.text = message.text;
+        pending.set(true);
+      },
+      "mod+shift+6": () => pending.set(false),
       "mod+shift+4": () => {
         pending.set(true);
         draft.set("现有草稿");
@@ -88,7 +94,7 @@ mount(() => {
           <ChatMessage
             store={store}
             row={() => ({ kind: "pending", key: "waiting", stable: false, prompt })}
-            compact={true}
+            compact={windowSize().width < 600}
           />
         </If>
       </If>

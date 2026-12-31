@@ -35,7 +35,7 @@ export function elapsed(ms: number, zh: boolean) {
   return zh ? `${minutes} 分 ${Math.floor(seconds)} 秒` : `${minutes}m ${Math.floor(seconds)}s`;
 }
 
-export function messageActionButton(compact: boolean): ViewStyle {
+export function messageActionButton(compact: boolean): ViewStyle & { height: number } {
   const size = compact ? 38 : 32;
   return { width: size, height: size, borderRadius: 8, alignItems: "center", justifyContent: "center" };
 }
@@ -133,7 +133,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
       </If>
       <BaseButton accessibilityLabel={copyLabel()} tooltip={<Tip label={copyLabel()} />} onPress={copy}
         hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
-        <Icon name={copied() === item().id ? "check" : "copy"} size={16} tint={colors.muted} />
+        <Icon name={copied() === item().id ? "check" : "copy"} size={user() ? 14 : 16} tint={colors.muted} />
       </BaseButton>
       <If when={!props.copyOnly}>
       <If when={!user()}>
@@ -147,7 +147,7 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
         trigger={
           <View accessibilityLabel={moreLabel()} tooltip={<Tip label={moreLabel()} />} style={button()}
             hoverStyle={menuHighlight()} activeStyle={menuPressed()} focusVisibleStyle={focusRing()}>
-            <Text style={{ color: colors.muted, fontSize: 19, userSelect: "none" }}>⋯</Text>
+            <Text style={{ color: colors.muted, fontSize: user() ? 16 : 19, userSelect: "none" }}>⋯</Text>
           </View>
         }>
         <Action icon="copy" label={copyLabel()} run={copy} />

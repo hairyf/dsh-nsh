@@ -621,8 +621,8 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore; compact: b
           <Text style={{ color: colors.muted, fontSize: 13 }}>{zh() ? `${prompt().attachments.length} 个附件` : `Attachments: ${prompt().attachments.length}`}</Text>
         </If>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <Icon name={prompt().failed ? "diagnostics" : "clock"} size={14} tint={colors.muted} />
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: button().height }}>
+        <Icon name={prompt().failed ? "diagnostics" : "clock"} size={12} tint={colors.muted} />
         <Text style={{ fontSize: 12, marginHorizontal: 6, color: colors.muted }}>{status()}</Text>
         <If when={!!prompt().inboxId && prompt().sourceKind !== "tool-jobs"}>
           {pendingActions(store, prompt, button)}
@@ -635,7 +635,7 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore; compact: b
             focusVisibleStyle={focusRing()}
             onPress={remove}
           >
-            <Icon name="close" size={16} tint={colors.muted} />
+            <Icon name="close" size={14} tint={colors.muted} />
           </BaseButton>
         </If>
       </View>

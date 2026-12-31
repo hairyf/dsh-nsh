@@ -57,6 +57,20 @@ test("retry a failed preview and rewind only the conversation", async () => {
   await app.waitFor("text:conversation|继续|原话");
 });
 
+for (const width of [440, 960]) {
+  test("sending and delivered messages reserve the same space at " + width, async () => {
+    const app = await open(fixture, { ...desktop, width });
+    await app.keyboard.press("mod+shift+5");
+    await app.waitFor("text:发送中…");
+    const bubble = app.layout("text:继续");
+    const next = app.layout("text:||");
+    await app.keyboard.press("mod+shift+6");
+    await app.waitFor("id:app-msg-msg-3");
+    expect(app.layout("text:继续")).toEqual(bubble);
+    expect(app.layout("text:||")).toEqual(next);
+  });
+}
+
 test("withdrawing pending steering preserves an existing draft", async () => {
   const app = await open(fixture, desktop);
   await app.keyboard.press("mod+shift+4");
