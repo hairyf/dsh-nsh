@@ -1,5 +1,6 @@
 import { cleanup, signal } from "nsh";
 import { SupermeshIcon } from "./icon";
+import { supermeshNotifications } from "./notifications";
 import { QueryClient, QueryClientProvider } from "nsh-query";
 import type { AppPluginAdapter, SidebarPluginPageProps } from "../../../../client/inject/app-types";
 import { supermeshMeta } from "../meta";
@@ -81,6 +82,18 @@ export const supermeshAppPlugin: AppPluginAdapter = {
   meta: supermeshMeta,
   renderIcon: SupermeshIcon,
   mountPoints: ["app.sidebar"],
+  notificationOptions: [
+    {
+      id: "supermesh",
+      title: ["Supermesh 消息", "Supermesh messages"],
+      detail: [
+        "接收编排、接待和执行会话的通知",
+        "Notify for orchestration, reception and worker sessions",
+      ],
+      defaultValue: false,
+    },
+  ],
+  notificationFilter: supermeshNotifications,
   sidebarItem: (t) => ({
     id: supermeshMeta.id,
     page: "plugin:supermesh",

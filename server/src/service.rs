@@ -957,7 +957,9 @@ impl DshNshService {
             "next" => json!({"kind":"next"}),
             _ => bail!("invalid approval decision"),
         };
-        self.answer_pending(&sid, &event_id, outcome, true).await?;
+        let client = params["clientId"].as_str();
+        self.answer_pending(&sid, &event_id, client, outcome, true)
+            .await?;
         Ok(json!({ "ok": true, "eventId": event_id, "decision": decision }))
     }
 
@@ -970,7 +972,9 @@ impl DshNshService {
             let answers = params["answers"].as_array().ok_or_else(|| anyhow!("missing answers"))?;
             json!({"kind":"result","value":{"answers":answers}})
         };
-        self.answer_pending(&sid, &event_id, outcome, false).await?;
+        let client = params["clientId"].as_str();
+        self.answer_pending(&sid, &event_id, client, outcome, false)
+            .await?;
         Ok(json!({ "ok": true, "eventId": event_id }))
     }
 

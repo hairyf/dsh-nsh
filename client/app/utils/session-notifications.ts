@@ -1,5 +1,6 @@
 import { effect, Notifications, signal, untracked } from "nsh";
 import { alertTitle, publicText, turnOutcome, type AlertKind } from "./notify/chat_alerts";
+import { notificationEnabled } from "../../shared/notification-settings";
 import { liveActivityOf, learnLiveTitles } from "./notify/live_activity";
 import type { SessionSummary } from "../../shared/contracts/models";
 import type { DshStore } from "../../shared/app-store";
@@ -15,6 +16,11 @@ export interface NotificationEvent {
   eventId: string;
   title: string;
   body: string;
+  kind?: AlertKind;
+  preference?: string;
+  requestId?: string;
+  publicText?: string;
+  urgent?: boolean;
   // Shared only by sources reporting the same underlying session update.
   sessionUpdate?: [string, number];
 }
@@ -27,7 +33,11 @@ export type Banner = NotificationEvent & { open: () => void };
 const prefix = "dsh:v3:";
 const legacy = "classic:v2:";
 
-function decode(id: string): NotificationTarget | undefined {
+export function notificationId({ owner, mode, path }: NotificationTarget) {
+  return prefix + JSON.stringify([owner, mode, ...path]);
+}
+
+export function decode(id: string): NotificationTarget | undefined {
   const classic = id.startsWith(legacy);
   if (!classic && !id.startsWith(prefix)) return;
   let parts: unknown;
@@ -61,6 +71,7 @@ export async function showNotification(
   event: NotificationEvent,
   eligible: () => boolean,
   foreground?: (event: NotificationEvent) => boolean,
+  native?: (event: NotificationEvent) => boolean,
 ): Promise<boolean> {
   const { owner, mode, path } = event.target;
   const id = prefix + JSON.stringify([owner, mode, ...path]);
@@ -80,7 +91,11 @@ export async function showNotification(
       if (!foreground?.(event)) {
         if (permission !== "granted") return false;
         attempt.submitted = true;
-        if (!(await Notifications.show({ id, title: event.title, body: event.body }))) return false;
+        if (
+          !native?.(event) &&
+          !(await Notifications.show({ id, title: event.title, body: event.body }))
+        )
+          return false;
       }
     }
     delivered.add(key);
@@ -105,6 +120,8 @@ export function listenForSessionNotifications(
     accepts?: (target: NotificationTarget) => boolean;
     modeReady?: (mode: string) => boolean | undefined;
     unavailable?: () => void;
+    allow?: (session: SessionSummary) => boolean;
+    action?: (id: string) => boolean;
   },
 ) {
   let disposed = false;
@@ -142,6 +159,11 @@ export function listenForSessionNotifications(
         sessionUpdate: waiting ? undefined : [source.id, source.updatedAt],
         title: name,
         body: detail || publicText(kind, zh),
+        publicText: publicText(kind, zh),
+        kind,
+        preference: waiting ? kind : "completion",
+        urgent: waiting,
+        requestId,
       },
       () => {
         if (
@@ -149,7 +171,9 @@ export function listenForSessionNotifications(
           generation !== epoch ||
           owner !== scope() ||
           !store.engineReady() ||
-          !store.settings().notificationsEnabled ||
+          !notificationEnabled(store.settings(), waiting ? kind : "completion") ||
+          options?.allow?.(session) === false ||
+          (source !== session && options?.allow?.(source) === false) ||
           isViewing(session.id)
         )
           return false;
@@ -171,7 +195,12 @@ export function listenForSessionNotifications(
     const transcript = store.transcript?.();
     const reason =
       transcript?.sessionId === session.id ? transcript.turns?.at(-1)?.endReason : undefined;
-    const outcome = turnOutcome(reason || "completed", store.settings().lang === "zh-CN");
+    const preview = notificationEnabled(store.settings(), "preview", false);
+    const outcome = turnOutcome(
+      reason || "completed",
+      store.settings().lang === "zh-CN",
+      preview ? session.preview : undefined,
+    );
     return send(session, outcome.kind, session, outcome.text);
   });
   let previous = new Map<string, SessionSummary>();
@@ -360,6 +389,7 @@ export function listenForSessionNotifications(
     if (target.owner !== origin || !store.engineReady()) switchDevice(target.owner);
   };
   const off = Notifications.on("press", ({ id }) => {
+    if (options?.action?.(id)) return;
     const target = typeof id === "string" && decode(id);
     if (target) route(target);
   });

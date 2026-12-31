@@ -4,6 +4,8 @@ import { defaultContentWidth, general, generalError, interfaceSizes, minimumCont
 import { Button, Card, colors, menuPopup, numberInputClasses, numberInputSteps, numberInputText, RowLabel, Segmented, Toggle } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
+import { getActiveAppPlugins } from "../../inject/app";
+import { notificationOptions, notificationValue } from "../../shared/notification-settings";
 import { providerTitle } from "../ui/model-groups";
 import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { Choice, SettingsTrigger } from "../features/providers/controls";
@@ -190,6 +192,12 @@ function DisplayChoice<T extends string>(p: {
 export function DisplaySettingsPage(p: PageProps) {
   const s = p.store;
   const t = translator(s);
+  const options = computed(() => [
+    ...notificationOptions.filter((item) => item.id !== "live" || !platform.desktop),
+    ...(s.engineReady()
+      ? getActiveAppPlugins(s).flatMap((plugin) => plugin.notificationOptions ?? [])
+      : []),
+  ]);
   return (
     <Page id="settings-display" compact={p.compact} title={t("通用", "General")}>
       <If when={generalError()}>
@@ -249,9 +257,12 @@ export function DisplaySettingsPage(p: PageProps) {
             onChange={(hardwareEnterSends) => s.updateSettings({ hardwareEnterSends })}
           />
         </SettingsRow>
+      </Card>
+      <Card title={t("通知", "Notifications")} flush>
         <SettingsRow
+          first
           inline
-          label={t("通知", "Notifications")}
+          label={t("允许通知", "Allow notifications")}
           detail={t("接收会话的系统通知。", "Receive system notifications for chats.")}
         >
           <Toggle
@@ -272,6 +283,21 @@ export function DisplaySettingsPage(p: PageProps) {
             }}
           />
         </SettingsRow>
+        <If when={s.settings().notificationsEnabled}>
+          <Each of={options()} key={(option) => option.id}>
+            {(option) => (
+              <SettingsRow inline label={t(...option().title)} detail={t(...option().detail)}>
+                <Toggle
+                  label={t(...option().title)}
+                  value={notificationValue(s.settings(), option())}
+                  onChange={(value) =>
+                    s.updateSettings({ notificationPreferences: { [option().id]: value } })
+                  }
+                />
+              </SettingsRow>
+            )}
+          </Each>
+        </If>
       </Card>
       <If when={platform.desktop}>
         <Card title={t("窗口与电源", "Window and power")} flush>

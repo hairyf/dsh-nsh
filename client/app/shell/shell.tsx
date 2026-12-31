@@ -1,4 +1,5 @@
 import { AppUpdateDialog } from "./app-update";
+import { nativeNotifications } from "../utils/notify/native";
 import { appUpdate, watchUpdates } from "./update-state";
 import { workspaceCommand } from "../../inject/workspace";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
@@ -385,18 +386,24 @@ export function Shell(props: { store: DshStore }) {
     store.activeSessionId() === id &&
     foreground();
   const banner = signal<Banner | null>(null);
+  const native = nativeNotifications(store, modes, foreground, (target) => listener.route(target));
   const publish: PublishNotification = (event, eligible) =>
-    showNotification(event, eligible, (notice) => {
-      if (!foreground()) return false;
-      banner.set({
-        ...notice,
-        open: () => {
-          banner.set(null);
-          listener.route(notice.target);
-        },
-      });
-      return true;
-    });
+    showNotification(
+      event,
+      eligible,
+      (notice) => {
+        if (!foreground()) return false;
+        banner.set({
+          ...notice,
+          open: () => {
+            banner.set(null);
+            listener.route(notice.target);
+          },
+        });
+        return true;
+      },
+      native.deliver,
+    );
   effect(() => {
     const item = banner();
     if (!item) return;
@@ -404,6 +411,7 @@ export function Shell(props: { store: DshStore }) {
       item.target.owner !== scope() ||
       !store.engineReady() ||
       !store.settings().notificationsEnabled ||
+      (item.preference && store.settings().notificationPreferences?.[item.preference] === false) ||
       (item.target.mode !== "classic" &&
         !modes.available().some((p) => p.meta.id === item.target.mode))
     ) {
@@ -419,37 +427,56 @@ export function Shell(props: { store: DshStore }) {
       if (chat.sessionId === item.target.path[0] && chat.turnError) banner.set(null);
     }
   });
-  for (const plugin of appPlugins) {
-    const subscription = plugin.notifications;
-    if (!subscription) continue;
-    const enabled = computed(() => modes.available().includes(plugin));
-    effect(() => {
-      if (enabled()) subscription.subscribe(store, scope(), publish);
-    });
-  }
+  native.subscribe(publish);
   const openSession=(id:string)=>{
     if(!store.engineReady())return;
     store.selectSession(id);
     navigate("chats");
   };
-  const modeNotification=signal<NotificationTarget|null>(null);
-  const listener=listenForSessionNotifications(store, id=>{
-    modeNotification.set(null);
-    modes.select("classic");
-    openSession(id);
-  }, isViewingSession, scope, ()=>{
-    modes.select("classic");navigate("devices");
-    store.showNotice(zh()?"设备":"Devices",zh()?"请先连接发送通知的设备":"Connect to the device that sent this notification", "warning");
-  }, target=>{
-    if(!modes.available().some(p=>p.meta.id===target.mode))return;
-    batch(()=>{modes.select(target.mode);modeNotification.set(target);});
-  },{
-    publish,
-    accepts:target=>!!appPlugins.find(p=>p.meta.id===target.mode)?.notifications?.accepts(target.path),
-    modeReady:id=>store.management.pluginDiscovery()==="ready" && !modes.refreshing() && !modes.failed()
-      ? modes.available().some(p=>p.meta.id===id) : undefined,
-    unavailable:()=>store.showNotice(zh()?"通知":"Notification",zh()?"该模式不可用":"Mode unavailable","warning"),
-  });
+  const modeNotification = signal<NotificationTarget | null>(null);
+  const listener = listenForSessionNotifications(
+    store,
+    (id) => {
+      modeNotification.set(null);
+      modes.select("classic");
+      openSession(id);
+    },
+    isViewingSession,
+    scope,
+    () => {
+      modes.select("classic");
+      navigate("devices");
+      store.showNotice(
+        zh() ? "设备" : "Devices",
+        zh() ? "请先连接发送通知的设备" : "Connect to the device that sent this notification",
+        "warning",
+      );
+    },
+    (target) => {
+      if (!modes.available().some((p) => p.meta.id === target.mode)) return;
+      batch(() => {
+        modes.select(target.mode);
+        modeNotification.set(target);
+      });
+    },
+    {
+      publish,
+      allow: native.allow,
+      action: native.action,
+      accepts: (target) =>
+        !!appPlugins.find((p) => p.meta.id === target.mode)?.notifications?.accepts(target.path),
+      modeReady: (id) =>
+        store.management.pluginDiscovery() === "ready" && !modes.refreshing() && !modes.failed()
+          ? modes.available().some((p) => p.meta.id === id)
+          : undefined,
+      unavailable: () =>
+        store.showNotice(
+          zh() ? "通知" : "Notification",
+          zh() ? "该模式不可用" : "Mode unavailable",
+          "warning",
+        ),
+    },
+  );
   cleanup(listener);
   effect(()=>{
     const target=modeNotification();

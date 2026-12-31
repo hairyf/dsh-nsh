@@ -19,4 +19,16 @@ export const dsBotAppPlugin: AppPluginAdapter = {
   settingsGroupTitle: { zh: "机器人", en: "Bots" },
   settings: dsBotSettings,
   notifications: botNotifications,
+  notificationOptions: [
+    {
+      id: "botReplies",
+      title: ["DS Bot 回复", "DS Bot replies"],
+      detail: ["机器人发来新回复时通知", "When a bot replies"],
+    },
+    {
+      id: "botGroups",
+      title: ["DS Bot 群消息", "DS Bot group messages"],
+      detail: ["群聊有新消息时通知", "When a group receives a message"],
+    },
+  ],
 };

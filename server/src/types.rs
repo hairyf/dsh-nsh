@@ -1010,6 +1010,8 @@ pub struct AppSettings {
     pub recap_on_open: bool,
     pub vim_mode: bool,
     pub notifications_enabled: bool,
+    #[serde(default)]
+    pub notification_preferences: BTreeMap<String, bool>,
     pub safe_mode: bool,
     pub auto_start_dsh: bool,
     pub voice_provider: String,
@@ -1073,6 +1075,7 @@ impl Default for AppSettings {
             recap_on_open: true,
             vim_mode: false,
             notifications_enabled: true,
+            notification_preferences: BTreeMap::new(),
             safe_mode: false,
             auto_start_dsh: true,
             voice_provider: "deepseek".to_owned(),
