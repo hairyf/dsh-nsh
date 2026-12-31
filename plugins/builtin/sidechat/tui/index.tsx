@@ -1,6 +1,6 @@
 import { BtwPanel } from "./btw-panel";
 import { createSideChat } from "./side-chat";
-import type { TuiPluginAdapter } from "../../../../client/inject/tui-types";
+import type { TuiPluginAdapter } from "@dsh-nsh/extensions";
 import { sidechatCommand, sidechatMeta } from "../meta";
 
 export const sidechatTuiPlugin: TuiPluginAdapter = {

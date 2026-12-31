@@ -6,7 +6,7 @@ import {
 } from "../../../../client/components/gallery-ui";
 import type { DshStore } from "../../../../client/shared/app-store";
 import { withoutAppNotes } from "../../../../client/shared/prompt-text";
-import type { ActionExtension } from "../../../../client/inject/actions";
+import type { ActionExtension } from "@dsh-nsh/extensions";
 import type { Target } from "../shared/engine";
 import { capability, rewindController } from "../shared/controller";
 

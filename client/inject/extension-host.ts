@@ -1,16 +1,15 @@
 import { cleanup, effect, signal, untracked } from "nsh";
 import { Extensions } from "nsh/extensions";
 import type { DshStore } from "../shared/app-store";
-import type { PluginDependencies } from "./builtin-types";
-import { extensionRuntime } from "./cordis";
-import { extensionContext, type Apply } from "./extension-context";
+import type { DshNshAPI, ExtensionPlugin } from "@dsh-nsh/extensions";
+import { extensionMount } from "./extension-context";
 
-type Plugin = { inject?: PluginDependencies; apply: Apply };
+type Plugin = ExtensionPlugin<string>;
 
-export function extensionAPI(store: DshStore) {
-  const mount = extensionRuntime(store);
+export function extensionAPI(store: DshStore): DshNshAPI {
+  const mount = extensionMount(store);
   const registrations = signal(new Map<string, Plugin>());
-  function onEnabled(id: string, start: Apply | Plugin) {
+  function onEnabled(id: string, start: ExtensionPlugin["apply"] | Plugin) {
     const plugin = typeof start === "function" ? { apply: start } : start;
     if (!id || typeof plugin?.apply !== "function") throw Error("Invalid extension registration");
     if (registrations().has(id)) throw Error("Duplicate extension ID");
@@ -53,10 +52,16 @@ export function extensionAPI(store: DshStore) {
             ...plugin.inject,
             plugins: [packageName, ...(plugin.inject?.plugins ?? [])],
           };
-          const stop = mount(id, deps, (scope) =>
-            plugin.apply(
-              extensionContext(store, { packageName, order: Infinity, builtin: false }, scope),
-            ),
+          const stop = mount(
+            id,
+            {
+              packageName,
+              packages: [packageName],
+              order: Infinity,
+              authorized: () =>
+                registrations().get(id) === plugin && authorizedPackage(id) === packageName,
+            },
+            { inject: deps, apply: plugin.apply },
           );
           active.set(id, { plugin, packageName, stop });
         } catch (error) {

@@ -17,7 +17,7 @@ export interface ProviderPatch extends Partial<
 > {
   priority?: number;
   api?: "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
-  authType?: "oauthDeviceFlow" | "dsh-neartoken";
+  authType?: "oauthDeviceFlow";
   models?: Record<string, ModelPatch>;
 }
 
@@ -26,16 +26,6 @@ export interface ProviderPatch extends Partial<
 // Example: acme: { name: "Acme", api: "openai-completions", baseURL: "https://api.example.org/v1",
 //   models: { mini: { type: "chat", enabled: true, capabilities: { vision: true } } } }
 export const providerPatches: Record<string, ProviderPatch> = {
-  neartoken: {
-    priority: 2,
-    description: "NearToken（New API）：用 NearToken 账号登录，直接接入站内对话模型。",
-    enabled: true,
-    name: "NearToken",
-    website: "https://github.com/HuanLinOTO/dsh-neartoken",
-    descriptionEn:
-      "NearToken (New API): sign in with your NearToken account to use its chat models in DSH.",
-    authType: "dsh-neartoken",
-  },
   deepseek: {
     priority: 1,
     description:

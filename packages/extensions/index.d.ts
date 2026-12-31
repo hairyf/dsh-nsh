@@ -9,27 +9,88 @@ import type {
   TerminalAction,
   TerminalOverlayProps,
   PluginDependencies,
+  ComposerEditor,
+  TeamState,
 } from "./adapters";
 export type * from "./adapters";
 export type * from "./ui";
 
 export type Dispose = () => void;
-export interface DshStore {
+export interface PluginHttpOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+  query?: Record<
+    string,
+    string | number | boolean | readonly (string | number | boolean)[] | null | undefined
+  >;
+  headers?: Record<string, string>;
+  body?: unknown;
+}
+export interface PluginHttpError extends Error {
+  status: number;
+  body: unknown;
+  code?: string;
+}
+/** A host can refine snapshot payloads by declaration merging. The published
+ * contract is the minimum required of each binding. */
+export interface HostData {}
+export type Data<Key extends string, Contract> =
+  HostData extends Record<Key, infer Value extends Contract> ? Value : Contract;
+export type DshStore = Data<"store", StoreContract>;
+export type SessionSummary = Data<"session", SessionSnapshot>;
+export type TranscriptItem = Data<"item", MessageSnapshot>;
+export type QueuedMessage = Data<"queued", QueueSnapshot>;
+export type Bundle = Data<"bundle", BundleSnapshot>;
+export interface StoreContract {
+  management: {
+    bundles(): readonly BundleSnapshot[];
+    plugins(): readonly {
+      entryId: string;
+      moduleName: string;
+      enabled: boolean;
+      fiberPhase?: string;
+    }[];
+  };
+  extensions: {
+    settings(): readonly { id: string; setting: ExtensionSetting }[];
+  };
+  overlay: { set(value: `plugin:${string}` | null): void };
   activeSessionId(): string | null | undefined;
   deviceScope(): string;
   engineReady(): boolean;
   settings(): { lang: string };
+  sessions(): readonly SessionSummary[];
+  transcript(): { model: string; items: readonly TranscriptItem[]; running: boolean };
+  currentModel(): { id: string; provider: string } | undefined;
+  modelSelected(id: string, provider: string, model: string): void;
+  draftSetup(): { model?: ModelSelection };
+  chooseSetup(pick: { model?: ModelSelection }): void;
+  conversation(): { team: TeamState; backend: string };
+  draftGeneration(): number;
+  syncing(): boolean;
+  syncError(): string;
+  sending(): boolean;
+  runtime(): { connected: boolean };
+  refreshActiveTranscript(): unknown;
+  sessionProvider(): string | undefined;
+  draft: { (): string; set(value: string): void };
+  sendPrompt(text?: string, mode?: Delivery): unknown;
   showNotice(title: string, detail: string, level?: "info" | "success" | "warning" | "error"): void;
 }
-export interface Bundle {
+export interface BundleSnapshot {
+  official?: boolean;
+  incompatible?: boolean;
+  availability?: string;
+  error?: unknown;
+  rows?: readonly { rowId: string; entryId?: string; moduleName?: string }[];
   name: string;
   version?: string;
   installed: boolean;
   enabled: boolean;
   dshNsh?: { id: string; root: string };
 }
-export interface SessionSummary {
+export interface SessionSnapshot {
   id: string;
+  parentSessionId: string | null;
   title: string;
   preview: string;
   backend: string;
@@ -38,7 +99,7 @@ export interface SessionSummary {
   unread: boolean;
   updatedAt: number;
 }
-export interface TranscriptItem {
+export interface MessageSnapshot {
   id: string;
   text: string;
   role: string;
@@ -46,7 +107,7 @@ export interface TranscriptItem {
   streaming: boolean;
   attachments: unknown[];
 }
-export interface QueuedMessage {
+export interface QueueSnapshot {
   id: string;
   requestId: string;
   inboxId: string | null;
@@ -62,6 +123,23 @@ type RenderSlot = (props: {
   children?: JSX.Element;
 }) => JSX.Element;
 export interface SlotProps extends Props {
+  openPane?: (pane: { key: string; title: string }) => void;
+  locked?: boolean;
+  dismiss?: () => void;
+  reportFailure?: (message: string) => void;
+  provider?: {
+    id: string;
+    provider: string;
+    displayName: string;
+    settingsNs: string;
+    settingsPath: readonly string[];
+    active: boolean;
+    enabled: boolean;
+    description?: string;
+  };
+  configured?: boolean;
+  keyConfigured?: boolean;
+  refresh?: () => void;
   store: DshStore;
   sessionId: string | null | undefined;
   Slot: RenderSlot;
@@ -77,6 +155,8 @@ export interface SlotProps extends Props {
 }
 export type SlotComponent = (props: SlotProps) => JSX.Element;
 export interface SlotOptions {
+  /** For settings.models.provider-card only. The key is the provider ID. */
+  provider?: ProviderRegistration;
   name: SlotName | (string & {});
   id?: string;
   key?: string;
@@ -111,6 +191,31 @@ export interface ProviderInfo {
   capabilities: ProviderCapability[];
   destination: `provider:${string}`;
 }
+export interface ProviderRegistration {
+  name: string;
+  settingsNs?: string;
+  settingsPath?: readonly string[];
+  description?: string;
+  icon?: string;
+  logo?: string;
+  /** Initial state. Without enabled/setEnabled the device stores explicit changes. */
+  defaultEnabled?: boolean;
+  /** Return undefined until the plugin has an explicit preference. */
+  enabled?(): boolean | undefined;
+  /** Persist the preference in the plugin and update enabled() after success. */
+  setEnabled?(enabled: boolean): void | Promise<void>;
+  configured?(): boolean | undefined;
+  capabilities?: readonly ProviderCapability[];
+  models?(): readonly ProviderModelOption[];
+  saveModels?(models: readonly ProviderModelOption[]): void | Promise<void>;
+  refreshModels?(): void | Promise<void>;
+  modelsBusy?(): boolean;
+}
+export interface ProviderModelOption extends Omit<ProviderModelInfo, "provider"> {
+  contextWindow?: number;
+  maxTokens?: number;
+  input?: readonly string[];
+}
 export interface ProviderModelInfo {
   id: string;
   name: string;
@@ -119,6 +224,7 @@ export interface ProviderModelInfo {
   enabled: boolean;
 }
 export interface ProviderService {
+  refresh(): Promise<void>;
   destination(id: string): `provider:${string}`;
   list(filter?: { capability?: ProviderCapability; enabled?: boolean }): Promise<ProviderInfo[]>;
   models(filter?: {
@@ -128,10 +234,82 @@ export interface ProviderService {
   }): Promise<ProviderModelInfo[]>;
 }
 export interface Services {
+  slots: ExtensionContext["slots"];
+  modelDirectories: ModelDirectoryResolver;
   providers: ProviderService;
   bot: { sessionIds(): string[] };
   speech: { canPlay(): boolean; stop?(): void };
+  speechInput: SpeechInputService;
   [name: string]: unknown;
+}
+export interface SpeechInputService {
+  ready(): boolean;
+  provider(): { id: string; name: string; location: "host-local" | "cloud" } | undefined;
+  refresh(): Promise<unknown>;
+  stop(): void;
+  claim(cancel: Dispose): Dispose;
+  record(editor: ComposerEditor): {
+    active(): boolean;
+    eligible(): boolean;
+    levels(): number[];
+    phase(): "idle" | "starting" | "recording" | "transcribing";
+    start(): Promise<void>;
+    cancel(): void;
+    finish(): Promise<void>;
+  };
+}
+
+export type Delivery = "steer" | "queue" | "interrupt";
+export interface OutgoingMessage {
+  sessionId: string | null;
+  text: string;
+  mode: Delivery;
+  attachmentCount: number;
+}
+export interface ModelSelection {
+  provider: string;
+  model: string;
+  reasoningEffort?: string;
+}
+export interface ModelDirectoryState {
+  readonly current: ModelSelection | null;
+  readonly pending: ModelSelection | null;
+  readonly routable: boolean | null;
+  readonly groups: readonly {
+    id: string;
+    models: readonly { id: string; name: string; efforts: readonly string[] }[];
+  }[];
+  readonly failures: readonly string[];
+  readonly status: "idle" | "loading" | "ready" | "selecting" | "error";
+  readonly error: string | null;
+}
+export interface ModelDirectory {
+  readonly store: {
+    getSnapshot(): ModelDirectoryState;
+    subscribe(listener: () => void): Dispose;
+  };
+  load(): Promise<ModelDirectoryState>;
+  select(
+    selection: ModelSelection,
+  ): Promise<
+    { ok: true; value: undefined } | { ok: false; error: { code: string; message: string } }
+  >;
+}
+export interface ModelDirectoryResolver {
+  /** A null session identifies the current unsent draft. */
+  directoryFor(sessionId: string | null | undefined): ModelDirectory;
+  refreshCatalog(): Promise<void>;
+}
+export interface ExtensionEvents {
+  "message/before-send": (
+    message: Readonly<OutgoingMessage>,
+  ) => void | false | Partial<Pick<OutgoingMessage, "text" | "mode">>;
+  "message/sent": (
+    message: Readonly<OutgoingMessage & { sessionId: string; requestId: string }>,
+  ) => void;
+  "model/changed": (model: Readonly<ModelSelection & { sessionId: string | null }>) => void;
+  "session/changed": (sessionId: string | null) => void;
+  dispose: () => void;
 }
 type SettingControl<T> = {
   id: string;
@@ -149,7 +327,10 @@ export type Dependencies<K extends string = string> = Omit<PluginDependencies, "
   services?: readonly K[];
 };
 export interface ExtensionContext {
+  readonly [name: string]: unknown;
   readonly packageName: string;
+  readonly isActive: () => boolean;
+  on<K extends keyof ExtensionEvents>(name: K, listener: ExtensionEvents[K]): Dispose;
   readonly services: Readonly<Partial<Services>>;
   provide<K extends string>(name: K, value: Services[K]): Dispose;
   inject<K extends string = never>(
@@ -159,6 +340,8 @@ export interface ExtensionContext {
   store: DshStore;
   ui: HostUI;
   effect(start: () => Dispose | void): Dispose;
+  /** Same-host DSH routes return the decoded body. Non-2xx replies throw PluginHttpError. */
+  request<T>(path: `/${string}` | `api/${string}`, options?: PluginHttpOptions): Promise<T>;
   request<T>(action: string, args?: Record<string, unknown>): Promise<T>;
   slots: {
     register(options: SlotOptions, component: SlotComponent): Dispose;
@@ -183,13 +366,11 @@ export interface ExtensionContext {
     ): Dispose;
   };
 }
+export interface ExtensionPlugin<K extends string = never> {
+  inject?: Dependencies<K>;
+  apply(ctx: Injected<K>): Dispose | void;
+}
 export interface DshNshAPI {
   onEnabled(id: string, apply: (ctx: ExtensionContext) => Dispose | void): Dispose;
-  onEnabled<K extends string = never>(
-    id: string,
-    plugin: {
-      inject?: Dependencies<K>;
-      apply(ctx: Injected<K>): Dispose | void;
-    },
-  ): Dispose;
+  onEnabled<K extends string = never>(id: string, plugin: ExtensionPlugin<K>): Dispose;
 }

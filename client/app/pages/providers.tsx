@@ -5,7 +5,13 @@ import { cancelModal, modalEscape, modalOpen } from "../../components/native/mod
 import { platform, cleanup, computed, effect, untracked, Scroll, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Press } from "../../components/gallery-ui/index";
 import { showAppNotice } from "../ui/notice-toast";
-import { directory, presets } from "../../shared/provider-directory";
+import { presets } from "../../shared/provider-directory";
+import {
+  providerDirectory,
+  providerOwner,
+  registeredProviders,
+  syncProviderOwners,
+} from "../../inject/providers";
 import { chatModel, type Provider, type ProviderSnapshot } from "../../shared/providers";
 import { Flag, row, Search } from "../features/providers/controls";
 import { ProviderIcon } from "../features/providers/brand";
@@ -43,7 +49,8 @@ export function Providers(
     return JSON.stringify([s.deviceScope?.(), runtime.profile, runtime.dshPid, runtime.dshUrl]);
   });
   const auth = createProviderAuth(s, ready);
-  const items = computed(() => directory(snapshot()?.providers ?? [], auth.route));
+  const items = computed(() => providerDirectory(s, snapshot()?.providers ?? [], auth.route));
+  const registered = (id: string) => registeredProviders.entries(s).some((item) => item.id === id);
   const detailId = () => (items().some((item) => item.id === selected()) ? selected() : "");
   const description = (item: Provider) => {
     const preset = presets.get(item.id);
@@ -53,10 +60,16 @@ export function Providers(
     const q = query().trim().toLowerCase();
     const list = items().filter(item => `${item.displayName ?? ""} ${item.id} ${description(item)}`.toLowerCase().includes(q));
     return [
-      { title: t("已启用提供商", "Enabled providers"), rows: list.filter(item => item.enabled) },
-      { title: t("自定义提供商", "Custom providers"), rows: list.filter(item => !item.enabled && !presets.has(item.id)) },
-      { title: t("未启用提供商", "Disabled providers"), rows: list.filter(item => !item.enabled && presets.has(item.id)) },
-    ].filter(g => g.rows.length);
+      { title: t("已启用提供商", "Enabled providers"), rows: list.filter((item) => item.enabled) },
+      {
+        title: t("自定义提供商", "Custom providers"),
+        rows: list.filter((item) => !item.enabled && !presets.has(item.id) && !item.extension),
+      },
+      {
+        title: t("未启用提供商", "Disabled providers"),
+        rows: list.filter((item) => !item.enabled && (presets.has(item.id) || item.extension)),
+      },
+    ].filter((g) => g.rows.length);
   });
   const columns = () => Math.max(1, Math.min(3, Math.floor((width() + 12) / 232)));
   const cellWidth = () => Math.max(1, Math.floor((width() + 12) / columns()) - 12);
@@ -69,7 +82,14 @@ export function Providers(
     try {
       const data = await s.requestAsync<ProviderSnapshot>("providers/list");
       if (current()) {
-        if (selected() && !presets.has(selected()) && !data.providers.some(item => item.id === selected())) back();
+        if (
+          selected() &&
+          !presets.has(selected()) &&
+          !registered(selected()) &&
+          !data.providers.some((item) => item.id === selected())
+        )
+          back();
+        syncProviderOwners(s, data);
         snapshot.set(data);
         error.set(false);
       }
@@ -96,6 +116,13 @@ export function Providers(
     if (p.leaveDetail) p.leaveDetail();
     else selected.set("");
   }
+  effect(() => {
+    const id = selected();
+    if (!id || !registered(id)) return;
+    return () => {
+      if (!disposed && selected() === id && !registered(id)) back();
+    };
+  });
   function goBack() {
     if (busy()) return;
     if (pending()) pending.set(false);
@@ -128,6 +155,7 @@ export function Providers(
       const data = remove ? await s.requestAsync<ProviderSnapshot>("providers/delete", { id: provider.id, revision })
         : await s.requestAsync<ProviderSnapshot>("providers/save", { provider, apiKey, revision });
       if (!current()) return false;
+      syncProviderOwners(s, data);
       snapshot.set(data);
       void auth.refresh();
       if (remove) back();
@@ -302,7 +330,9 @@ export function Providers(
                                       >
                                         <View style={{ opacity: item().enabled ? 1 : 0.7 }}>
                                           <ProviderIcon
-                                            id={preset()?.icon || item().id}
+                                            id={
+                                              item().extension?.icon || preset()?.icon || item().id
+                                            }
                                             name={name()}
                                             logo={item().logo}
                                             size={28}
@@ -321,12 +351,7 @@ export function Providers(
                                           {name()}
                                         </Text>
                                       </View>
-                                      <If
-                                        when={
-                                          item().id === "neartoken" ||
-                                          (item().id === "deepseek-custom" && ready())
-                                        }
-                                      >
+                                      <If when={item().id === "deepseek-custom" && ready()}>
                                         <StatusChip auth={auth} provider={item()} />
                                       </If>
                                     </View>
@@ -357,7 +382,12 @@ export function Providers(
                                       name="settings.models.provider-card"
                                       store={s}
                                       entryKey={item().id}
-                                      owner={{ provider: item() }}
+                                      owner={providerOwner(
+                                        item(),
+                                        !!snapshot()?.providers.some(
+                                          (saved) => saved.id === item().id,
+                                        ),
+                                      )}
                                     />
                                     <If when={preset()?.codingPlan}>
                                       <Badge tone="info" label="Coding Plan" />
@@ -368,19 +398,26 @@ export function Providers(
                                       style={{ flex: 1, alignSelf: "stretch", cursor: "pointer" }}
                                       onPress={() => selected.set(item().id)}
                                     />
-                                    <Flag
-                                      hideLabel
-                                      label={t("启用 ", "Enable ") + name()}
-                                      value={item().enabled}
-                                      disabled={
-                                        !ready() ||
-                                        busy() ||
-                                        (isOAuth(item().id)
-                                          ? !auth.route(item().id)?.available
-                                          : preset()?.unavailable)
-                                      }
-                                      change={(enabled) => void persist({ ...item(), enabled })}
-                                    />
+                                    <If when={!item().extension || !!item().extension?.setEnabled}>
+                                      <Flag
+                                        hideLabel
+                                        label={t("启用 ", "Enable ") + name()}
+                                        value={item().enabled}
+                                        disabled={
+                                          !ready() ||
+                                          busy() ||
+                                          item().extension?.pending() ||
+                                          (isOAuth(item().id)
+                                            ? !auth.route(item().id)?.available
+                                            : preset()?.unavailable)
+                                        }
+                                        change={(enabled) => {
+                                          const source = item().extension;
+                                          if (source) void source.setEnabled?.(enabled);
+                                          else void persist({ ...item(), enabled });
+                                        }}
+                                      />
+                                    </If>
                                   </View>
                                 </View>
                               );
@@ -421,6 +458,7 @@ export function Providers(
                     </If>
                     <ProviderDetail
                       auth={auth}
+                      close={goBack}
                       changed={() => {
                         if (!busy()) void load();
                       }}

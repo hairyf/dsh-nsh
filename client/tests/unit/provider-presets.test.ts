@@ -22,8 +22,7 @@ test("reference grid retains order, localized descriptions and all visible model
     ).toEqual(fromBank.map((m) => [m.id, patch?.models?.[m.id]?.type ?? m.type]));
   }
   expect(providerPresets.length).toBe(presets.size);
-  expect(providerPresets.slice(0, 6).map((p) => p.icon)).toEqual([
-    "neartoken",
+  expect(providerPresets.slice(0, 5).map((p) => p.icon)).toEqual([
     "deepseek",
     "anthropic",
     "google",
@@ -31,7 +30,6 @@ test("reference grid retains order, localized descriptions and all visible model
     "kimicodingplan",
   ]);
   expect(providerPresets.filter((p) => p.enabled).map((p) => p.icon)).toEqual([
-    "neartoken",
     "deepseek",
   ]);
   const models = providerPresets.flatMap((p) => p.models);
@@ -53,7 +51,8 @@ test("reference grid retains order, localized descriptions and all visible model
 });
 
 test("special providers are visible without claiming runtime support", () => {
-  for (const id of ["neartoken", "bedrock", "vertexai", "azure"]) {
+  expect(presets.has("neartoken")).toBe(false);
+  for (const id of ["bedrock", "vertexai", "azure"]) {
     expect(presets.get(id)?.unavailable).toBe(true);
   }
   const oauth = providerPresets.filter((p) => p.settings?.authType === "oauthDeviceFlow");

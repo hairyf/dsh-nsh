@@ -11,7 +11,8 @@ for (const platform of ['windows', 'android'] as const) {
     const box = app.layout(card)!;
     expect(app.count(card)).toBe(1);
     expect(Math.abs(box.width - (desktop ? 340 : width - 24)) < 2).toBe(true);
-    expect(box.height > 0 && Math.abs(840 - box.y - box.height - (desktop ? 16 : 64)) < 3).toBe(true);
+    expect(box.height > 0).toBe(true);
+    expect(Math.abs(desktop ? 840 - box.y - box.height - 16 : box.y - 8)).toBeLessThan(3);
     expect(Math.abs(box.x - (desktop ? width - 340 - 16 : 12)) < 3).toBe(true);
     expect(app.shows('text:'+message)).toBe(true);
     await app.press('label:Close');
@@ -42,20 +43,20 @@ for (const platform of ['windows', 'android'] as const) {
     await app.press('id:warn');
     await check(app,'Preview','Playback failed');
   });
-  test(`${platform} Gallery replaces, swipes and times out a single notice even on a narrow viewport`,async()=>{
-    const app=await open('./notice.fixture.tsx',{...options,width:360});
-    await app.waitFor('id:app-composer-input');
-    await app.press('id:success');
-    await app.press('id:success');
-    await app.press('id:error');
-    await app.waitFor('text:Operation failed');
-    expect(app.count('role:alert')).toBe(1);
-    expect(app.shows('text:Changes applied')).toBe(false);
-    const box=app.layout('role:alert')!;
-    const inset=desktop?16:12;
-    expect(Math.abs(box.width-(360-2*inset))<2).toBe(true);
-    expect(Math.abs(box.x-inset)<2).toBe(true);
-    await app.drag('text:Operation failed',desktop?{x:120,y:0}:{x:0,y:120});
+  test(`${platform} Gallery replaces, swipes and times out a single notice even on a narrow viewport`, async () => {
+    const app = await open("./notice.fixture.tsx", { ...options, width: 360 });
+    await app.waitFor("id:app-composer-input");
+    await app.press("id:success");
+    await app.press("id:success");
+    await app.press("id:error");
+    await app.waitFor("text:Operation failed");
+    expect(app.count("role:alert")).toBe(1);
+    expect(app.shows("text:Changes applied")).toBe(false);
+    const box = app.layout("role:alert")!;
+    const inset = desktop ? 16 : 12;
+    expect(Math.abs(box.width - (360 - 2 * inset)) < 2).toBe(true);
+    expect(Math.abs(box.x - inset) < 2).toBe(true);
+    await app.drag("text:Operation failed", desktop ? { x: 120, y: 0 } : { x: 0, y: -120 });
     await app.wait(300);
     expect(app.shows('role:alert')).toBe(false);
     await app.press('id:success');

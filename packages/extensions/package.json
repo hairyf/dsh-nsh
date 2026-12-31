@@ -4,6 +4,7 @@
   "license": "MIT",
   "files": [
     "*.d.ts",
+    "activation.ts",
     "LICENSE"
   ],
   "types": "./index.d.ts",

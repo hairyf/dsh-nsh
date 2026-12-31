@@ -1,4 +1,4 @@
-import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 import { botNotifications, botSessionIds } from "../notice/subscription";
 import { dsBotMeta } from "../meta";
 import { DsBotRoot, dsBotStartup } from "./index";

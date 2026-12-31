@@ -1,4 +1,4 @@
-import type { PluginMeta } from "../../../client/inject/types";
+import type { PluginMeta } from "@dsh-nsh/extensions";
 export const dsBotMeta: PluginMeta = {
   id: "ds-bot",
   packageName: "ds-bot",

@@ -1,4 +1,5 @@
 import { Slot } from "../../inject/slots";
+import { modelMenuControls, type ModelMenuPane } from "./model-menu";
 import { getActiveAppPlugins } from "../../inject/app";
 import { workspacePath } from "../../shared/ssh-workspace";
 import { WorkspaceImportDialog } from "./workspace-import-dialog";
@@ -210,11 +211,13 @@ function CommandPalette(p: PaletteProps) {
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
   const kind = () => (p.defaultPicker ? ("model" as const) : s.overlay());
-  const pane = linkedSignal((): { key: string; title: string } | null => {
+  const pane = linkedSignal((): ModelMenuPane | null => {
     kind();
     s.activeSessionId?.();
+    s.deviceScope?.();
     return null;
   });
+  const controls = modelMenuControls(s, p.close, pane.set);
 
   const confirmSource = linkedSignal((): string => {
     kind();
@@ -311,17 +314,28 @@ function CommandPalette(p: PaletteProps) {
       footer={() => (
         <>
           <If when={kind() === "model" && !platform.desktop && !p.pickModel && !p.defaultPicker}>
-            <If when={!!pane()} else={
-              <Slot name="conversation.input.model.options" store={s}
-                owner={{ rows: items(), close: p.close, openPane: pane.set, dismiss: p.close }} />
-            }>
-              <Button label={pane()?.title ?? ""} variant="ghost" icon="back" onPress={() => pane.set(null)} />
+            <If
+              when={!!pane()}
+              else={
+                <Slot
+                  name="conversation.input.model.options"
+                  store={s}
+                  owner={{ rows: items(), close: p.close, ...controls() }}
+                />
+              }
+            >
+              <Button
+                label={pane()?.title ?? ""}
+                variant="ghost"
+                icon="back"
+                onPress={() => pane.set(null)}
+              />
             </If>
             <Slot
               name="conversation.input.model.pane"
               store={s}
               entryKey={pane()?.key ?? "model"}
-              owner={{ rows: items(), close: p.close, dismiss: p.close }}
+              owner={{ rows: items(), close: p.close, ...controls() }}
             />
           </If>
         </>

@@ -256,8 +256,62 @@ impl DshConnection {
     }
 
     pub async fn http_request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
-        if !path.starts_with("/api/") || path.contains("..") || path.contains("://") {
-            bail!("invalid DSH HTTP path: {path}");
+        if !path.starts_with("/api/") {
+            bail!("invalid DSH HTTP path");
+        }
+        let response = self.send_http(method, path, body, None).await?;
+        let status = response.status();
+        if !status.is_success() {
+            let text = response.text().await.unwrap_or_default();
+            let snippet: String = text.chars().take(300).collect();
+            let upper = method.trim().to_ascii_uppercase();
+            let route = path.split('?').next().unwrap();
+            bail!("DSH HTTP {upper} {route} {status}: {snippet}");
+        }
+        Self::http_body(response, false).await
+    }
+
+    pub(crate) async fn extension_http(&self, params: Value) -> Result<Value> {
+        let method = params["method"].as_str().unwrap_or("GET");
+        let path = params["path"].as_str().context("missing DSH HTTP path")?;
+        let response = self
+            .send_http(
+                method,
+                path,
+                params.get("body").cloned(),
+                Some(&params["headers"]),
+            )
+            .await?;
+        let status = response.status().as_u16();
+        let body = Self::http_body(response, true).await?;
+        Ok(json!({ "status": status, "body": body }))
+    }
+
+    async fn send_http(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        headers: Option<&Value>,
+    ) -> Result<reqwest::Response> {
+        // DSH extensions can also register authenticated /namespace/action routes.
+        // Validate the path independently of opaque query values (e.g. a callback URL).
+        let route = path.split('?').next().unwrap();
+        if !route.starts_with('/')
+            || route.starts_with("//")
+            || !route[1..].contains('/')
+            || route.contains('\\')
+            || route.contains("://")
+            || path.contains('#')
+            || path.chars().any(char::is_control)
+            || route.split('/').any(|segment| {
+                matches!(
+                    segment.to_ascii_lowercase().replace("%2e", ".").as_str(),
+                    "." | ".."
+                )
+            })
+        {
+            bail!("invalid DSH HTTP path");
         }
         let upper = method.trim().to_ascii_uppercase();
         let req_method = match upper.as_str() {
@@ -266,55 +320,87 @@ impl DshConnection {
             "PUT" => reqwest::Method::PUT,
             "PATCH" => reqwest::Method::PATCH,
             "DELETE" => reqwest::Method::DELETE,
+            "HEAD" => reqwest::Method::HEAD,
+            "OPTIONS" => reqwest::Method::OPTIONS,
             other => bail!("unsupported DSH HTTP method: {other}"),
         };
         let url = format!("{}{}", self.base_url, path);
         let is_get = req_method == reqwest::Method::GET;
+        let mut custom = reqwest::header::HeaderMap::new();
+        if let Some(fields) = headers.and_then(Value::as_object) {
+            for (key, value) in fields {
+                let key = match key.to_ascii_lowercase().as_str() {
+                    "accept" => reqwest::header::ACCEPT,
+                    "content-type" => reqwest::header::CONTENT_TYPE,
+                    "accept-language" => reqwest::header::ACCEPT_LANGUAGE,
+                    _ => bail!("unsupported DSH HTTP header"),
+                };
+                custom.insert(
+                    key,
+                    value.as_str().context("invalid DSH HTTP header")?.parse()?,
+                );
+            }
+        }
         let send_once = || {
             let mut req = self
                 .http
                 .request(req_method.clone(), &url)
+                .headers(custom.clone())
                 .header(reqwest::header::COOKIE, &self.cookie)
                 .timeout(Duration::from_secs(60));
             if let Some(payload) = body.as_ref() {
-                if !payload.is_null() || !matches!(req_method, reqwest::Method::GET | reqwest::Method::DELETE) {
+                if headers.is_some()
+                    && let Some(text) = payload.as_str()
+                {
+                    req = req.body(text.to_owned());
+                } else if !payload.is_null()
+                    || !matches!(req_method, reqwest::Method::GET | reqwest::Method::DELETE)
+                {
                     req = req.json(payload);
                 }
             }
             req.send()
         };
-        let resp = match send_once().await {
-            Ok(r) => r,
-            Err(err) if is_get && (err.is_request() || err.is_connect()) => {
-                send_once().await?
-            }
-            Err(err) => return Err(err.into()),
-        };
-        let status = resp.status();
+        match send_once().await {
+            Err(err) if is_get && (err.is_request() || err.is_connect()) => send_once().await,
+            result => result,
+        }
+        .map_err(|err| err.without_url().into())
+    }
+
+    async fn http_body(resp: reqwest::Response, raw: bool) -> Result<Value> {
         let content_type = resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("")
             .to_owned();
-        if status.is_success() {
+        if resp.status().is_success() {
             let ct = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
             if ct.starts_with("image/") || ct == "application/octet-stream" {
-                let bytes = resp.bytes().await?;
+                let bytes = resp.bytes().await.map_err(reqwest::Error::without_url)?;
                 let mime = if ct.starts_with("image/") { ct.as_str() } else { "image/png" };
                 let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
                 return Ok(json!({ "dataUrl": format!("data:{mime};base64,{b64}") }));
             }
         }
-        let text = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            let snippet: String = text.chars().take(300).collect();
-            bail!("DSH HTTP {upper} {path} {status}: {snippet}");
-        }
-        if text.trim().is_empty() {
-            return Ok(json!({ "ok": true }));
-        }
-        Ok(serde_json::from_str(&text).unwrap_or_else(|_| json!({ "text": text })))
+        let text = resp.text().await.map_err(reqwest::Error::without_url)?;
+        let data = if text.trim().is_empty() {
+            if raw {
+                Value::Null
+            } else {
+                json!({ "ok": true })
+            }
+        } else {
+            serde_json::from_str(&text).unwrap_or_else(|_| {
+                if raw {
+                    Value::String(text)
+                } else {
+                    json!({ "text": text })
+                }
+            })
+        };
+        Ok(data)
     }
 
     pub async fn answer_waterfall(
@@ -577,6 +663,80 @@ mod tests {
         assert!(validate_loopback_base("http://127.0.0.1:3080").is_ok());
         assert!(validate_loopback_base("http://localhost:3080").is_ok());
         assert!(validate_loopback_base("https://example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn extension_http_uses_the_current_dsh_session_and_keeps_plugin_responses() {
+        let app = Router::new()
+            .route(
+                "/",
+                get(|| async {
+                    (
+                        StatusCode::FOUND,
+                        [("set-cookie", "dsh-auth-mock=local; HttpOnly; Path=/")],
+                    )
+                }),
+            )
+            .route(
+                "/demo/status",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(headers["cookie"], "dsh-auth-mock=local");
+                    Json(json!({"configured": true}))
+                }),
+            )
+            .route(
+                "/api/demo/group",
+                post(|uri: axum::http::Uri, Json(body): Json<Value>| async move {
+                    assert_eq!(uri.query(), Some("session=a%2Fb&to=https://example.org"));
+                    assert_eq!(body, json!({"group": 0}));
+                    (StatusCode::CONFLICT, Json(json!({"code": "conflict"})))
+                }),
+            )
+            .route(
+                "/api/demo/logout",
+                post(|| async { StatusCode::NO_CONTENT }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let conn = DshConnection::connect(&format!("http://{addr}"), "test", false)
+            .await
+            .unwrap();
+        let get = conn
+            .extension_http(json!({"path":"/demo/status"}))
+            .await
+            .unwrap();
+        assert_eq!(get, json!({"status":200, "body":{"configured":true}}));
+        let post = conn
+            .extension_http(json!({
+                "method":"post", "path":"/api/demo/group?session=a%2Fb&to=https://example.org",
+                "headers":{"Content-Type":"application/json"}, "body":r#"{"group":0}"#
+            }))
+            .await
+            .unwrap();
+        assert_eq!(post, json!({"status":409,"body":{"code":"conflict"}}));
+        let empty = conn
+            .extension_http(json!({"method":"POST","path":"/api/demo/logout"}))
+            .await
+            .unwrap();
+        assert_eq!(empty, json!({"status":204,"body":null}));
+        for path in [
+            "//other/path",
+            "https://other/path",
+            "/api/../secret",
+            "/api/%2e./secret",
+            "/?token=secret",
+        ] {
+            assert!(conn.extension_http(json!({"path":path})).await.is_err());
+        }
+        for name in ["Cookie", "Host", "Authorization", "Origin"] {
+            assert!(
+                conn.extension_http(json!({"path":"/api/demo/group", "headers":{(name):"forged"}}))
+                    .await
+                    .is_err()
+            );
+        }
+        handle.abort();
     }
 
     #[tokio::test]

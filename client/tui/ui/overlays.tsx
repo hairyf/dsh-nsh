@@ -1,4 +1,5 @@
 import { tuiPanels } from "../../inject/panels";
+import { terminalCommands } from "../../registry/terminal";
 import { Button, Tab, Tabs } from "nsh/base";
 import {
   cleanup,
@@ -395,9 +396,10 @@ interface OverlayProps {
 export function TuiOverlayHost(props: OverlayProps) {
   const extension = () => {
     const kind = props.store.overlay();
-    return (
-      kind && terminalOverlays.entries(props.store).find((entry) => entry.name === kind)?.render
-    );
+    const key = terminalCommands.some((command) => command.name === kind) ? "plugin:" + kind : kind;
+    return key
+      ? terminalOverlays.entries(props.store).find((entry) => entry.name === key)?.render
+      : undefined;
   };
   return <If when={extension()} else={<ChoiceOverlay {...props} />}>{render => render()(props)}</If>;
 }

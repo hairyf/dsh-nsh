@@ -1,6 +1,6 @@
 import type { signal } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
-import type { ModeProps } from "../../../../client/inject/app-types";
+import type { ModeProps } from "@dsh-nsh/extensions";
 import type { Team, Target, Page, botApi } from "../shared/api";
 import type { botImages } from "../shared/images";
 export type Translate = (zh: string, en: string) => string;

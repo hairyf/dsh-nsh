@@ -17,7 +17,7 @@ import {
   readNotifyPrefsFromRecord,
 } from "./notifications";
 import type { InboxItem, TeamState } from "./connection";
-import type { ModeNotifications } from "../../../../client/inject/app-types";
+import type { ModeNotifications } from "@dsh-nsh/extensions";
 import type { PublishNotification } from "../../../../client/app/utils/session-notifications";
 import { botApi } from "../shared/api";
 

@@ -3,25 +3,28 @@ import { isAdapterActive } from "../inject/activation";
 import type { PluginMeta } from "../inject/types";
 import type { connectBridge } from "../shared/bridge";
 import type { createManagement } from "../shared/management";
-import { runtimes } from "./runtime.generated";
+import { modelOwners } from "./catalog";
+import { dynamicSettings } from "../inject/dynamic";
+import { computed } from "nsh";
 
 export function createExtensions(
   bridge: ReturnType<typeof connectBridge>,
   management: ReturnType<typeof createManagement>,
   connected: () => boolean,
-  session: () => string | null,
   chinese: () => boolean,
-  selected: (sessionId: string, provider: string, model: string) => void,
 ) {
   const enabled = (meta: PluginMeta) =>
     connected() &&
     isAdapterActive({ management }, meta) &&
     management.builtins?.control(meta.packageName)?.enabled() !== false;
-  const states = runtimes.map((create) => create(bridge, session, chinese, selected, enabled));
   return {
-    ...(Object.assign({}, ...states) as ReturnType<(typeof runtimes)[number]>),
+    settings: computed(() => dynamicSettings.entries({ management })),
     ...createPluginCommands(bridge, chinese, enabled, management),
-    modelAvailable: (provider: string) => states.every((state) => state.modelAvailable(provider)),
-    reset: () => states.forEach((state) => state.reset()),
+    modelAvailable: (provider: string) =>
+      modelOwners.every(
+        (meta) =>
+          !meta.modelProviderPrefixes?.some((prefix) => provider.startsWith(prefix)) ||
+          enabled(meta),
+      ),
   };
 }

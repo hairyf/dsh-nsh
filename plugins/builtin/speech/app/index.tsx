@@ -3,7 +3,7 @@ export { Settings };
 import { speech } from "../shared/speech-state";
 import { recognitionConfigured } from "../shared/guidance";
 import { readAloudMeta, voiceInputMeta } from "../meta";
-import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 export const readAloudAdapter: AppPluginAdapter = {
   meta: readAloudMeta,
   mountPoints: ["app.configuration"],

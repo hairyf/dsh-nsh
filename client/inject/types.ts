@@ -3,6 +3,8 @@ export interface PluginMeta {
   id: string;
   packageName: string;
   installSpec?: string;
+  /** Provider routes managed by this package and unavailable while disabled. */
+  modelProviderPrefixes?: readonly string[];
   /** Supplied by the Host. Only offer a package if the Host actually lists it. */
   hostProvided?: boolean;
   hostRowId?: string;

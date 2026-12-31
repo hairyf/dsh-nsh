@@ -1,8 +1,9 @@
+import { kernelFor } from "../shared/runtime";
 import { computed, cleanup, signal, Text, View } from "nsh";
 import { buttonLook, colors } from "../../../../client/components/gallery-ui";
 import { breadcrumbText } from "../../../../client/app/ui/breadcrumb";
 import { Button } from "nsh/base";
-import type { AppPluginAdapter, ComposerEndProps } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter, ComposerEndProps } from "@dsh-nsh/extensions";
 import { thirdKernelMeta as meta } from "../meta";
 import { isInstallActive, isLoginActive } from "../shared/picker";
 import {
@@ -43,7 +44,7 @@ function owner(s: Store) {
   return JSON.stringify([s.deviceScope(), sid, sid ? null : s.draftGeneration()]);
 }
 function HeaderDetail(p: { store: Store; id: keyof typeof brands; sessionId: string }) {
-  const picker = p.store.extensions.kernel;
+  const picker = kernelFor(p.store);
   const open = signal(false);
   const current = computed(() => picker.kernels().find((k) => k.id === p.id));
   let disposed = false;
@@ -96,20 +97,19 @@ function HeaderDetail(p: { store: Store; id: keyof typeof brands; sessionId: str
 function Picker(props: ComposerEndProps) {
   const Trigger = props.Trigger;
   const s = props.store;
+  const picker = kernelFor(s);
   const scope = owner(s);
-  const active = computed(
-    () => Object.values(brands).find(item=>s.sessionProvider()===item.provider),
+  const active = computed(() =>
+    Object.values(brands).find((item) => s.sessionProvider() === item.provider),
   );
-  const current = computed(() =>
-    s.extensions.kernel.kernels().find((k) => k.id === s.extensions.kernel.target()),
-  );
+  const current = computed(() => picker.kernels().find((k) => k.id === picker.target()));
   function open() {
     s.overlay.set("plugin:kernel");
-    void s.extensions.kernel.load("auth");
+    void picker.load("auth");
   }
   cleanup(() => {
     if (s.overlay() === "plugin:kernel") s.overlay.set(null);
-    s.extensions.kernel.target.set(null);
+    picker.target.set(null);
   });
   return (
     <>
@@ -125,10 +125,10 @@ function Picker(props: ComposerEndProps) {
           store={s}
           sessionId={s.activeSessionId()}
           activateDraft={(id) => {
-            if (owner(s) === scope && s.extensions.kernel.available()) chooseDraft(s, id);
+            if (owner(s) === scope && picker.available()) chooseDraft(s, id);
           }}
           current={current}
-          close={() => s.extensions.kernel.target.set(null)}
+          close={() => picker.target.set(null)}
         />
       </If>
     </>
@@ -179,9 +179,9 @@ export const thirdKernelAppPlugin: AppPluginAdapter = {
       }];
     })),
     loading: (s) =>
-      s.extensions.kernel.busy() ? (s.settings().lang === "zh-CN" ? "正在检测…" : "Checking…") : "",
+      kernelFor(s).busy() ? (s.settings().lang === "zh-CN" ? "正在检测…" : "Checking…") : "",
     rows(s, close) {
-      const picker = s.extensions.kernel;
+      const picker = kernelFor(s);
       if (picker.busy()) return [];
       const t = (cn: string, en: string) => (s.settings().lang === "zh-CN" ? cn : en);
       const sid = s.activeSessionId(),

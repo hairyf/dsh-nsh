@@ -1,4 +1,5 @@
 import { catalog } from "../../registry/catalog";
+import { registeredProviders } from "../../inject/providers";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
@@ -158,8 +159,15 @@ function CatalogScene(props: ManagementProps) {
           return pluginComponents(bundle, m().plugins(), settings.lang).map((component) => {
             const toggle = componentSwitch(m(), bundle, component);
             return {
-              title: `${component.title}  ${state(toggle.enabled)}`,
-              detail: component.description ?? component.moduleName,
+              title:
+                component.title +
+                "  " +
+                (component.entryId ? state(toggle.enabled) : t("Not loaded", "未加载")),
+              detail:
+                component.diagnostic ||
+                component.readOnlyReason ||
+                component.description ||
+                component.moduleName,
               actions: toggle.disabled
                 ? []
                 : [
@@ -239,11 +247,47 @@ function CatalogScene(props: ManagementProps) {
           })
           .concat(local);
       }
-      case "providers": return props.store.channels().map(c => ({ title: c.name, detail: `${c.protocol}  ${c.baseUrl}  ${c.models.join(", ")}`,
-        actions: [{ label: t("Test", "测试"), run: () => {
-          const result = props.store.call<ChannelTestResult>("channels/test", { id: c.id });
-          if (result) props.store.showNotice(c.name, result.error ?? `${result.latencyMs}ms · ${result.discoveredModels.join(", ")}`, result.ok ? "success" : "error");
-        } }, remove("channels/delete", { id: c.id })] }));
+      case "providers": {
+        const channels = props.store.channels();
+        const rows = channels.map((c): Entry => ({
+          title: c.name,
+          detail: [c.protocol, c.baseUrl, c.models.join(", ")].join("  "),
+          actions: [
+            {
+              label: t("Test", "测试"),
+              run: () => {
+                const result = props.store.call<ChannelTestResult>("channels/test", { id: c.id });
+                if (result)
+                  props.store.showNotice(
+                    c.name,
+                    result.error ?? result.latencyMs + "ms · " + result.discoveredModels.join(", "),
+                    result.ok ? "success" : "error",
+                  );
+              },
+            },
+            remove("channels/delete", { id: c.id }),
+          ],
+        }));
+        for (const { id, source } of registeredProviders.entries(props.store)) {
+          if (source.userDefined() || channels.some((channel) => channel.id === id)) continue;
+          const enabled = source.enabled();
+          rows.push({
+            title: source.name + "  " + state(enabled),
+            detail: source.description || id,
+            actions:
+              !source.setEnabled || source.pending()
+                ? []
+                : [
+                    {
+                      label: flip(enabled),
+                      confirm: true,
+                      run: () => void source.setEnabled?.(!enabled),
+                    },
+                  ],
+          });
+        }
+        return rows;
+      }
       case "mcp": {
         const revision = m().revision()!;
         return [...m().servers().map(s => ({ title: s.name, detail: [s.raw?.transport, s.state, s.error].filter(Boolean).join("  "),

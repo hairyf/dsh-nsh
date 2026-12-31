@@ -14,9 +14,9 @@ interface Props extends Pick<PageProps, "store" | "compact"> {
   provider: Provider;
   busy: boolean;
   discovering: boolean;
-  discover: () => void;
-  edit: (model: ProviderModel | null) => void;
-  save: (models: ProviderModel[]) => void;
+  discover?: () => void;
+  edit?: (model: ProviderModel | null) => void;
+  save?: (models: ProviderModel[]) => void;
 }
 
 const types = [
@@ -63,7 +63,9 @@ function ModelRow(p: { list: Props; model: ProviderModel }) {
   };
   function toggle(enabled: boolean) {
     if (!p.list.busy)
-      p.list.save(p.list.provider.models.map((m) => (m.id === p.model.id ? { ...m, enabled } : m)));
+      p.list.save?.(
+        p.list.provider.models.map((m) => (m.id === p.model.id ? { ...m, enabled } : m)),
+      );
   }
   return (
     <View
@@ -132,20 +134,20 @@ function ModelRow(p: { list: Props; model: ProviderModel }) {
           </If>
         </View>
       </View>
-      <If when={!isOAuth(p.list.provider.id)}>
+      <If when={!isOAuth(p.list.provider.id) && !!p.list.edit}>
         <Tool
           name="compose"
           label={t("编辑", "Edit")}
           testID={`model-edit-${p.model.id}`}
           onPress={() => {
-            if (!p.list.busy) p.list.edit(p.model);
+            if (!p.list.busy) p.list.edit?.(p.model);
           }}
         />
       </If>
       <Flag
         hideLabel
         label={label()}
-        disabled={p.list.busy}
+        disabled={p.list.busy || !p.list.save}
         value={p.model.enabled !== false}
         change={toggle}
       />
@@ -188,7 +190,7 @@ export function ModelList(p: Props) {
         ? p.provider.models.filter((m) => m.source !== "remote")
         : (preset()?.models.slice() ?? []);
     confirm.set(null);
-    p.save(models);
+    p.save?.(models);
   }
   return (
     <View style={{ gap: 12 }}>
@@ -250,7 +252,7 @@ export function ModelList(p: Props) {
           </View>
         </View>
         <If when={!isOAuth(p.provider.id)}>
-          <If when={!preset() || preset()?.supportsFetch === true}>
+          <If when={!!p.discover && (!preset() || preset()?.supportsFetch === true)}>
             <Button
               testID="model-fetch"
               label={t("获取模型列表", "Fetch models")}
@@ -259,39 +261,41 @@ export function ModelList(p: Props) {
               variant="secondary"
               busy={p.discovering}
               disabled={p.busy}
-              onPress={p.discover}
+              onPress={() => p.discover?.()}
             />
           </If>
-          <Button
-            testID="model-add"
-            label={t("添加模型", "Add model")}
-            icon="plus"
-            size="small"
-            variant="secondary"
-            disabled={p.busy}
-            onPress={() => p.edit(null)}
-          />
-          <Menu
-            {...menuPopup()}
-            align="end"
-            trigger={
-              <Tool name="ellipsis" testID="model-more" label={t("模型操作", "Model actions")} />
-            }
-          >
-            <If when={p.provider.models.some((m) => m.source === "remote")}>
-              <Action
-                label={t("清除获取的模型", "Clear fetched models")}
-                disabled={p.busy}
-                onSelect={() => confirm.set("clear")}
-              />
-            </If>
-            <Action
-              label={t("重置所有修改", "Reset all modifications")}
-              danger
+          <If when={!!p.edit}>
+            <Button
+              testID="model-add"
+              label={t("添加模型", "Add model")}
+              icon="plus"
+              size="small"
+              variant="secondary"
               disabled={p.busy}
-              onSelect={() => confirm.set("reset")}
+              onPress={() => p.edit?.(null)}
             />
-          </Menu>
+            <Menu
+              {...menuPopup()}
+              align="end"
+              trigger={
+                <Tool name="ellipsis" testID="model-more" label={t("模型操作", "Model actions")} />
+              }
+            >
+              <If when={p.provider.models.some((m) => m.source === "remote")}>
+                <Action
+                  label={t("清除获取的模型", "Clear fetched models")}
+                  disabled={p.busy}
+                  onSelect={() => confirm.set("clear")}
+                />
+              </If>
+              <Action
+                label={t("重置所有修改", "Reset all modifications")}
+                danger
+                disabled={p.busy}
+                onSelect={() => confirm.set("reset")}
+              />
+            </Menu>
+          </If>
         </If>
       </View>
       <If when={!search()}>

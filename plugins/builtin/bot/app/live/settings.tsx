@@ -8,10 +8,7 @@ import {
   translator,
 } from "../../../../../client/app/pages/layout";
 import { Choice } from "../../../../../client/app/features/providers/controls";
-import type {
-  PluginSettingsPageProps,
-  PluginSettingsSection,
-} from "../../../../../client/inject/app-types";
+import type { PluginSettingsPageProps, PluginSettingsSection } from "@dsh-nsh/extensions";
 import { botApi } from "../../shared/api";
 import {
   inputBundle,

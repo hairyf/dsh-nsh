@@ -12,7 +12,7 @@ import {
 } from "../../../../client/components/gallery-ui";
 import { speech } from "../shared/speech-state";
 import { recording, readReply, stopVoice } from "../shared/voice";
-import type { ActionExtension } from "../../../../client/inject/actions";
+import type { ActionExtension } from "@dsh-nsh/extensions";
 
 export const voiceInputActions: ActionExtension = {
   watch: (store) => speech(store).watchInput(),

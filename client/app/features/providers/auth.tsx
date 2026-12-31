@@ -46,9 +46,7 @@ export function StatusChip(p: { auth: ProviderAuth; provider: Provider }) {
   const t = translator(p.auth.store);
   const signed = () => p.auth.signedIn(p.provider.id);
   const label = () =>
-    p.provider.id === "neartoken"
-      ? t("暂不支持", "Not supported yet")
-      : !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
+    !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
         ? t("待同步", "Not synced")
         : signed()
           ? t("已登录", "Signed in")

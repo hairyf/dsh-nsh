@@ -1,6 +1,6 @@
 import { computed, linkedSignal, platform } from "nsh";
-import type { ExtensionContext } from "../../../../client/inject/extension-context";
-import type { TeamTask } from "../../../../client/shared/domain-types";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
+import type { TeamTask } from "@dsh-nsh/extensions";
 import { team } from "../meta";
 
 export function controller(ctx: ExtensionContext) {
@@ -37,7 +37,7 @@ export function controller(ctx: ExtensionContext) {
   });
   const locked = () => busy() || store.syncing() || !!store.syncError() || store.sending();
   let disposed = false;
-  ctx.effect(() => () => {
+  ctx.on("dispose", () => {
     disposed = true;
   });
 

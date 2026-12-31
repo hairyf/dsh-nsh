@@ -13,7 +13,6 @@ mount(() => {
   const now = Date.now();
   const sidebar = {
     store: {
-      extensions: { kernel: { generation: () => 0, invalidate() {} } },
       management: {
         bundles: () => [{ name: thirdKernelMeta.packageName, installed: true, enabled: enabled() }],
         plugins: () => [],

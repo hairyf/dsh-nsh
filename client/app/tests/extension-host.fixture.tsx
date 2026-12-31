@@ -1,10 +1,11 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Slot, slots, inject } from "../../inject/slots";
+import { Slot, slotRegistry } from "../../inject/slots";
 import type { DshStore } from "../../shared/app-store";
 
 mount(() => {
   const store = { activeSessionId: () => "s" } as DshStore;
+  const { slots, inject } = slotRegistry(store);
   const installed = signal(false);
   let stop = () => {};
   const enable = () => {

@@ -1,13 +1,13 @@
 import { signal, type Signal } from "nsh";
 import type { ExtensionSetting } from "@dsh-nsh/extensions";
-import type { DshStore } from "../shared/app-store";
+import type { createManagement } from "../shared/management";
 import type { AppPluginAdapter } from "./app-types";
 import type { TuiPluginAdapter } from "./tui-types";
 import type { PluginCommand } from "./commands";
 import type { ActionExtension } from "./actions";
 import type { TerminalAction, TerminalOverlay } from "./terminal-actions";
 
-type Host = Pick<DshStore, "management">;
+type Host = { management: ReturnType<typeof createManagement> };
 export function registry<T>() {
   type Entry = { item: T; order: number };
   const hosts = new WeakMap<object, Signal<Entry[]>>();

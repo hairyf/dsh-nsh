@@ -1,5 +1,5 @@
 import { metadata as rewindMetadata } from "../../plugins/builtin/rewind/meta";
-import type { ExtensionContext } from "../inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { rewindCommand } from "../../plugins/builtin/rewind/shared/command";
 import { RewindPicker } from "../../plugins/builtin/rewind/tui/picker";
 import { metadata as sidechatMetadata } from "../../plugins/builtin/sidechat/meta";
@@ -19,13 +19,12 @@ import { metadata as supermeshMetadata } from "../../plugins/builtin/supermesh/m
 import { supermeshMeta } from "../../plugins/builtin/supermesh/meta";
 import { supermeshTuiPlugin } from "../../plugins/builtin/supermesh/tui";
 import { metadata as kernelMetadata } from "../../plugins/builtin/kernel/meta";
-import { thirdKernelMeta } from "../../plugins/builtin/kernel/meta";
-import { thirdKernelTuiPlugin } from "../../plugins/builtin/kernel/tui";
+import { apply as applyKernel } from "../../plugins/builtin/kernel/shared/apply";
 namespace rewindBuiltin {
   export const policy = "required";
   export const inject = {};
   export function apply(ctx: ExtensionContext) {
-    ctx.terminal.overlay(rewindCommand.name, RewindPicker);
+    ctx.terminal.overlay(`plugin:${rewindCommand.name}`, RewindPicker);
   }
 }
 namespace sidechatBuiltin {
@@ -67,6 +66,8 @@ namespace speechBuiltin {
   export const policy = "required";
   export const inject = {};
   export function apply(ctx: ExtensionContext) {
+    ctx.on("message/before-send", stopVoice);
+    ctx.on("dispose", stopVoice);
     ctx.inject({ plugins: [readAloudMeta] }, (child) => {
       const { canPlay } = speech(child.store);
       child.provide("speech", { canPlay, stop: stopVoice });
@@ -89,22 +90,7 @@ namespace kernelBuiltin {
   export const policy = "managed";
   export const inject = { plugins: ["dsh-third-kernel"] };
   export function apply(ctx: ExtensionContext) {
-    ctx.tui.register(thirdKernelTuiPlugin);
-    const picker = ctx.store.extensions.kernel;
-    const generation = picker.generation();
-    ctx.commands.register({
-      name: "kernel",
-      meta: thirdKernelMeta,
-      overlay: "plugin:kernel",
-      start() {
-        picker.target.set(null);
-        void picker.load();
-      },
-    });
-    return () => {
-      // A device reset can start the next detection before the old scope disposes.
-      if (picker.generation() === generation) picker.invalidate();
-    };
+    applyKernel(ctx);
   }
 }
 export const entries = [

@@ -10,6 +10,7 @@ import type {
   WorkspaceRecord,
 } from "./domain-types";
 import type { connectBridge } from "./bridge";
+import type { extensionEvents } from "../inject/extension-events";
 import { isSshPath } from "./ssh-workspace";
 import { imageUploads, MESSAGE_LIMIT, pathToken, validateAttachments, type DraftImage, type ImageReceipt } from "./prompt-images.ts";
 
@@ -84,6 +85,10 @@ export function createSessions(
   modelAvailable?:(provider:string)=>boolean,
   reportSessionError?:(title:string,detail:string)=>void,
   gateway = () => false,
+  events?: Pick<
+    ReturnType<typeof extensionEvents>,
+    "preparing" | "hasHooks" | "beforeSend" | "sent"
+  >,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -162,6 +167,8 @@ export function createSessions(
   function submission(text: string, mode: Delivery) {
     return {
       generation,
+      originalText: text,
+      originalMode: mode,
       text,
       mode,
       field: draft(),
@@ -537,9 +544,17 @@ export function createSessions(
     requestId: string,
     wait: Submission,
   ) {
+    if (retries.get(draftKey)?.requestId !== requestId) return;
     retries.delete(draftKey);
     uploads.forget(wait.images);
     clearSent(draftKey, wait);
+    events?.sent({
+      sessionId,
+      requestId,
+      text: wait.text,
+      mode: wait.mode,
+      attachmentCount: wait.images.length,
+    });
     if (key() !== draftKey) return;
     rememberFiles(
       sessionId,
@@ -847,6 +862,7 @@ export function createSessions(
     }
   }
   function submit(text:string,mode:Delivery=sendMode(),includeImages=false) {
+    if (events?.preparing()) return null;
     const images = draftImages();
     const comments = draftComments();
     if(sending() || (!text && !images.length && !comments.length) || syncing() || syncError()) return null;
@@ -859,6 +875,53 @@ export function createSessions(
     if(!runtime().connected) return null;
     const prepare = prepareWorkspace();
     const wait = submission(text, mode);
+    // An ambiguous receipt must replay the same transformed payload with the
+    // same request id. Form responses never enter the outgoing prompt hooks.
+    const retry = retries.get(key())?.wait;
+    if (
+      events &&
+      (events.hasHooks() || retry) &&
+      !(mode === "steer" && transcript().questions.length)
+    ) {
+      if (
+        retry &&
+        retry.originalText === text &&
+        retry.originalMode === mode &&
+        retry.quote === wait.quote &&
+        retry.comments === comments &&
+        retry.images === images
+      ) {
+        wait.text = retry.text;
+        wait.mode = retry.mode;
+      } else {
+        try {
+          const message = events.beforeSend({
+            sessionId: activeSessionId(),
+            text,
+            mode,
+            attachmentCount: images.length,
+          });
+          if (
+            !message ||
+            !unchanged(wait) ||
+            !runtime().connected ||
+            (!message.text.trim() && !images.length && !comments.length)
+          )
+            return null;
+          wait.text = message.text;
+          wait.mode = message.mode;
+        } catch {
+          showNotice(
+            "DSH",
+            settings().lang === "zh-CN"
+              ? "插件处理消息失败，草稿已保留。"
+              : "An extension failed to prepare the message. Draft retained.",
+            "error",
+          );
+          return null;
+        }
+      }
+    }
     const connecting = prepare?.();
     if (connecting) {
       sending.set(true);
@@ -897,7 +960,15 @@ export function createSessions(
         return created;
       }
     }
-    return send(generation === wait.generation ? wait : submission(text, mode));
+    return send(
+      generation === wait.generation
+        ? wait
+        : {
+            ...submission(text, mode),
+            originalText: wait.originalText,
+            originalMode: wait.originalMode,
+          },
+    );
   }
   return {
     hasTranscript,

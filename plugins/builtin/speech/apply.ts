@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { readAloudAdapter, voiceInputAdapter } from "./app/index";
 import { readAloudActions, voiceInputActions } from "./app/actions";
 import { readAloudMeta, voiceInputMeta } from "./meta";
@@ -10,6 +10,8 @@ export const policy = "required";
 export const inject = {};
 
 export function apply(ctx: ExtensionContext) {
+  ctx.on("message/before-send", stopVoice);
+  ctx.on("dispose", stopVoice);
   ctx.inject({ plugins: [readAloudMeta] }, (child) => {
     const { canPlay } = speech(child.store);
     child.provide("speech", { canPlay, stop: stopVoice });
