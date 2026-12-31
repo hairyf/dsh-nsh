@@ -1,7 +1,7 @@
 import { SlotCore } from "@deepseek-ai/dsh-client-ui-slots/src/client/index.ts";
 import { computed, signal, type JSX } from "nsh";
 import type { DshStore } from "../shared/app-store";
-import { dshSlots } from "../../packages/sdk/slots";
+import { dshSlots } from "./dsh-slots";
 
 type Dispose = () => void;
 type Props = Record<string, unknown>;

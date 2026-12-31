@@ -35,4 +35,3 @@ export interface HostUI {
   Meter(props: { value: number; tone?: Tone; marker?: number }): JSX.Element;
   Sheet(props: { open: boolean; onClose(): void; children: JSX.Element }): JSX.Element;
 }
-export function useUI(context: { ui: HostUI }): HostUI;

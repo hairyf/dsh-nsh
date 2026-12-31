@@ -1,16 +1,16 @@
-import type { HostUI } from "@dsh-nsh/ui";
+import type { HostUI } from "./ui";
 import type { JSX } from "nsh";
-import type { dshSlots } from "./slots";
 import type {
+  SlotName,
   ActionExtension,
   AppPluginAdapter,
   PluginCommand,
   TuiPluginAdapter,
 } from "./adapters";
 export type * from "./adapters";
+export type * from "./ui";
 
 export type Dispose = () => void;
-export type SlotName = keyof typeof dshSlots;
 export interface DshStore {
   activeSessionId(): string | null | undefined;
   deviceScope(): string;
@@ -82,9 +82,16 @@ export interface SlotOptions {
   scope?: "root" | "session" | "session-maybe";
   select?(owner: SlotProps): unknown;
   inject?(owner: SlotProps): Props;
-  children?: Record<string, (typeof dshSlots)[SlotName]>;
+  children?: Record<
+    string,
+    {
+      kind: "single" | "list" | "chain" | "keyed" | "hoc";
+      scope: NonNullable<SlotOptions["scope"]>;
+    }
+  >;
 }
 export interface ExtensionContext {
+  readonly packageName: string;
   store: DshStore;
   ui: HostUI;
   effect(start: () => Dispose | void): Dispose;
@@ -104,13 +111,6 @@ export interface ExtensionContext {
   commands: { register(command: PluginCommand): Dispose };
   actions: { register(actions: ActionExtension): Dispose };
 }
-export type DshNshContext = ExtensionContext;
-export interface ExtensionDefinition {
-  id: string;
-  packageName: string;
-  apply(context: ExtensionContext): Dispose | void;
+export interface DshNshAPI {
+  onEnabled(id: string, start: (ctx: ExtensionContext) => Dispose | void): Dispose;
 }
-export interface ExtensionHost {
-  define(definition: ExtensionDefinition): Dispose;
-}
-export function defineExtension(definition: ExtensionDefinition): (host: ExtensionHost) => Dispose;

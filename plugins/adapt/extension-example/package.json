@@ -1,0 +1,30 @@
+{
+  "name": "dsh-plugin-greeting",
+  "version": "1.0.0",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin"
+  ],
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "nsh.json",
+    "root.pub",
+    "index.nshpkg"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "devDependencies": {
+    "@dsh-nsh/extensions": "file:../../../packages/extensions"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

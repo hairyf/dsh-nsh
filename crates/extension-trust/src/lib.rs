@@ -84,7 +84,7 @@ pub fn reserved(id: &str) -> bool {
 
 fn registered_key(id: &str, package: &str) -> Result<PublicKey, String> {
     let registry: serde_json::Value =
-        serde_json::from_str(include_str!("../../../plugins/developers/verified.json"))
+        serde_json::from_str(include_str!("../../../plugins/verified/verified.json"))
             .map_err(|e| e.to_string())?;
     let record = &registry[id];
     if record["package"] != package {
@@ -116,7 +116,7 @@ pub fn check_release(
     certified_package: Option<&str>,
 ) -> Result<(), String> {
     let revoked: Vec<String> =
-        serde_json::from_str(include_str!("../../../plugins/developers/revoked.json"))
+        serde_json::from_str(include_str!("../../../plugins/verified/revoked.json"))
             .map_err(|e| e.to_string())?;
     for key in revoked {
         let key = PublicKey::from_base64(&key).map_err(|e| e.to_string())?;

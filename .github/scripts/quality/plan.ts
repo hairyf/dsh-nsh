@@ -22,6 +22,10 @@ export function plan(paths?: string[], release = false) {
     for (const row of packages) builds.add(row.id);
   }
   for (const path of paths ?? []) {
+    if (path === "docs/extensions.md") {
+      app = true;
+      continue;
+    }
     if (
       /^(docs|packages\/video|\.agents|\.codex\/skills|\.github\/ISSUE_TEMPLATE|\.github\/release-notes)\//.test(
         path,

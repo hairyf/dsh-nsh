@@ -1,0 +1,3 @@
+- insert:
+    - id: org-example-dsh-greeting
+      name: dsh-plugin-greeting

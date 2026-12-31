@@ -135,7 +135,7 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
-[Build a signed extension](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md) · [DSH slots](https://github.com/hairyf/dsh-nsh/blob/main/docs/extension-slots.md) · [App and TUI APIs](https://github.com/hairyf/dsh-nsh/blob/main/docs/extension-adapters.md) · [Publisher verification](https://github.com/hairyf/dsh-nsh/blob/main/plugins/developers/README.md)
+[Extension development, mount points and publisher verification](https://github.com/hairyf/dsh-nsh/blob/main/docs/extensions.md)
 
 [Commands and shortcuts](https://github.com/hairyf/dsh-nsh/blob/main/docs/commands.md) · [Render the demo video](https://github.com/hairyf/dsh-nsh/blob/main/packages/video/README.md) · [Architecture](https://github.com/hairyf/dsh-nsh/blob/main/docs/architecture.md) · [Feature matrix](https://github.com/hairyf/dsh-nsh/blob/main/docs/parity-matrix.md) · [TUI coverage](https://github.com/hairyf/dsh-nsh/blob/main/docs/tui-parity.md)
 

@@ -135,7 +135,7 @@ dnsh # or dsh-nsh
 
 ## Documentation
 
-[Build a signed extension](docs/extensions.md) · [DSH slots](docs/extension-slots.md) · [App and TUI APIs](docs/extension-adapters.md) · [Publisher verification](plugins/developers/README.md)
+[Extension development, mount points and publisher verification](docs/extensions.md)
 
 [Commands and shortcuts](docs/commands.md) · [Render the demo video](packages/video/README.md) · [Architecture](docs/architecture.md) · [Feature matrix](docs/parity-matrix.md) · [TUI coverage](docs/tui-parity.md)
 

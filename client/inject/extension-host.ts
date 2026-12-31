@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import { Extensions } from "nsh/extensions";
-import type { HostUI } from "@dsh-nsh/ui";
+import type { HostUI } from "@dsh-nsh/extensions";
 import {
   Badge,
   Button,
@@ -24,7 +24,8 @@ import type { TuiPluginAdapter } from "./tui-types";
 import type { PluginCommand } from "./commands";
 
 type Dispose = () => void;
-export interface ExtensionContext {
+interface ExtensionContext {
+  readonly packageName: string;
   ui: HostUI;
   store: DshStore;
   effect(start: () => Dispose | void): Dispose;
@@ -41,16 +42,9 @@ export interface ExtensionContext {
   actions: { register(actions: ActionExtension): Dispose };
   request<T>(action: string, args?: Record<string, unknown>): Promise<T>;
 }
-export interface ExtensionDefinition {
-  id: string;
-  packageName: string;
-  apply(ctx: ExtensionContext): Dispose | void;
-}
-export interface ExtensionHost {
-  define(definition: ExtensionDefinition): Dispose;
-}
+type Start = (ctx: ExtensionContext) => Dispose | void;
 
-function mountDefinition(store: DshStore, definition: ExtensionDefinition) {
+function mount(store: DshStore, id: string, packageName: string, start: Start) {
   const disposers = new Set<Dispose>();
   let live = true;
   function track(dispose: Dispose | void) {
@@ -67,7 +61,7 @@ function mountDefinition(store: DshStore, definition: ExtensionDefinition) {
       try {
         stop();
       } catch (error) {
-        store.showNotice(definition.id, String(error), "error");
+        store.showNotice(id, String(error), "error");
       }
     }
   }
@@ -75,12 +69,13 @@ function mountDefinition(store: DshStore, definition: ExtensionDefinition) {
     item: T,
     add: (entry: T) => Dispose,
   ) {
-    if (item.meta.packageName !== definition.packageName) throw Error("Extension package mismatch");
+    if (item.meta.packageName !== packageName) throw Error("Extension package mismatch");
     return track(add(item));
   }
   try {
     track(
-      definition.apply({
+      start({
+        packageName,
         ui: { Badge, Button, Card, Caption, Row, Section, Spinner, Status, Toggle, Meter, Sheet },
         store,
         effect: (start) => track(start()),
@@ -111,54 +106,59 @@ function mountDefinition(store: DshStore, definition: ExtensionDefinition) {
 }
 
 export function startExtensionHost(store: DshStore) {
-  const definitions = signal<ExtensionDefinition[]>([]);
-  const host: ExtensionHost = {
-    define(definition) {
-      if (!definition.id || !definition.packageName || typeof definition.apply !== "function")
-        throw Error("Invalid extension definition");
-      if (definitions().some((d) => d.id === definition.id)) throw Error("Duplicate extension ID");
-      definitions.update((items) => [...items, definition]);
-      return () => definitions.update((items) => items.filter((d) => d !== definition));
-    },
-  };
+  const registrations = signal<{ id: string; start: Start }[]>([]);
+  function onEnabled(id: string, start: Start) {
+    if (!id || typeof start !== "function") throw Error("Invalid extension registration");
+    if (registrations().some((entry) => entry.id === id)) throw Error("Duplicate extension ID");
+    const entry = { id, start };
+    registrations.update((items) => [...items, entry]);
+    return () => registrations.update((items) => items.filter((item) => item !== entry));
+  }
+  function enabledPackage(id: string) {
+    if (!store.engineReady() || store.management.pluginDiscovery() !== "ready") return;
+    const grant = store.management.localExtensions.grants()[id];
+    if (!grant || grant.revoked) return;
+    const bundle = store.management.bundles().find((b) => b.name === grant.package);
+    if (bundle?.dshNsh?.id !== id || bundle.dshNsh.root !== grant.root) return;
+    if (isPluginInstalled(store, grant.package)) return grant.package;
+  }
   const scope = computed(() => JSON.stringify([store.deviceScope(), store.runtime().dshPid]));
   effect(() => {
     scope();
-    const active = new Map<ExtensionDefinition, Dispose>();
+    const active = new Map<string, { start: Start; packageName: string; stop: Dispose }>();
     effect(() => {
-      const enabled = definitions().filter(
-        (d) =>
-          store.engineReady() &&
-          store.management.pluginDiscovery() === "ready" &&
-          store.management.bundles().some((b) => {
-            if (b.name !== d.packageName || b.dshNsh?.id !== d.id) return false;
-            const grant = store.management.localExtensions.grant(b.name);
-            return grant?.[0] === d.id && grant[1].root === b.dshNsh.root;
-          }) &&
-          isPluginInstalled(store, d.packageName),
-      );
+      const enabled = registrations().map((entry) => ({
+        ...entry,
+        packageName: enabledPackage(entry.id),
+      }));
       untracked(() => {
-        for (const [definition, stop] of active)
-          if (!enabled.includes(definition)) {
-            stop();
-            active.delete(definition);
+        for (const [id, current] of active) {
+          if (
+            enabled.some(
+              (e) =>
+                e.id === id && e.start === current.start && e.packageName === current.packageName,
+            )
+          )
+            continue;
+          current.stop();
+          active.delete(id);
+        }
+        for (const { id, start, packageName } of enabled) {
+          if (!packageName || active.has(id)) continue;
+          try {
+            active.set(id, { start, packageName, stop: mount(store, id, packageName, start) });
+          } catch (error) {
+            store.showNotice(id, String(error), "error");
           }
-        for (const definition of enabled)
-          if (!active.has(definition)) {
-            try {
-              active.set(definition, mountDefinition(store, definition));
-            } catch (error) {
-              store.showNotice(definition.id, String(error), "error");
-            }
-          }
+        }
       });
     });
     return () => {
-      for (const stop of active.values()) stop();
+      for (const current of active.values()) current.stop();
       active.clear();
     };
   });
-  const ready = Extensions.activate(host);
+  const ready = Extensions.activate({ onEnabled });
   void ready.then((results) => {
     for (const result of results)
       if (!result.ok) store.showNotice(result.id, String(result.error), "error");

@@ -135,7 +135,7 @@ dnsh # 或 dsh-nsh
 
 ## 文档
 
-[扩展开发入门](docs/extensions.md) · [DSH 槽位](docs/extension-slots.md) · [App 和 TUI 接口](docs/extension-adapters.md) · [开发者认证](plugins/developers/README.md)
+[扩展开发、挂载点与开发者认证](docs/extensions.md)
 
 [命令与快捷键](docs/commands.md) · [演示视频制作指南](packages/video/README.md) · [架构](docs/architecture.md) · [功能对照](docs/parity-matrix.md) · [TUI 功能对照](docs/tui-parity.md)
 

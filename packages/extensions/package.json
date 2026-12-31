@@ -1,13 +1,10 @@
 {
-  "name": "@dsh-nsh/ui",
+  "name": "@dsh-nsh/extensions",
   "version": "0.1.0-alpha.1",
   "license": "AGPL-3.0-only",
   "files": [
-    "index.js",
-    "index.d.ts"
+    "*.d.ts"
   ],
-  "type": "module",
-  "main": "./index.js",
   "types": "./index.d.ts",
   "publishConfig": {
     "access": "public"
