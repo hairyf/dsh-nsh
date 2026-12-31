@@ -1,4 +1,4 @@
-import { cleanup, mount, platform, signal, Storage, Text, View } from "nsh";
+import { cleanup, host, mount, platform, signal, Storage, Text, View } from "nsh";
 import { createDshStore } from "../../shared/app-store";
 import { Shell } from "../shell/shell";
 import { Button } from "../../components/gallery-ui";
@@ -6,6 +6,7 @@ import { Button } from "../../components/gallery-ui";
 // Exercise the normal store, runtime poller and Shell with an in-memory transport only.
 mount(() => {
   const calls = signal<string[]>([]);
+  const foreground = signal<boolean[]>([]);
   const preview = signal(false);
   void Storage.getItem("fixture.preview").then(value => preview.set(value === "1"));
   const fault = signal("");
@@ -35,6 +36,10 @@ mount(() => {
   }
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot), runtimeSnapshot, dispatch,
+    localRuntimeAvailable: () => host.params.bundled === true,
+    setLocalRuntimeForeground(value) {
+      queueMicrotask(() => foreground.update((events) => [...events, value]));
+    },
     async dispatchAsync(action, params) {
       if (action !== "remote/connectComputer") return dispatch(action);
       const { id } = JSON.parse(params);
@@ -52,6 +57,10 @@ mount(() => {
     },
     startRuntime() {
       calls.update(list => [...list, "local"]);
+      if (host.params.failOnce && calls().length === 1) {
+        const lastError = "Could not set up the bundled iOS runtime.";
+        return JSON.stringify({ status: { ...runtime, phase: "error", lastError }, busy: false });
+      }
       runtime.connected = true;
       runtime.phase = "ready";
       return runtimeSnapshot();
@@ -65,15 +74,26 @@ mount(() => {
     runtime.connected = false;
     store.runtime.set({ ...store.runtime(), connected: false });
   };
-  return <View style={{ flex: 1 }}>
-    <If when={!preview()}><Text testID="device-calls">{"calls:" + calls().join(",")}</Text></If>
-    <If when={!preview() && calls()[0] === "saved"}>
-      <View style={{ flexDirection: "row" }}>
-        <Button testID="drop-link" label="Drop" onPress={() => drop("Network is unreachable")} />
-        <Button testID="block-link" label="Block" onPress={() => drop("gateway/approval-required")} />
-        <Button testID="restore-link" label="Restore" onPress={() => fault.set("")} />
-      </View>
-    </If>
-    <Shell store={store} />
-  </View>;
+  return (
+    <View style={{ flex: 1 }}>
+      <If when={!preview()}>
+        <Text testID="device-calls">{"calls:" + calls().join(",")}</Text>
+      </If>
+      <If when={foreground().length > 0}>
+        <Text testID="device-foreground">{foreground().join(",")}</Text>
+      </If>
+      <If when={!preview() && calls()[0] === "saved"}>
+        <View style={{ flexDirection: "row" }}>
+          <Button testID="drop-link" label="Drop" onPress={() => drop("Network is unreachable")} />
+          <Button
+            testID="block-link"
+            label="Block"
+            onPress={() => drop("gateway/approval-required")}
+          />
+          <Button testID="restore-link" label="Restore" onPress={() => fault.set("")} />
+        </View>
+      </If>
+      <Shell store={store} />
+    </View>
+  );
 });

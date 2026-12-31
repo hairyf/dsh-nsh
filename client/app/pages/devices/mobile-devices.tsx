@@ -197,6 +197,16 @@ export function MobileDevices(p: MobileDeviceProps) {
         choose={choose}
         onRunLocal={p.mobileConnection?.localAvailable ? p.onRunLocal : undefined}
       >
+        <If
+          when={p.mobileConnection?.mode()?.kind === "local" && !p.mobileConnection.localAvailable}
+        >
+          <Caption
+            text={t(
+              "此版本未包含本机运行环境，请连接电脑。",
+              "This build has no local runtime. Connect to a computer to continue.",
+            )}
+          />
+        </If>
         <If when={method() === "scan"}>
           <PairForm actions={actions} />
         </If>

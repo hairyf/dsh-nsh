@@ -33,15 +33,22 @@ test("the test APK needs no release environment; production requires its exact v
 });
 
 const badging =
-  "package: name='dev.dshnsh.app' versionCode='1002004' versionName='1.2.3' platformBuildVersionName='16'";
+  "package: name='dev.dshnsh.app' versionCode='1002004' versionName='1.2.3'\ntargetSdkVersion:'28'";
 const files = [
   "AndroidManifest.xml",
   "classes.dex",
   "assets/nsh/bundle.nshc",
   "assets/nsh/app.json",
   "assets/nsh/capabilities.json",
-  "lib/arm64-v8a/libnsh.so",
-  "lib/x86_64/libnsh.so",
+  ...["arm64-v8a", "x86_64"].flatMap((abi) => [
+    ...["nsh", "proot", "proot-loader", "talloc", "android-shmem"].map(
+      (name) => `lib/${abi}/lib${name}.so`,
+    ),
+    ...["ubuntu.tar.gz", "node.tar.gz", "dsh.tgz", "dsh.sha256"].map(
+      (name) => `assets/runtime/${abi}/${name}`,
+    ),
+  ]),
+  "assets/runtime/pnpm.tgz",
 ];
 const listing = files.map((file) => `   123  1980-01-01 00:00   ${file}`).join("\n");
 
@@ -56,7 +63,8 @@ test("the signed APK must match the exact alpha tag, versionName and versionCode
   const release = androidPlan(alpha, true);
   assert.equal(basename(release.test), "DSH.NSH_0.1.0-alpha.1.test.apk");
   assert.equal(basename(release.signed), "DSH.NSH_0.1.0-alpha.1.apk");
-  const identity = "package: name='dev.dshnsh.app' versionCode='1' versionName='0.1.0-alpha.1'";
+  const identity =
+    "package: name='dev.dshnsh.app' versionCode='1' versionName='0.1.0-alpha.1'\ntargetSdkVersion:'28'";
   verifyContents(release, identity, listing);
   assert.throws(() => verifyContents(release, identity.replace("-alpha.1", ""), listing));
   assert.throws(() => verifyContents(release, identity.replace("'1'", "'1001'"), listing));
@@ -65,7 +73,7 @@ test("the signed APK must match the exact alpha tag, versionName and versionCode
   }
 });
 
-test("require both native libraries and the NSH application payload", () => {
+test("require both complete local runtimes and the NSH application payload", () => {
   verifyContents(plan, badging, listing);
   for (const file of files) {
     assert.throws(() => verifyContents(plan, badging, listing.replace(file, "other")));
@@ -82,6 +90,7 @@ test("require both native libraries and the NSH application payload", () => {
     verifyContents(plan, badging, `${listing}\n1  1980-01-01 00:00   lib/armeabi-v7a/libnsh.so`),
   );
   for (const invalid of [
+    badging.replace("'28'", "'36'"),
     badging.replace("app", "host"),
     badging.replace("1002004", "1"),
     badging.replace("1.2.3", "1.2.4"),

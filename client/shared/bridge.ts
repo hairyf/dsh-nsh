@@ -19,6 +19,8 @@ export interface NativeBackendLike {
   sessionImage?(sessionId: string, attachmentId: string): Promise<string>;
   startRuntime(safeMode: boolean): string;
   runtimeSnapshot(): string;
+  localRuntimeAvailable?(): boolean;
+  setLocalRuntimeForeground?(foreground: boolean): void;
   localFootprint?(): Promise<string>;
   startServer(): string;
   pollEventsJson(): string;

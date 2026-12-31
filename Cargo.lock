@@ -1089,6 +1089,7 @@ dependencies = [
  "iroh",
  "libc",
  "multer",
+ "ndk-context",
  "nsh-platform-android",
  "objc2",
  "objc2-avf-audio",

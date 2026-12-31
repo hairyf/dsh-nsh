@@ -112,7 +112,7 @@
 在 [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) 查看对应版本的附件。
 
 - **Android** — `DSH.NSH_X.Y.Z.apk` 覆盖 `arm64-v8a` 和 `x86_64`。可选择「在手机上运行」，也可粘贴电脑「设备」页的配对链接。
-- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机，不适用于模拟器。安装前须自行签名，安装后请配对电脑。iOS 不支持在本机运行 DeepSeek Harness。
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` 适用于 arm64 真机。安装前须自行签名内嵌框架、扩展和主应用。选择「在手机上运行」即可使用内置引擎，也可配对电脑。
 
 想在 DSH 官方客户端中连接？你可以通过安装 `dsh-nsh-link` 实现：
 
@@ -120,7 +120,7 @@
 dsh plugin --profile web add dsh-nsh-link
 ```
 
-> [从源码运行](#开发)：`bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。
+> [从源码运行](#开发)可用 `bun run dev:android` 或 `bun run dev:ios`（需 macOS 和 Xcode）。iOS 开发宿主支持配对电脑，使用内置引擎需[打包真机版](docs/apple-signing.md)。
 
 ### 终端
 

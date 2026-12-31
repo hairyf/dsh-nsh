@@ -112,7 +112,7 @@ Check [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases) for installe
 Check the assets for your version on [GitHub Releases](https://github.com/hairyf/dsh-nsh/releases).
 
 - **Android** — `DSH.NSH_X.Y.Z.apk` covers both `arm64-v8a` and `x86_64`. Choose **Run on this phone** or paste a pairing link from **Devices** on your computer.
-- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices, not the simulator. Sign it yourself before installing, then pair with a computer. Harness doesn’t run locally on iOS.
+- **iOS** — `DSH.NSH_X.Y.Z.unsigned.ipa` targets physical arm64 devices. Sign the embedded frameworks, extension and app before installing. Choose **Run on this phone** to use the bundled engine or pair with a computer.
 
 Want to connect from the official DSH desktop app? Install `dsh-nsh-link`:
 
@@ -120,7 +120,7 @@ Want to connect from the official DSH desktop app? Install `dsh-nsh-link`:
 dsh plugin --profile web add dsh-nsh-link
 ```
 
-> [Run from source](#development): `bun run dev:android` or `bun run dev:ios` (macOS and Xcode).
+> [Run from source](#development) with `bun run dev:android` or `bun run dev:ios` (macOS and Xcode). The iOS development host supports pairing. [Package the device app](docs/apple-signing.md) for the embedded engine.
 
 ### Terminal
 

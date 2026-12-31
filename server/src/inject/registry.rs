@@ -40,7 +40,9 @@ pub(crate) fn configure_host(
 ) -> anyhow::Result<HostConfig> {
     rewind::configure(cmd, home, profile, safe)?;
     archive::configure(cmd, home, profile, safe)?;
-    let ssh_password_hosts = exec_host::configure(cmd, home, profile, safe)?;
+    // The iOS host embeds DSH 0.3, which lacks execHostPolicy and a system SSH client.
+    let ssh_password_hosts =
+        !cfg!(target_os = "ios") && exec_host::configure(cmd, home, profile, safe)?;
     if ssh_password_hosts {
         exec_host_ops::configure(cmd, home, profile, safe)?;
         remote_bash::configure(cmd, home, profile, safe)?;

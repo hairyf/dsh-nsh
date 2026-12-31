@@ -1,0 +1,67 @@
+diff --git a/app/ohos/entry/src/main/cpp/host_core.cpp b/app/ohos/entry/src/main/cpp/host_core.cpp
+index 68b28d2..402c66b 100644
+--- a/app/ohos/entry/src/main/cpp/host_core.cpp
++++ b/app/ohos/entry/src/main/cpp/host_core.cpp
+@@ -351,12 +351,3 @@ void Host::Run(HostOptions options, StartNode start_node) {
+         "{\"id\":\"ohos-sandbox\",\"name\":" + Json(File(options.runtime_root, "runtime/ohos/process/sandbox.mjs")) + "},"
+-        "{\"id\":\"ohos-lifecycle\",\"name\":" + Json(File(options.runtime_root, "runtime/ohos/lifecycle/index.mjs")) + "},"
+-#if !defined(DSH_IOS_HOST)
+-        "{\"id\":\"ohos-phone\",\"name\":" + Json(File(options.runtime_root, "runtime/ohos/phone/index.mjs")) + "},"
+-#endif
+-        "{\"id\":\"ohos-capabilities\",\"name\":" + Json(File(options.runtime_root, "runtime/ohos/capabilities/index.mjs")) + "},"
+-        "{\"id\":\"dsh-go-bridge\",\"name\":" + Json(File(options.runtime_root, "runtime/bridge/dsh-go-bridge/lib/index.js")) +
+-#if !defined(DSH_IOS_HOST)
+-        ",\"config\":{\"appExecHosts\":true}"
+-#endif
+-        "}]}]\n");
++        "{\"id\":\"ohos-lifecycle\",\"name\":" + Json(File(options.runtime_root, "runtime/ohos/lifecycle/index.mjs")) + "}]}]\n");
+     int code;
+@@ -364,3 +355,5 @@ void Host::Run(HostOptions options, StartNode start_node) {
+       Environment environment;
+-      for (const auto& [key, value] : options.env) environment.Set(key, value);
++      for (const auto& [key, value] : options.env) {
++        if (!key.starts_with("NSH_IOS_")) environment.Set(key, value);
++      }
+       environment.Set("DSH_HOME", options.dsh_home);
+@@ -377,8 +370,10 @@ void Host::Run(HostOptions options, StartNode start_node) {
+         File(options.runtime_root, "node_modules/@deepseek-ai/dsh/lib/bin.js")};
+-      if (options.safe_mode) {
+-        argv.insert(argv.end(), {"--profile", "dsh-app-safe", "--from-default-profile", "web"});
+-      } else {
+-        argv.push_back("web");
++      // NSH initializes its own profile and supplies the API-only overlay last.
++      argv.insert(argv.end(), {"--profile", options.env.at("NSH_IOS_PROFILE"), "--patch", profile});
++      for (size_t i = 0; ; ++i) {
++        const auto patch = options.env.find("NSH_IOS_PATCH_" + std::to_string(i));
++        if (patch == options.env.end()) break;
++        argv.insert(argv.end(), {"--patch", patch->second});
+       }
+-      argv.insert(argv.end(), {"--patch", profile, "--host", "127.0.0.1", "--port", "0", "--no-open"});
++      argv.insert(argv.end(), {"--host", "127.0.0.1", "--port", "0", "--no-open"});
+       std::vector<char*> pointers;
+@@ -457,3 +452,4 @@ void Host::Line(const std::string& stream, std::string line) {
+     std::lock_guard<std::mutex> lock(mutex_);
+-    const std::string prefix = "dsh web: http://127.0.0.1:";
++    const std::string origin = "http://127.0.0.1:";
++    const std::string prefix = "nsh-api-entry: " + origin;
+     const size_t separator = line.find("/?token=", prefix.size());
+@@ -469,3 +465,3 @@ void Host::Line(const std::string& stream, std::string line) {
+       if (valid_token && port > 0 && port <= 65535) {
+-        state_.phase = "running"; state_.base_url = line.substr(9, separator - 9); state_.token = token;
++        state_.phase = "running"; state_.base_url = origin + port_text; state_.token = token;
+         secrets_.push_back(state_.token);
+diff --git a/runtime/ios/host/node_runner.cc b/runtime/ios/host/node_runner.cc
+index 1d2d008..d4b7624 100644
+--- a/runtime/ios/host/node_runner.cc
++++ b/runtime/ios/host/node_runner.cc
+@@ -288,10 +288,2 @@ extern "C" __attribute__((visibility("default"))) int dsh_node_start(int argc, c
+   run.arguments.insert(run.arguments.end(), argv + 4, argv + argc);
+-  // The shared host fixes its own profile. What iOS adds (the phone tools) sits next to
+-  // it, written by the app for this run, and the CLI only takes --patch here.
+-  const auto host_patch = std::find(run.arguments.begin(), run.arguments.end(), "--patch");
+-  if (host_patch != run.arguments.end() && host_patch + 1 != run.arguments.end()) {
+-    const std::string profile = *(host_patch + 1);
+-    const std::string ios_patch = profile.substr(0, profile.rfind('/') + 1) + "ios-host.patch.json";
+-    if (access(ios_patch.c_str(), R_OK) == 0) run.arguments.insert(host_patch + 2, {"--patch", ios_patch});
+-  }
+ #ifdef DSH_IOS_ENGINE_SMOKE

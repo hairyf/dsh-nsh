@@ -1,6 +1,7 @@
 // The token provider handles /?token=… before route dispatch, independently of the HTML fallback.
 export const name = "nsh-api-entry";
-export const inject = ["webServer", "loader", "connection:authentication"];
+// Both DSH 0.3 (iOS) and 0.4 publish connection only after their authentication service is ready.
+export const inject = ["webServer", "loader", "connection"];
 
 function watchStartup(loader) {
   if (!loader.getTasks || !loader.entries) return;

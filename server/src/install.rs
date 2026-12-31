@@ -97,182 +97,8 @@ pub fn android_glibc_spec(arch: &str) -> Option<AndroidGlibcSpec> {
     }
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn should_keep_glibc_entry(rel: &str) -> bool {
-    rel == "lib"
-        || rel == "lib64"
-        || rel.starts_with("usr/lib/")
-        || rel.starts_with("lib/")
-        || rel.starts_with("lib64/")
-        || rel.starts_with("etc/")
-}
-
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn extract_android_glibc_tar_gz(bytes: &[u8], dest_dir: &Path, loader_rel_path: &str) -> Result<()> {
-    if let Some(parent) = dest_dir.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let staging = dest_dir.with_file_name(format!("android-glibc-tmp-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&staging)?;
-
-    let extract_result = (|| -> Result<()> {
-        let gz = flate2::read::GzDecoder::new(bytes);
-        let mut archive = tar::Archive::new(gz);
-        archive.set_preserve_permissions(false);
-        archive.set_preserve_ownerships(false);
-        archive.set_unpack_xattrs(false);
-
-        for entry_res in archive.entries()? {
-            let mut entry = entry_res?;
-            let entry_type = entry.header().entry_type();
-            let raw_path = entry.path()?.into_owned();
-            let mut clean = PathBuf::new();
-            let mut unsafe_path = false;
-            for comp in raw_path.components() {
-                match comp {
-                    std::path::Component::CurDir => {}
-                    std::path::Component::Normal(part) => clean.push(part),
-                    _ => {
-                        unsafe_path = true;
-                        break;
-                    }
-                }
-            }
-            if unsafe_path || clean.as_os_str().is_empty() {
-                continue;
-            }
-            let rel = clean.to_string_lossy().replace('\\', "/");
-            if !should_keep_glibc_entry(&rel) {
-                continue;
-            }
-            let out_path = staging.join(&clean);
-            if entry_type.is_dir() {
-                fs::create_dir_all(&out_path)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(0o755));
-                }
-            } else if entry_type.is_symlink() {
-                #[cfg(unix)]
-                if let Some(target) = entry.link_name()? {
-                    if let Some(parent) = out_path.parent() {
-                        fs::create_dir_all(parent)?;
-                    }
-                    let _ = fs::remove_file(&out_path);
-                    let _ = std::os::unix::fs::symlink(target.as_ref(), &out_path);
-                }
-            } else if entry_type.is_hard_link() {
-                if let Some(target) = entry.link_name()? {
-                    let mut target_clean = PathBuf::new();
-                    for comp in Path::new(target.as_ref()).components() {
-                        if let std::path::Component::Normal(part) = comp {
-                            target_clean.push(part);
-                        }
-                    }
-                    let target_path = staging.join(target_clean);
-                    if target_path.exists() {
-                        if let Some(parent) = out_path.parent() {
-                            fs::create_dir_all(parent)?;
-                        }
-                        let _ = fs::remove_file(&out_path);
-                        let _ = fs::hard_link(&target_path, &out_path)
-                            .or_else(|_| fs::copy(&target_path, &out_path).map(|_| ()));
-                    }
-                }
-            } else if entry_type.is_file() {
-                if let Some(parent) = out_path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let mut file = fs::File::create(&out_path)?;
-                std::io::copy(&mut entry, &mut file)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let file_name = out_path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or_default();
-                    let mode = if file_name.starts_with("ld-linux") || file_name.contains(".so") {
-                        0o755
-                    } else {
-                        0o644
-                    };
-                    let _ = fs::set_permissions(&out_path, fs::Permissions::from_mode(mode));
-                }
-            }
-        }
-
-        if !staging.join(loader_rel_path).exists() {
-            bail!("glibc archive missing expected loader {loader_rel_path}");
-        }
-        if dest_dir.exists() {
-            fs::remove_dir_all(dest_dir)?;
-        }
-        fs::rename(&staging, dest_dir)?;
-        Ok(())
-    })();
-
-    if extract_result.is_err() {
-        let _ = fs::remove_dir_all(&staging);
-    }
-    extract_result
-}
-
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-pub async fn ensure_android_glibc(
-    dsh_home: &Path,
-    progress: &impl Fn(&str, u8, &str),
-) -> Result<PathBuf> {
-    let spec = android_glibc_spec(std::env::consts::ARCH)
-        .ok_or_else(|| anyhow!("unsupported Android arch for glibc rootfs: {}", std::env::consts::ARCH))?;
-    let rootfs = android_glibc_dir(dsh_home);
-    let loader = rootfs.join(spec.loader_rel_path);
-    if loader.exists() {
-        return Ok(rootfs);
-    }
-
-    let mirrors = [
-        format!(
-            "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage/ubuntu-base/releases/24.04/release/{}",
-            spec.filename
-        ),
-        format!(
-            "https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/{}",
-            spec.filename
-        ),
-    ];
-
-    let client = crate::environment::client(dsh_home, reqwest::Client::builder())
-        .user_agent(format!("dsh-nsh/{}", crate::VERSION))
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(300))
-        .build()?;
-
-    let mut last_err = None;
-    let mut downloaded = None;
-    for url in &mirrors {
-        progress("glibc-download", 12, "downloading Android glibc compatibility layer");
-        match download_with_progress(&client, url, 12, 38, "glibc-download", "downloading Android glibc compatibility layer", progress).await {
-            Ok(bytes) => {
-                downloaded = Some(bytes);
-                break;
-            }
-            Err(err) => {
-                last_err = Some(err);
-            }
-        }
-    }
-
-    let bytes = downloaded.ok_or_else(|| {
-        last_err.unwrap_or_else(|| anyhow!("failed to download Android glibc compatibility layer"))
-    })?;
-    progress("glibc-verify", 39, "verifying glibc archive checksum");
-    verify_sha256(&bytes, spec.sha256)?;
-    progress("glibc-extract", 40, "extracting glibc compatibility layer");
-    extract_android_glibc_tar_gz(&bytes, &rootfs, spec.loader_rel_path)?;
-    Ok(rootfs)
-}
+#[cfg(target_os = "android")]
+pub(crate) mod android;
 
 async fn download_with_progress(
     client: &reqwest::Client,
@@ -659,32 +485,12 @@ pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> Comman
 
 pub(crate) fn runtime_command(binary: &Path, home: &Path) -> Command {
     #[cfg(target_os = "android")]
-    if let Some(spec) = android_glibc_spec(std::env::consts::ARCH) {
-        let rootfs = android_glibc_dir(home);
-        let loader = rootfs.join(spec.loader_rel_path);
-        if loader.exists() {
-            let libraries = [
-                rootfs.join("usr/lib").join(spec.lib_triplet),
-                rootfs.join("lib").join(spec.lib_triplet),
-                rootfs.join("usr/lib"),
-                rootfs.join("lib"),
-            ];
-            let mut cmd = background_command(loader);
-            let paths = libraries.map(|path| path.to_string_lossy().into_owned());
-            cmd.arg("--library-path").arg(paths.join(":")).arg(binary);
-            cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_PRELOAD");
-            let home_dir = home.join("home");
-            let tmp_dir = home.join("tmp");
-            let _ = fs::create_dir_all(&home_dir);
-            let _ = fs::create_dir_all(&tmp_dir);
-            cmd.env("HOME", home_dir).env("TMPDIR", tmp_dir);
-            cmd.env("SSL_CERT_DIR", "/system/etc/security/cacerts");
-            return cmd;
-        }
-    }
+    return android::command(binary, home);
     #[cfg(not(target_os = "android"))]
-    let _ = home;
-    background_command(binary)
+    {
+        let _ = home;
+        background_command(binary)
+    }
 }
 
 pub fn build_dsh_command(binary: &Path, home: &Path) -> Command {
@@ -761,8 +567,8 @@ pub async fn ensure_dsh_installed(
 ) -> Result<DshBinaryInfo> {
     #[cfg(target_os = "android")]
     {
-        progress("detect", 5, "preparing Android runtime environment");
-        ensure_android_glibc(dsh_home, &progress).await?;
+        progress("glibc-extract", 35, "preparing bundled Android runtime");
+        android::prepare(dsh_home).await?;
     }
     if let Some(found) = installed_candidate(dsh_home) {
         if found.version.as_deref().is_some_and(supported_engine) {
@@ -774,6 +580,8 @@ pub async fn ensure_dsh_installed(
 }
 
 pub(crate) async fn ensure_managed_dsh(home: &Path) -> Result<DshBinaryInfo> {
+    #[cfg(target_os = "android")]
+    android::prepare(home).await?;
     if let Some(info) = managed_candidate(home) {
         return Ok(info);
     }
@@ -785,6 +593,20 @@ async fn install_managed_dsh(
     progress: impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
     let _lease = crate::runtime::managed::lease(dsh_home, &managed_runtime_dir(dsh_home))?;
+    #[cfg(target_os = "android")]
+    {
+        progress("extract", 50, "unpacking bundled Android DSH");
+        return android::install(dsh_home).await;
+    }
+    #[cfg(not(target_os = "android"))]
+    install_desktop_dsh(dsh_home, progress).await
+}
+
+#[cfg(not(target_os = "android"))]
+async fn install_desktop_dsh(
+    dsh_home: &Path,
+    progress: impl Fn(&str, u8, &str),
+) -> Result<DshBinaryInfo> {
     if let Some(bundle) = &crate::offline::BUNDLE {
         progress("extract", 50, "installing bundled DSH runtime");
         return bundle.install(dsh_home).await;

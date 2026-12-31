@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import config from "../../../nsh.json" with { type: "json" };
+import { checkRuntime } from "./engine.ts";
 import {
   checkDevice,
   checkExtensionEntry,
@@ -136,7 +137,7 @@ test("require exactly Payload/DSH NSH.app without nested signed content", (t) =>
   assert.throws(() => payloadApp(root));
 });
 
-test("a store IPA allows only top-level and Live Activities extension signature paths", (t) => {
+test("a store IPA restricts application and Live Activities extension signature paths", (t) => {
   const root = mkdtempSync(join(tmpdir(), "signed-ipa-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const app = join(root, "Payload", "DSH NSH.app");
@@ -164,4 +165,74 @@ test("a store IPA allows only top-level and Live Activities extension signature 
   }
   symlinkSync("embedded.mobileprovision", join(app, "link"));
   assert.throws(() => payloadApp(root, true));
+});
+
+test("an embedded engine requires the four device frameworks and runtime in both IPA stages", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "engine-ipa-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const app = join(root, "Payload", "DSH NSH.app");
+  const frameworks = join(app, "Frameworks");
+  const names = ["NodeMobile", "DshNodeHost", "DshFlock", "DshRequireBuiltin"];
+  for (const name of names) {
+    const dir = join(frameworks, name + ".framework");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), "Mach-O");
+    writeFileSync(join(dir, "Info.plist"), "plist");
+  }
+  assert.throws(() => payloadApp(root));
+  mkdirSync(join(app, "dsh-runtime"));
+  writeFileSync(join(app, "dsh-runtime/runtime.zip"), "payload");
+  assert.throws(() => payloadApp(root));
+  const host = join(frameworks, "DshNodeHost.framework");
+  writeFileSync(join(host, "worker-preload.cjs"), "preload");
+  assert.equal(payloadApp(root), app);
+  assert.throws(() => payloadApp(root, true));
+  for (const name of names) {
+    const dir = join(frameworks, name + ".framework", "_CodeSignature");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "CodeResources"), "seal");
+  }
+  assert.equal(payloadApp(root, true), app);
+  assert.throws(() => payloadApp(root));
+  for (const path of [
+    join(host, "embedded.mobileprovision"),
+    join(frameworks, "Unexpected.framework"),
+    join(app, "DshFlock.framework"),
+    join(app, "libdsh_flock.so"),
+  ]) {
+    writeFileSync(path, "unexpected");
+    assert.throws(() => payloadApp(root, true));
+    rmSync(path);
+  }
+  rmSync(join(frameworks, "DshFlock.framework"), { recursive: true });
+  assert.throws(() => payloadApp(root, true));
+});
+
+test("iOS composition pins the engine versions and loads native addons from signed frameworks", () => {
+  const manifest = {
+    schema: 1,
+    dshVersion: "0.3.0-rc.2",
+    nodeVersion: "24.22.1",
+    runtimeVersion: "ios-0123456789abcdef01234567",
+    files: [
+      { path: "node_modules/@deepseek-ai/dsh/lib/bin.js" },
+      { path: "runtime/ohos/preload.mjs" },
+      { path: "node_modules/@dsh-go/ohos-native/index.cjs" },
+    ],
+  };
+  const loader =
+    "flock: 'DshFlock.framework/DshFlock', 'require-builtin': 'DshRequireBuiltin.framework/DshRequireBuiltin',";
+  checkRuntime(manifest, loader);
+  for (const mismatch of [
+    { dshVersion: "0.4.0-rc.1" },
+    { nodeVersion: "24.0.0" },
+    { runtimeVersion: "ohos-0123456789abcdef01234567" },
+    { files: manifest.files.slice(1) },
+    { files: [...manifest.files, { path: "lib/addon.node" }] },
+  ]) {
+    assert.throws(() => checkRuntime({ ...manifest, ...mismatch }, loader));
+  }
+  assert.throws(() => checkRuntime(manifest, loader + loader));
+  assert.throws(() => checkRuntime(manifest, loader + "libdsh_flock.so"));
+  assert.throws(() => checkRuntime(manifest, ""));
 });

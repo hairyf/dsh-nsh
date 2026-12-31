@@ -105,6 +105,21 @@ export function startupDetail(raw: string | null | undefined) {
 }
 
 export function startupAdvice(message: string, t: Translate) {
+  if (/The local iOS runtime exited/i.test(message))
+    return t(
+      "本机内核已退出。请重试以重新启动内核，或连接电脑。",
+      "The local runtime stopped. Retry to restart it or connect to a computer.",
+    );
+  if (/Android denied execution of the local runtime/i.test(message))
+    return t(
+      "Android 已阻止本机运行环境启动。请安装支持本机运行的应用版本，或连接电脑。",
+      "Android blocked the local runtime. Install a build that supports running on this phone or connect to a computer.",
+    );
+  if (/Could not set up the bundled (?:Android|iOS) runtime/i.test(message))
+    return t(
+      "无法准备应用内的运行环境。请检查手机可用存储空间后重试，或连接电脑。",
+      "Could not prepare the bundled runtime. Check free storage on your phone and retry, or connect to a computer.",
+    );
   if (/npm install timed out/i.test(message))
     return t("npm 安装 DSH 超时。请检查网络和 npm 镜像源，然后重试。", "Installing DSH timed out. Check your network and npm registry, then retry.");
   if (/npm install failed/i.test(message))

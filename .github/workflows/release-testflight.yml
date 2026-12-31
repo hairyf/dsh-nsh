@@ -172,6 +172,7 @@ jobs:
       - name: Sign and verify App Store Connect IPA
         env:
           IOS_USES_NON_EXEMPT_ENCRYPTION: "false"
+          IOS_RECOVER_RUN: ${{ inputs.version == '' && inputs.recover_run || '' }}
           IOS_BUILD_OVERRIDE: ${{ inputs.version == '' && inputs.build_override || '' }}
         run: node .github/scripts/package-ios/package.ts --sign --skip-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

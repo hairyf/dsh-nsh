@@ -55,6 +55,74 @@ test("a local device starts once even when the computer list is populated", asyn
   await app.waitFor("id:app-composer-input");
   noWelcome(app);
   expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
+  expect(app.shows("id:device-foreground")).toBe(false);
+});
+
+test("iOS: a bundled engine starts on demand, follows app lifecycle and restores on cold start", async () => {
+  const options = { ...phone, platform: "ios", host: { params: { bundled: true } } } as const;
+  const app = await open(fixture, {
+    ...options,
+    storage: { [key]: JSON.stringify({ welcomeSeen: true }) },
+  });
+  await app.waitFor("id:onboarding-run-local");
+  await app.press("id:onboarding-run-local");
+  await app.waitFor("id:local-install-start");
+  expect(app.texts().join(" ")).toContain("unpacks the bundled runtime");
+  expect(app.texts("id:device-calls")).toEqual(["calls:"]);
+  await app.press("id:local-install-remote");
+  await app.waitFor("id:mobile-scan-submit");
+  await app.setColorScheme("dark");
+  await app.setViewport(320, 568);
+  await app.press("id:onboarding-run-local");
+  await app.press("id:local-install-start");
+  await app.waitFor("id:app-composer-input");
+  expect(JSON.parse(app.storage()[key]!).mode.kind).toBe("local");
+  await app.setLifecycle("background");
+  await app.setLifecycle("active");
+  expect(app.texts("id:device-foreground")).toEqual(["true,false,true"]);
+  expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
+  const restored = await open(fixture, { ...options, storage: app.storage() });
+  await restored.waitFor("id:app-composer-input");
+  noWelcome(restored);
+  expect(restored.texts("id:device-calls")).toEqual(["calls:local"]);
+});
+
+test("iOS: a failed local restore waits for an explicit retry and never dials a paired computer", async () => {
+  const saved = JSON.stringify({ mode: { kind: "local" } });
+  const app = await open(fixture, {
+    ...phone,
+    platform: "ios",
+    storage: { [key]: saved },
+    host: { params: { bundled: true, failOnce: true } },
+  });
+  await app.waitFor("id:startup-recovery");
+  expect(app.texts().join(" ")).toContain("Check free storage on your phone");
+  expect(app.shows("text:Switch device")).toBe(true);
+  expect(app.storage()[key]).toBe(saved);
+  expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
+  await app.press("text:Retry");
+  await app.waitFor("id:app-composer-input");
+  expect(app.texts("id:device-calls")).toEqual(["calls:local,local"]);
+});
+
+test("iOS: a remote-only build retains the saved phone until a computer connects", async () => {
+  const saved = JSON.stringify({ mode: { kind: "local" } });
+  const app = await open(fixture, { ...phone, platform: "ios", storage: { [key]: saved } });
+  await app.waitFor("id:mobile-scan-submit");
+  expect(app.texts().join(" ")).toContain("This build has no local runtime");
+  expect(app.shows("id:onboarding-run-local")).toBe(false);
+  expect(app.shows("id:startup-recovery")).toBe(false);
+  expect(app.shows("id:device-foreground")).toBe(false);
+  expect(app.texts("id:device-calls")).toEqual(["calls:"]);
+  expect(app.storage()[key]).toBe(saved);
+  await app.press("id:mobile-paired-toggle");
+  await app.press("id:paired-computer-saved >> text:Connect");
+  await app.waitFor("id:app-composer-input");
+  expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("saved");
+  await app.press("id:chat-open-drawer");
+  await app.press("id:app-nav-devices");
+  await app.waitFor("id:host-reopen-onboarding");
+  expect(app.shows("id:host-option-local")).toBe(false);
 });
 
 test("an unreadable device record retries storage instead of starting a local runtime", async () => {

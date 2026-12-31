@@ -194,8 +194,8 @@ export function LocalInstall(props: {
             {ready()
               ? t("本机运行环境已就绪。", "The local runtime is ready.")
               : t(
-                  "按需下载并解压运行环境。启动后即可选择模型服务。",
-                  "Setup downloads and unpacks missing files. Choose a model provider after startup.",
+                  "首次启动会解压应用内的运行环境。启动后即可选择模型服务。",
+                  "First launch unpacks the bundled runtime. Choose a model provider after startup.",
                 )}
           </Text>
         </If>

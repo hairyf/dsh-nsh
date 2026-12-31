@@ -36,9 +36,23 @@ function parsePrefs(raw: string | null): MobileOnboardingPrefs {
   return { welcomeSeen, mode: null };
 }
 
+function supportsLocalRuntime(store: DshStore) {
+  if (platform.desktop || platform.os === "android") return true;
+  if (platform.os !== "ios") return false;
+  try {
+    // Availability belongs to the installed app, even while connected to a computer.
+    return store.backend.localRuntimeAvailable?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 export function createMobileConnection(store: DshStore, choosingDevice: () => boolean = () => false) {
   const isMobile = !platform.desktop;
-  const localAvailable = platform.desktop || platform.os === "android";
+  const localAvailable = supportsLocalRuntime(store);
+  if (platform.os === "ios" && localAvailable) {
+    effect(() => store.backend.setLocalRuntimeForeground?.(lifecycle() !== "background"));
+  }
   // System back retraces the entry, unlike the explicit computer-setup action.
   const localSetupOpen = signal<false | "sheet" | "devices">(false);
   const ready = signal(!isMobile);
@@ -263,7 +277,10 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
       prefs.set(loaded);
       // Welcome is presentation history, not a prerequisite for a saved target.
       if (loaded.mode?.kind === "local") {
-        resumeLocal();
+        // A remote-only IPA can replace a local build. Keep the previous choice until
+        // another device actually connects, without offering an impossible retry.
+        if (localAvailable) resumeLocal();
+        else forcingOnboarding.set("setup");
       } else if (loaded.mode?.computerId) {
         // Reading the preference, not opening the network, completes boot.
         ready.set(true);
@@ -375,7 +392,7 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
   function activeSubtitle(zh: boolean) {
     const current = mode();
     if (current?.kind === "local") {
-      if (store.starting()) return zh ? "正在下载/启动本机运行时…" : "Installing / starting runtime…";
+      if (store.starting()) return zh ? "正在准备本机运行时…" : "Preparing local runtime…";
       if (activeConnected()) return zh ? "运行中 · 点击切换或管理" : "Running · Tap to manage";
       return zh ? "未安装或未启动 · 点击管理" : "Not installed · Tap to manage";
     }

@@ -223,6 +223,7 @@ pub async fn npm_command(home: &Path) -> Result<Command> {
 }
 
 pub fn configure(home: &Path, cmd: &mut Command) -> Result<()> {
+    #[cfg(not(target_os = "android"))]
     if let Some(path) = command_path(home, false)? {
         cmd.env("PATH", path);
     }
@@ -342,12 +343,7 @@ fn command_path(home: &Path, include_dsh: bool) -> Result<Option<std::ffi::OsStr
         {
             continue;
         }
-        if name == "Node.js" {
-            #[cfg(target_os = "android")]
-            if entry == private_node(home) {
-                dirs.push(toolchain::bin_dir(home).with_file_name("android-bin"));
-                continue;
-            }
+        if name == "Node.js" && !cfg!(target_os = "android") {
             dirs.push(
                 entry
                     .parent()
@@ -372,6 +368,10 @@ fn command_path(home: &Path, include_dsh: bool) -> Result<Option<std::ffi::OsStr
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut selection = DefaultHasher::new();
         args.hash(&mut selection);
+        #[cfg(target_os = "android")]
+        let script = install::android::terminal_script(home, &args);
+        #[cfg(target_os = "android")]
+        script.hash(&mut selection);
         let dir = home
             .join("dsh-runtimes/terminal")
             .join(cmd)
@@ -393,12 +393,14 @@ fn command_path(home: &Path, include_dsh: bool) -> Result<Option<std::ffi::OsStr
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            #[cfg(not(target_os = "android"))]
             let quoted = args
                 .iter()
                 .map(|p| format!("'{}'", p.to_string_lossy().replace('\'', "'\\''")))
                 .collect::<Vec<_>>()
                 .join(" ");
             let shim = dir.join(cmd);
+            #[cfg(not(target_os = "android"))]
             let script = format!("#!/bin/sh\nexec {quoted} \"$@\"\n");
             if std::fs::read(&shim).as_deref().ok() != Some(script.as_bytes()) {
                 crate::store::write_atomic(&shim, script.as_bytes(), true)?;

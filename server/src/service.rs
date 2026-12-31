@@ -189,6 +189,36 @@ impl DshNshService {
 
     pub async fn ensure_dsh_connected(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let _guard = self.lifecycle.lock().await;
+        self.ensure_connected_locked(safe_mode).await
+    }
+
+    /// Stop a cancelled native launch under its own lifecycle guard, before
+    /// a subsequent retry or a connection to another device can take over.
+    pub async fn start_local_runtime(
+        &self,
+        safe_mode: bool,
+        mut cancel: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<RuntimeStatus> {
+        let _guard = self.lifecycle.lock().await;
+        if cancel.try_recv().is_ok() {
+            return Ok(self.runtime.status());
+        }
+        tokio::select! {
+            biased;
+            _ = &mut cancel => self.stop_locked().await,
+            result = self.ensure_connected_locked(safe_mode) => {
+                // A stop may have arrived in the final synchronous poll.
+                cancel.close();
+                if cancel.try_recv().is_ok() {
+                    self.stop_locked().await
+                } else {
+                    result
+                }
+            }
+        }
+    }
+
+    async fn ensure_connected_locked(&self, safe_mode: bool) -> Result<RuntimeStatus> {
         let before = self.runtime.status();
         let status = self.connect_with_retry_locked(safe_mode).await?;
         if !before.connected || before.dsh_pid != status.dsh_pid {
@@ -1316,6 +1346,12 @@ impl DshNshService {
         self.account_feed.clear();
         self.reset_session_watches();
         self.initial_inventory(&conn, std::time::Duration::from_secs(30)).await?;
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            // Keep the local engine available until the paired device accepts login.
+            let _ = self.send_grant(json!({"id":null,"target":null})).await;
+            self.runtime.stop()?;
+        }
         conn.use_gateway();
         self.active_gateway.lock().unwrap().replace(tunnel);
         self.catalog.refresh(conn.clone());

@@ -125,6 +125,12 @@ export function plan(paths?: string[], release = false) {
       builds.add("mobile-ios");
       continue;
     }
+    if (/^scripts\/android-(proot|runtime)\.ts$/.test(path)) {
+      app = true;
+      hosts.add("app-android");
+      builds.add("mobile-android");
+      continue;
+    }
     const platform = path.match(
       /^\.github\/(?:(?:scripts|actions)\/package-|workflows\/build-(?:test-)?)(android|ios|linux|macos|windows)(?:\/|[.-])/,
     )?.[1];

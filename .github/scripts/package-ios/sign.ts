@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import config from "../../../nsh.json" with { type: "json" };
+import { engineFrameworks, hasEngine } from "./engine.ts";
 import {
   signingIdentity,
   verifySignature,
@@ -383,6 +384,13 @@ export function iosSigning() {
 export type Signing = ReturnType<typeof iosSigning>;
 
 export function signApp(app: string, dir: string, signing: Signing) {
+  if (hasEngine(app)) {
+    for (const framework of engineFrameworks(app)) {
+      execFileSync("codesign", ["--force", "--sign", signing.identity.hash, framework.dir], {
+        stdio: "inherit",
+      });
+    }
+  }
   const appex = join(app, "PlugIns", extension);
   if (existsSync(appex)) {
     assert(
@@ -414,6 +422,9 @@ export function signApp(app: string, dir: string, signing: Signing) {
 }
 
 export function verifySignedApp(app: string, signing: Signing) {
+  if (hasEngine(app)) {
+    for (const framework of engineFrameworks(app)) verifySignature(framework.dir, signing.identity);
+  }
   const appex = join(app, "PlugIns", extension);
   if (existsSync(appex)) {
     assert(

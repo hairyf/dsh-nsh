@@ -179,7 +179,7 @@ export function MobileHostSheet(props: {
                 store.runtime().connected && isLocal()
                   ? t("运行中", "Running")
                   : store.starting()
-                    ? t("正在下载/启动…", "Installing / starting…")
+                    ? t("正在准备运行环境…", "Preparing runtime…")
                     : t("查看本机运行要求", "Review local setup")
               }
               active={isLocal()}

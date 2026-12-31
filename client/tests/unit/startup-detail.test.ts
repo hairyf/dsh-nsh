@@ -9,6 +9,35 @@ import {
 
 const advice = (message: string) => startupAdvice(message, (zh) => zh);
 
+test("iOS runtime exit offers a restart or a computer", () => {
+  const message = "The local iOS runtime exited.";
+  assert.match(advice(message), /已退出.*重新启动.*连接电脑/);
+  assert.match(
+    startupAdvice(message, (_, en) => en),
+    /stopped.*restart.*connect to a computer/,
+  );
+});
+
+test("Android execution denial points to a compatible build or remote connection", () => {
+  const message = "Android denied execution of the local runtime.";
+  assert.match(advice(message), /Android 已阻止.*连接电脑/);
+  assert.match(
+    startupAdvice(message, (_, en) => en),
+    /Android blocked.*connect to a computer/,
+  );
+});
+
+test("a bundled runtime failure gives local setup advice without suggesting a download", () => {
+  for (const platform of ["Android", "iOS"]) {
+    const message = `Could not set up the bundled ${platform} runtime.`;
+    assert.match(advice(message), /手机可用存储空间.*重试/);
+    assert.match(
+      startupAdvice(message, (_, en) => en),
+      /free storage.*retry/,
+    );
+  }
+});
+
 test("npm progress reports stages and real package counts without a synthetic percentage", () => {
   const step = { stage: "npm", percent: 65, message: "installing @deepseek-ai/dsh via npm" };
   assert.equal(startupPercent(step), undefined);

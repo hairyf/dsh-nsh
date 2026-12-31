@@ -19,6 +19,13 @@ import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { buildEnvironment } from "../apple/identity.ts";
 import {
+  buildEngine,
+  checkEngineLayout,
+  engineFrameworks,
+  hasEngine,
+  verifyRuntime,
+} from "./engine.ts";
+import {
   activitiesId,
   extension,
   extensionInfoUpdates,
@@ -113,16 +120,12 @@ export function payloadApp(root: string, signed = false) {
   const app = join(payload, appName);
   assert(lstatSync(app).isDirectory());
   const appex = join(app, "PlugIns", extension);
-  const signedRoots = new Set([app, appex]);
-  const signatureDirs = new Set([join(app, "_CodeSignature"), join(appex, "_CodeSignature")]);
+  const frameworks = engineFrameworks(app).map(({ dir }) => dir);
+  const signedRoots = new Set([app, appex, ...frameworks]);
+  const signatureDirs = new Set([...signedRoots].map((dir) => join(dir, "_CodeSignature")));
   for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {
     assert(!entry.isSymbolicLink(), `Unexpected symlink: ${entry.name}`);
-    if (
-      entry.isDirectory() &&
-      entry.name === extension &&
-      entry.parentPath === join(app, "PlugIns")
-    )
-      continue;
+    if (entry.isDirectory() && signedRoots.has(join(entry.parentPath, entry.name))) continue;
     if (
       signed &&
       signatureDirs.has(entry.parentPath) &&
@@ -133,15 +136,18 @@ export function payloadApp(root: string, signed = false) {
     if (
       signed &&
       signedRoots.has(entry.parentPath) &&
-      ((entry.name === "embedded.mobileprovision" && entry.isFile()) ||
+      ((entry.name === "embedded.mobileprovision" &&
+        entry.isFile() &&
+        (entry.parentPath === app || entry.parentPath === appex)) ||
         (entry.name === "_CodeSignature" && entry.isDirectory()))
     )
       continue;
     assert.doesNotMatch(
       entry.name,
-      /^(?:_CodeSignature|CodeResources)$|\.(?:mobileprovision|provisionprofile|appex|app|framework|dylib)$/i,
+      /^(?:_CodeSignature|CodeResources)$|\.(?:mobileprovision|provisionprofile|appex|app|framework|dylib|so|node)$/i,
     );
   }
+  if (hasEngine(app)) checkEngineLayout(app, signed);
   return app;
 }
 
@@ -204,6 +210,30 @@ function verify(
     execFileSync("otool", ["-Iv", widgetBin], { encoding: "utf8" }),
   );
   verifyBinary(binary, staging, !!signing);
+  if (hasEngine(app)) {
+    verifyRuntime(app);
+    for (const { name, dir } of engineFrameworks(app)) {
+      const frameworkInfo = JSON.parse(
+        execFileSync("plutil", ["-convert", "json", "-o", "-", join(dir, "Info.plist")], {
+          encoding: "utf8",
+        }),
+      );
+      assert.equal(frameworkInfo.CFBundleExecutable, name);
+      assert.equal(frameworkInfo.CFBundlePackageType, "FMWK");
+      assert.equal(frameworkInfo.DTPlatformName, "iphoneos");
+      assert.deepEqual(frameworkInfo.CFBundleSupportedPlatforms, ["iPhoneOS"]);
+      const library = join(dir, name);
+      verifyBinary(library, staging, !!signing);
+      const id = execFileSync("otool", ["-D", library], { encoding: "utf8" })
+        .trim()
+        .split("\n")
+        .at(-1);
+      assert.equal(id, "@rpath/" + name + ".framework/" + name);
+    }
+  } else {
+    // TestFlight recovery may be signing a verified release from before local iOS support.
+    assert(!staging && process.env.IOS_RECOVER_RUN, "Missing iOS engine");
+  }
   if (signing) verifySignedApp(app, signing);
 }
 
@@ -304,6 +334,7 @@ function build(out: string, plan: Plan, version: string) {
       join(payload, appName, "Info.plist"),
     ]);
   buildWidget(join(payload, appName), plan);
+  buildEngine(join(payload, appName), out);
   verify(stage, plan, true);
   const ipa = join(out, plan.file);
   const check = join(out, "check");
