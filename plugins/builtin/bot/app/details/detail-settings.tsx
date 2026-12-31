@@ -1,5 +1,6 @@
 import { Flag } from "../../../../../client/app/features/providers/controls";
 import { drawerCopy } from "./detail-copy";
+import { teamRouting } from "../../shared/worker";
 import { cleanup, signal, Text, View } from "nsh";
 import { Button as NativeButton, Input } from "nsh/base";
 import { Button, colors, inputLook } from "../../../../../client/components/gallery-ui";
@@ -164,7 +165,7 @@ export function EngineSettings(p: { chat: ChatProps; disabled: boolean }) {
           />
         </If>
       </View>
-      <If when={p.chat.team.codeModeAvailable !== false}>
+      <If when={!teamRouting(p.chat.team) && p.chat.team.codeModeAvailable !== false}>
         <View style={{ gap: 6 }}>
           <Note text={t("代码模式", "Code mode")} />
           <ConversationSelector

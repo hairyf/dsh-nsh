@@ -1,4 +1,4 @@
-// DS-Bot e818174f1 src/client/{header,styles,motion,goal}.js, Apache-2.0.
+// DS-Bot a6b1ddc src/client/{header,styles,motion,goal,worker-island}.js, Apache-2.0.
 // Copyright 2026 Fei2411 and the DS Bot contributors.
 import {
   computed,
@@ -22,6 +22,7 @@ import { agentAvatar } from "../../shared/creation";
 import { Avatar } from "../avatar/avatar";
 import type { ChatProps } from "../contracts";
 import { goalFor, GoalPod, GoalTitle } from "../goals/goal";
+import { WorkerStatus } from "../details/workers";
 
 // motion.js springEasing(400, 31.2): the 25 stops of SPRING_SHAPE's CSS linear().
 // NSH transitions animate paint, not width or margin. Drive both layout properties
@@ -100,7 +101,7 @@ function glass(island: boolean, hover: boolean): ViewStyle {
 }
 function islandStyle(radius: number): ViewStyle {
   const dark = isDark();
-  // An inset rim keeps the 40 + 30 rows at their measured heights.
+  // An inset rim keeps the header and goal bar at their measured heights.
   return {
     borderRadius: radius,
     overflow: "hidden",
@@ -256,10 +257,7 @@ export function TitlePill(p: {
             cursor: "pointer",
             paddingLeft: 7.5,
             paddingRight: 13.5,
-            borderTopLeftRadius: radius(),
-            borderTopRightRadius: radius(),
-            borderBottomLeftRadius: goal() ? 0 : 20,
-            borderBottomRightRadius: goal() ? 0 : 20,
+            borderRadius: radius(),
             transitionProperty: "background-color",
             transitionDuration: reduceMotion() ? 0 : 120,
             transitionTimingFunction: "ease",
@@ -298,6 +296,7 @@ export function TitlePill(p: {
           >
             <GoalTitle view={goal()!} name={revealed() ? p.chat.target.name : undefined} />
           </If>
+          <WorkerStatus chat={p.chat} revealed={revealed()} />
           <GoArrow shown={revealed()} flipped={!!details()} />
         </Button>
         <If when={!!goal()}>

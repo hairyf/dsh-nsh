@@ -1,12 +1,14 @@
 # DS Bot
 
-For DSH `0.4.0-rc.1`, install and enable [`ds-bot@0.5.0-alpha.1`](https://github.com/Fei-Craft/DS-Bot/tree/e99f72050f7f09212f3249448b57c095795c8f14/ds-bot) on the selected host. This release adds Router and Layered mode for the new DSH runtime. The shell supplies the connected store, device/profile scope, compact layout flag and return-to-classic action.
+Install and enable [`ds-bot@0.5.0-alpha.5`](https://github.com/Fei-Craft/DS-Bot/tree/a6b1ddc1970853e5050a6460ee0ad70e2d690a94/ds-bot) on the selected DSH host. The adapter retains compatibility with `0.5.0-alpha.1`. The shell supplies the connected store, device/profile scope, compact layout flag and return-to-classic action.
 
-Choose **Work directly** or **Router** when creating a Bot with a built-in model. Changing work mode in an existing Bot's settings starts a new conversation part after confirmation. The Worker model follows team routing unless you select a model or local agent for this Bot. Router profiles and Worker session history are managed in DS Bot.
+Under **Models**, choose **Work directly** or **Router** for new Bots, apply the mode to eligible existing Bots after confirmation, and configure Worker models, thinking levels and profiles. New Bots inherit the team mode unless you make an explicit choice. On alpha.5 the host controls Code mode. Under **Memory and learning**, select the break duration for opening a new part.
+
+In a Router Bot's details, use **+** to start a Worker Session. Open **Workers** to inspect progress, approve requests, send follow-ups or stop work. While a Worker is active, select the conversation title to open the list directly. Group Workers appear in the group's details. The independent desktop and mobile clients manage their own release channels and pairing.
 
 ## Source and modifications
 
-Copyright 2026 Fei2411 and the DS Bot contributors. The upstream source is [DS Bot at e818174f1](https://github.com/Fei-Craft/DS-Bot/tree/e818174f1d48b06150989ee21239c2ed5bf05e66). See the [Apache License 2.0](LICENSE) and [NOTICE](NOTICE.txt) for the full upstream distribution.
+Copyright 2026 Fei2411 and the DS Bot contributors. This update adapts the [upstream changes from alpha.1 to alpha.5](https://github.com/Fei-Craft/DS-Bot/compare/v0.5.0-alpha.1...v0.5.0-alpha.5). See the [Apache License 2.0](LICENSE) and [NOTICE](NOTICE.txt) for the full upstream distribution.
 
 This modified port combines code from `ds-bot/src/shared`, `ds-bot/src/client` and `mobile/src` with NSH components, types, storage and host transport. [shared/api.ts](shared/api.ts) adapts conversation ordering, avatar reference resolution and the palette’s turn matching and message jump identifiers. It requests current-part DSH projections. On desktop, Bot search uses the main window’s top bar.
 

@@ -37,7 +37,7 @@ const reasoning = {
   efforts: [{ id: 'low', name: '低' }, { id: 'medium', name: '中' }, { id: 'high', name: '高' }],
 };
 const team = {
-  releaseNotes: { current: "0.5.0-alpha.1" },
+  releaseNotes: { current: host.params.workers ? "0.5.0-alpha.5" : "0.5.0-alpha.1" },
   codeModeAvailable: host.params.codeMode !== false,
   bots, rooms, mainBotId: 'chief', mainBotIds: ['chief'],
   models: [{ name: 'DeepSeek V4 Pro', ref: model, reasoning },
@@ -87,6 +87,19 @@ mount(() => {
     instructions: '协调团队分工，汇总回归检查结果。' }));
   const groups = rooms.map(room => ({ ...room }));
   const prefs = { ...team.prefs };
+  const profiles: { id: string; name: string; model: string }[] = [];
+  const oldInspections: (() => void)[] = [];
+  const workers: {
+    id: string;
+    botId: string;
+    revision: number;
+    updatedAt: number;
+    title: string;
+    model: string;
+    status: string;
+  }[] = [];
+  if (host.params.workers) Object.assign(prefs, { workerConfig: { profiles }, restHours: 12 });
+  if (host.params.router) Object.assign(roster[0], { workMode: "router" });
   const inbox = {
     items: host.params.inbox
       ? [
@@ -159,6 +172,63 @@ mount(() => {
       }
       if (endpoint === 'models') return ok(team.models);
       if (endpoint === 'local-agents') return ok({ detected: [], profiles: [], custom: [] });
+      if (endpoint === "set-prefs" && payload.workerChange) {
+        const { add, edit, remove, model, effort } = payload.workerChange;
+        if (add) profiles.push(add);
+        if (edit)
+          profiles.splice(
+            profiles.findIndex((profile) => profile.id === edit.id),
+            1,
+            edit,
+          );
+        if (remove)
+          profiles.splice(
+            profiles.findIndex((profile) => profile.id === remove),
+            1,
+          );
+        if (model)
+          Object.assign(prefs, {
+            workerConfig: { profiles, defaultModel: model, defaultEffort: effort },
+          });
+        return changed(prefs);
+      }
+      if (endpoint === "set-all-work-mode" && payload.changeWorkMode) {
+        for (const bot of roster) Object.assign(bot, { workMode: payload.workMode });
+        return changed({ switched: roster, skipped: [] });
+      }
+      if (endpoint === "worker-start" && payload.requestId) {
+        if (host.params.delayedStart) await new Promise((resolve) => setTimeout(resolve, 2000));
+        const worker = {
+          id: "ws_test",
+          botId: payload.botId,
+          title: payload.goal,
+          model,
+          status: "running",
+          revision: 1,
+          updatedAt: revision,
+        };
+        workers.push(worker);
+        Object.assign(
+          roster.find((bot) => bot.id === payload.botId)!,
+          { workers },
+        );
+        return changed(worker);
+      }
+      if (endpoint === "worker-page") return ok(workers);
+      if (endpoint === "worker-inspect") {
+        if (host.params.delayedInspection && workers[0].status === "running") {
+          await new Promise<void>((resolve) => {
+            oldInspections.push(resolve);
+          });
+          return ok([{ role: "request", text: "Stale step" }]);
+        }
+        for (const release of oldInspections.splice(0)) setTimeout(release, 60);
+        return ok([{ role: "request", text: "Latest step" }]);
+      }
+      if (endpoint === "worker-stop" && payload.revision === workers[0].revision) {
+        Object.assign(workers[0], { status: "stopped", revision: 2, updatedAt: revision });
+        return changed(true);
+      }
       if (endpoint === 'set-prefs') return changed({ ...Object.assign(prefs, payload) });
       if (['update-bot', 'update-room', 'set-main', 'set-flags'].includes(endpoint)) {
         if (payload.workMode && !payload.changeWorkMode)

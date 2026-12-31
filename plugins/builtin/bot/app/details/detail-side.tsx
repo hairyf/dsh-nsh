@@ -39,7 +39,11 @@ function masked(text: string) {
   return text;
 }
 const keyOf = (chat: ChatProps, id: string) => JSON.stringify([chat.scope, chat.target.id, id]);
-export function NewTab(p: { chat: ChatProps; selected: (chatId: string) => void }) {
+export function NewTab(p: {
+  chat: ChatProps;
+  selected: (chatId: string) => void;
+  newWorker?: () => void;
+}) {
   const { t, api } = p.chat;
   const pending = signal(false);
   let closed = false;
@@ -76,10 +80,19 @@ export function NewTab(p: { chat: ChatProps; selected: (chatId: string) => void 
         disabled={pending() || p.chat.readOnly}
         onSelect={create}
       />
+      <If when={!!p.newWorker && !p.chat.readOnly}>
+        <Action
+          label={t("新工作会话", "New Worker Session")}
+          testID="bot-worker-new"
+          onSelect={() => p.newWorker?.()}
+        />
+      </If>
     </Menu>
   );
 }
 export function SideStrip(p: {
+  workers?: boolean;
+  newWorker?: () => void;
   chat: ChatProps;
   active: string;
   select: (id: string) => void;
@@ -109,7 +122,8 @@ export function SideStrip(p: {
   }
   const entries = computed(() => [
     { key: "", title: t("详情", "Details") },
-    ...sideChats(p.chat).map(chat => ({
+    ...(p.workers ? [{ key: "@workers", title: t("工作会话", "Workers") }] : []),
+    ...sideChats(p.chat).map((chat) => ({
       key: chat.id,
       title: masked(chat.entries[0]?.question ?? "").slice(0, 24) || t("侧边对话", "Side chat"),
     })),
@@ -123,21 +137,50 @@ export function SideStrip(p: {
       renderTab={entry => {
         const id = () => entry().key;
         const selected = () => p.active === id();
-        return <WorkspaceTab
-          testID={id() ? "bot-side-tab-" + id() : "bot-tab-details"}
-          title={entry().title}
-          selected={selected()}
-          icon={<Icon name={id() ? "chat" : "person"} size={15} tint={selected() ? colors.text : colors.muted} />}
-          onPress={() => p.select(id())}
-          close={id() && !p.chat.readOnly ? {
-            testID: "bot-side-close-" + id(),
-            label: t("删除侧边对话", "Delete side chat"),
-            onPress: () => void remove(id()),
-          } : undefined}
-        />;
+        return (
+          <WorkspaceTab
+            testID={
+              id() === "@workers"
+                ? "bot-tab-workers"
+                : id()
+                  ? "bot-side-tab-" + id()
+                  : "bot-tab-details"
+            }
+            title={entry().title}
+            selected={selected()}
+            icon={
+              <Icon
+                name={id() ? "chat" : "person"}
+                size={15}
+                tint={selected() ? colors.text : colors.muted}
+              />
+            }
+            onPress={() => p.select(id())}
+            close={
+              id() && id() !== "@workers" && !p.chat.readOnly
+                ? {
+                    testID: "bot-side-close-" + id(),
+                    label: t("删除侧边对话", "Delete side chat"),
+                    onPress: () => void remove(id()),
+                  }
+                : undefined
+            }
+          />
+        );
       }}
-      add={<NewTab chat={p.chat} selected={p.select} />}
-      trailing={<Tool name="close" label={t("关闭详情", "Close details")} testID="bot-close-details" onPress={p.close} />}
+      add={
+        p.chat.target.kind === "bot" ? (
+          <NewTab chat={p.chat} selected={p.select} newWorker={p.newWorker} />
+        ) : undefined
+      }
+      trailing={
+        <Tool
+          name="close"
+          label={t("关闭详情", "Close details")}
+          testID="bot-close-details"
+          onPress={p.close}
+        />
+      }
     />
   );
 }

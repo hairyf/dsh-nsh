@@ -159,7 +159,7 @@ export function EnginePicker(
         <If when={supportsRouting(p.team)}>
           <WorkMode
             {...p}
-            mode={p.routing.workMode}
+            mode={p.routing.workMode ?? p.team.prefs?.defaultWorkMode}
             model={p.routing.workerModel}
             pickMode={(workMode) => p.updateRouting({ workMode })}
             pickModel={(workerModel) => p.updateRouting({ workerModel })}

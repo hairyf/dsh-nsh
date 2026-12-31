@@ -137,11 +137,15 @@ test("only a Router using a built-in model sends its Worker selection", () => {
   };
   assert.equal(createPayload(router).workMode, "router");
   assert.equal(createPayload(router).workerModel, router.workerModel);
-  for (const override of [{ workMode: "direct" }, { model: "local-codex-cli/default" }]) {
-    const payload = createPayload({ ...router, ...override });
-    assert.equal("workMode" in payload, false);
-    assert.equal("workerModel" in payload, false);
-  }
+  const inherited = { ...router, workMode: undefined, defaultWorkMode: "router" };
+  assert.equal(createPayload(inherited).workMode, "router");
+  assert.equal("workMode" in createPayload({ ...inherited, workerModel: undefined }), false);
+  const direct = createPayload({ ...inherited, workMode: "direct" });
+  assert.equal(direct.workMode, "direct");
+  assert.equal("workerModel" in direct, false);
+  const local = createPayload({ ...router, model: "local-codex-cli/default" });
+  assert.equal("workMode" in local, false);
+  assert.equal("workerModel" in local, false);
 });
 test("the selected local CLI owns the default badge but cannot override a picked character or photo", () => {
   const cli = { ...draft, model: "local-codex-cli/default" };

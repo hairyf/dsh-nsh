@@ -7,7 +7,9 @@ import {
   SettingsRow,
   translator,
 } from "../../../../../client/app/pages/layout";
-import { Flag } from "../../../../../client/app/features/providers/controls";
+import { Choice, Flag } from "../../../../../client/app/features/providers/controls";
+import { restChoices, teamRouting } from "../../shared/worker";
+import { WorkerSettings } from "./workers";
 import type {
   PluginSettingsPageProps,
   PluginSettingsSection,
@@ -48,15 +50,15 @@ export function dsBotSettings(t: Translate): readonly PluginSettingsSection[] {
       "models",
       "controls",
       t("模型", "Models"),
-      t("新机器人的默认模型", "Default model for new Bots"),
-      "模型 model default 默认",
+      t("默认模型、工作模式与执行模型", "Default model, work mode and Workers"),
+      "模型 model default 默认 工作 路由 router worker",
     ),
     section(
       "memory",
       "layers",
       t("记忆与学习", "Memory and learning"),
       t("自动回忆、记忆回顾与学习", "Auto recall, memory review and learning"),
-      "回忆 memory review learning",
+      "回忆 memory review learning rest hours 休息 对话段",
     ),
   ];
 }
@@ -66,6 +68,7 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
   const api = botApi(p.store);
   const team = signal<Team | undefined>(undefined);
   const pending = signal(false);
+  const hours = () => team()?.prefs?.restHours ?? 8;
   const error = signal("");
   const blocked = () => pending() || !team() || !!team()?.readOnly;
   let active = true;
@@ -87,14 +90,14 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
   void refresh();
 
   async function save(write: () => Promise<unknown>, selector = false) {
-    if (blocked()) return false;
+    if (!active || blocked()) return false;
     pending.set(true);
     ++revision;
     error.set("");
     try {
       await write();
       if (active) await refresh();
-      return true;
+      return active;
     } catch (e) {
       if (selector) throw e;
       if (active) error.set(e instanceof Error ? e.message : String(e));
@@ -190,6 +193,16 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
                 disabled={blocked()}
               />
             </SettingsRow>
+            <If when={teamRouting(team()!)}>
+              <WorkerSettings
+                team={team()!}
+                api={api}
+                t={t}
+                disabled={blocked()}
+                refresh={refresh}
+                save={save}
+              />
+            </If>
           </If>
           <If when={p.section === "memory"}>
             <Each of={[...flags]} key={(flag) => flag.key}>
@@ -210,6 +223,23 @@ function TeamPage(p: PluginSettingsPageProps & { section: Section; title: string
                 </SettingsRow>
               )}
             </Each>
+            <If when={teamRouting(team()!)}>
+              <SettingsRow
+                label={t("休息后开启新对话段（小时）", "New part after a break (hours)")}
+              >
+                <Choice
+                  settings
+                  label={t("休息时长", "Rest hours")}
+                  items={restChoices(hours()).map((value) => ({
+                    value: String(value),
+                    title: value === 0 ? t("关闭", "Off") : String(value),
+                  }))}
+                  value={String(hours())}
+                  disabled={blocked()}
+                  change={(value) => save(() => api.prefs({ restHours: Number(value) }))}
+                />
+              </SettingsRow>
+            </If>
           </If>
         </Card>
       </If>

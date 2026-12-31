@@ -15,6 +15,8 @@ import { GroupMode, GroupMembers, GroupTodos, roomSubtitle } from "./detail-grou
 import { InlineText, EngineSettings, About, Privacy } from "./detail-settings";
 import { Schedules } from "./detail-schedules";
 import { TaskBoard } from "./task-board";
+import { WorkerPanel } from "./workers";
+import { teamRouting } from "../../shared/worker";
 import { gear, runStatsOf, usageOf, currentPart, type RunStats } from "./detail-data";
 import { RunMode } from "./detail-model";
 import { supportsRouting, WorkMode } from "../settings/work-mode";
@@ -53,8 +55,22 @@ export function Details(p: DetailsProps) {
     return usageOf({ projectionsBySession }, ids, copy);
   };
   const blocked = () => p.busy || working() || p.chat.readOnly;
-  const strip = () => bot && sideChats(p.chat).length > 0;
-  const active = () => (sideChats(p.chat).some((chat) => chat.id === side()) ? side() : "");
+  const canStartWorker = () =>
+    workers() && bot && target().workMode === "router" && !p.chat.readOnly;
+  const workers = () =>
+    teamRouting(p.chat.team) &&
+    (target().workMode === "router" || !!target().workers?.length || p.worker() !== undefined);
+  const strip = () => workers() || (bot && sideChats(p.chat).length > 0);
+  const active = () =>
+    p.worker() !== undefined && workers()
+      ? "@workers"
+      : sideChats(p.chat).some((chat) => chat.id === side())
+        ? side()
+        : "";
+  function selectTab(id: string) {
+    p.worker.set(id === "@workers" ? "" : undefined);
+    side.set(id);
+  }
   let part = currentPart(target());
   let closed = false,
     request = 0,
@@ -131,7 +147,11 @@ export function Details(p: DetailsProps) {
     error.set("");
   }
   // A native sheet receives Android Back before the screen's BackHandler.
-  cleanup(p.bindBack(() => active() ? p.close() : back()));
+  cleanup(
+    p.bindBack(() =>
+      active() === "@workers" && p.worker() ? p.worker.set("") : active() ? p.close() : back(),
+    ),
+  );
   async function saveSelection(patch: Parameters<typeof api.update>[1]) {
     if (blocked() || closed) return false;
     working.set(true);
@@ -167,9 +187,19 @@ export function Details(p: DetailsProps) {
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={strip()}>
-        <SideStrip chat={p.chat} active={active()} select={(id) => side.set(id)} close={p.close} />
+        <SideStrip
+          chat={p.chat}
+          workers={workers()}
+          active={active()}
+          select={selectTab}
+          newWorker={canStartWorker() ? () => p.worker.set("@new") : undefined}
+          close={p.close}
+        />
       </If>
-      <Each of={active() ? [active()] : []} key={(id) => id}>
+      <If when={active() === "@workers"}>
+        <WorkerPanel chat={p.chat} selection={p.worker} />
+      </If>
+      <Each of={active() && active() !== "@workers" ? [active()] : []} key={(id) => id}>
         {(id) => <SideChat id={id()} chat={p.chat} />}
       </Each>
       <If when={!active()}>

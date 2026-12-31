@@ -104,9 +104,10 @@ export function createPayload({
   agentPreset,
   workMode,
   workerModel,
+  defaultWorkMode,
   ownLook = false,
   sectionId,
-}: BotDraft) {
+}: BotDraft & { defaultWorkMode?: Routing["workMode"] }) {
   // An abot with no character of its own starts with its engine's badge.
   const badge =
     !image && !ownLook && isLocalRoute(model)
@@ -140,9 +141,12 @@ export function createPayload({
   }
   if (cleanExtraDirs.length > 0) payload.extraDirs = cleanExtraDirs;
   if (agentPreset !== undefined) payload.agentPreset = agentPreset;
-  if (!isLocalRoute(model) && workMode === "router") {
-    payload.workMode = workMode;
-    if (workerModel) payload.workerModel = workerModel;
+  if (!isLocalRoute(model)) {
+    if (workMode) payload.workMode = workMode;
+    if ((workMode ?? defaultWorkMode) === "router" && workerModel) {
+      payload.workMode = "router";
+      payload.workerModel = workerModel;
+    }
   }
   if (sectionId) payload.sectionId = sectionId;
   return payload;

@@ -1,4 +1,4 @@
-// Adapted from DS-Bot e818174f1 src/client/{goal,header,icons}.js (Apache-2.0).
+// Adapted from DS-Bot a6b1ddc src/client/{goal,header,icons}.js (Apache-2.0).
 // Copyright 2026 Fei2411 and the DS Bot contributors. NSH owns disclosure and input.
 import { Image, reduceMotion, Text, View, type Signal } from "nsh";
 import { Button, Collapsible, Progress } from "nsh/base";
@@ -99,18 +99,17 @@ function GoalBar(p: Props) {
       accessibilityState={{ expanded: p.open() }}
       onPress={() => p.open.update((value) => !value)}
       {...feedback()}
-      style={{ ...row, height: 30, gap: 8, paddingHorizontal: 14, minWidth: 0 }}
+      style={{
+        ...row,
+        height: 32,
+        gap: 12,
+        paddingHorizontal: 8,
+        marginHorizontal: 4,
+        marginBottom: p.open() ? 0 : 4,
+        borderRadius: 16,
+        minWidth: 0,
+      }}
     >
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 12,
-          right: 12,
-          height: 0.5,
-          backgroundColor: alpha(colors.text, 0.08),
-        }}
-      />
       <If
         when={p.view.status === "complete"}
         else={

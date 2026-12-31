@@ -6,6 +6,8 @@ import { activityKey, activityRow, chatRows, jumpKey, messageJumpTarget, type Ro
 import { ReplyRow } from "./reply-row";
 import { createReplyActivity, ReplyActivity, ReplyActivityDialog } from "./reply-activity";
 import { SystemNotice } from "./system-notice";
+import { WorkerDispatch } from "../details/workers";
+import { teamRouting } from "../../shared/worker";
 import type { ConversationProps } from "../contracts";
 
 import { newDraft } from "./reply-draft";
@@ -105,6 +107,16 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
     waiting: () => false,
     reveal,
     renderNotice: key => {
+      const message = projection().messages.get(key);
+      if (
+        message &&
+        p.openWorker &&
+        ((message.kind === "relay" && message.reply?.kind === "worker") ||
+          (message.kind === "event" && message.event === "worker")) &&
+        teamRouting(p.chat.team)
+      ) {
+        return <WorkerDispatch chat={p.chat} item={message} open={p.openWorker} />;
+      }
       const notice = projection().notices.get(key);
       if (!notice) return;
       return <SystemNotice notice={projection().notices.get(key) ?? notice} t={t} />;

@@ -4,6 +4,15 @@ import type { DshStore } from "../../../../client/shared/app-store";
 import type { JsonValue } from "../../../../client/shared/contracts/models";
 
 import type { Goal, GoalAction } from "./goal";
+import type {
+  Mode,
+  ModeResult,
+  Worker,
+  WorkerChoice,
+  WorkerChange,
+  WorkerProfile,
+  WorkerStep,
+} from "./worker";
 import { createRoomFailureReader } from "./system-session.ts";
 import { mergeTeamState } from "../notice/mark-state.ts";
 import { pendingItemsOf } from "../notice/pending.ts";
@@ -21,6 +30,7 @@ export type Routing = {
   workerModel?: string;
 };
 export type Member = Routing & {
+  workers?: Worker[];
   avatar?: { shape?: string; color?: string; image?: string; imageRef?: string };
   color?: string;
   agentPreset?: string;
@@ -81,6 +91,7 @@ export type Member = Routing & {
   pinned?: boolean;
 };
 export type Approval = {
+  workerId?: string;
   at?: number;
   taskId?: string;
   id: string;
@@ -144,7 +155,9 @@ export type Preferences = {
   thinking?: boolean;
   defaultBotModel?: string;
   defaultBotPreset?: string | null;
-  workerConfig?: { defaultModel?: string };
+  defaultWorkMode?: Mode;
+  restHours?: number;
+  workerConfig?: { defaultModel?: string; defaultEffort?: string; profiles?: WorkerProfile[] };
   enterToSend?: boolean;
   memoryReview?: boolean;
   memoryAutoRecall?: boolean;
@@ -195,6 +208,7 @@ export type Team = Pick<
   } | null;
   work?: {
     bots?: Record<string, WorkDetail>;
+    workers?: Record<string, WorkDetail>;
     agents?: Record<string, WorkDetail>;
     rooms?: Record<string, (WorkDetail & { botId: string; speaking?: boolean })[]>;
     activeRooms?: string[];
@@ -267,6 +281,8 @@ export type SettledQuestionData = {
   options?: (string | { label: string })[];
 };
 export type RelayReplyData = {
+  workers?: { id: string; title?: string }[];
+  workerId?: string;
   kind?: string;
   event?: string;
   botId?: string;
@@ -280,6 +296,7 @@ export type RelayReplyData = {
   names?: string[];
 };
 export type Message = {
+  workerId?: string;
   messageId?: string;
   color?: string;
   turn?: number;
@@ -894,6 +911,32 @@ export function botApi(
     answer: (sessionId: string, questionId: string, selected: string[], custom: string) =>
       call("answer-question", { sessionId, questionId, answer: { selected, custom } }),
     prefs: (patch: Preferences) => call<Preferences>("set-prefs", patch),
+    setAllWorkMode: (workMode: Mode) =>
+      call<ModeResult>("set-all-work-mode", { workMode, changeWorkMode: true }),
+    workerChange: (workerChange: WorkerChange) => call<Preferences>("set-prefs", { workerChange }),
+    workerPage: (
+      owner: Target,
+      query: { before: { id: string; finishedAt: number } } | { workerId: string },
+    ) =>
+      call<Worker[]>("worker-page", {
+        [owner.kind === "room" ? "roomId" : "botId"]: owner.id,
+        ...query,
+      }),
+    startWorker: (botId: string, goal: string, requestId: string, choice: WorkerChoice) =>
+      call<Worker>("worker-start", { botId, goal, requestId, ...choice }),
+    inspectWorker: ({ id, botId, roomId }: Worker) =>
+      call<WorkerStep[]>("worker-inspect", { botId, workerId: id, ...(roomId ? { roomId } : {}) }),
+    sendWorker: ({ id, botId, roomId, revision }: Worker, message: string, requestId: string) =>
+      call("worker-send", {
+        botId,
+        workerId: id,
+        ...(roomId ? { roomId } : {}),
+        revision,
+        message,
+        requestId,
+      }),
+    stopWorker: ({ id, botId, roomId, revision }: Worker) =>
+      call("worker-stop", { botId, workerId: id, ...(roomId ? { roomId } : {}), revision }),
     folders: () =>
       call<{ picker?: string | null; team?: string; folders?: { path: string; title: string }[] }>(
         "folders",

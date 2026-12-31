@@ -74,6 +74,7 @@ export function CreateBot(p: CreationProps) {
           ownLook: ownLook(),
           ...chosen(),
           ...routing(),
+          defaultWorkMode: p.team.prefs?.defaultWorkMode,
           brief: p.brief,
           role: role(),
           instructions: instructions(),

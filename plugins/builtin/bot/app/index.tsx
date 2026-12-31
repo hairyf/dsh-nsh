@@ -56,6 +56,7 @@ import type { ChatProps, Translate, MessageJump, SidebarProps } from "./contract
 import { Sidebar, StartupSidebar } from "./sidebar/sidebar";
 import { Header, Recipients } from "./conversation/header";
 import { Details } from "./details/details";
+import { pendingWorkers } from "./details/workers";
 import { Conversation } from "./conversation/conversation";
 import { createHistory, cursorKey } from "./conversation/history";
 import { Inbox } from "./sidebar/inbox";
@@ -798,7 +799,11 @@ function ConversationPane(
       </If>
     );
   }
-  const closeDetails = () => setDetails(details, false);
+  const worker = signal<string | undefined>(undefined);
+  const closeDetails = () => {
+    worker.set(undefined);
+    setDetails(details, false);
+  };
   let detailBack = closeDetails;
   function bindBack(handler: () => void) {
     detailBack = handler;
@@ -809,6 +814,7 @@ function ConversationPane(
       <If when={details()}>
         <View testID="bot-detail-pane" style={{ flex: 1 }}>
           <Details
+            worker={worker}
             chat={p}
             bindBack={bindBack}
             close={closeDetails}
@@ -841,7 +847,11 @@ function ConversationPane(
         }}
       >
         <Header
-          toggleDetails={() => setDetails(details, !details())}
+          toggleDetails={() => {
+            if (details()) return closeDetails();
+            if (pendingWorkers(p).length) worker.set("");
+            setDetails(details, true);
+          }}
           chat={p}
           search={() => searching.set(true)}
         />
@@ -857,6 +867,10 @@ function ConversationPane(
         />
       </If>
       <Conversation
+        openWorker={(id) => {
+          worker.set(id);
+          setDetails(details, true);
+        }}
         chat={p}
         sessionId={session()}
         hidden={details() && !p.sizing.wide()}

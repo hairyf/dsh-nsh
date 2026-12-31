@@ -117,7 +117,7 @@ export function Models(
   );
 }
 
-export function Thinking(p: Context & { model: string }) {
+export function Thinking(p: Context & { model: string; settings?: boolean }) {
   const { t } = p;
   const data = catalog(
     () => JSON.stringify([p.model, p.team.modelsKey]),
@@ -131,6 +131,7 @@ export function Thinking(p: Context & { model: string }) {
   return (
     <ConversationSelector
       kind="effort"
+      settings={p.settings}
       testID="bot-thinking"
       zh={t("zh", "en") === "zh"}
       label={selected() || t("默认", "Default")}

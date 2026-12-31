@@ -59,14 +59,35 @@ function content(item: Message) {
       + (seconds !== undefined && seconds > 0 ? t(' · thought for {seconds}s', { seconds }) : '')
   }
   if (item.kind === 'divider') return validTime(item.time) ? clockLabel(item.time) : ''
-  if (item.kind === 'relay') return relayReplyText(item.reply) ?? ''
-  if (item.kind === 'event') {
-    if (item.role === 'paused') return t('Paused after {count} Bot relays. Waiting: {names}', { count: item.ms ?? 0, names: item.text ?? '' })
-    const name = item.name ?? t('a Bot')
-    const round = roundEventText(name, item.event, item.text, item.code, item.status)
-    if (round !== undefined) return round
-    const label = ({ request: t('asked for work'), reply: t('replied'), report: t('reported back'), stopped: t('stopped') } as Record<string, string>)[item.role ?? ''] ?? item.role ?? ''
-    return label ? t('{name} {event}', { name, event: label }) : item.text ?? ''
+  if (item.kind === "relay" && item.reply?.kind === "worker")
+    return (
+      item.reply.text ||
+      item.reply.workers?.map((worker) => worker.title || worker.id).join(", ") ||
+      "Worker"
+    );
+  if (item.kind === "relay") return relayReplyText(item.reply) ?? "";
+  if (item.kind === "event") {
+    if (item.event === "worker") return item.text || item.workerId || "Worker";
+    if (item.role === "paused")
+      return t("Paused after {count} Bot relays. Waiting: {names}", {
+        count: item.ms ?? 0,
+        names: item.text ?? "",
+      });
+    const name = item.name ?? t("a Bot");
+    const round = roundEventText(name, item.event, item.text, item.code, item.status);
+    if (round !== undefined) return round;
+    const label =
+      (
+        {
+          request: t("asked for work"),
+          reply: t("replied"),
+          report: t("reported back"),
+          stopped: t("stopped"),
+        } as Record<string, string>
+      )[item.role ?? ""] ??
+      item.role ??
+      "";
+    return label ? t("{name} {event}", { name, event: label }) : (item.text ?? "");
   }
   if (item.kind === 'closed') {
     const badge = t(item.closed === 'replied' ? 'Answered by message' : 'Dismissed')

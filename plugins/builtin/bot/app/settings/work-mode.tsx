@@ -2,6 +2,7 @@ import { signal, View } from "nsh";
 import { Actions, Note } from "../../../../../client/app/pages/layout";
 import { Button, Segmented } from "../../../../../client/components/gallery-ui";
 import type { Routing } from "../../shared/api";
+import { teamRouting, workerLabel } from "../../shared/worker";
 import { Models } from "../selectors/bot-selectors";
 import type { CreationContext } from "../creation/create-ui";
 
@@ -9,7 +10,10 @@ type Mode = NonNullable<Routing["workMode"]>;
 
 export function supportsRouting(team: CreationContext["team"]) {
   const version = team.releaseNotes?.current;
-  if (!version) return !!team.prefs?.workerConfig || team.bots.some((bot) => !!bot.workMode);
+  if (!version)
+    return (
+      teamRouting(team) || !!team.prefs?.workerConfig || team.bots.some((bot) => !!bot.workMode)
+    );
   const [major, minor] = version.split(".").map(Number);
   return major > 0 || minor >= 5;
 }
@@ -26,6 +30,7 @@ export function WorkMode(
   const { t } = p;
   const pending = signal<Mode | undefined>(undefined);
   const current = () => p.mode ?? "direct";
+  const inherited = () => p.team.prefs?.workerConfig?.defaultModel;
   function select(mode: Mode) {
     if (p.disabled) return;
     if (p.existing) pending.set(mode === current() ? undefined : mode);
@@ -56,12 +61,12 @@ export function WorkMode(
               text={
                 pending() === "router"
                   ? t(
-                      "将开启新对话段。主线程仅作路由，任务通过团队统一 Worker 路由派发给独立 Worker Session。",
-                      "Starts a fresh part. Primary thread routes tasks to isolated Worker Sessions using team Worker routing.",
+                      "将开启新对话段。工作会话执行任务时，你仍可继续聊天。",
+                      "Starts a fresh part. The chat stays free while Worker Sessions do the work.",
                     )
                   : t(
-                      "将开启新对话段，主线程恢复直接执行工具。",
-                      "Starts a fresh part. Primary thread executes tools directly again.",
+                      "将开启新对话段，Bot 恢复在聊天中直接执行任务。",
+                      "Starts a fresh part. The Bot does the work in the chat again.",
                     )
               }
             />
@@ -92,7 +97,9 @@ export function WorkMode(
           testID="bot-worker-model"
           allEngines
           inherit={
-            p.team.prefs?.workerConfig?.defaultModel ?? t("跟随 Bot 的模型", "Same model as Bot")
+            inherited()
+              ? workerLabel(p.team, inherited()!)
+              : t("跟随 Bot 的模型", "Same model as Bot")
           }
           value={p.model ?? ""}
           pick={p.pickModel}
