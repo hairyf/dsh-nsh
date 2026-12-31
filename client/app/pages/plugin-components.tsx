@@ -63,6 +63,7 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
   const enabled = () => toggle().enabled;
   const look = switchLook(enabled);
   const state = computed((): { label: string; tone: Tone } => {
+    if (!p.row.entryId) return { label: t("未加载", "Not loaded"), tone: "neutral" };
     if (!enabled()) return { label: t("已关闭", "Off"), tone: "neutral" };
     switch (p.row.fiberPhase) {
       case "active": return { label: t("运行中", "Running"), tone: "up" };
@@ -157,6 +158,9 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
         </If>
         <If when={!!p.row.description}>
           <Caption label={p.row.description} />
+        </If>
+        <If when={p.row.diagnostic || p.row.readOnlyReason}>
+          {(message) => <Note error={!!p.row.diagnostic} text={message()} />}
         </If>
         <Slot
           name="plugins.row.config"

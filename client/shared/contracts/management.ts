@@ -28,6 +28,8 @@ type LocalText = string | Record<string, string>;
 type PluginMeta = { title?: LocalText; description?: LocalText };
 type PluginError = { code: string; diagnostic?: string };
 export interface PluginRow {
+  patchId?: string;
+  diagnostic?: string;
   entryId: string; moduleName: string; meta?: PluginMeta; enabled: boolean; fiberPhase?: string; readOnlyReason?: string;
 }
 export interface Bundle {

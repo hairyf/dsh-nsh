@@ -18,13 +18,27 @@ export function local(text: string | Record<string, string> | undefined, lang: s
 export function pluginComponents(bundle: Bundle, entries: readonly PluginRow[], lang: string) {
   const byId = new Map(entries.map(entry => [entry.entryId, entry]));
   return (bundle.rows ?? []).map(row => {
-    const entry = row.entryId ? byId.get(row.entryId) : undefined;
+    // listBundles and listPlugins can straddle a loader refresh. Match only a
+    // unique patch target, never another component that uses the same module.
+    let entry = row.entryId ? byId.get(row.entryId) : undefined;
+    if (!entry) {
+      const matches = entries.filter(
+        (item) => item.patchId === row.rowId && item.moduleName === row.moduleName,
+      );
+      if (matches.length === 1) entry = matches[0];
+    }
     const title = local(row.meta?.title, lang) || local(entry?.meta?.title, lang);
     const description = local(row.meta?.description, lang) || local(entry?.meta?.description, lang);
     const name = title || row.rowId || row.moduleName;
     return {
-      ...row, ...entry, entryId: entry?.entryId, enabled: !!entry?.enabled, description,
-      title: lang.startsWith("en") ? name.replace(/(^|[\s(/-])([a-z])/g, part => part.toUpperCase()) : name,
+      ...row,
+      ...entry,
+      entryId: entry?.entryId ?? row.entryId,
+      enabled: !!entry?.enabled,
+      description,
+      title: lang.startsWith("en")
+        ? name.replace(/(^|[\s(/-])([a-z])/g, (part) => part.toUpperCase())
+        : name,
     };
   });
 }
