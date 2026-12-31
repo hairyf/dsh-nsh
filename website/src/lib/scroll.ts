@@ -8,7 +8,6 @@ scopeMotion(() => {
     ['.workbench', 'translateY(48px) scale(.9)', 'translateY(0px) scale(1)', .34],
     ['.handset', 'translateY(96px) rotate(6deg) scale(.86)', 'translateY(0px) rotate(0deg) scale(1)', .36],
     ['.term', 'translateY(86px) scale(.9)', 'translateY(0px) scale(1)', .32],
-    ['.outro .measure', 'translateY(60px)', 'translateY(0px)', .78],
   ] as const
   for (const [selector, start, finish, end] of effects) {
     const el = document.querySelector<HTMLElement>(selector)!

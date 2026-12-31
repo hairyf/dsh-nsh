@@ -29,13 +29,13 @@
 .feedback { display: block; font-size: 13px; margin-top: 6px; min-height: 20px }
 .outro { position: relative; isolation: isolate; overflow: clip }
 .outro .measure { gap: 24px; flex-wrap: wrap }
-.outro::before { content: ''; position: absolute; z-index: -1; inset: -15% -30%; background: repeating-radial-gradient(ellipse 50% 150% at 40% 250%, transparent 0 8px, var(--muted) 9px, transparent 9.8px); mask-image: linear-gradient(transparent 34%, #0008); animation: drift 24s ease-in-out infinite alternate }
+.outro::before { content: ''; position: absolute; z-index: -1; inset: -15% -30%; background: repeating-radial-gradient(ellipse 50% 150% at 40% 250%, transparent 0 8px, var(--muted) 9px, transparent 9.8px); mask-image: linear-gradient(transparent 34%, #0008); animation: drift 24s linear infinite alternate }
 .outro h2 { font-size: clamp(27px,3.1vw,46px) }
 .outro .brand { margin-top: 20px; display: inline-flex }
 .outro .actions { gap: 24px }
 @keyframes drift {
-  from { transform: translateX(-9%) rotate(-1deg) }
-  to { transform: translateX(12%) rotate(1deg) }
+  from { transform: translateX(-9%) }
+  to { transform: translateX(12%) }
 }
 @media(max-width: 960px) {
   #mobile { padding-inline: 3% }
