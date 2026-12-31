@@ -2,6 +2,8 @@ import { startupDetail, startupProgress } from "../../../shared/startup-detail";
 import { Slot } from "../../../inject/slots";
 import { isSshPath, workspaceLabel } from "../../../shared/ssh-workspace";
 import { platform, Scroll, signal, Text, View } from "nsh";
+import { viewport } from "../../../components/native/zoom";
+import { chrome } from "../../config/layout";
 import {
   alpha,
   Appear,
@@ -125,6 +127,8 @@ export function MessageEmpty(props: {
   const { store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const connected = () => !props.startingOnly && store.runtime().connected;
+  const shortWindow = () =>
+    platform.desktop && connected() && viewport().height < chrome.wideWindow.height;
   const starting = () =>
     props.startingOnly ||
     store.starting() ||
@@ -189,8 +193,8 @@ export function MessageEmpty(props: {
           maxWidth: 600,
           alignSelf: "center",
           paddingHorizontal: props.compact ? 12 : 16,
-          paddingVertical: platform.desktop ? 10 : 24,
-          gap: 12,
+          paddingVertical: shortWindow() ? 0 : platform.desktop ? 10 : 24,
+          gap: shortWindow() ? 4 : 12,
         }}
       >
         <Slot name="conversation.hero.frame" store={store} owner={{ compact: props.compact }}>

@@ -52,6 +52,27 @@ for (const platform of ["android", "windows"] as const)
     await app.press("id:disable");
     expect(app.shows("id:chat-kernel")).toBe(false);
   });
+test("resizing keeps the kernel on the permission row and reasoning beside the model", async () => {
+  const app = await open("./picker.fixture.tsx", {
+    platform: "windows",
+    width: 960,
+    height: 740,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:chat-kernel");
+  for (const width of [340, 960]) {
+    await app.setViewport(width, 740);
+    const permission = app.layout("id:chat-permission")!;
+    const model = app.layout("id:chat-model")!;
+    const effort = app.layout("id:chat-effort")!;
+    const kernel = app.layout("id:chat-kernel")!;
+    expect(kernel.y).toBe(permission.y);
+    expect(model.y).toBe(effort.y);
+    expect(model.y > permission.y).toBe(width === 340);
+    expect(effort.x + effort.width).toBeLessThanOrEqual(kernel.x);
+  }
+});
+
 test("recheck Antigravity, preserve original on failure and retry switch", async () => {
   const app = await open("./picker.fixture.tsx", {
     platform: "windows",

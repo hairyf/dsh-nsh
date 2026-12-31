@@ -1,6 +1,8 @@
 import { Slot } from "../../../inject/slots";
 import { computed, platform, signal, Text, View, type JSX, type ViewProps } from "nsh";
 import { Button, colors } from "../../../components/gallery-ui";
+import { viewport } from "../../../components/native/zoom";
+import { chrome } from "../../config/layout";
 import { Composer, type ComposerProps } from "./composer";
 import { DesktopStarters } from "./message-empty";
 import { column, emptyTranscript, MessageList, type MessageListProps } from "./message-list";
@@ -41,6 +43,8 @@ export function ConversationBody(p: BodyProps) {
       emptyTranscript(p.store),
   );
   const draggingFiles = signal(false);
+  const shortWindow = () => viewport().height < chrome.wideWindow.height;
+  const starterHeight = signal(0);
   let drop: ViewProps["onFileDrop"];
   const fileDrop: ViewProps["onFileDrop"] = (event) => {
     draggingFiles.set(false);
@@ -123,7 +127,7 @@ export function ConversationBody(p: BodyProps) {
           }}
         >
           <Composer
-            welcome={welcome()}
+            welcome={welcome() && !shortWindow()}
             store={p.store}
             compact={p.compact}
             embedded={p.embedded}
@@ -137,8 +141,10 @@ export function ConversationBody(p: BodyProps) {
           />
         </Slot>
         <If when={welcome()}>
-          <View style={{ flex: 1, paddingHorizontal: p.compact ? 12 : 24 }}>
-            <View style={column}>
+          <View
+            style={{ flex: 1, minHeight: starterHeight(), paddingHorizontal: p.compact ? 12 : 24 }}
+          >
+            <View style={column} onLayout={({ bounds }) => starterHeight.set(bounds.size.height)}>
               <DesktopStarters store={p.store} />
             </View>
           </View>
