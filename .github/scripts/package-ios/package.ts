@@ -21,6 +21,7 @@ import { buildEnvironment } from "../apple/identity.ts";
 import {
   activitiesId,
   extension,
+  extensionInfoUpdates,
   iosSigning,
   signApp,
   verifySignedApp,
@@ -132,7 +133,13 @@ function verifyBinary(binary: string, staging: boolean, signed: boolean) {
   assert.equal(inspectSignature(binary), "unsigned");
 }
 
-function verify(root: string, plan: Plan, staging: boolean, signing?: Signing) {
+function verify(
+  root: string,
+  plan: Plan,
+  staging: boolean,
+  signing?: Signing,
+  requireExtPlatform = true,
+) {
   const app = payloadApp(root, !!signing);
   const binary = join(app, executable);
   for (const file of [executable, "Assets.car", "nsh/bundle.nshc"]) {
@@ -158,6 +165,13 @@ function verify(root: string, plan: Plan, staging: boolean, signing?: Signing) {
   assert.equal(activity.CFBundleVersion, plan.build);
   assert.equal(activity.CFBundleExecutable, widget);
   assert.equal(activity.NSExtension.NSExtensionPointIdentifier, "com.apple.widgetkit-extension");
+  if (requireExtPlatform) {
+    assert.equal(activity.DTPlatformName, "iphoneos");
+    assert(
+      Array.isArray(activity.UIRequiredDeviceCapabilities) &&
+        activity.UIRequiredDeviceCapabilities.includes("arm64"),
+    );
+  }
   verifyBinary(join(dir, widget), staging, !!signing);
   verifyBinary(binary, staging, !!signing);
   if (signing) verifySignedApp(app, signing);
@@ -194,22 +208,28 @@ function buildWidget(app: string, plan: Plan) {
     ],
     { stdio: "inherit" },
   );
+  const appInfo = JSON.parse(
+    execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Info.plist")], {
+      encoding: "utf8",
+    }),
+  );
+  const basePlist: Record<string, unknown> = {
+    CFBundleIdentifier: activitiesId,
+    CFBundleVersion: plan.build,
+    CFBundleShortVersionString: plan.version,
+    CFBundleExecutable: widget,
+    CFBundleName: widget,
+    CFBundleDisplayName: "DSH NSH",
+    CFBundlePackageType: "XPC!",
+    MinimumOSVersion: "16.2",
+    CFBundleInfoDictionaryVersion: "6.0",
+    CFBundleSupportedPlatforms: ["iPhoneOS"],
+    NSExtension: { NSExtensionPointIdentifier: "com.apple.widgetkit-extension" },
+  };
   const plist = join(dir, "Info.plist");
   writeFileSync(
     plist,
-    JSON.stringify({
-      CFBundleIdentifier: activitiesId,
-      CFBundleVersion: plan.build,
-      CFBundleShortVersionString: plan.version,
-      CFBundleExecutable: widget,
-      CFBundleName: widget,
-      CFBundleDisplayName: "DSH NSH",
-      CFBundlePackageType: "XPC!",
-      MinimumOSVersion: "16.2",
-      CFBundleInfoDictionaryVersion: "6.0",
-      CFBundleSupportedPlatforms: ["iPhoneOS"],
-      NSExtension: { NSExtensionPointIdentifier: "com.apple.widgetkit-extension" },
-    }),
+    JSON.stringify({ ...basePlist, ...extensionInfoUpdates(appInfo, basePlist) }),
   );
   execFileSync("plutil", ["-convert", "binary1", plist]);
 }
@@ -285,10 +305,10 @@ export function signIpa(out: string, plan: Plan, signing: Signing, buildOverride
   const app = join(payload, appName);
   if (buildOverride) {
     // Allow manual dispatch to bump CFBundleVersion after verifying the canonical unsigned IPA.
-    verify(stage, verifyPlan, false);
+    verify(stage, verifyPlan, false, undefined, false);
     stampBuildNumber(app, plan.build);
   } else {
-    verify(stage, plan, false);
+    verify(stage, plan, false, undefined, false);
   }
   signApp(app, out, signing);
   execFileSync("ditto", ["-c", "-k", "--norsrc", "--keepParent", payload, ipa]);

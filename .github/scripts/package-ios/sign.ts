@@ -22,6 +22,39 @@ import {
 export const extension = "DSHActivities.appex";
 export const activitiesId = config.id + ".activities";
 
+const extensionInheritedKeys = [
+  "BuildMachineOSBuild",
+  "DTCompiler",
+  "DTPlatformBuild",
+  "DTPlatformName",
+  "DTPlatformVersion",
+  "DTSDKBuild",
+  "DTSDKName",
+  "DTXcode",
+  "DTXcodeBuild",
+  "UIDeviceFamily",
+] as const;
+
+export function extensionInfoUpdates(
+  appInfo: Record<string, unknown>,
+  extInfo: Record<string, unknown>,
+): Record<string, unknown> {
+  const updates: Record<string, unknown> = {};
+  for (const key of extensionInheritedKeys) {
+    if (extInfo[key] === undefined && appInfo[key] !== undefined) {
+      updates[key] = appInfo[key];
+    }
+  }
+  if (updates.DTPlatformName === undefined && extInfo.DTPlatformName === undefined) {
+    updates.DTPlatformName = "iphoneos";
+  }
+  const caps = extInfo.UIRequiredDeviceCapabilities;
+  if (!Array.isArray(caps) || !caps.includes("arm64")) {
+    updates.UIRequiredDeviceCapabilities = Array.isArray(caps) ? [...caps, "arm64"] : ["arm64"];
+  }
+  return updates;
+}
+
 type Profile = {
   team: string;
   expiration: string;
@@ -273,6 +306,16 @@ function applyExportCompliance(app: string, usesNonExemptEncryption: boolean) {
   ]);
 }
 
+// App Store Connect requires UIRequiredDeviceCapabilities (arm64) and DTPlatformName on .appex bundles (ITMS-90502 / 90507).
+function ensureExtensionInfoPlist(app: string) {
+  const extInfoPath = join(app, "PlugIns", extension, "Info.plist");
+  if (!existsSync(extInfoPath)) return;
+  const updates = extensionInfoUpdates(readPlist(join(app, "Info.plist")), readPlist(extInfoPath));
+  for (const [key, value] of Object.entries(updates)) {
+    execFileSync("plutil", ["-replace", key, "-json", JSON.stringify(value), extInfoPath]);
+  }
+}
+
 function signBundle(
   bundle: string,
   dir: string,
@@ -346,6 +389,7 @@ export function signApp(app: string, dir: string, signing: Signing) {
       signing.activities,
       "Missing IOS_ACTIVITIES_PROVISIONING_PROFILE path for PlugIns/" + extension,
     );
+    ensureExtensionInfoPlist(app);
     signBundle(
       appex,
       dir,
@@ -375,6 +419,13 @@ export function verifySignedApp(app: string, signing: Signing) {
     assert(
       signing.activities,
       "Missing IOS_ACTIVITIES_PROVISIONING_PROFILE path for PlugIns/" + extension,
+    );
+    const extInfo = readPlist(join(appex, "Info.plist"));
+    assert.equal(extInfo.DTPlatformName, "iphoneos", "Extension missing DTPlatformName");
+    assert(
+      Array.isArray(extInfo.UIRequiredDeviceCapabilities) &&
+        extInfo.UIRequiredDeviceCapabilities.includes("arm64"),
+      "Extension missing arm64 in UIRequiredDeviceCapabilities",
     );
     verifyBundle(
       appex,

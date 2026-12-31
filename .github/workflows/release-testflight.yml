@@ -30,6 +30,10 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      recover_run:
+        description: Optional completed Release run ID to reuse verified mobile-ios artifact
+        type: string
+        default: ""
       build_override:
         description: Optional positive integer CFBundleVersion for manual reruns on main
         type: string
@@ -45,6 +49,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ios-testflight-distribution
@@ -57,7 +62,8 @@ jobs:
       github.repository == 'hairyf/dsh-nsh' &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
-      inputs.version == ''
+      inputs.version == '' &&
+      inputs.recover_run == ''
     runs-on: macos-26
     timeout-minutes: 120
     outputs:
@@ -96,7 +102,8 @@ jobs:
     if: >-
       !cancelled() &&
       github.repository == 'hairyf/dsh-nsh' &&
-      ((inputs.version == '' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.build.result == 'success') ||
+      ((inputs.version == '' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        (needs.build.result == 'success' || (inputs.recover_run != '' && needs.build.result == 'skipped'))) ||
        (inputs.version != '' && needs.build.result == 'skipped' &&
         (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
         ((inputs.sha != '' && github.ref == 'refs/heads/main') ||
@@ -120,12 +127,22 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           BUILD_VERSION: ${{ needs.build.outputs.version }}
           RELEASE_SHA: ${{ inputs.sha }}
+          RECOVER_RUN: ${{ inputs.version == '' && inputs.recover_run || '' }}
         run: |
           set -euo pipefail
+          git fetch --tags origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
           git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
           VERSION="${INPUT_VERSION:-$BUILD_VERSION}"
+          if [[ -z "$VERSION" ]]; then
+            VERSION="$(node -p 'JSON.parse(require("node:fs").readFileSync("nsh.json", "utf8")).version')"
+          fi
           SOURCE_SHA="$(git rev-parse HEAD)"
-          if [[ -n "$INPUT_VERSION" ]]; then
+          if [[ -n "$RECOVER_RUN" ]]; then
+            TAG_SHA="$(git rev-parse "refs/tags/v${VERSION}^{commit}")"
+            VERSION="$VERSION" RELEASE_SHA="$TAG_SHA" RECOVER_RUN="$RECOVER_RUN" \
+              node .github/scripts/release/draft.ts recover
+            SOURCE_SHA="$TAG_SHA"
+          elif [[ -n "$INPUT_VERSION" ]]; then
             if [[ -n "$RELEASE_SHA" ]]; then
               VERSION="$VERSION" RELEASE_SHA="$RELEASE_SHA" node .github/scripts/release/draft.ts verify
             else
@@ -136,7 +153,9 @@ jobs:
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.version == '' && 'staging-ios' || 'mobile-ios' }}
+          name: ${{ inputs.version == '' && inputs.recover_run == '' && 'staging-ios' || 'mobile-ios' }}
+          github-token: ${{ inputs.version == '' && inputs.recover_run != '' && github.token || '' }}
+          run-id: ${{ inputs.version == '' && inputs.recover_run || github.run_id }}
           path: dist/release
           digest-mismatch: error
       - name: Install temporary iOS signing keychain, profiles and API key

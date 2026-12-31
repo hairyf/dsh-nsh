@@ -60,6 +60,7 @@ jobs:
           CALLER_VERSION: ${{ inputs.version }}
           RELEASE_SHA: ${{ inputs.sha }}
         run: |
+          git fetch --tags origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
           git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
           if [[ -n "$RELEASE_SHA" ]]; then
             node .github/scripts/release/draft.ts verify

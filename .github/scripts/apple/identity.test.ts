@@ -14,6 +14,7 @@ import { notaryCredentials } from "../package-macos/sign.ts";
 import {
   activitiesId,
   distributionEntitlements,
+  extensionInfoUpdates,
   iconDevices,
   opaqueIconIssue,
   parseExportCompliance,
@@ -196,4 +197,41 @@ test("iconDevices maps UIDeviceFamily to actool target devices", () => {
   assert.deepEqual(iconDevices({ UIDeviceFamily: [2, 2] }), ["ipad"]);
   assert.throws(() => iconDevices({ UIDeviceFamily: [] }));
   assert.throws(() => iconDevices({ UIDeviceFamily: [3] }));
+});
+
+test("extensionInfoUpdates supplies required App Store extension Info.plist keys", () => {
+  const parent = {
+    DTPlatformName: "iphoneos",
+    DTPlatformVersion: "26.5",
+    DTSDKName: "iphoneos26.5",
+    DTXcode: "2660",
+    UIDeviceFamily: [1, 2],
+    CFBundleIdentifier: "dev.dshnsh.app",
+  };
+  assert.deepEqual(
+    extensionInfoUpdates(parent, { CFBundleIdentifier: "dev.dshnsh.app.activities" }),
+    {
+      DTPlatformName: "iphoneos",
+      DTPlatformVersion: "26.5",
+      DTSDKName: "iphoneos26.5",
+      DTXcode: "2660",
+      UIDeviceFamily: [1, 2],
+      UIRequiredDeviceCapabilities: ["arm64"],
+    },
+  );
+  assert.deepEqual(
+    extensionInfoUpdates(parent, {
+      DTPlatformName: "iphoneos",
+      DTPlatformVersion: "26.5",
+      DTSDKName: "iphoneos26.5",
+      DTXcode: "2660",
+      UIDeviceFamily: [1, 2],
+      UIRequiredDeviceCapabilities: ["arm64"],
+    }),
+    {},
+  );
+  assert.deepEqual(extensionInfoUpdates({}, {}), {
+    DTPlatformName: "iphoneos",
+    UIRequiredDeviceCapabilities: ["arm64"],
+  });
 });
