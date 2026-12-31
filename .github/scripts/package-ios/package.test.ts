@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import config from "../../../nsh.json" with { type: "json" };
-import { checkDevice, checkInfo, iosPlan, payloadApp, signature } from "./package.ts";
+import {
+  checkDevice,
+  checkExtensionEntry,
+  checkInfo,
+  iosPlan,
+  payloadApp,
+  signature,
+} from "./package.ts";
 
 test("unsigned iOS file and build number use the mobile release version", () => {
   const plan = iosPlan("1.2.3");
@@ -68,6 +75,36 @@ test("reject arm64 simulator, Catalyst, mixed architectures and missing build co
   assert.throws(() => checkDevice("arm64 x86_64", output("IOS")));
   assert.throws(() => checkDevice("arm64", ""));
   assert.throws(() => checkDevice("arm64", output("IOS") + output("IOSSIMULATOR")));
+});
+
+test("require extension LC_MAIN entry point to target _NSExtensionMain stub", () => {
+  const loadCommands = [
+    "Load command 1",
+    "      cmd LC_SEGMENT_64",
+    "  segname __TEXT",
+    "   vmaddr 0x0000000100000000",
+    "Load command 13",
+    "      cmd LC_MAIN",
+    "  entryoff 231516",
+  ].join("\n");
+  const indirectSymbols = [
+    "Indirect symbols for (__TEXT,__stubs) 2 entries",
+    "address            index name",
+    "0x0000000100038850  3941 _CGRectGetWidth",
+    "0x000000010003885c  3942 _NSExtensionMain",
+    "Indirect symbols for (__DATA_CONST,__got) 1 entries",
+    "0x000000010004da10  3942 _NSExtensionMain",
+  ].join("\n");
+  checkExtensionEntry(loadCommands, indirectSymbols);
+  assert.throws(
+    () => checkExtensionEntry(loadCommands.replace("231516", "227112"), indirectSymbols),
+    /ITMS-90898/,
+  );
+  assert.throws(
+    () => checkExtensionEntry(loadCommands, indirectSymbols.replace("_NSExtensionMain", "_main")),
+    /ITMS-90898/,
+  );
+  assert.throws(() => checkExtensionEntry("", indirectSymbols));
 });
 
 test("distinguish unsigned, linker ad hoc, certificate and codesign errors", () => {

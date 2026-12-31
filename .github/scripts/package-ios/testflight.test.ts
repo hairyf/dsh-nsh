@@ -68,6 +68,8 @@ function mockClient(overrides: {
   submitted?: boolean;
   usesNonExemptEncryption?: boolean | null;
   processingSequence?: string[];
+  emptyBuilds?: boolean;
+  buildUploads?: Record<string, any>[];
   postSubmissionConflict?: boolean;
 }) {
   const calls: Array<{ method: string; path: string; payload?: unknown }> = [];
@@ -119,6 +121,7 @@ function mockClient(overrides: {
       };
     }
     if (method === "GET" && path.startsWith("/v1/builds?")) {
+      if (overrides.emptyBuilds) return { data: [] };
       const state = states.length > 1 ? states.shift()! : states[0];
       return {
         data: [
@@ -135,6 +138,9 @@ function mockClient(overrides: {
           },
         ],
       };
+    }
+    if (method === "GET" && path.startsWith(`/v1/apps/${appId}/buildUploads?`)) {
+      return { data: overrides.buildUploads ?? [] };
     }
     if (method === "GET" && path === `/v1/builds/${buildId}/buildBetaDetail`) {
       return {
@@ -283,4 +289,32 @@ test("submitBetaReview rejects internal groups, wrong app, missing compliance, a
     buildNumber: "4",
     sourceSha: sha,
   });
+});
+
+test("submitBetaReview fails fast with ITMS details when App Store Connect rejects buildUpload", async () => {
+  const rejected = mockClient({
+    emptyBuilds: true,
+    buildUploads: [
+      {
+        id: "upload-1",
+        attributes: {
+          uploadedDate: new Date().toISOString(),
+          state: {
+            state: "FAILED",
+            errors: [{ code: "90898", description: "Invalid Mach-O entry point" }],
+          },
+        },
+      },
+    ],
+  });
+  await assert.rejects(
+    () =>
+      submitBetaReview(rejected.client, {
+        groupId,
+        marketing: "0.1.0",
+        buildNumber: "4",
+        sourceSha: sha,
+      }),
+    /ITMS-90898: Invalid Mach-O entry point/,
+  );
 });

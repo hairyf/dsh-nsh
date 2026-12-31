@@ -251,6 +251,46 @@ async function preflight(client: AscClient, groupId: string, bundleId: string) {
   return appId;
 }
 
+async function checkFailedUpload(
+  client: AscClient,
+  appId: string,
+  marketing: string,
+  buildNumber: string,
+  startedAt: number,
+  checkOnly: boolean,
+) {
+  let uploads: Record<string, any>[];
+  try {
+    uploads = await client.collection(
+      queryPath(`apps/${appId}/buildUploads`, {
+        "filter[cfBundleShortVersionString]": marketing,
+        "filter[cfBundleVersion]": buildNumber,
+        sort: "-uploadedDate",
+        limit: "5",
+      }),
+    );
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
+    throw error;
+  }
+  const latest = uploads[0]?.attributes;
+  if (latest?.state?.state !== "FAILED") return;
+  const uploadedMs =
+    typeof latest.uploadedDate === "string" ? Date.parse(latest.uploadedDate) : Number.NaN;
+  const isFresh = Number.isNaN(uploadedMs) || uploadedMs >= startedAt - 120_000;
+  if (!checkOnly && !isFresh && Date.now() - startedAt < 120_000) return;
+  const reasons = Array.isArray(latest.state.errors)
+    ? latest.state.errors
+        .map((item: { code?: string; description?: string }) =>
+          [item.code ? `ITMS-${item.code}` : "", item.description ?? ""].filter(Boolean).join(": "),
+        )
+        .filter(Boolean)
+    : [];
+  throw new Error(
+    `App Store Connect rejected uploaded build ${marketing} (${buildNumber})${reasons.length > 0 ? `: ${reasons.join(" | ")}` : ""}`,
+  );
+}
+
 async function waitForBuild(
   client: AscClient,
   appId: string,
@@ -258,6 +298,7 @@ async function waitForBuild(
   buildNumber: string,
   checkOnly: boolean,
 ) {
+  const startedAt = Date.now();
   for (;;) {
     const builds = await client.collection(
       queryPath("builds", {
@@ -284,6 +325,7 @@ async function waitForBuild(
       );
     } else {
       assert(builds.length === 0, `Expected at most one build for ${marketing} (${buildNumber})`);
+      await checkFailedUpload(client, appId, marketing, buildNumber, startedAt, checkOnly);
     }
     if (checkOnly) {
       throw new Error(`Build ${marketing} (${buildNumber}) is not VALID yet`);

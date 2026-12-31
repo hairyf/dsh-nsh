@@ -77,6 +77,7 @@ test("release entry points gate Apple CI behind variables and forward only named
   for (const caller of [desktop, mobile]) {
     assert.equal(caller.jobs.testflight.uses, "./.github/workflows/release-testflight.yml");
     assert.match(caller.jobs.testflight.if, /vars\.IOS_TESTFLIGHT_ENABLED == 'true'/);
+    assert.deepEqual(caller.jobs.testflight.permissions, { contents: "read", actions: "read" });
     assert.deepEqual(caller.jobs.testflight.secrets, mapSecrets(iosSecrets));
   }
 

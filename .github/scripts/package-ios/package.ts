@@ -66,6 +66,31 @@ export function checkDevice(archs: string, commands: string) {
   assert.match(platforms[0], /^(IOS|2)$/i, "Expected a physical iOS device binary");
 }
 
+// App Store Connect rejects app extensions (ITMS-90898) unless LC_MAIN enters
+// Foundation's _NSExtensionMain stub instead of Swift's synthesized _main.
+export function checkExtensionEntry(loadCommands: string, indirectSymbols: string) {
+  const textSeg = loadCommands.match(/segname __TEXT\b[\s\S]*?\bvmaddr\s+(0x[0-9a-f]+)/i);
+  assert(textSeg, "Missing __TEXT segment vmaddr in extension Mach-O");
+  const mainCmd = loadCommands.match(/cmd LC_MAIN\b[\s\S]*?\bentryoff\s+(\d+)/);
+  assert(mainCmd, "Missing LC_MAIN entryoff in extension Mach-O");
+  const entryAddr = BigInt(textSeg[1]) + BigInt(mainCmd[1]);
+  const stubs = indirectSymbols.match(
+    /Indirect symbols for \(__TEXT,__stubs\)[^\n]*\n([\s\S]*?)(?:\nIndirect symbols for |\n*$)/,
+  );
+  assert(stubs, "Missing (__TEXT,__stubs) indirect symbols in extension Mach-O");
+  const entryLine = stubs[1]
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => {
+      const match = line.match(/^(0x[0-9a-f]+)\s+\S+\s+(\S+)$/i);
+      return match !== null && BigInt(match[1]) === entryAddr;
+    });
+  assert(
+    entryLine && /\s_NSExtensionMain$/.test(entryLine),
+    "Expected DSHActivities LC_MAIN entry point to target _NSExtensionMain (ITMS-90898)",
+  );
+}
+
 // Only a linker-generated ad hoc signature may be removed. An arbitrary
 // codesign failure is not evidence that the binary is unsigned.
 export function signature(status: number | null, diagnostic: string): "unsigned" | "adhoc" {
@@ -172,7 +197,12 @@ function verify(
         activity.UIRequiredDeviceCapabilities.includes("arm64"),
     );
   }
-  verifyBinary(join(dir, widget), staging, !!signing);
+  const widgetBin = join(dir, widget);
+  verifyBinary(widgetBin, staging, !!signing);
+  checkExtensionEntry(
+    execFileSync("otool", ["-l", widgetBin], { encoding: "utf8" }),
+    execFileSync("otool", ["-Iv", widgetBin], { encoding: "utf8" }),
+  );
   verifyBinary(binary, staging, !!signing);
   if (signing) verifySignedApp(app, signing);
 }
@@ -202,6 +232,10 @@ function buildWidget(app: string, plan: Plan) {
       "arm64-apple-ios16.2",
       "-module-name",
       widget,
+      "-Xlinker",
+      "-e",
+      "-Xlinker",
+      "_NSExtensionMain",
       ...sources.map((name) => join(source, name + ".swift")),
       "-o",
       join(dir, widget),
