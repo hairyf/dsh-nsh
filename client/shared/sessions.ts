@@ -15,7 +15,7 @@ import { imageUploads, MESSAGE_LIMIT, pathToken, validateAttachments, type Draft
 
 export type Delivery = "steer" | "queue" | "interrupt";
 type Destination = {cwd?: string; workspaceId?: string};
-type Setup = {preset?:string; permission?:string; model?:{provider:string;model:string;reasoningEffort?:string}};
+type Setup = {preset?:string; permission?:string; planMode?:boolean; model?:{provider:string;model:string;reasoningEffort?:string}};
 type NewSession = Destination & {title?:string; model?:string; preset?:string; permission?:string};
 
 function inProgress(state: SessionSummary["state"]) {

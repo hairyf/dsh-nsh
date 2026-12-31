@@ -495,6 +495,8 @@ pub struct TeamMember {
 #[serde(rename_all = "camelCase")]
 pub struct TeamTask {
     pub id: String,
+    pub description: Option<String>,
+    pub ready: Option<bool>,
     pub title: String,
     pub assignee: Option<String>,
     pub status: String,
@@ -515,6 +517,8 @@ pub struct TeamMessage {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamState {
+    pub failure: Option<String>,
+    pub last_used: Option<bool>,
     pub enabled: bool,
     pub members: Vec<TeamMember>,
     pub tasks: Vec<TeamTask>,

@@ -27,6 +27,8 @@ mod sidechat;
 mod speech;
 #[path = "../../../plugins/builtin/supermesh/server/install.rs"]
 mod supermesh;
+#[path = "../../../plugins/builtin/team/server/service.rs"]
+mod team;
 
 pub(super) use supermesh::configure_install;
 
@@ -67,6 +69,7 @@ impl State {
 impl DshNshService {
     pub(super) async fn dispatch_extension(&self, action: &str, params: Value) -> Result<Value> {
         match action {
+            "team/update" | "team/default" => self.team_action(action, &params).await,
             a if a.starts_with("connectorAccounts/") => self.connector_accounts(a, &params).await,
             "sessions/rewindAvailable" => self.rewind_available().await,
             "sessions/retractSteering" => self.retract_steering(params).await,

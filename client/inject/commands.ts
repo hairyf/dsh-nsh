@@ -10,7 +10,7 @@ export type PluginCommand = {
   meta: PluginMeta;
   aliases?: string[];
   usage?: string;
-} & ({ overlay?: undefined } | { overlay: `plugin:${string}`; start(): void });
+} & ({ overlay?: undefined; run?: (arg: string) => boolean } | { overlay: `plugin:${string}`; start(): void });
 
 export function createPluginCommands(
   bridge: ReturnType<typeof connectBridge>,
@@ -58,6 +58,7 @@ export function createPluginCommands(
         return false;
       }
       if (!command.overlay) {
+        if (command.run) return command.run(arg);
         if (!route) return false;
         route(command.name, arg);
         return true;

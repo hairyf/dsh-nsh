@@ -214,6 +214,7 @@ export type IconName =
   | "clock"
   | "calendar"
   | "person"
+  | "people"
   | "leaf"
   | "food"
   | "car"
@@ -797,7 +798,10 @@ export type PluginCommand = {
   meta: PluginMeta;
   aliases?: string[];
   usage?: string;
-} & ({ overlay?: undefined } | { overlay: `plugin:${string}`; start(): void });
+} & (
+  | { overlay?: undefined; run?: (arg: string) => boolean }
+  | { overlay: `plugin:${string}`; start(): void }
+);
 
 type MenuAction = (props: { icon: IconName; label: string; run: () => void }) => JSX.Element;
 type Action = { active(): boolean; render(): JSX.Element };

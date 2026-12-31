@@ -504,7 +504,12 @@ export function createDshStore(backend: NativeBackendLike) {
         if(selected.defaultSave?.status==="saved")readCatalog(true);
         chat.refreshActiveTranscript();return true;
       }
-      case "plan":return !sessionId?dialog("plan"):change("sessions/setPlanMode",{active:arg==="on" || (arg!=="off"&&!chat.transcript().planMode)});
+      case "plan": {
+        if (sessionId) return change("sessions/setPlanMode", {active: arg === "on" || (arg !== "off" && !chat.transcript().planMode)});
+        if (arg !== "on" && arg !== "off") return dialog("plan");
+        chat.chooseSetup({planMode: arg === "on" || undefined});
+        return true;
+      }
       case "doctor":runDoctor();return dialog("doctor");
       case "migrate": {
         const source = arg.trim().toLowerCase();
@@ -572,32 +577,6 @@ export function createDshStore(backend: NativeBackendLike) {
           arg === "pause" ? {action:"pause"} : arg === "resume" ? {action:"resume"} : arg === "clear" ? {action:"clear"}
             : {action:ref ? "edit" : "create", objective:arg}) })) return false;
         break;
-      }
-      case "team": {
-        const mode = arg.trim().toLowerCase();
-        if (mode === "on" || mode === "off") {
-          if (!sessionId) return needSession("team");
-          const result = call<{ defaultSaved: boolean }>("team/update", {
-            sessionId,
-            enabled: mode === "on",
-          });
-          if (!result) return false;
-          chat.refreshActiveTranscript();
-          if (result.defaultSaved === false)
-            showNotice(
-              "/team",
-              zh
-                ? "已切换当前会话，未能保存新会话的默认值。"
-                : "Team mode changed for this session. The default for new sessions could not be saved.",
-              "warning",
-            );
-          return true;
-        }
-        if (mode && mode !== "status") { showNotice("/team", "/team [status|on|off]", "warning"); return false; }
-        if (!sessionId) return needSession("team");
-        const team = chat.transcript().team;
-        showNotice("/team", zh ? `${team.enabled ? "已开启" : "已关闭"} · ${team.members.length} 位成员` : `${team.enabled ? "On" : "Off"} · ${team.members.length} members`);
-        return true;
       }
       case "update":
         if (!route) return false;

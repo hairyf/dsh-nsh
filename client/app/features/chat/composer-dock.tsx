@@ -1,10 +1,12 @@
 import { viewport as windowSize } from "../../../components/native/zoom";
-import { computed, platform, Scroll, signal, Text, View } from "nsh";
-import { Progress } from "nsh/base";
-import { colors, Icon, Press, progressLook } from "../../../components/gallery-ui/index";
+import { computed, linkedSignal, platform, Scroll, signal, Text, View } from "nsh";
+import { Button, Popover, Progress } from "nsh/base";
+import { colors, Icon, menuItemLabel, menuItemLook, Press, progressLook } from "../../../components/gallery-ui/index";
+import { popoverLook } from "../../../components/gallery-ui/look/overlay";
 import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../inject/app";
 import { Slot } from "../../../inject/slots";
+import { DraftChoices } from "./message-empty";
 import { SessionActivity } from "./session-activity";
 import { ModelSelector } from "../../shell/chrome";
 import {
@@ -80,10 +82,129 @@ function TodoStrip(props: { store: DshStore }) {
   );
 }
 
+export function ComposerStats(props: { store: DshStore }) {
+  const { store } = props;
+  const chat = store.conversation ?? store.transcript;
+  const stats = () => chat().metrics?.sessionStats;
+  return (
+    <If when={!!stats()?.steps && (store.settings().transcriptView !== "compact" || store.verboseTranscript())}>
+      <SessionActivity stats={stats()!} zh={store.settings().lang === "zh-CN"} sessionId={chat().sessionId} />
+    </If>
+  );
+}
+
+function ModelSettingRow(p: { testID: string; label: string; value: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Button testID={p.testID} onPress={p.onPress} disabled={p.disabled} {...menuItemLook({ style: { height: 36 } })}>
+      <Text style={menuItemLabel()}>{p.label}</Text>
+      <Text style={{ numberOfLines: 1, flexShrink: 1, color: colors.muted, fontSize: 13 }}>{p.value}</Text>
+      <Icon name="chevron" size={12} tint={colors.muted} />
+    </Button>
+  );
+}
+
+export function ModelSettings(p: { store: DshStore; available?: number }) {
+  const { store } = p;
+  const chat = store.conversation ?? store.transcript;
+  const zh = () => store.settings().lang === "zh-CN";
+  const model = () => store.currentModel()?.label || (store.activeSessionId() ? chat().model : store.settings().defaultModel) || (zh() ? "模型" : "Model");
+  const efforts = () => store.currentModel()?.efforts ?? [];
+  const showEffort = () => chat().backend === "dsh" && efforts().length > 0;
+  const effort = () => {
+    const value = store.activeSessionId() ? chat().effort : store.settings().defaultEffort;
+    return value && efforts().includes(value) ? store.choiceName("effort", value) : zh() ? "默认" : "Default";
+  };
+  const open = linkedSignal(() => { store.activeSessionId(); store.deviceScope(); return false; });
+  const pane = linkedSignal((): { key: string; title: string } | null => { open(); return null; });
+  const dismiss = () => {
+    open.set(false);
+    pane.set(null);
+  };
+  const choose = (kind: "model" | "effort") => {
+    dismiss();
+    store.overlay.set(kind);
+  };
+  const title = () => zh() ? "选择模型" : "Choose model";
+  const compact = () => (p.available ?? 360) < 96;
+  return (
+    <Slot name="conversation.input.model" store={store} owner={{ label: model(), open: () => open.set(true) }}>
+      <Popover
+        open={open()}
+        onOpenChange={(event) => event.open ? open.set(true) : dismiss()}
+        placement="top"
+        align="end"
+        popupStyle={{ ...popoverLook({ width: Math.min(240, windowSize().width - 24) }), padding: 6, gap: 2 }}
+        trigger={
+          <View testID="chat-model" accessibilityLabel={title()} hoverStyle={{ backgroundColor: colors.raised }}
+            style={{ flexDirection: "row", alignItems: "center", height: 28, paddingLeft: 8, paddingRight: 4, gap: 4, maxWidth: Math.min(360, Math.max(48, p.available ?? 360)), borderRadius: 6 }}>
+            <If when={!compact()}>
+              <Slot name="conversation.input.model.label" store={store} owner={{ model: store.currentModel(), label: model() }}>
+                <Text style={{ maxWidth: 160, numberOfLines: 1, flexShrink: 1, color: colors.text, fontSize: 13 }}>{model()}</Text>
+              </Slot>
+            </If>
+            <Slot name="conversation.input.model.teamIcon" store={store} owner={{ size: compact() ? 16 : 14, model: store.currentModel() }}>
+              <If when={compact()}><Icon name="components" size={16} tint={colors.muted} /></If>
+            </Slot>
+            <If when={showEffort() && !compact()}>
+              <Text testID="chat-effort" style={{ numberOfLines: 1, color: colors.text, fontSize: 13 }}>{effort()}</Text>
+            </If>
+            <Icon name={open() ? "chevron-up" : "chevron-down"} size={12} tint={colors.faint} />
+          </View>
+        }
+      >
+        <If when={!!pane()} else={
+          <>
+            <ModelSettingRow testID="chat-model-options" label={zh() ? "模型" : "Model"} value={model()} onPress={() => choose("model")} />
+            <If when={showEffort()}>
+              <ModelSettingRow testID="chat-effort-options" label={zh() ? "思考强度" : "Reasoning effort"} value={effort()} onPress={() => choose("effort")} />
+            </If>
+            <Slot name="conversation.input.model.options" store={store} owner={{ openPane: pane.set, dismiss }} />
+          </>
+        }>
+          <Button testID="chat-model-back" onPress={() => pane.set(null)} {...menuItemLook()}>
+            <Icon name="back" size={16} tint={colors.muted} />
+            <Text style={menuItemLabel()}>{pane()?.title}</Text>
+          </Button>
+          <Slot name="conversation.input.model.pane" store={store} entryKey={pane()?.key} owner={{ dismiss }} />
+        </If>
+      </Popover>
+    </Slot>
+  );
+}
+
+export function DesktopControls(p: { store: DshStore; width: number; trailing: number }) {
+  const { store } = p;
+  const chat = store.conversation ?? store.transcript;
+  const permission = () => store.choiceName("permission", store.activeSessionId() ? chat().permission : store.settings().defaultPermission);
+  const enabled = () => store.engineReady() && chat().backend === "dsh";
+  const gap = () => p.width <= 560 ? 8 : 12;
+  const compact = () => p.width <= 470;
+  const leading = signal(0);
+  const extra = signal(0);
+  const available = () => p.width - 64 - gap() * 4 - p.trailing - leading() - extra();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: gap(), minHeight: 32, paddingLeft: 32 + gap() }}>
+      <View onLayout={({ bounds }) => leading.set(bounds.size.width)} style={{ flexDirection: "row", alignItems: "center", gap: gap(), minHeight: 32 }}>
+        <Slot name="conversation.input.permission" store={store} owner={{ label: permission(), open: () => store.overlay.set("permission") }}>
+          <PermissionTrigger compact={compact()} inline testID="chat-permission" label={permission()} onPress={() => store.overlay.set("permission")} />
+        </Slot>
+        <Slot name="conversation.input.left" store={store} />
+      </View>
+      <View style={{ marginLeft: "auto", paddingRight: 32 + gap() + p.trailing, flexDirection: "row", alignItems: "center", minHeight: 32, gap: gap() }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: gap() }} onLayout={({ bounds }) => extra.set(bounds.size.width)}>
+          <If when={enabled()}><Slot name="conversation.input.right" store={store} /></If>
+        </View>
+        <ModelSettings store={store} available={available()} />
+      </View>
+    </View>
+  );
+}
+
 export function ComposerDock(props: {
   store: DshStore;
   onOpenPage: (cmd: string) => void;
   embedded?: string;
+  separateControls?: boolean;
 }) {
   const { store } = props;
   const chat = store.conversation ?? store.transcript;
@@ -107,15 +228,31 @@ export function ComposerDock(props: {
   const actions = computed(() =>
     enabled() ? getActiveAppPlugins(store, "app.composer.end").filter((p) => p.composerEnd) : [],
   );
+  const EndActions = () => (
+        <Each of={actions()} key={(p) => p.meta.id}>
+          {(plugin) => {
+            const Action = plugin().composerEnd!;
+            return <Action store={store} Trigger={DockChoice} />;
+          }}
+        </Each>
+  );
   const docks = computed(() =>
     enabled() ? getActiveAppPlugins(store, "app.composer.dock").filter((p) => p.composerDock) : [],
   );
-  const stats = () => chat().metrics?.sessionStats;
   const timeline = () => chat().timeline;
   const working = () =>
     timeline().tasks.find((t) => t.status === "active" || t.status === "in_progress")?.title;
   return (
     <View style={{ gap: 6 }}>
+      <If when={props.separateControls}>
+        <View testID="desktop-draft-bar" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
+          <If when={!store.activeSessionId() && store.runtime().connected}>
+            <DraftChoices store={store} />
+          </If>
+          <View style={{ marginLeft: "auto", maxWidth: "100%" }}><EndActions /></View>
+        </View>
+      </If>
+      <If when={!props.separateControls}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
         <View
           style={{
@@ -173,8 +310,8 @@ export function ComposerDock(props: {
               </If>
             </View>
           </If>
-          <If when={!props.embedded && !!stats()?.steps && (store.settings().transcriptView !== "compact" || store.verboseTranscript())}>
-            <SessionActivity stats={stats()!} zh={zh()} sessionId={chat().sessionId} />
+          <If when={!props.embedded}>
+            <ComposerStats store={store} />
           </If>
           <If when={!props.embedded && chat().planMode}>
             <Press
@@ -193,16 +330,12 @@ export function ComposerDock(props: {
         <If when={enabled()}>
           <Slot name="conversation.input.right" store={store} />
         </If>
-        <Each of={actions()} key={(p) => p.meta.id}>
-          {(plugin) => {
-            const Action = plugin().composerEnd!;
-            return <Action store={store} Trigger={DockChoice} />;
-          }}
-        </Each>
+        <EndActions />
       </View>
+      </If>
       <If when={enabled()}>
         <Slot name="conversation.input.dock" store={store} />
-        <Slot name="conversation.composer.dock" store={store} />
+        <If when={!props.separateControls}><Slot name="conversation.composer.dock" store={store} /></If>
         <Slot name="conversation.input.overlay" store={store} />
       </If>
       <Each of={docks()} key={(p) => p.meta.id}>
@@ -211,7 +344,6 @@ export function ComposerDock(props: {
           return <Dock store={store} />;
         }}
       </Each>
-      <Slot name="conversation.input.plan" store={store} owner={{ goal: chat().goal }}>
         <If when={!props.embedded && chat().goal.active && !!chat().goal.objective}>
           <Press style={{ ...dockSurface(12), ...row }} onPress={() => props.onOpenPage("todo")}>
             <Icon name={chat().goal.paused ? "pause" : "flag"} size={18} tint={colors.muted} />
@@ -221,7 +353,6 @@ export function ComposerDock(props: {
             <Icon name="chevron" size={16} tint={colors.muted} />
           </Press>
         </If>
-      </Slot>
       <If when={enabled() && chat().planMode}>
         <Slot name="conversation.plan-review.actions" store={store} owner={{ goal: chat().goal }} />
       </If>

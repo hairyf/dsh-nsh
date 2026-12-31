@@ -39,6 +39,8 @@ pub struct PersistedState {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct OwedSetup {
+    #[serde(rename = "planMode", skip_serializing_if = "Option::is_none")]
+    pub plan_mode: Option<bool>,
     pub preset: Option<String>,
     pub permission: Option<String>,
     pub model: Option<ModelPick>,

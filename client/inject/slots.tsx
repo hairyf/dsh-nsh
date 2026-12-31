@@ -100,7 +100,7 @@ export function Slot(p: {
     }
     const selected =
       spec?.kind === "keyed" ? entries.filter((e) => e.options.key === p.entryKey) : entries;
-    return selected.length ? selected.map((e) => draw(e)) : p.children;
+    return selected.length ? selected.map((e) => draw(e, spec?.kind === "single" ? p.children : undefined)) : p.children;
   });
   return <>{render()}</>;
 }

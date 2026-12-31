@@ -37,9 +37,9 @@ import {
 } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { FileGlyph } from "../files/file-tree";
-import { ComposerDock, dockSurface } from "./composer-dock";
+import { ComposerDock, ComposerStats, DesktopControls, dockSurface } from "./composer-dock";
 import { chrome } from "../../config/layout";
-import { general } from "../../config/general";
+import { defaultContentWidth, general } from "../../config/general";
 import { composerActions, beforeSend } from "../../../inject/actions";
 import { composerSuggestions, Suggestions } from "./composer-suggestions";
 import { composerFiles, DraftFiles, type AttachmentDraft } from "./composer-files";
@@ -98,12 +98,22 @@ function ToolItem(props: {
 
 export function Composer(props: ComposerProps) {
   const { store, embedded } = props;
+  const desktop = platform.desktop && !embedded;
+  const columnWidth = signal(0);
+  const cardWidth = () => {
+    const selected = general().contentWidth;
+    if (!desktop || selected !== defaultContentWidth) return selected;
+    return Math.max(680, Math.min(880, columnWidth() * 0.64)) + 32;
+  };
   const textOnly = embedded?.textOnly;
   const draft = textOnly ? textOnly.value : store.draft;
   const sending = textOnly ? textOnly.sending : store.sending;
   const insets = safeAreaInsets();
   const zh = () => store.settings().lang === "zh-CN";
   const chat = store.transcript;
+  const plan = () => store.activeSessionId()
+    ? (store.conversation ?? chat)().planMode
+    : !!store.draftSetup?.().planMode;
   const browserLabel = computed(() =>
     textOnly ? "" : browserQuoteLabel(store.quotedText() ?? ""),
   );
@@ -172,6 +182,7 @@ export function Composer(props: ComposerProps) {
   const editorHeight = () => {
     const room = windowSize().height - keyboardFrame().height;
     if (expanded()) return Math.max(44, Math.min(440, room * 0.53));
+    if (desktop) return Math.max(props.welcome ? 52 : 36, Math.min(14 * 24 + 4, room * 0.4, content().height + 4));
     if (!stacked()) return 36;
     return 14 + Math.max(props.welcome ? 44 : 22, Math.min(6 * 22, room * 0.4, content().height));
   };
@@ -260,19 +271,20 @@ export function Composer(props: ComposerProps) {
   return (
     <View
       style={{
-        paddingHorizontal: props.compact ? 12 : 24,
+        paddingHorizontal: desktop ? 16 : props.compact ? 12 : 24,
         paddingTop: 6,
         paddingBottom:
-          (props.compact ? 8 : 16) +
+          (desktop ? (props.welcome ? 0 : 4) : props.compact ? 8 : 16) +
           (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom),
       }}
+      onLayout={desktop ? ({ bounds }) => columnWidth.set(bounds.size.width) : undefined}
     >
       <View
-        style={{ width: "100%", maxWidth: general().contentWidth, alignSelf: "center", gap: 6 }}
+        style={{ width: "100%", maxWidth: cardWidth(), alignSelf: "center", gap: desktop ? 4 : 6 }}
       >
         <If when={!textOnly}>
           <Slot name="conversation.composer.bar" store={store} owner={{ embedded: !!embedded }}>
-            <ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} />
+            <ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} separateControls={desktop} />
           </Slot>
         </If>
         {embedded?.beforeInput?.()}
@@ -287,7 +299,7 @@ export function Composer(props: ComposerProps) {
             ...(props.draggingFiles || draggingHere()
               ? { ...focusRing(), backgroundColor: tints.accent }
               : {}),
-            padding: 6,
+            padding: desktop ? 8 : 6,
           }}
         >
           <If when={!!files}>
@@ -370,7 +382,7 @@ export function Composer(props: ComposerProps) {
           </If>
           <View
             onLayout={({ bounds }) => width.set(bounds.size.width)}
-            style={{
+            style={desktop ? {} : {
               paddingLeft: stacked() ? 12 : 52,
               paddingRight: stacked() ? 12 : 52 + toolWidth(),
               paddingBottom: stacked() ? 40 : 0,
@@ -426,17 +438,21 @@ export function Composer(props: ComposerProps) {
               onBlur={() => suggestions?.focused.set(false)}
               style={{
                 height: editorHeight(),
-                fontSize: 15,
-                lineHeight: 22,
-                paddingVertical: 7,
+                fontSize: desktop ? 14 : 15,
+                lineHeight: desktop ? 24 : 22,
+                ...(desktop ? { paddingLeft: 6, paddingRight: 4, paddingTop: 4 } : { paddingVertical: 7 }),
                 color: colors.text,
                 placeholderColor: colors.faint,
                 caretColor: colors.text,
                 selectionColor: alpha(colors.text, 0.2),
               }}
             />
+            <View style={desktop ? { marginTop: 16, minHeight: 32 } : { position: "absolute", left: 0, right: 0, bottom: 0, height: 36 }}>
+            <If when={desktop && !tools.active()}>
+              <DesktopControls store={store} width={width()} trailing={toolWidth()} />
+            </If>
             <If when={!tools.active()}>
-              <View style={{ position: "absolute", left: 0, bottom: 0 }}>
+              <View style={{ position: "absolute", left: 0, top: 0 }}>
                 <Menu
                   open={plusOpen() && !locked()}
                   placement="top"
@@ -451,8 +467,9 @@ export function Composer(props: ComposerProps) {
                     <View
                       testID={embedded ? embedded.testID + "-composer-plus" : "app-composer-plus"}
                       disabled={locked()}
+                      accessibilityState={{ selected: desktop && plan() }}
                       accessibilityLabel={zh() ? "添加与工具" : "Add and tools"}
-                      {...roundButtonLook("secondary", { size: 36 })}
+                      {...roundButtonLook("secondary", { size: desktop ? 32 : 36 })}
                     >
                       <View
                         style={{
@@ -461,7 +478,7 @@ export function Composer(props: ComposerProps) {
                           transitionDuration: 160,
                         }}
                       >
-                        <Icon name="plus" size={20} tint={colors.text} />
+                        <Icon name="plus" size={desktop ? 16 : 20} tint={desktop && plan() ? colors.accent : colors.text} />
                       </View>
                     </View>
                   }
@@ -506,12 +523,14 @@ export function Composer(props: ComposerProps) {
                           onSelect={() => suggestions?.edit("/")}
                         />
                       </If>
-                      <ToolItem
-                        icon="lists"
-                        title={zh() ? "规划模式" : "Plan mode"}
-                        selected={chat().planMode}
-                        onSelect={() => store.executeSlashCommand("/plan")}
-                      />
+                      <Slot name="conversation.input.plan" store={store} owner={{ locked: store.syncing() }}>
+                        <ToolItem
+                          icon="lists"
+                          title={zh() ? "规划模式" : "Plan mode"}
+                          selected={plan()}
+                          onSelect={() => store.executeSlashCommand(plan() ? "/plan off" : "/plan on")}
+                        />
+                      </Slot>
                       <ToolItem
                         icon="spark"
                         title={zh() ? "技能" : "Skills"}
@@ -598,13 +617,14 @@ export function Composer(props: ComposerProps) {
                     position: "absolute",
                     bottom: 0,
                     right: 0,
-                    width: 36,
-                    height: 36,
+                    width: desktop ? 32 : 36,
+                    height: desktop ? 32 : 36,
                     borderRadius: chrome.composerRadius,
                     borderCurve: "continuous",
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: disabled() ? alpha(colors.text, 0.065) : colors.text,
+                    backgroundColor: desktop ? colors.accentFill : disabled() ? alpha(colors.text, 0.065) : colors.text,
+                    opacity: desktop && disabled() && !sending() ? 0.4 : 1,
                   }}
                 >
                   <If
@@ -615,9 +635,9 @@ export function Composer(props: ComposerProps) {
                         else={
                           <Icon
                             name={resume() ? "play" : "arrow-up"}
-                            size={21}
+                            size={desktop ? 16 : 21}
                             weight={2}
-                            tint={disabled() ? colors.faint : colors.surface}
+                            tint={desktop ? colors.onAccent : disabled() ? colors.faint : colors.surface}
                           />
                         }
                       >
@@ -626,13 +646,13 @@ export function Composer(props: ComposerProps) {
                             width: 13,
                             height: 13,
                             borderRadius: 3,
-                            backgroundColor: disabled() ? colors.faint : colors.surface,
+                            backgroundColor: desktop ? colors.onAccent : disabled() ? colors.faint : colors.surface,
                           }}
                         />
                       </If>
                     }
                   >
-                    <Spinner size={16} tint={colors.muted} />
+                    <Spinner size={16} tint={desktop ? colors.onAccent : colors.muted} />
                   </If>
                 </BaseButton>
               }
@@ -641,11 +661,18 @@ export function Composer(props: ComposerProps) {
                 {embedded?.emptyAction?.render()}
               </View>
             </If>
+            </View>
             <If when={!!suggestions}>
               <Suggestions state={suggestions!} anchor={input} />
             </If>
           </View>
         </View>
+        <If when={desktop && (!props.welcome || !!store.conversation().metrics?.sessionStats?.steps) && (store.settings().transcriptView !== "compact" || store.verboseTranscript())}>
+          <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", minHeight: 22, gap: 12 }}>
+            <Slot name="conversation.composer.dock" store={store} />
+            <ComposerStats store={store} />
+          </View>
+        </If>
       </View>
     </View>
   );

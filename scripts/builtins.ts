@@ -59,13 +59,15 @@ await output(
 );
 function appRegistration(statement: ts.ExpressionStatement) {
   const call = statement.expression;
-  if (!ts.isCallExpression(call) || call.arguments.length !== 1) return;
+  if (!ts.isCallExpression(call)) return;
   const method = call.expression;
   if (!ts.isPropertyAccessExpression(method) || method.name.text !== "register") return;
   const registry = method.expression;
   if (!ts.isPropertyAccessExpression(registry) || !ts.isIdentifier(registry.expression)) return;
-  if (registry.name.text !== "app" && registry.name.text !== "actions") return;
-  const [item] = call.arguments;
+  const slot = registry.name.text === "slots";
+  if (!slot && registry.name.text !== "app" && registry.name.text !== "actions") return;
+  if (call.arguments.length !== (slot ? 2 : 1)) return;
+  const item = call.arguments[slot ? 1 : 0];
   if (ts.isIdentifier(item)) return item.text;
 }
 

@@ -39,7 +39,9 @@ test('agent tabs keep separate drafts and route follow-ups to the selected child
   await app.press('id:side-effort');
   await app.press('text:High');
   await app.waitFor('id:side-effort >> text:Effort · High');
-  expect(app.shows('id:chat-effort >> text:Effort · Medium')).toBe(true);
+  await app.press('id:app-composer-surface >> id:chat-model');
+  expect(app.shows('id:chat-effort-options >> text:Medium')).toBe(true);
+  await app.keyboard.press('escape');
   await app.paste(composer,{text:'follow up'});
   await app.waitUntil(()=>app.value(composer)==='follow up');
   await app.press(menu);

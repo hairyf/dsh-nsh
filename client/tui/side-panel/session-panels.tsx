@@ -1,4 +1,5 @@
 import { computed, signal, Text, View } from "nsh";
+import { Slot } from "../../inject/slots";
 import { Button, Collapsible } from "nsh/base";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
@@ -263,12 +264,9 @@ export function JobsPanel(props: { ctx: Surface }) {
 
 export function AgentsPanel(props: { ctx: Surface }) {
   const agents = () => props.ctx.store.transcript().subagents;
-  const team = () => props.ctx.store.transcript().team;
   const cursor = cursorFor(() => agents().length);
   const detail = signal(false);
   const current = () => agents()[cursor.current()];
-  const toggle = () =>
-    props.ctx.store.executeSlashCommand(team().enabled ? "/team off" : "/team on");
   const send = () => {
     const a = current();
     if (!a) return;
@@ -300,13 +298,7 @@ export function AgentsPanel(props: { ctx: Surface }) {
         <Row ctx={props.ctx} selected={cursor.current() === i()} label={`${a().parentId ? "└─ " : "◆ "}${a().role} · ${a().status}`}
           detail={`${a().tokens} tok · ${a().summary}`} run={() => { cursor.select(i()); detail.set(true); }} />
       )}</Each>
-      <Section ctx={props.ctx} title={props.ctx.t("Team", "团队")} />
-      <Press ctx={props.ctx} text={team().enabled ? props.ctx.t("Disable team", "停用团队") : props.ctx.t("Enable team", "启用团队")} run={toggle} />
-      <Each of={team().members} key={m => m.id}>{m => <Line text={`${m().name} · ${m().role} · ${m().status}`} />}</Each>
-      <Each of={team().tasks} key={task => task.id}>{task => (
-        <Line wrap text={`[${task().status}] ${task().title} ${task().assignee ?? ""}${task().conflictWarning ? ` ⚠ ${task().conflictWarning}` : ""}`} />
-      )}</Each>
-      <Each of={team().messages} key={msg => msg.id}>{msg => <Line dim wrap text={`${msg().from} → ${msg().to}: ${msg().content}`} />}</Each>
+      <Slot name="conversation.session.panel.section" store={props.ctx.store} owner={{ surface: props.ctx }} />
     </If>
   </View>;
 }

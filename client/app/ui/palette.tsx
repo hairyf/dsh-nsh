@@ -4,7 +4,7 @@ import { workspacePath } from "../../shared/ssh-workspace";
 import { WorkspaceImportDialog } from "./workspace-import-dialog";
 import { Markdown } from "../../components/longbridge/markdown";
 import { modalEscape } from "../../components/native/modal-escape";
-import { Clipboard, computed, linkedSignal, Scroll, signal, Text, View, type JSX } from "nsh";
+import { Clipboard, computed, linkedSignal, platform, Scroll, signal, Text, View, type JSX } from "nsh";
 import { modelGroups, providerTitle, type GroupMode } from "./model-groups";
 import { Dialog } from "../../components/native/dialog";
 import { Command, type CommandItem, Button as BaseButton } from "nsh/base";
@@ -210,6 +210,11 @@ function CommandPalette(p: PaletteProps) {
   const s = p.store;
   const zh = () => s.settings().lang === "zh-CN";
   const kind = () => (p.defaultPicker ? ("model" as const) : s.overlay());
+  const pane = linkedSignal((): { key: string; title: string } | null => {
+    kind();
+    s.activeSessionId?.();
+    return null;
+  });
 
   const confirmSource = linkedSignal((): string => {
     kind();
@@ -305,17 +310,18 @@ function CommandPalette(p: PaletteProps) {
       close={p.close}
       footer={() => (
         <>
-          <If when={kind() === "model"}>
-            <Slot
-              name="conversation.input.model.options"
-              store={s}
-              owner={{ rows: items(), close: p.close }}
-            />
+          <If when={kind() === "model" && !platform.desktop && !p.pickModel && !p.defaultPicker}>
+            <If when={!!pane()} else={
+              <Slot name="conversation.input.model.options" store={s}
+                owner={{ rows: items(), close: p.close, openPane: pane.set, dismiss: p.close }} />
+            }>
+              <Button label={pane()?.title ?? ""} variant="ghost" icon="back" onPress={() => pane.set(null)} />
+            </If>
             <Slot
               name="conversation.input.model.pane"
               store={s}
-              entryKey={"model"}
-              owner={{ rows: items(), close: p.close }}
+              entryKey={pane()?.key ?? "model"}
+              owner={{ rows: items(), close: p.close, dismiss: p.close }}
             />
           </If>
         </>

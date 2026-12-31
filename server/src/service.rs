@@ -454,7 +454,7 @@ impl DshNshService {
 
             "approvals/respond" => self.respond_approval(params).await,
             "questions/respond" => self.respond_question(params).await,
-            "goal/set" | "todos/set" | "timeline/edit" | "team/update" => self.control(action, params).await,
+            "goal/set" | "todos/set" | "timeline/edit" => self.control(action, params).await,
             "trajectory/query" => self.query_trajectory(params),
             "subagents/get" | "subagents/prompt" | "subagents/close" | "subagents/selectModel" => {
                 self.subagent_action(action, &params).await

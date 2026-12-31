@@ -127,7 +127,7 @@ export interface CreateSessionParams {
   preset?: string;
   permission?: string;
   model?: string;
-  setup?: { preset?: string; permission?: string; model?: ModelPick };
+  setup?: { preset?: string; permission?: string; planMode?: boolean; model?: ModelPick };
   workspaceId?: string;
   folderId?: string;
   parentSessionId?: string;

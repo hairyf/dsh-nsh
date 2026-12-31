@@ -6,6 +6,8 @@ import { metadata as sidechatMeta } from "../../plugins/builtin/sidechat/meta";
 import * as sidechat from "../../plugins/builtin/sidechat/apply";
 import { metadata as forgeMeta } from "../../plugins/builtin/forge/meta";
 import * as forge from "../../plugins/builtin/forge/apply";
+import { metadata as teamMeta } from "../../plugins/builtin/team/meta";
+import * as team from "../../plugins/builtin/team/apply";
 import { metadata as speechMeta } from "../../plugins/builtin/speech/meta";
 import * as speech from "../../plugins/builtin/speech/apply";
 import { metadata as botMeta } from "../../plugins/builtin/bot/meta";
@@ -23,6 +25,7 @@ export const entries = [
   { metadata: cuaAnimationsMeta, ...cuaAnimations },
   { metadata: sidechatMeta, ...sidechat },
   { metadata: forgeMeta, ...forge },
+  { metadata: teamMeta, ...team },
   { metadata: speechMeta, ...speech },
   { metadata: botMeta, ...bot },
   { metadata: supermeshMeta, ...supermesh },

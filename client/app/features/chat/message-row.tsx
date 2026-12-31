@@ -816,7 +816,7 @@ export function ChatMessage(props: RowProps): JSX.Element {
                 <Slot
                   name="conversation.chat.commandview"
                   store={store}
-                  entryKey={as<"command">().command.text.split(" ")[0]}
+                  entryKey={as<"command">().command.text.split(/\s/)[0].replace(/^\//, "")}
                   owner={{ command: as<"command">().command }}
                 >
                   <Text

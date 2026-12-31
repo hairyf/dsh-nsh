@@ -5,6 +5,11 @@ import { RewindPicker } from "../../plugins/builtin/rewind/tui/picker";
 import { metadata as sidechatMetadata } from "../../plugins/builtin/sidechat/meta";
 import { sidechatCommand } from "../../plugins/builtin/sidechat/meta";
 import { sidechatTuiPlugin } from "../../plugins/builtin/sidechat/tui";
+import { metadata as teamMetadata } from "../../plugins/builtin/team/meta";
+import { platform } from "nsh";
+import { controller } from "../../plugins/builtin/team/shared/controller";
+import { TeamSection, teamOverlay } from "../../plugins/builtin/team/tui";
+import { team } from "../../plugins/builtin/team/meta";
 import { metadata as speechMetadata } from "../../plugins/builtin/speech/meta";
 import { readAloudMeta, voiceInputMeta } from "../../plugins/builtin/speech/meta";
 import { speechTerminal } from "../../plugins/builtin/speech/tui/terminal";
@@ -29,6 +34,33 @@ namespace sidechatBuiltin {
   export function apply(ctx: ExtensionContext) {
     ctx.commands.register(sidechatCommand);
     ctx.tui.register(sidechatTuiPlugin);
+  }
+}
+namespace teamBuiltin {
+  export const policy = "managed";
+  export const inject = { plugins: [team.packageName] };
+  export function apply(ctx: ExtensionContext) {
+    const state = controller(ctx);
+    const bind = () => ({ state });
+    ctx.commands.register({
+      name: "team",
+      meta: team,
+      usage: "[status|on|off]",
+      run: state.command,
+    });
+    if (platform.idiom === "terminal") {
+      ctx.tui.register(teamOverlay(state));
+      ctx.slots.register(
+        {
+          name: "conversation.session.panel.section",
+          id: "shared-tasks",
+          order: 250,
+          inject: bind,
+        },
+        TeamSection,
+      );
+    } else {
+    }
   }
 }
 namespace speechBuiltin {
@@ -78,6 +110,7 @@ namespace kernelBuiltin {
 export const entries = [
   { metadata: rewindMetadata, ...rewindBuiltin },
   { metadata: sidechatMetadata, ...sidechatBuiltin },
+  { metadata: teamMetadata, ...teamBuiltin },
   { metadata: speechMetadata, ...speechBuiltin },
   { metadata: supermeshMetadata, ...supermeshBuiltin },
   { metadata: kernelMetadata, ...kernelBuiltin },

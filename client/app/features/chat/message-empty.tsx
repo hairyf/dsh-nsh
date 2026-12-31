@@ -1,7 +1,8 @@
 import { startupDetail, startupProgress } from "../../../shared/startup-detail";
 import { Slot } from "../../../inject/slots";
 import { isSshPath, workspaceLabel } from "../../../shared/ssh-workspace";
-import { platform, Scroll, signal, Text, View } from "nsh";
+import { appIconUri } from "../../ui/app-icon";
+import { Image, platform, Scroll, signal, Text, View } from "nsh";
 import { viewport } from "../../../components/native/zoom";
 import { chrome } from "../../config/layout";
 import {
@@ -93,6 +94,89 @@ function suggestions(zh: () => boolean) {
   ] as const;
 }
 
+export function DraftChoices(props: { store: DshStore }) {
+  const { store } = props;
+  const zh = () => store.settings().lang === "zh-CN";
+  const workspace = () => {
+    const path = store.transcript().cwd;
+    const ws = path && store.workspaces().find((w) => w.path === path);
+    const name = ws
+      ? workspaceLabel(ws, zh() ? "默认工作区" : "Default workspace")
+      : isSshPath(path)
+        ? "SSH"
+        : path?.split(/[\\/]/).filter(Boolean).pop() || path;
+    if (platform.desktop && name) return name;
+    return name
+      ? zh()
+        ? `在「${name}」中`
+        : `In “${name}”`
+      : zh()
+        ? "主机默认目录"
+        : "Host default folder";
+  };
+  const preset = () =>
+    store.activeSessionId() ? store.conversation().preset : store.settings().defaultPreset;
+  const permission = () =>
+    store.activeSessionId() ? store.conversation().permission : store.settings().defaultPermission;
+  return (
+    <Appear index={1}>
+      <View
+        style={{
+          alignItems: "center",
+          gap: 8,
+          ...(platform.desktop
+            ? ({ flexDirection: "row", flexWrap: "wrap", maxWidth: "100%" } as const)
+            : {}),
+        }}
+      >
+        <Slot
+          name="conversation.hero.workspace.mark"
+          store={store}
+          owner={{ title: workspace() }}
+        />
+        <Slot
+          name="conversation.hero.workspace"
+          store={store}
+          owner={{ title: workspace(), open: () => store.overlay.set("workspace") }}
+        >
+          <Choice
+            icon="folder"
+            title={workspace()}
+            onPress={() => store.overlay.set("workspace")}
+          />
+        </Slot>
+        <Slot
+          name="conversation.hero.workspace.directoryFlow"
+          store={store}
+          owner={{ title: workspace() }}
+        />
+        <View
+          style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}
+        >
+          <Slot
+            name="conversation.hero.agentPreset"
+            store={store}
+            owner={{ preset: preset(), open: () => store.overlay.set("preset") }}
+          >
+            <Choice
+              icon="sliders"
+              title={store.choiceName("preset", preset())}
+              onPress={() => store.overlay.set("preset")}
+            />
+          </Slot>
+          <If when={!platform.desktop}>
+            <Choice
+              icon="lock"
+              title={store.choiceName("permission", permission())}
+              onPress={() => store.overlay.set("permission")}
+            />
+          </If>
+        </View>
+      </View>
+    </Appear>
+  );
+}
+
 export function MessageEmpty(props: {
   store: DshStore;
   compact: boolean;
@@ -119,27 +203,6 @@ export function MessageEmpty(props: {
   const mobileRemote = () =>
     !platform.desktop && !connected() && props.mobileConnection?.mode()?.kind === "remote";
   const hour = new Date().getHours();
-  const workspace = () => {
-    const path = store.transcript().cwd;
-    const ws = path && store.workspaces().find((w) => w.path === path);
-    const name = ws
-      ? workspaceLabel(ws, zh() ? "默认工作区" : "Default workspace")
-      : isSshPath(path)
-        ? "SSH"
-        : path?.split(/[\\/]/).filter(Boolean).pop() || path;
-    if (platform.desktop && name) return name;
-    return name
-      ? zh()
-        ? `在「${name}」中`
-        : `In “${name}”`
-      : zh()
-        ? "主机默认目录"
-        : "Host default folder";
-  };
-  const preset = () =>
-    store.activeSessionId() ? store.conversation().preset : store.settings().defaultPreset;
-  const permission = () =>
-    store.activeSessionId() ? store.conversation().permission : store.settings().defaultPermission;
   const tip = signal(0);
   const tips = () =>
     zh()
@@ -181,8 +244,13 @@ export function MessageEmpty(props: {
                 </If>
               </Slot>
               <Slot name="conversation.hero.headline" store={props.store}>
+                <View testID="welcome-heading" style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 }}>
+                  <If when={platform.desktop && connected()}>
+                    <Image testID="welcome-logo" src={appIconUri} accessible={false} style={{ width: 38, height: 38, objectFit: "contain" }} />
+                  </If>
                 <Text
                   style={{
+                    flexShrink: 1,
                     fontSize: props.compact ? 25 : 31,
                     fontWeight: "600",
                     color: colors.text,
@@ -194,6 +262,7 @@ export function MessageEmpty(props: {
                       : "What would you like to do?"
                     : greeting(hour, zh())}
                 </Text>
+                </View>
               </Slot>
               <Slot name="conversation.hero.options" store={props.store} />
               <If when={!platform.desktop || !connected()}>
@@ -242,61 +311,7 @@ export function MessageEmpty(props: {
           </View>
         </If>
         <If when={connected()}>
-          <Appear index={1}>
-            <View
-              style={{
-                alignItems: "center",
-                gap: 8,
-                ...(platform.desktop
-                  ? ({ flexDirection: "row", flexWrap: "wrap", justifyContent: "center" } as const)
-                  : {}),
-              }}
-            >
-              <Slot
-                name="conversation.hero.workspace.mark"
-                store={store}
-                owner={{ title: workspace() }}
-              />
-              <Slot
-                name="conversation.hero.workspace"
-                store={store}
-                owner={{ title: workspace(), open: () => store.overlay.set("workspace") }}
-              >
-                <Choice
-                  icon="folder"
-                  title={workspace()}
-                  onPress={() => store.overlay.set("workspace")}
-                />
-              </Slot>
-              <Slot
-                name="conversation.hero.workspace.directoryFlow"
-                store={store}
-                owner={{ title: workspace() }}
-              />
-              <View
-                style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 }}
-              >
-                <Slot
-                  name="conversation.hero.agentPreset"
-                  store={store}
-                  owner={{ preset: preset(), open: () => store.overlay.set("preset") }}
-                >
-                  <Choice
-                    icon="sliders"
-                    title={store.choiceName("preset", preset())}
-                    onPress={() => store.overlay.set("preset")}
-                  />
-                </Slot>
-                <If when={!platform.desktop}>
-                  <Choice
-                    icon="lock"
-                    title={store.choiceName("permission", permission())}
-                    onPress={() => store.overlay.set("permission")}
-                  />
-                </If>
-              </View>
-            </View>
-          </Appear>
+          <If when={!platform.desktop}><DraftChoices store={store} /></If>
           <If when={!platform.desktop}>
             <Appear index={2}>
               <View

@@ -240,7 +240,6 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   chat("status", "状态", "查看当前会话状态", "Show session status"),
   chat("cost", "用量", "查看会话的令牌用量", "Inspect session token usage", undefined, ["tokens"]),
   chat("agents", "子代理", "查看当前会话的子代理", "List subagents in this session"),
-  chat("team", "团队", "查看或切换团队协作", "Inspect or toggle agent teams", "[status|on|off]"),
   chat("jobs", "任务", "查看当前会话的后台任务", "List background jobs in this session"),
 
   model("preset", "预设", "切换代理预设", "Switch the agent preset", "[preset]"),

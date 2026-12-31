@@ -1,4 +1,5 @@
 import { host, mount, signal, windowSize } from "nsh";
+import { compactWindow } from "../../../../../client/app/utils/geometry";
 import { clock as avatarClock } from "../../app/avatar-motion/host";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import type { Worker } from "../../shared/worker";
@@ -452,7 +453,7 @@ mount(() => {
   return (
     <FixtureRoot
       store={store}
-      compact={windowSize().width < 640}
+      compact={compactWindow()}
       scope={scope}
       notificationPath={notification}
       consumeNotification={() => notification.set(undefined)}

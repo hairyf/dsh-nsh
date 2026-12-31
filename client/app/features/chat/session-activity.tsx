@@ -1,4 +1,4 @@
-import { computed, linkedSignal, Text, View } from "nsh";
+import { computed, linkedSignal, platform, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import { colors, Icon } from "../../../components/gallery-ui";
 import { popoverLook } from "../../../components/gallery-ui/look/overlay";
@@ -48,7 +48,7 @@ export function SessionActivity(p: { stats: SessionStats; zh: boolean; sessionId
         <View
           testID="session-activity"
           accessibilityLabel={label()}
-          style={{ ...dockSurface(), ...dockRow, height: 34, gap: 6, maxWidth: "100%" }}
+          style={{ ...(platform.desktop ? {} : dockSurface()), ...dockRow, height: platform.desktop ? 22 : 34, gap: 6, maxWidth: "100%" }}
         >
           <Icon name="clock" size={15} tint={colors.muted} />
           <Text

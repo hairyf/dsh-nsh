@@ -2,6 +2,23 @@ import { type App, expect, open, test } from "nsh/test";
 
 const fixture = "./conversation-bar.fixture.tsx";
 const desktop = { platform: "windows", width: 1280, height: 800, reducedMotion: true } as const;
+for (const colorScheme of ["light", "dark"] as const) {
+  test("desktop welcome heading and draft choices in " + colorScheme, async () => {
+    const app = await open(fixture, { ...desktop, colorScheme });
+    await app.press("id:fixture-zh");
+    await app.waitFor("id:welcome-logo");
+    const logo = app.layout("id:welcome-logo")!;
+    const title = app.layout("text:今天想做点什么？")!;
+    const bar = app.layout("id:desktop-draft-bar")!;
+    const card = app.layout("id:app-composer-surface")!;
+    expect(logo.width).toBe(38);
+    expect(logo.x + logo.width <= title.x).toBe(true);
+    expect(Math.abs(logo.x + title.x + title.width - 2 * card.x - card.width) <= 2).toBe(true);
+    expect(bar.x).toBe(card.x);
+    expect(bar.width).toBe(card.width);
+    expect(bar.y + bar.height <= card.y).toBe(true);
+  });
+}
 test("sidebar prioritizes live questions and approvals over running and shows turn errors", async () => {
   const app = await open(fixture, desktop);
   await app.keyboard.press("mod+shift+1");
@@ -54,9 +71,10 @@ for (const [platform, width, colorScheme] of [
   test(`classic: reopen a conversation during sync (${platform} ${width})`, async () => {
     const app = await open(fixture, { ...desktop, platform, width, height: 802, colorScheme });
     const syncing = "text:Syncing conversation…";
-    const progress = ["3/3", "All done", "Fix startup", "Run checks", "75%", "Plan mode", "Report"];
+    const progress = ["3/3", "All done", "Fix startup", "Run checks", "75%", "Report"];
     function checkProgress(visible: boolean) {
-      expect(app.shows("id:chat-effort")).toBe(visible);
+      if (platform === "windows") expect(app.accessibility("id:app-composer-plus")?.selected).toBe(visible);
+      else expect(app.shows("text:Plan mode")).toBe(visible);
       for (const label of progress) expect(app.shows("text:" + label)).toBe(visible);
     }
     const layout = () => [
