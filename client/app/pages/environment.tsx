@@ -1,5 +1,6 @@
 import { actionError } from "../ui/action-error";
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, platform, signal, Text, View } from "nsh";
+import { sourceTitle, type InstallSource } from "../../shared/engine-recovery";
 import { Button as NativeButton, Switch } from "nsh/base";
 import {
   Badge,
@@ -369,6 +370,27 @@ function DeviceEnvironment(p: EnvironmentProps) {
               />
             </View>
           </SettingsRow>
+          <If when={platform.desktop}>
+            <SettingsRow
+              label={t("DSH 下载源", "DSH download source")}
+              detail={t(
+                "用于本机安装和更新。自动模式优先使用独立包，失败时沿用本机 npm 配置。",
+                "For local installs and updates. Automatic tries the standalone package, then your npm settings.",
+              )}
+            >
+              <Choice
+                settings
+                label={t("DSH 下载源", "DSH download source")}
+                value={report()?.installSource ?? "auto"}
+                items={["auto", "npm", "npmmirror"].map((value) => ({
+                  value,
+                  title: sourceTitle(value, t),
+                }))}
+                disabled={busy()}
+                change={(value) => void save({ installSource: value as InstallSource | "auto" })}
+              />
+            </SettingsRow>
+          </If>
         </Card>
         <Card flush title={t("工具链", "Toolchain")}>
           <SettingsRow

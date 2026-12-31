@@ -119,11 +119,23 @@ pub async fn ensure_node(home: &Path) -> Result<()> {
 
 // Return the selected pnpm version so installs can use version-specific flags.
 pub async fn ensure(home: &Path) -> Result<Option<semver::Version>> {
+    ensure_with_progress(home, |_, _, _| {}).await
+}
+
+pub(crate) async fn ensure_with_progress(
+    home: &Path,
+    progress: impl Fn(&str, u8, &str),
+) -> Result<Option<semver::Version>> {
     let prefs = environment::load(home);
+    let online = !cfg!(target_os = "android") && crate::offline::BUNDLE.is_none();
+    let mirror = prefs.install_source == environment::InstallSource::Npmmirror;
     if toolchain::available()
         && (selected_system(home, &prefs, "Node.js").is_none()
             || selected_system(home, &prefs, "npm").is_none())
     {
+        if online && !toolchain::installed(home) {
+            progress("tools-node", 0, if mirror { "npmmirror" } else { "node" });
+        }
         toolchain::ensure(home).await?;
     }
     if let Some((_, v)) = selected_system(home, &prefs, "pnpm") {
@@ -131,6 +143,9 @@ pub async fn ensure(home: &Path) -> Result<Option<semver::Version>> {
     }
     if !toolchain::available() {
         return Ok(None);
+    }
+    if online && !managed_pnpm::installed(home) {
+        progress("tools-pnpm", 0, if mirror { "npmmirror" } else { "npm" });
     }
     managed_pnpm::ensure(home).await?;
     Ok(Some(semver::Version::parse(managed_pnpm::VERSION)?))
@@ -310,7 +325,7 @@ fn report_sync(home: PathBuf, status: RuntimeStatus) -> Value {
             add(name, path, version, has_system, false);
         }
     }
-    json!({"appVersion":crate::VERSION,"platform":format!("{} / {}",env::consts::OS,env::consts::ARCH),"tools":rows,"commands":prefs.commands,"mode":prefs.mode,"proxy":prefs.proxy,"memoryMb":prefs.memory_mb})
+    json!({"appVersion":crate::VERSION,"platform":format!("{} / {}",env::consts::OS,env::consts::ARCH),"tools":rows,"commands":prefs.commands,"mode":prefs.mode,"proxy":prefs.proxy,"memoryMb":prefs.memory_mb,"installSource":prefs.install_source})
 }
 
 pub fn terminal_path(home: &Path, _status: &RuntimeStatus) -> Result<Option<std::ffi::OsString>> {

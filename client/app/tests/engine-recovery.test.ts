@@ -1,5 +1,36 @@
 import { expect, open, test } from "nsh/test";
 
+test("the first local install shows real progress and switches registry without a second launch", async () => {
+  const app = await open("./engine-recovery.fixture.tsx", {
+    platform: "windows",
+    width: 430,
+    height: 590,
+    colorScheme: "dark",
+    host: { params: { source: true, active: true } },
+  });
+  await app.waitFor("text:正在本机安装 DSH");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · npm 官方源");
+  await app.waitFor("text:正在通过 npm 安装 DSH · 已处理 42 个包 · 已用时 17 秒");
+  await app.press("id:install-npmmirror");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · 国内镜像 npmmirror");
+  await app.press("id:install-npm");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · npm 官方源");
+});
+
+test("switching registry from a timeout retries in the same launch mode", async () => {
+  const app = await open("./engine-recovery.fixture.tsx", {
+    platform: "windows",
+    width: 920,
+    height: 760,
+    host: { params: { source: true } },
+  });
+  await app.waitFor("text:DSH 安装失败");
+  await app.waitFor("text:连接下载源超时，请检查网络或切换下载源重试。");
+  await app.press("text:查看并处理");
+  await app.press("id:install-npmmirror");
+  await app.waitFor("text:started:1:true");
+});
+
 for (const platform of ["windows", "android"] as const) {
   test(platform + " requires consent before switching from incompatible DSH", async () => {
     const app = await open("./engine-recovery.fixture.tsx", {

@@ -55,6 +55,22 @@ test("credential lock guidance distinguishes incomplete writes, contention and p
   assert.match(advice("Cannot access or move the DSH credential lock (.credentials.yaml.lock)."), /读写权限/);
 });
 
+test("registry downloads count packages, not a fabricated percentage", () => {
+  const progress = {
+    stage: "npm-download",
+    percent: 65,
+    message: "download · 5 packages",
+    elapsedSeconds: 3,
+  };
+  assert.equal(
+    startupProgress(progress, (zh) => zh),
+    "正在下载 DSH 依赖 · 已下载 5 个包 · 已用时 3 秒",
+  );
+  assert.match(advice("npm install failed (ETIMEDOUT)"), /超时.*切换下载源/);
+  assert.match(advice("npm install failed (ENOSPC)"), /磁盘空间不足/);
+  assert.match(advice("npm install failed (ETARGET)"), /缺少对应版本/);
+});
+
 test("launch stages share an elapsed timer and report stage-specific recovery", () => {
   for (const [stage, label] of Object.entries({
     start: "启动",

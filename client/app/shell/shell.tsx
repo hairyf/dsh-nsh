@@ -158,7 +158,7 @@ export function Shell(props: { store: DshStore }) {
   });
   const recovering = computed(() =>
     platform.desktop
-      ? !!store.startupFailure()
+      ? !!store.startupFailure() || (store.starting() && !!store.runtime().installation)
       : !mobileConnection.restoringLocal() &&
         mobileConnection.mode()?.kind !== "remote" &&
         !!mobileConnection.resumeFailure(),

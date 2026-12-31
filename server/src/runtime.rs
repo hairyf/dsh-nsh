@@ -53,9 +53,9 @@ pub fn set_ios_foreground(foreground: bool) {
 // still closes its private handle, including during a failed launch.
 #[cfg(windows)]
 pub(crate) fn own_process_tree(
-    child: &Child,
+    child: &impl std::os::windows::io::AsRawHandle,
 ) -> std::io::Result<std::os::windows::io::OwnedHandle> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows_sys::Win32::System::JobObjects::*;
     // SAFETY: no name or security descriptor; the non-inheritable handle is
     // transferred to OwnedHandle once. Both handles stay live through assignment.
@@ -175,6 +175,7 @@ pub struct RuntimeSupervisor {
     profile: String,
     client: Option<String>,
     start_gate: tokio::sync::Mutex<()>,
+    source_changed: tokio::sync::watch::Sender<()>,
     progress: Mutex<Option<RuntimeProgress>>,
     child: Mutex<Option<Child>>,
     attached_pid: Mutex<Option<u32>>,
@@ -222,6 +223,7 @@ impl RuntimeSupervisor {
             profile: profile.clone(),
             client: sanitize_client_tag(client),
             start_gate: tokio::sync::Mutex::new(()),
+            source_changed: tokio::sync::watch::channel(()).0,
             progress: Mutex::new(None),
             child: Mutex::new(None),
             attached_pid: Mutex::new(None),
@@ -246,6 +248,7 @@ impl RuntimeSupervisor {
                 connected: false,
                 last_error: None,
                 engine_mismatch: None,
+                installation: None,
                 startup_log: Vec::new(),
             }),
         }
@@ -325,12 +328,17 @@ impl RuntimeSupervisor {
             };
             st.last_error = None;
             st.engine_mismatch = None;
+            st.installation = None;
             *self.progress.lock().unwrap() = None;
         }
     }
 
     pub fn startup_progress(&self) -> Option<RuntimeProgress> {
         self.progress.lock().unwrap().clone()
+    }
+
+    pub(crate) fn refresh_install_source(&self) {
+        self.source_changed.send_replace(());
     }
 
     pub(crate) fn restore_remote_status(&self, previous: RuntimeStatus) {
@@ -434,10 +442,13 @@ impl RuntimeSupervisor {
             .await;
         if let Err(ref err) = result {
             eprintln!("[dsh-nsh] local runtime startup failed: {err:#}");
-            if let Some(mismatch) = err.downcast_ref::<crate::types::EngineMismatch>() {
+            if let Some(failure) = err.downcast_ref::<crate::install::NpmFailure>() {
+                self.record_error(&failure.to_string());
+            } else if let Some(mismatch) = err.downcast_ref::<crate::types::EngineMismatch>() {
                 let mut st = self.status.lock().unwrap();
                 st.phase = RuntimePhase::Error;
                 st.engine_mismatch = Some(mismatch.clone());
+                st.installation = None;
                 st.last_error = Some(mismatch.to_string());
             }
             self.record_startup_failure();
@@ -642,28 +653,21 @@ impl RuntimeSupervisor {
         self.update_phase(RuntimePhase::Detecting, safe_mode, None);
         on_progress("detect", 0, "checking for running DSH instance");
         if let Some(shared) = self.try_attach_shared(&active_profile, safe_mode).await {
-            on_progress("connect", 99, "attached to shared DSH runtime");
+            on_progress("connect", 0, "attached to shared DSH runtime");
             return Ok(shared);
         }
 
-        if crate::toolchain::available() {
-            on_progress("tools", 4, "checking Node.js, npm and pnpm");
-            // A missing optional package manager must not break an offline standalone DSH.
-            if let Err(error) = crate::tools::ensure(&self.dsh_home).await {
-                on_progress(
-                    "tools",
-                    5,
-                    &format!("tool provisioning failed: {error}; trying DSH directly"),
-                );
+        // Only restart provisioning on a deliberate source change. Once a binary
+        // is ready this receiver is gone, so a late click cannot stop a host.
+        let mut source = self.source_changed.subscribe();
+        let binary = loop {
+            tokio::select! {
+                biased;
+                _ = source.changed() => continue,
+                result = self.prepare_binary(safe_mode, &on_progress) => break result?,
             }
-        }
-        let binary = ensure_dsh_installed(&self.dsh_home, |stage, pct, msg| {
-            if stage != "detect" {
-                self.update_phase(RuntimePhase::Downloading, safe_mode, None);
-            }
-            on_progress(stage, pct.min(90), msg);
-        })
-        .await?;
+        };
+        self.status.lock().unwrap().installation = None;
 
         self.update_phase(RuntimePhase::Starting, safe_mode, None);
         let lease = managed::binary_lease(&self.dsh_home, Path::new(&binary.path))?;
@@ -882,7 +886,7 @@ impl RuntimeSupervisor {
             st.last_error = None;
         }
 
-        on_progress("connect", 99, "connecting to local DSH runtime");
+        on_progress("connect", 0, "connecting to local DSH runtime");
         Ok(LaunchedDsh {
             base_url,
             launch_token,
@@ -897,6 +901,41 @@ impl RuntimeSupervisor {
             .unwrap()
             .as_ref()
             .is_some_and(|child| Some(child.id()) == pid)
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    async fn prepare_binary(
+        &self,
+        safe_mode: bool,
+        progress: &impl Fn(&str, u8, &str),
+    ) -> Result<DshBinaryInfo> {
+        let report = |stage: &str, percent: u8, message: &str| {
+            let source = match stage {
+                "metadata" => Some("pypi"),
+                "npm-source" | "tools-node" | "tools-pnpm" => Some(message),
+                _ => None,
+            };
+            if let Some(source) = source {
+                self.status.lock().unwrap().installation =
+                    Some(crate::types::RuntimeInstallation {
+                        version: crate::install::DSH_VERSION.to_owned(),
+                        source: source.to_owned(),
+                    });
+            }
+            self.update_phase(RuntimePhase::Downloading, safe_mode, None);
+            progress(stage, percent, message);
+        };
+        if crate::toolchain::available() {
+            progress("tools", 0, "checking Node.js, npm and pnpm");
+            // Optional tool provisioning cannot prevent an offline standalone launch.
+            if crate::tools::ensure_with_progress(&self.dsh_home, &report)
+                .await
+                .is_err()
+            {
+                progress("tools", 0, "trying DSH directly");
+            }
+        }
+        ensure_dsh_installed(&self.dsh_home, report).await
     }
 
     pub fn stop(&self) -> Result<()> {
@@ -929,6 +968,7 @@ impl RuntimeSupervisor {
         let mut st = self.status.lock().unwrap();
         st.phase = RuntimePhase::Stopped;
         st.engine_mismatch = None;
+        st.installation = None;
         st.last_error = None;
         st.dsh_url = None;
         st.dsh_pid = None;

@@ -30,7 +30,15 @@ pub struct RuntimeStatus {
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_mismatch: Option<EngineMismatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<RuntimeInstallation>,
     pub startup_log: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeInstallation {
+    pub version: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

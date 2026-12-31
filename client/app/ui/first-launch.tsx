@@ -62,7 +62,7 @@ export function WelcomeLogo(p: { testID: string; size: number }) {
   );
 }
 
-export function FirstLaunch(props: { pending?: () => boolean }) {
+export function FirstLaunch(props: { pending?: () => boolean; installing?: () => boolean }) {
   const state = signal<"checking" | "playing" | "done">("checking");
   let disposed = false;
   cleanup(() => {
@@ -71,6 +71,9 @@ export function FirstLaunch(props: { pending?: () => boolean }) {
   const finish = () => {
     if (!disposed) state.set("done");
   };
+  effect(() => {
+    if (props.installing?.()) finish();
+  });
   if (platform.desktop) {
     const replay = () => {
       if (state() === "done" && !reduceMotion()) state.set("playing");
@@ -79,7 +82,7 @@ export function FirstLaunch(props: { pending?: () => boolean }) {
   }
   void Storage.getItem(seenKey).then((seen) => {
     if (disposed) return;
-    if (seen) return finish();
+    if (seen || props.installing?.()) return finish();
     void Storage.setItem(seenKey, "1").catch(() => {});
     if (reduceMotion()) finish();
     else state.set("playing");

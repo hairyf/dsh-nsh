@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod npm;
+pub(crate) use npm::NpmFailure;
 
 pub const DSH_VERSION: &str = env!("DSH_ENGINE_VERSION");
 pub const PYPI_RUNTIME_JSON_URL: &str = concat!(
@@ -105,10 +106,6 @@ mod ubuntu;
 async fn download_with_progress(
     client: &reqwest::Client,
     url: &str,
-    start_pct: u8,
-    end_pct: u8,
-    stage: &str,
-    message: &str,
     progress: &impl Fn(&str, u8, &str),
 ) -> Result<Vec<u8>> {
     let resp = client.get(url).send().await?.error_for_status()?;
@@ -118,19 +115,18 @@ async fn download_with_progress(
         Some(len) if len <= 512 * 1024 * 1024 => Vec::with_capacity(len as usize),
         _ => Vec::new(),
     };
-    let mut last_pct = start_pct;
+    let mut last_pct = 0;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
         out.extend_from_slice(&chunk);
         if let Some(len) = total
             && len > 0
         {
-            let span = (end_pct.saturating_sub(start_pct)) as f64;
             let ratio = (out.len() as f64 / len as f64).clamp(0.0, 1.0);
-            let pct = start_pct + (span * ratio).round() as u8;
+            let pct = (100.0 * ratio).floor() as u8;
             if pct > last_pct {
                 last_pct = pct;
-                progress(stage, pct, message);
+                progress("download", pct, "downloading standalone DSH runtime");
             }
         }
     }
@@ -610,16 +606,19 @@ async fn install_desktop_dsh(
     progress: impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
     if let Some(bundle) = &crate::offline::BUNDLE {
-        progress("extract", 50, "installing bundled DSH runtime");
+        progress("extract", 0, "installing bundled DSH runtime");
         return bundle.install(dsh_home).await;
     }
-    if let Some(target) = current_platform_target() {
+    let source = crate::environment::load(dsh_home).install_source;
+    if source == crate::environment::InstallSource::Auto
+        && let Some(target) = current_platform_target()
+    {
         match install_pinned_wheel(&target, dsh_home, &progress).await {
             Ok(info) => return Ok(info),
-            Err(_) => progress("fallback", 45, "standalone wheel unavailable; trying npm"),
+            Err(_) => progress("fallback", 0, "standalone wheel unavailable; trying npm"),
         }
     }
-    npm::install(dsh_home, &progress).await
+    npm::install(dsh_home, source, &progress).await
 }
 
 async fn install_pinned_wheel(
@@ -646,7 +645,11 @@ async fn install_from_pypi_json(
         .read_timeout(std::time::Duration::from_secs(300))
         .build()?;
 
-    progress("metadata", 41, "fetching deepseek-harness-runtime-bin manifest");
+    progress(
+        "metadata",
+        0,
+        "fetching deepseek-harness-runtime-bin manifest",
+    );
     let meta: PypiResponse = client
         .get(metadata_url)
         .send()
@@ -672,22 +675,13 @@ async fn install_from_pypi_json(
         .find(|u| u.filename == filename)
         .ok_or_else(|| anyhow!("no wheel published for tag {}", target.wheel_tag))?;
 
-    progress("download", 42, "downloading standalone DSH runtime");
-    let bytes = download_with_progress(
-        &client,
-        &wheel.url,
-        42,
-        78,
-        "download",
-        "downloading standalone DSH runtime",
-        progress,
-    )
-    .await?;
+    progress("download", 0, "downloading standalone DSH runtime");
+    let bytes = download_with_progress(&client, &wheel.url, progress).await?;
 
-    progress("verify", 80, "verifying SHA-256 digest");
+    progress("verify", 0, "verifying SHA-256 digest");
     verify_sha256(&bytes, &wheel.digests.sha256)?;
 
-    progress("extract", 85, "extracting standalone dsh runtime");
+    progress("extract", 0, "extracting standalone dsh runtime");
     let dest = managed_runtime_dir(dsh_home);
     let binary = extract_runtime_wheel(&bytes, &dest, target.binary_name)?;
 
@@ -981,15 +975,25 @@ mod tests {
         assert!(error.to_string().contains("SHA-256 mismatch"));
         assert!(!managed_runtime_dir(dir.path()).exists());
 
+        let percentages = std::sync::Mutex::new(Vec::new());
         let info = install_from_pypi_json(
             &format!("http://{addr}/meta.json"),
             &target,
             dir.path(),
-            &|_, _, _| {},
+            &|stage, pct, _| {
+                if stage == "download" {
+                    percentages.lock().unwrap().push(pct);
+                } else {
+                    assert_eq!(pct, 0);
+                }
+            },
         )
         .await
         .unwrap();
 
+        let percentages = percentages.into_inner().unwrap();
+        assert_eq!(percentages.first(), Some(&0));
+        assert_eq!(percentages.last(), Some(&100));
         assert_eq!(info.source, "managed-wheel");
         assert_eq!(info.version.as_deref(), Some(DSH_VERSION));
         assert!(Path::new(&info.path).exists());

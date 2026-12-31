@@ -1,7 +1,7 @@
 //! Per-home engine settings. Never mutate the server process environment.
 use anyhow::{Context, Result, ensure};
 use reqwest::{ClientBuilder, Proxy};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -10,6 +10,35 @@ use std::{
     time::Duration,
 };
 
+pub(crate) const OFFICIAL: &str = "https://registry.npmjs.org";
+pub(crate) const MIRROR: &str = "https://registry.npmmirror.com";
+
+#[derive(Debug, Default, Copy, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InstallSource {
+    #[default]
+    Auto,
+    Npm,
+    Npmmirror,
+}
+
+impl InstallSource {
+    pub(crate) fn registry(self) -> &'static str {
+        match self {
+            Self::Npmmirror => MIRROR,
+            _ => OFFICIAL,
+        }
+    }
+
+    pub(crate) fn configure(self, cmd: &mut Command) {
+        // Auto inherits npm's user config and environment, including private
+        // registry credentials. Never copy them into arguments or UI state.
+        if self != Self::Auto {
+            cmd.arg(format!("--registry={}", self.registry()));
+        }
+    }
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
@@ -17,6 +46,7 @@ pub struct Preferences {
     pub memory_mb: Option<u32>,
     pub mode: String,
     pub commands: std::collections::BTreeMap<String, bool>,
+    pub install_source: InstallSource,
 }
 
 impl Default for Preferences {
@@ -26,6 +56,7 @@ impl Default for Preferences {
             memory_mb: None,
             mode: "auto".into(),
             commands: Default::default(),
+            install_source: InstallSource::Auto,
         }
     }
 }
@@ -65,6 +96,10 @@ impl Preferences {
 
     fn update(mut self, params: &Value) -> Result<Self> {
         ensure!(params.is_object(), "Expected environment settings");
+        if let Some(source) = params.get("installSource") {
+            self.install_source =
+                serde_json::from_value(source.clone()).context("Invalid DSH download source")?;
+        }
         if let Some(proxy) = params.get("proxy") {
             self.proxy = proxy_url(proxy)?;
         }
@@ -132,7 +167,7 @@ pub async fn apply(home: &Path, params: Value) -> Result<()> {
     crate::store::write_atomic(&path, &serde_json::to_vec_pretty(&prefs)?, true)
 }
 
-pub async fn test_proxy(params: Value) -> Result<Value> {
+pub async fn test_proxy(params: Value, source: InstallSource) -> Result<Value> {
     let proxy = proxy_url(&params["proxy"])?;
     ensure!(!proxy.is_empty(), "A proxy URL is required");
     let response = reqwest::Client::builder()
@@ -140,7 +175,7 @@ pub async fn test_proxy(params: Value) -> Result<Value> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()?
-        .get("https://registry.npmjs.org/-/ping")
+        .get(format!("{}/-/ping", source.registry()))
         .send()
         .await
         .context("Could not reach the npm registry via proxy")?;
@@ -192,6 +227,41 @@ pub fn configure(home: &Path, cmd: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn install_source_is_local_persistent_and_allowlisted() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path();
+        let service = crate::service::DshNshService::new(home.into(), "nsh".into(), 0)?;
+        let mut inherited = Command::new("npm");
+        load(home).install_source.configure(&mut inherited);
+        assert_eq!(inherited.get_args().count(), 0);
+        for (value, registry) in [("npmmirror", MIRROR), ("npm", OFFICIAL)] {
+            service
+                .dispatch("runtime/environmentSource", json!({"installSource": value}))
+                .await?;
+            apply(home, json!({"memoryMb": 512})).await?;
+            let source = load(home).install_source;
+            assert_eq!(source.registry(), registry);
+            let mut cmd = Command::new("npm");
+            source.configure(&mut cmd);
+            assert!(
+                cmd.get_args()
+                    .any(|arg| arg == std::ffi::OsStr::new(&format!("--registry={registry}")))
+            );
+        }
+        assert!(
+            service
+                .dispatch(
+                    "runtime/environmentSource",
+                    json!({"installSource": "https://untrusted.invalid"})
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(load(home).install_source, InstallSource::Npm);
+        Ok(())
+    }
 
     #[test]
     fn updates_preserve_unspecified_settings_and_allow_reset() -> Result<()> {
@@ -249,7 +319,11 @@ mod tests {
             "https://host?key=secret",
             "http://host:0",
         ] {
-            assert!(test_proxy(json!({"proxy":proxy})).await.is_err());
+            assert!(
+                test_proxy(json!({"proxy":proxy}), InstallSource::Auto)
+                    .await
+                    .is_err()
+            );
         }
     }
 

@@ -365,11 +365,29 @@ impl DshNshService {
             "runtime/status" => Ok(serde_json::to_value(self.runtime_status())?),
             a if a.starts_with("runtime/logging") => self.logging_action(a, params).await,
             "runtime/environment" => crate::tools::report(&self.dsh_home, self.runtime_status()).await,
+            "runtime/environmentSource" => {
+                let source = serde_json::from_value::<crate::environment::InstallSource>(
+                    params["installSource"].clone(),
+                )?;
+                Box::pin(crate::environment::apply(
+                    &self.dsh_home,
+                    json!({"installSource": source}),
+                ))
+                .await?;
+                self.runtime.refresh_install_source();
+                Ok(json!(true))
+            }
             "runtime/environmentSave" => {
                 Box::pin(crate::environment::apply(&self.dsh_home, params)).await?;
                 crate::tools::report_current(&self.dsh_home, self.runtime_status()).await
             }
-            "runtime/proxyTest" => crate::environment::test_proxy(params).await,
+            "runtime/proxyTest" => {
+                crate::environment::test_proxy(
+                    params,
+                    crate::environment::load(&self.dsh_home).install_source,
+                )
+                .await
+            }
             "runtime/updateCheck" => self.check_engine_update().await,
             "runtime/updateApply" => self.apply_engine_update(params).await,
             "runtime/updateProgress" => Ok(self.update_progress.lock().unwrap().clone()),

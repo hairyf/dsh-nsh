@@ -27,7 +27,10 @@ async fn latest_version(home: &Path, current: &Version) -> Result<Option<Version
     let metadata = crate::environment::client(home, reqwest::Client::builder())
         .timeout(Duration::from_secs(15))
         .build()?
-        .get("https://registry.npmjs.org/@deepseek-ai%2fdsh")
+        .get(format!(
+            "{}/@deepseek-ai%2fdsh",
+            crate::environment::load(home).install_source.registry()
+        ))
         .header("Accept", "application/vnd.npm.install-v1+json")
         .send()
         .await?
@@ -211,18 +214,19 @@ impl DshNshService {
             fs::create_dir(&npm)?;
             self.update_stage("download", 20);
             let mut cmd = crate::tools::npm_command(&self.dsh_home).await?;
-            cmd.current_dir(&npm)
-                .args([
-                    "install",
-                    "--prefix",
-                    ".",
-                    "--no-audit",
-                    "--no-fund",
-                    "--ignore-scripts",
-                    "--registry=https://registry.npmjs.org",
-                    "--global=false",
-                ])
-                .arg(format!("{}@{latest}", install::NPM_DSH_PACKAGE));
+            cmd.current_dir(&npm).args([
+                "install",
+                "--prefix",
+                ".",
+                "--no-audit",
+                "--no-fund",
+                "--ignore-scripts",
+                "--global=false",
+            ]);
+            crate::environment::load(&self.dsh_home)
+                .install_source
+                .configure(&mut cmd);
+            cmd.arg(format!("{}@{latest}", install::NPM_DSH_PACKAGE));
             run(cmd, 600).await.context("npm install failed")?;
         }
         ensure!(

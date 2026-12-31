@@ -97,6 +97,12 @@ fn complete(root: &Path, digest: &str) -> bool {
         })
 }
 
+pub(crate) fn installed(home: &Path) -> bool {
+    release().is_some_and(|(_, digest)| {
+        complete(&home.join("dsh-runtimes").join(distribution()), digest)
+    })
+}
+
 pub async fn ensure(home: &Path) -> Result<PathBuf> {
     let (_, digest) =
         release().with_context(|| format!("No private Node build for {OS}/{ARCH}"))?;
@@ -156,7 +162,11 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
 #[cfg(not(target_os = "android"))]
 async fn download(home: &Path, name: &str) -> Result<Vec<u8>> {
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let url = format!("https://nodejs.org/dist/v{VERSION}/{name}.{ext}");
+    let root = match crate::environment::load(home).install_source {
+        crate::environment::InstallSource::Npmmirror => "https://npmmirror.com/mirrors/node",
+        _ => "https://nodejs.org/dist",
+    };
+    let url = format!("{root}/v{VERSION}/{name}.{ext}");
     let mut response = crate::environment::client(home, reqwest::Client::builder())
         .https_only(true)
         .timeout(Duration::from_secs(300))

@@ -187,7 +187,13 @@ export interface FilePreview {
 type Ok = { ok: true };
 type NoParams = Record<string, never>;
 
-type EnvironmentSettings = { commands?: Record<string, boolean>; proxy: string; memoryMb: number | null; mode: "auto" | "managed" };
+type EnvironmentSettings = {
+  commands?: Record<string, boolean>;
+  proxy: string;
+  memoryMb: number | null;
+  mode: "auto" | "managed";
+  installSource?: "auto" | "npm" | "npmmirror";
+};
 type EnvironmentReport = EnvironmentSettings & {
   appVersion: string;
   platform: string;
@@ -285,6 +291,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "runtime/status": [NoParams, RuntimeStatus];
   "runtime/environment": [NoParams, EnvironmentReport];
   "runtime/environmentSave": [Partial<EnvironmentSettings>, EnvironmentReport];
+  "runtime/environmentSource": [{ installSource: "npm" | "npmmirror" }, true];
   "runtime/proxyTest": [{ proxy: string }, { ok: true }];
   "runtime/updateCheck": [NoParams, { current: string; latest: string } | null];
   "runtime/updateApply": [{ current: string; latest: string }, RuntimeStatus];

@@ -16,6 +16,10 @@ export interface RuntimeStatus {
   safeMode: boolean;
   connected: boolean;
   lastError: string | null;
+  installation?: {
+    version: string;
+    source: "pypi" | "node" | "npm" | "npmmirror" | "configured";
+  };
   engineMismatch?: {
     installed: string | null;
     required: string;

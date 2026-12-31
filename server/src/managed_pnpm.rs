@@ -84,6 +84,14 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
 
 #[cfg(not(target_os = "android"))]
 async fn download(home: &Path) -> Result<Vec<u8>> {
+    // npmmirror's registry redirects tarballs to this CDN. Keep redirects
+    // disabled and verify the same pinned SHA-512 for either source.
+    let url = match crate::environment::load(home).install_source {
+        crate::environment::InstallSource::Npmmirror => {
+            format!("https://cdn.npmmirror.com/packages/pnpm/{VERSION}/pnpm-{VERSION}.tgz")
+        }
+        _ => format!("{}/pnpm/-/pnpm-{VERSION}.tgz", crate::environment::OFFICIAL),
+    };
     let mut response = crate::environment::client(
         home,
         reqwest::Client::builder()
@@ -91,9 +99,7 @@ async fn download(home: &Path) -> Result<Vec<u8>> {
             .redirect(reqwest::redirect::Policy::none()),
     )
     .build()?
-    .get(format!(
-        "https://registry.npmjs.org/pnpm/-/pnpm-{VERSION}.tgz"
-    ))
+    .get(url)
     .send()
     .await?
     .error_for_status()?;

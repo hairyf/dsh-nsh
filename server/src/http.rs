@@ -242,6 +242,7 @@ mod tests {
             "runtime/loggingExport",
             "runtime/loggingRead",
             "runtime/environmentSave",
+            "runtime/environmentSource",
             "runtime/proxyTest",
             "runtime/updateCheck",
             "runtime/updateApply",
