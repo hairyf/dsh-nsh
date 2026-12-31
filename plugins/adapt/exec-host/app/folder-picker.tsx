@@ -9,23 +9,30 @@ import {
   openingRequest,
   type Remote,
 } from "../../../../client/app/features/ssh-workspace/rpc";
-import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
+import { hostError } from "./host-error";
 
 export function FolderPicker(p: {
   store: DshStore;
   host: RemoteHost;
   path: string;
   password: () => string | undefined;
+  ready: () => void;
+  unlock: () => void;
+  failed: (message: string) => void;
   done: (path?: string) => void;
 }) {
   const t = translator(p.store);
+  const host = p.host;
+  const owner = p.store.deviceScope();
   const picker = createFilePicker(t);
   let remote: Remote | undefined;
   let opening: Promise<Remote> | undefined;
   let pending: ReturnType<typeof openingRequest> | undefined;
   let disposed = false;
+  let locked = false;
   cleanup(() => {
     disposed = true;
+    if (locked) p.unlock();
     void pending?.cancel();
     void remote?.close().catch(() => {});
   });
@@ -35,12 +42,12 @@ export function FolderPicker(p: {
     try {
       if (!remote || remote.closed()) {
         if (remote) await remote.close().catch(() => {});
-        if (disposed || !picker.dialog()) throw Error("picker/expired");
+        if (disposed) throw Error("picker/expired");
         if (!opening) {
           pending = openingRequest(p.store);
           opening = connectRemote(
             p.store,
-            p.host,
+            host,
             "/",
             true,
             p.password(),
@@ -51,41 +58,50 @@ export function FolderPicker(p: {
           });
         }
         remote = await opening;
-        if (disposed || !picker.dialog()) {
+        if (disposed) {
           await remote.close();
           throw Error("picker/expired");
         }
       }
       return await operation(remote);
     } catch (error) {
-      throw Error(describeFailure(error, t));
+      const message = error instanceof Error ? error.message : String(error);
+      throw Error(hostError(host.kind, message, t), { cause: message });
     }
   }
 
-  void picker
-    .pick({
+  function list(target: string) {
+    return browse(async (session) => {
+      const absolute = target.replace(/^~(?=\/|$)/, () => session.home);
+      const parts = absolute.split("/").filter((x) => x && x !== ".");
+      const path = parts.includes("..") ? "" : parts.join("/");
+      const { entries, truncated } = await session.call("list", { path });
+      return {
+        path: "/" + path,
+        truncated,
+        entries: entries
+          .filter((e) => e.kind === "dir" && !/\p{Cc}/u.test(e.name))
+          .map((e) => ({ name: e.name, path: "/" + e.path })),
+      };
+    });
+  }
+
+  async function open() {
+    const initialListing = await list(p.path);
+    if (disposed || p.store.deviceScope() !== owner) return;
+    locked = true;
+    p.ready();
+    const [path] = await picker.pick({
       mode: "directory",
       testID: "ssh-folder",
-      title: t("选择远程目录", "Choose remote folder") + " · " + p.host.name,
+      title: t("选择远程目录", "Choose remote folder") + " · " + host.name,
       local: false,
-      directory: p.path,
+      directory: initialListing.path,
+      initialListing,
       currentFolderOnly: true,
       showHidden: true,
       home: "~",
-      list: (target) =>
-        browse(async (session) => {
-          const absolute = target.replace(/^~(?=\/|$)/, () => session.home);
-          const parts = absolute.split("/").filter((x) => x && x !== ".");
-          const path = parts.includes("..") ? "" : parts.join("/");
-          const { entries, truncated } = await session.call("list", { path });
-          return {
-            path: "/" + path,
-            truncated,
-            entries: entries
-              .filter((e) => e.kind === "dir" && !/\p{Cc}/u.test(e.name))
-              .map((e) => ({ name: e.name, path: "/" + e.path })),
-          };
-        }),
+      list,
       createFolder: (parent, name) =>
         browse(async (session) => {
           const path = childPath(parent.slice(1), name);
@@ -93,11 +109,15 @@ export function FolderPicker(p: {
           await session.call("mkdir", { path });
           return "/" + path;
         }),
-    })
-    .then(async ([path]) => {
-      // Close the browsing session before opening a workspace, including on cancellation.
-      await remote?.close().catch(() => {});
-      if (!disposed) p.done(path);
     });
+    // Close the browsing session before opening a workspace, including on cancellation.
+    await remote?.close().catch(() => {});
+    if (!disposed) p.done(path);
+  }
+  void open().catch(async (error) => {
+    await remote?.close().catch(() => {});
+    if (!disposed)
+      p.failed(error instanceof Error ? String(error.cause ?? error.message) : String(error));
+  });
   return <FilePickerDialog picker={picker} />;
 }

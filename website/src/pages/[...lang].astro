@@ -1,0 +1,96 @@
+---
+import Layout from '../components/Layout.astro'
+import Particles from '../components/Particles.astro'
+import Brand from '../components/Brand.astro'
+import Metrics from '../components/Metrics.astro'
+import Desktop from '../components/demos/Desktop.astro'
+import Mobile from '../components/demos/Mobile.astro'
+import Terminal from '../components/demos/Terminal.astro'
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right'
+import ArrowRight from '@lucide/astro/icons/arrow-right'
+import Download from '@lucide/astro/icons/download'
+import Copy from '@lucide/astro/icons/copy'
+import Check from '@lucide/astro/icons/check'
+import { repo, links, routes } from '../lib/site'
+import '../styles/home.css'
+
+export const getStaticPaths = routes
+const { en } = Astro.props
+const { home, docs, download } = links(en)
+---
+<Layout en={en}>
+  <section class="intro">
+    <Particles />
+    <div class="measure">
+      <h1>DSH NSH</h1>
+      <p>{en ? 'Native DeepSeek Harness client' : 'DeepSeek Harness 原生客户端'}</p>
+      <div class="lead">{en ? 'Review a diff on desktop. Follow the same session on your phone.' : '电脑上审查代码，手机上接着聊，终端里跟进任务。'}</div>
+      <div class="actions">
+        <a class="button primary" href={download}><Download size={17}/>{en ? 'Download' : '立即下载'}</a>
+        <a class="button guide" href={docs}>{en ? 'Get started' : '快速上手'}<ArrowUpRight size={16}/></a>
+      </div>
+    </div>
+  </section>
+  <div class="measure">
+    <section id="features" aria-label={en ? 'Desktop demo' : '桌面交互演示'}>
+      <div class="workbench"><Desktop en={en} /></div>
+    </section>
+    <Metrics en={en} />
+    <section id="mobile" class="split">
+      <div class="prose">
+        <div class="eyebrow">Android &nbsp; / &nbsp; iOS</div>
+        <h2>{en ? 'Leave the desk.' : '离开电脑，'}<br/>{en ? 'Keep the session.' : '会话还在手边。'}</h2>
+        <p>{en ? 'Scan the pairing code, then choose which sessions the phone can access. Check test results and ask a follow-up while the work stays on your computer.' : '扫描电脑的配对码，按会话授权手机访问。任务留在电脑上运行，你可以在路上查看测试结果、继续追问。'}</p>
+        <a class="text-link" href={download}>{en ? 'Get the mobile app' : '下载移动端'}<ArrowRight size={17}/></a>
+      </div>
+      <div class="handset"><Mobile en={en} /></div>
+    </section>
+    <section class="split shell">
+      <div class="prose">
+        <div class="eyebrow">TUI</div>
+        <h2>{en ? 'Stay in the terminal' : '用键盘接着做'}</h2>
+        <p>{en ? 'Run dnsh to open the terminal client. Try /resume to switch sessions or /model to choose another model.' : '运行 dnsh 打开终端客户端。试试在终端输入 /resume 切换会话，或用 /model 选择模型。'}</p>
+        <button class="install" aria-label={en ? 'Copy install command' : '复制安装命令'}>
+          <code>npm i -g dsh-nsh@alpha --include=optional</code>
+          <Copy size={16} class="copy"/><Check size={16} class="copied" />
+        </button>
+        <span role="status" class="feedback"></span>
+      </div>
+      <div class="term"><Terminal en={en} /></div>
+    </section>
+  </div>
+  <section class="outro">
+    <div class="measure">
+      <div>
+        <h2>{en ? 'Choose your platform' : '选择你的平台'}</h2>
+        <Brand href={home} size={22} />
+      </div>
+      <div class="actions">
+        <a href={download} class="button primary"><Download size={17}/>{en ? 'Download' : '选择下载版本'}</a>
+        <a href={repo} class="text-link">GitHub<ArrowUpRight size={16}/></a>
+      </div>
+    </div>
+  </section>
+</Layout>
+<script>
+  import '../lib/scroll'
+
+  const install = document.querySelector<HTMLButtonElement>('.install')!
+  const feedback = document.querySelector('.feedback')!
+  const en = document.documentElement.lang === 'en'
+  let timer: number
+  install.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(install.querySelector('code')!.textContent!)
+      install.classList.add('success')
+      feedback.textContent = en ? 'Copied' : '已复制'
+    } catch {
+      feedback.textContent = en ? 'Select and copy the command manually.' : '请选中命令手动复制。'
+    }
+    clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      install.classList.remove('success')
+      feedback.textContent = ''
+    }, 2400)
+  })
+</script>

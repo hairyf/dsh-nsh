@@ -8,14 +8,17 @@ import { CELL_HEIGHT, CELL_WIDTH, LAUNCHPAD_FIRST_RUN, LAUNCHPAD_TIPS } from "..
 import { caret, erase, type Range } from "../prompt/editor";
 import { ImageStrip, promptPaste } from "../prompt/images";
 import { imageInspectorOpen } from "../prompt/image-inspector";
+import { choiceWheel } from "../ui/choice-wheel";
 import { IMAGE_LIMIT, type DraftImage } from "../../shared/prompt-images";
 import { promptDocument } from "../status/prompt";
 import type { TuiScene } from "../types/navigation";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { modelTitle, workspacePathLabel } from "../utils/labels";
 import { startupProgress } from "../../shared/startup-detail";
 import { quitTui } from "../utils/quit";
 import { Wordmark } from "./welcome";
+import { copyText } from "../ui/overlays";
 import {
   ACTION_GAP, actionRightEdge, cardColumns, cardEdges, collapseToSingleLine, commandWindow, fitActions, fitParamParts,
   launchpadActions, launchpadRing, PARAM_SEPARATOR, resolveLaunchpadLayout,
@@ -43,8 +46,10 @@ export function LaunchpadScreen(props: {
   const version = appInfo().version;
   const cwd = computed(() => {
     const path = store.transcript().cwd || store.workspaces()[0]?.path;
+    if (!path) return "";
+    const name = workspacePathLabel(path, store.workspaces(), lang());
     const branch = store.workspaces().find(item => item.path === path)?.gitBranch || (store.gitStatus().isRepo && store.gitStatus().branch);
-    return path ? (branch ? `${path}:${branch}` : path) : "";
+    return branch ? name + ":" + branch : name;
   });
   const params = computed(() => {
     const settings = store.settings();
@@ -52,12 +57,18 @@ export function LaunchpadScreen(props: {
     const model = active?.model || settings.defaultModel;
     const effort = active?.effort || settings.defaultEffort;
     const preset = active?.preset || settings.defaultPreset;
-    return fitParamParts([
-      { command: "model", label: model.slice(model.lastIndexOf("/") + 1) },
-      { command: "effort", label: store.choiceName("effort", effort) },
-      { command: "preset", label: store.choiceName("preset", preset) },
-      { command: "permission", label: store.choiceName("permission", active?.permission || settings.defaultPermission) },
-    ].filter(part => part.label), card() - 2);
+    return fitParamParts(
+      [
+        { command: "model", label: modelTitle(model, store.currentModel()) },
+        { command: "effort", label: store.choiceName("effort", effort) },
+        { command: "preset", label: store.choiceName("preset", preset) },
+        {
+          command: "permission",
+          label: store.choiceName("permission", active?.permission || settings.defaultPermission),
+        },
+      ].filter((part) => part.label),
+      card() - 2,
+    );
   });
   const pasteNotice = signal("");
   let exitPending = false;
@@ -159,6 +170,7 @@ export function LaunchpadScreen(props: {
   const matches = computed(() => !store.overlay() && !focus() && !composing() && /^\/\S*$/.test(draft()) && draft() !== dismissed()
     ? matchSlashCommands(draft(), lang(), contributions()) : []);
   const selectedIndex = () => Math.max(0, Math.min(selected(), matches().length - 1));
+  const scrollMenu = choiceWheel(selectedIndex, () => matches().length, selected.set);
   const candidates = computed(() => commandWindow(matches(), selectedIndex(), card(),
     Math.min(5, Math.max(1, Math.floor((rows() - 7) / 2) - 3)), lang(), draft()));
   const edges = computed(() => cardEdges(card()));
@@ -305,13 +317,29 @@ export function LaunchpadScreen(props: {
       actions.enter = actions["mod+enter"] = () => submit(draft(), true);
       actions["ctrl+j"] = newline;
     }
-    if (store.draftImages().length) actions["alt+delete"] = () => store.removeImage(store.draftImages().length - 1);
-    if (hasDraft() || terminal || store.draftImages().length) actions["ctrl+c"] = actions["ctrl+d"] = () => {
+    if (store.draftImages().length)
+      actions["alt+delete"] = () => store.removeImage(store.draftImages().length - 1);
+    if (hasDraft())
+      actions["ctrl+a"] = () => {
+        focusInput();
+        selection = { start: 0, end: draft().length };
+        if (editor) editor.run("selectAll");
+        else input?.setSelection(0, selection.end);
+      };
+    function interrupt() {
       if (store.draftImages().length) { store.removeImage(store.draftImages().length - 1); return; }
       if (!terminal || draft()) { edit(""); return; }
       if (exitPending) return quitTui();
       warn(label("Press Ctrl+C or Ctrl+D again to exit", "再按一次 Ctrl+C 或 Ctrl+D 退出"), 3000, true);
-    };
+    }
+    if (hasDraft() || terminal || store.draftImages().length) {
+      actions["ctrl+d"] = interrupt;
+      actions["ctrl+c"] = () => {
+        const { start, end } = selection;
+        if (start !== end && draft()) copyText(store, draft().slice(start, end));
+        else interrupt();
+      };
+    }
     for (const key of shortcutKeys(pasteSpec, store.settings().shortcuts)) if (terminal || key !== "ctrl+v") actions[key] = clipboard.shortcut;
     const releaseKeys = keymap.bind(keys, { when: "always", repeat: true, overFocused: true });
     const releaseActions = keymap.bind(actions, { when: "always", overFocused: true });
@@ -324,7 +352,7 @@ export function LaunchpadScreen(props: {
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
         <If when={layout().hero}>
           <View style={{ height: CELL_HEIGHT }} />
-          <Wordmark big={() => layout().big} columns={columns} />
+          <Wordmark store={store} big={() => layout().big} columns={columns} />
           <View style={{ height: layout().heroGap * CELL_HEIGHT }} />
         </If>
         <View style={{ width: card() * CELL_WIDTH }}>
@@ -439,6 +467,7 @@ export function LaunchpadScreen(props: {
           <If when={candidates().rows.length > 0}>
             <View
               testID="tui-launchpad-commands"
+              onWheel={scrollMenu}
               class="bg-background"
               style={{ position: "absolute", bottom: "100%", left: 0, right: 0 }}
             >

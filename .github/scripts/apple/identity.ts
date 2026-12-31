@@ -51,8 +51,12 @@ export function verifySignature(path: string, identity: Identity) {
   });
 }
 
-export function writeEntitlements(dir: string, values: Record<string, unknown>) {
-  const path = join(dir, "entitlements.plist");
+export function writeEntitlements(
+  dir: string,
+  values: Record<string, unknown>,
+  name = "entitlements.plist",
+) {
+  const path = join(dir, name);
   const plist = execFileSync("plutil", ["-convert", "xml1", "-o", "-", "-"], {
     input: JSON.stringify(values),
   });
@@ -66,7 +70,11 @@ export function buildEnvironment(env: NodeJS.ProcessEnv) {
     Object.entries(env).filter(
       ([key]) =>
         !key.startsWith("APPLE_") &&
+        !key.startsWith("APP_STORE_CONNECT_") &&
+        key !== "IOS_DISTRIBUTION_CERTIFICATE" &&
+        key !== "IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" &&
         key !== "IOS_PROVISIONING_PROFILE" &&
+        key !== "IOS_ACTIVITIES_PROVISIONING_PROFILE" &&
         key !== "IOS_USES_NON_EXEMPT_ENCRYPTION",
     ),
   );

@@ -12,7 +12,14 @@ use tokio::sync::broadcast;
 mod browser_capture;
 mod local_footprint;
 mod pair_scan;
+#[cfg(target_os = "android")]
+mod scan_android;
 mod awake;
+
+#[native_components(android)]
+fn components(components: &nsh::Components) {
+    scan_android::register(components);
+}
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
@@ -42,7 +49,8 @@ fn shared_runtime() -> &'static Runtime {
 #[native_module("dsh-native")]
 fn native(registry: &mut Registry) {
     registry.class::<Backend>();
-    registry.module::<pair_scan::PairScan>();
+    registry.class::<pair_scan::PairScan>();
+    registry.module::<dsh_notifications::NativeNotifications>();
 }
 
 /// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.
@@ -357,6 +365,8 @@ impl Backend {
                 // this channel through the paired-device HTTP dispatcher.
                 if let Some(op) = action.strip_prefix("sshWorkspace/") {
                     ssh.dispatch(&svc, op, params).await
+                } else if let Some(op) = action.strip_prefix("workspaceImport/") {
+                    svc.workspace_import(op, params).await
                 } else {
                     svc.dispatch(&action, params).await
                 }

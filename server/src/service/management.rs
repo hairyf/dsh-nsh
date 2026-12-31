@@ -115,6 +115,13 @@ impl DshNshService {
             "pluginManager/cancelInstall" => 5 * 60,
             _ => 30,
         };
+        let _slot = match action {
+            "plugins/bundles" | "plugins/list" if params["background"] == true => {
+                conn.wait_for_first_snapshot().await;
+                conn.background_read().await
+            }
+            _ => None,
+        };
         let mut value = timeout(Duration::from_secs(seconds), conn.rpc_call(endpoint, args))
             .await
             .map_err(|_| anyhow!("{endpoint}: timed out waiting for the Host"))??;

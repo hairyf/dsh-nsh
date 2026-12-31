@@ -45,7 +45,7 @@ export function promptPaste(store: DshStore, allowed: () => boolean, insert: (te
     store.showNotice(dropped ? t("Attach files", "添加附件") : t("Paste", "粘贴"), detail, "warning");
   }
   // No clipboard polling. Native paste events carry their own payload; only
-  // an explicit paste shortcut in a terminal asks for the local bitmap.
+  // an explicit paste shortcut in a terminal requests local clipboard data.
   async function paste(event?: PasteEvent, dropped = false) {
     if (disposed || busy() || !allowed() || store.sending()) return;
     const generation = store.draftGeneration();
@@ -62,14 +62,26 @@ export function promptPaste(store: DshStore, allowed: () => boolean, insert: (te
         if (current()) store.attachImages(files);
         return;
       }
+      let localText: string | undefined;
+      let clipboardFailure: unknown;
       if (!event && platform.idiom === "terminal") {
-        const image = await store.requestAsync<DraftImage | null>("clipboard/image");
+        const local = await store
+          .requestAsync<DraftImage | { text: string } | null>("clipboard/paste")
+          .catch((error) => {
+            clipboardFailure = error;
+            return null;
+          });
         if (!current()) return;
-        if (image) { store.attachImages([image]); return; }
+        if (local && "mediaType" in local) {
+          store.attachImages([local]);
+          return;
+        }
+        localText = local?.text;
       }
       const uris = event?.uris ?? [];
-      const text = pastedPaths(uris) || (event ? event.text : await Clipboard.readText());
+      const text = pastedPaths(uris) || (event?.text ?? localText ?? (await Clipboard.readText()));
       if (!current()) return;
+      if (!text && clipboardFailure) throw clipboardFailure;
       if (!uris.length && attachPastedText(store, text)) return;
       const paths = (uris.length ? uris : [text]).map(droppedImagePath);
       if (paths.every((path): path is string => !!path)) {

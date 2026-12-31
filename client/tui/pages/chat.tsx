@@ -171,9 +171,14 @@ function Conversation(props: ChatProps) {
   const heading = () => (
     <View>
       <If when={!settings().minimal && first() === 0}>
-        <Welcome store={store} columns={bodyColumns} rows={() => Math.floor(viewport() / CELL_HEIGHT) || rows() - 1}
-          scrollTop={top} started={() => store.sending() || transcript().running || turns().length > 0}
-          onSessions={() => props.onScene("supervisor")} />
+        <Welcome
+          store={store}
+          columns={bodyColumns}
+          rows={() => Math.floor(viewport() / CELL_HEIGHT) || rows() - 1}
+          scrollTop={top}
+          started={() => store.sending() || transcript().running || turns().length > 0}
+          onOpen={() => props.onScene(store.activeSessionId() ? "supervisor" : "launchpad")}
+        />
       </If>
       <If when={first() > 0}>
         <Button focusable={false} onPress={toggleHistory} testID="tui-show-earlier" style={{ marginBottom: CELL_HEIGHT }}>

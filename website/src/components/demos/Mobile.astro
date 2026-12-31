@@ -1,0 +1,21 @@
+---
+import Wifi from '@lucide/astro/icons/wifi'
+import Battery from '@lucide/astro/icons/battery-full'
+import Signal from '@lucide/astro/icons/signal'
+interface Props { en: boolean }
+const { en } = Astro.props
+---
+<div class="phone">
+  <div class="glass">
+    <div aria-hidden="true" class="bar">10:46 <span></span><Signal size={14}/><Wifi size={14}/><Battery size={18}/></div>
+    <iframe data-native="mobile" src={'/demo/index.html?mobile=1&en=' + Number(en)} loading="lazy" title={en ? 'DSH NSH on mobile' : 'DSH NSH 移动端'}></iframe>
+  </div>
+</div>
+<style>
+  .phone { background: linear-gradient(125deg, var(--border), var(--raised), var(--border)); border-radius: 45px; padding: 5px; box-shadow: 0 28px 58px -20px #0007, inset 0 0 0 1px var(--muted) }
+  .glass { background: #131313; border-radius: 39px; aspect-ratio: .49; display: flex; flex-direction: column; overflow: hidden }
+  .bar { margin: 10px 22px 5px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600 }
+  .bar span { flex: 1 }
+  iframe { display: block; width: 100%; flex: 1; border: 0 }
+  .glass::after { content: ''; height: 4px; border-radius: 5px; width: 34%; margin: 12px auto 9px; background: var(--fg) }
+</style>

@@ -4,6 +4,7 @@ import {
   accessSync,
   constants,
   copyFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -11,21 +12,34 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
 import { buildEnvironment } from "../apple/identity.ts";
-import { iosSigning, signApp, verifySignedApp, type Signing } from "./sign.ts";
+import {
+  activitiesId,
+  extension,
+  iosSigning,
+  signApp,
+  verifySignedApp,
+  type Signing,
+} from "./sign.ts";
 import config from "../../../nsh.json" with { type: "json" };
 import { mobileBuild, verifyMobileTag } from "../release/mobile.ts";
 import { nativeVersion } from "../release/version.ts";
 
 const appName = "DSH NSH.app";
 const executable = "DSHNSH";
+const widget = "DSHActivities";
 
-export function iosPlan(version: string) {
-  const build = String(mobileBuild(version));
+export function iosPlan(version: string, buildOverride?: string) {
+  let build = String(mobileBuild(version));
+  if (buildOverride !== undefined && buildOverride !== "") {
+    assert(/^[1-9]\d{0,8}$/.test(buildOverride), "Expected a positive integer IOS_BUILD_OVERRIDE");
+    build = buildOverride;
+  }
   // CFBundleShortVersionString is numeric even when the IPA filename carries an alpha.
   return { version: nativeVersion(version), build, file: `DSH.NSH_${version}.unsigned.ipa` };
 }
@@ -72,18 +86,27 @@ export function payloadApp(root: string, signed = false) {
   assert.deepEqual(readdirSync(payload), [appName]);
   const app = join(payload, appName);
   assert(lstatSync(app).isDirectory());
+  const appex = join(app, "PlugIns", extension);
+  const signedRoots = new Set([app, appex]);
+  const signatureDirs = new Set([join(app, "_CodeSignature"), join(appex, "_CodeSignature")]);
   for (const entry of readdirSync(app, { recursive: true, withFileTypes: true })) {
     assert(!entry.isSymbolicLink(), `Unexpected symlink: ${entry.name}`);
     if (
+      entry.isDirectory() &&
+      entry.name === extension &&
+      entry.parentPath === join(app, "PlugIns")
+    )
+      continue;
+    if (
       signed &&
-      entry.parentPath === join(app, "_CodeSignature") &&
+      signatureDirs.has(entry.parentPath) &&
       entry.name === "CodeResources" &&
       entry.isFile()
     )
       continue;
     if (
       signed &&
-      entry.parentPath === app &&
+      signedRoots.has(entry.parentPath) &&
       ((entry.name === "embedded.mobileprovision" && entry.isFile()) ||
         (entry.name === "_CodeSignature" && entry.isDirectory()))
     )
@@ -96,10 +119,22 @@ export function payloadApp(root: string, signed = false) {
   return app;
 }
 
+function verifyBinary(binary: string, staging: boolean, signed: boolean) {
+  accessSync(binary, constants.X_OK);
+  checkDevice(
+    execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }),
+    execFileSync("xcrun", ["vtool", "-show-build", binary], { encoding: "utf8" }),
+  );
+  if (signed) return;
+  if (staging && inspectSignature(binary) === "adhoc") {
+    execFileSync("codesign", ["--remove-signature", binary], { stdio: "inherit" });
+  }
+  assert.equal(inspectSignature(binary), "unsigned");
+}
+
 function verify(root: string, plan: Plan, staging: boolean, signing?: Signing) {
   const app = payloadApp(root, !!signing);
   const binary = join(app, executable);
-  accessSync(binary, constants.X_OK);
   for (const file of [executable, "Assets.car", "nsh/bundle.nshc"]) {
     const stat = lstatSync(join(app, file));
     assert(stat.isFile() && stat.size > 0, `Invalid app file: ${file}`);
@@ -109,16 +144,74 @@ function verify(root: string, plan: Plan, staging: boolean, signing?: Signing) {
   const plist = execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Info.plist")], {
     encoding: "utf8",
   });
-  checkInfo(JSON.parse(plist), plan);
-  checkDevice(
-    execFileSync("lipo", ["-archs", binary], { encoding: "utf8" }),
-    execFileSync("xcrun", ["vtool", "-show-build", binary], { encoding: "utf8" }),
+  const info = JSON.parse(plist);
+  checkInfo(info, plan);
+  assert.equal(info.NSSupportsLiveActivities, true);
+  const dir = join(app, "PlugIns", extension);
+  const activity = JSON.parse(
+    execFileSync("plutil", ["-convert", "json", "-o", "-", join(dir, "Info.plist")], {
+      encoding: "utf8",
+    }),
   );
-  if (signing) return verifySignedApp(app, signing);
-  if (staging && inspectSignature(binary) === "adhoc") {
-    execFileSync("codesign", ["--remove-signature", binary], { stdio: "inherit" });
-  }
-  assert.equal(inspectSignature(binary), "unsigned");
+  assert.equal(activity.CFBundleIdentifier, activitiesId);
+  assert.equal(activity.CFBundleShortVersionString, plan.version);
+  assert.equal(activity.CFBundleVersion, plan.build);
+  assert.equal(activity.CFBundleExecutable, widget);
+  assert.equal(activity.NSExtension.NSExtensionPointIdentifier, "com.apple.widgetkit-extension");
+  verifyBinary(join(dir, widget), staging, !!signing);
+  verifyBinary(binary, staging, !!signing);
+  if (signing) verifySignedApp(app, signing);
+}
+
+function buildWidget(app: string, plan: Plan) {
+  const dir = join(app, "PlugIns", extension);
+  mkdirSync(dir, { recursive: true });
+  const source = resolve("crates/notifications/apple");
+  const sources = [
+    "ClassicShared",
+    "ClassicWidget",
+    "BotShared",
+    "BotWidget",
+    "BotAvatar",
+    "Widget",
+  ];
+  execFileSync(
+    "xcrun",
+    [
+      "--sdk",
+      "iphoneos",
+      "swiftc",
+      "-O",
+      "-parse-as-library",
+      "-application-extension",
+      "-target",
+      "arm64-apple-ios16.2",
+      "-module-name",
+      widget,
+      ...sources.map((name) => join(source, name + ".swift")),
+      "-o",
+      join(dir, widget),
+    ],
+    { stdio: "inherit" },
+  );
+  const plist = join(dir, "Info.plist");
+  writeFileSync(
+    plist,
+    JSON.stringify({
+      CFBundleIdentifier: activitiesId,
+      CFBundleVersion: plan.build,
+      CFBundleShortVersionString: plan.version,
+      CFBundleExecutable: widget,
+      CFBundleName: widget,
+      CFBundleDisplayName: "DSH NSH",
+      CFBundlePackageType: "XPC!",
+      MinimumOSVersion: "16.2",
+      CFBundleInfoDictionaryVersion: "6.0",
+      CFBundleSupportedPlatforms: ["iPhoneOS"],
+      NSExtension: { NSExtensionPointIdentifier: "com.apple.widgetkit-extension" },
+    }),
+  );
+  execFileSync("plutil", ["-convert", "binary1", plist]);
 }
 
 function build(out: string, plan: Plan, version: string) {
@@ -156,6 +249,7 @@ function build(out: string, plan: Plan, version: string) {
       plan.version,
       join(payload, appName, "Info.plist"),
     ]);
+  buildWidget(join(payload, appName), plan);
   verify(stage, plan, true);
   const ipa = join(out, plan.file);
   const check = join(out, "check");
@@ -166,16 +260,37 @@ function build(out: string, plan: Plan, version: string) {
   copyFileSync(ipa, join("dist/release", plan.file));
 }
 
+function stampBuildNumber(app: string, build: string) {
+  for (const plistPath of [
+    join(app, "Info.plist"),
+    join(app, "PlugIns", extension, "Info.plist"),
+  ]) {
+    if (existsSync(plistPath)) {
+      execFileSync("plutil", ["-replace", "CFBundleVersion", "-string", build, plistPath]);
+    }
+  }
+}
+
 // Signing can run separately. Never place a store IPA among the public sideloading assets.
-export function signIpa(out: string, plan: Plan, signing: Signing) {
+export function signIpa(out: string, plan: Plan, signing: Signing, buildOverride?: string) {
   const stage = join(out, "store");
   const check = join(out, "verify-store");
   const file = plan.file.replace(".unsigned.ipa", ".appstore.ipa");
   const ipa = join(out, file);
   execFileSync("ditto", ["-x", "-k", join("dist/release", plan.file), stage]);
-  verify(stage, plan, false);
+  const verifyPlan = buildOverride
+    ? { ...plan, build: String(mobileBuild(process.env.VERSION || config.version)) }
+    : plan;
   const payload = join(stage, "Payload");
-  signApp(join(payload, appName), out, signing);
+  const app = join(payload, appName);
+  if (buildOverride) {
+    // Allow manual dispatch to bump CFBundleVersion after verifying the canonical unsigned IPA.
+    verify(stage, verifyPlan, false);
+    stampBuildNumber(app, plan.build);
+  } else {
+    verify(stage, plan, false);
+  }
+  signApp(app, out, signing);
   execFileSync("ditto", ["-c", "-k", "--norsrc", "--keepParent", payload, ipa]);
   execFileSync("ditto", ["-x", "-k", ipa, check]);
   verify(check, plan, false, signing);
@@ -191,13 +306,17 @@ if (import.meta.main) {
   });
   assert(!flags["skip-build"] || flags.sign, "--skip-build requires --sign");
   const version = process.env.VERSION ?? (flags.sign ? config.version : "");
-  if (process.env.RELEASE === "true") verifyMobileTag(process.env, version);
-  const plan = iosPlan(version);
+  const buildOverride = flags.sign ? process.env.IOS_BUILD_OVERRIDE : undefined;
+  if (process.env.RELEASE === "true") {
+    assert(!buildOverride, "IOS_BUILD_OVERRIDE is not permitted for release tags");
+    verifyMobileTag(process.env, version);
+  }
+  const plan = iosPlan(version, buildOverride);
   const signing = flags.sign ? iosSigning() : undefined;
   const out = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "dsh-ios-"));
   try {
     if (!flags["skip-build"]) build(out, plan, version);
-    if (signing) signIpa(out, plan, signing);
+    if (signing) signIpa(out, plan, signing, flags["skip-build"] ? buildOverride : undefined);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

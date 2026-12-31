@@ -1,0 +1,40 @@
+---
+import '@fontsource-variable/inter'
+import '../styles/site.css'
+import ArrowUpRight from '@lucide/astro/icons/arrow-up-right'
+import icon from '../../../assets/icon.svg?url'
+import Brand from './Brand.astro'
+import { repo, links } from '../lib/site'
+
+interface Props { en: boolean; isDownload?: boolean }
+const { en, isDownload = false } = Astro.props
+const { home, download } = links(en)
+const alternate = isDownload ? links(!en).download : links(!en).home
+const downloadText = en ? 'Download' : '下载'
+const title = isDownload ? downloadText : (en ? 'Native DeepSeek Harness client' : '原生 DeepSeek Harness 客户端')
+---
+<!doctype html>
+<html lang={en ? 'en' : 'zh-CN'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content={en ? 'Review code, coordinate DS Bot group chats and access DeepSeek Harness sessions across desktop, mobile and terminal.' : '在电脑、手机与终端使用 DeepSeek Harness，审查代码、参与 DS Bot 群聊，远程访问已配对电脑上的会话。'} />
+    <link rel="icon" href={icon} />
+    <link rel="alternate" hreflang={en ? 'zh-CN' : 'en'} href={alternate} />
+    <title>{title} · DSH NSH</title>
+    <meta name="color-scheme" content="dark" />
+  </head>
+  <body>
+    <a class="skip" href="#main">{en ? 'Skip to content' : '跳至正文'}</a>
+    <header class="site-header">
+      <nav aria-label={en ? 'Main' : '主导航'}>
+        <Brand href={home} size={26} preview />
+        <a class="repository" href={repo}>GitHub <ArrowUpRight size={14} /></a>
+        <span class="divider"></span>
+        <a href={alternate} lang={en ? 'zh-CN' : 'en'} hreflang={en ? 'zh-CN' : 'en'}>{en ? '中文' : 'EN'}</a>
+        <a class="button primary small" href={download} aria-current={isDownload ? 'page' : undefined}>{downloadText}</a>
+      </nav>
+    </header>
+    <main id="main"><slot /></main>
+  </body>
+</html>

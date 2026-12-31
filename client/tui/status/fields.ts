@@ -1,6 +1,7 @@
 import type { DshStore } from "../../shared/app-store";
 import type { BackgroundJob, ContextBreakdown, StatusBarConfig } from "../../shared/contracts/models";
 import { localized } from "../utils/locale.ts";
+import { modelTitle, workspacePathLabel } from "../utils/labels.ts";
 import { startupProgress } from "../../shared/startup-detail.ts";
 import {
   USED_SEGMENTS, attributeBarTokens, cacheField, formatContextUsage, inlineTokens, lastUsage, tpsField,
@@ -55,7 +56,6 @@ export function statusFields(store: DshStore, bar: StatusBarConfig, columns: num
   const cwd = session.cwd ?? (!bound ? store.workspaces()[0]?.path : undefined);
   const left: Field[] = [];
   const right: Field[] = [];
-  const model = store.currentModel();
   const rt = store.runtime();
   const phase = rt.phase;
   if (store.starting?.() || phase === "starting" || phase === "detecting" || phase === "downloading") {
@@ -65,11 +65,9 @@ export function statusFields(store: DshStore, bar: StatusBarConfig, columns: num
     left.push({ key: "starting", text: localized(lang, "⚠ DSH unavailable · retry", "⚠ DSH 未就绪 · 点击重试"), detail: rt.lastError || phase });
   }
   if (bar.model && modelId) {
-    const detail = [`model ${modelId}${model?.label && model.label !== modelId ? ` (${model.label})` : ""}`];
-    if (model?.provider) detail.push(`provider ${model.provider}`);
-    if (model && model.contextWindow > 0) detail.push(`ctx ${inlineTokens(model.contextWindow)}`);
-    detail.push(localized(lang, "click or /model to switch the model", "点击或 /model 切换模型"));
-    left.push({ key: "model", text: modelId, detail: detail.join(" · ") });
+    const text = modelTitle(modelId, store.currentModel());
+    const detail = localized(lang, "Click or /model to switch models", "点击或 /model 切换模型");
+    left.push({ key: "model", text, detail });
   }
   if (bar.tps) {
     const text = tpsField(metrics, session.running);
@@ -143,8 +141,7 @@ export function statusFields(store: DshStore, bar: StatusBarConfig, columns: num
     if (git.branch) right.push({ key: "git", text: git.branch, detail: `git ${git.branch} · ${git.dirtyCount} dirty` });
   }
   if (bar.cwd && cwd) {
-    const parts = cwd.split(/[\\/]/).filter(Boolean);
-    const text = bar.compact ? parts[parts.length - 1] || cwd : cwd;
+    const text = workspacePathLabel(cwd, store.workspaces(), lang, bar.compact);
     right.push({ key: "cwd", text, detail: `cwd ${cwd}` });
   }
   if (bar.sessionTitle && session.title) right.push({ key: "title", text: session.title, detail: `title ${session.title}` });

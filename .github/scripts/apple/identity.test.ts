@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import config from "../../../nsh.json" with { type: "json" };
 import { buildEnvironment, selectIdentity } from "./identity.ts";
+import {
+  decodeBase64Strict,
+  parseKeychainList,
+  validateApiIds,
+  validateApiKeyPem,
+  validateCleanupRoot,
+} from "./keychain.ts";
 import { notaryCredentials } from "../package-macos/sign.ts";
 import {
+  activitiesId,
   distributionEntitlements,
   iconDevices,
   opaqueIconIssue,
@@ -94,10 +102,57 @@ test("native build subprocesses do not inherit Apple signing settings", () => {
       APPLE_TEAM_ID: team,
       APPLE_API_KEY: "key",
       APPLE_NOTARY_PROFILE: "profile",
+      APP_STORE_CONNECT_API_KEY: "pem",
+      IOS_DISTRIBUTION_CERTIFICATE: "b64",
+      IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: "pwd",
       IOS_PROVISIONING_PROFILE: "profile",
+      IOS_ACTIVITIES_PROVISIONING_PROFILE: "ext-profile",
       IOS_USES_NON_EXEMPT_ENCRYPTION: "false",
     }),
     build,
+  );
+});
+
+test("CI keychain helpers validate inputs and restrict cleanup to RUNNER_TEMP", () => {
+  assert.equal(
+    decodeBase64Strict(Buffer.from("cert").toString("base64"), "CERT").toString(),
+    "cert",
+  );
+  assert.throws(() => decodeBase64Strict("not-base64!", "CERT"));
+  const pem = "-----BEGIN PRIVATE KEY-----\nABC\n-----END PRIVATE KEY-----\n";
+  assert.equal(validateApiKeyPem(pem.replaceAll("\n", "\r\n")), pem);
+  assert.throws(() => validateApiKeyPem(Buffer.from(pem).toString("base64")));
+  assert.deepEqual(validateApiIds("266YT6T3Z3", "8fbd0529-23a5-4c18-bb13-a1db8403b7ca"), {
+    keyId: "266YT6T3Z3",
+    issuerId: "8fbd0529-23a5-4c18-bb13-a1db8403b7ca",
+  });
+  assert.throws(() => validateApiIds("bad", "8fbd0529-23a5-4c18-bb13-a1db8403b7ca"));
+  assert.equal(
+    validateCleanupRoot("/tmp/runner/apple-signing-1234", "/tmp/runner"),
+    "/tmp/runner/apple-signing-1234",
+  );
+  assert.throws(() => validateCleanupRoot("/tmp/other/apple-signing-1234", "/tmp/runner"));
+  assert.throws(() => validateCleanupRoot("/tmp/runner/wrong-prefix", "/tmp/runner"));
+  assert.deepEqual(
+    parseKeychainList('  "/Users/me/login.keychain-db"\n  "/Library/System.keychain"\n'),
+    ["/Users/me/login.keychain-db", "/Library/System.keychain"],
+  );
+  assert.deepEqual(
+    distributionEntitlements(
+      {
+        ...profile,
+        entitlements: {
+          ...entitlements,
+          "application-identifier": team + "." + activitiesId,
+        },
+      },
+      { team, hash },
+      activitiesId,
+    ),
+    {
+      ...entitlements,
+      "application-identifier": team + "." + activitiesId,
+    },
   );
 });
 

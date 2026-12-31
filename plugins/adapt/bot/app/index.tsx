@@ -242,6 +242,7 @@ function TeamHome(p: Props) {
     void Promise.resolve().then(() => {
       if (disposed || path !== p.notificationPath?.()) return;
       p.consumeNotification?.();
+      if (path.length === 1 && path[0] === "needs" && !inbox()) openInbox();
       if (path.length === 2 && ["bot", "room", "agent"].includes(path[0]))
         openListed(path.join(":"));
     });

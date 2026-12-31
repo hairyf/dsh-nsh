@@ -1,0 +1,181 @@
+---
+import { atlas, models } from './atlas'
+import './demo.css'
+interface Props { en: boolean }
+const { en } = Astro.props
+const sessions = atlas(en)
+function tokens(line: string) {
+  return line.slice(1).split(/('.*?'|\b(?:const|return|import|from|if|author|string|add)\b|\b\w+(?=\())/)
+}
+const commands = [
+  ['/resume', en ? 'Resume a session' : '继续会话'],
+  ['/model', en ? 'Choose a model' : '切换模型'],
+  ['/help', en ? 'Keyboard shortcuts' : '查看快捷键'],
+]
+---
+<div class="atlas-demo tui" data-atlas>
+  <div class="console">
+    <div class="title">
+      {sessions.map(({title}, i) => <span data-title hidden={i !== 0}>{title}</span>)}
+      <button data-toggle aria-expanded="false">◂ ctrl+b</button>
+    </div>
+    <div class="workspace">
+      <div class="output" data-scroll>
+        {sessions.map(({files, request, tests, changes}, i) => (
+          <div data-terminal hidden={i !== 0}>
+            <strong>❯ {request}</strong>
+            <details open>
+              <summary>● Edit({files[0].name})</summary>
+              <div class="code">
+                {files[0].lines.filter(line => line.startsWith('+') || line.startsWith('-')).map(line => (
+                  <div class="line"><span>{line[0]}</span>{tokens(line).map((part, k) => k % 2 ? <b>{part}</b> : part)}</div>
+                ))}
+              </div>
+            </details>
+            <details>
+              <summary>● Bash(bun test search)</summary>
+              <div>{changes.map(change => <div>  ✓ {change}</div>)}</div>
+            </details>
+            <div class="result" data-result>● {tests}</div>
+            <div data-replies aria-live="polite"></div>
+          </div>
+        ))}
+      </div>
+      <aside hidden>
+        <strong>{en ? 'Session' : '会话'}</strong>
+        <div>{en ? 'Directory' : '目录'}<br/>~/Atlas</div>
+        <div>{en ? 'Branch' : '分支'}<br/>main</div>
+      </aside>
+    </div>
+    <div class="popup" hidden>
+      <div data-command="/" hidden>
+        {commands.map(([command, description]) => <button data-action={command}>{command} <span>{description}</span></button>)}
+      </div>
+      <div data-command="/resume" hidden>
+        {sessions.map(({title},i) => <button data-switch aria-pressed={i === 0}>{title}</button>)}
+      </div>
+      <div data-command="/model" hidden>
+        {models.map((model,i) => <button data-model-index={i}>{model}</button>)}
+      </div>
+      <div data-command="/help" hidden>
+        <div>↑ ↓ &nbsp; {en ? 'Select' : '选择'}　↵ {en ? 'Confirm' : '确认'}　esc {en ? 'Close' : '关闭'}</div>
+        <div>ctrl+b　{en ? 'Toggle the sidebar' : '开关侧栏'}</div>
+        <button data-action="/">/　{en ? 'Commands' : '命令列表'}</button>
+      </div>
+    </div>
+    <form>
+      <button type="button" data-palette aria-label={en ? 'Commands' : '命令列表'} aria-expanded="false">❯</button>
+      <input autocomplete="off" spellcheck="false" maxlength="160" aria-label={en ? 'Terminal demo' : '终端演示'} placeholder={en ? 'Type / for commands' : '输入 / 查看命令'} />
+    </form>
+    <div class="status">
+      <button data-action="/model" data-model-name>{models[0]}</button>
+      <button data-action="/resume">main · Atlas</button>
+    </div>
+  </div>
+</div>
+<script>
+  import { changeModel, send } from './interactive'
+  const terminal = document.querySelector<HTMLElement>('.tui[data-atlas]')!
+  const input = terminal.querySelector('input')!
+  const panel = terminal.querySelector('aside')!
+  const toggle = terminal.querySelector<HTMLButtonElement>('[data-toggle]')!
+  const popup = terminal.querySelector<HTMLElement>('.popup')!
+  const palette = terminal.querySelector<HTMLButtonElement>('[data-palette]')!
+  let options: HTMLButtonElement[] = []
+  let selected = 0
+  function togglePanel() {
+    panel.hidden = !panel.hidden
+    toggle.setAttribute('aria-expanded', String(!panel.hidden))
+    toggle.textContent = panel.hidden ? '◂ ctrl+b' : '▸ ctrl+b'
+  }
+  function select(index: number) {
+    selected = index
+    options.forEach((option, i) => option.classList.toggle('chosen', i === index))
+  }
+  function display(command: string) {
+    const menus = [...popup.querySelectorAll<HTMLElement>('[data-command]')]
+    const active = menus.find(menu => menu.dataset.command === command)
+    menus.forEach(menu => { menu.hidden = menu !== active })
+    options = active ? [...active.querySelectorAll('button')] : []
+    popup.hidden = !active
+    palette.setAttribute('aria-expanded', String(!!active))
+    select(0)
+  }
+  toggle.addEventListener('click', togglePanel)
+  palette.addEventListener('click', () => {
+    display(popup.hidden ? '/' : '')
+    input.focus()
+  })
+  terminal.querySelectorAll<HTMLButtonElement>('[data-action], [data-switch], [data-model-index]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (button.hasAttribute('data-model-index')) changeModel(Number(button.dataset.modelIndex))
+      display(button.dataset.action ?? '')
+      if (input.value.startsWith('/')) input.value = ''
+      input.focus()
+    })
+  })
+  input.addEventListener('input', () => display(input.value === '/' ? '/' : ''))
+  terminal.addEventListener('keydown', event => {
+    if (event.isComposing) return
+    if (event.ctrlKey && event.key.toLowerCase() === 'b') {
+      event.preventDefault()
+      togglePanel()
+    } else if (event.key === 'Escape') {
+      display('')
+      if (input.value.startsWith('/')) input.value = ''
+    } else if (event.target === input && options.length && ['ArrowDown','ArrowUp'].includes(event.key)) {
+      event.preventDefault()
+      select((selected + options.length + (event.key === 'ArrowDown' ? 1 : -1)) % options.length)
+    }
+  })
+  terminal.querySelector('form')!.addEventListener('submit', event => {
+    event.preventDefault()
+    if (options.length) return options[selected].click()
+    const text = input.value.trim()
+    if (text.startsWith('/')) {
+      display(text)
+      if (popup.hidden) display('/')
+    } else send(text)
+    input.value = ''
+  })
+</script>
+<style>
+  .tui { border-radius: 15px; background: var(--bg) }
+  .console { height: clamp(400px, 68cqw, 470px); display: flex; flex-direction: column; padding: clamp(12px,3cqw,22px); font: 500 clamp(12px,2cqw,14px)/1.46 'Cascadia Code', Consolas, monospace; color: var(--fg) }
+  .title, .status { display: flex; justify-content: space-between; align-items: center; gap: 10px }
+  .status { flex-wrap: wrap; row-gap: 2px }
+  .title { color: var(--muted); margin-bottom: 12px }
+  .title span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+  button { white-space: nowrap; transition: background .16s, color .16s }
+  button:hover, summary:hover { color: var(--blue) }
+  .workspace { position: relative; display: flex; flex: 1; min-height: 0 }
+  .output { flex: 1; min-width: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; overflow-wrap: anywhere }
+  aside { flex: 0 0 19ch; border-left: 1px solid var(--border); padding-left: 1.3ch; background: var(--bg); animation: atlas-show .23s ease-out }
+  aside div { margin-block-start: 1em; color: var(--secondary) }
+  .code { overflow-x: auto; scrollbar-width: thin; margin-block: .38em; background: color-mix(in srgb, var(--blue) 11%, var(--surface)) }
+  .line { white-space: pre; min-width: max-content; color: var(--secondary); padding-inline: 2ch }
+  .line span { margin-right: 1ch; color: var(--gold) }
+  .line b { color: var(--blue); font-weight: inherit }
+  details, .result, [data-replies] :global(.message) { margin-top: .83em }
+  summary { list-style: none; font-weight: bold; transition: color .18s }
+  summary::-webkit-details-marker { display: none }
+  summary::before { content: '▸ '; color: var(--muted) }
+  details[open] summary::before { content: '▾ ' }
+  [data-replies] :global(.message)::before { content: '❯ ' }
+  [data-replies] :global(.message) { font-weight: 700 }
+  [data-replies] :global(p) { margin-block: .6em }
+  form { display: flex; gap: .5em; padding: .55em .85em; border: 1px solid var(--muted); border-radius: 7px; margin-block: 10px; transition: border-color .2s }
+  form:focus-within { border-color: var(--fg) }
+  form button { color: var(--fg); text-align: left }
+  input { flex: 1; min-width: 0; background: none; padding: 0; border: none; outline: none; color: inherit; font: inherit; caret-color: var(--blue) }
+  input::placeholder { color: var(--muted) }
+  .popup { position: absolute; bottom: 6.6em; margin-inline-end: 16px; background: var(--raised); border: 1px solid var(--border); padding: 7px; border-radius: 7px; box-shadow: var(--shadow); animation: atlas-show .2s ease-out }
+  .popup button { text-align: left; display: block; width: 100%; padding: .42em 1em; border-radius: 3px }
+  .popup button span { color: var(--muted) }
+  .chosen { background: var(--bubble) }
+  .chosen::before { content: '❯ '; color: var(--blue) }
+  @container (max-width: 450px) {
+    aside { position: absolute; inset: 0 0 0 auto; padding-inline: 1em }
+    .line { padding-inline: .4em; white-space: pre-wrap; min-width: 0; padding-left: 2.5ch; text-indent: -2ch }
+  }
+</style>

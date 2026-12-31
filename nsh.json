@@ -1,6 +1,7 @@
 {
   "name": "dsh-nsh",
   "id": "dev.dshnsh.app",
+  "schemes": ["dshnsh"],
   "version": "0.1.0-alpha.3",
   "build": 3,
   "updater": {
@@ -10,6 +11,11 @@
   },
   "entry": "client/entry.ts",
   "theme": "./theme.json",
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "Scan the pairing code on your computer."
+    }
+  },
   "capabilities": {
     "application": true,
     "windows": true,
@@ -95,7 +101,6 @@
     "nsh-extra": {
       "version": "0.11.0",
       "features": [
-        "camera",
         "speech"
       ]
     },

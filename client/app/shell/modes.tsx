@@ -15,7 +15,7 @@ function preferenceKey(scope: string) {
 
 export function createModes(store: DshStore, dismiss: () => void) {
   // The connection observer may have read the inventory while the engine was still starting.
-  store.management.observe(store, () => store.engineReady() ? "plugins" : null);
+  store.management.observe(store, () => (store.engineReady() ? "plugins" : null), true);
   const preferred = linkedSignal((): string | null => {
     store.deviceScope();
     return null;

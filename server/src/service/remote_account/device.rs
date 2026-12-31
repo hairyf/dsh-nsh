@@ -1,14 +1,38 @@
 // DSH Remote contributors (MIT): device registration and rotating device credentials.
-use super::{ApiResult, INVALID, api::Api};
+use super::{ApiResult, INVALID, Worker, api::Api};
+use crate::remote::{gateway_client::GatewayIdentity, noise_ik::X25519KeyPair};
 use crate::types::now_ms;
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::Method;
-use ring::{
-    agreement::{EphemeralPrivateKey, X25519},
-    rand::SystemRandom,
-};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+pub(super) const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+dsh-nsh.1");
+
+#[derive(Serialize, Deserialize)]
+struct Identity {
+    id: String,
+    key: GatewayIdentity,
+}
+
+fn identity(path: &Path, reset: bool) -> anyhow::Result<Identity> {
+    if !reset && path.exists() {
+        let saved: Identity = serde_json::from_slice(&std::fs::read(path)?)?;
+        anyhow::ensure!(saved.key.keypair()?.public_key_b64() == saved.key.public_key);
+        return Ok(saved);
+    }
+    let pair = X25519KeyPair::generate()?;
+    let saved = Identity {
+        id: uuid::Uuid::now_v7().to_string(),
+        key: GatewayIdentity {
+            private_key: pair.private_key_b64(),
+            public_key: pair.public_key_b64(),
+        },
+    };
+    crate::store::write_atomic(path, &serde_json::to_vec(&saved)?, true)?;
+    Ok(saved)
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -39,12 +63,34 @@ pub(super) struct Device {
     pub id: String,
     pub account: String,
     pub provider: String,
-    _identity: EphemeralPrivateKey,
+    pub key: GatewayIdentity,
+    pub host: Option<Box<Device>>,
     tokens: Tokens,
 }
 
 impl Device {
-    pub async fn register(api: &Api, login: &Value, provider: String) -> ApiResult<Self> {
+    pub async fn register(
+        api: &Api,
+        login: &Value,
+        provider: String,
+        worker: &Worker,
+    ) -> ApiResult<Self> {
+        let mut client = Self::enroll(api, login, provider.clone(), worker, "client").await?;
+        if worker.host_name.is_some() {
+            client.host = Some(Box::new(
+                Self::enroll(api, login, provider, worker, "host").await?,
+            ));
+        }
+        Ok(client)
+    }
+
+    async fn enroll(
+        api: &Api,
+        login: &Value,
+        provider: String,
+        worker: &Worker,
+        role: &str,
+    ) -> ApiResult<Self> {
         let token = login["token"]
             .as_str()
             .filter(|v| v.len() >= 16)
@@ -53,16 +99,18 @@ impl Device {
             .as_str()
             .filter(|v| !v.is_empty())
             .ok_or(INVALID)?;
+        let scope = Sha256::digest(json!([worker.server, account, role]).to_string());
+        let path = worker
+            .root
+            .join("remote-identities")
+            .join(format!("{scope:x}.json"));
         for attempt in 0..2 {
-            let id = uuid::Uuid::now_v7().to_string();
-            let identity = EphemeralPrivateKey::generate(&X25519, &SystemRandom::new())
-                .map_err(|_| "IDENTITY_FAILED")?;
-            let public = identity
-                .compute_public_key()
-                .map_err(|_| "IDENTITY_FAILED")?;
+            let Identity { id, key } =
+                identity(&path, attempt != 0).map_err(|_| "IDENTITY_FAILED")?;
+            let name = worker.host_name.as_deref().unwrap_or("DSH NSH");
             let descriptor = json!({"v":1,"device":{
-                "deviceId": id, "name":"DSH NSH", "role":"client", "platform": std::env::consts::OS,
-                "identityKey": URL_SAFE_NO_PAD.encode(public.as_ref()), "clientVersion":env!("CARGO_PKG_VERSION")
+                "deviceId": id, "name":name, "role":role, "platform": std::env::consts::OS,
+                "identityKey": key.public_key, "clientVersion":VERSION
             }});
             let result = api
                 .request(
@@ -79,18 +127,19 @@ impl Device {
                 id,
                 account: account.into(),
                 provider,
-                _identity: identity,
+                key,
+                host: None,
                 tokens: Tokens::parse(result?)?,
             });
         }
         unreachable!()
     }
 
-    pub fn expired(&self) -> bool {
-        self.tokens.refresh_token_expires_at <= now_ms() + 30_000
+    pub fn access(&self) -> &str {
+        &self.tokens.access_token
     }
 
-    async fn rotate(&mut self, api: &Api, force: bool) -> ApiResult<()> {
+    pub async fn rotate(&mut self, api: &Api, force: bool) -> ApiResult<()> {
         if !force && self.tokens.access_token_expires_at > now_ms() + 60_000 {
             return Ok(());
         }
@@ -114,6 +163,14 @@ impl Device {
     }
 
     pub async fn revoke(mut self, api: &Api) -> ApiResult<()> {
+        let host = match self.host.take() {
+            Some(mut host) => host.revoke_one(api).await,
+            None => Ok(()),
+        };
+        self.revoke_one(api).await.and(host)
+    }
+
+    async fn revoke_one(&mut self, api: &Api) -> ApiResult<()> {
         self.rotate(api, false).await?;
         api.request(
             Method::DELETE,

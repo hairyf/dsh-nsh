@@ -38,13 +38,14 @@ const BUNDLE: &[(&str, &[u8])] = files![
     "main.js",
     "host.js",
     "lib/gateway/gateway.js",
+    "lib/gateway/account.js",
     "lib/gateway/noise.js",
     "lib/gateway/wire.js",
     "lib/gateway/relay.js",
 ];
 
-#[derive(Default)]
-pub(super) struct GatewayProcess(Mutex<Option<OwnedHost>>);
+#[derive(Clone, Default)]
+pub(super) struct GatewayProcess(std::sync::Arc<Mutex<Option<OwnedHost>>>);
 
 struct OwnedHost {
     tunnel: Option<tunnel::Tunnel>,
@@ -293,10 +294,19 @@ impl DshNshService {
     }
 
     pub(super) async fn send_grant(&self, message: Value) -> Result<()> {
+        self.gateway_process.send(message).await
+    }
+}
+
+impl GatewayProcess {
+    pub(super) async fn send(&self, message: Value) -> Result<()> {
         use std::io::BufRead;
-        let mut slot = self.gateway_process.0.lock().await;
+        let mut slot = self.0.lock().await;
         let Some(host) = slot.as_mut() else {
-            ensure!(message["id"].is_null(), "gateway/owned-host-required");
+            ensure!(
+                message["id"].is_null() && message["account"].is_null(),
+                "gateway/owned-host-required"
+            );
             return Ok(());
         };
         let mut input = host.child.stdin.take().context(FAILED)?;
@@ -321,7 +331,9 @@ impl DshNshService {
         slot.take(); // Fail closed on lost acknowledgement, including revocation.
         bail!(FAILED)
     }
+}
 
+impl DshNshService {
     pub(super) async fn start_gateway(&self) -> Result<Value> {
         allow_launch(std::env::var_os("DSH_NSH_AGENT_HOST_DIR"))?;
         let mut slot = self.gateway_process.0.lock().await;

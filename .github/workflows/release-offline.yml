@@ -49,6 +49,21 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
 
+  macos-sign:
+    needs: [prepare, macos]
+    if: needs.macos.result == 'success' && vars.APPLE_SIGNING_ENABLED == 'true'
+    uses: ./.github/workflows/sign-macos.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      flavor: offline
+    secrets:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+
   windows:
     needs: prepare
     uses: ./.github/workflows/build-offline-windows.yml
@@ -56,8 +71,16 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && !inputs.version
-    needs: [linux, macos, windows]
+    if: >-
+      !cancelled() &&
+      needs.linux.result == 'success' &&
+      needs.macos.result == 'success' &&
+      needs.windows.result == 'success' &&
+      (needs.macos-sign.result == 'success' || needs.macos-sign.result == 'skipped') &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref_type == 'tag' &&
+      !inputs.version
+    needs: [linux, macos, macos-sign, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -85,7 +108,7 @@ jobs:
 
   # End workflow_call with an explicit successful job even though its writer is skipped.
   complete:
-    needs: [linux, macos, windows, publish]
+    needs: [linux, macos, macos-sign, windows, publish]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     permissions: {}
@@ -95,10 +118,12 @@ jobs:
         env:
           LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.macos.result }}
+          MACOS_SIGN: ${{ needs.macos-sign.result }}
           WINDOWS: ${{ needs.windows.result }}
           PUBLISH: ${{ needs.publish.result }}
         run: |
           test "$LINUX:$MACOS:$WINDOWS" = success:success:success
+          test "$MACOS_SIGN" = success -o "$MACOS_SIGN" = skipped
           case "$GITHUB_EVENT_NAME:$PUBLISH" in
             push:skipped|workflow_dispatch:success) exit 0 ;;
             *) exit 1 ;;

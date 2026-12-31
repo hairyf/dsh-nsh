@@ -2,6 +2,7 @@
 //! Adapted from dsh-go da15c4d8, packages/dsh_remote (DSH Remote contributors, MIT).
 mod api;
 mod device;
+mod relay;
 #[cfg(test)]
 mod tests;
 
@@ -30,16 +31,40 @@ struct State {
     browser: Option<String>,
     device: Option<Device>,
     profile: Option<(String, String, String)>,
+    host_name: Option<String>,
+    hosting: bool,
+    online: bool,
+    maintenance: Option<AbortHandle>,
+    relay: Option<AbortHandle>,
+    refreshed: Arc<tokio::sync::Notify>,
     hosts: Vec<Value>,
     generation: u64,
     pending: Option<(&'static str, AbortHandle)>,
     error: Option<&'static str>,
 }
 
+impl RemoteAccountState {
+    // During rotation the worker owns the only valid credential pair. A tap
+    // racing that refresh must neither report a logout nor lose a sign-out.
+    async fn ready(&self) -> std::sync::MutexGuard<'_, State> {
+        loop {
+            let refreshed = {
+                let state = self.0.lock().unwrap();
+                if !matches!(state.pending, Some(("refresh", _))) {
+                    return state;
+                }
+                state.refreshed.clone().notified_owned()
+            };
+            refreshed.await;
+        }
+    }
+}
+
 impl Drop for RemoteAccountState {
     fn drop(&mut self) {
         if let Ok(mut state) = self.0.lock() {
             state.retire();
+            state.clear_account();
         }
     }
 }
@@ -52,7 +77,7 @@ impl State {
     fn snapshot(&self) -> Value {
         let profile = self.profile.as_ref();
         json!({
-            "serverUrl": self.server(), "signedIn":profile.is_some(),
+            "serverUrl": self.server(), "signedIn":profile.is_some(), "hosting":self.hosting,"online":self.online,
             "account": profile.map(|p| &p.0), "deviceId":profile.map(|p| &p.1), "provider":profile.map(|p| &p.2),
             "providers":self.providers.iter().map(|p| json!({"id":p.id,"displayName":p.name})).collect::<Vec<_>>(),
             "hosts":self.hosts, "needs2fa":self.challenge.is_some(), "waitingForBrowser":self.browser.is_some(),
@@ -62,6 +87,7 @@ impl State {
 
     fn retire(&mut self) {
         self.generation += 1;
+        self.refreshed.notify_waiters();
         if let Some((_, handle)) = self.pending.take() {
             handle.abort();
         }
@@ -71,6 +97,15 @@ impl State {
     }
 
     fn clear_account(&mut self) {
+        if let Some(relay) = self.relay.take() {
+            relay.abort();
+        }
+        if let Some(task) = self.maintenance.take() {
+            task.abort();
+        }
+        self.hosting = false;
+        self.online = false;
+        self.host_name = None;
         self.profile = None;
         self.device = None;
         self.hosts.clear();
@@ -88,12 +123,38 @@ enum Operation {
 
 impl DshNshService {
     pub(super) async fn remote_account(&self, action: &str, params: Value) -> Result<Value> {
-        let shared = &self.remote_account.0;
-        let mut state = shared.lock().unwrap();
-        if state.device.as_ref().is_some_and(Device::expired) && action != "remote/accountLogout" {
-            state.clear_account();
-            state.error = Some("SESSION_EXPIRED");
+        if action == "remote/accountConnect" {
+            return Box::pin(self.connect_account(&params, None)).await;
         }
+        let _logout = if action == "remote/accountLogout" {
+            let guard = self.lifecycle.lock().await;
+            if self
+                .active_gateway
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|t| t.computer_id.starts_with("remote-"))
+            {
+                self.disconnect_gateway_locked().await?;
+            }
+            Some(guard)
+        } else {
+            None
+        };
+        let host = if matches!(action, "remote/accountLogin" | "remote/accountOAuth")
+            && params["host"] == true
+        {
+            let state = self.start_gateway().await?;
+            Some(state["name"].as_str().unwrap_or("DSH NSH").to_owned())
+        } else {
+            None
+        };
+        let shared = &self.remote_account.0;
+        let mut state = if action == "remote/accountLogout" {
+            self.remote_account.ready().await
+        } else {
+            shared.lock().unwrap()
+        };
         match action {
             "remote/accountStatus" => return Ok(state.snapshot()),
             "remote/accountOpen" => {
@@ -147,6 +208,7 @@ impl DshNshService {
                 ("providers", Operation::Providers)
             }
             "remote/accountLogin" => {
+                state.host_name = host;
                 let email = params["email"].as_str().unwrap_or_default().trim();
                 let password = params["password"].as_str().unwrap_or_default();
                 if email.is_empty() || password.is_empty() {
@@ -172,6 +234,7 @@ impl DshNshService {
                 )
             }
             "remote/accountOAuth" => {
+                state.host_name = host;
                 let Some(provider) = state
                     .providers
                     .iter()
@@ -201,22 +264,19 @@ impl DshNshService {
             _ => bail!("Unknown DSH Remote account action"),
         };
         state.generation += 1;
+        if let Some(handle) = state.maintenance.take() {
+            handle.abort();
+        }
         let worker = Worker {
             shared: shared.clone(),
             generation: state.generation,
             server: state.server().into(),
+            root: self.store.root().to_owned(),
+            host_name: state.host_name.clone(),
+            gateway: self.gateway_process.clone(),
         };
-        let task = tokio::spawn(async move {
-            let result = worker.run(operation).await;
-            worker.commit(|state| {
-                state.browser = None;
-                state.pending = None;
-                state.error = result.err();
-                if state.device.is_none() {
-                    state.clear_account();
-                }
-            });
-        });
+        let task = tokio::spawn(worker.maintain(operation));
+        state.maintenance = Some(task.abort_handle());
         state.pending = Some((kind, task.abort_handle()));
         Ok(state.snapshot())
     }
@@ -226,9 +286,49 @@ struct Worker {
     shared: Arc<Mutex<State>>,
     generation: u64,
     server: String,
+    root: std::path::PathBuf,
+    host_name: Option<String>,
+    gateway: super::gateway_runtime::GatewayProcess,
 }
 
 impl Worker {
+    async fn maintain(self, mut operation: Operation) {
+        loop {
+            let result = self.run(operation).await;
+            let delay = {
+                let mut state = self.shared.lock().unwrap();
+                if state.generation != self.generation {
+                    return;
+                }
+                state.browser = None;
+                state.pending = None;
+                state.refreshed.notify_waiters();
+                state.error = result.err();
+                if state.device.is_none() {
+                    if state.challenge.is_none() {
+                        state.clear_account();
+                    }
+                    return;
+                }
+                if state.hosting && !state.online && result.is_ok() {
+                    3
+                } else {
+                    20
+                }
+            };
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            let mut state = self.shared.lock().unwrap();
+            if state.generation != self.generation {
+                return;
+            }
+            let Some(device) = state.device.take() else {
+                return;
+            };
+            operation = Operation::Refresh(device);
+            state.pending = state.maintenance.clone().map(|handle| ("refresh", handle));
+        }
+    }
+
     fn commit(&self, change: impl FnOnce(&mut State)) {
         let mut state = self.shared.lock().unwrap();
         if state.generation == self.generation {
@@ -245,6 +345,12 @@ impl Worker {
                 return Ok(());
             }
             Operation::Logout(device) => {
+                if device.host.is_some() {
+                    self.gateway
+                        .send(json!({"account":null}))
+                        .await
+                        .map_err(|_| "REVOKE_FAILED")?;
+                }
                 return device.revoke(&api).await.map_err(|_| "REVOKE_FAILED");
             }
             Operation::Refresh(device) => device,
@@ -265,14 +371,14 @@ impl Worker {
                     self.commit(|state| state.challenge = Some(challenge));
                     return Ok(());
                 }
-                Device::register(&api, &login, "password".into()).await?
+                Device::register(&api, &login, "password".into(), self).await?
             }
             Operation::Verify(body) => {
                 let login = api
                     .request(Method::POST, "/api/v1/auth/2fa/verify", None, Some(body))
                     .await?;
                 self.commit(|state| state.challenge = None);
-                Device::register(&api, &login, "password".into()).await?
+                Device::register(&api, &login, "password".into(), self).await?
             }
             Operation::Browser(provider) => self.browser_login(&api, provider).await?,
         };
@@ -286,14 +392,51 @@ impl Worker {
                 *kind = "refresh";
             }
         });
-        let rows = device.list(&api).await;
+        let rows = self.refresh(&api, &mut device).await;
         if matches!(rows, Err("AUTH_INVALID" | "DEVICE_REVOKED")) {
+            if device.host.is_some() {
+                let _ = self.gateway.send(json!({"account":null})).await;
+            }
             return Err("SESSION_EXPIRED");
         }
         self.commit(|state| state.device = Some(device));
         let hosts = rows?;
         self.commit(|state| state.hosts = hosts);
         Ok(())
+    }
+
+    async fn refresh(&self, api: &Api, device: &mut Device) -> ApiResult<Vec<Value>> {
+        if let Some(host) = &mut device.host {
+            host.rotate(api, false).await?;
+            let config = json!({"server": self.server,"deviceId":host.id,"clientVersion":device::VERSION,
+                "privateKey":host.key.private_key,"accessToken":host.access()});
+            self.gateway
+                .send(json!({"account":config}))
+                .await
+                .map_err(|_| "GATEWAY_FAILED")?;
+            self.commit(|state| state.hosting = true);
+        }
+        let mut rows = device.list(api).await?;
+        if let Some(host) = device.host.as_ref().map(|h| h.id.clone()) {
+            if !self.shared.lock().unwrap().online {
+                for _ in 0..4 {
+                    if rows
+                        .iter()
+                        .any(|r| r["deviceId"] == host && r["online"] == true)
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    rows = device.list(api).await?;
+                }
+            }
+            let online = rows
+                .iter()
+                .any(|r| r["deviceId"] == host && r["online"] == true);
+            rows.retain(|r| r["deviceId"] != host);
+            self.commit(|state| state.online = online);
+        }
+        Ok(rows)
     }
 
     async fn browser_login(&self, api: &Api, provider: Provider) -> ApiResult<Device> {
@@ -315,6 +458,7 @@ impl Worker {
                             api,
                             &json!({"account":me["account"],"token":token}),
                             provider.id,
+                            self,
                         )
                         .await;
                     }

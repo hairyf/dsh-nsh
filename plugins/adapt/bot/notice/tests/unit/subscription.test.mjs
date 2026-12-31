@@ -32,6 +32,57 @@ const {botNotifications,botSessionIds,watchBotNotifications} = await import('../
 const {listenForSessionNotifications,showNotification} = await import('../../../../../../client/app/utils/session-notifications');
 mock.restore();
 
+test("Bot activities filter requests before choosing the target and clear on detach", async () => {
+  const owner = "mobile";
+  const store = {
+    deviceScope: () => owner,
+    engineReady: () => true,
+    settings: () => ({
+      notificationsEnabled: true,
+      notificationPreferences: { approval: false },
+      lang: "en",
+    }),
+  };
+  let team = { bots: [{ id: "x", name: "Bot", sessionId: "s" }] };
+  const live = [];
+  const notices = [];
+  try {
+    watchBotNotifications(
+      store,
+      owner,
+      () => team,
+      () => "",
+    );
+    botNotifications.subscribe(
+      store,
+      owner,
+      (event, eligible) => {
+        if (eligible()) notices.push(event);
+      },
+      (item) => live.push(item),
+    );
+    team = {
+      ...team,
+      inbox: {
+        items: [
+          { id: "a", group: "decide", botId: "x", kind: "approval", at: 12 },
+          { id: "q", group: "decide", botId: "x", kind: "question", at: 11 },
+        ],
+      },
+    };
+    refresh();
+    expect(notices.map((notice) => notice.eventId)).toEqual(["q"]);
+    expect(live.at(-1)).toMatchObject({
+      kind: "waiting",
+      badgeCount: 0,
+      target: { owner, mode: "ds-bot", path: ["bot", "x"] },
+    });
+  } finally {
+    dispose();
+  }
+  expect(live.at(-1)).toBeNull();
+});
+
 test('only team-owned session IDs follow the mounted feed across shared projects', () => {
   let host = 'first';
   const store = {deviceScope:()=>host, engineReady:()=>true, settings:()=>({notificationsEnabled:false})};

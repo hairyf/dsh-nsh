@@ -41,7 +41,14 @@ function LocalSessions(props: SupervisorProps & { cycle: (by: number) => void })
   const review = signal<ArchiveReview | null>(null);
   const ready = () => props.store.runtime().connected && !props.store.starting();
   const eligible = (row: SessionSummary) => canArchive(row, props.store.activeSessionId(), ready());
-  const rail = computed(() => workspaceRail(props.store.workspaces(), props.store.sessions(), showArchived()));
+  const rail = computed(() =>
+    workspaceRail(
+      props.store.workspaces(),
+      props.store.sessions(),
+      showArchived(),
+      props.store.settings().lang,
+    ),
+  );
   const selectedId = signal<string | null>(null);
   const selected = computed(() => rail().find(e => e.id === selectedId()) ??
     rail().find(e => normalizePath(e.path) === normalizePath(props.store.transcript().cwd)) ?? rail()[0]);

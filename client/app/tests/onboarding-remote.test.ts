@@ -11,6 +11,16 @@ async function credentials(app: App) {
   await app.type(password, "test-only");
 }
 
+test("Remote: an online NSH computer can be selected until the directory reports it offline", async () => {
+  const app = await phone("connect");
+  await app.waitFor(id("connect-computer"));
+  await app.press(id("connect-computer"));
+  await app.waitFor("text:member");
+  await app.press(id("refresh"));
+  await app.waitFor("text:Offline");
+  expect(app.shows(id("connect-computer"))).toBe(false);
+});
+
 test("Remote: password supersedes discovery, code retries do not repeat login and logout clears the directory", async () => {
   const app = await phone("race");
   await app.waitFor("text:poll in flight");

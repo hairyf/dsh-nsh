@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { createDshStore } from "../shared/app-store";
 import { TuiComposer } from "./ui/composer";
@@ -24,11 +24,26 @@ mount(() => {
     version: () => "", profile: () => "test", defaultHome: () => "", serverUrl: () => "", port: () => 0,
   });
   store.newDraft(cwd);
-  const switchDevice = () => { store.activateDevice("paired"); store.newDraft(cwd); };
-  return <View style={{ flex: 1 }}>
-    <Button testID="remote" onPress={switchDevice}><Text>Switch</Text></Button>
-    <Text>{`Searches: ${searches()}`}</Text>
-    <TuiComposer store={store} expanded={() => false} vimNormal={() => false}
-      onToggleExpand={() => {}} onToggleVimNormal={() => {}} onCommandRoute={() => {}} />
-  </View>;
+  const switchDevice = () => {
+    store.activateDevice("paired");
+    store.newDraft(cwd);
+  };
+  return (
+    <View style={{ flex: 1 }}>
+      <Button testID="remote" onPress={switchDevice}>
+        <Text>Switch</Text>
+      </Button>
+      <Text>{`Searches: ${searches()}`}</Text>
+      <Scroll testID="prompt-scroll" style={{ height: 14 * 16 }}>
+        <TuiComposer
+          store={store}
+          expanded={() => false}
+          vimNormal={() => false}
+          onToggleExpand={() => {}}
+          onToggleVimNormal={() => {}}
+          onCommandRoute={() => {}}
+        />
+      </Scroll>
+    </View>
+  );
 });

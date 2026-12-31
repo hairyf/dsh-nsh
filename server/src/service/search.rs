@@ -150,7 +150,8 @@ impl DshNshService {
     }
 
     pub(super) async fn refresh_workspaces(&self, conn: &DshConnection) -> Result<()> {
-        let baseline = timeout(Duration::from_secs(8), workspace_baseline(conn)).await??;
+        let budget = if conn.gateway.is_some() { 20 } else { 8 };
+        let baseline = timeout(Duration::from_secs(budget), workspace_baseline(conn)).await??;
         if let Ok(ids) = archived_ids(&baseline) {
             self.set_registry(ids);
         }

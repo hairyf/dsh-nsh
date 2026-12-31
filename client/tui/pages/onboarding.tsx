@@ -7,6 +7,7 @@ import type { AccountSnapshot, AccountView } from "../../shared/contracts/accoun
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { cellWidth } from "../utils/cells";
 import { localized } from "../utils/locale";
+import { modelTitle } from "../utils/labels";
 
 const dim = "font-mono text-xs text-muted-foreground";
 const line = { numberOfLines: 1, lineHeight: CELL_HEIGHT };
@@ -225,8 +226,20 @@ export function Onboarding(props: { store: DshStore; onBack: () => void }) {
       toggle("notificationsEnabled", t("Notifications (preference only)", "通知（仅保存偏好）"));
     } else if (step() === 2) {
       const current = model();
-      if (store.models().length) add("model", t("Choose model", "选择模型"), () => store.overlay.set("model"), current ? store.modelKey(current) : t("Not selected", "尚未选择"));
-      if (current?.efforts.length) add("effort", t("Reasoning effort", "思考强度"), () => store.overlay.set("effort"), store.activeSessionId() ? store.transcript().effort : settings.defaultEffort);
+      if (store.models().length)
+        add(
+          "model",
+          t("Choose model", "选择模型"),
+          () => store.overlay.set("model"),
+          current ? modelTitle(store.modelKey(current), current) : t("Not selected", "尚未选择"),
+        );
+      if (current?.efforts.length)
+        add(
+          "effort",
+          t("Reasoning effort", "思考强度"),
+          () => store.overlay.set("effort"),
+          store.activeSessionId() ? store.transcript().effort : settings.defaultEffort,
+        );
       add("refresh", t("Refresh available models", "刷新可用模型"), retry, catalogValue());
     } else {
       toggle("vimMode", t("Vim editing", "Vim 编辑模式"));

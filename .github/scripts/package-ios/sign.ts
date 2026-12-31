@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import config from "../../../nsh.json" with { type: "json" };
 import {
@@ -10,6 +18,9 @@ import {
   writeEntitlements,
   type Identity,
 } from "../apple/identity.ts";
+
+export const extension = "DSHActivities.appex";
+export const activitiesId = config.id + ".activities";
 
 type Profile = {
   team: string;
@@ -110,8 +121,12 @@ export function iconDevices(info: Record<string, unknown>): string[] {
   return [...new Set(devices)];
 }
 
-export function distributionEntitlements(profile: Profile, identity: Identity) {
-  const id = identity.team + "." + config.id;
+export function distributionEntitlements(
+  profile: Profile,
+  identity: Identity,
+  bundleId = config.id,
+) {
+  const id = identity.team + "." + bundleId;
   assert.equal(profile.team, identity.team, "Wrong provisioning team");
   assert.equal(
     profile.certificate,
@@ -258,51 +273,117 @@ function applyExportCompliance(app: string, usesNonExemptEncryption: boolean) {
   ]);
 }
 
-export function iosSigning() {
-  const profile = process.env.IOS_PROVISIONING_PROFILE;
-  assert(profile, "Missing IOS_PROVISIONING_PROFILE path");
-  const identity = signingIdentity("Apple Distribution");
-  const entitlements = distributionEntitlements(loadProfile(profile), identity);
-  const usesNonExemptEncryption = parseExportCompliance(process.env.IOS_USES_NON_EXEMPT_ENCRYPTION);
-  return { profile, identity, entitlements, usesNonExemptEncryption };
-}
-
-export type Signing = ReturnType<typeof iosSigning>;
-
-export function signApp(app: string, dir: string, signing: Signing) {
-  ensureOpaqueAppIcon(app, dir);
-  if (signing.usesNonExemptEncryption !== undefined) {
-    applyExportCompliance(app, signing.usesNonExemptEncryption);
-  }
-  const path = writeEntitlements(dir, signing.entitlements);
-  copyFileSync(signing.profile, join(app, "embedded.mobileprovision"));
+function signBundle(
+  bundle: string,
+  dir: string,
+  profile: string,
+  entitlements: Record<string, unknown>,
+  identity: Identity,
+  entitlementsName: string,
+) {
+  const path = writeEntitlements(dir, entitlements, entitlementsName);
+  copyFileSync(profile, join(bundle, "embedded.mobileprovision"));
   execFileSync(
     "codesign",
     [
       "--force",
       "--sign",
-      signing.identity.hash,
+      identity.hash,
       "--entitlements",
       path,
       "--generate-entitlement-der",
-      app,
+      bundle,
     ],
     { stdio: "inherit" },
   );
 }
 
-export function verifySignedApp(app: string, signing: Signing) {
-  verifySignature(app, signing.identity);
+function verifyBundle(
+  bundle: string,
+  profile: string,
+  entitlements: Record<string, unknown>,
+  identity: Identity,
+) {
+  verifySignature(bundle, identity);
   assert(
-    readFileSync(join(app, "embedded.mobileprovision")).equals(readFileSync(signing.profile)),
+    readFileSync(join(bundle, "embedded.mobileprovision")).equals(readFileSync(profile)),
     "Embedded profile changed",
   );
-  const input = execFileSync("codesign", ["--display", "--entitlements", "-", "--xml", app]);
-  const entitlements = execFileSync("plutil", ["-convert", "json", "-o", "-", "-"], {
+  const input = execFileSync("codesign", ["--display", "--entitlements", "-", "--xml", bundle]);
+  const actual = execFileSync("plutil", ["-convert", "json", "-o", "-", "-"], {
     input,
     encoding: "utf8",
   });
-  assert.deepEqual(JSON.parse(entitlements), signing.entitlements);
+  assert.deepEqual(JSON.parse(actual), entitlements);
+}
+
+export function iosSigning() {
+  const profile = process.env.IOS_PROVISIONING_PROFILE;
+  assert(profile, "Missing IOS_PROVISIONING_PROFILE path");
+  const identity = signingIdentity("Apple Distribution");
+  const entitlements = distributionEntitlements(loadProfile(profile), identity, config.id);
+  const activitiesProfile = process.env.IOS_ACTIVITIES_PROVISIONING_PROFILE;
+  const activities = activitiesProfile
+    ? {
+        profile: activitiesProfile,
+        entitlements: distributionEntitlements(
+          loadProfile(activitiesProfile),
+          identity,
+          activitiesId,
+        ),
+      }
+    : undefined;
+  const usesNonExemptEncryption = parseExportCompliance(process.env.IOS_USES_NON_EXEMPT_ENCRYPTION);
+  return { profile, identity, entitlements, activities, usesNonExemptEncryption };
+}
+
+export type Signing = ReturnType<typeof iosSigning>;
+
+export function signApp(app: string, dir: string, signing: Signing) {
+  const appex = join(app, "PlugIns", extension);
+  if (existsSync(appex)) {
+    assert(
+      signing.activities,
+      "Missing IOS_ACTIVITIES_PROVISIONING_PROFILE path for PlugIns/" + extension,
+    );
+    signBundle(
+      appex,
+      dir,
+      signing.activities.profile,
+      signing.activities.entitlements,
+      signing.identity,
+      "entitlements-activities.plist",
+    );
+  }
+  ensureOpaqueAppIcon(app, dir);
+  if (signing.usesNonExemptEncryption !== undefined) {
+    applyExportCompliance(app, signing.usesNonExemptEncryption);
+  }
+  signBundle(
+    app,
+    dir,
+    signing.profile,
+    signing.entitlements,
+    signing.identity,
+    "entitlements.plist",
+  );
+}
+
+export function verifySignedApp(app: string, signing: Signing) {
+  const appex = join(app, "PlugIns", extension);
+  if (existsSync(appex)) {
+    assert(
+      signing.activities,
+      "Missing IOS_ACTIVITIES_PROVISIONING_PROFILE path for PlugIns/" + extension,
+    );
+    verifyBundle(
+      appex,
+      signing.activities.profile,
+      signing.activities.entitlements,
+      signing.identity,
+    );
+  }
+  verifyBundle(app, signing.profile, signing.entitlements, signing.identity);
   const iconError = opaqueIconIssue(readAssetCatalog(app));
   assert.equal(iconError, undefined, iconError);
   if (signing.usesNonExemptEncryption !== undefined) {

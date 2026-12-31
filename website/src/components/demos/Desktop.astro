@@ -1,0 +1,8 @@
+---
+interface Props { en: boolean }
+const { en } = Astro.props
+---
+<iframe data-native="desktop" src={'/demo/index.html?en=' + Number(en)} title={en ? 'DSH NSH desktop and DS Bot' : 'DSH NSH 桌面端与 DS Bot'}></iframe>
+<style>
+  iframe { display: block; width: 100%; height: clamp(540px, 54vw, 740px); border: 0; border-radius: inherit; background: var(--raised) }
+</style>

@@ -341,7 +341,7 @@ export function ConversationBar(props: {
       testID="chat-conversation-bar"
       style={{
         flexDirection: "row",
-        gap: 8,
+        gap: platform.desktop ? 8 : 6,
         paddingLeft: props.compact ? 12 : 20,
         paddingRight: 12,
         paddingTop: platform.desktop ? 6 : safeArea().top + chatTop,

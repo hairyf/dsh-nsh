@@ -47,8 +47,9 @@ async function main() {
   // No session credentials in argv, files, management HTTP or device status.
   createInterface({ input: process.stdin }).on('line', line => {
     try {
-      const { id, target } = JSON.parse(line);
-      if (id === null && target === null) gateway.clearSessions();
+      const { id, target, account } = JSON.parse(line);
+      if (account !== undefined) gateway.setAccount(account);
+      else if (id === null && target === null) gateway.clearSessions();
       else gateway.setSession(id, target);
       process.stdout.write('ok\n');
     } catch { process.stdout.write('denied\n'); }

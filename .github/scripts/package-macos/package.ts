@@ -19,12 +19,12 @@ import { buildEnvironment, verifySignature, type Identity } from "../apple/ident
 import { macSigning, notarize, signMac } from "./sign.ts";
 import { appVersion, nativeVersion } from "../release/version.ts";
 
-export function macPlan(env: NodeJS.ProcessEnv, native: string) {
+export function macPlan(env: NodeJS.ProcessEnv, native: string, crossSign = false) {
   const { ARCH: arch, FLAVOR: flavor } = env;
   const version = appVersion(env.VERSION);
   assert(arch === "x64" || arch === "arm64", "Unsupported macOS architecture");
   const machine = arch === "x64" ? "x86_64" : "arm64";
-  assert.equal(native, machine, "Expected a native Mac");
+  if (!crossSign) assert.equal(native, machine, "Expected a native Mac");
   assert(flavor === "standard" || flavor === "offline", "Unsupported macOS flavor");
   const suffix = arch === "arm64" ? "aarch64" : "x64";
   return {
@@ -180,21 +180,39 @@ export async function buildDmg(out: string, plan: Plan, signing?: ReturnType<typ
   copyFileSync(dmg, join("dist/release", plan.dmg));
 }
 
+async function extractFromDmg(out: string, plan: Plan) {
+  const dmg = join("dist/release", plan.dmg);
+  const mount = join(out, "input-mount");
+  mkdirSync(mount);
+  await diskImage("attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg);
+  try {
+    assert.equal(readlinkSync(join(mount, "Applications")), "/Applications");
+    execFileSync("ditto", [join(mount, "DSH NSH.app"), join(out, "DSH NSH.app")]);
+  } finally {
+    await diskImage("detach", mount);
+  }
+}
+
 if (import.meta.main) {
   assert.equal(process.platform, "darwin");
-  const { values: flags } = parseArgs({ options: { sign: { type: "boolean" } } });
+  const { values: flags } = parseArgs({
+    options: { sign: { type: "boolean" }, "skip-build": { type: "boolean" } },
+  });
+  assert(!flags["skip-build"] || flags.sign, "--skip-build requires --sign");
   const plan = macPlan(
     flags.sign
       ? { VERSION: appConfig.version, ARCH: process.arch, FLAVOR: "standard", ...process.env }
       : process.env,
     machine(),
+    !!flags["skip-build"],
   );
-  if (flags.sign && plan.flavor === "offline")
+  if (flags.sign && !flags["skip-build"] && plan.flavor === "offline")
     assert(process.env.DSH_NSH_OFFLINE_DIR, "Prepare offline resources before signing");
   const signing = flags.sign ? macSigning() : undefined;
   const out = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "dsh-macos-"));
   try {
-    buildApp(out, plan);
+    if (flags["skip-build"]) await extractFromDmg(out, plan);
+    else buildApp(out, plan);
     await buildDmg(out, plan, signing);
   } finally {
     rmSync(out, { recursive: true, force: true });

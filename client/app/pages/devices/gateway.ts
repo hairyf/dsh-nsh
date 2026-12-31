@@ -219,7 +219,7 @@ export function normalizedIrohUrl(raw: string): string | null {
 }
 
 export function formatIrohId(url: string): string {
-  const id = url.startsWith("iroh://") ? url.slice(7) : url;
+  const id = url.startsWith("iroh://") ? url.slice(7, 71) : url;
   return id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 }
 
@@ -273,7 +273,7 @@ export function parsePairLink(text: string) {
     const args = url.searchParams;
     const seen = new Set<string>();
     for (const name of args.keys()) {
-      if (!/^[vksnart]$/.test(name) || seen.has(name)) return null;
+      if (!/^[vksnarti]$/.test(name) || seen.has(name)) return null;
       seen.add(name);
     }
     const key = args.get("k") ?? "";
@@ -289,6 +289,29 @@ export function parsePairLink(text: string) {
       return !!match && Number(match[1]) > 0 && Number(match[1]) <= 65535;
     });
     const tunnel = args.get("t");
+    const hints = args.get("i")?.split(",");
+    if (hints) {
+      if (
+        !tunnel ||
+        !normalizedIrohUrl(tunnel) ||
+        hints.length > 5 ||
+        new Set(hints).size !== hints.length
+      )
+        return null;
+      for (const hint of hints) {
+        if (/^(?:use1|usw1|euc1|aps1)-1\.relay\.n0\.iroh\.link\.$/.test(hint)) continue;
+        const match = /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/.exec(hint);
+        if (
+          !match ||
+          !privateHost(match[1]) ||
+          /^(127|100)\./.test(match[1]) ||
+          match[1].split(".").some((part) => Number(part) > 255 || String(Number(part)) !== part) ||
+          Number(match[2]) < 1 ||
+          Number(match[2]) > 65535
+        )
+          return null;
+      }
+    }
     if (tunnel !== null) {
       if (
         args.has("a") ||

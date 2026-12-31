@@ -163,6 +163,14 @@ mount(() => {
   const closedCount = signal(0);
   const execHostEnabled = signal(true);
   const deferOpen = signal(false);
+  let failDiscovery = false;
+  void Storage.getItem("fixture.failDocker").then((v) => {
+    failDiscovery = v === "1";
+  });
+  let missingDisk = false;
+  void Storage.getItem("fixture.failWsl").then((v) => {
+    missingDisk = v === "1";
+  });
   const pendingOpen = signal<{ resolve: () => void; reject: (msg: string) => void } | null>(null);
   let workspace: WorkspaceRecord | undefined;
   let transcript: TranscriptState;
@@ -289,6 +297,12 @@ mount(() => {
         return ok(transcript);
       }
       case "sshWorkspace/localTargets":
+        if (p.kind === "docker" && failDiscovery) {
+          failDiscovery = false;
+          throw Error(
+            "the docker client must be run with elevated privileges to connect:\nopen //./pipe/docker_engine: The system cannot find the file specified.",
+          );
+        }
         return ok(environments.filter(row => row.host.kind === p.kind));
       case "sshWorkspace/aliases":
         return ok([
@@ -298,6 +312,12 @@ mount(() => {
       case "sshWorkspace/cancelOpen":
         return ok({});
       case "sshWorkspace/open": {
+        if (p.hostId === "wsl:Ubuntu" && missingDisk) {
+          missingDisk = false;
+          throw Error(
+            "Ubuntu: 无法将磁盘 ext4.vhdx 附加到 WSL2：系统找不到指定的文件。\nWsl/Service/CreateInstance/MountVhd/HCS/ERROR_FILE_NOT_FOUND",
+          );
+        }
         if (p.hostId === "draft") {
           if (!p.browseOnly || p.path !== "~" || p.draftHost.address !== "staging.example" ||
               p.draftHost.port !== 2222 || p.draftHost.username !== "dev" || p.password !== "fixture-login-1" ||

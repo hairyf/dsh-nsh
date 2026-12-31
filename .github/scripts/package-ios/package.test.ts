@@ -99,13 +99,17 @@ test("require exactly Payload/DSH NSH.app without nested signed content", (t) =>
   assert.throws(() => payloadApp(root));
 });
 
-test("a store IPA allows only top-level profile and normal signature paths", (t) => {
+test("a store IPA allows only top-level and Live Activities extension signature paths", (t) => {
   const root = mkdtempSync(join(tmpdir(), "signed-ipa-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const app = join(root, "Payload", "DSH NSH.app");
+  const appex = join(app, "PlugIns", "DSHActivities.appex");
   mkdirSync(join(app, "_CodeSignature"), { recursive: true });
+  mkdirSync(join(appex, "_CodeSignature"), { recursive: true });
   writeFileSync(join(app, "embedded.mobileprovision"), "profile");
   writeFileSync(join(app, "_CodeSignature", "CodeResources"), "seal");
+  writeFileSync(join(appex, "embedded.mobileprovision"), "ext-profile");
+  writeFileSync(join(appex, "_CodeSignature", "CodeResources"), "ext-seal");
   assert.equal(payloadApp(root, true), app);
   assert.throws(() => payloadApp(root));
   mkdirSync(join(app, "nsh"));
