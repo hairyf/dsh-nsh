@@ -188,7 +188,12 @@ mount(() => {
   };
   const longTitle = () => {
     store.activeSessionId.set("conversation");
-    store.transcript.update(chat => ({ ...chat, sessionId: "conversation", title: "项目规划与进度安排".repeat(30) }));
+    store.transcript.update((chat) => ({
+      ...chat,
+      sessionId: "conversation",
+      title: "项目规划与进度安排".repeat(30),
+      model: "DeepSeek-V4-Flash-Long-Context",
+    }));
   };
   const approval = {
     eventId: "approval", sessionId: "conversation", clientId: "fixture", toolName: "Read",

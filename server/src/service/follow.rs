@@ -379,7 +379,11 @@ async fn follow(
     events: &broadcast::Sender<ServerEvent>,
     changed: &watch::Sender<()>,
 ) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut loading = match &conn.gateway {
+        Some(traffic) => Some(traffic.snapshots.read().await),
+        None => None,
+    };
+    let deadline = Instant::now() + Duration::from_secs(if loading.is_some() { 30 } else { 10 });
     // Only retry before the first snapshot. Once live, retiring this generation
     // must still invalidate pending operations, not replay them on a new socket.
     for (limit, minimum, turns) in [(500, 50, 2), (50, 10, 1), (5, 1, 1)] {
@@ -515,6 +519,10 @@ async fn follow(
                             pending_stats = None;
                         }
                         if !ready {
+                            loading.take();
+                            if let Some(traffic) = &conn.gateway {
+                                traffic.first_snapshot.send_replace(true);
+                            }
                             tx.send(json!({"type":"open","streamId":jobs_id,"endpoint":"job/list","payload":{"args":{"request":{"sessionId":sid}}}}))?;
                         }
                         ready = true;

@@ -12,6 +12,14 @@ use tokio::sync::broadcast;
 mod browser_capture;
 mod local_footprint;
 mod pair_scan;
+#[cfg(target_os = "android")]
+mod scan_android;
+mod awake;
+
+#[native_components(android)]
+fn components(components: &nsh::Components) {
+    scan_android::register(components);
+}
 
 static SHARED_RT: OnceLock<Runtime> = OnceLock::new();
 
@@ -41,13 +49,14 @@ fn shared_runtime() -> &'static Runtime {
 #[native_module("dsh-native")]
 fn native(registry: &mut Registry) {
     registry.class::<Backend>();
-    registry.module::<pair_scan::PairScan>();
+    registry.class::<pair_scan::PairScan>();
     registry.module::<dsh_notifications::NativeNotifications>();
 }
 
 /// Unified local and remote DeepSeek Harness backend bridge shared by `client/app` and `client/tui`.
 #[class]
 pub struct Backend {
+    awake: Mutex<Option<awake::Guard>>,
     service: Arc<DshNshService>,
     ssh: Arc<dsh_nsh_server::ssh_workspace::Workspace>,
     home: String,
@@ -129,6 +138,7 @@ impl Backend {
         let rx = shared.service.subscribe();
 
         Self {
+            awake: Mutex::new(None),
             service: shared.service,
             ssh: Default::default(),
             home: resolved_home,
@@ -138,6 +148,17 @@ impl Backend {
             launching: shared.launching,
             event_rx: Arc::new(Mutex::new(rx)),
         }
+    }
+
+    /// Hold an idle sleep inhibitor for this desktop client while work is running.
+    pub fn keep_awake(&self, enabled: bool) -> bool {
+        let mut guard = self.awake.lock().unwrap();
+        if !enabled {
+            *guard = None;
+        } else if guard.is_none() {
+            *guard = awake::Guard::acquire();
+        }
+        guard.is_some() == enabled
     }
 
     /// Local only: capture a measured WebView rectangle in logical client coordinates.
@@ -344,6 +365,8 @@ impl Backend {
                 // this channel through the paired-device HTTP dispatcher.
                 if let Some(op) = action.strip_prefix("sshWorkspace/") {
                     ssh.dispatch(&svc, op, params).await
+                } else if let Some(op) = action.strip_prefix("workspaceImport/") {
+                    svc.workspace_import(op, params).await
                 } else {
                     svc.dispatch(&action, params).await
                 }

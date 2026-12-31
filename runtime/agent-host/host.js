@@ -34,7 +34,7 @@ function matches(expected, actual) {
 
 function sources() {
   const files = ['NOTICE.md', 'LICENSE', 'package.json', 'host.js', 'main.js',
-    'lib/gateway/gateway.js', 'lib/gateway/noise.js', 'lib/gateway/relay.js', 'lib/gateway/wire.js'];
+    'lib/gateway/gateway.js', 'lib/gateway/account.js', 'lib/gateway/noise.js', 'lib/gateway/relay.js', 'lib/gateway/wire.js'];
   return Object.fromEntries(files.map(name => [name, readFileSync(new URL(name, import.meta.url), 'utf8')]));
 }
 

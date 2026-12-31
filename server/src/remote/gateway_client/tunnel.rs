@@ -1,12 +1,13 @@
 //! WSS, TCP and iroh QUIC transports for the gateway byte stream.
 //! WebSocket message boundaries need not coincide with the gateway's length prefixes.
-use super::super::gateway::{IROH_ALPN, tunnel_url};
+use super::super::gateway::{IROH_ALPN, iroh_hints, tunnel_url};
 use anyhow::{Context, Result, anyhow, ensure};
 use futures_util::{SinkExt, StreamExt};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -97,21 +98,81 @@ pub(crate) fn load_or_create_iroh_secret(dir: &Path) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
+/// Keep one peer warm between pairing and the desktop's approval. Only QUIC
+/// routing state is shared. Each stream starts its own gateway handshake.
+pub(crate) struct IrohClient {
+    root: PathBuf,
+    warm: Arc<Mutex<Option<Arc<IrohLink>>>>,
+}
+
+struct IrohLink {
+    endpoint: iroh::Endpoint,
+    conn: iroh::endpoint::Connection,
+}
+
+impl IrohClient {
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            root: dir.to_owned(),
+            warm: Arc::default(),
+        }
+    }
+
+    async fn stream(&self, peer: iroh::EndpointAddr, retry: bool) -> Result<IrohStream> {
+        let cached = self.warm.lock().unwrap().clone();
+        let endpoint = match &cached {
+            Some(link) => link.endpoint.clone(),
+            None => {
+                let bytes =
+                    load_or_create_iroh_secret(&self.root).or_else(|_| random_secret_bytes())?;
+                iroh::Endpoint::builder(iroh::endpoint::presets::N0)
+                    .secret_key(iroh::SecretKey::from_bytes(&bytes))
+                    .bind()
+                    .await
+                    .map_err(|_| anyhow!("gateway/tunnel-unreachable"))?
+            }
+        };
+        let conn = match cached {
+            Some(link)
+                if !retry
+                    && link.conn.remote_id() == peer.id
+                    && link.conn.close_reason().is_none() =>
+            {
+                link.conn.clone()
+            }
+            _ => endpoint
+                .connect(peer, IROH_ALPN)
+                .await
+                .map_err(|_| anyhow!("gateway/tunnel-unreachable"))?,
+        };
+        let (send, recv) = conn
+            .open_bi()
+            .await
+            .map_err(|_| anyhow!("gateway/tunnel-unreachable"))?;
+        let link = Arc::new(IrohLink { endpoint, conn });
+        self.warm.lock().unwrap().replace(link.clone());
+        let slot = Arc::downgrade(&self.warm);
+        let saved = Arc::downgrade(&link);
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(90)).await;
+            if let (Some(slot), Some(saved)) = (slot.upgrade(), saved.upgrade()) {
+                slot.lock()
+                    .unwrap()
+                    .take_if(|active| Arc::ptr_eq(active, &saved));
+            }
+        });
+        Ok(IrohStream {
+            recv,
+            send,
+            _link: link,
+        })
+    }
+}
+
 struct IrohStream {
     recv: iroh::endpoint::RecvStream,
     send: iroh::endpoint::SendStream,
-    _conn: iroh::endpoint::Connection,
-    endpoint: Option<iroh::Endpoint>,
-}
-
-impl Drop for IrohStream {
-    fn drop(&mut self) {
-        if let Some(ep) = self.endpoint.take() {
-            tokio::spawn(async move {
-                ep.close().await;
-            });
-        }
-    }
+    _link: Arc<IrohLink>,
 }
 
 impl AsyncRead for IrohStream {
@@ -142,13 +203,18 @@ impl AsyncWrite for IrohStream {
     }
 }
 
-pub(super) trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(crate) trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
 
 pub(super) async fn connect(
     address: &str,
-    iroh_secret: Option<[u8; 32]>,
+    iroh: &IrohClient,
+    retry: bool,
 ) -> Result<Box<dyn Transport>> {
+    let (address, hints) = match address.split_once("?via=") {
+        Some((base, hints)) if base.starts_with("iroh://") => (base, iroh_hints(hints)?),
+        _ => (address, Vec::new()),
+    };
     if address.contains("://") {
         ensure!(tunnel_url(address)? == address, "gateway/tunnel-address");
     }
@@ -156,48 +222,8 @@ pub(super) async fn connect(
         let endpoint_id: iroh::EndpointId = raw_id
             .parse()
             .map_err(|_| anyhow!("gateway/tunnel-address"))?;
-        let secret = iroh::SecretKey::from_bytes(&match iroh_secret {
-            Some(bytes) => bytes,
-            None => random_secret_bytes()?,
-        });
-        let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::N0)
-            .secret_key(secret)
-            .bind()
-            .await
-            .map_err(|_| anyhow!("gateway/tunnel-unreachable"))?;
-        let conn = match timeout(
-            Duration::from_secs(20),
-            endpoint.connect(endpoint_id, IROH_ALPN),
-        )
-        .await
-        {
-            Ok(Ok(conn)) => conn,
-            Ok(Err(_)) => {
-                endpoint.close().await;
-                anyhow::bail!("gateway/tunnel-unreachable");
-            }
-            Err(_) => {
-                endpoint.close().await;
-                anyhow::bail!("gateway/timeout");
-            }
-        };
-        let (send, recv) = match timeout(Duration::from_secs(10), conn.open_bi()).await {
-            Ok(Ok(pair)) => pair,
-            Ok(Err(_)) => {
-                endpoint.close().await;
-                anyhow::bail!("gateway/tunnel-unreachable");
-            }
-            Err(_) => {
-                endpoint.close().await;
-                anyhow::bail!("gateway/timeout");
-            }
-        };
-        return Ok(Box::new(IrohStream {
-            recv,
-            send,
-            _conn: conn,
-            endpoint: Some(endpoint),
-        }));
+        let peer = iroh::EndpointAddr::from_parts(endpoint_id, hints);
+        return Ok(Box::new(Box::pin(iroh.stream(peer, retry)).await?));
     }
     if address.starts_with("wss://") {
         let (ws, _) = timeout(
@@ -218,4 +244,52 @@ pub(super) async fn connect(
         .map_err(|_| anyhow!("gateway/timeout"))??;
     let _ = stream.set_nodelay(true);
     Ok(Box::new(stream))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "uses the normal iroh client endpoint with a loopback host"]
+    async fn iroh_reuses_quic_but_not_the_pairing_stream() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let phone = IrohClient::new(dir.path());
+        let desktop = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .alpns(vec![IROH_ALPN.to_vec()])
+            .bind()
+            .await?;
+        let port = desktop
+            .bound_sockets()
+            .into_iter()
+            .find(|s| s.is_ipv4())
+            .unwrap()
+            .port();
+        let peer = iroh::EndpointAddr::new(desktop.id())
+            .with_ip_addr((std::net::Ipv4Addr::LOCALHOST, port).into());
+        let receive = tokio::spawn(async move {
+            let connection = desktop.accept().await.unwrap().await?;
+            for expected in [1, 2] {
+                let (mut send, mut recv) = connection.accept_bi().await?;
+                let mut byte = [0];
+                recv.read_exact(&mut byte).await?;
+                assert_eq!(byte[0], expected);
+                send.write_all(&byte).await?;
+                send.finish()?;
+            }
+            Ok::<_, anyhow::Error>((desktop, connection))
+        });
+        for value in [1, 2] {
+            timeout(Duration::from_secs(10), async {
+                let mut stream = Box::pin(phone.stream(peer.clone(), false)).await?;
+                stream.write_u8(value).await?;
+                assert_eq!(stream.read_u8().await?, value);
+                Ok::<_, anyhow::Error>(())
+            })
+            .await??;
+        }
+        let (desktop, _connection) = receive.await??;
+        desktop.close().await;
+        Ok(())
+    }
 }

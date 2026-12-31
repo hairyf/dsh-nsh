@@ -198,6 +198,38 @@ test("pairing requires the selected identity and saves only a confirmed session 
   expect(reopened.starts).toEqual([]);
 });
 
+test("Remote directory uses the selected membership and only remembers an approved session", async () => {
+  const { store, connection } = await launch(null);
+  const host = {
+    deviceId: "desk",
+    membershipId: "member",
+    online: true,
+    name: "Laptop",
+    platform: "windows",
+    clientVersion: "0.1.0+dsh-nsh.1",
+    harnessVersion: null,
+    lastSeenAt: null,
+  };
+  const computer = { id: "remote-desk", name: host.name, connected: true };
+  const bootstrap = mock(() => {});
+  store.refreshBootstrap = bootstrap;
+  let approved = false;
+  store.requestAsync = async (action, params) => {
+    expect(action).toBe("remote/accountConnect");
+    expect(params).toMatchObject({ deviceId: host.deviceId, membershipId: host.membershipId });
+    if (!approved) throw Error("gateway/approval-required");
+    store.pairedComputers.set([computer]);
+    return { computer, status: { connected: true } };
+  };
+  expect((await connection.connectComputer(computer.id, host)).ok).toBe(false);
+  expect(JSON.parse(saved!).mode).toBeNull();
+  approved = true;
+  expect((await connection.connectComputer(computer.id, host)).ok).toBe(true);
+  await settle();
+  expect(bootstrap).toHaveBeenCalledWith(true);
+  expect(JSON.parse(saved!).mode.computerId).toBe(computer.id);
+});
+
 test("a dropped session offers recovery rather than fresh onboarding until the user switches", async () => {
   const { store, connection, starts } = await launch(laptop);
   await connection.resumeRemote();

@@ -3,9 +3,124 @@ import theme from "../../../theme.json";
 
 const fixture = "./onboarding.fixture.tsx";
 
+test("phone: ignore unrelated QR codes, preserve the permission prompt, and release on background", async () => {
+  const app = await open(fixture, {
+    platform: "android",
+    width: 390,
+    height: 844,
+    reducedMotion: true,
+  });
+  const preview = "id:mobile-scan-preview";
+  await app.waitFor("id:mobile-scan-submit");
+  await app.press("id:mobile-scan-submit");
+  await app.waitFor(preview);
+  await app.setLifecycle("inactive");
+  expect(app.shows(preview)).toBe(true);
+  await app.setLifecycle("active");
+  await app.nativeEvent(preview, "code", { value: "https://example.org/" });
+  await app.waitFor("text:请扫描电脑「设备」页的配对码");
+  expect(app.shows(preview)).toBe(true);
+  await app.setLifecycle("background");
+  await app.waitUntil(() => !app.count(preview));
+  await app.setLifecycle("active");
+  await app.press("id:mobile-scan-submit");
+  await app.waitFor(preview);
+  const value = "dnsh://pair?v=1&k=" + "A".repeat(43) + "&s=AA&a=192.168.1.2:4000";
+  await app.nativeEvent(preview, "code", { value });
+  await app.waitFor("text:配对失败。请检查电脑网络和配对链接是否过期。");
+  expect(app.shows(preview)).toBe(false);
+  expect(app.texts().join("").includes(value)).toBe(false);
+});
+
+test("phone: the scanner gets a full page, returns to the chooser and opens again", async () => {
+  const app = await open(fixture, {
+    platform: "android",
+    width: 360,
+    height: 740,
+    reducedMotion: true,
+  });
+  for (const scheme of ["light", "dark"] as const) {
+    await app.setColorScheme(scheme);
+    await app.waitFor("id:mobile-scan-submit");
+    await app.press("id:mobile-scan-submit");
+    await app.waitFor("id:mobile-scan-guide");
+    const preview = app.layout("id:mobile-scan-preview")!;
+    expect(preview.width).toBe(360);
+    expect(preview.height).toBe(740);
+    const guide = app.layout("id:mobile-scan-guide")!;
+    expect(Math.abs(guide.width - guide.height)).toBeLessThan(1);
+    expect(Math.abs(guide.x + guide.width / 2 - 180)).toBeLessThan(1);
+    await app.press("id:mobile-scan-cancel");
+    await app.waitUntil(() => !app.count("id:mobile-scan-preview"));
+    expect(app.shows("id:mobile-method-scan")).toBe(true);
+  }
+});
+
+test("first launch settles on the welcome logo and releases both actions", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 1080,
+    height: 760,
+    reducedMotion: false,
+  });
+  await app.waitFor("id:first-launch");
+  expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(0);
+  await app.setViewport(1200, 760);
+  const target = app.layout("id:onboarding-logo")!;
+  await app.waitUntil(
+    () => {
+      const mark = app.layout("id:launch-mark");
+      return !!mark && Math.abs(mark.x + mark.width / 2 - target.x - target.width / 2) < 25;
+    },
+    { timeout: 6500 },
+  );
+  await app.waitUntil(() => app.count("id:first-launch") === 0, { timeout: 8000 });
+  expect(app.viewStyle("id:onboarding-logo")?.opacity).toBe(1);
+  const logo = app.layout("id:onboarding-logo")!,
+    title = app.layout("id:onboarding-title")!;
+  expect(logo.x).toBeGreaterThan(title.x + title.width);
+  const login = app.layout("id:onboarding-login")!,
+    other = app.layout("id:onboarding-other-providers")!;
+  expect(Math.abs(login.x + login.width / 2 - other.x - other.width / 2)).toBeLessThan(1);
+  await app.press("id:onboarding-other-providers");
+  await app.waitFor("id:provider-search");
+  await app.press("id:onboarding-providers-back");
+  await app.press("id:onboarding-login");
+  await app.waitFor("id:account-dialog");
+});
+
+test("a tap dismisses the first launch on a phone", async () => {
+  const app = await open(fixture, {
+    platform: "ios",
+    width: 375,
+    height: 812,
+    reducedMotion: false,
+  });
+  await app.waitFor("id:first-launch");
+  await app.press("id:first-launch");
+  expect(app.count("id:first-launch")).toBe(0);
+  await app.press("id:onboarding-run-local");
+  await app.waitFor("id:mobile-local-install");
+});
+
+test("a returning user goes straight to setup in a narrow window", async () => {
+  const app = await open(fixture, {
+    platform: "windows",
+    width: 480,
+    height: 720,
+    reducedMotion: false,
+    storage: { "app.firstLaunch.seen": "1" },
+  });
+  await app.waitFor("id:onboarding-login");
+  expect(app.count("id:first-launch")).toBe(0);
+  const logo = app.layout("id:onboarding-logo")!;
+  expect(logo.x + logo.width).toBeLessThanOrEqual(480);
+});
+
 test("phone: the local link opens setup, account login and provider cancellation", async () => {
   const app = await open(fixture, { platform: "android", width: 360, height: 740, reducedMotion: true });
   await app.waitFor("id:mobile-scan-submit");
+  expect(app.count("id:first-launch")).toBe(0);
   await app.waitFor("text:在手机上运行");
   await app.press("id:onboarding-run-local");
   await app.waitFor("id:mobile-local-install");

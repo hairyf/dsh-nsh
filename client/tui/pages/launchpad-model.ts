@@ -3,8 +3,8 @@ import { sanitizePastedText } from "../prompt/editor.ts";
 import { localized } from "../utils/locale.ts";
 import { splashWordmark } from "./launchpad-fonts.ts";
 
-export function startupScene(settings: { launchpad: boolean; minimal: boolean }, skip = false) {
-  return !skip && settings.launchpad && !settings.minimal ? "launchpad" : "chat";
+export function startupScene(settings: { launchpad?: boolean; minimal: boolean }, skip = false) {
+  return !skip && settings.launchpad !== false && !settings.minimal ? "launchpad" : "chat";
 }
 
 export const PARAM_SEPARATOR = "  ·  ";

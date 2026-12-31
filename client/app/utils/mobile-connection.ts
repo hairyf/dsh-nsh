@@ -1,6 +1,7 @@
 import { batch, cleanup, computed, effect, lifecycle, platform, signal, Storage } from "nsh";
 import { remoteIssue } from "./remote-issue";
 import type { DshStore } from "../../shared/app-store";
+import type { RemoteAccountHost } from "../../shared/contracts/remote-account";
 import type { PairedComputer, RuntimeStatus } from "../../shared/domain-types";
 
 export type MobileConnectionMode =
@@ -103,7 +104,8 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
     store.runtime.set(status);
     store.activateDevice(computer.id);
     store.starting.set(false);
-    store.refreshBootstrap();
+    // The gateway already awaited the initial session inventory on this device.
+    store.refreshBootstrap(true);
     if (!store.runtime().connected || !store.pairedComputers().some(c => c.id === computer.id && c.connected)) {
       throw new Error(store.runtime().lastError || "Remote runtime unavailable");
     }
@@ -137,16 +139,22 @@ export function createMobileConnection(store: DshStore, choosingDevice: () => bo
     }
   }
 
-  async function connectComputer(id: string): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
+  async function connectComputer(
+    id: string,
+    account?: RemoteAccountHost,
+  ): Promise<{ ok: true; computer: PairedComputer } | { ok: false; error: string }> {
     if (disposed || busy() || pendingLocal()) return { ok: false, error: "Connection in progress" };
     const origin = store.deviceScope();
     busy.set(true);
     lastError.set("");
     try {
-      const res = await store.requestAsync<{ computer: PairedComputer; status: RuntimeStatus }>("remote/connectComputer", {
-        id,
-        deviceName: platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)",
-      });
+      const deviceName = platform.os === "android" ? "Android (dsh-nsh)" : "Mobile (dsh-nsh)";
+      const res = await store.requestAsync<{ computer: PairedComputer; status: RuntimeStatus }>(
+        account ? "remote/accountConnect" : "remote/connectComputer",
+        account
+          ? { deviceId: account.deviceId, membershipId: account.membershipId, deviceName }
+          : { id, deviceName },
+      );
       if (disposed || store.deviceScope() !== origin || res.computer.id !== id) throw new Error("Unexpected remote computer");
       batch(() => applyConnected(res.computer, res.status));
       return { ok: true, computer: res.computer };

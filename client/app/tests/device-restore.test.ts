@@ -73,6 +73,26 @@ test("an unreadable device record retries storage instead of starting a local ru
   expect(app.storage()[key]).toBe("{");
 });
 
+test("first phone launch lands on the welcome mark once and releases the device tabs", async () => {
+  const options = {
+    ...phone,
+    reducedMotion: false,
+    colorScheme: "light",
+    safeArea: { top: 47, bottom: 34 },
+  } as const;
+  const app = await open(fixture, options);
+  await app.waitFor("id:first-launch");
+  expect(app.viewStyle("id:mobile-connection-logo")?.opacity).toBe(0);
+  await app.waitUntil(() => app.count("id:first-launch") === 0, { timeout: 8000 });
+  expect(app.viewStyle("id:mobile-connection-logo")?.opacity).toBe(1);
+  await app.press("id:mobile-method-lan");
+  await app.waitFor("id:mobile-pair-input");
+  expect(app.accessibility("id:mobile-method-lan")?.selected).toBe(true);
+  const restored = await open(fixture, { ...options, storage: app.storage() });
+  await restored.waitFor("id:mobile-scan-submit");
+  expect(restored.count("id:first-launch")).toBe(0);
+});
+
 test("first launch does not infer a device from account status or the most recent pairing", async () => {
   const app = await open(fixture, phone);
   await app.waitFor("id:mobile-onboarding-devices");

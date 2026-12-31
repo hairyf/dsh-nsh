@@ -1,4 +1,5 @@
 import { agentTab, workspaceSlots } from "../../../inject/workspace";
+import { getWorkspaceProvider } from "../../../inject/app";
 import {
   cleanup,
   computed,
@@ -298,6 +299,7 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
     t = translator(s),
     open = p.details.overviewOpen;
   const cwd = computed(() => workspacePath(s));
+  const providerSection = () => getWorkspaceProvider(s)?.workspaceProvider?.OverviewSection;
   const stats = linkedSignal<{ added: number; removed: number; files: number } | null>(() => {
     cwd();
     return null;
@@ -420,6 +422,12 @@ function OverviewContent(p: OverviewProps & { popup?: boolean }) {
             </If>
           </Button>
         )}
+      </Each>
+      <Each of={open() && providerSection() ? [providerSection()!] : []}>
+        {item => {
+          const Section = item();
+          return <Section store={s} />;
+        }}
       </Each>
       <Each of={s.activeSessionId() ? [s.activeSessionId()!] : []} key={(id) => id}>
         {() => (

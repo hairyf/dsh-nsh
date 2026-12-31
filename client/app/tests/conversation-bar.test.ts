@@ -238,7 +238,7 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
   expect(app.shows(overview)).toBe(false);
   singleLine(app, "New chat");
   await app.press("id:desktop-search-icon");
-  await app.waitFor("text:Search chats on this computer");
+  await app.waitFor("text:Search chats, workspaces, files, settings and actions");
   await app.keyboard.press("escape");
 });
 
@@ -352,6 +352,32 @@ test("classic desktop: only the title appears during work, approval, startup, di
   await app.press(title);
   await app.waitFor("id:session-detail");
 });
+
+for (const [platform, width, fontScale] of [
+  ["android", 320, 1.4],
+  ["ios", 360, 1.4],
+  ["android", 390, 1],
+] as const) {
+  test(`classic ${platform}: long title leaves room for the model at ${width}`, async () => {
+    const app = await open(fixture, { ...desktop, platform, width, fontScale });
+    await app.waitFor(title);
+    await app.press("id:fixture-long");
+    const model = "id:chat-model";
+    const name = model + " >> text:DeepSeek-V4-Flash-Long-Context";
+    await app.waitFor(name);
+    const box = app.layout(model)!;
+    expect(box.width).toBeGreaterThanOrEqual(112);
+    expect(app.layout(name)!.width).toBeGreaterThanOrEqual(66);
+    expect(app.layout(title)!.width).toBeGreaterThanOrEqual(44);
+    expect(app.layout(title)!.x + app.layout(title)!.width).toBeLessThanOrEqual(box.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(app.layout(create)!.x);
+    for (const id of [title, create, "id:chat-open-drawer"]) {
+      expect(Math.abs(center(app, id) - center(app, model))).toBeLessThanOrEqual(1);
+    }
+    await app.press(model);
+    await app.waitFor("id:conversation-choice-dialog");
+  });
+}
 
 test("classic iOS: new chat opens a draft and hides the header action", async () => {
   const app = await open(fixture, { ...desktop, platform: "ios", width: 390, height: 844 });

@@ -2,39 +2,44 @@ import {
   batch,
   cleanup,
   computed,
-  effect,
-  List,
-  type ListRef,
+  linkedSignal,
   Scroll,
   signal,
   Storage,
   Text,
   View,
-  windowSize,
+  type ViewRef,
 } from "nsh";
-import { Input } from "nsh/base";
-import { Dialog } from "../../../../client/components/native/dialog";
+import { Button as BaseButton, ContextMenu, Input, Menu, MenuItem } from "nsh/base";
+import { Action, Glyph, Separator } from "../../../../client/app/features/sessions/controls";
 import {
-  backdrop,
   Button,
+  buttonLabel,
+  buttonLook,
   colors,
-  dialogCard,
-  dialogTitle,
   Icon,
+  menuPopup,
+  menuItemLook,
+  menuItemLabel,
+  menuItemNote,
+  Spinner,
+  fieldLook,
   inputLook,
-  Press,
 } from "../../../../client/components/gallery-ui";
-import { modalEscape } from "../../../../client/components/native/modal-escape";
-import { PathLabel } from "../../../../client/components/native/path-label";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { RemoteHost } from "../../../../client/shared/domain-types";
-import { HostEditor, sshAddress } from "../../../../client/app/pages/devices/ssh-hosts";
+import { sshAddress } from "../../../../client/app/pages/devices/ssh-hosts";
+import { ConnectionForm } from "./connection-form";
 import { translator } from "../../../../client/app/pages/layout";
 import {
   createSshAuth,
   SshAuthFields,
 } from "../../../../client/app/features/ssh-workspace/authentication";
+import { LocalTargets, type LocalKind } from "./local-targets";
+import { describeFailure } from "../../../../client/app/features/ssh-workspace/workbench-state";
 import { FolderPicker } from "./folder-picker";
+import { InlineError } from "../../../../client/app/ui/inline-error";
+import { hostError } from "./host-error";
 import {
   endpointOf,
   folderError,
@@ -44,7 +49,7 @@ import {
 export const pathKey = (h: RemoteHost) => "ssh.lastRoot." + h.id;
 
 type Alias = { alias: string; hostname: string | null; username: string | null; port: number };
-type Choice = { host: RemoteHost; detail: string; config: boolean };
+type Choice = { host: RemoteHost; detail: string };
 
 // The preview is best effort. Pass the original alias to OpenSSH so it can
 // resolve User, Port, Match and other settings when the connection starts.
@@ -64,7 +69,6 @@ function aliasChoice(a: Alias): Choice {
       hasDsh: false,
     },
     detail: sshAddress(a.username, a.hostname || a.alias, a.port),
-    config: true,
   };
 }
 
@@ -76,8 +80,14 @@ export function Connect(p: {
   busy: boolean;
   problem: string;
   clearError: () => void;
-  onConnect: (host: RemoteHost, path: string, password?: string) => void;
-  onClose: () => void;
+  local?: LocalKind;
+  lockTarget?: (locked: boolean) => void;
+  onConnect: (
+    host: RemoteHost,
+    path: string,
+    password?: string,
+    project?: { name: string; created: (path: string) => void },
+  ) => void;
 }) {
   const t = translator(p.store);
   const saved = computed(() => p.store.remoteHosts().filter((h) => h.kind === "ssh"));
@@ -89,25 +99,38 @@ export function Connect(p: {
     ...saved().map((host) => ({
       host,
       detail: sshAddress(host.username, host.address, host.port),
-      config: false,
     })),
     ...aliases(),
   ]);
-  const empty = () => !loading() && !hosts().length;
+  const hostWidth = signal(300);
+  const menuOpen = signal(false);
   const query = signal("");
-  const shown = computed(() => {
+  const choices = computed(() => {
     const needle = query().trim().toLowerCase();
     return needle
-      ? hosts().filter((item) =>
-          (item.host.name + " " + item.detail).toLowerCase().includes(needle),
+      ? hosts().filter(({ host, detail }) =>
+          (host.name + " " + detail).toLowerCase().includes(needle),
         )
       : hosts();
   });
+  const rows = new Map<string, ViewRef>();
+  const hostPopup = () =>
+    menuPopup({ minWidth: Math.min(hostWidth(), hosts().length > 6 ? 260 : 160) });
   const editing = signal<{ host?: RemoteHost } | null>(null);
-  const browsing = signal<RemoteHost | undefined>(undefined);
-  const active = () => !editing() && !browsing();
+  const browser = linkedSignal((): { host: RemoteHost; loading: boolean } | undefined => {
+    p.store.deviceScope();
+    return undefined;
+  });
+  const browseError = linkedSignal((): string => {
+    p.store.deviceScope();
+    return "";
+  });
+  const browsing = () => browser()?.host;
+  const connecting = () => !!browser()?.loading;
   const selectedId = signal("");
-  const selected = () => shown().find((item) => item.host.id === selectedId())?.host;
+  const localTarget = signal<RemoteHost | undefined>(undefined);
+  const selected = () =>
+    p.local ? localTarget() : hosts().find((item) => item.host.id === selectedId())?.host;
   const auth = createSshAuth();
   const { password, secret } = auth;
   const selectedEndpoint = signal("");
@@ -117,7 +140,15 @@ export function Connect(p: {
     const host = selected();
     return !!host && sameHost(host) && auth.ready();
   };
-  const path = signal("~");
+  const path = signal("");
+  const project = signal("");
+  const manual = signal(!!p.host && !!p.path);
+  const projectError = () => {
+    const name = project().trim();
+    if (name === "." || name === ".." || /[\/\\\p{Cc}]/u.test(name))
+      return t("请输入单个项目名称。", "Enter a project name without path separators.");
+    return "";
+  };
   const recent = signal("");
   const pathError = computed(() => folderError(path(), t));
   const valid = () => !!selected() && !pathError();
@@ -125,7 +156,25 @@ export function Connect(p: {
     disposed = false;
   cleanup(() => {
     disposed = true;
+    p.lockTarget?.(false);
   });
+  function resetBrowser() {
+    browser.set(undefined);
+    browseError.set("");
+  }
+  function chooseLocal(host?: RemoteHost) {
+    if (host && sameHost(host)) return;
+    batch(() => {
+      revision++;
+      localTarget.set(host);
+      selectedId.set(host?.id || "");
+      selectedEndpoint.set(host ? endpointOf(host) : "");
+      path.set("");
+      project.set("");
+      resetBrowser();
+      p.clearError();
+    });
+  }
   function select(host: RemoteHost, initial?: string, known?: AuthMethod) {
     if (sameHost(host)) {
       if (known && !p.busy) {
@@ -136,10 +185,12 @@ export function Connect(p: {
     }
     if (!initial) p.clearError();
     batch(() => {
+      resetBrowser();
       selectedId.set(host.id);
       selectedEndpoint.set(endpointOf(host));
       auth.restore(host, known);
-      path.set(initial || "~");
+      project.set("");
+      path.set(initial || "");
       recent.set("");
     });
     const mark = ++revision;
@@ -149,7 +200,7 @@ export function Connect(p: {
         const last = JSON.parse(raw);
         if (last.endpoint === endpointOf(host) && typeof last.root === "string") {
           recent.set(last.root);
-          if (!initial) path.set(last.root);
+          if (!initial && manual()) path.set(last.root);
         }
       })
       .catch(() => {});
@@ -164,22 +215,25 @@ export function Connect(p: {
       if (match) select(match.host, p.path, p.auth);
     } else if (!p.path && hosts().length) select(hosts()[0].host);
   }
-  initialSelection();
-  void p.store
-    .requestAsync<Alias[]>("sshWorkspace/aliases", {})
-    .then((rows) => {
-      if (disposed) return;
-      aliases.set(rows.map(aliasChoice));
-      initialSelection();
-    })
-    .catch(() => {
-      if (!disposed) configError.set(true);
-    })
-    .finally(() => {
-      if (!disposed) loading.set(false);
-    });
+  if (!p.local) initialSelection();
+  if (!p.local)
+    void p.store
+      .requestAsync<Alias[]>("sshWorkspace/aliases", {})
+      .then((rows) => {
+        if (disposed) return;
+        aliases.set(rows.map(aliasChoice));
+        initialSelection();
+      })
+      .catch(() => {
+        if (!disposed) configError.set(true);
+      })
+      .finally(() => {
+        if (!disposed) loading.set(false);
+      });
   function edit(host?: RemoteHost) {
+    resetBrowser();
     password.set("");
+    p.lockTarget?.(true);
     editing.set({ host });
   }
   function finishEdit(
@@ -191,8 +245,8 @@ export function Connect(p: {
       editing()?.host?.id === selectedId() &&
       !hosts().some((item) => item.host.id === selectedId());
     editing.set(null);
+    p.lockTarget?.(false);
     if (host || removed) {
-      query.set("");
       const current = host ?? hosts()[0]?.host;
       if (current) select(current, open?.path ?? (!revision ? p.path : undefined), known);
       else {
@@ -202,35 +256,40 @@ export function Connect(p: {
     }
     if (host && open) {
       details.set(false);
-      p.onConnect(host, open.path, open.password);
+      if (open.path) p.onConnect(host, open.path, open.password);
+      else {
+        password.set(open.password ?? "");
+        browse();
+      }
     }
   }
   function choose(host: RemoteHost) {
     if (p.busy) return;
-    batch(() => {
-      query.set("");
-      select(host, !revision ? p.path : undefined);
-    });
+    select(host, !revision ? p.path : undefined);
   }
+  const ready = () =>
+    !p.busy && !browsing() && authReady() && (project().trim() ? !projectError() : valid());
+  const picked = (folder: string) => {
+    resetBrowser();
+    project.set("");
+    path.set(folder);
+    p.clearError();
+  };
   const connect = () => {
     const host = selected();
-    if (p.busy || !host || !valid() || !authReady()) return;
+    if (!host || !ready()) return;
     const value = secret();
     password.set("");
     details.set(false);
-    p.onConnect(host, path(), value);
-  };
-  const close = () => {
-    if (!p.busy && active()) {
-      password.set("");
-      p.onClose();
-    }
+    const name = project().trim();
+    p.onConnect(host, path(), value, name ? { name, created: picked } : undefined);
   };
   function browse() {
-    if (p.busy || !authReady()) return;
+    if (p.busy || browsing() || !authReady()) return;
     revision++;
     p.clearError();
-    browsing.set(selected());
+    browseError.set("");
+    browser.set({ host: selected()!, loading: true });
   }
   function pick(folder?: string) {
     const host = selected(),
@@ -242,12 +301,22 @@ export function Connect(p: {
       host.id === target.id &&
       endpointOf(host) === endpointOf(target)
     )
-      path.set(folder);
-    else password.set("");
-    browsing.set(undefined);
+      picked(folder);
+    else {
+      password.set("");
+      resetBrowser();
+    }
   }
   const hint = () => {
     const error = p.problem;
+    if (p.local && !error.startsWith("already-exists:")) return hostError(p.local, error, t);
+    if (error.startsWith("already-exists:"))
+      return t(
+        "项目文件夹已存在，请更换名称或选择已有目录。",
+        "This project already exists. Choose another name or open the existing folder.",
+      );
+    if (/^ssh\/(host-key-verification-failed|network-error|timeout|sftp-unavailable)/.test(error))
+      return describeFailure(error, t);
     if (/host key|known_hosts|identification has changed/i.test(error))
       return t(
         "请在终端核对主机指纹后再连接。",
@@ -307,205 +376,298 @@ export function Connect(p: {
   const note = { fontSize: 12, lineHeight: 18 };
   const row = { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 };
   const label = () => ({ fontSize: 13, fontWeight: "500" as const, color: colors.text });
-  const rowHeight = 45;
-  const visibleRows = () => (windowSize().height < 650 ? 2 : windowSize().height < 800 ? 3 : 4);
-  const listHeight = () => rowHeight * Math.min(shown().length, visibleRows());
-  let list: ListRef | undefined;
-  // Reveal a restored or newly saved host without moving rows under the
-  // pointer when the user clicks a host that's already in view.
-  effect(() => {
-    if (!active() || query()) return;
-    const rows = shown();
-    const timer = setTimeout(() => {
-      if (rows.length <= visibleRows()) return;
-      const index = rows.findIndex((item) => item.host.id === selectedId());
-      if (index >= 0) list?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
-    }, 0);
-    return () => clearTimeout(timer);
-  });
-  modalEscape(active, close);
-  return (
-    <>
-      <Dialog
-        open={active()}
-        animation="fade"
-        closeOnSwipe={false}
-        closeOnBackdropPress={!p.busy}
-        closeOnEscape={!p.busy}
-        accessibilityLabel={t("SSH 远程工作区", "SSH workspace")}
-        onOpenChange={({ open }) => {
-          if (!open) close();
-        }}
-        backdropStyle={backdrop()}
-        style={{ width: 560, maxWidth: "94%", maxHeight: "92%", margin: "auto" }}
-      >
-        <View testID="ssh-connect-dialog" style={{ ...dialogCard(), maxHeight: "100%", gap: 12 }}>
-          <View style={row}>
-            <Icon name="terminal" size={20} tint={colors.text} />
-            <Text style={{ ...dialogTitle(), flex: 1 }}>
-              {t("SSH 远程工作区", "SSH workspace")}
-            </Text>
-            <If when={!empty()}>
-              <Button
-                testID="ssh-add"
-                label={t("添加主机", "Add host")}
-                icon="plus"
-                variant="ghost"
-                size="small"
-                disabled={p.busy}
-                onPress={() => edit()}
-              />
-            </If>
+  function Dialogs() {
+    return (
+      <>
+        <If when={editing()}>
+          <ConnectionForm store={p.store} initial={editing()?.host} close={finishEdit} />
+        </If>
+        <If when={browsing()}>
+          <FolderPicker
+            store={p.store}
+            host={browsing()!}
+            path={valid() ? path() : "~"}
+            password={secret}
+            ready={() => {
+              browser.set({ host: browsing()!, loading: false });
+              p.lockTarget?.(true);
+            }}
+            unlock={() => p.lockTarget?.(false)}
+            failed={(message) => {
+              resetBrowser();
+              browseError.set(message);
+            }}
+            done={pick}
+          />
+        </If>
+      </>
+    );
+  }
+  function Failure() {
+    return (
+      <If when={!!p.problem}>
+        <View style={row}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <InlineError message={hint()} detail={p.problem} />
           </View>
-          <If when={hosts().length > 4 || !!query()}>
-            <Input
-              {...inputLook()}
-              testID="ssh-host-search"
-              value={query()}
-              readonly={p.busy}
-              autoCapitalize="none"
-              autoCorrect={false}
-              accessibilityLabel={t("查找 SSH 主机", "Find an SSH host")}
-              placeholder={t("搜索主机、别名或地址", "Search hosts, aliases or addresses")}
-              onChange={(e) => {
-                query.set(e.value);
-                password.set("");
-                p.clearError();
-              }}
-              onSubmit={() => {
-                if (shown().length === 1) choose(shown()[0].host);
-              }}
+          <Button
+            variant="ghost"
+            size="small"
+            testID="ssh-error-details"
+            label={details() ? t("收起详情", "Hide details") : t("查看详情", "Show details")}
+            onPress={() => details.set(!details())}
+          />
+        </View>
+        <If when={details()}>
+          <InlineError message={p.problem} />
+        </If>
+      </If>
+    );
+  }
+  {
+    const field = () => fieldLook({ style: { height: 40, gap: 8, paddingHorizontal: 12 } });
+    const caption = () => ({ ...note, color: colors.muted });
+    const extra = () => manual() || auth.method() === "password";
+    const hostLabel = () =>
+      selected()?.name ??
+      (loading() ? t("正在读取主机…", "Loading hosts…") : t("选择主机", "Select host"));
+    return (
+      <>
+        <Scroll
+          testID="ssh-workspace-form"
+          style={{ flexShrink: 1 }}
+          contentStyle={{ gap: 16, padding: 1 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <If when={!!p.local}>
+            <LocalTargets
+              store={p.store}
+              kind={p.local!}
+              busy={p.busy}
+              value={selectedId()}
+              choose={chooseLocal}
             />
           </If>
-          <If
-            when={shown().length > 0}
-            else={
-              <Text style={{ ...note, color: colors.muted }}>
-                {loading()
-                  ? t("正在读取 SSH 配置…", "Reading SSH config…")
-                  : hosts().length
-                    ? t("未找到匹配的主机。", "No matching hosts.")
-                    : configError()
-                      ? t(
-                          "无法读取本机 SSH 配置，请手动添加主机。",
-                          "Cannot read the SSH configuration. Add a host manually.",
-                        )
-                      : t("尚未添加 SSH 主机。", "No SSH hosts yet.")}
-              </Text>
-            }
-          >
-            <List
-              ref={(r) => {
-                list = r;
-              }}
-              testID="ssh-hosts"
-              each={shown()}
-              keyExtractor={(item) => item.host.id}
-              estimatedItemSize={rowHeight}
-              style={{ height: listHeight() }}
-            >
-              {(item) => {
-                const host = () => item().host;
-                const chosen = () => host().id === selectedId();
-                return (
-                  <View
-                    style={{
-                      ...row,
-                      height: rowHeight,
-                      borderRadius: 7,
-                      paddingRight: 8,
-                      backgroundColor: chosen() ? colors.sidebarSelected : "transparent",
-                    }}
-                  >
-                    <Press
-                      testID={"ssh-host-" + host().id}
-                      disabled={p.busy}
-                      accessibilityLabel={host().name}
-                      accessibilityState={{ selected: chosen() }}
-                      onPress={() => choose(host())}
-                      style={{
-                        ...row,
-                        height: rowHeight,
-                        flex: 1,
-                        paddingHorizontal: 9,
-                        borderRadius: 7,
+          <If when={!p.local}>
+            <View style={{ gap: 6 }} onLayout={({ bounds }) => hostWidth.set(bounds.size.width)}>
+              <Text style={caption()}>{t("主机", "Host")}</Text>
+              <ContextMenu
+                disabled={p.busy || !selected()}
+                {...menuPopup()}
+                trigger={
+                  <View>
+                    <Menu
+                      align="start"
+                      margin={8}
+                      offset={4}
+                      {...hostPopup()}
+                      popupStyle={{ ...hostPopup().popupStyle, maxWidth: hostWidth() }}
+                      open={menuOpen()}
+                      onOpenChange={({ open }) => {
+                        menuOpen.set(open);
+                        if (!open) query.set("");
                       }}
-                      hoverStyle={{ backgroundColor: colors.raised }}
-                    >
-                      <Icon
-                        name={chosen() ? "check" : "terminal"}
-                        size={15}
-                        tint={chosen() ? colors.text : colors.faint}
-                      />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ ...label(), numberOfLines: 1 }}>{host().name}</Text>
-                        <Text
-                          style={{
-                            ...note,
-                            color: colors.muted,
-                            fontFamily: "monospace",
-                            numberOfLines: 1,
-                          }}
+                      trigger={
+                        <BaseButton
+                          {...field()}
+                          testID="ssh-host-selector"
+                          disabled={p.busy}
+                          accessibilityLabel={hostLabel()}
                         >
-                          {item().detail}
-                        </Text>
-                      </View>
-                    </Press>
-                    <If when={!item().config}>
-                      <Button
-                        variant="ghost"
-                        size="small"
-                        disabled={p.busy}
-                        label={t("编辑", "Edit")}
-                        onPress={() => edit(host())}
-                      />
-                    </If>
+                          <Text style={{ ...label(), flex: 1, numberOfLines: 1 }}>
+                            {hostLabel()}
+                          </Text>
+                          <Icon
+                            name={menuOpen() ? "chevron-up" : "chevron-down"}
+                            size={13}
+                            tint={colors.muted}
+                          />
+                        </BaseButton>
+                      }
+                    >
+                      <If when={menuOpen() && hosts().length > 6}>
+                        <Input
+                          {...inputLook()}
+                          autoFocus
+                          testID="ssh-host-search"
+                          value={query()}
+                          placeholder={t("筛选主机", "Filter hosts")}
+                          autoCorrect={false}
+                          autoCapitalize="none"
+                          onChange={({ value }) => query.set(value)}
+                          onKeyDown={({ key }) => {
+                            if (key === "ArrowDown")
+                              rows.get(choices()[0]?.host.id ?? "@add")?.focus();
+                            if (key === "ArrowUp") rows.get("@add")?.focus();
+                          }}
+                          onSubmit={() => {
+                            const first = choices()[0];
+                            if (!first) return;
+                            choose(first.host);
+                            menuOpen.set(false);
+                            query.set("");
+                          }}
+                        />
+                        <If when={!choices().length}>
+                          <Text style={{ ...menuItemNote(), padding: 8 }}>
+                            {t("没有匹配的主机", "No matching hosts")}
+                          </Text>
+                        </If>
+                      </If>
+                      <Each of={choices()} key={(choice) => choice.host.id}>
+                        {(choice) => {
+                          const id = choice().host.id;
+                          cleanup(() => {
+                            rows.delete(id);
+                          });
+                          return (
+                            <MenuItem
+                              testID={"ssh-host-" + id}
+                              role="menuitemradio"
+                              ref={(ref) => {
+                                if (ref) rows.set(id, ref);
+                              }}
+                              accessibilityLabel={choice().host.name}
+                              accessibilityDescription={choice().detail}
+                              checked={selectedId() === id}
+                              onSelect={() => choose(choice().host)}
+                              {...menuItemLook({
+                                tall: true,
+                                style: { alignItems: "center", paddingVertical: 4 },
+                              })}
+                            >
+                              <Glyph name="server" size={16} tint={colors.muted} />
+                              <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
+                                <Text
+                                  style={{
+                                    ...menuItemLabel(),
+                                    fontSize: 14,
+                                    fontWeight: selectedId() === id ? "600" : "400",
+                                  }}
+                                >
+                                  {choice().host.name}
+                                </Text>
+                                <Text
+                                  style={{
+                                    ...menuItemNote(),
+                                    fontSize: 12,
+                                    color: colors.muted,
+                                    numberOfLines: 1,
+                                  }}
+                                >
+                                  {choice().detail}
+                                </Text>
+                              </View>
+                              <View style={{ width: 16 }}>
+                                <If when={selectedId() === id}>
+                                  <Icon name="check" size={14} tint={colors.text} />
+                                </If>
+                              </View>
+                            </MenuItem>
+                          );
+                        }}
+                      </Each>
+                      <Separator />
+                      <MenuItem
+                        testID="ssh-add"
+                        accessibilityLabel={t("新建连接", "New Connection")}
+                        ref={(ref) => {
+                          if (ref) rows.set("@add", ref);
+                        }}
+                        onSelect={() => edit()}
+                        {...menuItemLook({ style: { height: 30 } })}
+                      >
+                        <Glyph name="plus" size={16} tint={colors.muted} />
+                        <Text style={menuItemLabel()}>{t("新建连接", "New Connection")}</Text>
+                      </MenuItem>
+                    </Menu>
                   </View>
-                );
-              }}
-            </List>
-          </If>
-          <Scroll
-            keyboardShouldPersistTaps="handled"
-            style={{ flexShrink: 1 }}
-            contentStyle={{ gap: 9, padding: 2 }}
-          >
-            <If when={configError() && !empty()}>
-              <Text style={{ ...note, color: colors.muted }}>
-                {t(
-                  "无法读取本机 SSH 配置，仍可手动添加主机。",
-                  "SSH config unavailable. You can still add a host manually.",
-                )}
-              </Text>
-            </If>
-            <If when={selected()}>
+                }
+              >
+                <If when={selected() && !selectedId().startsWith("config:")}>
+                  <Action
+                    testID="ssh-edit"
+                    label={t("编辑主机", "Edit host")}
+                    onSelect={() => edit(selected())}
+                  />
+                </If>
+                <Action
+                  testID="ssh-login-options"
+                  label={t("登录方式与路径", "Authentication and path")}
+                  checked={manual()}
+                  onSelect={() => manual.set(!manual())}
+                />
+              </ContextMenu>
+              <If when={configError()}>
+                <Text style={caption()}>
+                  {t(
+                    "无法读取本机 SSH 配置，仍可手动添加主机。",
+                    "SSH config unavailable. You can still add a host manually.",
+                  )}
+                </Text>
+              </If>
+            </View>
+            <If when={selected() && extra()}>
               <SshAuthFields
                 t={t}
                 auth={auth}
                 busy={p.busy}
-                autoFocus={!password() && !query()}
-                clearError={p.clearError}
+                clearError={() => {
+                  resetBrowser();
+                  p.clearError();
+                }}
                 submit={connect}
               />
+            </If>
+          </If>
+          <View style={{ gap: 6 }}>
+            <Text style={caption()}>{t("文件夹", "Folder")}</Text>
+            <BaseButton
+              {...field()}
+              testID="ssh-browse"
+              disabled={p.busy || !!browsing() || !authReady()}
+              onPress={browse}
+            >
+              <If
+                when={connecting()}
+                else={<Icon name="folder-open" size={16} tint={colors.muted} />}
+              >
+                <Spinner size={16} tint={colors.muted} />
+              </If>
+              <Text
+                style={{
+                  flex: 1,
+                  numberOfLines: 1,
+                  fontSize: 13,
+                  color: path() ? colors.text : colors.muted,
+                }}
+              >
+                {connecting()
+                  ? t("连接中…", "Connecting…")
+                  : path() || t("选择文件夹", "Select folder")}
+              </Text>
+              <Icon name="chevron" size={13} tint={colors.muted} />
+            </BaseButton>
+            <If when={!!browseError()}>
               <View style={row}>
-                <Text style={label()}>{t("远程目录", "Remote folder")}</Text>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <If when={shown().length > visibleRows()}>
-                    <Text style={{ ...note, color: colors.muted, numberOfLines: 1 }}>
-                      {selected()?.name}
-                    </Text>
-                  </If>
+                  <InlineError
+                    testID="ssh-folder-error"
+                    message={hostError(selected()?.kind, browseError(), t)}
+                    detail={browseError()}
+                  />
                 </View>
                 <Button
+                  testID="ssh-folder-retry"
+                  variant="secondary"
                   size="small"
-                  variant="ghost"
-                  testID="ssh-browse"
-                  icon="folder-open"
-                  label={t("浏览", "Browse")}
+                  label={t("重试", "Retry")}
                   disabled={p.busy || !authReady()}
                   onPress={browse}
                 />
               </View>
+            </If>
+            <If when={manual()}>
               <Input
                 {...inputLook()}
                 testID="ssh-path"
@@ -514,108 +676,80 @@ export function Connect(p: {
                 readonly={p.busy}
                 autoCapitalize="none"
                 autoCorrect={false}
-                accessibilityLabel={t("远程目录", "Remote folder")}
                 onSubmit={connect}
                 onChange={({ value }) => {
                   revision++;
-                  path.set(value);
-                  p.clearError();
+                  picked(value);
                 }}
               />
-              <If when={recent() && recent() !== path()}>
-                <Press
-                  testID="ssh-last-folder"
-                  disabled={p.busy}
-                  onPress={() => {
-                    path.set(recent());
-                    p.clearError();
-                  }}
-                  style={{ ...row, paddingVertical: 3 }}
-                >
-                  <Icon name="clock" size={13} tint={colors.muted} />
-                  <Text style={{ ...note, color: colors.muted }}>
-                    {t("上次打开", "Last opened")}
-                  </Text>
-                  <PathLabel path={recent()} passive />
-                </Press>
-              </If>
-              <If when={pathError()}>
+              <If when={path() && pathError()}>
                 <Text style={{ ...note, color: colors.warn }}>{pathError()}</Text>
               </If>
-            </If>
-            <If when={!!p.problem}>
-              <View style={row}>
-                <Text style={{ ...note, flex: 1, color: colors.danger, userSelect: "text" }}>
-                  {hint()}
-                </Text>
+              <If when={recent() && recent() !== path()}>
                 <Button
+                  testID="ssh-last-folder"
                   variant="ghost"
-                  size="small"
-                  testID="ssh-error-details"
-                  label={details() ? t("收起详情", "Hide details") : t("查看详情", "Show details")}
-                  onPress={() => details.set(!details())}
+                  icon="clock"
+                  label={recent()}
+                  disabled={p.busy}
+                  onPress={() => picked(recent())}
                 />
-              </View>
-              <If when={details()}>
-                <Text style={{ ...note, color: colors.muted, userSelect: "text" }}>
-                  {p.problem}
-                </Text>
               </If>
             </If>
-          </Scroll>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 8,
-            }}
-          >
-            <Button
-              label={t("取消", "Cancel")}
-              variant="secondary"
-              disabled={p.busy}
-              onPress={close}
+          </View>
+          <View style={{ gap: 6 }}>
+            <Text style={caption()}>{t("或新建项目", "Or create a project")}</Text>
+            <Input
+              {...inputLook({ style: { height: 40 } })}
+              testID="ssh-project-name"
+              readonly={p.busy}
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={project()}
+              placeholder={t("项目名称", "Project name")}
+              onSubmit={connect}
+              onChange={({ value }) => {
+                revision++;
+                resetBrowser();
+                project.set(value);
+                if (value) path.set("");
+                p.clearError();
+              }}
             />
-            <If
-              when={empty()}
-              else={
-                <Button
-                  label={p.busy ? t("正在连接", "Connecting") : t("打开工作区", "Open workspace")}
-                  testID="ssh-connect"
-                  busy={p.busy}
-                  disabled={p.busy || !valid() || !authReady()}
-                  onPress={connect}
-                />
-              }
-            >
-              <Button
-                testID="ssh-add"
-                label={t("添加主机", "Add host")}
-                icon="plus"
-                onPress={() => edit()}
-              />
+            <If when={projectError()}>
+              <Text style={{ ...note, color: colors.warn }}>{projectError()}</Text>
             </If>
           </View>
+          <Failure />
+        </Scroll>
+        <View
+          style={{
+            ...row,
+            justifyContent: "flex-end",
+            marginTop: 5,
+            marginHorizontal: -24,
+            paddingHorizontal: 24,
+            paddingTop: 12,
+            borderTopWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <BaseButton
+            testID="ssh-connect"
+            disabled={!ready()}
+            onPress={connect}
+            {...buttonLook("primary", {
+              style: { width: 88, height: 32, borderRadius: 16 },
+              disabled: () => !ready(),
+            })}
+          >
+            <Text style={buttonLabel("primary", { disabled: () => !ready() })}>
+              {p.busy ? t("创建中…", "Creating…") : t("创建", "Create")}
+            </Text>
+          </BaseButton>
         </View>
-      </Dialog>
-      <If when={editing()}>
-        <HostEditor
-          store={p.store}
-          initial={editing()?.host}
-          allowConnect={!editing()?.host}
-          close={finishEdit}
-        />
-      </If>
-      <If when={browsing()}>
-        <FolderPicker
-          store={p.store}
-          host={browsing()!}
-          path={valid() ? path() : "~"}
-          password={secret}
-          done={pick}
-        />
-      </If>
-    </>
-  );
+        <Dialogs />
+      </>
+    );
+  }
 }

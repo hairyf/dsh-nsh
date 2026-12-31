@@ -234,7 +234,12 @@ export function Devices(
                 <RelayCard store={store} controller={controller} />
               </View>
             </If>
-            <RemoteAccountCard store={store} />
+            <RemoteAccountCard
+              store={store}
+              onSignedInChange={(signedIn) => {
+                if (signedIn && controller.unavailable()) void controller.retry();
+              }}
+            />
           </View>
         </View>
       </View>

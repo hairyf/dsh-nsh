@@ -121,6 +121,13 @@ async fn login_two_factor_rotate_list_and_revoke_only_this_device() {
         .await
         .is_err()
     );
+    // An automatic credential refresh can begin between a status poll and
+    // the user's sign-out. The pending rotation must not swallow that tap.
+    let refreshing = svc
+        .remote_account("remote/accountRefresh", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(refreshing["busy"], "refresh");
     svc.remote_account("remote/accountLogout", json!({}))
         .await
         .unwrap();

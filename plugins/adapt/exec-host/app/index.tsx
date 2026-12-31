@@ -2,6 +2,7 @@ import { batch, cleanup, keymap, platform, signal, Storage } from "nsh";
 import { modalOpen } from "../../../../client/components/native/modal-escape";
 import type {
   AppPluginAdapter,
+  WorkspaceCreatorActions,
   WorkspaceProviderController,
 } from "../../../../client/inject/app-types";
 import type { DshStore } from "../../../../client/shared/app-store";
@@ -17,13 +18,17 @@ import { describeFailure } from "../../../../client/app/features/ssh-workspace/w
 import {
   connectRemote,
   endpointOf,
+  openingRequest,
   preferredAuth,
   rememberAuth,
   type AuthMethod,
   type Remote,
 } from "../../../../client/app/features/ssh-workspace/rpc";
 import { execHostMeta } from "../meta";
+import { listTargets, localKind, type LocalKind } from "./local-targets";
 import { Connect, pathKey } from "./connect";
+import { HostServices } from "./host-services";
+import { TransferDialog, type TransferRequest } from "./transfer";
 
 type Recent = { hostId: string; endpoint: string; root: string };
 type Project = { remote: Remote; host: RemoteHost; auth: AuthMethod; untrack: () => void };
@@ -51,9 +56,11 @@ export function sessionNotice(detail: string | undefined, zh: boolean) {
 export function createSshWorkspace(
   store: DshStore,
   onNavigate: () => void,
+  openCreator: () => void,
 ): WorkspaceProviderController {
   const projects = new Set<Project>();
-  const dialog = signal(false);
+  const transfer = signal<TransferRequest | undefined>(undefined);
+  const locked = signal(false);
   const busy = signal(false);
   const problem = signal("");
   const initial = signal<{ host?: RemoteHost; path?: string; auth?: AuthMethod }>({});
@@ -63,14 +70,16 @@ export function createSshWorkspace(
   const t = (zh: string, en: string) => (store.settings().lang === "zh-CN" ? zh : en);
   const recentKey = (path: string) => "ssh.recent." + path;
   let disposed = false;
+  let pending: ReturnType<typeof openingRequest> | undefined;
 
   function reveal(host?: RemoteHost, path?: string, auth?: AuthMethod) {
     if (disposed || modalOpen() || busy()) return;
     initial.set({ host, path, auth });
     problem.set("");
-    dialog.set(true);
+    openCreator();
   }
   function remove(project: Project) {
+    if (transfer()?.remote === project.remote) transfer.set(undefined);
     project.untrack();
     projects.delete(project);
   }
@@ -89,6 +98,7 @@ export function createSshWorkspace(
     root: string,
     password?: string,
     guard?: ReconnectGuard,
+    creation?: { close: () => void; project?: { name: string; created: (path: string) => void } },
   ) {
     if (disposed || busy()) return;
     const startDevice = guard?.device ?? store.deviceScope();
@@ -101,6 +111,31 @@ export function createSshWorkspace(
     const auth = password === undefined ? "key" : "password";
     initial.set({ host: target, path: root, auth });
     try {
+      const project = creation?.project;
+      if (project) {
+        pending = openingRequest(store);
+        const home = await connectRemote(store, target, "~", true, password, pending.requestId);
+        pending = undefined;
+        try {
+          for (const path of ["DSH", "DSH/Projects"]) {
+            if (stale()) return;
+            try {
+              await home.call("mkdir", { path });
+            } catch (e) {
+              if (!(e instanceof Error && e.message.startsWith("already-exists:"))) throw e;
+            }
+          }
+          if (stale()) return;
+          const path = "DSH/Projects/" + project.name;
+          await home.call("mkdir", { path });
+          if (stale()) return;
+          root = home.root.replace(/\/$/, "") + "/" + path;
+          project.created(root);
+        } finally {
+          await home.close();
+        }
+        if (stale()) return;
+      }
       let item = [...projects].find((p) => {
         if (p.host.id !== target.id || p.remote.endpoint !== endpointOf(target)) return false;
         const path = root.replace(/^~(?=\/|$)/, () => p.remote.home);
@@ -118,7 +153,9 @@ export function createSshWorkspace(
         item = undefined;
       }
       if (!item) {
-        const next = await connectRemote(store, target, root, false, password);
+        pending = openingRequest(store);
+        const next = await connectRemote(store, target, root, false, password, pending.requestId);
+        pending = undefined;
         if (stale()) {
           void next.close().catch(() => {});
           return;
@@ -127,6 +164,9 @@ export function createSshWorkspace(
           await next.close();
           throw new Error("ssh/invalid-workspace");
         }
+        if (!localKind(target.id)) next.transfer = (direction, path) => {
+          if (!disposed && !next.closed() && !transfer()) transfer.set({remote:next, direction, path});
+        };
         item = { remote: next, host: target, auth, untrack: trackRemote(next) };
         projects.add(item);
       } else if (stale()) {
@@ -134,12 +174,12 @@ export function createSshWorkspace(
       }
       const { workspace: ws, endpoint, hostId, root: path } = item.remote;
       if (!ws) throw new Error("ssh/missing-workspace");
-      rememberAuth(target, item.auth);
+      if (!localKind(target.id)) rememberAuth(target, item.auth);
       const data = JSON.stringify({ hostId, root: path, endpoint });
       void Storage.setItem(pathKey(target), data).catch(() => {});
       void Storage.setItem(recentKey(ws.path), data).catch(() => {});
       batch(() => {
-        dialog.set(false);
+        creation?.close();
         const switching = cwd() !== ws.path;
         if (switching) store.newDraft(ws.path, ws.id);
         store.workspaces.update((rows) =>
@@ -150,15 +190,17 @@ export function createSshWorkspace(
     } catch (e) {
       if (!stale()) {
         problem.set(e instanceof Error ? e.message : String(e));
-        dialog.set(true);
+        if (!creation && localKind(target.id)) store.showNotice(target.name, problem(), "error");
+        else if (!creation) openCreator();
       }
     } finally {
+      pending = undefined;
       if (!disposed) busy.set(false);
     }
   }
 
   async function reconnect(path = cwd()) {
-    if (disposed || !path || busy() || dialog()) return;
+    if (disposed || !path || busy() || modalOpen()) return;
     const origin: ReconnectGuard = {
       device: store.deviceScope(),
       session: store.activeSessionId(),
@@ -170,12 +212,25 @@ export function createSshWorkspace(
       origin.session !== store.activeSessionId() ||
       origin.cwd !== cwd() ||
       busy() ||
-      dialog();
+      modalOpen();
     const saved = await Storage.getItem(recentKey(path))
       .then((raw) => (raw ? (JSON.parse(raw) as Recent) : null))
       .catch(() => null);
     if (obsolete()) return;
     if (saved && typeof saved.hostId === "string" && typeof saved.root === "string") {
+      const kind = localKind(saved.hostId);
+      if (kind) {
+        try {
+          const rows = await listTargets(store, kind);
+          if (obsolete()) return;
+          const row = rows.find(item => item.host.id === saved.hostId && endpointOf(item.host) === saved.endpoint);
+          if (!row?.running) throw Error(t("目标不可用，请检查后重试。", "Target unavailable. Check it and retry."));
+          return connect(row.host, saved.root, undefined, origin);
+        } catch (error) {
+          if (!obsolete()) store.showNotice(kind === "docker" ? "Docker" : "WSL", String(error), "error");
+          return;
+        }
+      }
       const alias = saved.hostId.startsWith("config:") && saved.hostId.slice(7);
       const host = alias
         ? {
@@ -228,7 +283,8 @@ export function createSshWorkspace(
   function dispose() {
     if (disposed) return;
     disposed = true;
-    dialog.set(false);
+    void pending?.cancel();
+    transfer.set(undefined);
     busy.set(false);
     for (const p of projects) {
       p.untrack();
@@ -236,33 +292,53 @@ export function createSshWorkspace(
     }
     projects.clear();
   }
+  function Creator(p: WorkspaceCreatorActions & { local?: LocalKind; lockTarget?: (locked: boolean) => void }) {
+    cleanup(() => {
+      initial.set({});
+      problem.set("");
+    });
+    return (
+      <Connect
+        store={store}
+        host={initial().host}
+        path={initial().path}
+        auth={initial().auth}
+        busy={busy()}
+        problem={problem()}
+        clearError={() => problem.set("")}
+        onConnect={(host, path, password, project) =>
+          connect(host, path, password, undefined, { close: p.close, project })}
+        local={p.local}
+        lockTarget={p.lockTarget ?? (value => locked.set(value))}
+      />
+    );
+  }
+  function source(id: LocalKind) {
+    const browsing = signal(false);
+    return {
+      id,
+      label: id === "docker" ? "Docker" : "WSL",
+      busy: () => busy() || browsing(),
+      Creator: (p: WorkspaceCreatorActions) => <Creator close={p.close} local={id} lockTarget={value => browsing.set(value)} />,
+    };
+  }
   function Controls() {
     cleanup(keymap.bind({ "mod+shift+o": () => reveal() }, { when: "always" }));
-    return (
-      <If when={dialog()}>
-        <Connect
-          store={store}
-          host={initial().host}
-          path={initial().path}
-          auth={initial().auth}
-          busy={busy()}
-          problem={problem()}
-          clearError={() => problem.set("")}
-          onConnect={(target, root, password) => connect(target, root, password)}
-          onClose={() => dialog.set(false)}
-        />
-      </If>
-    );
+    return <If when={transfer() && !transfer()?.remote.closed()}>
+      <TransferDialog store={store} request={transfer()!} dismiss={() => transfer.set(undefined)} />
+    </If>;
   }
   return {
     isProject,
     connected,
-    busy,
+    busy: () => busy() || locked(),
     reveal: () => reveal(),
     reconnect,
     disconnect,
     initInstructions,
     dispose,
+    Creator,
+    localSources: [source("docker"), ...(platform.os === "windows" ? [source("wsl")] : [])],
     Controls,
   };
 }
@@ -273,6 +349,7 @@ export const execHostAppPlugin: AppPluginAdapter = {
   workspaceProvider: platform.desktop
     ? {
         create: createSshWorkspace,
+        OverviewSection: HostServices,
         sessionNotice,
       }
     : undefined,

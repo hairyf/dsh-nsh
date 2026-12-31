@@ -6,12 +6,19 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import vm from 'node:vm';
+import QRCode from 'qrcode';
 import { apply, createLinkController, encodeQrRows } from '../index.js';
 import { resolveDshTarget } from '../lib/dsh-target.js';
 import { customTunnelUrl } from '../lib/tunnel.js';
 
 const pkgRoot = new URL('../', import.meta.url);
 const repoRoot = new URL('../../../', import.meta.url);
+
+test('pairing QR rows preserve the encoder orientation including asymmetric data modules', () => {
+  const link = 'dnsh://pair?v=1&k=' + 'A'.repeat(43) + '&s=AA&t=iroh%3A%2F%2F' + 'a7'.repeat(32);
+  const qr = QRCode.create(link, { errorCorrectionLevel: 'M' });
+  assert.equal(encodeQrRows(link).join(''), qr.modules.data.join(''));
+});
 
 function mockReq(method, url, body) {
   const payload = body === undefined ? '' : JSON.stringify(body);
@@ -91,12 +98,18 @@ test('host plugin route lifecycle: start, dnsh:// QR, iroh, custom tunnel, auth,
   let irohClosed = false;
 
   const mockLoadIroh = async () => ({
-    SecretKey: { fromBytes: (b) => b, generate: () => new Uint8Array(32) },
     Endpoint: {
-      async bind() {
+      async bind({ secretKey }) {
+        assert.ok(secretKey instanceof Uint8Array);
+        assert.equal(secretKey.length, 32);
         let wakeAccept;
         return {
           id: () => fakeIrohId,
+          addr: () => ({
+            directAddresses: () => ['127.0.0.1:51234', '192.168.1.3:51234', '192.168.1.3:51234', '10.0.0.1:0', '192.0.2.7:1234'],
+            relayUrl: () => 'https://aps1-1.relay.n0.iroh.link./',
+          }),
+          boundSockets: () => ['0.0.0.0:51234'],
           acceptNext: () => new Promise((resolve) => { wakeAccept = resolve; }),
           async close() {
             irohClosed = true;
@@ -172,6 +185,10 @@ test('host plugin route lifecycle: start, dnsh:// QR, iroh, custom tunnel, auth,
     assert.equal(irohOut.body.tunnel.url, `iroh://${fakeIrohId}`);
     assert.ok(irohOut.body.tunnelPairing.link.includes(encodeURIComponent(`iroh://${fakeIrohId}`)));
     assert.ok(irohOut.body.tunnelPairing.qrRows.length > 10);
+    const params = new URL(irohOut.body.tunnelPairing.link).searchParams;
+    assert.equal(params.get('i'), '192.168.1.3:51234,aps1-1.relay.n0.iroh.link.');
+    assert.equal(params.has('a'), false);
+    assert.equal(new URL(irohOut.body.pairing.link).searchParams.has('i'), false);
 
     // Custom tunnel normalizes https -> wss and starts loopback bridge
     const customRes = mockRes();
@@ -188,6 +205,7 @@ test('host plugin route lifecycle: start, dnsh:// QR, iroh, custom tunnel, auth,
     assert.equal(customOut.status, 200);
     assert.equal(irohClosed, true);
     assert.equal(customOut.body.tunnel.status, 'ready');
+    assert.equal(new URL(customOut.body.tunnelPairing.link).searchParams.has('i'), false);
     assert.equal(customOut.body.tunnel.url, 'wss://pair.example.com/');
     assert.match(customOut.body.tunnel.localAddress, /^127\.0\.0\.1:\d+$/);
 

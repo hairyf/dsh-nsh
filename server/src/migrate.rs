@@ -331,7 +331,7 @@ pub(crate) fn project_dir(cwd: &str) -> String {
 
 // RFC 8878 single-segment frame, raw blocks. The Host reads the header
 // independently of the event frame. No native codec or subprocess required.
-fn raw_frame(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn raw_frame(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd, 0xa0]);
     out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     let mut blocks = bytes.chunks(128 * 1024).peekable();

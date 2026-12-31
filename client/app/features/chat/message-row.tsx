@@ -20,6 +20,8 @@ import {
   type ViewRef,
 } from "nsh";
 import { ChatMarkdown } from "./chat-markdown";
+import { MarkdownView } from "../../../components/markdown-link";
+import { FoundText, markDocument, type FindMark } from "./transcript-find";
 import { alpha, colors, Icon, Press, Spinner, type IconName } from "../../../components/gallery-ui/index";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
 import { DshUiCard } from "../../../components/native/dsh-ui-card";
@@ -37,7 +39,7 @@ function textSize(store: DshStore) {
   return size === "compact" ? 14 : size === "large" ? 18 : 15;
 }
 
-export function UserMessage(props: MessageProps) {
+export function UserMessage(props: MessageProps & { match?: FindMark }) {
   const { store, item } = props;
   const content = computed(() => {
     const { comments, rest } = splitComments(item().text);
@@ -63,11 +65,11 @@ export function UserMessage(props: MessageProps) {
           </If>
           <If when={content().quote && !content().title}>
             <View style={{ borderLeftWidth: 2, borderColor: colors.faint, paddingLeft: 10 }}>
-              <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 21, color: colors.muted }}>{content().quote}</Text>
+            <Text style={{ userSelect: "text", fontSize: 14, lineHeight: 21, color: colors.muted }}><FoundText text={content().quote ?? ""} mark={props.match} /></Text>
             </View>
           </If>
           <If when={content().body}>
-            <Text style={{ userSelect: "text", fontSize: textSize(store), lineHeight: textSize(store) + 8, color: colors.text }}>{content().body}</Text>
+            <Text style={{ userSelect: "text", fontSize: textSize(store), lineHeight: textSize(store) + 8, color: colors.text }}><FoundText text={content().body} before={content().quote ?? ""} mark={props.match} /></Text>
           </If>
         </BaseButton>
       </If>
@@ -78,7 +80,7 @@ export function UserMessage(props: MessageProps) {
   );
 }
 
-function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: () => string }) {
+function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: () => string; match?: FindMark }) {
   const { store, item } = props;
   const blocks = computed(() => item().dshUiBlocks.filter((block): block is Record<string, JsonValue> =>
     block !== null && typeof block === "object" && !Array.isArray(block)));
@@ -104,12 +106,16 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: (
   return (
     <View style={{ gap: 10 }}>
       <If when={markdown()}>
-        <ChatMarkdown
+        <If when={!!props.match} else={<ChatMarkdown
           store={store}
           text={markdown()}
           streaming={writing()}
           animate={item().streaming && animate()}
-        />
+        />}>
+          <MarkdownView files={fileOpener(store)} selectable markdown={markdown()} options={{ html: false }}
+            styles={{ root: { fontSize: textSize(store), lineHeight: 28, color: colors.text }, link: { color: colors.accent } }}
+            decorate={document => { if (props.match) markDocument(document, props.match); }} />
+        </If>
       </If>
       <If when={visual()}>
         <Each of={blocks()} key="index">{block => <DshUiCard store={store} block={block} />}</Each>
@@ -208,7 +214,7 @@ function WorkViewport(props: { nested?: boolean; children?: JSX.Element }) {
   </Scroll>;
 }
 
-type RowProps = { copyOnly?: boolean; nested?: boolean; row: () => ChatRow; store: DshStore; compact: boolean };
+type RowProps = { copyOnly?: boolean; nested?: boolean; row: () => ChatRow; store: DshStore; compact: boolean; match?: FindMark };
 
 function workIcon(name: string): IconName {
   if (["read", "read_image", "write", "edit", "apply_patch"].includes(name)) return "file";
@@ -252,7 +258,7 @@ function thoughtBody(store: DshStore, item: TranscriptItem) {
   return store.settings().cotTranslation ? translated || original : original || translated;
 }
 
-function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: () => Row<"assistant">; store: DshStore; compact: boolean }) {
+function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: () => Row<"assistant">; store: DshStore; compact: boolean; match?: FindMark }) {
   const { store, row } = props;
   const item = () => row().item;
   const zh = () => store.settings().lang === "zh-CN";
@@ -306,7 +312,7 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         </View>
       </If>
       <If when={item().text || item().attachments.length || item().dshUiBlocks.length}>
-        <Reply item={item} store={store} identity={() => row().key} />
+        <Reply item={item} store={store} identity={() => row().key} match={props.match} />
       </If>
       <If when={item().interrupted}>
         <Text style={{ fontSize: 13, color: colors.muted }}>{zh() ? "已停止" : "Stopped"}</Text>
@@ -525,8 +531,8 @@ export function ChatMessage(props: RowProps): JSX.Element {
     {row => {
       const as = <K extends ChatRow["kind"],>() => row() as Row<K>;
       switch (row().kind) {
-        case "user": return <UserMessage copyOnly={props.copyOnly} item={() => as<"user">().item} store={store} compact={props.compact} />;
-        case "assistant": return <AssistantMessage copyOnly={props.copyOnly} nested={props.nested} row={as<"assistant">} store={store} compact={props.compact} />;
+        case "user": return <UserMessage match={props.match} copyOnly={props.copyOnly} item={() => as<"user">().item} store={store} compact={props.compact} />;
+        case "assistant": return <AssistantMessage match={props.match} copyOnly={props.copyOnly} nested={props.nested} row={as<"assistant">} store={store} compact={props.compact} />;
         case "notice": {
           const item = () => as<"notice">().item;
           if (item().noticeKind === "separator") return (

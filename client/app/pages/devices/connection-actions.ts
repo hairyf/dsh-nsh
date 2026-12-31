@@ -1,4 +1,5 @@
 import { cleanup, signal } from "nsh";
+import type { RemoteAccountHost } from "../../../shared/contracts/remote-account";
 import type { PairedComputer, RemoteHost } from "../../../shared/domain-types";
 import { remoteAdvice, remoteIssue } from "../../utils/remote-issue";
 import { actionError } from "../../ui/action-error";
@@ -7,7 +8,7 @@ import { type PageProps, translator } from "../layout";
 import type { ConnectionMethod } from "./connection-layout";
 import { parsePairLink } from "./gateway";
 import { lanEndpoint, matchesEndpoint, parseDirectAddress } from "./lan";
-import { scanPairCode } from "./pair-scan";
+import { PairScanner } from "./pair-scan-page";
 
 export type MobileDeviceProps = PageProps & {
   mobileConnection?: MobileConnection;
@@ -24,6 +25,7 @@ export function connectionActions(p: MobileDeviceProps) {
   const pairedOpen = signal(false);
   const signedIn = signal(false);
   const scanning = signal(false);
+  const scanner = PairScanner();
   const busy = () => scanning() || !!connection?.busy();
   const lanHosts = () => store.remoteHosts().filter((host) => host.kind === "lan");
   const endpoint = signal("");
@@ -45,6 +47,7 @@ export function connectionActions(p: MobileDeviceProps) {
   let disposed = false;
   cleanup(() => {
     disposed = true;
+    if (scanning()) scanner?.cancel();
   });
 
   function resetTarget(target: string) {
@@ -231,8 +234,10 @@ export function connectionActions(p: MobileDeviceProps) {
   }
   async function scan() {
     if (busy() || disposed || manual()) return;
+    if (!scanner) return;
     scanning.set(true);
-    const code = await scanPairCode().catch(() => ({ status: "failed" }) as const);
+    scanError.set("");
+    const code = await scanner.open(t);
     if (disposed) return;
     scanning.set(false);
     if (busy() || code.status === "cancelled") return;
@@ -243,21 +248,27 @@ export function connectionActions(p: MobileDeviceProps) {
         ? t("请允许使用相机，或使用配对链接。", "Allow camera access or use a pairing link.")
         : code.status === "unavailable"
           ? t("相机不可用，请使用配对链接。", "Camera unavailable. Use a pairing link.")
-          : code.status === "invalid"
-            ? t("未识别到配对码，请重新扫码。", "No pairing code found. Scan again.")
-            : t(
-                "扫码失败，请重试或使用配对链接。",
-                "Scan failed. Try again or use a pairing link.",
-              ),
+          : t("扫码失败，请重试或使用配对链接。", "Scan failed. Try again or use a pairing link."),
     );
   }
-  async function connect(c: PairedComputer) {
+  async function connect(c: PairedComputer | RemoteAccountHost) {
     if (busy()) return;
-    const result = await connection?.connectComputer(c.id);
+    hint.set("");
+    const result =
+      "deviceId" in c
+        ? await connection?.connectComputer("remote-" + c.deviceId, c)
+        : await connection?.connectComputer(c.id);
     if (!result || disposed) return;
     if (result.ok) {
       store.showNotice(t("已连接", "Connected"), c.name, "success");
       p.navigate("chats");
+    } else if ("deviceId" in c && result.error.includes("gateway/approval-required")) {
+      hint.set(
+        t(
+          "已请求访问会话。请在电脑「设备」中为这台手机点「授权会话」，然后再点「连接」。",
+          "Session access requested. In Devices on your computer, allow sessions for this phone, then tap Connect again.",
+        ),
+      );
     } else if (!showSessionIssue(result.error)) {
       actionError("connect", remoteAdvice(remoteIssue(result.error), t), t);
     }
@@ -293,7 +304,6 @@ export function connectionActions(p: MobileDeviceProps) {
     scanError,
     hint,
     busy,
-    scanning,
     scan,
     submit,
     lanHosts,

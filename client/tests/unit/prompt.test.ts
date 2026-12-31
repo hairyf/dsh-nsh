@@ -213,10 +213,11 @@ test("repeated Up at history head rechecks the live inbox; Down never withdraws"
   assert.equal(historyStep([], [copy], -1, -1), null);
 });
 
-test("Ctrl+C/D prioritise interruption over selection; idle Ctrl+C copies the full folded source", () => {
+test("Ctrl+C copies folded selections and interrupts only without a selection", () => {
   const pasted = replaceSelection(draftOf("前后", 1), "一\n二\n三\n四\n五\n六", true);
   const selected = { ...pasted, selection: sourceRange({ start: 1, end: 2 }, pasted.block) };
-  assert.equal(interruptTarget(selected, true, "c"), "stop");
+  assert.equal(interruptTarget(selected, true, "c"), "copy");
+  assert.equal(interruptTarget(pasted, true, "c"), "stop");
   assert.equal(interruptTarget(selected, true, "d"), "stop");
   assert.equal(interruptTarget(selected, false, "c"), "copy");
   assert.equal(selected.text.slice(selected.selection.start, selected.selection.end), "一\n二\n三\n四\n五\n六");

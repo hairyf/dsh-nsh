@@ -74,7 +74,7 @@ function Login(p: { store: DshStore; onOther: () => void }) {
           />
         }
         actions={
-          <View style={{ alignItems: "flex-start", gap: 8 }}>
+          <View style={{ alignItems: "center", gap: 8 }}>
             <SlideAction
               testID="onboarding-login"
               label={label()}

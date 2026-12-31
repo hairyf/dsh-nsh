@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { runners, tuiAsset } from "../tui/packages.ts";
+import { runners } from "../tui/packages.ts";
 import {
   archives,
   desktop,
@@ -38,7 +38,6 @@ export function groups(version: string) {
       result.set(`update-${os}-${arch}`, [archive]);
     }
   }
-  for (const key of Object.keys(runners)) result.set(`dnsh-${key}`, [tuiAsset(version, key)]);
   return result;
 }
 
@@ -248,9 +247,7 @@ export function matrix(version: string, present: ReadonlySet<string>) {
     .map((id) => {
       const [flavor, platform, arch] = id.split("-");
       const target = platform.replace("windows", "win32").replace("macos", "darwin") + "-" + arch;
-      // Keep desktop packaging on its original image and spread ARM64 jobs across pools.
-      const runner =
-        id === "dnsh-darwin-arm64" ? "macos-26" : runners[target as keyof typeof runners];
+      const runner = runners[target as keyof typeof runners];
       assert(runner);
       return { id, flavor, platform, arch, target, runner };
     });

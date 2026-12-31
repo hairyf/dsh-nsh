@@ -1,6 +1,11 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
-import { Button, colors, inputLook, RoundButton } from "../../../components/gallery-ui/index";
+import {
+  Button,
+  colors,
+  inputLook,
+  RoundButton,
+} from "../../../components/gallery-ui/index";
 import { mutate } from "../layout";
 import { actionError } from "../../ui/action-error";
 import type { ConnectionActions } from "./connection-actions";

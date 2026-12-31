@@ -13,6 +13,8 @@ export interface RemoteAccountHost {
 export interface RemoteAccountSnapshot {
   serverUrl: string;
   signedIn: boolean;
+  hosting?: boolean;
+  online?: boolean;
   account: string | null;
   deviceId: string | null;
   provider: string | null;
@@ -31,9 +33,12 @@ export interface RemoteAccountRpc {
   "remote/accountStatus": [Empty, RemoteAccountSnapshot];
   "remote/accountSetServer": [Server, RemoteAccountSnapshot];
   "remote/accountProviders": [Server, RemoteAccountSnapshot];
-  "remote/accountLogin": [Server & { email: string; password: string }, RemoteAccountSnapshot];
+  "remote/accountLogin": [
+    Server & { email: string; password: string; host?: boolean },
+    RemoteAccountSnapshot,
+  ];
   "remote/accountVerify": [{ code: string }, RemoteAccountSnapshot];
-  "remote/accountOAuth": [Server & { providerId: string }, RemoteAccountSnapshot];
+  "remote/accountOAuth": [Server & { providerId: string; host?: boolean }, RemoteAccountSnapshot];
   "remote/accountOpen": [Empty, { loginUrl: string }];
   "remote/accountCancel": [Empty, RemoteAccountSnapshot];
   "remote/accountRefresh": [Empty, RemoteAccountSnapshot];

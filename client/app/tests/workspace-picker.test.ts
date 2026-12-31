@@ -131,10 +131,10 @@ test("narrow desktop: an invalid attachment fails atomically; retry and four-fil
 test("mentions clear the local matches and never search the paired computer's cwd locally", async () => {
   const app = await open(fixture, { ...desktop, clock: {} });
   await app.press("id:mention");
-  await app.waitFor("text:hit.ts");
+  await app.waitFor("text:src,README.md");
   await app.press("id:remote");
   await app.press("id:mention");
   await app.clock!.runFor(150);
-  expect(app.shows("text:hit.ts")).toBe(false);
-  expect(app.texts().join(" ").split("files/search:").length).toBe(2);
+  expect(app.shows("text:src,README.md")).toBe(false);
+  expect(app.texts().join(" ").split("files/list:").length).toBe(3);
 });

@@ -12,6 +12,7 @@ mount(() => {
   const scenario = signal<string | null>(null);
   void Storage.getItem("scenario").then(value => scenario.set(value ?? "login"));
   const requests = signal(0), logins = signal(0), stale = signal(false);
+  const membership = signal("");
   let initial = true, verifying = false;
   let state: RemoteAccountSnapshot = { serverUrl: saved, signedIn: false, account: null, deviceId: null, provider: null,
     hosts: [], providers: [], busy: null, needs2fa: false, waitingForBrowser: false, error: null };
@@ -21,13 +22,26 @@ mount(() => {
   }
   const store = {
     settings: () => ({ lang: locale() }),
-    async requestAsync(action: string) {
+    async requestAsync(action: string, params: Record<string, string>) {
+      if (
+        action === "remote/accountLogin" ||
+        action === "remote/accountOAuth" ||
+        action === "remote/accountLogout"
+      )
+        return store.request(action, params);
       if (action !== "remote/accountStatus") throw Error(action);
       if (initial) {
         initial = false;
         if (scenario() === "failure") throw Error("private-diagnostic");
         if (scenario() === "oauth") return update({ providers });
-        if (scenario() === "signed-in") return update({ signedIn: true, account: "demo", hosts: [host] });
+        if (scenario() === "signed-in")
+          return update({ signedIn: true, account: "demo", hosts: [host] });
+        if (scenario() === "connect")
+          return update({
+            signedIn: true,
+            account: "demo",
+            hosts: [{ ...host, clientVersion: "0.1.0+dsh-nsh.1" }],
+          });
       }
       switch (state.busy) {
         case "providers": {
@@ -75,9 +89,28 @@ mount(() => {
       }
     },
   } as unknown as DshStore;
-  return <View style={{ padding: 20, gap: 8 }}>
-    <If when={scenario() !== null}><RemoteAccountCard store={store} inlineLogin={!platform.desktop} /></If>
-    <Text>{`discovery:${requests()} login:${logins()}`}</Text>
-    <If when={stale()}><Text>poll in flight</Text></If>
-  </View>;
+  return (
+    <View style={{ padding: 20, gap: 8 }}>
+      <If when={scenario() !== null}>
+        <RemoteAccountCard
+          store={store}
+          inlineLogin={!platform.desktop}
+          onConnect={
+            scenario() === "connect"
+              ? async (row) => {
+                  membership.set(row.membershipId);
+                }
+              : undefined
+          }
+        />
+      </If>
+      <If when={!!membership()}>
+        <Text>{membership()}</Text>
+      </If>
+      <Text>{`discovery:${requests()} login:${logins()}`}</Text>
+      <If when={stale()}>
+        <Text>poll in flight</Text>
+      </If>
+    </View>
+  );
 });

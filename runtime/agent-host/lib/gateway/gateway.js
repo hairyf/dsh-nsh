@@ -7,6 +7,7 @@ import net from 'node:net';
 import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { generateKey, NoiseSession } from './noise.js';
+import { serveAccount } from './account.js';
 import { dialRelay, normalizeRelayUrl, RelayClient, wsToDuplex } from './relay.js';
 import { frame, Messages, PING, Wire } from './wire.js';
 
@@ -205,6 +206,7 @@ export class Gateway extends EventEmitter {
   #watching = new Map(); // response -> cleanup fn of open `?watch` streams
   // Volatile, per-device grants. Only the owning desktop's private pipe can set these.
   #sessions = new Map();
+  #account;
   #closed = false;
   #changed = false;
 
@@ -248,7 +250,7 @@ export class Gateway extends EventEmitter {
     });
   }
   #saveDevices() {
-    saveJson(join(this.#dir, 'devices.json'), [...this.#devices.values()].map(({ relayToken, ...device }) => device));
+    saveJson(join(this.#dir, 'devices.json'), [...this.#devices.values()].filter(device => !device.account).map(({ relayToken, ...device }) => device));
   }
 
   #changedSoon() {
@@ -310,7 +312,7 @@ export class Gateway extends EventEmitter {
 
   /** Listening (and maintaining relay control socket if enabled) exactly while a pairing is open or a device is paired. */
   #sync() {
-    const wanted = !this.#closed && (this.#pairing !== null || this.#devices.size > 0);
+    const wanted = !this.#closed && (this.#pairing !== null || [...this.#devices.values()].some(device => !device.account));
     if (wanted && !this.#server) this.#listen();
     else if (wanted && this.#server.listening && !this.#udp) this.#discover(this.#server.address().port);
     else if (!wanted && this.#server) this.#unlisten();
@@ -533,7 +535,7 @@ export class Gateway extends EventEmitter {
           typeof target.token !== 'string' || !target.token) throw new GatewayError('bad-request');
       this.#sessions.set(id, { port: target.port, token: target.token, key: device.publicKey });
     }
-    this.#connections.get(id)?.wire.close('access-changed');
+    this.#closeDevice(id, 'access-changed');
     this.#changedSoon();
   }
 
@@ -541,15 +543,23 @@ export class Gateway extends EventEmitter {
     for (const id of [...this.#sessions.keys()]) this.setSession(id, null);
   }
 
+  #closeDevice(id, reason) {
+    const connection = this.#connections.get(id);
+    if (!connection) return;
+    // A relay multiplexes clients on one WebSocket. End only this Noise wire.
+    if (this.#devices.get(id)?.account) connection.wire.send(7, 0);
+    connection.wire.close(reason);
+  }
+
   remove(id) {
     const device = this.#devices.get(id);
     if (!device) throw new GatewayError('not-found', 'no such device');
     this.#sessions.delete(id);
+    this.#closeDevice(id, 'removed');
     this.#devices.delete(id);
     this.#saveDevices();
     const dial = this.#dials.get(id);
     if (dial) { clearTimeout(dial.timer); this.#dials.delete(id); }
-    this.#connections.get(id)?.wire.close('removed');
     this.#sync();
     this.#changedSoon();
     return this.state();
@@ -570,21 +580,42 @@ export class Gateway extends EventEmitter {
     this.#accept(socket, { path: 'tunnel' });
   }
 
-  #accept(socket, { path = 'lan' } = {}) {
+  setAccount(config) {
+    if (config && config.deviceId === this.#account?.deviceId) {
+      this.#account.config.accessToken = config.accessToken;
+      return;
+    }
+    this.#account?.stop();
+    this.#account = undefined;
+    for (const device of this.#devices.values()) {
+      if (device.account) this.remove(device.id);
+    }
+    if (!config) return;
+    const privateKey = Buffer.from(config.privateKey, 'base64url');
+    const account = { privateKey, deviceId: config.deviceId, config };
+    account.stop = serveAccount(config, (socket, peer) => this.#accept(socket, { path: 'relay', account, peer }));
+    this.#account = account;
+  }
+
+  #accept(socket, { path = 'lan', account, peer } = {}) {
     socket.on('error', () => {});
     if (this.#pending.size >= this.maxPending) return void socket.destroy();
     this.#pending.add(socket);
     socket.once('close', () => { clearTimeout(timer); this.#pending.delete(socket); });
     // Until the first message that decrypts: a stranger that keeps its side open is dropped too.
     const timer = setTimeout(() => socket.destroy(), this.handshakeMs);
-    const session = new NoiseSession({ initiator: false, privateKey: this.key.privateKey, prologue: PROLOGUE });
+    const prologue = peer ? Buffer.from('dsh-nsh-remote/1:' + peer.connectionId) : PROLOGUE;
+    const session = new NoiseSession({ initiator: false, privateKey: account?.privateKey ?? this.key.privateKey, prologue });
     const messages = new Messages(socket, { max: 1024 });
     messages.handler = message => {
       messages.handler = undefined;
       let hello;
       try { hello = JSON.parse(session.readHandshake(message)); } catch { return socket.destroy(); }
       if (!hello || typeof hello !== 'object') return socket.destroy();
-      const reply = this.#admit(session.remoteStatic, hello);
+      if (peer && (account !== this.#account || session.remoteStatic.toString('base64url') !== peer.clientIdentityKey)) return socket.destroy();
+      const reply = this.#admit(session.remoteStatic, hello, account);
+      const deflate = !!reply.device && hello.acceptData === 'deflate-raw';
+      if (deflate) reply.body.sendData = 'deflate-raw';
       const sealed = frame(session.writeHandshake(Buffer.from(JSON.stringify(reply.body))));
       if (!reply.device) {
         messages.handler = () => {}; // nothing more is wanted from it
@@ -598,20 +629,25 @@ export class Gateway extends EventEmitter {
         clearTimeout(timer);
         this.#pending.delete(socket);
         messages.max = 65535; // the limit was for strangers
-        const wire = new Wire({ socket, session, initiator: false, messages, pingMs: this.pingMs, autostart: false });
+        const wire = new Wire({ socket, session, initiator: false, messages, pingMs: this.pingMs, autostart: false, deflate });
         if (this.#adopt(reply.device, wire, false, path)) wire.run(plain);
       };
     };
   }
 
   /** Who this is: a known device, or one that holds the pairing secret; otherwise why not. */
-  #admit(publicKey, hello) {
+  #admit(publicKey, hello, account) {
     if (hello.v !== 1) return { body: { v: 1, error: 'version' } };
     const id = fingerprint(publicKey);
     let device = this.#devices.get(id);
+    if (device && device.account !== account) return { body: { v: 1, error: 'unknown' } };
     if (device && device.publicKey !== publicKey.toString('base64url')) return { body: { v: 1, error: 'unknown' } };
     // A known device that pairs again (two computers joining each other) uses the secret up too.
-    const paired = hello.pair !== undefined && this.#takeSecret(hello.pair);
+    const paired = !account && hello.pair !== undefined && this.#takeSecret(hello.pair);
+    if (!device && account) {
+      device = { id, account, publicKey: publicKey.toString('base64url'), name: 'DSH Remote · ' + (text(hello.name, 64) || 'device'), platform: text(hello.platform, 32), kind: 'app', lastSeen: Date.now() };
+      this.#add(device);
+    }
     if (!device) {
       if (hello.pair === undefined) return { body: { v: 1, error: 'unknown' } };
       if (!paired) return { body: { v: 1, error: 'expired' } };
@@ -843,6 +879,7 @@ export class Gateway extends EventEmitter {
 
   close() {
     this.#closed = true;
+    this.#account?.stop();
     clearTimeout(this.#pairTimer);
     for (const { timer } of this.#dials.values()) clearTimeout(timer);
     for (const { wire } of this.#connections.values()) wire.close('closing');

@@ -77,8 +77,8 @@ export function TitleBar(props: {
         ? "搜索设置"
         : "Search settings"
       : props.zh
-        ? "搜索对话"
-        : "Search chats";
+        ? "统一搜索"
+        : "Search";
   const hover = () => ({ backgroundColor: colors.sidebarSelected });
   return (
     <View
@@ -341,7 +341,7 @@ export function ConversationBar(props: {
       testID="chat-conversation-bar"
       style={{
         flexDirection: "row",
-        gap: 8,
+        gap: platform.desktop ? 8 : 6,
         paddingLeft: props.compact ? 12 : 20,
         paddingRight: 12,
         paddingTop: platform.desktop ? 6 : safeArea().top + chatTop,

@@ -12,7 +12,7 @@ flowchart TB
   Shared --> Tui
   Bridge --> Server["server/ (dsh-nsh-server)"]
   Remote["Android and paired devices"] -->|"HTTP and WS :4820"| Server
-  Server -->|"Zero-config profile nsh"| Dsh["DeepSeek Harness (dsh web)"]
+  Server -->|"API-only profile nsh"| Dsh["DeepSeek Harness"]
   Server -->|"3-protocol local gateway"| Providers["Anthropic Messages, OpenAI Chat, OpenAI Responses"]
 ```
 
@@ -24,7 +24,7 @@ All source files use `kebab-case` names.
 | --- | --- |
 | `nsh.json` | Single root NSH manifest shared by `client/app/app.tsx` and `client/tui/app.tsx`. |
 | `theme.json` | Native NSH theme overlay that keeps default NSH tokens and sets accent colors to pure white in dark mode and pure black in light mode. |
-| `server/` | Unified Rust backend (`dsh-nsh-server`). Handles zero-config `dsh` detection, private DSH installation, profile `nsh` setup, `/connect` cookie auth, `/api/remote.mux` streaming, transcript reduction, 3-protocol custom model channels, SSH hosts and pairing, local terminals, git status, foreign session migration, and the Axum server on port `4820`. |
+| `server/` | Unified Rust backend (`dsh-nsh-server`). Handles zero-config `dsh` detection, private DSH installation, profile `nsh` setup, token-to-cookie authentication, `/api/remote.mux` streaming, transcript reduction, 3-protocol custom model channels, SSH hosts and pairing, local terminals, git status, foreign session migration, and the Axum server on port `4820`. |
 | `crates/dsh-native/` | NSH native module (`#[native_module("dsh-native")]`) that embeds `server/` in-process with `bootstrapJson()`, `dispatch(action, paramsJson)`, `startServer()`, and `pollEventsJson()`. |
 | `client/shared/` | Shared TypeScript types (`domain-types.ts`), reactive Signal store (`app-store.ts`), bilingual `en` and `zh-CN` strings (`i18n-catalog.ts`), slash-command matcher (`slash-commands.ts`), and shortcut validator (`keymap-config.ts`). |
 | `client/components/native/` | Content blocks shared by both clients (`diff-view-card.tsx`, `dsh-ui-card.tsx`, `interaction-cards.tsx`). |
@@ -40,10 +40,14 @@ All source files use `kebab-case` names.
 
 ## Zero-config runtime lifecycle
 
+New desktop and TUI installations share `~/.dsh-nsh`. An explicit `DSH_HOME` takes precedence. If only `~/.dsh` has an NSH state file or NSH profile, upgrades keep using it. Mobile data directories are unchanged.
+
+On a local desktop, choose **Add workspace → This computer → Import from DSH**. In the TUI, run `/workspace-import`. Opening the importer reads the DSH workspace registry and v4 session headers from `~/.dsh`. The desktop can also select another DSH data folder. Confirmation registers the selected local folders in the running host and copies their chat history and referenced attachments. Existing sessions are skipped. Project files stay in place. Accounts, provider settings and plugins stay in their original home.
+
 1. The local DSH compatibility baseline is `server/dsh-version.txt`. Stable builds accept changes to the patch number (`0.4.x`). Prereleases keep the full core version and prerelease prefix fixed and accept changes to the final counter (`0.4.0-rc.x`). Explicit `DSH_BIN` takes priority and must be compatible. A compatible private update selected by the user takes precedence over automatic discovery. Auto checks all `PATH` and Desktop CLI candidates for a compatible DSH and falls back to the managed runtime. The desktop sidebar offers newer compatible npm releases for locally owned engines and restores the previous selection if restart fails. Auto prefers compatible user installations of Node.js, npm and pnpm independently. The Environment page can force a managed copy per tool or for all tools. NSH verifies managed tools before saving the selection for new terminals and the next engine start. Desktop fallbacks use SHA-256-pinned Node distributions (including npm) from nodejs.org and SHA-512-pinned pnpm from the npm registry under `$DSH_HOME/dsh-runtimes/`. Only child processes receive private PATH entries.
 2. Offline builds embed a native dependency tree installed by Bun from `server/dsh.lock` with scripts disabled. Refresh that lock alongside the engine pin. The installer verifies the archive and probes the staged CLI before publishing it. Online installs try the pinned PyPI wheel first, then install the exact npm version of `@deepseek-ai/dsh`. Android runs the private Linux Node distribution through the same glibc loader as the standalone runtime. Settings → Environment reports versions and sources, controls tool selection and allows testing a download proxy. The memory setting controls Node old-space, not total process RSS.
 3. Initialize `$DSH_HOME/profiles/nsh` with `@deepseek-ai/dsh-base`, `@deepseek-ai/dsh-web-app`, and the shipped optional bundles without overwriting an existing user `cordis.patch.yml`. Before starting DSH, remove incompatible installed bundles from `dsh.profile.bundles` under the profile writer lock. Their dependencies stay installed for compatible updates.
-4. Start `dsh --profile nsh --no-open --host 127.0.0.1 --port 0`, parse the loopback URL from stdout, and call `GET /connect?token=<tok>&interactions=answer` to obtain a v2 `HttpOnly` cookie.
+4. Apply the [API-only overlay](../plugins/internal/api-only/cordis.patch.yml) last in both normal and safe mode. It keeps the Web bundle's loopback listener, authentication, controllers and uploads, disables the HTML fallback and browser plugin routes, and announces the token provider's URL on the private child stdout pipe. Rust exchanges `GET /?token=<tok>` for a cookie and connects to `/api/remote.mux`. Shared hosts must advertise `apiOnly`.
 
 ## Security boundaries
 

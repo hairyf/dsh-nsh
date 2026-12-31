@@ -199,10 +199,36 @@ function TreeMenu(p: { actions: Actions; directory: string; path?: string }) {
   </>;
 }
 
-function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean; drop: Actions }) {
+function RemoteMenu(p: { ssh: RemoteFiles; actions: Actions; entry?: TreeEntry; open?: () => void }) {
+  const { t } = p.actions;
+  const { remote, request } = p.ssh;
+  const path = () => p.entry?.id ?? "";
+  const folder = () => !p.entry || !!p.entry.folder;
+  const directory = () => folder() ? path() : parent(path());
+  return <>
+    <If when={p.entry}>
+      <Action label={t("打开", "Open")} testID="ssh-file-open" onSelect={() => p.open?.()} />
+    </If>
+    <Action label={t("新建文件", "New file")} testID="ssh-file-create" onSelect={() => request("new", directory(), true)} />
+    <Action label={t("新建文件夹", "New folder")} testID="ssh-folder-create" onSelect={() => request("mkdir", directory(), true)} />
+    <Action label={t("复制路径", "Copy path")} testID="ssh-file-copy-path" onSelect={() => void Clipboard.writeText(path() ? remote.root.replace(/\/$/, "") + "/" + path() : remote.root)} />
+    <If when={remote.transfer}>
+      <Separator />
+      <Action label={t("上传…", "Upload…")} testID="ssh-file-upload" onSelect={() => remote.transfer?.("upload", directory())} />
+      <Action label={t("下载…", "Download…")} testID="ssh-file-download" onSelect={() => remote.transfer?.("download", path())} />
+    </If>
+    <If when={p.entry}>
+      <Separator />
+      <Action label={t("重命名", "Rename")} testID="ssh-file-rename" onSelect={() => request("rename", path(), folder())} />
+      <Action label={t("删除", "Delete")} testID="ssh-file-delete" danger onSelect={() => request("delete", path(), folder())} />
+    </If>
+  </>;
+}
+
+function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean; drop: Actions; ssh?: RemoteFiles | null; activate: (path:string) => void }) {
   const directory = () => p.entry.folder ? p.entry.id : parent(p.entry.id);
   const drop = p.drop.target(directory);
-  return <ContextMenu margin={8} disabled={!p.drop.ready()} {...menuPopup()} trigger={
+  return <ContextMenu margin={8} disabled={p.ssh ? p.entry.disabled || p.ssh.busy() || p.ssh.remote.closed() : !p.drop.ready()} {...menuPopup()} trigger={
     <View testID={"file-row-" + p.entry.id}
       class={p.drop.hovered() === p.entry.id ? "rounded-[5px] bg-sidebar-accent" : ""}
       onFileDragEnter={drop.enter} onFileDragLeave={drop.leave}
@@ -218,7 +244,9 @@ function FileRow(p: { entry: TreeEntry; expanded: boolean; search: boolean; drop
       </If>
     </View>
   }>
-    <TreeMenu actions={p.drop} directory={directory()} path={p.entry.disabled ? undefined : p.entry.id} />
+    <If when={p.ssh} else={<TreeMenu actions={p.drop} directory={directory()} path={p.entry.disabled ? undefined : p.entry.id} />}>
+      <RemoteMenu actions={p.drop} ssh={p.ssh!} entry={p.entry} open={() => p.activate(p.entry.id)} />
+    </If>
   </ContextMenu>;
 }
 
@@ -413,6 +441,11 @@ export function FileTree(p: {
       query.set(""); expanded.set(ancestors(id)); reveal.set(id);
     }
   };
+  const openFromMenu = (id: string) => {
+    if (!rows().folders.has(id) || term()) return activate(id);
+    selection.set(id);
+    if (!expanded().includes(id)) expanded.update(paths => [...paths, id]);
+  };
   const target = () => (rows().available.has(selection()) ? selection() : "");
   const folder = () => rows().folders.has(target());
   function create(action: "new" | "mkdir") {
@@ -475,7 +508,7 @@ export function FileTree(p: {
       </View>
       <ContextMenu
         margin={8}
-        disabled={!drop.ready()}
+        disabled={ssh ? ssh.busy() || ssh.remote.closed() : !drop.ready()}
         {...menuPopup()}
         trigger={
           <View
@@ -509,6 +542,8 @@ export function FileTree(p: {
               renderItem={(entry) => (
                 <FileRow
                   entry={entry}
+                  ssh={ssh}
+                  activate={openFromMenu}
                   drop={drop}
                   expanded={!term() && expanded().includes(entry.id)}
                   search={!!term()}
@@ -518,7 +553,9 @@ export function FileTree(p: {
           </View>
         }
       >
-        <TreeMenu actions={drop} directory="" />
+        <If when={ssh} else={<TreeMenu actions={drop} directory="" />}>
+          <RemoteMenu actions={drop} ssh={ssh!} />
+        </If>
       </ContextMenu>
       <If when={ssh && !term() && listing()?.entries}>
         <View

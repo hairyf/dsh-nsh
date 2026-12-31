@@ -59,6 +59,18 @@ test("devices: tunnel and iroh pairing links validate endpoints and format short
   expect(normalizedTunnelUrl("tcp://desk.example.com:9443")).toBe("tcp://desk.example.com:9443");
   expect(normalizedTunnelUrl(iroh)).toBe(null);
   expect(formatIrohId(iroh)).toBe("01234567…cdef");
+  const via = "192.168.1.32:5302,aps1-1.relay.n0.iroh.link.";
+  expect(formatIrohId(iroh + "?via=" + via)).toBe("01234567…cdef");
+  expect(parsePairLink(prefix + "&t=" + encodeURIComponent(iroh) + "&i=" + via)?.tunnel).toBe(iroh);
+  for (const hint of [
+    "",
+    "127.0.0.1:80",
+    "10.0.0.1:0",
+    "example.com",
+    "evil.relay.n0.iroh.link.",
+  ]) {
+    expect(parsePairLink(prefix + "&t=" + encodeURIComponent(iroh) + "&i=" + hint)).toBeNull();
+  }
   expect(parsePairLink(`${prefix}&t=${encodeURIComponent(iroh)}`)).toEqual({
     relay: null,
     tunnel: iroh,

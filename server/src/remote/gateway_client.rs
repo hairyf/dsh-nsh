@@ -29,6 +29,8 @@ const FRAME_RESET: u8 = 3;
 const FRAME_CREDIT: u8 = 4;
 const FRAME_PING: u8 = 5;
 const FRAME_PONG: u8 = 6;
+const FRAME_CLOSE: u8 = 7;
+const FRAME_DEFLATED_DATA: u8 = 8;
 
 const INITIAL_CREDIT: usize = 256 << 10;
 const CHUNK_SIZE: usize = 16 << 10;
@@ -60,6 +62,7 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
     let mut name = String::new();
     let mut addresses = Vec::new();
     let mut relay = None;
+    let mut hints = None;
     for (k, v) in url.query_pairs() {
         match k.as_ref() {
             "v" => version = Some(v.into_owned()),
@@ -75,6 +78,7 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
                 }
             }
             "t" => addresses.push(v.into_owned()),
+            "i" => hints = Some(v.into_owned()),
             "r" => {
                 if !v.trim().is_empty() {
                     relay = Some(v.trim().to_owned());
@@ -89,6 +93,9 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
     ensure!(!secret.is_empty(), "empty pairing secret");
     let _ = decode_key_32(&key)?;
     ensure!(!addresses.is_empty(), "no addresses provided");
+    if let Some(hints) = hints {
+        addresses[0].push_str(&format!("?via={hints}"));
+    }
     Ok(ParsedPairLink {
         key,
         secret,
@@ -163,7 +170,7 @@ pub struct GatewayClientSession {
     closed: Arc<AtomicBool>,
 }
 
-async fn read_frame<R: AsyncReadExt + Unpin>(reader: &mut R) -> Result<Vec<u8>> {
+pub(crate) async fn read_frame<R: AsyncReadExt + Unpin>(reader: &mut R) -> Result<Vec<u8>> {
     let mut len_buf = [0u8; 2];
     reader.read_exact(&mut len_buf).await?;
     let len = u16::from_be_bytes(len_buf) as usize;
@@ -172,13 +179,38 @@ async fn read_frame<R: AsyncReadExt + Unpin>(reader: &mut R) -> Result<Vec<u8>> 
     Ok(buf)
 }
 
-async fn write_frame<W: AsyncWriteExt + Unpin>(writer: &mut W, payload: &[u8]) -> Result<()> {
-    ensure!(payload.len() <= u16::MAX as usize, "gateway frame too large");
+pub(crate) async fn write_frame<W: AsyncWriteExt + Unpin>(
+    writer: &mut W,
+    payload: &[u8],
+) -> Result<()> {
+    ensure!(
+        payload.len() <= u16::MAX as usize,
+        "gateway frame too large"
+    );
     let len = (payload.len() as u16).to_be_bytes();
     writer.write_all(&len).await?;
     writer.write_all(payload).await?;
     writer.flush().await?;
     Ok(())
+}
+
+fn decode_data(kind: u8, body: &[u8], deflate: bool) -> Option<Vec<u8>> {
+    if kind == FRAME_DATA {
+        return Some(body.to_vec());
+    }
+    if !deflate || kind != FRAME_DEFLATED_DATA || body.len() >= CHUNK_SIZE {
+        return None;
+    }
+    let mut inflater = flate2::Decompress::new(false);
+    let mut output = Vec::with_capacity(CHUNK_SIZE + 1);
+    let status = inflater
+        .decompress_vec(body, &mut output, flate2::FlushDecompress::Finish)
+        .ok()?;
+    (status == flate2::Status::StreamEnd
+        && inflater.total_in() == body.len() as u64
+        && !output.is_empty()
+        && output.len() <= CHUNK_SIZE)
+        .then_some(output)
 }
 
 impl GatewayClientSession {
@@ -189,7 +221,7 @@ impl GatewayClientSession {
         device_name: &str,
         platform: &str,
         pair_secret: Option<&str>,
-        iroh_secret: Option<[u8; 32]>,
+        iroh: &tunnel::IrohClient,
     ) -> Result<(Self, String, Vec<JoinHandle<()>>)> {
         let mut last_err = anyhow!("no addresses provided");
         for addr in addresses {
@@ -200,7 +232,7 @@ impl GatewayClientSession {
                 device_name,
                 platform,
                 pair_secret,
-                iroh_secret,
+                iroh,
             )
             .await
             {
@@ -227,17 +259,60 @@ impl GatewayClientSession {
         device_name: &str,
         platform: &str,
         pair_secret: Option<&str>,
-        iroh_secret: Option<[u8; 32]>,
+        iroh: &tunnel::IrohClient,
+    ) -> Result<(Self, Vec<JoinHandle<()>>)> {
+        let attempt = |retry| async move {
+            let stream = tunnel::connect(address, iroh, retry).await?;
+            Self::handshake(
+                stream,
+                identity,
+                host_key,
+                device_name,
+                platform,
+                pair_secret,
+                PROLOGUE,
+            )
+            .await
+        };
+        if !address.starts_with("iroh://") {
+            return attempt(false).await;
+        }
+        // A stalled relay or an older single-stream host may leave a stale
+        // QUIC path. Retry once, never on an authenticated rejection.
+        let deadline = Duration::from_secs(15);
+        match tokio::time::timeout(deadline, Box::pin(attempt(false))).await {
+            Ok(Err(error))
+                if error.to_string() == "gateway/timeout"
+                    || error.to_string() == "gateway/tunnel-unreachable"
+                    || error.is::<std::io::Error>() =>
+            {
+                ()
+            }
+            Ok(result) => return result,
+            Err(_) => (),
+        }
+        tokio::time::timeout(deadline, Box::pin(attempt(true)))
+            .await
+            .map_err(|_| anyhow!("gateway/timeout"))?
+    }
+
+    pub(crate) async fn handshake(
+        mut stream: Box<dyn tunnel::Transport>,
+        identity: &GatewayIdentity,
+        host_key: &str,
+        device_name: &str,
+        platform: &str,
+        pair_secret: Option<&str>,
+        prologue: &[u8],
     ) -> Result<(Self, Vec<JoinHandle<()>>)> {
         let remote_pub = decode_key_32(host_key)?;
         let kp = identity.keypair()?;
-        let mut stream = tunnel::connect(address, iroh_secret).await?;
-
-        let mut noise = NoiseIkInitiator::new(kp, remote_pub, PROLOGUE);
+        let mut noise = NoiseIkInitiator::new(kp, remote_pub, prologue);
         let mut hello = json!({
             "v": 1,
             "name": device_name,
             "platform": platform,
+            "acceptData": "deflate-raw",
         });
         if let Some(secret) = pair_secret {
             hello["pair"] = Value::String(secret.to_owned());
@@ -258,6 +333,7 @@ impl GatewayClientSession {
             info.get("v").and_then(Value::as_u64) == Some(1),
             "gateway/version"
         );
+        let deflate = info["sendData"] == "deflate-raw";
         let host = GatewayHostInfo {
             name: info.get("name").and_then(Value::as_str).unwrap_or("Desktop").to_owned(),
             platform: info.get("platform").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -296,6 +372,7 @@ impl GatewayClientSession {
         let streams_r = streams.clone();
         let out_tx_r = out_tx.clone();
         let closed_r = closed.clone();
+        let writer = writer_task.abort_handle();
         let reader_task = tokio::spawn(async move {
             while !closed_r.load(Ordering::Relaxed) {
                 let Ok(ct) = read_frame(&mut rd).await else {
@@ -319,9 +396,13 @@ impl GatewayClientSession {
                         });
                     }
                     FRAME_PONG => {}
-                    FRAME_DATA => {
+                    FRAME_CLOSE if id == 0 => break,
+                    FRAME_DATA | FRAME_DEFLATED_DATA => {
+                        let Some(data) = decode_data(kind, body, deflate) else {
+                            break;
+                        };
                         if let Some(tx) = streams_r.lock().unwrap().get(&id).cloned() {
-                            let _ = tx.send(StreamEvent::Data(body.to_vec()));
+                            let _ = tx.send(StreamEvent::Data(data));
                         }
                     }
                     FRAME_END => {
@@ -346,6 +427,9 @@ impl GatewayClientSession {
                 }
             }
             closed_r.store(true, Ordering::Relaxed);
+            // A revoked session can still own out_tx. Release the write half
+            // immediately so the relay observes EOF and closes its socket.
+            writer.abort();
             streams_r.lock().unwrap().clear();
         });
 
@@ -527,7 +611,7 @@ pub async fn connect_paired_computer(
     device_name: &str,
     platform: &str,
     pair_secret: Option<&str>,
-    iroh_secret: Option<[u8; 32]>,
+    iroh: &tunnel::IrohClient,
 ) -> Result<(ActiveGatewayTunnel, u16, String)> {
     let (session, winning_addr, tasks) = GatewayClientSession::connect_any(
         addresses,
@@ -536,16 +620,29 @@ pub async fn connect_paired_computer(
         device_name,
         platform,
         pair_secret,
-        iroh_secret,
+        iroh,
     )
     .await?;
-    // Own the tasks before any fallible operation so a rejected request closes the tunnel.
-    let mut tunnel = ActiveGatewayTunnel {
-        computer_id: computer_id.to_owned(), session, tasks,
-    };
-    let (port, task) = tunnel.session.bind_forwarder("agents").await?;
-    tunnel.tasks.push(task);
+    let (tunnel, port) = ActiveGatewayTunnel::start(computer_id, session, tasks).await?;
     Ok((tunnel, port, winning_addr))
+}
+
+impl ActiveGatewayTunnel {
+    pub(crate) async fn start(
+        computer_id: &str,
+        session: GatewayClientSession,
+        tasks: Vec<JoinHandle<()>>,
+    ) -> Result<(Self, u16)> {
+        // Own the tasks before any fallible operation so a rejected request closes the tunnel.
+        let mut tunnel = ActiveGatewayTunnel {
+            computer_id: computer_id.to_owned(),
+            session,
+            tasks,
+        };
+        let (port, task) = tunnel.session.bind_forwarder("agents").await?;
+        tunnel.tasks.push(task);
+        Ok((tunnel, port))
+    }
 }
 
 async fn desktop_token(port: u16, peer: &str) -> Result<String> {
@@ -605,6 +702,28 @@ pub fn touch_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_data_requires_negotiation_and_is_bounded_by_plaintext_credit() {
+        use flate2::{Compression, write::DeflateEncoder};
+        use std::io::Write;
+
+        let compress = |len| {
+            let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
+            encoder.write_all(&vec![42; len]).unwrap();
+            encoder.finish().unwrap()
+        };
+        let bytes = compress(CHUNK_SIZE);
+        assert!(decode_data(FRAME_DEFLATED_DATA, &bytes, false).is_none());
+        assert_eq!(
+            decode_data(FRAME_DEFLATED_DATA, &bytes, true).unwrap(),
+            vec![42; CHUNK_SIZE]
+        );
+        assert!(decode_data(FRAME_DEFLATED_DATA, &compress(CHUNK_SIZE + 1), true).is_none());
+        assert!(decode_data(FRAME_DEFLATED_DATA, &bytes[..bytes.len() / 2], true).is_none());
+        assert_eq!(decode_data(FRAME_DATA, &bytes, true), Some(bytes.clone()));
+        assert_eq!(decode_data(FRAME_DATA, &bytes, false), Some(bytes));
+    }
 
     #[tokio::test]
     async fn device_cookie_and_session_states() {

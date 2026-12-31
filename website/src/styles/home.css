@@ -1,0 +1,77 @@
+.measure { width: min(calc(100% - 2 * var(--inset)), 1220px); margin-inline: auto }
+.intro { position: relative; isolation: isolate; display: flex; align-items: center; min-height: clamp(410px, 36vw, 550px); padding: 35px 0 82px }
+.intro .measure { position: relative; width: min(calc(100% - 2 * var(--inset)), 1140px) }
+.intro h1 { font-size: clamp(70px, 8vw, 120px); line-height: 1; letter-spacing: -.055em; font-weight: 660; margin: 0 0 18px -.05em }
+.intro p { font-size: clamp(20px, 2.1vw, 32px); font-weight: 520; letter-spacing: -.028em; line-height: 1.4; margin: 0 0 12px }
+.lead { color: var(--secondary); font-size: clamp(15px, 1.2vw, 18px); line-height: 1.7; margin-bottom: 30px; max-width: min(30em, 50%); text-wrap: pretty }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+.guide { background: var(--bg) }
+.text-link { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 15px; color: var(--fg); min-height: 42px }
+.text-link svg { transition: transform .2s }
+.text-link:hover svg { transform: translateX(3px) }
+.workbench { isolation: isolate; border-radius: 19px; box-shadow: 0 32px 100px #0002, 0 0 0 1px var(--border), 0 0 0 6px var(--raised), 0 0 0 7px var(--line); background: var(--raised) }
+.understage, .split, .outro { display: flex; align-items: center; justify-content: space-between; gap: clamp(40px, 6vw, 88px); padding: clamp(68px, 8vw, 110px) 4% }
+.understage { align-items: start; padding-block: 64px 98px }
+.understage h2, .split h2, .outro h2, .extras h2 { line-height: 1.18; text-wrap: balance; font-size: clamp(34px,4vw,60px); font-weight: 570; letter-spacing: -.055em; margin: 0 }
+.understage h2 { font-size: clamp(26px,2.7vw,38px) }
+.understage p, .prose p { color: var(--secondary); font-size: clamp(16px,1.25vw,19px); line-height: 1.8; margin: 0; max-width: 28em; text-wrap: pretty }
+.prose p { margin-block: 22px 24px }
+.eyebrow { margin-bottom: 22px; font-size: 14px; font-weight: 520; color: var(--muted); letter-spacing: .03em }
+.split, .extras, .outro { border-top: 1px solid var(--line) }
+#mobile { padding-inline: 10%; position: relative; isolation: isolate }
+#mobile::before, #mobile::after { position: absolute; z-index: -1; content: ''; inset: 0 0 0 47%; background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.4px) 0 0 / 14px 14px; opacity: .48; mask-image: radial-gradient(ellipse, black 30%, transparent 72%) }
+#mobile::after { background-size: 21px 21px; opacity: .24; transform: rotate(-7deg) scale(.91) }
+.handset { width: min(340px, 40%); flex-shrink: 0 }
+.shell { flex-direction: row-reverse; padding-inline: 0 2%; gap: 5% }
+.term { width: 60%; flex-shrink: 0; min-width: 0 }
+.shell .prose { min-width: 0 }
+.install { font-size: 13px; display: flex; gap: 14px; align-items: center; text-align: left; padding: 14px 16px; background: var(--raised); border-radius: 10px; color: var(--secondary); max-width: 100%; overflow-wrap: anywhere }
+.install code { user-select: all }
+.install:not(.success) .copied, .install.success .copy { display: none }
+.feedback { display: block; font-size: 13px; margin-top: 6px; min-height: 20px }
+.metrics { padding: 0 0 clamp(60px,8vw,108px) }
+.metrics dl { display: flex; justify-content: space-around; gap: 20px; text-align: center; margin: 0 }
+.metrics dl > div { flex: 1; display: flex; flex-direction: column-reverse; gap: 14px }
+.metrics dt { font-size: 15px; color: var(--secondary) }
+.metrics dd { margin: 0; font-size: clamp(42px, 5.2vw, 74px); letter-spacing: -.06em; line-height: 1; font-weight: 540; font-variant-numeric: tabular-nums }
+.metrics small { font-size: .45em; margin-left: 5px; letter-spacing: -.04em }
+.metrics p { margin: 36px auto 0; font-size: 13px; line-height: 1.8; color: var(--muted); text-align: center; text-wrap: balance }
+.metrics a { display: inline-flex; align-items: center; gap: 3px; color: var(--fg) }
+.outro { gap: 24px; flex-wrap: wrap; position: relative; isolation: isolate; overflow: clip }
+.outro::before { content: ''; position: absolute; z-index: -1; inset: 0; background: repeating-radial-gradient(ellipse 50% 150% at 40% 250%, transparent 0 8px, var(--muted) 9px, transparent 9.8px); mask-image: linear-gradient(transparent 40%, #0008) }
+.outro h2 { font-size: clamp(27px,3.1vw,46px) }
+.outro .actions { gap: 24px }
+@supports (animation-timeline: view()) {
+  .workbench { animation: tilt linear both; animation-timeline: view(); animation-range: entry 0% entry 75% }
+  #mobile::before, #mobile::after { animation: field linear both; animation-timeline: view() }
+  #mobile::after { animation-direction: reverse }
+  .outro::before { animation: drift linear both; animation-timeline: view(); animation-range: entry 0% entry 100% }
+  @keyframes field { from { background-position: -48px -80px } to { background-position: 50px 60px } }
+  @keyframes drift { from { transform: translateY(60px) } }
+  @keyframes tilt { from { transform: perspective(1600px) rotateX(4deg) scale(.966) } }
+}
+@media(max-width: 960px) {
+  #mobile { padding-inline: 3% }
+  .shell { flex-direction: column; align-items: start; gap: 26px }
+  .term { width: 100% }
+  .understage { flex-direction: column; gap: 14px }
+}
+@media(max-width: 760px) {
+  .intro { padding: 270px 0 54px; min-height: 0 }
+  .intro h1 { font-size: clamp(50px, 13vw, 76px) }
+  .intro p { font-size: clamp(18px,4.8vw,23px) }
+  .lead { max-width: 100%; margin-bottom: 22px }
+  .understage, .split, .outro { padding: 56px 0 }
+  #mobile { flex-direction: column; padding-inline: 0 }
+  #mobile::after { transform: scale(.9) }
+  .handset { width: min(100%,340px) }
+  #mobile::before, #mobile::after { inset: 32% 0 0 }
+  .shell { align-items: stretch }
+  .prose { width: 100% }
+  .workbench { border-radius: 12px }
+  .metrics dl { flex-direction: column; gap: 16px }
+  .metrics dl > div { flex-direction: row; align-items: center; justify-content: space-between; text-align: start; gap: 12px }
+  .metrics dt { font-size: 14px }
+  .metrics dd { font-size: 32px; flex-shrink: 0 }
+  .metrics p { text-align: left; text-wrap: pretty; margin-top: 20px }
+}

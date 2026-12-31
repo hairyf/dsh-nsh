@@ -18,8 +18,10 @@ export function ForeignSessions(props: SessionProps & { source: () => string; cy
   const rail = signal(false);
   const groupId = signal("");
   const cursor = signal("");
-  const groups = computed(() => foreignGroups(listing()?.rows ?? [], query(), store.workspaces()));
-  const group = computed(() => groups().find(g => g.key === groupId()) ?? groups()[0]);
+  const groups = computed(() =>
+    foreignGroups(listing()?.rows ?? [], query(), store.workspaces(), store.settings().lang),
+  );
+  const group = computed(() => groups().find((g) => g.key === groupId()) ?? groups()[0]);
   const rows = computed(() => group()?.rows ?? []);
   const current = computed(() => rows().find(r => r.key === cursor()) ?? rows()[0]);
   const index = () => rows().findIndex(r => r.key === current()?.key);

@@ -65,18 +65,54 @@ export function PermissionTrigger(p: TriggerProps) {
 // Form fields share the dock width cap; the composer still sizes to its label.
 export const selectorFieldSize: ViewStyle = { width: 250, maxWidth: "100%", minWidth: 0, alignSelf: "flex-start" };
 
-export function ModelTrigger(props: TriggerProps & { dock?: boolean; field?: boolean; shield?: boolean }) {
-  const sizing = (): ViewStyle => props.field
-    ? selectorFieldSize
-    : { maxWidth: props.dock ? 250 : 118, minWidth: 54 };
-  return <BaseButton testID={props.testID} disabled={props.disabled} accessibilityLabel={props.accessibilityLabel ?? props.label}
-    onPress={props.onPress} tooltip={props.dock ? <Tip label={props.label} /> : undefined}
-    style={{ ...glass(), ...sizing(), height: props.dock ? 34 : 44, borderRadius: props.dock ? chrome.composerRadius : 12, borderCurve: "continuous",
-      flexShrink: 1, paddingHorizontal: props.dock ? 10 : 14, flexDirection: "row", alignItems: "center", gap: 6 }}
-    hoverStyle={{ backgroundColor: colors.raised }}>
-    <If when={props.shield}><Shield /></If>
-    <Text style={{ color: colors.text, fontSize: 13, numberOfLines: 1, flexShrink: 1,
-      ...(props.field ? { flexBasis: 0, flexGrow: 1, minWidth: 0, textOverflow: "ellipsis" as const } : {}) }}>{props.label}</Text>
-    <Icon name="chevron-down" tint={colors.muted} size={16} />
-  </BaseButton>;
+export function ModelTrigger(
+  props: TriggerProps & { dock?: boolean; field?: boolean; shield?: boolean },
+) {
+  const sizing = (): ViewStyle =>
+    props.field
+      ? selectorFieldSize
+      : props.dock
+        ? { maxWidth: 250, minWidth: 54 }
+        : { minWidth: 112, maxWidth: 144 };
+  return (
+    <BaseButton
+      testID={props.testID}
+      disabled={props.disabled}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={props.onPress}
+      tooltip={props.dock ? <Tip label={props.label} /> : undefined}
+      style={{
+        ...glass(),
+        ...sizing(),
+        height: props.dock ? 34 : 44,
+        borderRadius: props.dock ? chrome.composerRadius : 12,
+        borderCurve: "continuous",
+        flexShrink: 1,
+        paddingHorizontal: 10,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+      }}
+      hoverStyle={{ backgroundColor: colors.raised }}
+    >
+      <If when={props.shield}>
+        <Shield />
+      </If>
+      <Text
+        style={{
+          color: colors.text,
+          fontSize: 13,
+          numberOfLines: 1,
+          flexShrink: 1,
+          ...(props.field || !props.dock
+            ? { flexGrow: 1, minWidth: 0, textOverflow: "ellipsis" as const }
+            : {}),
+          ...(props.field ? { flexBasis: 0 } : {}),
+        }}
+      >
+        {props.label}
+      </Text>
+      <Icon name="chevron-down" tint={colors.muted} size={16} />
+    </BaseButton>
+  );
 }

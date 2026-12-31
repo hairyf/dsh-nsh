@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { cellWidth } from "../../tui/utils/cells.ts";
-import { SPLASH_TITLE, splashWordmark } from "../../tui/pages/launchpad-fonts.ts";
+import { SPLASH_TITLE, splashFrame, splashWordmark } from "../../tui/pages/launchpad-fonts.ts";
 import { resolveWelcomeLayout, welcomeInfo } from "../../tui/pages/welcome-model.ts";
 import {
   actionRightEdge, cardColumns, cardEdges, collapseToSingleLine, commandWindow, fitActions, fitParamParts,
@@ -9,6 +9,7 @@ import {
 } from "../../tui/pages/launchpad-model.ts";
 
 test("minimal mode and disabled launchpad both start in chat", () => {
+  assert.equal(startupScene({ minimal: false }), "launchpad");
   assert.equal(startupScene({ launchpad: true, minimal: false }), "launchpad");
   assert.equal(startupScene({ launchpad: true, minimal: false }, true), "chat");
   assert.equal(startupScene({ launchpad: true, minimal: true }), "chat");
@@ -124,40 +125,53 @@ test("reduce gaps, tips and actions before shrinking the title or hiding the edi
   }
 });
 
+test("opening particles settle into the same wordmark without changing the prompt's position", () => {
+  const first = splashFrame(0);
+  assert.notDeepEqual(first.lines, splashWordmark.lines);
+  for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+    const frame = splashFrame(progress);
+    assert.deepEqual(frame.lines.map(cellWidth), splashWordmark.lines.map(cellWidth));
+  }
+  assert.deepEqual(splashFrame(1).lines, splashWordmark.lines);
+});
+
 test("conversation header uses the full list width and keeps details under a compact title", () => {
   assert.ok(resolveWelcomeLayout(40, 25).details);
-  assert.equal(resolveWelcomeLayout(40, 25).height, 8);
+  assert.equal(resolveWelcomeLayout(40, 25).height, 7);
   for (const columns of [1, 24, 39, 40, 43, 44, 76, 85, 86, 116, 192]) {
     for (let rows = 1; rows <= 45; rows++) {
       const l = resolveWelcomeLayout(columns, rows);
       assert.ok(l.height <= rows, `${columns}x${rows} needs ${l.height} rows`);
-      assert.equal(l.height, (l.big ? splashWordmark.rows : 1) + (l.details ? 5 : 0) + l.margin * 2);
+      assert.equal(
+        l.height,
+        (l.big ? splashWordmark.rows : 1) + (l.details ? 4 : 0) + l.margin * 2,
+      );
       if (l.big) assert.ok(l.textColumns >= splashWordmark.columns);
       assert.equal(l.textColumns, columns);
     }
   }
-  assert.equal(resolveWelcomeLayout(116, 25).height, 12);
-  assert.equal(resolveWelcomeLayout(76, 25).height, 12);
-  assert.equal(resolveWelcomeLayout(76, 10).height, 10);
-  assert.equal(resolveWelcomeLayout(76, 9).details, false);
+  assert.equal(resolveWelcomeLayout(116, 25).height, 11);
+  assert.equal(resolveWelcomeLayout(76, 25).height, 11);
+  assert.equal(resolveWelcomeLayout(76, 10).height, 9);
+  assert.equal(resolveWelcomeLayout(76, 8).details, false);
 });
 
 test("real session fields and the localized /tips link fit in display cells", () => {
-  const info = welcomeInfo(72, "zh-CN", "group/deepseek-v4.1-flash", "max", "G:/项目", "Shift+Enter 换行");
-  assert.equal(info.name + info.effort, "group/deepseek-v4.1-flash · Max effort");
+  const info = welcomeInfo(72, "zh-CN", "G:/项目", "Shift+Enter 换行");
   assert.equal(info.prefix + info.tip, "提示：Shift+Enter 换行");
   assert.equal(info.more, "/tips 更多技巧");
   assert.equal(info.cwd, "G:/项目");
-  const blank = welcomeInfo(72, "en", "", "", "", "Shift+Enter inserts a newline");
+  const blank = welcomeInfo(72, "en", "", "Shift+Enter inserts a newline");
   assert.equal(blank.more, "/tips more tips");
-  const narrow = welcomeInfo(16, "zh-CN", "", "", "", "一二三四五");
+  const narrow = welcomeInfo(16, "zh-CN", "", "一二三四五");
   assert.equal(narrow.prefix + narrow.tip, "提示：一二三四五");
   assert.equal(narrow.more, "/tips 更多技巧");
-  assert.equal(blank.name + blank.effort + blank.cwd, "");
-  for (const lang of ["en", "zh-CN"]) for (let columns = 1; columns <= 120; columns++) {
-    const long = welcomeInfo(columns, lang, "provider/" + "👩‍💻".repeat(40), "high", "工作区/".repeat(30), "👍".repeat(99));
-    for (const text of [long.name + long.effort, long.cwd, long.prefix + long.tip, long.more]) {
-      assert.ok(cellWidth(text) <= columns);
+  assert.equal(blank.cwd, "");
+  for (const lang of ["en", "zh-CN"])
+    for (let columns = 1; columns <= 120; columns++) {
+      const long = welcomeInfo(columns, lang, "工作区/".repeat(30), "👍".repeat(99));
+      for (const text of [long.cwd, long.prefix + long.tip, long.more]) {
+        assert.ok(cellWidth(text) <= columns);
+      }
     }
-  }
 });

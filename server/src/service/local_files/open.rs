@@ -28,6 +28,13 @@ pub(super) fn handle(workspace: &Directory, params: Value) -> Result<Value> {
     Ok(json!({"action":result}))
 }
 
+pub(crate) fn external_document(path: &Path) -> Result<()> {
+    let file = open_drop(path).context(INVALID)?;
+    ensure!(decide(path, &file, FileLinkOpenBehavior::ExternalApp)? == Action::External,
+        "files/open-unsupported");
+    image_viewer::launch(path).context("files/open-failed")
+}
+
 fn decide(
     path: &Path,
     mut file: &std::fs::File,

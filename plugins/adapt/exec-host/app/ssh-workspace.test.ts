@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-async function openHostPicker() {
+async function openHostPicker(embedded = false) {
   const app = await open("./ssh-workspace.fixture.tsx", {
     platform: "windows",
     width: 1440,
@@ -11,15 +11,22 @@ async function openHostPicker() {
     },
   });
   await app.waitFor("id:workspace-open");
-  await app.press("id:workspace-open");
-  await app.waitFor("id:wc-open-ssh");
-  await app.press("id:wc-open-ssh");
+  if (embedded) {
+    await app.press("id:workspace-open");
+    await app.waitFor("id:wc-tab-remote");
+    await app.press("id:wc-tab-remote");
+  } else await app.keyboard.press("control+shift+o");
   await app.waitFor("id:ssh-connect");
+  if (!embedded) {
+    await app.rightClick("id:ssh-host-selector");
+    await app.press("id:ssh-login-options");
+  }
   return app;
 }
 
 async function openRepository() {
   const app = await openHostPicker();
+  await app.press("id:ssh-host-selector");
   await app.press("id:ssh-host-manual");
   await app.clear("id:ssh-path");
   await app.type("id:ssh-path", "/repo");
@@ -28,6 +35,46 @@ async function openRepository() {
   await app.waitFor("id:ssh-signal-ssh-project");
   return app;
 }
+
+test("the remote workspace tab switches SSH and cloning in place and keeps the same host's folder", async () => {
+  const app = await openHostPicker(true);
+  expect(app.shows("id:workspace-creator-modal")).toBe(true);
+  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(app.enabled("id:ssh-connect")).toBe(false);
+  await app.press("id:wc-source");
+  await app.press("id:wc-open-clone");
+  await app.waitFor("id:wc-remote-url-input");
+  await app.press("id:wc-source");
+  await app.press("id:wc-open-ssh");
+  await app.waitUntil(() => app.enabled("id:ssh-browse"));
+  await app.press("id:ssh-browse");
+  await app.waitFor("id:ssh-folder-dialog >> text:project");
+  await app.press("id:ssh-folder-dialog >> text:project");
+  await app.waitFor("text:No subfolders");
+  await app.press("id:ssh-folder-choose");
+  await app.waitFor("id:ssh-host-selector");
+  await app.press("id:ssh-host-selector");
+  await app.press("id:ssh-host-manual");
+  await app.waitUntil(() => app.enabled("id:ssh-connect"));
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:Opened test /home/dev/project");
+  expect(app.shows("id:workspace-creator-modal")).toBe(false);
+});
+
+test("a duplicate SSH project is never opened, retrying after creation reuses only the new folder", async () => {
+  const app = await openHostPicker(true);
+  await app.type("id:ssh-project-name", "existing");
+  await app.waitUntil(() => app.enabled("id:ssh-connect"));
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:This project already exists. Choose another name or open the existing folder.");
+  await app.clear("id:ssh-project-name");
+  await app.type("id:ssh-project-name", "demo");
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:/^[/]home[/]dev[/]DSH[/]Projects[/]demo$/");
+  await app.waitFor("id:ssh-error-details");
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:Opened test /home/dev/DSH/Projects/demo");
+});
 
 type App = Awaited<ReturnType<typeof openHostPicker>>;
 
@@ -82,10 +129,47 @@ test("opening an SSH project keeps the normal conversation and does not open a s
   checkRemote(app);
 });
 
+test("an SFTP timeout releases the old channel so the folder picker can retry", async () => {
+  const app = await openHostPicker();
+  await app.type("id:ssh-path", "/retry");
+  await app.press("id:ssh-browse");
+  await app.waitFor("id:ssh-folder-retry");
+  expect(app.shows("id:ssh-folder-dialog")).toBe(false);
+  expect(app.texts("id:ssh-folder-error")).toEqual(["SSH timed out. Check the network and retry."]);
+  await app.press("id:ssh-folder-retry");
+  await app.waitFor("text:No subfolders");
+  await app.press("id:ssh-folder-choose");
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:Opened test /retry");
+});
+
+test("the remote file menu preserves the selected path, requires overwrite confirmation and can cancel", async () => {
+  const app = await openRepository();
+  await launch(app, "Files");
+  await app.waitFor("id:file-row-hello.py");
+  await app.rightClick("id:file-row-hello.py");
+  for (const id of ["create", "rename", "delete", "copy-path", "upload", "download"]) {
+    expect(app.shows("id:ssh-file-" + id)).toBe(true);
+  }
+  await app.press("id:ssh-file-download");
+  await app.waitFor("id:ssh-transfer-remote");
+  expect(app.value("id:ssh-transfer-remote")).toBe("hello.py");
+  await app.type("id:ssh-transfer-local", "C:/Downloads");
+  await app.press("id:ssh-transfer-submit");
+  await app.waitFor("text:Overwrite");
+  await app.press("id:ssh-transfer-submit");
+  await app.waitFor("text:50% · 5 / 10 B");
+  await app.press("id:ssh-transfer-cancel");
+  await app.waitFor("text:Transfer cancelled");
+  await app.press("id:ssh-transfer-cancel");
+  expect(app.shows("id:ssh-transfer")).toBe(false);
+});
+
 test("SSH keeps the target and actions visible and shows troubleshooting only when needed", async () => {
   const app = await openHostPicker();
-  await app.waitFor("label:securebox");
-  await app.press("label:securebox");
+
+  await app.press("id:ssh-host-selector");
+  await app.press("id:ssh-host-config:securebox");
   await app.press("text:Password");
   await app.waitFor("id:ssh-password");
   for (const [width, height] of [
@@ -93,7 +177,7 @@ test("SSH keeps the target and actions visible and shows troubleshooting only wh
     [580, 510],
   ]) {
     await app.setViewport(width, height);
-    const dialog = app.texts("id:ssh-connect-dialog").join("");
+    const dialog = app.texts("id:workspace-creator-modal").join("");
     expect(dialog.includes("Choose an SSH host")).toBe(false);
     expect(dialog.includes("~/.ssh/config")).toBe(false);
     expect(dialog.includes("Used to browse")).toBe(false);
@@ -101,7 +185,7 @@ test("SSH keeps the target and actions visible and shows troubleshooting only wh
     for (const selector of [
       "text:SSH key",
       "id:ssh-password",
-      "text:Remote folder",
+      "text:Folder",
       "id:ssh-path",
       "id:ssh-browse",
       "id:ssh-connect",
@@ -109,6 +193,7 @@ test("SSH keeps the target and actions visible and shows troubleshooting only wh
       expect(app.shows(selector)).toBe(true);
     }
   }
+  await app.press("id:ssh-host-selector");
   await app.press("id:ssh-host-manual");
   await app.clear("id:ssh-path");
   await app.type("id:ssh-path", "/untrusted");
@@ -171,9 +256,9 @@ test("workspace commands use the remote directory and never overwrite instructio
 
 test("a saved password host prompts on connect and reconnect and uses the main chat", async () => {
   const app = await openHostPicker();
+  await app.press("id:ssh-host-selector");
   await app.press("id:ssh-add");
   await app.waitFor("id:devices-ssh-name");
-  await app.press("text:Password");
   await app.waitFor("id:ssh-password");
   await app.type("id:devices-ssh-name", "staging");
   await app.type("id:devices-ssh-address", "staging.example");
@@ -210,13 +295,35 @@ test("a saved password host prompts on connect and reconnect and uses the main c
   checkRemote(app);
 });
 
-test("a pasted SSH destination can open a project directly without persisting the password", async () => {
-  const app = await openHostPicker();
+test("a new SSH connection opens the folder picker before creating the workspace", async () => {
+  const app = await openHostPicker(true);
+  await app.press("id:ssh-host-selector");
   await app.press("id:ssh-add");
   await app.waitFor("id:devices-ssh-address");
   await app.type("id:devices-ssh-address", "dev@staging.example:2222");
-  await app.press("text:Password");
-  await app.waitFor("id:ssh-password");
+  await app.press("id:ssh-toggle-password");
+  await app.press("id:ssh-toggle-password");
+  await app.type("id:ssh-password", "fixture-login-1");
+  await app.press("id:ssh-test-connection");
+  await app.waitFor("text:Connection successful");
+  await app.press("id:ssh-save-connect");
+  await app.waitFor("id:ssh-folder-dialog >> text:project");
+  await app.press("id:ssh-folder-dialog >> text:project");
+  await app.waitFor("text:No subfolders");
+  await app.press("id:ssh-folder-choose");
+  await app.waitUntil(() => app.enabled("id:ssh-connect"));
+  await app.press("id:ssh-connect");
+  await app.waitFor("text:Opened staging.example /home/dev/project");
+});
+
+test("a pasted SSH destination can open a project directly without persisting the password", async () => {
+  const app = await openHostPicker();
+  await app.press("id:ssh-host-selector");
+  await app.press("id:ssh-add");
+  await app.waitFor("id:devices-ssh-address");
+  await app.type("id:devices-ssh-address", "dev@staging.example:2222");
+  await app.keyboard.press("tab");
+  await app.waitUntil(() => app.value("id:devices-ssh-port") === "2222");
   expect(app.value("id:devices-ssh-address")).toBe("staging.example");
   expect(app.value("id:devices-ssh-port")).toBe("2222");
   expect(app.value("id:devices-ssh-user")).toBe("dev");
@@ -225,6 +332,7 @@ test("a pasted SSH destination can open a project directly without persisting th
   await app.type("id:devices-ssh-user", "2");
   expect(app.value("id:ssh-password")).toBe("");
   await app.type("id:ssh-password", "fixture-login-1");
+  await app.press("id:ssh-advanced");
   await app.clear("id:ssh-new-host-path");
   await app.type("id:ssh-new-host-path", "/repo");
   await app.press("id:ssh-save-connect");
@@ -233,7 +341,8 @@ test("a pasted SSH destination can open a project directly without persisting th
 
 test("the folder picker creates nested folders, keeps mistakes editable and returns the selected path", async () => {
   const app = await openHostPicker();
-  await app.press("label:buildbox");
+  await app.press("id:ssh-host-selector");
+  await app.press("id:ssh-host-config:buildbox");
   await app.clear("id:ssh-path");
   await app.type("id:ssh-path", "~");
   await app.press("id:ssh-browse");
@@ -241,6 +350,10 @@ test("the folder picker creates nested folders, keeps mistakes editable and retu
   expect(app.shows("id:ssh-folder-toggle-0")).toBe(false);
   expect(app.shows("id:ssh-folder-back")).toBe(false);
   expect(app.texts("id:ssh-folder-crumb-0")).toEqual(["Root"]);
+  expect(
+    Math.abs(app.layout("id:ssh-folder-home")!.y - app.layout("id:ssh-folder-cancel")!.y),
+  ).toBeLessThan(5);
+  expect(app.layout("id:ssh-folder-new")!.x).toBeLessThan(app.layout("id:ssh-folder-cancel")!.x);
   await app.press("id:ssh-folder-crumb-0");
   await app.waitFor("id:ssh-folder-entry-0 >> text:home");
   expect(app.layout("id:ssh-folder-back")!.x).toBeLessThan(app.layout("id:ssh-folder-cancel")!.x);
@@ -307,10 +420,13 @@ test("a synced workspace without a known endpoint keeps the folder and waits for
   await app.hover("id:sidebar-group-synced");
   await app.press("id:workspace-actions-synced");
   await app.press("id:workspace-connection");
-  await app.waitFor("label:buildbox");
+  await app.press("id:ssh-host-selector");
+  await app.waitFor("id:ssh-host-config:buildbox");
   expect(app.enabled("id:ssh-connect")).toBe(false);
-  expect(app.accessibility("id:ssh-host-manual")?.selected).toBe(false);
-  await app.press("label:buildbox");
+  expect(app.shows("id:ssh-host-manual")).toBe(true);
+  await app.press("id:ssh-host-config:buildbox");
+  await app.rightClick("id:ssh-host-selector");
+  await app.press("id:ssh-login-options");
   await app.waitFor("id:ssh-path");
   expect(app.value("id:ssh-path")).toBe("/srv/project");
   await app.press("id:ssh-connect");
@@ -384,8 +500,9 @@ test("the standard Files and Review tabs use the same remote repository", async 
 
 test("changing host or authentication clears the password, including for SSH config aliases", async () => {
   const app = await openHostPicker();
-  await app.waitFor("label:securebox");
-  await app.press("label:securebox");
+
+  await app.press("id:ssh-host-selector");
+  await app.press("id:ssh-host-config:securebox");
   await app.press("text:Password");
   await app.waitFor("id:ssh-password");
   await app.type("id:ssh-password", "discard-on-switch");
@@ -395,9 +512,11 @@ test("changing host or authentication clears the password, including for SSH con
   await app.waitFor("id:ssh-password");
   expect(app.value("id:ssh-password")).toBe("");
   await app.type("id:ssh-password", "discard-on-host-change");
+  await app.press("id:ssh-host-selector");
   await app.press("id:ssh-host-manual");
   await app.waitUntil(() => !app.shows("id:ssh-password"));
-  await app.press("label:securebox");
+  await app.press("id:ssh-host-selector");
+  await app.press("id:ssh-host-config:securebox");
   await app.press("text:Password");
   await app.waitFor("id:ssh-password");
   expect(app.value("id:ssh-password")).toBe("");
@@ -440,8 +559,9 @@ test("the workspace preserves unsaved edits and the remote terminal across tab s
 
 test("an SSH config alias browses folders before connecting and recovers drafts on reconnect", async () => {
   const app = await openHostPicker();
-  await app.waitFor("label:buildbox");
-  await app.press("label:buildbox");
+  await app.press("id:ssh-host-selector");
+  await app.waitFor("id:ssh-host-config:buildbox");
+  await app.press("id:ssh-host-config:buildbox");
   await app.clear("id:ssh-path");
   await app.type("id:ssh-path", "~");
   await app.press("id:ssh-browse");
@@ -460,11 +580,12 @@ test("an SSH config alias browses folders before connecting and recovers drafts 
   await app.waitUntil(() => app.enabled("id:ssh-save"));
   await disconnect(app);
   await app.waitFor("id:workspace-open");
-  await app.press("id:workspace-open");
-  await app.waitFor("id:wc-open-ssh");
-  await app.press("id:wc-open-ssh");
-  await app.waitFor("label:buildbox");
-  await app.press("label:buildbox");
+  await app.keyboard.press("control+shift+o");
+  await app.rightClick("id:ssh-host-selector");
+  await app.press("id:ssh-login-options");
+  await app.press("id:ssh-host-selector");
+  await app.waitFor("id:ssh-host-config:buildbox");
+  await app.press("id:ssh-host-config:buildbox");
   await app.waitUntil(() => app.value("id:ssh-path") === "/home/dev/project");
   await app.clear("id:ssh-path");
   await app.waitFor("id:ssh-last-folder");
@@ -499,14 +620,14 @@ test("disabling Execution Host hides the SSH entry and shortcut and closes open 
   await disabled.keyboard.press("escape");
   await disabled.waitUntil(() => !disabled.shows("id:workspace-creator-modal"));
   await disabled.keyboard.press("control+shift+o");
-  expect(disabled.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(disabled.shows("id:ssh-connect")).toBe(false);
 
   const app = await openRepository();
   expect(app.texts("id:fixture-closed-count")).toEqual(["Closed:0"]);
   await app.press("id:fixture-toggle-exec-host");
   await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:1");
   await app.keyboard.press("control+shift+o");
-  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(app.shows("id:ssh-connect")).toBe(false);
   await app.press("id:workspace-open");
   await app.waitFor("id:workspace-creator-modal");
   expect(app.shows("id:wc-open-ssh")).toBe(false);
@@ -526,7 +647,7 @@ test("a delayed reconnect result never steals the active session or opens a dial
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
   await app.waitUntil(() => app.texts("id:fixture-closed-count")[0] === "Closed:2");
   expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);
-  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(app.shows("id:ssh-connect")).toBe(false);
   expect(app.shows("id:notice-toast")).toBe(false);
 
   // Repeat for a delayed failure after switching away: no error dialog or notice.
@@ -543,6 +664,6 @@ test("a delayed reconnect result never steals the active session or opens a dial
   await app.press("id:fixture-reject-open");
   await app.waitUntil(() => app.texts("id:fixture-pending-open")[0] === "OpenIdle");
   expect(app.texts("id:fixture-active-session")).toEqual(["Session:local-session-b"]);
-  expect(app.shows("id:ssh-connect-dialog")).toBe(false);
+  expect(app.shows("id:ssh-connect")).toBe(false);
   expect(app.shows("id:notice-toast")).toBe(false);
 });

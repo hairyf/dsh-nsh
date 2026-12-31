@@ -123,6 +123,30 @@ pub(crate) fn tunnel_url(text: &str) -> Result<String> {
     custom_tunnel_url(text)
 }
 
+// An address hint only seeds iroh's discovery. Endpoint authentication still
+// uses the endpoint ID and the independent Noise host key from the link.
+pub(crate) fn iroh_hints(value: &str) -> Result<Vec<iroh::TransportAddr>> {
+    const INVALID: &str = "gateway/tunnel-address";
+    let mut hints = Vec::new();
+    for item in value.split(',') {
+        ensure!(hints.len() < 5, INVALID);
+        let hint = if let Ok(socket) = item.parse::<std::net::SocketAddrV4>() {
+            ensure!(socket.ip().is_private() && socket.port() != 0, INVALID);
+            iroh::TransportAddr::Ip(socket.into())
+        } else {
+            let relay = iroh::defaults::prod::default_relay_map()
+                .urls::<Vec<_>>()
+                .into_iter()
+                .find(|relay| relay.host_str() == Some(item))
+                .ok_or_else(|| anyhow!(INVALID))?;
+            iroh::TransportAddr::Relay(relay)
+        };
+        ensure!(!hints.contains(&hint), INVALID);
+        hints.push(hint);
+    }
+    Ok(hints)
+}
+
 // GatewayPairLink.tryParse (dsh_remote). Reject duplicate fields so a scanner
 // and the host cannot select different keys or relay destinations.
 pub(super) fn valid_link(link: &str) -> bool {
@@ -144,6 +168,7 @@ pub(super) fn valid_link(link: &str) -> bool {
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut route = false;
+    let mut is_iroh = false;
     for (field, text) in uri.query_pairs() {
         if !seen.insert(field.clone()) {
             return false;
@@ -160,11 +185,16 @@ pub(super) fn valid_link(link: &str) -> bool {
             "n" => (),
             "a" => route |= text.split(',').any(valid_address),
             "r" if valid_relay(&text) => route = true,
-            "t" if tunnel_url(&text).is_ok_and(|url| url == text) => route = true,
+            "t" if tunnel_url(&text).is_ok_and(|url| url == text) => {
+                is_iroh = text.starts_with("iroh://");
+                route = true;
+            }
+            "i" if iroh_hints(&text).is_ok() => (),
             _ => return false,
         }
     }
     route
+        && (is_iroh || !seen.contains("i"))
         && seen.contains("v")
         && seen.contains("k")
         && seen.contains("s")
@@ -284,10 +314,14 @@ pub(crate) fn tunnel_pairing(pairing: &Value, endpoint: &str) -> Result<Value> {
         .filter(|(key, _)| matches!(key.as_ref(), "v" | "k" | "s" | "n"))
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
         .collect();
+    let (endpoint, hints) = endpoint.split_once("?via=").unwrap_or((endpoint, ""));
     url.query_pairs_mut()
         .clear()
         .extend_pairs(fields)
         .append_pair("t", endpoint);
+    if !hints.is_empty() {
+        url.query_pairs_mut().append_pair("i", hints);
+    }
     Pairing {
         link: url.into(),
         expires: pairing["expires"].as_u64().unwrap_or_default(),

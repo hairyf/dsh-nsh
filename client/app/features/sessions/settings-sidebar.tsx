@@ -44,10 +44,10 @@ export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): Sett
     { id: "general", title: t("偏好设置", "Preferences"), rows: [
       { id: "display", icon: "sliders", title: t("通用", "General"),
         keywords: "language locale english chinese interface chat send enter notification 语言 中文 英文 界面与聊天 输入 发送 通知" +
-          (platform.desktop ? " file link preview external office pdf 文件 链接 预览 系统默认应用" : ""),
+          (platform.desktop ? " file link preview external office pdf window tray close quit sleep awake power 文件 链接 预览 系统默认应用 窗口 托盘 关闭 退出 休眠 唤醒 电源" : ""),
         detail: t("语言、通知与消息发送", "Language, notifications and sending messages") },
       { id: "appearance", icon: "sun", title: t("外观", "Appearance"),
-        keywords: "theme font size dark light streaming work details reasoning usage 主题 配色 字号 字体 深色 浅色 工作步骤 流式回复 思考 用量",
+        keywords: "theme font size content width dark light streaming work details reasoning usage 主题 配色 字号 字体 内容宽度 深色 浅色 工作步骤 流式回复 思考 用量",
         detail: t("主题、字号与聊天显示", "Theme, text size and chat display") },
       { id: "shortcuts", icon: "command", title: t("快捷键", "Shortcuts"),
         keywords: "keyboard hotkey bindings 按键 键盘 热键",
