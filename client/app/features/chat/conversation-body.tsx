@@ -3,7 +3,7 @@ import { computed, platform, signal, Text, View, type JSX, type ViewProps } from
 import { Button, colors } from "../../../components/gallery-ui";
 import { Composer, type ComposerProps } from "./composer";
 import { DesktopStarters } from "./message-empty";
-import { emptyTranscript, MessageList, type MessageListProps } from "./message-list";
+import { column, emptyTranscript, MessageList, type MessageListProps } from "./message-list";
 
 type BodyProps = Pick<
   MessageListProps,
@@ -137,8 +137,10 @@ export function ConversationBody(p: BodyProps) {
           />
         </Slot>
         <If when={welcome()}>
-          <View style={{ flex: 1, paddingHorizontal: 12 }}>
-            <DesktopStarters store={p.store} />
+          <View style={{ flex: 1, paddingHorizontal: p.compact ? 12 : 24 }}>
+            <View style={column}>
+              <DesktopStarters store={p.store} />
+            </View>
           </View>
         </If>
       </If>

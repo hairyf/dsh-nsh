@@ -97,7 +97,7 @@ export function DesktopStarters(props: { store: DshStore }) {
   return (
     <View
       testID="app-starter-cards"
-      style={{ flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: 6 }}
+      style={{ flexDirection: "row", flexWrap: "wrap", paddingLeft: 9, gap: 6 }}
     >
       <Each of={suggestions(zh)} key={(s) => s.icon}>
         {(s) => (
