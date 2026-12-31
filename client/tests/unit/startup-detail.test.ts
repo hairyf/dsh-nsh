@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { startupAdvice, startupPercent, startupProgress } from "../../shared/startup-detail";
+import {
+  startupAdvice,
+  startupPercent,
+  startupProgress,
+  timedStep,
+} from "../../shared/startup-detail";
 
 const advice = (message: string) => startupAdvice(message, (zh) => zh);
 
@@ -19,6 +24,27 @@ test("credential lock guidance distinguishes incomplete writes, contention and p
   assert.match(advice("DSH credential lock is incomplete (.credentials.yaml.lock)."), /两分钟/);
   assert.match(advice("DSH credential store is busy (.credentials.yaml.lock)."), /其他实例/);
   assert.match(advice("Cannot access or move the DSH credential lock (.credentials.yaml.lock)."), /读写权限/);
+});
+
+test("launch stages share an elapsed timer and report stage-specific recovery", () => {
+  for (const [stage, label] of Object.entries({
+    start: "启动",
+    plugins: "插件",
+    workspace: "工作区",
+    sessions: "会话",
+  })) {
+    const step = { stage, percent: 95, elapsedSeconds: 101, message: "starting" };
+    assert.equal(timedStep(step), "launch");
+    assert.equal(startupPercent(step), undefined);
+    assert.match(
+      startupProgress(step, (zh) => zh),
+      new RegExp(label + ".*已用时 101 秒"),
+    );
+    assert.match(
+      advice(`dsh timed out after 180s waiting for a local launch URL (stage: ${stage})`),
+      new RegExp(label),
+    );
+  }
 });
 
 test("a slow local runtime gets startup advice instead of download troubleshooting", () => {

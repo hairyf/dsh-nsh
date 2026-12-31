@@ -538,7 +538,7 @@ impl RuntimeSupervisor {
 
         self.update_phase(RuntimePhase::Starting, safe_mode, None);
         let lease = managed::binary_lease(&self.dsh_home, Path::new(&binary.path))?;
-        on_progress("start", 95, "starting local DSH runtime");
+        on_progress("start", 0, "starting local DSH runtime");
 
         // Coordinate a single shared DSH host per profile across processes.
         // If another process holds the primary lock while starting up, wait briefly
@@ -652,28 +652,45 @@ impl RuntimeSupervisor {
         let hint = |wait| launch_hint(&hint_rx, wait);
 
         let launch_started = Instant::now();
+        let mut last_progress = launch_started;
+        let mut stage = "start";
         let (base_url, launch_token) = loop {
-            let receive_error = match rx.recv_timeout(Duration::from_millis(120)) {
-                Ok(found) => break found,
-                Err(err) => err,
+            let disconnected = match rx.recv_timeout(Duration::from_millis(120)) {
+                Ok(LaunchEvent::Login(url, token)) => break (url, token),
+                Ok(LaunchEvent::Progress(next, message)) => {
+                    last_progress = Instant::now();
+                    if stage != next {
+                        stage = next;
+                        on_progress(stage, 0, message);
+                    }
+                    false
+                }
+                Err(err) => err == mpsc::RecvTimeoutError::Disconnected,
             };
             if let Some(exit) = child.try_wait()? {
                 let error = match hint(Duration::from_millis(150)) {
                     Some(message) => anyhow!(message),
                     None => anyhow!(StartupExit(exit)),
                 };
+                let message = format!("{error} (stage: {stage})");
+                let error = error.context(message);
                 self.record_error(&error.to_string());
                 return Err(error);
             }
-            let failure = hint(Duration::ZERO)
-                .map(String::from)
-                .or_else(|| launch_wait_failure(receive_error, launch_started.elapsed()));
+            let failure = hint(Duration::ZERO).map(String::from).or_else(|| {
+                launch_wait_failure(
+                    disconnected,
+                    launch_started.elapsed(),
+                    last_progress.elapsed(),
+                )
+            });
             if let Some(reason) = failure {
                 let _ = child.kill();
                 let _ = child.wait();
                 let msg = hint(Duration::from_millis(150))
                     .map(String::from)
                     .unwrap_or(reason);
+                let msg = format!("{msg} (stage: {stage})");
                 self.record_error(&msg);
                 bail!("{msg}");
             }
@@ -909,21 +926,23 @@ pub fn ensure_nsh_profile_dir(dsh_home: &Path, profile: &str, safe_mode: bool) -
     Ok(dir)
 }
 
-// A cold profile can take over 30 seconds to initialize. Process exit and
-// closed output still fail immediately without waiting for the full budget.
-const LAUNCH_TIMEOUT: Duration = Duration::from_secs(90);
+enum LaunchEvent {
+    Progress(&'static str, &'static str),
+    Login(String, String),
+}
 
-fn launch_wait_failure(error: mpsc::RecvTimeoutError, elapsed: Duration) -> Option<String> {
-    match error {
-        mpsc::RecvTimeoutError::Disconnected => {
-            Some("dsh closed stdout before providing a local launch URL".into())
-        }
-        mpsc::RecvTimeoutError::Timeout if elapsed >= LAUNCH_TIMEOUT => Some(format!(
-            "dsh timed out after {}s waiting for a local launch URL",
-            LAUNCH_TIMEOUT.as_secs()
-        )),
-        mpsc::RecvTimeoutError::Timeout => None,
+fn launch_wait_failure(disconnected: bool, elapsed: Duration, idle: Duration) -> Option<String> {
+    if disconnected {
+        return Some("dsh closed stdout before providing a local launch URL".into());
     }
+    // Only a change to the loader's pending tasks buys more time, up to three minutes.
+    if idle < Duration::from_secs(90) && elapsed < Duration::from_secs(180) {
+        return None;
+    }
+    Some(format!(
+        "dsh timed out after {}s waiting for a local launch URL",
+        elapsed.as_secs()
+    ))
 }
 
 const API_STARTUP_FAILED: &str = "DSH API startup failed";
@@ -971,7 +990,7 @@ fn read_launch_hint(stderr: impl Read, tx: mpsc::Sender<&'static str>) {
     let _ = std::io::copy(&mut reader, &mut std::io::sink());
 }
 
-fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
+fn read_login(stdout: impl Read, tx: mpsc::Sender<LaunchEvent>) {
     let mut reader = BufReader::new(stdout);
     // A plugin may print diagnostics in the Windows system encoding. Skip
     // that line, but never decode a malformed credential with substitutions.
@@ -979,11 +998,19 @@ fn read_login(stdout: impl Read, tx: mpsc::Sender<(String, String)>) {
         let Ok(line) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        if let Some(parsed) = line
+        if let Some(stage) = line.trim_end().strip_prefix("nsh-api-progress: ") {
+            let progress = match stage {
+                "plugins" => LaunchEvent::Progress("plugins", "loading DSH plugins"),
+                "workspace" => LaunchEvent::Progress("workspace", "opening DSH workspace"),
+                "sessions" => LaunchEvent::Progress("sessions", "restoring DSH sessions"),
+                _ => continue,
+            };
+            let _ = tx.send(progress);
+        } else if let Some((url, token)) = line
             .strip_prefix("nsh-api-entry: ")
             .and_then(parse_login_line)
         {
-            let _ = tx.send(parsed);
+            let _ = tx.send(LaunchEvent::Login(url, token));
             break;
         }
     }
@@ -1084,25 +1111,38 @@ mod tests {
 
     #[test]
     fn slow_launch_is_distinct_from_closed_output() {
-        use mpsc::RecvTimeoutError::{Disconnected, Timeout};
-        assert!(launch_wait_failure(Timeout, Duration::from_secs(31)).is_none());
+        let seconds = Duration::from_secs;
+        assert!(launch_wait_failure(false, seconds(179), seconds(89)).is_none());
+        assert!(launch_wait_failure(false, seconds(180), seconds(0)).is_some());
         assert!(
-            launch_wait_failure(Timeout, LAUNCH_TIMEOUT)
+            launch_wait_failure(false, seconds(121), seconds(90))
                 .unwrap()
                 .contains("timed out")
         );
         assert!(
-            launch_wait_failure(Disconnected, Duration::ZERO)
+            launch_wait_failure(true, Duration::ZERO, Duration::ZERO)
                 .unwrap()
                 .contains("closed stdout")
         );
     }
 
     #[test]
+    fn only_known_progress_can_extend_launch() {
+        let (tx, rx) = mpsc::channel();
+        read_login(&b"nsh-api-progress: secret\nnsh-api-progress: workspace\r\nnsh-api-progress: sessions\nnsh-api-progress: plugins\n"[..], tx);
+        for expected in ["workspace", "sessions", "plugins"] {
+            assert!(matches!(rx.recv(), Ok(LaunchEvent::Progress(stage, _)) if stage == expected));
+        }
+        assert!(rx.recv().is_err());
+    }
+
+    #[test]
     fn invalid_diagnostic_does_not_hide_a_later_login_line() {
         let (tx, rx) = mpsc::channel();
         read_login(&b"plugin \xff\xfe\r\ndsh web: http://127.0.0.1:3123/?token=web\nnsh-api-entry: http://127.0.0.1:3123/?token=bad\xff\nnsh-api-entry: http://127.0.0.1:4123/?token=valid\r\n"[..], tx);
-        let (url, token) = rx.recv().unwrap();
+        let LaunchEvent::Login(url, token) = rx.recv().unwrap() else {
+            panic!()
+        };
         assert_eq!(url, "http://127.0.0.1:4123");
         assert_eq!(token, "valid");
     }
@@ -1116,7 +1156,9 @@ mod tests {
             &b"debug-secret\nnsh-api-entry: http://127.0.0.1:4123/?token=private#secret\n"[..],
             tx,
         );
-        let (url, token) = rx.recv().unwrap();
+        let LaunchEvent::Login(url, token) = rx.recv().unwrap() else {
+            panic!()
+        };
         assert_eq!(token, "private");
         assert_eq!(url, "http://127.0.0.1:4123");
         *runtime.launch_token.lock().unwrap() = Some(token);
