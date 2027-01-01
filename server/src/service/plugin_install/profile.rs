@@ -557,6 +557,13 @@ impl DshNshService {
         let actual = name
             .as_deref()
             .and_then(|key| read_manifest(&stage.dir.path().join("node_modules").join(key)));
+        ensure!(
+            !actual
+                .as_ref()
+                .and_then(|p| p["name"].as_str())
+                .is_some_and(crate::plugin_guard::standalone_app),
+            "plugins/incompatible-version"
+        );
         if let Some(package) = &actual
             && let (Some(name), Some(version)) =
                 (package["name"].as_str(), package["version"].as_str())

@@ -148,6 +148,9 @@ test("terminal: command click opens help, Tab completes and Shift+Enter carries 
   await app.waitFor(input);
   await app.type(input, "/hel");
   await app.waitFor("id:tui-launchpad-command-help");
+  await app.keyboard.press("enter");
+  expect(app.value(input)).toBe("/help ");
+  await app.keyboard.press("backspace");
   await app.press("id:tui-launchpad-command-help");
   await app.waitFor("id:tui-overlay");
   await app.keyboard.press("escape");
@@ -223,6 +226,10 @@ test("terminal: wide panel focus, zoom and close", async () => {
   await app.keyboard.press("ctrl+b");
   await app.waitUntil(() => !app.shows("id:tui-split-panel"));
   await app.type("id:tui-composer-input", "/hel");
+  await app.waitFor("id:tui-slash-palette");
+  await app.keyboard.press("enter");
+  expect(app.value("id:tui-composer-input")).toBe("/help ");
+  await app.keyboard.press("backspace");
   await app.waitFor("id:tui-slash-palette");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:tui-slash-palette"));

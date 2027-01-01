@@ -23,6 +23,7 @@ import { TuiComposer } from "../ui/composer";
 import { imageInspectorOpen } from "../prompt/image-inspector";
 import { copyText, JobsScene, RecapPanel, SubagentDashboard, TuiOverlayHost, type Recap } from "../ui/overlays";
 import { assistantText } from "../messages/transcript-model";
+import { copyReply } from "../../shared/commands/copy-reply";
 import { TuiStatusLine } from "../ui/status-line";
 import { requestKey } from "../ui/question-model";
 import { SessionSupervisorScene, SessionTreeScene, TrajectoryScene, TuiManagementScene } from "../pages/management";
@@ -130,6 +131,7 @@ export function Shell(props: {store:DshStore}) {
     const latest = store.sessions().filter(s => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     if (latest) resume(latest.id);
     else if (!silent) store.showNotice("/continue", localized(store.settings().lang, "No session to resume", "暂无可继续的会话"));
+    return !!latest;
   }
   function openPanel(id: TuiPanelId) {
     navigate("chat");
@@ -157,37 +159,6 @@ export function Shell(props: {store:DshStore}) {
     else store.showNotice("/panel", localized(store.settings().lang,
       "Sidebar needs fullscreen and ≥93 content columns; this panel has no fullscreen form",
       "侧栏需要全屏且内容区 ≥93 列；该面板没有整屏形态"));
-  }
-  // channel/copy-reply.ts: parseCopyCount and assistantReplies. Rust supplies
-  // unfolded rows, so use the same narration stripping as the visible list.
-  function copyReply(raw: string) {
-    const arg = raw.trim() || "1";
-    const n = Number(arg);
-    const warn = (en: string, zh: string) => store.showNotice("/copy", t(en, zh), "warning");
-    if (!/^[0-9]+$/.test(arg) || !Number.isSafeInteger(n) || n < 1) {
-      warn("Usage: /copy [N] (N = Nth-latest reply, default 1; e.g. /copy 2)", "用法：/copy [N]（N = 倒数第 N 条回复，默认 1；如 /copy 2）");
-      return;
-    }
-    const session = store.transcript();
-    const replies: { text: string; streaming: boolean; narration: boolean }[] = [];
-    let current: typeof replies[number] | undefined;
-    for (const row of session.items) {
-      if (row.role === "user") {
-        if (current) replies.push(current);
-        current = undefined;
-      } else if (row.role === "assistant") {
-        const text = assistantText(row);
-        const narration = /^\s*⏵/.test(text);
-        if (row.streaming || (text.trim() && (!narration || !current || current.narration))) current = { text, streaming: row.streaming, narration };
-      }
-    }
-    if (session.running) replies.push({ text: "", streaming: true, narration: false });
-    else if (current) replies.push(current);
-    const target = replies[replies.length - n];
-    if (!replies.length) warn("No assistant reply to copy", "没有可复制的助手回复");
-    else if (!target) warn(`Only ${replies.length} ${replies.length === 1 ? "reply" : "replies"} available`, `只有 ${replies.length} 条可复制的回复`);
-    else if (target.streaming) warn("The reply is still streaming; copy after it finishes", "回复仍在生成，完成后再复制");
-    else copyText(store, target.text);
   }
   // Chat.tsx pushLocal is UI-only. Use the existing notice area rather than
   // appending synthetic assistant/tool events to the Rust transcript.
@@ -250,22 +221,28 @@ export function Shell(props: {store:DshStore}) {
       } else {
         navigate("onboarding");
       }
-    }
-    else if (cmd === "terminal-setup") {
-      store.showNotice("/terminal-setup", [
-        t("Shift+Enter / Ctrl+Shift+E  multiline editor", "Shift+Enter / Ctrl+Shift+E  多行编辑"),
-        t("Ctrl+B  toggle side panel", "Ctrl+B  切换侧栏"),
-        t("Ctrl+O  expand transcript", "Ctrl+O  展开记录"),
-        t("Ctrl+C / Ctrl+D ×2  exit", "Ctrl+C / Ctrl+D 连按两次  退出"),
-      ].join("\n"));
-    }
-    else if (cmd === "copy") copyReply(arg);
+    } else if (cmd === "terminal-setup") {
+      store.showNotice(
+        "/terminal-setup",
+        [
+          t("Shift+Enter / Ctrl+Shift+E  multiline editor", "Shift+Enter / Ctrl+Shift+E  多行编辑"),
+          t("Ctrl+B  toggle side panel", "Ctrl+B  切换侧栏"),
+          t("Ctrl+O  expand transcript", "Ctrl+O  展开记录"),
+          t("Ctrl+C / Ctrl+D ×2  exit", "Ctrl+C / Ctrl+D 连按两次  退出"),
+        ].join("\n"),
+      );
+    } else if (cmd === "copy")
+      return copyReply(store, arg, assistantText, (text) => copyText(store, text));
     else if (cmd === "recap") {
       const sessionId = store.activeSessionId();
-      if (!sessionId || !store.transcript().items.length) store.showNotice("/recap", t("No session activity to recap yet", "会话还没有可总结的活动"));
-      else {
+      if (!sessionId || !store.transcript().items.length) {
+        store.showNotice("/recap", t("No session activity to recap yet", "会话还没有可总结的活动"));
+        return false;
+      } else {
         const result = store.call<Recap>("sessions/recap", { sessionId });
-        if (result) { navigate("chat"); recap.set(result); }
+        if (!result) return false;
+        navigate("chat");
+        recap.set(result);
       }
     }
     else if (cmd === "trace" || cmd === "trajectory") openView("trace");
@@ -278,11 +255,19 @@ export function Shell(props: {store:DshStore}) {
       if (arg.trim()) panel.slots().get(slot.id)?.submit(arg.trim(), splitAvailable());
     }
     else if (tab) panelCommand(tab);
-    else if (cmd === "continue") resumeLatest();
+    else if (cmd === "continue") return resumeLatest();
     else if (cmd === "features") store.overlay.set("help");
     else if (cmd === "model" || cmd === "effort" || cmd === "preset" || cmd === "permission" ||
       cmd === "help" || cmd === "workspace" || cmd === "tips" || cmd === "skills") store.overlay.set(cmd);
-    else store.showNotice(`/${cmd}`, localized(store.settings().lang, "Unknown command", "未知命令"), "warning");
+    else {
+      store.showNotice(
+        `/${cmd}`,
+        localized(store.settings().lang, "Unknown command", "未知命令"),
+        "warning",
+      );
+      return false;
+    }
+    return true;
   }
 
   // Only the visible seat owns keys. A modal Escape must not also stop a turn.
@@ -337,7 +322,10 @@ export function Shell(props: {store:DshStore}) {
       else {
         put("help", "mod+/", () => store.overlay.set("help"));
         put("settings", "mod+,", () => navigate("settings"));
-        put("newChat", "mod+n", () => { store.newDraft(store.transcript().cwd ?? undefined); navigate("chat"); });
+        put("newChat", "mod+n", () => {
+          store.newDraftHere();
+          navigate("chat");
+        });
         if (installing()) bindings["alt+m"] ??= () => store.overlay.set("runtime-source");
         if (current === "launchpad") put("continue", "alt+r", () => resumeLatest(true));
         else {

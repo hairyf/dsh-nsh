@@ -40,7 +40,7 @@ export function createPluginCommands(
       backend: string,
       open: (id: `plugin:${string}`) => boolean,
       needSession: (name: string) => boolean,
-      route: ((cmd: string, arg: string) => void) | undefined,
+      route: ((cmd: string, arg: string) => boolean | void) | undefined,
       arg: string,
     ) {
       if (!commandVisible(name)) {
@@ -60,8 +60,7 @@ export function createPluginCommands(
       if (!command.overlay) {
         if (command.run) return command.run(arg);
         if (!route) return false;
-        route(command.name, arg);
-        return true;
+        return route(command.name, arg) !== false;
       }
       if (backend !== "dsh") return needSession(name);
       command.start();

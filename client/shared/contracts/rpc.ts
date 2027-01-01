@@ -420,7 +420,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
 
   "agents/instructionsList": [Cwd, [string, string, boolean][]];
   "agents/instructionsRead": [Cwd & { file: string }, { file: string; content: string }];
-  "agents/instructionsWrite": [Cwd & { file: string; content?: string }, Ok];
+  "agents/instructionsWrite": [Cwd & { file: string; content?: string; createOnly?: boolean }, Ok];
   "providers/list": [NoParams, ProviderSnapshot];
   "providers/save": [ProviderRequest & { revision: number }, ProviderSnapshot];
   "providers/delete": [ById & { revision: number }, ProviderSnapshot];

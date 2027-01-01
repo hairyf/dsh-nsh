@@ -29,7 +29,7 @@ import { ImageStrip, promptPaste } from "../prompt/images";
 import { writeClipboard } from "../prompt/clipboard";
 import { imageInspectorOpen } from "../prompt/image-inspector";
 import { SHORTCUT_SPECS, shortcutKeys } from "../../shared/keymap-config";
-import { searchSlashCommands } from "../../shared/slash-commands";
+import { resolveSlashCommand, searchSlashCommands } from "../../shared/slash-commands";
 import { CELL_HEIGHT, CELL_WIDTH } from "../config";
 import { truncateCells } from "../utils/cells";
 import { localized } from "../utils/locale";
@@ -475,8 +475,11 @@ export function TuiComposer(props: ComposerProps) {
     if (now - lastEnter < 80) return;
     lastEnter = now;
     const row = rows()[index()];
-    if (row) pick(row);
-    else if (dock()) retract(dock()!);
+    if (row) {
+      const query = commandQuery();
+      const exact = query && resolveSlashCommand(query, store.slashContributions());
+      pick(row, !!query && (!exact || "/" + exact.name !== row.value));
+    } else if (dock()) retract(dock()!);
     else if (!searching()) submit(store.draft());
   }
 

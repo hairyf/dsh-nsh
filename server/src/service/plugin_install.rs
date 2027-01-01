@@ -499,6 +499,13 @@ impl DshNshService {
         remote: bool,
     ) -> Result<String> {
         // Keep tags, ranges, exact versions, paths and Git specs under Host control.
+        ensure!(
+            remote
+                || !package_name_of_spec(spec)
+                    .as_deref()
+                    .is_some_and(crate::plugin_guard::standalone_app),
+            "plugins/no-compatible-version"
+        );
         if !registry_name(spec) {
             return Ok(spec.to_owned());
         }

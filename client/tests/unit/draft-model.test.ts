@@ -72,6 +72,29 @@ test("disabling a registered provider filters both pickers and draft creation wi
   expect(store.models()).toHaveLength(1);
 });
 
+test("slash commands consume only their own draft and keep failed input", () => {
+  const { store, calls } = fixture();
+  store.skills.set([]);
+  store.selectSession("42");
+  store.newDraftHere();
+  store.draft.set("/new");
+  store.selectSession("42");
+  store.draft.set("/new");
+  expect(store.sendPrompt()).toBe(true);
+  expect(store.draft()).toBe("/new");
+  store.selectSession("42");
+  expect(store.draft()).toBe("");
+  store.draft.set("/init");
+  const dispatch = store.backend.dispatch;
+  store.backend.dispatch = (action, json) =>
+    action === "agents/instructionsList"
+      ? JSON.stringify({ ok: false, error: "unreadable" })
+      : dispatch(action, json);
+  expect(store.sendPrompt()).toBe(false);
+  expect(store.draft()).toBe("/init");
+  expect(calls.some(({ action }) => action === "agents/instructionsWrite")).toBe(false);
+});
+
 test("a new draft uses only the incoming computer's workspace", () => {
   const { store, calls } = fixture();
   const snapshot = JSON.parse(store.backend.bootstrapJson());

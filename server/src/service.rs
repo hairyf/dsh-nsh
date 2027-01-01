@@ -583,7 +583,7 @@ impl DshNshService {
                 let cwd = self.local_cwd(&params)?;
                 let file = require_str(&params, "file")?;
                 let content = params.get("content").and_then(Value::as_str).unwrap_or("");
-                write_instruction_file(&cwd, &file, content)?;
+                write_instruction_file(&cwd, &file, content, params["createOnly"] == true)?;
                 Ok(json!({ "ok": true }))
             }
 

@@ -535,6 +535,19 @@ export function createSessions(
     if (!params) return null;
     return openCreated(call<SessionSummary>("sessions/create", params), params.setup, carry);
   }
+  function runDraftCommand(run: () => boolean) {
+    // Navigation can park the invoking draft and restore another one with identical text.
+    const source = key();
+    const text = draft();
+    if (!run()) return false;
+    if (key() === source) {
+      if (draft() === text && !sending()) draft.set("");
+    } else {
+      const saved = drafts.get(source);
+      if (saved?.text === text) saved.text = "";
+    }
+    return true;
+  }
   function clearSent(draftKey: string, wait: Submission) {
     if (draftKey === key()) {
       if (wait.images.length && wait.images === draftImages()) draftImages.set([]);
@@ -1010,6 +1023,7 @@ export function createSessions(
     attachImages,
     removeImage,
     draftGeneration,
+    runDraftCommand,
     recentFiles,
     focusRequest,
     selectSession,

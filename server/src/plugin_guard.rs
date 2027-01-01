@@ -14,25 +14,40 @@ fn read_profile(profile: &Path) -> Result<Value> {
     serde_json::from_slice(&bytes).context("invalid DSH profile package.json")
 }
 
+// These standalone DSH entry points also parse cmdlineArgs and reject the
+// bind address, port and browser flags required by the NSH API host.
+pub(crate) fn standalone_app(name: &str) -> bool {
+    matches!(
+        name,
+        "@deepseek-ai/dsh-headless"
+            | "@deepseek-ai/dsh-acp-app"
+            | "@deepseek-ai/dsh-sdk-app"
+            | "@deepseek-ai/dsh-sdk-minimal"
+    )
+}
+
 // Include disabled direct dependencies so the plugin manager can still offer a compatible update.
 fn rejected(profile: &Path, manifest: &Value, version: &str) -> BTreeSet<String> {
-    let Ok(modules) = profile.join("node_modules").canonicalize() else {
-        return BTreeSet::new();
-    };
+    let modules = profile.join("node_modules").canonicalize().ok();
     let mut names = BTreeSet::new();
     for field in ["dependencies", "optionalDependencies", "devDependencies"] {
         if let Some(deps) = manifest[field].as_object() {
             names.extend(deps.keys().map(String::as_str));
         }
     }
-    if let Some(bundles) = manifest["dsh"]["profile"]["bundles"].as_array() {
-        names.extend(bundles.iter().filter_map(Value::as_str));
-    }
+    let bundles = manifest["dsh"]["profile"]["bundles"].as_array();
+    let api_host =
+        bundles.is_some_and(|rows| rows.iter().any(|row| row == "@deepseek-ai/dsh-web-app"));
+    names.extend(bundles.into_iter().flatten().filter_map(Value::as_str));
     names
         .into_iter()
         .filter(|name| !matches!(*name, "@deepseek-ai/dsh-base" | "@deepseek-ai/dsh-web-app"))
         .filter_map(|name| {
-            let (_, package) = installed_package(&modules, &modules, name)?;
+            if api_host && standalone_app(name) {
+                return Some(name.to_owned());
+            }
+            let modules = modules.as_ref()?;
+            let (_, package) = installed_package(modules, modules, name)?;
             (package["dsh"]["bundle"].is_object() && compatible(&package, version) == Some(false))
                 .then(|| name.to_owned())
         })
@@ -88,9 +103,7 @@ fn has_incompatible_bundle(profile: &Path, manifest: &Value, version: &str) -> b
 pub(crate) async fn disable_incompatible(profile: &Path, version: &str) -> Result<()> {
     // A stale writer lock must not block an otherwise healthy profile. When a change
     // is required, re-read the profile and package manifests under DSH's writer lock.
-    if !profile.join("node_modules").is_dir()
-        || !has_incompatible_bundle(profile, &read_profile(profile)?, version)
-    {
+    if !has_incompatible_bundle(profile, &read_profile(profile)?, version) {
         return Ok(());
     }
     let _lock = ProfileLock::acquire(profile).await?;
@@ -122,6 +135,39 @@ pub(crate) async fn disable_incompatible(profile: &Path, version: &str) -> Resul
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn standalone_apps_are_excluded_only_from_the_api_host() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("package.json");
+        let mut package = json!({"dsh":{"profile":{"bundles":["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless"]}}});
+        fs::write(&path, serde_json::to_vec(&package)?)?;
+        disable_incompatible(dir.path(), "unknown").await?;
+        assert_eq!(read_profile(dir.path())?, package);
+        let bundles = &mut package["dsh"]["profile"]["bundles"];
+        *bundles = json!([
+            "@deepseek-ai/dsh-base",
+            "@deepseek-ai/dsh-web-app",
+            "@deepseek-ai/dsh-headless",
+            "@deepseek-ai/dsh-acp-app",
+            "@deepseek-ai/dsh-sdk-app",
+            "@deepseek-ai/dsh-sdk-minimal",
+            "@deepseek-ai/dsh-sdk-preset",
+            "custom"
+        ]);
+        fs::write(&path, serde_json::to_vec(&package)?)?;
+        disable_incompatible(dir.path(), "unknown").await?;
+        assert_eq!(
+            read_profile(dir.path())?["dsh"]["profile"]["bundles"],
+            json!([
+                "@deepseek-ai/dsh-base",
+                "@deepseek-ai/dsh-web-app",
+                "@deepseek-ai/dsh-sdk-preset",
+                "custom"
+            ])
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     async fn disables_only_incompatible_bundles_and_keeps_them_updatable() -> Result<()> {
@@ -182,7 +228,7 @@ mod tests {
         manifest["dsh"]["profile"]["bundles"]
             .as_array_mut()
             .unwrap()
-            .push(json!(name));
+            .extend([json!(name), json!("@deepseek-ai/dsh-headless")]);
         fs::write(profile.join("package.json"), serde_json::to_vec(&manifest)?)?;
         let plugin = profile.join("node_modules").join(name);
         fs::create_dir_all(&plugin)?;
@@ -196,8 +242,26 @@ mod tests {
         let status = svc.ensure_dsh_connected(false).await?;
         assert!(status.connected);
         let bundles = svc.dispatch("plugins/bundles", json!({})).await?;
+        let enable = svc
+            .dispatch(
+                "plugins/toggleBundle",
+                json!({"name": "@deepseek-ai/dsh-headless", "enabled": true}),
+            )
+            .await;
         svc.stop_dsh().await?;
+        assert!(
+            enable
+                .unwrap_err()
+                .to_string()
+                .contains("plugins/incompatible-version")
+        );
         let after = read_profile(&profile)?;
+        assert!(
+            !after["dsh"]["profile"]["bundles"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("@deepseek-ai/dsh-headless"))
+        );
         assert_eq!(after["dependencies"][name], "1.0.0");
         assert!(
             !after["dsh"]["profile"]["bundles"]
