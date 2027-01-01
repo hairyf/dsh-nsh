@@ -58,6 +58,7 @@ import { observeComputerName } from "../features/sessions/sidebar-state";
 import { pathKey } from "../features/sessions/workspace-tree";
 import type { SidebarDestination } from "../features/sessions/sidebar-header";
 import { SessionsDrawer } from "../features/sessions/sessions-drawer";
+import { createArchiveToast } from "../features/sessions/archive-toast";
 import { createSchedulesState } from "../features/sessions/schedules-state";
 import {
   pluginSettingsGroups,
@@ -66,7 +67,7 @@ import {
 } from "../features/sessions/settings-sidebar";
 import { createWorkspaceCreator } from "../features/sessions/workspace-creator-state";
 import { WorkspaceCreatorModal } from "../features/sessions/workspace-creator-modal";
-import { NoticeToast } from "../ui/notice-toast";
+import { DialogNotice, NoticeToast } from "../ui/notice-toast";
 import { Palette } from "../ui/palette";
 import { SessionSearch } from "../features/sessions/session-search";
 import type { FindRequest } from "../features/chat/transcript-find";
@@ -840,6 +841,7 @@ export function Shell(props: { store: DshStore }) {
     );
   }
   function AppFrame(p: { mode?: ModeFrameProps }) {
+    const { onArchived, ArchiveToast } = createArchiveToast(store);
     const mode = p.mode;
     const Conversation = mode?.Content;
     const ModeOverlays = mode?.Overlays;
@@ -848,8 +850,8 @@ export function Shell(props: { store: DshStore }) {
     // A modal drawer covers the title bar, so the switch travels into the drawer.
     const desktopSwitch = () =>
       platform.desktop && primaryMode(modes)?.desktopModeSwitch === "titleBar";
-    const titleSwitch = () =>
-      desktopSwitch() && !((compact() || layout().drawerOnRail?.()) && layout().drawerOpen());
+    const drawerVisible = () => (compact() || layout().drawerOnRail?.()) && layout().drawerOpen();
+    const titleSwitch = () => desktopSwitch() && !drawerVisible();
     const route = (): AppPage => (mode ? (modePane() ?? "chats") : page());
     const detail = mode ? modeConfiguration : configuration;
     const showSettings = () => (mode ? modeSettings() : directory());
@@ -875,26 +877,7 @@ export function Shell(props: { store: DshStore }) {
       });
     function Sidebar(props: { rail: boolean }) {
       return (
-        <If
-          when={desktopSettings() && showSettings()}
-          else={
-            <SessionsDrawer
-              store={store}
-              computerName={computerName}
-              modes={modes}
-              modeInTitle={titleSwitch() || (props.rail && desktopSwitch())}
-              activePage={route}
-              rail={props.rail}
-              SidebarBody={mode?.SidebarBody}
-              newChat={create}
-              onNavigate={go}
-              mobileConnection={mobileConnection}
-              onOpenHostSheet={openHostSheet}
-              workspaceCreator={mode ? undefined : workspaceCreator}
-              ssh={mode ? undefined : ssh()}
-            />
-          }
-        >
+        <If when={desktopSettings() && showSettings()} else={<SessionSidebar rail={props.rail} />}>
           <SettingsSidebar
             store={store}
             bindSearch={bindSearch}
@@ -905,6 +888,32 @@ export function Shell(props: { store: DshStore }) {
             onBack={exitSettings}
           />
         </If>
+      );
+    }
+    function SessionSidebar(props: { rail: boolean }) {
+      return (
+        <>
+          <SessionsDrawer
+            store={store}
+            computerName={computerName}
+            modes={modes}
+            modeInTitle={titleSwitch() || (props.rail && desktopSwitch())}
+            activePage={route}
+            rail={props.rail}
+            SidebarBody={mode?.SidebarBody}
+            newChat={create}
+            onNavigate={go}
+            onArchived={onArchived}
+            mobileConnection={mobileConnection}
+            onOpenHostSheet={openHostSheet}
+            workspaceCreator={mode ? undefined : workspaceCreator}
+            ssh={mode ? undefined : ssh()}
+          />
+          <If when={!props.rail && drawerVisible()}>
+            <DialogNotice />
+            <ArchiveToast />
+          </If>
+        </>
       );
     }
     function HostedPage(props: { workspace?: boolean }) {
@@ -1051,6 +1060,9 @@ export function Shell(props: { store: DshStore }) {
       return (
         <>
           {mode ? ModeOverlays && <ModeOverlays /> : <ClassicOverlays />}
+          <If when={!drawerVisible()}>
+            <ArchiveToast />
+          </If>
         </>
       );
     }

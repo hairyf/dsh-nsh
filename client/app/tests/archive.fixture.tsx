@@ -8,7 +8,7 @@ import { Shell } from "../shell/shell";
 mount(() => {
   const native = new Backend();
   const snapshot: BootstrapSnapshot = JSON.parse(native.bootstrapJson());
-  snapshot.settings.lang = "en";
+  snapshot.settings.lang = host.params.zh ? "zh-CN" : "en";
   snapshot.runtime.connected = true;
   snapshot.sessions = ["Selected conversation", "Other conversation", "Rejected archive", "Active work"].map((title, index): SessionSummary => ({
     title, id: String(index), state: index === 3 ? "running" : "idle", createdAt: 10, updatedAt: 20 - index, unread: false, pinned: false,
@@ -85,9 +85,18 @@ mount(() => {
           return ok({deleted:1});
         }
       }
+      if (action === "sessions/searchArchive") {
+        const { sessionId, archivedOnly } = JSON.parse(params);
+        if (!archivedOnly || !snapshot.sessions.some((s) => s.id === sessionId && s.archived)) {
+          throw Error("Expected an archived conversation");
+        }
+        return ok({ owner: "archive-owner" });
+      }
       if (action === "sessions/archive") {
         const { sessionId, value, owner, stopActivity } = JSON.parse(params);
-        if (sessionId === '3') {
+        if (!value && owner !== "archive-owner") throw Error("Unexpected owner");
+        if (!value && host.params.rejectUndo) throw Error("Restore refused");
+        if (sessionId === "3" && value) {
           await new Promise<void>(resolve => setTimeout(resolve, 450));
           if (!stopActivity) return ok({sessionId,flag:'session-active',owner:'fixture',activity:[{kind:'subagent',items:[{id:'a',label:'Reviewer'}]}]});
           if (owner !== 'fixture') throw Error('Wrong host');

@@ -11,8 +11,10 @@ test('active archive can be canceled before stopping work',async()=>{
     expect(app.shows('id:session-archive-inline')).toBe(false);
     expect(app.shows(active)).toBe(true);
     await app.waitFor('text:Stop work and archive?');
+    expect(app.shows("id:archive-toast")).toBe(false);
     await app.press('text:'+action);
     await app.waitUntil(()=>!app.shows('text:Stop work and archive?'));
     expect(app.shows(active)).toBe(action==='Cancel');
+    expect(app.shows("id:archive-toast")).toBe(action === "Stop and archive");
   }
 });
