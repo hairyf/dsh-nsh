@@ -1,5 +1,18 @@
 import { expect, open, test } from "nsh/test";
 
+test("desktop keeps the DSH source independent of the toolchain mode", async () => {
+  const app = await open("./environment.fixture.tsx", {
+    platform: "windows",
+    width: 960,
+    height: 1240,
+  });
+  await app.waitFor("text:Automatic");
+  await app.press("text:Automatic");
+  await app.press("role:option[npmmirror (China)]");
+  await app.waitFor("text:npmmirror (China)");
+  await app.waitFor("id:mode-row >> text:Auto");
+});
+
 test("runtime status and diagnostics are available without a Web launcher", async () => {
   for (const [platform, width, colorScheme] of [
     ["windows", 960, "light"],

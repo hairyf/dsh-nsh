@@ -3,6 +3,16 @@ import { expect, open, test, type App } from "nsh/test";
 
 type Cell = { symbol: string; bg: string };
 
+test("terminal can switch either download source while installing DSH", async () => {
+  const app = await open("./pages/engine-recovery.fixture.tsx", { width: 80 * 8, height: 24 * 16 });
+  await app.waitFor("text:Installing DSH on this computer");
+  await app.waitFor("text:Downloading DSH dependencies · 3 packages downloaded");
+  await app.keyboard.press("m");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · npmmirror (China)");
+  await app.keyboard.press("n");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · Official npm");
+});
+
 // Test the terminal's painted cells: a headless tree cannot reveal that a
 // container's press handler has highlighted the entire pane on mouse move.
 async function screen(app: App) {

@@ -20,13 +20,39 @@ import type {
   TaskSave,
 } from "./management";
 import type {
-  AppSettings, BackgroundJob, ChannelTestResult,
-  DoctorReport, FileEntry, GitStatusInfo, ReviewSnapshot, GoalState, HostCommandEntry, JsonValue, McpServerEntry,
-  MessageFeedback, MigrationPreview, MigrationResult, ModelCatalogEntry, ModelChannel,
-  PairedComputer, PluginEntry, QueuedMessage, RemoteHost, RuntimeStatus, ServerEvent,
-  SessionFolder, SessionSummary, SessionTreeNode, ShareReplayPackage, SkillEntry,
-  TerminalSessionInfo, TodoItem, TrajectoryState,
-  TranscriptState, WorkspaceRecord,
+  AppSettings,
+  BackgroundJob,
+  ChannelTestResult,
+  DownloadSettings,
+  DoctorReport,
+  FileEntry,
+  GitStatusInfo,
+  ReviewSnapshot,
+  GoalState,
+  HostCommandEntry,
+  JsonValue,
+  McpServerEntry,
+  MessageFeedback,
+  MigrationPreview,
+  MigrationResult,
+  ModelCatalogEntry,
+  ModelChannel,
+  PairedComputer,
+  PluginEntry,
+  QueuedMessage,
+  RemoteHost,
+  RuntimeStatus,
+  ServerEvent,
+  SessionFolder,
+  SessionSummary,
+  SessionTreeNode,
+  ShareReplayPackage,
+  SkillEntry,
+  TerminalSessionInfo,
+  TodoItem,
+  TrajectoryState,
+  TranscriptState,
+  WorkspaceRecord,
 } from "./models";
 
 export interface InstalledSkill extends SkillEntry {
@@ -170,7 +196,12 @@ export interface FilePreview {
 type Ok = { ok: true };
 type NoParams = Record<string, never>;
 
-type EnvironmentSettings = { commands?: Record<string, boolean>; proxy: string; memoryMb: number | null; mode: "auto" | "managed" };
+type EnvironmentSettings = Partial<DownloadSettings> & {
+  commands?: Record<string, boolean>;
+  proxy: string;
+  memoryMb: number | null;
+  mode: "auto" | "managed";
+};
 type EnvironmentReport = EnvironmentSettings & {
   appVersion: string;
   platform: string;
@@ -268,6 +299,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "runtime/status": [NoParams, RuntimeStatus];
   "runtime/environment": [NoParams, EnvironmentReport];
   "runtime/environmentSave": [Partial<EnvironmentSettings>, EnvironmentReport];
+  "runtime/environmentSource": [DownloadSettings, true];
   "runtime/proxyTest": [{ proxy: string }, { ok: true }];
   "runtime/updateCheck": [NoParams, { current: string; latest: string } | null];
   "runtime/updateApply": [{ current: string; latest: string }, RuntimeStatus];

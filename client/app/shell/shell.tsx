@@ -49,6 +49,7 @@ import { MessageEmpty } from "../features/chat/message-empty";
 import { ReconnectNotice } from "../pages/remote-connection";
 import { StartupRecovery } from "../pages/startup-recovery";
 import { ModelSetup, createModelSetup } from "../pages/model-setup";
+import { createRuntimeSetup } from "../pages/runtime-setup";
 import { Onboarding } from "../pages/onboarding";
 import { PairNavigation } from "../pages/devices/pair-scan-page";
 import type { AppPage } from "../types/navigation";
@@ -127,7 +128,8 @@ export function Shell(props: { store: DshStore }) {
     () => !!hostSheet() || activePage() === "devices",
     (computerId) => hostSheet.set(computerId),
   );
-  const modelSetup = createModelSetup(store, mobileConnection);
+  const setup = platform.desktop ? createRuntimeSetup(store) : undefined;
+  const modelSetup = createModelSetup(store, mobileConnection, setup);
   const schedulesState = createSchedulesState();
   const scope = store.deviceScope;
   const configuration = linkedSignal(() => {
@@ -158,7 +160,10 @@ export function Shell(props: { store: DshStore }) {
   });
   const recovering = computed(() =>
     platform.desktop
-      ? !!store.startupFailure()
+      ? !setup?.active() &&
+        !modelSetup() &&
+        (!!store.startupFailure() ||
+          (store.starting() && !!store.runtime().installation && store.runtime().safeMode))
       : !mobileConnection.restoringLocal() &&
         mobileConnection.mode()?.kind !== "remote" &&
         !!mobileConnection.resumeFailure(),
@@ -1173,7 +1178,12 @@ export function Shell(props: { store: DshStore }) {
               <If
                 when={!modelSetup()}
                 else={
-                  <ModelSetup store={store} compact={compact()} connection={mobileConnection} />
+                  <ModelSetup
+                    store={store}
+                    compact={compact()}
+                    connection={mobileConnection}
+                    setup={setup}
+                  />
                 }
               >
                 <Each

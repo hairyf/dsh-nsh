@@ -26,6 +26,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
   const message = () => connection.resumeFailure() || store.startupFailure()?.message || "";
   const engine = engineRecovery(store, () => start(safe()));
   const heading = () => {
+    if (engine.installation()) return engine.installationTitle();
     if (store.starting()) return t("正在启动本地内核…", "Starting local runtime…");
     return engine.mismatch()
       ? t("DSH 版本不兼容", "Incompatible DSH version")
@@ -84,6 +85,38 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
     if (platform.os === "android") return BackHandler.on("press", () => { leave(); return true; });
     if (platform.desktop) return keymap.bind({escape:leave}, {when:"always"});
   });
+  function InstallSources() {
+    return (
+      <If when={platform.desktop && !!engine.installation()}>
+        <View style={{ gap: 10 }}>
+          <Note text={engine.source()} />
+          <If when={store.starting() && engine.error()}>
+            <Note error text={engine.error()} />
+          </If>
+          <Actions>
+            <If when={engine.offer("npm")}>
+              <Button
+                testID="install-npm"
+                variant="secondary"
+                disabled={engine.pending() || checking()}
+                label={t("换用 npm 官方源重试", "Retry with official npm")}
+                onPress={() => void engine.switchSource("npm")}
+              />
+            </If>
+            <If when={engine.offer("npmmirror")}>
+              <Button
+                testID="install-npmmirror"
+                variant="secondary"
+                disabled={engine.pending() || checking()}
+                label={t("换用国内镜像重试", "Retry with npmmirror (China)")}
+                onPress={() => void engine.switchSource("npmmirror")}
+              />
+            </If>
+          </Actions>
+        </View>
+      </If>
+    );
+  }
   return (
     <View
       testID="app-root"
@@ -130,6 +163,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
                 <Text style={{ ...dialogTitle(), flex: 1 }}>{heading()}</Text>
               </View>
               <Text style={dialogText()}>{advice()}</Text>
+              <InstallSources />
               <If when={!store.starting()}>
               <If when={engine.error()}>
                 <Note text={engine.error()} error />
@@ -201,6 +235,7 @@ export function StartupRecovery(props: {store:DshStore; connection:MobileConnect
                 </Text>
               </View>
               <Text style={{ fontSize: 15, lineHeight: 22, color: colors.muted }}>{advice()}</Text>
+              <InstallSources />
             </View>
             <If when={!store.starting()}>
             <If when={!engine.mismatch()}>

@@ -43,6 +43,16 @@ pub(crate) fn installed(home: &Path) -> bool {
 }
 
 pub async fn ensure(home: &Path) -> Result<PathBuf> {
+    ensure_reporting(home, &|_, _, _| {}, &|_| {}).await
+}
+
+pub(crate) async fn ensure_reporting(
+    home: &Path,
+    progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
+) -> Result<PathBuf> {
+    #[cfg(target_os = "android")]
+    let _ = transfer;
     let bin = bin_dir(home);
     let root = bin.parent().unwrap().to_owned();
     let (lock, installed) = tokio::task::spawn_blocking({
@@ -65,10 +75,32 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         return Ok(bin);
     }
 
+    if crate::offline::BUNDLE.is_some() {
+        progress("tools-pnpm", 0, "bundled");
+    }
     let bytes = match &crate::offline::BUNDLE {
         Some(bundle) => std::borrow::Cow::Borrowed(bundle.pnpm),
         #[cfg(not(target_os = "android"))]
-        None => std::borrow::Cow::Owned(download(home).await?),
+        None => std::borrow::Cow::Owned(
+            crate::tools::download_archive(
+                home,
+                "tools-pnpm",
+                reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(120))
+                    .redirect(reqwest::redirect::Policy::none()),
+                16 * 1024 * 1024,
+                |prefs| match prefs.install_source {
+                    // Use the mirror's CDN directly without following redirects.
+                    crate::environment::InstallSource::Npmmirror => format!(
+                        "https://cdn.npmmirror.com/packages/pnpm/{VERSION}/pnpm-{VERSION}.tgz"
+                    ),
+                    _ => format!("{}/pnpm/-/pnpm-{VERSION}.tgz", prefs.registry()),
+                },
+                progress,
+                transfer,
+            )
+            .await?,
+        ),
         #[cfg(target_os = "android")]
         None => std::borrow::Cow::Owned(crate::install::android::asset("pnpm.tgz").await?),
     };
@@ -80,32 +112,6 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
     .await?
     .with_context(|| format!("install private pnpm {VERSION}"))?;
     Ok(bin)
-}
-
-#[cfg(not(target_os = "android"))]
-async fn download(home: &Path) -> Result<Vec<u8>> {
-    let mut response = crate::environment::client(
-        home,
-        reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(120))
-            .redirect(reqwest::redirect::Policy::none()),
-    )
-    .build()?
-    .get(format!(
-        "https://registry.npmjs.org/pnpm/-/pnpm-{VERSION}.tgz"
-    ))
-    .send()
-    .await?
-    .error_for_status()?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            bytes.len() + chunk.len() <= 16 * 1024 * 1024,
-            "pnpm archive too large"
-        );
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
 }
 
 fn install(root: &Path, bytes: &[u8]) -> Result<()> {

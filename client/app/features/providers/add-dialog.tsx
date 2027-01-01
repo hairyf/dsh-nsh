@@ -77,6 +77,7 @@ export function AddProviderDialog(p: {
   busy: boolean;
   initial?: Provider;
   offline?: boolean;
+  hidden?: boolean;
   onClose: () => void;
   onCreate: (provider: Provider, apiKey?: string) => void;
 }) {
@@ -113,7 +114,7 @@ export function AddProviderDialog(p: {
   const close = () => {
     if (!p.busy) p.onClose();
   };
-  modalEscape(() => !open(), close);
+  modalEscape(() => !p.hidden && !open(), close);
 
   const legacy = signal("");
   function importChannel(id: string) {
@@ -163,7 +164,7 @@ export function AddProviderDialog(p: {
 
   return (
     <Dialog
-      open
+      open={!p.hidden}
       role="dialog"
       animation="fade"
       accessibilityLabel={title}

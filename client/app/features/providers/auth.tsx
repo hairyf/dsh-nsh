@@ -13,6 +13,7 @@ import { credentialUnknown, type Provider } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, translator } from "../../pages/layout";
 import { createAccount } from "../sessions/account-state";
 import { Choice, row } from "./controls";
+import type { RuntimeSetup } from "../../pages/runtime-setup";
 
 export function createProviderAuth(store: PageProps["store"], ready: () => boolean) {
   const t = translator(store);
@@ -71,14 +72,34 @@ export function StatusChip(p: { auth: ProviderAuth; provider: Provider }) {
   );
 }
 
-export function ProviderLogin(p: { auth: ProviderAuth; provider: Provider; changed: () => void }) {
-  const { store, account } = p.auth, t = translator(store);
+export function ProviderLogin(p: {
+  auth: ProviderAuth;
+  provider: Provider;
+  changed: () => void;
+  setup?: RuntimeSetup;
+}) {
+  const { store, account } = p.auth,
+    t = translator(store);
   const id = p.provider.id;
-  if (!isOAuth(id)) return <View style={{ ...row, justifyContent: "space-between" }}>
-    <StatusChip auth={p.auth} provider={p.provider} />
-    <Button testID="deepseek-login" variant="secondary" label={account.signedIn() ? t("退出登录", "Sign out") : t("登录", "Sign in")}
-      onPress={() => account.signedIn() ? account.confirmLogout() : account.start()} />
-  </View>;
+  if (!isOAuth(id))
+    return (
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <StatusChip auth={p.auth} provider={p.provider} />
+        <Button
+          testID="deepseek-login"
+          variant="secondary"
+          label={account.signedIn() ? t("退出登录", "Sign out") : t("登录", "Sign in")}
+          onPress={async () => {
+            if (account.signedIn()) {
+              account.confirmLogout();
+              return;
+            }
+            if (p.setup?.configuring() && !(await p.setup.wait())) return;
+            if (!account.signedIn()) account.start();
+          }}
+        />
+      </View>
+    );
   return <OAuthPanel id={id} auth={p.auth} provider={p.provider} changed={p.changed} />;
 }
 

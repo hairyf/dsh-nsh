@@ -6,10 +6,21 @@ export type StartupProgress = NonNullable<Startup["progress"]> & { elapsedSecond
 export function timedStep(step?: StartupProgress) {
   switch (step?.stage) {
     case "npm":
+    case "npm-source":
+    case "npm-download":
     case "npm-resolve":
     case "npm-verify":
       return "npm";
+    case "tools-node":
+    case "tools-pnpm":
+      return step.stage;
+    case "metadata":
+    case "download":
+    case "verify":
+    case "extract":
+      return "install";
     case "start":
+    case "connect":
     case "plugins":
     case "workspace":
     case "sessions":
@@ -19,8 +30,24 @@ export function timedStep(step?: StartupProgress) {
 
 // Older runtimes report 65 for the entire npm install. npm has no known total.
 export function startupPercent(step?: StartupProgress) {
-  if (!step || timedStep(step) || !step.percent) return undefined;
+  if (
+    !step ||
+    (timedStep(step) && !["download", "tools-node", "tools-pnpm"].includes(step.stage)) ||
+    !step.percent
+  )
+    return undefined;
   return step.percent;
+}
+
+export function packageProgress(step: StartupProgress | undefined, t: Translate) {
+  if (!step || timedStep(step) !== "npm" || step.stage === "npm-verify") return "";
+  const count = step.message.match(/· (\d+) packages?$/)?.[1];
+  if (!count) return "";
+  const packages = count === "1" ? "1 package" : count + " packages";
+  if (step.stage === "npm-download")
+    return t("已下载 " + count + " 个包", packages + " downloaded");
+  if (step.stage === "npm-resolve") return t("已解析 " + count + " 个包", packages + " resolved");
+  return t("已处理 " + count + " 个包", packages + " processed");
 }
 
 export function startupProgress(step: StartupProgress | undefined, t: Translate, phase?: string) {
@@ -31,24 +58,11 @@ export function startupProgress(step: StartupProgress | undefined, t: Translate,
   }
   const timed = timedStep(step);
   if (timed) {
-    const resolving = step.stage === "npm-resolve";
-    const verifying = step.stage === "npm-verify";
-    const status =
-      timed === "launch"
-        ? stageLabel(step, t)
-        : verifying
-          ? t("正在校验 DSH 版本", "Verifying DSH version")
-          : resolving
-            ? t("npm 正在解析依赖", "npm is resolving dependencies")
-            : t("正在通过 npm 安装 DSH", "Installing DSH via npm");
-    const parts = [status];
-    const count = step.message.match(/· (\d+) packages?$/)?.[1];
-    if (timed === "npm" && !verifying && count) {
-      const packages = count === "1" ? "1 package" : count + " packages";
-      parts.push(resolving
-        ? t(`已解析 ${count} 个包`, packages + " resolved")
-        : t(`已处理 ${count} 个包`, packages + " processed"));
-    }
+    const percent = startupPercent(step);
+    const label = stageLabel(step, t);
+    const parts = [percent ? percent + "% · " + label : label];
+    const packages = packageProgress(step, t);
+    if (packages) parts.push(packages);
     const seconds = step.elapsedSeconds;
     if (seconds) parts.push(t(`已用时 ${seconds} 秒`, `${seconds}s elapsed`));
     return parts.join(" · ");
@@ -58,12 +72,26 @@ export function startupProgress(step: StartupProgress | undefined, t: Translate,
   return percent ? `${percent}% · ${label}` : label;
 }
 
-function stageLabel(step: StartupProgress, t: Translate) {
+export function stageLabel(step: StartupProgress, t: Translate) {
   switch (step.stage) {
     case "detect":
       return t("正在检查运行环境", "Checking runtime environment");
     case "tools":
       return t("正在检查 Node.js、npm 和 pnpm", "Checking Node.js, npm and pnpm");
+    case "tools-node":
+      return t("正在下载并安装 Node.js 和 npm", "Downloading and installing Node.js and npm");
+    case "tools-pnpm":
+      return t("正在下载并安装 pnpm", "Downloading and installing pnpm");
+    case "npm-source":
+      return t("正在准备 npm 下载源", "Preparing the npm registry");
+    case "npm-resolve":
+      return t("npm 正在解析依赖", "npm is resolving dependencies");
+    case "npm-download":
+      return t("正在下载 DSH 依赖", "Downloading DSH dependencies");
+    case "npm":
+      return t("正在通过 npm 安装 DSH", "Installing DSH via npm");
+    case "npm-verify":
+      return t("正在校验 DSH 版本", "Verifying DSH version");
     case "fallback":
       return t("正在切换到 npm 安装", "Switching to npm installation");
     case "metadata":
@@ -105,6 +133,33 @@ export function startupDetail(raw: string | null | undefined) {
 }
 
 export function startupAdvice(message: string, t: Translate) {
+  if (message.includes("install failed (ENOSPC)"))
+    return t("磁盘空间不足，请清理空间后重试。", "Free some disk space, then retry.");
+  if (/install failed [(](?:EACCES|EPERM|IO)[)]/.test(message))
+    return t(
+      "无法写入本机安装目录，请检查权限并关闭占用文件的进程。",
+      "Check write permissions and close processes using the installation folder.",
+    );
+  if (message.includes("install failed (EINTEGRITY)"))
+    return t(
+      "安装包校验失败，请切换下载源重试。",
+      "Package verification failed. Retry with another source.",
+    );
+  if (/npm install failed [(](?:ETIMEDOUT|ESOCKETTIMEDOUT)[)]/.test(message))
+    return t(
+      "连接下载源超时，请检查网络或切换下载源重试。",
+      "The download timed out. Check the network or retry with a different source.",
+    );
+  if (/npm install failed [(](?:ETARGET|ENOVERSIONS|E404)[)]/.test(message))
+    return t(
+      "当前下载源缺少对应版本，请切换下载源重试。",
+      "This version is unavailable from the current registry. Retry with another source.",
+    );
+  if (message.includes("npm install failed (NPM_UNAVAILABLE)"))
+    return t(
+      "无法启动 npm，请检查 Node.js 环境或切换下载源重试。",
+      "Could not start npm. Check Node.js or retry with another source.",
+    );
   if (/The local iOS runtime exited/i.test(message))
     return t(
       "本机内核已退出。请重试以重新启动内核，或连接电脑。",
@@ -123,7 +178,10 @@ export function startupAdvice(message: string, t: Translate) {
   if (/npm install timed out/i.test(message))
     return t("npm 安装 DSH 超时。请检查网络和 npm 镜像源，然后重试。", "Installing DSH timed out. Check your network and npm registry, then retry.");
   if (/npm install failed/i.test(message))
-    return t("npm 安装 DSH 失败。请查看错误详情并重试。", "npm could not install DSH. Review the error details and retry.");
+    return t(
+      "安装失败，请检查网络、代理和下载源后重试。",
+      "Installation failed. Check the network, proxy and download source, then retry.",
+    );
   if (/credential lock is incomplete/i.test(message))
     return t("DSH 凭据锁尚未写入进程信息。请稍后重试，空锁保留满两分钟后，重试会自动将它移到备份。", "The DSH credential lock has no process ID yet. Retry shortly. Once the lock has been empty for two minutes, retrying moves it aside as a backup.");
   if (/cannot access or move the DSH credential lock/i.test(message))

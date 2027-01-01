@@ -1,5 +1,6 @@
 import { actionError } from "../ui/action-error";
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, platform, signal, Text, View } from "nsh";
+import { DownloadSource } from "./runtime-install";
 import { Button as NativeButton, Switch } from "nsh/base";
 import {
   Badge,
@@ -369,6 +370,22 @@ function DeviceEnvironment(p: EnvironmentProps) {
               />
             </View>
           </SettingsRow>
+          <If when={platform.desktop}>
+            <SettingsRow
+              label={t("下载源", "Download source")}
+              detail={t(
+                "适用于 Node.js、pnpm 和 DSH。自动模式沿用已有配置，国内优先使用镜像，连接失败后尝试官方源。",
+                "For Node.js, pnpm and DSH. Automatic respects local settings and tries the mirror first in China, then the official source.",
+              )}
+            >
+              <DownloadSource
+                store={p.store}
+                settings={report() ?? undefined}
+                busy={busy()}
+                save={save}
+              />
+            </SettingsRow>
+          </If>
         </Card>
         <Card flush title={t("工具链", "Toolchain")}>
           <SettingsRow

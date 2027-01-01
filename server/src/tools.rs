@@ -119,12 +119,20 @@ pub async fn ensure_node(home: &Path) -> Result<()> {
 
 // Return the selected pnpm version so installs can use version-specific flags.
 pub async fn ensure(home: &Path) -> Result<Option<semver::Version>> {
+    ensure_with_progress(home, &|_, _, _| {}, &|_| {}).await
+}
+
+pub(crate) async fn ensure_with_progress(
+    home: &Path,
+    progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
+) -> Result<Option<semver::Version>> {
     let prefs = environment::load(home);
     if toolchain::available()
         && (selected_system(home, &prefs, "Node.js").is_none()
             || selected_system(home, &prefs, "npm").is_none())
     {
-        toolchain::ensure(home).await?;
+        toolchain::ensure_reporting(home, progress, transfer).await?;
     }
     if let Some((_, v)) = selected_system(home, &prefs, "pnpm") {
         return Ok(Some(semver::Version::parse(&v)?));
@@ -132,8 +140,51 @@ pub async fn ensure(home: &Path) -> Result<Option<semver::Version>> {
     if !toolchain::available() {
         return Ok(None);
     }
-    managed_pnpm::ensure(home).await?;
+    managed_pnpm::ensure_reporting(home, progress, transfer).await?;
     Ok(Some(semver::Version::parse(managed_pnpm::VERSION)?))
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) async fn download_archive(
+    home: &Path,
+    stage: &str,
+    client: reqwest::ClientBuilder,
+    limit: usize,
+    archive: impl Fn(&environment::Preferences) -> String,
+    progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
+) -> Result<Vec<u8>> {
+    let client = environment::client(home, client)
+        .https_only(true)
+        .connect_timeout(std::time::Duration::from_secs(12))
+        .build()?;
+    let mut prefs = environment::load(home);
+    let mut sources = prefs.tool_sources().into_iter().peekable();
+    while let Some(source) = sources.next() {
+        prefs.install_source = source;
+        let label = if stage == "tools-node" && source == environment::InstallSource::Npm {
+            "node"
+        } else {
+            prefs.source_label()
+        };
+        progress(stage, 0, label);
+        let result = crate::install::download_with_progress(
+            &client,
+            &archive(&prefs),
+            limit,
+            &|percent, data| {
+                progress(stage, percent, label);
+                transfer(data);
+            },
+        )
+        .await;
+        match result {
+            Ok(bytes) => return Ok(bytes),
+            Err(_) if sources.peek().is_some() => continue,
+            Err(_) => anyhow::bail!("Could not download {stage} archive"),
+        }
+    }
+    anyhow::bail!("No download source available")
 }
 
 fn managed_tool(home: &Path, name: &str) -> PathBuf {
@@ -310,7 +361,11 @@ fn report_sync(home: PathBuf, status: RuntimeStatus) -> Value {
             add(name, path, version, has_system, false);
         }
     }
-    json!({"appVersion":crate::VERSION,"platform":format!("{} / {}",env::consts::OS,env::consts::ARCH),"tools":rows,"commands":prefs.commands,"mode":prefs.mode,"proxy":prefs.proxy,"memoryMb":prefs.memory_mb})
+    let mut report = serde_json::to_value(prefs).expect("environment settings serialize");
+    report["appVersion"] = json!(crate::VERSION);
+    report["platform"] = json!(format!("{} / {}", env::consts::OS, env::consts::ARCH));
+    report["tools"] = json!(rows);
+    report
 }
 
 pub fn terminal_path(home: &Path, _status: &RuntimeStatus) -> Result<Option<std::ffi::OsString>> {

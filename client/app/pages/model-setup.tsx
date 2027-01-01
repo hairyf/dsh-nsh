@@ -1,6 +1,17 @@
 import { Slot } from "../../inject/slots";
 import { OnboardingSlide, SlideAction, SlideDescription, wideSlide } from "./onboarding-layout";
-import { computed, effect, Image, platform, safeArea, signal, linkedSignal, Text, View } from "nsh";
+import {
+  computed,
+  effect,
+  Image,
+  platform,
+  safeArea,
+  signal,
+  linkedSignal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import { titleBar } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Link } from "nsh/base";
@@ -13,18 +24,34 @@ import { createAccount } from "../features/sessions/account-state";
 import type { MobileConnection } from "../utils/mobile-connection";
 import { translator } from "./layout";
 import { Providers } from "./providers";
+import { RuntimeInstall } from "./runtime-install";
+import type { RuntimeSetup } from "./runtime-setup";
 
-export function createModelSetup(store: DshStore, connection: MobileConnection) {
+export function createModelSetup(
+  store: DshStore,
+  connection: MobileConnection,
+  setup?: RuntimeSetup,
+) {
   const t = translator(store);
-  const host = computed(() => !store.starting() && store.runtime().connected && !store.runtime().safeMode
-    ? platform.desktop ? "local" : connection.mode()?.kind : undefined);
+  const host = computed(() =>
+    !store.starting() && store.runtime().connected && !store.runtime().safeMode
+      ? platform.desktop
+        ? "local"
+        : connection.mode()?.kind
+      : undefined,
+  );
   const state = linkedSignal((): "checking" | "setup" | "done" => {
     host();
     return "checking";
   });
+  const editing = signal(false);
+  effect(() => {
+    if (setup?.configuring()) untracked(() => editing.set(true));
+    else if (!host() || state() === "done") untracked(() => editing.set(false));
+  });
   effect(() => {
     const target = host();
-    if (!target || state() === "done" || store.catalogPending()) return;
+    if (!target || state() === "done" || store.catalogPending() || setup?.dirty()) return;
     store.models();
     store.catalogErrors();
     let cancelled = false;
@@ -34,24 +61,41 @@ export function createModelSetup(store: DshStore, connection: MobileConnection) 
       if (store.catalogPending()) return;
       // A failed initial read cannot establish that this host has no configured models.
       // Once setup has started, a failed refresh must leave its retry action available.
-      if (store.models().length || (state() === "checking" && store.catalogErrors().length)) {
+      if (
+        store.models().length ||
+        (!editing() && state() === "checking" && store.catalogErrors().length)
+      ) {
         state.set("done");
       } else if (target === "remote") {
         state.set("done");
-        store.showNotice(t("没有可用模型", "No models available"), t("请在连接的电脑上配置模型。", "Set up a model on the connected computer."), "warning");
+        store.showNotice(
+          t("没有可用模型", "No models available"),
+          t("请在连接的电脑上配置模型。", "Set up a model on the connected computer."),
+          "warning",
+        );
       } else state.set("setup");
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   });
-  return computed(() => state() === "setup" && host() === "local");
+  return computed(
+    () => !!setup?.active() || ((editing() || state() === "setup") && host() === "local"),
+  );
 }
 
-function Login(p: { store: DshStore; onOther: () => void }) {
-  const { store } = p, t = translator(store);
+function Login(p: { store: DshStore; onOther: () => void; setup?: RuntimeSetup }) {
+  const { store } = p,
+    t = translator(store);
   const account = createAccount({ store, t });
   const whale = "data:image/svg+xml," + encodeURIComponent(assets.DeepSeekColor);
   const logoSize = () => (wideSlide() ? 136 : 112);
   const retry = () => account.signedIn() || store.catalogErrors().length > 0;
+  async function signIn() {
+    if (p.setup?.configuring() && !(await p.setup.wait())) return;
+    if (retry()) void store.readCatalog(true);
+    else account.start();
+  }
   const label = () =>
     store.catalogPending()
       ? t("正在检查模型…", "Checking models…")
@@ -80,7 +124,7 @@ function Login(p: { store: DshStore; onOther: () => void }) {
               testID="onboarding-login"
               label={label()}
               busy={store.catalogPending()}
-              onPress={() => (retry() ? store.readCatalog(true) : account.start())}
+              onPress={() => void signIn()}
             />
             <Link
               testID="onboarding-other-providers"
@@ -120,7 +164,12 @@ function Login(p: { store: DshStore; onOther: () => void }) {
   );
 }
 
-export function ModelSetup(p: { store: DshStore; compact: boolean; connection: MobileConnection }) {
+export function ModelSetup(p: {
+  store: DshStore;
+  compact: boolean;
+  connection: MobileConnection;
+  setup?: RuntimeSetup;
+}) {
   const providers = signal(false),
     t = translator(p.store);
   const back = () => p.connection.reopenOnboarding();
@@ -145,36 +194,63 @@ export function ModelSetup(p: { store: DshStore; compact: boolean; connection: M
       <If when={platform.desktop}>
         <View desktop={{ windowDrag: true }} style={{ height: titleBar().height || 36 }} />
       </If>
-      <If
-        when={!providers()}
-        else={
-          <Providers
+      <If when={p.setup?.showing() ? p.setup.info() : undefined}>
+        {(info) => (
+          <RuntimeInstall
             store={p.store}
-            compact={p.compact}
-            navigate={() => {}}
-            onReturn={() => providers.set(false)}
+            info={info()}
+            back={p.setup?.configuring() ? p.setup.back : undefined}
+            offline={p.setup?.configuring() ? undefined : p.setup?.offline}
           />
-        }
-      >
-        <If when={!platform.desktop}>
-          <View style={{ alignSelf: "flex-start", paddingHorizontal: 12 }}>
-            <Button
-              testID="onboarding-switch-device"
-              variant="ghost"
-              icon="back"
-              label={t("切换设备", "Switch device")}
-              onPress={back}
+        )}
+      </If>
+      <View style={{ flex: 1, display: p.setup?.showing() ? "none" : "flex" }}>
+        <If
+          when={!providers()}
+          else={
+            <Providers
+              store={p.store}
+              compact={p.compact}
+              setup={p.setup}
+              navigate={() => {}}
+              onReturn={() => providers.set(false)}
             />
-          </View>
-        </If>
-        <Slot name="settings.onboarding" store={p.store} owner={{ back }} />
-        <Slot
-          name="settings.models.sign-in"
-          store={p.store}
-          owner={{ back, other: () => providers.set(true) }}
+          }
         >
-          <Login store={p.store} onOther={() => providers.set(true)} />
-        </Slot>
+          <If when={!platform.desktop}>
+            <View style={{ alignSelf: "flex-start", paddingHorizontal: 12 }}>
+              <Button
+                testID="onboarding-switch-device"
+                variant="ghost"
+                icon="back"
+                label={t("切换设备", "Switch device")}
+                onPress={back}
+              />
+            </View>
+          </If>
+          <Slot name="settings.onboarding" store={p.store} owner={{ back }} />
+          <Slot
+            name="settings.models.sign-in"
+            store={p.store}
+            owner={{ back, other: () => providers.set(true) }}
+          >
+            <Login store={p.store} onOther={() => providers.set(true)} setup={p.setup} />
+          </Slot>
+        </If>
+      </View>
+      <If when={p.setup?.configuring() && !p.setup.showing()}>
+        <View style={{ alignItems: "center", paddingBottom: 12 }}>
+          <Button
+            variant="ghost"
+            testID="runtime-details"
+            label={
+              p.store.startupFailure() && !p.store.starting()
+                ? t("安装失败，查看并重试", "Setup failed · Retry")
+                : t("正在准备运行环境 · 查看进度", "Preparing runtime · View progress")
+            }
+            onPress={() => void p.setup?.wait()}
+          />
+        </View>
       </If>
     </View>
   );
