@@ -78,6 +78,7 @@ export function LaunchpadScreen(props: {
   });
   const spinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
   const spinFrame = signal(0);
+  const installing = () => store.starting() && !!store.runtime().installation;
   const runtimeLoading = computed(() => {
     const phase = store.runtime().phase;
     return store.starting() || phase === "detecting" || phase === "downloading" || phase === "starting";
@@ -92,7 +93,8 @@ export function LaunchpadScreen(props: {
     if (runtimeLoading()) {
       const spin = spinnerFrames[spinFrame()];
       const progress = startupProgress(store.progress(), (zh, en) => label(en, zh), rt.phase);
-      return `${spin} ${progress}`;
+      const source = installing() ? label("Alt+M Sources · ", "Alt+M 下载源 · ") : "";
+      return `${spin} ${source}${progress}`;
     }
     if (rt.phase === "error") return `! ${label("DSH failed · click to retry", "DSH 启动失败 · 点击重试")}`;
     return "";
@@ -599,11 +601,30 @@ export function LaunchpadScreen(props: {
           </Button>
         </If>
         <If when={runtimeStatus()}>
-          <Button testID="tui-launchpad-runtime" disabled={store.runtime().phase !== "error"} focusable={false}
-            tooltip={store.runtime().phase === "error" && store.runtime().lastError ? <Text>{store.runtime().lastError}</Text> : undefined}
-            onPress={() => store.ensureRuntime()}>
-            <Text class={store.runtime().phase === "error" ? "font-mono text-xs text-foreground" : "font-mono text-xs text-muted-foreground"}
-              style={line}>{runtimeStatus()}</Text>
+          <Button
+            testID="tui-launchpad-runtime"
+            disabled={!installing() && store.runtime().phase !== "error"}
+            focusable={false}
+            style={{ flexShrink: 1, minWidth: 0 }}
+            tooltip={
+              store.runtime().phase === "error" && store.runtime().lastError ? (
+                <Text>{store.runtime().lastError}</Text>
+              ) : undefined
+            }
+            onPress={() =>
+              installing() ? store.overlay.set("runtime-source") : store.ensureRuntime()
+            }
+          >
+            <Text
+              class={
+                store.runtime().phase === "error"
+                  ? "font-mono text-xs text-foreground"
+                  : "font-mono text-xs text-muted-foreground"
+              }
+              style={line}
+            >
+              {runtimeStatus()}
+            </Text>
           </Button>
         </If>
         <If when={version}><Text class="font-mono text-xs text-muted-foreground" style={{ ...line, marginLeft: "auto", textOverflow: "ellipsis-middle" }}>{`dsh-nsh v${version}`}</Text></If>

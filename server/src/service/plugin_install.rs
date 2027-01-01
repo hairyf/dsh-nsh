@@ -139,12 +139,9 @@ async fn public_registry(conn: &DshConnection, registry: &Value) -> Result<Optio
         registry.clone()
     };
     let origin = registry.as_str().unwrap_or_default().trim_end_matches('/');
-    Ok([
-        "https://registry.npmjs.org",
-        "https://registry.npmmirror.com",
-    ]
-    .into_iter()
-    .find(|&url| origin == url))
+    Ok([crate::environment::OFFICIAL, crate::environment::MIRROR]
+        .into_iter()
+        .find(|&url| origin == url))
 }
 
 fn host_engine(items: &[Value]) -> Option<String> {

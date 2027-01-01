@@ -2,12 +2,12 @@ import { Clipboard, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import { Button, colors, inputLook, Meter, Spinner } from "../../../components/gallery-ui";
 import type { DshStore } from "../../../shared/app-store";
-import type { GatewayTunnel } from "../../../shared/contracts/gateway";
+import type { GatewayTunnel, TunnelMode } from "../../../shared/contracts/gateway";
 import { translator } from "../layout";
-import { type GatewayController, normalizedTunnelUrl } from "./gateway";
+import { type GatewayController, normalizedTunnelUrl, tunnelFor } from "./gateway";
 import { Caption, Heading } from "./parts";
 
-export type PairMode = "local" | "iroh" | "quick" | "custom";
+export type PairMode = "local" | TunnelMode;
 
 type Props = { store: DshStore; controller: GatewayController; mode: () => PairMode };
 
@@ -65,11 +65,22 @@ function failureMessage(
 
 export function TunnelSetup(p: Props) {
   const t = translator(p.store);
-  const { gateway, configureTunnel, tunnelBusy, failure } = p.controller;
-  const tunnel = () => gateway()?.tunnel;
+  const { gateway, configureTunnel, tunnelBusy, tunnelFailed } = p.controller;
+  const tunnel = () => tunnelFor(gateway(), p.mode());
+  const legacyBusy = () => {
+    const state = gateway();
+    const active = state?.tunnel;
+    return (
+      !state?.tunnels &&
+      active &&
+      active.mode !== p.mode() &&
+      active.status !== "off" &&
+      active.status !== "error"
+    );
+  };
   const iroh = () => p.mode() === "iroh";
   const custom = () => p.mode() === "custom";
-  const address = signal(tunnel()?.customUrl ?? "");
+  const address = signal(tunnelFor(gateway(), "custom")?.customUrl ?? "");
   const invalid = signal(false);
   const phase = () => tunnel()?.status;
   const pending = () =>
@@ -89,7 +100,7 @@ export function TunnelSetup(p: Props) {
       );
   };
   const start = () => {
-    if (tunnelBusy() || pending()) return;
+    if (tunnelBusy(p.mode()) || !tunnel() || legacyBusy() || pending()) return;
     if (iroh()) return configureTunnel({ mode: "iroh" });
     if (!custom()) return configureTunnel({ mode: "quick" });
     const url = normalizedTunnelUrl(address());
@@ -118,10 +129,25 @@ export function TunnelSetup(p: Props) {
       testID="devices-tunnel-setup"
       style={{ minHeight: 260, justifyContent: "center", gap: 14 }}
     >
+      <If when={!tunnel()}>
+        <Caption
+          center
+          text={t("当前网关不支持此连接方式。", "This gateway does not support this method.")}
+        />
+      </If>
+      <If when={legacyBusy()}>
+        <Caption
+          center
+          text={t(
+            "当前网关仅支持一个隧道。请升级网关以同时使用多个通道。",
+            "Update the gateway to use multiple tunnels at once.",
+          )}
+        />
+      </If>
       <If
         when={pending()}
         else={
-          <>
+          <If when={tunnel() && !legacyBusy()}>
             <If when={iroh()}>
               <View style={{ gap: 8 }}>
                 <Heading text="iroh P2P" />
@@ -213,11 +239,11 @@ export function TunnelSetup(p: Props) {
             </If>
             <Button
               testID="devices-tunnel-start"
-              busy={tunnelBusy()}
+              busy={tunnelBusy(p.mode())}
               label={startLabel()}
               onPress={start}
             />
-          </>
+          </If>
         }
       >
         <View style={{ alignItems: "center", gap: 12 }}>
@@ -232,11 +258,14 @@ export function TunnelSetup(p: Props) {
           testID="devices-tunnel-cancel"
           variant="secondary"
           label={t("取消", "Cancel")}
-          disabled={tunnelBusy()}
-          onPress={() => configureTunnel({ mode: "stop" })}
+          disabled={tunnelBusy(p.mode())}
+          onPress={() => {
+            const target = p.mode();
+            if (target !== "local") void configureTunnel({ mode: "stop", target });
+          }}
         />
       </If>
-      <If when={failure().startsWith("gateway/tunnel-")}>
+      <If when={tunnelFailed(p.mode())}>
         <Caption
           error
           text={t(

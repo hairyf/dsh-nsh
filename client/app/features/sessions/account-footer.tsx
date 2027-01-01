@@ -1,4 +1,5 @@
 import { Slot } from "../../../inject/slots";
+import { startupProgress } from "../../../shared/startup-detail";
 import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { platform, Text, View } from "nsh";
@@ -134,7 +135,8 @@ export function AccountFooter(props: {
     mobile?.busy()
       ? t("正在连接…", "Connecting…")
       : store.starting()
-        ? t("正在启动…", "Starting…")
+        ? startupProgress(store.progress?.(), t, store.runtime().phase) ||
+          t("正在启动…", "Starting…")
         : store.runtime().connected
           ? t("已连接", "Connected")
           : t("未连接", "Disconnected");

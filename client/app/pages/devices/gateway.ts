@@ -4,8 +4,23 @@ import type {
   GatewayDevice,
   GatewayRpcMap,
   GatewayState,
+  GatewayTunnel,
   TunnelCommand,
+  TunnelMode,
 } from "../../../shared/contracts/gateway";
+
+export function tunnelFor(
+  state: GatewayState | null,
+  mode: TunnelMode | "local",
+): GatewayTunnel | undefined {
+  if (mode === "local") return;
+  if (state?.tunnels) return state.tunnels[mode];
+  const current = state?.tunnel;
+  if (!current || current.mode === mode) return current;
+  // Older hosts expose one channel and share its configuration across modes.
+  const { localPort, customUrl, installed } = current;
+  return { mode, localPort, customUrl, installed, status: "off" };
+}
 
 // A link only exists while this host has a live gateway. In particular, never
 // substitute the embedded server URL or its bearer token for the one-time link.
@@ -16,7 +31,10 @@ export function observeGateway(store: DshStore) {
   const starting = signal(false);
   const failure = signal("");
   const pairFailed = signal(false);
-  const tunnelBusy = signal(false);
+  const busyChannels = signal<Partial<Record<TunnelMode, boolean>>>({});
+  const failedChannels = signal<Partial<Record<TunnelMode, boolean>>>({});
+  const tunnelBusy = (mode: TunnelMode | "local") => mode !== "local" && !!busyChannels()[mode];
+  const tunnelFailed = (mode: TunnelMode | "local") => mode !== "local" && !!failedChannels()[mode];
   let known: Set<string> | undefined;
   let requested = false;
   let disposed = false;
@@ -74,16 +92,25 @@ export function observeGateway(store: DshStore) {
       if (action !== "remote/gatewayStatus" || unavailable()) failure.set("");
       unavailable.set(false);
       const previous = gateway();
-      if (previous?.id !== next.id) reset();
+      if (previous?.id !== next.id) {
+        reset();
+        failedChannels.set({});
+      }
       // The QR matrix is entirely determined by the encoded link. Do not
       // invalidate a native drawing when only presence or lastSeen changed.
       if (next.pairing && previous?.pairing?.link === next.pairing.link) {
         next = { ...next, pairing: { ...next.pairing, qrRows: previous.pairing.qrRows } };
       }
-      if (next.tunnel?.pairing && previous?.tunnel?.pairing?.link === next.tunnel.pairing.link) {
-        next.tunnel.pairing.qrRows = previous.tunnel.pairing.qrRows;
+      const channels = next.tunnels ? Object.values(next.tunnels) : [next.tunnel];
+      for (const channel of channels) {
+        if (!channel?.pairing) continue;
+        const prior = tunnelFor(previous, channel.mode)?.pairing;
+        if (prior?.link === channel.pairing.link) channel.pairing.qrRows = prior.qrRows;
       }
-      if (action === "remote/gatewayPair" || action === "remote/gatewayTunnel") {
+      if (
+        action === "remote/gatewayPair" ||
+        (action === "remote/gatewayTunnel" && next.pairing && !previous?.pairing)
+      ) {
         reset();
         requested = true;
       }
@@ -121,18 +148,24 @@ export function observeGateway(store: DshStore) {
 
   function schedule() {
     clearTimeout(timer);
-    const phase = gateway()?.tunnel?.status;
-    const pending = phase === "downloading" || phase === "verifying" || phase === "starting";
+    const state = gateway();
+    const channels = state?.tunnels ? Object.values(state.tunnels) : [state?.tunnel];
+    const pending = channels.some(
+      (channel) => channel && ["downloading", "verifying", "starting"].includes(channel.status),
+    );
     if (!disposed && !unavailable()) timer = setTimeout(refresh, pending ? 350 : 3000);
   }
 
   async function configureTunnel(command: TunnelCommand) {
-    if (disposed || tunnelBusy()) return;
-    tunnelBusy.set(true);
+    const mode = command.mode === "stop" ? command.target : command.mode;
+    if (disposed || tunnelBusy(mode)) return;
+    busyChannels.update((current) => ({ ...current, [mode]: true }));
+    failedChannels.update((current) => ({ ...current, [mode]: false }));
     clearTimeout(timer);
-    await run("remote/gatewayTunnel", command);
+    const success = await run("remote/gatewayTunnel", command);
     if (disposed) return;
-    tunnelBusy.set(false);
+    failedChannels.update((current) => ({ ...current, [mode]: !success }));
+    busyChannels.update((current) => ({ ...current, [mode]: false }));
     schedule();
   }
 
@@ -168,6 +201,7 @@ export function observeGateway(store: DshStore) {
     retry: refresh,
     configureTunnel,
     tunnelBusy,
+    tunnelFailed,
   };
 }
 

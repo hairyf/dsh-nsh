@@ -30,7 +30,39 @@ pub struct RuntimeStatus {
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_mismatch: Option<EngineMismatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installation: Option<RuntimeInstallation>,
     pub startup_log: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInstallation {
+    pub version: String,
+    pub source: String,
+    #[serde(default)]
+    pub install_source: crate::environment::InstallSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_version: Option<String>,
+    #[serde(default)]
+    pub existing: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub component: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub registry: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub node_mirror: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<DownloadTransfer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadTransfer {
+    pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    pub bytes_per_second: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

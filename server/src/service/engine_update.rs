@@ -27,7 +27,10 @@ async fn latest_version(home: &Path, current: &Version) -> Result<Option<Version
     let metadata = crate::environment::client(home, reqwest::Client::builder())
         .timeout(Duration::from_secs(15))
         .build()?
-        .get("https://registry.npmjs.org/@deepseek-ai%2fdsh")
+        .get(format!(
+            "{}/@deepseek-ai%2fdsh",
+            crate::environment::load(home).registry()
+        ))
         .header("Accept", "application/vnd.npm.install-v1+json")
         .send()
         .await?
@@ -211,18 +214,17 @@ impl DshNshService {
             fs::create_dir(&npm)?;
             self.update_stage("download", 20);
             let mut cmd = crate::tools::npm_command(&self.dsh_home).await?;
-            cmd.current_dir(&npm)
-                .args([
-                    "install",
-                    "--prefix",
-                    ".",
-                    "--no-audit",
-                    "--no-fund",
-                    "--ignore-scripts",
-                    "--registry=https://registry.npmjs.org",
-                    "--global=false",
-                ])
-                .arg(format!("{}@{latest}", install::NPM_DSH_PACKAGE));
+            cmd.current_dir(&npm).args([
+                "install",
+                "--prefix",
+                ".",
+                "--no-audit",
+                "--no-fund",
+                "--ignore-scripts",
+                "--global=false",
+            ]);
+            crate::environment::load(&self.dsh_home).configure(&mut cmd);
+            cmd.arg(format!("{}@{latest}", install::NPM_DSH_PACKAGE));
             run(cmd, 600).await.context("npm install failed")?;
         }
         ensure!(
@@ -321,6 +323,36 @@ mod tests {
             json!({"name":install::NPM_DSH_PACKAGE, "version":version}).to_string(),
         )?;
         Ok(entry)
+    }
+
+    #[test]
+    fn upgrade_history_uses_real_packages_and_ignores_retired_selection() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let home = temp.path();
+        let old = Version::parse("0.3.0-rc.5")?;
+        let active = active_file(home);
+        fs::create_dir_all(active.parent().unwrap())?;
+        fs::write(&active, format!("npm:{old}"))?;
+        assert_eq!(install::previous_managed_version(home), None);
+        let dir = install::version_dir(home, &old).join("npm");
+        npm_fixture(&dir, &old.to_string())?;
+        assert_eq!(
+            install::previous_managed_version(home),
+            Some(old.to_string())
+        );
+        assert!(install::selected_update(home).is_none());
+        fs::write(dir.join(".nsh-installing"), "")?;
+        assert_eq!(install::previous_managed_version(home), None);
+        let id = uuid::Uuid::new_v4().to_string();
+        npm_fixture(&updates_dir(home).join(&id), &old.to_string())?;
+        fs::write(&active, &id)?;
+        assert_eq!(
+            install::previous_managed_version(home),
+            Some(old.to_string())
+        );
+        assert!(install::selected_update(home).is_none());
+        assert_eq!(fs::read_to_string(active)?, id);
+        Ok(())
     }
 
     #[test]

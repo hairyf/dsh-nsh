@@ -236,6 +236,7 @@ mod tests {
         for action in [
             "runtime/environment",
             "runtime/environmentSave",
+            "runtime/environmentSource",
             "runtime/proxyTest",
             "runtime/updateCheck",
             "runtime/updateApply",

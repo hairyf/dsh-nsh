@@ -107,17 +107,33 @@ test("devices: desktop pairing card switches across LAN, iroh, quick and custom 
   await app.waitFor("id:devices-pair-qr");
   expect(app.texts().some((t) => t.includes("iroh · 01234567…cdef"))).toBe(true);
   expect(app.shows("id:devices-tunnel-stop")).toBe(true);
-  await app.press("id:devices-tunnel-stop");
-  await app.waitFor("id:devices-tunnel-confirm");
-  await app.press("id:devices-tunnel-confirm");
-  await app.waitFor("id:devices-tunnel-start");
   await app.press("id:devices-pair-method >> text:临时隧道");
+  expect(app.shows("id:devices-tunnel-confirm")).toBe(false);
   await app.waitFor("text:Cloudflare Quick Tunnel");
   await app.press("id:devices-tunnel-start");
   await app.waitFor("text:Cloudflare 请求过多，请稍后重试或使用 iroh / 自定义隧道。");
   await app.press("id:devices-pair-method >> text:自定义");
   await app.waitFor("id:devices-tunnel-url");
   expect(app.shows("id:devices-tunnel-origin")).toBe(true);
+  await app.type("id:devices-tunnel-url", "https://desk.example.com");
+  await app.press("id:devices-tunnel-start");
+  await app.waitFor("text:wss://desk.example.com/");
+  await app.press("id:devices-pair-method >> text:临时隧道");
+  await app.press("id:devices-tunnel-start");
+  await app.waitFor("text:wss://quick.example.invalid/");
+  await app.press("id:devices-pair-method >> text:局域网");
+  await app.waitFor("id:devices-pair-qr");
+  expect(app.shows("id:devices-tunnel-stop")).toBe(false);
+  await app.press("id:devices-pair-method >> text:iroh");
+  await app.waitFor("text:iroh · 01234567…cdef");
+  await app.press("id:devices-tunnel-stop");
+  await app.waitFor("id:devices-tunnel-confirm");
+  await app.press("id:devices-tunnel-confirm");
+  await app.waitFor("id:devices-tunnel-start");
+  await app.press("id:devices-pair-method >> text:自定义");
+  await app.waitFor("text:wss://desk.example.com/");
+  await app.press("id:devices-pair-method >> text:临时隧道");
+  await app.waitFor("text:wss://quick.example.invalid/");
 });
 
 test("devices: mobile management displays iroh and tunnel previews and subtitles", async () => {
@@ -181,6 +197,7 @@ test("devices: unavailable pairing card omits disconnected error and retry until
     reducedMotion: true,
   });
   await app.waitFor("id:finish-discovery");
+  await app.press("id:devices-pair-method >> text:iroh");
   await app.press("id:finish-discovery");
   await app.waitFor("id:devices-gateway-unavailable");
   expect(app.shows("id:devices-gateway-start")).toBe(true);
@@ -190,6 +207,10 @@ test("devices: unavailable pairing card omits disconnected error and retry until
   ).toBe(false);
   await app.press("id:devices-gateway-start >> role:button");
   await app.waitFor("text:本机配对网关启动失败。");
+  await app.press("id:devices-pair-method >> text:自定义");
+  await app.press("id:devices-pair-method >> text:临时隧道");
+  await app.press("id:devices-pair-method >> text:局域网");
+  expect(app.shows("id:devices-gateway-start")).toBe(true);
   expect(app.shows("id:devices-retry")).toBe(false);
 });
 

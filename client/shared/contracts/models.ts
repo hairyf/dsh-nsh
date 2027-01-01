@@ -4,6 +4,21 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [key:
 
 export type RuntimePhase = "stopped" | "detecting" | "downloading" | "starting" | "ready" | "safe-mode" | "error";
 
+export type InstallSource = "auto" | "npm" | "npmmirror" | "custom";
+export interface DownloadSettings {
+  installSource: InstallSource;
+  registry?: string;
+  nodeMirror?: string;
+}
+export interface RuntimeInstallation extends Partial<DownloadSettings> {
+  version: string;
+  previousVersion?: string;
+  existing?: boolean;
+  component?: "node" | "pnpm" | "dsh";
+  source: "pypi" | "node" | "npm" | "npmmirror" | "configured" | "custom" | "bundled";
+  transfer?: { bytes: number; total?: number; bytesPerSecond: number };
+}
+
 export interface RuntimeStatus {
   phase: RuntimePhase;
   profile: string;
@@ -16,6 +31,7 @@ export interface RuntimeStatus {
   safeMode: boolean;
   connected: boolean;
   lastError: string | null;
+  installation?: RuntimeInstallation;
   engineMismatch?: {
     installed: string | null;
     required: string;

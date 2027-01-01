@@ -5,11 +5,13 @@ import {
   colors,
   Icon,
   mono,
+  radius,
   Segmented,
   Spinner,
 } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
-import { formatIrohId, type GatewayController } from "./gateway";
+import type { TunnelMode } from "../../../shared/contracts/gateway";
+import { formatIrohId, tunnelFor, type GatewayController } from "./gateway";
 import { type PairMode, TunnelSetup } from "./tunnel";
 import { Tool } from "../../features/sessions/controls";
 import { translator } from "../layout";
@@ -59,7 +61,8 @@ export function PairMatrix(p: { rows: string[]; label: string; expired?: boolean
 
 function LinkField(p: { store: DshStore; link: () => string; live: () => boolean }) {
   const t = translator(p.store);
-  const copied = signal("");
+  const copyResult = signal<{ link: string; status: string } | null>(null);
+  const copied = () => (copyResult()?.link === p.link() ? copyResult()?.status : undefined);
   const preview = computed(() => {
     const key = URL.parse(p.link())?.searchParams.get("k") ?? "";
     return `dnsh://pair?v=1&k=${key.slice(0, 7)}…`;
@@ -83,9 +86,9 @@ function LinkField(p: { store: DshStore; link: () => string; live: () => boolean
       );
       return;
     }
-    copied.set(result);
+    copyResult.set({ link, status: result });
     clearTimeout(timer);
-    timer = setTimeout(() => copied.set(""), 2000);
+    timer = setTimeout(() => copyResult.set(null), 2000);
   };
   return (
     <View
@@ -154,29 +157,22 @@ export function GatewayPairCard(p: GatewayPairProps) {
     starting,
     configureTunnel,
     tunnelBusy,
+    tunnelFailed,
     renew,
   } = p.controller;
-  const tunnel = () => gateway()?.tunnel;
   const selected = signal<PairMode | null>(null);
-  const switching = signal<PairMode | null>(null);
+  const stopping = signal<TunnelMode | null>(null);
   const mode = (): PairMode => {
-    const current = tunnel();
-    if (!current) return "local";
-    if (current.status !== "off" && current.status !== "error") return current.mode;
-    return selected() ?? (current.status === "off" ? "local" : current.mode);
+    const current = gateway()?.tunnel;
+    return selected() ?? (current && current.status !== "off" ? current.mode : "local");
   };
+  const tunnel = () => tunnelFor(gateway(), mode());
   const local = () => mode() === "local";
-  const setup = () => !local() && tunnel()?.status !== "ready";
-  const stop = async (next: PairMode) => {
-    switching.set(null);
-    await configureTunnel({ mode: "stop" });
-    if (tunnel()?.status === "off") selected.set(next);
-  };
-  const choose = (next: PairMode) => {
-    if (tunnelBusy() || next === mode()) return;
-    if (tunnel()?.status === "ready") switching.set(next);
-    else if (tunnel()?.status === "off" || tunnel()?.status === "error") selected.set(next);
-    else void stop(next);
+  const setup = () => !!gateway() && !local() && tunnel()?.status !== "ready";
+  const stop = () => {
+    const target = stopping();
+    stopping.set(null);
+    if (target) void configureTunnel({ mode: "stop", target });
   };
   const pairing = () => (local() ? gateway()?.pairing : tunnel()?.pairing);
   const link = () => pairing()?.link ?? "";
@@ -189,7 +185,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
   });
   const seconds = () => Math.max(0, Math.floor((expires() - now()) / 1000));
   const clock = () => `${Math.floor(seconds() / 60)}:${String(seconds() % 60).padStart(2, "0")}`;
-  const renewalFailed = () => pairFailed() && !unavailable();
+  const renewalFailed = () => !unavailable() && (pairFailed() || tunnel()?.error === "pairing");
   const relay = () => gateway()?.relay;
   const viaRelay = () => !!(local() && relay()?.enabled && relay()?.url);
   const startError = () => {
@@ -225,7 +221,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
       ? t("已附带自建中继", "Includes your relay")
       : t("请将手机和电脑连接到同一网络", "Connect both devices to the same network.");
   };
-  const activeIroh = () => tunnel()?.mode === "iroh";
+  const activeIroh = () => (stopping() ?? mode()) === "iroh";
   effect(() => {
     const until = expires();
     if (!until || arrived()) return;
@@ -255,21 +251,19 @@ export function GatewayPairCard(p: GatewayPairProps) {
           }
         />
       </View>
-      <If when={tunnel()}>
-        <View testID="devices-pair-method" style={{ marginBottom: 14 }}>
-          <Segmented
-            fill
-            value={mode()}
-            options={[
-              { value: "local", label: t("局域网", "LAN") },
-              { value: "iroh", label: "iroh" },
-              { value: "quick", label: t("临时隧道", "Quick") },
-              { value: "custom", label: t("自定义", "Custom") },
-            ]}
-            onChange={choose}
-          />
-        </View>
-      </If>
+      <View testID="devices-pair-method" style={{ marginBottom: 14 }}>
+        <Segmented
+          fill
+          value={mode()}
+          options={[
+            { value: "local", label: t("局域网", "LAN") },
+            { value: "iroh", label: "iroh" },
+            { value: "quick", label: t("临时隧道", "Quick") },
+            { value: "custom", label: t("自定义", "Custom") },
+          ]}
+          onChange={(next) => selected.set(next)}
+        />
+      </View>
       <If
         when={!setup()}
         else={<TunnelSetup store={p.store} controller={p.controller} mode={mode} />}
@@ -280,7 +274,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
             minHeight: unavailable() ? 260 : undefined,
             aspectRatio: unavailable() ? undefined : 1,
             backgroundColor: validRows() && live() ? "#ffffff" : colors.inset,
-            borderRadius: 20,
+            borderRadius: radius.inset,
             borderCurve: "continuous",
             borderColor: colors.line,
             borderWidth: 0.5,
@@ -347,10 +341,17 @@ export function GatewayPairCard(p: GatewayPairProps) {
               <DeviceGlyph name="lan" size={25} />
               <Caption
                 center
-                text={t(
-                  "仅在可信局域网启用。配对后，需在「已配对的设备」中单独授权会话。",
-                  "Use a trusted LAN. After pairing, allow session access separately under Paired devices.",
-                )}
+                text={
+                  local()
+                    ? t(
+                        "仅在可信局域网启用。配对后，需在「已配对的设备」中单独授权会话。",
+                        "Use a trusted LAN. After pairing, allow session access separately under Paired devices.",
+                      )
+                    : t(
+                        "启用本机配对后即可设置跨网连接。配对后，需单独授权会话。",
+                        "Enable pairing here to set up a remote connection. Allow session access separately after pairing.",
+                      )
+                }
               />
               <View testID="devices-gateway-start">
                 <Button
@@ -432,11 +433,11 @@ export function GatewayPairCard(p: GatewayPairProps) {
               <Button
                 variant="secondary"
                 testID="devices-tunnel-stop"
-                busy={tunnelBusy()}
+                busy={tunnelBusy(mode())}
                 label={activeIroh() ? t("关闭 iroh", "Stop iroh") : t("关闭隧道", "Stop tunnel")}
-                onPress={() => switching.set(mode())}
+                onPress={() => stopping.set(tunnel()?.mode ?? null)}
               />
-              <If when={!!failure()}>
+              <If when={tunnelFailed(mode())}>
                 <Caption
                   error
                   text={t("请重试或检查网关状态。", "Retry or check the gateway status.")}
@@ -446,7 +447,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
           </View>
         </If>
       </If>
-      <If when={switching()}>
+      <If when={stopping()}>
         <DeviceDialog
           alert
           title={
@@ -454,7 +455,7 @@ export function GatewayPairCard(p: GatewayPairProps) {
               ? t("关闭当前 iroh 连接？", "Stop iroh connection?")
               : t("关闭当前隧道？", "Stop the current tunnel?")
           }
-          close={() => switching.set(null)}
+          close={() => stopping.set(null)}
         >
           <Caption
             text={
@@ -474,13 +475,13 @@ export function GatewayPairCard(p: GatewayPairProps) {
               testID="devices-tunnel-keep"
               variant="ghost"
               label={t("取消", "Cancel")}
-              onPress={() => switching.set(null)}
+              onPress={() => stopping.set(null)}
             />
             <Button
               testID="devices-tunnel-confirm"
               variant="danger"
               label={activeIroh() ? t("关闭 iroh", "Stop iroh") : t("关闭隧道", "Stop tunnel")}
-              onPress={() => stop(switching()!)}
+              onPress={stop}
             />
           </View>
         </DeviceDialog>

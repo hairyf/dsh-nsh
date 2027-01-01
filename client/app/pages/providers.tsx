@@ -23,6 +23,7 @@ import { Actions, Note, type PageProps, translator } from "./layout";
 import { accountProviderId, isOAuth } from "../../shared/provider-auth";
 import { createProviderAuth, StatusChip } from "../features/providers/auth";
 import { AccountDialog } from "../features/sessions/account-footer";
+import type { RuntimeSetup } from "./runtime-setup";
 
 export function Providers(
   p: PageProps & {
@@ -31,6 +32,7 @@ export function Providers(
     originTitle?: string;
     leaveDetail?: () => void;
     bindProviderBack?: (handler: () => void) => () => void;
+    setup?: RuntimeSetup;
   },
 ) {
   const s = p.store,
@@ -43,6 +45,14 @@ export function Providers(
   const selected = signal(p.initialProvider ?? "");
   const busy = signal(false);
   const dirty = signal(false), pending = signal(false), adding = signal(false);
+  const draftOwner = p.setup ? s.deviceScope() : undefined;
+  const localDraft = () => !!p.setup && draftOwner === s.deviceScope() && !s.runtime().safeMode;
+  const drafting = () => localDraft() && (!snapshot() || !!p.setup?.configuring());
+  effect(() => {
+    const keep = dirty() || adding() || busy();
+    untracked(() => p.setup?.dirty.set(keep));
+  });
+  cleanup(() => p.setup?.dirty.set(false));
   const ready = () => !!snapshot() && !error() && !!host();
   const host = computed(() => {
     const runtime = s.runtime();
@@ -108,6 +118,15 @@ export function Providers(
   effect(() => {
     const connection = host();
     untracked(() => {
+      // The first local connection belongs to this draft. A retry may change
+      // the PID, but an owner or profile change always invalidates the draft.
+      if (localDraft() && (dirty() || adding() || busy())) {
+        if (connection && !busy()) {
+          void load();
+          void auth.refresh();
+        }
+        return;
+      }
       generation++;
       busy.set(false);
       dirty.set(false);
@@ -145,10 +164,42 @@ export function Providers(
         if (modalOpen()) cancelModal(); else goBack();
         return true;
       }));
-    } else modalEscape(() => true, goBack);
+    } else modalEscape(() => !p.setup?.showing(), goBack);
   }
   async function persist(provider: Provider, apiKey?: string, remove = false) {
-    if (busy() || !ready()) return false;
+    if (busy()) return false;
+    if (!ready()) {
+      if (!drafting() || !p.setup || remove || isOAuth(provider.id)) return false;
+      const setup = p.setup;
+      busy.set(true);
+      try {
+        if (!(await setup.wait()) || disposed || !localDraft() || !host()) return false;
+        if (!ready()) {
+          await load();
+          if (!ready() || disposed || !localDraft()) return false;
+          void auth.refresh();
+        }
+        // A second client may have configured this provider while we waited.
+        // Keep the typed key private until the user reviews the current record.
+        if (
+          snapshot()?.providers.some((item) => item.id === provider.id) ||
+          registered(provider.id)
+        ) {
+          showAppNotice(
+            t(
+              "提供商已有配置，请核对后重新保存。",
+              "Review the existing provider settings and save again.",
+            ),
+            "",
+            "warning",
+          );
+          return false;
+        }
+      } finally {
+        busy.set(false);
+      }
+    }
+    if (!ready() || disposed) return false;
     const connection = host();
     const request = ++generation;
     const current = () => !disposed && request === generation && connection === host();
@@ -231,7 +282,7 @@ export function Providers(
         of={[detailId()]}
         key={(id) =>
           JSON.stringify([
-            host(),
+            localDraft() ? draftOwner : host(),
             id,
             items().find((item) => item.id === id)?.extension?.packageName,
           ])
@@ -482,6 +533,8 @@ export function Providers(
                     </If>
                     <ProviderDetail
                       auth={auth}
+                      drafting={drafting()}
+                      setup={p.setup}
                       close={goBack}
                       changed={() => {
                         if (!busy()) void load();
@@ -510,7 +563,8 @@ export function Providers(
         <AddProviderDialog
           store={s}
           compact={narrow()}
-          offline={!ready()}
+          offline={!ready() && !drafting()}
+          hidden={p.setup?.showing()}
           busy={busy()}
           ids={items().map((item) => item.id)}
           onClose={() => adding.set(false)}

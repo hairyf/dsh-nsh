@@ -23,9 +23,12 @@ import { ProviderLogin, type ProviderAuth } from "./auth";
 import { ModelList } from "./model-list";
 import { Slot } from "../../../inject/slots";
 import { providerOwner, type DirectoryProvider } from "../../../inject/providers";
+import type { RuntimeSetup } from "../../pages/runtime-setup";
 
 interface Props extends Pick<PageProps, "store" | "compact"> {
   auth: ProviderAuth;
+  drafting?: boolean;
+  setup?: RuntimeSetup;
   changed: () => void;
   initial: DirectoryProvider;
   close?: () => void;
@@ -50,6 +53,7 @@ export function ProviderDetail(p: Props) {
     changing = signal(false);
   const action = signal(""),
     busy = () => !p.auth.ready() || p.busy || !!action() || !!source()?.pending();
+  const formBusy = () => (p.drafting ? p.busy : busy());
   const editing = signal<ProviderModel | null | undefined>(undefined);
   const selection = signal("");
   const options = () => provider().models.filter(chatModel);
@@ -86,6 +90,10 @@ export function ProviderDetail(p: Props) {
     const current = provider();
     untracked(() => {
       if (current.protocol !== previous.protocol || current.baseURL !== previous.baseURL) {
+        if (p.setup && (secret() || address().trim() !== previous.baseURL)) {
+          previous = current;
+          return;
+        }
         secret.set("");
         headersChanged.set(false);
         address.set(current.baseURL);
@@ -120,7 +128,7 @@ export function ProviderDetail(p: Props) {
     return "";
   }
   async function save(part: Partial<Provider>, key?: string) {
-    if (busy()) return;
+    if (formBusy()) return;
     const d = { ...provider(), ...part };
     const problem = oauth ? "" : validate(d, key);
     if (problem) return notify(problem, true);
@@ -255,7 +263,7 @@ export function ProviderDetail(p: Props) {
           />
         </If>
       </View>
-      <If when={!p.auth.ready()}>
+      <If when={!p.auth.ready() && !p.drafting}>
         <Note
           text={t(
             "正在浏览内置目录，DSH 连接后可保存配置。",
@@ -264,7 +272,7 @@ export function ProviderDetail(p: Props) {
         />
       </If>
       <If when={!source() && (oauth || provider().id === accountProviderId)}>
-        <ProviderLogin auth={p.auth} provider={provider()} changed={p.changed} />
+        <ProviderLogin auth={p.auth} provider={provider()} changed={p.changed} setup={p.setup} />
       </If>
       <If when={!!source()}>
         <Slot
@@ -326,7 +334,7 @@ export function ProviderDetail(p: Props) {
                       }
                       value={secret()}
                       change={(v) => {
-                        if (!busy()) {
+                        if (!formBusy()) {
                           secret.set(v);
                           mark();
                         }
@@ -337,8 +345,16 @@ export function ProviderDetail(p: Props) {
                     <Button
                       testID="key-save"
                       label={saveLabel()}
-                      disabled={busy() || !secret().trim()}
-                      onPress={() => void save({ baseURL: address().trim() }, secret().trim())}
+                      disabled={formBusy() || !secret().trim()}
+                      onPress={() =>
+                        void save(
+                          {
+                            baseURL: address().trim(),
+                            ...(p.setup && !p.saved ? { enabled: true } : {}),
+                          },
+                          secret().trim(),
+                        )
+                      }
                     />
                     <If when={p.saved?.hasApiKey || p.saved?.apiKeyEnv}>
                       <Button
@@ -361,7 +377,7 @@ export function ProviderDetail(p: Props) {
                         hint={preset?.baseURL || "https://example.com/v1"}
                         value={address()}
                         change={(v) => {
-                          if (!busy()) {
+                          if (!formBusy()) {
                             address.set(v);
                             mark();
                           }

@@ -34,6 +34,9 @@ const files = [
   .filter((file) => {
     if (file.includes("/tests/unit/") || file.endsWith(".mjs")) return target === "plugins";
     if (file.endsWith(".windows.test.ts")) return target === "windows";
+    // The platform jobs run this file on the real hosts. The headless suite already
+    // checks zoom and draft restoration in zoom.test.ts and device-restore.test.ts.
+    if (file === "./client/app/tests/native-smoke.test.ts") return false;
     return target === (file.includes("/tui/") ? "tui" : "app");
   })
   .sort();

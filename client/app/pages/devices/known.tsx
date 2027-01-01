@@ -47,6 +47,17 @@ function deviceAbout(device: GatewayDevice, t: ReturnType<typeof translator>) {
 export function KnownDevices(p: Props & { narrow: () => boolean; join: () => void }) {
   const t = translator(p.store);
   const { gateway, unavailable, run } = p.controller;
+  // The host reports a generic tunnel path. Only name iroh when it is unambiguous.
+  const irohOnly = () => {
+    const state = gateway();
+    const channels = state?.tunnels;
+    if (!channels) return state?.tunnel?.mode === "iroh";
+    return (
+      channels.iroh.status === "ready" &&
+      channels.custom.status !== "ready" &&
+      channels.quick.status !== "ready"
+    );
+  };
   const devices = computed(() =>
     [...(gateway()?.devices ?? [])].sort(
       (a, b) => Number(b.online) - Number(a.online) || (b.lastSeen ?? 0) - (a.lastSeen ?? 0),
@@ -205,10 +216,7 @@ export function KnownDevices(p: Props & { narrow: () => boolean; join: () => voi
                   <If when={device().online && device().path}>
                     <View style={{ flexDirection: "row", gap: 5, alignItems: "center" }}>
                       <If
-                        when={
-                          device().path === "p2p" ||
-                          (device().path === "tunnel" && gateway()?.tunnel?.mode === "iroh")
-                        }
+                        when={device().path === "p2p" || (device().path === "tunnel" && irohOnly())}
                         else={
                           <DeviceGlyph name={device().path === "lan" ? "lan" : "relay"} size={13} />
                         }
@@ -222,7 +230,7 @@ export function KnownDevices(p: Props & { narrow: () => boolean; join: () => voi
                             : device().path === "p2p"
                               ? t("直连", "Direct")
                               : device().path === "tunnel"
-                                ? gateway()?.tunnel?.mode === "iroh"
+                                ? irohOnly()
                                   ? "iroh"
                                   : t("隧道", "Tunnel")
                                 : t("中转", "Relay")

@@ -246,9 +246,11 @@ impl DshNshService {
                 ensure!(host.child.try_wait()?.is_none(), FAILED);
                 let tunnel = host.tunnel.as_mut().context(FAILED)?;
                 tunnel.configure(&params).await?;
-                let state = self
-                    .gateway("remote/gatewayPair", json!({"renew":true}))
-                    .await?;
+                // All routes share the host's one-time code. Only renew it explicitly.
+                let mut state = self.gateway("remote/gatewayStatus", json!({})).await?;
+                if params["mode"] != "stop" && state["pairing"].is_null() {
+                    state = self.gateway("remote/gatewayPair", json!({})).await?;
+                }
                 return tunnel.view(state);
             }
             _ => self.gateway(action, params).await?,
