@@ -14,6 +14,7 @@ import { localized } from "../utils/locale";
 import { checkTuiUpdate } from "../utils/update";
 import { quitTui } from "../utils/quit";
 import { LaunchpadScreen } from "../pages/launchpad";
+import { EngineRecovery } from "../pages/engine-recovery";
 import { startupScene } from "../pages/launchpad-model";
 import { createSidePanel, SplitSidePanel } from "./split-side-panel";
 import { canSplit } from "../side-panel/dimensions";
@@ -77,7 +78,8 @@ export function Shell(props: {store:DshStore}) {
     store.overlay() === null &&
     !imageInspectorOpen(store);
   let promptKey: (key: string) => boolean = () => false;
-  const fullOverlay = () => store.overlay() === "workspace-import";
+  const fullOverlay = () =>
+    store.overlay() === "workspace-import" || store.overlay() === "runtime-source";
   function closeShare() {
     store.overlay.set(null);
     if (chatEnabled()) { if (panel.focused()) panel.focusPanel(); else focusPrompt(); }
@@ -86,6 +88,10 @@ export function Shell(props: {store:DshStore}) {
   let page: (direction: -1 | 1) => void = () => {};
   let end: () => void = () => {};
   const panel = createSidePanel(store, columns, expanded, chatEnabled, () => focusPrompt());
+  const installing = computed(() => store.starting() && !!store.runtime().installation);
+  effect(() => {
+    if (store.overlay() === "runtime-source" && !installing()) closeShare();
+  });
   effect(() => {
     if (pending() || expanded() || scene() !== "chat") panel.closeFile();
   });
@@ -332,6 +338,7 @@ export function Shell(props: {store:DshStore}) {
         put("help", "mod+/", () => store.overlay.set("help"));
         put("settings", "mod+,", () => navigate("settings"));
         put("newChat", "mod+n", () => { store.newDraft(store.transcript().cwd ?? undefined); navigate("chat"); });
+        if (installing()) bindings["alt+m"] ??= () => store.overlay.set("runtime-source");
         if (current === "launchpad") put("continue", "alt+r", () => resumeLatest(true));
         else {
           if (!store.transcript().items.length) put("contextPanel", "ctrl+p", () => openPanel("info"));
@@ -418,7 +425,12 @@ export function Shell(props: {store:DshStore}) {
       </If>
       <If when={fullOverlay()}>
         <View class="absolute inset-0 border border-foreground bg-background px-2">
-          <WorkspaceImport store={store} onClose={closeShare} />
+          <If
+            when={store.overlay() === "runtime-source"}
+            else={<WorkspaceImport store={store} onClose={closeShare} />}
+          >
+            <EngineRecovery store={store} onClose={closeShare} />
+          </If>
         </View>
       </If>
       <If when={store.overlay() !== null && !fullOverlay()}>

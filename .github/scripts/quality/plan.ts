@@ -27,7 +27,7 @@ export function plan(paths?: string[], release = false) {
       continue;
     }
     if (
-      /^(docs|packages\/video|\.agents|\.codex\/skills|\.github\/ISSUE_TEMPLATE|\.github\/release-notes)\//.test(
+      /^(docs|website|packages\/video|\.agents|\.codex\/skills|\.github\/ISSUE_TEMPLATE|\.github\/release-notes)\//.test(
         path,
       )
     )
@@ -153,8 +153,18 @@ export function plan(paths?: string[], release = false) {
     }
     const client = /^(client|plugins\/builtin|examples\/extension)\//.test(path);
     if (client && path.includes("/tests/unit/")) continue;
-    if (path.startsWith("client/app/") && path !== "client/app/tests/sunset.test.png") app = true;
-    else if (path.startsWith("client/tui/")) tui = true;
+    const plugin = /^plugins\/builtin\/[^/]+\/(app|tui|tests)\//.exec(path)?.[1];
+    if (
+      path.startsWith("client/tui/") ||
+      plugin === "tui" ||
+      (plugin === "tests" && path.includes("/tui/"))
+    )
+      tui = true;
+    else if (
+      plugin ||
+      (path.startsWith("client/app/") && path !== "client/app/tests/sunset.test.png")
+    )
+      app = true;
     else if (
       client ||
       path.startsWith("assets/") ||
@@ -163,6 +173,16 @@ export function plan(paths?: string[], release = false) {
       app = tui = true;
     } else {
       allPlatforms();
+      continue;
+    }
+    // Changes to simulated UI tests do not change what the native smoke entry runs.
+    if (path.endsWith(".windows.test.ts")) hosts.add("app-windows");
+    if (path.endsWith(".test.ts") && !path.endsWith("/native-smoke.test.ts")) continue;
+    if (path.endsWith(".fixture.tsx") && !path.endsWith("/device-restore.fixture.tsx")) {
+      if (
+        /browser|webview|\.windows\.|\/panel-tools|bot\/tests\/fixtures\/visual\.fixture/.test(path)
+      )
+        hosts.add("app-windows");
       continue;
     }
     if (path.includes("/tui/")) {
@@ -177,20 +197,40 @@ export function plan(paths?: string[], release = false) {
     ) {
       for (const row of platforms) if (row.product === "App") hosts.add(row.id);
     } else {
-      if (path.endsWith("/zoom.tsx") || path.endsWith("/zoom.test.ts")) {
+      if (path.endsWith("/zoom.tsx")) {
         hosts.add("app-linux");
         hosts.add("app-macos");
         hosts.add("app-windows");
       }
       if (/\/browser\/|webview|\.windows\./.test(path)) hosts.add("app-windows");
       if (
-        /mobile|onboarding|device-restore|remote-connection|avatar|create-look|photo|notification|speech|camera|\.ios\.|\.android\./.test(
+        /mobile|onboarding|device-restore|remote-connection|avatar|create-look|photo|notification|speech|camera|\/composer\.tsx$|\.ios\.|\.android\./.test(
           path,
         )
       ) {
         hosts.add("app-ios");
         hosts.add("app-android");
       }
+    }
+  }
+  // A dnsh package job already builds the launcher and runs both the mock and PTY
+  // checks. Keep other architectures and the full release matrix independent.
+  if (!release) {
+    for (const host of platforms) {
+      if (host.product !== "TUI" || !hosts.has(host.id)) continue;
+      const arch = host.platform === "macos" ? "arm64" : "x64";
+      if (
+        packages.some(
+          (row) =>
+            builds.has(row.id) &&
+            row.flavor === "dnsh" &&
+            "runner" in row &&
+            row.runner === host.runner &&
+            row.platform === host.platform &&
+            row.arch === arch,
+        )
+      )
+        hosts.delete(host.id);
     }
   }
   return {

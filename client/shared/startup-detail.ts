@@ -28,12 +28,20 @@ export function timedStep(step?: StartupProgress) {
   }
 }
 
+export function installingTool(step?: StartupProgress) {
+  return (
+    (step?.stage === "tools-node" || step?.stage === "tools-pnpm") &&
+    (step.percent === 100 || step.message === "bundled")
+  );
+}
+
 // Older runtimes report 65 for the entire npm install. npm has no known total.
 export function startupPercent(step?: StartupProgress) {
   if (
     !step ||
     (timedStep(step) && !["download", "tools-node", "tools-pnpm"].includes(step.stage)) ||
-    !step.percent
+    !step.percent ||
+    installingTool(step)
   )
     return undefined;
   return step.percent;
@@ -79,8 +87,10 @@ export function stageLabel(step: StartupProgress, t: Translate) {
     case "tools":
       return t("正在检查 Node.js、npm 和 pnpm", "Checking Node.js, npm and pnpm");
     case "tools-node":
+      if (installingTool(step)) return t("正在安装 Node.js 和 npm", "Installing Node.js and npm");
       return t("正在下载并安装 Node.js 和 npm", "Downloading and installing Node.js and npm");
     case "tools-pnpm":
+      if (installingTool(step)) return t("正在安装 pnpm", "Installing pnpm");
       return t("正在下载并安装 pnpm", "Downloading and installing pnpm");
     case "npm-source":
       return t("正在准备 npm 下载源", "Preparing the npm registry");

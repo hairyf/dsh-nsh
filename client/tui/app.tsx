@@ -11,10 +11,7 @@ export function TuiApp() {
   startExtensionHost(store);
   cleanup(store.startRuntime());
   return (
-    <If
-      when={!!store.startupFailure() || (store.starting() && !!store.runtime().installation)}
-      else={<Shell store={store} />}
-    >
+    <If when={!!store.startupFailure()} else={<Shell store={store} />}>
       <EngineRecovery store={store} />
     </If>
   );

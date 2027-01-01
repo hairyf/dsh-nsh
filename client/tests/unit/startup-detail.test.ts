@@ -41,11 +41,36 @@ test("a bundled runtime failure gives local setup advice without suggesting a do
 test("npm progress reports stages and real package counts without a synthetic percentage", () => {
   const step = { stage: "npm", percent: 65, message: "installing @deepseek-ai/dsh via npm" };
   assert.equal(startupPercent(step), undefined);
-  assert.equal(startupProgress(step, zh => zh), "正在通过 npm 安装 DSH");
-  const resolving = { stage: "npm-resolve", percent: 0, message: "resolving · 42 packages", elapsedSeconds: 17 };
-  assert.equal(startupProgress(resolving, zh => zh), "npm 正在解析依赖 · 已解析 42 个包 · 已用时 17 秒");
-  assert.equal(startupProgress({ ...resolving, stage: "npm-verify" }, (_, en) => en), "Verifying DSH version · 17s elapsed");
-  assert.equal(startupProgress({ ...step, stage: "download", percent: 37 }, zh => zh), "37% · 正在下载 DSH");
+  assert.equal(
+    startupProgress(step, (zh) => zh),
+    "正在通过 npm 安装 DSH",
+  );
+  const resolving = {
+    stage: "npm-resolve",
+    percent: 0,
+    message: "resolving · 42 packages",
+    elapsedSeconds: 17,
+  };
+  assert.equal(
+    startupProgress(resolving, (zh) => zh),
+    "npm 正在解析依赖 · 已解析 42 个包 · 已用时 17 秒",
+  );
+  assert.equal(
+    startupProgress({ ...resolving, stage: "npm-verify" }, (_, en) => en),
+    "Verifying DSH version · 17s elapsed",
+  );
+  assert.equal(
+    startupProgress({ ...step, stage: "download", percent: 37 }, (zh) => zh),
+    "37% · 正在下载 DSH",
+  );
+  assert.equal(
+    startupProgress({ ...step, stage: "tools-node", percent: 100 }, (zh) => zh),
+    "正在安装 Node.js 和 npm",
+  );
+  assert.equal(
+    startupProgress({ ...step, stage: "tools-pnpm", percent: 100 }, (zh) => zh),
+    "正在安装 pnpm",
+  );
   assert.match(advice("npm install timed out"), /npm 安装 DSH 超时/);
 });
 

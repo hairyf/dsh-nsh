@@ -58,6 +58,8 @@ export function TuiStatusLine(props: {
     // The app shell owns notices and modal shortcuts, including Escape.
     if (store.overlay() || session().questions.length || session().approvals.length) return "";
     if (session().running) return localized(settings().lang, "esc to interrupt", "esc 中断");
+    if (store.starting() && store.runtime().installation)
+      return localized(settings().lang, "Alt+M Sources", "Alt+M 下载源");
     if (bar().shortcutHint) return localized(settings().lang, "? for shortcuts", "? 查看快捷键");
     return "";
   });
@@ -83,6 +85,8 @@ export function TuiStatusLine(props: {
     return () => clearInterval(timer);
   });
   function clickTarget(key: Field["key"]) {
+    if (key === "starting" && store.starting() && store.runtime().installation)
+      return () => store.overlay.set("runtime-source");
     if (key === "starting" && store.runtime().phase === "error") return () => store.ensureRuntime();
     if (key === "model" || key === "effort") return () => props.onOpenOverlay(key);
     if (key === "mode") return () => props.onOpenOverlay("permission");

@@ -5,7 +5,7 @@ import { engineRecovery } from "../../shared/engine-recovery";
 import { startupAdvice, startupDetail, startupProgress } from "../../shared/startup-detail";
 import { localized } from "../utils/locale";
 
-export function EngineRecovery(props: { store: DshStore }) {
+export function EngineRecovery(props: { store: DshStore; onClose?: () => void }) {
   const { store } = props;
   const t = (en: string, zh: string) => localized(store.settings().lang, en, zh);
   const safe = () => !!store.startupFailure()?.safeMode;
@@ -24,13 +24,14 @@ export function EngineRecovery(props: { store: DshStore }) {
     if (!busy() && !engine.mismatch()) store.ensureRuntime(!safe());
   };
   const cancel = () => {
+    if (props.onClose) return props.onClose();
     if (!busy()) store.startupFailure.set(null);
   };
   const npm = () => void engine.switchSource("npm");
   const mirror = () => void engine.switchSource("npmmirror");
   keymap.bind(
     { i: install, r: check, s: switchMode, n: npm, m: mirror, escape: cancel },
-    { when: "always" },
+    { when: "always", overFocused: true },
   );
   return (
     <View testID="tui-engine-recovery" class="flex-1 bg-background justify-center px-2">
@@ -40,6 +41,9 @@ export function EngineRecovery(props: { store: DshStore }) {
         </Text>
         <Text class="font-mono text-xs text-foreground">{engine.source()}</Text>
         <View class="flex-row flex-wrap gap-2">
+          <If when={!!props.onClose}>
+            <Button variant="ghost" onPress={cancel} label={t("[Esc] Back", "[Esc] 返回")} />
+          </If>
           <If when={engine.offer("npm")}>
             <Button
               variant="secondary"

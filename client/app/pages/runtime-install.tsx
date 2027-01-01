@@ -17,6 +17,7 @@ import type {
 } from "../../shared/domain-types";
 import { engineRecovery, sourceTitle } from "../../shared/engine-recovery";
 import {
+  installingTool,
   packageProgress,
   stageLabel,
   startupAdvice,
@@ -165,7 +166,7 @@ function TransferProgress(p: { store: DshStore; info: RuntimeInstallation }) {
   const sweep = progressSweep();
   const step = p.store.progress;
   const ready = p.store.engineReady;
-  const data = () => p.info.transfer;
+  const data = () => (installingTool(step()) ? undefined : p.info.transfer);
   const indeterminate = () => !ready() && !data()?.total;
   const percent = () => {
     if (ready()) return 100;
