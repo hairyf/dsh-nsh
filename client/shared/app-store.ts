@@ -130,8 +130,6 @@ export function createDshStore(backend: NativeBackendLike) {
     list.filter((t) => t.owner !== "@clone" && !t.owner?.startsWith("plugin:"));
   const initialTerminals = visibleTerminals(snapshot.terminals);
   const selectedTerminalId=signal<string|null>(initialTerminals[0]?.id ?? null);
-  const pairingUri=signal("");
-  const pairingCode=signal("");
   const sharePayload=signal("");
   const gitStatus=signal(snapshot.git);
   const terminals=signal(initialTerminals);
@@ -508,11 +506,6 @@ export function createDshStore(backend: NativeBackendLike) {
     const t=call<TerminalSessionInfo>("terminal/create",{shell:preferredShell(),cwd:chat.transcript().cwd});
     if(t){terminals.set([t]);selectedTerminalId.set(t.id);}
   }
-  function generatePairing(){
-    const pair=call<RpcResult<"remote/gatewayPair">>("remote/gatewayPair")?.pairing;
-    pairingUri.set(pair?.link ?? "");
-    pairingCode.set(pair?.link.split("?")[0] ?? "");
-  }
   function refreshGit() {
     if (remoteProject()) return;
     const next = call<GitStatusInfo>("git/status", { cwd: chat.transcript().cwd });
@@ -766,10 +759,49 @@ export function createDshStore(backend: NativeBackendLike) {
     conversation,
     selectModel,
     modelSelected,
-    sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
-    terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
-    sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,
-    modelKey,currentModel,defaultModel,setDefaultModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
-    ensureTerminal,generatePairing,refreshGit,executeSlashCommand,sendPrompt};
+    sessionTree,
+    migrations,
+    selectedTerminalId,
+    sharePayload,
+    gitStatus,
+    terminals,
+    verboseTranscript,
+    workspaces,
+    folders,
+    channels,
+    models,
+    skills,
+    hostCommands,
+    slashContributions,
+    presets,
+    permissions,
+    choiceName,
+    remoteHosts,
+    sessionProvider: (id = chat.activeSessionId()) =>
+      id
+        ? (sessionProviders()[id] ??
+          (id === chat.activeSessionId() ? currentModel()?.provider : undefined))
+        : chat.draftSetup().model?.provider,
+    modelKey,
+    currentModel,
+    defaultModel,
+    setDefaultModel,
+    catalogErrors,
+    catalogPending,
+    shells,
+    preferredShell,
+    selectShell,
+    pairedComputers,
+    refreshBootstrap,
+    updateSettings,
+    startRuntime,
+    ensureRuntime,
+    stopRuntime,
+    runDoctor,
+    ensureTerminal,
+    refreshGit,
+    executeSlashCommand,
+    sendPrompt,
+  };
 }
 export type DshStore=ReturnType<typeof createDshStore>;

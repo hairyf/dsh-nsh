@@ -5,8 +5,11 @@ import { listRow } from "../../components/gallery-ui/look/surface";
 import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
 import { Button, Checkbox } from "nsh/base";
 import { TuiInput, type TuiInputRef } from "../ui/tui-input";
+import { writeClipboard } from "../prompt/clipboard";
 import type { DshStore } from "../../shared/app-store";
-import type { ChannelTestResult } from "../../shared/domain-types";
+import type { GatewayState } from "../../shared/contracts/gateway";
+import type { ChannelTestResult, RpcResult } from "../../shared/domain-types";
+import { cleanText } from "../messages/transcript-model";
 import { bundleSummary, bundleTitle, componentSwitch, mcpDraft, taskRule, taskTitle, tuiBundles, tuiGroup, type Manager } from "../../shared/management";
 import { pluginComponents } from "../../shared/plugin-catalog";
 import type { TuiScene } from "../types/navigation";
@@ -20,6 +23,8 @@ export { TrajectoryScene } from "./trajectory";
 
 type Action = { label: string; run: () => void; confirm?: boolean };
 type Entry = { title: string; detail?: string; actions: Action[]; bundle?: string };
+type PairingStatus = "idle" | "busy" | "written" | "requested" | "failed" | "copyFailed";
+type ProbeStatus = "busy" | "failed" | RpcResult<"remote/probe">;
 
 // Managers share keyboard navigation and confirmation, but not a local copy
 // of service state. A successful mutation always refreshes the native catalog.
@@ -61,6 +66,85 @@ function CatalogScene(props: ManagementProps) {
     props.scene(); props.store.deviceScope(); selectedBundle(); return null;
   });
   const review = linkedSignal((): InstallReview | null => { props.scene(); return null; });
+  const devicePage = () => {
+    props.store.deviceScope();
+    return props.scene() === "devices";
+  };
+  const pairing = linkedSignal((): PairingStatus => {
+    devicePage();
+    return "idle";
+  });
+  const probes = linkedSignal(() => {
+    if (devicePage()) props.store.remoteHosts();
+    return new Map<string, ProbeStatus>();
+  });
+  let deviceGeneration = 0;
+  effect(() => {
+    devicePage();
+    return () => {
+      deviceGeneration++;
+    };
+  });
+  async function probeHost(id: string) {
+    if (probes().get(id) === "busy") return;
+    const generation = deviceGeneration;
+    const hosts = props.store.remoteHosts();
+    probes.update((rows) => new Map(rows).set(id, "busy"));
+    const result = await props.store
+      .requestAsync<RpcResult<"remote/probe">>("remote/probe", { id })
+      .catch(() => null);
+    if (generation !== deviceGeneration || hosts !== props.store.remoteHosts()) return;
+    probes.update((rows) => new Map(rows).set(id, result ?? "failed"));
+  }
+  async function pairAndCopy() {
+    if (props.scene() !== "devices" || pairing() === "busy") return;
+    const generation = deviceGeneration;
+    const current = () => generation === deviceGeneration;
+    pairing.set("busy");
+    const { requestAsync } = props.store;
+    try {
+      let gateway: GatewayState;
+      try {
+        gateway = await requestAsync<GatewayState>("remote/gatewayStatus");
+      } catch (error) {
+        if (!current()) return;
+        if (!(error instanceof Error) || !error.message.startsWith("gateway/unavailable"))
+          throw error;
+        gateway = await requestAsync<GatewayState>("remote/gatewayStart");
+      }
+      if (!current()) return;
+      let pair = gateway.pairing;
+      if (!pair || pair.expires <= Date.now()) {
+        pair = (await requestAsync<GatewayState>("remote/gatewayPair")).pairing;
+      }
+      if (!current()) return;
+      if (!pair?.link || pair.expires <= Date.now()) {
+        pairing.set("failed");
+        return;
+      }
+      const result = await writeClipboard(props.store, pair.link).catch(() => "failed");
+      if (current())
+        pairing.set(result === "written" || result === "requested" ? result : "copyFailed");
+    } catch {
+      if (current()) pairing.set("failed");
+    }
+  }
+  const pairingMessage = () => {
+    switch (pairing()) {
+      case "busy":
+        return t("Preparing pairing link…", "正在准备配对链接…");
+      case "written":
+        return t("Pairing link copied", "配对链接已复制");
+      case "requested":
+        return t("Pairing link copy requested", "已请求终端复制配对链接");
+      case "failed":
+        return t("Pairing link unavailable. Press P to retry.", "无法获取配对链接，按 P 重试。");
+      case "copyFailed":
+        return t("Copy failed. Press P to retry.", "复制失败，按 P 重试。");
+      default:
+        return "";
+    }
+  };
   const trusted = signal(false);
   const host = () => `${props.store.runtime().profile}:${props.store.runtime().dshPid}:${props.store.runtime().dshUrl}`;
   let reviewedHost = "";
@@ -296,12 +380,42 @@ function CatalogScene(props: ManagementProps) {
           ...m().status().map(s => ({ title: `${s.name}  ${s.status.state}`, detail: s.status.lastError ?? s.status.reason,
             actions: s.configured ? [{ label: t("Restart", "重启"), confirm: true, run: () => void m().restartServer(s.name) }] : [] }))];
       }
-      case "devices": return props.store.remoteHosts().map(h => ({ title: h.name, detail: `${h.address}:${h.port}  ${h.latencyMs ?? "—"}ms`,
-        actions: [{ label: t("Probe", "检测"), run: () => mutate("remote/probe", { id: h.id }) }, remove("remote/delete", { id: h.id })] }));
-      case "schedules": return m().tasks().map(task => ({ title: taskTitle(task), detail: [taskRule(task), task.status, task.prompt].filter(Boolean).join("  "),
-        actions: [{ label: t("Run now", "立即运行"), confirm: true, run: () => void m().runTask(task) },
-          { label: t("Remove", "移除"), confirm: true, run: () => void m().deleteTask(task) }] }));
-      default: return [];
+      case "devices":
+        return props.store.remoteHosts().map((h) => {
+          const probe = probes().get(h.id);
+          const address = `${h.address}:${h.port}`;
+          let detail = h.latencyMs == null ? address : `${address}  ${h.latencyMs}ms`;
+          if (probe === "busy") detail = t("Probing…", "正在检测…");
+          else if (probe === "failed") detail = t("Probe failed", "检测失败");
+          else if (probe)
+            detail =
+              cleanText(probe.detail).replace(/\s+/g, " ").trim() ||
+              t("Probe succeeded", "检测成功");
+          return {
+            title: h.name,
+            detail: probe ? `${detail}  ${address}` : detail,
+            actions: [
+              {
+                label: probe === "failed" ? t("Retry", "重试") : t("Probe", "检测"),
+                run: () => void probeHost(h.id),
+              },
+              remove("remote/delete", { id: h.id }),
+            ],
+          };
+        });
+      case "schedules":
+        return m()
+          .tasks()
+          .map((task) => ({
+            title: taskTitle(task),
+            detail: [taskRule(task), task.status, task.prompt].filter(Boolean).join("  "),
+            actions: [
+              { label: t("Run now", "立即运行"), confirm: true, run: () => void m().runTask(task) },
+              { label: t("Remove", "移除"), confirm: true, run: () => void m().deleteTask(task) },
+            ],
+          }));
+      default:
+        return [];
     }
   });
   const escape = () => {
@@ -314,7 +428,6 @@ function CatalogScene(props: ManagementProps) {
       row.set(Math.max(0, entries().findIndex(entry => entry.bundle === name)));
     }
     else if (market()) market.set(false);
-    else if (props.store.pairingCode() && props.scene() === "devices") { props.store.pairingCode.set(""); props.store.pairingUri.set(""); }
     else props.onBack();
   };
   const row = linkedSignal((): number => { props.scene(); market(); selectedBundle(); return 0; });
@@ -360,14 +473,39 @@ function CatalogScene(props: ManagementProps) {
     if (review()) return keymap.bind({ escape, space: () => trusted.update(v => !v), enter: install,
       up: () => scrollReview(-1), down: () => scrollReview(1), pageup: () => scrollReview(-5), pagedown: () => scrollReview(5) }, opts);
     if (pending()) return keymap.bind({ escape, enter: confirm }, opts);
-    if (form()) return keymap.bind({ escape, tab: () => focus(1), "shift+tab": () => focus(-1),
-      enter: () => active + 1 < fields().length ? focus(1) : save(), "mod+s": save }, opts);
-    return keymap.bind({ escape, "mod+l": refresh, a: add, "mod+n": add, m: toggleMarket,
-      p: () => { if (props.scene() === "devices") props.store.generatePairing(); },
-      up: () => move(-1), down: () => move(1), pageup: () => move(-height()), pagedown: () => move(height()),
-      home: () => row.set(0), end: () => move(entries().length), left: () => cycle(-1), right: () => cycle(1),
-      tab: () => cycle(1), "shift+tab": () => cycle(-1), enter: () => select(current(), current()?.actions[actionIndex()]),
-    }, opts);
+    if (form())
+      return keymap.bind(
+        {
+          escape,
+          tab: () => focus(1),
+          "shift+tab": () => focus(-1),
+          enter: () => (active + 1 < fields().length ? focus(1) : save()),
+          "mod+s": save,
+        },
+        opts,
+      );
+    return keymap.bind(
+      {
+        escape,
+        "mod+l": refresh,
+        a: add,
+        "mod+n": add,
+        m: toggleMarket,
+        p: pairAndCopy,
+        up: () => move(-1),
+        down: () => move(1),
+        pageup: () => move(-height()),
+        pagedown: () => move(height()),
+        home: () => row.set(0),
+        end: () => move(entries().length),
+        left: () => cycle(-1),
+        right: () => cycle(1),
+        tab: () => cycle(1),
+        "shift+tab": () => cycle(-1),
+        enter: () => select(current(), current()?.actions[actionIndex()]),
+      },
+      opts,
+    );
   });
   return (
     <View testID={`tui-${props.scene()}-scene`} class="flex-1 bg-background px-2">
@@ -468,16 +606,22 @@ function CatalogScene(props: ManagementProps) {
         </Scroll>
       </If>
       <If when={!pending() && !form() && !review()}>
-        <View class="flex-row gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <If when={manager()}><Button focusable={false} onPress={refresh}><Text class="text-xs font-mono text-foreground">{t("Refresh", "刷新")}</Text></Button></If>
           <If when={fields().length > 0}><Button focusable={false} onPress={add}><Text class="text-xs font-mono text-foreground">{t("[A] Add", "[A] 添加")}</Text></Button></If>
           <If when={props.scene() === "plugins"}><Button focusable={false} onPress={toggleMarket}>
             <Text class="text-xs font-mono text-foreground">{market() ? t("[M] Installed", "[M] 已安装") : t("[M] Market", "[M] 市场")}</Text>
           </Button></If>
-          <If when={props.scene() === "devices"}><Button focusable={false} onPress={props.store.generatePairing}><Text class="text-xs font-mono text-foreground">{t("[P] Pair device", "[P] 配对设备")}</Text></Button></If>
+          <If when={props.scene() === "devices"}>
+            <Button focusable={false} disabled={pairing() === "busy"} onPress={pairAndCopy}>
+              <Text class="text-xs font-mono text-foreground">
+                {t("[P] Pair and copy link", "[P] 配对并复制链接")}
+              </Text>
+            </Button>
+          </If>
         </View>
-        <If when={props.scene() === "devices" && !!props.store.pairingCode()}>
-          <Text class="text-xs font-mono text-foreground">{props.store.pairingCode()}</Text>
+        <If when={props.scene() === "devices" && pairing() !== "idle"}>
+          <Text class="text-xs font-mono text-foreground">{pairingMessage()}</Text>
         </If>
         <View
           class="flex-1 overflow-hidden"

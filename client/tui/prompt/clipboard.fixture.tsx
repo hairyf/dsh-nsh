@@ -42,10 +42,25 @@ mount(() => {
   snapshot.runtime.connected = false;
   snapshot.pairedComputers = [];
   let clipboard = "";
+  let gatewayRunning = false;
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     dispatch(action, args) {
+      if (action === "remote/gatewayStart") gatewayRunning = true;
+      if (
+        action === "remote/gatewayStatus" ||
+        action === "remote/gatewayStart" ||
+        action === "remote/gatewayPair"
+      ) {
+        if (!gatewayRunning) return JSON.stringify({ ok: false, error: "gateway/unavailable" });
+        return ok({
+          pairing:
+            action === "remote/gatewayPair"
+              ? { link: "dnsh://pair?v=1&k=fixture&s=sample", expires: Date.now() + 60_000 }
+              : null,
+        });
+      }
       if (action === "clipboard/writeText") {
         clipboard = JSON.parse(args).text;
         return ok(true);
