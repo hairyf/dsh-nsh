@@ -11,6 +11,7 @@ mount(() => {
   const oauth = () => ({ revision: 4, providers: ["chatgpt", "githubcopilot", "supergrok"].map(id => ({ id, authorized: loggedIn && id === "chatgpt", available: true, enabled: false, models: [] })) });
   const sample: Provider = { id: "gateway", displayName: "Gateway", enabled: true, hasApiKey: true,
     protocol: "openai-completions", baseURL: "https://example.invalid/v1", models: [{ id: "group/model", name: "Example", enabled: true }] };
+  let partial: Provider | undefined;
   const store = {
     starting: () => false, runtime: () => ({ connected: true, profile: "fixture" }),
     request(action: string) {
@@ -22,13 +23,35 @@ mount(() => {
     settings: () => ({ lang: "en" }), models: () => [], channels: () => [], readCatalog() {},
     async requestAsync(action: string, args: { provider: Provider; revision: number; apiKey?: string }) {
       if (action === "providers/oauthList") return oauth();
-      if (action === "providers/oauthStart") return { attemptId: "mock", status: "pending", code: "ABCD-TEST" };
-      if (action === "providers/oauthPoll") { loggedIn = true; return { attemptId: "mock", status: "success" }; }
-      if (action === "providers/oauthLogout") { loggedIn = false; return oauth(); }
-      if (action === "providers/list") return { revision: 4, providers: [sample] };
-      if (action === "providers/discover") return { models: [{ id: "group/model" }, { id: "discovered" }] };
+      if (action === "providers/oauthStart")
+        return { attemptId: "mock", status: "pending", code: "ABCD-TEST" };
+      if (action === "providers/oauthPoll") {
+        loggedIn = true;
+        return { attemptId: "mock", status: "success" };
+      }
+      if (action === "providers/oauthLogout") {
+        loggedIn = false;
+        return oauth();
+      }
+      if (action === "providers/list")
+        return partial
+          ? { revision: 5, providers: [sample, partial] }
+          : { revision: 4, providers: [sample] };
+      if (action === "providers/discover") {
+        if (args.provider.id === "local-test" && args.apiKey !== "fixture-only")
+          throw Error("Unauthorized");
+        return { models: [{ id: "group/model" }, { id: "discovered" }] };
+      }
       if (action === "providers/save") {
         const d = args.provider;
+        if (d.id === "retry-test" || d.id === "conflict-test") {
+          if (!partial) {
+            partial = { ...d, apiKeyEnv: "TEST_ONLY", hasApiKey: false };
+            if (d.id === "conflict-test") partial.baseURL = "https://other.invalid/v1";
+            throw Error("配置已保存，但凭据更新失败，请刷新后重试");
+          }
+          if (args.revision !== 5 || args.apiKey !== "fixture-only") throw Error("Invalid retry");
+        }
         status.set(`${args.revision}:${d.id}:${d.models.length}:${d.protocol}:${args.apiKey ? "key" : "unchanged"}`);
         if (d.id === "openai") {
           const asr = d.models.filter((m) => m.type === "asr" && m.enabled !== false);
