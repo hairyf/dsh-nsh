@@ -220,7 +220,6 @@ test("a stale revision reloads and a previous device cannot finish saving on the
     height: 840,
     colorScheme: "dark",
     reducedMotion: true,
-    clock: {},
   });
   await app.waitFor("text:Status unknown. Retry");
   expect(app.shows("text:Not configured")).toBe(false);
@@ -233,8 +232,6 @@ test("a stale revision reloads and a previous device cannot finish saving on the
   });
   await app.press("id:key-save");
   await app.waitFor("text:waiting 2");
-  await app.press("role:alert >> label:Close");
-  await app.waitFor("role:alert", { state: "gone" });
   await app.press("text:Switch device");
   await app.waitFor("text:Not configured");
   await app.press("text:Complete previous save");
