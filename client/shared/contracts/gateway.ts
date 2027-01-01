@@ -25,15 +25,27 @@ export interface GatewayRelay {
   error: string | null;
 }
 
-export type TunnelCommand = { mode: "iroh" | "quick" | "stop" } | { mode: "custom"; url: string };
+export type TunnelMode = "iroh" | "quick" | "custom";
+export type TunnelCommand =
+  | { mode: "iroh" | "quick" }
+  | { mode: "custom"; url: string }
+  | { mode: "stop"; target: TunnelMode };
 
 export interface GatewayTunnel {
-  mode: "iroh" | "quick" | "custom";
+  mode: TunnelMode;
   localPort: number;
   customUrl: string | null;
   installed: boolean;
   status: "off" | "downloading" | "verifying" | "starting" | "ready" | "error";
-  error?: "download" | "verify" | "bind" | "start" | "unsupported" | "disconnected" | "rate-limit";
+  error?:
+    | "download"
+    | "verify"
+    | "bind"
+    | "start"
+    | "unsupported"
+    | "disconnected"
+    | "rate-limit"
+    | "pairing";
   percent?: number;
   url?: string;
   pairing?: GatewayPairing | null;
@@ -48,6 +60,7 @@ export interface GatewayState {
   firewall: string | null;
   pairing: GatewayPairing | null;
   tunnel?: GatewayTunnel;
+  tunnels?: Record<TunnelMode, GatewayTunnel>;
   relay: GatewayRelay | null;
   devices: GatewayDevice[];
 }

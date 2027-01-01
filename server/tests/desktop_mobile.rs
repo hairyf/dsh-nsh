@@ -377,6 +377,23 @@ async fn iroh_pair_and_stop() -> Result<()> {
     let url = tunnel["url"].as_str().context("iroh url")?;
     ensure!(url.starts_with("iroh://") && url.len() == 71);
     let link = tunnel["pairing"]["link"].as_str().context("iroh link")?;
+    let local = format!("tcp://127.0.0.1:{}", tunnel["localPort"]);
+    let custom = start_tunnel(&host, json!({"mode":"custom", "url":local})).await?;
+    let routes = host.dispatch("remote/gatewayStatus", json!({})).await?;
+    ensure!(routes["tunnels"]["custom"] == custom);
+    ensure!(routes["tunnels"]["iroh"]["status"] == "ready");
+    ensure!(routes["pairing"]["expires"] == tunnel["pairing"]["expires"]);
+    ensure!(routes["tunnels"]["quick"]["status"] == "off");
+    let stopped = host
+        .dispatch(
+            "remote/gatewayTunnel",
+            json!({"mode":"stop", "target":"custom"}),
+        )
+        .await?;
+    ensure!(stopped["tunnels"]["custom"]["status"] == "off");
+    ensure!(stopped["tunnels"]["iroh"]["status"] == "ready");
+    ensure!(stopped["pairing"] == routes["pairing"]);
+    // The original iroh code must still work after another channel started and stopped.
     let error = mobile
         .dispatch("remote/pairComputer", json!({"link": link}))
         .await
@@ -397,7 +414,10 @@ async fn iroh_pair_and_stop() -> Result<()> {
     // A pending grant closes the stream, so path can already be null here.
     ensure!(desktop_state["devices"][0]["sessionAccess"] == false);
     let state = host
-        .dispatch("remote/gatewayTunnel", json!({"mode":"stop"}))
+        .dispatch(
+            "remote/gatewayTunnel",
+            json!({"mode":"stop", "target":"iroh"}),
+        )
         .await?;
     ensure!(state["tunnel"]["status"] == "off" && state["tunnel"]["pairing"].is_null());
     Ok(())

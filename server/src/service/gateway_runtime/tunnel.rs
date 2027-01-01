@@ -1,5 +1,5 @@
-//! A tunnel owns one loopback forwarder (for quick/custom) or one iroh QUIC
-//! endpoint. Its only upstream is the owned host's dedicated Noise socket.
+//! Each transport owns its own listener and clients. Their only upstream is
+//! the owned host's dedicated Noise socket.
 mod download;
 mod iroh;
 
@@ -38,13 +38,19 @@ pub(super) struct Tunnel {
     target: u16,
     port: u16,
     custom: Option<String>,
+    channels: [Channel; 3],
+    // Last command's channel for clients that only understand `tunnel`.
+    selected: &'static str,
+}
+
+struct Channel {
     mode: &'static str,
     status: watch::Receiver<Status>,
     shutdown: Option<watch::Sender<bool>>,
     task: Option<JoinHandle<()>>,
 }
 
-impl Drop for Tunnel {
+impl Drop for Channel {
     fn drop(&mut self) {
         if let Some(stop) = self.shutdown.take() {
             let _ = stop.send(true);
@@ -87,21 +93,35 @@ impl Tunnel {
             target,
             port: socket.local_addr()?.port(),
             custom,
-            mode: "quick",
-            status: watch::channel(Status::Off).1,
-            shutdown: None,
-            task: None,
+            selected: "quick",
+            channels: ["iroh", "quick", "custom"].map(|mode| Channel {
+                mode,
+                status: watch::channel(Status::Off).1,
+                shutdown: None,
+                task: None,
+            }),
         })
     }
 
     pub(super) async fn configure(&mut self, params: &Value) -> Result<()> {
-        let mode = match params["mode"].as_str() {
-            Some("stop") => "stop",
-            Some("iroh") => "iroh",
-            Some("quick") => "quick",
-            Some("custom") => "custom",
-            _ => bail!("gateway/bad-request"),
+        let stopping = params["mode"] == "stop";
+        let name = match params.get("target") {
+            Some(target) if stopping => target.as_str(),
+            None if stopping => Some(self.selected),
+            None => params["mode"].as_str(),
+            Some(_) => None,
         };
+        let channel = self
+            .channels
+            .iter_mut()
+            .find(|c| Some(c.mode) == name)
+            .context("gateway/bad-request")?;
+        let mode = channel.mode;
+        if stopping {
+            channel.stop().await;
+            self.selected = mode;
+            return Ok(());
+        }
         let url = if mode == "custom" {
             Some(custom_tunnel_url(
                 params["url"].as_str().context("gateway/tunnel-address")?,
@@ -109,24 +129,13 @@ impl Tunnel {
         } else {
             None
         };
-        if mode != "stop" && self.task.as_ref().is_some_and(|task| !task.is_finished()) {
+        if channel
+            .task
+            .as_ref()
+            .is_some_and(|task| !task.is_finished())
+        {
             bail!("gateway/tunnel-busy");
         }
-        if let Some(stop) = self.shutdown.take() {
-            let _ = stop.send(true);
-        }
-        if let Some(mut task) = self.task.take() {
-            if timeout(Duration::from_secs(2), &mut task).await.is_err() {
-                task.abort();
-                let _ = task.await;
-            }
-        }
-        let (tx, rx) = watch::channel(Status::Off);
-        self.status = rx;
-        if mode == "stop" {
-            return Ok(());
-        }
-        self.mode = mode;
         if let Some(url) = &url {
             crate::store::write_atomic(
                 &settings(&self.home),
@@ -140,23 +149,31 @@ impl Tunnel {
         let root = self.root.clone();
         let port = self.port;
         let target = self.target;
+        self.selected = mode;
+        let (tx, rx) = watch::channel(Status::Starting);
+        channel.status = rx;
         let (stop_tx, stop_rx) = watch::channel(false);
-        self.shutdown = Some(stop_tx);
-        tx.send_replace(Status::Starting);
-        self.task = Some(tokio::spawn(async move {
+        channel.shutdown = Some(stop_tx);
+        channel.task = Some(tokio::spawn(async move {
             let run = async {
                 if mode == "iroh" {
                     return iroh::serve(&root, target, &tx, stop_rx).await;
                 }
-                let listener = listen(port).await.context("bind")?;
-                let tcp = url.as_ref().is_some_and(|s| s.starts_with("tcp://"));
                 if let Some(url) = url {
+                    let listener = listen(port).await.context("bind")?;
+                    let tcp = url.starts_with("tcp://");
                     tx.send_replace(Status::Ready(url));
                     serve(listener, target, tcp).await
                 } else {
+                    // Leave the persisted custom port available even when Quick starts first.
+                    let mut listener = listen(0).await.context("bind")?;
+                    if listener.local_addr()?.port() == port {
+                        listener = listen(0).await.context("bind")?;
+                    }
+                    let quick_port = listener.local_addr()?.port();
                     tokio::select! {
                         result = serve(listener, target, false) => result,
-                        result = quick(&home, port, &tx) => result,
+                        result = quick(&home, quick_port, &tx) => result,
                     }
                 }
             };
@@ -177,9 +194,36 @@ impl Tunnel {
     }
 
     pub(super) fn view(&self, mut state: Value) -> Result<Value> {
+        let installed = download::installed(&self.home).is_some();
+        for channel in &self.channels {
+            let mut info = json!({"mode":channel.mode, "localPort":self.port,
+                "customUrl":self.custom, "installed":installed});
+            channel.describe(&mut info, &state["pairing"]);
+            if channel.mode == self.selected {
+                state["tunnel"] = info.clone();
+            }
+            state["tunnels"][channel.mode] = info;
+        }
+        Ok(state)
+    }
+}
+
+impl Channel {
+    async fn stop(&mut self) {
+        if let Some(stop) = self.shutdown.take() {
+            let _ = stop.send(true);
+        }
+        if let Some(mut task) = self.task.take() {
+            if self.mode != "iroh" || timeout(Duration::from_secs(2), &mut task).await.is_err() {
+                task.abort();
+                let _ = task.await;
+            }
+        }
+        self.status = watch::channel(Status::Off).1;
+    }
+
+    fn describe(&self, info: &mut Value, pairing: &Value) {
         let status = self.status.borrow();
-        let mut info = json!({"mode":self.mode, "localPort":self.port, "customUrl":self.custom,
-            "installed":download::installed(&self.home).is_some()});
         let phase = match &*status {
             Status::Off => "off",
             Status::Downloading(percent) => {
@@ -197,13 +241,14 @@ impl Tunnel {
                     url.split_once("?via=")
                         .map_or(url.as_str(), |(base, _)| base)
                 );
-                info["pairing"] = tunnel_pairing(&state["pairing"], url)?;
+                match tunnel_pairing(pairing, url) {
+                    Ok(code) => info["pairing"] = code,
+                    Err(_) => info["error"] = json!("pairing"),
+                }
                 "ready"
             }
         };
         info["status"] = json!(phase);
-        state["tunnel"] = info;
-        Ok(state)
     }
 }
 
