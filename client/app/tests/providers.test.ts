@@ -2,12 +2,176 @@ import { expect, open, test } from "nsh/test";
 
 const desktop = () => open("./providers.fixture.tsx", { platform: "windows", width: 900, height: 1100, reducedMotion: true });
 
+for (const timeout of [false, true]) {
+  test(
+    "Provider grouping keeps the registered chat route usable " +
+      (timeout ? "on error" : "while refreshing"),
+    async () => {
+      const app = await open("./provider-catalog.fixture.tsx", {
+        platform: timeout ? "android" : "windows",
+        width: timeout ? 390 : 1200,
+        height: 880,
+        reducedMotion: true,
+        host: { params: { timeout } },
+      });
+      await app.waitFor("text:primary/start,Demo.Cloud/chat");
+      await app.press("id:chat-model");
+      if (app.shows("id:chat-model-options")) await app.press("id:chat-model-options");
+      await app.waitFor(timeout ? "text:Provider timed out" : "text:Loading models…");
+      await app.press("id:model-group-provider");
+      await app.press("id:conversation-choice-dialog >> text:Demo Studio");
+      expect(app.shows("role:option[video @ Demo]")).toBe(false);
+      await app.press("role:option[chat @ Demo]");
+      await app.waitFor("text:Selected Demo.Cloud/chat");
+    },
+  );
+}
+
+test("An extension owns an unused preset until unload, including its read-only models", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+    host: { params: { preset: true } },
+  });
+  await app.waitFor("text:Demo card");
+  expect(app.count("id:card-chatgpt")).toBe(1);
+  await app.press("role:switch[Enable Demo cloud]");
+  await app.press("id:provider-chatgpt");
+  await app.waitFor("text:Demo detail");
+  await app.press("id:model-tab-embedding");
+  await app.waitFor("text:Read only");
+  expect(app.shows("role:switch[Reference]")).toBe(false);
+  await app.press("id:model-fetch");
+  await app.waitFor("text:Reloaded demo");
+  await app.press("id:provider-back");
+  await app.press("id:registration");
+  await app.waitFor("id:card-chatgpt");
+  expect(app.shows("text:Demo card")).toBe(false);
+});
+
+test("A linked account owns its preset before an extension", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+    host: { params: { preset: true, authorized: true } },
+  });
+  await app.waitFor("id:card-chatgpt");
+  await app.waitFor("text:Personal gateway");
+  expect(app.shows("text:Demo card")).toBe(false);
+  await app.press("id:provider-chatgpt");
+  await app.waitFor("text:Signed in");
+  expect(app.shows("text:Demo detail")).toBe(false);
+});
+
+test("saved user settings take priority over an extension with the same ID", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+  });
+  await app.waitFor("text:Personal gateway");
+  expect(app.shows("text:Override")).toBe(false);
+  expect(app.shows("text:Wrong identity")).toBe(false);
+  await app.press("id:provider-existing");
+  await app.waitFor("id:provider-endpoint");
+  expect(app.value("id:provider-endpoint")).toBe("https://example.invalid/v1");
+});
+
+test("model menu contributions open a keyed pane next to the model and preserve trailing actions", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+  });
+  await app.press("id:chat-model");
+  await app.waitFor("id:demo-group");
+  const rows = [
+    "id:chat-model-options",
+    "id:demo-group",
+    "id:chat-effort-options",
+    "text:Other",
+  ].map((id) => app.layout(id)!.y);
+  expect(rows).toEqual(rows.slice().sort((a, b) => a - b));
+  await app.press("id:demo-group");
+  await app.press("id:demo-option");
+  await app.waitFor("text:Selected demo-session");
+  expect(app.shows("id:demo-option")).toBe(false);
+});
+
+test("a default-off extension without a setter retains the explicit setting across reactivation", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:provider-search");
+  await app.type("id:provider-search", "Sample");
+  await app.waitFor("text:Sample off");
+  await app.waitUntil(() => app.enabled("role:switch[Enable Sample]"));
+  await app.press("role:switch[Enable Sample]");
+  await app.waitFor("text:Sample on");
+  await app.press("id:registration");
+  await app.waitFor("text:No providers found");
+  await app.press("id:registration");
+  await app.waitFor("text:Sample on");
+});
+
+for (const [platform, width, colorScheme] of [
+  ["windows", 1024, "light"],
+  ["android", 360, "dark"],
+] as const) {
+  test("provider registration, explicit disable and cleanup on " + platform, async () => {
+    const app = await open("./provider-registration.fixture.tsx", {
+      platform,
+      width,
+      colorScheme,
+      height: 870,
+      reducedMotion: true,
+    });
+    await app.waitFor("id:card-example");
+    await app.type("id:provider-search", "Remote demo");
+    await app.waitFor("text:Enabled providers");
+    expect(app.shows("id:card-deepseek-custom")).toBe(false);
+    await app.press("role:switch[Enable Example]");
+    await app.waitFor("text:Paused");
+    await app.waitFor("text:Disabled providers");
+    await app.press("id:provider-example");
+    await app.press("id:load-example");
+    await app.waitFor("text:Loaded /example/status");
+    await app.press("role:switch[Example model]");
+    await app.waitFor("text:Not selected");
+    await app.press("id:model-fetch");
+    await app.waitFor("text:Selected");
+    expect(app.shows("text:Not selected")).toBe(false);
+    await app.press("id:provider-back");
+    await app.press("id:provider-example");
+    await app.press("id:registration");
+    await app.waitFor("text:No providers found");
+    expect(app.shows("id:load-example")).toBe(false);
+    await app.press("id:registration");
+    await app.waitFor("text:Paused");
+    expect(app.shows("id:card-example")).toBe(true);
+  });
+}
+
 test("desktop grid, search alignment and full-height DeepSeek detail", async () => {
   const app = await desktop();
   await app.waitFor("id:provider-deepseek-custom");
-  const first = app.layout("id:card-neartoken")!, second = app.layout("id:card-anthropic")!, third = app.layout("id:card-google")!;
-  expect(first.y === second.y && second.y === third.y && first.x < second.x && second.x < third.x).toBe(true);
-  const icon = app.layout("id:provider-search-icon")!, input = app.layout("id:provider-search")!;
+  const first = app.layout("id:card-anthropic")!,
+    second = app.layout("id:card-google")!,
+    third = app.layout("id:card-glmcodingplan")!;
+  expect(
+    first.y === second.y && second.y === third.y && first.x < second.x && second.x < third.x,
+  ).toBe(true);
+  const icon = app.layout("id:provider-search-icon")!,
+    input = app.layout("id:provider-search")!;
   expect(Math.abs(icon.y + icon.height / 2 - input.y - input.height / 2) < 2).toBe(true);
   await app.hover("id:provider-deepseek-custom");
   await app.press("id:provider-deepseek-custom");
@@ -62,6 +226,10 @@ test("a stale revision reloads and a previous device cannot finish saving on the
   await app.type("id:provider-key", "test-only");
   await app.press("id:key-save");
   await app.waitFor("text:Settings changed. Review the latest settings and retry.");
+  await app.press("role:button[Close]");
+  await app.waitFor("text:Settings changed. Review the latest settings and retry.", {
+    state: "gone",
+  });
   await app.press("id:key-save");
   await app.waitFor("text:waiting 2");
   await app.press("text:Switch device");
@@ -118,13 +286,13 @@ test("official model dialog accepts custom IDs and token capacities", async () =
   await app.waitFor("text:4:gateway:2:openai-completions:unchanged");
 });
 
-test("DeepSeek offers account and key; NearToken alone is marked unsupported", async () => {
+test("DeepSeek offers account and key without a placeholder for an absent extension", async () => {
   const app = await desktop();
   await app.waitFor("id:auth-status-deepseek-custom >> text:Not configured");
   await app.waitFor("id:provider-gateway");
   expect(app.shows("id:auth-status-gateway")).toBe(false);
   expect(app.shows("id:auth-status-anthropic")).toBe(false);
-  await app.waitFor("id:auth-status-neartoken >> text:Not supported yet");
+  expect(app.shows("id:card-neartoken")).toBe(false);
   await app.press("id:provider-deepseek-custom");
   await app.waitFor("id:provider-key");
   await app.press("id:deepseek-login");
@@ -154,7 +322,7 @@ test("offline presets render immediately and sync in place on reconnect", async 
   const app = await open("./providers-offline.fixture.tsx", { platform: "windows", width: 900, height: 1100, reducedMotion: true });
   await app.waitFor("id:provider-deepseek-custom");
   expect(app.shows("id:auth-status-deepseek-custom")).toBe(false);
-  await app.waitFor("id:auth-status-neartoken >> text:暂不支持");
+  expect(app.shows("id:card-neartoken")).toBe(false);
   await app.press("id:provider-deepseek-custom");
   await app.waitFor("id:model-edit-deepseek-v4-flash");
   await app.press("text:连接");

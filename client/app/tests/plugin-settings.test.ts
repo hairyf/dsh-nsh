@@ -1,5 +1,28 @@
 import { expect, open, test } from "nsh/test";
 
+test("an installed single component reloads its missing Host entry and toggles it persistently", async () => {
+  const app = await open("./plugin-settings.fixture.tsx", {
+    platform: "windows",
+    width: 1220,
+    height: 1100,
+  });
+  const item = "id:plugin-item-test-provider";
+  const toggle = "id:plugin-switch-ui-provider";
+  await app.waitFor(item);
+  await app.press(item);
+  await app.waitFor("text:Not loaded");
+  expect(app.enabled(toggle)).toBe(true);
+  await app.press(toggle);
+  await app.waitFor("text:Running");
+  await app.press(toggle);
+  await app.waitFor("text:Off");
+  await app.press("id:plugin-details-back");
+  await app.press(item);
+  await app.waitFor("text:Off");
+  await app.press(toggle);
+  await app.waitFor("text:Running");
+});
+
 for (const [platform, width, colorScheme] of [
   ["windows", 1140, "light"],
   ["windows", 390, "dark"],

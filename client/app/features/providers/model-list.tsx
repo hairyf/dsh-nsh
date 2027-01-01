@@ -4,19 +4,21 @@ import { AbilityIcon } from "./ability-icons";
 import { Button, colors, menuPopup, Press } from "../../../components/gallery-ui/index";
 import { isOAuth } from "../../../shared/provider-auth";
 import { providerPresets } from "../../../shared/provider-presets";
-import type { Provider, ProviderModel } from "../../../shared/providers";
+import type { ProviderModel } from "../../../shared/providers";
+import type { DirectoryProvider } from "../../../inject/providers";
 import { translator, type PageProps } from "../../pages/layout";
 import { Action, Tool } from "../sessions/controls";
 import { ProviderIcon } from "./brand";
 import { Flag, row, Search } from "./controls";
 
 interface Props extends Pick<PageProps, "store" | "compact"> {
-  provider: Provider;
+  provider: DirectoryProvider;
   busy: boolean;
   discovering: boolean;
-  discover: () => void;
-  edit: (model: ProviderModel | null) => void;
-  save: (models: ProviderModel[]) => void;
+  error?: string;
+  discover?: () => void;
+  edit?: (model: ProviderModel | null) => void;
+  save?: (models: ProviderModel[]) => void;
 }
 
 const types = [
@@ -24,6 +26,7 @@ const types = [
   ["chat", "对话", "Chat"],
   ["image", "图片", "Image"],
   ["video", "视频", "Video"],
+  ["tool", "工具", "Tool"],
   ["embedding", "向量化", "Embedding"],
   ["asr", "ASR", "ASR"],
   ["tts", "TTS", "TTS"],
@@ -63,7 +66,9 @@ function ModelRow(p: { list: Props; model: ProviderModel }) {
   };
   function toggle(enabled: boolean) {
     if (!p.list.busy)
-      p.list.save(p.list.provider.models.map((m) => (m.id === p.model.id ? { ...m, enabled } : m)));
+      p.list.save?.(
+        p.list.provider.models.map((m) => (m.id === p.model.id ? { ...m, enabled } : m)),
+      );
   }
   return (
     <View
@@ -78,7 +83,8 @@ function ModelRow(p: { list: Props; model: ProviderModel }) {
       }}
     >
       <ProviderIcon
-        id={p.list.provider.id}
+        id={p.list.provider.extension?.icon || p.list.provider.id}
+        logo={p.list.provider.logo}
         name={p.list.provider.displayName || p.list.provider.id}
         model={p.model.id}
         size={20}
@@ -132,23 +138,25 @@ function ModelRow(p: { list: Props; model: ProviderModel }) {
           </If>
         </View>
       </View>
-      <If when={!isOAuth(p.list.provider.id)}>
+      <If when={!p.model.readOnly && !isOAuth(p.list.provider.id) && !!p.list.edit}>
         <Tool
           name="compose"
           label={t("编辑", "Edit")}
           testID={`model-edit-${p.model.id}`}
           onPress={() => {
-            if (!p.list.busy) p.list.edit(p.model);
+            if (!p.list.busy) p.list.edit?.(p.model);
           }}
         />
       </If>
-      <Flag
-        hideLabel
-        label={label()}
-        disabled={p.list.busy}
-        value={p.model.enabled !== false}
-        change={toggle}
-      />
+      <If when={!p.model.readOnly}>
+        <Flag
+          hideLabel
+          label={label()}
+          disabled={p.list.busy || !p.list.save}
+          value={p.model.enabled !== false}
+          change={toggle}
+        />
+      </If>
     </View>
   );
 }
@@ -159,7 +167,9 @@ export function ModelList(p: Props) {
     query = signal(""),
     expanded = signal(false);
   const confirm = signal<"reset" | "clear" | null>(null);
-  const preset = computed(() => providerPresets.find((item) => item.id === p.provider.id));
+  const preset = computed(() =>
+    p.provider.extension ? undefined : providerPresets.find((item) => item.id === p.provider.id),
+  );
   const search = () => query().trim().toLowerCase();
   const hint = () => t("搜索模型…", "Search models…");
   const counts = computed(() => {
@@ -178,8 +188,9 @@ export function ModelList(p: Props) {
     );
   });
   const groups = computed(() => [
-    { enabled: true, models: filtered().filter((m) => m.enabled !== false) },
-    { enabled: false, models: filtered().filter((m) => m.enabled === false) },
+    { enabled: true, models: filtered().filter((m) => !m.readOnly && m.enabled !== false) },
+    { enabled: false, models: filtered().filter((m) => !m.readOnly && m.enabled === false) },
+    { enabled: undefined, models: filtered().filter((m) => m.readOnly) },
   ]);
   function apply() {
     if (p.busy || !confirm()) return;
@@ -188,7 +199,7 @@ export function ModelList(p: Props) {
         ? p.provider.models.filter((m) => m.source !== "remote")
         : (preset()?.models.slice() ?? []);
     confirm.set(null);
-    p.save(models);
+    p.save?.(models);
   }
   return (
     <View style={{ gap: 12 }}>
@@ -249,8 +260,8 @@ export function ModelList(p: Props) {
             />
           </View>
         </View>
-        <If when={!isOAuth(p.provider.id)}>
-          <If when={!preset() || preset()?.supportsFetch === true}>
+        <If when={p.provider.extension || !isOAuth(p.provider.id)}>
+          <If when={!!p.discover && (!preset() || preset()?.supportsFetch === true)}>
             <Button
               testID="model-fetch"
               label={t("获取模型列表", "Fetch models")}
@@ -259,42 +270,44 @@ export function ModelList(p: Props) {
               variant="secondary"
               busy={p.discovering}
               disabled={p.busy}
-              onPress={p.discover}
+              onPress={() => p.discover?.()}
             />
           </If>
-          <Button
-            testID="model-add"
-            label={t("添加模型", "Add model")}
-            icon="plus"
-            size="small"
-            variant="secondary"
-            disabled={p.busy}
-            onPress={() => p.edit(null)}
-          />
-          <Menu
-            {...menuPopup()}
-            align="end"
-            trigger={
-              <Tool name="ellipsis" testID="model-more" label={t("模型操作", "Model actions")} />
-            }
-          >
-            <If when={p.provider.models.some((m) => m.source === "remote")}>
-              <Action
-                label={t("清除获取的模型", "Clear fetched models")}
-                disabled={p.busy}
-                onSelect={() => confirm.set("clear")}
-              />
-            </If>
-            <Action
-              label={t("重置所有修改", "Reset all modifications")}
-              danger
+          <If when={!!p.edit}>
+            <Button
+              testID="model-add"
+              label={t("添加模型", "Add model")}
+              icon="plus"
+              size="small"
+              variant="secondary"
               disabled={p.busy}
-              onSelect={() => confirm.set("reset")}
+              onPress={() => p.edit?.(null)}
             />
-          </Menu>
+            <Menu
+              {...menuPopup()}
+              align="end"
+              trigger={
+                <Tool name="ellipsis" testID="model-more" label={t("模型操作", "Model actions")} />
+              }
+            >
+              <If when={p.provider.models.some((m) => m.source === "remote")}>
+                <Action
+                  label={t("清除获取的模型", "Clear fetched models")}
+                  disabled={p.busy}
+                  onSelect={() => confirm.set("clear")}
+                />
+              </If>
+              <Action
+                label={t("重置所有修改", "Reset all modifications")}
+                danger
+                disabled={p.busy}
+                onSelect={() => confirm.set("reset")}
+              />
+            </Menu>
+          </If>
         </If>
       </View>
-      <If when={!search()}>
+      <If when={!search() && p.provider.models.length > 0}>
         <View style={{ ...wrap, gap: 6 }}>
           <Each
             of={types.filter(([key]) => key === "all" || counts()[key])}
@@ -340,36 +353,51 @@ export function ModelList(p: Props) {
         </View>
       </If>
       <View style={{ gap: 8 }}>
-        <If when={!!search()}>
+        <If when={!!search() && p.provider.models.length > 0}>
           <Text
             style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}
           >{`${filtered().length} · ${hint()}`}</Text>
         </If>
-        <If when={!filtered().length || (!search() && !groups()[0].models.length)}>
+        <If
+          when={
+            p.error ||
+            !filtered().length ||
+            (!search() && !groups()[0].models.length && groups()[1].models.length > 0)
+          }
+        >
           <View style={{ borderWidth: 1, borderRadius: 10, borderColor: colors.line, padding: 12 }}>
             <Text
               style={{
-                color: colors.faint,
+                color: p.error ? colors.danger : colors.faint,
                 fontSize: 12,
                 lineHeight: 18,
                 textAlign: filtered().length ? "left" : "center",
               }}
             >
-              {filtered().length
-                ? t("尚未选择模型，请从下方列表选择。", "Select a model from the list below.")
-                : t("没有符合筛选条件的模型", "No models match this filter")}
+              {p.error ||
+                (filtered().length
+                  ? t("尚未选择模型，请从下方列表选择。", "Select a model from the list below.")
+                  : p.provider.models.length
+                    ? t("没有符合筛选条件的模型", "No models match this filter")
+                    : p.discovering
+                      ? t("正在获取模型列表…", "Loading models…")
+                      : t("暂无可用模型。", "No models available."))}
             </Text>
           </View>
         </If>
         <Each of={groups()} key={(g) => String(g.enabled)}>
           {(g) => (
             <If when={g().models.length > 0}>
-              <If when={!search()}>
+              <If when={!search() || g().enabled === undefined}>
                 <View style={row}>
                   <Text
                     style={{ color: colors.muted, fontSize: 12, fontWeight: "500", lineHeight: 18 }}
                   >
-                    {g().enabled ? t("已选择", "Selected") : t("未选择", "Not selected")}
+                    {g().enabled === undefined
+                      ? t("只读", "Read only")
+                      : g().enabled
+                        ? t("已选择", "Selected")
+                        : t("未选择", "Not selected")}
                   </Text>
                   <View
                     style={{ backgroundColor: colors.inset, borderRadius: 5, paddingHorizontal: 6 }}

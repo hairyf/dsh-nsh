@@ -1,11 +1,12 @@
-import type { DshStore } from "../../../../client/shared/app-store";
+import { kernelFor } from "../shared/runtime";
+import type { DshStore, TuiPluginAdapter } from "@dsh-nsh/extensions";
 import { thirdKernelMeta } from "../meta";
 import { chooseDraft } from "../shared/draft";
 import { usable } from "../shared/picker";
-import type { TuiOverlayChoice as Choice } from "../../../../client/inject/tui-types";
+import type { TuiOverlayChoice as Choice } from "@dsh-nsh/extensions";
 
 function choices(store: DshStore, close: () => void): Choice[] {
-  const picker = store.extensions.kernel;
+  const picker = kernelFor(store);
   const t = (en: string, zh: string) => store.settings().lang === "zh-CN" ? zh : en;
   const result: Choice[] = [];
   const generation = store.draftGeneration();
@@ -73,4 +74,4 @@ export const thirdKernelTuiPlugin = {
   meta: thirdKernelMeta,
   mountPoints: [],
   overlay: { id: "plugin:kernel", drafts: true, choices },
-};
+} satisfies TuiPluginAdapter;

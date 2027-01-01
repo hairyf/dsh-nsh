@@ -14,7 +14,7 @@ import {
   toastText,
   toastTitle,
 } from "../../../../client/components/gallery-ui";
-import type { AppPluginAdapter, LibrarySectionProps } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter, LibrarySectionProps } from "@dsh-nsh/extensions";
 import { connectors, installTarget, type Connector } from "../shared/catalog";
 import { connectorsMeta } from "../meta";
 import { AccountSection, McpAccount, useAccounts } from "./account";

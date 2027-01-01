@@ -69,6 +69,12 @@ impl State {
 impl DshNshService {
     pub(super) async fn dispatch_extension(&self, action: &str, params: Value) -> Result<Value> {
         match action {
+            "extensions/http" => {
+                let conn = self.host_connection().await?;
+                let response = conn.extension_http(params).await;
+                let _lease = self.current_connection(&conn).await?;
+                response
+            }
             "team/update" | "team/default" => self.team_action(action, &params).await,
             a if a.starts_with("connectorAccounts/") => self.connector_accounts(a, &params).await,
             "sessions/rewindAvailable" => self.rewind_available().await,

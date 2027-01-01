@@ -2,7 +2,13 @@ import { actionError } from "../../ui/action-error";
 import { cleanup, Clipboard, openUrl, signal, Text, View } from "nsh";
 import { Badge, Button, colors } from "../../../components/gallery-ui/index";
 import { showAppNotice } from "../../ui/notice-toast";
-import { isOAuth, type OAuthAttempt, type OAuthId, type OAuthList } from "../../../shared/provider-auth";
+import {
+  accountProviderId,
+  isOAuth,
+  type OAuthAttempt,
+  type OAuthId,
+  type OAuthList,
+} from "../../../shared/provider-auth";
 import { credentialUnknown, type Provider } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, translator } from "../../pages/layout";
 import { createAccount } from "../sessions/account-state";
@@ -13,9 +19,12 @@ export function createProviderAuth(store: PageProps["store"], ready: () => boole
   const account = createAccount({ store, t });
   const data = signal<OAuthList | null>(null), failed = signal(false);
   let epoch = 0;
-  cleanup(() => { epoch++; });
-  const route = (id: string) => data()?.providers.find(item => item.id === id);
-  const signedIn = (id: string) => id === "deepseek-custom" ? account.signedIn() : !!route(id)?.authorized;
+  cleanup(() => {
+    epoch++;
+  });
+  const route = (id: string) => data()?.providers.find((item) => item.id === id);
+  const signedIn = (id: string) =>
+    id === accountProviderId ? account.signedIn() : !!route(id)?.authorized;
   async function refresh() {
     const request = ++epoch;
     try {
@@ -46,9 +55,7 @@ export function StatusChip(p: { auth: ProviderAuth; provider: Provider }) {
   const t = translator(p.auth.store);
   const signed = () => p.auth.signedIn(p.provider.id);
   const label = () =>
-    p.provider.id === "neartoken"
-      ? t("暂不支持", "Not supported yet")
-      : !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
+    !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
         ? t("待同步", "Not synced")
         : signed()
           ? t("已登录", "Signed in")

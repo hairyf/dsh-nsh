@@ -1,7 +1,7 @@
 import { cleanup, computed, linkedSignal, signal } from "nsh";
 import type { ChatProps } from "../contracts";
 import type { Page } from "../../shared/api";
-import type { ComposerEditor } from "../../../../../client/inject/actions";
+import type { ComposerEditor } from "@dsh-nsh/extensions";
 
 // Only the conversation owns the draft, including its restoration and send journal.
 export type LiveDraft = ComposerEditor & {

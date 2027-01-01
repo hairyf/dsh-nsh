@@ -2,7 +2,7 @@
 
 同一 npm 包可同时提供 Cordis 后端、NSH App、TUI 和 Web 客户端。使用 NSH `0.11.1` 检查、签名与打包；[@dsh-nsh/extensions](../packages/extensions/index.d.ts) 仅提供 [MIT](../packages/extensions/LICENSE) 类型声明，运行时 API 由宿主注入。
 
-[快速开始](#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B) · [依赖与服务](#%E4%BE%9D%E8%B5%96%E4%B8%8E%E6%9C%8D%E5%8A%A1) · [App 与终端](#app-%E4%B8%8E%E7%BB%88%E7%AB%AF) · [签名与安装](#%E7%AD%BE%E5%90%8D%E4%B8%8E%E5%AE%89%E8%A3%85) · [进阶与维护](#%E8%BF%9B%E9%98%B6%E4%B8%8E%E7%BB%B4%E6%8A%A4) · [159 槽位参考](#dsh-%E5%8E%9F%E7%94%9F%E6%A7%BD%E4%BD%8D%E5%8F%82%E8%80%83)
+[快速开始](#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B) · [依赖与服务](#%E4%BE%9D%E8%B5%96%E4%B8%8E%E6%9C%8D%E5%8A%A1) · [App 与终端](#app-%E4%B8%8E%E7%BB%88%E7%AB%AF) · [签名与安装](#%E7%AD%BE%E5%90%8D%E4%B8%8E%E5%AE%89%E8%A3%85) · [进阶与维护](#%E8%BF%9B%E9%98%B6%E4%B8%8E%E7%BB%B4%E6%8A%A4) · [160 槽位参考](#dsh-%E5%8E%9F%E7%94%9F%E6%A7%BD%E4%BD%8D%E5%8F%82%E8%80%83)
 
 ---
 
@@ -35,6 +35,7 @@ dsh-plugin-greeting/
 * **路径与 ID**：配置与入口均放根目录（NSH 从入口目录查找 `tsconfig.json`）。ID 为反向域名（≥2 段、≤200 字符，每段 `[a-z][a-z0-9-]*`），`dev.dshnsh.*` 归宿主保留。
 * **生命周期**：默认导出对 `nsh.json` 的 ID 注册一次 `api.onEnabled` 并返回清理函数。设备就绪、授权匹配且后端启用时同步执行；禁用/断开/换机/重启时逆序清理，就绪后再挂载。
 * **核心 API**：`ctx.packageName`（已授权包名）、`ctx.ui`（[控件](../packages/extensions/ui.d.ts)）、`ctx.store`（会话/设备/语言/提示）、`ctx.effect(start)`（立即执行并托管取消函数）、`ctx.request<T>(action, args)`（沿用设备管理 RPC，拒绝失效上下文结果，异步写回前核对归属）。
+* **插件请求**：`ctx.request<T>("/api/example/status")`、`ctx.request<T>("/example/status")` 分别请求当前 DSH 上同名路由，路径按 Host 实际注册填写，`api/` 也可省略开头的斜杠。默认 GET，`query` 追加查询参数，数组生成重复键。传 `body` 或直接传普通字段默认 POST。`method` 可指定 GET、HEAD、POST、PUT、PATCH、DELETE、OPTIONS。对象按 JSON 发送，字符串按原文发送，`headers` 支持 Accept、Content-Type、Accept-Language。会话由宿主维护。成功返回解析后的 JSON、文本、空响应 `null` 或图片 `{dataUrl}`，非 2xx 抛出带 `status`、`body` 和可选 `code` 的 `PluginHttpError`。
 * **原生限制**：NSH `0.11.1` 不支持 `rust/root`，独立后端用 Cordis；调用宿主已编译原生模块时，打包用 `--app ../dsh-nsh` 替换 `--host dev.dshnsh.app --api 1.0`。
 
 ```tsx
@@ -55,12 +56,21 @@ export default function activate(api: DshNshAPI) {
 
 ## 依赖与服务
 
+内置插件和已授权的外部插件都使用 `@dsh-nsh/extensions` 的 `ExtensionContext`。App、TUI 共用当前设备的 Cordis 生命周期。`ctx.effect(start)` 立即执行一次，`start` 可返回清理函数。依赖失效、停用、撤权、换机或 DSH 进程重启时，宿主逆序注销该作用域的入口、监听器和服务。异步回调在提交前检查 `ctx.isActive()`，涉及会话时同时核对会话 ID 与 `ctx.store.draftGeneration()`。`@dsh-nsh/extensions/activation` 提供 `isPluginInstalled(store, packageName, rowId?)` 与 `isAdapterActive(store, meta)`，可检查 DSH 组件及依赖状态。
+
+`ctx.on("message/before-send", fn)` 在创建会话、申请请求号和上传之前同步执行，按注册顺序传递新文本或投递方式。返回 `false` 可取消，抛错会终止本次发送并保留草稿。问卷答复走独立通路。相同草稿在回执不明时重用已处理的请求。`message/sent` 在提示送达或服务端回显后触发一次，携带原会话及请求 ID。`session/changed`、`model/changed` 和 `dispose` 分别通知会话、模型和作用域变化。所有订阅都返回注销函数。
+
+`slots` 和 `modelDirectories` 可以像 DSH 一样一起注入。`directoryFor(sessionId)` 绑定前台会话，草稿传 `null`。`store.getSnapshot()` 返回当前选择、模型组与加载状态，`store.subscribe(fn)` 监听变化，`load()` 读取目录，`refreshCatalog()` 强制刷新。`await directory.select({ provider, model, reasoningEffort })` 复用宿主的模型选择并返回 `{ ok, ... }`。切换会话请重新获取目录。插件通过自有 DSH 接口完成模型切换后，可用 `ctx.store.modelSelected(sessionId, provider, model)` 同步结果。模型菜单的 `openPane({ key, title })`、`locked`、`dismiss()`、`reportFailure(message)` 来自模型槽位的属性。
+
+插件实现 `models()`、`saveModels(models)`、`refreshModels()` 和 `modelsBusy()` 后，宿主通用模型列表可直接读写与刷新。将仅供展示的条目标记为 `readOnly: true`，列表会移除该行的编辑和启停控件。仅供参考的目录条目同时设置 `enabled: false`，保存时只处理主机可写的模型。`providers.refresh()` 刷新当前设备目录。`ctx.ui` 提供原生 `Field`、`Choice`、`Note`、`Actions`。`ctx.store.extensions.settings()` 提供当前生效的公开设置，写入前应获得用户确认。
+
 [客户端宿主](../client/inject/cordis.ts)基于 `@deepseek-ai/cordis` `4.3.0`，自动要求本包后端启用并核对逐设备授权、包名、ID 与根公钥。
 
 * **全局 / 局部依赖**：全局用 `api.onEnabled(id, { inject, apply })`；局部用 `ctx.inject(deps, child => ...)`（数组等价 `{ services: [...] }`，依赖失效仅清理该组，恢复后重执行）。
 * **声明与读取**：`inject.plugins` 填包名或 `{ name, components }`（指定组件 `rowId` 须全部启用且 `active`）；`inject.services` 填服务名，就绪后通过 `ctx.<name>` 或 `ctx.services.<name>` 读取（换设备/进程重建上下文）。
 * **发布与内置服务**：`ctx.provide(name, value)` 发布服务并返回撤回函数（名称 `[a-zA-Z][a-zA-Z0-9._-]*`，通过模块扩充 `@dsh-nsh/extensions` 的 `Services` 声明类型）。内置 [Bot](../plugins/builtin/bot/apply.ts)（仅 App）提供 `bot.sessionIds()`；[语音](../plugins/builtin/speech/apply.ts)启用朗读包后提供 `speech.canPlay()`。
 * **提供商**：`ctx.inject(["providers"], c => { ... })` 内用 `await c.providers.list({ capability: "realtime" })` 查询提供商，用 `await c.providers.models({ provider: "google", capability: "chat", enabled: true })` 查询已启用模型。`configured` 未知时为 `undefined`，凭据由后端读取。用 `openSettings?.(c.providers.destination("google"))` 直达配置。
+* **注册提供商**：在 `settings.models.provider-card` 使用 `key` 指定提供商 ID，传入 `provider` 元数据将条目纳入搜索、计数和服务目录。`name` 为显示名，`icon` 指定品牌 ID，`logo` 提供自定义图片，`configured()`、`capabilities` 和 `models()` 公开可用状态。`enabled()` 的已保存值优先，未设置时用 `defaultEnabled`（默认关闭），同时提供 `enabled` 和 `setEnabled` 时，由插件持久化并更新响应式值。仅提供读取函数时，开关由插件自行管理。省略这两个函数时，App 与 TUI 按设备、配置、包名和提供商 ID 在本机保存开关状态。ID 与 DSH 保持一致，非空且区分大小写，可含点号。已保存的配置和已绑定账号优先。同 ID 的未配置预设可由扩展接管，卸载后恢复。多个扩展同时注册同一 ID 时，保留首个有效注册。包和组件的启停仍由 DSH 配置控制。相同 `key` 的 `settings.models.provider-detail` 渲染详情。
 
 ```tsx
 import type { DshNshAPI, ExtensionContext } from "@dsh-nsh/extensions";
@@ -79,6 +89,20 @@ export const registerBotTools = (api: DshNshAPI, id: string) =>
 
 // 局部依赖：在 onEnabled 回调内调用
 export function registerOptionalTools(ctx: ExtensionContext) {
+  ctx.on("message/before-send", ({ text }) => {
+    if (text.startsWith("[draft]")) return false;
+    if (text.startsWith("[queue] ")) return { text: text.slice(8), mode: "queue" };
+  });
+  ctx.on("message/sent", ({ requestId }) => ctx.store.showNotice("Sent", requestId));
+  ctx.inject(["slots", "modelDirectories", "providers"], child => {
+    const directory = child.modelDirectories.directoryFor(child.store.activeSessionId());
+    const update = () => directory.store.getSnapshot().current;
+    const unsubscribe = directory.store.subscribe(update);
+    child.on("session/changed", unsubscribe);
+    child.slots.register({ name: "conversation.input.right", id: "refresh-models" }, () => (
+      <child.ui.Button label="Refresh models" onPress={() => void child.providers.refresh()} />
+    ));
+  });
   ctx.inject(["speech"], (c) =>
     c.slots.register({ name: "conversation.input.right", id: "speech-status" }, () => (
       <c.ui.Badge label={c.speech.canPlay() ? "Audio ready" : "Audio unavailable"} />
@@ -87,6 +111,32 @@ export function registerOptionalTools(ctx: ExtensionContext) {
     { plugins: [{ name: "@deepseek-ai/dsh-experimental-forge-bundle", components: ["worktree", "worktree-ui"] }] },
     (c) => c.provide("org.example.workspace", { current: () => c.store.deviceScope() }),
   );
+}
+
+// enabled 读取插件的响应式已保存值，首次未保存时返回 undefined。
+export function registerProvider(ctx: ExtensionContext, enabled: () => boolean | undefined, update: (value: boolean) => void) {
+  const key = "example";
+  ctx.slots.register({
+    name: "settings.models.provider-card", key,
+    provider: {
+      name: "Example", description: "Example account", defaultEnabled: true, enabled,
+      models: () => [{ id: "chat", name: "Chat", capability: "chat", enabled: true }],
+      async saveModels(models) { await ctx.request("/example/models", { method: "PUT", body: models }); },
+      async refreshModels() { await ctx.request("/example/models", { method: "GET" }); },
+      modelsBusy: () => false,
+      async setEnabled(value) {
+        await ctx.request("/example/preferences", { method: "POST", body: { enabled: value } });
+        update(value);
+      },
+    },
+  }, p => <ctx.ui.Badge label={p.provider?.enabled ? "On" : "Off"} />);
+  ctx.slots.register({ name: "settings.models.provider-detail", key }, p => (
+    <ctx.ui.Button label="Refresh" onPress={async () => {
+      const status = await ctx.request<{ enabled: boolean }>("/example/status");
+      update(status.enabled);
+      p.refresh?.();
+    }} />
+  ));
 }
 ```
 
@@ -367,7 +417,7 @@ const Match: import("@dsh-nsh/extensions").SlotComponent = (p) => <ctx.ui.Badge 
 
 </details>
 
-<details> <summary><b>设置与设备（22）</b></summary>
+<details> <summary><b>设置与设备（23）</b></summary>
 
 | 槽位 | 类型·作用域 | 说明 / 附加字段 / 示例键 |
 | --- | --- | --- |
@@ -377,6 +427,7 @@ const Match: import("@dsh-nsh/extensions").SlotComponent = (p) => <ctx.ui.Badge 
 | `settings.general.group.{data,display,interaction,notifications,updates}.item` | list·root | 对应通用设置卡片内追加项（数据/显示/交互/通知/更新） |
 | `settings.launcher` / `launcher.notifications` / `trigger` | single·root | 账户菜单设置前快捷入口 / 通知入口 / 设置总入口，用 `navigate` |
 | `settings.models.footer` / `provider-card` | list·root / keyed·root | 提供商下方说明（`providerId`）/ 卡片底部内容（`provider`，`key: "deepseek"`） |
+| `settings.models.provider-detail` | keyed·root | 扩展提供商详情（`provider`、`configured`、`compact`、`refresh()`、`close()`，`key: "example"`） |
 | `settings.models.sign-in` / `onboarding` | single·root / list·root | 首次模型登录区（`back`/`other`）/ 登录前引导（`back`） |
 | `settings.remoteConnection.content` / `extensions` | single·root / list·root | 移动设备管理远程账户卡 / SSH 卡后连接方式 |
 | `settings.section.icon` | list·root | 桌面设置导航行图标前标记，读 `section` |

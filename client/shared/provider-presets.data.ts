@@ -4,8 +4,6 @@ import type { CatalogEntry } from "./provider-presets";
 
 // oxfmt-ignore
 export const catalog: CatalogEntry[] = [
-  {"id":"neartoken","icon":"neartoken","name":"NearToken","enabled":true,"website":"https://github.com/HuanLinOTO/dsh-neartoken","description":"NearToken（New API）：用 NearToken 账号登录，直接接入站内对话模型。","descriptionEn":"NearToken (New API): sign in with your NearToken account to use its chat models in DSH.","codingPlan":false,"api":"","baseURL":"","unavailable":true,"supportsHeaders":false,"supportsResponses":false,"supportsFetch":false,"supportsProxy":false,"settings":{"authType":"dsh-neartoken"},"capabilities":{},"models":[
-  ]},
   {"id":"deepseek-custom","icon":"deepseek","name":"DeepSeek","enabled":true,"website":"https://deepseek.com","description":"DeepSeek 专注于人工智能研究与应用。其最新的 DeepSeek V4 系列包含 Flash 和 Pro 两个版本，具备 100 万上下文窗口和混合式思维能力，在推理与智能体基准测试中可与领先的闭源前沿模型竞争。","descriptionEn":"DeepSeek focuses on AI research and applications. Its latest DeepSeek V4 family ships in Flash and Pro variants with a 1M context window and hybrid thinking — competitive with leading closed frontier models on reasoning and agent benchmarks.","codingPlan":false,"api":"openai-completions","baseURL":"https://api.deepseek.com","unavailable":false,"supportsHeaders":false,"supportsResponses":false,"supportsFetch":true,"supportsProxy":true,"checkModel":"deepseek-v4-flash","capabilities":{"chat":true},"models":[
     ["deepseek-flash","DeepSeek V4.1 Flash","chat",true,1000000,393216,{"functionCall":true,"reasoning":true,"structuredOutput":true,"vision":true},["none","low","high","max"]],
     ["deepseek-v4-flash","DeepSeek V4 Flash","chat",true,1048576,393216,{"functionCall":true,"reasoning":true,"structuredOutput":true},["none","low","high","max"]],

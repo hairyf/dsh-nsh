@@ -1,3 +1,4 @@
+import { bindPicker } from "../shared/runtime";
 import { mount, signal, Text, View, windowSize } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
 import { createKernelPicker, type KernelStatus } from "../shared/picker";
@@ -93,7 +94,8 @@ mount(() => {
     () => false,
     () => {},
   );
-  const store = { extensions: { kernel }, settings: () => ({ lang: "en" }) } as unknown as DshStore;
+  const store = { settings: () => ({ lang: "en" }) } as unknown as DshStore;
+  bindPicker(store, kernel);
   return (
     <View style={{ flex: 1 }}>
       <KernelSettings store={store} compact={windowSize().width < 600} back={() => {}} />

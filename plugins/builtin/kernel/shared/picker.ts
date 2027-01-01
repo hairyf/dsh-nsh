@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import type { connectBridge } from "../../../../client/shared/bridge";
+import type { DshStore } from "@dsh-nsh/extensions";
 
 import { API_PREFIX, canUseKernel } from "./constants";
 import type {
@@ -26,7 +26,10 @@ export function isLoginActive(kernel: KernelStatus): boolean {
 
 type Selection=Omit<SelectKernelRequest,'sessionId'>;
 type Row = { id: string; label: string; run?: () => void };
-type Bridge = Pick<ReturnType<typeof connectBridge>, "requestAsync" | "showNotice">;
+type Bridge = {
+  requestAsync<T>(action: string, args?: Record<string, unknown>): Promise<T>;
+  showNotice: DshStore["showNotice"];
+};
 
 export function createKernelPicker(bridge: Bridge, session: () => string | null, chinese: () => boolean,
   selected: (sessionId: string, provider: string,model:string) => void, available:()=>boolean = ()=>true) {

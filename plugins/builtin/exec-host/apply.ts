@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { execHostAppPlugin } from "./app";
 
 export const policy = "managed";

@@ -1,5 +1,5 @@
 import { selectedProvider, canRecord, speechCatalog } from "./guidance";
-import { isAdapterActive } from "../../../../client/inject/activation";
+import { isAdapterActive } from "@dsh-nsh/extensions/activation";
 import { computed, effect, lifecycle, signal, Sound } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { SpeechCatalog, SpeechStatus } from "./contracts";

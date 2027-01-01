@@ -1347,7 +1347,7 @@ impl DshNshService {
         self.runtime.stop()?;
         conn.use_gateway();
         self.active_gateway.lock().unwrap().replace(tunnel);
-        self.catalog.refresh(conn.clone());
+        self.attach_catalog(conn.clone(), &updated.id);
         *current = Some(conn);
         drop(current);
         self.streams.lock().unwrap().clear();

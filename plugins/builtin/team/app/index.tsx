@@ -14,7 +14,7 @@ import {
   Toggle,
 } from "../../../../client/components/gallery-ui";
 import { Dialog } from "../../../../client/components/native/dialog";
-import { Slot, type SlotComponent } from "../../../../client/inject/slots";
+import type { SlotComponent } from "@dsh-nsh/extensions";
 import type { TeamController } from "../shared/controller";
 
 export const TeamBadge: SlotComponent = (p) => {
@@ -30,7 +30,7 @@ export const TeamBadge: SlotComponent = (p) => {
 
 export const TeamOption: SlotComponent = (p) => {
   const s = p.state as TeamController;
-  const open = p.openPane as ((pane: { key: string; title: string }) => void) | undefined;
+  const open = p.openPane;
   if (!open) return null;
   return (
     <If when={s.available()}>
@@ -65,7 +65,7 @@ export const TeamPane: SlotComponent = (p) => {
   const label = () => s.t("开启智能体团队协作", "Enable agent teamwork");
   const change = (value: boolean) => {
     void s.change(value);
-    if (s.confirming()) (p.dismiss as () => void)();
+    if (s.confirming()) p.dismiss?.();
   };
   return (
     <If when={s.available()}>
@@ -193,7 +193,7 @@ export const TeamBoard: SlotComponent = (p) => {
                   <Text style={dialogText()}>{s.status(task())}</Text>
                 </BaseButton>
                 <If when={open()}>
-                  <Slot
+                  <p.Slot
                     name="conversation.session.panel.activity.item.content"
                     entryKey="shared-tasks"
                     store={s.store}

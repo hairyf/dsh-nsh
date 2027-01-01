@@ -16,11 +16,7 @@ import {
   numberInputText,
   numberInputSteps,
 } from "../../../../../client/components/gallery-ui";
-import type {
-  PluginSettingsPageProps,
-  PluginSettingsSection,
-} from "../../../../../client/inject/app-types";
-import { dynamicSettings } from "../../../../../client/inject/dynamic";
+import type { PluginSettingsPageProps, PluginSettingsSection } from "@dsh-nsh/extensions";
 import { botApi } from "../../shared/api";
 import {
   accepts,
@@ -183,7 +179,7 @@ function SettingsAssistant(p: PluginSettingsPageProps) {
   function begin(phase: "load" | "ask" | "save") {
     const ticket = ++generation;
     const device = owner(),
-      registry = dynamicSettings.rows(store);
+      registry = store.extensions.settings();
     busy.set(phase);
     error.set("");
     note.set("");
@@ -191,11 +187,11 @@ function SettingsAssistant(p: PluginSettingsPageProps) {
       ticket === generation &&
       device === owner() &&
       store.engineReady() &&
-      registry === dynamicSettings.rows(store);
+      registry === store.extensions.settings();
   }
   async function fresh() {
     const { team, voice } = await loadSettings(api);
-    const state = catalog(store, api, team, voice, dynamicSettings.entries(store), t);
+    const state = catalog(store, api, team, voice, store.extensions.settings(), t);
     if (!p.openSettings && !p.navigate) state.controls.delete("go:providers");
     return state;
   }
@@ -222,7 +218,7 @@ function SettingsAssistant(p: PluginSettingsPageProps) {
   }
   effect(() => {
     const device = owner();
-    dynamicSettings.rows(store);
+    store.extensions.settings();
     const ready = store.engineReady();
     untracked(() => {
       reset(ready && device === currentDevice ? query() : "");

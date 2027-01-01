@@ -1,8 +1,10 @@
 import { terminalCommands } from "../registry/terminal";
 import { createExtensions } from "../registry/runtime";
+import { missingChatProvider, providerChatFilter } from "../inject/providers";
+import { extensionEvents } from "../inject/extension-events";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { isLocalPickerDevice } from "./workspace-access";
-import { computed, platform, setColorScheme, signal, Storage } from "nsh";
+import { computed, effect, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
 import { timedStep, type StartupProgress } from "./startup-detail";
@@ -63,18 +65,29 @@ export function createDshStore(backend: NativeBackendLike) {
     (id, model) => {
       sessionProviders.update((previous) => ({ ...previous, [id]: model.provider }));
     },
-    (provider): boolean => extensions.modelAvailable(provider),
+    (provider, model): boolean =>
+      chatFilter()(provider, model) && extensions.modelAvailable(provider),
     terminal ? reportSessionError : undefined,
     gateway,
+    extensionEvents(management),
   );
   type Catalog = RpcResult<"catalog/read">;
-  const hostModel = signal<Catalog["selection"]>(null);
+  const hostSelection = signal<Catalog["selection"]>(null);
   const hostPreset = signal<string | null>(null);
   const sessionProviders = signal<Record<string, string>>({});
-  const models = signal(snapshot.models);
+  const catalogModels = signal(snapshot.models);
+  const chatFilter = computed(() => providerChatFilter({ management }));
+  const models = computed(() => {
+    const allowed = chatFilter();
+    return catalogModels().filter((model) => allowed(model.provider, model.id));
+  });
+  const hostModel = computed(() => {
+    const selected = hostSelection();
+    return selected && chatFilter()(selected.provider, selected.model) ? selected : null;
+  });
   const modelKey = (m: BootstrapSnapshot["models"][number]) => `${m.provider}/${m.id}`;
-  function findModel(id: string, provider?: string) {
-    const matches = models().filter((m) =>
+  function findModel(id: string, provider?: string, entries = models()) {
+    const matches = entries.filter((m) =>
       provider ? m.id === id && m.provider === provider : modelKey(m) === id || m.id === id,
     );
     return matches.length === 1 ? matches[0] : undefined;
@@ -148,7 +161,6 @@ export function createDshStore(backend: NativeBackendLike) {
     providerOwner=deviceScope();
     sessionProviders.set(providersByDevice.get(providerOwner) ?? {});
     overlay.set(null);
-    extensions.reset();
     management.resetDevice();
     invalidateWorkspaces();
     workspaces.set([]);folders.set([]);terminals.set([]);selectedTerminalId.set(null);
@@ -192,15 +204,24 @@ export function createDshStore(backend: NativeBackendLike) {
       }
     }
   }
-  const channels=signal(snapshot.channels),skills=signal(snapshot.skills),hostCommands=signal(snapshot.commands ?? []);
-  const presets=signal(snapshot.presets), permissions=signal(snapshot.permissions);
-  const extensions=createExtensions(bridge,management,()=>runtime().connected,chat.activeSessionId,()=>settings().lang==="zh-CN",(id,provider,model)=>{
+  const channels = signal(snapshot.channels),
+    skills = signal(snapshot.skills),
+    hostCommands = signal(snapshot.commands ?? []);
+  const presets = signal(snapshot.presets),
+    permissions = signal(snapshot.permissions);
+  const extensions = createExtensions(
+    bridge,
+    management,
+    () => runtime().connected,
+    () => settings().lang === "zh-CN",
+  );
+  function modelSelected(id: string, provider: string, model: string) {
     sessionProviders.update(p=>({...p,[id]:provider}));
     if(chat.activeSessionId()===id){
       chat.transcript.update(current=>({...current,model}));
       chat.refreshActiveTranscript();readCatalog(true);
     }
-  });
+  }
   const slashContributions=computed(()=>{
     const rows=allSlashContributions(hostCommands(),skills(),settings().lang)
       .filter(row=>row.source!=="host" || extensions.commandVisible(row.name));
@@ -228,6 +249,15 @@ export function createDshStore(backend: NativeBackendLike) {
   let catalogKey:string|undefined;
   let catalogEpoch = 0;
   let readingCatalog = false;
+  // The settings directory can become ready before DSH advertises a route.
+  // Recheck once per picker opening, never fabricate a route from settings.
+  effect(() => {
+    if (overlay() !== "model") return;
+    queueMicrotask(() => {
+      if (overlay() === "model" && !catalogPending() && missingChatProvider(management, models()))
+        void readCatalog(true);
+    });
+  });
   async function readCatalog(refresh = false) {
     const sessionId = chat.transcript().backend === "dsh" ? chat.activeSessionId() : null;
     const active = sessionId ? chat.sessions().find((s) => s.id === sessionId) : undefined;
@@ -258,11 +288,22 @@ export function createDshStore(backend: NativeBackendLike) {
     } finally {
       if (epoch === catalogEpoch) readingCatalog = false;
     }
-    models.set(result.models);
+    // New hosts reconcile each adapter independently. Older hosts may report
+    // only a subset while loading or after a provider fails.
+    if (result.modelsKnown ?? (!result.pending && !result.errors?.length)) {
+      catalogModels.set(result.models);
+      hostSelection.set(result.selection);
+    } else if (result.models.length) {
+      const updated = new Set(result.models.map((model) => model.provider));
+      catalogModels.update((previous) => [
+        ...result.models,
+        ...previous.filter((model) => !updated.has(model.provider)),
+      ]);
+      if (result.selection) hostSelection.set(result.selection);
+    }
     skills.set(result.skills);
     hostCommands.set(result.commands ?? []);
     presets.set(result.presets);
-    hostModel.set(result.selection);
     hostPreset.set(result.defaultPreset);
     catalogErrors.set(result.errors);
     catalogPending.set(!!result.pending);
@@ -271,8 +312,9 @@ export function createDshStore(backend: NativeBackendLike) {
       !result.errors?.length &&
       result.models.length > 0 &&
       preferences().defaultModel &&
-      !findModel(preferences().defaultModel) &&
-      result.selection
+      !findModel(preferences().defaultModel, undefined, result.models) &&
+      result.selection &&
+      chatFilter()(result.selection.provider, result.selection.model)
     ) {
       updateSettings({
         defaultModel:`${result.selection.provider}/${result.selection.model}`,
@@ -283,8 +325,15 @@ export function createDshStore(backend: NativeBackendLike) {
   function resetCatalog(){
     catalogEpoch++;
     readingCatalog = false;
-    catalogKey=undefined; catalogPending.set(false);catalogErrors.set([]);
-    skills.set([]);hostCommands.set([]);models.set([]);presets.set([]);hostModel.set(null);hostPreset.set(null);
+    catalogKey = undefined;
+    catalogPending.set(false);
+    catalogErrors.set([]);
+    skills.set([]);
+    hostCommands.set([]);
+    catalogModels.set([]);
+    presets.set([]);
+    hostSelection.set(null);
+    hostPreset.set(null);
   }
   function defaultModel(){
     const model=savedModel() ?? hostModel();
@@ -304,6 +353,40 @@ export function createDshStore(backend: NativeBackendLike) {
       return findModel(settings().defaultModel, resolvedModel()?.provider || undefined);
     const id=chat.transcript().model;
     return findModel(id,sessionProviders()[sid]);
+  }
+  function selectModel(provider: string, model: string, reasoningEffort?: string) {
+    const entry = findModel(model, provider);
+    if (!entry || (reasoningEffort !== undefined && !entry.efforts.includes(reasoningEffort)))
+      return false;
+    const sessionId = chat.activeSessionId();
+    if (!sessionId) {
+      const effort =
+        reasoningEffort ??
+        (entry.efforts.includes(settings().defaultEffort) ? settings().defaultEffort : undefined);
+      chat.chooseSetup({ model: { provider, model, reasoningEffort: effort } });
+      updateSettings({ defaultModel: modelKey(entry), defaultEffort: effort ?? "" });
+      return true;
+    }
+    const selected = call<RpcResult<"sessions/selectModel">>("sessions/selectModel", {
+      sessionId,
+      provider,
+      model,
+      reasoningEffort,
+    });
+    if (!selected) return false;
+    sessionProviders.update((p) => ({ ...p, [sessionId]: selected.provider }));
+    chat.transcript.update((value) => ({
+      ...value,
+      model: selected.model,
+      effort: selected.reasoningEffort ?? "",
+    }));
+    updateSettings({
+      defaultModel: selected.provider + "/" + selected.model,
+      defaultEffort: selected.reasoningEffort ?? "",
+    });
+    if (selected.defaultSave?.status === "saved") readCatalog(true);
+    chat.refreshActiveTranscript();
+    return true;
   }
   // Terminal ink uses the emulator's default foreground. Its hover palette
   // must use that same terminal's appearance, never a GUI theme override.
@@ -522,33 +605,37 @@ export function createDshStore(backend: NativeBackendLike) {
         if (mode === "en" || mode === "zh" || mode === "zh-cn") return !!updateSettings({lang:mode === "en" ? "en" : "zh-CN"});
         showNotice("/lang", "/lang [zh|zh-CN|en|status]", "warning"); return false;
       }
-      case "thinking":return !!updateSettings({thinkingFold:!settings().thinkingFold});
-      case "vim":return !!updateSettings({vimMode:!settings().vimMode});
-      case "model":case "effort":case "preset":case "permission":case "permissions":case "mode":case "approvals":{
-        const kind=cmd==="model"||cmd==="effort"||cmd==="preset"?cmd:"permission";
-        if(!arg)return dialog(kind);
-        if(!sessionId){
-          if(kind==="preset"){chat.chooseSetup({preset:arg});updateSettings({defaultPreset:arg});}
-          else if(kind==="permission"){chat.chooseSetup({permission:arg});updateSettings({defaultPermission:arg});}
-          else {
-            const entry=kind==="model"?findModel(arg):currentModel();
-            if(!entry || (kind==="effort"&&!entry.efforts.includes(arg)))return false;
-            const effort=kind==="effort"?arg:(entry.efforts.includes(settings().defaultEffort)?settings().defaultEffort:undefined);
-            chat.chooseSetup({model:{provider:entry.provider,model:entry.id,reasoningEffort:effort}});
-            updateSettings({defaultModel:modelKey(entry),defaultEffort:effort ?? ""});
+      case "thinking":
+        return !!updateSettings({ thinkingFold: !settings().thinkingFold });
+      case "vim":
+        return !!updateSettings({ vimMode: !settings().vimMode });
+      case "model":
+      case "effort":
+      case "preset":
+      case "permission":
+      case "permissions":
+      case "mode":
+      case "approvals": {
+        const kind = cmd === "model" || cmd === "effort" || cmd === "preset" ? cmd : "permission";
+        if (!arg) return dialog(kind);
+        if (kind === "model" || kind === "effort") {
+          const entry = kind === "model" ? findModel(arg) : currentModel();
+          return (
+            !!entry && selectModel(entry.provider, entry.id, kind === "effort" ? arg : undefined)
+          );
+        }
+        if (!sessionId) {
+          if (kind === "preset") {
+            chat.chooseSetup({ preset: arg });
+            updateSettings({ defaultPreset: arg });
+          } else {
+            chat.chooseSetup({ permission: arg });
+            updateSettings({ defaultPermission: arg });
           }
           return true;
         }
-        if(kind==="preset")return change("sessions/setPreset",{preset:arg});
-        if(kind==="permission")return change("sessions/setPermission",{permission:arg});
-        const entry=kind==="model"?findModel(arg):currentModel();
-        if(!entry || (kind==="effort"&&!entry.efforts.includes(arg)))return false;
-        const selected=call<RpcResult<"sessions/selectModel">>("sessions/selectModel",{sessionId,provider:entry.provider,model:entry.id,reasoningEffort:kind==="effort"?arg:undefined});
-        if(!selected)return false;
-        sessionProviders.update(p=>({...p,[sessionId]:selected.provider}));
-        updateSettings({defaultModel:`${selected.provider}/${selected.model}`,defaultEffort:selected.reasoningEffort ?? ""});
-        if(selected.defaultSave?.status==="saved")readCatalog(true);
-        chat.refreshActiveTranscript();return true;
+        if (kind === "preset") return change("sessions/setPreset", { preset: arg });
+        return change("sessions/setPermission", { permission: arg });
       }
       case "plan": {
         if (sessionId) return change("sessions/setPlanMode", {active: arg === "on" || (arg !== "off" && !chat.transcript().planMode)});
@@ -677,6 +764,8 @@ export function createDshStore(backend: NativeBackendLike) {
     skipLaunchpad: snapshot.skipLaunchpad === true,
     restoreCachedDevice,
     conversation,
+    selectModel,
+    modelSelected,
     sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
     terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
     sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,

@@ -1,7 +1,7 @@
 import { cleanup, openUrl, signal, Text, View } from "nsh";
 import { Actions, Note, translator } from "../../../../client/app/pages/layout";
 import { Button, colors, Spinner, toastTitle } from "../../../../client/components/gallery-ui";
-import type { LibraryItemProps } from "../../../../client/inject/app-types";
+import type { LibraryItemProps } from "@dsh-nsh/extensions";
 import type { DshStore } from "../../../../client/shared/app-store";
 import { createAccounts, type Accounts } from "../shared/accounts";
 import type { AccountButton, ConnectorAccount } from "../shared/rpc";

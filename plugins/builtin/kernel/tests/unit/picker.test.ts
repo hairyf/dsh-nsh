@@ -1,9 +1,8 @@
 import { expect, mock, test } from "bun:test";
 
-let availabilityEffect: () => void;
 mock.module("nsh", () => ({
   platform: { desktop: true },
-  effect(fn: () => void) {availabilityEffect=fn;fn();},
+  computed: (read: () => unknown) => read,
   signal<T>(value: T) {
     return Object.assign(() => value, {
       set(next: T) { value = next; },
@@ -11,6 +10,7 @@ mock.module("nsh", () => ({
     });
   },
 }));
+const { bindPicker } = await import("../../shared/runtime");
 const { createKernelPicker } = await import("../../shared/picker");
 
 test("/kernel retries an offline CLI without asking for sign-in", async () => {
@@ -42,11 +42,12 @@ test("/kernel retries an offline CLI without asking for sign-in", async () => {
   );
   const { choices } = thirdKernelTuiPlugin.overlay;
   const store = {
-    extensions: { kernel: picker },
+    deviceScope: () => "A",
     draftGeneration: () => 0,
     sessionProvider: () => "third-kernel-agy",
     settings: () => ({ lang: "en" }),
   } as Parameters<typeof choices>[0];
+  bindPicker(store, picker);
   await picker.load();
   const rows = choices(store, () => {});
   expect(rows.map((row) => row.label)).toContain("Antigravity · Network error");
@@ -212,34 +213,62 @@ test('detection failures and stale executable paths cannot authorize an uninstal
 
 test('repeated offline snapshots are inert; disable invalidates before a same-turn reopen',async()=>{
   const { createExtensions } = await import("../../../../../client/registry/runtime");
-  let enabled=false;
-  let finish!:()=>void;
-  const late=new Promise<void>(resolve=>{finish=resolve});
-  const selected=mock(()=>{});
-  const bridge={async requestAsync<T>(_:string,args:Record<string,unknown>){
-    if(args.path==='/api/third-kernel/select'){
-      await late;
-      return {ok:true,provider:'third-kernel-codex',model:'old'} as T;
-    }
-    return {kernels:[{id:'agy',name:'Antigravity',auth:'ok',installed:true,models:[]}]} as T;
-  },showNotice(){}};
-  const management={bundles:()=>[{name:'dsh-third-kernel',installed:true,enabled}],plugins:()=>[]};
-  const extensions=createExtensions(bridge as Parameters<typeof createExtensions>[0],management as unknown as Parameters<typeof createExtensions>[1],()=>true,()=> 'session',()=>false,selected);
-  const picker=extensions.kernel;
-  availabilityEffect();availabilityEffect();
+  let enabled = false;
+  let finish!: () => void;
+  const late = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const selected = mock(() => {});
+  const bridge = {
+    async requestAsync<T>(_: string, args: Record<string, unknown>) {
+      if (args.path === "/api/third-kernel/select") {
+        await late;
+        return { ok: true, provider: "third-kernel-codex", model: "old" } as T;
+      }
+      return {
+        kernels: [{ id: "agy", name: "Antigravity", auth: "ok", installed: true, models: [] }],
+      } as T;
+    },
+    showNotice() {},
+  };
+  const management = {
+    bundles: () => [{ name: "dsh-third-kernel", installed: true, enabled }],
+    plugins: () => [],
+  };
+  const extensions = createExtensions(
+    bridge as Parameters<typeof createExtensions>[0],
+    management as unknown as Parameters<typeof createExtensions>[1],
+    () => true,
+    () => false,
+  );
+  const picker = createKernelPicker(
+    bridge,
+    () => "session",
+    () => false,
+    selected,
+    () => enabled,
+  );
+  const dispose = bindPicker(
+    { deviceScope: () => "A" } as Parameters<typeof bindPicker>[0],
+    picker,
+  );
+
   expect(picker.generation()).toBe(0);
-  enabled=true;availabilityEffect();
-  const stale=picker.select('session',{kernelId:'codex'},()=>{});
-  enabled=false;availabilityEffect();availabilityEffect();
+  enabled = true;
+  const stale = picker.select("session", { kernelId: "codex" }, () => {});
+  enabled = false;
+  dispose();
+  dispose();
   expect(picker.generation()).toBe(1);
-  expect(extensions.modelAvailable('third-kernel-codex')).toBe(false);
-  expect(extensions.modelAvailable('local')).toBe(true);
-  enabled=true;availabilityEffect();
+  expect(extensions.modelAvailable("third-kernel-codex")).toBe(false);
+  expect(extensions.modelAvailable("local")).toBe(true);
+  enabled = true;
   await picker.load(true);
   finish();await stale;
   expect(selected).not.toHaveBeenCalled();
-  expect(picker.kernels()[0]?.id).toBe('agy');
-  enabled=false;availabilityEffect();
+  expect(picker.kernels()[0]?.id).toBe("agy");
+  enabled = false;
+  picker.invalidate();
   await Promise.resolve();
   expect(picker.kernels()).toEqual([]);
 });

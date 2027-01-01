@@ -1,7 +1,7 @@
 import { signal, Text } from "nsh";
 import { Button } from "nsh/base";
 import { Speech } from "nsh-extra";
-import type { TerminalAction } from "../../../../client/inject/terminal-actions";
+import type { TerminalAction } from "@dsh-nsh/extensions";
 import { providerLabel, recognitionConfigured } from "../shared/guidance";
 import { settingsCopy } from "../shared/settings-copy";
 import { speech } from "../shared/speech-state";

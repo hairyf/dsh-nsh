@@ -1,5 +1,5 @@
-import { isPluginInstalled } from "../../../../client/inject/activation";
-import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import { isPluginInstalled } from "@dsh-nsh/extensions/activation";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 import { cuaAnimationsMeta } from "../meta";
 import { Pointer } from "./pointer";
 import { AnimationSettings } from "./settings";

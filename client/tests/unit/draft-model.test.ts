@@ -26,6 +26,52 @@ function fixture(){
 }
 const model={provider:'alternate',model:'default'};
 
+test("disabling a registered provider filters both pickers and draft creation without changing saved choices", async () => {
+  const { registeredProviders, providerControl } = await import("../../inject/providers");
+  const { store, calls } = fixture();
+  let enabled = true;
+  const source = providerControl(
+    store,
+    "example",
+    "primary",
+    {
+      name: "Example",
+      enabled: () => enabled,
+      setEnabled: (value) => {
+        enabled = value;
+      },
+    },
+    () => true,
+  );
+  const remove = registeredProviders.add({ id: "primary", source }, store);
+  expect(store.models()).toHaveLength(1);
+  const next = { provider: "primary", model: "default" };
+  store.chooseSetup({ model: next });
+  enabled = false;
+  expect(store.models()).toEqual([]);
+  expect(store.setDefaultModel("primary/default")).toBe(false);
+  expect(store.submit("hello")).toBeNull();
+  expect(store.draftSetup().model).toBe(next);
+  expect(calls.some((call) => call.action === "settings/update")).toBe(false);
+  source.sync({
+    revision: 1,
+    providers: [
+      {
+        id: "primary",
+        baseURL: "https://example.invalid",
+        protocol: "openai-completions",
+        enabled: true,
+        models: [],
+      },
+    ],
+  });
+  expect(store.models()).toHaveLength(1);
+  source.sync({ revision: 2, providers: [] });
+  expect(store.models()).toHaveLength(0);
+  remove();
+  expect(store.models()).toHaveLength(1);
+});
+
 for (const device of [null, "computer"]) {
   test(`slow first send remains single and reconciles a lost reply on ${device ?? "local"}`, async () => {
     const { store } = fixture();
@@ -85,6 +131,44 @@ test("a stale device reply cannot overwrite the next device or show its error", 
   expect(store.notice()).toBeNull();
 });
 
+test("only authoritative catalog results remove cached providers from the current device", async () => {
+  const { store } = fixture();
+  const read = async (value: object) => {
+    store.backend.dispatch = () =>
+      JSON.stringify({
+        ok: true,
+        value: {
+          models: [],
+          presets: [],
+          skills: [],
+          errors: [],
+          pending: false,
+          selection: null,
+          ...value,
+        },
+      });
+    await store.readCatalog(true);
+  };
+  await read({ pending: true });
+  expect(store.models().map(store.modelKey)).toEqual(["primary/default"]);
+  await read({ errors: ["request timed out"] });
+  expect(store.selectModel("primary", "default")).toBe(true);
+  await read({ models: [{ provider: "live", id: "x", efforts: [] }], errors: ["partial"] });
+  expect(store.models().map(store.modelKey)).toEqual(["live/x", "primary/default"]);
+  await read({
+    modelsKnown: true,
+    models: [{ provider: "live", id: "x", efforts: [] }],
+    errors: ["skill"],
+  });
+  expect(store.models().map(store.modelKey)).toEqual(["live/x"]);
+  await read({});
+  expect(store.models()).toEqual([]);
+  await read({ models: [{ provider: "primary", id: "default", efforts: [] }] });
+  store.activateDevice("other");
+  await read({ errors: ["offline"] });
+  expect(store.models()).toEqual([]);
+});
+
 test("partial provider refreshes never overwrite a saved default", () => {
   const { store } = fixture();
   const writes: string[] = [];
@@ -125,19 +209,35 @@ test('terminal reports interruption and sync errors once per failure',()=>{
   expect(store.notice()).toBeNull();
 });
 
-test('first prompt sends the restored draft selection without borrowing a same-name catalog model',()=>{
-  const {store,calls}=fixture();
-  store.draft.set('hello');
-  store.chooseSetup({model,preset:'custom'});
-  store.activateDevice('other');
+test("first prompt sends the restored draft selection without borrowing a same-name catalog model", async () => {
+  const { store, calls } = fixture();
+  store.draft.set("hello");
+  store.chooseSetup({ model, preset: "custom" });
+  store.activateDevice("other");
   expect(store.draftSetup()).toEqual({});
   store.activateDevice(null);
   expect(store.draftSetup().model).toBe(model);
   expect(store.submit(store.draft())).toBeTruthy();
-  expect(calls[0]).toMatchObject({action:'sessions/create',args:{setup:{model,preset:'custom',permission:'ask'}}});
-  expect(calls.at(-1)).toMatchObject({action:'sessions/prompt',args:{sessionId:'42',text:'hello'}});
-  expect(calls.some(c=>c.action==='settings/update')).toBe(false);
-  store.models.set([{provider:'primary',id:'default',efforts:[]}] as never);
+  expect(calls[0]).toMatchObject({
+    action: "sessions/create",
+    args: { setup: { model, preset: "custom", permission: "ask" } },
+  });
+  expect(calls.at(-1)).toMatchObject({
+    action: "sessions/prompt",
+    args: { sessionId: "42", text: "hello" },
+  });
+  expect(calls.some((c) => c.action === "settings/update")).toBe(false);
+  store.backend.dispatch = () =>
+    JSON.stringify({
+      ok: true,
+      value: {
+        models: [{ provider: "primary", id: "default", efforts: [] }],
+        skills: [],
+        presets: [],
+      },
+    });
+  await store.readCatalog(true);
+  expect(store.models().map(store.modelKey)).toEqual(["primary/default"]);
   expect(store.currentModel()).toBeUndefined();
   expect(store.sessionProvider()).toBe('alternate');
   store.activateDevice('other');

@@ -15,7 +15,7 @@ import {
 } from "../../../../client/app/features/sessions/sidebar-dialog";
 import { note, row } from "../../../../client/app/features/workspace/parts";
 import { translator } from "../../../../client/app/pages/layout";
-import type { WorkspaceResources } from "../../../../client/inject/workspace";
+import type { WorkspaceResources } from "@dsh-nsh/extensions";
 import type { RpcResult } from "../../../../client/shared/domain-types";
 import { useSideHistory } from "../shared/history";
 import type { SideActivity } from "../shared/rpc";

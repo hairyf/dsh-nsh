@@ -33,7 +33,7 @@ import { ConfigurationPage } from "../../../../client/app/pages/configuration-pa
 import { settingsCopy } from "../shared/settings-copy";
 import type { SpeechCatalog } from "../shared/contracts";
 import { audition } from "../shared/voice";
-import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 
 type Props = Parameters<NonNullable<AppPluginAdapter["configuration"]>["render"]>[0];
 function SignIn(p: Pick<Props, "store"> & { label: string }) {

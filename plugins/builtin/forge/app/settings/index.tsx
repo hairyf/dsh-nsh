@@ -3,7 +3,7 @@ import { translator } from "../../../../../client/app/pages/layout";
 import { pluginComponents } from "../../../../../client/shared/plugin-catalog";
 import { ComponentIdentity, PluginComponents } from "../../../../../client/app/pages/plugin-components";
 import { Button, Caption, dialogTitle, Icon, iconButtonGlyph, IconTile } from "../../../../../client/components/gallery-ui";
-import type { AppPluginAdapter } from "../../../../../client/inject/app-types";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 import { isForgeRowActive, reviewPanelActive } from "../../shared/components";
 import { forgeMeta } from "../../meta";
 import { WorktreeSettings } from "../worktree/settings";

@@ -13,10 +13,7 @@ import { WorkerSettings } from "./workers";
 import { intentSettings } from "../intent";
 import { liveSettings } from "../live";
 import { newsSettings } from "../news";
-import type {
-  PluginSettingsPageProps,
-  PluginSettingsSection,
-} from "../../../../../client/inject/app-types";
+import type { PluginSettingsPageProps, PluginSettingsSection } from "@dsh-nsh/extensions";
 import { botApi, type Team } from "../../shared/api";
 import type { Translate } from "../contracts";
 import { Models } from "../selectors/bot-selectors";

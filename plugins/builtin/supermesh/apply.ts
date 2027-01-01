@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { supermeshMeta } from "./meta";
 import { supermeshAppPlugin } from "./app";
 import { supermeshTuiPlugin } from "./tui";

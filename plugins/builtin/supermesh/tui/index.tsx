@@ -1,6 +1,6 @@
 import { createQuery, QueryClientProvider } from "nsh-query";
 import { bindSurface, Line, Press, Section, type Surface } from "../../../../client/tui/side-panel/surface";
-import type { TuiPluginAdapter } from "../../../../client/inject/tui-types";
+import type { TuiPluginAdapter } from "@dsh-nsh/extensions";
 import {
   api,
   asArray,

@@ -1,6 +1,13 @@
 export type AlertKind = "done" | "failed" | "stopped" | "approval" | "question";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
-import type { DshStore, Bundle, SessionSummary, TranscriptItem, QueuedMessage } from "./index";
+import type {
+  Data,
+  DshStore,
+  Bundle,
+  SessionSummary,
+  TranscriptItem,
+  QueuedMessage,
+} from "./index";
 export type SlotName =
   | "app-cast.overlay"
   | "connectors.custom"
@@ -108,6 +115,7 @@ export type SlotName =
   | "settings.launcher.notifications"
   | "settings.models.footer"
   | "settings.models.provider-card"
+  | "settings.models.provider-detail"
   | "settings.models.sign-in"
   | "settings.notice"
   | "settings.onboarding"
@@ -355,6 +363,8 @@ export interface PluginMeta {
   id: string;
   packageName: string;
   installSpec?: string;
+  /** Provider routes managed by this package and unavailable while disabled. */
+  modelProviderPrefixes?: readonly string[];
   /** Supplied by the Host. Only offer a package if the Host actually lists it. */
   hostProvided?: boolean;
   hostRowId?: string;
@@ -375,6 +385,42 @@ export interface PluginMeta {
   description: { zh: string; en: string };
   icon: IconName;
   cardIconSize?: number;
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: string;
+  status: string;
+  writeScope: string[];
+}
+
+export interface TeamTask {
+  id: string;
+  description?: string | null;
+  ready?: boolean | null;
+  title: string;
+  assignee: string | null;
+  status: string;
+  dependsOn: string[];
+  conflictWarning: string | null;
+}
+
+export interface TeamMessage {
+  id: string;
+  from: string;
+  to: string;
+  content: string;
+  timestamp: number;
+}
+
+export interface TeamState {
+  failure?: string | null;
+  lastUsed?: boolean | null;
+  enabled: boolean;
+  members: TeamMember[];
+  tasks: TeamTask[];
+  messages: TeamMessage[];
 }
 
 export type PluginRequirement =
@@ -677,7 +723,7 @@ export interface AppPluginAdapter {
 export type DetailData = {
   store: DshStore;
   t: (zh: string, en: string) => string;
-  data: () => unknown;
+  data: () => Data<"workspace", unknown>;
   now: () => number;
 };
 
@@ -751,7 +797,7 @@ export interface TuiPanelSpec {
 
 export interface Surface {
   store: DshStore;
-  panel: { bind(handler: (key: string) => boolean): void };
+  panel: Data<"panel", { bind(handler: (key: string) => boolean): void }>;
   t: (en: string, zh: string) => string;
   width: () => number;
   rows: () => number;

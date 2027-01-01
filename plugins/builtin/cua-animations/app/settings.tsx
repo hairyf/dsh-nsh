@@ -4,7 +4,7 @@ import { Note, translator } from "../../../../client/app/pages/layout";
 import { buttonLabel, Card, dialogText } from "../../../../client/components/gallery-ui";
 import { switchHitSlop, switchLook } from "../../../../client/components/gallery-ui/look/switch";
 import { ConfigurationPage } from "../../../../client/app/pages/configuration-page";
-import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 import { cuaAnimationsMeta as meta } from "../meta";
 import {
   loadAnimationPreference,

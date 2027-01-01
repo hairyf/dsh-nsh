@@ -233,7 +233,8 @@ test("sending reconnects a disconnected workspace before creating or resuming a 
   await app.type(input, "follow up");
   await app.submit(input);
   await app.waitFor("text:OpenPending");
-  expect(app.enabled(input)).toBe(false);
+  expect(app.enabled(input)).toBe(true);
+  expect(app.value(input)).toBe("follow up");
   expect(app.enabled("id:app-composer-send")).toBe(false);
   await app.press("id:fixture-resolve-open");
   await app.waitFor("text:ssh-project received follow up");
@@ -280,7 +281,8 @@ test("the first send keeps the welcome composer in place through creation, sync 
     expect(app.layout(input)!.y).toBe(y);
     expect(app.texts("id:chat-permission")).toEqual(permission);
     expect(app.texts("id:chat-model")).toEqual(model);
-    expect(app.enabled(input)).toBe(false);
+    expect(app.enabled(input)).toBe(true);
+    expect(app.enabled("id:app-composer-send")).toBe(false);
     expect(app.value(input)).toBe("first message");
     if (phase !== "create") expect(app.shows("text:Session:remote-session")).toBe(true);
     await app.press("id:fixture-resolve-open");
@@ -303,7 +305,8 @@ test("a slow first snapshot allows switching and cannot send into the next chat"
   await app.type("id:app-composer-input", "delayed prompt");
   await app.press("id:app-composer-send");
   await app.waitFor("text:OpenPending");
-  expect(app.enabled("id:app-composer-input")).toBe(false);
+  expect(app.enabled("id:app-composer-input")).toBe(true);
+  expect(app.enabled("id:app-composer-send")).toBe(false);
   expect(app.value("id:app-composer-input")).toBe("delayed prompt");
   await app.press("id:fixture-open-local-b");
   expect(app.enabled("id:app-composer-input")).toBe(true);

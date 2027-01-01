@@ -55,72 +55,7 @@
       "input": true
     },
     "network": {
-      "hosts": [
-        "127.0.0.1",
-        "localhost"
-      ],
-      "http": [
-        {
-          "host": "api.github.com",
-          "methods": ["GET"],
-          "schemes": ["https"]
-        },
-        {
-          "host": "dsbot.app",
-          "methods": ["GET"],
-          "schemes": ["https"]
-        },
-        {
-          "host": "raw.githubusercontent.com",
-          "methods": ["GET"],
-          "schemes": ["https"]
-        },
-        {
-          "host": "*.deepseek.com",
-          "methods": [
-            "GET"
-          ],
-          "schemes": [
-            "https"
-          ]
-        },
-        {
-          "host": "*.ds-cdn.com",
-          "methods": [
-            "GET"
-          ],
-          "schemes": [
-            "https"
-          ]
-        },
-        {
-          "host": "avatars.githubusercontent.com",
-          "methods": [
-            "GET"
-          ],
-          "schemes": [
-            "https"
-          ]
-        },
-        {
-          "host": "*.googleusercontent.com",
-          "methods": [
-            "GET"
-          ],
-          "schemes": [
-            "https"
-          ]
-        },
-        {
-          "host": "thirdwx.qlogo.cn",
-          "methods": [
-            "GET"
-          ],
-          "schemes": [
-            "https"
-          ]
-        }
-      ]
+      "hosts": ["*"]
     }
   },
   "dependencies": {

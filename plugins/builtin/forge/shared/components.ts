@@ -1,5 +1,5 @@
 import type { DshStore } from "../../../../client/shared/app-store";
-import { isPluginInstalled } from "../../../../client/inject/activation";
+import { isPluginInstalled } from "@dsh-nsh/extensions/activation";
 import { forgeMeta } from "../meta";
 
 export const reviewRows = ["forge", "forge-session", "forge-panel"];

@@ -9,10 +9,7 @@ import {
 } from "../../../../../client/app/pages/layout";
 import { Button, Card } from "../../../../../client/components/gallery-ui";
 import { modalOpen } from "../../../../../client/components/native/modal-escape";
-import type {
-  PluginSettingsPageProps,
-  PluginSettingsSection,
-} from "../../../../../client/inject/app-types";
+import type { PluginSettingsPageProps, PluginSettingsSection } from "@dsh-nsh/extensions";
 import type { DshStore } from "../../../../../client/shared/app-store";
 import type { Team } from "../../shared/api";
 import type { Announcement } from "../../shared/news/announcements";

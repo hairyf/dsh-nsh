@@ -46,17 +46,6 @@ await output(
     `export const manifests = [${modules.map((m) => m.name).join(",")}] as const;`,
   ].join("\n"),
 );
-const runtimes = modules.filter((m) => existsSync(root + "/" + m.dir + "/shared/runtime.ts"));
-await output(
-  "runtime",
-  [
-    ...runtimes.map(
-      ({ dir, name }) =>
-        `import {createRuntime as ${name}} from "../../plugins/builtin/${dir}/shared/runtime";`,
-    ),
-    `export const runtimes = [${runtimes.map((m) => m.name).join(",")}] as const;`,
-  ].join("\n"),
-);
 function appRegistration(statement: ts.ExpressionStatement) {
   const call = statement.expression;
   if (!ts.isCallExpression(call)) return;
