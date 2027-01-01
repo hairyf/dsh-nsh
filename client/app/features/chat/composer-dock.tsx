@@ -302,7 +302,13 @@ export function ComposerDock(props: {
         </View>
       </If>
       <If when={!props.separateControls}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: platform.desktop ? "flex-start" : "flex-end",
+            gap: 6,
+          }}
+        >
         <View
           style={{
             flex: 1,
