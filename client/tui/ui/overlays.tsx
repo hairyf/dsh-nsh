@@ -1,4 +1,5 @@
 import { tuiPanels } from "../../inject/panels";
+import { registeredProviders } from "../../inject/providers";
 import { terminalCommands } from "../../registry/terminal";
 import { Button, Tab, Tabs } from "nsh/base";
 import {
@@ -449,10 +450,18 @@ function ChoiceOverlay(props: OverlayProps) {
         });
     }
     switch(kind()){
-      case "model": return props.store.models().map(m => ({
-        label: m.label || m.id, detail: `${m.provider} · ${m.id}${m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k` : ""}`,
-        active: m === props.store.currentModel(), run: command(`/model ${props.store.modelKey(m)}`),
-      }));
+      case "model": {
+        const providers = new Map<string, string>();
+        for (const { id, source } of registeredProviders.entries(props.store)) {
+          if (!source.userDefined()) providers.set(id, source.name);
+        }
+        return props.store.models().map((m) => ({
+          label: m.label || m.id,
+          detail: `${providers.get(m.provider) || m.provider} · ${m.id}${m.contextWindow ? ` · ${Math.round(m.contextWindow / 1000)}k` : ""}`,
+          active: m === props.store.currentModel(),
+          run: command(`/model ${props.store.modelKey(m)}`),
+        }));
+      }
       case "effort": {
         const model = props.store.currentModel();
         return (model?.efforts ?? []).map(level => ({ label: props.store.choiceName("effort", level), keywords: [level], active: level === (sessionId ? current.effort : settings.defaultEffort), run: command(`/effort ${level}`) }));

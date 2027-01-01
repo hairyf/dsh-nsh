@@ -54,7 +54,7 @@ import type { ProviderModel } from "./providers";
 import type { AiModelType, ModelAbilities } from "model-bank";
 import { catalog } from "./provider-presets.data";
 
-export type ProviderModelType = AiModelType;
+export type ProviderModelType = AiModelType | "tool";
 
 export interface ProviderPreset {
   id: string;

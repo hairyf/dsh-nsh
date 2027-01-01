@@ -18,7 +18,7 @@ import { Flag, row } from "./controls";
 import { ProviderIcon } from "./brand";
 import { AddProviderDialog } from "./add-dialog";
 import { ModelDialog } from "./model-dialog";
-import { isOAuth } from "../../../shared/provider-auth";
+import { accountProviderId, isOAuth } from "../../../shared/provider-auth";
 import { ProviderLogin, type ProviderAuth } from "./auth";
 import { ModelList } from "./model-list";
 import { Slot } from "../../../inject/slots";
@@ -39,9 +39,9 @@ interface Props extends Pick<PageProps, "store" | "compact"> {
 export function ProviderDetail(p: Props) {
   const t = translator(p.store),
     provider = () => p.initial;
-  const preset = providerPresets.find((item) => item.id === provider().id);
   const source = () => provider().extension;
-  const oauth = isOAuth(provider().id);
+  const preset = source() ? undefined : providerPresets.find((item) => item.id === provider().id);
+  const oauth = !source() && isOAuth(provider().id);
   const blocked = () => (oauth ? !p.auth.route(provider().id)?.available : preset?.unavailable);
   const name = () => provider().displayName || provider().id;
   const secret = signal(""),
@@ -263,7 +263,7 @@ export function ProviderDetail(p: Props) {
           )}
         />
       </If>
-      <If when={oauth || provider().id === "deepseek-custom"}>
+      <If when={!source() && (oauth || provider().id === accountProviderId)}>
         <ProviderLogin auth={p.auth} provider={provider()} changed={p.changed} />
       </If>
       <If when={!!source()}>
@@ -524,7 +524,7 @@ export function ProviderDetail(p: Props) {
         when={
           source()
             ? !!source()?.models &&
-              (source()?.configured?.() !== false || provider().models.length > 0)
+              (!source()?.configured || !!source()?.configured?.() || provider().models.length > 0)
             : oauth || !blocked()
         }
       >
@@ -534,6 +534,7 @@ export function ProviderDetail(p: Props) {
           provider={provider()}
           busy={busy() || !!blocked() || !!source()?.modelsBusy?.()}
           discovering={action() === "discover" || !!source()?.modelsBusy?.()}
+          error={source()?.modelsError?.()}
           discover={source() ? source()?.refreshModels : () => void run("discover")}
           edit={source() ? undefined : (model) => editing.set(model)}
           save={

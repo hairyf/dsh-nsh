@@ -26,7 +26,6 @@ import { extensionRuntime, type ExtensionScope } from "./cordis";
 import { extensionEvents } from "./extension-events";
 import { extensionRequest } from "./extension-request";
 import { providerControl, registeredProviders } from "./providers";
-import { presets } from "../shared/provider-directory";
 import {
   dynamicApp,
   dynamicTui,
@@ -140,12 +139,11 @@ function contextAPI(store: DshStore, owner: Owner, scope: ExtensionScope) {
         if (!provider) return scope.track(slots.register(options, component));
         if (
           options.name !== "settings.models.provider-card" ||
-          !key ||
-          !/^[a-z][a-z0-9_-]*$/.test(key) ||
+          !key?.trim() ||
           !provider.name.trim()
         )
           throw Error("Invalid provider registration");
-        if (presets.has(key) || registeredProviders.entries(store).some((item) => item.id === key))
+        if (registeredProviders.entries(store).some((item) => item.id === key))
           throw Error("Duplicate provider: " + key);
         const source = providerControl(store, owner.packageName, key, provider, scope.live);
         const stop = slots.register(options, owned);

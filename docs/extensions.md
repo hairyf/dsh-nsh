@@ -62,7 +62,7 @@ export default function activate(api: DshNshAPI) {
 
 `slots` 和 `modelDirectories` 可以像 DSH 一样一起注入。`directoryFor(sessionId)` 绑定前台会话，草稿传 `null`。`store.getSnapshot()` 返回当前选择、模型组与加载状态，`store.subscribe(fn)` 监听变化，`load()` 读取目录，`refreshCatalog()` 强制刷新。`await directory.select({ provider, model, reasoningEffort })` 复用宿主的模型选择并返回 `{ ok, ... }`。切换会话请重新获取目录。插件通过自有 DSH 接口完成模型切换后，可用 `ctx.store.modelSelected(sessionId, provider, model)` 同步结果。模型菜单的 `openPane({ key, title })`、`locked`、`dismiss()`、`reportFailure(message)` 来自模型槽位的属性。
 
-插件实现 `models()`、`saveModels(models)`、`refreshModels()` 和 `modelsBusy()` 后，宿主通用模型列表可直接读写与刷新。`providers.refresh()` 刷新当前设备目录。`ctx.ui` 提供原生 `Field`、`Choice`、`Note`、`Actions`。`ctx.store.extensions.settings()` 提供当前生效的公开设置，写入前应获得用户确认。
+插件实现 `models()`、`saveModels(models)`、`refreshModels()` 和 `modelsBusy()` 后，宿主通用模型列表可直接读写与刷新。将仅供展示的条目标记为 `readOnly: true`，列表会移除该行的编辑和启停控件。仅供参考的目录条目同时设置 `enabled: false`，保存时只处理主机可写的模型。`providers.refresh()` 刷新当前设备目录。`ctx.ui` 提供原生 `Field`、`Choice`、`Note`、`Actions`。`ctx.store.extensions.settings()` 提供当前生效的公开设置，写入前应获得用户确认。
 
 [客户端宿主](../client/inject/cordis.ts)基于 `@deepseek-ai/cordis` `4.3.0`，自动要求本包后端启用并核对逐设备授权、包名、ID 与根公钥。
 
@@ -70,7 +70,7 @@ export default function activate(api: DshNshAPI) {
 * **声明与读取**：`inject.plugins` 填包名或 `{ name, components }`（指定组件 `rowId` 须全部启用且 `active`）；`inject.services` 填服务名，就绪后通过 `ctx.<name>` 或 `ctx.services.<name>` 读取（换设备/进程重建上下文）。
 * **发布与内置服务**：`ctx.provide(name, value)` 发布服务并返回撤回函数（名称 `[a-zA-Z][a-zA-Z0-9._-]*`，通过模块扩充 `@dsh-nsh/extensions` 的 `Services` 声明类型）。内置 [Bot](../plugins/builtin/bot/apply.ts)（仅 App）提供 `bot.sessionIds()`；[语音](../plugins/builtin/speech/apply.ts)启用朗读包后提供 `speech.canPlay()`。
 * **提供商**：`ctx.inject(["providers"], c => { ... })` 内用 `await c.providers.list({ capability: "realtime" })` 查询提供商，用 `await c.providers.models({ provider: "google", capability: "chat", enabled: true })` 查询已启用模型。`configured` 未知时为 `undefined`，凭据由后端读取。用 `openSettings?.(c.providers.destination("google"))` 直达配置。
-* **注册提供商**：在 `settings.models.provider-card` 使用 `key` 指定提供商 ID，传入 `provider` 元数据将条目纳入搜索、计数和服务目录。`name` 为显示名，`icon` 指定品牌 ID，`logo` 提供自定义图片，`configured()`、`capabilities` 和 `models()` 公开可用状态。`enabled()` 的已保存值优先，未设置时用 `defaultEnabled`（默认关闭），同时提供 `enabled` 和 `setEnabled` 时，由插件持久化并更新响应式值。仅提供读取函数时，开关由插件自行管理。省略这两个函数时，App 与 TUI 按设备、配置、包名和提供商 ID 在本机保存开关状态。已保存的同名自定义配置优先，内置 ID 保留。包和组件的启停仍由 DSH 配置控制。相同 `key` 的 `settings.models.provider-detail` 渲染详情。
+* **注册提供商**：在 `settings.models.provider-card` 使用 `key` 指定提供商 ID，传入 `provider` 元数据将条目纳入搜索、计数和服务目录。`name` 为显示名，`icon` 指定品牌 ID，`logo` 提供自定义图片，`configured()`、`capabilities` 和 `models()` 公开可用状态。`enabled()` 的已保存值优先，未设置时用 `defaultEnabled`（默认关闭），同时提供 `enabled` 和 `setEnabled` 时，由插件持久化并更新响应式值。仅提供读取函数时，开关由插件自行管理。省略这两个函数时，App 与 TUI 按设备、配置、包名和提供商 ID 在本机保存开关状态。ID 与 DSH 保持一致，非空且区分大小写，可含点号。已保存的配置和已绑定账号优先。同 ID 的未配置预设可由扩展接管，卸载后恢复。多个扩展同时注册同一 ID 时，保留首个有效注册。包和组件的启停仍由 DSH 配置控制。相同 `key` 的 `settings.models.provider-detail` 渲染详情。
 
 ```tsx
 import type { DshNshAPI, ExtensionContext } from "@dsh-nsh/extensions";

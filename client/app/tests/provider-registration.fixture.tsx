@@ -1,4 +1,4 @@
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { extensionAPI } from "../../inject/extension-host";
 import type { DshStore } from "../../shared/app-store";
@@ -26,7 +26,12 @@ mount(() => {
     readCatalog() {},
     request: () => ({ status: "signed-out" }),
     async requestAsync(action: string, params: { path: string }) {
-      if (action === "providers/oauthList") return { providers: [] };
+      if (action === "providers/oauthList")
+        return {
+          providers: host.params.authorized
+            ? [{ id: "chatgpt", available: true, authorized: true, enabled: true, models: [] }]
+            : [],
+        };
       if (action === "providers/list")
         return {
           revision: 1,
@@ -56,6 +61,35 @@ mount(() => {
   const result = signal("");
   const selected = signal(true);
   extensionAPI(store).onEnabled(id, (ctx) => {
+    if (host.params.preset) {
+      const key = "chatgpt";
+      ctx.slots.register(
+        {
+          name: "settings.models.provider-card",
+          key,
+          provider: {
+            name: "Demo cloud",
+            defaultEnabled: true,
+            models: () => [
+              {
+                id: "catalog",
+                name: "Reference",
+                capability: "embedding",
+                enabled: false,
+                readOnly: true,
+              },
+            ],
+            refreshModels: () => {
+              result.set("Reloaded demo");
+            },
+          },
+        },
+        () => <Text>Demo card</Text>,
+      );
+      ctx.slots.register({ name: "settings.models.provider-detail", key }, () => (
+        <Text>Demo detail</Text>
+      ));
+    }
     ctx.slots.register(
       { name: "conversation.input.model.options", id: "demo-group", order: -20 },
       (props) => (

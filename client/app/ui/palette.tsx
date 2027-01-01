@@ -1,4 +1,5 @@
 import { Slot } from "../../inject/slots";
+import { registeredProviders } from "../../inject/providers";
 import { modelMenuControls, type ModelMenuPane } from "./model-menu";
 import { getActiveAppPlugins } from "../../inject/app";
 import { workspacePath } from "../../shared/ssh-workspace";
@@ -244,6 +245,20 @@ function CommandPalette(p: PaletteProps) {
         const providers = new Map(getActiveAppPlugins(s, "app.palette").flatMap(
           (plugin) => Object.entries(plugin.palette?.modelProviders ?? {}),
         ));
+        for (const { id, source } of registeredProviders.entries(s)) {
+          if (source.userDefined()) continue;
+          providers.set(id, {
+            name: source.name,
+            icon: (size) => (
+              <ProviderIcon
+                id={source.icon || id}
+                name={source.name}
+                logo={source.logo}
+                size={size}
+              />
+            ),
+          });
+        }
         const models = s.models();
         const replaced = new Set(models.map((model) => providers.get(model.provider)?.replacesDefaultOf));
         return models.filter((model) =>

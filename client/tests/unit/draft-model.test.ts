@@ -131,6 +131,44 @@ test("a stale device reply cannot overwrite the next device or show its error", 
   expect(store.notice()).toBeNull();
 });
 
+test("only authoritative catalog results remove cached providers from the current device", async () => {
+  const { store } = fixture();
+  const read = async (value: object) => {
+    store.backend.dispatch = () =>
+      JSON.stringify({
+        ok: true,
+        value: {
+          models: [],
+          presets: [],
+          skills: [],
+          errors: [],
+          pending: false,
+          selection: null,
+          ...value,
+        },
+      });
+    await store.readCatalog(true);
+  };
+  await read({ pending: true });
+  expect(store.models().map(store.modelKey)).toEqual(["primary/default"]);
+  await read({ errors: ["request timed out"] });
+  expect(store.selectModel("primary", "default")).toBe(true);
+  await read({ models: [{ provider: "live", id: "x", efforts: [] }], errors: ["partial"] });
+  expect(store.models().map(store.modelKey)).toEqual(["live/x", "primary/default"]);
+  await read({
+    modelsKnown: true,
+    models: [{ provider: "live", id: "x", efforts: [] }],
+    errors: ["skill"],
+  });
+  expect(store.models().map(store.modelKey)).toEqual(["live/x"]);
+  await read({});
+  expect(store.models()).toEqual([]);
+  await read({ models: [{ provider: "primary", id: "default", efforts: [] }] });
+  store.activateDevice("other");
+  await read({ errors: ["offline"] });
+  expect(store.models()).toEqual([]);
+});
+
 test("partial provider refreshes never overwrite a saved default", () => {
   const { store } = fixture();
   const writes: string[] = [];

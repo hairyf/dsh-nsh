@@ -81,9 +81,9 @@ export function createSessions(
   runtime:()=>RuntimeStatus,
   defaultSetup?:()=>Setup|undefined,
   workspaces: () => WorkspaceRecord[] = () => bridge.snapshot.workspaces,
-  onModelCreated?:(id:string,model:NonNullable<Setup['model']>)=>void,
-  modelAvailable?:(provider:string)=>boolean,
-  reportSessionError?:(title:string,detail:string)=>void,
+  onModelCreated?: (id: string, model: NonNullable<Setup["model"]>) => void,
+  modelAvailable?: (provider: string, model: string) => boolean,
+  reportSessionError?: (title: string, detail: string) => void,
   gateway = () => false,
   events?: Pick<
     ReturnType<typeof extensionEvents>,
@@ -502,10 +502,16 @@ export function createSessions(
     const picked=choices.get(key());
     // The summary's permission alone does not configure DSH. The host must
     // acknowledge the selected permission before the first prompt is delivered.
-    const permission=opts.permission ?? picked?.permission ?? settings().defaultPermission;
-    const setup={...fallback,...picked,permission};
-    if(setup.model && modelAvailable && !modelAvailable(setup.model.provider)){
-      showNotice("DSH",settings().lang==="zh-CN"?"所选模型不可用，请重新选择模型。":"Selected model unavailable. Choose another model.","warning");
+    const permission = opts.permission ?? picked?.permission ?? settings().defaultPermission;
+    const setup = { ...fallback, ...picked, permission };
+    if (setup.model && modelAvailable && !modelAvailable(setup.model.provider, setup.model.model)) {
+      showNotice(
+        "DSH",
+        settings().lang === "zh-CN"
+          ? "所选模型不可用，请重新选择模型。"
+          : "Selected model unavailable. Choose another model.",
+        "warning",
+      );
       return null;
     }
     return {...destination,...opts,permission,setup};

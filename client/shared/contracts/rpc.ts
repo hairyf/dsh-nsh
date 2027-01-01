@@ -110,6 +110,7 @@ export interface DiagnosticsExport {
 
 type ModelPick = { provider: string; model: string; reasoningEffort?: string };
 type CatalogSnapshot = Pick<BootstrapSnapshot, "models" | "skills" | "presets"> & {
+  modelsKnown?: boolean;
   commands?: HostCommandEntry[];
   pending: boolean;
   selection: ModelPick | null;

@@ -68,7 +68,7 @@ export function modelDirectories(store: DshStore, current: () => boolean) {
     return (snapshot = {
       current: selection,
       pending: pending(),
-      routable: !selection || loading ? null : !!entry,
+      routable: !selection || (!entry && loading) ? null : !!entry,
       status: pending() ? "selecting" : loading ? "loading" : error ? "error" : "ready",
       failures,
       groups: groups(),

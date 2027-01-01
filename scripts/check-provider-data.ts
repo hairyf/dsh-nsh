@@ -78,7 +78,7 @@ for (const key of used) {
 }
 for (const [key, image] of Object.entries(assets)) {
   assert(used.has(key), `Unused brand asset: ${key}`);
-  if (key === "NearToken" || key === "QQColor") {
+  if (image.startsWith("data:image/png")) {
     assert(image.startsWith("data:image/png;base64,iVBORw0KGgo"), `Invalid ${key} PNG`);
   } else {
     assert(image.startsWith("<svg") && image.endsWith("</svg>"), `Invalid SVG: ${key}`);

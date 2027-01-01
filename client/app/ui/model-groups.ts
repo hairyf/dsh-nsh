@@ -2,7 +2,12 @@ export type GroupMode = "model" | "provider";
 type Model = { id: string; provider: string; providerName?: string; label: string };
 type Group<T extends Model> = { id: string; label: string; models: T[] };
 
-const brandNames = new Map(["DeepSeek", "OpenAI", "ChatGPT", "GitHub", "xAI", "OpenRouter", "NearToken", "API", "AI"].map(name => [name.toLowerCase(), name]));
+const brandNames = new Map(
+  ["DeepSeek", "OpenAI", "ChatGPT", "GitHub", "xAI", "OpenRouter", "API", "AI"].map((name) => [
+    name.toLowerCase(),
+    name,
+  ]),
+);
 
 export function providerTitle(id: string) {
   return id.split(/[-_\s]+/).filter(Boolean).map(word =>

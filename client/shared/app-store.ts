@@ -1,10 +1,10 @@
 import { terminalCommands } from "../registry/terminal";
 import { createExtensions } from "../registry/runtime";
-import { disabledProviders } from "../inject/providers";
+import { missingChatProvider, providerChatFilter } from "../inject/providers";
 import { extensionEvents } from "../inject/extension-events";
 import { isSshPath, sshLocation, workspacePath } from "./ssh-workspace";
 import { isLocalPickerDevice } from "./workspace-access";
-import { computed, platform, setColorScheme, signal, Storage } from "nsh";
+import { computed, effect, platform, setColorScheme, signal, Storage } from "nsh";
 import type { RpcResult } from "./contracts/rpc";
 import { connectBridge, type NativeBackendLike, type Startup } from "./bridge";
 import { timedStep, type StartupProgress } from "./startup-detail";
@@ -65,22 +65,26 @@ export function createDshStore(backend: NativeBackendLike) {
     (id, model) => {
       sessionProviders.update((previous) => ({ ...previous, [id]: model.provider }));
     },
-    (provider): boolean => !disabled().has(provider) && extensions.modelAvailable(provider),
+    (provider, model): boolean =>
+      chatFilter()(provider, model) && extensions.modelAvailable(provider),
     terminal ? reportSessionError : undefined,
     gateway,
     extensionEvents(management),
   );
   type Catalog = RpcResult<"catalog/read">;
-  const hostModel = signal<Catalog["selection"]>(null);
+  const hostSelection = signal<Catalog["selection"]>(null);
   const hostPreset = signal<string | null>(null);
   const sessionProviders = signal<Record<string, string>>({});
   const catalogModels = signal(snapshot.models);
-  const disabled = computed(() => disabledProviders({ management }));
-  const models = computed(() =>
-    disabled().size
-      ? catalogModels().filter((model) => !disabled().has(model.provider))
-      : catalogModels(),
-  );
+  const chatFilter = computed(() => providerChatFilter({ management }));
+  const models = computed(() => {
+    const allowed = chatFilter();
+    return catalogModels().filter((model) => allowed(model.provider, model.id));
+  });
+  const hostModel = computed(() => {
+    const selected = hostSelection();
+    return selected && chatFilter()(selected.provider, selected.model) ? selected : null;
+  });
   const modelKey = (m: BootstrapSnapshot["models"][number]) => `${m.provider}/${m.id}`;
   function findModel(id: string, provider?: string, entries = models()) {
     const matches = entries.filter((m) =>
@@ -245,6 +249,15 @@ export function createDshStore(backend: NativeBackendLike) {
   let catalogKey:string|undefined;
   let catalogEpoch = 0;
   let readingCatalog = false;
+  // The settings directory can become ready before DSH advertises a route.
+  // Recheck once per picker opening, never fabricate a route from settings.
+  effect(() => {
+    if (overlay() !== "model") return;
+    queueMicrotask(() => {
+      if (overlay() === "model" && !catalogPending() && missingChatProvider(management, models()))
+        void readCatalog(true);
+    });
+  });
   async function readCatalog(refresh = false) {
     const sessionId = chat.transcript().backend === "dsh" ? chat.activeSessionId() : null;
     const active = sessionId ? chat.sessions().find((s) => s.id === sessionId) : undefined;
@@ -275,11 +288,22 @@ export function createDshStore(backend: NativeBackendLike) {
     } finally {
       if (epoch === catalogEpoch) readingCatalog = false;
     }
-    catalogModels.set(result.models);
+    // New hosts reconcile each adapter independently. Older hosts may report
+    // only a subset while loading or after a provider fails.
+    if (result.modelsKnown ?? (!result.pending && !result.errors?.length)) {
+      catalogModels.set(result.models);
+      hostSelection.set(result.selection);
+    } else if (result.models.length) {
+      const updated = new Set(result.models.map((model) => model.provider));
+      catalogModels.update((previous) => [
+        ...result.models,
+        ...previous.filter((model) => !updated.has(model.provider)),
+      ]);
+      if (result.selection) hostSelection.set(result.selection);
+    }
     skills.set(result.skills);
     hostCommands.set(result.commands ?? []);
     presets.set(result.presets);
-    hostModel.set(result.selection);
     hostPreset.set(result.defaultPreset);
     catalogErrors.set(result.errors);
     catalogPending.set(!!result.pending);
@@ -289,7 +313,8 @@ export function createDshStore(backend: NativeBackendLike) {
       result.models.length > 0 &&
       preferences().defaultModel &&
       !findModel(preferences().defaultModel, undefined, result.models) &&
-      result.selection
+      result.selection &&
+      chatFilter()(result.selection.provider, result.selection.model)
     ) {
       updateSettings({
         defaultModel:`${result.selection.provider}/${result.selection.model}`,
@@ -307,7 +332,7 @@ export function createDshStore(backend: NativeBackendLike) {
     hostCommands.set([]);
     catalogModels.set([]);
     presets.set([]);
-    hostModel.set(null);
+    hostSelection.set(null);
     hostPreset.set(null);
   }
   function defaultModel(){

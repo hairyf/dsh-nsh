@@ -2,6 +2,71 @@ import { expect, open, test } from "nsh/test";
 
 const desktop = () => open("./providers.fixture.tsx", { platform: "windows", width: 900, height: 1100, reducedMotion: true });
 
+for (const timeout of [false, true]) {
+  test(
+    "Provider grouping keeps the registered chat route usable " +
+      (timeout ? "on error" : "while refreshing"),
+    async () => {
+      const app = await open("./provider-catalog.fixture.tsx", {
+        platform: timeout ? "android" : "windows",
+        width: timeout ? 390 : 1200,
+        height: 880,
+        reducedMotion: true,
+        host: { params: { timeout } },
+      });
+      await app.waitFor("text:primary/start,Demo.Cloud/chat");
+      await app.press("id:chat-model");
+      if (app.shows("id:chat-model-options")) await app.press("id:chat-model-options");
+      await app.waitFor(timeout ? "text:Provider timed out" : "text:Loading models…");
+      await app.press("id:model-group-provider");
+      await app.press("id:conversation-choice-dialog >> text:Demo Studio");
+      expect(app.shows("role:option[video @ Demo]")).toBe(false);
+      await app.press("role:option[chat @ Demo]");
+      await app.waitFor("text:Selected Demo.Cloud/chat");
+    },
+  );
+}
+
+test("An extension owns an unused preset until unload, including its read-only models", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+    host: { params: { preset: true } },
+  });
+  await app.waitFor("text:Demo card");
+  expect(app.count("id:card-chatgpt")).toBe(1);
+  await app.press("role:switch[Enable Demo cloud]");
+  await app.press("id:provider-chatgpt");
+  await app.waitFor("text:Demo detail");
+  await app.press("id:model-tab-embedding");
+  await app.waitFor("text:Read only");
+  expect(app.shows("role:switch[Reference]")).toBe(false);
+  await app.press("id:model-fetch");
+  await app.waitFor("text:Reloaded demo");
+  await app.press("id:provider-back");
+  await app.press("id:registration");
+  await app.waitFor("id:card-chatgpt");
+  expect(app.shows("text:Demo card")).toBe(false);
+});
+
+test("A linked account owns its preset before an extension", async () => {
+  const app = await open("./provider-registration.fixture.tsx", {
+    platform: "windows",
+    width: 900,
+    height: 850,
+    reducedMotion: true,
+    host: { params: { preset: true, authorized: true } },
+  });
+  await app.waitFor("id:card-chatgpt");
+  await app.waitFor("text:Personal gateway");
+  expect(app.shows("text:Demo card")).toBe(false);
+  await app.press("id:provider-chatgpt");
+  await app.waitFor("text:Signed in");
+  expect(app.shows("text:Demo detail")).toBe(false);
+});
+
 test("saved user settings take priority over an extension with the same ID", async () => {
   const app = await open("./provider-registration.fixture.tsx", {
     platform: "windows",

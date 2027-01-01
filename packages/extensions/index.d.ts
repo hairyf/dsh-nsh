@@ -177,6 +177,7 @@ export type ProviderCapability =
   | "chat"
   | "image"
   | "video"
+  | "tool"
   | "asr"
   | "tts"
   | "realtime"
@@ -207,9 +208,12 @@ export interface ProviderRegistration {
   configured?(): boolean | undefined;
   capabilities?: readonly ProviderCapability[];
   models?(): readonly ProviderModelOption[];
+  /** Map a cached Host route to its directory ID and fallback capability. */
+  resolveModel?(routeId: string): Pick<ProviderModelOption, "id" | "capability"> | undefined;
   saveModels?(models: readonly ProviderModelOption[]): void | Promise<void>;
   refreshModels?(): void | Promise<void>;
   modelsBusy?(): boolean;
+  modelsError?(): string | undefined;
 }
 export interface ProviderModelOption extends Omit<ProviderModelInfo, "provider"> {
   contextWindow?: number;
@@ -217,6 +221,8 @@ export interface ProviderModelOption extends Omit<ProviderModelInfo, "provider">
   input?: readonly string[];
 }
 export interface ProviderModelInfo {
+  /** Display a directory entry without offering edits or an enable switch. */
+  readOnly?: boolean;
   id: string;
   name: string;
   provider: string;
