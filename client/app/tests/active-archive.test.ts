@@ -17,4 +17,24 @@ test('active archive can be canceled before stopping work',async()=>{
     expect(app.shows(active)).toBe(action==='Cancel');
     expect(app.shows("id:archive-toast")).toBe(action === "Stop and archive");
   }
+  await app.press("id:archive-toast >> label:Undo");
+  await app.waitFor("id:sidebar-session-3");
+});
+
+test("archive undo is clickable above the open drawer", async () => {
+  const app = await open("./archive.fixture.tsx", {
+    platform: "android",
+    width: 390,
+    height: 844,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:chat-open-drawer");
+  await app.press("id:chat-open-drawer");
+  const other = "id:sidebar-session-1";
+  await app.longPress(other);
+  await app.press("id:session-archive");
+  await app.waitFor("id:archive-toast");
+  expect(app.shows(other)).toBe(false);
+  await app.press("id:archive-toast >> label:Undo");
+  await app.waitFor(other);
 });
