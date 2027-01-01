@@ -133,6 +133,14 @@ test("SSH merge keeps edits on cancel, resolves each conflict and checks the rev
   const box = app.layout("id:ssh-merge-diff")!;
   expect(box.width >= 760 && box.x >= 0 && box.x + box.width <= 920).toBe(true);
   expect(box.height > 0 && box.y >= 0 && box.y + box.height <= 680).toBe(true);
+  const apply = app.layout("id:ssh-merge-apply")!;
+  for (const name of ["server", "draft", "cancel"]) {
+    const button = app.layout("id:ssh-merge-" + name)!;
+    expect(Math.abs(button.y - apply.y)).toBeLessThan(1);
+    expect(button.height).toBe(apply.height);
+  }
+  expect(Math.abs(app.layout("id:ssh-merge-server")!.x - box.x)).toBeLessThan(1);
+  expect(Math.abs(apply.x + apply.width - box.x - box.width)).toBeLessThan(1);
   expect(app.texts("id:ssh-merge-diff").join("")).toContain("remote one");
   expect(app.texts("id:ssh-merge-diff").join("")).toContain("local one");
   await app.press("id:ssh-merge-server");
@@ -144,6 +152,7 @@ test("SSH merge keeps edits on cancel, resolves each conflict and checks the rev
   await app.waitFor("id:ssh-merge-apply");
   await app.press("id:ssh-merge-toggle");
   expect(app.shows("id:ssh-merge-server")).toBe(false);
+  expect(app.layout("id:ssh-merge-apply")!.x).toBe(apply.x);
   await app.press("id:ssh-merge-toggle");
   await app.press("id:ssh-merge-next");
   await app.press("id:ssh-merge-server");
@@ -198,6 +207,10 @@ test("SSH merge actions fit a narrow touch screen", async () => {
     expect(box.x >= 0 && box.width > 0 && box.x + box.width <= 341).toBe(true);
     expect(box.y >= 0 && box.height > 0 && box.y + box.height <= 561).toBe(true);
   }
+  const draft = app.layout("id:ssh-merge-draft")!;
+  const cancel = app.layout("id:ssh-merge-cancel")!;
+  expect(draft.y + draft.height).toBeLessThan(cancel.y);
+  expect(cancel.y).toBe(app.layout("id:ssh-merge-apply")!.y);
   await app.press("id:ssh-merge-draft");
   await app.press("id:ssh-merge-apply");
   await app.waitUntil(

@@ -118,39 +118,47 @@ export function MergeDialog(p: { s: RemoteFiles; active: boolean; op: MergeReque
           styles={diffViewStyles()}
           style={{ flex: 1, minHeight: 0 }}
         />
-        <If when={!all()}>
-          <View style={{ ...row, flexWrap: "wrap" }}>
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          <If when={!all()}>
+            <View style={{ ...row, flexWrap: "wrap", maxWidth: "100%" }}>
+              <Button
+                testID="ssh-merge-server"
+                label={t("采用服务器版本", "Use server version")}
+                variant="secondary"
+                selected={choices()[index()] === "server"}
+                onPress={() => choose("server")}
+              />
+              <Button
+                testID="ssh-merge-draft"
+                label={t("保留我的草稿", "Keep my draft")}
+                variant="secondary"
+                selected={choices()[index()] === "draft"}
+                onPress={() => choose("draft")}
+              />
+            </View>
+          </If>
+          <View
+            style={{
+              ...row,
+              marginLeft: "auto",
+              maxWidth: "100%",
+              justifyContent: "flex-end",
+              flexWrap: "wrap",
+            }}
+          >
             <Button
-              testID="ssh-merge-server"
-              label={t("采用服务器版本", "Use server version")}
-              size="small"
+              testID="ssh-merge-cancel"
+              label={t("取消", "Cancel")}
               variant="secondary"
-              selected={choices()[index()] === "server"}
-              onPress={() => choose("server")}
+              onPress={s.dismiss}
             />
             <Button
-              testID="ssh-merge-draft"
-              label={t("保留我的草稿", "Keep my draft")}
-              size="small"
-              variant="secondary"
-              selected={choices()[index()] === "draft"}
-              onPress={() => choose("draft")}
+              testID="ssh-merge-apply"
+              label={t("应用到草稿", "Apply to draft")}
+              disabled={!ready()}
+              onPress={() => s.applyMerge(choices())}
             />
           </View>
-        </If>
-        <View style={{ ...row, justifyContent: "flex-end", flexWrap: "wrap" }}>
-          <Button
-            testID="ssh-merge-cancel"
-            label={t("取消", "Cancel")}
-            variant="secondary"
-            onPress={s.dismiss}
-          />
-          <Button
-            testID="ssh-merge-apply"
-            label={t("应用到草稿", "Apply to draft")}
-            disabled={!ready()}
-            onPress={() => s.applyMerge(choices())}
-          />
         </View>
       </View>
     </Dialog>
