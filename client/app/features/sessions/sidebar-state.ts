@@ -263,17 +263,37 @@ export function createSidebar(props: SessionsDrawerProps) {
   const archiving = signal<string | null>(null);
   async function archiveSession(session: SessionSummary) {
     if (archiving() !== null || dialog()) return;
+    const scope = store.deviceScope();
+    const pid = store.runtime().dshPid;
+    const current = () =>
+      store.engineReady() && store.deviceScope() === scope && store.runtime().dshPid === pid;
     archiving.set(session.id);
     try {
-      const review = await requestArchive(session, t,
-        params => store.requestAsync<RpcResult<"sessions/archive">>("sessions/archive", params),
+      const review = await requestArchive(
+        session,
+        t,
+        async (params) =>
+          current()
+            ? store.requestAsync<RpcResult<"sessions/archive">>("sessions/archive", params)
+            : null,
         (sessionId, value) => {
+          if (!current()) return;
           if (value && store.activeSessionId() === sessionId) newChat();
-          store.sessions.update(prev => prev.map(s => s.id === sessionId ? { ...s, archived: value } : s));
-        });
-      if (review && !dialog()) dialog.set(review);
+          store.sessions.update((prev) =>
+            prev.map((s) => (s.id === sessionId ? { ...s, archived: value } : s)),
+          );
+          if (value) props.onArchived?.(sessionId);
+        },
+      );
+      if (review && current() && !dialog()) dialog.set(review);
     } catch (error) {
-      store.showNotice(session.title, error instanceof Error ? error.message : String(error), "error");
+      if (current()) {
+        store.showNotice(
+          session.title,
+          error instanceof Error ? error.message : String(error),
+          "error",
+        );
+      }
     } finally {
       archiving.set(null);
     }

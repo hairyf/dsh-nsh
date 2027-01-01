@@ -62,16 +62,16 @@ mount(() => {
       return ok(null);
     },
     async dispatchAsync(action, params) {
+      if (action === "sessions/searchArchive") {
+        const canDelete = permitted;
+        permitted = true;
+        return ok({ owner: "archive-owner", canDelete });
+      }
       if (host.params.archiveSettings && action.startsWith("sessions/")) {
         const {sessionId, sessionIds, owner, archivedOnly, archivedMetadata} = JSON.parse(params);
         if (action === "sessions/list" && archivedMetadata && failList) {
           failList = false;
           throw Error("Could not load sessions");
-        }
-        if (action === "sessions/searchArchive") {
-          const canDelete = permitted;
-          permitted = true;
-          return ok({owner:"archive-owner", canDelete});
         }
         if (action === "sessions/openArchiveDirectory") throw Error("Missing archive directory");
         if (action === "sessions/archive" && (owner !== "archive-owner" || !sessionId)) throw Error("Unexpected owner");
@@ -87,7 +87,8 @@ mount(() => {
       }
       if (action === "sessions/archive") {
         const { sessionId, value, owner, stopActivity } = JSON.parse(params);
-        if (sessionId === '3') {
+        if (!value && owner !== "archive-owner") throw Error("Unexpected owner");
+        if (sessionId === "3" && value) {
           await new Promise<void>(resolve => setTimeout(resolve, 450));
           if (!stopActivity) return ok({sessionId,flag:'session-active',owner:'fixture',activity:[{kind:'subagent',items:[{id:'a',label:'Reviewer'}]}]});
           if (owner !== 'fixture') throw Error('Wrong host');

@@ -25,6 +25,7 @@ export interface SessionsDrawerProps {
   activePage: () => AppPage;
   computerName: () => string;
   onNavigate: (page: AppPage) => void;
+  onArchived?: (sessionId: string) => void;
   mobileConnection?: MobileConnection;
   onOpenHostSheet?: () => void;
   workspaceCreator?: WorkspaceCreator;
