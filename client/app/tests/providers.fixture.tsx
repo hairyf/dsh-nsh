@@ -20,7 +20,19 @@ mount(() => {
       if (action === "account/startSignIn") { signingIn = true; return state(); }
       throw Error("Unexpected account action");
     },
-    settings: () => ({ lang: "en" }), models: () => [], channels: () => [], readCatalog() {},
+    settings: () => ({ lang: "en" }),
+    models: () => [],
+    channels: () => [
+      {
+        id: "legacy",
+        name: "Legacy",
+        protocol: "openai-chat",
+        baseUrl: "https://example.invalid/v1",
+        enabled: true,
+        models: ["demo"],
+      },
+    ],
+    readCatalog() {},
     async requestAsync(action: string, args: { provider: Provider; revision: number; apiKey?: string }) {
       if (action === "providers/oauthList") return oauth();
       if (action === "providers/oauthStart")
@@ -44,10 +56,13 @@ mount(() => {
       }
       if (action === "providers/save") {
         const d = args.provider;
-        if (d.id === "retry-test" || d.id === "conflict-test") {
+        if (["retry-test", "conflict-test", "model-conflict"].includes(d.id)) {
           if (!partial) {
             partial = { ...d, apiKeyEnv: "TEST_ONLY", hasApiKey: false };
             if (d.id === "conflict-test") partial.baseURL = "https://other.invalid/v1";
+            if (d.id === "model-conflict") {
+              partial.models = [{ ...d.models[0], contextWindow: 4096 }];
+            }
             throw Error("配置已保存，但凭据更新失败，请刷新后重试");
           }
           if (args.revision !== 5 || args.apiKey !== "fixture-only") throw Error("Invalid retry");

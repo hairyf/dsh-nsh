@@ -269,21 +269,22 @@ test("a new custom provider uses its key once for model discovery", async () => 
   await app.waitFor("text:Could not fetch models. Re-enter the API key and retry.");
 });
 
-for (const id of ["retry-test", "conflict-test"]) {
+for (const id of ["retry-test", "conflict-test", "model-conflict"]) {
   test(
-    "custom provider retries a failed key write only for the saved endpoint: " + id,
+    "custom provider retries a failed key write only for unchanged settings: " + id,
     async () => {
       const app = await desktop();
       await app.waitFor("id:provider-gateway");
       await app.press("id:provider-add");
       await app.type("id:provider-add-id", id);
-      await app.type("id:provider-add-base-url", "https://example.invalid/v1");
+      await app.press("text:Import legacy channel without keys");
+      await app.press("text:Legacy");
       await app.type("id:provider-add-api-key", "fixture-only");
       await app.press("id:provider-add-create");
       await app.waitFor("text:Settings saved. Check the key and retry updating it.");
       await app.press("role:button[Close]");
       await app.press("id:provider-add-create");
-      if (id === "conflict-test") {
+      if (id !== "retry-test") {
         await app.waitFor("text:Provider ID already exists.");
       } else {
         await app.waitFor("id:provider-detail");

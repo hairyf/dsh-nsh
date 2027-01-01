@@ -292,11 +292,14 @@ export function Providers(
                 item.logo === provider.logo &&
                 !item.headers &&
                 item.models.length === provider.models.length &&
-                item.models.every(
-                  (model, i) =>
-                    model.id === provider.models[i].id &&
-                    model.enabled === provider.models[i].enabled,
-                ),
+                item.models.every((model, i) => {
+                  const submitted = provider.models[i];
+                  const fields = Object.keys(model);
+                  return (
+                    fields.length === Object.keys(submitted).length &&
+                    fields.every((field) => model[field] === submitted[field])
+                  );
+                }),
             ),
           );
         }
