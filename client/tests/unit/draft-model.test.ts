@@ -72,8 +72,70 @@ test("disabling a registered provider filters both pickers and draft creation wi
   expect(store.models()).toHaveLength(1);
 });
 
-for (const device of [null, "computer"]) {
-  test(`slow first send remains single and reconciles a lost reply on ${device ?? "local"}`, async () => {
+test("slash commands consume only their own draft and keep failed input", () => {
+  const { store, calls } = fixture();
+  store.skills.set([]);
+  store.selectSession("42");
+  store.newDraftHere();
+  store.draft.set("/new");
+  store.selectSession("42");
+  store.draft.set("/new");
+  expect(store.sendPrompt()).toBe(true);
+  expect(store.draft()).toBe("/new");
+  store.selectSession("42");
+  expect(store.draft()).toBe("");
+  store.draft.set("/init");
+  const dispatch = store.backend.dispatch;
+  store.backend.dispatch = (action, json) =>
+    action === "agents/instructionsList"
+      ? JSON.stringify({ ok: false, error: "unreadable" })
+      : dispatch(action, json);
+  expect(store.sendPrompt()).toBe(false);
+  expect(store.draft()).toBe("/init");
+  expect(calls.some(({ action }) => action === "agents/instructionsWrite")).toBe(false);
+});
+
+test("a new draft uses only the incoming computer's workspace", () => {
+  const { store, calls } = fixture();
+  const snapshot = JSON.parse(store.backend.bootstrapJson());
+  const dispatch = store.backend.dispatch;
+  store.backend.dispatch = (action, json) => {
+    if (action === "bootstrap") {
+      return JSON.stringify({
+        ok: true,
+        value: { ...snapshot, workspaces: [{ id: "b", path: "/other" }] },
+      });
+    }
+    if (action === "catalog/read") {
+      calls.push({ action, args: JSON.parse(json) });
+      return JSON.stringify({ ok: true, value: { models: snapshot.models } });
+    }
+    return dispatch(action, json);
+  };
+  store.workspaces.set([
+    { id: "a", name: "A", path: "/work", execHostId: null, gitBranch: null, order: 0 },
+  ]);
+  store.draft.set("local draft");
+  store.activateDevice("computer");
+  expect(store.transcript().cwd).toBeNull();
+  store.refreshBootstrap(true);
+  expect(store.transcript().cwd).toBe("/other");
+  expect(store.draft()).toBe("");
+  store.newDraftHere();
+  store.sendPrompt("hello");
+  for (const action of ["catalog/read", "sessions/create"]) {
+    expect(calls.find((call) => call.action === action)?.args).toMatchObject({ cwd: "/other" });
+  }
+  store.activateDevice(null);
+  expect(store.draft()).toBe("local draft");
+});
+
+for (const [device, mode] of [
+  [null, "steer"],
+  ["computer", "steer"],
+  ["computer", "interrupt"],
+] as const) {
+  test(`slow first ${mode} send remains single and reconciles a lost reply on ${device ?? "local"}`, async () => {
     const { store } = fixture();
     store.activateDevice(device);
     const reply = Promise.withResolvers<string>();
@@ -97,7 +159,7 @@ for (const device of [null, "computer"]) {
       throw Error(action);
     };
     store.draft.set("one");
-    expect(store.sendPrompt()).toBeTruthy();
+    expect(store.sendPrompt(undefined, mode)).toBeTruthy();
     await Bun.sleep(0);
     expect(store.sending()).toBe(true);
     expect(store.sendPrompt()).toBeNull();

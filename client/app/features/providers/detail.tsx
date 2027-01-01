@@ -35,6 +35,7 @@ interface Props extends Pick<PageProps, "store" | "compact"> {
   saved?: Provider;
   ids: string[];
   busy: boolean;
+  discover: (provider: Provider, key?: string) => Promise<{ models: ProviderModel[] }>;
   persist: (provider: Provider, key?: string, remove?: boolean) => Promise<boolean>;
   dirty: (value: boolean) => void;
 }
@@ -182,10 +183,7 @@ export function ProviderDetail(p: Props) {
           !result.ok,
         );
       } else {
-        const result = await p.store.requestAsync<{ models: ProviderModel[] }>(
-          "providers/discover",
-          { provider: d, apiKey },
-        );
+        const result = await p.discover(d, apiKey);
         if (disposed) return;
         const models = mergeModels(
           d.models,
@@ -195,6 +193,20 @@ export function ProviderDetail(p: Props) {
         else await p.persist({ ...provider(), models });
       }
     } catch {
+      if (
+        kind === "discover" &&
+        !apiKey &&
+        p.saved?.hasApiKey &&
+        (!d.enabled || !d.models.some((model) => model.enabled !== false && chatModel(model)))
+      ) {
+        return notify(
+          t(
+            "获取模型失败，请重新输入 API Key 后重试。",
+            "Could not fetch models. Re-enter the API key and retry.",
+          ),
+          true,
+        );
+      }
       notify(
         t("请求失败，请检查地址、协议和密钥", "Request failed. Check endpoint, protocol and key."),
         true,

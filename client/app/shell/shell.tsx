@@ -6,9 +6,12 @@ import { AppUpdateDialog } from "./app-update";
 import { nativeNotifications } from "../utils/notify/native";
 import { appUpdate, watchUpdates } from "./update-state";
 import { workspaceCommand } from "../../inject/workspace";
+import { accountProviderId } from "../../shared/provider-auth";
+import { copyReply } from "../../shared/commands/copy-reply";
 import { cancelModal, modalEscape, modalOpen } from "../../components/native/modal-escape";
 import {
   lifecycle,
+  Clipboard,
   batch,
   cleanup,
   computed,
@@ -660,23 +663,70 @@ export function Shell(props: { store: DshStore }) {
       store.settings().lang === "zh-CN" ? zh : en,
     ))
       routes[item.id] = item.page;
-    if (cmd === "exit") Application.quit();
+    if (cmd === "copy") {
+      const scope = store.deviceScope();
+      const failed = () => {
+        if (scope === store.deviceScope())
+          store.showNotice("/copy", zh() ? "复制失败" : "Copy failed", "error");
+      };
+      return copyReply(
+        store,
+        arg ?? "",
+        (row) => row.text,
+        (text) => {
+          void Clipboard.writeText(text).then((result) => {
+            if (result === "failed") failed();
+            else if (scope === store.deviceScope())
+              store.showNotice("/copy", zh() ? "已复制" : "Copied", "success");
+          }, failed);
+        },
+      );
+    }
+    if (cmd === "recap") {
+      const sessionId = store.activeSessionId();
+      if (!sessionId || !store.transcript().items.length) {
+        store.showNotice(
+          "/recap",
+          zh() ? "会话还没有可总结的活动" : "No session activity to recap yet",
+        );
+        return false;
+      }
+      const result = store.call<{ summary: string }>("sessions/recap", { sessionId });
+      if (!result) return false;
+      store.showNotice("/recap", result.summary);
+      return true;
+    }
+    if (cmd === "login") {
+      navigate("settings");
+      openSettings(`provider:${accountProviderId}`);
+    } else if (cmd === "config") {
+      navigate("settings");
+      selectSection("environment");
+    } else if (cmd === "setup") {
+      if (platform.desktop) navigate("providers");
+      else mobileConnection.reopenOnboarding("app");
+    } else if (cmd === "exit") Application.quit();
     else if (cmd === "update") void appUpdate.check();
     else if (cmd === "init" && arg && ssh()?.isProject()) void ssh()?.initInstructions(arg);
     else if (workspace) details.openWorkspace(workspace, arg);
     else if (commandTabs[cmd] || cmd === "panel") {
-      if (!platform.desktop && !store.activeSessionId())
+      if (!platform.desktop && !store.activeSessionId()) {
         store.showNotice(`/${cmd}`, zh() ? "请先打开对话" : "Open a conversation first", "warning");
-      else if (cmd === "panel") details.toggle();
+        return false;
+      }
+      if (cmd === "panel") details.toggle();
       else details.open(commandTabs[cmd]);
     } else if (routes[cmd]) navigate(routes[cmd]);
-    else if (cmd === "continue" || cmd === "resume") openSearch();
-    else
+    else if (["continue", "resume", "home", "agentview", "bg"].includes(cmd)) openSearch();
+    else {
       store.showNotice(
         `/${cmd}`,
         zh() ? "此命令在当前页面不可用" : "Command unavailable on this page",
         "warning",
       );
+      return false;
+    }
+    return true;
   };
   const shortcut = computed(() => appShortcuts(store.settings().shortcuts));
   effect(() => {

@@ -69,6 +69,30 @@ test("terminal: Ctrl+A, copy and paste work in Home and chat before runtime read
   await app.waitFor("id:tui-launchpad-input");
 }, 60_000);
 
+test("terminal: /connect starts a cold gateway and copies the full pairing link privately", async () => {
+  const app = await open("./prompt/clipboard.fixture.tsx", {
+    width: 80 * 8,
+    height: 24 * 16,
+    host: { params: { chat: true } },
+  });
+  const input = "id:tui-composer-input";
+  await app.waitFor(input);
+  await app.type(input, "/connect");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:tui-devices-scene");
+  await app.keyboard.press("p");
+  await app.waitFor("text:配对链接已复制");
+  const cells = (await screen(app))
+    .flat()
+    .map((cell) => cell.symbol)
+    .join("");
+  expect(cells.includes("dnsh://pair")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor(input);
+  await app.keyboard.press("ctrl+v");
+  await app.waitUntil(() => app.value(input) === "dnsh://pair?v=1&k=fixture&s=sample");
+});
+
 test("terminal: chat startup keeps the model in one clickable location and opens Home from the wordmark", async () => {
   const app = await open("./prompt/clipboard.fixture.tsx", {
     width: 100 * 8,
@@ -124,6 +148,9 @@ test("terminal: command click opens help, Tab completes and Shift+Enter carries 
   await app.waitFor(input);
   await app.type(input, "/hel");
   await app.waitFor("id:tui-launchpad-command-help");
+  await app.keyboard.press("enter");
+  expect(app.value(input)).toBe("/help ");
+  await app.keyboard.press("backspace");
   await app.press("id:tui-launchpad-command-help");
   await app.waitFor("id:tui-overlay");
   await app.keyboard.press("escape");
@@ -199,6 +226,10 @@ test("terminal: wide panel focus, zoom and close", async () => {
   await app.keyboard.press("ctrl+b");
   await app.waitUntil(() => !app.shows("id:tui-split-panel"));
   await app.type("id:tui-composer-input", "/hel");
+  await app.waitFor("id:tui-slash-palette");
+  await app.keyboard.press("enter");
+  expect(app.value("id:tui-composer-input")).toBe("/help ");
+  await app.keyboard.press("backspace");
   await app.waitFor("id:tui-slash-palette");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:tui-slash-palette"));

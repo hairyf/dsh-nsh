@@ -16,7 +16,7 @@ import type { AppSettings, BootstrapSnapshot, DoctorReport, GitStatusInfo, Migra
   OverlayKind, RuntimeStatus, SessionSummary, SessionTreeNode, TerminalSessionInfo } from "./domain-types";
 export type { NativeBackendLike, NoticeMessage } from "./bridge";
 
-type Route = (command: string, arg: string) => void;
+type Route = (command: string, arg: string) => boolean | void;
 export function createDshStore(backend: NativeBackendLike) {
   const bridge = connectBridge(backend);
   const { call, snapshot, showNotice } = bridge;
@@ -130,10 +130,24 @@ export function createDshStore(backend: NativeBackendLike) {
     list.filter((t) => t.owner !== "@clone" && !t.owner?.startsWith("plugin:"));
   const initialTerminals = visibleTerminals(snapshot.terminals);
   const selectedTerminalId=signal<string|null>(initialTerminals[0]?.id ?? null);
-  const pairingUri=signal("");
-  const pairingCode=signal("");
   const sharePayload=signal("");
-  const gitStatus=signal(snapshot.git);
+  const emptyGit: GitStatusInfo = {
+    isRepo: false,
+    branch: "",
+    headShort: "",
+    dirtyCount: 0,
+    worktrees: [],
+    changedFiles: [],
+    pullRequest: null,
+  };
+  const git = signal<{ cwd?: string; status: GitStatusInfo }>({
+    cwd: workspaces()[0]?.path,
+    status: cached ? emptyGit : snapshot.git,
+  });
+  const gitStatus = computed(() => {
+    const cwd = projectPath() ?? workspaces()[0]?.path;
+    return cwd === git().cwd && !isSshPath(cwd) ? git().status : emptyGit;
+  });
   const terminals=signal(initialTerminals);
   const verboseTranscript=signal(false);
   let workspaceEpoch=0, nextWorkspaceRead=0, readingWorkspaces=false;
@@ -142,6 +156,10 @@ export function createDshStore(backend: NativeBackendLike) {
   let providerOwner=deviceScope();
   chat.switchOwner(providerOwner);
   let awaitingRemoteLogin = false;
+  function loadWorkspaces(rows: BootstrapSnapshot["workspaces"]) {
+    workspaces.set(rows);
+    chat.syncDraftWorkspace();
+  }
   function restoreCachedDevice(id: string | null) {
     // A hot reload can leave a different native runtime alive. Its status
     // alone cannot authorize sends or populate the remembered computer.
@@ -149,7 +167,7 @@ export function createDshStore(backend: NativeBackendLike) {
     activateDevice(id);
     awaitingRemoteLogin = id !== null;
     if (!cached || cached.inventoryDevice !== (id ?? "local")) return;
-    workspaces.set(cached.workspaces);
+    loadWorkspaces(cached.workspaces);
     folders.set(cached.folders);
     chat.replaceSessions(cached.sessions, false);
   }
@@ -161,6 +179,15 @@ export function createDshStore(backend: NativeBackendLike) {
     providerOwner=deviceScope();
     sessionProviders.set(providersByDevice.get(providerOwner) ?? {});
     overlay.set(null);
+    bridge.notice.set(null);
+    sessionTree.set([]);
+    sharePayload.set("");
+    doctorReport.set(null);
+    migrations.set([]);
+    git.set({ cwd: undefined, status: emptyGit });
+    shells.set([]);
+    channels.set([]);
+    permissions.set([]);
     management.resetDevice();
     invalidateWorkspaces();
     workspaces.set([]);folders.set([]);terminals.set([]);selectedTerminalId.set(null);
@@ -189,7 +216,7 @@ export function createDshStore(backend: NativeBackendLike) {
       if(epoch!==workspaceEpoch || !engineReady() || owner!==workspaceOwner() || before!==workspaces())return;
       if(!Array.isArray(rows))throw new Error("workspaces/list: invalid response");
       workspaceFailure="";
-      if(JSON.stringify(rows)!==JSON.stringify(before))workspaces.set(rows);
+      if (JSON.stringify(rows) !== JSON.stringify(before)) loadWorkspaces(rows);
     } catch(error) {
       if(epoch!==workspaceEpoch || owner!==workspaceOwner() || !engineReady())return;
       const message=String(error);
@@ -403,10 +430,15 @@ export function createDshStore(backend: NativeBackendLike) {
       pairedComputers.set(s.pairedComputers ?? []);
       return;
     }
-    preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
-    if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
+    preferences.set(s.settings);
+    runtime.set(s.runtime);
+    if (s.runtime.connected)
+      activateDevice(s.pairedComputers?.find((c) => c.connected)?.id ?? deviceId());
+    git.set({ cwd: s.workspaces[0]?.path, status: s.git });
     invalidateWorkspaces();
-    workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
+    loadWorkspaces(s.workspaces);
+    folders.set(s.folders);
+    terminals.set(visibleTerminals(s.terminals));
     // Gateway installation already synced workspace/follow and kicked off
     // the model/preset refresh. Reuse that generation on initial attachment.
     if (sessionsSynced) nextWorkspaceRead = Date.now() + 15000;
@@ -495,28 +527,25 @@ export function createDshStore(backend: NativeBackendLike) {
     return stopped;
   }
   function runDoctor(){ doctorReport.set(call<DoctorReport>("runtime/doctor")); }
-  const projectPath = (): string | null | undefined =>
-    workspacePath({
+  function projectPath(): string | null | undefined {
+    return workspacePath({
       activeSessionId: chat.activeSessionId,
       sessions: chat.sessions,
       transcript: chat.transcript,
       workspaces,
     });
+  }
   const remoteProject = () => isSshPath(projectPath());
   function ensureTerminal(){
     if (remoteProject() || terminals().length) return;
     const t=call<TerminalSessionInfo>("terminal/create",{shell:preferredShell(),cwd:chat.transcript().cwd});
     if(t){terminals.set([t]);selectedTerminalId.set(t.id);}
   }
-  function generatePairing(){
-    const pair=call<RpcResult<"remote/gatewayPair">>("remote/gatewayPair")?.pairing;
-    pairingUri.set(pair?.link ?? "");
-    pairingCode.set(pair?.link.split("?")[0] ?? "");
-  }
   function refreshGit() {
     if (remoteProject()) return;
-    const next = call<GitStatusInfo>("git/status", { cwd: chat.transcript().cwd });
-    if (next) gitStatus.set(next);
+    const cwd = projectPath() ?? workspaces()[0]?.path;
+    const next = call<GitStatusInfo>("git/status", { cwd });
+    git.set({ cwd, status: next ?? emptyGit });
   }
 
   async function inspectHost(cmd:"balance"|"hooks",zh:boolean){
@@ -546,7 +575,14 @@ export function createDshStore(backend: NativeBackendLike) {
     const [,name,arg=""]=line.trim().match(/^\/?(\S+)(?:\s+([\s\S]+))?$/) ?? [];
     if(!name)return false;
     const command=resolveSlashCommand(name,slashContributions());
-    if(command?.terminalOnly && !terminal)return false;
+    if (command?.terminalOnly && !terminal) {
+      showNotice(
+        "/" + name,
+        settings().lang === "zh-CN" ? "请在终端中使用此命令" : "Use this command in the terminal",
+        "warning",
+      );
+      return false;
+    }
     const cmd=command?.name ?? name.toLowerCase();
     const sessionId=chat.activeSessionId();
     const dialog=(kind:OverlayKind)=>{overlay.set(kind);return true;};
@@ -589,11 +625,13 @@ export function createDshStore(backend: NativeBackendLike) {
         showNotice("/add-dir",cwd+"\n"+(zh?"模型使用相对于当前目录的路径。跨目录访问受文件系统策略限制，本命令不授予权限。":"Model paths are relative to this directory. Filesystem policy limits cross-directory access. This command grants no permissions."));return true;
       }
       case "continue": case "panel":
-        if(route){route(cmd,arg);return true;}
-        if(cmd==="panel")return dialog("panel");
-        if(!chat.sessions().length)return false;
-        chat.selectSession(chat.sessions()[0].id);return true;
-      case "bg":if(!route)return false;route("bg","");return true;
+        if (route) return route(cmd, arg) !== false;
+        if (cmd === "panel") return dialog("panel");
+        if (!chat.sessions().length) return false;
+        chat.selectSession(chat.sessions()[0].id);
+        return true;
+      case "bg":
+        return !!route && route("bg", "") !== false;
       case "new":
         chat.newDraftHere();
         route?.("chat", "");
@@ -683,15 +721,27 @@ export function createDshStore(backend: NativeBackendLike) {
           return false;
         }
         const list=call<[string,string,boolean][]>("agents/instructionsList",{cwd});
-        if(list?.some(entry=>entry[0]==="AGENTS.md"&&entry[2])){
-          showNotice("/init",zh?"工作区已存在 AGENTS.md":"AGENTS.md already exists");return true;
+        if (!list) return false;
+        if (list.some((entry) => entry[0] === "AGENTS.md" && entry[2])) {
+          showNotice("/init", zh ? "工作区已存在 AGENTS.md" : "AGENTS.md already exists");
+          return true;
         }
-        if (!call("agents/instructionsWrite", { cwd, file: "AGENTS.md", content })) return false;
-        showNotice("/init",zh?"已创建 AGENTS.md":"Created AGENTS.md");return true;
+        if (
+          !call("agents/instructionsWrite", { cwd, file: "AGENTS.md", content, createOnly: true })
+        )
+          return false;
+        showNotice("/init", zh ? "已创建 AGENTS.md" : "Created AGENTS.md");
+        return true;
       }
       case "clear": case "compact":return change(`sessions/${cmd}`);
       case "rename":if(!arg.trim()){showNotice("/rename",zh?"用法：/rename <标题>":"Usage: /rename <title>","warning");return false;}if(!sessionId)return needSession("rename");if(change("sessions/rename",{title:arg})){chat.reloadSessions();return true;}return false;
-      case "tree":if(sessionId)sessionTree.set(call<SessionTreeNode[]>("sessions/tree",{sessionId})??[]);break;
+      case "tree": {
+        if (!sessionId) return needSession(cmd);
+        const tree = call<SessionTreeNode[]>("sessions/tree", { sessionId });
+        if (!tree) return false;
+        sessionTree.set(tree);
+        break;
+      }
       case "fork": {
         if (!sessionId) return needSession("fork");
         void chat.branchSession(sessionId);
@@ -739,7 +789,7 @@ export function createDshStore(backend: NativeBackendLike) {
       }
     }
     if(!route){showNotice(`/${cmd}`,settings().lang==="zh-CN"?"命令不可用":"Command unavailable","warning");return false;}
-    route(cmd,arg);return true;
+    return route(cmd, arg) !== false;
   }
   function sendPrompt(raw?:string,mode?:Delivery,route?:Route){
     const text=(raw??chat.draft()).trim();
@@ -755,10 +805,9 @@ export function createDshStore(backend: NativeBackendLike) {
     const command=resolveSlashCommand(name,slashContributions());
     if(command?.source==="skill")return chat.submit(text,mode);
     if(!command && extensions.commandVisible(name))return chat.submit(text,mode);
-    const saved=chat.draft();
-    const ok=executeSlashCommand(text,route);
-    if(ok && chat.draft()===saved && !chat.sending())chat.draft.set("");
-    return ok;
+    const run = () => executeSlashCommand(text, route);
+    const draft = chat.draft().trim();
+    return draft === text || (route && /^\/\S*$/.test(draft)) ? chat.runDraftCommand(run) : run();
   }
   return {...chat,activateDevice,deviceScope,extensions,engineReady,management,backend,call,callAsync:bridge.callAsync,request:bridge.request,requestAsync:bridge.requestAsync,startupFailure,readCatalog,showNotice,notice:bridge.notice,runtime,settings,starting,progress,overlay,doctorReport,
     skipLaunchpad: snapshot.skipLaunchpad === true,
@@ -766,10 +815,49 @@ export function createDshStore(backend: NativeBackendLike) {
     conversation,
     selectModel,
     modelSelected,
-    sessionTree,migrations,selectedTerminalId,pairingUri,pairingCode,sharePayload,gitStatus,
-    terminals,verboseTranscript,workspaces,folders,channels,models,skills,hostCommands,slashContributions,presets,permissions,choiceName,remoteHosts,
-    sessionProvider:(id=chat.activeSessionId())=>id ? sessionProviders()[id] ?? (id===chat.activeSessionId()?currentModel()?.provider:undefined) : chat.draftSetup().model?.provider,
-    modelKey,currentModel,defaultModel,setDefaultModel,catalogErrors,catalogPending,shells,preferredShell,selectShell,pairedComputers,refreshBootstrap,updateSettings,startRuntime,ensureRuntime,stopRuntime,runDoctor,
-    ensureTerminal,generatePairing,refreshGit,executeSlashCommand,sendPrompt};
+    sessionTree,
+    migrations,
+    selectedTerminalId,
+    sharePayload,
+    gitStatus,
+    terminals,
+    verboseTranscript,
+    workspaces,
+    folders,
+    channels,
+    models,
+    skills,
+    hostCommands,
+    slashContributions,
+    presets,
+    permissions,
+    choiceName,
+    remoteHosts,
+    sessionProvider: (id = chat.activeSessionId()) =>
+      id
+        ? (sessionProviders()[id] ??
+          (id === chat.activeSessionId() ? currentModel()?.provider : undefined))
+        : chat.draftSetup().model?.provider,
+    modelKey,
+    currentModel,
+    defaultModel,
+    setDefaultModel,
+    catalogErrors,
+    catalogPending,
+    shells,
+    preferredShell,
+    selectShell,
+    pairedComputers,
+    refreshBootstrap,
+    updateSettings,
+    startRuntime,
+    ensureRuntime,
+    stopRuntime,
+    runDoctor,
+    ensureTerminal,
+    refreshGit,
+    executeSlashCommand,
+    sendPrompt,
+  };
 }
 export type DshStore=ReturnType<typeof createDshStore>;

@@ -76,7 +76,7 @@ export interface ComposerProps {
       stopWhileDrafting?: boolean;
     };
   };
-  onOpenPage: (cmd: string, arg?: string) => void;
+  onOpenPage: (cmd: string, arg?: string) => boolean | void;
 }
 
 function ToolItem(props: {
@@ -249,8 +249,17 @@ export function Composer(props: ComposerProps) {
     }
     const command = /^\/(\S+)(?:\s+([\s\S]+))?$/.exec(value.trim());
     if (platform.desktop && command && workspaceCommand(store, command[1].toLowerCase())) {
-      store.draft.set("");
-      props.onOpenPage(command[1].toLowerCase(), command[2]);
+      if (attachments() || store.quotedText()) {
+        store.showNotice(
+          command[1],
+          zh()
+            ? "请先移除附件与引用，再运行命令。"
+            : "Remove attachments and quotes before running this command.",
+          "warning",
+        );
+        return;
+      }
+      store.runDraftCommand(() => props.onOpenPage(command[1].toLowerCase(), command[2]) !== false);
       return;
     }
     if (attachments()) store.submit(value.trim(), undefined, true);

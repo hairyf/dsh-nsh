@@ -719,9 +719,11 @@ impl RuntimeSupervisor {
             if let Err(error) = crate::service::repair_profile(&self.dsh_home, &profile).await {
                 eprintln!("[dsh-nsh] plugin profile repair failed: {error:#}");
             }
-            if let Some(version) = binary.version.as_deref() {
-                crate::plugin_guard::disable_incompatible(&profile, version).await?;
-            }
+            crate::plugin_guard::disable_incompatible(
+                &profile,
+                binary.version.as_deref().unwrap_or("unknown"),
+            )
+            .await?;
         }
 
         self.prepare_credential_lock()

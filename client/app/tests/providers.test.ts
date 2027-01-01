@@ -252,16 +252,47 @@ test("phone shows a single column and protects unsaved changes", async () => {
   await app.waitFor("id:provider-search");
 });
 
-test("custom provider is created in a dialog", async () => {
+test("a new custom provider uses its key once for model discovery", async () => {
   const app = await desktop();
   await app.waitFor("id:provider-gateway");
   await app.press("id:provider-add");
   await app.type("id:provider-add-id", "local-test");
   await app.type("id:provider-add-base-url", "https://example.invalid/v1");
+  await app.type("id:provider-add-api-key", "fixture-only");
   await app.press("id:provider-add-create");
   await app.waitFor("id:provider-detail");
   await app.waitFor("text:local-test");
+  expect(app.value("id:provider-key")).toBe("");
+  await app.press("id:model-fetch");
+  await app.waitFor("text:5:local-test:2:openai-completions:unchanged");
+  await app.press("id:model-fetch");
+  await app.waitFor("text:Could not fetch models. Re-enter the API key and retry.");
 });
+
+for (const id of ["retry-test", "conflict-test", "model-conflict"]) {
+  test(
+    "custom provider retries a failed key write only for unchanged settings: " + id,
+    async () => {
+      const app = await desktop();
+      await app.waitFor("id:provider-gateway");
+      await app.press("id:provider-add");
+      await app.type("id:provider-add-id", id);
+      await app.press("text:Import legacy channel without keys");
+      await app.press("text:Legacy");
+      await app.type("id:provider-add-api-key", "fixture-only");
+      await app.press("id:provider-add-create");
+      await app.waitFor("text:Settings saved. Check the key and retry updating it.");
+      await app.press("role:button[Close]");
+      await app.press("id:provider-add-create");
+      if (id !== "retry-test") {
+        await app.waitFor("text:Provider ID already exists.");
+      } else {
+        await app.waitFor("id:provider-detail");
+        await app.waitFor("text:Configured");
+      }
+    },
+  );
+}
 
 test("narrow model editor gives both capacity fields a full row", async () => {
   const app = await open("./providers.fixture.tsx", { platform: "android", width: 360, height: 880, colorScheme: "light", reducedMotion: true });

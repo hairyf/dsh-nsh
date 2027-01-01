@@ -65,6 +65,12 @@ impl DshNshService {
         }
         if matches!(action, "plugins/toggle" | "plugins/toggleBundle") && params["enabled"] == true
         {
+            if !remote && action == "plugins/toggleBundle" {
+                ensure!(
+                    !crate::plugin_guard::standalone_app(&require_str(&params, "name")?),
+                    "plugins/incompatible-version"
+                );
+            }
             let rows = timeout(
                 Duration::from_secs(30),
                 conn.rpc_call("pluginManager/listBundles", json!({})),
@@ -84,7 +90,11 @@ impl DshNshService {
                         })
                     };
                     target
-                        && (bundle["error"]["code"] == "incompatible-version"
+                        && ((!remote
+                            && bundle["name"]
+                                .as_str()
+                                .is_some_and(crate::plugin_guard::standalone_app))
+                            || bundle["error"]["code"] == "incompatible-version"
                             || blocked.iter().any(|name| bundle["name"] == *name))
                 }),
                 "plugins/incompatible-version"
@@ -152,7 +162,11 @@ impl DshNshService {
             super::plugin_install::profile::fill_missing_versions(&dir, rows);
             super::plugin_install::extension::annotate(&dir, rows);
             for row in rows {
-                if blocked.iter().any(|name| row["name"] == *name) {
+                if row["name"]
+                    .as_str()
+                    .is_some_and(crate::plugin_guard::standalone_app)
+                    || blocked.iter().any(|name| row["name"] == *name)
+                {
                     row["incompatible"] = true.into();
                 }
             }

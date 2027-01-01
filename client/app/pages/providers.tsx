@@ -14,6 +14,7 @@ import {
   type DirectoryProvider,
 } from "../../inject/providers";
 import { chatModel, type Provider, type ProviderSnapshot } from "../../shared/providers";
+import type { RpcResult } from "../../shared/contracts/rpc";
 import { Flag, row, Search } from "../features/providers/controls";
 import { ProviderIcon } from "../features/providers/brand";
 import { ProviderDetail } from "../features/providers/detail";
@@ -45,6 +46,7 @@ export function Providers(
   const selected = signal(p.initialProvider ?? "");
   const busy = signal(false);
   const dirty = signal(false), pending = signal(false), adding = signal(false);
+  const retryRowFromFailedSave = signal<Provider | undefined>(undefined);
   const draftOwner = p.setup ? s.deviceScope() : undefined;
   const localDraft = () => !!p.setup && draftOwner === s.deviceScope() && !s.runtime().safeMode;
   const drafting = () => localDraft() && (!snapshot() || !!p.setup?.configuring());
@@ -92,8 +94,22 @@ export function Providers(
   const columns = () => Math.max(1, Math.min(3, Math.floor((width() + 12) / 232)));
   const cellWidth = () => Math.max(1, Math.floor((width() + 12) / columns()) - 12);
   let disposed = false, generation = 0;
-  cleanup(() => { disposed = true; generation++; });
+  let firstDiscoveryKey: ((draft: Provider) => string | undefined) | undefined;
+  cleanup(() => {
+    disposed = true;
+    generation++;
+    firstDiscoveryKey = undefined;
+  });
+  function discover(provider: Provider, apiKey?: string) {
+    const takeKey = firstDiscoveryKey;
+    firstDiscoveryKey = undefined;
+    return s.requestAsync<RpcResult<"providers/discover">>("providers/discover", {
+      provider,
+      apiKey: apiKey ?? takeKey?.(provider),
+    });
+  }
   async function load(request = ++generation) {
+    firstDiscoveryKey = undefined;
     const connection = host();
     if (!connection) return;
     const current = () => !disposed && request === generation && connection === host();
@@ -117,6 +133,7 @@ export function Providers(
   }
   effect(() => {
     const connection = host();
+    firstDiscoveryKey = undefined;
     untracked(() => {
       // The first local connection belongs to this draft. A retry may change
       // the PID, but an owner or profile change always invalidates the draft.
@@ -138,6 +155,7 @@ export function Providers(
     });
   });
   function back() {
+    firstDiscoveryKey = undefined;
     dirty.set(false);
     pending.set(false);
     if (p.leaveDetail) p.leaveDetail();
@@ -200,6 +218,7 @@ export function Providers(
       }
     }
     if (!ready() || disposed) return false;
+    firstDiscoveryKey = undefined;
     const connection = host();
     const request = ++generation;
     const current = () => !disposed && request === generation && connection === host();
@@ -219,6 +238,19 @@ export function Providers(
       void auth.refresh();
       if (remove) back();
       if (adding()) {
+        // With no models, DSH has no active route to resolve the saved key.
+        if (apiKey && !provider.models.length) {
+          firstDiscoveryKey = (draft) =>
+            current() &&
+            snapshot() === data &&
+            selected() === provider.id &&
+            draft.id === provider.id &&
+            draft.protocol === provider.protocol &&
+            draft.baseURL === provider.baseURL &&
+            !draft.models.length
+              ? apiKey
+              : undefined;
+        }
         adding.set(false);
         selected.set(provider.id);
       }
@@ -242,11 +274,36 @@ export function Providers(
         "未能保存，请检查提供商地址和模型配置后重试。",
         "Check the endpoint and model settings, then retry.",
       );
-      if (reason.includes("配置已变化") || reason.includes("凭据更新失败")) {
+      const keyFailed = reason.includes("凭据更新失败");
+      if (reason.includes("配置已变化") || keyFailed) {
         await load(request);
         if (!current()) return false;
         void auth.refresh();
-        message = reason.includes("凭据更新失败")
+        if (adding() && keyFailed && ready()) {
+          retryRowFromFailedSave.set(
+            snapshot()?.providers.find(
+              (item) =>
+                item.id === provider.id &&
+                item.protocol === provider.protocol &&
+                item.baseURL === provider.baseURL &&
+                item.enabled === provider.enabled &&
+                item.displayName === provider.displayName &&
+                item.description === provider.description &&
+                item.logo === provider.logo &&
+                !item.headers &&
+                item.models.length === provider.models.length &&
+                item.models.every((model, i) => {
+                  const submitted = provider.models[i];
+                  const fields = Object.keys(model);
+                  return (
+                    fields.length === Object.keys(submitted).length &&
+                    fields.every((field) => model[field] === submitted[field])
+                  );
+                }),
+            ),
+          );
+        }
+        message = keyFailed
           ? t(
               "配置已保存，密钥更新失败，请核对后重试。",
               "Settings saved. Check the key and retry updating it.",
@@ -324,7 +381,10 @@ export function Providers(
                       icon="plus"
                       label={t("添加自定义提供商", "Add custom provider")}
                       disabled={busy()}
-                      onPress={() => adding.set(true)}
+                      onPress={() => {
+                        retryRowFromFailedSave.set(undefined);
+                        adding.set(true);
+                      }}
                     />
                   </If>
                 </View>
@@ -545,6 +605,7 @@ export function Providers(
                       saved={snapshot()?.providers.find((item) => item.id === id())}
                       ids={items().map((item) => item.id)}
                       busy={busy()}
+                      discover={discover}
                       persist={persist}
                       dirty={(v) => {
                         dirty.set(v);
@@ -566,7 +627,9 @@ export function Providers(
           offline={!ready() && !drafting()}
           hidden={p.setup?.showing()}
           busy={busy()}
-          ids={items().map((item) => item.id)}
+          ids={items()
+            .filter((item) => item !== retryRowFromFailedSave())
+            .map((item) => item.id)}
           onClose={() => adding.set(false)}
           onCreate={(provider, key) => void persist(provider, key)}
         />

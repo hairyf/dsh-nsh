@@ -223,6 +223,12 @@ export function LaunchpadScreen(props: {
     if (fromInput && focus() && ring().includes(focus())) return activate(focus());
     // A mouse pick names the exact row even if the keyboard selection moved.
     const chosen = fromInput && value === draft() && matches()[selectedIndex()];
+    if (chosen && resolveSlashCommand(value, contributions())?.name !== chosen.name) {
+      const completed = "/" + chosen.name + " ";
+      edit(completed);
+      moveCaret(completed.length);
+      return;
+    }
     const text = chosen ? `/${chosen.name}` : value.trim();
     const command = text.startsWith("/") ? resolveSlashCommand(text.split(/\s/, 1)[0], contributions()) : undefined;
     if (store.draftImages().length) {
@@ -232,10 +238,12 @@ export function LaunchpadScreen(props: {
       edit("");
       props.onScene("chat");
     } else if (command && command.source !== "skill") {
-      const previous = draft();
-      edit("");
       focusInput();
-      if (!store.executeSlashCommand(text, props.onCommandRoute)) { edit(previous); moveCaret(previous.length); }
+      if (store.sendPrompt(text, undefined, props.onCommandRoute)) {
+        pasteRevision++;
+        selected.set(0);
+        dismissed.set("");
+      }
     } else if (store.sendPrompt(text)) {
       props.onScene("chat");
     } else if (!store.notice()) {
