@@ -54,7 +54,7 @@ export function iosPlan(version: string, buildOverride?: string) {
 
 type Plan = ReturnType<typeof iosPlan>;
 
-export function checkInfo(info: Record<string, unknown>, plan: Plan) {
+export function checkInfo(info: Record<string, unknown>, plan: Plan, recovering = false) {
   assert.equal(info.CFBundlePackageType, "APPL");
   assert.equal(info.CFBundleExecutable, executable);
   assert.equal(info.CFBundleIdentifier, config.id);
@@ -62,6 +62,13 @@ export function checkInfo(info: Record<string, unknown>, plan: Plan) {
   assert.equal(info.CFBundleVersion, plan.build);
   assert.equal(info.DTPlatformName, "iphoneos");
   assert.deepEqual(info.CFBundleSupportedPlatforms, ["iPhoneOS"]);
+  // Recovery can reuse a verified unsigned IPA built before LAN privacy copy was added.
+  if (recovering && info.NSLocalNetworkUsageDescription === undefined) return;
+  assert(
+    typeof info.NSLocalNetworkUsageDescription === "string" &&
+      info.NSLocalNetworkUsageDescription.trim(),
+    "Missing NSLocalNetworkUsageDescription for LAN and iroh pairing",
+  );
 }
 
 // Apple silicon simulators are arm64 too. Check LC_BUILD_VERSION independently
@@ -183,7 +190,7 @@ function verify(
     encoding: "utf8",
   });
   const info = JSON.parse(plist);
-  checkInfo(info, plan);
+  checkInfo(info, plan, !staging && !signing && !!process.env.IOS_RECOVER_RUN);
   assert.equal(info.NSSupportsLiveActivities, true);
   const dir = join(app, "PlugIns", extension);
   const activity = JSON.parse(
@@ -374,6 +381,15 @@ export function signIpa(out: string, plan: Plan, signing: Signing, buildOverride
     stampBuildNumber(app, plan.build);
   } else {
     verify(stage, plan, false, undefined, false);
+  }
+  if (process.env.IOS_RECOVER_RUN) {
+    execFileSync("plutil", [
+      "-replace",
+      "NSLocalNetworkUsageDescription",
+      "-string",
+      config.ios.infoPlist.NSLocalNetworkUsageDescription,
+      join(app, "Info.plist"),
+    ]);
   }
   signApp(app, out, signing);
   execFileSync("ditto", ["-c", "-k", "--norsrc", "--keepParent", payload, ipa]);

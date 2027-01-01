@@ -4,6 +4,7 @@ import { Link, Tab, Tabs } from "nsh/base";
 import { colors } from "../../../components/gallery-ui/index";
 import { segmentedLook } from "../../../components/gallery-ui/look/tabs";
 import { WelcomeLogo } from "../../ui/first-launch";
+import { Caption } from "./parts";
 
 const methods = ["scan", "remote", "lan", "ssh"] as const;
 export type ConnectionMethod = (typeof methods)[number];
@@ -132,14 +133,26 @@ export function ConnectionLayout(p: {
         <View testID="mobile-connection-form" style={{ gap: 12, flexShrink: 0 }}>
           {p.children}
         </View>
-        <If when={!!p.onRunLocal}>
-          <View
-            style={{
-              alignItems: "center",
-              justifyContent: "flex-end",
-              flexGrow: 1,
-              paddingTop: 12,
-            }}
+        <View
+          style={{
+            alignItems: "center",
+            justifyContent: "flex-end",
+            flexGrow: 1,
+            paddingTop: 12,
+          }}
+        >
+          <If
+            when={!!p.onRunLocal}
+            else={
+              <Caption
+                center
+                text={
+                  p.zh
+                    ? "此版本无法在手机上运行 DSH，请连接电脑。"
+                    : "This build has no local runtime. Connect to a computer to continue."
+                }
+              />
+            }
           >
             <Link
               testID="onboarding-run-local"
@@ -154,8 +167,8 @@ export function ConnectionLayout(p: {
                 {p.zh ? "在手机上运行" : "Run on phone"}
               </Text>
             </Link>
-          </View>
-        </If>
+          </If>
+        </View>
       </View>
     </Scroll>
   );

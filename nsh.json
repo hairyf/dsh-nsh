@@ -24,7 +24,13 @@
   "ios": {
     "infoPlist": {
       "NSCameraUsageDescription": "Scan the pairing code on your computer.",
+      "NSLocalNetworkUsageDescription": "Pair with and connect to the computer you select on your local network.",
       "NSMicrophoneUsageDescription": "Use the microphone for voice input and live calls."
+    },
+    "infoPlistStrings": {
+      "zh-Hans": {
+        "NSLocalNetworkUsageDescription": "用于配对并连接你在局域网中选择的电脑。"
+      }
     }
   },
   "macos": {
