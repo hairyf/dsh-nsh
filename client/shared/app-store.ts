@@ -140,6 +140,10 @@ export function createDshStore(backend: NativeBackendLike) {
   let providerOwner=deviceScope();
   chat.switchOwner(providerOwner);
   let awaitingRemoteLogin = false;
+  function loadWorkspaces(rows: BootstrapSnapshot["workspaces"]) {
+    workspaces.set(rows);
+    chat.syncDraftWorkspace();
+  }
   function restoreCachedDevice(id: string | null) {
     // A hot reload can leave a different native runtime alive. Its status
     // alone cannot authorize sends or populate the remembered computer.
@@ -147,7 +151,7 @@ export function createDshStore(backend: NativeBackendLike) {
     activateDevice(id);
     awaitingRemoteLogin = id !== null;
     if (!cached || cached.inventoryDevice !== (id ?? "local")) return;
-    workspaces.set(cached.workspaces);
+    loadWorkspaces(cached.workspaces);
     folders.set(cached.folders);
     chat.replaceSessions(cached.sessions, false);
   }
@@ -187,7 +191,7 @@ export function createDshStore(backend: NativeBackendLike) {
       if(epoch!==workspaceEpoch || !engineReady() || owner!==workspaceOwner() || before!==workspaces())return;
       if(!Array.isArray(rows))throw new Error("workspaces/list: invalid response");
       workspaceFailure="";
-      if(JSON.stringify(rows)!==JSON.stringify(before))workspaces.set(rows);
+      if (JSON.stringify(rows) !== JSON.stringify(before)) loadWorkspaces(rows);
     } catch(error) {
       if(epoch!==workspaceEpoch || owner!==workspaceOwner() || !engineReady())return;
       const message=String(error);
@@ -404,7 +408,9 @@ export function createDshStore(backend: NativeBackendLike) {
     preferences.set(s.settings); runtime.set(s.runtime); gitStatus.set(s.git);
     if(s.runtime.connected)activateDevice(s.pairedComputers?.find(c=>c.connected)?.id ?? deviceId());
     invalidateWorkspaces();
-    workspaces.set(s.workspaces); folders.set(s.folders); terminals.set(visibleTerminals(s.terminals));
+    loadWorkspaces(s.workspaces);
+    folders.set(s.folders);
+    terminals.set(visibleTerminals(s.terminals));
     // Gateway installation already synced workspace/follow and kicked off
     // the model/preset refresh. Reuse that generation on initial attachment.
     if (sessionsSynced) nextWorkspaceRead = Date.now() + 15000;

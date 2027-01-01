@@ -275,7 +275,8 @@ export function createSessions(
       text:initialText,
       previous:template ? template.previous : activeSessionId() ? undefined : destination,
     } : undefined;
-    owner=nextOwner;
+    const changingDevice = owner !== nextOwner;
+    owner = nextOwner;
     activeSessionId.set(id);
     if(id && sessions().some(row=>row.id===id && row.unread)){
       sessions.update(rows=>rows.map(row=>row.id===id?{...row,unread:false}:row));
@@ -292,7 +293,7 @@ export function createSessions(
     }
     const empty = blank(
       settings(),
-      target.cwd ?? (target.workspaceId ? undefined : workspaces()[0]?.path),
+      target.cwd ?? (target.workspaceId || changingDevice ? undefined : workspaces()[0]?.path),
     );
     const item=sessions().find(s=>s.id===id);
     const preview = item && previews.read(previewKey(item));
@@ -332,6 +333,11 @@ export function createSessions(
       if (inFlight.has(key())) sending.set(true);
       refreshActiveTranscript();
     }
+  }
+  function syncDraftWorkspace() {
+    const cwd = workspaces()[0]?.path;
+    if (!cwd || activeSessionId() || destination.workspaceId || transcript().cwd) return;
+    transcript.update((current) => ({ ...current, cwd }));
   }
   function newDraft(cwd?:string,workspaceId?:string){
     // The initial blank chat may have an implicit workspace, while the sidebar supplies its ID.
@@ -860,7 +866,7 @@ export function createSessions(
       if (!created?.id) throw new Error("session/create-failed");
       const shouldSend = unchanged(wait);
       openCreated(created, params.setup, true);
-      if (shouldSend && wait.mode !== "interrupt") waitForFirstSnapshot(wait);
+      if (shouldSend) waitForFirstSnapshot(wait);
     } catch (error) {
       if (generation === wait.generation) showNotice("DSH", error instanceof Error ? error.message : String(error), "error");
     } finally {
@@ -961,7 +967,6 @@ export function createSessions(
       const created=createSession({title},true);
       if(!created || syncError()) return null;
       if(syncing()) {
-        if (mode === "interrupt") return null;
         waitForFirstSnapshot(wait);
         return created;
       }
@@ -1008,6 +1013,7 @@ export function createSessions(
     recentFiles,
     focusRequest,
     selectSession,
+    syncDraftWorkspace,
     newDraft,
     newDraftHere,
     startTemplate,
