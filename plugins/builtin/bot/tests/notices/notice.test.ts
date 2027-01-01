@@ -3,7 +3,14 @@ import { expect, open, test } from 'nsh/test';
 for (const platform of ['windows', 'android'] as const) {
   const desktop = platform === 'windows';
   const width = desktop ? 1280 : 390;
-  const options = {platform,width,height:840,reducedMotion:false,clock:{},safeArea:{top:0,left:0,right:0,bottom:0}};
+  const options = {
+    platform,
+    width,
+    height: 840,
+    reducedMotion: false,
+    clock: {},
+    safeArea: { top: desktop ? 0 : 24, left: 0, right: 0, bottom: 0 },
+  };
   const check = async (app:Awaited<ReturnType<typeof open>>, title:string, message:string) => {
     const card = 'role:alert';
     await app.waitFor('text:'+title);
@@ -11,8 +18,9 @@ for (const platform of ['windows', 'android'] as const) {
     const box = app.layout(card)!;
     expect(app.count(card)).toBe(1);
     expect(Math.abs(box.width - (desktop ? 340 : width - 24)) < 2).toBe(true);
-    expect(box.height > 0).toBe(true);
-    expect(Math.abs(desktop ? 840 - box.y - box.height - 16 : box.y - 8)).toBeLessThan(3);
+    expect(box.height).toBeGreaterThan(0);
+    const offset = desktop ? options.height - box.y - box.height : box.y - options.safeArea.top;
+    expect(Math.abs(offset - (desktop ? 16 : 8))).toBeLessThan(3);
     expect(Math.abs(box.x - (desktop ? width - 340 - 16 : 12)) < 3).toBe(true);
     expect(app.shows('text:'+message)).toBe(true);
     await app.press('label:Close');
@@ -56,9 +64,10 @@ for (const platform of ['windows', 'android'] as const) {
     const inset = desktop ? 16 : 12;
     expect(Math.abs(box.width - (360 - 2 * inset)) < 2).toBe(true);
     expect(Math.abs(box.x - inset) < 2).toBe(true);
-    await app.drag("text:Operation failed", desktop ? { x: 120, y: 0 } : { x: 0, y: -120 });
+    await app.drag("text:Operation failed", desktop ? { x: 120, y: 0 } : { x: 0, y: -60 });
     await app.wait(300);
     expect(app.shows('role:alert')).toBe(false);
+    expect(app.shows("id:notice-details")).toBe(false);
     await app.press('id:success');
     await app.wait(4000);
     expect(app.shows('text:Changes applied')).toBe(true);

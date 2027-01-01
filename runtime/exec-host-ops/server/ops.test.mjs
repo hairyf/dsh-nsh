@@ -123,6 +123,7 @@ function localHost(cwd) {
       try {
         const { stdout, stderr } = await execFileAsync(argv[0], argv.slice(1), {
           cwd: options.cwd,
+          windowsHide: true,
           maxBuffer: 4 * 1024 * 1024,
         });
         return {
@@ -271,7 +272,7 @@ test("remoteHandler git and diff report status and untracked/modified patches", 
 
     const status = await remoteHandler({ op: "git", root: dir, params: {} }, host);
     assert.equal(status.isRepo, true);
-    assert.ok(status.changes.some((c) => c.path === "a.txt"));
+    assert.ok(status.changes.some((c) => c.path === "a.txt" && c.status === " M"));
     assert.ok(status.changes.some((c) => c.path === "b.txt"));
 
     const diffA = await remoteHandler({ op: "diff", root: dir, params: { path: "a.txt" } }, host);
@@ -279,6 +280,62 @@ test("remoteHandler git and diff report status and untracked/modified patches", 
 
     const diffB = await remoteHandler({ op: "diff", root: dir, params: { path: "b.txt" } }, host);
     assert.ok(diffB.text.includes("+new"));
+    assert.equal(diffB.stagedLength, 0);
+    assert.match(diffB.text, /@@ -0,0 \+1 @@/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("remote Git separates the index, working tree and recreated deletions under a subfolder", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nsh-exec-host-review-"));
+  const host = localHost(dir);
+  const root = path.join(dir, "src");
+  const git = async (...args) => {
+    const result = await host.exec(["git", ...args], { cwd: dir });
+    assert.equal(result.exitCode, 0, result.stderr);
+  };
+  const diff = (path, scope) => remoteHandler({ op: "diff", root, params: { path, scope } }, host);
+  try {
+    await git("init");
+    await fs.mkdir(root);
+    const write = (name, text) => fs.writeFile(path.join(root, name), text + "\n");
+    await write("one[1]", "original");
+    await write("gone", "remove");
+    await git("add", "src");
+    const initial = await diff("gone", "staged");
+    assert.match(initial.text, /\+remove/);
+    assert.equal(initial.stagedLength, initial.text.length);
+    await git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init");
+    await write("one[1]", "暂存 🎒");
+    await git("add", "src");
+    await git("rm", "src/gone");
+    await write("one[1]", "working");
+    await write("one1", "do not show");
+    await fs.writeFile(path.join(dir, "outside"), "other");
+    const status = await remoteHandler({ op: "git", root }, host);
+    assert.equal(status.scoped, true);
+    assert.deepEqual(status.changes, [
+      { path: "gone", status: "D " },
+      { path: "one[1]", status: "MM" },
+      { path: "one1", status: "??" },
+    ]);
+    const both = await diff("one[1]");
+    const index = await diff("one[1]", "staged");
+    const working = await diff("one[1]", "unstaged");
+    assert.equal(both.text.slice(0, both.stagedLength), index.text);
+    assert.equal(both.text.slice(both.stagedLength), working.text);
+    assert.match(index.text, /-original\r?\n\+暂存 🎒/);
+    assert.match(working.text, /-暂存 🎒\r?\n\+working/);
+    assert.doesNotMatch(both.text, /do not show/);
+    const removed = await diff("gone");
+    assert.match(removed.text, /-remove/);
+    assert.equal(removed.stagedLength, removed.text.length);
+    await write("gone", "replacement");
+    const replaced = await diff("gone");
+    assert.equal(replaced.text.slice(0, replaced.stagedLength), removed.text);
+    assert.match(replaced.text.slice(replaced.stagedLength), /\+replacement/);
+    await assert.rejects(() => diff("one[1]", "invalid"), /invalid scope/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

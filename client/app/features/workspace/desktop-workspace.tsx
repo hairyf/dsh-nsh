@@ -364,9 +364,14 @@ export function DesktopWorkspace(p: {
                 }
                 close={{
                   testID: "detail-close-" + entry().key,
-                  label: entry().id
-                    ? t("关闭终端", "Close terminal")
-                    : t("关闭标签页", "Close tab"),
+                  label: remote()
+                    ?.tabs()
+                    .find((item) => item.id === entry().id)
+                    ?.tmux()
+                    ? t("断开终端并保留 tmux 会话", "Detach and keep the tmux session")
+                    : entry().id
+                      ? t("关闭终端", "Close terminal")
+                      : t("关闭标签页", "Close tab"),
                   onPress: () =>
                     isPlugin(tab())
                       ? closeInstance(tab(), entry().key)

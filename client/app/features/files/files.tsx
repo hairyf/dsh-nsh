@@ -350,6 +350,15 @@ function WorkspaceFiles(p: Props & { local: () => boolean; remote: Remote | null
             >
               {ssh?.error() || ssh?.notice()}
             </Text>
+            <If when={ssh?.canCompare()}>
+              <Button
+                testID="ssh-compare"
+                size="small"
+                variant="secondary"
+                label={t("对比并合并", "Compare and merge")}
+                onPress={ssh!.compare}
+              />
+            </If>
             <Tool
               compact
               name="close"

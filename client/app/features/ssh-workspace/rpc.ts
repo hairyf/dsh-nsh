@@ -12,6 +12,8 @@ export interface RemoteEntry {
 }
 export interface RemoteInfo {
   workspace?: WorkspaceRecord;
+  tmux?: boolean;
+  recoverable?: boolean;
   id: string;
   root: string;
   home: string;
@@ -45,7 +47,10 @@ export interface TransferStatus {
 }
 export type TransferDirection = "upload" | "download";
 export interface Operations {
-  transferStart: [{ direction: TransferDirection; localPath: string; remotePath: string; version?: string }, TransferStatus];
+  transferStart: [
+    { direction: TransferDirection; localPath: string; remotePath: string; version?: string },
+    TransferStatus,
+  ];
   transferStatus: [Term, TransferStatus];
   transferCancel: [Term, TransferStatus];
   listeners: [Empty, { ports: number[] }];
@@ -56,17 +61,25 @@ export interface Operations {
   mkdir: [Path, Empty];
   rename: [Path & { to: string }, Empty];
   delete: [Path & { version?: string }, Empty];
-  git: [Empty, { branch: string; changes: GitChange[]; isRepo: boolean; truncated: boolean }];
-  diff: [Path, { text: string; truncated: boolean }];
+  git: [
+    Empty,
+    { branch: string; changes: GitChange[]; isRepo: boolean; truncated: boolean; scoped?: boolean },
+  ];
+  diff: [
+    Path & { scope?: "all" | "staged" | "unstaged" },
+    { text: string; truncated: boolean; stagedLength?: number },
+  ];
   search: [{ query: string }, { matches: SearchMatch[]; truncated: boolean }];
   findFiles: [{ query: string }, { paths: string[] }];
-  termOpen: [Size, Term];
+  termList: [Empty, { sessions: string[] }];
+  termOpen: [Size & { tmux?: string }, Term & { tmux?: string }];
   termRead: [Term, { data: string; running: boolean; exitCode: number | null }];
   termWrite: [Term & { data: string }, Empty];
   termResize: [Term & Size, Empty];
   termClose: [Term, Empty];
 }
 export interface Remote extends RemoteInfo {
+  readonly recovery?: Promise<void>;
   transfer?: (direction: TransferDirection, path: string) => void;
   filesUpdated?: () => void;
   closed(): boolean;
@@ -163,8 +176,36 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
   const latency = signal<SshLatency>("measuring");
   let stopHealth: () => void = () => {};
   let releasing: Promise<void> | undefined;
+  let generation = 0;
+  let recovery: Promise<void> | undefined;
+  function measure() {
+    stopHealth = monitorLatency(() => remote.call("status", {}), latency.set);
+  }
+  // Rebuild only the failed transport. Never repeat the operation that noticed
+  // the failure: a write can have succeeded before its reply was lost.
+  async function recover() {
+    generation++;
+    stopHealth();
+    latency.set("reconnecting");
+    try {
+      await store.requestAsync("sshWorkspace/recover", { connectionId });
+    } catch (error) {
+      if (!closed()) {
+        problem.set(error instanceof Error ? error.message : String(error));
+        await remote.close().catch(() => {});
+      }
+      return;
+    }
+    if (closed()) return;
+    recovery = undefined;
+    measure();
+    remote.filesUpdated?.();
+  }
   const remote: Remote = {
     ...info,
+    get recovery() {
+      return recovery;
+    },
     closed,
     latency,
     problem,
@@ -173,6 +214,21 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
       params: Operations[K][0],
     ): Promise<Operations[K][1]> {
       if (closed()) throw new Error(problem() || "ssh/disconnected: SSH");
+      // Existing PTYs have independent transports. Keep draining their output
+      // and allow cancelling a transfer during a file-channel outage.
+      if (
+        recovery &&
+        ![
+          "termRead",
+          "termResize",
+          "termWrite",
+          "termClose",
+          "transferStatus",
+          "transferCancel",
+        ].includes(op)
+      )
+        throw new Error("ssh/reconnecting");
+      const issued = generation;
       try {
         return await store.requestAsync<Operations[K][1]>("sshWorkspace/" + op, {
           ...params,
@@ -180,7 +236,16 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
         });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
-        if (/^ssh\/(disconnected|timeout|network-error)(?:$|:)/.test(message)) {
+        if (
+          !closed() &&
+          issued === generation &&
+          !recovery &&
+          /^ssh\/(disconnected|timeout|network-error)(?:$|:)/.test(message)
+        ) {
+          if (info.workspace && info.recoverable) {
+            recovery = recover();
+            throw new Error("ssh/reconnecting");
+          }
           problem.set(message);
           await remote.close().catch(() => {});
         }
@@ -191,14 +256,16 @@ function createRemote(store: DshStore, info: RemoteInfo): Remote {
       if (releasing) return releasing;
       stopHealth();
       closed.set(true);
-      releasing = store.requestAsync<void>("sshWorkspace/close", { connectionId }).catch(error => {
-        releasing = undefined;
-        throw error;
-      });
+      releasing = store
+        .requestAsync<void>("sshWorkspace/close", { connectionId })
+        .catch((error) => {
+          releasing = undefined;
+          throw error;
+        });
       return releasing;
     },
   };
   // One sampler per open project. Folder pickers never appear in the sidebar.
-  if (info.workspace) stopHealth = monitorLatency(() => remote.call("status", {}), latency.set);
+  if (info.workspace) measure();
   return remote;
 }

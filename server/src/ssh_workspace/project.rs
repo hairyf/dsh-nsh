@@ -12,10 +12,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, Weak,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, Weak},
     time::Duration,
 };
 
@@ -31,14 +28,15 @@ pub(super) struct Target {
     pub handle: String,
 }
 
+type Verification = tokio::sync::OnceCell<tempfile::TempPath>;
+
 pub(crate) struct Project {
     directory: PathBuf,
     home: Option<String>,
-    verified: Arc<tokio::sync::OnceCell<tempfile::TempPath>>,
+    verified: Mutex<Option<Arc<Verification>>>,
     handle: String,
     root: String,
     alternate: String,
-    ready: AtomicBool,
 }
 
 pub(super) fn digest(input: &str) -> String {
@@ -101,11 +99,10 @@ pub(super) async fn register(
     let project = Arc::new(Project {
         directory: dir.clone(),
         home: (host.kind == "ssh").then(|| home.to_owned()),
-        verified: Arc::default(),
+        verified: Mutex::default(),
         handle,
         root: root.to_owned(),
         alternate,
-        ready: AtomicBool::new(false),
     });
     {
         let mut active = service.ssh_projects.projects.lock().unwrap();
@@ -162,7 +159,7 @@ pub(super) async fn register(
         ws["path"].as_str().and_then(project_key).as_deref() == Some(key.as_str()),
         "ssh/invalid-workspace"
     );
-    project.ready.store(true, Ordering::Release);
+    project.resume();
     Ok((project, ws))
 }
 
@@ -241,7 +238,7 @@ impl Registry {
             .get(&key)
             .filter(|p| {
                 p.upgrade()
-                    .is_some_and(|project| project.ready.load(Ordering::Acquire))
+                    .is_some_and(|project| project.verified.lock().unwrap().is_some())
             })
             .context("ssh/disconnected: reconnect the SSH project before sending")?;
         Ok(Some(binding.clone()))
@@ -249,6 +246,14 @@ impl Registry {
 }
 
 impl Project {
+    pub(super) fn pause(&self) {
+        *self.verified.lock().unwrap() = None;
+    }
+
+    pub(super) fn resume(&self) {
+        *self.verified.lock().unwrap() = Some(Arc::default());
+    }
+
     // The host reads the verified target outside the empty workspace. A new
     // connection gets a different file, removed when the project closes.
     fn publish_binding(&self) -> Result<tempfile::TempPath> {
@@ -271,7 +276,12 @@ impl Project {
         // Opening files should not start the execution host. Check identity once,
         // just before handing tools their first session on this connection.
         let project = binding.upgrade().context("ssh/disconnected")?;
-        let verified = project.verified.clone();
+        let verified = project
+            .verified
+            .lock()
+            .unwrap()
+            .clone()
+            .context("ssh/reconnecting")?;
         let home = project.home.clone();
         let handle = project.handle.clone();
         let root = project.root.clone();
@@ -304,8 +314,21 @@ impl Project {
             .and_then(|s| s.to_str())
             .context("ssh/invalid-workspace")?
             .to_owned();
+        // Let pause remove the token even while the host is processing a bind.
+        let generation = Arc::downgrade(&verified);
         drop(verified);
-        ensure!(binding.upgrade().is_some(), "ssh/disconnected");
+        let check_current = || -> Result<()> {
+            let project = binding.upgrade().context("ssh/disconnected")?;
+            let current = project.verified.lock().unwrap();
+            ensure!(
+                current
+                    .as_ref()
+                    .is_some_and(|cell| generation.ptr_eq(&Arc::downgrade(cell))),
+                "ssh/reconnecting"
+            );
+            Ok(())
+        };
+        check_current()?;
         let target = super::call_ops(
             conn,
             &handle,
@@ -314,11 +337,9 @@ impl Project {
             json!({"sessionId":sid,"binding":token}),
         )
         .await?;
-        let project = binding.upgrade().context("ssh/disconnected")?;
+        check_current()?;
         ensure!(
-            target["kind"] == "exec-host"
-                && target["id"] == project.handle
-                && target["cwd"] == project.root,
+            target["kind"] == "exec-host" && target["id"] == handle && target["cwd"] == root,
             "ssh/agent-target-mismatch"
         );
         Ok(())
@@ -338,10 +359,9 @@ mod tests {
         Arc::new(Project {
             directory: PathBuf::from("C:/home/dsh-nsh/ssh-projects").join(digest("build")),
             home: None,
-            verified: Arc::default(),
+            verified: Mutex::new(Some(Arc::default())),
             handle: "ssh-build".into(),
             alternate: "nsh-mux-mtest".into(),
-            ready: AtomicBool::new(true),
             root: "/srv/app".into(),
         })
     }
@@ -405,9 +425,9 @@ mod tests {
         assert!(registry.resolve(Some("C:/stale"), Some(&upper))?.is_some());
         assert!(registry.resolve(Some(&upper), Some(&path))?.is_some());
         let binding = registry.resolve(None, Some(&path))?.unwrap();
-        project.ready.store(false, Ordering::Release);
+        project.pause();
         assert!(registry.resolve(None, Some(&path)).is_err());
-        project.ready.store(true, Ordering::Release);
+        project.resume();
         for op in [
             "shell/run",
             "terminal/create",
@@ -443,15 +463,20 @@ mod tests {
         let counter = calls.clone();
         let tmp = tempfile::tempdir()?;
         let dir = tmp.path().to_owned();
+        let mut project = fixture();
+        Arc::get_mut(&mut project).unwrap().directory = dir.join(digest("build"));
+        let binding = Arc::downgrade(&project);
+        let pending = binding.clone();
         let bind = move |Json(req): Json<Value>| {
             let index = counter.fetch_add(1, Ordering::SeqCst);
             let dir = dir.clone();
+            let pending = pending.clone();
             async move {
                 assert_eq!(req["op"], "bind");
                 assert_eq!(req["params"]["sessionId"], "s");
                 let token = req["params"]["binding"].as_str().unwrap();
                 let file = dir.join(format!("{token}.json"));
-                let record: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+                let record: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
                 assert_eq!(
                     record,
                     json!({
@@ -465,6 +490,13 @@ mod tests {
                 }
                 if index == 3 {
                     target["cwd"] = json!("/tmp");
+                }
+                if index == 4 {
+                    // The host already read the token when the connection changed.
+                    let project = pending.upgrade().unwrap();
+                    project.pause();
+                    assert!(!file.exists());
+                    project.resume();
                 }
                 Json(json!({"ok":true,"value":target}))
             }
@@ -485,14 +517,16 @@ mod tests {
         let addr = listener.local_addr()?;
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let conn = DshConnection::connect(&format!("http://{addr}"), "test", true).await?;
-        let mut project = fixture();
-        Arc::get_mut(&mut project).unwrap().directory = tmp.path().join(digest("build"));
-        let binding = Arc::downgrade(&project);
         Project::bind(&binding, &conn, "s").await?;
         Project::bind(&binding, &conn, "s").await?;
         assert!(Project::bind(&binding, &conn, "s").await.is_err());
         assert!(Project::bind(&binding, &conn, "s").await.is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 4);
+        assert_eq!(fs::read_dir(tmp.path())?.count(), 1);
+        let stale = Project::bind(&binding, &conn, "s").await.unwrap_err();
+        assert_eq!(stale.to_string(), "ssh/reconnecting");
+        assert_eq!(fs::read_dir(tmp.path())?.count(), 0);
+        Project::bind(&binding, &conn, "s").await?;
         assert_eq!(fs::read_dir(tmp.path())?.count(), 1);
         drop(project);
         assert_eq!(fs::read_dir(tmp.path())?.count(), 0);

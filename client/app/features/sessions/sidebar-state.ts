@@ -12,6 +12,7 @@ import { tr } from "../../../shared/i18n-catalog";
 import type { SessionsDrawerProps } from "./sessions-drawer";
 import type { Navigation } from "../../types/navigation";
 import { activeRemote } from "../ssh-workspace/active";
+import { terminalsFor } from "../ssh-workspace/terminal-session";
 import { requestArchive } from "./archive";
 import type { Prompt } from "./sidebar-dialog";
 import { pathKey, recentKey, recentSessions, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
@@ -208,10 +209,14 @@ export function createSidebar(props: SessionsDrawerProps) {
     if (!remote) return void ssh.reconnect(path);
     dialog.set({
       title: t(`断开“${group.name}”的连接？`, `Disconnect from “${group.name}”?`),
-      description: t(
-        "此工作区的远程终端将关闭。",
-        "Remote terminals in this workspace will close.",
-      ),
+      description: terminalsFor(remote)
+        ?.tabs()
+        .some((tab) => tab.tmux())
+        ? t(
+            "普通终端将关闭，tmux 会话会在服务器上继续运行。",
+            "Regular terminals will close. tmux sessions will keep running on the server.",
+          )
+        : t("此工作区的远程终端将关闭。", "Remote terminals in this workspace will close."),
       action: t("断开连接", "Disconnect"),
       onConfirm: async () => {
         await ssh.disconnect(remote);

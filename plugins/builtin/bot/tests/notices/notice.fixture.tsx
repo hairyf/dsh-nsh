@@ -53,9 +53,10 @@ mount(() => {
     store.replaceSessions([{ ...row, state: "running" }]);
     store.replaceSessions([{ ...row, state: "idle", updatedAt: 12 }]);
   };
+  // Keep the test controls opposite the toast so a second notice can replace it.
   return (
-    <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", gap: 8, marginTop: platform.desktop ? 0 : 100 }}>
+    <View style={{ flex: 1, flexDirection: platform.desktop ? "column" : "column-reverse" }}>
+      <View style={{ flexDirection: "row", gap: 8 }}>
         <Button
           testID="success"
           onPress={() => showAppNotice("Saved", "Changes applied", "success")}

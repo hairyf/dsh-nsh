@@ -13,7 +13,8 @@ export function HostServices(p: { store: DshStore }) {
   const t = translator(p.store);
   const remote = computed(() => {
     const current = activeRemote(workspacePath(p.store));
-    if (current && !localKind(current.hostId)) return current;
+    if (current && !localKind(current.hostId) && current.latency() !== "reconnecting")
+      return current;
   });
   const ports = signal<number[]>([]);
   const loading = signal(false);

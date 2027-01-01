@@ -7,6 +7,7 @@ import {
   document,
   inside,
   keepDrafts,
+  pendingSave,
   relocated,
   remoteText,
   saved,
@@ -39,6 +40,21 @@ test("the response from saving a snapshot leaves later edits dirty", () => {
   expect(result[1]).toBe(readOnly);
   expect(saved(result, draft, "v3")).toEqual(result);
   expect(dirty(saved([draft], draft, "v2")[0])).toBe(false);
+});
+
+test("an undo before a save is confirmed survives a reconnect, including a saved empty file", () => {
+  const sent = { ...src, text: "" };
+  const pending = pendingSave([src], sent, sent.text);
+  expect(dirty(pending[0])).toBe(true);
+  keepDrafts(host, pending);
+  const restored = takeDrafts(host);
+  expect(restored).toEqual(pending);
+  expect(restored[0].unconfirmed).toBe("");
+  expect(dirty(pendingSave(restored, sent, undefined)[0])).toBe(false);
+  const confirmed = saved(restored, sent, "v2")[0];
+  expect(confirmed.unconfirmed).toBeUndefined();
+  expect(confirmed.text).toBe(src.text);
+  expect(dirty(confirmed)).toBe(true);
 });
 
 test("an edit in the LF-normalized editor retains the remote line endings and UTF-8 text", () => {

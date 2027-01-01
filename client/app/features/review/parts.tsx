@@ -35,7 +35,16 @@ export function ReviewToolbar(p:{state:ReviewState; searching:boolean; find:()=>
         <Text style={{color:colors.text,fontSize:12,fontWeight:"500"}}>{s.title(s.scope())}</Text>
         <Icon name="chevron-down" size={16} tint={colors.muted} />
       </Button>}>
-      <Each of={scopes}>{v=><Action checked={s.scope()===v()} disabled={!s.cwd && v()!=="session"} label={s.title(v())} onSelect={()=>void s.load(v(),s.ignore(),true)} />}</Each>
+      <Each of={scopes()}>
+        {(v) => (
+          <Action
+            checked={s.scope() === v()}
+            disabled={!s.cwd && v() !== "session"}
+            label={s.title(v())}
+            onSelect={() => void s.load(v(), s.ignore(), true)}
+          />
+        )}
+      </Each>
     </Menu>
   );
   const actions = () => (

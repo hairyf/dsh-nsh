@@ -79,7 +79,14 @@ export function createSshWorkspace(
   let login: { guard: ReconnectGuard; finish: () => void } | undefined;
   const unbind = store.bindWorkspaceConnection(() => {
     const path = cwd();
-    if (!path || !isSshPath(path) || activeRemote(path)) return;
+    if (!path || !isSshPath(path)) return;
+    const remote = activeRemote(path);
+    // A live workspace can still be waiting for its file channel and host binding.
+    if (remote) {
+      return remote.recovery?.then(
+        () => !disposed && cwd() === path && activeRemote(path) === remote && !remote.recovery,
+      );
+    }
     return reconnect(path, store.draftGeneration()).then(
       () => !disposed && cwd() === path && !!activeRemote(path),
     );

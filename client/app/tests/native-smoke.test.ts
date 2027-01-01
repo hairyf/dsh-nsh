@@ -28,9 +28,11 @@ for (const platform of ["linux", "macos", "windows", "android", "ios"] as const)
       await app.waitFor("id:host-reopen-onboarding");
       await app.press("id:host-reopen-onboarding");
       await app.waitFor("id:mobile-onboarding-devices");
+      await app.waitFor("id:host-reopen-onboarding", { state: "gone" });
       await app.waitFor("id:onboarding-back-to-app");
       if (platform === "android") await app.back();
       else await app.press("id:onboarding-back-to-app");
+      await app.waitFor("id:mobile-onboarding-devices", { state: "gone" });
       await app.waitFor(input);
       expect(JSON.parse(app.storage()[key]!).mode.computerId).toBe("saved");
     } else {

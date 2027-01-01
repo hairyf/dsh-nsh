@@ -11,6 +11,7 @@ export function hunks(file: ReviewFile) {
   const cached = cache.get(file);
   if (cached) return cached;
   const result: Hunk[] = [];
+  let group: Hunk | undefined;
   let old = 1, next = 1;
   for (const raw of file.binary ? [] : file.patch.split(/\r?\n/)) {
     const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)/.exec(raw);
@@ -19,10 +20,21 @@ export function hunks(file: ReviewFile) {
       const start = next;
       old = Number(header[1]) + Number(header[2] === "0");
       next = Number(header[3]) + Number(header[4] === "0");
-      result.push({ start, end: next - 1, label: header[5], lines: [], old, next, oldCount: 0, newCount: 0 });
+      group = {
+        start,
+        end: next - 1,
+        label: header[5],
+        lines: [],
+        old,
+        next,
+        oldCount: 0,
+        newCount: 0,
+      };
+      result.push(group);
       continue;
     }
-    const group = result.at(-1);
+    // A type change can have another file header within the same Git patch.
+    if (raw.startsWith("diff --git ")) group = undefined;
     if (!group) continue;
     if (raw.startsWith("\\") && group.lines.length) group.lines[group.lines.length - 1].noEol = true;
     if (!/^[ +-]/.test(raw)) continue;

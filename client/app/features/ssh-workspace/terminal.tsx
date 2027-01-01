@@ -6,7 +6,7 @@ import type { SshTerminalSession } from "./terminal-session";
 
 export function SshTerminal(p: { session: SshTerminalSession; store: DshStore; active: boolean }) {
   const t = (zh: string, en: string) => (p.store.settings().lang === "zh-CN" ? zh : en);
-  const { remote, error, running, busy, exited, open, send, attach, setTitle } = p.session;
+  const { remote, error, running, busy, exited, open, send, attach, setTitle, tmux } = p.session;
   let screen: TerminalRef | undefined;
   let detach: (() => void) | undefined;
   function resize(size: { cols: number; rows: number }) {
@@ -27,6 +27,8 @@ export function SshTerminal(p: { session: SshTerminalSession; store: DshStore; a
       return running()
         ? t("终端通信失败", "Terminal communication failed")
         : t("无法连接到终端", "Could not connect to the terminal");
+    if (tmux())
+      return t("tmux 连接已断开或会话已结束。", "tmux disconnected or the session ended.");
     const code = exited()?.code;
     return code == null
       ? t("终端已退出", "Terminal exited")
@@ -96,7 +98,13 @@ export function SshTerminal(p: { session: SshTerminalSession; store: DshStore; a
               testID="ssh-terminal-start"
               size="small"
               variant="secondary"
-              label={error() ? t("重试", "Retry") : t("重新启动", "Restart")}
+              label={
+                tmux() && tmux() !== "new"
+                  ? t("重新接入", "Reattach")
+                  : error()
+                    ? t("重试", "Retry")
+                    : t("重新启动", "Restart")
+              }
               onPress={() => void open()}
             />
           </If>

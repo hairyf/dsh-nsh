@@ -445,42 +445,60 @@ export async function remoteHandler(req, host) {
       branch = (
         await exec(["git", "rev-parse", "--short", "HEAD"], { cwd: realRoot })
       ).stdout.trim();
-    const status = await exec(["git", "status", "--porcelain=v1", "-z", "-uall"], {
-      cwd: realRoot,
-    });
+    const prefix = await exec(["git", "rev-parse", "--show-prefix"], { cwd: realRoot });
+    const status = await exec(
+      ["git", "--no-optional-locks", "status", "--porcelain=v1", "--no-renames", "-z", "-uall", "--", "."],
+      { cwd: realRoot },
+    );
+    if (prefix.exitCode || status.exitCode) fail("git", "could not read status");
+    const base = prefix.stdout.replace(/\r?\n$/, "");
     const changes = [];
     const tokens = status.stdout.split("\0");
-    let truncated = false;
-    for (let i = 0; i < tokens.length; i++) {
-      const entry = tokens[i];
-      if (entry.length < 4) continue;
-      const code = entry.slice(0, 2);
-      const filePath = entry.slice(3);
-      if (code[0] === "R" || code[0] === "C") i++; // skip original path
-      changes.push({ path: filePath, status: code.trim() || "M" });
-      if (changes.length >= 500) {
+    let truncated = !!status.stdoutTruncated;
+    tokens.pop(); // Empty terminator or incomplete final record.
+    for (const entry of tokens) {
+      if (entry.length < 4 || !entry.startsWith(base, 3)) continue;
+      if (changes.length === 500) {
         truncated = true;
         break;
       }
+      changes.push({ path: entry.slice(3 + base.length), status: entry.slice(0, 2) });
     }
-    return { isRepo: true, branch, changes, truncated };
+    return { isRepo: true, branch, changes, truncated, scoped: true };
   }
 
   if (op === "diff") {
-    const rel = splitParts(params.path).join("/");
+    const scope = params.scope ?? "all";
+    if (!["all", "staged", "unstaged"].includes(scope)) fail("git", "invalid scope");
+    const rel = "./" + splitParts(params.path).join("/");
     const realRoot = await fs.realpath(root);
-    const tracked = await exec(["git", "ls-files", "--error-unmatch", "--", rel], {
-      cwd: realRoot,
-    });
-    if (tracked.exitCode !== 0) {
-      const { text } = await readUtf8(await resolveInside(root, rel));
-      const lines = text.split("\n");
-      const body = lines.map((l) => "+" + l).join("\n");
-      return { text: `@@ -0,0 +1,${lines.length} @@\n${body}\n`, truncated: false };
+    const git = (...args) =>
+      exec(["git", "--no-optional-locks", "--literal-pathspecs", ...args], { cwd: realRoot });
+    const diff = ["diff", "--relative", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"];
+    const limit = 512 * 1024;
+    let text = "", truncated = false;
+    async function append(args, untracked = false) {
+      const res = await git(...diff, ...args);
+      if (res.exitCode !== 0 && !(untracked && res.exitCode === 1)) fail("git", "could not read diff");
+      const remaining = limit - text.length;
+      truncated = !!res.stdoutTruncated || res.stdout.length > remaining;
+      text += res.stdout.slice(0, remaining);
     }
-    const res = await exec(["git", "diff", "HEAD", "--no-color", "--", rel], { cwd: realRoot });
-    const text = res.stdout.length > 512 * 1024 ? res.stdout.slice(0, 512 * 1024) : res.stdout;
-    return { text, truncated: res.stdout.length > 512 * 1024 || res.stdoutTruncated };
+    // A staged deletion may coexist with an untracked replacement at the same path.
+    if (scope !== "unstaged") await append(["--cached", "--", rel]);
+    const stagedLength = text.length;
+    if (scope !== "staged" && !truncated) {
+      const other = await git("ls-files", "--others", "--exclude-standard", "--", rel);
+      if (other.exitCode !== 0) fail("git", "could not check untracked files");
+      if (other.stdout) {
+        const full = await resolveInside(root, params.path);
+        if (!(await fs.lstat(full)).isFile()) fail("invalid-path", "expected a file");
+        await append(["--no-index", "--", "/dev/null", rel], true);
+      } else {
+        await append(["--", rel]);
+      }
+    }
+    return { text, stagedLength, truncated };
   }
 
   fail("request", `unsupported op: ${op}`);

@@ -20,16 +20,26 @@ function Navigator(p:{state:ReviewState;go:(path:string)=>void;selected:string})
     const files = s.files();
     const changes = t("改动", "Changes");
     if (s.isSession()) return [{ key: "session", label: s.title("session"), files }];
-    if (s.ssh) return [{ key: "all", label: changes, files }];
+    if (s.ssh && !s.snapshot()?.scoped) return [{ key: "all", label: changes, files }];
+    const unknown = files.filter((f) => !f.staged && !f.unstaged);
     return [
       {
         key: "staged",
         label: t("已暂存的改动", "Staged changes"),
         files: files.filter((f) => f.staged),
       },
-      { key: "unstaged", label: changes, files: files.filter((f) => f.unstaged) },
+      {
+        key: "unstaged",
+        label: s.ssh ? t("未暂存的改动", "Unstaged changes") : changes,
+        files: files.filter((f) => f.unstaged),
+      },
+      ...(unknown.length ? [{ key: "all", label: changes, files: unknown }] : []),
     ].filter((group) => s.scope() === "all" || s.scope() === group.key);
   });
+  const status = (file: ReviewFile, group: string) => {
+    if (s.ssh && group === "unstaged") return file.status[1];
+    return file.status.slice(0, 1).toUpperCase();
+  };
   const fileList = (group: () => ReturnType<typeof groups>[number]) => (
     <List
       viewport="parent"
@@ -42,7 +52,20 @@ function Navigator(p:{state:ReviewState;go:(path:string)=>void;selected:string})
           <NativeButton onPress={()=>p.go(file().path)} accessibilityLabel={file().path} style={{...row,flex:1,minWidth:0,height:32,paddingHorizontal:5,borderRadius:5}}
             hoverStyle={{backgroundColor:alpha(colors.text,.06)}}>
             <Filename path={file().path} />
-            <Text style={{fontSize:12,fontWeight:"600",color:file().status==="D"?minus():file().status==="M"?"#d89c34":plus()}}>{file().status.slice(0,1).toUpperCase()}</Text>
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: "600",
+                color:
+                  status(file(), group().key) === "D"
+                    ? minus()
+                    : status(file(), group().key) === "M"
+                      ? colors.warn
+                      : plus(),
+              }}
+            >
+              {status(file(), group().key)}
+            </Text>
           </NativeButton>
           <If when={s.localGit() && !s.busy()}>
             <Tool compact name={group().key==="staged"?"minus":"plus"} label={group().key==="staged"?t("取消暂存","Unstage"):t("暂存","Stage")}
@@ -247,7 +270,7 @@ function ReviewPane(p: ReviewProps) {
                 const noteCount = () =>
                   file().parts
                     ? s.notes(path(), "staged").length + s.notes(path(), "unstaged").length
-                    : s.notes(path()).length;
+                    : s.notes(path(), file().patchScope).length;
                 return (
                   <View style={{ minWidth: 0 }}>
                     <NativeButton
@@ -301,15 +324,10 @@ function ReviewPane(p: ReviewProps) {
                       >
                         <Each of={file().parts ?? [file()]} key="index">
                           {(part) => {
-                            const scope = () =>
-                              file().parts
-                                ? part() === file().parts![0]
-                                  ? "staged"
-                                  : "unstaged"
-                                : s.scope();
+                            const scope = () => part().patchScope ?? s.scope();
                             return (
                               <View>
-                                <If when={file().parts}>
+                                <If when={part().patchScope && s.scope() === "all"}>
                                   <Text style={{ ...note(), padding: 8 }}>{s.title(scope())}</Text>
                                 </If>
                                 <Diff
@@ -329,7 +347,11 @@ function ReviewPane(p: ReviewProps) {
                                   onRemove={store.removeDraftComment}
                                   onQuote={quote}
                                   reveal={(y) => reveal(file(), y)}
-                                  loadContext={(start, end) => s.context(path(), start, end)}
+                                  loadContext={
+                                    s.localGit()
+                                      ? (start, end) => s.context(path(), start, end)
+                                      : undefined
+                                  }
                                 />
                               </View>
                             );

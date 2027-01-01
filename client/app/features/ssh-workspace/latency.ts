@@ -1,4 +1,4 @@
-export type SshLatency = number | "measuring" | "timeout" | "unavailable";
+export type SshLatency = number | "measuring" | "timeout" | "unavailable" | "reconnecting";
 export type SshStatus = { latencyMs: number } | { busy: true };
 
 // The bars and the tooltip always describe the same completed SSH round trip.

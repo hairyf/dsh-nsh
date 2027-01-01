@@ -182,8 +182,14 @@ mount(() => {
   const projects = new Set(["DSH", "DSH/Projects", "DSH/Projects/existing"]);
   const directories = new Set(["home", "home/dev", "home/dev/project"]);
   let active = "";
+  let interruptStatus = false;
   let sequence = 0;
   let input = "";
+  // The simulated tmux server survives a client disconnect. Its session name
+  // is unrelated to the ephemeral PTY id on each new connection.
+  let tmux = "";
+  let missingTmux = false;
+  let tmuxOpens = 0;
   let instructions = "";
   const execHostInventory = (enabled: boolean) => ({
     bundles: [
@@ -388,6 +394,8 @@ mount(() => {
           throw Error("temporary failure");
         }
         active = "ssh-" + ++sequence;
+        missingTmux = p.path === "/no-tmux";
+        if (p.path === "/old-session") tmux = "019440e88a007ce5a7016376971279de";
         workspace = {
           id: "ssh-project",
           name: (manual?.kind === "docker" ? "Docker" : manual?.kind === "wsl" ? "WSL" : "SSH") + " · " + hostName + " · " + p.path,
@@ -401,7 +409,14 @@ mount(() => {
           workspace,
         ];
         opened.set("Opened " + hostName + " " + p.path);
-        return ok({ ...info, id: active, workspace });
+        interruptStatus = p.path === "/recover";
+        return ok({
+          ...info,
+          id: active,
+          workspace,
+          recoverable: interruptStatus,
+          tmux: alias || manual?.kind === "ssh",
+        });
       }
     }
     if (!action.startsWith("sshWorkspace/")) return ok(null);
@@ -476,11 +491,27 @@ mount(() => {
         if (p.version !== "v1" || p.path !== "hello.py") throw Error("wrong file or revision");
         saved.set(p.text);
         return ok({ version: "v2" });
+      case "sshWorkspace/termList":
+        if (missingTmux) throw Error("tmux/unavailable");
+        return ok({ sessions: tmux ? [tmux] : [] });
       case "sshWorkspace/termOpen":
+        if (p.tmux) {
+          if (missingTmux) throw Error("tmux/unavailable");
+          if (p.tmux === "new" && !tmux) tmux = "019440e88a007ce5a7016376971279de";
+          else if (p.tmux !== tmux) throw Error("unexpected tmux session");
+          terminal.set((p.tmux === "new" ? "Created" : "Attached") + " tmux " + ++tmuxOpens);
+          return ok({ id: active + "-pty", tmux });
+        }
         return ok({ id: "test-pty" });
       case "sshWorkspace/termRead":
+        if (p.id === active + "-pty")
+          return ok({
+            data: "",
+            running: !workspace?.name.endsWith("/old-session"),
+            exitCode: null,
+          });
         if (p.id !== "test-pty") throw Error("unexpected PTY");
-        if (!input) terminal.set("PTY ready");
+        if (!input && !tmux) terminal.set("PTY ready");
         return ok({ data: "", running: true, exitCode: null });
       case "sshWorkspace/termWrite":
         if (p.id !== "test-pty") throw Error("unexpected PTY");
@@ -507,7 +538,14 @@ mount(() => {
         opened.set("Disconnected");
         return ok({});
       case "sshWorkspace/status":
+        if (interruptStatus) {
+          interruptStatus = false;
+          delayedSession = ["sshWorkspace/recover"];
+          return JSON.stringify({ ok: false, error: "ssh/disconnected: simulated" });
+        }
         return ok({ latencyMs: sequence === 1 ? 38 : 185 });
+      case "sshWorkspace/recover":
+        return ok({});
       case "sshWorkspace/termResize":
       case "sshWorkspace/termClose":
         return ok({});

@@ -4,7 +4,7 @@ import * as plugin from "../apply";
 import { Button } from "nsh/base";
 import { thirdKernelAppPlugin } from "./index";
 import { Palette } from "../../../../client/app/ui/palette";
-import { effect, mount, signal, Text, View } from "nsh";
+import { effect, host, mount, signal, Text, View } from "nsh";
 import { ComposerDock } from "../../../../client/app/features/chat/composer-dock";
 import type { DshStore } from "../../../../client/shared/app-store";
 import { kernelFor } from "../shared/runtime";
@@ -166,9 +166,17 @@ mount(() => {
     activeSessionId: session,
     engineReady: () => true,
     settings: () => ({ lang: "zh-CN" }),
-    currentModel: () => ({ label: "DeepSeek", efforts: ["high"] }),
-    choiceName: () => "完全访问",
-    transcript: () => ({ backend: "dsh", goal: {}, timeline: { tasks: [] }, todos: [] }),
+    currentModel: () => ({ label: "DeepSeek", efforts: host.params.stats ? [] : ["high"] }),
+    choiceName: () => (host.params.stats ? "工作区读写" : "完全访问"),
+    transcript: () => ({
+      backend: "dsh",
+      goal: {},
+      timeline: { tasks: [] },
+      todos: [],
+      metrics: host.params.stats
+        ? { sessionStats: { turns: 1, steps: 1, decodeTokens: 53, decodeMs: 1000 } }
+        : undefined,
+    }),
     management: {
       plugins: () => [],
       bundles: () => [{ name: "dsh-third-kernel", installed: true, enabled: enabled() }],

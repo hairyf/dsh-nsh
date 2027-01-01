@@ -24,14 +24,14 @@ async function openHostPicker(embedded = false) {
   return app;
 }
 
-async function openRepository() {
+async function openRepository(path = "/repo") {
   const app = await openHostPicker();
   await app.press("id:ssh-host-selector");
   await app.press("id:ssh-host-manual");
   await app.clear("id:ssh-path");
-  await app.type("id:ssh-path", "/repo");
+  await app.type("id:ssh-path", path);
   await app.press("id:ssh-connect");
-  await app.waitFor("text:Opened test /repo");
+  await app.waitFor("text:Opened test " + path);
   await app.waitFor("id:ssh-signal-ssh-project");
   return app;
 }
@@ -78,12 +78,16 @@ test("a duplicate SSH project is never opened, retrying after creation reuses on
 
 type App = Awaited<ReturnType<typeof openHostPicker>>;
 
-async function disconnect(app: App) {
+async function disconnect(app: App, tmux = false) {
   await app.hover("id:sidebar-group-ssh-project");
   await app.press("id:workspace-actions-ssh-project");
   await app.waitFor("id:workspace-connection");
   await app.press("id:workspace-connection");
-  await app.waitFor("text:Remote terminals in this workspace will close.");
+  await app.waitFor(
+    tmux
+      ? "text:Regular terminals will close. tmux sessions will keep running on the server."
+      : "text:Remote terminals in this workspace will close.",
+  );
   await app.press("label:Disconnect");
   await app.waitFor("id:ssh-resume");
 }
@@ -239,6 +243,39 @@ test("sending reconnects a disconnected workspace before creating or resuming a 
   await app.press("id:fixture-resolve-open");
   await app.waitFor("text:ssh-project received follow up");
   await app.waitUntil(() => app.enabled(input) && app.value(input) === "");
+  checkRemote(app);
+});
+
+test("sending waits for the current SSH recovery before delivering the draft", async () => {
+  const app = await openRepository("/recover");
+  const input = "id:app-composer-input";
+  await app.waitFor("text:OpenPending");
+  await app.type(input, "after recovery");
+  await app.press("id:app-composer-send");
+  await app.waitUntil(() => !app.enabled("id:app-composer-send"));
+  expect(app.enabled(input)).toBe(true);
+  expect(app.shows("text:ssh-project received after recovery")).toBe(false);
+  expect(app.value(input)).toBe("after recovery");
+  await app.press("id:fixture-resolve-open");
+  await app.waitFor("text:ssh-project received after recovery");
+  await app.waitUntil(() => app.enabled(input) && app.value(input) === "");
+  checkRemote(app);
+});
+
+test("a failed SSH recovery keeps a pending submission in the composer", async () => {
+  const app = await openRepository("/recover");
+  const input = "id:app-composer-input";
+  await app.waitFor("text:OpenPending");
+  await app.type(input, "keep my draft");
+  await app.submit(input);
+  await app.waitUntil(() => !app.enabled("id:app-composer-send"));
+  expect(app.enabled(input)).toBe(true);
+  await app.type(input, " edited");
+  await app.press("id:fixture-reject-open");
+  await app.waitFor("text:Closed:1");
+  await app.waitUntil(() => app.enabled("id:app-composer-send"));
+  expect(app.value(input)).toBe("keep my draft edited");
+  expect(app.shows("text:ssh-project received keep my draft")).toBe(false);
   checkRemote(app);
 });
 
@@ -625,6 +662,69 @@ test("changing host or authentication clears the password, including for SSH con
   await app.type("id:ssh-path", "/repo");
   await app.press("id:ssh-connect");
   await app.waitFor("text:Opened securebox /repo");
+});
+
+const reattach = "id:ssh-tmux-resume-019440e88a007ce5a7016376971279de";
+async function openTerminalMenu(app: App) {
+  if (app.shows("id:chat-panel-key")) await app.press("id:chat-panel-key");
+  await app.waitFor("id:workspace-new-tab");
+  await app.press("id:workspace-new-tab");
+  await app.waitFor("id:ssh-terminal-menu");
+  await app.press("id:ssh-terminal-menu");
+}
+
+test("tmux persists across SSH connections and requires a deliberate reattach", async () => {
+  const app = await openRepository();
+  await openTerminalMenu(app);
+  await app.waitFor("id:ssh-tmux-new");
+  expect(app.shows(reattach)).toBe(false);
+  await app.press("id:ssh-tmux-new");
+  await app.waitFor("text:Created tmux 1");
+  await app.hover("id:detail-tab-terminal-ssh-1");
+  await app.waitFor("id:detail-close-terminal-ssh-1");
+  expect(app.accessibility("id:detail-close-terminal-ssh-1")?.label).toBe(
+    "Detach and keep the tmux session",
+  );
+  await app.press("id:detail-close-terminal-ssh-1");
+  await app.waitUntil(() => !app.shows("id:ssh-terminal"));
+  await openTerminalMenu(app);
+  await app.waitFor(reattach);
+  await app.press(reattach);
+  await app.waitFor("text:Attached tmux 2");
+  await disconnect(app, true);
+  await app.press("id:ssh-resume");
+  await app.waitFor("text:Opened test /repo");
+  await app.setColorScheme("dark");
+  await app.setViewport(760, 550);
+  await openTerminalMenu(app);
+  await app.waitFor(reattach);
+  expect(app.shows("text:Attached tmux 3")).toBe(false);
+  await app.press(reattach);
+  await app.waitFor("text:Attached tmux 3");
+  await app.waitFor("id:ssh-terminal");
+  checkRemote(app);
+});
+
+test("tmux reattach from a fresh client never creates a replacement for a lost session", async () => {
+  const app = await openRepository("/old-session");
+  await openTerminalMenu(app);
+  await app.waitFor(reattach);
+  await app.press(reattach);
+  await app.waitFor("text:Attached tmux 1");
+  await app.waitFor("text:tmux disconnected or the session ended.");
+  await app.press("id:ssh-terminal-start");
+  await app.waitFor("text:Attached tmux 2");
+  checkRemote(app);
+});
+
+test("missing tmux leaves the regular SSH terminal available", async () => {
+  const app = await openRepository("/no-tmux");
+  await openTerminalMenu(app);
+  await app.waitFor("text:tmux is unavailable on this server.");
+  expect(app.shows("id:ssh-tmux-new")).toBe(false);
+  await app.press("id:ssh-tmux-plain");
+  await app.waitFor("text:PTY ready");
+  checkRemote(app);
 });
 
 test("the workspace preserves unsaved edits and the remote terminal across tab switches", async () => {

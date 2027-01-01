@@ -17,7 +17,7 @@ for (const platform of ["android", "windows"] as const)
     expect(app.viewStyle("id:chat-kernel")).toEqual(app.viewStyle("id:chat-effort"));
     expect(trigger.height).toBe(effort.height);
     expect(trigger.x >= effort.x + effort.width).toBe(true);
-    if (platform === "windows") expect(trigger.y).toBe(effort.y);
+    expect(trigger.y).toBe(effort.y);
     await app.press("id:chat-kernel");
     await app.waitFor("text:正在检测…");
     expect(app.layout("id:chat-kernel")).toEqual(trigger);
@@ -63,6 +63,30 @@ for (const platform of ["android", "windows"] as const)
     await app.press("id:disable");
     expect(app.shows("id:chat-kernel")).toBe(false);
   });
+
+test("mobile kernel stays at the bottom right when session stats wrap", async () => {
+  const app = await open("./picker.fixture.tsx", {
+    platform: "ios",
+    width: 390,
+    height: 844,
+    colorScheme: "dark",
+    reducedMotion: true,
+    host: { params: { stats: true } },
+  });
+  await app.press("id:draft");
+  await app.waitFor("id:chat-kernel");
+  for (const width of [320, 680, 390]) {
+    await app.setViewport(width, 844);
+    const permission = app.layout("id:chat-permission")!;
+    const stats = app.layout("id:session-activity")!;
+    const kernel = app.layout("id:chat-kernel")!;
+    if (width === 320) expect(stats.y).toBeGreaterThan(permission.y);
+    if (width === 680) expect(stats.y).toBe(permission.y);
+    expect(kernel.y + kernel.height).toBe(stats.y + stats.height);
+    expect(kernel.x + kernel.width).toBe(width - permission.x);
+  }
+});
+
 test("resizing keeps the kernel on the permission row and reasoning beside the model", async () => {
   const app = await open("./picker.fixture.tsx", {
     platform: "windows",
