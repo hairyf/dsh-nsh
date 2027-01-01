@@ -1,5 +1,44 @@
 import { expect, open, test } from "nsh/test";
 
+for (const [platform, width] of [
+  ["windows", 1415],
+  ["android", 320],
+] as const) {
+  test("plugin catalog details and unsupported interfaces on " + platform, async () => {
+    const app = await open("./plugin-settings.fixture.tsx", { platform, width, height: 844 });
+    const unsupported = "@deepseek-ai/dsh-experimental-plugin-market-bundle";
+    await app.waitFor("id:plugin-item-example");
+    expect(app.shows("id:plugin-item-@deepseek-ai/dsh-experimental-tool-worktree")).toBe(false);
+    expect(app.shows("id:plugin-item-" + unsupported)).toBe(false);
+    await app.type("id:plugins-search", "example");
+    await app.press("id:plugin-item-example");
+    await app.waitFor("id:plugin-details");
+    await app.press("id:plugin-details-install");
+    await app.waitFor("id:plugins-install-spec");
+    expect(app.value("id:plugins-install-spec")).toBe("example");
+    await app.press("text:Cancel");
+    await app.press("id:plugin-details-back");
+    expect(app.value("id:plugins-search")).toBe("example");
+    await app.press("label:Clear plugin search");
+    await app.press("id:plugins-tab-installed");
+    expect(app.shows("id:plugin-item-" + unsupported)).toBe(false);
+    await app.press("id:plugins-tab-unsupported");
+    expect(app.shows("id:plugin-item-@deepseek-ai/dsh-web-app")).toBe(false);
+    await app.press("id:plugin-item-@deepseek-ai/dsh-client-ui-settings-shell");
+    await app.waitFor("text:Not yet available in NSH: Terminal settings.");
+    await app.press("id:plugin-details-back");
+    expect(app.shows("id:plugin-enabled-" + unsupported)).toBe(false);
+    expect(app.shows("id:plugins-manual-install")).toBe(false);
+    await app.press("id:plugin-item-" + unsupported);
+    await app.waitFor("text:Browse plugins from a custom index.");
+    expect(app.shows("id:plugin-details-toggle")).toBe(false);
+    expect(app.shows("id:plugin-switch-plugin-market")).toBe(false);
+    expect(app.shows("id:plugin-details-install")).toBe(false);
+    await app.press("id:plugin-details-back");
+    await app.waitFor("id:plugin-item-" + unsupported);
+  });
+}
+
 test("an installed single component reloads its missing Host entry and toggles it persistently", async () => {
   const app = await open("./plugin-settings.fixture.tsx", {
     platform: "windows",
@@ -242,7 +281,7 @@ for (const [width, platform, colorScheme] of [
     await app.waitFor("text:Not configured");
     const item = app.layout("id:plugin-item-test-config")!;
     const chip = app.layout("id:plugin-settings-test-config")!;
-    expect(chip.x + chip.width).toBeLessThan(item.x + item.width);
+    expect(chip.x).toBeGreaterThanOrEqual(item.x + item.width);
     expect(chip.y).toBeGreaterThanOrEqual(item.y);
     expect(chip.y + chip.height).toBeLessThanOrEqual(item.y + item.height);
     const toggle = "id:plugin-enabled-test-config";
@@ -252,15 +291,20 @@ for (const [width, platform, colorScheme] of [
     expect(Math.abs(menu.y + menu.height / 2 - control.y - control.height / 2)).toBeLessThan(2);
     expect(app.shows("id:plugin-settings-test-optional")).toBe(false);
     await app.press("id:plugin-item-test-optional");
+    await app.press("id:plugin-details-settings");
     await app.waitFor("text:Save test-optional");
     await app.press("id:settings-save");
+    await app.press("id:plugin-details-back");
     await app.waitFor("text:Settings");
     await app.press("id:plugin-settings-test-bundled");
     await app.waitFor("text:Save test-bundled");
     await app.press("id:settings-save");
     await app.press("id:plugin-item-test-bundled");
+    expect(app.shows("id:plugin-details-toggle")).toBe(false);
+    await app.press("id:plugin-details-settings");
     await app.waitFor("text:Save test-bundled");
     await app.press("id:settings-save");
+    await app.press("id:plugin-details-back");
     await app.press("id:plugin-menu-test-config");
     await app.waitFor("text:Remove");
     expect(app.shows("text:Disable")).toBe(false);
@@ -276,7 +320,9 @@ for (const [width, platform, colorScheme] of [
     await app.waitFor("id:plugin-settings-test-config");
     expect(app.accessibility(toggle)?.checked).toBe("true");
     await app.press("id:plugin-item-test-config");
+    await app.press("id:plugin-details-settings");
     await app.press("id:settings-save");
+    await app.press("id:plugin-details-back");
     await app.waitFor("text:Configured");
     await app.press("id:plugin-settings-test-config");
     await app.press("id:settings-save");

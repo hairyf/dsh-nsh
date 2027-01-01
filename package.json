@@ -33,6 +33,7 @@
   "dependencies": {
     "@deepseek-ai/cordis": "4.3.0",
     "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-official-bundles": "0.4.0-rc.1",
     "model-bank": "1.0.20261230020909"
   },
   "devDependencies": {

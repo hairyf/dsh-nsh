@@ -261,9 +261,14 @@ export function PluginsPanel(props: { ctx: Surface }) {
   m().observe(props.ctx.store, () => group() === "plugins" ? "plugins" : group() === "mcp" ? "mcp" : null);
   const error = () => group() === "plugins" ? m().errors().plugins : group() === "mcp" ? m().errors().mcp : undefined;
   const busy = () => group() === "plugins" ? !!m().loading().plugins : group() === "mcp" ? !!m().loading().mcp : false;
-  const expanded = signal(false);
-  const manageable = (name: string) => m().bundles().find(b => b.name === name && !b.readOnlyReason && tuiGroup(b) !== "base");
-  const names = () => ({ plugins: props.ctx.t("Plugins", "插件"), skills: props.ctx.t("Skills", "技能"), mcp: "MCP" });
+  const listed = computed(() => tuiBundles(m().bundles(), m().plugins()));
+  const manageable = (name: string) =>
+    listed().find((b) => b.name === name && !b.readOnlyReason && tuiGroup(b) !== "base");
+  const names = () => ({
+    plugins: props.ctx.t("Plugins", "插件"),
+    skills: props.ctx.t("Skills", "技能"),
+    mcp: "MCP",
+  });
   const entries = computed(() => {
     if (group() === "skills") return props.ctx.store.skills().map(s => ({ id: s.name, label: `/${s.name}`, detail: s.description }));
     if (group() === "mcp") return [
@@ -272,10 +277,21 @@ export function PluginsPanel(props: { ctx: Surface }) {
       ...m().status().filter(s => !m().servers().some(row => row.name === s.name)).map(s => ({ id: `status:${s.name}`, label: s.name,
         detail: [s.status.state, s.status.lastError, s.status.reason].filter(Boolean).join(" · ") }))];
     const lang = props.ctx.store.settings().lang;
-    return tuiBundles(m().bundles()).map(catalog.display).filter(b => tuiGroup(b) !== "base" || expanded()).map(b => ({ id: b.name,
-      label: `${b.error ? "✗" : b.readOnlyReason ? "⚠" : b.enabled ? "✓" : "·"} ${bundleTitle(b, lang)} ${b.version ?? ""}`,
-      detail: [b.name, bundleSummary(b, lang), b.readOnlyReason, b.error?.code,
-        `${props.ctx.t("Rows", "条目")} ${b.rows?.length ?? 0} · ${props.ctx.t("Overrides", "覆盖")} ${b.overrides?.length ?? 0}`].filter(Boolean).join("\n") }));
+    return listed()
+      .map(catalog.display)
+      .map((b) => ({
+        id: b.name,
+        label: `${b.error ? "✗" : b.readOnlyReason ? "⚠" : b.enabled ? "✓" : "·"} ${bundleTitle(b, lang)} ${b.version ?? ""}`,
+        detail: [
+          b.name,
+          bundleSummary(b, lang),
+          b.readOnlyReason,
+          b.error?.code,
+          `${props.ctx.t("Rows", "条目")} ${b.rows?.length ?? 0} · ${props.ctx.t("Overrides", "覆盖")} ${b.overrides?.length ?? 0}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      }));
   });
   const section = (i: number) => {
     if (group() !== "plugins") return "";
@@ -285,7 +301,11 @@ export function PluginsPanel(props: { ctx: Surface }) {
     };
     const name = kind(i);
     if (!name || kind(i - 1) === name) return "";
-    return { extra: props.ctx.t("Installed", "已安装"), experimental: props.ctx.t("Experimental", "实验功能"), base: props.ctx.t("Base", "基础组件") }[name];
+    return {
+      extra: props.ctx.t("Installed", "已安装"),
+      experimental: props.ctx.t("Experimental", "实验功能"),
+      base: props.ctx.t("Official extensions", "官方扩展"),
+    }[name];
   };
   const cursor = cursorFor(() => entries().length);
   const open = signal("");
@@ -317,56 +337,141 @@ export function PluginsPanel(props: { ctx: Surface }) {
     const ok = remove ? await m().pluginChange("plugins/remove", { name: p.name }) : await m().pluginChange("plugins/toggleBundle", { name: p.name, enabled: !p.enabled });
     if (ok) manage.set("");
   };
-  bindSurface(props.ctx, () => manage() ? props.ctx.t("↵ toggle · d remove", "↵ 启停 · d 移除") : props.ctx.t("Tab group · m manage · i install", "Tab 分组 · m 管理 · i 安装"), key => {
-    if (manage()) {
-      if (key === "escape") { pending.set(null); manage.set(""); }
-      else if (key === "d") write(true);
-      else if (key === "enter" || key === "space") write(pending() === "remove");
+  bindSurface(
+    props.ctx,
+    () =>
+      manage()
+        ? props.ctx.t("↵ toggle · d remove", "↵ 启停 · d 移除")
+        : props.ctx.t("Tab group · m manage · i install", "Tab 分组 · m 管理 · i 安装"),
+    (key) => {
+      if (manage()) {
+        if (key === "escape") {
+          pending.set(null);
+          manage.set("");
+        } else if (key === "d") write(true);
+        else if (key === "enter" || key === "space") write(pending() === "remove");
+        return true;
+      }
+      if (cursor.move(key)) return true;
+      if (key === "tab" || key === "shift+tab")
+        pick(groups[(groups.indexOf(group()) + (key === "tab" ? 1 : 2)) % groups.length]);
+      else if (key === "enter" || key === "space") toggle();
+      else if (key === "m") startManage();
+      else if (key === "i") props.ctx.onScene?.("plugins");
+      else if (key === "d") {
+        props.ctx.store.runDoctor();
+        props.ctx.store.overlay.set("doctor");
+      } else if (key === "escape" && open()) open.set("");
+      else return false;
       return true;
-    }
-    if (cursor.move(key)) return true;
-    if (key === "tab" || key === "shift+tab") pick(groups[(groups.indexOf(group()) + (key === "tab" ? 1 : 2)) % groups.length]);
-    else if (key === "enter" || key === "space") toggle();
-    else if (key === "m") startManage();
-    else if (key === "i") props.ctx.onScene?.("plugins");
-    else if (key === "d") { props.ctx.store.runDoctor(); props.ctx.store.overlay.set("doctor"); }
-    else if (key === "escape" && open()) open.set("");
-    else return false;
-    return true;
-  });
-  return <View>
-    <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
-      <Each of={[...groups]}>{g => (
-        <Tab testID={`tui-plugin-group-${g()}`} focusable={false} selected={group() === g()} onPress={() => { props.ctx.panel.focusPanel(); pick(g()); }}>
-          <Line text={names()[g()]} />
-        </Tab>
-      )}</Each>
-    </Tabs>
-    <Section ctx={props.ctx} title={`${names()[group()]} · ${entries().length}`} />
-    <If when={error()}><Line wrap text={error() ?? ""} /></If>
-    <If when={busy() && !entries().length}><Line dim text={props.ctx.t("Loading…", "加载中…")} /></If>
-    <If when={!busy() && !error() && !entries().length && (group() !== "plugins" || !m().bundles().length)}><Line dim text={props.ctx.t("No entries.", "暂无条目。")} /></If>
-    <Each of={entries()} key={e => e.id}>{(item, i) => (
-      <View>
-        <If when={!!section(i())}><Line dim text={section(i())} /></If>
-        <Row ctx={props.ctx} selected={cursor.current() === i()} label={item().label} run={() => { manage.set(""); cursor.select(i()); toggle(); }} />
-        <If when={open() === item().id}>
-          <Line dim wrap text={item().detail} />
-          <If when={group() === "plugins" && !manage() && !!manageable(item().id)}><Press ctx={props.ctx} text={props.ctx.t("Manage", "管理")} run={() => { cursor.select(i()); startManage(); }} /></If>
-          <If when={manage() === item().id}>
-            <View class="flex-row flex-wrap">
-              <Press ctx={props.ctx} text={pending() === "toggle" ? props.ctx.t("Confirm change", "确认修改") : plugin()?.enabled ? props.ctx.t("Disable", "禁用") : props.ctx.t("Enable", "启用")} run={() => write(false)} />
-              <If when={plugin()?.removable}><Press ctx={props.ctx} text={pending() === "remove" ? props.ctx.t("Confirm removal", "确认移除") : props.ctx.t("Remove", "移除")} run={() => write(true)} /></If>
-              <Press ctx={props.ctx} text={props.ctx.t("Cancel", "取消")} run={() => manage.set("")} />
-            </View>
-          </If>
-        </If>
-      </View>
-    )}</Each>
-    <If when={group() === "plugins" && m().bundles().some(b => tuiGroup(b) === "base")}>
-      <Press ctx={props.ctx} text={expanded() ? props.ctx.t("Collapse base", "折叠基础组件") : props.ctx.t("Show base", "显示基础组件")} run={() => expanded.set(!expanded())} />
-    </If>
-    <If when={group() === "plugins"}><Press ctx={props.ctx} text={props.ctx.t("Install…", "安装…")} run={() => props.ctx.onScene?.("plugins")} /></If>
-    <If when={group() === "mcp"}><Press ctx={props.ctx} text={props.ctx.t("Configure MCP…", "配置 MCP…")} run={() => props.ctx.onScene?.("mcp")} /></If>
-  </View>;
+    },
+  );
+  return (
+    <View>
+      <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
+        <Each of={[...groups]}>
+          {(g) => (
+            <Tab
+              testID={`tui-plugin-group-${g()}`}
+              focusable={false}
+              selected={group() === g()}
+              onPress={() => {
+                props.ctx.panel.focusPanel();
+                pick(g());
+              }}
+            >
+              <Line text={names()[g()]} />
+            </Tab>
+          )}
+        </Each>
+      </Tabs>
+      <Section ctx={props.ctx} title={`${names()[group()]} · ${entries().length}`} />
+      <If when={error()}>
+        <Line wrap text={error() ?? ""} />
+      </If>
+      <If when={busy() && !entries().length}>
+        <Line dim text={props.ctx.t("Loading…", "加载中…")} />
+      </If>
+      <If when={!busy() && !error() && !entries().length}>
+        <Line dim text={props.ctx.t("No entries.", "暂无条目。")} />
+      </If>
+      <Each of={entries()} key={(e) => e.id}>
+        {(item, i) => (
+          <View>
+            <If when={!!section(i())}>
+              <Line dim text={section(i())} />
+            </If>
+            <Row
+              ctx={props.ctx}
+              selected={cursor.current() === i()}
+              label={item().label}
+              run={() => {
+                manage.set("");
+                cursor.select(i());
+                toggle();
+              }}
+            />
+            <If when={open() === item().id}>
+              <Line dim wrap text={item().detail} />
+              <If when={group() === "plugins" && !manage() && !!manageable(item().id)}>
+                <Press
+                  ctx={props.ctx}
+                  text={props.ctx.t("Manage", "管理")}
+                  run={() => {
+                    cursor.select(i());
+                    startManage();
+                  }}
+                />
+              </If>
+              <If when={manage() === item().id}>
+                <View class="flex-row flex-wrap">
+                  <Press
+                    ctx={props.ctx}
+                    text={
+                      pending() === "toggle"
+                        ? props.ctx.t("Confirm change", "确认修改")
+                        : plugin()?.enabled
+                          ? props.ctx.t("Disable", "禁用")
+                          : props.ctx.t("Enable", "启用")
+                    }
+                    run={() => write(false)}
+                  />
+                  <If when={plugin()?.removable}>
+                    <Press
+                      ctx={props.ctx}
+                      text={
+                        pending() === "remove"
+                          ? props.ctx.t("Confirm removal", "确认移除")
+                          : props.ctx.t("Remove", "移除")
+                      }
+                      run={() => write(true)}
+                    />
+                  </If>
+                  <Press
+                    ctx={props.ctx}
+                    text={props.ctx.t("Cancel", "取消")}
+                    run={() => manage.set("")}
+                  />
+                </View>
+              </If>
+            </If>
+          </View>
+        )}
+      </Each>
+      <If when={group() === "plugins"}>
+        <Press
+          ctx={props.ctx}
+          text={props.ctx.t("Install…", "安装…")}
+          run={() => props.ctx.onScene?.("plugins")}
+        />
+      </If>
+      <If when={group() === "mcp"}>
+        <Press
+          ctx={props.ctx}
+          text={props.ctx.t("Configure MCP…", "配置 MCP…")}
+          run={() => props.ctx.onScene?.("mcp")}
+        />
+      </If>
+    </View>
+  );
 }

@@ -91,12 +91,16 @@ export function LibraryScroll(p: {
   id: string;
   compact: boolean;
   resize: (width: number) => void;
+  initialY?: number;
+  onScroll?: (y: number) => void;
   children: JSX.Element;
 }) {
   return (
     <Scroll
       testID={p.id}
       class="bg-background"
+      contentOffset={p.initialY ? { x: 0, y: p.initialY } : undefined}
+      onScroll={p.onScroll ? (event) => p.onScroll?.(event.offset.y) : undefined}
       style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled"
       contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: 12, paddingBottom: 40 }}

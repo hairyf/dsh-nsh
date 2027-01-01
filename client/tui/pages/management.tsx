@@ -1,4 +1,5 @@
 import { catalog } from "../../registry/catalog";
+import { listedPlugins } from "../../registry/plugin-list";
 import { registeredProviders } from "../../inject/providers";
 import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
@@ -235,9 +236,25 @@ function CatalogScene(props: ManagementProps) {
     const flip = (on: boolean) => on ? t("Disable", "停用") : t("Enable", "启用");
     switch (props.scene()) {
       case "plugins": {
-        if (market()) return m().market().map(catalog.display).map(item => ({ title: bundleTitle(item, settings.lang), detail: `${item.installTarget?.spec ?? item.name}  ${bundleSummary(item, settings.lang)}`,
-          actions: !item.installTarget?.spec ? [] : [{ label: t("Review", "核对来源"),
-            run: () => inspect(item.installTarget!.spec, { name: item.name, version: item.installTarget!.version }) }] }));
+        if (market())
+          return listedPlugins(m().market(), m().plugins())
+            .map(catalog.display)
+            .map((item) => ({
+              title: bundleTitle(item, settings.lang),
+              detail: `${item.installTarget?.spec ?? item.name}  ${bundleSummary(item, settings.lang)}`,
+              actions: !item.installTarget?.spec
+                ? []
+                : [
+                    {
+                      label: t("Review", "核对来源"),
+                      run: () =>
+                        inspect(item.installTarget!.spec, {
+                          name: item.name,
+                          version: item.installTarget!.version,
+                        }),
+                    },
+                  ],
+            }));
         const bundle = details();
         if (bundle)
           return pluginComponents(bundle, m().plugins(), settings.lang).map((component) => {
@@ -268,7 +285,7 @@ function CatalogScene(props: ManagementProps) {
           detail: t("Local extension", "本机扩展"),
           actions: [{ label: flip(item.enabled()), run: () => void item.toggle() }],
         }));
-        return tuiBundles(m().bundles())
+        return tuiBundles(m().bundles(), m().plugins())
           .map(catalog.display)
           .map((b): Entry => {
             const writable = tuiGroup(b) !== "base" && !b.readOnlyReason;
