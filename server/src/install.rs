@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod npm;
+pub(crate) use npm::NpmFailure;
 
 pub const DSH_VERSION: &str = env!("DSH_ENGINE_VERSION");
 pub const PYPI_RUNTIME_JSON_URL: &str = concat!(
@@ -102,38 +103,53 @@ pub(crate) mod android;
 #[cfg(any(test, target_os = "android"))]
 mod ubuntu;
 
-async fn download_with_progress(
+pub(crate) async fn download_with_progress(
     client: &reqwest::Client,
     url: &str,
-    start_pct: u8,
-    end_pct: u8,
-    stage: &str,
-    message: &str,
-    progress: &impl Fn(&str, u8, &str),
+    limit: usize,
+    report: &impl Fn(u8, crate::types::DownloadTransfer),
 ) -> Result<Vec<u8>> {
+    use std::time::{Duration, Instant};
     let resp = client.get(url).send().await?.error_for_status()?;
-    let total = resp.content_length();
+    anyhow::ensure!(
+        resp.status().is_success(),
+        "Download source returned a redirect"
+    );
+    let total = resp.content_length().filter(|&n| n > 0);
+    anyhow::ensure!(
+        total.is_none_or(|n| n <= limit as u64),
+        "Archive is too large"
+    );
     let mut stream = resp.bytes_stream();
-    let mut out = match total {
-        Some(len) if len <= 512 * 1024 * 1024 => Vec::with_capacity(len as usize),
-        _ => Vec::new(),
+    let mut out = Vec::with_capacity(total.unwrap_or(0) as usize);
+    let start = Instant::now();
+    let mut next = start;
+    let emit = |bytes: u64| {
+        let elapsed = start.elapsed().as_secs_f64();
+        let pct = total.map_or(0, |len| (100 * bytes / len).min(100) as u8);
+        report(
+            pct,
+            crate::types::DownloadTransfer {
+                bytes,
+                total,
+                bytes_per_second: if elapsed >= 0.1 {
+                    (bytes as f64 / elapsed) as u64
+                } else {
+                    0
+                },
+            },
+        );
     };
-    let mut last_pct = start_pct;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
+        anyhow::ensure!(out.len() + chunk.len() <= limit, "Archive is too large");
         out.extend_from_slice(&chunk);
-        if let Some(len) = total
-            && len > 0
-        {
-            let span = (end_pct.saturating_sub(start_pct)) as f64;
-            let ratio = (out.len() as f64 / len as f64).clamp(0.0, 1.0);
-            let pct = start_pct + (span * ratio).round() as u8;
-            if pct > last_pct {
-                last_pct = pct;
-                progress(stage, pct, message);
-            }
+        if Instant::now() >= next {
+            emit(out.len() as u64);
+            next = Instant::now() + Duration::from_millis(200);
         }
     }
+    emit(out.len() as u64);
     Ok(out)
 }
 
@@ -200,7 +216,13 @@ pub(crate) fn baseline() -> Version {
 }
 
 pub(crate) fn supported_engine(raw: &str) -> bool {
-    engine_version(raw).is_some_and(|v| same_engine_line(&v, &baseline()))
+    engine_version(raw).is_some_and(|v| supported_version(&v, &baseline()))
+}
+
+fn supported_version(version: &Version, base: &Version) -> bool {
+    same_engine_line(version, base)
+        && (cfg!(any(target_os = "android", target_os = "ios"))
+            || !version.cmp_precedence(base).is_lt())
 }
 
 impl crate::types::EngineMismatch {
@@ -236,7 +258,7 @@ pub(crate) fn version_dir(home: &Path, version: &Version) -> PathBuf {
     managed_runtime_dir(home).with_file_name(format!("nsh-runtime-{version}"))
 }
 
-pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
+fn recorded_update(home: &Path) -> Option<(PathBuf, Version)> {
     use crate::runtime::managed;
     let raw = active_selection(home)?;
     // Bare version numbers are baseline consent. Older builds stored an update UUID.
@@ -252,7 +274,62 @@ pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
         let installed = managed::npm_version(&npm)?;
         (npm, installed)
     };
-    same_engine_line(&installed, &baseline()).then(|| dir.join(managed::ENTRY))
+    Some((dir.join(managed::ENTRY), installed))
+}
+
+pub(crate) fn selected_update(home: &Path) -> Option<PathBuf> {
+    let (entry, version) = recorded_update(home)?;
+    supported_version(&version, &baseline()).then_some(entry)
+}
+
+// Detect an upgrade before preparing Node. The old npm launcher itself may be
+// unusable until Node is installed; its package metadata is still readable.
+pub(crate) fn previous_version(home: &Path) -> Option<String> {
+    previous_managed_version(home)
+        .or_else(|| find_system(home, |v| v.cmp_precedence(&baseline()).is_lt())?.version)
+}
+
+pub(crate) fn previous_managed_version(home: &Path) -> Option<String> {
+    use crate::runtime::managed;
+    let base = baseline();
+    let older = |v: &Version| v.cmp_precedence(&base).is_lt();
+    if let Some(version) = recorded_update(home).map(|(_, v)| v).or_else(|| {
+        // A bare version is prior baseline consent. A dangling npm: or UUID
+        // marker after cleanup must not revive an already completed upgrade.
+        engine_version(active_selection(home)?.trim())
+    }) {
+        return older(&version).then(|| version.to_string());
+    }
+    let root = home.join("dsh-runtimes");
+    let legacy = root.join("nsh-runtime");
+    let version = fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|item| {
+            let name = item.file_name();
+            let name = name.to_str()?;
+            if name.starts_with("nsh-seed-") {
+                managed::npm_version(&item.path())
+            } else if name.starts_with("nsh-runtime-") {
+                managed::installed_version(&item.path())
+            } else {
+                None
+            }
+        })
+        .chain(managed::npm_version(&legacy.join("npm")))
+        .filter(older)
+        .max_by(Version::cmp_precedence);
+    if let Some(version) = version {
+        return Some(version.to_string());
+    }
+    let wheel = legacy.join(current_platform_target()?.binary_name);
+    binary(&wheel, home, "managed-wheel")?
+        .version
+        .as_deref()
+        .and_then(engine_version)
+        .filter(older)
+        .map(|v| v.to_string())
 }
 
 fn binary(path: &Path, home: &Path, source: &str) -> Option<DshBinaryInfo> {
@@ -274,6 +351,10 @@ pub(crate) fn pinned_binary(path: &Path, home: &Path, source: &str) -> Option<Ds
 }
 
 pub(crate) fn system_candidate(home: &Path) -> Option<DshBinaryInfo> {
+    find_system(home, |v| supported_version(v, &baseline()))
+}
+
+fn find_system(home: &Path, accept: impl Fn(&Version) -> bool) -> Option<DshBinaryInfo> {
     let mut seen = std::collections::HashSet::new();
     let private = home.join("dsh-runtimes");
     let paths = which::which_all_global("dsh")
@@ -301,7 +382,7 @@ pub(crate) fn system_candidate(home: &Path) -> Option<DshBinaryInfo> {
         .find_map(|(path, source)| {
             let version = crate::tools::system_version(&path, build_dsh_command(&path, home))?;
             let version = engine_version(&version)?;
-            same_engine_line(&version, &baseline()).then(|| DshBinaryInfo {
+            accept(&version).then(|| DshBinaryInfo {
                 path: path.to_string_lossy().into_owned(),
                 source: source.to_owned(),
                 version: Some(version.to_string()),
@@ -389,6 +470,7 @@ pub fn detect_dsh(home: &Path) -> Option<DshBinaryInfo> {
 fn detect_managed_binary(home: &Path, dir: &Path) -> Option<DshBinaryInfo> {
     if let Some(target) = current_platform_target()
         && let Some(info) = binary(&dir.join(target.binary_name), home, "managed-wheel")
+        && info.version.as_deref().is_some_and(supported_engine)
     {
         return Some(info);
     }
@@ -567,6 +649,14 @@ pub async fn ensure_dsh_installed(
     dsh_home: &Path,
     progress: impl Fn(&str, u8, &str),
 ) -> Result<DshBinaryInfo> {
+    ensure_with_transfer(dsh_home, progress, &|_| {}).await
+}
+
+pub(crate) async fn ensure_with_transfer(
+    dsh_home: &Path,
+    progress: impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
+) -> Result<DshBinaryInfo> {
     #[cfg(target_os = "android")]
     {
         progress("glibc-extract", 35, "preparing bundled Android runtime");
@@ -578,7 +668,7 @@ pub async fn ensure_dsh_installed(
         }
         bail!(crate::types::EngineMismatch::new(&found));
     }
-    install_managed_dsh(dsh_home, progress).await
+    install_managed_dsh(dsh_home, progress, transfer).await
 }
 
 pub(crate) async fn ensure_managed_dsh(home: &Path) -> Result<DshBinaryInfo> {
@@ -587,47 +677,85 @@ pub(crate) async fn ensure_managed_dsh(home: &Path) -> Result<DshBinaryInfo> {
     if let Some(info) = managed_candidate(home) {
         return Ok(info);
     }
-    install_managed_dsh(home, |_, _, _| {}).await
+    install_managed_dsh(home, |_, _, _| {}, &|_| {}).await
 }
 
 async fn install_managed_dsh(
     dsh_home: &Path,
     progress: impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<DshBinaryInfo> {
     let _lease = crate::runtime::managed::lease(dsh_home, &managed_runtime_dir(dsh_home))?;
     #[cfg(target_os = "android")]
     {
+        let _ = transfer;
         progress("extract", 50, "unpacking bundled Android DSH");
         return android::install(dsh_home).await;
     }
     #[cfg(not(target_os = "android"))]
-    install_desktop_dsh(dsh_home, progress).await
+    install_desktop_dsh(dsh_home, progress, transfer).await
 }
 
 #[cfg(not(target_os = "android"))]
 async fn install_desktop_dsh(
     dsh_home: &Path,
     progress: impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<DshBinaryInfo> {
-    if let Some(bundle) = &crate::offline::BUNDLE {
-        progress("extract", 50, "installing bundled DSH runtime");
-        return bundle.install(dsh_home).await;
-    }
-    if let Some(target) = current_platform_target() {
-        match install_pinned_wheel(&target, dsh_home, &progress).await {
-            Ok(info) => return Ok(info),
-            Err(_) => progress("fallback", 45, "standalone wheel unavailable; trying npm"),
+    // Desktop and TUI can start concurrently against the same profile. A
+    // runtime lease prevents deletion; this distinct lock serializes writers.
+    let lock = crate::runtime::managed::lock_file(
+        dsh_home,
+        &PathBuf::from(format!("nsh-install-{DSH_VERSION}")),
+    )?;
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&lock) {
+            Ok(()) => break,
+            Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            Err(e) => return Err(e.into()),
         }
     }
-    npm::install(dsh_home, &progress).await
+    if let Some(existing) = managed_candidate(dsh_home) {
+        return Ok(existing);
+    }
+    if let Some(bundle) = &crate::offline::BUNDLE {
+        progress("extract", 0, "installing bundled DSH runtime");
+        return bundle.install(dsh_home).await;
+    }
+    let prefs = crate::environment::load(dsh_home);
+    let automatic = prefs.install_source == crate::environment::InstallSource::Auto;
+    let configured = if automatic {
+        let mut dir = managed_runtime_dir(dsh_home).join("npm");
+        if !dir.is_dir() {
+            dir = dsh_home.to_owned();
+        }
+        npm::configured_registry(dsh_home, &dir).await
+    } else {
+        None
+    };
+    if automatic
+        && !prefs.automatic_mirror()
+        && configured.is_none()
+        && let Some(target) = current_platform_target()
+    {
+        match install_pinned_wheel(&target, dsh_home, &progress, transfer).await {
+            Ok(info) => return Ok(info),
+            Err(_) => progress("fallback", 0, "standalone wheel unavailable; trying npm"),
+        }
+    }
+    npm::install(dsh_home, prefs, configured, &progress).await
 }
 
 async fn install_pinned_wheel(
     target: &PlatformRuntimeTarget,
     dsh_home: &Path,
     progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<DshBinaryInfo> {
-    let info = install_from_pypi_json(PYPI_RUNTIME_JSON_URL, target, dsh_home, progress).await?;
+    let info =
+        install_from_pypi_json(PYPI_RUNTIME_JSON_URL, target, dsh_home, progress, transfer).await?;
     let verified = pinned_binary(Path::new(&info.path), dsh_home, &info.source)
         .with_context(|| format!("expected DSH {DSH_VERSION} after wheel extraction"))?;
     progress("ready", 100, "dsh runtime installed");
@@ -639,6 +767,7 @@ async fn install_from_pypi_json(
     target: &PlatformRuntimeTarget,
     dsh_home: &Path,
     progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<DshBinaryInfo> {
     let client = crate::environment::client(dsh_home, reqwest::Client::builder())
         .user_agent(format!("dsh-nsh/{}", crate::VERSION))
@@ -646,7 +775,11 @@ async fn install_from_pypi_json(
         .read_timeout(std::time::Duration::from_secs(300))
         .build()?;
 
-    progress("metadata", 41, "fetching deepseek-harness-runtime-bin manifest");
+    progress(
+        "metadata",
+        0,
+        "fetching deepseek-harness-runtime-bin manifest",
+    );
     let meta: PypiResponse = client
         .get(metadata_url)
         .send()
@@ -672,22 +805,17 @@ async fn install_from_pypi_json(
         .find(|u| u.filename == filename)
         .ok_or_else(|| anyhow!("no wheel published for tag {}", target.wheel_tag))?;
 
-    progress("download", 42, "downloading standalone DSH runtime");
-    let bytes = download_with_progress(
-        &client,
-        &wheel.url,
-        42,
-        78,
-        "download",
-        "downloading standalone DSH runtime",
-        progress,
-    )
+    progress("download", 0, "downloading standalone DSH runtime");
+    let bytes = download_with_progress(&client, &wheel.url, 512 * 1024 * 1024, &|pct, data| {
+        progress("download", pct, "downloading standalone DSH runtime");
+        transfer(data);
+    })
     .await?;
 
-    progress("verify", 80, "verifying SHA-256 digest");
+    progress("verify", 0, "verifying SHA-256 digest");
     verify_sha256(&bytes, &wheel.digests.sha256)?;
 
-    progress("extract", 85, "extracting standalone dsh runtime");
+    progress("extract", 0, "extracting standalone dsh runtime");
     let dest = managed_runtime_dir(dsh_home);
     let binary = extract_runtime_wheel(&bytes, &dest, target.binary_name)?;
 
@@ -806,6 +934,20 @@ mod tests {
             assert!(!matches(rejected), "{rejected} should not match {range}");
         }
         assert!(engine_version("not a version").is_none());
+    }
+
+    #[test]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    fn desktop_requires_the_baseline_even_on_the_same_release_line() {
+        for (base, old, newer) in [
+            ("0.3.2", "0.3.1", "0.3.3"),
+            ("0.4.0-rc.2", "0.4.0rc1", "0.4.0-rc.3"),
+        ] {
+            let base = engine_version(base).unwrap();
+            assert!(!supported_version(&engine_version(old).unwrap(), &base));
+            assert!(supported_version(&base, &base));
+            assert!(supported_version(&engine_version(newer).unwrap(), &base));
+        }
     }
 
     #[test]
@@ -965,6 +1107,7 @@ mod tests {
             &target,
             dir.path(),
             &|_, _, _| {},
+            &|_| {},
         )
         .await
         .unwrap_err();
@@ -975,21 +1118,33 @@ mod tests {
             &target,
             dir.path(),
             &|_, _, _| {},
+            &|_| {},
         )
         .await
         .unwrap_err();
         assert!(error.to_string().contains("SHA-256 mismatch"));
         assert!(!managed_runtime_dir(dir.path()).exists());
 
+        let percentages = std::sync::Mutex::new(Vec::new());
         let info = install_from_pypi_json(
             &format!("http://{addr}/meta.json"),
             &target,
             dir.path(),
-            &|_, _, _| {},
+            &|stage, pct, _| {
+                if stage == "download" {
+                    percentages.lock().unwrap().push(pct);
+                } else {
+                    assert_eq!(pct, 0);
+                }
+            },
+            &|transfer| assert!(transfer.total.is_some_and(|total| transfer.bytes <= total)),
         )
         .await
         .unwrap();
 
+        let percentages = percentages.into_inner().unwrap();
+        assert_eq!(percentages.first(), Some(&0));
+        assert_eq!(percentages.last(), Some(&100));
         assert_eq!(info.source, "managed-wheel");
         assert_eq!(info.version.as_deref(), Some(DSH_VERSION));
         assert!(Path::new(&info.path).exists());

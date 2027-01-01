@@ -1,6 +1,5 @@
 import { computed, untracked, type JSX, type TextStyle } from "nsh";
 import type { DshStore } from "../shared/app-store";
-import type { TerminalCommand } from "../registry/terminal";
 import { terminalExtensions } from "./dynamic";
 import type { ComposerEditor } from "./actions";
 
@@ -19,7 +18,7 @@ export interface TerminalOverlayProps {
   onClose: () => void;
 }
 export interface TerminalOverlay {
-  name: TerminalCommand | `plugin:${string}`;
+  name: `plugin:${string}`;
   render: (props: TerminalOverlayProps) => JSX.Element;
 }
 export function beforeSend(store: DshStore) {

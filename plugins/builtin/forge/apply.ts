@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { forgeConfiguration, forgeReviews, forgeWorktrees } from "./app";
 import { forgeMeta } from "./meta";
 import { reviewRows, worktreeRows } from "./shared/components";

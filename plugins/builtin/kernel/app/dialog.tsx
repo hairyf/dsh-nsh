@@ -1,3 +1,4 @@
+import { kernelFor, type KernelPicker } from "../shared/runtime";
 import { LucideIcon } from "../../../../client/components/gallery-ui/toast-icons";
 import { DialogNotice } from "../../../../client/app/ui/notice-toast";
 import {
@@ -167,16 +168,21 @@ function Track(p: { percent?: number; active: boolean; label: string }) {
 // Picker and dialog mount separately. Closing may precede the first login status.
 type Pending = { generation: number; task: Promise<void> };
 const loginStarts = new WeakMap<KernelStatus, Pending>();
-  // Codex has two methods; an inconclusive auth probe is not a request to sign in.
-  export async function autoLogin(picker: DshStore["extensions"]["kernel"], kernel:KernelStatus){
-    const current = picker.kernels().find(k => k.id === kernel.id)
-    if (current && (current !== kernel || picker.detecting() || picker.detectFailed()))
-      return
-    if (kernel.id !== 'codex' && kernel.auth === 'missing' && kernel.installed && !isLoginActive(kernel) && !isInstallActive(kernel))
-      await startPickerLogin(picker,kernel)
-  }
+// Codex has two methods; an inconclusive auth probe is not a request to sign in.
+export async function autoLogin(picker: KernelPicker, kernel: KernelStatus) {
+  const current = picker.kernels().find((k) => k.id === kernel.id);
+  if (current && (current !== kernel || picker.detecting() || picker.detectFailed())) return;
+  if (
+    kernel.id !== "codex" &&
+    kernel.auth === "missing" &&
+    kernel.installed &&
+    !isLoginActive(kernel) &&
+    !isInstallActive(kernel)
+  )
+    await startPickerLogin(picker, kernel);
+}
 
-function startPickerLogin(picker: DshStore["extensions"]["kernel"], item: KernelStatus) {
+function startPickerLogin(picker: KernelPicker, item: KernelStatus) {
   const pending = loginStarts.get(item);
   const generation = picker.generation();
   if (pending?.generation === generation) return pending.task;
@@ -241,7 +247,7 @@ export function KernelDialog(p: {
   uninstall?: { path: string; confirm: () => void };
   close: () => void;
 }) {
-  const picker = p.store.extensions.kernel,
+  const picker = kernelFor(p.store),
     t = translate(p.store);
   const k = () => p.current()!;
   const active = computed(() => p.current() && operation(k()));

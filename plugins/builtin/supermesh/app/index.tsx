@@ -2,7 +2,7 @@ import { cleanup, signal } from "nsh";
 import { SupermeshIcon } from "./icon";
 import { supermeshNotifications } from "./notifications";
 import { QueryClient, QueryClientProvider } from "nsh-query";
-import type { AppPluginAdapter, SidebarPluginPageProps } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter, SidebarPluginPageProps } from "@dsh-nsh/extensions";
 import { supermeshMeta } from "../meta";
 import { bindSupermeshStore, isTransientApiError } from "./apis";
 import { bindPluginContext, PluginContext } from "./config/context";

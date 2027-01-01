@@ -1,8 +1,8 @@
 import { View } from "nsh";
-import type { SlotComponent } from "../../../../client/inject/slots";
+import type { SlotComponent } from "@dsh-nsh/extensions";
 import { Line, Press, Section, type Surface } from "../../../../client/tui/side-panel/surface";
 import type { TeamController } from "../shared/controller";
-import type { TuiPluginAdapter } from "../../../../client/inject/tui-types";
+import type { TuiPluginAdapter } from "@dsh-nsh/extensions";
 import { team } from "../meta";
 
 export function teamOverlay(s: TeamController): TuiPluginAdapter {

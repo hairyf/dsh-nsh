@@ -107,17 +107,33 @@ test("devices: desktop pairing card switches across LAN, iroh, quick and custom 
   await app.waitFor("id:devices-pair-qr");
   expect(app.texts().some((t) => t.includes("iroh · 01234567…cdef"))).toBe(true);
   expect(app.shows("id:devices-tunnel-stop")).toBe(true);
-  await app.press("id:devices-tunnel-stop");
-  await app.waitFor("id:devices-tunnel-confirm");
-  await app.press("id:devices-tunnel-confirm");
-  await app.waitFor("id:devices-tunnel-start");
   await app.press("id:devices-pair-method >> text:临时隧道");
+  expect(app.shows("id:devices-tunnel-confirm")).toBe(false);
   await app.waitFor("text:Cloudflare Quick Tunnel");
   await app.press("id:devices-tunnel-start");
   await app.waitFor("text:Cloudflare 请求过多，请稍后重试或使用 iroh / 自定义隧道。");
   await app.press("id:devices-pair-method >> text:自定义");
   await app.waitFor("id:devices-tunnel-url");
   expect(app.shows("id:devices-tunnel-origin")).toBe(true);
+  await app.type("id:devices-tunnel-url", "https://desk.example.com");
+  await app.press("id:devices-tunnel-start");
+  await app.waitFor("text:wss://desk.example.com/");
+  await app.press("id:devices-pair-method >> text:临时隧道");
+  await app.press("id:devices-tunnel-start");
+  await app.waitFor("text:wss://quick.example.invalid/");
+  await app.press("id:devices-pair-method >> text:局域网");
+  await app.waitFor("id:devices-pair-qr");
+  expect(app.shows("id:devices-tunnel-stop")).toBe(false);
+  await app.press("id:devices-pair-method >> text:iroh");
+  await app.waitFor("text:iroh · 01234567…cdef");
+  await app.press("id:devices-tunnel-stop");
+  await app.waitFor("id:devices-tunnel-confirm");
+  await app.press("id:devices-tunnel-confirm");
+  await app.waitFor("id:devices-tunnel-start");
+  await app.press("id:devices-pair-method >> text:自定义");
+  await app.waitFor("text:wss://desk.example.com/");
+  await app.press("id:devices-pair-method >> text:临时隧道");
+  await app.waitFor("text:wss://quick.example.invalid/");
 });
 
 test("devices: mobile management displays iroh and tunnel previews and subtitles", async () => {
@@ -139,6 +155,40 @@ test("devices: mobile management displays iroh and tunnel previews and subtitles
   await app.waitFor("text:iroh · 01234567…cdef");
 });
 
+test("iOS: local network guidance is limited to unreachable LAN routes and keeps pairing secrets private", async () => {
+  const iroh = "t=iroh%3A%2F%2F" + "0123456789abcdef".repeat(4);
+  const direct = iroh + "&i=10.0.0.1%3A55726%2C192.168.1.6%3A55726";
+  for (const [route, failure, expected] of [
+    [direct, "gateway/timeout", "本地网络"],
+    ["a=192.168.1.6%3A61868", "gateway/tcp-unreachable", "本地网络"],
+    [iroh + "&i=aps1-1.relay.n0.iroh.link.", "gateway/tunnel-unreachable", "iroh 配对失败"],
+    [direct, "gateway/expired", "配对码已失效"],
+    [direct, "gateway/version", "无法验证配对信息"],
+  ] as const) {
+    const app = await open("./tunnel-card.fixture.tsx", {
+      platform: "ios",
+      width: 393,
+      height: 852,
+      reducedMotion: true,
+      colorScheme: route === direct ? "light" : "dark",
+      host: { params: { failure } },
+    });
+    await app.waitFor("id:mobile-pair-toggle");
+    expect(app.texts().join(" ")).toContain("此版本无法在手机上运行 DSH");
+    await app.press("id:mobile-pair-toggle");
+    const link = "dnsh://pair?v=1&k=" + "A".repeat(43) + "&s=c2FtcGxl&" + route;
+    await app.type("id:mobile-pair-input", link);
+    await app.press("id:mobile-pair-submit");
+    await app.waitUntil(() => app.texts().some((text) => text.includes(expected)));
+    const messages = app
+      .texts()
+      .filter((text) => text !== link)
+      .join(" ");
+    expect(messages.includes("本地网络")).toBe(expected === "本地网络");
+    expect(messages.includes("c2FtcGxl")).toBe(false);
+  }
+});
+
 test("devices: unavailable pairing card omits disconnected error and retry until start fails", async () => {
   const app = await open("./pair-card.fixture.tsx", {
     platform: "windows",
@@ -147,6 +197,7 @@ test("devices: unavailable pairing card omits disconnected error and retry until
     reducedMotion: true,
   });
   await app.waitFor("id:finish-discovery");
+  await app.press("id:devices-pair-method >> text:iroh");
   await app.press("id:finish-discovery");
   await app.waitFor("id:devices-gateway-unavailable");
   expect(app.shows("id:devices-gateway-start")).toBe(true);
@@ -156,6 +207,10 @@ test("devices: unavailable pairing card omits disconnected error and retry until
   ).toBe(false);
   await app.press("id:devices-gateway-start >> role:button");
   await app.waitFor("text:本机配对网关启动失败。");
+  await app.press("id:devices-pair-method >> text:自定义");
+  await app.press("id:devices-pair-method >> text:临时隧道");
+  await app.press("id:devices-pair-method >> text:局域网");
+  expect(app.shows("id:devices-gateway-start")).toBe(true);
   expect(app.shows("id:devices-retry")).toBe(false);
 });
 

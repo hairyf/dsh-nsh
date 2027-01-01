@@ -6,6 +6,7 @@ export type * from "./contracts/rpc";
 export type OverlayKind =
   | null
   | "workspace-import"
+  | "runtime-source"
   | `plugin:${string}` | "model" | "effort" | "permission" | "preset" | "plan"
   | "skills" | "mcp" | "plugin" | "migrate" | "workspace" | "panel"
   | "lang"

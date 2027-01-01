@@ -48,11 +48,26 @@ export function componentSwitch(manager: ReturnType<typeof createManagement>, bu
   const name = row.moduleName;
   const embedded = catalog.embedded(name) ? manager.bundles().find(b => b.name === name) : undefined;
   const enabled = embedded?.enabled ?? row.enabled;
-  const disabled = !bundle.enabled || !row.entryId || !!row.readOnlyReason || !!embedded?.readOnlyReason ||
-    !!manager.incompatiblePlugins()[bundle.name] || manager.busy(bundle.name) || manager.busy(name);
+  const reload =
+    !row.entryId &&
+    bundle.rows.length === 1 &&
+    bundle.installed &&
+    !bundle.readOnlyReason &&
+    !bundle.error &&
+    !bundle.official &&
+    !embedded;
+  const disabled =
+    !bundle.enabled ||
+    (!row.entryId && !reload) ||
+    !!row.readOnlyReason ||
+    !!embedded?.readOnlyReason ||
+    !!manager.incompatiblePlugins()[bundle.name] ||
+    manager.busy(bundle.name) ||
+    manager.busy(name);
   function change(next: boolean) {
     if (disabled || next === enabled) return;
-    if (embedded) void manager.pluginChange("plugins/toggleBundle", { name, enabled: next });
+    if (reload) void manager.reloadComponent(bundle.name, row.rowId);
+    else if (embedded) void manager.pluginChange("plugins/toggleBundle", { name, enabled: next });
     else void manager.pluginChange("plugins/toggle", { id: row.entryId, enabled: next }, bundle.name);
   }
   return { enabled, disabled, change };
@@ -538,6 +553,29 @@ export function createManagement(
     });
     return ok ?? false;
   }
+  // A newly selected package may have no loader entry until the Host applies
+  // its patch. Ask it to republish this package, then use its actual entry ID.
+  async function reloadComponent(name: string, rowId: string) {
+    const live = pluginGuard();
+    if (!(await pluginChange("plugins/toggleBundle", { name, enabled: true })) || !live()) return;
+    const bundle = bundles().find((item) => item.name === name);
+    const row = bundle?.rows.find((item) => item.rowId === rowId);
+    if (!bundle?.enabled || !row?.entryId || errors().plugins) {
+      showNotice(
+        name,
+        errors().plugins ||
+          t(
+            "组件尚未加载，请重启内核后重试。",
+            "Component not loaded. Restart the runtime and retry.",
+          ),
+        "warning",
+      );
+      return;
+    }
+    const entry = plugins().find((item) => item.entryId === row.entryId);
+    if (entry && !entry.enabled && !entry.readOnlyReason)
+      await pluginChange("plugins/toggle", { id: entry.entryId, enabled: true }, name);
+  }
   async function toggleEmbedded(name: string, enabled: boolean): Promise<boolean> {
     const meta = catalog.meta(name);
     const bundle = bundles().find(b => b.name === name);
@@ -730,6 +768,7 @@ export function createManagement(
     observe,
     watchPlugins,
     pluginChange,
+    reloadComponent,
     incompatiblePlugins,
     pluginUpdates,
     checkPluginUpdates,

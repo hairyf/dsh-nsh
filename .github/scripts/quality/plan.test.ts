@@ -23,6 +23,7 @@ test("release notes do not expand a code change into a full native run", () => {
     plan([
       notes,
       "docs/tui-parity.md",
+      "website/src/pages/[...lang].astro",
       "plugins/builtin/bot/tests/unit/read.test.ts",
       "packages/dsh-nsh-link/index.js",
       ".github/workflows/release-link.yml",
@@ -35,9 +36,21 @@ test("release notes do not expand a code change into a full native run", () => {
   assert.deepEqual(plan([notes, "plugins/builtin/bot/app/details/detail-avatar.tsx"]), {
     ...empty,
     app: true,
-    tui: true,
     platforms: ["app-android", "app-ios"],
   });
+  assert.deepEqual(plan(["plugins/builtin/rewind/tui/picker.tsx"]), { ...empty, tui: true });
+  assert.deepEqual(
+    plan([
+      "client/app/tests/device-restore.test.ts",
+      "plugins/builtin/bot/tests/sidebar/mobile-drawer.test.ts",
+    ]),
+    { ...empty, app: true },
+  );
+  assert.deepEqual(plan(["client/tui/prompt/clipboard.fixture.tsx"]), { ...empty, tui: true });
+  assert.deepEqual(
+    plan(["client/app/tests/native-smoke.test.ts"]).platforms,
+    platforms.filter((row) => row.product === "App").map((row) => row.id),
+  );
 });
 
 test("cross-host moves and shared inputs select both suites", () => {
@@ -68,7 +81,7 @@ test("cross-host moves and shared inputs select both suites", () => {
     "app-macos",
     "app-windows",
   ]);
-  assert.deepEqual(plan(["client/app/tests/device-restore.test.ts"]).platforms, [
+  assert.deepEqual(plan(["client/app/features/chat/composer.tsx"]).platforms, [
     "app-android",
     "app-ios",
   ]);
@@ -144,22 +157,22 @@ test("trial builds sample the affected products and release candidates build eve
     "packages/dsh-nsh/package.json",
   ]);
   assert.deepEqual(mixed.packages, ["dnsh-linux-x64", "mobile-ios"]);
-  assert.equal(mixed.platforms.length, 8);
+  assert.equal(mixed.platforms.length, 7);
+  assert.ok(!mixed.platforms.includes("tui-linux"));
   assert.deepEqual(plan([".github/workflows/packages.yml"]).packages, [
     "standard-linux-x64",
     "dnsh-linux-x64",
   ]);
   assert.equal(plan(["nsh.json"]).packages.length, 0);
   assert.equal(plan(["nsh.json"], true).packages.length, 18);
+  assert.equal(plan(["nsh.json"], true).platforms.length, 8);
 });
 
 test("matrix edits exercise the TUI on the runners used for its release packages", () => {
   const targets = plan([".github/scripts/quality/targets.ts"]);
   const terminals = platforms.filter((row) => row.product === "TUI");
-  assert.deepEqual(
-    targets.platforms,
-    terminals.map((row) => row.id),
-  );
+  assert.deepEqual(targets.platforms, ["tui-macos", "tui-windows"]);
+  assert.ok(targets.packages.includes("dnsh-linux-x64"));
   for (const host of terminals) {
     const arch = host.platform === "macos" ? "arm64" : "x64";
     const [pkg] = selectTargets("packages", "", host.platform, "tui", arch);

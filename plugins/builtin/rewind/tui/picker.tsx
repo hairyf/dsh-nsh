@@ -5,7 +5,7 @@ import { CELL_HEIGHT } from "../../../../client/tui/config";
 import { windowOf } from "../../../../client/tui/pages/session-model";
 import { choiceWheel } from "../../../../client/tui/ui/choice-wheel";
 import { Line } from "../../../../client/tui/side-panel/surface";
-import type { TerminalOverlayProps } from "../../../../client/inject/terminal-actions";
+import type { TerminalOverlayProps } from "@dsh-nsh/extensions";
 import { capability, eligible, rewindController } from "../shared/controller";
 import type { Target } from "../shared/engine";
 

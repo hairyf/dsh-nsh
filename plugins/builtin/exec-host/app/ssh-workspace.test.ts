@@ -238,6 +238,7 @@ test("sending reconnects a disconnected workspace before creating or resuming a 
   await app.submit(input);
   await app.waitFor("text:OpenPending");
   expect(app.enabled(input)).toBe(true);
+  expect(app.value(input)).toBe("follow up");
   expect(app.enabled("id:app-composer-send")).toBe(false);
   await app.press("id:fixture-resolve-open");
   await app.waitFor("text:ssh-project received follow up");

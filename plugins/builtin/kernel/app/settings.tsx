@@ -1,3 +1,4 @@
+import { kernelFor } from "../shared/runtime";
 import { computed, effect, linkedSignal, signal, untracked, Text, View, type JSX } from "nsh";
 import { KernelDialog, InstallProgress, messages, autoLogin } from "./dialog";
 export { KernelDialog };
@@ -38,7 +39,7 @@ const line = {
   minHeight: 38,
 } as const;
 function KernelRow(p: { store: DshStore; item: KernelStatus; revision: number; first: boolean }) {
-  const picker = p.store.extensions.kernel,
+  const picker = kernelFor(p.store),
     m = () => messages(p.store);
   const k = () => p.item;
   const installing = () => operation(k()) === "install",
@@ -244,7 +245,7 @@ function KernelRow(p: { store: DshStore; item: KernelStatus; revision: number; f
   );
 }
 export function KernelSettings(p: { store: DshStore; compact: boolean; back: () => void; components?: JSX.Element }) {
-  const picker = p.store.extensions.kernel,
+  const picker = kernelFor(p.store),
     t = translate(p.store),
     revision = signal(0);
   async function refresh() {

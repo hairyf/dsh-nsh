@@ -4,7 +4,7 @@ import type {
   AppPluginAdapter,
   WorkspaceCreatorActions,
   WorkspaceProviderController,
-} from "../../../../client/inject/app-types";
+} from "@dsh-nsh/extensions";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { RemoteHost } from "../../../../client/shared/domain-types";
 import { sshLocation } from "../../../../client/shared/ssh-workspace";

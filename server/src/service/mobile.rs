@@ -147,7 +147,7 @@ impl DshNshService {
         self.publish_inventory(&conn, inventory, ticket, None)?;
         self.active_gateway.lock().unwrap().take();
         self.streams.lock().unwrap().clear();
-        self.catalog.refresh(conn.clone());
+        self.attach_catalog(conn.clone(), "local");
         *current = Some(conn);
         Ok(())
     }

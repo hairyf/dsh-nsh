@@ -2,20 +2,30 @@ import { actionError } from "../../ui/action-error";
 import { cleanup, Clipboard, openUrl, signal, Text, View } from "nsh";
 import { Badge, Button, colors } from "../../../components/gallery-ui/index";
 import { showAppNotice } from "../../ui/notice-toast";
-import { isOAuth, type OAuthAttempt, type OAuthId, type OAuthList } from "../../../shared/provider-auth";
+import {
+  accountProviderId,
+  isOAuth,
+  type OAuthAttempt,
+  type OAuthId,
+  type OAuthList,
+} from "../../../shared/provider-auth";
 import { credentialUnknown, type Provider } from "../../../shared/providers";
 import { Actions, Field, Note, type PageProps, translator } from "../../pages/layout";
 import { createAccount } from "../sessions/account-state";
 import { Choice, row } from "./controls";
+import type { RuntimeSetup } from "../../pages/runtime-setup";
 
 export function createProviderAuth(store: PageProps["store"], ready: () => boolean) {
   const t = translator(store);
   const account = createAccount({ store, t });
   const data = signal<OAuthList | null>(null), failed = signal(false);
   let epoch = 0;
-  cleanup(() => { epoch++; });
-  const route = (id: string) => data()?.providers.find(item => item.id === id);
-  const signedIn = (id: string) => id === "deepseek-custom" ? account.signedIn() : !!route(id)?.authorized;
+  cleanup(() => {
+    epoch++;
+  });
+  const route = (id: string) => data()?.providers.find((item) => item.id === id);
+  const signedIn = (id: string) =>
+    id === accountProviderId ? account.signedIn() : !!route(id)?.authorized;
   async function refresh() {
     const request = ++epoch;
     try {
@@ -46,9 +56,7 @@ export function StatusChip(p: { auth: ProviderAuth; provider: Provider }) {
   const t = translator(p.auth.store);
   const signed = () => p.auth.signedIn(p.provider.id);
   const label = () =>
-    p.provider.id === "neartoken"
-      ? t("暂不支持", "Not supported yet")
-      : !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
+    !p.auth.ready() || (isOAuth(p.provider.id) && !p.auth.route(p.provider.id))
         ? t("待同步", "Not synced")
         : signed()
           ? t("已登录", "Signed in")
@@ -64,14 +72,34 @@ export function StatusChip(p: { auth: ProviderAuth; provider: Provider }) {
   );
 }
 
-export function ProviderLogin(p: { auth: ProviderAuth; provider: Provider; changed: () => void }) {
-  const { store, account } = p.auth, t = translator(store);
+export function ProviderLogin(p: {
+  auth: ProviderAuth;
+  provider: Provider;
+  changed: () => void;
+  setup?: RuntimeSetup;
+}) {
+  const { store, account } = p.auth,
+    t = translator(store);
   const id = p.provider.id;
-  if (!isOAuth(id)) return <View style={{ ...row, justifyContent: "space-between" }}>
-    <StatusChip auth={p.auth} provider={p.provider} />
-    <Button testID="deepseek-login" variant="secondary" label={account.signedIn() ? t("退出登录", "Sign out") : t("登录", "Sign in")}
-      onPress={() => account.signedIn() ? account.confirmLogout() : account.start()} />
-  </View>;
+  if (!isOAuth(id))
+    return (
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <StatusChip auth={p.auth} provider={p.provider} />
+        <Button
+          testID="deepseek-login"
+          variant="secondary"
+          label={account.signedIn() ? t("退出登录", "Sign out") : t("登录", "Sign in")}
+          onPress={async () => {
+            if (account.signedIn()) {
+              account.confirmLogout();
+              return;
+            }
+            if (p.setup?.configuring() && !(await p.setup.wait())) return;
+            if (!account.signedIn()) account.start();
+          }}
+        />
+      </View>
+    );
   return <OAuthPanel id={id} auth={p.auth} provider={p.provider} changed={p.changed} />;
 }
 

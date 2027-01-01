@@ -1,27 +1,35 @@
-import { effect } from "nsh";
+import type { DshStore, ExtensionContext } from "@dsh-nsh/extensions";
 import { createKernelPicker } from "./picker";
-import { ROUTE_PREFIX } from "./constants";
-import { thirdKernelMeta } from "../meta";
-import type { connectBridge } from "../../../../client/shared/bridge";
 
-export function createRuntime(
-  bridge: ReturnType<typeof connectBridge>,
-  session: () => string | null,
-  chinese: () => boolean,
-  selected: (sessionId: string, provider: string, model: string) => void,
-  enabled: (meta: typeof thirdKernelMeta) => boolean,
-) {
-  const available = () => enabled(thirdKernelMeta);
-  const kernel = createKernelPicker(bridge, session, chinese, selected, available);
-  let wasAvailable = available();
-  effect(() => {
-    const current = available();
-    if (wasAvailable && !current) kernel.invalidate();
-    wasAvailable = current;
-  });
-  return {
-    kernel,
-    modelAvailable: (provider: string) => !provider.startsWith(ROUTE_PREFIX) || available(),
-    reset: () => kernel.reset(),
+export type KernelPicker = ReturnType<typeof createKernelPicker>;
+// App and TUI can wrap the store. Both retain the same deviceScope accessor.
+const pickers = new WeakMap<object, KernelPicker>();
+
+export function kernelFor(store: DshStore) {
+  const picker = pickers.get(store.deviceScope ?? store);
+  if (!picker) throw Error("Kernel picker is not mounted");
+  return picker;
+}
+
+export function bindPicker(store: DshStore, picker: KernelPicker) {
+  const owner = store.deviceScope ?? store;
+  pickers.set(owner, picker);
+  return () => {
+    if (pickers.get(owner) !== picker) return;
+    picker.invalidate();
+    pickers.delete(owner);
   };
+}
+
+export function mountKernel(ctx: ExtensionContext) {
+  const { store } = ctx;
+  const picker = createKernelPicker(
+    { requestAsync: ctx.request, showNotice: store.showNotice },
+    () => store.activeSessionId() ?? null,
+    () => store.settings().lang === "zh-CN",
+    store.modelSelected,
+    ctx.isActive,
+  );
+  ctx.on("dispose", bindPicker(store, picker));
+  return picker;
 }

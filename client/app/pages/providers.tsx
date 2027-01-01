@@ -5,7 +5,14 @@ import { cancelModal, modalEscape, modalOpen } from "../../components/native/mod
 import { platform, cleanup, computed, effect, untracked, Scroll, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Press } from "../../components/gallery-ui/index";
 import { showAppNotice } from "../ui/notice-toast";
-import { directory, presets } from "../../shared/provider-directory";
+import { presets } from "../../shared/provider-directory";
+import {
+  providerDirectory,
+  providerOwner,
+  registeredProviders,
+  syncProviderOwners,
+  type DirectoryProvider,
+} from "../../inject/providers";
 import { chatModel, type Provider, type ProviderSnapshot } from "../../shared/providers";
 import { Flag, row, Search } from "../features/providers/controls";
 import { ProviderIcon } from "../features/providers/brand";
@@ -13,9 +20,10 @@ import { ProviderDetail } from "../features/providers/detail";
 import { AddProviderDialog } from "../features/providers/add-dialog";
 import { Actions, Note, type PageProps, translator } from "./layout";
 
-import { isOAuth } from "../../shared/provider-auth";
+import { accountProviderId, isOAuth } from "../../shared/provider-auth";
 import { createProviderAuth, StatusChip } from "../features/providers/auth";
 import { AccountDialog } from "../features/sessions/account-footer";
+import type { RuntimeSetup } from "./runtime-setup";
 
 export function Providers(
   p: PageProps & {
@@ -24,6 +32,7 @@ export function Providers(
     originTitle?: string;
     leaveDetail?: () => void;
     bindProviderBack?: (handler: () => void) => () => void;
+    setup?: RuntimeSetup;
   },
 ) {
   const s = p.store,
@@ -36,6 +45,14 @@ export function Providers(
   const selected = signal(p.initialProvider ?? "");
   const busy = signal(false);
   const dirty = signal(false), pending = signal(false), adding = signal(false);
+  const draftOwner = p.setup ? s.deviceScope() : undefined;
+  const localDraft = () => !!p.setup && draftOwner === s.deviceScope() && !s.runtime().safeMode;
+  const drafting = () => localDraft() && (!snapshot() || !!p.setup?.configuring());
+  effect(() => {
+    const keep = dirty() || adding() || busy();
+    untracked(() => p.setup?.dirty.set(keep));
+  });
+  cleanup(() => p.setup?.dirty.set(false));
   const ready = () => !!snapshot() && !error() && !!host();
   const host = computed(() => {
     const runtime = s.runtime();
@@ -43,20 +60,34 @@ export function Providers(
     return JSON.stringify([s.deviceScope?.(), runtime.profile, runtime.dshPid, runtime.dshUrl]);
   });
   const auth = createProviderAuth(s, ready);
-  const items = computed(() => directory(snapshot()?.providers ?? [], auth.route));
+  effect(() => {
+    for (const { id, source } of registeredProviders.entries(s)) {
+      if (id !== accountProviderId && !auth.route(id)) continue;
+      const linked = auth.signedIn(id);
+      untracked(() => source.syncAccount(linked));
+    }
+  });
+  const items = computed(() => providerDirectory(s, snapshot()?.providers ?? [], auth.route));
+  const registered = (id: string) => registeredProviders.entries(s).some((item) => item.id === id);
   const detailId = () => (items().some((item) => item.id === selected()) ? selected() : "");
-  const description = (item: Provider) => {
-    const preset = presets.get(item.id);
+  const description = (item: DirectoryProvider) => {
+    const preset = item.extension ? undefined : presets.get(item.id);
     return item.description || t(preset?.description || "暂无描述", preset?.descriptionEn || "No description");
   };
   const groups = computed(() => {
     const q = query().trim().toLowerCase();
     const list = items().filter(item => `${item.displayName ?? ""} ${item.id} ${description(item)}`.toLowerCase().includes(q));
     return [
-      { title: t("已启用提供商", "Enabled providers"), rows: list.filter(item => item.enabled) },
-      { title: t("自定义提供商", "Custom providers"), rows: list.filter(item => !item.enabled && !presets.has(item.id)) },
-      { title: t("未启用提供商", "Disabled providers"), rows: list.filter(item => !item.enabled && presets.has(item.id)) },
-    ].filter(g => g.rows.length);
+      { title: t("已启用提供商", "Enabled providers"), rows: list.filter((item) => item.enabled) },
+      {
+        title: t("自定义提供商", "Custom providers"),
+        rows: list.filter((item) => !item.enabled && !presets.has(item.id) && !item.extension),
+      },
+      {
+        title: t("未启用提供商", "Disabled providers"),
+        rows: list.filter((item) => !item.enabled && (presets.has(item.id) || item.extension)),
+      },
+    ].filter((g) => g.rows.length);
   });
   const columns = () => Math.max(1, Math.min(3, Math.floor((width() + 12) / 232)));
   const cellWidth = () => Math.max(1, Math.floor((width() + 12) / columns()) - 12);
@@ -69,7 +100,14 @@ export function Providers(
     try {
       const data = await s.requestAsync<ProviderSnapshot>("providers/list");
       if (current()) {
-        if (selected() && !presets.has(selected()) && !data.providers.some(item => item.id === selected())) back();
+        if (
+          selected() &&
+          !presets.has(selected()) &&
+          !registered(selected()) &&
+          !data.providers.some((item) => item.id === selected())
+        )
+          back();
+        syncProviderOwners(s, data);
         snapshot.set(data);
         error.set(false);
       }
@@ -80,6 +118,15 @@ export function Providers(
   effect(() => {
     const connection = host();
     untracked(() => {
+      // The first local connection belongs to this draft. A retry may change
+      // the PID, but an owner or profile change always invalidates the draft.
+      if (localDraft() && (dirty() || adding() || busy())) {
+        if (connection && !busy()) {
+          void load();
+          void auth.refresh();
+        }
+        return;
+      }
       generation++;
       busy.set(false);
       dirty.set(false);
@@ -96,6 +143,13 @@ export function Providers(
     if (p.leaveDetail) p.leaveDetail();
     else selected.set("");
   }
+  effect(() => {
+    const id = selected();
+    if (!id || !registered(id)) return;
+    return () => {
+      if (!disposed && selected() === id && !registered(id)) back();
+    };
+  });
   function goBack() {
     if (busy()) return;
     if (pending()) pending.set(false);
@@ -110,10 +164,42 @@ export function Providers(
         if (modalOpen()) cancelModal(); else goBack();
         return true;
       }));
-    } else modalEscape(() => true, goBack);
+    } else modalEscape(() => !p.setup?.showing(), goBack);
   }
   async function persist(provider: Provider, apiKey?: string, remove = false) {
-    if (busy() || !ready()) return false;
+    if (busy()) return false;
+    if (!ready()) {
+      if (!drafting() || !p.setup || remove || isOAuth(provider.id)) return false;
+      const setup = p.setup;
+      busy.set(true);
+      try {
+        if (!(await setup.wait()) || disposed || !localDraft() || !host()) return false;
+        if (!ready()) {
+          await load();
+          if (!ready() || disposed || !localDraft()) return false;
+          void auth.refresh();
+        }
+        // A second client may have configured this provider while we waited.
+        // Keep the typed key private until the user reviews the current record.
+        if (
+          snapshot()?.providers.some((item) => item.id === provider.id) ||
+          registered(provider.id)
+        ) {
+          showAppNotice(
+            t(
+              "提供商已有配置，请核对后重新保存。",
+              "Review the existing provider settings and save again.",
+            ),
+            "",
+            "warning",
+          );
+          return false;
+        }
+      } finally {
+        busy.set(false);
+      }
+    }
+    if (!ready() || disposed) return false;
     const connection = host();
     const request = ++generation;
     const current = () => !disposed && request === generation && connection === host();
@@ -128,6 +214,7 @@ export function Providers(
       const data = remove ? await s.requestAsync<ProviderSnapshot>("providers/delete", { id: provider.id, revision })
         : await s.requestAsync<ProviderSnapshot>("providers/save", { provider, apiKey, revision });
       if (!current()) return false;
+      syncProviderOwners(s, data);
       snapshot.set(data);
       void auth.refresh();
       if (remove) back();
@@ -191,7 +278,16 @@ export function Providers(
           />
         </View>
       </If>
-      <Each of={[detailId()]} key={(id) => JSON.stringify([host(), id])}>
+      <Each
+        of={[detailId()]}
+        key={(id) =>
+          JSON.stringify([
+            localDraft() ? draftOwner : host(),
+            id,
+            items().find((item) => item.id === id)?.extension?.packageName,
+          ])
+        }
+      >
         {(id) => (
           <Scroll style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
             <View
@@ -274,7 +370,8 @@ export function Providers(
                         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
                           <Each of={g().rows} key={(item) => item.id}>
                             {(item) => {
-                              const preset = () => presets.get(item().id);
+                              const preset = () =>
+                                item().extension ? undefined : presets.get(item().id);
                               const name = () => item().displayName || item().id;
                               return (
                                 <View
@@ -302,7 +399,9 @@ export function Providers(
                                       >
                                         <View style={{ opacity: item().enabled ? 1 : 0.7 }}>
                                           <ProviderIcon
-                                            id={preset()?.icon || item().id}
+                                            id={
+                                              item().extension?.icon || preset()?.icon || item().id
+                                            }
                                             name={name()}
                                             logo={item().logo}
                                             size={28}
@@ -323,8 +422,9 @@ export function Providers(
                                       </View>
                                       <If
                                         when={
-                                          item().id === "neartoken" ||
-                                          (item().id === "deepseek-custom" && ready())
+                                          !item().extension &&
+                                          item().id === accountProviderId &&
+                                          ready()
                                         }
                                       >
                                         <StatusChip auth={auth} provider={item()} />
@@ -357,7 +457,12 @@ export function Providers(
                                       name="settings.models.provider-card"
                                       store={s}
                                       entryKey={item().id}
-                                      owner={{ provider: item() }}
+                                      owner={providerOwner(
+                                        item(),
+                                        !!snapshot()?.providers.some(
+                                          (saved) => saved.id === item().id,
+                                        ),
+                                      )}
                                     />
                                     <If when={preset()?.codingPlan}>
                                       <Badge tone="info" label="Coding Plan" />
@@ -368,19 +473,26 @@ export function Providers(
                                       style={{ flex: 1, alignSelf: "stretch", cursor: "pointer" }}
                                       onPress={() => selected.set(item().id)}
                                     />
-                                    <Flag
-                                      hideLabel
-                                      label={t("启用 ", "Enable ") + name()}
-                                      value={item().enabled}
-                                      disabled={
-                                        !ready() ||
-                                        busy() ||
-                                        (isOAuth(item().id)
-                                          ? !auth.route(item().id)?.available
-                                          : preset()?.unavailable)
-                                      }
-                                      change={(enabled) => void persist({ ...item(), enabled })}
-                                    />
+                                    <If when={!item().extension || !!item().extension?.setEnabled}>
+                                      <Flag
+                                        hideLabel
+                                        label={t("启用 ", "Enable ") + name()}
+                                        value={item().enabled}
+                                        disabled={
+                                          !ready() ||
+                                          busy() ||
+                                          item().extension?.pending() ||
+                                          (!item().extension && isOAuth(item().id)
+                                            ? !auth.route(item().id)?.available
+                                            : preset()?.unavailable)
+                                        }
+                                        change={(enabled) => {
+                                          const source = item().extension;
+                                          if (source) void source.setEnabled?.(enabled);
+                                          else void persist({ ...item(), enabled });
+                                        }}
+                                      />
+                                    </If>
                                   </View>
                                 </View>
                               );
@@ -421,6 +533,9 @@ export function Providers(
                     </If>
                     <ProviderDetail
                       auth={auth}
+                      drafting={drafting()}
+                      setup={p.setup}
+                      close={goBack}
                       changed={() => {
                         if (!busy()) void load();
                       }}
@@ -448,7 +563,8 @@ export function Providers(
         <AddProviderDialog
           store={s}
           compact={narrow()}
-          offline={!ready()}
+          offline={!ready() && !drafting()}
+          hidden={p.setup?.showing()}
           busy={busy()}
           ids={items().map((item) => item.id)}
           onClose={() => adding.set(false)}

@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { notificationValue } from "../../../client/shared/notification-settings";
 import { dsBotAppPlugin } from "./app/adapter";
 import { botSessionIds } from "./notice/subscription";

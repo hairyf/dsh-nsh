@@ -1,6 +1,7 @@
 import { host, mount, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
-import type { DshStore } from "../../../../../client/shared/app-store";
+import { Backend } from "dsh-native";
+import { createDshStore, type DshStore } from "../../../../../client/shared/app-store";
 import { startBuiltins } from "../../../../../client/inject/builtins";
 import { intentSettings } from "../../app/intent";
 
@@ -16,11 +17,11 @@ mount(() => {
   let fail = !!host.params.fail;
   let release = () => {};
   const store = {
+    ...createDshStore(new Backend()),
     settings: () => ({ lang: "en", colorScheme: "dark", chatTextSize: "normal" }),
     runtime: () => ({ dshPid: 1, revision: revision() }),
     engineReady: () => true,
     deviceScope: device,
-    management: { bundles: () => [], plugins: () => [] },
     async requestAsync(
       _: string,
       { body }: { body: { endpoint: string; payload: Record<string, unknown> } },

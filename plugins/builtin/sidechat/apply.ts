@@ -1,4 +1,4 @@
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import { sidechatCommand } from "./meta";
 import { sidechatAppPlugin } from "./app";
 import { sidechatTuiPlugin } from "./tui";

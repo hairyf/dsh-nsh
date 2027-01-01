@@ -2,6 +2,7 @@ import type { ProviderModelType } from "./provider-presets";
 
 export interface ProviderModel {
   id: string;
+  readOnly?: boolean;
   type?: ProviderModelType;
   name?: string;
   enabled?: boolean;

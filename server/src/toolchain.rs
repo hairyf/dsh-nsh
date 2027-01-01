@@ -63,17 +63,32 @@ pub fn bin_dir(home: &Path) -> PathBuf {
     binaries(&home.join("dsh-runtimes").join(distribution()))
 }
 
+// Windows can briefly hold a freshly extracted executable open for scanning.
+// Publishing runs on a blocking worker with the distribution lock held.
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    for delay in [40, 80, 160, 320, 640] {
+        match fs::rename(from, to) {
+            Err(err) if matches!(err.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    fs::rename(from, to)
+}
+
 // The caller holds the distribution's install lock. Roll back a failed rename
 // before releasing it so concurrent readers can still use the previous copy.
 pub(crate) fn publish(stage: &Path, root: &Path) -> Result<()> {
     let previous = stage.with_file_name(format!(".previous-{}", uuid::Uuid::new_v4()));
     let replace = root.try_exists()?;
     if replace {
-        fs::rename(root, &previous)?;
+        rename(root, &previous)?;
     }
-    if let Err(error) = fs::rename(stage, root) {
+    if let Err(error) = rename(stage, root) {
         if replace {
-            fs::rename(&previous, root).context("Restore previous managed tool")?;
+            rename(&previous, root).context("Restore previous managed tool")?;
         }
         return Err(error.into());
     }
@@ -98,6 +113,16 @@ fn complete(root: &Path, digest: &str) -> bool {
 }
 
 pub async fn ensure(home: &Path) -> Result<PathBuf> {
+    ensure_reporting(home, &|_, _, _| {}, &|_| {}).await
+}
+
+pub(crate) async fn ensure_reporting(
+    home: &Path,
+    progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
+) -> Result<PathBuf> {
+    #[cfg(target_os = "android")]
+    let _ = transfer;
     let (_, digest) =
         release().with_context(|| format!("No private Node build for {OS}/{ARCH}"))?;
     let parent = home.join("dsh-runtimes");
@@ -126,12 +151,36 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         return Ok(binaries(&root));
     }
 
+    if crate::offline::BUNDLE.is_some() {
+        progress("tools-node", 0, "bundled");
+    }
     let bytes = match &crate::offline::BUNDLE {
         Some(bundle) => Cow::Borrowed(bundle.node),
         #[cfg(target_os = "android")]
         None => Cow::Owned(crate::install::android::asset("node.tar.gz").await?),
         #[cfg(not(target_os = "android"))]
-        None => Cow::Owned(download(home, &name).await?),
+        None => Cow::Owned(
+            crate::tools::download_archive(
+                home,
+                "tools-node",
+                reqwest::Client::builder().timeout(Duration::from_secs(300)),
+                96 * 1024 * 1024,
+                |prefs| {
+                    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
+                    let root = match prefs.install_source {
+                        crate::environment::InstallSource::Custom => &prefs.node_mirror,
+                        crate::environment::InstallSource::Npmmirror => {
+                            "https://npmmirror.com/mirrors/node"
+                        }
+                        _ => "https://nodejs.org/dist",
+                    };
+                    format!("{root}/v{VERSION}/{name}.{ext}")
+                },
+                progress,
+                transfer,
+            )
+            .await?,
+        ),
     };
 
     tokio::task::spawn_blocking(move || {
@@ -151,29 +200,6 @@ pub async fn ensure(home: &Path) -> Result<PathBuf> {
         result
     })
     .await?
-}
-
-#[cfg(not(target_os = "android"))]
-async fn download(home: &Path, name: &str) -> Result<Vec<u8>> {
-    let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
-    let url = format!("https://nodejs.org/dist/v{VERSION}/{name}.{ext}");
-    let mut response = crate::environment::client(home, reqwest::Client::builder())
-        .https_only(true)
-        .timeout(Duration::from_secs(300))
-        .build()?
-        .get(url)
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            bytes.len() + chunk.len() <= 96 * 1024 * 1024,
-            "Oversized Node archive"
-        );
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
 }
 
 // Only regular files are copied. Never create links from archive-supplied targets.

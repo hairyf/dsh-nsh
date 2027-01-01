@@ -2,12 +2,13 @@ import { engineRecovery } from "../../shared/engine-recovery";
 import { viewport as windowSize } from "../../components/native/zoom";
 import { computed, effect, keymap, platform, safeArea, Scroll, signal, Text, View } from "nsh";
 import { BackHandler } from "nsh/mobile";
-import { Button, colors, Meter } from "../../components/gallery-ui/index";
+import { Button, colors } from "../../components/gallery-ui/index";
 import { cancelModal, modalOpen } from "../../components/native/modal-escape";
 import { SidebarDialog, type Prompt } from "../features/sessions/sidebar-dialog";
 import type { DshStore } from "../../shared/app-store";
 import { readLocalFootprint, type LocalFootprint } from "../../shared/local-footprint";
-import { startupAdvice, startupDetail, startupPercent, startupProgress } from "../../shared/startup-detail";
+import { startupAdvice, startupDetail } from "../../shared/startup-detail";
+import { InstallProgress } from "./runtime-install";
 
 function capacity(bytes: number) {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
@@ -222,14 +223,7 @@ export function LocalInstall(props: {
           </If>
         </View>
         <If when={busy() && !!progress()}>
-          <View testID="local-install-progress" style={{ gap: 8 }}>
-            <If when={startupPercent(progress()) != null}>
-              <Meter value={(progress()?.percent ?? 0) / 100} />
-            </If>
-            <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-              {startupProgress(progress(), t)}
-            </Text>
-          </View>
+          <InstallProgress testID="local-install-progress" store={store} />
         </If>
         <If when={failed()}>
           <View testID="local-install-error" style={{ gap: 6 }}>

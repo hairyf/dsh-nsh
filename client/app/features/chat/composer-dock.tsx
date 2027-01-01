@@ -6,6 +6,7 @@ import { popoverLook } from "../../../components/gallery-ui/look/overlay";
 import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../inject/app";
 import { Slot } from "../../../inject/slots";
+import { modelMenuControls, type ModelMenuPane } from "../../ui/model-menu";
 import { DraftChoices } from "./message-empty";
 import { SessionActivity } from "./session-activity";
 import { ModelSelector } from "../../shell/chrome";
@@ -114,12 +115,20 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
     const value = store.activeSessionId() ? chat().effort : store.settings().defaultEffort;
     return value && efforts().includes(value) ? store.choiceName("effort", value) : zh() ? "默认" : "Default";
   };
-  const open = linkedSignal(() => { store.activeSessionId(); store.deviceScope(); return false; });
-  const pane = linkedSignal((): { key: string; title: string } | null => { open(); return null; });
+  const open = linkedSignal(() => {
+    store.activeSessionId();
+    store.deviceScope();
+    return false;
+  });
+  const pane = linkedSignal((): ModelMenuPane | null => {
+    open();
+    return null;
+  });
   const dismiss = () => {
     open.set(false);
     pane.set(null);
   };
+  const controls = modelMenuControls(store, dismiss, pane.set);
   const choose = (kind: "model" | "effort") => {
     dismiss();
     store.overlay.set(kind);
@@ -127,7 +136,11 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
   const title = () => zh() ? "选择模型" : "Choose model";
   const compact = () => (p.available ?? 360) < 96;
   return (
-    <Slot name="conversation.input.model" store={store} owner={{ label: model(), open: () => open.set(true) }}>
+    <Slot
+      name="conversation.input.model"
+      store={store}
+      owner={{ label: model(), open: () => open.set(true), locked: controls().locked }}
+    >
       <Popover
         open={open()}
         onOpenChange={(event) => event.open ? open.set(true) : dismiss()}
@@ -152,20 +165,49 @@ export function ModelSettings(p: { store: DshStore; available?: number }) {
           </View>
         }
       >
-        <If when={!!pane()} else={
-          <>
-            <ModelSettingRow testID="chat-model-options" label={zh() ? "模型" : "Model"} value={model()} onPress={() => choose("model")} />
-            <If when={showEffort()}>
-              <ModelSettingRow testID="chat-effort-options" label={zh() ? "思考强度" : "Reasoning effort"} value={effort()} onPress={() => choose("effort")} />
-            </If>
-            <Slot name="conversation.input.model.options" store={store} owner={{ openPane: pane.set, dismiss }} />
-          </>
-        }>
+        <If
+          when={!!pane()}
+          else={
+            <>
+              <ModelSettingRow
+                testID="chat-model-options"
+                label={zh() ? "模型" : "Model"}
+                value={model()}
+                onPress={() => choose("model")}
+              />
+              <Slot
+                name="conversation.input.model.options"
+                store={store}
+                owner={controls()}
+                include={(options) => (options.order ?? 0) < 0}
+              />
+              <If when={showEffort()}>
+                <ModelSettingRow
+                  testID="chat-effort-options"
+                  label={zh() ? "思考强度" : "Reasoning effort"}
+                  value={effort()}
+                  onPress={() => choose("effort")}
+                />
+              </If>
+              <Slot
+                name="conversation.input.model.options"
+                store={store}
+                owner={controls()}
+                include={(options) => (options.order ?? 0) >= 0}
+              />
+            </>
+          }
+        >
           <Button testID="chat-model-back" onPress={() => pane.set(null)} {...menuItemLook()}>
             <Icon name="back" size={16} tint={colors.muted} />
             <Text style={menuItemLabel()}>{pane()?.title}</Text>
           </Button>
-          <Slot name="conversation.input.model.pane" store={store} entryKey={pane()?.key} owner={{ dismiss }} />
+          <Slot
+            name="conversation.input.model.pane"
+            store={store}
+            entryKey={pane()?.key}
+            owner={controls()}
+          />
         </If>
       </Popover>
     </Slot>
@@ -245,7 +287,10 @@ export function ComposerDock(props: {
   return (
     <View style={{ gap: 6 }}>
       <If when={props.separateControls}>
-        <View testID="desktop-draft-bar" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
+        <View
+          testID="desktop-draft-bar"
+          style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}
+        >
           <If
             when={
               (!store.activeSessionId() || !!store.openingDraft?.()) && store.runtime().connected

@@ -24,7 +24,6 @@ mount(() => {
     catalogErrors: () => [],
     deviceScope: () => "fixture",
     engineReady: () => true,
-    extensions: { kernel: { generation: () => 0, invalidate() {} } },
     runtime: signal({ dshPid: 1 }),
     management: {
       plugins: () => [],

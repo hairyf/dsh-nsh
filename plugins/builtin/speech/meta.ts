@@ -1,4 +1,4 @@
-import type { PluginMeta } from "../../../client/inject/types";
+import type { PluginMeta } from "@dsh-nsh/extensions";
 export const readBundle = "@deepseek-ai/dsh-read-aloud-bundle";
 export const inputBundle = "@deepseek-ai/dsh-experimental-voice-input-bundle";
 export const readAloudMeta: PluginMeta = {

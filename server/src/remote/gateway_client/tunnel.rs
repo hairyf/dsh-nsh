@@ -206,6 +206,41 @@ impl AsyncWrite for IrohStream {
 pub(crate) trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
 
+// Apple TN3179: connecting a UDP socket can present the Local Network alert
+// without sending a packet. Only use the validated LAN hints from this peer.
+// A failed probe must never prevent iroh from using its relay.
+fn prompt_for_local_network(peer: &iroh::EndpointAddr) {
+    for address in peer.ip_addrs() {
+        if let Ok(socket) = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0)) {
+            let _ = socket.connect(address);
+        }
+    }
+}
+
+async fn dial_with_local_access<T, F>(mut dial: impl FnMut() -> F) -> io::Result<T>
+where
+    F: Future<Output = io::Result<T>>,
+{
+    // iOS may reject the first socket before the user answers the alert.
+    // Retry only the TCP dial, within the existing timeout, before sending credentials.
+    for delay in [250, 500, 1000, 2000] {
+        match dial().await {
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::PermissionDenied
+                        | io::ErrorKind::HostUnreachable
+                        | io::ErrorKind::NetworkUnreachable
+                ) =>
+            {
+                tokio::time::sleep(Duration::from_millis(delay)).await;
+            }
+            result => return result,
+        }
+    }
+    dial().await
+}
+
 pub(super) async fn connect(
     address: &str,
     iroh: &IrohClient,
@@ -223,6 +258,9 @@ pub(super) async fn connect(
             .parse()
             .map_err(|_| anyhow!("gateway/tunnel-address"))?;
         let peer = iroh::EndpointAddr::from_parts(endpoint_id, hints);
+        if cfg!(target_os = "ios") && !retry {
+            prompt_for_local_network(&peer);
+        }
         return Ok(Box::new(Box::pin(iroh.stream(peer, retry)).await?));
     }
     if address.starts_with("wss://") {
@@ -239,9 +277,17 @@ pub(super) async fn connect(
         return Ok(Box::new(stream));
     }
     let target = address.strip_prefix("tcp://").unwrap_or(address);
-    let stream = timeout(Duration::from_secs(5), TcpStream::connect(target))
+    let connection = async {
+        if cfg!(target_os = "ios") && !address.starts_with("tcp://") {
+            dial_with_local_access(|| TcpStream::connect(target)).await
+        } else {
+            TcpStream::connect(target).await
+        }
+    };
+    let stream = timeout(Duration::from_secs(5), connection)
         .await
-        .map_err(|_| anyhow!("gateway/timeout"))??;
+        .map_err(|_| anyhow!("gateway/timeout"))?
+        .context("gateway/tcp-unreachable")?;
     let _ = stream.set_nodelay(true);
     Ok(Box::new(stream))
 }
@@ -249,6 +295,46 @@ pub(super) async fn connect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn ios_local_network_prompt_retries_only_route_errors() {
+        let mut attempts = 0;
+        let result = dial_with_local_access(|| {
+            attempts += 1;
+            std::future::ready(if attempts == 1 {
+                Err(io::ErrorKind::HostUnreachable.into())
+            } else {
+                Ok(())
+            })
+        })
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(attempts, 2);
+        let refused = dial_with_local_access(|| {
+            attempts += 1;
+            std::future::ready(Err::<(), _>(io::ErrorKind::ConnectionRefused.into()))
+        })
+        .await;
+        assert_eq!(
+            refused.unwrap_err().kind(),
+            io::ErrorKind::ConnectionRefused
+        );
+        assert_eq!(attempts, 3);
+    }
+
+    #[test]
+    fn ios_iroh_prompt_sends_no_datagrams() -> Result<()> {
+        let receiver = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        receiver.set_nonblocking(true)?;
+        let peer = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[1; 32]).public())
+            .with_ip_addr(receiver.local_addr()?);
+        prompt_for_local_network(&peer);
+        assert_eq!(
+            receiver.recv(&mut [0]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        Ok(())
+    }
 
     #[tokio::test]
     #[ignore = "uses the normal iroh client endpoint with a loopback host"]

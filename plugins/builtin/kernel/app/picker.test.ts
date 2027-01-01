@@ -47,8 +47,8 @@ for (const platform of ["android", "windows"] as const)
     await app.waitFor("text:正在检测…");
     expect(app.shows("id:chat-kernel")).toBe(false);
     await app.waitFor("text:恢复原模型");
-    if (platform === "windows") await app.keyboard.press("enter");
-    else await app.press("text:恢复原模型");
+    if (platform === "android") await app.press("text:恢复原模型");
+    else await app.keyboard.press("enter");
     await app.waitFor("text:native");
     await app.waitFor("text:original");
     await app.press("id:kernel-command");

@@ -19,14 +19,14 @@ const models = [
 });
 const model = `${models[0].provider}/${models[0].id}`;
 const providers = providerPresets
-  .filter((p) => p.id === "neartoken" || models.some((m) => m.provider === p.id))
+  .filter((p) => models.some((m) => m.provider === p.id))
   .map((p) => ({
     id: p.id,
     displayName: p.name,
     protocol: p.api,
     baseURL: p.baseURL,
-    enabled: p.id !== "neartoken",
-    hasApiKey: p.id !== "neartoken",
+    enabled: true,
+    hasApiKey: true,
     models: p.models.filter((m) => models.some((c) => c.provider === p.id && c.id === m.id)),
   }));
 const file = (path: string, patch: string) => ({

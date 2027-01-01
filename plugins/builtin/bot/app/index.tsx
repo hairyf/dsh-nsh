@@ -25,7 +25,7 @@ import { BackHandler } from "nsh/mobile";
 import { Button, colors } from "../../../../client/components/gallery-ui";
 import { Actions } from "../../../../client/app/pages/layout";
 import { createConversationCache } from "../../../../client/shared/conversation-cache";
-import type { ModeProps as Props } from "../../../../client/inject/app-types";
+import type { ModeProps as Props } from "@dsh-nsh/extensions";
 import { DetailPanelKey, GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
 import { watchBotNotifications } from "../notice/subscription";
 import {

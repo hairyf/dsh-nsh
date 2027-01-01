@@ -1,7 +1,7 @@
 import { SideTab } from "./side-tab";
 import { SideActivities } from "./activity";
 import { QueueIcon } from "./queue-icon";
-import type { AppPluginAdapter } from "../../../../client/inject/app-types";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 import { sidechatCommand, sidechatMeta } from "../meta";
 
 export const sidechatAppPlugin: AppPluginAdapter = {

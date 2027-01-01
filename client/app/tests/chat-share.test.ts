@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 const fixture = "./chat-share.fixture.tsx";
 const desktop = { platform: "windows", width: 800, height: 540, reducedMotion: true } as const;
 
-test("compact work hides token counts and elapsed time until expanded", async () => {
+test("compact replies hide usage until expanded and share the original Markdown", async () => {
   const app = await open(fixture, desktop);
   await app.waitFor("id:verbose");
   expect(app.shows("text:用时 1.5 秒")).toBe(false);
@@ -11,12 +11,9 @@ test("compact work hides token counts and elapsed time until expanded", async ()
   expect(app.shows("text:45 tok ·")).toBe(false);
   await app.press("id:verbose");
   await app.waitFor("text:45 tok ·");
-  expect(app.shows("text:用时 1.5 秒")).toBe(true);
   expect(app.shows("text:123")).toBe(true);
-});
+  expect(app.shows("text:用时 1.5 秒")).toBe(true);
 
-test("share renders Markdown, scrolls independently and copies the source", async () => {
-  const app = await open(fixture, desktop);
   await app.press("id:preview");
   await app.waitFor("text:Heading");
   const copyY = app.layout("text:复制")!.y;

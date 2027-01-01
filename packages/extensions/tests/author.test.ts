@@ -85,6 +85,16 @@ function run(cwd: string, args: string[], fail = false) {
   return result.stdout.toString();
 }
 
+test("built-in production modules use the external registration contract", () => {
+  for (const path of new Bun.Glob("plugins/builtin/**/*.{ts,tsx}").scanSync(repo)) {
+    const relative = path.replaceAll("\\", "/");
+    if (relative.includes("/tests/") || /\.(test|fixture)\.tsx?$/.test(relative)) continue;
+    const source = read(join(repo, path));
+    expect(source, relative).not.toMatch(/client\/(?:inject|registry)\//);
+    if (relative.endsWith("/apply.ts")) expect(source, relative).toContain("@dsh-nsh/extensions");
+  }
+});
+
 test("the published types and official NSH commands work outside the workspace", () => {
   const work = mkdtempSync(join(tmpdir(), "dsh-author-"));
   const plugin = join(work, "plugin");
@@ -105,6 +115,21 @@ test("the published types and official NSH commands work outside the workspace",
     expect(JSON.parse(read(join(installed, "package.json"))).license).toBe("MIT");
     expect(read(join(installed, "LICENSE"))).toBe(read(join(repo, "packages/extensions/LICENSE")));
     writeExamples(plugin);
+    // Use the real command, controller and TUI outside the app's declaration merges.
+    const kernel = join(repo, "plugins/builtin/kernel");
+    const target = join(plugin, "client/kernel");
+    cpSync(join(kernel, "shared"), join(target, "shared"), { recursive: true });
+    cpSync(join(kernel, "meta.ts"), join(target, "meta.ts"));
+    mkdirSync(join(target, "tui"));
+    cpSync(join(kernel, "tui/index.ts"), join(target, "tui/index.ts"));
+    writeFileSync(
+      join(plugin, "Kernel.ts"),
+      [
+        'import type { DshNshAPI } from "@dsh-nsh/extensions";',
+        'import { apply } from "./client/kernel/shared/apply";',
+        'export const activate = (api: DshNshAPI) => api.onEnabled("dsh-third-kernel", apply);',
+      ].join("\n"),
+    );
     run(plugin, ["nsh", "check", "."]);
     for (const key of ["root", "release", "other"]) run(work, ["nsh", "keygen", key]);
     run(work, [

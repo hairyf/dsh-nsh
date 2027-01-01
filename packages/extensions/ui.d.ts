@@ -2,6 +2,25 @@ import type { JSX } from "nsh";
 
 export type Tone = "neutral" | "accent" | "info" | "warn" | "danger" | "up" | "down";
 export interface HostUI {
+  Note(props: { text: string; error?: boolean }): JSX.Element;
+  Actions(props: { children: JSX.Element; end?: boolean }): JSX.Element;
+  Field(props: {
+    label?: string;
+    hint?: string;
+    value: string;
+    change(value: string): void;
+    secret?: boolean;
+    multiline?: boolean;
+    testID?: string;
+  }): JSX.Element;
+  Choice(props: {
+    label: string;
+    items: { value: string; title: string; disabled?: boolean }[];
+    value: string;
+    change(value: string): void;
+    disabled?: boolean;
+    settings?: boolean;
+  }): JSX.Element;
   Badge(props: { label: string; tone?: Tone; outline?: boolean }): JSX.Element;
   Button(props: {
     testID?: string;

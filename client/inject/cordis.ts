@@ -2,11 +2,14 @@ import { Context, type Fiber } from "@deepseek-ai/cordis";
 import { cleanup, computed, effect, untracked } from "nsh";
 import type { DshStore } from "../shared/app-store";
 import { providerService } from "./providers";
+import { modelDirectories } from "./model-directories";
+import { slotRegistry } from "./slots";
 import { isAdapterActive, isPluginInstalled } from "./activation";
 import type { PluginDependencies, PluginRequirement } from "./builtin-types";
 
 type Dispose = () => void;
 type Apply = (scope: ExtensionScope) => Dispose | void;
+type Mount = { id: string; deps: PluginDependencies; apply: Apply; authorized?: () => boolean };
 export interface ExtensionScope {
   readonly services: Record<string, unknown>;
   live(): boolean;
@@ -33,6 +36,9 @@ function serviceKey(name: string) {
 
 function deviceContext(store: DshStore, current: () => boolean) {
   const root = new Context();
+  const directories = modelDirectories(store, current);
+  root.provide(serviceKey("modelDirectories"), directories);
+  root.provide(serviceKey("slots"), slotRegistry(store));
   root.provide(serviceKey("providers"), providerService(store, current));
   const active = root.fiber.state;
   const running = new WeakMap<Fiber, Dispose>();
@@ -78,6 +84,7 @@ function deviceContext(store: DshStore, current: () => boolean) {
     deps: PluginDependencies,
     apply: Apply,
     inherited?: ExtensionScope,
+    authorized?: () => boolean,
   ): Dispose {
     const { plugins = [], services = [] } = deps;
     if (!Array.isArray(plugins) || !Array.isArray(services))
@@ -101,7 +108,13 @@ function deviceContext(store: DshStore, current: () => boolean) {
     let stopped = false;
     let dispose: Dispose | undefined;
     function activate(ctx: Context) {
-      if (stopped || !current() || (inherited && !inherited.live())) return;
+      if (
+        stopped ||
+        !current() ||
+        (inherited && !inherited.live()) ||
+        (authorized && !authorized())
+      )
+        return;
       const owned = new Set<Dispose>();
       let live = true;
       function close() {
@@ -128,10 +141,18 @@ function deviceContext(store: DshStore, current: () => boolean) {
       for (const name of services) values[name] = ctx.get(serviceKey(name));
       const scope: ExtensionScope = {
         services: values,
-        live: () => live && current() && (!inherited || inherited.live()),
+        live: () =>
+          live &&
+          current() &&
+          (!inherited || inherited.live()) &&
+          (!authorized || authorized()) &&
+          (!plugins.length ||
+            (store.engineReady() && plugins.every((plugin) => available(store, plugin)))),
         track,
         provide(name, value) {
           if (!scope.live()) throw Error("Extension disposed");
+          if (["slots", "providers", "modelDirectories"].includes(name))
+            throw Error("Reserved extension service");
           const release = ctx.provide(serviceKey(name), value);
           values[name] = value;
           return track(() => {
@@ -147,6 +168,7 @@ function deviceContext(store: DshStore, current: () => boolean) {
           return track(mount(ctx, id, requirements, start, scope));
         },
       };
+      if ("modelDirectories" in values) values.modelDirectories = directories(scope);
       dispose = close;
       running.set(ctx.fiber, close);
       try {
@@ -169,7 +191,8 @@ function deviceContext(store: DshStore, current: () => boolean) {
     };
   }
   return {
-    mount: (id: string, deps: PluginDependencies, apply: Apply) => mount(root, id, deps, apply),
+    mount: ({ id, deps, apply, authorized }: Mount) =>
+      mount(root, id, deps, apply, undefined, authorized),
     refresh() {
       for (const check of checks.values()) check.refresh();
     },
@@ -178,7 +201,7 @@ function deviceContext(store: DshStore, current: () => boolean) {
 
 const runtimes = new WeakMap<DshStore["management"], ReturnType<typeof createRuntime>>();
 function createRuntime(store: DshStore) {
-  const entries = new Set<{ id: string; deps: PluginDependencies; apply: Apply; stop?: Dispose }>();
+  const entries = new Set<Mount & { stop?: Dispose }>();
   const device = computed(() => JSON.stringify([store.deviceScope(), store.runtime().dshPid]));
   let context: ReturnType<typeof deviceContext> | undefined;
   effect(() => {
@@ -186,7 +209,7 @@ function createRuntime(store: DshStore) {
     const next = deviceContext(store, () => context === next && device() === owner);
     context = next;
     untracked(() => {
-      for (const entry of entries) entry.stop = next.mount(entry.id, entry.deps, entry.apply);
+      for (const entry of entries) entry.stop = next.mount(entry);
     });
     effect(() => {
       store.engineReady();
@@ -200,8 +223,9 @@ function createRuntime(store: DshStore) {
     };
   });
   cleanup(() => runtimes.delete(store.management));
-  return (id: string, deps: PluginDependencies = {}, apply: Apply) => {
-    const entry = { id, deps, apply, stop: context?.mount(id, deps, apply) };
+  return (id: string, deps: PluginDependencies = {}, apply: Apply, authorized?: () => boolean) => {
+    const mount = { id, deps, apply, authorized };
+    const entry = { ...mount, stop: context?.mount(mount) };
     entries.add(entry);
     return () => {
       if (entries.delete(entry)) entry.stop?.();

@@ -128,6 +128,7 @@ fn cancelled_status(mut status: RuntimeStatus) -> RuntimeStatus {
     status.dsh_url = None;
     status.last_error = None;
     status.engine_mismatch = None;
+    status.installation = None;
     status
 }
 
@@ -343,6 +344,7 @@ impl Backend {
                 status.safe_mode = safe_mode;
                 status.connected = false;
                 status.last_error = None;
+                status.installation = None;
             }
             if let Some(progress) = self.service.runtime.startup_progress() {
                 snapshot["progress"] = serde_json::json!(progress);

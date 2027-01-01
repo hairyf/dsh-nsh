@@ -18,14 +18,20 @@ import { Flag, row } from "./controls";
 import { ProviderIcon } from "./brand";
 import { AddProviderDialog } from "./add-dialog";
 import { ModelDialog } from "./model-dialog";
-import { isOAuth } from "../../../shared/provider-auth";
+import { accountProviderId, isOAuth } from "../../../shared/provider-auth";
 import { ProviderLogin, type ProviderAuth } from "./auth";
 import { ModelList } from "./model-list";
+import { Slot } from "../../../inject/slots";
+import { providerOwner, type DirectoryProvider } from "../../../inject/providers";
+import type { RuntimeSetup } from "../../pages/runtime-setup";
 
 interface Props extends Pick<PageProps, "store" | "compact"> {
   auth: ProviderAuth;
+  drafting?: boolean;
+  setup?: RuntimeSetup;
   changed: () => void;
-  initial: Provider;
+  initial: DirectoryProvider;
+  close?: () => void;
   saved?: Provider;
   ids: string[];
   busy: boolean;
@@ -36,8 +42,9 @@ interface Props extends Pick<PageProps, "store" | "compact"> {
 export function ProviderDetail(p: Props) {
   const t = translator(p.store),
     provider = () => p.initial;
-  const preset = providerPresets.find((item) => item.id === provider().id);
-  const oauth = isOAuth(provider().id);
+  const source = () => provider().extension;
+  const preset = source() ? undefined : providerPresets.find((item) => item.id === provider().id);
+  const oauth = !source() && isOAuth(provider().id);
   const blocked = () => (oauth ? !p.auth.route(provider().id)?.available : preset?.unavailable);
   const name = () => provider().displayName || provider().id;
   const secret = signal(""),
@@ -45,7 +52,8 @@ export function ProviderDetail(p: Props) {
     expanded = signal(false),
     changing = signal(false);
   const action = signal(""),
-    busy = () => !p.auth.ready() || p.busy || !!action();
+    busy = () => !p.auth.ready() || p.busy || !!action() || !!source()?.pending();
+  const formBusy = () => (p.drafting ? p.busy : busy());
   const editing = signal<ProviderModel | null | undefined>(undefined);
   const selection = signal("");
   const options = () => provider().models.filter(chatModel);
@@ -82,6 +90,10 @@ export function ProviderDetail(p: Props) {
     const current = provider();
     untracked(() => {
       if (current.protocol !== previous.protocol || current.baseURL !== previous.baseURL) {
+        if (p.setup && (secret() || address().trim() !== previous.baseURL)) {
+          previous = current;
+          return;
+        }
         secret.set("");
         headersChanged.set(false);
         address.set(current.baseURL);
@@ -116,7 +128,7 @@ export function ProviderDetail(p: Props) {
     return "";
   }
   async function save(part: Partial<Provider>, key?: string) {
-    if (busy()) return;
+    if (formBusy()) return;
     const d = { ...provider(), ...part };
     const problem = oauth ? "" : validate(d, key);
     if (problem) return notify(problem, true);
@@ -201,7 +213,7 @@ export function ProviderDetail(p: Props) {
     <View testID="provider-detail" style={{ gap: 24 }}>
       <View style={{ flexDirection: "row", gap: 12 }}>
         <ProviderIcon
-          id={preset?.icon || provider().id}
+          id={source()?.icon || preset?.icon || provider().id}
           name={name()}
           logo={provider().logo}
           size={32}
@@ -223,7 +235,7 @@ export function ProviderDetail(p: Props) {
                 <Icon name="link" size={14} tint={colors.muted} />
               </Press>
             </If>
-            <If when={!preset}>
+            <If when={!preset && !source()}>
               <Button
                 variant="ghost"
                 label={t("编辑", "Edit")}
@@ -237,15 +249,21 @@ export function ProviderDetail(p: Props) {
               t(preset?.description || "暂无描述", preset?.descriptionEn || "No description")}
           </Text>
         </View>
-        <Flag
-          hideLabel
-          label={t("启用 ", "Enable ") + name()}
-          value={provider().enabled}
-          disabled={busy() || blocked()}
-          change={(enabled) => void save({ enabled })}
-        />
+        <If when={!source() || !!source()?.setEnabled}>
+          <Flag
+            hideLabel
+            label={t("启用 ", "Enable ") + name()}
+            value={provider().enabled}
+            disabled={busy() || blocked()}
+            change={(enabled) => {
+              const extension = source();
+              if (extension) void extension.setEnabled?.(enabled);
+              else void save({ enabled });
+            }}
+          />
+        </If>
       </View>
-      <If when={!p.auth.ready()}>
+      <If when={!p.auth.ready() && !p.drafting}>
         <Note
           text={t(
             "正在浏览内置目录，DSH 连接后可保存配置。",
@@ -253,10 +271,23 @@ export function ProviderDetail(p: Props) {
           )}
         />
       </If>
-      <If when={oauth || provider().id === "deepseek-custom"}>
-        <ProviderLogin auth={p.auth} provider={provider()} changed={p.changed} />
+      <If when={!source() && (oauth || provider().id === accountProviderId)}>
+        <ProviderLogin auth={p.auth} provider={provider()} changed={p.changed} setup={p.setup} />
       </If>
-      <If when={!oauth}>
+      <If when={!!source()}>
+        <Slot
+          name="settings.models.provider-detail"
+          store={p.store}
+          entryKey={provider().id}
+          owner={{
+            ...providerOwner(provider(), false),
+            compact: p.compact,
+            close: p.close,
+            refresh: () => p.store.readCatalog(true),
+          }}
+        />
+      </If>
+      <If when={!oauth && !source()}>
         <If
           when={preset?.unavailable}
           else={
@@ -303,7 +334,7 @@ export function ProviderDetail(p: Props) {
                       }
                       value={secret()}
                       change={(v) => {
-                        if (!busy()) {
+                        if (!formBusy()) {
                           secret.set(v);
                           mark();
                         }
@@ -314,8 +345,16 @@ export function ProviderDetail(p: Props) {
                     <Button
                       testID="key-save"
                       label={saveLabel()}
-                      disabled={busy() || !secret().trim()}
-                      onPress={() => void save({ baseURL: address().trim() }, secret().trim())}
+                      disabled={formBusy() || !secret().trim()}
+                      onPress={() =>
+                        void save(
+                          {
+                            baseURL: address().trim(),
+                            ...(p.setup && !p.saved ? { enabled: true } : {}),
+                          },
+                          secret().trim(),
+                        )
+                      }
                     />
                     <If when={p.saved?.hasApiKey || p.saved?.apiKeyEnv}>
                       <Button
@@ -338,7 +377,7 @@ export function ProviderDetail(p: Props) {
                         hint={preset?.baseURL || "https://example.com/v1"}
                         value={address()}
                         change={(v) => {
-                          if (!busy()) {
+                          if (!formBusy()) {
                             address.set(v);
                             mark();
                           }
@@ -490,27 +529,46 @@ export function ProviderDetail(p: Props) {
           }
         >
           <Note
-            text={
-              provider().id === "neartoken"
-                ? t("暂不支持", "Not supported yet")
-                : t(
-                    "此提供商需要专用云端配置。",
-                    "This provider requires cloud-specific configuration.",
-                  )
-            }
+            text={t(
+              "此提供商需要专用云端配置。",
+              "This provider requires cloud-specific configuration.",
+            )}
           />
         </If>
       </If>
-      <If when={oauth || !blocked()}>
+      <If
+        when={
+          source()
+            ? !!source()?.models &&
+              (!source()?.configured || !!source()?.configured?.() || provider().models.length > 0)
+            : oauth || !blocked()
+        }
+      >
         <ModelList
           store={p.store}
           compact={p.compact}
           provider={provider()}
-          busy={busy() || !!blocked()}
-          discovering={action() === "discover"}
-          discover={() => void run("discover")}
-          edit={(model) => editing.set(model)}
-          save={(models) => void save({ models })}
+          busy={busy() || !!blocked() || !!source()?.modelsBusy?.()}
+          discovering={action() === "discover" || !!source()?.modelsBusy?.()}
+          error={source()?.modelsError?.()}
+          discover={source() ? source()?.refreshModels : () => void run("discover")}
+          edit={source() ? undefined : (model) => editing.set(model)}
+          save={
+            source() && !source()?.saveModels
+              ? undefined
+              : (models) => {
+                  const extension = source();
+                  if (!extension) return void save({ models });
+                  const enabled = new Map(
+                    models.map((model) => [model.id, model.enabled !== false]),
+                  );
+                  const next = (extension.models?.() ?? []).map((model) => ({
+                    ...model,
+                    enabled: enabled.get(model.id) ?? model.enabled,
+                  }));
+                  void extension.saveModels?.(next);
+                }
+          }
         />
       </If>
       <If when={!preset && p.saved}>

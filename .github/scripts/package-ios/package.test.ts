@@ -24,6 +24,7 @@ test("unsigned iOS file and build number use the mobile release version", () => 
   const info = {
     CFBundleIdentifier: config.id,
     CFBundleVersion: plan.build,
+    NSLocalNetworkUsageDescription: config.ios.infoPlist.NSLocalNetworkUsageDescription,
     CFBundleShortVersionString: plan.version,
     CFBundlePackageType: "APPL",
     CFBundleExecutable: "DSHNSH",
@@ -31,8 +32,11 @@ test("unsigned iOS file and build number use the mobile release version", () => 
     CFBundleSupportedPlatforms: ["iPhoneOS"],
   };
   checkInfo(info, plan);
+  checkInfo({ ...info, NSLocalNetworkUsageDescription: undefined }, plan, true);
   for (const mismatch of [
     { CFBundleVersion: "1" },
+    { NSLocalNetworkUsageDescription: undefined },
+    { NSLocalNetworkUsageDescription: " " },
     { CFBundleShortVersionString: "1.2.4" },
     { CFBundleIdentifier: "com.example.app" },
     { CFBundleExecutable: "../bin" },
@@ -53,6 +57,7 @@ test("the alpha IPA keeps its public name but requires numeric iOS versions", ()
   const info = {
     CFBundleIdentifier: config.id,
     CFBundleVersion: "1",
+    NSLocalNetworkUsageDescription: config.ios.infoPlist.NSLocalNetworkUsageDescription,
     CFBundleShortVersionString: "0.1.0",
     CFBundlePackageType: "APPL",
     CFBundleExecutable: "DSHNSH",

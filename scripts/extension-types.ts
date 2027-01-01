@@ -12,7 +12,7 @@ function excerpt(file: string, from: string, until?: string) {
 const declarations = [
   excerpt("app/utils/notify/chat_alerts.ts", "export type AlertKind", "\n"),
   'import type { JSX, TextStyle, ViewStyle } from "nsh";',
-  'import type { DshStore, Bundle, SessionSummary, TranscriptItem, QueuedMessage } from "./index";',
+  'import type { Data, DshStore, Bundle, SessionSummary, TranscriptItem, QueuedMessage } from "./index";',
   "export type SlotName = " +
     Object.keys(dshSlots)
       .map((name) => JSON.stringify(name))
@@ -39,6 +39,11 @@ const declarations = [
   ),
   excerpt("inject/types.ts", "export interface PluginMeta"),
   excerpt(
+    "shared/contracts/models.ts",
+    "export interface TeamMember",
+    "export interface BackgroundJob",
+  ),
+  excerpt(
     "inject/builtin-types.ts",
     "export type PluginRequirement",
     "export interface BuiltinManifest",
@@ -46,7 +51,7 @@ const declarations = [
   excerpt("inject/app-types.ts", "type PluginMountPoint").replaceAll(/import\("[^"\n]+"\)\./g, ""),
   excerpt("app/features/workspace/parts.tsx", "export type DetailData", "export const row").replace(
     "ReturnType<typeof projectTurns>",
-    "unknown",
+    'Data<"workspace", unknown>',
   ),
   excerpt(
     "inject/workspace.ts",
@@ -58,7 +63,10 @@ const declarations = [
     "tui/side-panel/surface.tsx",
     "export interface Surface",
     "export function action",
-  ).replace("panel: SidePanel;", "panel: { bind(handler: (key: string) => boolean): void };"),
+  ).replace(
+    "panel: SidePanel;",
+    'panel: Data<"panel", { bind(handler: (key: string) => boolean): void }>;',
+  ),
   excerpt("inject/panels.ts", "export interface PanelSlot", "export function tuiPanels"),
   excerpt("inject/tui-types.ts", "export interface TuiOverlayChoice").replace(
     'import("./panels").',

@@ -2,11 +2,18 @@ import { DialogNotice } from "../../ui/notice-toast";
 import { modalEscape } from "../../../components/native/modal-escape";
 import { Canvas, type JSX, platform, Text, View, type ViewStyle } from "nsh";
 import { Dialog } from "../../../components/native/dialog";
-import { backdrop, Button, colors, dialogCard, dialogTitle, finish, type IconName } from "../../../components/gallery-ui/index";
+import {
+  backdrop,
+  Button,
+  colors,
+  dialogCard,
+  dialogTitle,
+  sectionSurface,
+  type IconName,
+} from "../../../components/gallery-ui/index";
 
 export function pane(): ViewStyle {
-  return { ...finish.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
-    borderRadius: 28, borderCurve: "continuous" };
+  return platform.desktop ? sectionSurface() : { ...sectionSurface(), borderRadius: 28 };
 }
 
 export function Heading(p: { text: string }) {

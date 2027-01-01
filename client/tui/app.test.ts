@@ -3,6 +3,26 @@ import { expect, open, test, type App } from "nsh/test";
 
 type Cell = { symbol: string; bg: string };
 
+test("terminal can switch either download source while installing DSH", async () => {
+  const app = await open("./shell.fixture.tsx", {
+    width: 80 * 8,
+    height: 24 * 16,
+    host: { params: { installing: true } },
+  });
+  await app.waitFor("id:tui-launchpad-runtime");
+  await app.type("id:tui-launchpad-input", "my notes");
+  await app.keyboard.press("alt+m");
+  await app.waitFor("text:Installing DSH on this computer");
+  await app.waitFor("text:Downloading DSH dependencies · 3 packages downloaded");
+  await app.keyboard.press("m");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · npmmirror (China)");
+  await app.keyboard.press("n");
+  await app.waitFor("text:DSH 0.4.0-rc.1 · Official npm");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:tui-engine-recovery"));
+  expect(app.value("id:tui-launchpad-input")).toBe("my notes");
+});
+
 // Test the terminal's painted cells: a headless tree cannot reveal that a
 // container's press handler has highlighted the entire pane on mouse move.
 async function screen(app: App) {
@@ -77,7 +97,7 @@ test("terminal: chat startup keeps the model in one clickable location and opens
 
 for (const columns of [80, 120]) {
   test(`terminal: ${columns} columns, startup and editable prompt`, async () => {
-    const app = await open("./app.tsx", {width: 8 * columns, height: 16 * 35});
+    const app = await open("./shell.fixture.tsx", { width: 8 * columns, height: 16 * 35 });
     await app.waitFor("id:tui-root");
     await app.waitFor("id:tui-launchpad-input");
     expect(app.shows("id:tui-wordmark")).toBe(true);
@@ -95,11 +115,11 @@ for (const columns of [80, 120]) {
     const tip = rows.findIndex(row => /Tip: |提\s*示\s*：/.test(row));
     expect(tip >= 0).toBe(true);
     expect(rows.findIndex(row => row.includes("/tips "))).toBe(tip + 1);
-  }, 60_000); // The first case also starts the native runtime on a cold profile.
+  });
 }
 
 test("terminal: command click opens help, Tab completes and Shift+Enter carries the draft", async () => {
-  const app = await open("./app.tsx", {width: 640, height: 560});
+  const app = await open("./shell.fixture.tsx", { width: 640, height: 560 });
   const input = "id:tui-launchpad-input";
   await app.waitFor(input);
   await app.type(input, "/hel");
@@ -117,7 +137,7 @@ test("terminal: command click opens help, Tab completes and Shift+Enter carries 
 });
 
 test("terminal: multiline handoff keeps the insertion point", async () => {
-  const app = await open("./app.tsx", {width: 640, height: 560});
+  const app = await open("./shell.fixture.tsx", { width: 640, height: 560 });
   const input = "id:tui-launchpad-input";
   await app.waitFor(input);
   await app.type(input, "abcd");
@@ -130,7 +150,7 @@ test("terminal: multiline handoff keeps the insertion point", async () => {
 });
 
 test("terminal: help closes without losing launchpad input", async () => {
-  const app = await open("./app.tsx", {width: 640, height: 560});
+  const app = await open("./shell.fixture.tsx", { width: 640, height: 560 });
   const input = "id:tui-launchpad-input";
   await app.waitFor(input);
   await app.type(input, "保留草稿");
@@ -142,7 +162,7 @@ test("terminal: help closes without losing launchpad input", async () => {
 });
 
 test("terminal: narrow chat editor preserves draft on Escape", async () => {
-  const app = await open("./app.tsx", {width: 640, height: 560});
+  const app = await open("./shell.fixture.tsx", { width: 640, height: 560 });
   await app.waitFor("id:tui-launchpad-input");
   await app.keyboard.press("ctrl+n");
   const input = "id:tui-composer-input";
@@ -158,7 +178,7 @@ test("terminal: narrow chat editor preserves draft on Escape", async () => {
 });
 
 test("terminal: wide panel focus, zoom and close", async () => {
-  const app = await open("./app.tsx", {width: 960, height: 560});
+  const app = await open("./shell.fixture.tsx", { width: 960, height: 560 });
   await app.waitFor("id:tui-launchpad-input");
   await app.keyboard.press("ctrl+n");
   await app.waitFor("id:tui-composer-input");
@@ -194,12 +214,16 @@ async function expectQuitAfter(app: App, trigger: () => Promise<void>) {
 }
 
 test("terminal: /exit and double Ctrl+C quit the TUI", async () => {
-  const fromLaunchpad = await open("./app.tsx", { width: 640, height: 560 });
+  const fromLaunchpad = await open("./shell.fixture.tsx", {
+    width: 640,
+    height: 560,
+    host: { params: { installing: true } },
+  });
   await fromLaunchpad.waitFor("id:tui-launchpad-input");
   await fromLaunchpad.type("id:tui-launchpad-input", "/exit");
   await expectQuitAfter(fromLaunchpad, () => fromLaunchpad.keyboard.press("enter"));
 
-  const fromChat = await open("./app.tsx", { width: 640, height: 560 });
+  const fromChat = await open("./shell.fixture.tsx", { width: 640, height: 560 });
   await fromChat.waitFor("id:tui-launchpad-input");
   await fromChat.keyboard.press("ctrl+n");
   await fromChat.waitFor("id:tui-composer-input");
@@ -210,7 +234,7 @@ test("terminal: /exit and double Ctrl+C quit the TUI", async () => {
 
 
 test("terminal: open management pages and return to chat without saving", async () => {
-  const app = await open("./app.tsx", { width: 640, height: 560 });
+  const app = await open("./shell.fixture.tsx", { width: 640, height: 560 });
   await app.waitFor("id:tui-launchpad-input");
   await app.keyboard.press("ctrl+n");
   const input = "id:tui-composer-input";
@@ -226,7 +250,7 @@ test("terminal: open management pages and return to chat without saving", async 
 });
 
 test("terminal: official controls support search, menu dismissal and plugin navigation", async () => {
-  const app = await open("./app.tsx", { width: 94 * 8, height: 36 * 16 });
+  const app = await open("./shell.fixture.tsx", { width: 94 * 8, height: 36 * 16 });
   await app.waitFor("id:tui-launchpad-input");
   await app.keyboard.press("ctrl+n");
   await app.waitFor("id:tui-composer-input");
@@ -258,7 +282,7 @@ test("terminal: official controls support search, menu dismissal and plugin navi
 });
 
 test("terminal: image drop previews on launchpad and composer without sending", async () => {
-  const app = await open("./app.tsx", { width: 80 * 8, height: 35 * 16 });
+  const app = await open("./shell.fixture.tsx", { width: 80 * 8, height: 35 * 16 });
   const path = new URL("../app/tests/sunset.test.png", import.meta.url).href;
   for (const input of ["id:tui-launchpad-input", "id:tui-composer-input"]) {
     await app.waitFor(input);

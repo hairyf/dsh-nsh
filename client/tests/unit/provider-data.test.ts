@@ -64,7 +64,7 @@ test("provider data checks run offline in a minimal checkout and reject unsafe o
 
     writeFileSync(
       join(repo, config),
-      patches.replace("neartoken: {", 'neartoken: { apiKey: "not-for-output",'),
+      patches.replace("deepseek: {", 'deepseek: { apiKey: "not-for-output",'),
     );
     const unsafe = check();
     expect(unsafe.exitCode).toBe(1);

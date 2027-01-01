@@ -47,6 +47,9 @@ mount(() => {
   }));
   const settings = () => ({ lang: "en" });
   const enabled = new Map(names.map((name) => [name, true]));
+  enabled.set("test-provider", true);
+  let mounted = false,
+    active = false;
   let updated = false,
     releaseAttempts = 0,
     updateAttempts = 0;
@@ -57,6 +60,7 @@ mount(() => {
       action: string,
       args?: {
         spec?: string;
+        id?: string;
         registry?: string;
         name?: string;
         enabled?: boolean;
@@ -86,14 +90,39 @@ mount(() => {
         return { application: "failed", error: { diagnostic: "Unexpected install target" } };
       }
       if (action === "plugins/toggleBundle" && args?.name && typeof args.enabled === "boolean") {
+        if (args.name === "test-provider") mounted = args.enabled;
         enabled.set(args.name, args.enabled);
         return { application: "applied" };
       }
+      if (action === "plugins/list")
+        return mounted
+          ? [
+              {
+                entryId: "loader-entry",
+                moduleName: "test-provider",
+                enabled: active,
+                fiberPhase: active ? "active" : undefined,
+              },
+            ]
+          : [];
+      if (action === "plugins/toggle" && args?.id === "loader-entry") {
+        active = !!args.enabled;
+        return { application: "applied" };
+      }
       if (action === "plugins/bundles")
-        return [...names, "test-legacy"].map((name, index) => ({
+        return [...names, "test-legacy", "test-provider"].map((name, index) => ({
           name,
-          rows: [],
-          installed: index === 0 || index === 3,
+          rows:
+            name === "test-provider"
+              ? [
+                  {
+                    rowId: "ui-provider",
+                    moduleName: name,
+                    entryId: mounted ? "loader-entry" : undefined,
+                  },
+                ]
+              : [],
+          installed: index === 0 || index >= 3,
           removable: index === 0 || index === 3,
           enabled: enabled.get(name) ?? false,
           readOnlyReason: index === 2 ? "management-required" : undefined,

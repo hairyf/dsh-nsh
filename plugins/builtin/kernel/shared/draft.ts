@@ -1,4 +1,4 @@
-import type { DshStore as Store } from "../../../../client/shared/app-store";
+import type { DshStore as Store } from "@dsh-nsh/extensions";
 
 import { DEFAULT_MODEL_ID, ROUTE_PREFIX, isKernelId, providerFromKernelId } from "./constants";
 

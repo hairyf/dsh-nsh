@@ -4,6 +4,7 @@ import type { BuiltinManifest } from "../inject/builtin-types";
 
 const builtins: readonly BuiltinManifest[] = manifests;
 const metadata = builtins.flatMap((entry) => entry.packages);
+export const modelOwners = metadata.filter((meta) => meta.modelProviderPrefixes?.length);
 export const officialAdapters = new Set(
   builtins
     .filter((entry) => entry.official)

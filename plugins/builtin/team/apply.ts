@@ -1,5 +1,5 @@
 import { platform } from "nsh";
-import type { ExtensionContext } from "../../../client/inject/extension-context";
+import type { ExtensionContext } from "@dsh-nsh/extensions";
 import {
   TeamBadge,
   TeamBoard,

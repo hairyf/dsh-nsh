@@ -1,6 +1,7 @@
 import type { ProviderModel } from "./providers";
 
 export const oauthIds = ["chatgpt", "githubcopilot", "supergrok"] as const;
+export const accountProviderId = "deepseek-custom";
 export type OAuthId = typeof oauthIds[number];
 export const isOAuth = (id: string): id is OAuthId => oauthIds.some(value => value === id);
 export interface OAuthRoute {

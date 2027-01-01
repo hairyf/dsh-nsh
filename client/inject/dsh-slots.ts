@@ -106,6 +106,7 @@ export const dshSlots = {
   "settings.launcher.notifications": { kind: "single", scope: "root" },
   "settings.models.footer": { kind: "list", scope: "root" },
   "settings.models.provider-card": { kind: "keyed", scope: "root" },
+  "settings.models.provider-detail": { kind: "keyed", scope: "root" },
   "settings.models.sign-in": { kind: "single", scope: "root" },
   "settings.notice": { kind: "single", scope: "root" },
   "settings.onboarding": { kind: "list", scope: "root" },
