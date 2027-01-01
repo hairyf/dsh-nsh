@@ -1,4 +1,4 @@
-import { cleanup, signal } from "nsh";
+import { cleanup, platform, signal } from "nsh";
 import type { RemoteAccountHost } from "../../../shared/contracts/remote-account";
 import type { PairedComputer, RemoteHost } from "../../../shared/domain-types";
 import { remoteAdvice, remoteIssue } from "../../utils/remote-issue";
@@ -196,37 +196,59 @@ export function connectionActions(p: MobileDeviceProps) {
       if (showSessionIssue(result.error)) return;
     }
     // Native failures can contain the pairing secret. Don't echo the URL.
-    if (parsed.tunnel) {
-      if (result.error.includes("gateway/expired")) {
-        error.set(
-          t(
-            "配对码已失效，请在电脑上换一个。",
-            "Pairing code expired. Get a new one on the computer.",
-          ),
-        );
-      } else if (parsed.tunnel.startsWith("iroh://")) {
-        error.set(
-          t(
-            "iroh 连接失败，请确认电脑端已开启 iroh 连接并重试。",
-            "iroh connection failed. Make sure iroh is active on your computer and try again.",
-          ),
-        );
-      } else {
-        error.set(
-          t(
-            "隧道连接失败，请确认电脑上的隧道已开启并重新扫码。",
-            "Tunnel connection failed. Check the tunnel on your computer and scan again.",
-          ),
-        );
-      }
-      return;
+    const hasLanRoute = addresses.length > 0 || args.get("i")?.includes(":");
+    const code = result.error.split(":", 1)[0];
+    if (code === "gateway/expired") {
+      error.set(
+        t(
+          "配对码已失效，请在电脑上换一个。",
+          "Pairing code expired. Get a new one on the computer.",
+        ),
+      );
+    } else if (
+      ["gateway/bad-link", "gateway/tunnel-address", "gateway/version", "gateway/unknown"].includes(
+        code,
+      )
+    ) {
+      error.set(
+        t(
+          "无法验证配对信息，请检查两端版本并重新扫码。",
+          "Could not verify pairing. Check both app versions and scan a new code.",
+        ),
+      );
+    } else if (
+      platform.os === "ios" &&
+      hasLanRoute &&
+      ["gateway/timeout", "gateway/tcp-unreachable", "gateway/tunnel-unreachable"].includes(code)
+    ) {
+      error.set(
+        t(
+          "无法连接电脑。请检查网络，并在「设置 → 隐私与安全性 → 本地网络」中允许 DSH NSH 访问后重试。",
+          "Could not reach the computer. Check your network and allow DSH NSH in Settings → Privacy & Security → Local Network, then retry.",
+        ),
+      );
+    } else if (parsed.tunnel?.startsWith("iroh://")) {
+      error.set(
+        t(
+          "iroh 配对失败，请检查两端网络和电脑上的 iroh 状态后重试。",
+          "iroh pairing failed. Check both networks and the computer’s iroh status, then retry.",
+        ),
+      );
+    } else if (parsed.tunnel) {
+      error.set(
+        t(
+          "隧道连接失败，请确认电脑上的隧道已开启并重新扫码。",
+          "Tunnel connection failed. Check the tunnel on your computer and scan again.",
+        ),
+      );
+    } else {
+      error.set(
+        t(
+          "配对失败。请检查电脑网络和配对链接是否过期。",
+          "Pairing failed. Check the connection and use a current pairing link.",
+        ),
+      );
     }
-    error.set(
-      t(
-        "配对失败。请检查电脑网络和配对链接是否过期。",
-        "Pairing failed. Check the connection and use a current pairing link.",
-      ),
-    );
   }
   function submit() {
     const raw = pairDraft()().trim();

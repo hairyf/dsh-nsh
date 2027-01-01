@@ -139,6 +139,40 @@ test("devices: mobile management displays iroh and tunnel previews and subtitles
   await app.waitFor("text:iroh · 01234567…cdef");
 });
 
+test("iOS: local network guidance is limited to unreachable LAN routes and keeps pairing secrets private", async () => {
+  const iroh = "t=iroh%3A%2F%2F" + "0123456789abcdef".repeat(4);
+  const direct = iroh + "&i=10.0.0.1%3A55726%2C192.168.1.6%3A55726";
+  for (const [route, failure, expected] of [
+    [direct, "gateway/timeout", "本地网络"],
+    ["a=192.168.1.6%3A61868", "gateway/tcp-unreachable", "本地网络"],
+    [iroh + "&i=aps1-1.relay.n0.iroh.link.", "gateway/tunnel-unreachable", "iroh 配对失败"],
+    [direct, "gateway/expired", "配对码已失效"],
+    [direct, "gateway/version", "无法验证配对信息"],
+  ] as const) {
+    const app = await open("./tunnel-card.fixture.tsx", {
+      platform: "ios",
+      width: 393,
+      height: 852,
+      reducedMotion: true,
+      colorScheme: route === direct ? "light" : "dark",
+      host: { params: { failure } },
+    });
+    await app.waitFor("id:mobile-pair-toggle");
+    expect(app.texts().join(" ")).toContain("此版本无法在手机上运行 DSH");
+    await app.press("id:mobile-pair-toggle");
+    const link = "dnsh://pair?v=1&k=" + "A".repeat(43) + "&s=c2FtcGxl&" + route;
+    await app.type("id:mobile-pair-input", link);
+    await app.press("id:mobile-pair-submit");
+    await app.waitUntil(() => app.texts().some((text) => text.includes(expected)));
+    const messages = app
+      .texts()
+      .filter((text) => text !== link)
+      .join(" ");
+    expect(messages.includes("本地网络")).toBe(expected === "本地网络");
+    expect(messages.includes("c2FtcGxl")).toBe(false);
+  }
+});
+
 test("devices: unavailable pairing card omits disconnected error and retry until start fails", async () => {
   const app = await open("./pair-card.fixture.tsx", {
     platform: "windows",

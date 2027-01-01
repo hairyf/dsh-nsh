@@ -1,10 +1,11 @@
-import { mount, platform, View } from "nsh";
+import { host, mount, platform, View } from "nsh";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../../shared/app-store";
 import type { BootstrapSnapshot } from "../../../shared/domain-types";
 import type { GatewayState, GatewayTunnel } from "../../../shared/contracts/gateway";
 import { Devices } from "../devices";
 import { MobileDevices } from "./mobile-devices";
+import { createMobileConnection } from "../../utils/mobile-connection";
 
 const SAMPLE_KEY = "A".repeat(43);
 const SAMPLE_IROH_ID = "0123456789abcdef".repeat(4);
@@ -108,6 +109,9 @@ mount(() => {
     },
     async dispatchAsync(action, payloadJson) {
       const params = payloadJson ? JSON.parse(payloadJson) : {};
+      if (action === "remote/pairComputer") {
+        return JSON.stringify({ ok: false, error: host.params.failure + ": " + params.link });
+      }
       if (action === "remote/gatewayStatus" || action === "remote/gatewayPair") {
         return ok(currentState());
       }
@@ -171,7 +175,13 @@ mount(() => {
       {platform.desktop ? (
         <Devices store={store} compact={false} navigate={() => {}} />
       ) : (
-        <MobileDevices store={store} compact navigate={() => {}} />
+        <MobileDevices
+          store={store}
+          compact
+          onboarding={!!host.params.failure}
+          mobileConnection={createMobileConnection(store)}
+          navigate={() => {}}
+        />
       )}
     </View>
   );
