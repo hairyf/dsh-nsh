@@ -118,18 +118,35 @@ export function TimelineInline(props: {
   }
 
   return (
-    <View style={{
-      gap: 6,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: alpha(colors.well, 0.55),
-      paddingHorizontal: 10,
-      paddingVertical: 8,
-    }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <Text style={{ fontSize: 11, fontWeight: '500', color: colors.muted, fontVariant: ['tabular-nums'] }}>
+    <View
+      style={{
+        gap: 6,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: alpha(colors.raised, 0.55),
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: "500",
+              color: colors.muted,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
             {`${doneCount()}/${totalCount()}`}
           </Text>
           <If when={!!props.timeline.activeTask?.priority}>

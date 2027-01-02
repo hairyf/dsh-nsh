@@ -14,6 +14,12 @@ const RESOLVING: &str = "resolving @deepseek-ai/dsh dependencies";
 #[derive(Debug)]
 pub(crate) struct NpmFailure(&'static str);
 
+impl NpmFailure {
+    pub(crate) fn code(&self) -> &'static str {
+        self.0
+    }
+}
+
 impl std::fmt::Display for NpmFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "npm install failed ({})", self.0)
@@ -21,7 +27,7 @@ impl std::fmt::Display for NpmFailure {
 }
 impl std::error::Error for NpmFailure {}
 
-fn safe_code(code: &str) -> Option<&'static str> {
+pub(crate) fn safe_code(code: &str) -> Option<&'static str> {
     [
         "ETIMEDOUT",
         "ESOCKETTIMEDOUT",
@@ -183,6 +189,8 @@ async fn attempt(
     timeout(Duration::from_secs(600), run(&mut npm, progress))
         .await
         .map_err(|_| NpmFailure("ETIMEDOUT"))??;
+    #[cfg(target_os = "android")]
+    super::android::prepare_binaries(dir)?;
     progress("npm-verify", 0, "verifying DSH version");
     let info = binary(home, dir)
         .filter(|info| info.version.as_deref() == Some(DSH_VERSION))

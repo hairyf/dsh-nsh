@@ -29,6 +29,7 @@ enum Status {
     Verifying,
     Starting,
     Ready(String),
+    RateLimited(u64),
     Failed(&'static str),
 }
 
@@ -117,6 +118,11 @@ impl Tunnel {
             .find(|c| Some(c.mode) == name)
             .context("gateway/bad-request")?;
         let mode = channel.mode;
+        if matches!(*channel.status.borrow(), Status::RateLimited(until) if until > crate::types::now_ms())
+        {
+            self.selected = mode;
+            return Ok(());
+        }
         if stopping {
             channel.stop().await;
             self.selected = mode;
@@ -134,6 +140,10 @@ impl Tunnel {
             .as_ref()
             .is_some_and(|task| !task.is_finished())
         {
+            if mode != "custom" {
+                self.selected = mode;
+                return Ok(());
+            }
             bail!("gateway/tunnel-busy");
         }
         if let Some(url) = &url {
@@ -184,7 +194,10 @@ impl Tunnel {
                     "unsupported" => "unsupported",
                     "bind" => "bind",
                     "disconnected" => "disconnected",
-                    "rate-limit" => "rate-limit",
+                    "rate-limit" => {
+                        tx.send_replace(Status::RateLimited(crate::types::now_ms() + 60_000));
+                        return;
+                    }
                     _ => "start",
                 };
                 tx.send_replace(Status::Failed(code));
@@ -232,6 +245,11 @@ impl Channel {
             }
             Status::Verifying => "verifying",
             Status::Starting => "starting",
+            Status::RateLimited(until) => {
+                info["error"] = json!("rate-limit");
+                info["retryAt"] = json!(until);
+                "error"
+            }
             Status::Failed(code) => {
                 info["error"] = json!(code);
                 "error"
@@ -288,10 +306,28 @@ fn quick_url(line: &str) -> Option<String> {
     let host = tail.split_whitespace().next()?;
     let label = host.strip_suffix(".trycloudflare.com")?;
     (!label.is_empty()
+        && label != "api"
         && label
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
     .then(|| format!("wss://{host}/"))
+}
+
+fn allocation_limited(line: &str) -> bool {
+    let mut previous = "";
+    let mut fields = line
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|field| !field.is_empty());
+    while let Some(field) = fields.next() {
+        if field == "429"
+            && (previous.eq_ignore_ascii_case("status")
+                || fields.clone().take(3).eq(["Too", "Many", "Requests"]))
+        {
+            return true;
+        }
+        previous = field;
+    }
+    false
 }
 
 async fn quick(home: &Path, port: u16, tx: &watch::Sender<Status>) -> Result<()> {
@@ -338,8 +374,10 @@ async fn quick(home: &Path, port: u16, tx: &watch::Sender<Status>) -> Result<()>
             _ = &mut deadline, if !registered => bail!("start"),
             line = output.recv() => {
                 let Some(line) = line else { bail!(if registered {"disconnected"} else {"start"}); };
-                if line.contains("status 429") || line.contains("429 Too Many Requests") { bail!("rate-limit"); }
-                if let Some(endpoint) = quick_url(&line) { url = Some(endpoint); }
+                if url.is_none() {
+                    if allocation_limited(&line) { bail!("rate-limit"); }
+                    url = quick_url(&line);
+                }
                 if line.contains("Registered tunnel connection") {
                     let endpoint = url.clone().context("missing URL")?;
                     registered = true;
@@ -351,5 +389,46 @@ async fn quick(home: &Path, port: u16, tx: &watch::Sender<Status>) -> Result<()>
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_requires_an_allocation_status_and_a_real_endpoint() {
+        assert!(allocation_limited(
+            "failed to request quick Tunnel: status 429"
+        ));
+        assert!(allocation_limited("HTTP/1.1 429 Too Many Requests"));
+        assert!(!allocation_limited("status 4290"));
+        assert!(!allocation_limited("status 502: rate limit warning"));
+        assert_eq!(quick_url("https://api.trycloudflare.com"), None);
+        assert_eq!(
+            quick_url("| https://test-name.trycloudflare.com | ").as_deref(),
+            Some("wss://test-name.trycloudflare.com/")
+        );
+    }
+
+    #[tokio::test]
+    async fn quick_cooldown_and_repeated_starts_preserve_other_channels() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tunnel = Tunnel::new(dir.path(), dir.path(), 0).await.unwrap();
+        let until = crate::types::now_ms() + 60_000;
+        tunnel.channels[1].status = watch::channel(Status::RateLimited(until)).1;
+        tunnel.channels[0].status = watch::channel(Status::Starting).1;
+        tunnel.channels[0].task = Some(tokio::spawn(std::future::pending()));
+        let id = tunnel.channels[0].task.as_ref().unwrap().id();
+        tunnel.configure(&json!({"mode":"quick"})).await.unwrap();
+        tunnel.configure(&json!({"mode":"iroh"})).await.unwrap();
+        assert_eq!(tunnel.channels[0].task.as_ref().unwrap().id(), id);
+        assert!(tunnel.channels[1].task.is_none());
+        let mut info = json!({});
+        tunnel.channels[1].describe(&mut info, &Value::Null);
+        assert_eq!(
+            info,
+            json!({"status":"error", "error":"rate-limit", "retryAt":until})
+        );
     }
 }

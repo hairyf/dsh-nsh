@@ -144,15 +144,25 @@ export function ChatUserBindings(props: {
                 return set;
               };
               return (
-                <View style={{
-                  gap: 10,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.well,
-                  padding: 12,
-                }}>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
+                <View
+                  style={{
+                    gap: 10,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.raised,
+                    padding: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "flex-end",
+                      justifyContent: "space-between",
+                      gap: 10,
+                    }}
+                  >
                     <View style={{ flex: 1, minWidth: 176, gap: 4 }}>
                       <Text style={{ fontSize: 11, fontWeight: "500", color: colors.muted }}>
                         {t("channelChatBindingAccountLabel")}

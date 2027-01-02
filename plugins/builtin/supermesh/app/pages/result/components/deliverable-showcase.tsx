@@ -177,16 +177,18 @@ function CompareStage(props: {
               {side => <View style={{ flex: 1, minWidth: 0 }}>{sideHeader(side())}</View>}
             </Each>
           </View>
-          <View style={{
-            position: 'relative',
-            height: stageHeight(),
-            width: '100%',
-            borderRadius: 10,
-            overflow: 'hidden',
-            backgroundColor: colors.well,
-            borderWidth: 1,
-            borderColor: colors.border,
-          }}>
+          <View
+            style={{
+              position: "relative",
+              height: stageHeight(),
+              width: "100%",
+              borderRadius: 10,
+              overflow: "hidden",
+              backgroundColor: colors.raised,
+              borderWidth: 1,
+              borderColor: colors.border,
+            }}
+          >
             <SupermeshImage
               url={props.visual.afterUrl}
               caption={props.visual.afterLabel}

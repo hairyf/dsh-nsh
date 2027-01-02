@@ -1,10 +1,11 @@
 pub mod agents;
 pub mod channels;
 pub mod connection;
+mod diagnostics;
+mod environment;
 pub mod http;
 mod inject;
 pub mod install;
-mod environment;
 mod toolchain;
 mod managed_pnpm;
 mod offline;

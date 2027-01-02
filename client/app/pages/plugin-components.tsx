@@ -132,7 +132,7 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
       hoverStyle={p.link ? row.hoverStyle : undefined}
       style={{
         flexDirection: "row",
-        alignItems: "center",
+        alignItems: "flex-start",
         gap: 16,
         paddingVertical: 12,
         borderRadius: row.style.borderRadius,

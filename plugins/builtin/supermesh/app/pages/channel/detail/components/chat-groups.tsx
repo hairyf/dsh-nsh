@@ -261,22 +261,26 @@ export function ObserverTopicList(props: {
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <Each of={items()} key={topic => topic}>
-          {topic => (
-            <View style={{
-              height: 28,
-              maxWidth: "100%",
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.well,
-              paddingLeft: 10,
-              paddingRight: 6,
-            }}>
-              <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1, flexShrink: 1 }}>{topic()}</Text>
+        <Each of={items()} key={(topic) => topic}>
+          {(topic) => (
+            <View
+              style={{
+                height: 28,
+                maxWidth: "100%",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.raised,
+                paddingLeft: 10,
+                paddingRight: 6,
+              }}
+            >
+              <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1, flexShrink: 1 }}>
+                {topic()}
+              </Text>
               <Press
                 disabled={props.disabled}
                 onPress={() => remove(topic())}
@@ -550,15 +554,24 @@ export function ChatGroupOverrides(props: {
               const advancedOpen = () => openAdvanced()[row().key] ?? false;
 
               return (
-                <View style={{
-                  gap: 12,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.well,
-                  padding: 14,
-                }}>
-                  <View style={{ flexDirection: compact() ? "column" : "row", flexWrap: "wrap", alignItems: compact() ? "stretch" : "flex-end", gap: 12 }}>
+                <View
+                  style={{
+                    gap: 12,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.raised,
+                    padding: 14,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: compact() ? "column" : "row",
+                      flexWrap: "wrap",
+                      alignItems: compact() ? "stretch" : "flex-end",
+                      gap: 12,
+                    }}
+                  >
                     <View style={{ flex: 1, minWidth: 176, gap: 6 }}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelChatGroupIdLabel")}</Text>

@@ -14,6 +14,7 @@ import type { Navigation } from "../../types/navigation";
 import { activeRemote } from "../ssh-workspace/active";
 import { terminalsFor } from "../ssh-workspace/terminal-session";
 import { requestArchive } from "./archive";
+import { sidebarVisibility } from "./sidebar-pins";
 import type { Prompt } from "./sidebar-dialog";
 import { pathKey, recentKey, recentSessions, toggleGroupPin, treeRows, visibleSessions, workspaceGroups, type Group, type Status, type TreeOptions } from "./workspace-tree";
 
@@ -111,14 +112,20 @@ export function createSidebar(props: SessionsDrawerProps) {
       current = false;
     };
   });
+  const archives = sidebarVisibility(store, "archivedWorkspaces");
+  const archivedIds = computed(() => new Set(archives().hidden()));
+  const archivedWorkspaces = computed(() =>
+    allGroups().filter((group) => group.workspace && archivedIds().has(group.id)),
+  );
   const groups = computed(() => {
     if (query().trim()) return allGroups();
     if (options().hideOtherWorkspaces) return [];
-    if (!options().hideDefaultWorkspace) return allGroups();
     return allGroups().filter(
       ({ workspace }) =>
         !workspace ||
-        (workspace.id !== defaultId() && !isAdapterDefaultWorkspace(pathKey(workspace.path))),
+        (!archivedIds().has(workspace.id) &&
+          (!options().hideDefaultWorkspace ||
+            (workspace.id !== defaultId() && !isAdapterDefaultWorkspace(pathKey(workspace.path))))),
     );
   });
   const recent = computed(() => {
@@ -328,6 +335,8 @@ export function createSidebar(props: SessionsDrawerProps) {
     now,
     options,
     setOptions,
+    archivedWorkspaces,
+    archiveWorkspace: (id: string, value: boolean) => archives().setHidden(id, value),
     groups,
     rows,
     connected,

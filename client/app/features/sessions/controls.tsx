@@ -105,6 +105,7 @@ export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) 
 }
 
 export function Tool(props: {
+  side?: number;
   compact?: boolean; disabled?: boolean; name: GlyphName; label: string; testID?: string; onPress?: () => void; selected?: boolean;
   renderIcon?: SidebarPluginItem["renderIcon"];
 }) {
@@ -113,9 +114,25 @@ export function Tool(props: {
   const size = compact ? 14 : pointer ? 16 : 18;
   const tint = () => props.selected ? colors.text : colors.muted;
   return (
-    <BaseButton disabled={props.disabled} testID={props.testID} accessibilityLabel={props.label} tooltip={<Tip label={props.label} />}
-      onPress={props.onPress} selected={props.selected} {...look} style={compact ? {...look.style,width:22,height:22,borderRadius:5} : look.style}>
-      {props.renderIcon?.({ size, tint: tint() }) ?? <Glyph name={props.name} size={size} tint={tint()} />}
+    <BaseButton
+      disabled={props.disabled}
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      tooltip={<Tip label={props.label} />}
+      onPress={props.onPress}
+      selected={props.selected}
+      {...look}
+      style={
+        compact
+          ? { ...look.style, width: 22, height: 22, borderRadius: 5 }
+          : props.side
+            ? { ...look.style, width: props.side, height: props.side }
+            : look.style
+      }
+    >
+      {props.renderIcon?.({ size, tint: tint() }) ?? (
+        <Glyph name={props.name} size={size} tint={tint()} />
+      )}
     </BaseButton>
   );
 }

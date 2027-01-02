@@ -96,6 +96,7 @@ export function BotNews(
     <If when={available()}>
       <If when={!!news.pendingRelease()}>
         <ReleaseNotes
+          store={p.store}
           version={news.pendingRelease()}
           openPlugins={p.openPlugins}
           openSettings={p.openSettings}
@@ -190,6 +191,7 @@ function NewsSettings(p: PluginSettingsPageProps) {
       </If>
       <If when={dialog() === "release"}>
         <ReleaseNotes
+          store={p.store}
           t={t}
           version={news.version()}
           close={close}

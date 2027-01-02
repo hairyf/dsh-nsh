@@ -22,6 +22,8 @@ export interface NativeBackendLike {
   localRuntimeAvailable?(): boolean;
   setLocalRuntimeForeground?(foreground: boolean): void;
   localFootprint?(): Promise<string>;
+  exportLogs?(context?: string): Promise<Uint8Array>;
+  clientEvent?(name: string): void;
   startServer(): string;
   pollEventsJson(): string;
   version(): string;

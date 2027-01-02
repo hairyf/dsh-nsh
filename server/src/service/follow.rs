@@ -341,8 +341,10 @@ impl DshNshService {
         let target = live.clone();
         let tx = self.events_tx.clone();
         let id = sid.clone();
+        let logs = self.runtime.logs.clone();
         let task = tokio::spawn(async move {
-            if let Err(error) = follow(&conn, &sid, &address, &target, &tx, &changed).await {
+            if let Err(error) = follow(&conn, &sid, &address, &target, &tx, &changed, &logs).await {
+                logs.record(crate::diagnostics::Event::FollowFailed);
                 let mut state = target.lock().unwrap();
                 state.failure = Some(error.to_string());
                 state.ready = false;
@@ -407,6 +409,7 @@ async fn follow(
     live: &Arc<Mutex<Live>>,
     events: &broadcast::Sender<ServerEvent>,
     changed: &watch::Sender<()>,
+    logs: &crate::diagnostics::Logs,
 ) -> Result<()> {
     let mut loading = match &conn.gateway {
         Some(traffic) => Some(traffic.snapshots.read().await),
@@ -556,7 +559,13 @@ async fn follow(
                         }
                         ready = true;
                     }
-                    Some("event") if ready => state.durable(v["event"].clone())?,
+                    Some("event") if ready => {
+                        let before = state.reducer.state.cursor;
+                        state.durable(v["event"].clone())?;
+                        if state.reducer.state.cursor > before {
+                            logs.conversation(sid, &v["event"]);
+                        }
+                    }
                     Some("assistant-stream") if ready => state.stream(&v["frame"])?,
                     _ => continue,
                 }

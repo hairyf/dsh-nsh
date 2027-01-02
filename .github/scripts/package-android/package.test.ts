@@ -40,15 +40,11 @@ const files = [
   "assets/nsh/bundle.nshc",
   "assets/nsh/app.json",
   "assets/nsh/capabilities.json",
-  ...["arm64-v8a", "x86_64"].flatMap((abi) => [
-    ...["nsh", "proot", "proot-loader", "talloc", "android-shmem"].map(
+  ...["arm64-v8a", "x86_64"].flatMap((abi) =>
+    ["nsh", "proot", "proot-loader", "talloc", "android-shmem"].map(
       (name) => `lib/${abi}/lib${name}.so`,
     ),
-    ...["ubuntu.tar.gz", "node.tar.gz", "dsh.tgz", "dsh.sha256"].map(
-      (name) => `assets/runtime/${abi}/${name}`,
-    ),
-  ]),
-  "assets/runtime/pnpm.tgz",
+  ),
 ];
 const listing = files.map((file) => `   123  1980-01-01 00:00   ${file}`).join("\n");
 
@@ -73,8 +69,17 @@ test("the signed APK must match the exact alpha tag, versionName and versionCode
   }
 });
 
-test("require both complete local runtimes and the NSH application payload", () => {
+test("require both native launchers and the NSH application payload", () => {
   verifyContents(plan, badging, listing);
+  assert.throws(
+    () =>
+      verifyContents(
+        plan,
+        badging,
+        listing + "\n1  1980-01-01 00:00   assets/runtime/arm64-v8a/dsh.tgz",
+      ),
+    /on demand/,
+  );
   for (const file of files) {
     assert.throws(() => verifyContents(plan, badging, listing.replace(file, "other")));
     assert.throws(() =>

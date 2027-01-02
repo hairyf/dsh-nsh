@@ -93,7 +93,7 @@ export function RepoDeliveryCard(props: {
               style={{
                 height: 20,
                 borderRadius: 6,
-                backgroundColor: colors.well,
+                backgroundColor: colors.raised,
                 paddingHorizontal: 6,
                 justifyContent: "center",
               }}

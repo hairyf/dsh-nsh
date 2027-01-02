@@ -95,6 +95,7 @@ test("devices: tunnel and iroh pairing links validate endpoints and format short
 test("devices: desktop pairing card switches across LAN, iroh, quick and custom modes", async () => {
   const app = await open("./tunnel-card.fixture.tsx", {
     platform: "windows",
+    clock: {},
     width: 1120,
     height: 840,
     reducedMotion: true,
@@ -111,7 +112,12 @@ test("devices: desktop pairing card switches across LAN, iroh, quick and custom 
   expect(app.shows("id:devices-tunnel-confirm")).toBe(false);
   await app.waitFor("text:Cloudflare Quick Tunnel");
   await app.press("id:devices-tunnel-start");
-  await app.waitFor("text:Cloudflare 请求过多，请稍后重试或使用 iroh / 自定义隧道。");
+  await app.waitFor("id:devices-tunnel-iroh");
+  expect(app.texts().some((text) => text.includes("429"))).toBe(true);
+  expect(app.accessibility("id:devices-tunnel-start")?.disabled).toBe(true);
+  await app.press("id:devices-tunnel-iroh");
+  await app.waitFor("text:iroh · 01234567…cdef");
+  await app.clock!.runFor(3100);
   await app.press("id:devices-pair-method >> text:自定义");
   await app.waitFor("id:devices-tunnel-url");
   expect(app.shows("id:devices-tunnel-origin")).toBe(true);

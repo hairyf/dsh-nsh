@@ -73,7 +73,7 @@ export function GraphNodeCard(props: { node: GraphNode; selected: boolean; onSel
               borderWidth: 1,
               borderTopWidth: 0,
               borderColor: colors.border,
-              backgroundColor: colors.well,
+              backgroundColor: colors.raised,
             }}
           />
           <View
@@ -91,7 +91,8 @@ export function GraphNodeCard(props: { node: GraphNode; selected: boolean; onSel
               backgroundColor: colors.surface,
             }}
           />
-          <Press hoverStyle={{ borderColor: smColor("blue"), backgroundColor: colors.well }}
+          <Press
+            hoverStyle={{ borderColor: smColor("blue"), backgroundColor: colors.raised }}
             onPress={props.onSelect}
             accessibilityLabel={
               isStack()
@@ -134,7 +135,8 @@ export function GraphNodeCard(props: { node: GraphNode; selected: boolean; onSel
         </View>
       }
     >
-      <Press hoverStyle={{ borderColor: smColor("blue"), backgroundColor: colors.well }}
+      <Press
+        hoverStyle={{ borderColor: smColor("blue"), backgroundColor: colors.raised }}
         onPress={props.onSelect}
         accessibilityState={{ selected: props.selected }}
         accessibilityLabel={`${t(props.node.label)}${props.node.subtitle ? ` ${props.node.subtitle}` : ""}${props.node.waiting ? ` ${t("graphWaiting")}` : ""}${statusMeta() ? ` ${t(statusMeta()!.label)}` : ""}`}

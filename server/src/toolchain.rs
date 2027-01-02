@@ -112,6 +112,12 @@ fn complete(root: &Path, digest: &str) -> bool {
         })
 }
 
+pub(crate) fn installed(home: &Path) -> bool {
+    release().is_some_and(|(_, digest)| {
+        complete(&home.join("dsh-runtimes").join(distribution()), digest)
+    })
+}
+
 pub async fn ensure(home: &Path) -> Result<PathBuf> {
     ensure_reporting(home, &|_, _, _| {}, &|_| {}).await
 }
@@ -121,8 +127,6 @@ pub(crate) async fn ensure_reporting(
     progress: &impl Fn(&str, u8, &str),
     transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<PathBuf> {
-    #[cfg(target_os = "android")]
-    let _ = transfer;
     let (_, digest) =
         release().with_context(|| format!("No private Node build for {OS}/{ARCH}"))?;
     let parent = home.join("dsh-runtimes");
@@ -156,9 +160,6 @@ pub(crate) async fn ensure_reporting(
     }
     let bytes = match &crate::offline::BUNDLE {
         Some(bundle) => Cow::Borrowed(bundle.node),
-        #[cfg(target_os = "android")]
-        None => Cow::Owned(crate::install::android::asset("node.tar.gz").await?),
-        #[cfg(not(target_os = "android"))]
         None => Cow::Owned(
             crate::tools::download_archive(
                 home,

@@ -5,6 +5,48 @@ const project = "role:treeitem[Project]";
 const folder = "role:treeitem[Folder]";
 const empty = "role:treeitem[Empty]";
 
+for (const platform of ["windows", "android"] as const) {
+  test("workspace archives persist per device and restore on " + platform, async () => {
+    const options = {
+      platform,
+      width: 320,
+      height: 620,
+      reducedMotion: true,
+      host: { params: { switchDevice: true } },
+    };
+    const fixture = "./workspace-list.fixture.tsx";
+    const app = await open(fixture, options);
+    await app.waitFor(project);
+    if (platform === "windows") {
+      await app.hover(project);
+      await app.press("id:workspace-actions-project");
+    } else await app.longPress(project);
+    const archive = "text:Archive workspace";
+    await app.waitFor(archive);
+    expect(app.layout("text:Edit workspace")!.y).toBeLessThan(app.layout(archive)!.y);
+    await app.press(archive);
+    await app.waitFor(project, { state: "gone" });
+    expect(app.shows("id:sidebar-session-0")).toBe(true);
+    await app.press("id:switch-device");
+    await app.waitFor(project);
+    await app.press("id:switch-device");
+    await app.waitFor(project, { state: "gone" });
+    const reopened = await open(fixture, { ...options, storage: app.storage() });
+    await reopened.waitFor(folder);
+    await reopened.waitFor(project, { state: "gone" });
+    if (platform === "windows") await reopened.rightClick(recent);
+    else await reopened.longPress(recent);
+    await reopened.press("text:Archived workspaces");
+    await reopened.press("text:Restore Project");
+    await reopened.waitFor(project);
+    await reopened.press(project);
+    expect(reopened.count("id:sidebar-session-0")).toBe(2);
+    const restored = await open(fixture, { ...options, storage: reopened.storage() });
+    await restored.waitFor(project);
+    expect(restored.shows(folder)).toBe(true);
+  });
+}
+
 for (const [platform, width, colorScheme, reducedMotion] of [
   ["windows", 248, "dark", false],
   ["android", 320, "light", false],

@@ -166,16 +166,18 @@ export function Event(props: { event: EventRecord; focused?: boolean; last?: boo
 
         {/* Related contexts */}
         <If when={!!event().contexts?.length}>
-          <View style={{
-            minWidth: 0,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.well,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            gap: 8,
-          }}>
+          <View
+            style={{
+              minWidth: 0,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.raised,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              gap: 8,
+            }}
+          >
             <Press
               onPress={() => contextsOpen.update(v => !v)}
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}

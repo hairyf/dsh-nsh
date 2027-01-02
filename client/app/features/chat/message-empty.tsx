@@ -29,11 +29,18 @@ function greeting(hour: number, zh: boolean) {
   return zh ? "晚上好" : "Good evening";
 }
 
-function Choice(props: { icon: IconName; title: string; onPress: () => void }) {
+export function DraftChoice(props: {
+  icon?: IconName;
+  testID?: string;
+  label: string;
+  accessibilityLabel?: string;
+  onPress: () => void;
+}) {
   return (
     <Press
       onPress={props.onPress}
-      accessibilityLabel={props.title}
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       style={{
         maxWidth: "100%",
         borderRadius: 8,
@@ -50,9 +57,11 @@ function Choice(props: { icon: IconName; title: string; onPress: () => void }) {
           gap: 7,
         }}
       >
-        <Icon name={props.icon} size={15} tint={colors.muted} />
+        <If when={props.icon}>
+          <Icon name={props.icon!} size={15} tint={colors.muted} />
+        </If>
         <Text style={{ flexShrink: 1, numberOfLines: 1, fontSize: 13, color: colors.text }}>
-          {props.title}
+          {props.label}
         </Text>
         <Icon name="chevron-down" size={16} tint={colors.muted} />
       </View>
@@ -106,9 +115,9 @@ export function DraftChoices(props: { store: DshStore }) {
           store={store}
           owner={{ title: workspace(), open: () => store.overlay.set("workspace") }}
         >
-          <Choice
+          <DraftChoice
             icon="folder"
-            title={workspace()}
+            label={workspace()}
             onPress={() => store.overlay.set("workspace")}
           />
         </Slot>
@@ -122,9 +131,9 @@ export function DraftChoices(props: { store: DshStore }) {
           store={store}
           owner={{ preset: preset(), open: () => store.overlay.set("preset") }}
         >
-          <Choice
+          <DraftChoice
             icon="sliders"
-            title={store.choiceName("preset", preset())}
+            label={store.choiceName("preset", preset())}
             onPress={() => store.overlay.set("preset")}
           />
         </Slot>

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod npm;
-pub(crate) use npm::NpmFailure;
+pub(crate) use npm::{NpmFailure, safe_code as npm_code};
 
 pub const DSH_VERSION: &str = env!("DSH_ENGINE_VERSION");
 pub const PYPI_RUNTIME_JSON_URL: &str = concat!(
@@ -96,6 +96,22 @@ pub fn android_glibc_spec(arch: &str) -> Option<AndroidGlibcSpec> {
         }),
         _ => None,
     }
+}
+
+pub(crate) fn ubuntu_ready(root: &Path, arch: &str) -> bool {
+    let Some(spec) = android_glibc_spec(arch) else {
+        return false;
+    };
+    crate::runtime::managed::plain_dir(root)
+        && fs::read_to_string(root.join(".sha256")).is_ok_and(|s| s == spec.sha256)
+        && [
+            spec.loader_rel_path,
+            "usr/bin/env",
+            "usr/bin/bash",
+            "usr/bin/dash",
+        ]
+        .iter()
+        .all(|p| root.join(p).is_file())
 }
 
 #[cfg(target_os = "android")]
@@ -658,10 +674,7 @@ pub(crate) async fn ensure_with_transfer(
     transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<DshBinaryInfo> {
     #[cfg(target_os = "android")]
-    {
-        progress("glibc-extract", 35, "preparing bundled Android runtime");
-        android::prepare(dsh_home).await?;
-    }
+    android::prepare(dsh_home, &progress, transfer).await?;
     if let Some(found) = installed_candidate(dsh_home) {
         if found.version.as_deref().is_some_and(supported_engine) {
             return Ok(found);
@@ -673,7 +686,7 @@ pub(crate) async fn ensure_with_transfer(
 
 pub(crate) async fn ensure_managed_dsh(home: &Path) -> Result<DshBinaryInfo> {
     #[cfg(target_os = "android")]
-    android::prepare(home).await?;
+    android::prepare(home, &|_, _, _| {}, &|_| {}).await?;
     if let Some(info) = managed_candidate(home) {
         return Ok(info);
     }
@@ -686,24 +699,7 @@ async fn install_managed_dsh(
     transfer: &impl Fn(crate::types::DownloadTransfer),
 ) -> Result<DshBinaryInfo> {
     let _lease = crate::runtime::managed::lease(dsh_home, &managed_runtime_dir(dsh_home))?;
-    #[cfg(target_os = "android")]
-    {
-        let _ = transfer;
-        progress("extract", 50, "unpacking bundled Android DSH");
-        return android::install(dsh_home).await;
-    }
-    #[cfg(not(target_os = "android"))]
-    install_desktop_dsh(dsh_home, progress, transfer).await
-}
-
-#[cfg(not(target_os = "android"))]
-async fn install_desktop_dsh(
-    dsh_home: &Path,
-    progress: impl Fn(&str, u8, &str),
-    transfer: &impl Fn(crate::types::DownloadTransfer),
-) -> Result<DshBinaryInfo> {
-    // Desktop and TUI can start concurrently against the same profile. A
-    // runtime lease prevents deletion; this distinct lock serializes writers.
+    // A runtime lease prevents deletion. This distinct lock serializes writers.
     let lock = crate::runtime::managed::lock_file(
         dsh_home,
         &PathBuf::from(format!("nsh-install-{DSH_VERSION}")),
@@ -735,7 +731,8 @@ async fn install_desktop_dsh(
     } else {
         None
     };
-    if automatic
+    if !cfg!(target_os = "android")
+        && automatic
         && !prefs.automatic_mirror()
         && configured.is_none()
         && let Some(target) = current_platform_target()
