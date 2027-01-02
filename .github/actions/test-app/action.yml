@@ -30,10 +30,7 @@ runs:
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
-      run: |
-        report="$RUNNER_TEMP/native-smoke.json"
-        nsh test --target "$TARGET" --headless --filter "$TARGET:" --reporter json client/app/tests/native-smoke.test.ts | tee "$report"
-        node -e 'require("node:assert")(require(process.argv[1]).summary.passed > 0, "No native test ran")' "$report"
+      run: node .github/scripts/quality/native-smoke.ts
 
     - name: Test Windows WebView2
       if: inputs.target == 'windows'

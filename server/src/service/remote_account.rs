@@ -2,6 +2,7 @@
 //! Adapted from dsh-go da15c4d8, packages/dsh_remote (DSH Remote contributors, MIT).
 mod api;
 mod device;
+mod plugin_stream;
 mod relay;
 #[cfg(test)]
 mod tests;

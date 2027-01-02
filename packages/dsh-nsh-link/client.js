@@ -200,6 +200,7 @@
         '.dnl-card-sub{margin:2px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary, rgba(128,128,128,0.88));}',
         '.dnl-divider{height:1px;background:var(--dsw-alias-border-subtle, rgba(128,128,128,0.18));width:100%;}',
         '.dnl-empty-box{border:1px solid var(--dsw-alias-border-subtle, rgba(128,128,128,0.18));border-radius:var(--dsw-radius-md, 10px);padding:28px 18px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;background:var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.03));}',
+        '.dnl-page [role="tab"]{padding-inline:4px;white-space:nowrap;}',
         '.dnl-tabs{--segmented-tabs-inset:2px;position:relative;display:grid;padding:var(--segmented-tabs-inset);border-radius:calc(var(--dsw-radius-md, 10px) + var(--segmented-tabs-inset));background:var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.1)));}',
         '.dnl-tabs-indicator{position:absolute;inset:var(--segmented-tabs-inset) auto var(--segmented-tabs-inset) var(--segmented-tabs-inset);box-sizing:border-box;border:0.5px solid var(--dsw-alias-border-l3, var(--dsw-alias-border-subtle, rgba(15,23,42,0.14)));border-radius:var(--dsw-radius-md, 10px);background:var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-elevated, #ffffff));transition:transform 180ms ease;pointer-events:none;}',
         '.dnl-tab{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 8px;border:none;border-radius:var(--dsw-radius-md, 10px);background:transparent;color:var(--dsw-alias-label-secondary, inherit);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color 180ms ease;}',
@@ -649,7 +650,7 @@
 
       var enabled = Boolean(snap && snap.enabled);
       var gw = (snap && snap.gateway) || null;
-      var tun = (snap && snap.tunnel) || { mode: 'iroh', status: 'off' };
+      var tun = (snap && snap.tunnels && snap.tunnels[tab]) || (snap && snap.tunnel) || { mode: 'iroh', status: 'off' };
       var devices = (gw && gw.devices) || [];
       var relay = (gw && gw.relay) || { enabled: false, status: 'off', url: null };
 
@@ -657,7 +658,7 @@
       if (tab === 'lan') {
         activePairing = snap && snap.pairing;
       } else if (tun.mode === tab && tun.status === 'ready') {
-        activePairing = snap && snap.tunnelPairing;
+        activePairing = snap.tunnels ? tun.pairing : snap.tunnelPairing;
       }
 
       var remainingSec = activePairing && activePairing.expires
@@ -667,18 +668,6 @@
       var ss = String(remainingSec % 60).padStart(2, '0');
 
       function renderPairingBody() {
-        if (!enabled) {
-          return h('div', { className: 'dnl-empty-box' },
-            h(SignalIcon),
-            h('div', { style: { fontSize: 13, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, inherit)' } }, t.enableHint),
-            h(UiButton, {
-              primary: true,
-              disabled: busy,
-              onClick: function () { runAction({ action: 'start' }); },
-            }, t.enableBtn)
-          );
-        }
-
         var tabItems = [
           { value: 'lan', label: t.tabLan, id: 'dnl-tab-lan', panelId: 'dnl-panel-lan' },
           { value: 'iroh', label: t.tabIroh, id: 'dnl-tab-iroh', panelId: 'dnl-panel-iroh' },
@@ -698,112 +687,98 @@
         });
 
         var body = null;
-        if (tab === 'lan') {
-          if (activePairing && remainingSec > 0) {
-            body = h(React.Fragment, null,
-              h(QrCodeSvg, { rows: activePairing.qrRows }),
-              h('div', { className: 'dnl-qr-meta' },
-                h('span', null, t.expiresIn(mm, ss)),
-                h(UiButton, {
-                  size: 'sm',
-                  disabled: busy,
-                  onClick: function () { runAction({ action: 'pair', renew: true }); },
-                }, t.refreshQr)
-              ),
-              h('div', { className: 'dnl-copy-row' },
-                h('span', { className: 'dnl-code' }, activePairing.link),
-                h(UiButton, { size: 'sm', onClick: function () { copyLink(activePairing.link); } }, copied ? t.copied : t.copy)
+        var st = tun.mode === tab ? tun.status : 'off';
+        var isLan = tab === 'lan';
+        function stopTunnel() {
+          runAction({ action: 'tunnel', mode: 'stop', target: tab });
+        }
+        if (isLan && !enabled) {
+          body = h('div', { className: 'dnl-empty-box' },
+            h(SignalIcon),
+            h('div', { style: { fontSize: 13, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, inherit)' } }, t.enableHint),
+            h(UiButton, {
+              primary: true,
+              disabled: busy,
+              onClick: function () { runAction({ action: 'start' }); },
+            }, t.enableBtn)
+          );
+        } else if (isLan || st === 'ready') {
+          var refresh = h(UiButton, {
+            size: 'sm',
+            disabled: busy,
+            onClick: function () { runAction({ action: 'pair', renew: true }); },
+          }, t.refreshQr);
+          var qr = activePairing && remainingSec > 0
+            ? h(React.Fragment, null,
+                h(QrCodeSvg, { rows: activePairing.qrRows }),
+                h('div', { className: 'dnl-qr-meta' }, h('span', null, t.expiresIn(mm, ss)), refresh),
+                h('div', { className: 'dnl-copy-row' },
+                  h('span', { className: 'dnl-code' }, activePairing.link),
+                  h(UiButton, { size: 'sm', onClick: function () { copyLink(activePairing.link); } }, copied ? t.copied : t.copy)
+                )
               )
+            : h('div', { className: 'dnl-empty-box' }, t.expired, refresh);
+          body = isLan ? qr : h(React.Fragment, null,
+            qr,
+            h('div', { className: 'dnl-endpoint' }, shortEndpoint(tun.url)),
+            tab === 'custom' && tun.localAddress
+              ? h('div', { className: 'dnl-endpoint' }, t.localForward + tun.localAddress)
+              : null,
+            h(UiButton, {
+              disabled: busy,
+              style: { width: '100%' },
+              onClick: stopTunnel,
+            }, tab === 'iroh' ? t.stopIroh : t.stopTunnel)
+          );
+        } else if (st === 'downloading' || st === 'verifying' || st === 'starting') {
+          var statusLabel = st === 'downloading'
+            ? t.downloading(tun.progress)
+            : st === 'verifying'
+              ? t.verifying
+              : t.starting;
+          body = h('div', { className: 'dnl-empty-box' },
+            h('div', { style: { fontSize: 13 } }, statusLabel),
+            h(UiButton, {
+              disabled: busy,
+              onClick: stopTunnel,
+            }, t.cancel)
+          );
+        } else {
+          var failedBanner = st === 'failed'
+            ? h('div', { className: 'dnl-error' },
+                tun.error === 'rate-limit' ? t.rateLimit : (t.failedPrefix + (tun.error || 'unknown'))
+              )
+            : null;
+
+          if (tab === 'custom') {
+            body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+              failedBanner,
+              h('div', { className: 'dnl-field' },
+                h('label', { className: 'dnl-label' }, t.customLabel),
+                h(UiInput, {
+                  value: customUrl,
+                  placeholder: t.customPlaceholder,
+                  onChange: setCustomUrl,
+                })
+              ),
+              h(UiButton, {
+                primary: true,
+                disabled: busy || !customUrl.trim(),
+                onClick: function () { runAction({ action: 'tunnel', mode: 'custom', url: customUrl.trim() }); },
+              }, t.startCustom)
             );
           } else {
             body = h('div', { className: 'dnl-empty-box' },
-              h('div', { style: { fontSize: 13 } }, t.expired),
+              failedBanner,
+              h('div', { style: { fontSize: 13, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, inherit)' } },
+                tab === 'iroh' ? t.irohIdle : t.quickIdle
+              ),
               h(UiButton, {
                 primary: true,
                 disabled: busy,
-                onClick: function () { runAction({ action: 'pair', renew: true }); },
-              }, t.refreshQr)
+                onClick: function () { runAction({ action: 'tunnel', mode: tab }); },
+              }, st === 'failed' ? t.retry : (tab === 'iroh' ? t.startIroh : t.startQuick))
             );
-          }
-        } else {
-          var sameMode = tun.mode === tab;
-          var st = sameMode ? tun.status : 'off';
-
-          if (st === 'ready' && activePairing && remainingSec > 0) {
-            body = h(React.Fragment, null,
-              h(QrCodeSvg, { rows: activePairing.qrRows }),
-              h('div', { className: 'dnl-qr-meta' },
-                h('span', null, t.expiresIn(mm, ss)),
-                h(UiButton, {
-                  size: 'sm',
-                  disabled: busy,
-                  onClick: function () { runAction({ action: 'pair', renew: true }); },
-                }, t.refreshQr)
-              ),
-              h('div', { className: 'dnl-copy-row' },
-                h('span', { className: 'dnl-code' }, activePairing.link),
-                h(UiButton, { size: 'sm', onClick: function () { copyLink(activePairing.link); } }, copied ? t.copied : t.copy)
-              ),
-              h('div', { className: 'dnl-endpoint' }, shortEndpoint(tun.url)),
-              tab === 'custom' && tun.localAddress
-                ? h('div', { className: 'dnl-endpoint' }, t.localForward + tun.localAddress)
-                : null,
-              h(UiButton, {
-                disabled: busy,
-                style: { width: '100%' },
-                onClick: function () { runAction({ action: 'tunnel', mode: 'stop' }); },
-              }, tab === 'iroh' ? t.stopIroh : t.stopTunnel)
-            );
-          } else if (st === 'downloading' || st === 'verifying' || st === 'starting') {
-            var statusLabel = st === 'downloading'
-              ? t.downloading(tun.progress)
-              : st === 'verifying'
-                ? t.verifying
-                : t.starting;
-            body = h('div', { className: 'dnl-empty-box' },
-              h('div', { style: { fontSize: 13 } }, statusLabel),
-              h(UiButton, {
-                disabled: busy,
-                onClick: function () { runAction({ action: 'tunnel', mode: 'stop' }); },
-              }, t.cancel)
-            );
-          } else {
-            var failedBanner = st === 'failed'
-              ? h('div', { className: 'dnl-error' },
-                  tun.error === 'rate-limit' ? t.rateLimit : (t.failedPrefix + (tun.error || 'unknown'))
-                )
-              : null;
-
-            if (tab === 'custom') {
-              body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-                failedBanner,
-                h('div', { className: 'dnl-field' },
-                  h('label', { className: 'dnl-label' }, t.customLabel),
-                  h(UiInput, {
-                    value: customUrl,
-                    placeholder: t.customPlaceholder,
-                    onChange: setCustomUrl,
-                  })
-                ),
-                h(UiButton, {
-                  primary: true,
-                  disabled: busy || !customUrl.trim(),
-                  onClick: function () { runAction({ action: 'tunnel', mode: 'custom', url: customUrl.trim() }); },
-                }, t.startCustom)
-              );
-            } else {
-              body = h('div', { className: 'dnl-empty-box' },
-                failedBanner,
-                h('div', { style: { fontSize: 13, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary, inherit)' } },
-                  tab === 'iroh' ? t.irohIdle : t.quickIdle
-                ),
-                h(UiButton, {
-                  primary: true,
-                  disabled: busy,
-                  onClick: function () { runAction({ action: 'tunnel', mode: tab }); },
-                }, st === 'failed' ? t.retry : (tab === 'iroh' ? t.startIroh : t.startQuick))
-              );
-            }
           }
         }
 
@@ -819,6 +794,7 @@
       }
 
       function pathLabel(p) {
+        if (p === 'remote') return 'DSH Remote';
         if (p === 'lan') return t.pathLan;
         if (p === 'tunnel') return t.pathTunnel;
         if (p === 'relay') return t.pathRelay;

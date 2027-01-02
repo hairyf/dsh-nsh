@@ -206,6 +206,15 @@ impl AsyncWrite for IrohStream {
 pub(crate) trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
 
+pub(super) fn websocket_transport(
+    socket: WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+) -> Box<dyn Transport> {
+    let (stream, bridge) = tokio::io::duplex(64 * 1024);
+    // Closing the gateway stream also ends an idle WebSocket read.
+    tokio::spawn(forward(socket, bridge));
+    Box::new(stream)
+}
+
 // Apple TN3179: connecting a UDP socket can present the Local Network alert
 // without sending a packet. Only use the validated LAN hints from this peer.
 // A failed probe must never prevent iroh from using its relay.
@@ -271,10 +280,7 @@ pub(super) async fn connect(
         .await
         .map_err(|_| anyhow!("gateway/timeout"))?
         .map_err(|_| anyhow!("gateway/tunnel-unreachable"))?;
-        let (stream, bridge) = tokio::io::duplex(64 * 1024);
-        // Closing the gateway stream also ends an idle WebSocket read.
-        tokio::spawn(forward(ws, bridge));
-        return Ok(Box::new(stream));
+        return Ok(websocket_transport(ws));
     }
     let target = address.strip_prefix("tcp://").unwrap_or(address);
     let connection = async {

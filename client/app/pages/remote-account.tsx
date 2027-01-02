@@ -379,7 +379,7 @@ function SignOut(p: { account: Account }) {
   );
 }
 
-type HostIssue = ReturnType<typeof remoteIssue> | "version" | "disconnect";
+type HostIssue = ReturnType<typeof remoteIssue> | "disconnect";
 
 function HostRow(p: {
   account: Account;
@@ -412,8 +412,7 @@ function HostRow(p: {
       } else {
         // The native client checks a fresh descriptor, membership and server authorization.
         const error = await connect?.(host());
-        if (error && !disposed)
-          report(error.includes("gateway/version") ? "version" : remoteIssue(error));
+        if (error && !disposed) report(remoteIssue(error));
       }
     } catch {
       if (!disposed) report(operation === "disconnect" ? "disconnect" : "network");
@@ -435,11 +434,6 @@ function HostRow(p: {
             "Check that the other computer is signed in to DSH Remote, then refresh the list and retry.",
           )
         : "";
-    if (reason === "version")
-      return t(
-        "这台电脑未提供 NSH 会话连接。请在电脑上打开 NSH 桌面端并登录同一账号。",
-        "This computer does not offer NSH sessions. Open NSH desktop there and sign in to the same account.",
-      );
     if (reason === "approval")
       return t(
         "请在对方电脑的「设备」页为本设备点「授权会话」，然后在这里点「重试」。",
@@ -455,7 +449,9 @@ function HostRow(p: {
     if (host().online === null) return t("状态未知", "Unknown");
     if (!host().online) return t("离线", "Offline");
     if (issue() === "approval") return t("等待授权", "Awaiting approval");
-    if (issue() === "version") return t("需要 NSH 桌面端", "NSH desktop required");
+    if (issue() === "link") return t("Link 暂不可用", "Link unavailable");
+    if (issue() === "remote-version" || issue() === "version")
+      return t("版本不兼容", "Incompatible version");
     return t("在线", "Online");
   }
   const action = () =>

@@ -5,8 +5,7 @@ use crate::migrate::{preview_all_migrations, run_migration};
 use crate::remote::{
     build_share_replay,
     gateway_client::{
-        ActiveGatewayTunnel, GatewayIdentity, computer_id_from_key, connect_paired_computer,
-        parse_pair_link, touch_now, tunnel::IrohClient,
+        ActiveGatewayTunnel, computer_id_from_key, parse_pair_link, touch_now, tunnel::IrohClient,
     },
     probe_ssh_host,
 };
@@ -56,6 +55,7 @@ mod management;
 mod providers;
 mod markdown;
 mod mobile;
+mod paired;
 mod plugin_install;
 mod search;
 mod skills;
@@ -1226,53 +1226,30 @@ impl DshNshService {
     async fn pair_computer(&self, params: Value) -> Result<Value> {
         let link = require_str(&params, "link")?;
         let parsed = parse_pair_link(&link)?;
-        let device_name = params
-            .get("deviceName")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("dsh-nsh mobile")
-            .to_owned();
-        let platform = std::env::consts::OS.to_owned();
-        let identity = GatewayIdentity::load_or_create(self.store.root())?;
-        let computer_id = computer_id_from_key(&parsed.key);
-
         let _guard = self.lifecycle.lock().await;
-        let (tunnel, agents_port, winning_addr) = connect_paired_computer(
-            &computer_id,
-            &parsed.addresses,
-            &parsed.key,
-            &identity,
-            &device_name,
-            &platform,
-            Some(&parsed.secret),
-            &self.iroh_client,
-        )
-        .await?;
-
-        let host_name = if !tunnel.session.host.name.is_empty() {
-            tunnel.session.host.name.clone()
-        } else if !parsed.name.is_empty() {
-            parsed.name.clone()
-        } else {
-            winning_addr.clone()
-        };
-        let host_platform = tunnel.session.host.platform.clone();
-
-        let mut addresses = vec![winning_addr];
-        for a in parsed.addresses {
-            if !addresses.contains(&a) {
-                addresses.push(a);
-            }
-        }
-        let computer = PairedComputer {
-            id: computer_id.clone(),
-            name: host_name,
+        let mut computer = PairedComputer {
+            id: computer_id_from_key(&parsed.key),
+            name: parsed.name,
             public_key: parsed.key,
-            addresses,
-            platform: host_platform,
+            addresses: parsed.addresses,
+            platform: String::new(),
             relay_url: parsed.relay,
             last_connected_at: touch_now(),
         };
+        let (tunnel, agents_port) = self
+            .dial_computer(&mut computer, &params, Some(&parsed.secret))
+            .await?;
+        let host = &tunnel.session.host;
+        if !host.name.is_empty() {
+            computer.name = host.name.clone();
+        } else if computer.name.is_empty() {
+            computer.name = computer
+                .addresses
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "Desktop".to_owned());
+        }
+        computer.platform = host.platform.clone();
 
         {
             let mut st = self.state.lock().unwrap();
@@ -1309,32 +1286,8 @@ impl DshNshService {
             ))
             .await;
         }
-        let device_name = params
-            .get("deviceName")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("dsh-nsh mobile")
-            .to_owned();
-        let platform = std::env::consts::OS.to_owned();
-        let identity = GatewayIdentity::load_or_create(self.store.root())?;
-
-        let (tunnel, agents_port, winning_addr) = connect_paired_computer(
-            &existing.id,
-            &existing.addresses,
-            &existing.public_key,
-            &identity,
-            &device_name,
-            &platform,
-            None,
-            &self.iroh_client,
-        )
-        .await?;
-
         let mut updated = existing;
-        if updated.addresses.first() != Some(&winning_addr) {
-            updated.addresses.retain(|a| a != &winning_addr);
-            updated.addresses.insert(0, winning_addr);
-        }
+        let (tunnel, agents_port) = self.dial_computer(&mut updated, &params, None).await?;
         self.install_gateway(updated, tunnel, agents_port, ticket)
             .await
     }
@@ -1402,6 +1355,7 @@ impl DshNshService {
 
     async fn forget_computer(&self, params: Value) -> Result<Value> {
         let id = require_str(&params, "id")?;
+        let _guard = self.lifecycle.lock().await;
         let is_active = self
             .active_gateway
             .lock()
@@ -1409,9 +1363,16 @@ impl DshNshService {
             .as_ref()
             .is_some_and(|t| t.computer_id == id);
         if is_active {
-            let _ = self.disconnect_computer().await;
+            self.disconnect_gateway_locked().await?;
         }
         let mut st = self.state.lock().unwrap();
+        if let Some(computer) = st
+            .paired_computers
+            .iter()
+            .find(|c| c.id == id && c.relay_url.is_some())
+        {
+            paired::clear_token(&self.store, computer)?;
+        }
         st.paired_computers.retain(|c| c.id != id);
         self.store.save(&st)?;
         Ok(json!({ "ok": true }))

@@ -1,4 +1,4 @@
-import { cleanup, platform, signal } from "nsh";
+import { cleanup, linkedSignal, platform, signal } from "nsh";
 import type { RemoteAccountHost } from "../../../shared/contracts/remote-account";
 import type { PairedComputer, RemoteHost } from "../../../shared/domain-types";
 import { remoteAdvice, remoteIssue } from "../../utils/remote-issue";
@@ -38,6 +38,14 @@ export function connectionActions(p: MobileDeviceProps) {
   const linkError = signal("");
   const scanError = signal("");
   const hint = signal("");
+  const relayAuth = linkedSignal<{
+    url: string;
+    rejected: boolean;
+    retry: (token: string) => void;
+  } | null>(() => {
+    store.deviceScope?.();
+    return null;
+  });
   const paired = () =>
     store
       .pairedComputers()
@@ -51,6 +59,7 @@ export function connectionActions(p: MobileDeviceProps) {
   });
 
   function resetTarget(target: string) {
+    relayAuth.set(null);
     if (target !== endpoint()) targetLink.set("");
     endpoint.set(target);
     pairedOpen.set(!!target);
@@ -136,7 +145,7 @@ export function connectionActions(p: MobileDeviceProps) {
     return true;
   }
 
-  async function pair(raw: string, scanned: boolean) {
+  async function pair(raw: string, scanned: boolean, relayToken?: string) {
     if (disposed || busy()) return;
     const error = scanned ? scanError : linkError;
     error.set("");
@@ -160,15 +169,6 @@ export function connectionActions(p: MobileDeviceProps) {
     if (!connection) return;
     const args = new URL(raw).searchParams;
     const addresses = args.get("a")?.split(",") ?? [];
-    if (!addresses.length && !parsed.tunnel) {
-      error.set(
-        t(
-          "此客户端需要包含局域网地址的配对链接。",
-          "This client requires a LAN address in the pairing link.",
-        ),
-      );
-      return;
-    }
     if (endpoint() && !addresses.some((a) => matchesEndpoint(a, endpoint()))) {
       error.set(
         t(
@@ -178,8 +178,9 @@ export function connectionActions(p: MobileDeviceProps) {
       );
       return;
     }
-    const result = await connection.pairComputer(raw);
-    if (disposed) return;
+    const origin = store.deviceScope?.();
+    const result = await connection.pairComputer(raw, relayToken);
+    if (disposed || (!result.ok && origin !== store.deviceScope?.())) return;
     if (result.ok) {
       store.showNotice(
         t("配对成功", "Paired"),
@@ -188,6 +189,14 @@ export function connectionActions(p: MobileDeviceProps) {
       );
       pairDraft().set("");
       p.navigate("chats");
+      return;
+    }
+    if (parsed.relay && remoteIssue(result.error) === "relay-auth") {
+      relayAuth.set({
+        url: parsed.relay,
+        rejected: !!relayToken,
+        retry: (token) => pair(raw, scanned, token),
+      });
       return;
     }
     store.refreshBootstrap();
@@ -205,11 +214,9 @@ export function connectionActions(p: MobileDeviceProps) {
           "Pairing code expired. Get a new one on the computer.",
         ),
       );
-    } else if (
-      ["gateway/bad-link", "gateway/tunnel-address", "gateway/version", "gateway/unknown"].includes(
-        code,
-      )
-    ) {
+    } else if (code === "gateway/version") {
+      error.set(remoteAdvice("version", t));
+    } else if (["gateway/bad-link", "gateway/tunnel-address", "gateway/unknown"].includes(code)) {
       error.set(
         t(
           "无法验证配对信息，请检查两端版本并重新扫码。",
@@ -273,19 +280,30 @@ export function connectionActions(p: MobileDeviceProps) {
           : t("扫码失败，请重试或使用配对链接。", "Scan failed. Try again or use a pairing link."),
     );
   }
-  async function connect(c: PairedComputer | RemoteAccountHost) {
-    if (busy()) return;
+  async function connect(c: PairedComputer | RemoteAccountHost, relayToken?: string) {
+    if (disposed || busy()) return;
     hint.set("");
+    const origin = store.deviceScope?.();
     const result =
       "deviceId" in c
         ? await connection?.connectComputer("remote-" + c.deviceId, c)
-        : await connection?.connectComputer(c.id);
-    if (!result || disposed) return;
+        : await connection?.connectComputer(
+            c.id,
+            undefined,
+            relayToken && c.relayUrl ? { relayUrl: c.relayUrl, relayToken } : undefined,
+          );
+    if (!result || disposed || (!result.ok && origin !== store.deviceScope?.())) return;
     if (result.ok) {
       store.showNotice(t("已连接", "Connected"), c.name, "success");
       p.navigate("chats");
     } else if ("deviceId" in c) {
       return result.error;
+    } else if (c.relayUrl && remoteIssue(result.error) === "relay-auth") {
+      relayAuth.set({
+        url: c.relayUrl,
+        rejected: !!relayToken,
+        retry: (token) => connect(c, token),
+      });
     } else if (!showSessionIssue(result.error)) {
       actionError("connect", remoteAdvice(remoteIssue(result.error), t), t);
     }
@@ -320,6 +338,7 @@ export function connectionActions(p: MobileDeviceProps) {
     pairDraft,
     linkError,
     scanError,
+    relayAuth,
     hint,
     busy,
     scan,

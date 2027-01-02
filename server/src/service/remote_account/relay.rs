@@ -1,8 +1,8 @@
 //! DSH Remote v1 relay for NSH gateway sessions. The directory authenticates
 //! membership. Noise authenticates each endpoint and protects the DSH streams.
-use super::{Api, DshNshService, device};
+use super::{Api, DshNshService, device, plugin_stream};
 use crate::remote::gateway_client::{
-    ActiveGatewayTunnel, GatewayClientSession, read_frame, tunnel, write_frame,
+    ActiveGatewayTunnel, GatewayClientSession, PROLOGUE, read_frame, tunnel, write_frame,
 };
 use crate::types::{PairedComputer, now_ms};
 use anyhow::{Result, anyhow, bail, ensure};
@@ -74,7 +74,7 @@ async fn dial(server: &str, id: &str, access: &str, host: &str) -> Result<(Socke
     ensure!(incoming["type"] == "connect.accepted", FAILED);
     let link = incoming["payload"]["connectionId"]
         .as_str()
-        .filter(|v| !v.is_empty() && v.len() <= 128)
+        .filter(|v| !v.is_empty() && v.len() <= 128 && !v.contains('\0'))
         .ok_or_else(|| anyhow!(INVALID))?;
     Ok((socket, link.to_owned()))
 }
@@ -189,12 +189,11 @@ impl DshNshService {
                 .map_err(|_| anyhow!(FAILED))?,
             FAILED
         );
-        ensure!(
-            info["clientVersion"]
-                .as_str()
-                .is_some_and(|v| v.contains("+dsh-nsh.")),
-            "gateway/version"
-        );
+        // Older NSH hosts carry the gateway directly. Other hosts negotiate
+        // the Link plugin stream inside the authenticated DSH Remote channel.
+        let direct = info["clientVersion"]
+            .as_str()
+            .is_some_and(|v| v.contains("+dsh-nsh."));
         let host_key = info["identityKey"]
             .as_str()
             .ok_or_else(|| anyhow!(INVALID))?;
@@ -217,23 +216,58 @@ impl DshNshService {
             .gateway(&access, host)
             .await
             .map_err(|_| anyhow!(FAILED))?;
-        let (socket, link) = timeout(Duration::from_secs(15), dial(&gateway, &id, &access, host))
-            .await
-            .map_err(|_| anyhow!("gateway/timeout"))?
-            .map_err(|_| anyhow!(FAILED))?;
+        let (mut socket, link) =
+            timeout(Duration::from_secs(15), dial(&gateway, &id, &access, host))
+                .await
+                .map_err(|_| anyhow!("gateway/timeout"))?
+                .map_err(|_| anyhow!(FAILED))?;
+        if !direct {
+            socket
+                .send(frame(
+                    "transport.selected",
+                    json!({
+                        "connectionId":link, "targetDeviceId":host, "transport":"relay"
+                    }),
+                ))
+                .await?;
+        }
         let (stream, bridge) = tokio::io::duplex(64 * 1024);
         let prologue = format!("dsh-nsh-remote/1:{link}");
-        let relay = tokio::spawn(forward(socket, bridge, id.clone(), host.to_owned(), link));
-        let (session, tasks) = GatewayClientSession::handshake(
+        let remote_prologue =
+            format!("DSH-REMOTE\0v=1\0connection={link}\0host={host}\0client={id}");
+        let client_id = id.clone();
+        let target = host.to_owned();
+        let relay = tokio::spawn(async move {
+            let _ = forward(socket, bridge, client_id, target, link).await;
+        });
+        let (stream, gateway_key, plugin) = if direct {
+            (stream, host_key.to_owned(), None)
+        } else {
+            let (stream, gateway_key, task) = timeout(
+                Duration::from_secs(20),
+                plugin_stream::open(stream, &key, host_key, host, remote_prologue.as_bytes()),
+            )
+            .await
+            .map_err(|_| anyhow!("gateway/timeout"))??;
+            (stream, gateway_key, Some(task))
+        };
+        let (session, mut tasks) = GatewayClientSession::handshake(
             Box::new(stream),
             &key,
-            host_key,
+            &gateway_key,
             params["deviceName"].as_str().unwrap_or("DSH NSH"),
             std::env::consts::OS,
             None,
-            prologue.as_bytes(),
+            if direct {
+                prologue.as_bytes()
+            } else {
+                PROLOGUE
+            },
         )
         .await?;
+        tasks.extend(plugin);
+        let relay_handle = relay.abort_handle();
+        tasks.push(relay);
         let (tunnel, port) = ActiveGatewayTunnel::start(&computer_id, session, tasks).await?;
         let computer = PairedComputer {
             id: computer_id,
@@ -253,19 +287,17 @@ impl DshNshService {
             .as_ref()
             .is_none_or(|p| p.1 != id)
         {
-            relay.abort();
             bail!("gateway/account-required");
         }
         let result = self.install_gateway(computer, tunnel, port, ticket).await?;
         {
             let mut state = self.remote_account.0.lock().unwrap();
             if state.profile.as_ref().is_some_and(|p| p.1 == id) {
-                state.relay = Some(relay.abort_handle());
+                state.relay = Some(relay_handle);
                 return Ok(result);
             }
         }
         // The directory may revoke this identity while loading inventory.
-        relay.abort();
         self.disconnect_gateway_locked().await?;
         bail!("gateway/account-required")
     }

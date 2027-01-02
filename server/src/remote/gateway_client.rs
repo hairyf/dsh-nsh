@@ -2,7 +2,7 @@
 //! Speaks Noise IK + u16-framed multiplexed streams and exposes loopback forwarders.
 
 use super::noise_ik::{NoiseIkInitiator, X25519KeyPair, decode_key_32};
-use crate::types::now_ms;
+use crate::types::{PairedComputer, now_ms};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -19,9 +19,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use url::Url;
 
+mod relay;
 pub(crate) mod tunnel;
 
-const PROLOGUE: &[u8] = b"dsh-go-gateway/1";
+pub(crate) const PROLOGUE: &[u8] = b"dsh-go-gateway/1";
 const FRAME_OPEN: u8 = 0;
 const FRAME_DATA: u8 = 1;
 const FRAME_END: u8 = 2;
@@ -92,7 +93,6 @@ pub fn parse_pair_link(raw: &str) -> Result<ParsedPairLink> {
     let secret = secret.ok_or_else(|| anyhow!("missing pairing secret in pairing link"))?;
     ensure!(!secret.is_empty(), "empty pairing secret");
     let _ = decode_key_32(&key)?;
-    ensure!(!addresses.is_empty(), "no addresses provided");
     if let Some(hints) = hints {
         addresses[0].push_str(&format!("?via={hints}"));
     }
@@ -214,21 +214,21 @@ fn decode_data(kind: u8, body: &[u8], deflate: bool) -> Option<Vec<u8>> {
 }
 
 impl GatewayClientSession {
-    pub async fn connect_any(
-        addresses: &[String],
+    async fn connect_any(
+        computer: &PairedComputer,
         identity: &GatewayIdentity,
-        host_key: &str,
+        relay_token: Option<&str>,
         device_name: &str,
         platform: &str,
         pair_secret: Option<&str>,
         iroh: &tunnel::IrohClient,
-    ) -> Result<(Self, String, Vec<JoinHandle<()>>)> {
+    ) -> Result<(Self, Option<String>, Vec<JoinHandle<()>>)> {
         let mut last_err = anyhow!("no addresses provided");
-        for addr in addresses {
+        for addr in &computer.addresses {
             match Self::connect(
                 addr,
                 identity,
-                host_key,
+                &computer.public_key,
                 device_name,
                 platform,
                 pair_secret,
@@ -236,7 +236,7 @@ impl GatewayClientSession {
             )
             .await
             {
-                Ok((session, handles)) => return Ok((session, addr.clone(), handles)),
+                Ok((session, handles)) => return Ok((session, Some(addr.clone()), handles)),
                 Err(err) => {
                     let msg = err.to_string();
                     if msg.contains("gateway/unknown")
@@ -249,7 +249,21 @@ impl GatewayClientSession {
                 }
             }
         }
-        Err(last_err)
+        let Some(url) = &computer.relay_url else {
+            return Err(last_err);
+        };
+        let stream = relay::connect(url, &computer.public_key, relay_token).await?;
+        let (session, handles) = Self::handshake(
+            stream,
+            identity,
+            &computer.public_key,
+            device_name,
+            platform,
+            pair_secret,
+            PROLOGUE,
+        )
+        .await?;
+        Ok((session, None, handles))
     }
 
     pub async fn connect(
@@ -604,26 +618,25 @@ impl Drop for ActiveGatewayTunnel {
 }
 
 pub async fn connect_paired_computer(
-    computer_id: &str,
-    addresses: &[String],
-    host_key: &str,
+    computer: &PairedComputer,
     identity: &GatewayIdentity,
+    relay_token: Option<&str>,
     device_name: &str,
     platform: &str,
     pair_secret: Option<&str>,
     iroh: &tunnel::IrohClient,
-) -> Result<(ActiveGatewayTunnel, u16, String)> {
+) -> Result<(ActiveGatewayTunnel, u16, Option<String>)> {
     let (session, winning_addr, tasks) = GatewayClientSession::connect_any(
-        addresses,
+        computer,
         identity,
-        host_key,
+        relay_token,
         device_name,
         platform,
         pair_secret,
         iroh,
     )
     .await?;
-    let (tunnel, port) = ActiveGatewayTunnel::start(computer_id, session, tasks).await?;
+    let (tunnel, port) = ActiveGatewayTunnel::start(&computer.id, session, tasks).await?;
     Ok((tunnel, port, winning_addr))
 }
 

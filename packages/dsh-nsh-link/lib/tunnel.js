@@ -203,10 +203,14 @@ async function startLoopbackBridge(preferredPort, onSocket) {
     });
   });
 
+  const sockets = new Set();
   const tcpServer = net.createServer((socket) => {
-    socket.once('readable', () => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    function inspectProtocol() {
+      if (socket.readableLength < 4) return;
+      socket.off('readable', inspectProtocol);
       const first = socket.read(4);
-      if (!first) return;
       socket.unshift(first);
       const head = first.toString('ascii');
       if (head === 'GET ' || head === 'HEAD' || head === 'POST') {
@@ -214,7 +218,9 @@ async function startLoopbackBridge(preferredPort, onSocket) {
       } else {
         onSocket(socket);
       }
-    });
+      socket.resume();
+    }
+    socket.on('readable', inspectProtocol);
     socket.on('error', () => {});
   });
 
@@ -240,6 +246,7 @@ async function startLoopbackBridge(preferredPort, onSocket) {
       for (const client of wss.clients) {
         try { client.close(); } catch { /* ignore */ }
       }
+      for (const socket of sockets) socket.destroy();
       await new Promise((resolve) => tcpServer.close(() => resolve()));
     },
   };
@@ -264,13 +271,15 @@ export class TunnelManager extends EventEmitter {
   #abort = null;
   #gen = 0;
 
-  constructor({ dataRoot, onStream, loadIroh, logger }) {
+  constructor({ mode, dataRoot, onStream, loadIroh, logger }) {
     super();
+    this.#mode = mode;
     this.#dataRoot = dataRoot;
     this.#onStream = onStream;
     this.#loadIroh = loadIroh;
     this.#logger = logger;
     mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
+    if (mode !== 'custom') return;
     this.#settingsPath = join(dataRoot, 'pairing-tunnel.json');
     try {
       const saved = JSON.parse(readFileSync(this.#settingsPath, 'utf8'));
@@ -345,19 +354,31 @@ export class TunnelManager extends EventEmitter {
 
   async configure({ mode, url } = {}) {
     if (mode === 'stop') return this.stop();
-    if (mode !== 'iroh' && mode !== 'quick' && mode !== 'custom') {
+    if (mode !== this.#mode) {
       throw new Error('gateway/bad-request');
     }
 
-    await this.stop();
+    const normalized = mode === 'custom' ? customTunnelUrl(url) : null;
+    if (this.#status !== 'off' && this.#status !== 'failed') throw new Error('gateway/tunnel-busy');
+    if (this.#status === 'failed') await this.stop();
     const gen = ++this.#gen;
 
     if (mode === 'custom') {
-      const normalized = customTunnelUrl(url);
-      this.#customUrl = normalized;
-      this.#bridge = await startLoopbackBridge(this.#preferredPort, this.#onStream);
-      this.#preferredPort = this.#bridge.port;
-      this.#saveSettings();
+      this.#setState({ status: 'starting' });
+      try {
+        const bridge = await startLoopbackBridge(this.#preferredPort, this.#onStream);
+        if (this.#gen !== gen) {
+          await bridge.close();
+          return this.state();
+        }
+        this.#bridge = bridge;
+        this.#customUrl = normalized;
+        this.#preferredPort = bridge.port;
+        this.#saveSettings();
+      } catch (error) {
+        if (this.#gen === gen) await this.stop();
+        throw error;
+      }
       this.#setState({ mode: 'custom', status: 'ready', progress: null, url: normalized, error: null });
       return this.state();
     }
@@ -415,9 +436,9 @@ export class TunnelManager extends EventEmitter {
     });
     if (this.#gen !== gen || signal.aborted) return;
 
-    this.#bridge = await startLoopbackBridge(this.#preferredPort, this.#onStream);
-    this.#preferredPort = this.#bridge.port;
-    this.#saveSettings();
+    const bridge = await startLoopbackBridge(0, this.#onStream);
+    if (this.#gen !== gen || signal.aborted) return bridge.close();
+    this.#bridge = bridge;
     this.#setState({ mode: 'quick', status: 'starting', progress: null, url: null, error: null });
 
     const child = spawn(

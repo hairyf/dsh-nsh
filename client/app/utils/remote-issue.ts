@@ -8,6 +8,11 @@ export function computerSubtitle(
   const address = computer.addresses[0];
   if (computer.id.startsWith("remote-"))
     return connected ? t("已连接 · DSH Remote", "Connected · DSH Remote") : "DSH Remote";
+  if (computer.relayUrl && !address)
+    return connected
+      ? t("已连接 · 加密中继", "Connected · Encrypted relay")
+      : t("自建中继", "Relay");
+  if (computer.relayUrl && connected) return t("已连接 · 已加密", "Connected · Encrypted");
   if (address && address.startsWith("iroh://")) {
     const id = address.slice(7, 71);
     const shortId = id.length > 14 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
@@ -26,11 +31,14 @@ export function computerSubtitle(
 // Gateway failures can include credentials, addresses and raw OS diagnostics.
 // Keep those out of the foreground UI, and never spin on an invalid pairing.
 export function remoteIssue(error: string) {
+  if (error.includes("gateway/link-unavailable")) return "link";
+  if (error.includes("gateway/remote-version")) return "remote-version";
+  if (error.includes("gateway/version")) return "version";
+  if (error.includes("gateway/relay-auth")) return "relay-auth";
   if (error.includes("gateway/account-required")) return "account";
   if (error.includes("gateway/identity-changed")) return "pairing";
   if (/gateway\/approval-required/i.test(error)) return "approval";
-  if (/gateway\/(?:sessions-unavailable|version)|remote dsh not installed/i.test(error))
-    return "unsupported";
+  if (/gateway\/sessions-unavailable|remote dsh not installed/i.test(error)) return "unsupported";
   if (
     /gateway\/(?:unknown|expired|device-auth|access-denied|session-login-failed|missing-launch-token)|unauthorized|revoked|forbidden|\b(?:401|403)\b|unexpected remote computer|saved device unavailable|paired computer not found|no addresses provided|invalid (?:key|address)|key mismatch/i.test(
       error,
@@ -45,6 +53,26 @@ export function remoteAdvice(
   t: (zh: string, en: string) => string,
 ) {
   switch (issue) {
+    case "link":
+      return t(
+        "请在电脑上启用 dsh-nsh-link，并在 DSH Remote 的「第三方插件授权」中允许它连接。也可以扫描 Link 的配对码。",
+        "Enable dsh-nsh-link on the computer and allow it under Third-party plugin access in DSH Remote. You can also scan the Link pairing code.",
+      );
+    case "remote-version":
+      return t(
+        "请将电脑上的 DSH Remote 更新到 0.7.0 或更高版本，或扫描 Link 的配对码。",
+        "Update DSH Remote on the computer to 0.7.0 or later, or scan the Link pairing code.",
+      );
+    case "version":
+      return t(
+        "连接协议版本不兼容，请更新手机端和电脑上的 Link 或 NSH 后重试。",
+        "Update the mobile app and Link or NSH on the computer to use compatible connection protocols.",
+      );
+    case "relay-auth":
+      return t(
+        "请在「设备」中连接这台电脑并输入中继访问令牌。",
+        "Connect to this computer in Devices and enter the relay token.",
+      );
     case "account":
       return t(
         "请在「远程」中登录同一 DSH Remote 账号并重新选择电脑。",

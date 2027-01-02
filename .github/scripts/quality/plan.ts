@@ -10,6 +10,9 @@ export function plan(paths?: string[], release = false) {
     app = tui = rust = true;
     for (const { id } of platforms) hosts.add(id);
   }
+  function appHosts() {
+    for (const row of platforms) if (row.product === "App") hosts.add(row.id);
+  }
   function terminals() {
     for (const row of platforms) if (row.product === "TUI") hosts.add(row.id);
   }
@@ -22,6 +25,22 @@ export function plan(paths?: string[], release = false) {
     for (const row of packages) builds.add(row.id);
   }
   for (const path of paths ?? []) {
+    if (
+      /^packages\/extensions\/(?:[^/]+\.d\.ts|tests\/.+\.test\.ts|activation\.ts|package\.json)$/.test(
+        path,
+      )
+    ) {
+      app = tui = true;
+      continue;
+    }
+    if (
+      path === ".github/actions/test-app/action.yml" ||
+      path === ".github/scripts/quality/native-smoke.ts"
+    ) {
+      app = true;
+      appHosts();
+      continue;
+    }
     if (path === "docs/extensions.md") {
       app = true;
       continue;
@@ -195,7 +214,7 @@ export function plan(paths?: string[], release = false) {
       path.endsWith("/native-smoke.test.ts") ||
       path.endsWith("/device-restore.fixture.tsx")
     ) {
-      for (const row of platforms) if (row.product === "App") hosts.add(row.id);
+      appHosts();
     } else {
       if (path.endsWith("/zoom.tsx")) {
         hosts.add("app-linux");

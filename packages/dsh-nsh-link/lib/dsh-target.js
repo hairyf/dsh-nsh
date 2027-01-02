@@ -44,9 +44,10 @@ export function resolveDshTarget(ctx) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
 
   let token = null;
+  const connection = ctx.get ? ctx.get('connection', false) : ctx.connection;
   try {
-    if (typeof ctx.connection?.authenticatedUrl === 'function') {
-      token = extractToken(ctx.connection.authenticatedUrl(origin.href));
+    if (typeof connection?.authenticatedUrl === 'function') {
+      token = extractToken(connection.authenticatedUrl(origin.href));
     }
   } catch {
     // Fallback below.
@@ -70,7 +71,7 @@ export function resolveDshTarget(ctx) {
   }
 
   if (!token) {
-    const direct = webServer.token ?? ctx.connection?.token ?? process.env.DSH_TOKEN ?? null;
+    const direct = webServer.token ?? connection?.token ?? process.env.DSH_TOKEN ?? null;
     if (typeof direct === 'string' && direct.length > 0) token = direct;
   }
 
