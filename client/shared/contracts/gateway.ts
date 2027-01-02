@@ -47,6 +47,8 @@ export interface GatewayTunnel {
     | "rate-limit"
     | "pairing";
   percent?: number;
+  /** Earliest local retry after a failed allocation, in Unix milliseconds. */
+  retryAt?: number;
   url?: string;
   pairing?: GatewayPairing | null;
 }

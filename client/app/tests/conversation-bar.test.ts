@@ -136,6 +136,11 @@ for (const [platform, width, colorScheme] of [
     await app.keyboard.press("mod+shift+3");
     await app.waitFor("text:Snapshot 1");
     checkProgress(true);
+    if (platform === "windows") {
+      const message = app.layout("id:app-msg-reply")!;
+      const composer = app.layout("id:app-composer-surface")!;
+      expect([composer.x, composer.width]).toEqual([message.x, message.width]);
+    }
     const before = layout();
     await app.keyboard.press("mod+shift+2");
     await app.waitFor(syncing);

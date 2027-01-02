@@ -13,7 +13,6 @@ export interface ReviewFile extends FileData {
 }
 export interface ReviewSnapshot extends SnapshotData {
   files: ReviewFile[];
-  isRepo?: boolean;
   scoped?: boolean;
   truncated?: boolean;
 }

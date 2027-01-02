@@ -60,7 +60,12 @@ impl DshNshService {
                     "Session workspace changed"
                 );
             }
-            let root = PathBuf::from(line(&cwd, &["rev-parse", "--show-toplevel"])?);
+            let Some(root) = review_root(&cwd)? else {
+                ensure!(action == "git/review", "Not a Git repository");
+                return Ok(
+                    json!({"isRepo":false,"root":cwd,"branch":"","fingerprint":"","files":[]}),
+                );
+            };
             let prefix = line(&cwd, &["rev-parse", "--show-prefix"])?;
             ensure!(
                 root.join(&prefix).canonicalize()? == cwd.canonicalize()?,
@@ -130,7 +135,7 @@ fn read_limit(input: impl Read, limit: usize) -> Result<Vec<u8>> {
 }
 
 // Drain both pipes, retaining only bounded output. Don't terminate writes on a noisy hook.
-fn output(cmd: &mut Command, limit: usize, no_index: bool) -> Result<Vec<u8>> {
+fn capture(cmd: &mut Command, limit: usize) -> Result<std::process::Output> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let mut stderr = child.stderr.take().unwrap();
     let worker = std::thread::spawn(move || -> Result<_> {
@@ -142,13 +147,52 @@ fn output(cmd: &mut Command, limit: usize, no_index: bool) -> Result<Vec<u8>> {
     let bytes = read_limit(&mut stdout, limit)?;
     std::io::copy(&mut stdout, &mut std::io::sink())?;
     let status = child.wait()?;
-    let err = worker.join().unwrap()?;
+    Ok(std::process::Output {
+        status,
+        stdout: bytes,
+        stderr: worker.join().unwrap()?,
+    })
+}
+
+fn output(cmd: &mut Command, limit: usize, no_index: bool) -> Result<Vec<u8>> {
+    let result = capture(cmd, limit)?;
+    let status = result.status;
     ensure!(
         status.success() || (no_index && status.code() == Some(1)),
         "Git failed ({status}): {}",
-        String::from_utf8_lossy(&err).trim()
+        String::from_utf8_lossy(&result.stderr).trim()
     );
-    Ok(bytes)
+    Ok(result.stdout)
+}
+
+fn review_root(cwd: &Path) -> Result<Option<PathBuf>> {
+    let result = capture(
+        git(cwd)
+            .env("LC_ALL", "C")
+            .args(["rev-parse", "--show-toplevel"]),
+        MIB,
+    )?;
+    if result.status.success() {
+        ensure!(result.stdout.len() <= MIB, "Git output too large");
+        return Ok(Some(PathBuf::from(
+            String::from_utf8(result.stdout)?.trim_end_matches(['\r', '\n']),
+        )));
+    }
+    let error = String::from_utf8_lossy(&result.stderr);
+    // A damaged .git directory can produce the same diagnostic as an ordinary folder.
+    if result.status.code() == Some(128)
+        && (error.trim() == "fatal: not a git repository (or any of the parent directories): .git"
+            || error.starts_with("fatal: not a git repository (or any parent up to mount point "))
+        && cwd.canonicalize()?.ancestors().all(|parent| {
+            parent
+                .join(".git")
+                .symlink_metadata()
+                .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+        })
+    {
+        return Ok(None);
+    }
+    bail!("Git failed ({}): {}", result.status, error.trim())
 }
 
 fn line(cwd: &Path, args: &[&str]) -> Result<String> {
@@ -162,6 +206,25 @@ fn line(cwd: &Path, args: &[&str]) -> Result<String> {
 struct Repo {
     root: PathBuf,
     prefix: String,
+}
+
+#[test]
+fn review_root_distinguishes_unversioned_and_broken_directories() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let nested = dir.path().join("subdir");
+    fs::create_dir(&nested)?;
+    assert!(review_root(&nested)?.is_none());
+    fs::create_dir(dir.path().join(".git"))?;
+    assert!(review_root(&nested).is_err());
+    line(dir.path(), &["init", "--quiet"])?;
+    assert_eq!(
+        review_root(&nested)?.unwrap().canonicalize()?,
+        dir.path().canonicalize()?
+    );
+    fs::write(dir.path().join(".git/config"), "[broken")?;
+    assert!(review_root(&nested).is_err());
+    assert!(review_root(&dir.path().join("missing")).is_err());
+    Ok(())
 }
 struct Snapshot {
     files: BTreeMap<String, Change>,
