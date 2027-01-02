@@ -208,7 +208,8 @@ export function Channel() {
 
       <If when={hasMultiAgents()}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <Press hoverStyle={{ backgroundColor: colors.well }}
+          <Press
+            hoverStyle={{ backgroundColor: colors.raised }}
             onPress={() => agentFilter.set("all")}
             style={{
               borderRadius: 8,
@@ -231,7 +232,8 @@ export function Channel() {
             {agent => {
               const active = () => agentFilter() === agent().id;
               return (
-                <Press hoverStyle={{ backgroundColor: colors.well }}
+                <Press
+                  hoverStyle={{ backgroundColor: colors.raised }}
                   onPress={() => agentFilter.set(agent().id)}
                   style={{
                     borderRadius: 8,
@@ -257,15 +259,19 @@ export function Channel() {
       </If>
 
       <If when={creating() && hasMultiAgents() && availablePlatforms().length > 0}>
-        <View style={{
-          gap: 12,
-          borderRadius: 16,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.well,
-          padding: 16,
-        }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("channelAddInstanceTitle")}</Text>
+        <View
+          style={{
+            gap: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.raised,
+            padding: 16,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>
+            {t("channelAddInstanceTitle")}
+          </Text>
           <View style={{ flexDirection: ctx.contentWidth() < 600 ? "column" : "row", gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
               <Text style={{ fontSize: 12, color: colors.muted }}>{t("channelAddInstancePlatform")}</Text>

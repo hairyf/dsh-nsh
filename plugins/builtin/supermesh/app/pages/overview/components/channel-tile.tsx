@@ -22,7 +22,7 @@ export function ChannelTile(props: { channel: OverviewChannel }) {
         borderRadius: 12,
         paddingVertical: 14,
         paddingHorizontal: 6,
-        backgroundColor: props.channel.connected ? colors.well : "transparent",
+        backgroundColor: props.channel.connected ? colors.raised : "transparent",
         opacity: props.channel.connected ? 1 : 0.45,
       }}
     >

@@ -151,6 +151,12 @@ impl Catalog {
                 };
                 let reasoning = &model["reasoning"];
                 self.models.push(ModelCatalogEntry {
+                    description: model["description"].as_str().map(str::to_owned),
+                    billing_group: model
+                        .get("billingGroup")
+                        .filter(|v| v["group"].is_string())
+                        .cloned(),
+                    badge: model.get("badge").filter(|v| v.is_object()).cloned(),
                     provider: provider.into(),
                     id: id.into(),
                     label: model["name"].as_str().unwrap_or(id).into(),

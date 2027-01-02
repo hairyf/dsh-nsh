@@ -57,7 +57,7 @@ export function BoardColumn(props: {
         borderRadius: 12,
         borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: alpha(colors.well, 0.55),
+        backgroundColor: alpha(colors.raised, 0.55),
         padding: 12,
       }}
     >

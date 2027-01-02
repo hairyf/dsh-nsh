@@ -593,6 +593,16 @@ export type GetApiSupermeshMessageResponse = ({
 } & { type: "user" | "reception" | "orchestrator" | "manager"; origin: "reception" | "channel" | "worker" | "system" | "orchestrator" | "manager"; answeredBy: null | "user" | "reception" | "worker" | "orchestrator" | "manager"; replyPurpose: null | "notice" | "ack" | "answer" | "result" | "attention" })[];
 export type GetApiSupermeshPendingResponse = {
   pendingAsks: {
+    prompt?:
+      | undefined
+      | {
+          question: string;
+          options?: undefined | { label: string; description?: undefined | string }[];
+          summary?: undefined | string;
+          detail?: undefined | string;
+          multiSelect?: undefined | false | true;
+          allowCustom?: undefined | false | true;
+        };
     approval?:
       | undefined
       | {
@@ -619,7 +629,20 @@ export type GetApiSupermeshPendingResponse = {
           adminNotices?: undefined | { userId: string; remoteMessageId: string }[];
           createdAt: string;
         };
-    repoAction?: undefined | null | { sourceKind: "local" | "clone" | "init"; projectId?: undefined | string; projectName?: undefined | string; directory?: undefined | string; url?: undefined | string; name?: undefined | string; slug?: undefined | string; defaultBranch?: undefined | string };
+    repoAction?:
+      | undefined
+      | null
+      | {
+          sourceKind: "local" | "clone" | "init";
+          reason?: undefined | string;
+          projectId?: undefined | string;
+          projectName?: undefined | string;
+          directory?: undefined | string;
+          url?: undefined | string;
+          name?: undefined | string;
+          slug?: undefined | string;
+          defaultBranch?: undefined | string;
+        };
     ticketTitle?: undefined | null | string;
     projectName?: undefined | null | string;
     answer: null | string;
@@ -969,6 +992,48 @@ export type GetApiSupermeshChannelResponse = {
   defaultHost?: undefined | null | string;
   supportsMultiInstance?: undefined | false | true;
   gitCapabilities?: undefined | { customHost: false | true; allowHttp?: undefined | false | true; deviceAuth: false | true; tokenAuth: false | true; pollInterval?: undefined | false | true };
+  githubPool?:
+    | undefined
+    | {
+        accounts: {
+          id: string;
+          login: string;
+          providerId: string;
+          source: "device" | "token" | "host_gh";
+          tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+          oauthScopes: null | string;
+          missingScopes: string[];
+          commitName: string;
+          commitEmail: string;
+          commitEmailSuggestion: string;
+          credentialRef: string;
+          hasCredential: false | true;
+          createdAt: string;
+          updatedAt: string;
+        }[];
+        botAccountId: null | string;
+        monitorAccountId: null | string;
+        mergeMode: "bot" | "account" | "host_default";
+        mergeAccountId: null | string;
+        hostDefault: null | {
+          cliInstalled: false | true;
+          cliVersion: null | string;
+          authenticated: false | true;
+          login: null | string;
+          error: null | string;
+        };
+        rateLimit: null | {
+          limit: null | number;
+          remaining: null | number;
+          resetAt: null | string;
+          backoffUntil: null | string;
+          effectiveIntervalSeconds: number;
+          baseIntervalSeconds: number;
+          throttled: false | true;
+          updatedAt: null | string;
+        };
+      };
+  collectIntervalSeconds?: undefined | number;
   missingScopes?: undefined | string[];
   proactiveNote?: undefined | null | string;
   appId?: undefined | string;
@@ -1042,6 +1107,48 @@ export type PostApiSupermeshChannelResponse = {
     defaultHost?: undefined | null | string;
     supportsMultiInstance?: undefined | false | true;
     gitCapabilities?: undefined | { customHost: false | true; allowHttp?: undefined | false | true; deviceAuth: false | true; tokenAuth: false | true; pollInterval?: undefined | false | true };
+    githubPool?:
+      | undefined
+      | {
+          accounts: {
+            id: string;
+            login: string;
+            providerId: string;
+            source: "device" | "token" | "host_gh";
+            tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+            oauthScopes: null | string;
+            missingScopes: string[];
+            commitName: string;
+            commitEmail: string;
+            commitEmailSuggestion: string;
+            credentialRef: string;
+            hasCredential: false | true;
+            createdAt: string;
+            updatedAt: string;
+          }[];
+          botAccountId: null | string;
+          monitorAccountId: null | string;
+          mergeMode: "bot" | "account" | "host_default";
+          mergeAccountId: null | string;
+          hostDefault: null | {
+            cliInstalled: false | true;
+            cliVersion: null | string;
+            authenticated: false | true;
+            login: null | string;
+            error: null | string;
+          };
+          rateLimit: null | {
+            limit: null | number;
+            remaining: null | number;
+            resetAt: null | string;
+            backoffUntil: null | string;
+            effectiveIntervalSeconds: number;
+            baseIntervalSeconds: number;
+            throttled: false | true;
+            updatedAt: null | string;
+          };
+        };
+    collectIntervalSeconds?: undefined | number;
     missingScopes?: undefined | string[];
     proactiveNote?: undefined | null | string;
     appId?: undefined | string;
@@ -1117,6 +1224,48 @@ export type PutApiSupermeshChannelidConfigurationResponse = {
     defaultHost?: undefined | null | string;
     supportsMultiInstance?: undefined | false | true;
     gitCapabilities?: undefined | { customHost: false | true; allowHttp?: undefined | false | true; deviceAuth: false | true; tokenAuth: false | true; pollInterval?: undefined | false | true };
+    githubPool?:
+      | undefined
+      | {
+          accounts: {
+            id: string;
+            login: string;
+            providerId: string;
+            source: "device" | "token" | "host_gh";
+            tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+            oauthScopes: null | string;
+            missingScopes: string[];
+            commitName: string;
+            commitEmail: string;
+            commitEmailSuggestion: string;
+            credentialRef: string;
+            hasCredential: false | true;
+            createdAt: string;
+            updatedAt: string;
+          }[];
+          botAccountId: null | string;
+          monitorAccountId: null | string;
+          mergeMode: "bot" | "account" | "host_default";
+          mergeAccountId: null | string;
+          hostDefault: null | {
+            cliInstalled: false | true;
+            cliVersion: null | string;
+            authenticated: false | true;
+            login: null | string;
+            error: null | string;
+          };
+          rateLimit: null | {
+            limit: null | number;
+            remaining: null | number;
+            resetAt: null | string;
+            backoffUntil: null | string;
+            effectiveIntervalSeconds: number;
+            baseIntervalSeconds: number;
+            throttled: false | true;
+            updatedAt: null | string;
+          };
+        };
+    collectIntervalSeconds?: undefined | number;
     missingScopes?: undefined | string[];
     proactiveNote?: undefined | null | string;
     appId?: undefined | string;
@@ -1192,6 +1341,48 @@ export type DeleteApiSupermeshChannelidCredentialResponse = {
     defaultHost?: undefined | null | string;
     supportsMultiInstance?: undefined | false | true;
     gitCapabilities?: undefined | { customHost: false | true; allowHttp?: undefined | false | true; deviceAuth: false | true; tokenAuth: false | true; pollInterval?: undefined | false | true };
+    githubPool?:
+      | undefined
+      | {
+          accounts: {
+            id: string;
+            login: string;
+            providerId: string;
+            source: "device" | "token" | "host_gh";
+            tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+            oauthScopes: null | string;
+            missingScopes: string[];
+            commitName: string;
+            commitEmail: string;
+            commitEmailSuggestion: string;
+            credentialRef: string;
+            hasCredential: false | true;
+            createdAt: string;
+            updatedAt: string;
+          }[];
+          botAccountId: null | string;
+          monitorAccountId: null | string;
+          mergeMode: "bot" | "account" | "host_default";
+          mergeAccountId: null | string;
+          hostDefault: null | {
+            cliInstalled: false | true;
+            cliVersion: null | string;
+            authenticated: false | true;
+            login: null | string;
+            error: null | string;
+          };
+          rateLimit: null | {
+            limit: null | number;
+            remaining: null | number;
+            resetAt: null | string;
+            backoffUntil: null | string;
+            effectiveIntervalSeconds: number;
+            baseIntervalSeconds: number;
+            throttled: false | true;
+            updatedAt: null | string;
+          };
+        };
+    collectIntervalSeconds?: undefined | number;
     missingScopes?: undefined | string[];
     proactiveNote?: undefined | null | string;
     appId?: undefined | string;
@@ -1266,6 +1457,48 @@ export type DeleteApiSupermeshChannelDsBotRolebotIdResponse = {
     defaultHost?: undefined | null | string;
     supportsMultiInstance?: undefined | false | true;
     gitCapabilities?: undefined | { customHost: false | true; allowHttp?: undefined | false | true; deviceAuth: false | true; tokenAuth: false | true; pollInterval?: undefined | false | true };
+    githubPool?:
+      | undefined
+      | {
+          accounts: {
+            id: string;
+            login: string;
+            providerId: string;
+            source: "device" | "token" | "host_gh";
+            tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+            oauthScopes: null | string;
+            missingScopes: string[];
+            commitName: string;
+            commitEmail: string;
+            commitEmailSuggestion: string;
+            credentialRef: string;
+            hasCredential: false | true;
+            createdAt: string;
+            updatedAt: string;
+          }[];
+          botAccountId: null | string;
+          monitorAccountId: null | string;
+          mergeMode: "bot" | "account" | "host_default";
+          mergeAccountId: null | string;
+          hostDefault: null | {
+            cliInstalled: false | true;
+            cliVersion: null | string;
+            authenticated: false | true;
+            login: null | string;
+            error: null | string;
+          };
+          rateLimit: null | {
+            limit: null | number;
+            remaining: null | number;
+            resetAt: null | string;
+            backoffUntil: null | string;
+            effectiveIntervalSeconds: number;
+            baseIntervalSeconds: number;
+            throttled: false | true;
+            updatedAt: null | string;
+          };
+        };
+    collectIntervalSeconds?: undefined | number;
     missingScopes?: undefined | string[];
     proactiveNote?: undefined | null | string;
     appId?: undefined | string;
@@ -1315,8 +1548,468 @@ export type DeleteApiSupermeshChannelDsBotRolebotIdResponse = {
   };
 };
 export type PostApiSupermeshChannelidAuthenticationResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; qrCodeDataUrl?: undefined | string; qrUrl?: undefined | string; qrStatus?: undefined | "wait" | "scanned"; error?: undefined | string; account?: undefined | { login: string } };
+export type DeleteApiSupermeshChannelidAuthenticationResponse = { cancelled: true };
 export type GetApiSupermeshChannelidAuthenticationauthenticationIdResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; qrCodeDataUrl?: undefined | string; qrUrl?: undefined | string; qrStatus?: undefined | "wait" | "scanned"; error?: undefined | string; account?: undefined | { login: string } };
-export type GetApiSupermeshChatAdminBindResponse = { tokens: { id: string; codeHint: string; channelId?: undefined | "feishu" | "qq" | "wechat" | `feishu:${string}` | `qq:${string}` | `wechat:${string}`; account?: undefined | string; status: "pending" | "used" | "expired" | "revoked"; createdAt: string; expiresAt: string; usedAt?: undefined | string; boundChannelId?: undefined | "feishu" | "qq" | "wechat" | `feishu:${string}` | `qq:${string}` | `wechat:${string}`; boundSenderId?: undefined | string; boundSenderName?: undefined | string }[] };
+export type PostApiSupermeshChannelidAccountImportHostResponse = {
+  channel: {
+    id: string;
+    kind: "ds-bot" | "feishu" | "qq" | "wechat" | "github" | "gitlab";
+    category: "bot" | "chat" | "git";
+    mainAgentId?: undefined | null | string;
+    name: string;
+    host: null | string;
+    enabled: false | true;
+    createdAt: string;
+    configured: false | true;
+    supported: false | true;
+    hasCredential: false | true;
+    credentialLocations?:
+      | undefined
+      | {
+          ref: string;
+          source: "file" | "env" | "project-env" | "user-env" | "other" | "unset";
+          path?: undefined | string;
+        }[];
+    status: "online" | "offline" | "disabled" | "unsupported" | "unconfigured";
+    commitName: string;
+    commitEmail: string;
+    commitEmailSuggestion: string;
+    providerId: string;
+    lastDrop: null | { reason: string; actor: string; senderId?: undefined | string; at: string };
+    accounts: {
+      id: string;
+      channelId: string;
+      role: "bot" | "admin";
+      name: string;
+      avatar: null | string;
+      status: "online" | "offline";
+      createdAt: string;
+    }[];
+    capabilities?:
+      | undefined
+      | (
+          | "group"
+          | "text"
+          | "mention"
+          | "history"
+          | "native_question"
+          | "room_workspace"
+          | "bot_delegation"
+          | "quote"
+          | "thread"
+          | "interactive_card"
+          | "card_update"
+          | "reaction"
+          | "inline_keyboard"
+          | "image_attachment"
+          | "file_attachment"
+          | "qr_bind"
+          | "streaming"
+          | "proactive"
+          | "private_only"
+        )[];
+    authMethods?: undefined | ("device" | "token" | "qr" | "app_secret" | "native")[];
+    defaultHost?: undefined | null | string;
+    supportsMultiInstance?: undefined | false | true;
+    gitCapabilities?:
+      | undefined
+      | {
+          customHost: false | true;
+          allowHttp?: undefined | false | true;
+          deviceAuth: false | true;
+          tokenAuth: false | true;
+          pollInterval?: undefined | false | true;
+        };
+    githubPool?:
+      | undefined
+      | {
+          accounts: {
+            id: string;
+            login: string;
+            providerId: string;
+            source: "device" | "token" | "host_gh";
+            tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+            oauthScopes: null | string;
+            missingScopes: string[];
+            commitName: string;
+            commitEmail: string;
+            commitEmailSuggestion: string;
+            credentialRef: string;
+            hasCredential: false | true;
+            createdAt: string;
+            updatedAt: string;
+          }[];
+          botAccountId: null | string;
+          monitorAccountId: null | string;
+          mergeMode: "bot" | "account" | "host_default";
+          mergeAccountId: null | string;
+          hostDefault: null | {
+            cliInstalled: false | true;
+            cliVersion: null | string;
+            authenticated: false | true;
+            login: null | string;
+            error: null | string;
+          };
+          rateLimit: null | {
+            limit: null | number;
+            remaining: null | number;
+            resetAt: null | string;
+            backoffUntil: null | string;
+            effectiveIntervalSeconds: number;
+            baseIntervalSeconds: number;
+            throttled: false | true;
+            updatedAt: null | string;
+          };
+        };
+    collectIntervalSeconds?: undefined | number;
+    missingScopes?: undefined | string[];
+    proactiveNote?: undefined | null | string;
+    appId?: undefined | string;
+    dsBotAvailable?: undefined | false | true;
+    meshRooms?:
+      | undefined
+      | {
+          chatId: string;
+          name: string;
+          directories: string[];
+          projectSource: "none" | "override" | "workspace";
+          projects: { id: string; name: string }[];
+          defaultProjectId?: undefined | string;
+          projectStatus:
+            | "none"
+            | "disabled"
+            | "matched"
+            | "ambiguous"
+            | "unregistered"
+            | "unmatched";
+        }[];
+    knownRooms?: undefined | { chatId: string; name: string }[];
+    chatConfig?:
+      | undefined
+      | {
+          scenarioPreset?: undefined | "quiet" | "smart" | "active" | "custom";
+          groupListenMode: "all" | "allowlist";
+          groups: {
+            chatId: string;
+            name?: undefined | string;
+            enabled?: undefined | false | true;
+            scenarioPreset?: undefined | "inherit" | "quiet" | "smart" | "active" | "custom";
+            directEnabled?: undefined | false | true;
+            publicGroupChatEnabled?: undefined | false | true;
+            memberPermission?:
+              | undefined
+              | "disabled"
+              | "chat_only"
+              | "readonly"
+              | "propose"
+              | "inherit";
+            passiveGroupEnabled?: undefined | false | true;
+            passiveIntervalSeconds?: undefined | number;
+            passiveMessageCount?: undefined | number;
+            passiveTicketPolicy?: undefined | "require_approval" | "auto_create";
+            defaultProjectId?: undefined | string;
+            chatPersonaMode?: undefined | "inherit" | "append" | "override";
+            chatPersona?: undefined | string;
+            quietHours?: undefined | { enabled: false | true; start: string; end: string };
+            observerCriteria?:
+              | undefined
+              | {
+                  instructions?: undefined | string;
+                  focusTopics?: undefined | string[];
+                  ignoreTopics?: undefined | string[];
+                  triggerKeywords?: undefined | string[];
+                };
+          }[];
+          access: {
+            allowUsers: string[];
+            denyUsers: string[];
+            bindings?: undefined | { account: string; userIds: string[] }[];
+          };
+          observer: {
+            enabled: false | true;
+            quietSeconds: number;
+            forceMessageCount: number;
+            forceWaitSeconds: number;
+            cooldownSeconds: number;
+            hourlyBudget: number;
+            keywordCoalesceSeconds?: undefined | number;
+            keywordBypassCooldown?: undefined | false | true;
+            criteria: {
+              instructions: string;
+              focusTopics: string[];
+              ignoreTopics: string[];
+              triggerKeywords?: undefined | string[];
+            };
+          };
+          chatPersonaMode?: undefined | "inherit" | "append" | "override";
+          chatPersona?: undefined | string;
+          inboundDebounceSeconds?: undefined | number;
+          quietHours?: undefined | { enabled: false | true; start: string; end: string };
+          updatedAt?: undefined | string;
+          directEnabled: false | true;
+          publicGroupChatEnabled: false | true;
+          memberPermission?: undefined | "disabled" | "chat_only" | "readonly" | "propose";
+          passiveGroupEnabled: false | true;
+          passiveIntervalSeconds: number;
+          passiveMessageCount: number;
+          passiveTicketPolicy: "require_approval" | "auto_create";
+        };
+    connectionStatus?: undefined | "disconnected" | "connecting" | "connected" | "error";
+    connectionError?: undefined | null | string;
+  };
+  account: { id: string; login: string };
+};
+export type DeleteApiSupermeshChannelidAccountaccountIdResponse = {
+  channel: {
+    id: string;
+    kind: "ds-bot" | "feishu" | "qq" | "wechat" | "github" | "gitlab";
+    category: "bot" | "chat" | "git";
+    mainAgentId?: undefined | null | string;
+    name: string;
+    host: null | string;
+    enabled: false | true;
+    createdAt: string;
+    configured: false | true;
+    supported: false | true;
+    hasCredential: false | true;
+    credentialLocations?:
+      | undefined
+      | {
+          ref: string;
+          source: "file" | "env" | "project-env" | "user-env" | "other" | "unset";
+          path?: undefined | string;
+        }[];
+    status: "online" | "offline" | "disabled" | "unsupported" | "unconfigured";
+    commitName: string;
+    commitEmail: string;
+    commitEmailSuggestion: string;
+    providerId: string;
+    lastDrop: null | { reason: string; actor: string; senderId?: undefined | string; at: string };
+    accounts: {
+      id: string;
+      channelId: string;
+      role: "bot" | "admin";
+      name: string;
+      avatar: null | string;
+      status: "online" | "offline";
+      createdAt: string;
+    }[];
+    capabilities?:
+      | undefined
+      | (
+          | "group"
+          | "text"
+          | "mention"
+          | "history"
+          | "native_question"
+          | "room_workspace"
+          | "bot_delegation"
+          | "quote"
+          | "thread"
+          | "interactive_card"
+          | "card_update"
+          | "reaction"
+          | "inline_keyboard"
+          | "image_attachment"
+          | "file_attachment"
+          | "qr_bind"
+          | "streaming"
+          | "proactive"
+          | "private_only"
+        )[];
+    authMethods?: undefined | ("device" | "token" | "qr" | "app_secret" | "native")[];
+    defaultHost?: undefined | null | string;
+    supportsMultiInstance?: undefined | false | true;
+    gitCapabilities?:
+      | undefined
+      | {
+          customHost: false | true;
+          allowHttp?: undefined | false | true;
+          deviceAuth: false | true;
+          tokenAuth: false | true;
+          pollInterval?: undefined | false | true;
+        };
+    githubPool?:
+      | undefined
+      | {
+          accounts: {
+            id: string;
+            login: string;
+            providerId: string;
+            source: "device" | "token" | "host_gh";
+            tokenKind: "oauth" | "classic_pat" | "fine_grained_pat" | "unknown";
+            oauthScopes: null | string;
+            missingScopes: string[];
+            commitName: string;
+            commitEmail: string;
+            commitEmailSuggestion: string;
+            credentialRef: string;
+            hasCredential: false | true;
+            createdAt: string;
+            updatedAt: string;
+          }[];
+          botAccountId: null | string;
+          monitorAccountId: null | string;
+          mergeMode: "bot" | "account" | "host_default";
+          mergeAccountId: null | string;
+          hostDefault: null | {
+            cliInstalled: false | true;
+            cliVersion: null | string;
+            authenticated: false | true;
+            login: null | string;
+            error: null | string;
+          };
+          rateLimit: null | {
+            limit: null | number;
+            remaining: null | number;
+            resetAt: null | string;
+            backoffUntil: null | string;
+            effectiveIntervalSeconds: number;
+            baseIntervalSeconds: number;
+            throttled: false | true;
+            updatedAt: null | string;
+          };
+        };
+    collectIntervalSeconds?: undefined | number;
+    missingScopes?: undefined | string[];
+    proactiveNote?: undefined | null | string;
+    appId?: undefined | string;
+    dsBotAvailable?: undefined | false | true;
+    meshRooms?:
+      | undefined
+      | {
+          chatId: string;
+          name: string;
+          directories: string[];
+          projectSource: "none" | "override" | "workspace";
+          projects: { id: string; name: string }[];
+          defaultProjectId?: undefined | string;
+          projectStatus:
+            | "none"
+            | "disabled"
+            | "matched"
+            | "ambiguous"
+            | "unregistered"
+            | "unmatched";
+        }[];
+    knownRooms?: undefined | { chatId: string; name: string }[];
+    chatConfig?:
+      | undefined
+      | {
+          scenarioPreset?: undefined | "quiet" | "smart" | "active" | "custom";
+          groupListenMode: "all" | "allowlist";
+          groups: {
+            chatId: string;
+            name?: undefined | string;
+            enabled?: undefined | false | true;
+            scenarioPreset?: undefined | "inherit" | "quiet" | "smart" | "active" | "custom";
+            directEnabled?: undefined | false | true;
+            publicGroupChatEnabled?: undefined | false | true;
+            memberPermission?:
+              | undefined
+              | "disabled"
+              | "chat_only"
+              | "readonly"
+              | "propose"
+              | "inherit";
+            passiveGroupEnabled?: undefined | false | true;
+            passiveIntervalSeconds?: undefined | number;
+            passiveMessageCount?: undefined | number;
+            passiveTicketPolicy?: undefined | "require_approval" | "auto_create";
+            defaultProjectId?: undefined | string;
+            chatPersonaMode?: undefined | "inherit" | "append" | "override";
+            chatPersona?: undefined | string;
+            quietHours?: undefined | { enabled: false | true; start: string; end: string };
+            observerCriteria?:
+              | undefined
+              | {
+                  instructions?: undefined | string;
+                  focusTopics?: undefined | string[];
+                  ignoreTopics?: undefined | string[];
+                  triggerKeywords?: undefined | string[];
+                };
+          }[];
+          access: {
+            allowUsers: string[];
+            denyUsers: string[];
+            bindings?: undefined | { account: string; userIds: string[] }[];
+          };
+          observer: {
+            enabled: false | true;
+            quietSeconds: number;
+            forceMessageCount: number;
+            forceWaitSeconds: number;
+            cooldownSeconds: number;
+            hourlyBudget: number;
+            keywordCoalesceSeconds?: undefined | number;
+            keywordBypassCooldown?: undefined | false | true;
+            criteria: {
+              instructions: string;
+              focusTopics: string[];
+              ignoreTopics: string[];
+              triggerKeywords?: undefined | string[];
+            };
+          };
+          chatPersonaMode?: undefined | "inherit" | "append" | "override";
+          chatPersona?: undefined | string;
+          inboundDebounceSeconds?: undefined | number;
+          quietHours?: undefined | { enabled: false | true; start: string; end: string };
+          updatedAt?: undefined | string;
+          directEnabled: false | true;
+          publicGroupChatEnabled: false | true;
+          memberPermission?: undefined | "disabled" | "chat_only" | "readonly" | "propose";
+          passiveGroupEnabled: false | true;
+          passiveIntervalSeconds: number;
+          passiveMessageCount: number;
+          passiveTicketPolicy: "require_approval" | "auto_create";
+        };
+    connectionStatus?: undefined | "disconnected" | "connecting" | "connected" | "error";
+    connectionError?: undefined | null | string;
+  };
+};
+export type GetApiSupermeshChannelidDiagnosticsResponse = {
+  cliInstalled: false | true;
+  cliVersion: null | string;
+  proxyConfigured: false | true;
+  proxyReachable: false | true;
+  proxyError: null | string;
+  hostDefault: {
+    cliInstalled: false | true;
+    cliVersion: null | string;
+    authenticated: false | true;
+    login: null | string;
+    error: null | string;
+  };
+};
+export type GetApiSupermeshChatAdminBindResponse = {
+  tokens: {
+    id: string;
+    codeHint: string;
+    channelId?:
+      | undefined
+      | "feishu"
+      | "qq"
+      | "wechat"
+      | `feishu:${string}`
+      | `qq:${string}`
+      | `wechat:${string}`;
+    account?: undefined | string;
+    status: "pending" | "used" | "expired" | "revoked";
+    createdAt: string;
+    expiresAt: string;
+    usedAt?: undefined | string;
+    boundChannelId?:
+      | undefined
+      | "feishu"
+      | "qq"
+      | "wechat"
+      | `feishu:${string}`
+      | `qq:${string}`
+      | `wechat:${string}`;
+    boundSenderId?: undefined | string;
+    boundSenderName?: undefined | string;
+  }[];
+};
 export type GetApiSupermeshChatAdminBindQueryChannel = undefined | string;
 export type PostApiSupermeshChatAdminBindResponse = { token: { id: string; codeHint: string; channelId?: undefined | "feishu" | "qq" | "wechat" | `feishu:${string}` | `qq:${string}` | `wechat:${string}`; account?: undefined | string; status: "pending" | "used" | "expired" | "revoked"; createdAt: string; expiresAt: string; usedAt?: undefined | string; boundChannelId?: undefined | "feishu" | "qq" | "wechat" | `feishu:${string}` | `qq:${string}` | `wechat:${string}`; boundSenderId?: undefined | string; boundSenderName?: undefined | string }; code: string };
 export type DeleteApiSupermeshChatAdminBindidResponse = { ok: false | true };
@@ -1339,7 +2032,7 @@ export type GetApiSupermeshChatRoomResponse = {
     lastMessagePreview?: undefined | string;
     lastSenderName?: undefined | string;
     live: {
-      phase: "disabled" | "buffered" | "idle" | "evaluating" | "cooldown";
+      phase: "idle" | "disabled" | "buffered" | "evaluating" | "cooldown";
       evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "manual" | "count" | "interval" | "force_count" | "force_wait" | "keyword" };
       bufferedCount: number;
       firstBufferedAt?: undefined | string;
@@ -1398,7 +2091,7 @@ export type GetApiSupermeshChatRoomchannelIdchatIdResponse = {
     lastMessagePreview?: undefined | string;
     lastSenderName?: undefined | string;
     live: {
-      phase: "disabled" | "buffered" | "idle" | "evaluating" | "cooldown";
+      phase: "idle" | "disabled" | "buffered" | "evaluating" | "cooldown";
       evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "manual" | "count" | "interval" | "force_count" | "force_wait" | "keyword" };
       bufferedCount: number;
       firstBufferedAt?: undefined | string;
@@ -1550,7 +2243,7 @@ export type PatchApiSupermeshChatObserverCriteriaResponse = {
     live?:
       | undefined
       | {
-          phase: "disabled" | "buffered" | "idle" | "evaluating" | "cooldown";
+          phase: "idle" | "disabled" | "buffered" | "evaluating" | "cooldown";
           evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "manual" | "count" | "interval" | "force_count" | "force_wait" | "keyword" };
           bufferedCount: number;
           firstBufferedAt?: undefined | string;
@@ -1606,7 +2299,7 @@ export type PatchApiSupermeshChatObserverCriteriaResponse = {
         live?:
           | undefined
           | {
-              phase: "disabled" | "buffered" | "idle" | "evaluating" | "cooldown";
+              phase: "idle" | "disabled" | "buffered" | "evaluating" | "cooldown";
               evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "manual" | "count" | "interval" | "force_count" | "force_wait" | "keyword" };
               bufferedCount: number;
               firstBufferedAt?: undefined | string;
@@ -1909,6 +2602,12 @@ export interface PutApiSupermeshChannelidConfigurationBody {
   commitName?: undefined | string;
   commitEmail?: undefined | string;
   token?: undefined | string;
+  accountId?: undefined | string;
+  botAccountId?: undefined | null | string;
+  monitorAccountId?: undefined | null | string;
+  mergeMode?: undefined | "bot" | "account" | "host_default";
+  mergeAccountId?: undefined | null | string;
+  collectIntervalSeconds?: undefined | number;
   appId?: undefined | string;
   appSecret?: undefined | string;
   createMeshBot?: undefined | false | true;
@@ -2152,9 +2851,22 @@ export interface DeleteApiSupermeshChannelDsBotRolebotIdPath {
 export interface PostApiSupermeshChannelidAuthenticationPath {
   id: string;
 }
+export interface DeleteApiSupermeshChannelidAuthenticationPath {
+  id: string;
+}
 export interface GetApiSupermeshChannelidAuthenticationauthenticationIdPath {
   id: string;
   authenticationId: string;
+}
+export interface PostApiSupermeshChannelidAccountImportHostPath {
+  id: string;
+}
+export interface DeleteApiSupermeshChannelidAccountaccountIdPath {
+  id: string;
+  accountId: string;
+}
+export interface GetApiSupermeshChannelidDiagnosticsPath {
+  id: string;
 }
 export interface GetApiSupermeshChatAdminBindQuery {
   channel?: GetApiSupermeshChatAdminBindQueryChannel;

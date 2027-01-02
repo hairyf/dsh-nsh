@@ -60,7 +60,8 @@ export function Summary(props: { filters: TriggerFiltersForCount }) {
         {card => {
           const active = () => selected() === card().value;
           return (
-            <Press hoverStyle={{ backgroundColor: colors.well }}
+            <Press
+              hoverStyle={{ backgroundColor: colors.raised }}
               onPress={() => setTriggerFilters({ status: card().value })}
               accessibilityLabel={`${card().label} ${card().count}`}
               style={{

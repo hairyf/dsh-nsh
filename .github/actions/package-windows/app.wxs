@@ -1,4 +1,5 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <!-- Both flavors upgrade the same installation, including switches at the same version. -->
   <Package Name="DSH NSH" Manufacturer="DSH NSH" Version="$(Version)"
            UpgradeCode="BF2440A5-7A6A-4CA4-A157-B89E32047BC0" Scope="perMachine">
@@ -6,6 +7,14 @@
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="AppIcon.ico" SourceFile="$(App)\nsh\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(License)" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="PREVIOUSFOLDER">
+      <RegistrySearch Id="PreviousInstall" Root="HKLM" Key="Software\DSH NSH" Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSFOLDER]" Before="CostInitialize"
+                 Sequence="both" Condition="PREVIOUSFOLDER AND NOT INSTALLFOLDER" />
     <StandardDirectory Id="ProgramMenuFolder" />
     <StandardDirectory Id="DesktopFolder" />
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -19,6 +28,7 @@
   <Fragment>
     <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
       <Component>
+        <RegistryValue Root="HKLM" Key="Software\DSH NSH" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
         <File Id="Runner" Source="$(App)\dsh-nsh.exe" KeyPath="yes">
           <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="DSH NSH" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.ico" />
           <Shortcut Id="Desktop" Directory="DesktopFolder" Name="DSH NSH" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="AppIcon.ico" />

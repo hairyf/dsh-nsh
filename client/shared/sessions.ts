@@ -16,8 +16,21 @@ import { imageUploads, MESSAGE_LIMIT, pathToken, validateAttachments, type Draft
 
 export type Delivery = "steer" | "queue" | "interrupt";
 type Destination = {cwd?: string; workspaceId?: string};
-type Setup = {preset?:string; permission?:string; planMode?:boolean; model?:{provider:string;model:string;reasoningEffort?:string}};
-type NewSession = Destination & {title?:string; model?:string; preset?:string; permission?:string};
+type ModelPick = { provider: string; model: string; reasoningEffort?: string };
+export type BillingPick = { provider: string; model: string; group: string };
+type Setup = {
+  preset?: string;
+  permission?: string;
+  planMode?: boolean;
+  model?: ModelPick;
+  billing?: BillingPick;
+};
+type NewSession = Destination & {
+  title?: string;
+  model?: string;
+  preset?: string;
+  permission?: string;
+};
 
 function inProgress(state: SessionSummary["state"]) {
   return state === "running" || state === "waiting-approval" || state === "waiting-question";
@@ -89,6 +102,7 @@ export function createSessions(
     ReturnType<typeof extensionEvents>,
     "preparing" | "hasHooks" | "beforeSend" | "sent"
   >,
+  applyBilling?: (sessionId: string, pick: BillingPick) => Promise<void>,
 ) {
   const {call,request,showNotice,snapshot} = bridge;
   const sessions = signal(snapshot.sessions);
@@ -153,9 +167,17 @@ export function createSessions(
   const drafts = new Map<string,{text:string;quote:string|null;comments?:readonly DraftComment[];images?:readonly DraftImage[]}>();
   const retries = new Map<string, { text: string; requestId: string; wait: Submission }>();
   const choices = new Map<string,Setup>();
+  // A new session has no ID until after create. Retain a failed choice on that
+  // session so a retry cannot quietly bill the first prompt at a different rate.
+  const pendingBilling = new Map<string, BillingPick>();
   const draftSetup = signal<Setup>({});
-  function chooseSetup(pick:Setup){
-    const next={...choices.get(key()),...pick};
+  function chooseSetup(pick: Setup) {
+    const next = { ...choices.get(key()), ...pick };
+    if (
+      next.billing &&
+      (next.billing.provider !== next.model?.provider || next.billing.model !== next.model.model)
+    )
+      delete next.billing;
     if(next.model===undefined)delete next.model;
     choices.set(key(),next);
     draftSetup.set(next);
@@ -509,7 +531,7 @@ export function createSessions(
     // The summary's permission alone does not configure DSH. The host must
     // acknowledge the selected permission before the first prompt is delivered.
     const permission = opts.permission ?? picked?.permission ?? settings().defaultPermission;
-    const setup = { ...fallback, ...picked, permission };
+    const { billing, ...setup } = { ...fallback, ...picked, permission };
     if (setup.model && modelAvailable && !modelAvailable(setup.model.provider, setup.model.model)) {
       showNotice(
         "DSH",
@@ -520,20 +542,26 @@ export function createSessions(
       );
       return null;
     }
-    return {...destination,...opts,permission,setup};
+    return { request: { ...destination, ...opts, permission, setup }, billing };
   }
-  function openCreated(s: SessionSummary | null, setup: Setup, carry: boolean) {
+  function openCreated(
+    s: SessionSummary | null,
+    params: NonNullable<ReturnType<typeof sessionParams>>,
+    carry: boolean,
+  ) {
+    const { setup } = params.request;
     if(!s?.id) return null;
     if(setup.model)onModelCreated?.(s.id,setup.model);
     choices.delete(key());
     sessions.update(rows=>[s,...rows.filter(row=>row.id!==s.id)]);
     switchTo(s.id,{cwd:s.cwd ?? undefined,workspaceId:s.workspaceId ?? undefined},carry);
+    if (params.billing) pendingBilling.set(key(), params.billing);
     return s;
   }
   function createSession(opts:NewSession={},carry=false){
     const params = sessionParams(opts);
     if (!params) return null;
-    return openCreated(call<SessionSummary>("sessions/create", params), params.setup, carry);
+    return openCreated(call<SessionSummary>("sessions/create", params.request), params, carry);
   }
   function runDraftCommand(run: () => boolean) {
     // Navigation can park the invoking draft and restore another one with identical text.
@@ -714,10 +742,28 @@ export function createSessions(
   }
   function send(wait: Submission) {
     sending.set(true);
+    const draftKey = key();
+    const billing = pendingBilling.get(draftKey);
+    const sessionId = activeSessionId();
+    if (sessionId && billing && applyBilling) {
+      void applyBilling(sessionId, billing).then(
+        () => {
+          if (pendingBilling.get(draftKey) === billing) pendingBilling.delete(draftKey);
+          if (generation !== wait.generation) return;
+          if (unchanged(wait) && runtime().connected) send(wait);
+          else finishSending();
+        },
+        (error) => {
+          if (generation !== wait.generation) return;
+          finishSending();
+          showNotice("DSH", String(error), "error");
+        },
+      );
+      return true;
+    }
     if (asyncSession()) {
       // Ignore a background poll started before this prompt.
       reading = undefined;
-      const draftKey = key();
       inFlight.set(draftKey, wait);
       void Promise.resolve(deliver(wait))
         .catch((error) => {
@@ -874,11 +920,11 @@ export function createSessions(
   }
   async function createRemote(params: NonNullable<ReturnType<typeof sessionParams>>, wait: Submission) {
     try {
-      const created = await bridge.requestAsync<SessionSummary>("sessions/create", params);
+      const created = await bridge.requestAsync<SessionSummary>("sessions/create", params.request);
       if (generation !== wait.generation || !runtime().connected) return;
       if (!created?.id) throw new Error("session/create-failed");
       const shouldSend = unchanged(wait);
-      openCreated(created, params.setup, true);
+      openCreated(created, params, true);
       if (shouldSend) waitForFirstSnapshot(wait);
     } catch (error) {
       if (generation === wait.generation) showNotice("DSH", error instanceof Error ? error.message : String(error), "error");
@@ -1034,6 +1080,10 @@ export function createSessions(
     createSession,
     branchSession,
     chooseSetup,
+    setPendingBilling(pick?: BillingPick) {
+      if (pick) pendingBilling.set(key(), pick);
+      else pendingBilling.delete(key());
+    },
     draftSetup,
     refreshActiveTranscript,
     reloadSessions,

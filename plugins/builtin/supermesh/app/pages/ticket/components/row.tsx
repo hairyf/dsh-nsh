@@ -46,9 +46,28 @@ export function Row(props: {
   const hiddenRepos = () => task().repositories.slice(MAX_REPO_CHIPS)
 
   return (
-    <View class="transition-colors duration-150 ease-out motion-reduce:transition-none" hoverStyle={{ backgroundColor: colors.well }} style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 10 }}>
-      <View style={{ flexDirection: wide() ? 'row' : 'column', alignItems: wide() ? 'flex-start' : 'stretch', justifyContent: 'space-between', gap: wide() ? 20 : 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, flex: wide() ? 1 : undefined, minWidth: 0 }}>
+    <View
+      class="transition-colors duration-150 ease-out motion-reduce:transition-none"
+      hoverStyle={{ backgroundColor: colors.raised }}
+      style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 10 }}
+    >
+      <View
+        style={{
+          flexDirection: wide() ? "row" : "column",
+          alignItems: wide() ? "flex-start" : "stretch",
+          justifyContent: "space-between",
+          gap: wide() ? 20 : 12,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 10,
+            flex: wide() ? 1 : undefined,
+            minWidth: 0,
+          }}
+        >
           <View style={{ marginTop: 2, flexShrink: 0 }}>
             <TasksIcon size={16} tintColor={colors.faint} />
           </View>
@@ -86,20 +105,22 @@ export function Row(props: {
               <If when={visibleRepos().length > 0}>
                 <Text style={{ fontSize: 12, color: colors.faint }}>·</Text>
               </If>
-              <Each of={visibleRepos()} key={r => r.repositoryId}>
-                {repo => (
-                  <View style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    maxWidth: '100%',
-                    borderRadius: 6,
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    backgroundColor: colors.well,
-                    paddingHorizontal: 6,
-                    paddingVertical: 2,
-                  }}>
+              <Each of={visibleRepos()} key={(r) => r.repositoryId}>
+                {(repo) => (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      maxWidth: "100%",
+                      borderRadius: 6,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: colors.raised,
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                    }}
+                  >
                     <GitBranchIcon size={11} tintColor={colors.faint} />
                     <Text style={{ fontSize: 11, lineHeight: 15, color: colors.muted, numberOfLines: 1, flexShrink: 1 }}>
                       {repo().repositoryName}
@@ -108,14 +129,16 @@ export function Row(props: {
                 )}
               </Each>
               <If when={hiddenRepos().length > 0}>
-                <View style={{
-                  borderRadius: 6,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.well,
-                  paddingHorizontal: 6,
-                  paddingVertical: 2,
-                }}>
+                <View
+                  style={{
+                    borderRadius: 6,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.raised,
+                    paddingHorizontal: 6,
+                    paddingVertical: 2,
+                  }}
+                >
                   <Text style={{ fontSize: 10, lineHeight: 15, color: colors.faint }}>
                     {t('ticketBoardMoreRepos', { count: hiddenRepos().length })}
                   </Text>

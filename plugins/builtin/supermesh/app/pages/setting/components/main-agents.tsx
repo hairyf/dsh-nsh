@@ -460,15 +460,19 @@ export function MainAgents(props: { onNotice: () => void }) {
       </View>
 
       <If when={creating()}>
-        <View style={{
-          borderTopWidth: 1,
-          borderTopColor: colors.line,
-          backgroundColor: colors.well,
-          paddingHorizontal: 20,
-          paddingVertical: 16,
-          gap: 12,
-        }}>
-          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{t("settingMainAgentCreateTitle")}</Text>
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+            backgroundColor: colors.raised,
+            paddingHorizontal: 20,
+            paddingVertical: 16,
+            gap: 12,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>
+            {t("settingMainAgentCreateTitle")}
+          </Text>
           <MainAgentBasicFields
             name={name()}
             description={description()}

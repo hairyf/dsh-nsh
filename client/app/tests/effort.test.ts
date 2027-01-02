@@ -12,10 +12,15 @@ test('reasoning effort follows model and switches on a draft',async()=>{
     expect(model.y+model.height/2).toBe(send.y+send.height/2);
     expect(model.x+model.width<=send.x && send.x+send.width<=width).toBe(true);
   }
-  await app.press('id:chat-model');
-  await app.press('id:chat-effort-options');
-  await app.waitFor('text:高');
-  await app.press('text:高');
-  await app.setViewport(820,600);
-  await app.waitFor('text:高');
+  await app.press("id:chat-model");
+  await app.waitFor("id:chat-effort-slider");
+  await app.press("id:chat-effort-high");
+  await app.press("id:chat-model");
+  await app.setViewport(820, 600);
+  await app.waitFor("text:高");
+  await app.press("id:chat-model");
+  expect(app.accessibility("id:chat-effort-high")?.selected).toBe(true);
+  await app.press("id:chat-effort-inherit");
+  await app.press("id:chat-model");
+  await app.waitFor("text:默认");
 });

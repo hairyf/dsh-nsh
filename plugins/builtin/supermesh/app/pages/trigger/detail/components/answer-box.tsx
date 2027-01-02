@@ -65,15 +65,17 @@ export function AnswerBox(props: { threadId: string }) {
         </View>
 
         <If when={!!ask()?.approval && (!!ask()?.approval?.title || !!ask()?.approval?.summary)}>
-          <View style={{
-            gap: 4,
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.well,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-          }}>
+          <View
+            style={{
+              gap: 4,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.raised,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+            }}
+          >
             <If when={!!ask()?.approval?.title}>
               <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text }}>{ask()!.approval!.title!}</Text>
             </If>

@@ -1,12 +1,19 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Bundle Name="DSH NSH" Manufacturer="DSH NSH" Version="$(Version)"
           UpgradeCode="CCEA6ECB-1A35-4833-B68D-A8BA42756155" Compressed="yes" IconSourceFile="$(App)\nsh\icon.ico">
     <BootstrapperApplication>
-      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl="" SuppressOptionsUI="yes" />
+      <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl=""
+          ThemeFile="$(sys.SOURCEFILEDIR)theme.xml" LogoFile="assets/icon.png" />
+      <Payload Name="2052\thm.wxl" SourceFile="$(sys.SOURCEFILEDIR)zh-CN.wxl" />
     </BootstrapperApplication>
+    <Variable Name="InstallFolder" Type="formatted" Value="[ProgramFiles64Folder]DSH NSH" Persisted="yes" />
+    <util:RegistrySearch Variable="InstallFolder" Root="HKLM" Key="Software\DSH NSH" Value="InstallDir" Bitness="always64" />
     <Chain>
-      <MsiPackage SourceFile="$(Msi)" />
+      <MsiPackage SourceFile="$(Msi)">
+        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
+      </MsiPackage>
     </Chain>
   </Bundle>
 </Wix>

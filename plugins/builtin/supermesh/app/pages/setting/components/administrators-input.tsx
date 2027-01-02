@@ -75,21 +75,23 @@ export function AdministratorsInput(props: {
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <Each of={items()} key={name => name}>
-          {name => (
-            <View style={{
-              height: 28,
-              maxWidth: "100%",
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.well,
-              paddingLeft: 10,
-              paddingRight: 6,
-            }}>
+        <Each of={items()} key={(name) => name}>
+          {(name) => (
+            <View
+              style={{
+                height: 28,
+                maxWidth: "100%",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.raised,
+                paddingLeft: 10,
+                paddingRight: 6,
+              }}
+            >
               <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1 }}>{name()}</Text>
               <Press
                 disabled={props.disabled}
