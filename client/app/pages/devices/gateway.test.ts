@@ -113,7 +113,7 @@ test("devices: desktop pairing card switches across LAN, iroh, quick and custom 
   await app.waitFor("text:Cloudflare Quick Tunnel");
   await app.press("id:devices-tunnel-start");
   await app.waitFor("id:devices-tunnel-iroh");
-  expect(app.texts().some((text) => text.includes("429"))).toBe(true);
+  expect(app.shows("text:Cloudflare 暂时限流（429）")).toBe(true);
   expect(app.accessibility("id:devices-tunnel-start")?.disabled).toBe(true);
   await app.press("id:devices-tunnel-iroh");
   await app.waitFor("text:iroh · 01234567…cdef");
