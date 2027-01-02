@@ -628,6 +628,7 @@ export interface ReviewFile {
   truncated: boolean;
 }
 export interface ReviewSnapshot {
+  isRepo?: boolean;
   root: string;
   branch: string;
   fingerprint: string;
