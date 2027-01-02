@@ -722,9 +722,9 @@ export function Composer(props: ComposerProps) {
                       >
                         <View
                           style={{
-                            width: 13,
-                            height: 13,
-                            borderRadius: 3,
+                            width: 10,
+                            height: 10,
+                            borderRadius: 2,
                             backgroundColor: desktop ? colors.onAccent : disabled() ? colors.faint : colors.surface,
                           }}
                         />
