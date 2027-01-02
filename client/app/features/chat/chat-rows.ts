@@ -266,6 +266,33 @@ function approvalOwners(items: Message[], approvals: ApprovalRequest[]) {
   return owners;
 }
 
+// Immediate sends keep their transcript position until echoed. Held prompts
+// and follow-ups belong solely to the composer, even while awaiting admission.
+function inComposer(prompt: QueuedMessage) {
+  return (
+    !!prompt.inboxId ||
+    prompt.failed ||
+    prompt.mode === "queue" ||
+    prompt.mode === "steer" ||
+    prompt.mode === "interrupt"
+  );
+}
+
+export function composerQueue(state: Pick<Snapshot, "items" | "queue">) {
+  if (!state.queue?.length) return [];
+  const seen = new Set(
+    state.items
+      .filter((item) => item.role === "user" && item.requestId)
+      .map((item) => item.requestId),
+  );
+  return state.queue.filter((prompt) => {
+    if (prompt.sourceKind !== "user" || !inComposer(prompt) || seen.has(prompt.requestId))
+      return false;
+    seen.add(prompt.requestId);
+    return true;
+  });
+}
+
 export function deriveRows(state: Snapshot, preferences: WorkPreferences = {}): ChatRow[] {
   return projectRows(state, workPolicy(preferences));
 }
@@ -304,7 +331,9 @@ function projectRows(
   // exchange. An optimistic local send closes it before the turn echo arrives.
   const lastInput = items.findLast(m => m.role === "user");
   const latest = lastInput && (turnAt(lastInput)?.startSeq ?? lastInput.seq);
-  const submitted = state.queue.some(q => q.sourceKind === "user" && !q.failed && !q.inboxId && !q.slot && !echoed.has(q.requestId));
+  const submitted = state.queue.some(
+    (q) => q.sourceKind === "user" && !inComposer(q) && !q.slot && !echoed.has(q.requestId),
+  );
   cursor = 0;
 
   function flushTools(live = false) {
@@ -431,7 +460,8 @@ function projectRows(
     rows.push({ kind: "question", key: `q${request.eventId}`, request, stable: false });
   }
   for (const prompt of state.queue) {
-    if (prompt.sourceKind !== "user" || echoed.has(prompt.requestId)) continue;
+    if (prompt.sourceKind !== "user" || inComposer(prompt) || echoed.has(prompt.requestId))
+      continue;
     echoed.add(prompt.requestId);
     rows.push({ kind: "pending", key: `p${prompt.requestId}`, prompt, stable: false });
   }

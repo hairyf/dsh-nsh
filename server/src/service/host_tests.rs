@@ -612,7 +612,8 @@ async fn inbox_claims_recover_only_unread_input_and_never_invent_running() {
     view.durable(insert.clone()).unwrap();
     view.durable(insert).unwrap();
     assert_eq!(view.inbox.placed().len(), 2);
-    assert_eq!(view.inbox.placed()[0].id, "host-id");
+    assert_eq!(view.inbox.placed()[0].id, "foreign");
+    assert_eq!(view.inbox.placed()[1].id, "host-id");
     view.durable(json!({"seq":2,"type":"turn/start"})).unwrap();
     view.durable(splice(3, 1, vec![])).unwrap();
     view.durable(end(0, "completed")).unwrap();
@@ -667,10 +668,10 @@ async fn resync_replays_unseen_splices_before_settling_no_echo_claims() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].request_id, "claimed");
     assert_eq!(rows[0].failure_seq, Some(7));
-    assert_eq!(rows[1].id, "r");
-    assert!(!rows[1].failed);
-    assert_eq!(rows[2].request_id, "lost");
-    assert!(rows[2].failed);
+    assert_eq!(rows[1].request_id, "lost");
+    assert!(rows[1].failed);
+    assert_eq!(rows[2].id, "r");
+    assert!(!rows[2].failed);
     handle.abort();
 }
 
@@ -691,21 +692,33 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
         assert_eq!(req["payload"]["args"]["request"], json!({"sessionId":"real"}));
         response(&req, json!({"ok":true,"value":{"accepted":true}}))
     }));
+    let mut attachment = message("image", "file");
+    attachment["content"] = json!([{"type":"image","attachment":{"name":"file.png"}}]);
     let mut note = message("note", "source");
     note["source"]["kind"] = "goal".into();
     let snapshot = json!({"type":"snapshot","records":[],"cursor":0,"projections":{"values":{
-        "inbox":{"next-turn":[note,message("item","rpc")]}}}});
+        "inbox":{"next-turn":[note,message("item","rpc"),attachment]}}}});
     let handle = attach(&svc, with_snapshot(app, snapshot)).await;
     let mut events = svc.subscribe();
     svc.create_session(json!({"backend":"dsh"})).await.unwrap();
     let _ = svc.load_session("real").await;
     timeout(Duration::from_secs(5), async {
-        while !matches!(events.recv().await.unwrap(), ServerEvent::TranscriptUpdated { .. }) {}
-    }).await.unwrap();
+        while !matches!(
+            events.recv().await.unwrap(),
+            ServerEvent::TranscriptUpdated { .. }
+        ) {}
+    })
+    .await
+    .unwrap();
+    let edit = svc
+        .update_host_queue(json!({"sessionId":"real","op":"edit","id":"image","text":"new"}))
+        .await
+        .unwrap_err();
+    assert!(edit.to_string().contains("queue-edit-has-attachments"));
     let err = svc.update_host_queue(json!({"sessionId":"real","op":"steer","id":"item"})).await.unwrap_err();
     assert!(err.to_string().contains("session/steer-unavailable"));
     let queue = svc.update_host_queue(json!({"sessionId":"real","op":"edit","id":"item","text":"new"})).await.unwrap();
-    assert_eq!(queue.as_array().unwrap().len(), 1);
+    assert_eq!(queue.as_array().unwrap().len(), 2);
     assert_eq!(queue[0]["text"], "hello");
     assert_eq!(queue[0]["requestId"], "rpc");
     let resumed = svc

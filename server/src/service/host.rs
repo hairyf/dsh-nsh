@@ -508,6 +508,34 @@ impl DshNshService {
             self.check_follow(&live)?;
             return Ok(serde_json::to_value(live.lock().unwrap().inbox.placed())?);
         }
+        if op == "retry" {
+            let id = require_str(&params, "id")?;
+            let row = rows
+                .into_iter()
+                .find(|q| q.id == id && q.failed && q.source_kind == "user" && q.inbox_id.is_none())
+                .ok_or_else(|| anyhow!("session/queue-item-not-found"))?;
+            // Reuse the original receipt. A lost acknowledgement must never create
+            // a second message or send a later draft in its place.
+            self.check_follow(&live)?;
+            let result = self
+                .prompt_host_session(
+                    self.session_summary(&sid)?,
+                    &row.text,
+                    "queue",
+                    &row.attachments,
+                    Some(&row.request_id),
+                )
+                .await;
+            let mut view = live.lock().unwrap();
+            if let Err(error) = result {
+                view.inbox.restore_failed(row);
+                self.emit(ServerEvent::TranscriptUpdated {
+                    transcript: view.current().visible(),
+                });
+                return Err(error);
+            }
+            return Ok(serde_json::to_value(view.inbox.placed())?);
+        }
         let action = match op.as_str() {
             "remove" | "clear" => json!({"kind":"remove"}),
             "steer" => json!({"kind":"steer"}),
@@ -518,13 +546,28 @@ impl DshNshService {
             rows.retain(|q| q.inbox_id.is_some() && q.source_kind != "tool-jobs");
         } else {
             let id = require_str(&params, "id")?;
-            rows.retain(|q| q.id == id && q.source_kind != "tool-jobs");
+            rows.retain(|q| q.id == id && q.source_kind == "user");
             if rows.is_empty() {
                 bail!("session/queue-item-not-found");
             }
         }
         for q in rows {
             self.check_follow(&live)?;
+            if op == "remove" && q.failed && q.inbox_id.is_none() {
+                let mut view = live.lock().unwrap();
+                view.inbox.dismiss_failed(&q.request_id);
+                self.emit(ServerEvent::TranscriptUpdated {
+                    transcript: view.current().visible(),
+                });
+                continue;
+            }
+            // The Host replaces all content and accepts only text for edits.
+            if op == "edit" {
+                anyhow::ensure!(
+                    q.attachments.is_empty(),
+                    "session/queue-edit-has-attachments"
+                );
+            }
             let item = q.inbox_id.ok_or_else(|| anyhow!("session/queue-item-not-found"))?;
             conn.rpc_call("session/updateQueue", json!({"request":{
                 "sessionId":sid, "itemId":item, "action":action

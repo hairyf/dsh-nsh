@@ -235,7 +235,7 @@ type QuestionResponse = PendingRequest &
 type QueueEdit = Session &
   (
     | { op: "steer"; id: string }
-    | { op: "remove"; id: string }
+    | { op: "remove" | "retry"; id: string }
     | { op: "edit"; id: string; text: string }
     | { op: "clear" | "resume" }
   );

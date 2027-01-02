@@ -1,3 +1,4 @@
+import { ComposerQueue } from "./composer-queue";
 import { ChatLayout } from "./layout";
 import { Slot } from "../../../inject/slots";
 import { workspaceCommand } from "../../../inject/workspace";
@@ -339,6 +340,9 @@ export function Composer(props: ComposerProps) {
           >
             <Toolbar />
           </If>
+        </If>
+        <If when={!embedded && !!chat().queue?.length}>
+          <ComposerQueue store={store} />
         </If>
         {embedded?.beforeInput?.()}
         <View

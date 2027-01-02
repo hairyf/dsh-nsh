@@ -24,7 +24,14 @@ import { ThoughtSummary } from "./thought-summary";
 import { ChatMarkdown } from "./chat-markdown";
 import { MarkdownView } from "../../../components/markdown-link";
 import { FoundText, markDocument, type FindMark } from "./transcript-find";
-import { alpha, colors, focusRing, Icon, menuHighlight, menuPressed, Press, Spinner, Tip, type IconName } from "../../../components/gallery-ui/index";
+import {
+  alpha,
+  colors,
+  Icon,
+  Press,
+  Spinner,
+  type IconName,
+} from "../../../components/gallery-ui/index";
 import { DiffViewCard } from "../../../components/native/diff-view-card";
 import { DshUiCard } from "../../../components/native/dsh-ui-card";
 import { ApprovalCard, QuestionCard } from "../../../components/native/interaction-cards";
@@ -32,7 +39,6 @@ import type { DshStore } from "../../../shared/app-store";
 import type { DiffFileView, JsonValue, ToolCallView, TranscriptItem } from "../../../shared/domain-types";
 import { elapsed, messageActionButton, MessageActions, type MessageProps } from "./message-actions";
 import { splitQuote } from "../../../shared/prompt-text";
-import { pendingActions } from "../../../inject/actions";
 import { Attachments } from "./attachments";
 import { reasoningText, workPolicy, workTitle, type Call, type ChatRow, type Process } from "./chat-rows";
 
@@ -752,25 +758,9 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
 }
 
 function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
-  const button = messageActionButton;
   const { store, row } = props;
   const prompt = () => row().prompt;
   const zh = () => store.settings().lang === "zh-CN";
-  const status = () => {
-    if (prompt().failed) return zh() ? "发送失败" : "Send failed";
-    if (!prompt().inboxId) return zh() ? "发送中…" : "Sending…";
-    if (prompt().slot === "next-step") return zh() ? "下一步插话" : "Next step";
-    return zh() ? "排队中" : "Queued";
-  };
-  const remove = () => {
-    const sessionId = store.activeSessionId();
-    if (sessionId)
-      void store.sessionCommand("sessions/updateQueue", {
-        sessionId,
-        op: "remove",
-        id: prompt().id,
-      });
-  };
   return (
     <View style={{ alignItems: "flex-end", gap: 5 }}>
       <View style={{ maxWidth: "82%", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 12, backgroundColor: alpha(colors.text, 0.075) }}>
@@ -779,23 +769,15 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
           <Text style={{ color: colors.muted, fontSize: 13 }}>{zh() ? `${prompt().attachments.length} 个附件` : `Attachments: ${prompt().attachments.length}`}</Text>
         </If>
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", minHeight: button().height }}>
-        <Icon name={prompt().failed ? "diagnostics" : "clock"} size={12} tint={colors.muted} />
-        <Text style={{ fontSize: 12, marginHorizontal: 6, color: colors.muted }}>{status()}</Text>
-        <If when={!!prompt().inboxId && prompt().sourceKind !== "tool-jobs"}>
-          {pendingActions(store, prompt, button)}
-          <BaseButton
-            accessibilityLabel={zh() ? "移出队列" : "Remove from queue"}
-            tooltip={<Tip label={zh() ? "移出队列" : "Remove from queue"} />}
-            style={button()}
-            hoverStyle={menuHighlight()}
-            activeStyle={menuPressed()}
-            focusVisibleStyle={focusRing()}
-            onPress={remove}
-          >
-            <Icon name="close" size={14} tint={colors.muted} />
-          </BaseButton>
-        </If>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          minHeight: messageActionButton().height,
+        }}
+      >
+        <Icon name="clock" size={12} tint={colors.muted} />
+        <Text class="mx-1.5 text-xs text-muted-foreground">{zh() ? "发送中…" : "Sending…"}</Text>
       </View>
     </View>
   );

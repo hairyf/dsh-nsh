@@ -43,9 +43,14 @@ mount(() => {
       : undefined,
     dispatch: (action, payload) => {
       if (action === "sessions/requestId") return JSON.stringify({ ok: true, value: "prompt" });
-      if (action === "sessions/updateQueue" && JSON.parse(payload).op === "resume") {
-        retrySnapshot = { ...store.transcript(), running: true, queue: [] };
-        return JSON.stringify({ ok: true, value: [] });
+      if (action === "sessions/updateQueue") {
+        const { op, id, text } = JSON.parse(payload);
+        const chat = store.transcript();
+        const queue = chat.queue
+          .filter((item) => op !== "resume" && !(op === "remove" && item.id === id))
+          .map((item) => (op === "edit" && item.id === id ? { ...item, text } : item));
+        retrySnapshot = { ...chat, running: op === "resume", queue };
+        return JSON.stringify({ ok: true, value: queue });
       }
       if (action === "plugins/list") return JSON.stringify({ ok: true, value: plugins() });
       if (action === "plugins/bundles") return JSON.stringify({ ok: true, value: [] });
@@ -208,7 +213,24 @@ mount(() => {
       ...store.transcript(),
       backend: "dsh",
       queue: [
-        { id: "q", inboxId: "q", text: "Queued request", sourceKind: "user", attachments: [] },
+        {
+          id: "q",
+          requestId: "r",
+          inboxId: "q",
+          slot: "next-turn",
+          text: "Queued request",
+          sourceKind: "user",
+          attachments: [],
+        },
+        {
+          id: "photo",
+          requestId: "image",
+          inboxId: "photo",
+          slot: "next-turn",
+          text: "Check the image",
+          sourceKind: "user",
+          attachments: [{ type: "image", attachment: { name: "preview.png" } }],
+        },
       ],
     };
     store.refreshActiveTranscript();

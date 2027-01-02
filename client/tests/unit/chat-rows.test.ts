@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { diffCounts } from "../../shared/diff-counts.ts";
-import { createChatRowsCache, deriveRows, workPolicy, workTitle } from "../../app/features/chat/chat-rows.ts";
+import {
+  composerQueue,
+  createChatRowsCache,
+  deriveRows,
+  workPolicy,
+  workTitle,
+} from "../../app/features/chat/chat-rows.ts";
 
 // ui-chat grouping and disclosure rules with the bridge's nested tool calls,
 // older dsh-go snapshots and complete snapshot replacement.
@@ -79,6 +85,16 @@ test("the echoed prompt keeps its key even if the queue lags; no blank typing ro
   assert.deepEqual(keys(before), keys(after));
   assert.equal(after[0].stable, true);
   assert.deepEqual(kinds(deriveRows(state([user(1)]))), ["user"]);
+});
+
+test("host follow-ups have one composer row and leave it on the user echo", () => {
+  const prompt = { ...pending("next"), mode: "queue", inboxId: "item" };
+  const steering = { ...pending("step"), mode: "steer", slot: "next-step" };
+  const options = { running: true, queue: [steering, prompt, prompt, { sourceKind: "goal" }] };
+  const chat = state([user(1)], options);
+  assert.deepEqual(composerQueue(chat), [steering, prompt]);
+  assert.deepEqual(kinds(deriveRows(chat)), ["user"]);
+  assert.deepEqual(composerQueue(state([user(2, { requestId: "step" })], options)), [prompt]);
 });
 
 test("distinct dispatches can reuse an id; only the unambiguous unresolved call owns approval", () => {
