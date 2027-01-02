@@ -43,12 +43,19 @@ mount(() => {
       : undefined,
     dispatch: (action, payload) => {
       if (action === "sessions/requestId") return JSON.stringify({ ok: true, value: "prompt" });
+      if (action === "sessions/attachment") {
+        return JSON.stringify({
+          ok: true,
+          value:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        });
+      }
       if (action === "sessions/updateQueue") {
-        const { op, id, text } = JSON.parse(payload);
+        const { op, id } = JSON.parse(payload);
         const chat = store.transcript();
-        const queue = chat.queue
-          .filter((item) => op !== "resume" && !(op === "remove" && item.id === id))
-          .map((item) => (op === "edit" && item.id === id ? { ...item, text } : item));
+        const queue = chat.queue.filter(
+          (item) => op !== "resume" && !(op === "remove" && item.id === id),
+        );
         retrySnapshot = { ...chat, running: op === "resume", queue };
         return JSON.stringify({ ok: true, value: queue });
       }
@@ -229,7 +236,17 @@ mount(() => {
           slot: "next-turn",
           text: "Check the image",
           sourceKind: "user",
-          attachments: [{ type: "image", attachment: { name: "preview.png" } }],
+          attachments: [
+            {
+              type: "image",
+              attachment: {
+                name: "preview.png",
+                attachmentId: "img",
+                mediaType: "image/png",
+                bytes: 68,
+              },
+            },
+          ],
         },
       ],
     };

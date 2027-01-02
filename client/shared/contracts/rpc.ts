@@ -177,7 +177,7 @@ type ReviewScope = "all" | "staged" | "unstaged";
 type Cwd = { cwd?: string };
 
 export type FilePreviewRequest =
-  | (Session & { attachmentId: string })
+  | (Session & { attachmentId: string; queueItemId?: string })
   | (Cwd & { path: string; sessionId?: string; source?: boolean })
   | { name: string; mediaType?: string; data: string };
 
@@ -235,7 +235,12 @@ type QuestionResponse = PendingRequest &
 type QueueEdit = Session &
   (
     | { op: "steer"; id: string }
-    | { op: "remove" | "retry"; id: string }
+    | { op: "retry"; id: string }
+    | {
+        op: "remove";
+        id: string;
+        expected?: Pick<QueuedMessage, "requestId" | "text" | "attachments">;
+      }
     | { op: "edit"; id: string; text: string }
     | { op: "clear" | "resume" }
   );
@@ -319,7 +324,7 @@ export interface RpcMap extends ProviderAuthRpc, AccountRpc, GatewayRpcMap, Remo
   "sessions/requestId": [NoParams, string];
   "sessions/uploadImage": [Session & { name?: string; mediaType: string; data: string }, ImageReceipt];
   "sessions/uploadFile": [Session & { name: string; data: string }, ImageReceipt];
-  "sessions/attachment": [Session & { attachmentId: string }, string];
+  "sessions/attachment": [Session & { attachmentId: string; queueItemId?: string }, string];
   "clipboard/convertBitmap": [{ data: string }, DraftImage];
   "clipboard/droppedImage": [{ path: string }, DraftImage | null];
   "sessions/get": [Session, TranscriptState];

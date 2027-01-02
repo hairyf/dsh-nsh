@@ -595,6 +595,23 @@ async fn follow(
 }
 
 impl Live {
+    pub(super) fn queued_attachment(
+        &self,
+        item: &str,
+        id: &str,
+    ) -> Option<crate::types::AttachmentRef> {
+        let row = self
+            .inbox
+            .slots
+            .iter()
+            .flatten()
+            .find(|q| q.source_kind == "user" && q.inbox_id.as_deref() == Some(item))?;
+        row.attachments
+            .iter()
+            .filter_map(crate::transcript::user_attachment)
+            .find(|file| !file.id.is_empty() && file.id == id)
+    }
+
     pub fn current(&self) -> TranscriptReducer {
         let mut r = self.reducer.clone();
         r.state.queue = self.inbox.placed();

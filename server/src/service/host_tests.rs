@@ -272,7 +272,14 @@ async fn attachments_are_session_scoped_and_documents_use_binary_receipts() {
             "mediaType":"image/png","bytes":8,"width":100,"height":60,"path":"never-read",
             "originalDimensions":{"width":200,"height":120}}}]}}})
     }).collect();
-    let app = with_snapshot(app, json!({"type":"snapshot","cursor":3,"records":records}));
+    let mut held = message("held", "pending");
+    held["content"] = records[0]["event"]["data"]["content"].clone();
+    held["content"][0]["attachment"]["attachmentId"] = json!("queued-photo");
+    let app = with_snapshot(
+        app,
+        json!({"type":"snapshot","cursor":3,"records":records,
+        "projections":{"values":{"inbox":{"next-turn":[held]}}}}),
+    );
     let handle = attach(&svc, app).await;
     let mut events = svc.subscribe();
     svc.create_session(json!({"backend":"dsh"})).await.unwrap();
@@ -289,8 +296,21 @@ async fn attachments_are_session_scoped_and_documents_use_binary_receipts() {
     svc.reducers.lock().unwrap().remove("real");
     let get = |id: &str| svc.session_image(json!({"sessionId":"real","attachmentId":id,"width":999}));
     assert_eq!(get("image").await.unwrap(), "data:image/png;base64,iVBORw0KGgo=");
-    for id in ["mismatch", "unknown", "document"] { assert!(get(id).await.is_err()); }
-    let upload = |name: &str| svc.upload_document(json!({"sessionId":"real","name":name,"data":"JVBERg=="}));
+    assert!(get("queued-photo").await.is_err());
+    let pending = |item: &str| {
+        svc.session_image(json!({"sessionId":"real",
+        "queueItemId":item,"attachmentId":"queued-photo"}))
+    };
+    assert!(pending("other").await.is_err());
+    assert_eq!(
+        pending("held").await.unwrap(),
+        "data:image/png;base64,iVBORw0KGgo="
+    );
+    for id in ["mismatch", "unknown", "document"] {
+        assert!(get(id).await.is_err());
+    }
+    let upload =
+        |name: &str| svc.upload_document(json!({"sessionId":"real","name":name,"data":"JVBERg=="}));
     assert!(upload("../notes.pdf").await.is_err());
     assert_eq!(upload("notes.pdf").await.unwrap(), json!({"type":"file","receiptId":"receipt"}));
     handle.abort();
@@ -715,6 +735,12 @@ async fn queue_operations_use_host_item_id_and_never_edit_before_splice() {
         .await
         .unwrap_err();
     assert!(edit.to_string().contains("queue-edit-has-attachments"));
+    let stale = svc
+        .update_host_queue(json!({"sessionId":"real","op":"remove","id":"item",
+        "expected":{"text":"old","requestId":"rpc","attachments":[]}}))
+        .await
+        .unwrap_err();
+    assert!(stale.to_string().contains("queue-item-changed"));
     let err = svc.update_host_queue(json!({"sessionId":"real","op":"steer","id":"item"})).await.unwrap_err();
     assert!(err.to_string().contains("session/steer-unavailable"));
     let queue = svc.update_host_queue(json!({"sessionId":"real","op":"edit","id":"item","text":"new"})).await.unwrap();

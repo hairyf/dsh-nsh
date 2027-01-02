@@ -79,17 +79,21 @@ impl DshNshService {
             );
             // Require a visible message from this device, never a digest alone or a stale cached reducer.
             let live = self.session_watch(&sid).context("attachment/not-found")?;
-            let file = live
-                .lock()
-                .unwrap()
-                .reducer
-                .state
-                .items
-                .iter()
-                .flat_map(|item| &item.attachments)
-                .find(|a| id == &a.id && !a.id.is_empty())
-                .cloned()
-                .context("attachment/not-found")?;
+            let file = {
+                let view = live.lock().unwrap();
+                if let Some(item) = params["queueItemId"].as_str() {
+                    view.queued_attachment(item, id.as_str().unwrap_or_default())
+                } else {
+                    view.reducer
+                        .state
+                        .items
+                        .iter()
+                        .flat_map(|item| &item.attachments)
+                        .find(|a| id == &a.id && !a.id.is_empty())
+                        .cloned()
+                }
+            }
+            .context("attachment/not-found")?;
             if file.width.is_some() && file.height.is_some() {
                 let url = self.session_image(params).await?;
                 if original {

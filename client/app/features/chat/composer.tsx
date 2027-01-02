@@ -232,6 +232,7 @@ export function Composer(props: ComposerProps) {
         !store.runtime().connected ||
         store.starting() ||
         store.sending() ||
+        store.recalling?.() ||
         store.syncing() ||
         !!store.syncError() ||
         (disconnected() && !stop() && !store.canConnectWorkspace?.());

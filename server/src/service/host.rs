@@ -553,6 +553,17 @@ impl DshNshService {
         }
         for q in rows {
             self.check_follow(&live)?;
+            let recall = op == "remove" && params.get("expected").is_some();
+            if recall {
+                let expected = &params["expected"];
+                anyhow::ensure!(
+                    q.inbox_id.is_some()
+                        && expected["requestId"] == q.request_id
+                        && expected["text"] == q.text
+                        && expected["attachments"].as_array() == Some(&q.attachments),
+                    "session/queue-item-changed"
+                );
+            }
             if op == "remove" && q.failed && q.inbox_id.is_none() {
                 let mut view = live.lock().unwrap();
                 view.inbox.dismiss_failed(&q.request_id);
@@ -572,7 +583,11 @@ impl DshNshService {
             conn.rpc_call("session/updateQueue", json!({"request":{
                 "sessionId":sid, "itemId":item, "action":action
             }})).await?;
-            self.check_follow(&live)?;
+            // An acknowledged withdrawal belongs to the original conversation
+            // even if navigation retired its follow during the RPC.
+            if !recall {
+                self.check_follow(&live)?;
+            }
             if action["kind"] == "remove" {
                 live.lock().unwrap().inbox.forget(&q.request_id);
             }

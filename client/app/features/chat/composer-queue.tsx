@@ -1,5 +1,5 @@
 import { computed, platform, Scroll, signal, Text, View } from "nsh";
-import { Button as BaseButton, Input, Menu } from "nsh/base";
+import { Button as BaseButton, Menu } from "nsh/base";
 import { Dialog } from "../../../components/native/dialog";
 import { viewport } from "../../../components/native/zoom";
 import {
@@ -11,7 +11,6 @@ import {
   dialogTitle,
   focusRing,
   Icon,
-  inputLook,
   menuHighlight,
   menuPopup,
   menuPressed,
@@ -78,14 +77,15 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
   const hover = signal(false);
   const menu = signal(false);
   const busy = signal(false);
-  const dialog = signal<"preview" | "edit" | "retry" | null>(null);
-  const draft = signal("");
+  const dialog = signal<"preview" | "retry" | null>(null);
   const held = () => !!item().inboxId;
   const steer = () => store.transcript().running && item().slot === "next-turn";
   const blocked = () =>
-    busy() || !store.runtime().connected || store.syncing() || !!store.syncError();
-  const editable = () =>
-    held() && !item().attachments.length && withoutAppNotes(item().text) === item().text;
+    busy() ||
+    store.recalling?.() ||
+    !store.runtime().connected ||
+    store.syncing() ||
+    !!store.syncError();
   const visible = () => !platform.desktop || hover() || menu() || item().failed;
   const text = () => withoutAppNotes(item().text).trim();
   const files = () =>
@@ -97,23 +97,22 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
       return t("附件 ", "Attachment ") + (i + 1);
     });
   const title = () =>
-    dialog() === "edit"
-      ? t("编辑消息", "Edit message")
-      : dialog() === "retry"
-        ? t("重试发送？", "Retry this message?")
-        : t("消息预览", "Message preview");
+    dialog() === "retry"
+      ? t("重试发送？", "Retry this message?")
+      : t("消息预览", "Message preview");
   function edit() {
-    draft.set(item().text);
-    dialog.set("edit");
+    if (blocked() || store.deviceScope() !== device || store.activeSessionId() !== sessionId)
+      return;
+    const row = item();
+    dialog.set(null);
+    void store.recallQueued(row);
   }
-  async function update(op: "edit" | "steer" | "remove" | "retry") {
+  async function update(op: "steer" | "remove" | "retry") {
     if (blocked() || store.deviceScope() !== device || store.activeSessionId() !== sessionId)
       return;
     const q = item();
-    if (op === "edit" && (!editable() || !draft().trim())) return;
     if (op === "steer" && !steer()) return;
-    const params: RpcParams<"sessions/updateQueue"> =
-      op === "edit" ? { sessionId, id: q.id, op, text: draft() } : { sessionId, id: q.id, op };
+    const params: RpcParams<"sessions/updateQueue"> = { sessionId, id: q.id, op };
     busy.set(true);
     try {
       const result = await store.sessionCommand("sessions/updateQueue", params);
@@ -215,13 +214,11 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
                 </View>
               }
             >
-              <If when={editable()}>
-                <Action
-                  label={t("编辑消息", "Edit message")}
-                  onSelect={edit}
-                  disabled={blocked()}
-                />
-              </If>
+              <Action
+                label={t("编辑消息", "Edit message")}
+                onSelect={edit}
+                disabled={blocked() || store.sending()}
+              />
               <Action
                 label={
                   store.sendMode() === "queue"
@@ -280,31 +277,16 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
                 )}
               </Text>
             </If>
-            <If
-              when={dialog() === "edit"}
-              else={
-                <Scroll style={{ flexShrink: 1 }}>
-                  <View class="gap-2">
-                    <If when={!!text()}>
-                      <Text style={{ ...dialogText(), userSelect: "text" }}>{text()}</Text>
-                    </If>
-                    <Each of={files()}>
-                      {(name) => <Text class="text-sm text-muted-foreground">{name()}</Text>}
-                    </Each>
-                  </View>
-                </Scroll>
-              }
-            >
-              <Input
-                testID="queue-edit-input"
-                autoFocus
-                multiline
-                {...inputLook({ multiline: true, style: { height: 120 } })}
-                value={draft()}
-                onChange={({ value }) => draft.set(value)}
-                disabled={busy()}
-              />
-            </If>
+            <Scroll style={{ flexShrink: 1 }}>
+              <View class="gap-2">
+                <If when={!!text()}>
+                  <Text style={{ ...dialogText(), userSelect: "text" }}>{text()}</Text>
+                </If>
+                <Each of={files()}>
+                  {(name) => <Text class="text-sm text-muted-foreground">{name()}</Text>}
+                </Each>
+              </View>
+            </Scroll>
             <View class="flex-row justify-end gap-2">
               <If when={dialog() !== "preview"}>
                 <Button
@@ -314,20 +296,13 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
                   onPress={() => dialog.set(null)}
                 />
               </If>
-              <If when={dialog() === "preview" && editable()}>
+              <If when={dialog() === "preview" && held()}>
                 <Button
                   size="small"
                   variant="secondary"
                   label={t("编辑消息", "Edit message")}
+                  disabled={blocked() || store.sending()}
                   onPress={edit}
-                />
-              </If>
-              <If when={dialog() === "edit"}>
-                <Button
-                  size="small"
-                  label={t("保存", "Save")}
-                  disabled={blocked() || !editable() || !draft().trim() || draft() === item().text}
-                  onPress={() => void update("edit")}
                 />
               </If>
               <If when={dialog() === "retry"}>

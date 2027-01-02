@@ -24,7 +24,12 @@ const image = (): DraftImage => ({ mediaType: "image/png", size: 8, data: "iVBOR
 
 function fixture(generationDelivery?: "queue" | "steer") {
   const calls: { action: string; params: Record<string, unknown> }[] = [];
-  const mode = { pending: false, uploadFails: false, unknown: false };
+  const mode = {
+    pending: false,
+    uploadFails: false,
+    unknown: false,
+    remove: async () => [] as unknown[],
+  };
   let next = 0;
   function request(action: string, params: Record<string, unknown> = {}) {
     calls.push({ action, params });
@@ -44,7 +49,19 @@ function fixture(generationDelivery?: "queue" | "steer") {
       default: throw new Error(`Unexpected action ${action}`);
     }
   }
-  const bridge = { request, call: request, showNotice() {}, snapshot: { sessions: [], workspaces: [] } };
+  async function requestAsync(action: string, params: Record<string, unknown>) {
+    calls.push({ action, params });
+    if (action === "sessions/updateQueue" && params.op === "remove") return mode.remove();
+    if (action === "sessions/attachment") return "data:image/png;base64," + image().data;
+    throw new Error("Missing file");
+  }
+  const bridge = {
+    request,
+    requestAsync,
+    call: request,
+    showNotice() {},
+    snapshot: { sessions: [], workspaces: [] },
+  };
   type Args = Parameters<typeof createSessions>;
   const chat = createSessions(
     bridge as Args[0],
@@ -77,6 +94,58 @@ test("running messages use the saved delivery setting and session overrides stay
     ["new", "steer"],
     ["other", "queue"],
   ]);
+});
+
+test("withdrawal stages all images on the originating draft only after Host confirmation", async () => {
+  const { chat, sent, mode, uploads } = fixture();
+  chat.submit("start");
+  const row = {
+    id: "held",
+    inboxId: "held",
+    requestId: "pending",
+    sourceKind: "user",
+    mode: "queue",
+    slot: "next-turn",
+    failed: false,
+    failureSeq: null,
+    createdAt: 1,
+    text: "",
+    attachments: ["first", "second"].map((attachmentId) => ({
+      type: "image",
+      attachment: { attachmentId, bytes: 8, mediaType: "image/png" },
+    })),
+  };
+  chat.transcript.update((state) => ({ ...state, queue: [row] }));
+  chat.draft.set("keep");
+  chat.attachImages([image()]);
+  mode.remove = async () => {
+    throw Error("session/queue-item-not-found");
+  };
+  expect(await chat.recallQueued(row)).toBe(false);
+  expect(chat.draftImages()).toHaveLength(1);
+  const pending = Promise.withResolvers<unknown[]>();
+  const started = Promise.withResolvers<void>();
+  mode.remove = () => {
+    started.resolve();
+    return pending.promise;
+  };
+  const recall = chat.recallQueued(row);
+  await started.promise;
+  expect(await chat.recallQueued(row)).toBe(false);
+  chat.selectSession("other");
+  chat.draft.set("elsewhere");
+  pending.resolve([]);
+  expect(await recall).toBe(true);
+  expect(chat.draft()).toBe("elsewhere");
+  expect(chat.draftImages()).toHaveLength(0);
+  chat.selectSession("new");
+  expect(chat.draft()).toBe("keep");
+  expect(chat.draftImages()).toHaveLength(3);
+  expect(sent()).toHaveLength(1);
+  chat.removeImage(0);
+  chat.submit("keep", "queue", true);
+  expect(uploads()).toHaveLength(2);
+  expect(sent()[1].attachments).toHaveLength(2);
 });
 
 test("a leading ! is ordinary text in the same DSH chat", () => {

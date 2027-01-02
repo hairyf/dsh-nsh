@@ -1189,27 +1189,47 @@ pub(crate) fn human_prompt(data: &Value) -> Option<&Value> {
 }
 
 fn user_attachments(data: &Value) -> Vec<AttachmentRef> {
-    data["content"].as_array().into_iter().flatten().filter_map(|part| {
-        let image = match part["type"].as_str()? {
-            "image" => true,
-            "file" => false,
-            _ => return None,
-        };
-        let a = part["attachment"].as_object()?;
-        let text = |field: &str| a.get(field).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let id = text("attachmentId");
-        let name = text("name");
-        if id.is_empty() && (image || name.is_empty()) { return None; }
-        let dimension = |key: &str| a.get(key)?.as_u64().filter(|&n| image && n > 0);
-        let original_dimensions = a.get("originalDimensions").filter(|_| image).and_then(|d| {
-            Some((d["width"].as_u64()?, d["height"].as_u64()?))
-        });
-        Some(AttachmentRef {
-            id, name, media_type: text("mediaType"), path: None,
-            width: dimension("width"), height: dimension("height"), original_dimensions,
-            size_bytes: a.get("bytes").and_then(Value::as_u64).unwrap_or_default(),
-        })
-    }).collect()
+    data["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(user_attachment)
+        .collect()
+}
+
+pub(crate) fn user_attachment(part: &Value) -> Option<AttachmentRef> {
+    let image = match part["type"].as_str()? {
+        "image" => true,
+        "file" => false,
+        _ => return None,
+    };
+    let a = part["attachment"].as_object()?;
+    let text = |field: &str| {
+        a.get(field)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let id = text("attachmentId");
+    let name = text("name");
+    if id.is_empty() && (image || name.is_empty()) {
+        return None;
+    }
+    let dimension = |key: &str| a.get(key)?.as_u64().filter(|&n| image && n > 0);
+    let original_dimensions = a
+        .get("originalDimensions")
+        .filter(|_| image)
+        .and_then(|d| Some((d["width"].as_u64()?, d["height"].as_u64()?)));
+    Some(AttachmentRef {
+        id,
+        name,
+        media_type: text("mediaType"),
+        path: None,
+        width: dimension("width"),
+        height: dimension("height"),
+        original_dimensions,
+        size_bytes: a.get("bytes").and_then(Value::as_u64).unwrap_or_default(),
+    })
 }
 
 fn extract_text_content(data: &Value) -> String {
