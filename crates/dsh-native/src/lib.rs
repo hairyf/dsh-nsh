@@ -312,6 +312,16 @@ impl Backend {
             .map_err(|_| "footprint/unavailable".to_owned())
     }
 
+    /// Export from the local supervisor only, outside the dispatch and gateway protocols.
+    pub async fn export_logs(this: Instance<Self>) -> Result<Vec<u8>, String> {
+        let runtime = this.with(|backend| Arc::clone(&backend.service.runtime));
+        shared_runtime()
+            .spawn_blocking(move || runtime.export_logs())
+            .await
+            .map_err(|_| "logs/unavailable".to_owned())?
+            .map_err(|_| "logs/unavailable".to_owned())
+    }
+
     /// Starts detection, verified installation if needed, launch and login off the UI thread.
     pub fn start_runtime(&self, safe_mode: bool) -> String {
         drop(start_if_needed(self, safe_mode, move |service, cancel| {

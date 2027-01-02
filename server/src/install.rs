@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod npm;
-pub(crate) use npm::NpmFailure;
+pub(crate) use npm::{NpmFailure, safe_code as npm_code};
 
 pub const DSH_VERSION: &str = env!("DSH_ENGINE_VERSION");
 pub const PYPI_RUNTIME_JSON_URL: &str = concat!(

@@ -121,6 +121,9 @@ impl DshNshService {
             port,
             client,
         ));
+        runtime
+            .logs
+            .record(crate::diagnostics::Event::ClientStarted);
         let (events_tx, _) = broadcast::channel(512);
         let auth_token = uuid::Uuid::new_v4().to_string();
 
@@ -334,6 +337,14 @@ impl DshNshService {
     }
 
     pub async fn dispatch(&self, action: &str, params: Value) -> Result<Value> {
+        let result = self.dispatch_inner(action, params).await;
+        if result.is_err() {
+            self.runtime.logs.failure(action);
+        }
+        result
+    }
+
+    async fn dispatch_inner(&self, action: &str, params: Value) -> Result<Value> {
         // Historical sessions have no host. Only local history operations may address them.
         if !matches!(action, "sessions/get" | "sessions/export" | "sessions/copyReply"
             | "sessions/recap" | "sessions/tree" | "sessions/pin" | "sessions/rename"
