@@ -4,6 +4,8 @@ type Cell = { symbol: string; fg: string; bg: string; modifiers: string[] };
 type Frame = { format: string; version: number; width: number; height: number; rows: Cell[][] };
 const colors: Record<string, string> = {
   cyan: "98;221;211",
+  green: "91;211;147",
+  red: "255;114;123",
   yellow: "255;205;112",
   darkgray: "33;38;48",
 };

@@ -19,7 +19,7 @@ export const Review = ({
   aim?: number;
   expand?: number;
 }) => {
-  const x = mix(reviewX, 0.951, expand);
+  const x = mix(reviewX, 0.983, expand);
   const y = mix(reviewY, 0.081, expand);
   return (
     <>

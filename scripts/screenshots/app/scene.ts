@@ -7,7 +7,12 @@ const options = {
   uiScale: 1.5,
   clock: { time: new Date(2026, 11, 27, 15, 18).getTime() },
 } as const;
-const desktop = { ...options, width: 2160, height: 1350 };
+const desktop = {
+  ...options,
+  width: 2160,
+  height: 1350,
+  storage: { "desktop.detail.width": "600" },
+};
 const phone = {
   ...options,
   width: 603,
@@ -25,16 +30,24 @@ const tablet = {
 };
 
 for (const [name, viewport] of Object.entries({ desktop, phone })) {
-  test(`Atlas ${name} chat and home`, async () => {
+  test(`Atlas ${name} chat`, async () => {
     const app = await open("./fixture.tsx", viewport);
     await app.waitFor("id:app-composer-input");
     await app.waitFor("text:Search is 6× faster");
     await app.screenshot(`${out}/${name === "desktop" ? "chat" : "phone"}.png`);
-    await app.press(name === "desktop" ? "text:New chat" : "id:chat-conversation-bar >> label:New chat");
+    if (name === "phone") return;
+    await app.press("text:New chat");
     await app.waitFor("id:app-chat-empty");
     await app.screenshot(`${out}/${name}-home.png`);
   });
 }
+
+// The mobile New chat button is absent from the Windows preview.
+test("Atlas phone home", async () => {
+  const app = await open("./fixture.tsx", { ...phone, host: { params: { home: true } } });
+  await app.waitFor("id:app-chat-empty");
+  await app.screenshot(`${out}/phone-home.png`);
+});
 
 test("Atlas code review", async () => {
   const app = await open("./fixture.tsx", desktop);

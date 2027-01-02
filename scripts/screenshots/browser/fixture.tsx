@@ -15,6 +15,8 @@ function model(prompt: boolean): DetailData {
     t: (_zh: string, en: string) => en,
     store: {
       activeSessionId: () => sessionId,
+      sessions: () => [{ id: sessionId, cwd: "/work/Atlas" }],
+      transcript: () => ({ cwd: "/work/Atlas" }),
       runtime: () => ({ connected: true }),
       settings: () => ({ lang: "en" }),
       sending: () => false,
