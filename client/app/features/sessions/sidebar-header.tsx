@@ -12,7 +12,7 @@ import { ModeMenu, type Modes } from "../../shell/modes";
 import type { AppPage } from "../../types/navigation";
 import { SidebarItem, sidebarItemHeight } from "./sidebar-item";
 import { Action, pointer, Tool } from "./controls";
-import { sidebarPins } from "./sidebar-pins";
+import { sidebarVisibility } from "./sidebar-pins";
 
 export type SidebarDestination = "schedules" | SidebarPluginItem["page"];
 type Shortcut = Omit<SidebarPluginItem, "page"> & { page: SidebarDestination };
@@ -34,7 +34,7 @@ export function SidebarHeader(p: {
   // Hot updates can retain a drawer mounted before it supplied a shared item list.
   const items = typeof p.items === "function" ? p.items : computed(() => getSidebarPluginItems(p.store, translator(p.store)));
   const t = translator(p.store);
-  const pins = sidebarPins(p.store);
+  const pins = sidebarVisibility(p.store, "unpinned");
   const shortcuts = computed(() => {
     const rows: Shortcut[] = [];
     if (!p.footerActions) {
@@ -51,7 +51,7 @@ export function SidebarHeader(p: {
     const id = () => "app-nav-" + row.item.id;
     const rail = () => p.rail && !row.close;
     const pinLabel = () => row.close ? t("固定到侧栏", "Pin to sidebar") : t("从左侧栏取消固定", "Unpin from sidebar");
-    const toggle = () => pins().setPinned(row.item.page, !!row.close);
+    const toggle = () => pins().setHidden(row.item.page, !row.close);
     const activate = () => {
       const page = row.item.page;
       row.close?.();
