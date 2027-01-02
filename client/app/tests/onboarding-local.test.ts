@@ -53,6 +53,14 @@ test("phone: first Android setup distinguishes estimates and live device reading
   expect(app.shows("text:Installed size")).toBe(true);
   expect(app.shows("text:~300–410 MiB")).toBe(true);
   expect(app.shows("text:~0.8–1.0 GiB")).toBe(true);
+  const rows = ["First download", "Installed size", "Free phone storage", "Available phone RAM", "Total phone RAM"];
+  let bottom = 0;
+  for (const label of rows) {
+    const row = app.layout("text:" + label)!;
+    expect(row.y).toBeGreaterThanOrEqual(bottom);
+    expect(row.clipped).toBe(false);
+    bottom = row.y + row.height;
+  }
   expect(app.shows("text:0 MiB")).toBe(true);
   expect(app.texts().join(" ")).toContain("Storage is low");
   expect(app.texts().join(" ")).toContain("less than 5 GiB");

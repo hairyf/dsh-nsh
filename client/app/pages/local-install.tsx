@@ -195,6 +195,7 @@ export function LocalInstall(props: {
           testID="local-install-resources"
           style={{
             display: hasResources() ? "flex" : "none",
+            flexDirection: "column",
             paddingVertical: 12,
             gap: 10,
             borderColor: colors.border,
