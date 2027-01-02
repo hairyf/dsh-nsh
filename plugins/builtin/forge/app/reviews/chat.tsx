@@ -103,8 +103,14 @@ export function Chat(props: { remote: Panel; snapshot: Snapshot; state: Conversa
   }
   effect(() => {
     if (sending() || connecting() || error() || !chosen()) return;
-    if (!id() || !state.staged()) void start();
-    else schedule(0);
+    if (id() && state.staged()) return schedule(0);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void start();
+    });
+    return () => {
+      cancelled = true;
+    };
   });
 
   const currentModel = () => {

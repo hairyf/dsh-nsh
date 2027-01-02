@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, linkedSignal, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { colors, Icon } from "../../../../client/components/gallery-ui";
 import { copyText } from "../../../../client/components/native/path-label";
@@ -16,20 +16,24 @@ export function HostServices(p: { store: DshStore }) {
     if (current && !localKind(current.hostId) && current.latency() !== "reconnecting")
       return current;
   });
-  const ports = signal<number[]>([]);
-  const loading = signal(false);
-  const error = signal(false);
   const retry = signal(0);
+  const source = computed(() => ({ session: remote(), generation: retry() }));
+  const ports = linkedSignal((): number[] => {
+    source();
+    return [];
+  });
+  const loading = linkedSignal(() => !!source().session);
+  const error = linkedSignal((): boolean => {
+    source();
+    return false;
+  });
   effect(() => {
-    retry();
-    const session = remote();
-    ports.set([]);
-    error.set(false);
+    const { session } = source();
     if (!session) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
-      loading.set(true);
+      if (timer !== undefined) loading.set(true);
       try {
         const result = await session.call("listeners", {});
         if (disposed || remote() !== session) return;

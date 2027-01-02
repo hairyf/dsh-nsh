@@ -51,7 +51,11 @@ function SettingsPage(props: Props) {
   });
   const back = () => selected() ? selected.set(null) : props.back();
   effect(() => {
-    if (selected() && !current()) selected.set(null);
+    const row = selected();
+    if (!row || current()) return;
+    queueMicrotask(() => {
+      if (selected() === row && !current()) selected.set(null);
+    });
   });
   effect(() => {
     if (props.inline && !current()) return;

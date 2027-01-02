@@ -1,4 +1,13 @@
-import { cleanup, Clipboard, computed, effect, openUrl, signal, type Signal } from "nsh";
+import {
+  cleanup,
+  Clipboard,
+  computed,
+  effect,
+  linkedSignal,
+  openUrl,
+  signal,
+  type Signal,
+} from "nsh";
 import { watchDsh } from "../../../../../client/shared/dsh-stream";
 import { translator } from "../../../../../client/app/pages/layout";
 import type { DshStore } from "../../../../../client/shared/app-store";
@@ -31,40 +40,67 @@ export type Panel = ReturnType<typeof panel>;
 export const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function stream<T>(remote: Panel, method: string, args: () => Record<string, unknown>, accept?: (value: T) => void) {
-  const frame = signal<T>();
-  const error = signal("");
   const generation = signal(0);
+  const source = computed(() => ({ args: args(), generation: generation() }));
+  const frame = linkedSignal((): T | undefined => {
+    source();
+    return undefined;
+  });
+  const error = linkedSignal(() => {
+    source();
+    return "";
+  });
   effect(() => {
-    generation();
-    frame.set(undefined);
-    error.set("");
-    return watchDsh<T>(remote.store, "forgePanel/" + method, args(), value => {
-      frame.set(value);
-      accept?.(value);
-    }, error.set);
+    return watchDsh<T>(
+      remote.store,
+      "forgePanel/" + method,
+      source().args,
+      (value) => {
+        frame.set(value);
+        accept?.(value);
+      },
+      error.set,
+    );
   });
   return { frame, error, retry: () => generation.update(n => n + 1) };
 }
 
 // A keyed read keeps its last good result while refreshing. Old heads and closed pages never publish late replies.
 export function read<T>(request: () => Promise<T> | undefined) {
-  const data = signal<T>();
-  const error = signal("");
-  const loading = signal(false);
   const version = signal(0);
-  effect(() => {
+  const result = computed(() => {
     version();
+    return request();
+  });
+  const available = computed(() => !!result());
+  const data = linkedSignal((): T | undefined => {
+    available();
+    return undefined;
+  });
+  const loading = linkedSignal(() => !!result());
+  const error = linkedSignal(() => {
+    result();
+    return "";
+  });
+  effect(() => {
+    const pending = result();
+    if (!pending) return;
     let stale = false;
-    error.set("");
-    const result = request();
-    loading.set(!!result);
-    if (!result) { data.set(undefined); return; }
-    void result.then(value => {
-      if (!stale) data.set(value);
-    }, reason => {
-      if (!stale) error.set(message(reason));
-    }).finally(() => { if (!stale) loading.set(false); });
-    return () => { stale = true; };
+    void pending
+      .then(
+        (value) => {
+          if (!stale) data.set(value);
+        },
+        (reason) => {
+          if (!stale) error.set(message(reason));
+        },
+      )
+      .finally(() => {
+        if (!stale) loading.set(false);
+      });
+    return () => {
+      stale = true;
+    };
   });
   return { data, loading, error, retry: () => version.update(n => n + 1) };
 }

@@ -145,7 +145,7 @@ export function Connect(p: {
   const manual = signal(!!p.host && !!p.path);
   const projectError = () => {
     const name = project().trim();
-    if (name === "." || name === ".." || /[\/\\\p{Cc}]/u.test(name))
+    if (name === "." || name === ".." || /[/\\\p{Cc}]/u.test(name))
       return t("请输入单个项目名称。", "Enter a project name without path separators.");
     return "";
   };
