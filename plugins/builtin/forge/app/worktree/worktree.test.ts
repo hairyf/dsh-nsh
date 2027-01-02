@@ -174,6 +174,21 @@ test("forge stop, rename and retry, restore after an error", async () => {
   expect(app.shows("text:The worktree is unavailable")).toBe(false);
 });
 
+test("forge archive cleanup stays quiet when scheduled and warns on failure", async () => {
+  const app = await open(fixture, { platform: "windows", width: 1200, height: 800 });
+  await app.waitFor(toggle);
+  await app.keyboard.press("mod+shift+a");
+  await app.waitFor("text:Cleanup removed");
+  expect(app.texts("id:worktree-result").join("")).toBe("");
+  await app.keyboard.press("mod+shift+a");
+  await app.keyboard.press("mod+shift+f");
+  await app.keyboard.press("mod+shift+a");
+  await app.waitFor("text:Cleanup failed");
+  await app.waitFor(
+    "text:Archived; worktree cleanup failed. The branch is retained. Check the worktree.",
+  );
+});
+
 test("forge archive retention resubmits with the latest revision", async () => {
   const app = await open(fixture, { platform: "windows", width: 390, height: 850 });
   const save = "id:forge-worktree-save";

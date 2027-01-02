@@ -89,8 +89,13 @@ export function CommandRow(props: { entry: CommandEntry; icon?: IconName; detail
       </View>
       {props.note ? <Text style={{ fontSize: size.detail, color: colors.faint, fontVariant: ["tabular-nums"] }}>{props.note}</Text> : null}
       {desktop && props.entry.shortcutLabel ? <CommandKeys label={props.entry.shortcutLabel} /> : null}
-      {props.drillDown ? <Icon name="chevron" size={17} tint={colors.muted} /> : null}
-      {props.entry.checked ? <Icon name="check" size={14} tint={colors.text} /> : null}
+      {props.entry.checked || props.drillDown ? (
+        <Icon
+          name={props.entry.checked ? "check" : "chevron"}
+          size={16}
+          tint={props.entry.checked ? colors.text : colors.muted}
+        />
+      ) : null}
     </View>
   );
 }

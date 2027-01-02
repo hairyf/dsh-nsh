@@ -109,8 +109,8 @@ mount(() => {
         active = !!args.enabled;
         return { application: "applied" };
       }
-      if (action === "plugins/bundles")
-        return [...names, "test-legacy", "test-provider"].map((name, index) => ({
+      if (action === "plugins/bundles") {
+        const packages = [...names, "test-legacy", "test-provider"].map((name, index) => ({
           name,
           rows:
             name === "test-provider"
@@ -134,6 +134,29 @@ mount(() => {
           incompatible: index === 3 && !updated,
           update: index === 3 && updateAttempts && !updated ? undefined : "registry",
         }));
+        return [
+          ...packages,
+          { name: "@deepseek-ai/dsh-experimental-tool-worktree", official: true, rows: [] },
+          {
+            name: "@deepseek-ai/dsh-web-app",
+            official: true,
+            enabled: true,
+            rows: [
+              {
+                rowId: "ui-settings-shell",
+                moduleName: "@deepseek-ai/dsh-client-ui-settings-shell",
+              },
+            ],
+          },
+          {
+            name: "@deepseek-ai/dsh-experimental-plugin-market-bundle",
+            official: true,
+            enabled: true,
+            meta: { title: "Custom indexes", description: "Browse plugins from a custom index." },
+            rows: [{ rowId: "plugin-market", moduleName: "index" }],
+          },
+        ];
+      }
       if (action === "plugins/checkUpdate") {
         if (
           !args?.name ||

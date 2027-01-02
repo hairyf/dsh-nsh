@@ -79,6 +79,7 @@ test("sidebar prioritizes live questions and approvals over running and shows tu
     await app.waitFor(marker);
     expect(app.layout(marker)!.x - app.layout("id:sidebar-session-a")!.x < 20).toBe(true);
     expect(app.shows("id:session-running")).toBe(state === "running");
+    expect(app.shows("id:chat-loading")).toBe(state === "running");
   }
 });
 for (const [platform, width] of [
@@ -184,7 +185,7 @@ test("classic: show cached turn status while waiting for the host", async () => 
   await app.keyboard.press("mod+shift+2");
   await app.keyboard.press("mod+shift+1");
   await app.waitFor("text:Now: Run tests");
-  expect(app.shows("text:Reviewing config")).toBe(true);
+  expect(app.shows("id:chat-loading >> text:Working")).toBe(true);
   expect(app.enabled("id:app-composer-send")).toBe(false);
   expect(app.shows("label:Stop generating")).toBe(false);
 });

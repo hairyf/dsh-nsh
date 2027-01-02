@@ -23,6 +23,7 @@ const files = [
   { name: "Lucide & Feather", url: icons },
   { name: "LobeHub / dsh-tauri", url: providers },
   { name: "dsh-Go agent host", url: host },
+  { name: "ZCode", url: gallery },
 ];
 
 export function Licenses(
@@ -108,7 +109,7 @@ export function Licenses(
             <Note text={"DSH NSH " + p.version} />
             <Card flush>
               <View style={{ paddingHorizontal: density.pad }}>
-                <Each of={files} key={(file) => file.url}>
+                <Each of={files} key={(file) => file.name}>
                   {(file, i) => (
                     <NativeButton
                       {...listRow({ first: i() === 0 })}
@@ -133,7 +134,7 @@ export function Licenses(
           </Scroll>
         </If>
         <If when={!p.compact || detail()}>
-          <Each of={[files[index()]]} key={(file) => file.url}>
+          <Each of={[files[index()]]} key={(file) => file.name}>
             {(file) => <LicenseText file={file()} />}
           </Each>
         </If>

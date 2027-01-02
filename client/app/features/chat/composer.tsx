@@ -283,7 +283,7 @@ export function Composer(props: ComposerProps) {
         paddingHorizontal: desktop ? 16 : props.compact ? 12 : 24,
         paddingTop: 6,
         paddingBottom:
-          (desktop ? (props.welcome ? 0 : 4) : props.compact ? 8 : 16) +
+          (desktop ? (props.welcome ? 0 : 8) : props.compact ? 8 : 16) +
           (props.bottomInsetHandled || keyboardFrame().height ? 0 : insets().bottom),
       }}
       onLayout={desktop ? ({ bounds }) => columnWidth.set(bounds.size.width) : undefined}

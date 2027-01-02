@@ -1,19 +1,34 @@
-import { mount, signal, Text, View } from "nsh";
+import { mount, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { streamText } from "../features/chat/stream-text";
+import { streamInk } from "../features/chat/stream-ink";
+import { MarkdownView } from "../../components/markdown-link";
 mount(() => {
   const text = signal("A"),
     live = signal(true),
     key = signal("one");
-  const output = streamText(text, key, live);
+  function Body() {
+    const ranges = streamInk(live, () => "#121212");
+    return (
+      <MarkdownView
+        markdown={text()}
+        textColors={ranges()}
+        styles={{ root: { color: "#121212" } }}
+      />
+    );
+  }
   return (
     <View>
-      <Text>{output()}</Text>
+      <Each of={[key()]} key={(id) => id}>
+        {() => <Body />}
+      </Each>
       <Button testID="append" onPress={() => text.set("A😀BCDEFGHI")}>
         append
       </Button>
       <Button testID="burst" onPress={() => text.update((t) => t + "字".repeat(128))}>
         burst
+      </Button>
+      <Button testID="prose" onPress={() => text.set("A Hello world 你好")}>
+        prose
       </Button>
       <Button testID="big" onPress={() => text.update((t) => t + "x".repeat(1024))}>
         big

@@ -1,5 +1,76 @@
 import { expect, open, test } from "nsh/test";
 
+for (const [platform, width, colorScheme] of [
+  ["windows", 1200, "light"],
+  ["windows", 480, "dark"],
+  ["android", 390, "dark"],
+  ["ios", 390, "light"],
+] as const) {
+  test(`sending and delivered bubbles stay aligned on ${platform} at ${width}`, async () => {
+    const app = await open("./reasoning.fixture.tsx", {
+      platform,
+      width,
+      height: 800,
+      colorScheme,
+      reducedMotion: true,
+    });
+    await app.waitFor("id:app-msg-msg-32");
+    expect(app.shows("text:已完成，用时 1 秒")).toBe(true);
+    await app.keyboard.press("mod+shift+5");
+    await app.waitFor("text:发送中…");
+    const bubble = app.layout("text:继续")!;
+    const previous = app.layout("id:app-msg-msg-32")!;
+    await app.keyboard.press("mod+shift+6");
+    await app.waitFor("id:app-msg-msg-41");
+    expect(app.layout("text:继续")).toEqual(bubble);
+    expect(app.layout("id:app-msg-msg-32")).toEqual(previous);
+    await app.press("text:继续");
+    const copy = "id:app-msg-msg-41 >> label:复制";
+    if (platform === "windows") await app.hover(copy);
+    expect(app.layout("text:继续")).toEqual(bubble);
+    const size = platform === "windows" ? 24 : 38;
+    for (const id of [
+      copy,
+      "id:app-msg-msg-41 >> label:更多操作",
+      "id:app-msg-msg-32 >> label:分享回复",
+    ]) {
+      expect(app.layout(id)!.width).toBe(size);
+      expect(app.layout(id)!.height).toBe(size);
+    }
+    await app.press(copy);
+    expect(app.clipboard()).toBe("继续");
+  });
+}
+
+test("classic: the last turn owns a single clock while thinking, writing and running tools", async () => {
+  const app = await open("./reasoning.fixture.tsx", {
+    platform: "windows",
+    width: 500,
+    height: 844,
+    clock: {},
+  });
+  const clock = app.clock!;
+  clock.pause();
+  await app.keyboard.press("mod+shift+7");
+  expect(app.shows("text:正在检查剩余的内容。")).toBe(true);
+  expect(app.shows("id:chat-loading >> text:7 秒")).toBe(true);
+  await app.setLifecycle("inactive");
+  await clock.runFor(2200);
+  expect(app.shows("id:chat-loading >> text:9 秒")).toBe(true);
+  await app.setLifecycle("active");
+  await app.press("id:chat-thought-summary");
+  expect(app.shows("text:先核对示例。")).toBe(true);
+  await app.keyboard.press("mod+shift+8");
+  await clock.runFor(80);
+  expect(app.shows("text:已核对示例，正在整理剩余内容。")).toBe(true);
+  expect(app.count("id:chat-loading")).toBe(1);
+  await app.keyboard.press("mod+shift+9");
+  await clock.runFor(80);
+  expect(app.count("id:chat-loading")).toBe(0);
+  await app.keyboard.press("mod+shift+0");
+  expect(app.count("id:chat-loading")).toBe(1);
+});
+
 test("classic: scrolling to either edge keeps the first and last messages clear of the composer", async () => {
   const app = await open("./reasoning.fixture.tsx", {
     platform: "windows", width: 580, height: 430, reducedMotion: true, colorScheme: "light",

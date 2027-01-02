@@ -5,23 +5,19 @@ import { splitWorkspaceImages } from "../../components/longbridge/markdown-image
 
 const desktop = { platform: "windows", width: 800, height: 750, clock: {} } as const;
 const live = "id:app-msg-live-1";
-test("stream reply: first packet, same row commit and bounded drain", async () => {
+test("stream reply: full body from the first frame, stable layout and immediate commit", async () => {
   const app = await open("./stream-reply.fixture.tsx", desktop);
   const clock = app.clock!;
   clock.pause();
   await app.press("id:start");
-  const count = () => app.texts().find((t) => t.startsWith("答"))!.length;
-  const first = count();
-  expect(first > 0 && first < 128).toBe(true);
-  await clock.runFor(16);
-  expect(count() > first && count() < 128).toBe(true);
+  const expected = "答".repeat(128);
+  expect(app.texts()).toContain(expected);
+  const height = app.layout(live)!.height;
+  await clock.runFor(64);
+  expect(app.layout(live)!.height).toBe(height);
   await app.press("id:finish");
-  expect(app.shows("id:app-msg-msg-1")).toBe(true);
-  expect(count() < 128).toBe(true);
-  await clock.runFor(16);
-  expect(count() < 128).toBe(true);
-  await clock.runFor(48);
-  expect(count()).toBe(128);
+  expect(app.layout("id:app-msg-msg-1")!.height).toBe(height);
+  expect(app.spanStyle("text:" + expected).color.endsWith("ff")).toBe(true);
 });
 
 for (const action of ["switch", "stop", "history"])
@@ -55,7 +51,7 @@ for (const [platform, width, colorScheme] of [
     await clock.runFor(170);
     const y = app.layout("text:First line")!.y;
     await app.press("id:link");
-    expect(app.texts()).toContain("First line");
+    expect(app.texts()).toContain("First line link");
     for (let n = 0; n < 9; n++) {
       await clock.runFor(16);
       const text = app.texts().find((t) => t.startsWith("First line"))!;
@@ -208,7 +204,7 @@ test("stream reply: ink dries once for each new range", async () => {
   await app.press("id:ink");
   const opacity = (text: string) => parseInt(app.spanStyle("text:" + text).color.slice(-2), 16);
   const initial = opacity("墨");
-  expect(initial > 0 && initial < 120).toBe(true);
+  expect(initial >= 0 && initial < 120).toBe(true);
   await clock.runFor(48);
   const more = opacity("墨");
   expect(more > initial && more < 255).toBe(true);
@@ -218,7 +214,7 @@ test("stream reply: ink dries once for each new range", async () => {
   const old = opacity("墨"),
     fresh = opacity("👩🏽‍💻");
   expect(old > more && fresh < old).toBe(true);
-  await clock.runFor(64);
+  await clock.runFor(248);
   expect(opacity("墨")).toBe(255);
   expect(opacity("👩🏽‍💻")).toBeLessThan(255);
   await clock.runFor(80);
@@ -276,13 +272,13 @@ test("stream reply: a new paragraph does not replay the old one", async () => {
   const clock = app.clock!;
   clock.pause();
   await app.press("id:ink");
-  await clock.runFor(140);
+  await clock.runFor(340);
   const style = app.spanStyle("text:墨");
   await app.press("id:paragraph");
   await clock.runFor(48);
   expect(app.spanStyle("text:墨")).toEqual(style);
   expect(app.spanStyle("text:字").color).not.toBe(style.color);
-  await clock.runFor(130);
+  await clock.runFor(320);
   expect(app.spanStyle("text:字")).toEqual(style);
 });
 

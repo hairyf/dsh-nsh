@@ -6,9 +6,11 @@ import { LibraryCard, libraryCardButton, libraryColumn, libraryExpansion, Librar
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
 import { createFilePicker, FilePickerDialog, storePickerSource } from "../ui/file-picker";
-import { adapterOrder, catalog, officialAdapters } from "../../registry/catalog";
+import { groupOrder, listedPlugins, pluginGroup, pluginRank } from "../../registry/plugin-list";
+import { missingInterface, webSettingsPages } from "./plugin-interfaces";
+import { catalog, officialAdapters } from "../../registry/catalog";
 import { isBundlePresent } from "../../shared/plugin-catalog";
-import { PluginComponents, PluginDetails } from "./plugin-components";
+import { PluginDetails } from "./plugin-components";
 import { PathLabel } from "../../components/native/path-label";
 import {
   cleanup,
@@ -38,26 +40,28 @@ import { Slot } from "../../inject/slots";
 import { Action, Separator, Tool } from "../features/sessions/controls";
 import { Actions, Note, type PageProps, translator } from "./layout";
 
-type PluginTab = "market" | "installed";
+type PluginTab = "market" | "installed" | "unsupported";
 type PluginFilter = "all" | "official" | "enabled";
-type PluginGroupId = "adapted" | "official" | "experimental" | "extra" | "base";
 const installDialogWidth = 560;
 const installFieldLayout = () =>
   windowSize().width < installDialogWidth ? { width: "100%" as const } : { flex: 1, minWidth: 0 };
 
-function pluginGroupOf(b: Bundle): PluginGroupId {
-  if (catalog.adapted(b.name)) return "adapted";
-  if (b.name.includes("experimental") || b.name.includes("timeline")) return "experimental";
-  if (b.official) return "official";
-  if (!b.name.startsWith("@deepseek-ai/")) return "extra";
-  return "base";
-}
-
-
-export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration?: () => string; configure?: (name: string) => void; startChat?: (prompt: string) => void}) {
-  const s = p.store, m = s.management, t = translator(s);
+export function Plugins(
+  p: PageProps & {
+    initialTab?: "connectors";
+    configuration?: () => string;
+    configure?: (name: string) => void;
+    startChat?: (prompt: string) => void;
+  },
+) {
+  const s = p.store,
+    m = s.management,
+    t = translator(s);
+  const localSelection = signal("");
+  const selection = p.configuration ?? localSelection;
+  const configure = p.configure ?? localSelection.set;
   const library = linkedSignal((): "plugins" | "skills" | "connectors" => {
-    p.configuration?.();
+    selection();
     return p.initialTab ?? "plugins";
   });
   const strip = underlineTabsLook();
@@ -80,30 +84,34 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
   const localSpec = signal(false);
   const copiedError = signal(false);
   const expansion = libraryExpansion();
-  const scope = () => (tab() === "market" ? "market" : "plugins");
+  const unsupported = () => tab() === "unsupported";
+  const listError = () =>
+    m.errors().plugins || (tab() !== "installed" ? m.errors().market : undefined);
+  let scrollY = 0;
   m.observe(s, () => (plugins() || connectors() ? "plugins" : null));
   m.observe(s, () => (plugins() ? "market" : null));
   const lang = () => s.settings().lang;
   const iconFor = (name: string) =>
     registeredAppPlugins(s).find((a) => a.meta.packageName === name);
   function settingsFor(name: string) {
-    if (m.incompatiblePlugins()[name]) return;
-    const config = iconFor(name)?.configuration;
-    return config &&
-      config.visible?.(s) !== false &&
-      getActiveAppPlugins(s).some((a) => a.meta.packageName === name)
-      ? config
-      : undefined;
+    if (missingInterface(name) || m.incompatiblePlugins()[name]) return;
+    const config = getActiveAppPlugins(s, "app.configuration").find(
+      (adapter) => adapter.meta.packageName === name,
+    )?.configuration;
+    return config?.visible?.(s) === false ? undefined : config;
   }
-  const hasDetails = (b: Bundle) =>
-    isBundlePresent(b) &&
-    (b.enabled || !!b.readOnlyReason || !!b.error || !!m.incompatiblePlugins()[b.name]);
-  const selected = computed(() =>
-    m.bundles().find((b) => b.name === p.configuration?.() && hasDetails(b)),
-  );
-  const back = () => p.configure?.("");
+  const marketRows = computed(() => {
+    const bundles = m.bundles();
+    const rows = catalog.market(bundles, m.market());
+    return [...listedPlugins(rows, m.plugins()), ...webSettingsPages(bundles)].filter((b) =>
+      isAppPackageVisible(b.name),
+    );
+  });
+  const selected = computed(() => marketRows().find((b) => b.name === selection()));
+  const back = () => configure("");
   effect(() => {
-    if (p.configuration?.() && m.pluginDiscovery() === "ready" && !selected()) p.configure?.("");
+    if (selection() && m.pluginDiscovery() === "ready" && !m.loading().market && !selected())
+      back();
   });
   const searchFocused = signal(false);
   effect(() => {
@@ -111,58 +119,34 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
       return;
     return keymap.bind("escape", () => query.set(""), { when: "always", overFocused: true });
   });
-  const marketRows = computed(() => catalog.market(m.bundles(), m.market()));
   const updateTitle = () => {
     const name = update()?.name ?? "";
     const row = marketRows().find((item) => item.name === name);
     return row ? bundleTitle(row, lang()) : name;
   };
-  const allRows = computed(() => {
-    const source = tab() === "market" ? marketRows() : m.bundles().filter(isBundlePresent).map(catalog.display);
-    const q = query().trim().toLowerCase();
-    const f = filter();
-    return source.filter(b => {
-      if (!isAppPackageVisible(b.name)) return false;
-      if (f === "official" && !b.official && !officialAdapters.has(b.name)) return false;
-      if (f === "enabled" && !b.enabled) return false;
-      if (!q) return true;
-      return catalog.matches(b, q, bundleTitle(b, lang()), bundleSummary(b, lang()));
-    });
-  });
-  const groupMeta: Record<PluginGroupId, { title: () => string; desc: () => string }> = {
-    adapted: {
-      title: () => t("原生适配", "Native integrations"),
-      desc: () => t("已内置原生界面适配的推荐插件，安装后自动挂载对应入口。", "Recommended plugins with built-in native UI adapters."),
-    },
-    official: {
-      title: () => t("官方扩展", "Official Extensions"),
-      desc: () => t("由 DeepSeek 官方提供并维护的功能插件。", "Official extensions maintained by DeepSeek."),
-    },
-    experimental: {
-      title: () => t("实验功能", "Experimental"),
-      desc: () => t("正在演进中的实验性能力与工具包。", "Experimental capabilities and tool bundles."),
-    },
-    extra: {
-      title: () => t("社区与扩展", "Community & Extra"),
-      desc: () => t("第三方或自定义安装的扩展插件。", "Third-party or custom installed extensions."),
-    },
-    base: {
-      title: () => t("基础插件", "Core Bundles"),
-      desc: () => t("支撑运行时和工作区体验的基础插件包。", "Core bundles supporting the runtime and workspace."),
-    },
+  const groupTitles = {
+    recommended: () => t("推荐插件", "Recommended plugins"),
+    official: () => t("官方扩展", "Official extensions"),
+    experimental: () => t("实验功能", "Experimental"),
+    extra: () => t("社区与扩展", "Community & extra"),
   };
-  const groupOrder: PluginGroupId[] = ["adapted", "official", "experimental", "extra", "base"];
   const groups = computed(() => {
-    const rows = allRows();
+    const q = query().trim().toLowerCase();
+    const mode = unsupported() ? "all" : filter();
+    const rows = marketRows().filter((b) => {
+      if (unsupported() !== !!missingInterface(b.name)) return false;
+      if (tab() === "installed" && !isBundlePresent(b)) return false;
+      if (mode === "official" && !b.official && !officialAdapters.has(b.name)) return false;
+      if (mode === "enabled" && !b.enabled) return false;
+      return !q || catalog.matches(b, q, bundleTitle(b, lang()), bundleSummary(b, lang()));
+    });
     return groupOrder
       .map((id) => {
-        const items = rows.filter((b) => pluginGroupOf(b) === id);
-        if (id === "adapted") {
-          items.sort((a, b) => adapterOrder.indexOf(a.name) - adapterOrder.indexOf(b.name));
-        }
+        const items = rows.filter((b) => pluginGroup(b) === id);
+        items.sort((a, b) => pluginRank(a) - pluginRank(b));
         return { id, items };
       })
-      .filter(g => g.items.length > 0);
+      .filter((group) => group.items.length > 0);
   });
   const refreshAll = () => {
     void m.refresh("plugins", s.runtime().connected);
@@ -325,6 +309,16 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
         : (offered[0] ?? ""),
     );
   };
+  const canToggle = (b: Bundle) =>
+    isBundlePresent(b) &&
+    !b.readOnlyReason &&
+    !m.incompatiblePlugins()[b.name] &&
+    !b.error &&
+    b.availability !== "missing";
+  const toggle = (b: Bundle, enabled: boolean) =>
+    void m.pluginChange("plugins/toggleBundle", { name: b.name, enabled }, b.name);
+  const isBusy = (b: Bundle) =>
+    m.busy(b.name) || (!!b.installTarget?.spec && m.busy(b.installTarget.spec));
   const renderCard = (item: () => Bundle) => {
     const activeItem = () => m.bundles().find((b) => b.name === item().name) ?? item();
     const isInstalled = () => isBundlePresent(activeItem());
@@ -338,11 +332,6 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
       catalog.meta(item().name)?.cardIconSize ?? iconFor(item().name)?.meta.cardIconSize ?? 19;
     const incompatible = () => !!m.incompatiblePlugins()[item().name];
     const writable = () => isInstalled() && !activeItem().readOnlyReason;
-    const canToggle = () =>
-      writable() &&
-      !incompatible() &&
-      !activeItem().error &&
-      activeItem().availability !== "missing";
     const canRemove = () =>
       writable() && activeItem().removable && !catalog.embedded(activeItem().name);
     const builtin = () => m.builtins.control(item().name);
@@ -350,22 +339,18 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
     const canInstallClient = () => isInstalled() && !!activeItem().dshNsh && !incompatible();
     const offer = () => m.pluginUpdates()[item().name];
     const reason = () => t("与当前 DSH 版本不兼容", "Incompatible with this DSH version");
-    const config = computed(() => (p.configure ? settingsFor(item().name) : undefined));
-    const canOpen = () => !!p.configure && hasDetails(activeItem());
-    const row = libraryCardButton(() => !canOpen());
+    const config = computed(() => settingsFor(item().name));
+    const row = libraryCardButton();
     const icon = () => ({ size: iconSize, tint: iconButtonGlyph({ on: true }).tint });
     const hasChip = () => !!config()?.configured;
-    const chipWidth = signal(0);
     const configured = computed(() => config()?.configured?.(s));
-    const openSettings = () => p.configure?.(item().name);
+    const openDetails = () => configure(item().name);
     const chipLabel = () =>
       configured() === undefined
         ? t("设置", "Settings")
         : configured()
           ? t("已配置", "Configured")
           : t("未配置", "Not configured");
-    const isBusy = () =>
-      m.busy(item().name) || (!!item().installTarget?.spec && m.busy(item().installTarget!.spec));
     return (
       <LibraryCard id={"plugin-card-" + item().name} disableHover={incompatible()}>
         <NativeButton
@@ -375,22 +360,23 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
           style={{
             ...row.style,
             ...(incompatible() ? row.disabledStyle : {}),
-            ...(hasChip() ? { flexBasis: 158 + chipWidth() } : {}),
           }}
           testID={`plugin-item-${item().name}`}
-          disabled={!canOpen()}
           accessibilityLabel={
             hasChip()
               ? `${bundleTitle(item(), lang())} · ${chipLabel()}`
               : bundleTitle(item(), lang())
           }
-          onPress={canOpen() ? openSettings : undefined}
+          onPress={openDetails}
         >
           <LibraryIcon>
             {iconFor(item().name)?.renderIcon?.(icon()) ?? (
               <Icon
                 name={
-                  iconFor(item().name)?.meta.icon ?? catalog.meta(item().name)?.icon ?? "puzzle"
+                  iconFor(item().name)?.meta.icon ??
+                  catalog.meta(item().name)?.icon ??
+                  missingInterface(item().name)?.icon ??
+                  "puzzle"
                 }
                 {...icon()}
               />
@@ -401,9 +387,6 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
               <Text style={{ ...toastTitle(), numberOfLines: 1, flexShrink: 1 }}>
                 {bundleTitle(item(), lang())}
               </Text>
-              <If when={officialAdapters.has(item().name)}>
-                <Badge label={t("官方", "Official")} />
-              </If>
               <If
                 when={
                   grant()?.[1].certified &&
@@ -437,159 +420,158 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
               {(summary) => <Text style={{ ...toastText(), numberOfLines: 1 }}>{summary()}</Text>}
             </If>
           </View>
-          <If when={hasChip()}>
-            <View
-              testID={`plugin-settings-${item().name}`}
-              style={{ flexShrink: 0 }}
-              onLayout={({ bounds }) => chipWidth.set(bounds.size.width)}
-            >
-              <Badge
-                tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"}
-                label={chipLabel()}
-              />
-            </View>
+          <If when={unsupported()}>
+            <Icon name="chevron" {...iconButtonGlyph()} />
           </If>
         </NativeButton>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-          <If when={!!offer()}>
-            <NativeButton
-              testID={`plugin-update-${item().name}`}
-              accessibilityLabel={bundleTitle(item(), lang()) + " · " + t("更新", "Update")}
-              style={{ justifyContent: "center", minHeight: 36, cursor: "pointer" }}
-              onPress={() => update.set(offer())}
-            >
-              <Badge tone="accent" label={t("更新", "Update")} />
-            </NativeButton>
-          </If>
-          <If when={canToggle()}>
-            <Switch
-              testID={"plugin-enabled-" + item().name}
-              accessibilityLabel={t("启用 ", "Enable ") + bundleTitle(item(), lang())}
-              {...switchLook(() => activeItem().enabled)}
-              checked={activeItem().enabled}
-              disabled={isBusy()}
-              onChange={({ checked }) =>
-                void m.pluginChange(
-                  "plugins/toggleBundle",
-                  { name: activeItem().name, enabled: checked },
-                  activeItem().name,
-                )
-              }
+        <If when={hasChip()}>
+          <NativeButton
+            testID={`plugin-settings-${item().name}`}
+            accessibilityLabel={chipLabel()}
+            onPress={openDetails}
+            style={{ flexShrink: 0 }}
+          >
+            <Badge
+              tone={configured() === undefined ? "neutral" : configured() ? "accent" : "warn"}
+              label={chipLabel()}
             />
-          </If>
-          <If
-            when={isBusy() && !canToggle()}
-            else={
-              <>
-                <If when={!isInstalled() && !!item().installTarget?.spec}>
-                  <Tool
-                    testID={`plugin-install-${item().name}`}
-                    name="plus"
-                    label={t("安装", "Install")}
-                    onPress={() => void openInstallModal(item())}
+          </NativeButton>
+        </If>
+        <If when={!unsupported()}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
+            <If when={!!offer()}>
+              <NativeButton
+                testID={`plugin-update-${item().name}`}
+                accessibilityLabel={bundleTitle(item(), lang()) + " · " + t("更新", "Update")}
+                style={{ justifyContent: "center", minHeight: 36, cursor: "pointer" }}
+                onPress={() => update.set(offer())}
+              >
+                <Badge tone="accent" label={t("更新", "Update")} />
+              </NativeButton>
+            </If>
+            <If when={canToggle(activeItem())}>
+              <Switch
+                testID={"plugin-enabled-" + item().name}
+                accessibilityLabel={t("启用 ", "Enable ") + bundleTitle(item(), lang())}
+                {...switchLook(() => activeItem().enabled)}
+                checked={activeItem().enabled}
+                disabled={isBusy(item())}
+                onChange={({ checked }) => toggle(activeItem(), checked)}
+              />
+            </If>
+            <If
+              when={isBusy(item()) && !canToggle(activeItem())}
+              else={
+                <>
+                  <If when={!isInstalled() && !!item().installTarget?.spec}>
+                    <Tool
+                      testID={`plugin-install-${item().name}`}
+                      name="plus"
+                      label={t("安装", "Install")}
+                      onPress={() => void openInstallModal(item())}
+                    />
+                  </If>
+                  <Slot
+                    name="plugins.item.control"
+                    store={s}
+                    entryKey={activeItem().name}
+                    owner={{ bundle: activeItem() }}
                   />
-                </If>
-                <Slot
-                  name="plugins.item.control"
-                  store={s}
-                  entryKey={activeItem().name}
-                  owner={{ bundle: activeItem() }}
-                />
-                <Slot name="plugins.detail.actions" store={s} owner={{ bundle: activeItem() }} />
-                <If when={canRemove() || canInstallClient() || !!grant() || !!builtin()}>
-                  <View style={incompatible() ? row.disabledStyle : undefined}>
-                    <Menu
-                      align="end"
-                      margin={8}
-                      offset={4}
-                      {...menuPopup({ minWidth: 160 })}
-                      trigger={
-                        <Tool
-                          testID={`plugin-menu-${item().name}`}
-                          name="more-vertical"
-                          label={t("操作", "Actions")}
-                          disabled={isBusy()}
-                        />
-                      }
-                    >
-                      <If when={builtin()}>
-                        {(control) => (
+                  <Slot name="plugins.detail.actions" store={s} owner={{ bundle: activeItem() }} />
+                  <If when={canRemove() || canInstallClient() || !!grant() || !!builtin()}>
+                    <View style={incompatible() ? row.disabledStyle : undefined}>
+                      <Menu
+                        align="end"
+                        margin={8}
+                        offset={4}
+                        {...menuPopup({ minWidth: 160 })}
+                        trigger={
+                          <Tool
+                            testID={`plugin-menu-${item().name}`}
+                            name="more-vertical"
+                            label={t("操作", "Actions")}
+                            disabled={isBusy(item())}
+                          />
+                        }
+                      >
+                        <If when={builtin()}>
+                          {(control) => (
+                            <Action
+                              label={
+                                control().enabled()
+                                  ? t("停用本机适配", "Disable local adapter")
+                                  : t("启用本机适配", "Enable local adapter")
+                              }
+                              onSelect={() => void control().toggle()}
+                            />
+                          )}
+                        </If>
+                        <If when={canInstallClient()}>
                           <Action
                             label={
-                              control().enabled()
-                                ? t("停用本机适配", "Disable local adapter")
-                                : t("启用本机适配", "Enable local adapter")
+                              grant()
+                                ? t("更新本机扩展", "Update local extension")
+                                : t("安装本机扩展", "Install local extension")
                             }
-                            onSelect={() => void control().toggle()}
+                            onSelect={() => void m.localExtensions.install(activeItem())}
                           />
-                        )}
-                      </If>
-                      <If when={canInstallClient()}>
-                        <Action
-                          label={
-                            grant()
-                              ? t("更新本机扩展", "Update local extension")
-                              : t("安装本机扩展", "Install local extension")
-                          }
-                          onSelect={() => void m.localExtensions.install(activeItem())}
-                        />
-                      </If>
-                      <If when={!!grant()}>
-                        <Action
-                          danger
-                          label={t("卸载本机扩展并撤销信任", "Uninstall locally and revoke trust")}
-                          onSelect={() => void m.localExtensions.revoke(item().name)}
-                        />
-                      </If>
-                      <If when={canRemove()}>
-                        <Action
-                          danger
-                          label={t("移除", "Remove")}
-                          onSelect={() =>
-                            void m.pluginChange(
-                              "plugins/remove",
-                              { name: activeItem().name },
-                              activeItem().name,
-                            )
-                          }
-                        />
-                      </If>
-                    </Menu>
-                  </View>
-                </If>
-              </>
-            }
-          >
-            <View style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
-              <Spinner {...iconButtonGlyph()} />
-            </View>
-          </If>
-        </View>
+                        </If>
+                        <If when={!!grant()}>
+                          <Action
+                            danger
+                            label={t(
+                              "卸载本机扩展并撤销信任",
+                              "Uninstall locally and revoke trust",
+                            )}
+                            onSelect={() => void m.localExtensions.revoke(item().name)}
+                          />
+                        </If>
+                        <If when={canRemove()}>
+                          <Action
+                            danger
+                            label={t("移除", "Remove")}
+                            onSelect={() =>
+                              void m.pluginChange(
+                                "plugins/remove",
+                                { name: activeItem().name },
+                                activeItem().name,
+                              )
+                            }
+                          />
+                        </If>
+                      </Menu>
+                    </View>
+                  </If>
+                </>
+              }
+            >
+              <View
+                style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}
+              >
+                <Spinner {...iconButtonGlyph()} />
+              </View>
+            </If>
+          </View>
+        </If>
       </LibraryCard>
     );
   };
-  return (
+  const Library = () => (
     <If
       when={!selected()}
       else={
         <Each of={selected() ? [selected()!] : []} key={(item) => item.name}>
           {(item) => (
-            <If
-              when={settingsFor(item().name)}
-              else={<PluginDetails store={s} bundle={item()} compact={p.compact} back={back} />}
-            >
-              {(config) => {
-                const Settings = config().render;
-                return (
-                  <Settings
-                    store={s}
-                    compact={p.compact}
-                    back={back}
-                    components={<PluginComponents store={s} bundle={item()} compact={p.compact} />}
-                  />
-                );
-              }}
-            </If>
+            <PluginDetails
+              store={s}
+              bundle={item()}
+              compact={p.compact}
+              back={back}
+              busy={isBusy(item())}
+              toggle={canToggle(item()) ? toggle : undefined}
+              settings={settingsFor(item().name)}
+              install={() => void openInstallModal(item())}
+            />
           )}
         </Each>
       }
@@ -690,7 +672,15 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
             </If>
           }
         >
-          <LibraryScroll id="plugins-page" compact={p.compact} resize={listWidth.set}>
+          <LibraryScroll
+            id="plugins-page"
+            compact={p.compact}
+            resize={listWidth.set}
+            initialY={scrollY}
+            onScroll={(y) => {
+              scrollY = y;
+            }}
+          >
             <View
               style={{
                 flexDirection: "row",
@@ -699,7 +689,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                 gap: 12,
               }}
             >
-              <View style={{ width: platform.desktop ? undefined : 172 }}>
+              <View style={{ width: platform.desktop ? undefined : 300, maxWidth: "100%" }}>
                 <Tabs
                   class={tabs.class}
                   style={tabs.style}
@@ -710,6 +700,7 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
                     of={[
                       { id: "market" as PluginTab, label: t("插件市场", "Market") },
                       { id: "installed" as PluginTab, label: t("已安装", "Installed") },
+                      { id: "unsupported" as PluginTab, label: t("暂未适配", "Unsupported") },
                     ]}
                     key={(x) => x.id}
                   >
@@ -738,87 +729,91 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
               focus={searchFocused.set}
               change={query.set}
             >
-              <Menu
-                align="end"
-                margin={8}
-                offset={4}
-                {...menuPopup({ minWidth: 160 })}
-                trigger={
-                  <Tool
-                    name="sliders"
-                    testID="plugins-filter"
-                    label={t("筛选与刷新", "Filter and refresh")}
-                    selected={filter() !== "all"}
-                  />
-                }
-              >
-                <Action
-                  label={t("全部", "All")}
-                  checked={filter() === "all"}
-                  onSelect={() => filter.set("all")}
-                />
-                <Action
-                  label={t("仅官方", "Official only")}
-                  checked={filter() === "official"}
-                  onSelect={() => filter.set("official")}
-                />
-                <Action
-                  label={t("仅已启用", "Enabled only")}
-                  checked={filter() === "enabled"}
-                  onSelect={() => filter.set("enabled")}
-                />
-                <Separator />
-                <Action label={t("刷新列表", "Refresh list")} onSelect={refreshAll} />
-                <Each of={m.builtins.local} key={(item) => item.id}>
-                  {(item) => (
-                    <Action
-                      label={t("本机扩展 · ", "Local extension · ") + item().id}
-                      checked={item().enabled()}
-                      onSelect={() => void item().toggle()}
+              <If when={unsupported()}>
+                <Tool name="reload" label={t("刷新列表", "Refresh list")} onPress={refreshAll} />
+              </If>
+              <If when={!unsupported()}>
+                <Menu
+                  align="end"
+                  margin={8}
+                  offset={4}
+                  {...menuPopup({ minWidth: 160 })}
+                  trigger={
+                    <Tool
+                      name="sliders"
+                      testID="plugins-filter"
+                      label={t("筛选与刷新", "Filter and refresh")}
+                      selected={filter() !== "all"}
                     />
-                  )}
-                </Each>
-                <Each
-                  of={Object.values(m.localExtensions.grants()).filter(
-                    (g) => !g.revoked && !m.bundles().some((b) => b.name === g.package),
-                  )}
-                  key={(g) => g.package}
+                  }
                 >
-                  {(g) => (
-                    <Action
-                      danger
-                      label={t("撤销本机信任 · ", "Revoke trust · ") + g().package}
-                      onSelect={() => void m.localExtensions.revoke(g().package)}
-                    />
-                  )}
-                </Each>
-              </Menu>
-              <Slot name="plugins.tab" store={s} owner={{ query: query() }} />
-              <Slot name="plugins.add.actions" store={s} />
-              <Button
-                testID="plugins-manual-install"
-                accessibilityLabel={t("手动安装插件", "Install plugin")}
-                icon="plus"
-                variant="secondary"
-                label={t("安装", "Install")}
-                onPress={() => void openInstallModal()}
-              />
+                  <Action
+                    label={t("全部", "All")}
+                    checked={filter() === "all"}
+                    onSelect={() => filter.set("all")}
+                  />
+                  <Action
+                    label={t("仅官方", "Official only")}
+                    checked={filter() === "official"}
+                    onSelect={() => filter.set("official")}
+                  />
+                  <Action
+                    label={t("仅已启用", "Enabled only")}
+                    checked={filter() === "enabled"}
+                    onSelect={() => filter.set("enabled")}
+                  />
+                  <Separator />
+                  <Action label={t("刷新列表", "Refresh list")} onSelect={refreshAll} />
+                  <Each of={m.builtins.local} key={(item) => item.id}>
+                    {(item) => (
+                      <Action
+                        label={t("本机扩展 · ", "Local extension · ") + item().id}
+                        checked={item().enabled()}
+                        onSelect={() => void item().toggle()}
+                      />
+                    )}
+                  </Each>
+                  <Each
+                    of={Object.values(m.localExtensions.grants()).filter(
+                      (g) => !g.revoked && !m.bundles().some((b) => b.name === g.package),
+                    )}
+                    key={(g) => g.package}
+                  >
+                    {(g) => (
+                      <Action
+                        danger
+                        label={t("撤销本机信任 · ", "Revoke trust · ") + g().package}
+                        onSelect={() => void m.localExtensions.revoke(g().package)}
+                      />
+                    )}
+                  </Each>
+                </Menu>
+                <Slot name="plugins.tab" store={s} owner={{ query: query() }} />
+                <Slot name="plugins.add.actions" store={s} />
+                <Button
+                  testID="plugins-manual-install"
+                  accessibilityLabel={t("手动安装插件", "Install plugin")}
+                  icon="plus"
+                  variant="secondary"
+                  label={t("安装", "Install")}
+                  onPress={() => void openInstallModal()}
+                />
+              </If>
             </LibrarySearch>
-            <If when={m.errors()[scope()]}>
-              <Note error text={m.errors()[scope()]!} />
-            </If>
-            <If when={!m.errors()[scope()] && !groups().length}>
+            <If when={listError()}>{(message) => <Note error text={message()} />}</If>
+            <If when={!listError() && !groups().length}>
               <View style={{ paddingVertical: 32, alignItems: "center" }}>
                 <Note text={t("未找到匹配的插件", "No matching plugins found")} />
               </View>
             </If>
-            <Slot name="plugins.item" store={s} owner={{ query: query() }} />
+            <If when={!unsupported()}>
+              <Slot name="plugins.item" store={s} owner={{ query: query() }} />
+            </If>
             <Each of={groups()} key={(g) => g.id}>
               {(group) => (
                 <LibrarySection
                   id={"plugins-expand-" + group().id}
-                  title={groupMeta[group().id].title()}
-                  description={groupMeta[group().id].desc()}
+                  title={groupTitles[group().id]()}
                   t={t}
                   expansion={expansion}
                   showAll={!!query().trim()}
@@ -831,6 +826,12 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
             </Each>
           </LibraryScroll>
         </If>
+      </View>
+    </If>
+  );
+  function InstallDialog() {
+    return (
+      <>
         <Dialog
           open={visible()}
           animation="fade"
@@ -1086,15 +1087,21 @@ export function Plugins(p: PageProps & {initialTab?: "connectors"; configuration
           </If>
         </Dialog>
         <FilePickerDialog picker={directoryPicker} />
-        <If when={!!update()}>
-          <PluginUpdateDialog
-            store={s}
-            update={update()!}
-            close={() => update.set(null)}
-            title={updateTitle()}
-          />
-        </If>
-      </View>
-    </If>
+      </>
+    );
+  }
+  return (
+    <View class="bg-background" style={{ flex: 1 }}>
+      <Library />
+      <InstallDialog />
+      <If when={!!update()}>
+        <PluginUpdateDialog
+          store={s}
+          update={update()!}
+          close={() => update.set(null)}
+          title={updateTitle()}
+        />
+      </If>
+    </View>
   );
 }

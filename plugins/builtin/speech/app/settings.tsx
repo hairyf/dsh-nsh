@@ -601,6 +601,7 @@ export function Settings(p: Props & { read: boolean }) {
   const sampleLabel = () => c(sample.current() ? "settings.sampleStop" : "settings.sample");
   return (
     <ConfigurationPage
+      inlineTitle={p.inline ? t("设置", "Settings") : undefined}
       id={p.read ? "read-aloud" : "voice-input"}
       compact={p.compact}
       title={title()}

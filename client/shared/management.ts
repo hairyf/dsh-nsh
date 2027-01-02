@@ -3,6 +3,7 @@ import { builtinPolicy } from "../inject/builtin-policy";
 import { extensionManager } from "./extension-manager";
 import { local, type PluginComponent, type PluginSettings } from "./plugin-catalog";
 import { catalog } from "../registry/catalog";
+import { listedPlugins } from "../registry/plugin-list";
 import { githubRecovery, normalizeRegistry, offeredRegistries, reviewInstall, type InstallReview } from "./plugin-inspection";
 import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
@@ -39,8 +40,9 @@ export function tuiGroup(b: Bundle) {
   if (catalog.adapted(b.name) || b.removable || (b.installed && !b.official)) return "extra";
   return b.optional && !b.readOnlyReason ? "experimental" : "base";
 }
-export function tuiBundles(bundles: Bundle[]) {
-  const group = (kind: string) => bundles.filter(b => tuiGroup(b) === kind);
+export function tuiBundles(bundles: Bundle[], entries: PluginRow[]) {
+  const listed = listedPlugins(bundles, entries);
+  const group = (kind: string) => listed.filter((b) => tuiGroup(b) === kind);
   return [...group("extra"), ...group("experimental"), ...group("base")];
 }
 

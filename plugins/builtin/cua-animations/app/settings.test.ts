@@ -4,30 +4,32 @@ const item = "id:plugin-item-@deepseek-ai/dsh-cua";
 const toggle = "id:plugin-enabled-@deepseek-ai/dsh-cua";
 const control = "role:switch[Show operation animations]";
 
-test("the eight desktop recommendations put the five official plugins first", async () => {
+test("official plugins follow Web sections outside recommendations", async () => {
   const app = await open("./settings.fixture.tsx", {
     platform: "windows",
     width: 1140,
     height: 820,
   });
   await app.waitFor(item);
+  expect(app.texts().includes("Official")).toBe(false);
   const titles = [
-    "Computer use",
-    "Side Question",
-    "Change requests & worktrees",
-    "Voice input",
-    "Read aloud",
+    "Recommended plugins",
     "DS Bot",
     "Supermesh",
     "CLI kernels",
+    "Official extensions",
+    "Computer use",
+    "Side Question",
+    "Experimental",
+    "Voice input",
+    "Read aloud",
+    "Change requests & worktrees",
   ];
-  expect(app.texts().filter((text) => titles.includes(text) || text === "Official")).toEqual(
-    titles.flatMap((title, index) => (index < 5 ? [title, "Official"] : [title])),
-  );
-  expect(app.shows("id:plugins-expand-adapted")).toBe(false);
+  expect(app.texts().filter((text) => titles.includes(text))).toEqual(titles);
+  expect(app.shows("id:plugin-item-@deepseek-ai/dsh-web-app")).toBe(false);
   await app.press("id:plugins-filter");
   await app.press("text:Official only");
-  expect(app.texts().filter((text) => titles.includes(text))).toEqual(titles.slice(0, 5));
+  expect(app.texts().filter((text) => titles.includes(text))).toEqual(titles.slice(4));
 });
 
 for (const [platform, width, colorScheme] of [
@@ -50,14 +52,23 @@ for (const [platform, width, colorScheme] of [
     await app.press(item);
     await app.waitFor(control);
     expect(app.accessibility(control)?.checked).toBe("true");
+    expect(app.shows("id:plugin-details-settings")).toBe(false);
     const bounds = app.layout(control)!;
+    const row = app.layout("id:cua-animation-row")!;
+    const copy = app.layout("id:cua-animation-copy")!;
+    expect(copy.y - row.y).toBe(16);
+    expect(row.y + row.height - copy.y - copy.height).toBe(16);
+    expect(Math.abs(bounds.y + bounds.height / 2 - row.y - row.height / 2)).toBeLessThan(1);
+    const action = app.layout("id:plugin-details-toggle")!;
+    expect(action.x).toBeGreaterThan(width / 2);
+    expect(action.y + action.height).toBeLessThan(bounds.y);
     expect(bounds.x + bounds.width <= width).toBe(true);
     await app.press(control);
     await app.waitFor("text:saving");
     expect(app.enabled(control)).toBe(false);
     await app.press("text:Finish");
     await app.waitUntil(() => app.accessibility(control)?.checked === "false");
-    await app.press("id:cua-animations-back");
+    await app.press("id:plugin-details-back");
     await app.press("id:plugins-tab-installed");
     await app.press(item);
     await app.waitFor(control);
@@ -98,12 +109,12 @@ test("Computer use can be re-enabled from its switch without showing a plus", as
   await app.waitFor(toggle);
   await app.press(toggle);
   await app.waitUntil(() => app.accessibility(toggle)?.checked === "false");
-  expect(app.enabled(item)).toBe(false);
+  expect(app.enabled(item)).toBe(true);
   expect(app.shows(`${item} >> text:Disabled`)).toBe(false);
   expect(app.shows("id:plugin-install-@deepseek-ai/dsh-cua")).toBe(false);
-  await app.press(toggle);
-  await app.waitUntil(() => app.enabled(item));
-  expect(app.accessibility(toggle)?.checked).toBe("true");
   await app.press(item);
+  expect(app.shows(control)).toBe(false);
+  expect(app.count("role:switch")).toBe(0);
+  await app.press("id:plugin-details-toggle");
   await app.waitFor(control);
 });

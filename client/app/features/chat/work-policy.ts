@@ -157,10 +157,15 @@ function doneTitle(categories: Activity[], zh: boolean) {
   return names.join(zh ? "，" : ", ") + (categories.length > 3 ? zh ? "等" : ", etc." : "");
 }
 
-function duration(ms: number, zh: boolean) {
-  const seconds = Math.max(1, Math.floor(ms / 1000));
-  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60;
-  return (h ? `${h}${zh ? "小时" : "h "}` : "") + (h || m ? `${m}${zh ? "分" : "m "}` : "") + `${seconds % 60}${zh ? "秒" : "s"}`;
+export function workDuration(ms: number, zh: boolean) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const parts = [];
+  if (hours) parts.push(hours + (zh ? " 小时" : "h"));
+  if (hours || minutes) parts.push(minutes + (zh ? " 分" : "m"));
+  parts.push((seconds % 60) + (zh ? " 秒" : "s"));
+  return parts.join(" ");
 }
 
 export function workTitle(row: Process, zh: boolean): string {
@@ -169,7 +174,7 @@ export function workTitle(row: Process, zh: boolean): string {
     if (endReason === "aborted" || endReason === "interrupted") return zh ? "已停止" : "Stopped";
     if (endReason === "error") return zh ? "处理失败" : "Failed";
     if (durationMs == null) return zh ? "已完成" : "Completed";
-    return (zh ? "已完成，用时 " : "Completed in ") + duration(durationMs, zh);
+    return (zh ? "已完成，用时 " : "Completed in ") + workDuration(Math.max(1000, durationMs), zh);
   }
   if (!row.live) return doneTitle(row.categories, zh);
   const thinkingNext = row.activity === "thinking" && row.categories.length && row.categories[0] !== "context";

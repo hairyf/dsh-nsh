@@ -38,6 +38,7 @@ export interface Bundle {
   enabled: boolean;
   installed: boolean;
   optional: boolean;
+  listedByDefault?: boolean;
   removable: boolean;
   official: boolean;
   update?: "registry" | "git";

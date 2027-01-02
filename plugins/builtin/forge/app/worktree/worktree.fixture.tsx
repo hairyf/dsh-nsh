@@ -14,6 +14,7 @@ interface Rpc {
     from: string | null;
     fetch: boolean;
     expectedRevision: number;
+    revision: number | null;
     ops: { value: boolean }[];
   };
 }
@@ -27,6 +28,8 @@ mount(() => {
   const sending = signal(false);
   const last = signal("");
   const closed = signal(0);
+  const archived = signal(false);
+  const cleanupResult = signal("");
   const rows = [
     ["worktree", "@deepseek-ai/dsh-experimental-worktree"],
     ["worktree-ui", "@deepseek-ai/dsh-client-ui-worktree"],
@@ -88,7 +91,9 @@ mount(() => {
     draftSetup: () => ({}),
     transcript: () => ({ cwd: "/repo" }),
     workspaces: () => [{ id: "project", path: "/repo" }],
-    sessions: () => [{ id: "sample", backend: "dsh", workspaceId: "project", cwd: "/repo" }],
+    sessions: () => [
+      { id: "sample", backend: "dsh", workspaceId: "project", cwd: "/repo", archived: archived() },
+    ],
     deviceScope: () => '["remote","device","web"]',
     runtime: () => ({ connected: connected(), dshPid: 42 }),
     engineReady: connected,
@@ -148,6 +153,13 @@ mount(() => {
         return config;
       }
       if (!args.sessionId) throw Error("Missing session");
+      if (method === "worktreeUi/worktreeCleanup" && args.sessionId === "sample") {
+        if (args.revision === null) return { revision: 7, status: "scheduled" };
+        if (args.revision !== 7) throw Error("Unexpected cleanup revision");
+        const status = failure ? "failed" : "removed";
+        cleanupResult.set("Cleanup " + status);
+        return { revision: 8, status };
+      }
       if (method === "worktreeUi/worktreeBases") {
         if (unreadable) {
           unreadable = false;
@@ -201,6 +213,7 @@ mount(() => {
   keymap.bind(
     {
       "mod+shift+o": () => settings.set(!settings()),
+      "mod+shift+a": () => archived.set(!archived()),
       "mod+shift+f": () => {
         failure = true;
       },
@@ -259,7 +272,10 @@ mount(() => {
       <If when={settings()} else={<WorktreeDock store={store} />}>
         <WorktreeSettings store={store} />
       </If>
-      <Text>{last()}</Text>
+      <Text testID="worktree-result">{last()}</Text>
+      <If when={cleanupResult()}>
+        <Text>{cleanupResult()}</Text>
+      </If>
       <Text>{sending() ? "Sending" : "Idle"}</Text>
       <Text>{"Closed " + closed()}</Text>
     </View>

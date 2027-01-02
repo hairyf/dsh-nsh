@@ -1,5 +1,6 @@
 import { kernelFor } from "../shared/runtime";
-import { computed, effect, linkedSignal, signal, untracked, Text, View, type JSX } from "nsh";
+import { computed, effect, linkedSignal, signal, untracked, Text, View } from "nsh";
+import type { AppPluginAdapter } from "@dsh-nsh/extensions";
 import { KernelDialog, InstallProgress, messages, autoLogin } from "./dialog";
 export { KernelDialog };
 import { colors, Button } from "../../../../client/components/gallery-ui";
@@ -244,7 +245,9 @@ function KernelRow(p: { store: DshStore; item: KernelStatus; revision: number; f
     </View>
   );
 }
-export function KernelSettings(p: { store: DshStore; compact: boolean; back: () => void; components?: JSX.Element }) {
+type Props = Parameters<NonNullable<AppPluginAdapter["configuration"]>["render"]>[0];
+
+export function KernelSettings(p: Props) {
   const picker = kernelFor(p.store),
     t = translate(p.store),
     revision = signal(0);
@@ -256,6 +259,7 @@ export function KernelSettings(p: { store: DshStore; compact: boolean; back: () 
   void refresh();
   return (
     <ConfigurationPage
+      inlineTitle={p.inline ? t("设置", "Settings") : undefined}
       id="kernel"
       compact={p.compact}
       title={messages(p.store).manage}

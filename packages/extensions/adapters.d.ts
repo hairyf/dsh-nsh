@@ -708,6 +708,7 @@ export interface AppPluginAdapter {
       store: DshStore;
       compact: boolean;
       back: () => void;
+      inline?: boolean;
       components?: JSX.Element;
     }) => JSX.Element;
   };

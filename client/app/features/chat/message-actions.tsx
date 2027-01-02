@@ -1,10 +1,22 @@
 import { Slot } from "../../../inject/slots";
-import { cleanup, Clipboard, signal, Text, View, type ViewStyle } from "nsh";
+import { cleanup, Clipboard, platform, signal, Text, View, type ViewStyle } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import {
-  colors, focusRing, Icon, type IconName, menuHighlight, menuItemGlyph, menuItemLabel, menuItemLook,
-  menuPopup, menuPressed, Tip,
+  colors,
+  focusRing,
+  Icon,
+  type IconName,
+  menuHighlight,
+  menuItemGlyph,
+  menuItemLabel,
+  menuItemLook,
+  menuPopup,
+  menuPressed,
+  Tip,
+  toggleLook,
+  toggleSizes,
 } from "../../../components/gallery-ui/index";
+import { Glyph } from "../sessions/controls";
 import { sharedMessageText } from "../../../shared/replay-message";
 import { splitQuote, withoutAppNotes } from "../../../shared/prompt-text";
 import { messageActions } from "../../../inject/actions";
@@ -35,16 +47,20 @@ export function elapsed(ms: number, zh: boolean) {
   return zh ? `${minutes} 分 ${Math.floor(seconds)} 秒` : `${minutes}m ${Math.floor(seconds)}s`;
 }
 
-export function messageActionButton(compact: boolean): ViewStyle & { height: number } {
-  const size = compact ? 38 : 32;
-  return { width: size, height: size, borderRadius: 8, alignItems: "center", justifyContent: "center" };
+const actionSize = platform.desktop ? "small" : "regular";
+const actionLook = toggleLook({ size: actionSize });
+const iconSize = toggleSizes.small.icon;
+
+export function messageActionButton(): ViewStyle & { height: number } {
+  const size = toggleSizes[actionSize].side;
+  return { ...actionLook.style, width: size, height: size };
 }
 
 export function MessageActions(props: MessageProps & { visible?: boolean }) {
   const { item, store } = props;
   const zh = () => store.settings().lang === "zh-CN";
   const user = () => item().role === "user";
-  const button = () => messageActionButton(props.compact);
+  const button = messageActionButton;
   const actions = props.copyOnly ? undefined : messageActions(store, item, button);
   const open = signal(false);
   const copied = signal("");
@@ -129,9 +145,16 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
     return `${time.getHours().toString().padStart(2, "0")}:${time.getMinutes().toString().padStart(2, "0")}`;
   };
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", marginLeft: user() ? 0 : -7,
-      pointerEvents: props.visible === false && !open() && !actions?.active() ? "none" : "auto", opacity: props.visible === false && !open() && !actions?.active() ? 0 : 1 }}
-      focusWithinStyle={{ opacity: 1 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        marginLeft: user() ? 0 : (iconSize - button().height) / 2,
+        pointerEvents: props.visible === false && !open() && !actions?.active() ? "none" : "auto",
+        opacity: props.visible === false && !open() && !actions?.active() ? 0 : 1,
+      }}
+      focusWithinStyle={{ opacity: 1 }}
+    >
       <Slot name="conversation.chat.selection-actions" store={store} owner={{ item: item() }} />
       <Slot
         name="conversation.chat.text-interaction"
@@ -144,25 +167,55 @@ export function MessageActions(props: MessageProps & { visible?: boolean }) {
           {stamp()}
         </Text>
       </If>
-      <BaseButton accessibilityLabel={copyLabel()} tooltip={<Tip label={copyLabel()} />} onPress={copy}
-        hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
-        <Icon name={copied() === item().id ? "check" : "copy"} size={user() ? 14 : 16} tint={colors.muted} />
+      <BaseButton
+        accessibilityLabel={copyLabel()}
+        tooltip={<Tip label={copyLabel()} />}
+        onPress={copy}
+        hoverStyle={menuHighlight()}
+        activeStyle={menuPressed()}
+        style={button()}
+        focusVisibleStyle={focusRing()}
+      >
+        <Icon
+          name={copied() === item().id ? "check" : "copy"}
+          size={iconSize}
+          tint={colors.muted}
+        />
       </BaseButton>
       <If when={!props.copyOnly}>
-      <If when={!user()}>
-        <BaseButton accessibilityLabel={shareLabel()} tooltip={<Tip label={shareLabel()} />} onPress={share}
-          hoverStyle={menuHighlight()} activeStyle={menuPressed()} style={button()} focusVisibleStyle={focusRing()}>
-          <Icon name="share" size={16} tint={colors.muted} />
-        </BaseButton>
-      </If>
-      {actions?.render()}
-      <Menu align={user() ? "end" : "start"} offset={4} margin={8} {...menuPopup()} onOpenChange={e => onMenuOpen(e.open)}
-        trigger={
-          <View accessibilityLabel={moreLabel()} tooltip={<Tip label={moreLabel()} />} style={button()}
-            hoverStyle={menuHighlight()} activeStyle={menuPressed()} focusVisibleStyle={focusRing()}>
-            <Text style={{ color: colors.muted, fontSize: user() ? 16 : 19, userSelect: "none" }}>⋯</Text>
-          </View>
-        }>
+        <If when={!user()}>
+          <BaseButton
+            accessibilityLabel={shareLabel()}
+            tooltip={<Tip label={shareLabel()} />}
+            onPress={share}
+            hoverStyle={menuHighlight()}
+            activeStyle={menuPressed()}
+            style={button()}
+            focusVisibleStyle={focusRing()}
+          >
+            <Icon name="share" size={iconSize} tint={colors.muted} />
+          </BaseButton>
+        </If>
+        {actions?.render()}
+        <Menu
+          align={user() ? "end" : "start"}
+          offset={4}
+          margin={8}
+          {...menuPopup()}
+          onOpenChange={(e) => onMenuOpen(e.open)}
+          trigger={
+            <View
+              accessibilityLabel={moreLabel()}
+              tooltip={<Tip label={moreLabel()} />}
+              style={button()}
+              hoverStyle={menuHighlight()}
+              activeStyle={menuPressed()}
+              focusVisibleStyle={focusRing()}
+            >
+              <Glyph name="ellipsis" size={iconSize} tint={colors.muted} />
+            </View>
+          }
+        >
         <Action icon="copy" label={copyLabel()} run={copy} />
         {actions?.menu(Action)}
         <Action icon="chat" label={zh() ? "引用" : "Quote"} run={quote} />

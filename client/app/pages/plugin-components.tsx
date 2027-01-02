@@ -2,14 +2,36 @@ import { computed, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button as NativeButton, Input, Switch } from "nsh/base";
 import { catalog } from "../../registry/catalog";
 import {
-  Button, buttonLabel, Caption, controlSize, dialogTitle, Icon, iconButtonGlyph, IconTile, inputLook,
-  listRow, RowDivider, Status, switchHitSlop, switchLook, toastTitle, type IconName, type Tone,
+  Badge,
+  Button,
+  buttonLabel,
+  Caption,
+  controlSize,
+  dialogTitle,
+  Icon,
+  iconButtonGlyph,
+  IconTile,
+  inputLook,
+  listRow,
+  RowDivider,
+  Status,
+  switchHitSlop,
+  switchLook,
+  toastTitle,
+  type IconName,
+  type Tone,
 } from "../../components/gallery-ui";
+import type { AppPluginAdapter } from "../../inject/app-types";
 import type { DshStore } from "../../shared/app-store";
 import type { Bundle } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, componentSwitch } from "../../shared/management";
-import { pluginComponents, type PluginComponent } from "../../shared/plugin-catalog";
-import { Note, translator } from "./layout";
+import {
+  isBundlePresent,
+  pluginComponents,
+  type PluginComponent,
+} from "../../shared/plugin-catalog";
+import { Actions, Note, translator } from "./layout";
+import { missingInterface } from "./plugin-interfaces";
 import { Slot } from "../../inject/slots";
 
 type Props = { store: DshStore; bundle: Bundle; compact: boolean };
@@ -63,6 +85,7 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
   const enabled = () => toggle().enabled;
   const look = switchLook(enabled);
   const state = computed((): { label: string; tone: Tone } => {
+    if (!p.bundle.enabled) return { label: t("已关闭", "Off"), tone: "neutral" };
     if (!p.row.entryId) return { label: t("未加载", "Not loaded"), tone: "neutral" };
     if (!enabled()) return { label: t("已关闭", "Off"), tone: "neutral" };
     switch (p.row.fiberPhase) {
@@ -140,18 +163,20 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
           <If when={!p.compact}>
             <ComponentStatus />
           </If>
-          <Switch
-            testID={"plugin-switch-" + p.row.rowId}
-            accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
-            checked={enabled()}
-            disabled={toggle().disabled}
-            onChange={({ checked }) => toggle().change(checked)}
-            hitSlop={switchHitSlop()}
-            trackClass={look.trackClass}
-            trackStyle={look.trackStyle}
-            thumbClass={look.thumbClass}
-            thumbStyle={look.thumbStyle}
-          />
+          <If when={p.bundle.enabled}>
+            <Switch
+              testID={"plugin-switch-" + p.row.rowId}
+              accessibilityLabel={t("启用组件 ", "Enable component ") + p.row.title}
+              checked={enabled()}
+              disabled={toggle().disabled}
+              onChange={({ checked }) => toggle().change(checked)}
+              hitSlop={switchHitSlop()}
+              trackClass={look.trackClass}
+              trackStyle={look.trackStyle}
+              thumbClass={look.thumbClass}
+              thumbStyle={look.thumbStyle}
+            />
+          </If>
         </View>
         <If when={p.compact}>
           <ComponentStatus />
@@ -174,10 +199,30 @@ function ComponentRow(p: Props & { row: PluginComponent; first: boolean; icon: I
   );
 }
 
-export function PluginDetails(p: Props & { back: () => void }) {
+export function PluginDetails(
+  p: Props & {
+    back: () => void;
+    install: () => void;
+    toggle?: (bundle: Bundle, enabled: boolean) => void;
+    settings?: AppPluginAdapter["configuration"];
+    busy: boolean;
+  },
+) {
   const t = translator(p.store);
   const lang = () => p.store.settings().lang;
-  const item = () => catalog.display(p.bundle);
+  const item = () => p.bundle;
+  const installed = () => isBundlePresent(item());
+  const version = () => item().version || item().installTarget?.version;
+  const missing = () => missingInterface(item().name);
+  const original = () =>
+    p.store.management.bundles().find((b) => b.name === item().name) ??
+    p.store.management.market().find((b) => b.name === item().name);
+  const description = () => {
+    const host = original();
+    const text = host?.meta?.description;
+    const localized = typeof text === "object" && (text[lang()] || text[lang().split("-")[0]]);
+    return localized || bundleSummary(item(), lang()) || (host && bundleSummary(host, lang()));
+  };
   keymap.bind("escape", p.back, { when: "always", overFocused: true });
   return (
     <Scroll testID="plugin-details" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
@@ -202,12 +247,73 @@ export function PluginDetails(p: Props & { back: () => void }) {
           />
         </View>
         <View style={{ marginTop: 20, gap: 8 }}>
-          <Text style={dialogTitle()}>{bundleTitle(item(), lang())}</Text>
-          <If when={bundleTitle(item(), lang()) !== p.bundle.name}>
-            <Caption label={p.bundle.name} />
+          <View
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+          >
+            <IconTile
+              name={catalog.meta(item().name)?.icon ?? missing()?.icon ?? "puzzle"}
+              size={48}
+            />
+            <If when={!missing()}>
+              <If when={!installed() && !!item().installTarget?.spec}>
+                <Button
+                  testID="plugin-details-install"
+                  label={t("安装插件", "Install plugin")}
+                  busy={p.busy}
+                  onPress={p.install}
+                />
+              </If>
+              <If when={p.toggle}>
+                {(change) => (
+                  <Button
+                    testID="plugin-details-toggle"
+                    variant={item().enabled ? "secondary" : "primary"}
+                    label={
+                      item().enabled
+                        ? t("停用插件", "Disable plugin")
+                        : t("启用插件", "Enable plugin")
+                    }
+                    busy={p.busy}
+                    onPress={() => change()(item(), !item().enabled)}
+                  />
+                )}
+              </If>
+            </If>
+          </View>
+          <Actions>
+            <Text style={{ ...dialogTitle(), flexShrink: 1 }}>{bundleTitle(item(), lang())}</Text>
+            <If when={version()}>{(v) => <Badge label={"v" + v().replace(/^v/, "")} />}</If>
+            <If
+              when={missing()}
+              else={
+                <Status
+                  tone={item().enabled ? "up" : "neutral"}
+                  label={
+                    !installed()
+                      ? t("未安装", "Not installed")
+                      : item().enabled
+                        ? t("已启用", "Enabled")
+                        : t("已停用", "Disabled")
+                  }
+                />
+              }
+            >
+              <Badge tone="warn" label={t("暂未适配", "Unsupported")} />
+            </If>
+          </Actions>
+          <If when={description()}>{(summary) => <Caption label={summary()} />}</If>
+          <If when={missing()}>
+            {(gap) => (
+              <Note
+                text={t(
+                  "NSH 暂未支持以下操作：" + gap().zh + "。",
+                  "Not yet available in NSH: " + gap().en + ".",
+                )}
+              />
+            )}
           </If>
-          <If when={!!bundleSummary(item(), lang())}>
-            <Caption label={bundleSummary(item(), lang())} />
+          <If when={bundleTitle(item(), lang()) !== item().name}>
+            <Caption label={item().name} />
           </If>
           <If when={!!p.store.management.incompatiblePlugins()[p.bundle.name]}>
             <Note text={t("与当前 DSH 版本不兼容", "Incompatible with this DSH version")} />
@@ -222,27 +328,44 @@ export function PluginDetails(p: Props & { back: () => void }) {
             />
           </If>
         </View>
-        <Slot
-          name="plugins.bundle.activation"
-          store={p.store}
-          entryKey={p.bundle.name}
-          owner={{ bundle: p.bundle }}
-        />
-        <Slot
-          name="plugins.section.detail"
-          store={p.store}
-          entryKey={p.bundle.name}
-          owner={{ bundle: p.bundle }}
-        />
-        <Slot name="plugins.detail.section" store={p.store} owner={{ bundle: p.bundle }} />
-        <Slot name="plugins.bundle.settings" store={p.store} owner={{ bundle: p.bundle }} />
-        <Slot
-          name="plugins.bundle.config"
-          store={p.store}
-          entryKey={p.bundle.name}
-          owner={{ bundle: p.bundle }}
-        />
-        <PluginComponents {...p} />
+        <If when={!missing()}>
+          <If when={installed()}>
+            <Slot
+              name="plugins.bundle.activation"
+              store={p.store}
+              entryKey={p.bundle.name}
+              owner={{ bundle: p.bundle }}
+            />
+            <Slot
+              name="plugins.section.detail"
+              store={p.store}
+              entryKey={p.bundle.name}
+              owner={{ bundle: p.bundle }}
+            />
+            <Slot name="plugins.detail.section" store={p.store} owner={{ bundle: p.bundle }} />
+            <Slot name="plugins.bundle.settings" store={p.store} owner={{ bundle: p.bundle }} />
+            <Slot
+              name="plugins.bundle.config"
+              store={p.store}
+              entryKey={p.bundle.name}
+              owner={{ bundle: p.bundle }}
+            />
+            <If when={p.settings} else={<PluginComponents {...p} />}>
+              {(config) => {
+                const Settings = config().render;
+                return (
+                  <Settings
+                    store={p.store}
+                    compact={p.compact}
+                    back={p.back}
+                    inline
+                    components={<PluginComponents {...p} />}
+                  />
+                );
+              }}
+            </If>
+          </If>
+        </If>
       </View>
     </Scroll>
   );

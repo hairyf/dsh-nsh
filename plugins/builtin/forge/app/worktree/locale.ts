@@ -91,7 +91,6 @@ const zh = {
   "missing.waiting": "恢复工作树或在项目目录继续后，消息会接着发送",
   "restoration.title": "正在恢复工作树",
   "restoration.prepare": "准备工作树",
-  "toast.archiveCleanupScheduled": "已归档，工作树将被清理",
   "toast.archiveCleanupFailed": "已归档，工作树清理失败。分支已保留，请检查工作树。",
   "toast.worktreeFailed": "无法更改工作树选项",
   "toast.worktreeStarted": "会话已开始，无法再改用工作树",
@@ -197,7 +196,6 @@ const en: Record<WorktreeUiKey, string> = {
     "The message is sent after you restore the worktree or continue in the project",
   "restoration.title": "Restoring the worktree",
   "restoration.prepare": "Prepare the worktree",
-  "toast.archiveCleanupScheduled": "Archived; the worktree will be cleaned up",
   "toast.archiveCleanupFailed":
     "Archived; worktree cleanup failed. The branch is retained. Check the worktree.",
   "toast.worktreeFailed": "The worktree option could not change",
