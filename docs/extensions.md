@@ -24,8 +24,8 @@ dsh-plugin-greeting/
 ├── index.js             # [npm 分发] Cordis 后端入口
 ├── cordis.patch.yml     # [npm 分发] Cordis 组件注册
 ├── nsh.json             # [npm 分发] id、name、version、build、entry
-├── root.pub             # [npm 分发] 签发用根公钥（单行 Base64）
-├── index.nshpkg         # [npm 分发] NSH 签名扩展包（最大 8 MiB）
+├── root.pub             # 默认布局的签发根公钥（单行 Base64）
+├── index.nshpkg         # 默认布局的 NSH 签名扩展包（最大 8 MiB）
 ├── tsconfig.json        # [仅开发]   继承 nsh check . 生成的 .nsh/tsconfig.json
 ├── index.nsh.tsx        # [仅开发]   默认导出激活函数，可导入 client/ 下组件
 └── client/
@@ -208,6 +208,24 @@ ctx.actions.register({
 
 ## 签名与安装
 
+### 在 npm 包中声明扩展
+
+保留包根目录的 `nsh.json`。如需把签名包放在 `lib/` 等子目录，可在 `package.json` 中声明相对路径。将示例中的 `root` 替换为签发根公钥的单行 Base64 值，将 `nsh.json` 和声明指向的文件加入 npm 的 `files`。
+
+```json
+{
+  "dshNsh": {
+    "id": "org.example.dsh.greeting",
+    "extension": "./lib/index.nshpkg",
+    "root": "<Base64 根公钥>"
+  }
+}
+```
+
+同一对象也可以放在 `dsh` 的 `nsh` 字段，宿主兼容字面键 `"dsh.nsh"`。多个声明必须一致。`id` 须与根目录 `nsh.json` 和签名包一致。`extension` 从 `./` 开始，以 `.nshpkg` 结尾，路径中每级均需为包内真实目录或文件。声明无效时拒绝加载。没有任何声明时沿用包根目录的 `index.nshpkg` 和 `root.pub`。
+
+### 生成签名包
+
 密钥放仓库外、离线保管根私钥。每次发布递增 `nsh.json` 的整数 `build` 并同步两份清单版本，确保 `.secret` 不入包：
 
 ```sh
@@ -222,6 +240,8 @@ nsh publish . --extension --host dev.dshnsh.app --api 1.0 --key ../greeting-keys
 nsh verify index.nshpkg --root root.pub && bun pm pack --dry-run
 ```
 
+采用声明布局时，先创建输出目录，将上面的发布和验签路径都换成声明中的路径。验签使用对应的根公钥文件，发布前检查打包清单。两种布局共用 NSH 签名、宿主 ID、API 兼容性和本机信任校验。
+
 * **本机安装**：使用打包版宿主并核对 `nsh/app.json` 的 ID 为 `dev.dshnsh.app`（`nsh build` 用临时 ID）。在插件管理页安装或选「安装本机扩展」（仅读当前 profile 直接依赖；配对设备走管理 RPC，直连官方 gateway 无此接口）。
 * **授权与更新**：每台设备核对包名、ID、SHA-256 根指纹与认证状态后「信任并安装」（取消仅留后端）。常规更新递增 `build`；换根/改绑/停用发布者须先「卸载本机扩展并撤销信任」并重启，新绑定重新确认。
 
@@ -229,7 +249,7 @@ nsh verify index.nshpkg --root root.pub && bun pm pack --dry-run
 
 | 现象 | 核对项 |
 | --- | --- |
-| 只有后端 | profile 直接依赖、发布清单、`nsh.json`/`root.pub`/`index.nshpkg`、设备管理 RPC、宿主版本 |
+| 只有后端 | profile 直接依赖、发布清单、`nsh.json`、扩展声明或默认布局文件、设备管理 RPC、宿主版本 |
 | 认证签名装不上 | 客户端是否含该登记、证书有效期、撤销记录、发布公钥、旧授权是否已撤销 |
 | 更新被拒 | 已装 `build`、`nsh --version`、宿主 `dev.dshnsh.app` 与 API `1.0`、`nsh verify` |
 | 挂载点未现 | `packageName`、ID、后端启用态、触发条件、`keyed` 键或 `chain` 的 `select` 返回值 |
