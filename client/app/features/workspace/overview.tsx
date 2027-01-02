@@ -184,13 +184,6 @@ function ActivityGroup(p: {
 
 type OverviewProps = { store: DshStore; details: DetailLayout };
 
-function OverviewIcon() {
-  // Fit the Gallery text glyph's 13×15 frame to the adjacent 14×12 sidebar frame.
-  return <View style={{ transform: [{ scaleX: 14 / 13 }, { scaleY: 12 / 15 }] }}>
-    <Icon name="menu" size={16} tint={colors.text} />
-  </View>;
-}
-
 export function Overview(p: OverviewProps & { ssh?: WorkspaceProviderController }) {
   const { overviewOpen: open, overviewPlacement: mode } = p.details;
   const t = translator(p.store);
@@ -207,7 +200,7 @@ export function Overview(p: OverviewProps & { ssh?: WorkspaceProviderController 
       else={
         <GlassKey
           titleBar
-          icon={OverviewIcon}
+          icon="menu"
           testID="desktop-overview"
           label={label()}
           expanded={open()}
@@ -222,7 +215,7 @@ export function Overview(p: OverviewProps & { ssh?: WorkspaceProviderController 
         align="end"
         offset={9}
         margin={10}
-        trigger={<GlassKey titleBar icon={OverviewIcon} testID="desktop-overview" label={label()} />}
+        trigger={<GlassKey titleBar icon="menu" testID="desktop-overview" label={label()} />}
         popupStyle={{
           ...popupSurface(),
           width: 324,

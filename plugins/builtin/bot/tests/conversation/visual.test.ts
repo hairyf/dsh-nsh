@@ -171,15 +171,16 @@ for (const platform of ["windows", "macos"] as const)
     const expanded = app.layout("id:bot-sidebar-pane")!.width;
     expect(expanded >= 240).toBe(true);
     for (const folded of [false, true, false]) {
-      const side = app.layout("id:bot-sidebar-pane")!;
+      const side = app.layout("id:bot-sidebar-pane");
       const fold = app.layout("id:desktop-fold")!;
       expect(app.shows("id:desktop-title-search")).toBe(false);
-      expect(folded ? side.width < 100 : side.width === expanded).toBe(true);
+      expect(side?.width ?? 0).toBe(folded ? 0 : expanded);
       expect(fold.x >= 0 && fold.x < (platform === "windows" ? 40 : 140)).toBe(true);
-      expect(side.y).toBe(0);
+      if (!folded) expect(side!.y).toBe(0);
       expect(app.layout("id:app-message-list")!.y >= fold.y + fold.height).toBe(true);
       expect(app.layout("id:bot-details")!.y).toBe(app.layout("id:app-message-list")!.y + 2);
-      await app.press("id:bot-open-search");
+      if (folded) await app.keyboard.press("mod+k");
+      else await app.press("id:bot-open-search");
       await app.waitFor("text:搜索 Bot、对话和消息");
       await app.type("id:bot-search", "命令行工具");
       await app.waitFor("text:接入命令行工具需要注意什么？");
@@ -197,7 +198,7 @@ for (const platform of ["windows", "macos"] as const)
       await app.waitFor("id:bot-search >> text:Chief");
       await app.press("id:bot-search >> text:Chief");
       await app.waitFor("text:请核对消息来源和侧边栏设置。");
-      expect(app.layout("id:bot-sidebar-pane")!.width).toBe(side.width);
+      expect(app.layout("id:bot-sidebar-pane")?.width).toBe(side?.width);
       await app.press("id:desktop-fold");
     }
   });
@@ -222,18 +223,18 @@ test("Shell：经典 → DS Bot → 经典，快捷键搜索不串模式", async
   expect(app.shows('id:desktop-title-drag')).toBe(false);
   for (const folded of [false, true]) {
     const pane = app.layout('id:bot-sidebar-pane')!;
-    expect(folded ? pane.width < 100 : pane.width >= 240).toBe(true);
+    expect(folded ? !pane : pane.width >= 240).toBe(true);
     expect(app.shows("id:desktop-title-search")).toBe(false);
     const fold = app.layout('id:desktop-fold')!;
     expect(fold.x >= 0 && fold.x < 40).toBe(true);
-    expect(pane.y).toBe(app.layout("id:ds-bot-root")!.y);
+    if (!folded) expect(pane.y).toBe(app.layout("id:ds-bot-root")!.y);
     expect(app.layout("id:app-main-surface")!.y >= fold.y + fold.height).toBe(true);
     await app.keyboard.press("mod+k");
     await app.waitFor("id:bot-search");
     expect(app.shows(classic)).toBe(false);
     await app.keyboard.press("escape");
     expect(app.shows("id:bot-search")).toBe(false);
-    if (!folded) await app.press('id:desktop-fold');
+    await app.press("id:desktop-fold");
   }
   await app.press('id:app-nav-settings');
   await app.waitFor('id:settings-nav-ds-bot-models');

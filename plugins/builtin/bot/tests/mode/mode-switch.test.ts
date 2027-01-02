@@ -35,9 +35,9 @@ for (const [platform, width, height, zh] of [
     // The drawer uses window coordinates. Give the shell the full viewport before measuring it.
     await app.press("id:hide-controls");
     if (width !== 1280) await app.press("id:chat-open-drawer");
-    const roundTrip = async (rail: boolean) => {
-      if (rail) await app.press("id:desktop-fold");
+    const roundTrip = async (folded: boolean) => {
       for (const bot of [true, false]) {
+        if (folded) await app.press("id:desktop-fold");
         const text = bot ? (zh ? "前往 DS Bot" : "Go to DS Bot") : (zh ? "回到经典模式" : "Back to Classic");
         const mark = bot ? "id:mode-icon-ds-bot" : "id:mode-icon-classic";
         await app.waitFor(mark);
@@ -46,7 +46,7 @@ for (const [platform, width, height, zh] of [
         expect(app.shows("id:mode-more")).toBe(false);
         const chip = width === 1280;
         expect(app.shows("id:desktop-mode-switch")).toBe(chip);
-        expect(app.shows("id:mode-chevron")).toBe(!rail && !chip);
+        expect(app.shows("id:mode-chevron")).toBe(!folded && !chip);
         if (chip) {
           expect(app.count(toggle)).toBe(1);
           expect(app.texts(toggle)).toEqual([text]);
@@ -54,8 +54,8 @@ for (const [platform, width, height, zh] of [
           const fold = app.layout("id:desktop-fold")!;
           const button = app.layout(toggle)!;
           const actions = app.layout("id:desktop-title-actions");
-          if (rail) expect(button.x > fold.x * 2 + fold.width).toBe(true);
-          else expect(button.x - fold.x - fold.width).toBe(4);
+          if (folded) expect(app.layout("id:app-main-surface")!.x).toBe(0);
+          expect(button.x - fold.x - fold.width).toBe(4);
           expect(button.y + button.height / 2).toBe(fold.y + fold.height / 2);
           expect(button.x + button.width < (actions?.x ?? width) && !button.clipped).toBe(true);
         } else {

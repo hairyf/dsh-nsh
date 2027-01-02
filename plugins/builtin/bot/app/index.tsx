@@ -398,8 +398,8 @@ function TeamHome(p: Props) {
     composing.set(false);
     inbox.set(open);
   }
-  const rail = () => !narrow() && p.desktopSidebar.folded();
-  const sidebarWidth = () => rail() ? chrome.sidebar.rail : p.desktopSidebar.width();
+  const sidebarWidth = () => (p.desktopSidebar.folded() ? 0 : p.desktopSidebar.width());
+  const rail = () => !narrow() && sidebarWidth() > 0 && sidebarWidth() < chrome.sidebar.min;
   const sizing = createDetailSizing(sidebarWidth);
   function setDetails(open: boolean) {
     if (details() === open) return;
@@ -425,7 +425,7 @@ function TeamHome(p: Props) {
       return;
     }
     animatePanels();
-    p.desktopSidebar.setFolded(!rail());
+    p.desktopSidebar.setFolded(!p.desktopSidebar.folded());
   }
   effect(() => {
     if (platform.os === "android" && showMain() && !covered() && !narrowSidebar())
@@ -484,7 +484,7 @@ function TeamHome(p: Props) {
       return rail();
     },
     search,
-    toggleRail: fold,
+    toggleRail: () => p.desktopSidebar.resize(chrome.sidebar.initial),
     get unread() {
       return unread();
     },
@@ -708,7 +708,7 @@ function TeamHome(p: Props) {
       layout={{
         rail,
         width: sidebarWidth,
-        minWidth: chrome.sidebar.min,
+        minWidth: chrome.sidebar.rail,
         maxWidth: chrome.sidebar.max,
         minContentWidth: 320,
         resize: p.desktopSidebar.resize,

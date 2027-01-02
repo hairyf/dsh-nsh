@@ -27,7 +27,10 @@ export function WorkspaceFrame(p: {
   onLayout?: () => void;
 }) {
   const { Sidebar, Content, Overlays } = p;
-  const rail = () => !p.compact && p.layout.rail();
+  const visible = () => !p.compact && p.layout.width() > 0;
+  const rail = () => visible() && p.layout.rail();
+  const fixedRail = () => rail() && p.layout.minWidth > chrome.sidebar.rail;
+  const width = () => (fixedRail() ? chrome.sidebar.rail : p.layout.width());
   const drawer = () => p.compact || !!p.layout.drawerOnRail?.();
   // Some mobile content already owns its own safe area (including its keyboard).
   const inset = () => !!p.layout.insetContent;
@@ -37,7 +40,7 @@ export function WorkspaceFrame(p: {
   const trailing = signal(0);
   const insets = {
     left: () => {
-      const offset = rail() ? chrome.sidebar.rail : p.compact ? 0 : p.layout.width();
+      const offset = visible() ? width() : 0;
       return Math.max(0, leading() + (rail() ? 16 : 8) - offset);
     },
     right: () => titleBar().right / interfaceScale() + trailing() + 14,
@@ -50,19 +53,25 @@ export function WorkspaceFrame(p: {
       paddingLeft: inset() ? safeArea().left : 0, paddingRight: inset() ? safeArea().right : 0,
     }}>
       <View style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-        <ResizablePanelGroup axis="horizontal" disabled={p.locked || p.compact || rail()}
-          handleClass="h-full w-1 bg-transparent" handleThumbClass={handleThumb}
-          handleAccessibilityLabel={p.zh ? "调整侧栏宽度" : "Resize sidebar"}>
-          <ResizablePanel testID={p.ids?.sidebar ?? "app-sidebar-pane"} visible={!p.compact}
-            minSize={p.compact ? 0 : rail() ? chrome.sidebar.rail : p.layout.minWidth}
-            maxSize={p.compact ? undefined : rail() ? chrome.sidebar.rail : p.layout.maxWidth}
-            size={p.compact ? undefined : rail() ? chrome.sidebar.rail : p.layout.width()}
+        <ResizablePanelGroup
+          axis="horizontal"
+          disabled={p.locked || !visible() || fixedRail()}
+          handleClass="h-full w-1 bg-transparent"
+          handleThumbClass={handleThumb}
+          handleAccessibilityLabel={p.zh ? "调整侧栏宽度" : "Resize sidebar"}
+        >
+          <ResizablePanel
+            testID={p.ids?.sidebar ?? "app-sidebar-pane"}
+            visible={visible()}
+            minSize={visible() ? (fixedRail() ? chrome.sidebar.rail : p.layout.minWidth) : 0}
+            maxSize={fixedRail() ? chrome.sidebar.rail : p.layout.maxWidth}
+            size={visible() ? width() : undefined}
             onResize={({ size }) => {
-              if (!p.compact && !rail() && size >= p.layout.minWidth) p.layout.resize(size);
+              if (visible() && !fixedRail() && size >= p.layout.minWidth) p.layout.resize(size);
             }}
             style={{ backgroundColor: colors.sidebar, paddingTop: titleInset() }}
           >
-            <If when={!p.compact}>
+            <If when={visible()}>
               <Sidebar rail={rail()} />
             </If>
           </ResizablePanel>
@@ -99,7 +108,8 @@ export function WorkspaceFrame(p: {
           compact={p.compact}
           disabled={p.locked}
           zh={p.zh}
-          rail={rail()}
+          railWidth={rail() ? width() : 0}
+          sidebarOpen={visible() || (drawer() && p.layout.drawerOpen())}
           onFold={p.compact && p.hideDrawerButton ? undefined : fold}
           Actions={p.TitleActions}
           modes={p.titleModes}

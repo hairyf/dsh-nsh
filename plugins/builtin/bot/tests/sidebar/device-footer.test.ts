@@ -58,7 +58,7 @@ for (const [platform, width, height, colorScheme] of [
     };
     checkFooter(false);
     if (foldable) {
-      await app.press("id:desktop-fold");
+      await app.drag("label:Resize sidebar", { x: -240, y: 0 });
       checkFooter(true);
     }
     const actions = foldable ? ["system"] : platform === "ios" ? ["button"] : ["button", "system"];

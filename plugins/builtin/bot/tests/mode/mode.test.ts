@@ -80,9 +80,9 @@ for (const folded of [false, true])
       storage: { "app.mode": "ds-bot", "desktop.sidebar": JSON.stringify({ width: 310, folded }) },
     });
     await app.press("id:restore");
-    await app.waitFor("id:mode-restoring >> id:bot-sidebar-pane");
-    const before = app.layout("id:bot-sidebar-pane")!;
-    expect(before.width).toBe(folded ? 68 : 310);
+    await app.waitFor("id:mode-restoring >> id:desktop-fold");
+    const before = app.layout("id:bot-sidebar-pane")?.width ?? 0;
+    expect(before).toBe(folded ? 0 : 310);
     expect(app.shows("id:desktop-title-search")).toBe(false);
     for (const id of [
       "desktop-fold",
@@ -94,7 +94,9 @@ for (const folded of [false, true])
       "app-nav-schedules",
       "app-nav-settings",
     ]) {
-      expect(app.accessibility("id:" + id)?.disabled).toBe(true);
+      if (folded && id !== "desktop-fold" && id !== "mode-switch")
+        expect(app.shows("id:" + id)).toBe(false);
+      else expect(app.accessibility("id:" + id)?.disabled).toBe(true);
     }
     for (const key of ["ctrl+k", "ctrl+b", "ctrl+shift+m", "ctrl+n", "tab", "enter"])
       await app.keyboard.press(key);
@@ -106,7 +108,9 @@ for (const folded of [false, true])
     expect(app.shows("text:Premature RPC")).toBe(false);
     await app.press("id:release");
     await app.waitFor("id:ds-bot-root");
-    expect(app.layout("id:bot-sidebar-pane")!.width).toBe(before.width);
+    expect(app.layout("id:bot-sidebar-pane")?.width ?? 0).toBe(before);
+    if (folded) await app.press("id:desktop-fold");
+    expect(app.layout("id:bot-sidebar-pane")!.width).toBe(310);
     expect(app.shows("id:mode-restoring")).toBe(false);
     await app.press("id:app-nav-settings");
     await app.waitFor("id:settings-sidebar");

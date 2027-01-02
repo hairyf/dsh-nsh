@@ -121,7 +121,13 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   await app.press("label:More");
   await app.press("text:Progress");
   await app.waitFor("id:detail-tab-progress");
-  const position = app.layout(collapse);
+  // The native animation can leave a fractional x (e.g. 1139.99988 instead of 1140).
+  const position = app.layout(collapse)!;
+  const expectPosition = (id: string) => {
+    const frame = app.layout(id)!;
+    expect(Math.abs(frame.x - position.x)).toBeLessThan(0.001);
+    expect({ ...frame, x: position.x }).toEqual(position);
+  };
   const workspace = app.layout("id:dsh-nsh-sidebar");
   expect(position?.width).toBe(28);
   expect(position?.height).toBe(28);
@@ -132,7 +138,7 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   clock.pause();
   await app.press(collapse);
   await clock.runFor(75);
-  expect(app.layout(expand)).toEqual(position);
+  expectPosition(expand);
   expect(app.accessibility(expand)?.expanded).toBe(false);
   await app.press(expand);
   await clock.runFor(55);
@@ -140,14 +146,14 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   await clock.runFor(70);
   await app.press(expand);
   await clock.runFor(440);
-  expect(app.layout(collapse)).toEqual(position);
+  expectPosition(collapse);
   expect(app.count(panel)).toBe(1);
   expect(app.accessibility("id:detail-tab-progress")?.selected).toBe(true);
   await app.press(collapse);
   await clock.runFor(440);
   expect(app.shows("id:session-detail")).toBe(false);
   expect(app.layout("id:dsh-nsh-sidebar")).toEqual(workspace);
-  expect(app.layout(expand)).toEqual(position);
+  expectPosition(expand);
   await app.press("id:chat-title-pill");
   await clock.runFor(440);
   clock.resume();
@@ -156,7 +162,7 @@ test("native desktop: the corner key stays put through rapid reversals and prese
   expect(app.value(input)).toBe("unsent");
 });
 
-test("native desktop: reduced motion, folded rail and narrow detail entry", async () => {
+test("native desktop: reduced motion, hidden sidebar and narrow detail entry", async () => {
   const app = await open(fixture, { ...desktop, reducedMotion: true, storage: { layout_detail_panel_open: "false" } });
   await app.waitFor(expand);
   await app.press(expand);
@@ -165,7 +171,8 @@ test("native desktop: reduced motion, folded rail and narrow detail entry", asyn
   expect(app.shows("id:session-detail")).toBe(false);
   await app.press("id:desktop-fold");
   expect(app.shows("id:app-nav-agents")).toBe(false);
-  expect(app.shows("id:app-nav-settings")).toBe(true);
+  expect(app.shows("id:app-nav-settings")).toBe(false);
+  expect(app.layout("id:app-main-surface")!.x).toBe(0);
   await app.setViewport(720, 800);
   await app.press(expand);
   await app.waitFor(panel);
@@ -209,9 +216,14 @@ test("native desktop: terminal opens inside the right detail sidebar without a s
   expect(app.shows(panel)).toBe(true);
   expect(app.shows("id:terminal-command")).toBe(false);
   await spawn(2);
-  await app.setViewport(950, 800);
+  await app.setViewport(900, 800);
   expect(app.shows(panel)).toBe(true);
   expect(app.shows("id:terminal-output")).toBe(true);
+  await app.press("id:desktop-fold");
+  expect(app.shows("id:app-mobile-drawer")).toBe(false);
+  expect(app.layout("id:app-main-surface")!.x).toBe(0);
+  expect(app.shows("id:terminal-output")).toBe(true);
+  await app.press("id:desktop-fold");
   await app.setViewport(1280, 800);
   await app.press("id:detail-tab-changes");
   await app.waitUntil(() => !app.shows("id:terminal-output"));

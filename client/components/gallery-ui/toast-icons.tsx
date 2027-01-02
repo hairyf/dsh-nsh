@@ -11,20 +11,119 @@ export type LucideElement =
   | { tag: "polyline" | "polygon"; points: string };
 
 export const lucide = {
-  "key": [{"tag":"path","d":"m2 21 9.6-9.6"},{"tag":"path","d":"m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"},{"tag":"circle","cx":15.5,"cy":7.5,"r":5.5}],
-  "activity": [{"tag":"path","d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}],
-  "server": [{"tag":"rect","width":20,"height":8,"x":2,"y":2,"rx":2},{"tag":"rect","width":20,"height":8,"x":2,"y":14,"rx":2},{"tag":"line","x1":6,"x2":6.01,"y1":6,"y2":6},{"tag":"line","x1":6,"x2":6.01,"y1":18,"y2":18}],
-  "folder-search": [{"tag":"path","d":"M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"},{"tag":"path","d":"m21 21-1.9-1.9"},{"tag":"circle","cx":17,"cy":17,"r":3}],
-  "rotate-cw": [{"tag":"path","d":"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"},{"tag":"path","d":"M21 3v5h-5"}],
-  "list-tree": [{"tag":"path","d":"M8 5h13"},{"tag":"path","d":"M13 12h8"},{"tag":"path","d":"M13 19h8"},{"tag":"path","d":"M3 10a2 2 0 0 0 2 2h3"},{"tag":"path","d":"M3 5v12a2 2 0 0 0 2 2h3"}],
-  "circle-question-mark": [{"tag":"circle","cx":12,"cy":12,"r":10},{"tag":"path","d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"},{"tag":"path","d":"M12 17h.01"}],
-  "command": [{"tag": "path", "d": "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"}],
-  "circle-check": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m16 9-5.5 5.5L8 12"}],
-  "circle-x": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "m15 9-6 6"}, {"tag": "path", "d": "m9 9 6 6"}],
-  "info": [{"tag": "circle", "cx": 12.0, "cy": 12.0, "r": 10.0}, {"tag": "path", "d": "M12 16v-4"}, {"tag": "path", "d": "M12 8h.01"}],
-  "loader-circle": [{"tag": "path", "d": "M21 12a9 9 0 1 1-6.219-8.56"}],
-  "triangle-alert": [{"tag": "path", "d": "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}, {"tag": "path", "d": "M12 9v4"}, {"tag": "path", "d": "M12 17h.01"}],
-  "x": [{"tag": "path", "d": "M18 6 6 18"}, {"tag": "path", "d": "m6 6 12 12"}],
+  "panel-left": [
+    { tag: "rect", width: 18, height: 18, x: 3, y: 3, rx: 2 },
+    { tag: "path", d: "M9 3v18" },
+  ],
+  "panel-left-dashed": [
+    { tag: "rect", width: 18, height: 18, x: 3, y: 3, rx: 2 },
+    { tag: "path", d: "M9 14v1" },
+    { tag: "path", d: "M9 19v2" },
+    { tag: "path", d: "M9 3v2" },
+    { tag: "path", d: "M9 9v1" },
+  ],
+  "panel-right": [
+    { tag: "rect", width: 18, height: 18, x: 3, y: 3, rx: 2 },
+    { tag: "path", d: "M15 3v18" },
+  ],
+  "panel-right-dashed": [
+    { tag: "rect", width: 18, height: 18, x: 3, y: 3, rx: 2 },
+    { tag: "path", d: "M15 14v1" },
+    { tag: "path", d: "M15 19v2" },
+    { tag: "path", d: "M15 3v2" },
+    { tag: "path", d: "M15 9v1" },
+  ],
+  minus: [{ tag: "path", d: "M5 12h14" }],
+  square: [{ tag: "rect", width: 18, height: 18, x: 3, y: 3, rx: 2 }],
+  copy: [
+    { tag: "rect", width: 14, height: 14, x: 8, y: 8, rx: 2 },
+    { tag: "path", d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" },
+  ],
+  "maximize-2": [
+    { tag: "path", d: "M15 3h6v6" },
+    { tag: "path", d: "m21 3-7 7" },
+    { tag: "path", d: "m3 21 7-7" },
+    { tag: "path", d: "M9 21H3v-6" },
+  ],
+  "minimize-2": [
+    { tag: "path", d: "m14 10 7-7" },
+    { tag: "path", d: "M20 10h-6V4" },
+    { tag: "path", d: "m3 21 7-7" },
+    { tag: "path", d: "M4 14h6v6" },
+  ],
+  monitor: [
+    { tag: "rect", width: 20, height: 14, x: 2, y: 3, rx: 2 },
+    { tag: "line", x1: 8, x2: 16, y1: 21, y2: 21 },
+    { tag: "line", x1: 12, x2: 12, y1: 17, y2: 21 },
+  ],
+  key: [
+    { tag: "path", d: "m2 21 9.6-9.6" },
+    { tag: "path", d: "m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19" },
+    { tag: "circle", cx: 15.5, cy: 7.5, r: 5.5 },
+  ],
+  activity: [
+    {
+      tag: "path",
+      d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2",
+    },
+  ],
+  server: [
+    { tag: "rect", width: 20, height: 8, x: 2, y: 2, rx: 2 },
+    { tag: "rect", width: 20, height: 8, x: 2, y: 14, rx: 2 },
+    { tag: "line", x1: 6, x2: 6.01, y1: 6, y2: 6 },
+    { tag: "line", x1: 6, x2: 6.01, y1: 18, y2: 18 },
+  ],
+  "folder-search": [
+    {
+      tag: "path",
+      d: "M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1",
+    },
+    { tag: "path", d: "m21 21-1.9-1.9" },
+    { tag: "circle", cx: 17, cy: 17, r: 3 },
+  ],
+  "rotate-cw": [
+    { tag: "path", d: "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" },
+    { tag: "path", d: "M21 3v5h-5" },
+  ],
+  "list-tree": [
+    { tag: "path", d: "M8 5h13" },
+    { tag: "path", d: "M13 12h8" },
+    { tag: "path", d: "M13 19h8" },
+    { tag: "path", d: "M3 10a2 2 0 0 0 2 2h3" },
+    { tag: "path", d: "M3 5v12a2 2 0 0 0 2 2h3" },
+  ],
+  "circle-question-mark": [
+    { tag: "circle", cx: 12, cy: 12, r: 10 },
+    { tag: "path", d: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" },
+    { tag: "path", d: "M12 17h.01" },
+  ],
+  command: [
+    { tag: "path", d: "M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" },
+  ],
+  "circle-check": [
+    { tag: "circle", cx: 12.0, cy: 12.0, r: 10.0 },
+    { tag: "path", d: "m16 9-5.5 5.5L8 12" },
+  ],
+  "circle-x": [
+    { tag: "circle", cx: 12.0, cy: 12.0, r: 10.0 },
+    { tag: "path", d: "m15 9-6 6" },
+    { tag: "path", d: "m9 9 6 6" },
+  ],
+  info: [
+    { tag: "circle", cx: 12.0, cy: 12.0, r: 10.0 },
+    { tag: "path", d: "M12 16v-4" },
+    { tag: "path", d: "M12 8h.01" },
+  ],
+  "loader-circle": [{ tag: "path", d: "M21 12a9 9 0 1 1-6.219-8.56" }],
+  "triangle-alert": [
+    { tag: "path", d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" },
+    { tag: "path", d: "M12 9v4" },
+    { tag: "path", d: "M12 17h.01" },
+  ],
+  x: [
+    { tag: "path", d: "M18 6 6 18" },
+    { tag: "path", d: "m6 6 12 12" },
+  ],
 } satisfies Record<string, LucideElement[]>;
 
 /** The name of an icon the gallery draws. */

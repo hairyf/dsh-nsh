@@ -16,6 +16,8 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
   if (chip) {
     const button = app.layout(mode)!;
     const toggle = app.layout(fold)!;
+    expect(app.accessibility(fold)?.label).toBe("Collapse sidebar");
+    expect(app.accessibility(fold)?.expanded).toBe(true);
     expect(button.x).toBe(rail ? chrome.sidebar.rail + 12 : toggle.x + toggle.width + 4);
     expect(button.height).toBe(24);
     expect(app.shows("id:desktop-title-search")).toBe(false);
@@ -47,13 +49,21 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
   }
 }
 
-function checkRail(app: App, bot: boolean) {
-  navigation(app, bot, true);
+function checkHidden(app: App) {
+  expect(app.layout(surface)!.x).toBe(0);
+  expect(app.shows("id:dsh-nsh-sidebar")).toBe(false);
+  expect(app.shows("label:Resize sidebar")).toBe(false);
+  expect(app.accessibility(fold)?.label).toBe("Expand sidebar");
+  expect(app.accessibility(fold)?.expanded).toBe(false);
+  expect(app.layout(mode)!.x).toBe(app.layout(fold)!.x + app.layout(fold)!.width + 4);
+}
+
+function checkRail(app: App) {
+  navigation(app, true, true);
   const axis = chrome.sidebar.rail / 2;
-  for (const id of [fold, schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
+  for (const id of [schedules, plugin, "id:app-nav-devices", "id:app-nav-settings"]) {
     expect(Math.abs(center(app.layout(id)!) - axis) <= 1).toBe(true);
   }
-  if (!bot) return;
   let previous = app.layout("id:app-nav-devices")!;
   for (const id of [plugin, schedules, "id:app-nav-settings"]) {
     const button = app.layout(id)!;
@@ -76,88 +86,84 @@ function checkRail(app: App, bot: boolean) {
 }
 
 for (const colorScheme of ["dark", "light"] as const) {
-  test(`Shell ${colorScheme}: both modes share rail, content edge, row rhythm and icon axis`, async () => {
-    const app = await open(fixture, { platform: "windows", width: 1280, height: 900, colorScheme, reducedMotion: true });
+  test(`Shell ${colorScheme}: both desktop toggles hide the whole sidebar and retain their own widths`, async () => {
+    const options = {
+      platform: "windows",
+      width: 1280,
+      height: 900,
+      colorScheme,
+      reducedMotion: true,
+    } as const;
+    const app = await open(fixture, options);
+    const handle = "label:Resize sidebar";
+    const classic = "id:app-sidebar-pane";
     await app.waitFor(plugin);
     await app.waitFor("id:mode-icon-ds-bot");
     navigation(app, false, false);
-    const expandedEdge = app.layout(surface)!.x;
+    await app.drag(handle, { x: 50, y: 0 });
+    const wider = app.layout(classic)!.width;
+    expect(wider).toBeGreaterThan(chrome.sidebar.initial);
+    const toggle = app.layout(fold);
+    await app.press(fold);
+    checkHidden(app);
+    expect(app.layout(fold)).toEqual(toggle);
     await app.press(mode);
     await app.waitFor(atlas);
     navigation(app, true, false);
-    expect(app.layout(surface)!.x).toBe(expandedEdge);
-    const originalWidth = app.layout(pane)!.width;
-    await app.press(mode);
-    await app.waitFor("id:app-composer-input");
-    navigation(app, false, false);
-    await app.press(fold);
-    await app.waitFor("id:app-nav-chats-label", { state: "gone" });
-    checkRail(app, false);
-    const edge = app.layout(surface)!.x;
-    await app.press(mode);
-    await app.waitFor(atlas);
-    checkRail(app, true);
-    await app.press(atlas);
-    await app.waitFor("text:Hello Atlas");
-    await app.hover(main);
-    checkRail(app, true);
-    expect(app.layout(surface)!.x).toBe(edge);
-    expect(app.accessibility(atlas)?.selected).toBe(true);
-    await app.setViewport(1640, 900);
-    checkRail(app, true);
-    expect(app.layout(surface)!.x).toBe(edge);
-    await app.press(fold);
-    navigation(app, true, false);
-    expect(app.layout(pane)!.width).toBe(originalWidth);
-    await app.press(fold);
-    checkRail(app, true);
-    await app.hover(mode);
-    await app.waitFor("text:Back to Classic");
-    await app.press(mode);
-    await app.waitFor("id:app-composer-input");
-    checkRail(app, false);
-    expect(app.layout(surface)!.x).toBe(edge);
-    await app.press(fold);
-    navigation(app, false, false);
-  });
-}
-
-test("Shell: resizing either sidebar moves the same edge and saves the expanded width", async () => {
-  const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true });
-  await app.waitFor(mode);
-  const handle = "label:Resize sidebar";
-  const classic = "id:app-sidebar-pane";
-  await app.drag(handle, { x: 50, y: 0 });
-  const wider = app.layout(classic)!.width;
-  expect(wider).toBeGreaterThan(chrome.sidebar.initial);
-  const edge = app.layout(surface)!.x;
-  await app.press(mode);
-  await app.waitFor(atlas);
-  expect(app.layout(pane)!.width).toBe(wider);
-  expect(app.layout(surface)!.x).toBe(edge);
-  await app.drag(handle, { x: 200, y: 0 });
-  expect(app.layout(pane)!.width).toBe(chrome.sidebar.max);
-  await app.drag(handle, { x: -250, y: 0 });
-  expect(app.layout(pane)!.width).toBe(chrome.sidebar.min);
-  expect(JSON.parse(app.storage()["desktop.sidebar"]).width).toBe(chrome.sidebar.min);
-  const narrowEdge = app.layout(surface)!.x;
-  await app.press(mode);
-  await app.waitFor("id:app-composer-input");
-  expect(app.layout(classic)!.width).toBe(chrome.sidebar.min);
-  expect(app.layout(surface)!.x).toBe(narrowEdge);
-});
-
-for (const folded of [true, false]) {
-  test(`Shell: desktop.sidebar folded=${folded} survives a mode drawer and switches both ways`, async () => {
-    const saved = { width: 310, folded };
-    const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true,
-      storage: { "app.mode": "ds-bot", "desktop.sidebar": JSON.stringify(saved) } });
-    const preference = () => JSON.parse(app.storage()["desktop.sidebar"]);
-    await app.waitFor(atlas);
-    navigation(app, true, folded);
+    expect(app.layout(pane)!.width).toBe(chrome.sidebar.initial);
     await app.press(atlas);
     await app.waitFor("text:Hello Atlas");
     await app.type("id:bot-input", "Bot draft");
+    const avatarSizes = () =>
+      ["id:bot-avatar-bot:chief", "id:bot-avatar-bot:a"].map((id) => app.layout(id)!.width);
+    const original = avatarSizes();
+    await app.drag(handle, { x: -160, y: 0 });
+    expect(avatarSizes()).toEqual(original);
+    await app.drag(handle, { x: -100, y: 0 });
+    checkRail(app);
+    expect(avatarSizes()).toEqual(original);
+    expect(app.accessibility(atlas)?.selected).toBe(true);
+    await app.press(fold);
+    checkHidden(app);
+    expect(app.layout(fold)).toEqual(toggle);
+    await app.setViewport(1640, 900);
+    checkHidden(app);
+    await app.press(fold);
+    checkRail(app);
+    expect(app.value("id:bot-input")).toBe("Bot draft");
+    await app.press(mode);
+    await app.waitFor("id:app-composer-input");
+    checkHidden(app);
+    await app.press(fold);
+    expect(app.layout(classic)!.width).toBe(wider);
+    const reopened = await open(fixture, { ...options, storage: app.storage() });
+    await reopened.waitFor(plugin);
+    expect(reopened.layout(classic)!.width).toBe(wider);
+    await reopened.press(mode);
+    await reopened.waitFor(atlas);
+    checkRail(reopened);
+    await reopened.drag(handle, { x: 350, y: 0 });
+    expect(reopened.layout(pane)!.width).toBe(chrome.sidebar.max);
+    navigation(reopened, true, false);
+  });
+}
+
+for (const folded of [true, false]) {
+  test(`Shell: legacy desktop.sidebar folded=${folded} survives a drawer and switches both ways`, async () => {
+    const saved = { width: 310, folded };
+    const app = await open(fixture, { platform: "windows", width: 1280, height: 900, reducedMotion: true,
+      storage: { "app.mode": "ds-bot", "desktop.sidebar": JSON.stringify(saved) } });
+    await app.waitFor("id:ds-bot-root");
+    if (folded) {
+      checkHidden(app);
+      await app.press(fold);
+    }
+    await app.waitFor(atlas);
+    expect(app.layout(pane)!.width).toBe(saved.width);
+    await app.press(atlas);
+    await app.waitFor("text:Hello Atlas");
+    await app.type("id:bot-input", "Bot draft");
+    if (!folded) await app.press(fold);
     await app.setViewport(580, 900);
     await app.press("id:chat-open-drawer");
     await app.waitFor("id:bot-mobile-drawer");
@@ -165,14 +171,12 @@ for (const folded of [true, false]) {
     await app.keyboard.press("escape");
     await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
     await app.setViewport(1280, 900);
-    navigation(app, true, folded);
-    expect(preference()).toEqual(saved);
-    await app.press(fold);
-    navigation(app, true, !folded);
-    expect(preference()).toEqual({ ...saved, folded: !folded });
+    if (!folded) checkHidden(app);
+    else navigation(app, true, false);
     await app.press(mode);
     await app.waitFor("id:app-composer-input");
-    navigation(app, false, !folded);
+    if (folded) checkHidden(app);
+    else navigation(app, false, false);
     await app.type("id:app-composer-input", "Classic draft");
     await app.setViewport(1280, 450);
     await app.press("id:chat-open-drawer");
@@ -181,13 +185,12 @@ for (const folded of [true, false]) {
     await app.press(mode);
     await app.waitFor("id:bot-input");
     await app.setViewport(1280, 900);
-    navigation(app, true, !folded);
-    expect(preference()).toEqual({ ...saved, folded: !folded });
     expect(app.value("id:bot-input")).toBe("Bot draft");
     await app.keyboard.press("mod+shift+m");
     await app.waitFor("id:app-composer-input");
-    navigation(app, false, !folded);
     expect(app.value("id:app-composer-input")).toBe("Classic draft");
+    if (folded) checkHidden(app);
+    else navigation(app, false, false);
   });
 }
 

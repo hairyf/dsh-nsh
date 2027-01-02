@@ -7,6 +7,7 @@ import { UpdateAction } from "./app-update";
 import { ModeMenu, type Modes } from "./modes";
 import { glass, ModelTrigger } from "../ui/conversation-trigger";
 import { Button as BaseButton } from "nsh/base";
+import { LucideIcon } from "../../components/gallery-ui/toast-icons";
 import { getActiveAppPlugins } from "../../inject/app";
 import {
   computed,
@@ -65,20 +66,26 @@ export function TitleBar(props: {
   compact: boolean;
   onFold?: () => void;
   zh: boolean;
-  rail: boolean;
+  railWidth: number;
+  sidebarOpen: boolean;
   modes?: Modes;
   Actions?: () => JSX.Element;
 }) {
   const { Actions } = props;
-  const leftInset = () =>
-    titleBar().left / interfaceScale() +
-    (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10);
-  const gap = () => (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 + 12 : 4);
+  const foldLabel = () =>
+    props.sidebarOpen
+      ? props.zh
+        ? "收起侧栏"
+        : "Collapse sidebar"
+      : props.zh
+        ? "展开侧栏"
+        : "Expand sidebar";
+  const leftInset = () => titleBar().left / interfaceScale() + 10;
+  const gap = () => Math.max(4, props.railWidth + 12 - leftInset() - titleKey.width);
   const modeStart = () => leftInset() + (props.onFold ? titleKey.width + gap() : 0);
   const rightInset = () => titleBar().right / interfaceScale();
   const rightEdge = () => rightInset() + props.rightWidth + 20;
   const available = () => viewport().width - modeStart() - rightEdge();
-  const hover = () => ({ backgroundColor: colors.sidebarSelected });
   return (
     <View
       desktop={{ windowDrag: !props.shared }}
@@ -108,21 +115,19 @@ export function TitleBar(props: {
           <BaseButton
             disabled={props.disabled}
             testID={props.compact ? "chat-open-drawer" : "desktop-fold"}
-            accessibilityLabel={
-              props.compact
-                ? props.zh
-                  ? "对话"
-                  : "Chats"
-                : props.zh
-                  ? "切换侧栏"
-                  : "Toggle sidebar"
-            }
+            accessibilityLabel={foldLabel()}
+            expanded={props.sidebarOpen}
+            tooltip={<Tip label={foldLabel()} placement="bottom" />}
             onPress={props.onFold}
             style={titleKey}
-            hoverStyle={hover()}
+            hoverStyle={{ backgroundColor: colors.sidebarSelected }}
             focusVisibleStyle={focusRing()}
           >
-            <Icon name="sidebar" size={16} tint={colors.text} />
+            <LucideIcon
+              name={props.sidebarOpen ? "panel-left" : "panel-left-dashed"}
+              size={16}
+              tint={colors.text}
+            />
           </BaseButton>
         </If>
         <If when={props.modes}>
@@ -176,32 +181,17 @@ function WindowButtons(p: { zh: boolean }) {
       {button(
         "minimize",
         () => (p.zh ? "最小化" : "Minimize"),
-        <Icon name="minus" size={16} tint={colors.text} />,
+        <LucideIcon name="minus" size={16} tint={colors.text} />,
       )}
       {button(
         "maximize",
         () => (maximized() ? (p.zh ? "还原" : "Restore") : p.zh ? "最大化" : "Maximize"),
-        <If
-          when={maximized()}
-          else={
-            <View
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 1.5,
-                borderWidth: 1,
-                borderColor: colors.text,
-              }}
-            />
-          }
-        >
-          <Icon name="copy" size={16} tint={colors.text} />
-        </If>,
+        <LucideIcon name={maximized() ? "copy" : "square"} size={14} tint={colors.text} />,
       )}
       {button(
         "close",
         () => (p.zh ? "关闭" : "Close"),
-        <Icon name="close" size={16} tint={colors.text} />,
+        <LucideIcon name="x" size={16} tint={colors.text} />,
       )}
     </>
   );
@@ -307,9 +297,11 @@ export function DetailPanelKey(props: {
         ...(reduceMotion() ? {} : pressTransition("background-color")),
       }}
     >
-      <View style={{ transform: [{ scaleX: -1 }] }}>
-        <Icon name="sidebar" size={16} tint={colors.text} />
-      </View>
+      <LucideIcon
+        name={props.open ? "panel-right" : "panel-right-dashed"}
+        size={16}
+        tint={colors.text}
+      />
     </BaseButton>
   );
 }

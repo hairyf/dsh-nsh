@@ -58,7 +58,7 @@ for (const [platform, width, height, colorScheme] of [
       await app.press("id:bot-row-bot:a");
       await app.waitFor("text:Hello Atlas");
       await app.type("id:bot-input", "unsent");
-      await app.press("id:desktop-fold");
+      await app.drag("label:Resize sidebar", { x: -240, y: 0 });
     }
     await app.press(schedules);
     await app.waitFor("id:schedules-list-pane");
@@ -67,7 +67,7 @@ for (const [platform, width, height, colorScheme] of [
       expect(app.layout("id:schedules-list-pane")!.x >= side.x + side.width - 1).toBe(true);
       expect(app.accessibility(schedules)?.selected).toBe(true);
       expect(app.shows("id:compact-page-back")).toBe(false);
-      await app.press("id:desktop-fold");
+      await app.drag("label:Resize sidebar", { x: 220, y: 0 });
       expect(app.layout("id:bot-sidebar-pane")!.width > side.width).toBe(true);
     } else {
       if (platform === "android") await app.back();
