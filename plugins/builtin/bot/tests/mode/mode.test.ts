@@ -70,30 +70,51 @@ for (const platform of ["windows", "android"] as const)
     expect(app.storage()["app.mode"]).toBe("classic");
   });
 
-for (const folded of [false, true]) test(`desktop startup keeps the disabled mode frame in place, folded=${folded}`, async () => {
-  const app = await open('./mode.fixture.tsx', { ...options, width:1804, height:1162, colorScheme:folded ? 'dark' : 'light',
-    storage: { 'app.mode':'ds-bot', 'desktop.sidebar':JSON.stringify({width:310,folded}) } });
-  await app.press('id:restore');
-  await app.waitFor('id:mode-restoring >> id:bot-sidebar-pane');
-  const before = app.layout('id:bot-sidebar-pane')!;
-  expect(before.width).toBe(folded ? 68 : 310);
-  for (const id of ['desktop-fold','desktop-title-search','mode-switch','bot-compose','bot-plugins','bot-inbox','app-nav-devices','app-nav-schedules','app-nav-settings']) {
-    expect(app.accessibility('id:' + id)?.disabled).toBe(true);
-  }
-  for (const key of ['ctrl+k', 'ctrl+b', 'ctrl+shift+m', 'ctrl+n', 'tab', 'enter']) await app.keyboard.press(key);
-  expect(app.shows('id:bot-search')).toBe(false);
-  expect(app.shows('id:app-composer-input')).toBe(false);
-  expect(app.storage()['app.mode']).toBe('ds-bot');
-  await app.press('id:ready');
-  await app.waitFor('text:Checking inventory');
-  expect(app.shows('text:Premature RPC')).toBe(false);
-  await app.press('id:release');
-  await app.waitFor('id:ds-bot-root');
-  expect(app.layout('id:bot-sidebar-pane')!.width).toBe(before.width);
-  expect(app.shows('id:mode-restoring')).toBe(false);
-  await app.press('id:app-nav-settings');
-  await app.waitFor('id:settings-sidebar');
-});
+for (const folded of [false, true])
+  test(`desktop startup keeps the disabled mode frame in place, folded=${folded}`, async () => {
+    const app = await open("./mode.fixture.tsx", {
+      ...options,
+      width: 1804,
+      height: 1162,
+      colorScheme: folded ? "dark" : "light",
+      storage: { "app.mode": "ds-bot", "desktop.sidebar": JSON.stringify({ width: 310, folded }) },
+    });
+    await app.press("id:restore");
+    await app.waitFor("id:mode-restoring >> id:desktop-fold");
+    const before = app.layout("id:bot-sidebar-pane")?.width ?? 0;
+    expect(before).toBe(folded ? 0 : 310);
+    expect(app.shows("id:desktop-title-search")).toBe(false);
+    for (const id of [
+      "desktop-fold",
+      "mode-switch",
+      "bot-compose",
+      "bot-plugins",
+      "bot-inbox",
+      "app-nav-devices",
+      "app-nav-schedules",
+      "app-nav-settings",
+    ]) {
+      if (folded && id !== "desktop-fold" && id !== "mode-switch")
+        expect(app.shows("id:" + id)).toBe(false);
+      else expect(app.accessibility("id:" + id)?.disabled).toBe(true);
+    }
+    for (const key of ["ctrl+k", "ctrl+b", "ctrl+shift+m", "ctrl+n", "tab", "enter"])
+      await app.keyboard.press(key);
+    expect(app.shows("id:bot-search")).toBe(false);
+    expect(app.shows("id:app-composer-input")).toBe(false);
+    expect(app.storage()["app.mode"]).toBe("ds-bot");
+    await app.press("id:ready");
+    await app.waitFor("text:Checking inventory");
+    expect(app.shows("text:Premature RPC")).toBe(false);
+    await app.press("id:release");
+    await app.waitFor("id:ds-bot-root");
+    expect(app.layout("id:bot-sidebar-pane")?.width ?? 0).toBe(before);
+    if (folded) await app.press("id:desktop-fold");
+    expect(app.layout("id:bot-sidebar-pane")!.width).toBe(310);
+    expect(app.shows("id:mode-restoring")).toBe(false);
+    await app.press("id:app-nav-settings");
+    await app.waitFor("id:settings-sidebar");
+  });
 
 for (const [platform, width] of [['windows',1804],['windows',640],['android',390]] as const) test(`${platform} ${width}: startup only loads the engine inside the viewport`, async () => {
   const app = await open('./mode.fixture.tsx', { ...options, platform, width, height:width===1804 ? 1162 : 820,

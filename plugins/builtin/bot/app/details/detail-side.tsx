@@ -2,6 +2,7 @@ import {
   WorkspaceTab,
   WorkspaceTabStrip,
 } from "../../../../../client/app/features/workspace/workspace-tabs";
+import { TitleInsets } from "../../../../../client/app/shell/chrome";
 import { SideConversation } from "../../../../../client/app/features/workspace/side-conversation";
 import { chatRows, quoteReply, type Row } from "../conversation/conversation-rows";
 import { ReplyQuotes } from "../conversation/reply-quotes";
@@ -136,6 +137,8 @@ export function NewTab(p: {
   );
 }
 export function SideStrip(p: {
+  docked?: boolean;
+  startInset?: number;
   tools: PanelTools;
   workers?: boolean;
   started?: string;
@@ -150,6 +153,7 @@ export function SideStrip(p: {
   const order = signal<string[]>([]);
   const storageKey =
     "ds-bot.tabs." + JSON.stringify([p.chat.scope, p.chat.target.kind, p.chat.target.id]);
+  const insets = TitleInsets();
   const closedTab = signal<{ key: string }>();
   const opened = computed<{ keys: string[]; removed?: { key: string }; started?: string }>(
     (prev) => {
@@ -243,7 +247,9 @@ export function SideStrip(p: {
     <WorkspaceTabStrip
       label={t("工作区标签", "Workspace tabs")}
       wide={!p.chat.compact}
-      endInset={detailHeaderInset}
+      titleRow={p.docked || undefined}
+      startInset={p.startInset}
+      endInset={p.docked ? insets.right() : detailHeaderInset}
       entries={entries()}
       activeKey={p.active}
       onReorder={(from, target) =>
@@ -316,12 +322,14 @@ export function SideStrip(p: {
         ) : undefined
       }
       trailing={
-        <Tool
-          name="close"
-          label={t("关闭详情", "Close details")}
-          testID="bot-close-details"
-          onPress={p.close}
-        />
+        p.docked ? undefined : (
+          <Tool
+            name="close"
+            label={t("关闭详情", "Close details")}
+            testID="bot-close-details"
+            onPress={p.close}
+          />
+        )
       }
     />
   );

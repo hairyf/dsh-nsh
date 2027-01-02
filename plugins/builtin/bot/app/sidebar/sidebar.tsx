@@ -1,12 +1,19 @@
 // DS-Bot e818174f1, Apache-2.0: client/sidebar.js (BotRow, RoomRow, SectionBlock, Sidebar).
 import { cleanup, platform, computed, reduceMotion, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Tip, alpha, colors, focusRing, isDark } from "../../../../../client/components/gallery-ui";
+import {
+  Icon,
+  Tip,
+  alpha,
+  colors,
+  focusRing,
+  isDark,
+} from "../../../../../client/components/gallery-ui";
 import { Tool } from "../../../../../client/app/features/sessions/controls";
 import { keyOf, type Target } from "../../shared/api";
 import { Avatar, noteAvatarScroll, SidebarIcon } from "../avatar/avatar";
 import type { SidebarProps } from "../contracts";
-import { RAIL_AVATAR, RAIL_ITEM } from "../frame-layout";
+import { RAIL_ITEM } from "../frame-layout";
 import { RowMenu, SectionBlock } from "./sidebar-menu";
 import { rowStatus, sectionEntries } from "./sidebar-data";
 
@@ -150,8 +157,8 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
             ? {
                 ...row,
                 justifyContent: "center",
-                width: RAIL_ITEM,
-                height: RAIL_ITEM,
+                width: p.tile ? 60 : RAIL_ITEM,
+                height: p.tile ? 60 : RAIL_ITEM,
                 minHeight: RAIL_ITEM,
                 padding: 0,
                 borderRadius: 16,
@@ -184,7 +191,7 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
           hovered={hovered()}
           live={true}
           testID={"bot-avatar-" + keyOf(p.target)}
-          size={s.rail ? RAIL_AVATAR : p.tile ? (compact() ? 52 : 60) : 36}
+          size={p.tile ? (compact() ? 52 : 60) : 36}
         />
         <If when={!s.rail}>
           <If
@@ -194,7 +201,7 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
                 <View style={{ ...row, gap: 6 }}>
                   <Text
                     style={{
-                      fontSize: compact() ? 16 : 14,
+                      fontSize: compact() ? 16 : 13,
                       lineHeight: 20,
                       color: ink(),
                       fontWeight: selected() ? "500" : "400",
@@ -216,7 +223,7 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
                     <Text
                       style={{
                         flexShrink: 1,
-                        fontSize: 13,
+                        fontSize: platform.desktop ? 12 : 13,
                         lineHeight: 18,
                         numberOfLines: 1,
                         fontWeight: pending() ? "500" : "400",
@@ -283,7 +290,7 @@ function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void 
       <Text
         style={{
           flex: 1,
-          fontSize: p.compact ? 18 : 15,
+          fontSize: p.compact ? 18 : 14,
           fontWeight: "600",
           lineHeight: 22,
           color: ink(),
@@ -292,20 +299,20 @@ function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void 
       >
         DS Bot
       </Text>
-      <If when={!platform.desktop}>
-        <Button
-          testID="bot-open-search"
-          tooltip={<Tip label={p.t("搜索", "Search")} />}
-          accessibilityLabel={p.t("搜索", "Search")}
-          style={topButton()}
-          hoverStyle={{ backgroundColor: hover() }}
-          activeStyle={{ backgroundColor: active() }}
-          disabled={!props.openSearch}
-          onPress={props.openSearch}
-        >
-          <SidebarIcon name="search" size={p.compact ? 20 : 16} />
-        </Button>
-      </If>
+      <Button
+        testID="bot-open-search"
+        tooltip={<Tip label={p.t("搜索", "Search")} />}
+        accessibilityLabel={p.t("搜索", "Search")}
+        style={topButton()}
+        hoverStyle={{ backgroundColor: hover() }}
+        activeStyle={{ backgroundColor: active() }}
+        disabled={!props.openSearch}
+        onPress={props.openSearch}
+      >
+        <If when={platform.desktop} else={<SidebarIcon name="search" size={p.compact ? 20 : 16} />}>
+          <Icon name="search" size={p.compact ? 20 : 16} tint={colors.text} />
+        </If>
+      </Button>
       <InboxTools sidebar={p} />
     </View>
   );
@@ -439,6 +446,12 @@ export function Sidebar(p: SidebarProps) {
       </Scroll>
       <If when={!!p.rail}>
         <View style={{ alignItems: "center", paddingVertical: 8, gap: 8 }}>
+          <Tool
+            testID="bot-open-search"
+            name="search"
+            label={p.t("搜索", "Search")}
+            onPress={() => search.set("")}
+          />
           <InboxTools sidebar={p} />
         </View>
       </If>

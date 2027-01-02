@@ -352,8 +352,6 @@ export type Message = {
 };
 export type Page = {
   items: Message[];
-  /** Number of rows prepended by local pagination, before transcript projection. */
-  earlierCount?: number;
   sessionId?: string;
   roomId?: string;
   cursor?: JsonValue;

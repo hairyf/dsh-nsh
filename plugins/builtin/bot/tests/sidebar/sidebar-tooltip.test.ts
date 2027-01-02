@@ -26,7 +26,7 @@ test("conversation hover keeps previews in the list and shows only a name on the
     expect(count()).toBe(before);
     expect(app.shows(rowPreview)).toBe(true);
   }
-  await app.press("id:desktop-fold");
+  await app.drag("label:调整侧栏宽度", { x: -240, y: 0 });
   await app.waitFor(rowPreview, { state: "gone" });
   for (const [selector, name] of rows) {
     const before = app.count(`text:${name}`);
@@ -34,6 +34,6 @@ test("conversation hover keeps previews in the list and shows only a name on the
     await app.waitUntil(() => app.count(`text:${name}`) === before + 1);
     expect(app.texts().some((text) => text.includes(preview))).toBe(false);
   }
-  await app.press("id:desktop-fold");
+  await app.drag("label:调整侧栏宽度", { x: 220, y: 0 });
   await app.waitFor(rowPreview);
 });

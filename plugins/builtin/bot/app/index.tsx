@@ -26,7 +26,12 @@ import { Button, colors } from "../../../../client/components/gallery-ui";
 import { Actions } from "../../../../client/app/pages/layout";
 import { createConversationCache } from "../../../../client/shared/conversation-cache";
 import type { ModeProps as Props } from "@dsh-nsh/extensions";
-import { DetailPanelKey, GlassKey, workspaceHeader } from "../../../../client/app/shell/chrome";
+import {
+  DetailPanelKey,
+  GlassKey,
+  titleBarHeight,
+  workspaceHeader,
+} from "../../../../client/app/shell/chrome";
 import { watchBotNotifications } from "../notice/subscription";
 import {
   approvals,
@@ -393,8 +398,8 @@ function TeamHome(p: Props) {
     composing.set(false);
     inbox.set(open);
   }
-  const rail = () => !narrow() && p.desktopSidebar.folded();
-  const sidebarWidth = () => rail() ? chrome.sidebar.rail : p.desktopSidebar.width();
+  const sidebarWidth = () => (p.desktopSidebar.folded() ? 0 : p.desktopSidebar.width());
+  const rail = () => !narrow() && sidebarWidth() > 0 && sidebarWidth() < chrome.sidebar.min;
   const sizing = createDetailSizing(sidebarWidth);
   function setDetails(open: boolean) {
     if (details() === open) return;
@@ -420,7 +425,7 @@ function TeamHome(p: Props) {
       return;
     }
     animatePanels();
-    p.desktopSidebar.setFolded(!rail());
+    p.desktopSidebar.setFolded(!p.desktopSidebar.folded());
   }
   effect(() => {
     if (platform.os === "android" && showMain() && !covered() && !narrowSidebar())
@@ -479,7 +484,7 @@ function TeamHome(p: Props) {
       return rail();
     },
     search,
-    toggleRail: fold,
+    toggleRail: () => p.desktopSidebar.resize(chrome.sidebar.initial),
     get unread() {
       return unread();
     },
@@ -565,7 +570,17 @@ function TeamHome(p: Props) {
   function TitleActions() {
     return (
       <If when={panelToggle()}>
-        <DetailPanelKey open={details()} zh={p.store.settings().lang.startsWith("zh")} action={() => panelToggle()?.()} />
+        <DetailPanelKey
+          testID={
+            details() &&
+            (sizing.wide() || (platform.os === "windows" && sizing.layout().mode === "page"))
+              ? "bot-close-details"
+              : undefined
+          }
+          open={details()}
+          zh={p.store.settings().lang.startsWith("zh")}
+          action={() => panelToggle()?.()}
+        />
       </If>
     );
   }
@@ -693,7 +708,7 @@ function TeamHome(p: Props) {
       layout={{
         rail,
         width: sidebarWidth,
-        minWidth: chrome.sidebar.min,
+        minWidth: chrome.sidebar.rail,
         maxWidth: chrome.sidebar.max,
         minContentWidth: 320,
         resize: p.desktopSidebar.resize,
@@ -704,6 +719,7 @@ function TeamHome(p: Props) {
         insetContent: true,
       }}
       SidebarBody={SidebarBody}
+      sharedTitle={!!panelToggle()}
       TitleActions={TitleActions}
       Content={Content}
       Overlays={Overlays}
@@ -805,7 +821,6 @@ function ConversationPane(
           ...current,
           sessionId: session(),
           cursor: history.cursor(),
-          earlierCount: history.earlier()?.items.length ?? 0,
           items: [...(history.earlier()?.items ?? []), ...current.items],
         }
       : preview();
@@ -881,11 +896,14 @@ function ConversationPane(
     detailBack = handler;
     return () => { if (detailBack === handler) detailBack = closeDetails; };
   }
+  const fullWidth = () => platform.os === "windows" && p.sizing.layout().mode === "page";
   function DetailPane() {
     return (
       <If when={details() || (p.sizing.wide() && tools.tabs().length > 0)}>
         <View testID="bot-detail-pane" style={{ flex: 1 }}>
           <Details
+            docked={p.sizing.wide() || fullWidth()}
+            fullWidth={fullWidth()}
             worker={worker}
             tools={tools}
             chat={p}
@@ -911,11 +929,23 @@ function ConversationPane(
       dismiss={() => platform.os === "android" ? detailBack() : closeDetails()}
       Panel={DetailPane}
     >
+      <If when={platform.desktop}>
+        <View desktop={{ windowDrag: true }} style={{ height: titleBarHeight(), flexShrink: 0 }} />
+      </If>
       <View
         testID="bot-conversation-header"
-        style={platform.desktop
-          ? { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, pointerEvents: "box-none" }
-          : { flexShrink: 0 }}
+        style={
+          platform.desktop
+            ? {
+                position: "absolute",
+                top: titleBarHeight(),
+                left: 0,
+                right: 0,
+                zIndex: 1,
+                pointerEvents: "box-none",
+              }
+            : { flexShrink: 0 }
+        }
         onLayout={({ bounds }) => {
           if (bounds.size.height > 0) headerHeight.set(bounds.size.height);
         }}

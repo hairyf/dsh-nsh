@@ -57,6 +57,8 @@ export type SidebarProps = Base & {
   switchMode: () => void;
 };
 export type DetailsProps = {
+  docked?: boolean;
+  fullWidth?: boolean;
   tools: import("./details/panel-tools").PanelTools;
   worker: ReturnType<typeof signal<string | undefined>>;
   bindBack: (handler: () => void) => () => void;

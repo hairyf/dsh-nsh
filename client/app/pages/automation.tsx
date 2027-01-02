@@ -56,7 +56,7 @@ import type { Task, TaskHistory } from "../../shared/contracts/management";
 import { taskKey, taskTitle } from "../../shared/management";
 import { Action, Separator, Tool } from "../features/sessions/controls";
 import { createSchedulesState, type ScheduleFilter, type SchedulesController } from "../features/sessions/schedules-state";
-import { Field, Note, type PageProps, translator } from "./layout";
+import { pageTop, Field, Note, type PageProps, translator } from "./layout";
 import {
   COMMON_TIME_ZONES,
   draftValidationError,
@@ -197,8 +197,16 @@ export function Schedules(p: PageProps & {
   const createHitSlop = { top: 6, bottom: 6, left: 0, right: 0 };
 
   const listPane = (
-    <Scroll testID="schedules-list-pane" style={{ flex: 1, backgroundColor: colors.background }}
-      contentStyle={{ paddingHorizontal: p.compact ? 16 : 32, paddingTop: p.compact ? 14 : 28, paddingBottom: 40, gap: 16 }}>
+    <Scroll
+      testID="schedules-list-pane"
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentStyle={{
+        paddingHorizontal: p.compact ? 16 : 32,
+        paddingTop: pageTop(p.compact ? 14 : 28),
+        paddingBottom: 40,
+        gap: 16,
+      }}
+    >
       <View style={{ width: "100%", maxWidth: 960, alignSelf: "center", gap: 16 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
           <Text style={{ fontSize: 22, fontWeight: "700", color: colors.text }}>{t("定时任务", "Schedules")}</Text>

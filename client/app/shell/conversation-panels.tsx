@@ -1,4 +1,4 @@
-import { safeArea, View, windowSize, type JSX } from "nsh";
+import { platform, safeArea, View, windowSize, type JSX } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, Sheet } from "nsh/base";
 import { backdrop, colors, sheetGrabber, sheetPanel } from "../../components/gallery-ui";
 import { handleThumb } from "../../components/gallery-ui/look/workspace";
@@ -89,8 +89,27 @@ function DetailOverlay(p: {
   const dismiss = ({ open }: { open: boolean }) => {
     if (!open && p.mode !== "panel") p.dismiss();
   };
+  // A native full-window dialog covers the app-drawn caption buttons on Windows.
+  // Keep compact workspace pages in the same window as the caption instead.
+  const inline = () => platform.os === "windows" && p.mode === "page";
   return (
     <>
+      <If when={inline() && p.shown}>
+        <View
+          testID="compact-workspace-page"
+          accessibilityLabel={label()}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: colors.background,
+          }}
+        >
+          <Panel />
+        </View>
+      </If>
       <If when={p.mode === "drawer"}>
         <Sheet
           open={p.shown}
@@ -115,7 +134,7 @@ function DetailOverlay(p: {
           </If>
         </Sheet>
       </If>
-      <If when={p.mode === "sheet"}>
+      <If when={!inline() && p.mode === "sheet"}>
         <Sheet
           open={p.shown}
           side="bottom"
@@ -123,7 +142,7 @@ function DetailOverlay(p: {
           onOpenChange={dismiss}
           detents={[
             { height: Math.round(windowSize().height / 2) },
-            { height: windowSize().height - safeArea().top - 12 },
+            { height: windowSize().height - Math.max(safeArea().top, titleBarHeight()) - 12 },
           ]}
           grabber
           grabberStyle={sheetGrabber()}
@@ -142,7 +161,7 @@ function DetailOverlay(p: {
           <Panel />
         </Sheet>
       </If>
-      <If when={p.mode === "page"}>
+      <If when={!inline() && p.mode === "page"}>
         <Dialog
           open={p.shown}
           onOpenChange={dismiss}

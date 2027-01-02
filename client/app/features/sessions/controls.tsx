@@ -5,6 +5,7 @@ import { lucide, LucideIcon, type LucideName } from "../../../components/gallery
 import {
   alpha,
   colors,
+  density,
   focusRing,
   Icon,
   type IconName,
@@ -23,7 +24,13 @@ import {
 
 export const pointer = platform.desktop;
 export const rowHeight = pointer ? 32 : 44;
-export const label = () => ({ color: colors.text, flex: 1, minWidth: 0, fontSize: pointer ? 14 : 16, numberOfLines: 1 });
+export const label = () => ({
+  color: colors.text,
+  flex: 1,
+  minWidth: 0,
+  fontSize: pointer ? density.body : 16,
+  numberOfLines: 1,
+});
 export const feedback = (selected = false) => ({
   activeStyle: pressFade,
   hoverStyle: selected ? undefined : { backgroundColor: alpha(colors.text, 0.05) },
@@ -34,12 +41,32 @@ export const rowStyle = (selected = false): ViewStyle => ({
   paddingHorizontal: 8, backgroundColor: selected ? colors.sidebarSelected : "transparent", ...pressTransition(),
 });
 
-type Mark = "archive" | "unarchive" | "more-vertical" | "pin" | "pin-filled" | "history" | "monitor" | "ellipsis" | "folder-plus" | "compose";
+type Mark =
+  | "archive"
+  | "unarchive"
+  | "more-vertical"
+  | "pin"
+  | "pin-filled"
+  | "history"
+  | "ellipsis"
+  | "folder-plus"
+  | "compose";
 export type GlyphName = IconName | Mark | LucideName;
 
 // Additional strokes use the gallery icon grid and follow the same theme as Icon.
 export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) {
-  const extra = () => ["archive", "unarchive", "more-vertical", "pin", "pin-filled", "history", "monitor", "ellipsis", "folder-plus", "compose"].includes(props.name);
+  const extra = () =>
+    [
+      "archive",
+      "unarchive",
+      "more-vertical",
+      "pin",
+      "pin-filled",
+      "history",
+      "ellipsis",
+      "folder-plus",
+      "compose",
+    ].includes(props.name);
   const size = props.size ?? 16;
   if (Object.hasOwn(lucide, props.name)) return <LucideIcon name={props.name as LucideName} size={size} tint={props.tint ?? colors.muted} />;
   return (
@@ -61,9 +88,6 @@ export function Glyph(props: { name: GlyphName; size?: number; tint?: string }) 
           case "history":
             c.arc(10, 10, 7.25, 2.75, 9.8); c.moveTo(2.5, 3.5); c.lineTo(2.5, 7.5); c.lineTo(6.5, 7.5);
             c.moveTo(10, 6); c.lineTo(10, 10); c.lineTo(13, 12);
-            break;
-          case "monitor":
-            c.roundRect(2, 3, 16, 11, 2); c.moveTo(10, 14); c.lineTo(10, 17); c.moveTo(6, 17); c.lineTo(14, 17);
             break;
           case "archive":
           case "unarchive": {

@@ -36,6 +36,7 @@ import { DesktopLifecycle } from "./desktop-lifecycle";
 import { BackHandler } from "nsh/mobile";
 import { Button } from "nsh/base";
 import { colors, Icon } from "../../components/gallery-ui";
+import { LucideIcon } from "../../components/gallery-ui/toast-icons";
 import {
   findSidebarPlugin,
   formatWorkspaceSessionNotice,
@@ -86,7 +87,7 @@ import {
 } from "../utils/session-notifications";
 import { createModes, primaryMode } from "./modes";
 import { Overview } from "../features/workspace/overview";
-import { DetailPanelKey, workspaceHeader } from "./chrome";
+import { DetailPanelKey, GlassKey, workspaceHeader } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
@@ -113,6 +114,49 @@ function CompactBack(p: { label: string; onPress: () => void }) {
       <Text style={{ fontSize: 14, color: colors.text }}>{p.label}</Text>
     </Button>
   );
+}
+
+type SidebarPreference = { width: number; folded: boolean };
+
+function createDesktopSidebar(mode: () => string): ModeProps["desktopSidebar"] {
+  // Keep the old shared value as the initial preference for each unedited mode.
+  const fallback = signal<SidebarPreference>({ width: chrome.sidebar.initial, folded: false });
+  const preferences = signal<Record<string, SidebarPreference>>({});
+  const current = () => {
+    const saved = preferences()[mode()];
+    return Number.isFinite(saved?.width) && typeof saved?.folded === "boolean" ? saved : fallback();
+  };
+  const clamp = (width: number) =>
+    sidebarWidth(
+      width,
+      viewport().width,
+      mode() === "classic" ? chrome.sidebar.min : chrome.sidebar.rail,
+    );
+  const key = "desktop.sidebars";
+  let writes = Promise.resolve();
+  if (platform.desktop) {
+    const read = (key: string) =>
+      Storage.getItem(key)
+        .then((raw) => raw && JSON.parse(raw))
+        .catch(() => null);
+    writes = Promise.all([read("desktop.sidebar"), read(key)]).then(([legacy, saved]) => {
+      if (Number.isFinite(legacy?.width))
+        fallback.set({ width: legacy.width, folded: legacy.folded === true });
+      if (saved) preferences.set({ ...saved, ...preferences() });
+    });
+  }
+  function update(change: Partial<SidebarPreference>) {
+    preferences.set({ ...preferences(), [mode()]: { ...current(), ...change } });
+    writes = writes.then(() => Storage.setItem(key, JSON.stringify(preferences()))).catch(() => {});
+  }
+  return {
+    folded: () => current().folded,
+    width: () => clamp(current().width),
+    resize: (width) => update({ width: clamp(width) }),
+    setFolded(folded) {
+      if (!compactWindow() && folded !== current().folded) update({ folded });
+    },
+  };
 }
 
 export function Shell(props: { store: DshStore }) {
@@ -200,6 +244,19 @@ export function Shell(props: { store: DshStore }) {
         mobileConnection.mode()?.kind !== "remote" &&
         !!mobileConnection.resumeFailure(),
   );
+  if (platform.os === "windows") {
+    const win = currentWindow();
+    effect(() => {
+      const system = recovering() || modelSetup() || mobileConnection.needsOnboarding();
+      win.set({
+        titleBar: {
+          style: "hidden",
+          height: chrome.titleHeight,
+          controls: system ? "system" : "app",
+        },
+      });
+    });
+  }
   const page = linkedSignal<AppPage>(() => {
     scope();
     return "chats";
@@ -284,10 +341,11 @@ export function Shell(props: { store: DshStore }) {
       store.showNotice("DSH NSH", message, error ? "warning" : "info"),
     ),
   );
-  const folded = signal(false),
-    search = signal(false);
-  const width = signal<number>(chrome.sidebar.initial);
-  const preferredWidth = () => sidebarWidth(width(), viewport().width);
+  const search = signal(false);
+  const sidebarMode = () => (modes.active() ?? modes.preview())?.meta.id ?? "classic";
+  const desktopSidebar = createDesktopSidebar(sidebarMode);
+  const folded = desktopSidebar.folded;
+  const preferredWidth = () => Math.max(chrome.sidebar.min, desktopSidebar.width());
   const chatSession = computed(() => (page() === "chats" ? store.activeSessionId() : null));
   const findInChat = linkedSignal((): FindRequest | null => {
     chatSession();
@@ -321,44 +379,19 @@ export function Shell(props: { store: DshStore }) {
   });
   const details = createDetailLayout(
     chatSession,
-    () => (folded() ? chrome.sidebar.rail : preferredWidth()),
+    () => (folded() ? 0 : preferredWidth()),
     browserSession,
     () => workspacePath(store),
   );
   const forcedRail = () => !desktopSettings() && details.layout().rail;
-  const railOnly = () => folded() || forcedRail();
-  const useDrawer = computed(() => compact() || forcedRail());
+  const railOnly = () => !folded() && forcedRail();
   const drawer = linkedSignal((): boolean => {
-    useDrawer();
+    compact();
     return false;
   });
-  const actualWidth = () => (railOnly() ? chrome.sidebar.rail : preferredWidth());
-  let edited = false;
-  const save = () => {
-    edited = true;
-    void Storage.setItem("desktop.sidebar", JSON.stringify({ width: width(), folded: folded() }));
-  };
-  void Storage.getItem("desktop.sidebar").then((raw) => {
-    if (!raw || edited) return;
-    const value = JSON.parse(raw);
-    if (Number.isFinite(value.width)) width.set(value.width);
-    folded.set(value.folded === true);
-  });
-  const desktopSidebar: ModeProps["desktopSidebar"] = {
-    folded,
-    width: preferredWidth,
-    resize(size) {
-      width.set(sidebarWidth(size, viewport().width));
-      save();
-    },
-    setFolded(value) {
-      if (compact() || value === folded()) return;
-      folded.set(value);
-      save();
-    },
-  };
+  const actualWidth = () => (folded() ? 0 : forcedRail() ? chrome.sidebar.rail : preferredWidth());
   const fold = () => {
-    if (useDrawer()) {
+    if (compact()) {
       drawer.update((v) => !v);
       return;
     }
@@ -857,7 +890,6 @@ export function Shell(props: { store: DshStore }) {
     search: openSearch,
     drawerOpen: drawer,
     setDrawer: (open) => drawer.set(open),
-    drawerOnRail: forcedRail,
   };
   function StartupFrame() {
     const startup = modes.preview()?.modeStartup;
@@ -866,8 +898,9 @@ export function Shell(props: { store: DshStore }) {
     const ignore = () => {};
     const layout: ModeLayout = {
       ...classicLayout,
-      rail: folded,
-      width: () => startup?.width ?? preferredWidth(),
+      rail: () => !folded() && desktopSidebar.width() < chrome.sidebar.min,
+      width: () => (folded() ? 0 : (startup?.width ?? desktopSidebar.width())),
+      minWidth: chrome.sidebar.rail,
       fold: ignore,
       search: ignore,
       resize: ignore,
@@ -906,7 +939,6 @@ export function Shell(props: { store: DshStore }) {
       <WorkspaceFrame
         locked
         titleModes={titleSwitch() ? modes : undefined}
-        searchShortcut={shortcut().search}
         zh={zh()}
         compact={compact()}
         layout={layout}
@@ -1191,7 +1223,38 @@ export function Shell(props: { store: DshStore }) {
           <If when={(!!chatSession() || !!ssh()?.isProject()) && !details.maximized()}>
             <Overview store={store} details={details} ssh={ssh()} />
           </If>
-          <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
+          <If when={details.wide() && details.shown()}>
+            <GlassKey
+              titleBar
+              label={
+                details.maximized()
+                  ? zh()
+                    ? "还原工作区"
+                    : "Restore pane"
+                  : zh()
+                    ? "展开工作区"
+                    : "Maximize pane"
+              }
+              icon={() => (
+                <LucideIcon
+                  name={details.maximized() ? "minimize-2" : "maximize-2"}
+                  size={16}
+                  tint={colors.text}
+                />
+              )}
+              action={() => details.setMaximized(!details.maximized())}
+            />
+          </If>
+          <DetailPanelKey
+            testID={
+              platform.os === "windows" && details.shown() && details.layout().mode === "page"
+                ? "workspace-close"
+                : undefined
+            }
+            open={details.shown()}
+            zh={zh()}
+            action={details.toggle}
+          />
         </If>
       );
     }
@@ -1199,8 +1262,12 @@ export function Shell(props: { store: DshStore }) {
       <WorkspaceFrame
         zh={zh()}
         compact={compact()}
-        searchShortcut={shortcut().search}
-        settings={desktopSettings() && showSettings()}
+        sharedTitle={
+          platform.desktop &&
+          (mode
+            ? mode.sharedTitle && !showSettings() && !sidebarContent.active()
+            : page() === "chats")
+        }
         TitleActions={TitleActions}
         titleModes={titleSwitch() ? modes : undefined}
         ids={mode?.ids}

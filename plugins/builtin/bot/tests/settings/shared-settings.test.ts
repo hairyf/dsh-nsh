@@ -173,7 +173,7 @@ test("Bot footer and search share classic settings without losing the draft or p
     await app.waitFor(general);
     await app.waitFor(group);
     expect(app.shows("id:bot-search")).toBe(false);
-    await app.press("id:desktop-title-search");
+    await app.keyboard.press("mod+k");
     expect(app.shows("id:bot-search")).toBe(false);
     expect(app.shows("text:Search chats, workspaces, files, settings and actions")).toBe(false);
     await app.press(section);

@@ -40,30 +40,55 @@ export function lines(value: string) {
   return value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 }
 
+// WorkspaceFrame already reserves the desktop caption row above every page.
+export const pageTop = (touch: number) => (platform.desktop ? 8 : touch);
+
 export function Page(p: { id: string; compact: boolean; title: string; subtitle?: string; actions?: JSX.Element; toolbar?: JSX.Element; children: JSX.Element; wide?: boolean }) {
   const column = () => ({
     width: "100%" as const, maxWidth: p.wide ? 1048 : 804, alignSelf: "center" as const,
     paddingHorizontal: p.compact ? 16 : 24, gap: 20,
   });
   const header = () => (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-      <View style={{ flexGrow: 1, flexBasis: p.compact ? 150 : 170, minWidth: 0, gap: 5 }}>
-        <Text style={{ fontSize: p.compact ? 23 : 27, fontWeight: "600", letterSpacing: -0.5, color: colors.text }}>{p.title}</Text>
-        <If when={p.subtitle}><Note text={p.subtitle!} /></If>
+    <View style={{ gap: 5 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+        <View style={{ flexGrow: 1, flexBasis: p.compact ? 150 : 170, minWidth: 0, gap: 5 }}>
+          <Text
+            style={{
+              fontSize: p.compact ? 23 : 27,
+              fontWeight: "600",
+              letterSpacing: -0.5,
+              color: colors.text,
+            }}
+          >
+            {p.title}
+          </Text>
+          <If when={!platform.desktop && p.subtitle}>
+            <Note text={p.subtitle!} />
+          </If>
+        </View>
+        {p.actions}
       </View>
-      {p.actions}
+      <If when={platform.desktop && p.subtitle}>
+        <Note text={p.subtitle!} />
+      </If>
     </View>
   );
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <If when={!!p.toolbar}>
-        <View style={{ ...column(), paddingTop: p.compact ? 18 : 36 }}>
+        <View style={{ ...column(), paddingTop: pageTop(p.compact ? 18 : 36) }}>
           {header()}
           {p.toolbar}
         </View>
       </If>
       <Scroll testID={`app-${p.id}-page`} keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
-        <View style={{ ...column(), paddingTop: p.toolbar ? 20 : p.compact ? 18 : 36, paddingBottom: 72 }}>
+        <View
+          style={{
+            ...column(),
+            paddingTop: p.toolbar ? 20 : pageTop(p.compact ? 18 : 36),
+            paddingBottom: 72,
+          }}
+        >
           <If when={!p.toolbar}>{header()}</If>
           {p.children}
         </View>

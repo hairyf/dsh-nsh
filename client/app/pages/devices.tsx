@@ -14,7 +14,7 @@ import { GatewayPairCard } from "./devices/pair-card";
 import { Caption, DeviceAction, Heading, pane } from "./devices/parts";
 import { RelayCard } from "./devices/relay-card";
 import { HostEditor, SshHostsCard } from "./devices/ssh-hosts";
-import { type PageProps, translator } from "./layout";
+import { pageTop, type PageProps, translator } from "./layout";
 import { RemoteAccountCard } from "./remote-account";
 
 export { GatewayPairCard };
@@ -202,7 +202,8 @@ export function Devices(
           maxWidth: 1048,
           alignSelf: "center",
           paddingHorizontal: 24,
-          paddingVertical: 36,
+          paddingTop: pageTop(36),
+          paddingBottom: 36,
         }}
       >
         <Text

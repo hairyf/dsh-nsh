@@ -11,7 +11,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const title = app.layout("text:今天想做点什么？")!;
     const bar = app.layout("id:desktop-draft-bar")!;
     const card = app.layout("id:app-composer-surface")!;
-    expect(logo.width).toBe(38);
+    expect(logo.width).toBe(32);
     expect(logo.height).toBe(title.height);
     expect(logo.y - title.y).toBe(1);
     expect(logo.x + logo.width <= title.x).toBe(true);
@@ -233,12 +233,17 @@ function aligned(app: App, left: 12 | 20, ...keys: string[]) {
   const bar = app.layout("id:chat-conversation-bar")!;
   const pill = app.layout(title)!;
   expect(bar.y).toBe(surface.y);
-  expect(bar.height).toBe(46);
-  expect(pill.x - surface.x).toBe(left);
-  expect(pill.y - surface.y).toBe(9);
+  expect(bar.height).toBe(40);
+  if (left === 20) expect(pill.x - surface.x).toBe(left);
+  else {
+    const drawer = app.layout("id:chat-open-drawer")!;
+    expect(pill.x).toBeGreaterThanOrEqual(drawer.x + drawer.width);
+  }
+  expect(pill.y - surface.y).toBe(6);
   expect(pill.height).toBe(28);
   const y = center(app, title);
-  expect(y - surface.y).toBe(23);
+  expect(y - surface.y).toBe(20);
+  expect(y).toBe(center(app, "id:desktop-title-actions"));
   expect(app.shows(create)).toBe(false);
   for (const key of keys) {
     expect(center(app, key)).toBe(center(app, "id:desktop-title-actions"));
@@ -294,21 +299,33 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
     await app.setViewport(width, 800);
     const fixed = app.layout(collapse);
     aligned(app, 20, overview, collapse);
-    for (const tool of ["id:workspace-new-tab", "label:Maximize pane"]) {
-      expect(Math.abs(center(app, tool) - app.layout("id:app-main-surface")!.y - 34) <= 0.5).toBe(
-        true,
-      );
+    const maximize = "label:Maximize pane";
+    expect(app.count(maximize)).toBe(1);
+    expect(app.layout("id:session-detail-panel")!.y).toBe(app.layout("id:app-main-surface")!.y);
+    for (const tool of ["id:workspace-new-tab", maximize]) {
+      expect(Math.abs(center(app, tool) - center(app, title)) <= 0.5).toBe(true);
     }
+    const zoom = app.layout(maximize)!;
+    expect(fixed!.x - zoom.x - zoom.width).toBe(6);
+    await app.press(maximize);
+    await app.waitFor("label:Restore pane");
+    expect(app.shows(title)).toBe(false);
+    await app.press("label:Restore pane");
+    await app.waitFor(title);
     await app.hover(collapse);
     await app.press(collapse);
     await app.waitFor(expand);
+    expect(app.shows(maximize)).toBe(false);
     expect(app.layout(expand)).toEqual(fixed);
     for (const key of [overview, expand]) {
       await app.hover(key);
       aligned(app, 20, overview, expand);
     }
+    const anchor = app.layout(overview)!;
+    expect(anchor.x + anchor.width + 6).toBe(fixed!.x);
     await app.press(overview);
     await app.waitFor("id:overview-group-person");
+    expect(app.layout(overview)).toEqual(anchor);
     expect(app.texts("id:overview-changes")).toEqual(["Review"]);
     expect(app.shows("id:overview-panel")).toBe(width === 1560);
     expect(app.shows("id:overview-popup")).toBe(width === 1280);
@@ -319,6 +336,12 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
     expect(app.layout(collapse)).toEqual(fixed);
     await app.setColorScheme("dark");
   }
+  await app.drag("label:Resize details panel", { x: 250, y: 0 });
+  const tab = app.layout("id:detail-tab-new")!;
+  const add = app.layout("id:workspace-new-tab")!;
+  expect(tab.clipped).toBe(false);
+  expect(tab.x + tab.width <= add.x).toBe(true);
+  expect(add.x + add.width <= app.layout("label:Maximize pane")!.x).toBe(true);
   await app.press("id:app-nav-chats");
   await app.waitFor(`${title} >> text:New chat`);
   await app.waitFor(expand);
@@ -328,7 +351,8 @@ test("classic desktop: title bar actions stay aligned through hover, resize, col
   aligned(app, 12);
   expect(app.shows(overview)).toBe(false);
   singleLine(app, "New chat");
-  await app.press("id:desktop-search-icon");
+  expect(app.shows("id:desktop-search-icon")).toBe(false);
+  await app.keyboard.press("mod+k");
   await app.waitFor("text:Search chats, workspaces, files, settings and actions");
   await app.keyboard.press("escape");
 });

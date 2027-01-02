@@ -1403,9 +1403,10 @@ export const ZH = {
   'Sections in this reply: {section}': '这条回复的目录：{section}',
 
   // Time and usage
-  'Today {time}': '今天 {time}',
-  'Yesterday {time}': '昨天 {time}',
-  'Ran for {duration}': '本次用时 {duration}',
+  "Today {time}": "今天 {time}",
+  "Yesterday {time}": "昨天 {time}",
+  "Tomorrow {time}": "明天 {time}",
+  "Ran for {duration}": "本次用时 {duration}",
   "No background work detected": "未检测到后台任务",
   "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot 未记录到这条回复的工具调用或正在运行的后台任务。",
   'File not found: {path}': '文件不存在：{path}',

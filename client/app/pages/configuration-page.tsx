@@ -1,6 +1,6 @@
-import { type JSX, Scroll, View, Text } from "nsh";
+import { type JSX, platform, Scroll, View, Text } from "nsh";
 import { Button, buttonLabel, dialogTitle, toastTitle } from "../../components/gallery-ui";
-import { Actions, Note } from "./layout";
+import { pageTop, Actions, Note } from "./layout";
 export function ConfigurationPage(p: {
   id: string;
   compact: boolean;
@@ -53,28 +53,33 @@ export function ConfigurationPage(p: {
           maxWidth: 900,
           alignSelf: "center",
           paddingHorizontal: p.compact ? 16 : 32,
-          paddingTop: p.compact ? 18 : 36,
+          paddingTop: pageTop(p.compact ? 18 : 36),
           paddingBottom: 70,
           gap: p.description ? 28 : 12,
         }}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: p.description ? 10 : 8,
-            minHeight: p.description ? 0 : 38,
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <View style={{ gap: 6, maxWidth: "100%" }}>
-            <Text style={p.description ? dialogTitle() : toastTitle()}>
-              {p.title}
-            </Text>
-            <If when={!!p.description}><Note text={p.description} /></If>
+        <View style={{ gap: 6 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: p.description ? 10 : 8,
+              minHeight: p.description ? 0 : 38,
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <View style={{ gap: 6, maxWidth: "100%" }}>
+              <Text style={p.description ? dialogTitle() : toastTitle()}>{p.title}</Text>
+              <If when={!platform.desktop && !!p.description}>
+                <Note text={p.description} />
+              </If>
+            </View>
+            <Refresh />
           </View>
-          <Refresh />
+          <If when={platform.desktop && !!p.description}>
+            <Note text={p.description} />
+          </If>
         </View>
         <Actions>
           <Button

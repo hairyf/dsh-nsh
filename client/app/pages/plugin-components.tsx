@@ -35,7 +35,7 @@ import {
   pluginComponents,
   type PluginComponent,
 } from "../../shared/plugin-catalog";
-import { Actions, Note, translator } from "./layout";
+import { pageTop, Actions, Note, translator } from "./layout";
 import { missingInterface } from "./plugin-interfaces";
 import { Slot } from "../../inject/slots";
 
@@ -239,7 +239,7 @@ export function PluginDetails(
           maxWidth: 900,
           alignSelf: "center",
           paddingHorizontal: p.compact ? 16 : 32,
-          paddingTop: p.compact ? 18 : 36,
+          paddingTop: pageTop(p.compact ? 18 : 36),
           paddingBottom: 70,
         }}
       >

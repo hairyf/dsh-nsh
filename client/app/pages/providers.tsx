@@ -19,7 +19,7 @@ import { Flag, row, Search } from "../features/providers/controls";
 import { ProviderIcon } from "../features/providers/brand";
 import { ProviderDetail } from "../features/providers/detail";
 import { AddProviderDialog } from "../features/providers/add-dialog";
-import { Actions, Note, type PageProps, translator } from "./layout";
+import { pageTop, Actions, Note, type PageProps, translator } from "./layout";
 
 import { accountProviderId, isOAuth } from "../../shared/provider-auth";
 import { createProviderAuth, StatusChip } from "../features/providers/auth";
@@ -38,6 +38,9 @@ export function Providers(
 ) {
   const s = p.store,
     t = translator(s);
+  const subtitle = () => (
+    <Note text={t("管理模型提供商与模型配置", "Manage providers and model settings")} />
+  );
   const width = signal(0),
     narrow = () => (width() ? width() < 620 : p.compact);
   const snapshot = signal<ProviderSnapshot | null>(null),
@@ -353,40 +356,41 @@ export function Providers(
                 maxWidth: 900,
                 alignSelf: "center",
                 paddingHorizontal: p.compact ? 16 : 32,
-                paddingTop: p.compact ? 18 : 36,
+                paddingTop: p.onReturn ? (p.compact ? 18 : 36) : pageTop(p.compact ? 18 : 36),
                 paddingBottom: 70,
               }}
             >
               <View onLayout={(e) => width.set(e.bounds.size.width)} style={{ gap: 28 }}>
-                <View style={{ ...row, flexWrap: "wrap", justifyContent: "space-between" }}>
-                  <View style={{ gap: 6 }}>
-                    <Text
-                      style={{
-                        fontSize: 18,
-                        lineHeight: 26,
-                        fontWeight: "500",
-                        color: colors.text,
-                      }}
-                    >
-                      {t("提供商", "Providers")}
-                    </Text>
-                    <Note
-                      text={t("管理模型提供商与模型配置", "Manage providers and model settings")}
-                    />
+                <View style={{ gap: 6 }}>
+                  <View style={{ ...row, flexWrap: "wrap", justifyContent: "space-between" }}>
+                    <View style={{ gap: 6 }}>
+                      <Text
+                        style={{
+                          fontSize: 18,
+                          lineHeight: 26,
+                          fontWeight: "500",
+                          color: colors.text,
+                        }}
+                      >
+                        {t("提供商", "Providers")}
+                      </Text>
+                      <If when={!platform.desktop}>{subtitle()}</If>
+                    </View>
+                    <If when={!id()}>
+                      <Button
+                        testID="provider-add"
+                        variant="secondary"
+                        icon="plus"
+                        label={t("添加自定义提供商", "Add custom provider")}
+                        disabled={busy()}
+                        onPress={() => {
+                          retryRowFromFailedSave.set(undefined);
+                          adding.set(true);
+                        }}
+                      />
+                    </If>
                   </View>
-                  <If when={!id()}>
-                    <Button
-                      testID="provider-add"
-                      variant="secondary"
-                      icon="plus"
-                      label={t("添加自定义提供商", "Add custom provider")}
-                      disabled={busy()}
-                      onPress={() => {
-                        retryRowFromFailedSave.set(undefined);
-                        adding.set(true);
-                      }}
-                    />
-                  </If>
+                  <If when={platform.desktop}>{subtitle()}</If>
                 </View>
                 <If when={error()}>
                   <Actions>

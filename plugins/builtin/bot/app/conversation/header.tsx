@@ -13,7 +13,12 @@ export function Header(p: { chat: ChatProps; toggleDetails: () => void; search: 
   return (
     <View
       onLayout={({ bounds }) => width.set(bounds.size.width)}
-      style={{ paddingVertical: 10, alignItems: "center", pointerEvents: "box-none" }}
+      style={{
+        paddingTop: platform.desktop ? 2 : 10,
+        paddingBottom: 10,
+        alignItems: "center",
+        pointerEvents: "box-none",
+      }}
     >
       <If when={p.chat.compact && !platform.desktop}>
         <Button

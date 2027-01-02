@@ -67,9 +67,8 @@ test("DS Bot: fill from measured rows, keep the tail, resume on taller viewport"
   expect(app.texts("id:trace")).toEqual(["100,99,"]);
   geometry(app, "initial").tail();
   geometry(app, "initial").offscreen();
-  // Taller than all 20 existing rows even at List's initial estimate (140),
-  // but not the 55 measured rows after loading the next page.
-  await app.setViewport(desktop.width, 3200);
+  // Fit 20 measured rows but not the 55 compact, timestamp-free rows after loading.
+  await app.setViewport(desktop.width, 2400);
   await app.waitFor("text:100,99,81,");
   await app.wait(300);
   geometry(app, "taller").tail();
@@ -167,7 +166,7 @@ for (const change of ["device", "session"]) {
 test("DS Bot: a search jump can page past a full viewport without a competing fill", async () => {
   const app = await open(fixture, desktop);
   await app.waitFor("id:bot-row-bot:search");
-  await app.press("id:desktop-title-search");
+  await app.keyboard.press("mod+k");
   await app.type("id:bot-search", "Needle");
   await app.waitFor("id:bot-search >> text:Needle in history");
   await app.press("id:bot-search >> text:Needle in history");

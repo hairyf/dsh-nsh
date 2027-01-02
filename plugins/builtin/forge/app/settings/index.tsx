@@ -1,5 +1,5 @@
 import { computed, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { translator } from "../../../../../client/app/pages/layout";
+import { pageTop, translator } from "../../../../../client/app/pages/layout";
 import { pluginComponents } from "../../../../../client/shared/plugin-catalog";
 import { ComponentIdentity, PluginComponents } from "../../../../../client/app/pages/plugin-components";
 import { Button, Caption, dialogTitle, Icon, iconButtonGlyph, IconTile } from "../../../../../client/components/gallery-ui";
@@ -129,7 +129,7 @@ function SettingsPage(props: Props) {
           maxWidth: 900,
           alignSelf: "center",
           paddingHorizontal: props.compact ? 16 : 32,
-          paddingTop: props.compact ? 18 : 36,
+          paddingTop: pageTop(props.compact ? 18 : 36),
           paddingBottom: 70,
         }}
       >

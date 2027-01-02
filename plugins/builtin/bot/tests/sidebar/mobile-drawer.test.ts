@@ -106,7 +106,8 @@ for (const width of [360, 500] as const) {
     await app.waitFor(openDrawer);
     await app.waitFor("id:desktop-mode-switch >> id:bot-mode-mark");
     const go = app.layout("id:mode-switch")!;
-    expect(go.x + go.width <= app.layout("id:desktop-search-icon")!.x && !go.clipped).toBe(true);
+    expect(app.shows("id:desktop-search-icon")).toBe(false);
+    expect(go.x + go.width <= app.layout("id:desktop-title-actions")!.x && !go.clipped).toBe(true);
     await app.press(openDrawer);
     await app.waitFor("id:dsh-nsh-sidebar");
     expect(app.count("id:mode-switch")).toBe(1);
@@ -132,8 +133,8 @@ for (const width of [360, 500] as const) {
     await app.waitFor("id:desktop-mode-switch >> id:mode-switch");
     expect(app.count("id:mode-switch")).toBe(1);
     const chip = app.layout("id:mode-switch")!;
-    const search = app.layout("id:desktop-search-icon")!;
-    expect(chip.x + chip.width <= search.x && !chip.clipped).toBe(true);
+    const actions = app.layout("id:desktop-title-actions");
+    expect(chip.x + chip.width <= (actions?.x ?? width) && !chip.clipped).toBe(true);
     await app.press(openDrawer);
     await app.press(atlas);
     await app.waitFor("text:Hello Atlas");
@@ -159,7 +160,7 @@ test("DS Bot: the shell switches to a Windows sheet below either compact breakpo
     await app.waitFor(drawer);
     expect(Math.abs(app.layout(drawer)!.width - 340) <= 1).toBe(true);
     await app.setViewport(900, 480);
-    await app.waitFor("id:desktop-title-search");
+    await app.waitFor("id:desktop-fold");
     expect(app.shows(drawer)).toBe(false);
     expect(app.shows("text:Hello Atlas")).toBe(true);
   }
@@ -206,7 +207,7 @@ test("DS Bot: closing the Windows sheet and resizing retain selection and draft"
   await app.setViewport(1100, 800);
   await app.waitFor(drawer, { state: "gone" });
   expect(app.shows(atlas)).toBe(true);
-  expect(app.shows("id:desktop-title-search")).toBe(true);
+  expect(app.shows("id:desktop-fold")).toBe(true);
   await app.setViewport(580, 800);
   await app.waitFor(openDrawer);
   expect(app.shows(drawer)).toBe(false);

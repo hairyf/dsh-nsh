@@ -47,19 +47,32 @@ test('Reply retains source indentation, blank lines and the tail of long message
   assert.equal(quoteReply('a'.repeat(201)), '> ' + 'a'.repeat(201))
 })
 
-test('Turn and session bound tool detail is available without inline statistics', () => {
-  const first = { kind: 'bot', text: 'First part', turn: 1, sessionId: 'old' }
-  const second = { kind: 'bot', text: 'Second part', turn: 1, sessionId: 'current' }
-  const items = [first, { kind: 'steps', sessionId: 'old', turn: 1, tools: [{ name: 'write' }] },
-    { kind: 'divider' }, { kind: 'steps', turn: 1, tools: [{ name: 'ignored' }] }, { kind: 'divider' },
-    second, { kind: 'steps', turn: 1, sessionId: 'current', tools: [{ name: 'read', ok: false }], ms: 73000 }]
-  const page = { items, sessionId: 'current', earlierCount: 2 }
-  const en = (_, value) => value
-  const { rows, steps, earlier } = chatRows(page, en)
-  assert.equal(rows.length, 3)
-  assert.equal(earlier.has(first), true)
-  assert.equal(earlier.has(second), false)
-  assert.deepEqual(steps.get(rows[0].key).tools, ['write'])
-  assert.deepEqual(steps.get(rows[2].key), { title: 'Used 1 tool · thought for 73s', tools: ['read — failed'] })
-  assert.deepEqual(chatRows(page, en, true).rows.at(-1).details, ['read — failed'])
-})
+test("Turn and session bound tool detail is available without inline statistics", () => {
+  const first = { kind: "bot", text: "First part", turn: 1, sessionId: "old" };
+  const second = { kind: "bot", text: "Second part", turn: 1, sessionId: "current" };
+  const items = [
+    first,
+    { kind: "steps", sessionId: "old", turn: 1, tools: [{ name: "write" }] },
+    { kind: "divider" },
+    { kind: "steps", turn: 1, tools: [{ name: "ignored" }] },
+    { kind: "divider" },
+    second,
+    {
+      kind: "steps",
+      turn: 1,
+      sessionId: "current",
+      tools: [{ name: "read", ok: false }],
+      ms: 73000,
+    },
+  ];
+  const page = { items, sessionId: "current" };
+  const en = (_, value) => value;
+  const { rows, steps } = chatRows(page, en);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(steps.get(rows[0].key).tools, ["write"]);
+  assert.deepEqual(steps.get(rows[2].key), {
+    title: "Used 1 tool · thought for 73s",
+    tools: ["read — failed"],
+  });
+  assert.deepEqual(chatRows(page, en, true).rows.at(-1).details, ["read — failed"]);
+});

@@ -7,35 +7,33 @@ import { UpdateAction } from "./app-update";
 import { ModeMenu, type Modes } from "./modes";
 import { glass, ModelTrigger } from "../ui/conversation-trigger";
 import { Button as BaseButton } from "nsh/base";
+import { LucideIcon } from "../../components/gallery-ui/toast-icons";
 import { getActiveAppPlugins } from "../../inject/app";
 import {
   computed,
-  keymap,
+  context,
   platform,
   reduceMotion,
   safeArea,
-  signal,
-  Text,
   View,
   type JSX,
   windowSize,
 } from "nsh";
-import { titleBar } from "nsh/desktop";
+import { currentWindow, titleBar, type WindowControl } from "nsh/desktop";
 import {
   alpha,
   colors,
-  CommandKeys,
   focusRing,
   Icon,
   Press,
   pressTransition,
   sheetPanel,
+  tints,
   Tip,
   type IconName,
 } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
-import { searchWidth } from "../utils/geometry";
 import { interfaceScale, viewport } from "../../components/native/zoom";
 
 export function sidebarSheetStyle() {
@@ -52,129 +50,97 @@ export function titleBarHeight() {
   return Math.max(chrome.titleHeight, titleBar().height / interfaceScale());
 }
 
+// The chat title and docked workspace share the native title row with the shell.
+// Insets are measured in logical units so they follow zoom and plugin actions.
+export const TitleInsets = context<{ left(): number; right(): number }>({
+  left: () => 0,
+  right: () => 0,
+});
+
 export function TitleBar(props: {
+  shared?: boolean;
+  onLeft: (edge: number) => void;
+  onRight: (width: number) => void;
+  rightWidth: number;
   disabled?: boolean;
-  searchShortcut?: string;
   compact: boolean;
   onFold?: () => void;
-  onSearch: () => void;
   zh: boolean;
-  rail: boolean;
-  settings?: boolean;
+  railWidth: number;
+  sidebarOpen: boolean;
   modes?: Modes;
   Actions?: () => JSX.Element;
 }) {
   const { Actions } = props;
-  const actionsWidth = signal(0);
-  const modeWidth = signal(0);
-  const leftInset = () => titleBar().left / interfaceScale() + (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10);
-  const modeStart = () => leftInset() + (props.onFold ? titleKey.width + 4 : 0);
-  const rightInset = () => titleBar().right / interfaceScale();
-  const rightEdge = () => rightInset() + actionsWidth() + 20;
-  const available = () => viewport().width - 2 * Math.max(rightEdge(), modeStart() + (props.modes ? modeWidth() : 0) + 10);
-  const iconOnly = () => props.compact || available() < chrome.search.min;
-  const search = () =>
-    props.settings
+  const foldLabel = () =>
+    props.sidebarOpen
       ? props.zh
-        ? "搜索设置"
-        : "Search settings"
+        ? "收起侧栏"
+        : "Collapse sidebar"
       : props.zh
-        ? "搜索"
-        : "Search";
-  const hover = () => ({ backgroundColor: colors.sidebarSelected });
+        ? "展开侧栏"
+        : "Expand sidebar";
+  const leftInset = () => titleBar().left / interfaceScale() + 10;
+  const gap = () => Math.max(4, props.railWidth + 12 - leftInset() - titleKey.width);
+  const modeStart = () => leftInset() + (props.onFold ? titleKey.width + gap() : 0);
+  const rightInset = () => titleBar().right / interfaceScale();
+  const rightEdge = () => rightInset() + props.rightWidth + 20;
+  const available = () => viewport().width - modeStart() - rightEdge();
   return (
     <View
-      desktop={{ windowDrag: true }}
+      desktop={{ windowDrag: !props.shared }}
       testID={props.compact ? "desktop-title-drag" : undefined}
       style={{
+        position: "absolute",
+        pointerEvents: props.shared ? "box-none" : "auto",
+        top: 0,
+        left: 0,
+        right: 0,
         height: titleBarHeight(),
         justifyContent: "center",
         alignItems: "center",
-        backgroundColor: props.compact ? colors.background : colors.sidebar,
       }}
     >
       <View
+        onLayout={({ bounds }) => props.onLeft(bounds.size.width + leftInset())}
         style={{
           position: "absolute",
           left: leftInset(),
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          gap: gap(),
         }}
       >
         <If when={!!props.onFold}>
           <BaseButton
             disabled={props.disabled}
             testID={props.compact ? "chat-open-drawer" : "desktop-fold"}
-            accessibilityLabel={
-              props.compact
-                ? props.zh
-                  ? "对话"
-                  : "Chats"
-                : props.zh
-                  ? "切换侧栏"
-                  : "Toggle sidebar"
-            }
+            accessibilityLabel={foldLabel()}
+            expanded={props.sidebarOpen}
+            tooltip={<Tip label={foldLabel()} placement="bottom" />}
             onPress={props.onFold}
             style={titleKey}
-            hoverStyle={hover()}
+            hoverStyle={{ backgroundColor: colors.sidebarSelected }}
+            focusVisibleStyle={focusRing()}
           >
-            <Icon name="sidebar" size={16} tint={colors.text} />
+            <LucideIcon
+              name={props.sidebarOpen ? "panel-left" : "panel-left-dashed"}
+              size={16}
+              tint={colors.text}
+            />
           </BaseButton>
         </If>
         <If when={props.modes}>
-          {modes => (
-            <View testID="desktop-mode-switch" onLayout={({ bounds }) => modeWidth.set(bounds.size.width)}
-              style={{ maxWidth: Math.max(0, viewport().width - modeStart() - rightEdge() - titleKey.width - 4) }}>
+          {(modes) => (
+            <View testID="desktop-mode-switch" style={{ maxWidth: Math.max(0, available()) }}>
               <ModeMenu modes={modes()} zh={props.zh} titleBar />
             </View>
           )}
         </If>
-        <If when={iconOnly()}>
-          <BaseButton
-            disabled={props.disabled}
-            testID="desktop-search-icon"
-            accessibilityLabel={search()}
-            tooltip={<Tip label={search()} placement="bottom" />}
-            onPress={props.onSearch}
-            style={titleKey}
-            hoverStyle={hover()}
-            focusVisibleStyle={focusRing()}
-          >
-            <Icon name="search" size={16} tint={colors.text} />
-          </BaseButton>
-        </If>
       </View>
-      <If when={!iconOnly()}>
-        <BaseButton
-          disabled={props.disabled}
-          accessibilityLabel={search()}
-          testID="desktop-title-search"
-          onPress={props.onSearch}
-          style={{
-            height: 28,
-            width: Math.min(searchWidth(viewport().width), available()),
-            paddingHorizontal: 10,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            backgroundColor: alpha(colors.surface, 0.75),
-            borderColor: alpha(colors.text, 0.09),
-            borderWidth: 0.5,
-            borderRadius: 8,
-            transitionProperty: "border-color",
-            transitionDuration: 120,
-          }}
-          hoverStyle={{ borderColor: alpha(colors.text, 0.26) }}
-        >
-          <Icon name="search" size={15} tint={colors.muted} />
-          <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>{search()}</Text>
-          <CommandKeys label={keymap.label(props.searchShortcut ?? "mod+k")} />
-        </BaseButton>
-      </If>
       <View
         testID="desktop-title-actions"
-        onLayout={({ bounds }) => actionsWidth.set(bounds.size.width)}
+        onLayout={({ bounds }) => props.onRight(bounds.size.width)}
         style={{
           position: "absolute",
           right: rightInset() + 10,
@@ -185,8 +151,49 @@ export function TitleBar(props: {
       >
         <UpdateAction zh={props.zh} disabled={props.disabled} />
         {Actions && <Actions />}
+        {platform.os === "windows" && <WindowButtons zh={props.zh} />}
       </View>
     </View>
+  );
+}
+
+// NSH maps these hit targets to native caption actions, including closePress and Snap Layouts.
+function WindowButtons(p: { zh: boolean }) {
+  const win = currentWindow();
+  const maximized = () => win.state()?.mode === "maximized";
+  const button = (control: WindowControl, label: () => string, glyph: JSX.Element) => (
+    <View
+      testID={"window-" + control}
+      desktop={{ windowControl: control }}
+      role="button"
+      accessibilityLabel={label()}
+      tooltip={<Tip label={label()} placement="bottom" />}
+      style={titleKey}
+      hoverStyle={{
+        backgroundColor: control === "close" ? tints.danger : alpha(colors.text, 0.06),
+      }}
+    >
+      {glyph}
+    </View>
+  );
+  return (
+    <>
+      {button(
+        "minimize",
+        () => (p.zh ? "最小化" : "Minimize"),
+        <LucideIcon name="minus" size={16} tint={colors.text} />,
+      )}
+      {button(
+        "maximize",
+        () => (maximized() ? (p.zh ? "还原" : "Restore") : p.zh ? "最大化" : "Maximize"),
+        <LucideIcon name={maximized() ? "copy" : "square"} size={14} tint={colors.text} />,
+      )}
+      {button(
+        "close",
+        () => (p.zh ? "关闭" : "Close"),
+        <LucideIcon name="x" size={16} tint={colors.text} />,
+      )}
+    </>
   );
 }
 
@@ -260,7 +267,12 @@ export const workspaceHeader = {
   paddingTop: chatTop,
   paddingBottom: chatBottom,
 };
-export function DetailPanelKey(props: { open: boolean; zh: boolean; action: () => void }) {
+export function DetailPanelKey(props: {
+  open: boolean;
+  zh: boolean;
+  action: () => void;
+  testID?: string;
+}) {
   const label = () =>
     props.open
       ? props.zh
@@ -271,7 +283,7 @@ export function DetailPanelKey(props: { open: boolean; zh: boolean; action: () =
         : "Open workspace";
   return (
     <BaseButton
-      testID={props.open ? "panel-collapse" : "chat-panel-key"}
+      testID={props.testID ?? (props.open ? "panel-collapse" : "chat-panel-key")}
       accessibilityLabel={label()}
       expanded={props.open}
       tooltip={<Tip label={label()} placement="bottom" />}
@@ -285,9 +297,11 @@ export function DetailPanelKey(props: { open: boolean; zh: boolean; action: () =
         ...(reduceMotion() ? {} : pressTransition("background-color")),
       }}
     >
-      <View style={{ transform: [{ scaleX: -1 }] }}>
-        <Icon name="sidebar" size={16} tint={colors.text} />
-      </View>
+      <LucideIcon
+        name={props.open ? "panel-right" : "panel-right-dashed"}
+        size={16}
+        tint={colors.text}
+      />
     </BaseButton>
   );
 }
@@ -340,6 +354,9 @@ export function ConversationBar(props: {
 }) {
   const { store, details } = props;
   const desktop = ChatLayout() === "desktop";
+  const insets = TitleInsets();
+  const docked = () => details.shown() && details.wide();
+  const titleStart = () => Math.max(props.compact ? 12 : 20, desktop ? insets.left() : 0);
   const zh = () => store.settings().lang === "zh-CN";
   const title = () => store.transcript().title || (zh() ? "新对话" : "New chat");
   const remoteStatus = () => {
@@ -373,14 +390,15 @@ export function ConversationBar(props: {
   return (
     <View
       testID="chat-conversation-bar"
+      desktop={{ windowDrag: desktop }}
       style={{
         flexDirection: "row",
         gap: desktop ? 8 : 6,
-        paddingLeft: props.compact ? 12 : 20,
-        paddingRight: 12,
-        paddingTop: desktop ? 6 : safeArea().top + chatTop,
-        paddingBottom: desktop ? 6 : chatBottom,
-        minHeight: desktop ? 46 : undefined,
+        paddingLeft: titleStart(),
+        paddingRight: desktop && !docked() ? insets.right() + 2 : 12,
+        paddingTop: desktop ? 0 : safeArea().top + chatTop,
+        paddingBottom: desktop ? 0 : chatBottom,
+        height: desktop ? titleBarHeight() : undefined,
         alignItems: "center",
       }}
     >
@@ -429,7 +447,7 @@ export function ConversationBar(props: {
           <BreadcrumbItem testID="chat-agent-title" label={child()} separator current truncate />
         </If>
       </View>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1, minWidth: desktop ? 24 : 0 }} />
       <Slot name="sidebar.toggle.badge" store={store} />
       <Slot name="conversation.header.leading" store={store} />
       <Slot

@@ -1,11 +1,11 @@
-// Adapted from DS Bot e818174f1 cells.js, user-message.js, styles.js and mobile chat/items.tsx.
+// Adapted from DS Bot 22a99ffa0 cells.js, user-message.js, styles.js and mobile chat/items.tsx.
 // Copyright 2026 Fei2411 and the DS Bot contributors. Apache-2.0. One native layout for all widths.
 import { computed, linkedSignal, platform, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { markdownForDisplay, MarkdownView } from "../../../../../client/components/markdown-link";
 import { copyText } from "../../../../../client/components/native/path-label";
 import { column } from "../../../../../client/app/features/chat/message-list";
-import { alpha, colors, isDark } from "../../../../../client/components/gallery-ui";
+import { Tip, alpha, colors, isDark } from "../../../../../client/components/gallery-ui";
 import { feedback, Tool } from "../../../../../client/app/features/sessions/controls";
 import { INKS, inkName, isHex } from "../../notice/shared/inks.js";
 import { colorOf } from "../../notice/shared/characters.js";
@@ -182,7 +182,8 @@ export function ReplyRow(p: {
     };
   });
   const name = () => author()?.name || message()?.name || "";
-  const stamp = () => messageClock(message()?.time, t);
+  const stamp = computed(() => messageClock(message()?.time, t, desktop));
+  const timeTip = () => (desktop && stamp() ? <Tip label={stamp()} /> : undefined);
   const neighbors = () => p.projection().neighbors.get(p.row().key);
   function chain(other?: Message) {
     const m = message();
@@ -195,14 +196,10 @@ export function ReplyRow(p: {
   const joined = () => chain(neighbors()?.prev);
   const continues = () => chain(neighbors()?.next);
   const header = () => (group || (desktop && flat())) && !joined();
-  const showTime = () => {
-    if (!stamp()) return false;
-    if (!desktop) return user ? p.chat.target.kind !== "room" : !group && !continues();
-    // EarlierUser defaults to showTime=false; EarlierBot passes only mentionTime.
-    const m = message();
-    if (m && p.projection().earlier.has(m)) return user && !!m.via;
-    return user || (!group && !flat() && !continues());
-  };
+  const showTime = () =>
+    !desktop && !!stamp() && (user ? p.chat.target.kind !== "room" : !group && !continues());
+  // DS Bot's .bt-astack ends with an empty, hoverable .bt-utime on direct replies.
+  const reserveTime = () => desktop && !user && !group && !flat() && !continues() && !!stamp();
   const secrets = computed(() => (user ? detectSecrets(item().text) : []));
   const rawText = computed(() => item().text);
   const revealed = linkedSignal(() => {
@@ -258,7 +255,7 @@ export function ReplyRow(p: {
       style={{
         ...column,
         paddingHorizontal: inset(),
-        paddingTop: desktop ? (user ? 12 : joined() ? 4 : group ? 16 : 6) : group ? 6 : 2,
+        paddingTop: desktop ? (user ? 6 : joined() ? 4 : group ? 16 : 0) : group ? 6 : 2,
         paddingBottom: desktop ? (user ? (tail() ? 13 : 6) : 0) : 2,
       }}
     >
@@ -288,6 +285,7 @@ export function ReplyRow(p: {
           <If when={header()}>
             <View
               testID={`bot-speaker-head-${item().id}`}
+              tooltip={timeTip()}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -325,7 +323,7 @@ export function ReplyRow(p: {
                   {t("管理员", "Admin")}
                 </Text>
               </If>
-              <If when={!!stamp()}>
+              <If when={!desktop && !!stamp()}>
                 <Text style={caption()}>{stamp()}</Text>
               </If>
             </View>
@@ -354,6 +352,7 @@ export function ReplyRow(p: {
                   ])}
                 >
                   <View
+                    tooltip={timeTip()}
                     style={{
                       flexShrink: 1,
                       maxWidth: "100%",
@@ -372,7 +371,7 @@ export function ReplyRow(p: {
                           ? 4
                           : undefined,
                       paddingHorizontal: flat() ? 0 : desktop ? 12 : 14,
-                      paddingVertical: flat() ? 0 : desktop ? 7 : 9,
+                      paddingVertical: flat() ? 0 : desktop ? 8 : 9,
                     }}
                   >
                     <Body
@@ -422,6 +421,9 @@ export function ReplyRow(p: {
               </View>
             )}
           </Each>
+          <If when={reserveTime()}>
+            <View tooltip={timeTip()} style={{ width: 32, height: 14 }} />
+          </If>
           <If when={showTime() || (user && !!message()?.via)}>
             <View
               style={{

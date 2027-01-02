@@ -5,18 +5,27 @@ for (const [platform, width, colorScheme] of [
   ['windows', 1280, 'light'], ['windows', 500, 'dark'], ['android', 390, 'dark'], ['ios', 390, 'light'],
 ] as const) {
   test(`DS Bot ${platform} ${width}: history, live reply and stop`, async () => {
-    const app = await open(fixture, { platform, width, height: 850, colorScheme, reducedMotion: true })
-    await app.waitFor('id:bot-row-bot:atlas')
-    await app.press('id:bot-row-bot:atlas')
-    await app.waitFor('text:历史回复')
-    expect(app.texts().filter(text => text.includes('个工具') || text.includes('想了'))).toEqual([])
-    expect(app.count('id:bot-clock')).toBe(1)
-    expect(app.shows('text:实时回复')).toBe(true)
-    if (platform === 'windows') {
-      expect(app.shows('id:bot-reply-activity')).toBe(false)
-      expect(app.shows('id:bot-stamp-old')).toBe(false)
-      expect(app.shows('id:bot-stamp-reply')).toBe(true)
-      expect(app.shows('id:bot-stop')).toBe(true)
+    const app = await open(fixture, {
+      platform,
+      width,
+      height: 850,
+      colorScheme,
+      reducedMotion: true,
+    });
+    await app.waitFor("id:bot-row-bot:atlas");
+    await app.press("id:bot-row-bot:atlas");
+    await app.waitFor("text:历史回复");
+    expect(app.texts().filter((text) => text.includes("个工具") || text.includes("想了"))).toEqual(
+      [],
+    );
+    expect(app.count("id:bot-clock")).toBe(1);
+    expect(app.shows("text:实时回复")).toBe(true);
+    if (platform === "windows") {
+      expect(app.shows("id:bot-reply-activity")).toBe(false);
+      expect(app.shows("id:bot-stamp-old")).toBe(false);
+      expect(app.shows("id:bot-stamp-reply")).toBe(false);
+      expect(app.shows("id:bot-stamp-question")).toBe(false);
+      expect(app.shows("id:bot-stop")).toBe(true);
     }
     const user = app.layout('id:bot-bubble-question-0')!
     const reply = app.layout('id:bot-bubble-reply-0')!
@@ -101,17 +110,17 @@ test('Desktop: room chains replies under one header; last avatar opens the membe
 for (const platform of ['windows', 'android'] as const) {
   const width = platform === 'windows' ? 1280 : 390
   test(`DS Bot ${platform}: greeting, live wait and stop`, async () => {
-    const app = await open(fixture, { platform, width, height: 850, reducedMotion: true })
-    await app.waitFor('id:bot-row-bot:hello')
-    await app.press('id:bot-row-bot:hello')
-    await app.waitFor('text:Hello！我在 👋 今天想干点啥？')
-    await app.waitFor('id:bot-reply-activity')
-    expect(app.shows('text:没什么')).toBe(true)
-    expect(app.shows('id:bot-stamp-hi')).toBe(true)
-    expect(app.texts().some(text => text.includes('个工具'))).toBe(false)
-    await app.press('id:bot-stop')
-    await app.waitFor('id:bot-reply-activity', { state: 'gone' })
-  })
+    const app = await open(fixture, { platform, width, height: 850, reducedMotion: true });
+    await app.waitFor("id:bot-row-bot:hello");
+    await app.press("id:bot-row-bot:hello");
+    await app.waitFor("text:Hello！我在 👋 今天想干点啥？");
+    await app.waitFor("id:bot-reply-activity");
+    expect(app.shows("text:没什么")).toBe(true);
+    expect(app.shows("id:bot-stamp-hi")).toBe(platform !== "windows");
+    expect(app.texts().some((text) => text.includes("个工具"))).toBe(false);
+    await app.press("id:bot-stop");
+    await app.waitFor("id:bot-reply-activity", { state: "gone" });
+  });
   test(`DS Bot ${platform}: user copy masks credentials until explicitly revealed`, async () => {
     const app = await open(fixture, { platform, width, height: 850, reducedMotion: true })
     await app.waitFor('id:bot-row-bot:private')

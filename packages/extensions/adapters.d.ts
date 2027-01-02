@@ -538,6 +538,8 @@ export interface ModeLayout {
 
 export interface ModeFrameProps {
   layout: ModeLayout;
+  /** The content supplies a draggable title row when the shell controls overlay it. */
+  sharedTitle?: boolean;
   TitleActions?: () => JSX.Element;
   SidebarBody: () => JSX.Element;
   Content: () => JSX.Element;
@@ -550,7 +552,7 @@ export interface ModeProps {
   compact: boolean;
   scope: string;
   switchMode: () => void;
-  // Only the user's desktop preference is shared, never a drawer or a forced rail.
+  // Each mode remembers its own desktop width and visibility. Drawers are transient.
   desktopSidebar: {
     folded: () => boolean;
     setFolded: (folded: boolean) => void;

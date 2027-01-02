@@ -19,7 +19,7 @@ import {
 import type { DshStore } from "../../../shared/app-store";
 import type { MobileConnection } from "../../utils/mobile-connection";
 
-const welcomeLogoSize = 38;
+const welcomeLogoSize = 32;
 
 function greeting(hour: number, zh: boolean) {
   if (hour < 5 || hour >= 23) return zh ? "夜深了" : "It’s late";
@@ -224,7 +224,7 @@ export function MessageEmpty(props: {
                     style={{
                       flexShrink: 1,
                       textAlign: "center",
-                      fontSize: props.compact ? 25 : 31,
+                      fontSize: desktop ? (props.compact ? 23 : 27) : props.compact ? 25 : 31,
                       lineHeight: desktop && connected() ? welcomeLogoSize : undefined,
                       fontWeight: "600",
                       color: colors.text,

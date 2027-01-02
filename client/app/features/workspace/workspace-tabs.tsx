@@ -10,8 +10,8 @@ import {
   type ViewRef,
 } from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
-import { alpha, colors, Icon } from "../../../components/gallery-ui";
-import { workspaceHeader } from "../../shell/chrome";
+import { alpha, colors, Icon, Tip } from "../../../components/gallery-ui";
+import { titleBarHeight, workspaceHeader } from "../../shell/chrome";
 import { row } from "./parts";
 
 let nextStrip = 0;
@@ -19,6 +19,8 @@ let nextStrip = 0;
 export function WorkspaceTabStrip<T extends { key: string }>(p: {
   label: string;
   wide: boolean;
+  titleRow?: boolean;
+  startInset?: number;
   endInset?: number;
   entries: T[];
   activeKey?: string;
@@ -66,10 +68,13 @@ export function WorkspaceTabStrip<T extends { key: string }>(p: {
   }
   return (
     <View
+      desktop={{ windowDrag: !!p.titleRow }}
       style={{
         ...row,
-        ...(p.wide ? workspaceHeader : { height: 48 }),
-        paddingLeft: 8,
+        ...(p.titleRow ? { height: titleBarHeight() } : p.wide ? workspaceHeader : { height: 48 }),
+        marginTop:
+          (p.wide || platform.os === "windows") && p.titleRow === false ? titleBarHeight() : 0,
+        paddingLeft: p.startInset ?? 8,
         paddingRight: p.endInset ?? 8,
         gap: 4,
         borderBottomWidth: 0.5,
@@ -101,28 +106,83 @@ export function WorkspaceTab(p: {
   title: string;
   selected: boolean;
   icon: JSX.Element;
+  availableWidth?: number;
   maxWidth?: number;
   onPress: () => void;
   close?: { testID: string; label: string; onPress: () => void };
 }) {
   const hovering = signal(false);
+  const iconOnly = () => p.availableWidth !== undefined && p.availableWidth < 66;
+  const width = () => Math.min(p.maxWidth ?? 188, p.availableWidth ?? Infinity);
+  let ref: ViewRef | undefined;
+  effect(() => {
+    if (!p.availableWidth || !p.selected) return;
+    const frame = requestAnimationFrame(() =>
+      ref?.reveal({ horizontal: "nearest", animated: false }),
+    );
+    return () => cancelAnimationFrame(frame);
+  });
   const showClose = () => !!p.close && (hovering() || (!platform.desktop && p.selected));
   return (
-    <Tab testID={p.testID} selected={p.selected} accessibilityLabel={p.title}
+    <Tab
+      testID={p.testID}
+      selected={p.selected}
+      accessibilityLabel={p.title}
+      ref={(node) => {
+        ref = node;
+      }}
+      tooltip={p.availableWidth ? <Tip label={p.title} placement="bottom" /> : undefined}
       onMouseEnter={() => hovering.set(true)} onMouseLeave={() => hovering.set(false)}
       onPress={p.onPress} selectedStyle={{ backgroundColor: alpha(colors.text, .095) }}
       hoverStyle={{ backgroundColor: alpha(colors.text, .055) }}
       style={{ ...row, gap: 5, position: "relative", height: 30, borderRadius: 15,
-        paddingHorizontal: 9, minWidth: 66, maxWidth: p.maxWidth ?? 188 }}>
+        justifyContent: iconOnly() && !showClose() ? "center" : "flex-start",
+        paddingHorizontal: iconOnly() ? 2 : 9,
+        minWidth: iconOnly() ? 40 : 66,
+        maxWidth: width(),
+      }}
+    >
       {p.icon}
-      <View style={{ flexShrink: 1, maskImage: showClose() ? "linear-gradient(to left, transparent 14px, black 24px)" : undefined }}>
-        <Text style={{ color: p.selected ? colors.text : colors.muted, fontSize: 13, fontWeight: "500", numberOfLines: 1 }}>{p.title}</Text>
-      </View>
+      <If when={!iconOnly()}>
+        <View
+          style={{
+            flexShrink: 1,
+            maskImage: showClose()
+              ? "linear-gradient(to left, transparent 14px, black 24px)"
+              : undefined,
+          }}
+        >
+          <Text
+            style={{
+              color: p.selected ? colors.text : colors.muted,
+              fontSize: 13,
+              fontWeight: "500",
+              numberOfLines: 1,
+              textOverflow: "ellipsis",
+            }}
+          >
+            {p.title}
+          </Text>
+        </View>
+      </If>
       <If when={showClose()}>
-        <Button testID={p.close?.testID} accessibilityLabel={p.close?.label} onPress={() => p.close?.onPress()}
-          style={{ position: "absolute", right: 4, top: 5, width: 20, height: 20, borderRadius: 10,
-            alignItems: "center", justifyContent: "center", backgroundColor: alpha(colors.text, .09) }}
-          hoverStyle={{ backgroundColor: alpha(colors.text, .18) }}>
+        <Button
+          testID={p.close?.testID}
+          accessibilityLabel={p.close?.label}
+          onPress={() => p.close?.onPress()}
+          style={{
+            position: "absolute",
+            right: iconOnly() ? 2 : 4,
+            top: 5,
+            width: 20,
+            height: 20,
+            borderRadius: 10,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: alpha(colors.text, 0.09),
+          }}
+          hoverStyle={{ backgroundColor: alpha(colors.text, 0.18) }}
+        >
           <Icon name="close" size={13} tint={colors.text} />
         </Button>
       </If>

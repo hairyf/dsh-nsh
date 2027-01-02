@@ -96,7 +96,12 @@ export function Conversation(p: ConversationProps & { headerHeight?: number; hid
   }
 
   const projection = computed(() =>
-    chatRows(draft().project(p.page, session()), t, p.chat.team.prefs?.thinking === true),
+    chatRows(
+      draft().project(p.page, session()),
+      t,
+      p.chat.team.prefs?.thinking === true,
+      platform.desktop,
+    ),
   );
   const transcript = computed(() =>
     p.openWorker && p.page && teamRouting(p.chat.team)

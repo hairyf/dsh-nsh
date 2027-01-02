@@ -11,7 +11,7 @@ import { Dialog } from "../../../components/native/dialog";
 import { backdrop, Button, colors, dialogCard, dialogText, dialogTitle, menuPopup, Press } from "../../../components/gallery-ui/index";
 import type { AppPage } from "../../types/navigation";
 import type { MobileConnection } from "../../utils/mobile-connection";
-import { Action, feedback, Glyph, rowStyle, Tool } from "./controls";
+import { Action, feedback, Glyph, rowStyle, Tool, type GlyphName } from "./controls";
 import type { createAccount } from "./account-state";
 import type { Sidebar } from "./sidebar-state";
 
@@ -47,7 +47,11 @@ export function AccountFooter(props: {
     );
   }
   function Shortcut(
-    p: Pick<SidebarPluginItem, "icon" | "label" | "renderIcon"> & { testID: string; page: AppPage },
+    p: Pick<SidebarPluginItem, "label" | "renderIcon"> & {
+      icon: GlyphName;
+      testID: string;
+      page: AppPage;
+    },
   ) {
     const selected = () => props.activePage() === p.page;
     const press = () => navigate(p.page);
@@ -141,13 +145,19 @@ export function AccountFooter(props: {
           ? t("已连接", "Connected")
           : t("未连接", "Disconnected");
   const selected = () => props.activePage() === "devices";
+  const deviceIcon = () => (mobile && mobile.mode()?.kind !== "remote" ? "mobile" : "monitor");
   const deviceLabel = () => text("nav.devices") + ", " + title() + ", " + status();
   return (
     <If
       when={!props.rail}
       else={
         <View style={{ alignItems: "center", gap: 4, paddingBottom: 8 }}>
-          <Shortcut testID="app-nav-devices" page="devices" icon="system" label={deviceLabel()} />
+          <Shortcut
+            testID="app-nav-devices"
+            page="devices"
+            icon={deviceIcon()}
+            label={deviceLabel()}
+          />
           <Actions />
         </View>
       }
@@ -167,10 +177,7 @@ export function AccountFooter(props: {
             mobile && props.onOpenHostSheet ? props.onOpenHostSheet() : navigate("devices")
           }
         >
-          <Glyph
-            name={mobile && mobile.mode()?.kind !== "remote" ? "mobile" : "monitor"}
-            size={19}
-          />
+          <Glyph name={deviceIcon()} size={19} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text
               style={{
