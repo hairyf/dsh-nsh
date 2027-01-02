@@ -6,7 +6,7 @@ import type { Team } from "../../shared/api";
 
 mount(() => {
   const local = host.params.local === true;
-  const version = "0.5.0-alpha.5";
+  const version = "0.5.0";
   const scope = local ? '["local",null,"nsh"]' : "phone";
   const team = {
     bots: [],
