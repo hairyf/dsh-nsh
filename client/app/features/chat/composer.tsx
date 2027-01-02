@@ -659,75 +659,89 @@ export function Composer(props: ComposerProps) {
             <If
               when={showEmptyAction()}
               else={
-                <BaseButton
-                  testID={
-                    textOnly
-                      ? `${embedded!.testID}-${stop() ? "stop" : "send"}`
-                      : embedded
-                        ? embedded.testID + "-composer-send"
-                        : "app-composer-send"
-                  }
-                  disabled={disabled()}
-                  onPress={pressSend}
-                  accessibilityLabel={
-                    resume()
-                      ? zh()
-                        ? "继续队列"
-                        : "Resume queue"
-                      : stop()
-                        ? zh()
-                          ? "停止生成"
-                          : "Stop generating"
-                        : zh()
-                          ? "发送"
-                          : "Send"
-                  }
-                  accessibilityState={{ disabled: disabled() }}
-                  focusVisibleStyle={focusRing()}
-                  activeStyle={pressFade}
-                  hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
-                  style={{
-                    position: "absolute",
-                    bottom: 0,
-                    right: 0,
-                    width: desktop ? 32 : 36,
-                    height: desktop ? 32 : 36,
-                    borderRadius: chrome.composerRadius,
-                    borderCurve: "continuous",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: desktop ? colors.accentFill : disabled() ? alpha(colors.text, 0.065) : colors.text,
-                    opacity: desktop && disabled() && !sending() ? 0.4 : 1,
-                  }}
-                >
-                  <If
-                    when={sending() || files?.loading()}
-                    else={
-                      <If
-                        when={stop()}
-                        else={
-                          <Icon
-                            name={resume() ? "play" : "arrow-up"}
-                            size={desktop ? 16 : 21}
-                            weight={2}
-                            tint={desktop ? colors.onAccent : disabled() ? colors.faint : colors.surface}
-                          />
-                        }
-                      >
-                        <View
-                          style={{
-                            width: 10,
-                            height: 10,
-                            borderRadius: 2,
-                            backgroundColor: desktop ? colors.onAccent : disabled() ? colors.faint : colors.surface,
-                          }}
-                        />
-                      </If>
+                  <BaseButton
+                    testID={
+                      textOnly
+                        ? `${embedded!.testID}-${stop() ? "stop" : "send"}`
+                        : embedded
+                          ? embedded.testID + "-composer-send"
+                          : "app-composer-send"
                     }
+                    disabled={disabled()}
+                    onPress={pressSend}
+                    accessibilityLabel={
+                      resume()
+                        ? zh()
+                          ? "继续队列"
+                          : "Resume queue"
+                        : stop()
+                          ? zh()
+                            ? "停止生成"
+                            : "Stop generating"
+                          : zh()
+                            ? "发送"
+                            : "Send"
+                    }
+                    accessibilityState={{ disabled: disabled() }}
+                    focusVisibleStyle={focusRing()}
+                    activeStyle={pressFade}
+                    hoverStyle={disabled() ? undefined : { opacity: 0.85 }}
+                    style={{
+                      position: "absolute",
+                      bottom: 0,
+                      right: 0,
+                      width: desktop ? 32 : 36,
+                      height: desktop ? 32 : 36,
+                      borderRadius: chrome.composerRadius,
+                      borderCurve: "continuous",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: desktop
+                        ? colors.accentFill
+                        : disabled()
+                          ? alpha(colors.text, 0.065)
+                          : colors.text,
+                      opacity: desktop && disabled() && !sending() ? 0.4 : 1,
+                    }}
                   >
-                    <Spinner size={16} tint={desktop ? colors.onAccent : colors.muted} />
-                  </If>
-                </BaseButton>
+                    <If
+                      when={sending() || files?.loading()}
+                      else={
+                        <If
+                          when={stop()}
+                          else={
+                            <Icon
+                              name={resume() ? "play" : "arrow-up"}
+                              size={desktop ? 16 : 21}
+                              weight={2}
+                              tint={
+                                desktop
+                                  ? colors.onAccent
+                                  : disabled()
+                                    ? colors.faint
+                                    : colors.surface
+                              }
+                            />
+                          }
+                        >
+                          <View
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 2,
+                              backgroundColor: desktop
+                                ? colors.onAccent
+                                : disabled()
+                                  ? colors.faint
+                                  : colors.surface,
+                            }}
+                          />
+                        </If>
+                      }
+                    >
+                      <Spinner size={16} tint={desktop ? colors.onAccent : colors.muted} />
+                    </If>
+                  </BaseButton>
               }
             >
               <View style={{ position: "absolute", bottom: 0, right: 0 }}>
