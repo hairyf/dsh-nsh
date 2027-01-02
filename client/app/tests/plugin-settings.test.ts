@@ -117,7 +117,14 @@ for (const [platform, width, colorScheme] of [
     }
     const configChip = "id:plugin-update-test-config";
     if (platform === "windows") await app.hover(configChip);
-    await app.press(configChip);
+    await app.press("id:plugin-item-test-config");
+    const detailUpdate = "id:plugin-details-update";
+    await app.waitFor(detailUpdate);
+    const updateButton = app.layout(detailUpdate)!;
+    const toggle = app.layout("id:plugin-details-toggle")!;
+    expect(updateButton.clipped).toBe(false);
+    expect(updateButton.x + updateButton.width).toBeLessThanOrEqual(toggle.x);
+    await app.press(detailUpdate);
     const loading = "text:Loading update details…";
     await app.waitFor(loading);
     const message = app.layout(loading)!;
@@ -129,6 +136,7 @@ for (const [platform, width, colorScheme] of [
     expect(Math.abs(message.y + message.height / 2 - (18 + 8) / 2 - centerY)).toBeLessThan(2);
     await app.press("id:plugin-update-close");
     await app.waitFor(dialog, { state: "gone" });
+    await app.press("id:plugin-details-back");
     await app.press("id:plugin-menu-test-legacy");
     await app.waitFor("text:Remove");
     expect(app.shows("text:Enable")).toBe(false);
@@ -162,12 +170,15 @@ for (const [platform, width, colorScheme] of [
     await app.waitFor(dialog, { state: "gone" });
     await app.press("id:plugins-tab-installed");
     await checkIncompatibleCard();
-    await app.press(chip);
+    await app.press("id:plugin-item-test-legacy");
+    await app.press(detailUpdate);
     await app.waitFor("text:Changes in 1.1.0");
     await app.press(run);
     await app.waitFor("text:Offline");
     await app.press(run);
     await app.waitFor(dialog, { state: "gone" });
+    await app.waitFor(detailUpdate, { state: "gone" });
+    await app.press("id:plugin-details-back");
     await app.waitFor(chip, { state: "gone" });
     await app.waitFor("id:plugin-enabled-test-legacy");
     expect(app.accessibility("id:plugin-enabled-test-legacy")?.checked).toBe("false");

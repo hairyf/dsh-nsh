@@ -587,6 +587,8 @@ export function Plugins(
               compact={p.compact}
               back={back}
               busy={isBusy(item())}
+              update={m.pluginUpdates()[item().name]}
+              onUpdate={update.set}
               toggle={canToggle(item()) ? toggle : undefined}
               settings={settingsFor(item().name)}
               install={() => void openInstallModal(item())}
