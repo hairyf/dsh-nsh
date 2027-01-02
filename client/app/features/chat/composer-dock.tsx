@@ -15,7 +15,7 @@ import type { ComposerStatus } from "../../../inject/app-types";
 import { getActiveAppPlugins } from "../../../inject/app";
 import { Slot } from "../../../inject/slots";
 import { modelMenuControls, type ModelMenuPane } from "../../ui/model-menu";
-import { DraftChoices } from "./message-empty";
+import { DraftChoice, DraftChoices } from "./message-empty";
 import { SessionActivity } from "./session-activity";
 import { ModelSelector } from "../../shell/chrome";
 import {
@@ -414,12 +414,12 @@ export function ComposerDock(props: {
     enabled() ? getActiveAppPlugins(store, "app.composer.end").filter((p) => p.composerEnd) : [],
   );
   const EndActions = () => (
-        <Each of={actions()} key={(p) => p.meta.id}>
-          {(plugin) => {
-            const Action = plugin().composerEnd!;
-            return <Action store={store} Trigger={DockChoice} />;
-          }}
-        </Each>
+    <Each of={actions()} key={(p) => p.meta.id}>
+      {(plugin) => {
+        const Action = plugin().composerEnd!;
+        return <Action store={store} Trigger={props.separateControls ? DraftChoice : DockChoice} />;
+      }}
+    </Each>
   );
   const docks = computed(() =>
     enabled() ? getActiveAppPlugins(store, "app.composer.dock").filter((p) => p.composerDock) : [],
