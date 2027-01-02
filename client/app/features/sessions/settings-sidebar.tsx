@@ -41,6 +41,14 @@ export interface SettingsGroup {
 }
 
 export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): SettingsGroup[] {
+  const groups = settingsCatalog(s, plugins);
+  if (!platform.desktop) {
+    for (const group of groups) group.rows = group.rows.filter((row) => row.id !== "shortcuts");
+  }
+  return groups;
+}
+
+function settingsCatalog(s: DshStore, plugins: PluginSettingsGroups): SettingsGroup[] {
   const t = (zh: string, en: string) => s.settings().lang === "zh-CN" ? zh : en;
   return [
     { id: "general", title: t("偏好设置", "Preferences"), rows: [
