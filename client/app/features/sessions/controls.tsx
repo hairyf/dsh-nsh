@@ -5,6 +5,7 @@ import { lucide, LucideIcon, type LucideName } from "../../../components/gallery
 import {
   alpha,
   colors,
+  density,
   focusRing,
   Icon,
   type IconName,
@@ -23,7 +24,13 @@ import {
 
 export const pointer = platform.desktop;
 export const rowHeight = pointer ? 32 : 44;
-export const label = () => ({ color: colors.text, flex: 1, minWidth: 0, fontSize: pointer ? 14 : 16, numberOfLines: 1 });
+export const label = () => ({
+  color: colors.text,
+  flex: 1,
+  minWidth: 0,
+  fontSize: pointer ? density.body : 16,
+  numberOfLines: 1,
+});
 export const feedback = (selected = false) => ({
   activeStyle: pressFade,
   hoverStyle: selected ? undefined : { backgroundColor: alpha(colors.text, 0.05) },

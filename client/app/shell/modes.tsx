@@ -1,6 +1,6 @@
 import { computed, effect, linkedSignal, platform, Storage, Text, View } from "nsh";
 import { Button, Menu } from "nsh/base";
-import { buttonGlyph, buttonLabel, buttonLook, Icon, menuPopup, radius, Tip } from "../../components/gallery-ui";
+import { buttonLabel, buttonLook, colors, Icon, menuPopup, Tip } from "../../components/gallery-ui";
 import { SidebarItem } from "../features/sessions/sidebar-item";
 import type { DshStore } from "../../shared/app-store";
 import { isAdapterActive } from "../../inject/activation";
@@ -153,75 +153,157 @@ export function createModes(
   };
 }
 
-export type Modes = Omit<ReturnType<typeof createModes>, "preview" | "registered" | "ready">;
+export type Modes = Omit<ReturnType<typeof createModes>, "registered" | "ready">;
 
 export function primaryMode(modes: Modes) {
   return modes.active() ?? modes.available()[0] ?? modes.listed()[0];
 }
 
 export function ModeMenu(p: { modes: Modes; zh: boolean; rail?: boolean; titleBar?: boolean }) {
-  const classic = () => p.zh ? "经典模式" : "Classic";
-  const nameOf = (meta: PluginMeta) => p.zh ? meta.title.zh : meta.title.en;
-  const target = () => p.modes.restoring() || p.modes.active() ? undefined : primaryMode(p.modes);
-  const iconID = () => `mode-icon-${target()?.meta.id ?? "classic"}`;
+  const classic = () => (p.zh ? "经典模式" : "Classic");
+  const nameOf = (meta: PluginMeta) => (p.zh ? meta.title.zh : meta.title.en);
+  const target = () => (p.modes.restoring() || p.modes.active() ? undefined : primaryMode(p.modes));
+  const displayed = () => (p.titleBar ? (p.modes.active() ?? p.modes.preview()) : target());
+  const currentName = () => {
+    const mode = displayed();
+    return mode ? nameOf(mode.meta) : classic();
+  };
+  const iconID = () => `mode-icon-${displayed()?.meta.id ?? "classic"}`;
   const switchLabel = () => {
     if (p.modes.restoring() || p.modes.active()) return p.zh ? "回到经典模式" : "Back to Classic";
     const plugin = target();
-    return plugin ? (p.zh ? "前往 " : "Go to ") + nameOf(plugin.meta) : (p.zh ? "界面模式" : "Interface modes");
+    return plugin
+      ? (p.zh ? "前往 " : "Go to ") + nameOf(plugin.meta)
+      : p.zh
+        ? "界面模式"
+        : "Interface modes";
   };
   const ready = () => p.modes.available().length > 0;
-  const more = () => p.modes.listed().length > 1 || p.modes.failed();
+  const more = () => p.titleBar || p.modes.listed().length > 1 || p.modes.failed();
   const select = () => p.modes.select(target()?.meta.id ?? "classic");
-  const chip = { size: "small", disabled: p.modes.restoring } as const;
-  const Switch = () => p.titleBar ? (
-    <Button testID="mode-switch" accessibilityLabel={switchLabel()} disabled={p.modes.restoring()}
-      tooltip={<Tip label={switchLabel()} placement="bottom" />} onPress={ready() ? select : undefined}
-      {...buttonLook("secondary", { ...chip, style: { borderRadius: radius.xl, flexShrink: 1, minWidth: 0 } })}>
-      <View testID={iconID()} style={{ flexShrink: 0 }}>
-        {target()?.renderIcon?.({ size: 16, tint: buttonGlyph("secondary", chip).tint }) ??
-          <Icon name={target()?.meta.icon ?? "chat"} {...buttonGlyph("secondary", chip)} />}
+  const chip = {
+    disabled: p.modes.restoring,
+    style: { paddingHorizontal: 6, flexShrink: 1, minWidth: 0 },
+  };
+  const Switch = () =>
+    p.titleBar ? (
+      <Button
+        testID="mode-switch"
+        accessibilityLabel={switchLabel()}
+        disabled={p.modes.restoring()}
+        tooltip={<Tip label={switchLabel()} placement="bottom" />}
+        onPress={ready() ? select : undefined}
+        {...buttonLook("ghost", chip)}
+      >
+        <View testID={iconID()} style={{ flexShrink: 0 }}>
+          {displayed()?.renderIcon?.({ size: 16, tint: colors.text }) ?? (
+            <Icon name={displayed()?.meta.icon ?? "chat"} size={16} tint={colors.text} />
+          )}
+        </View>
+        <Text style={{ ...buttonLabel("ghost", chip), flexShrink: 1, numberOfLines: 1 }}>
+          {currentName()}
+        </Text>
+      </Button>
+    ) : (
+      <SidebarItem
+        disabled={p.modes.restoring()}
+        testID="mode-switch"
+        label={switchLabel()}
+        rail={!!p.rail}
+        icon={target()?.meta.icon ?? "chat"}
+        renderIcon={target()?.renderIcon}
+        iconID={iconID()}
+        chevronID="mode-chevron"
+        press={ready() ? select : undefined}
+      />
+    );
+  if (p.modes.restoring())
+    return (
+      <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}>
+        <Switch />
       </View>
-      <Text style={{ ...buttonLabel("secondary", chip), flexShrink: 1, numberOfLines: 1 }}>{switchLabel()}</Text>
-    </Button>
-  ) : <SidebarItem disabled={p.modes.restoring()} testID="mode-switch" label={switchLabel()} rail={!!p.rail}
-    icon={target()?.meta.icon ?? "chat"} renderIcon={target()?.renderIcon}
-    iconID={iconID()} chevronID="mode-chevron"
-    press={ready() ? select : undefined} />;
-  if (p.modes.restoring()) return <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}><Switch /></View>;
-  return <If when={p.modes.listed().length > 0 || p.modes.failed()}>
-    <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}>
-      <If when={ready()}><Switch /></If>
-      {/* The primary action never opens a chooser when a mode is available. */}
-      <If when={!ready() || more()}>
-        <Menu margin={8} offset={4} {...menuPopup()} trigger={
-          <If when={ready()} else={<Switch />}>
-            <Tool testID="mode-more" name="ellipsis" label={p.zh ? "更多模式" : "More modes"} />
-          </If>
-        }>
-          <Action testID="mode-classic" label={classic()} checked={!p.modes.active()} onSelect={() => p.modes.select("classic")} />
-          <Each of={p.modes.listed()} key={plugin => plugin.meta.id}>{plugin => {
-            const available = () => p.modes.available().includes(plugin());
-            const name = () => nameOf(plugin().meta);
-            return <>
-              <Action testID={`mode-${plugin().meta.id}`} disabled={!available()}
-                label={available() ? name() : name() + " · " + p.modes.issue(plugin().meta, p.zh)}
-                checked={p.modes.active() === plugin()} onSelect={() => p.modes.select(plugin().meta.id)} />
-              <If when={!available()}>
-                <Action testID={`mode-help-${plugin().meta.id}`} disabled
-                  label={p.modes.issue(plugin().meta, p.zh, true)} onSelect={() => {}} />
+    );
+  return (
+    <If when={p.modes.listed().length > 0 || p.modes.failed()}>
+      <View style={{ flexDirection: p.rail ? "column" : "row", alignItems: "center" }}>
+        <If when={ready()}>
+          <Switch />
+        </If>
+        {/* The primary action never opens a chooser when a mode is available. */}
+        <If when={!ready() || more()}>
+          <Menu
+            margin={8}
+            offset={4}
+            {...menuPopup()}
+            trigger={
+              <If when={ready()} else={<Switch />}>
+                <Tool
+                  testID="mode-more"
+                  name={p.titleBar ? "chevron-down" : "ellipsis"}
+                  label={p.zh ? "更多模式" : "More modes"}
+                />
               </If>
-            </>;
-          }}</Each>
-          <If when={p.modes.failed() || p.modes.listed().length > p.modes.available().length}>
-            <If when={p.modes.failed()}>
-              <Action label={p.zh ? "无法读取模式状态" : "Could not read mode status"} disabled onSelect={() => {}} />
+            }
+          >
+            <Action
+              testID="mode-classic"
+              label={classic()}
+              checked={!p.modes.active()}
+              onSelect={() => p.modes.select("classic")}
+            />
+            <Each of={p.modes.listed()} key={(plugin) => plugin.meta.id}>
+              {(plugin) => {
+                const available = () => p.modes.available().includes(plugin());
+                const name = () => nameOf(plugin().meta);
+                return (
+                  <>
+                    <Action
+                      testID={`mode-${plugin().meta.id}`}
+                      disabled={!available()}
+                      label={
+                        available() ? name() : name() + " · " + p.modes.issue(plugin().meta, p.zh)
+                      }
+                      checked={p.modes.active() === plugin()}
+                      onSelect={() => p.modes.select(plugin().meta.id)}
+                    />
+                    <If when={!available()}>
+                      <Action
+                        testID={`mode-help-${plugin().meta.id}`}
+                        disabled
+                        label={p.modes.issue(plugin().meta, p.zh, true)}
+                        onSelect={() => {}}
+                      />
+                    </If>
+                  </>
+                );
+              }}
+            </Each>
+            <If when={p.modes.failed() || p.modes.listed().length > p.modes.available().length}>
+              <If when={p.modes.failed()}>
+                <Action
+                  label={p.zh ? "无法读取模式状态" : "Could not read mode status"}
+                  disabled
+                  onSelect={() => {}}
+                />
+              </If>
+              <Action
+                testID="mode-retry"
+                disabled={p.modes.refreshing()}
+                label={
+                  p.modes.refreshing()
+                    ? p.zh
+                      ? "正在检查…"
+                      : "Checking…"
+                    : p.zh
+                      ? "重新检查"
+                      : "Check again"
+                }
+                onSelect={p.modes.retry}
+              />
             </If>
-            <Action testID="mode-retry" disabled={p.modes.refreshing()}
-              label={p.modes.refreshing() ? (p.zh ? "正在检查…" : "Checking…") : (p.zh ? "重新检查" : "Check again")}
-              onSelect={p.modes.retry} />
-          </If>
-        </Menu>
-      </If>
-    </View>
-  </If>;
+          </Menu>
+        </If>
+      </View>
+    </If>
+  );
 }

@@ -15,7 +15,6 @@ import {
   reduceMotion,
   safeArea,
   signal,
-  Text,
   View,
   type JSX,
   windowSize,
@@ -35,7 +34,6 @@ import {
 } from "../../components/gallery-ui";
 import type { DshStore } from "../../shared/app-store";
 import { chrome } from "../config/layout";
-import { searchWidth } from "../utils/geometry";
 import { interfaceScale, viewport } from "../../components/native/zoom";
 
 export function sidebarSheetStyle() {
@@ -66,13 +64,15 @@ export function TitleBar(props: {
 }) {
   const { Actions } = props;
   const actionsWidth = signal(0);
-  const modeWidth = signal(0);
   const leftInset = () => titleBar().left / interfaceScale() + (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10);
   const modeStart = () => leftInset() + (props.onFold ? titleKey.width + 4 : 0);
   const rightInset = () => titleBar().right / interfaceScale();
   const rightEdge = () => rightInset() + actionsWidth() + 20;
-  const available = () => viewport().width - 2 * Math.max(rightEdge(), modeStart() + (props.modes ? modeWidth() : 0) + 10);
-  const iconOnly = () => props.compact || available() < chrome.search.min;
+  const available = () => viewport().width - modeStart() - rightEdge();
+  // Leave room for custom shortcuts without moving the window's native buttons.
+  const shortcutWidth = 160;
+  const iconOnly = () => props.compact || available() < 2 * shortcutWidth;
+  const keys = () => keymap.label(props.searchShortcut ?? "mod+k");
   const search = () =>
     props.settings
       ? props.zh
@@ -118,60 +118,52 @@ export function TitleBar(props: {
             onPress={props.onFold}
             style={titleKey}
             hoverStyle={hover()}
+            focusVisibleStyle={focusRing()}
           >
             <Icon name="sidebar" size={16} tint={colors.text} />
           </BaseButton>
         </If>
         <If when={props.modes}>
           {modes => (
-            <View testID="desktop-mode-switch" onLayout={({ bounds }) => modeWidth.set(bounds.size.width)}
-              style={{ maxWidth: Math.max(0, viewport().width - modeStart() - rightEdge() - titleKey.width - 4) }}>
+            <View
+              testID="desktop-mode-switch"
+              style={{
+                maxWidth: Math.max(
+                  0,
+                  available() - (iconOnly() ? titleKey.width : shortcutWidth) - 4,
+                ),
+              }}
+            >
               <ModeMenu modes={modes()} zh={props.zh} titleBar />
             </View>
           )}
         </If>
-        <If when={iconOnly()}>
-          <BaseButton
-            disabled={props.disabled}
-            testID="desktop-search-icon"
-            accessibilityLabel={search()}
-            tooltip={<Tip label={search()} placement="bottom" />}
-            onPress={props.onSearch}
-            style={titleKey}
-            hoverStyle={hover()}
-            focusVisibleStyle={focusRing()}
-          >
-            <Icon name="search" size={16} tint={colors.text} />
-          </BaseButton>
-        </If>
-      </View>
-      <If when={!iconOnly()}>
         <BaseButton
           disabled={props.disabled}
+          testID={iconOnly() ? "desktop-search-icon" : "desktop-title-search"}
           accessibilityLabel={search()}
-          testID="desktop-title-search"
+          tooltip={<Tip label={search() + "  " + keys()} placement="bottom" />}
           onPress={props.onSearch}
-          style={{
-            height: 28,
-            width: Math.min(searchWidth(viewport().width), available()),
-            paddingHorizontal: 10,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            backgroundColor: alpha(colors.surface, 0.75),
-            borderColor: alpha(colors.text, 0.09),
-            borderWidth: 0.5,
-            borderRadius: 8,
-            transitionProperty: "border-color",
-            transitionDuration: 120,
-          }}
-          hoverStyle={{ borderColor: alpha(colors.text, 0.26) }}
+          style={
+            iconOnly()
+              ? titleKey
+              : {
+                  ...titleKey,
+                  width: undefined,
+                  flexDirection: "row",
+                  paddingHorizontal: 6,
+                  gap: 6,
+                }
+          }
+          hoverStyle={hover()}
+          focusVisibleStyle={focusRing()}
         >
-          <Icon name="search" size={15} tint={colors.muted} />
-          <Text style={{ flex: 1, fontSize: 12, color: colors.muted }}>{search()}</Text>
-          <CommandKeys label={keymap.label(props.searchShortcut ?? "mod+k")} />
+          <Icon name="search" size={16} tint={colors.muted} />
+          <If when={!iconOnly()}>
+            <CommandKeys label={keys()} />
+          </If>
         </BaseButton>
-      </If>
+      </View>
       <View
         testID="desktop-title-actions"
         onLayout={({ bounds }) => actionsWidth.set(bounds.size.width)}

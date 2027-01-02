@@ -11,7 +11,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const title = app.layout("text:今天想做点什么？")!;
     const bar = app.layout("id:desktop-draft-bar")!;
     const card = app.layout("id:app-composer-surface")!;
-    expect(logo.width).toBe(38);
+    expect(logo.width).toBe(32);
     expect(logo.height).toBe(title.height);
     expect(logo.y - title.y).toBe(1);
     expect(logo.x + logo.width <= title.x).toBe(true);

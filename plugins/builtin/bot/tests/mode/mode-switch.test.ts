@@ -9,13 +9,14 @@ test("desktop keeps the branded mode switch on a classic sidebar page and restor
   await app.waitFor("id:app-nav-schedules");
   await app.press("id:app-nav-schedules");
   await app.waitFor("id:schedules-list-pane");
-  await app.waitFor("id:desktop-mode-switch >> id:bot-mode-mark");
-  expect(app.shows("id:dsh-nsh-sidebar >> id:mode-switch")).toBe(false);
-  await app.press(toggle);
   await app.waitFor("id:desktop-mode-switch >> id:mode-icon-classic");
+  expect(app.shows("id:dsh-nsh-sidebar >> id:mode-switch")).toBe(false);
+  await app.press("id:mode-more");
+  await app.press("id:mode-ds-bot");
+  await app.waitFor("id:desktop-mode-switch >> id:bot-mode-mark");
   await app.press(toggle);
   await app.waitFor("id:schedules-list-pane");
-  expect(app.shows("id:desktop-mode-switch >> id:bot-mode-mark")).toBe(true);
+  expect(app.shows("id:desktop-mode-switch >> id:mode-icon-classic")).toBe(true);
 });
 
 for (const [platform, width, height, zh] of [
@@ -39,17 +40,18 @@ for (const [platform, width, height, zh] of [
       if (rail) await app.press("id:desktop-fold");
       for (const bot of [true, false]) {
         const text = bot ? (zh ? "前往 DS Bot" : "Go to DS Bot") : (zh ? "回到经典模式" : "Back to Classic");
-        const mark = bot ? "id:mode-icon-ds-bot" : "id:mode-icon-classic";
+        const chip = width === 1280;
+        const showBot = chip ? !bot : bot;
+        const mark = showBot ? "id:mode-icon-ds-bot" : "id:mode-icon-classic";
         await app.waitFor(mark);
         expect(app.accessibility(toggle)?.label).toBe(text);
-        expect(app.shows("id:bot-mode-mark")).toBe(bot);
-        expect(app.shows("id:mode-more")).toBe(false);
-        const chip = width === 1280;
+        expect(app.shows("id:bot-mode-mark")).toBe(showBot);
+        expect(app.shows("id:mode-more")).toBe(chip);
         expect(app.shows("id:desktop-mode-switch")).toBe(chip);
         expect(app.shows("id:mode-chevron")).toBe(!rail && !chip);
         if (chip) {
           expect(app.count(toggle)).toBe(1);
-          expect(app.texts(toggle)).toEqual([text]);
+          expect(app.texts(toggle)).toEqual([bot ? (zh ? "经典模式" : "Classic") : "DS Bot"]);
           expect(app.shows("id:dsh-nsh-sidebar >> id:mode-switch")).toBe(false);
           const fold = app.layout("id:desktop-fold")!;
           const button = app.layout(toggle)!;

@@ -104,7 +104,7 @@ for (const width of [360, 500] as const) {
       ...phone, platform: "windows", width, colorScheme: width === 500 ? "dark" : "light",
     });
     await app.waitFor(openDrawer);
-    await app.waitFor("id:desktop-mode-switch >> id:bot-mode-mark");
+    await app.waitFor("id:desktop-mode-switch >> id:mode-icon-classic");
     const go = app.layout("id:mode-switch")!;
     expect(go.x + go.width <= app.layout("id:desktop-search-icon")!.x && !go.clipped).toBe(true);
     await app.press(openDrawer);

@@ -170,8 +170,8 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
               : {
                   ...row,
                   gap: compact() ? 10 : 8,
-                  minHeight: compact() ? 52 : 54,
-                  paddingVertical: compact() ? 6 : 8,
+                  minHeight: compact() ? 52 : 48,
+                  paddingVertical: 6,
                   paddingHorizontal: compact() ? 10 : 8,
                   borderRadius: compact() ? 10 : 12,
                 },
@@ -194,7 +194,7 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
                 <View style={{ ...row, gap: 6 }}>
                   <Text
                     style={{
-                      fontSize: compact() ? 16 : 14,
+                      fontSize: compact() ? 16 : 13,
                       lineHeight: 20,
                       color: ink(),
                       fontWeight: selected() ? "500" : "400",
@@ -216,7 +216,7 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
                     <Text
                       style={{
                         flexShrink: 1,
-                        fontSize: 13,
+                        fontSize: compact() ? 13 : 12,
                         lineHeight: 18,
                         numberOfLines: 1,
                         fontWeight: pending() ? "500" : "400",
@@ -279,11 +279,11 @@ function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void 
       justifyContent: "center",
     }) as const;
   return (
-    <View style={{ ...row, height: 52, paddingLeft: 10, paddingRight: 2, gap: 2 }}>
+    <View style={{ ...row, height: p.compact ? 52 : 40, paddingLeft: 10, paddingRight: 2, gap: 2 }}>
       <Text
         style={{
           flex: 1,
-          fontSize: p.compact ? 18 : 15,
+          fontSize: p.compact ? 18 : 14,
           fontWeight: "600",
           lineHeight: 22,
           color: ink(),

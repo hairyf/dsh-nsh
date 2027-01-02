@@ -24,7 +24,7 @@ export const density = pointer
 
 /**
  * The sizes of a list of controls (a settings list, a filter, a plan
- * picker): a pointer's compact tier (40-point rows, 14-point labels,
+ * picker): a pointer's compact tier (36-point rows, 13-point labels,
  * 16-point boxes), a touch screen's (rows of at least 44 points, a finger's
  * target, 15-point labels, 22-point boxes). The terminal's rows are one Cell
  * row each, an indicator's box three Cells wide for its glyph (`[x]`).
@@ -36,8 +36,40 @@ export const density = pointer
 export const controlSize = terminal
   ? { row: TERMINAL_ROW, padding: 0, gap: TERMINAL_COLUMN, label: 14, detail: 12, control: 3 * TERMINAL_COLUMN, corner: 0, check: 12, dot: 6, tabs: TERMINAL_ROW, line: TERMINAL_ROW, clear: 2 * TERMINAL_COLUMN, switch: "small" as const }
   : pointer
-    ? { row: 40, padding: 6, gap: 10, label: 14, detail: 12, control: 16, get corner() { return radius.xs; }, check: 12, dot: 6, tabs: 30, line: 32, clear: 16, switch: "small" as const }
-    : { row: 44, padding: 8, gap: 12, label: 15, detail: 13, control: 22, get corner() { return radius.xs; }, check: 16, dot: 8, tabs: 40, line: 44, clear: 20, switch: "regular" as const };
+    ? {
+        row: density.row,
+        padding: 6,
+        gap: 10,
+        label: density.body,
+        detail: 12,
+        control: 16,
+        get corner() {
+          return radius.xs;
+        },
+        check: 12,
+        dot: 6,
+        tabs: 30,
+        line: 32,
+        clear: 16,
+        switch: "small" as const,
+      }
+    : {
+        row: 44,
+        padding: 8,
+        gap: 12,
+        label: 15,
+        detail: 13,
+        control: 22,
+        get corner() {
+          return radius.xs;
+        },
+        check: 16,
+        dot: 8,
+        tabs: 40,
+        line: 44,
+        clear: 20,
+        switch: "regular" as const,
+      };
 
 /** Options of `sectionSurface`. */
 export interface SectionSurfaceOptions {
@@ -162,7 +194,7 @@ export interface ListRowLook {
 /**
  * A row that is a control (a `Switch`, `Checkbox`, `Radio` or an accordion's
  * trigger, its label included): spread it (`<Checkbox {...listRow()}>`).
- * At least `controlSize.row` high (40 with a pointer, 44 on a touch screen),
+ * At least `controlSize.row` high (36 with a pointer, 44 on a touch screen),
  * its items on one line. Under the pointer the theme's `accent` fills it,
  * reaching `ROW_BLEED` (8) past the content on both sides with rounded
  * corners, so the content stays where the section's padding puts it: put

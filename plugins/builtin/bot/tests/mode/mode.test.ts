@@ -1,38 +1,43 @@
 import { expect, open, test } from 'nsh/test';
 const options = { platform:'windows', width:1280, height:800, reducedMotion:true } as const;
 
-for (const platform of ['windows', 'android'] as const) test(`${platform}: enable mode, switch to Bot, disable to restore classic draft`, async () => {
-  const mobile = platform === 'android';
-  const app = await open('./mode.fixture.tsx', { ...options, platform, width:mobile ? 500 : options.width });
-  await app.press('id:connect');
-  await app.press('id:ready');
-  await app.waitFor('id:app-composer-input');
-  await app.type('id:app-composer-input','draft A');
-  await app.press('id:enable-mode');
-  if (mobile) await app.press('id:chat-open-drawer');
-  await app.waitFor('id:mode-switch');
-  expect(app.texts('id:mode-switch')).toEqual(['Go to DS Bot']);
-  await app.press('id:mode-switch');
-  await app.waitFor('id:ds-bot-root');
-  await app.waitFor('id:app-nav-devices');
-  await app.waitFor('id:app-nav-settings');
-  expect(app.shows('id:app-composer-input')).toBe(false);
-  if (mobile) {
-    await app.waitFor('id:bot-refresh');
-    await app.back();
-    await app.waitFor('id:bot-mobile-drawer', { state: 'gone' });
-    await app.press('id:chat-open-drawer');
-    await app.press('id:bot-refresh');
-    await app.back();
-    await app.waitFor('id:bot-mobile-drawer', { state: 'gone' });
-  }
-  await app.press('id:disable-mode');
-  await app.waitFor('id:app-composer-input');
-  expect(app.storage()['app.mode']).toBe('classic');
-  expect(app.value('id:app-composer-input')).toBe('draft A');
-  if (mobile) await app.press('id:chat-open-drawer');
-  expect(app.shows('id:mode-switch')).toBe(false);
-});
+for (const platform of ["windows", "android"] as const)
+  test(`${platform}: enable mode, switch to Bot, disable to restore classic draft`, async () => {
+    const mobile = platform === "android";
+    const app = await open("./mode.fixture.tsx", {
+      ...options,
+      platform,
+      width: mobile ? 500 : options.width,
+    });
+    await app.press("id:connect");
+    await app.press("id:ready");
+    await app.waitFor("id:app-composer-input");
+    await app.type("id:app-composer-input", "draft A");
+    await app.press("id:enable-mode");
+    if (mobile) await app.press("id:chat-open-drawer");
+    await app.waitFor("id:mode-switch");
+    expect(app.texts("id:mode-switch")).toEqual([mobile ? "Go to DS Bot" : "Classic"]);
+    await app.press("id:mode-switch");
+    await app.waitFor("id:ds-bot-root");
+    await app.waitFor("id:app-nav-devices");
+    await app.waitFor("id:app-nav-settings");
+    expect(app.shows("id:app-composer-input")).toBe(false);
+    if (mobile) {
+      await app.waitFor("id:bot-refresh");
+      await app.back();
+      await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
+      await app.press("id:chat-open-drawer");
+      await app.press("id:bot-refresh");
+      await app.back();
+      await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
+    }
+    await app.press("id:disable-mode");
+    await app.waitFor("id:app-composer-input");
+    expect(app.storage()["app.mode"]).toBe("classic");
+    expect(app.value("id:app-composer-input")).toBe("draft A");
+    if (mobile) await app.press("id:chat-open-drawer");
+    expect(app.shows("id:mode-switch")).toBe(false);
+  });
 
 for (const platform of ["windows", "android"] as const)
   test(`${platform}: restore Bot without mounting classic during startup or discovery`, async () => {
@@ -134,7 +139,7 @@ test('an old mode preference never previews a disabled plugin and the next launc
   await reopened.press('id:restore');
   await reopened.press('id:ready');
   await reopened.press('id:release');
-  await reopened.waitFor('text:Go to DS Bot');
+  await reopened.waitFor("id:mode-switch >> text:Classic");
 });
 
 for (const reason of ['incompatible', 'removed', 'conflict']) test(reason + ' restores classic permanently for this device', async () => {
@@ -175,7 +180,7 @@ test('a failed first discovery falls back, retries, and never reuses the mode on
   expect(app.shows('id:mode-switch')).toBe(false);
   expect(app.storage()['app.mode']).toBe('ds-bot');
   await app.press('id:enable-mode');
-  await app.waitFor('text:Go to DS Bot');
+  await app.waitFor("id:mode-switch >> text:Classic");
   await app.press('id:mode-switch');
   await app.waitFor('id:ds-bot-root');
   await app.press('id:mode-switch');
@@ -210,7 +215,7 @@ test('Chinese wide sidebar diagnoses pending host and rechecks activation', asyn
   await app.press('id:ready');
   await app.press('id:pending');
   await app.waitFor('id:mode-switch');
-  expect(app.texts('id:mode-switch')).toEqual(['前往 DS Bot']);
+  expect(app.texts("id:mode-switch")).toEqual(["经典模式"]);
   await app.press('id:activated');
   await app.press('id:mode-switch');
   await app.waitFor('text:DS Bot · 正在启动主插件');
