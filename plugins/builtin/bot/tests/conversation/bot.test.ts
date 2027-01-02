@@ -67,6 +67,7 @@ test("DS Bot: mobile draft isolation and session delivery", async () => {
   await app.waitFor("text:Group reply");
   expect(app.value("id:bot-input")).toBe("");
   await app.type("id:bot-input", "group on first device");
+  await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
   await app.press("id:fixture-change-device");
   await app.waitFor("text:Atlas");
   await app.press("text:Atlas");
@@ -77,6 +78,7 @@ test("DS Bot: mobile draft isolation and session delivery", async () => {
   await app.press("text:Group");
   await app.waitFor("text:Group reply");
   expect(app.value("id:bot-input")).toBe("");
+  await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
   await app.press("id:fixture-change-device");
   await app.waitFor("text:Group reply");
   expect(app.value("id:bot-input")).toBe("group on first device");
@@ -96,6 +98,7 @@ test("DS Bot: mobile draft isolation and session delivery", async () => {
   await app.press("text:Group");
   await app.waitFor("text:Group reply");
   expect(app.value("id:bot-input")).toBe("group on first device");
+  await app.waitFor("id:bot-mobile-drawer", { state: "gone" });
   await app.press("id:fixture-change-device");
   await app.waitFor("text:Group reply");
   expect(app.value("id:bot-input")).toBe("");

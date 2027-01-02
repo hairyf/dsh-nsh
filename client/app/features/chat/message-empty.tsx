@@ -237,7 +237,7 @@ export function MessageEmpty(props: {
                   {connected() || mobileRemote()
                     ? zh()
                       ? "今天想做点什么？"
-                      : "What would you like to do today?"
+                      : "How can I help?"
                     : starting()
                       ? startingLabel()
                       : zh()

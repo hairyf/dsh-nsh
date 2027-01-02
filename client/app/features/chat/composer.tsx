@@ -8,10 +8,12 @@ import {
   cleanup,
   computed,
   effect,
+  fontScale,
   keyboardFrame,
   keymap,
   platform,
   safeAreaInsets,
+  Scroll,
   signal,
   Text,
   View,
@@ -168,6 +170,10 @@ export function Composer(props: ComposerProps) {
       return keymap.bind("escape", tools.cancel, { when: "always", overFocused: true });
   });
   const toolWidth = tools.width;
+  const editorSpace = signal(0);
+  const lineHeight = () => Math.ceil(22 * fontScale());
+  const singleLineHeight = () => Math.max(36, lineHeight() + 14);
+  const toolRowHeight = 40;
   // Compare against the *closed* text box even when the keys move below it.
   // Otherwise a line that just fits the expanded editor makes it oscillate.
   const stacked = computed(
@@ -176,16 +182,21 @@ export function Composer(props: ComposerProps) {
       tools.active() ||
       expanded() ||
       (!!draft() &&
-        (content().height > 25 ||
+        (content().height > lineHeight() + 3 ||
           (width() > 0 && content().width > width() - 104 - toolWidth()) ||
           draft().includes("\n"))),
   );
+  // Only move controls below the text when a full line still fits above them.
+  const separateTools = () => stacked() && editorSpace() >= singleLineHeight() + toolRowHeight;
   const editorHeight = () => {
     const room = windowSize().height - keyboardFrame().height;
     if (expanded()) return Math.max(44, Math.min(440, room * 0.53));
     if (desktop) return Math.max(props.welcome ? 52 : 36, Math.min(14 * 24 + 4, room * 0.4, content().height + 4));
-    if (!stacked()) return 36;
-    return 14 + Math.max(props.welcome ? 44 : 22, Math.min(6 * 22, room * 0.4, content().height));
+    if (!stacked()) return singleLineHeight();
+    return Math.max(
+      singleLineHeight(),
+      14 + Math.min(6 * lineHeight(), room * 0.4, content().height),
+    );
   };
   const files =
     embedded && !embedded.attachments
@@ -278,9 +289,22 @@ export function Composer(props: ComposerProps) {
     if (sessionId) void store.sessionCommand("sessions/cancel", { sessionId });
   };
 
+  // The phone toolbar can scroll when even a single line would hit the keyboard.
+  const shrink = desktop ? undefined : 1;
+  const Toolbar = () => (
+    <Slot name="conversation.composer.bar" store={store} owner={{ embedded: !!embedded }}>
+      <ComposerDock
+        store={store}
+        onOpenPage={props.onOpenPage}
+        embedded={embedded?.testID}
+        separateControls={desktop}
+      />
+    </Slot>
+  );
   return (
     <View
       style={{
+        flexShrink: shrink,
         paddingHorizontal: desktop ? 16 : props.compact ? 12 : 24,
         paddingTop: 6,
         paddingBottom:
@@ -290,12 +314,29 @@ export function Composer(props: ComposerProps) {
       onLayout={desktop ? ({ bounds }) => columnWidth.set(bounds.size.width) : undefined}
     >
       <View
-        style={{ width: "100%", maxWidth: cardWidth(), alignSelf: "center", gap: desktop ? 4 : 6 }}
+        style={{
+          width: "100%",
+          maxWidth: cardWidth(),
+          alignSelf: "center",
+          gap: desktop ? 4 : 6,
+          flexShrink: shrink,
+        }}
       >
         <If when={!textOnly}>
-          <Slot name="conversation.composer.bar" store={store} owner={{ embedded: !!embedded }}>
-            <ComposerDock store={store} onOpenPage={props.onOpenPage} embedded={embedded?.testID} separateControls={desktop} />
-          </Slot>
+          <If
+            when={desktop}
+            else={
+              <Scroll
+                style={{ flexShrink: 1 }}
+                keyboardShouldPersistTaps="handled"
+                testID="composer-toolbar-scroll"
+              >
+                <Toolbar />
+              </Scroll>
+            }
+          >
+            <Toolbar />
+          </If>
         </If>
         {embedded?.beforeInput?.()}
         <View
@@ -309,6 +350,8 @@ export function Composer(props: ComposerProps) {
               ? { ...focusRing(), backgroundColor: tints.accent }
               : {}),
             padding: desktop ? 8 : 6,
+            flexShrink: shrink,
+            minHeight: desktop ? undefined : singleLineHeight() + 12,
           }}
         >
           <If when={!!files}>
@@ -390,12 +433,21 @@ export function Composer(props: ComposerProps) {
             </View>
           </If>
           <View
-            onLayout={({ bounds }) => width.set(bounds.size.width)}
-            style={desktop ? {} : {
-              paddingLeft: stacked() ? 12 : 52,
-              paddingRight: stacked() ? 12 : 52 + toolWidth(),
-              paddingBottom: stacked() ? 40 : 0,
+            onLayout={({ bounds }) => {
+              width.set(bounds.size.width);
+              if (!desktop) editorSpace.set(bounds.size.height);
             }}
+            style={
+              desktop
+                ? {}
+                : {
+                    flexShrink: 1,
+                    height: editorHeight() + (stacked() ? toolRowHeight : 0),
+                    paddingLeft: separateTools() ? 12 : 52,
+                    paddingRight: separateTools() ? 12 : 52 + toolWidth(),
+                    paddingBottom: separateTools() ? toolRowHeight : 0,
+                  }
+            }
           >
             <If when={empty()}>
               <Slot
@@ -445,7 +497,7 @@ export function Composer(props: ComposerProps) {
               onFocus={() => suggestions?.focused.set(true)}
               onBlur={() => suggestions?.focused.set(false)}
               style={{
-                height: editorHeight(),
+                ...(desktop ? { height: editorHeight() } : { flex: 1 }),
                 fontSize: desktop ? 14 : 15,
                 lineHeight: desktop ? 24 : 22,
                 ...(desktop ? { paddingLeft: 6, paddingRight: 4, paddingTop: 4 } : { paddingVertical: 7 }),

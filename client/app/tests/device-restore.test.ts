@@ -99,6 +99,29 @@ test("a local device starts once even when the computer list is populated", asyn
   expect(app.shows("id:device-foreground")).toBe(false);
 });
 
+test("small phone with large text keeps a full input line and the send button above the keyboard", async () => {
+  const app = await open(fixture, {
+    ...phone,
+    width: 320,
+    height: 568,
+    fontScale: 1.4,
+    safeArea: { top: 48, bottom: 24 },
+    storage: { "fixture.preview": "1", [key]: JSON.stringify({ mode: { kind: "local" } }) },
+    host: { params: { bundled: true } },
+  });
+  const input = "id:app-composer-input";
+  await app.waitFor("id:draft-choices");
+  expect(app.layout("text:How can I help?")!.height).toBeLessThanOrEqual(32);
+  const line = app.layout(input)!.height;
+  await app.setKeyboardHeight(320);
+  for (const text of ["hello", " long draft".repeat(20)]) {
+    await app.type(input, text);
+    const send = app.layout("id:app-composer-send")!;
+    expect(send.y + send.height).toBeLessThanOrEqual(568 - 320);
+    expect(app.layout(input)!.height).toBeGreaterThanOrEqual(line);
+  }
+});
+
 for (const platform of ["android", "ios"] as const) {
   test(platform + ": chat keeps the composer above the keyboard on focus and reopen", async () => {
     const app = await open(fixture, {
