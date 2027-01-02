@@ -498,6 +498,9 @@ fn detect_managed_binary(home: &Path, dir: &Path) -> Option<DshBinaryInfo> {
 }
 
 pub fn well_known_desktop_cli_paths() -> Vec<PathBuf> {
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    let paths = Vec::new();
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     let mut paths = Vec::new();
     #[cfg(windows)]
     {

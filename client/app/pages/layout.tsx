@@ -1,4 +1,4 @@
-import { type JSX, platform, Scroll, signal, Text, View } from "nsh";
+import { fontScale, type JSX, platform, Scroll, signal, Text, View } from "nsh";
 import { Switch } from "nsh/base";
 import {
   Button,
@@ -72,22 +72,46 @@ export function Page(p: { id: string; compact: boolean; title: string; subtitle?
   );
 }
 
-export function SettingsRow(p: { label: string; detail?: string; first?: boolean; inline?: boolean; controlWidth?: number; children: JSX.Element }) {
+export function SettingsRow(p: {
+  label: string;
+  detail?: string;
+  first?: boolean;
+  inline?: boolean | "auto";
+  controlWidth?: number;
+  children: JSX.Element;
+}) {
   // A settings card can be narrower than the window when a sidebar is visible.
   const narrow = signal(narrowWindow());
-  const horizontal = () => p.inline || (platform.desktop && !narrow());
+  const horizontal = () => !!p.inline || (platform.desktop && !narrow());
   return (
-    <View onLayout={({ bounds }) => narrow.set(bounds.size.width < 600)} style={{
-      ...plainRow({ first: p.first }),
-      flexDirection: horizontal() ? "row" : "column",
-      alignItems: horizontal() ? "center" : "stretch",
-      paddingHorizontal: 16,
-      paddingVertical: p.detail ? 14 : 10,
-    }}>
-      <View style={{ flexDirection: "row", flex: horizontal() ? 1 : undefined, minWidth: 0 }}>
+    <View
+      onLayout={({ bounds }) => narrow.set(bounds.size.width < 600)}
+      style={{
+        ...plainRow({ first: p.first }),
+        flexDirection: horizontal() ? "row" : "column",
+        flexWrap: p.inline === "auto" ? "wrap" : "nowrap",
+        alignItems: horizontal() ? "center" : "stretch",
+        paddingHorizontal: 16,
+        paddingVertical: p.detail ? 14 : 10,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          flex: horizontal() ? 1 : undefined,
+          minWidth: 0,
+          flexBasis: p.inline === "auto" ? 168 * fontScale() : undefined,
+        }}
+      >
         <RowLabel strong label={p.label} detail={p.detail} />
       </View>
-      <View style={{ width: horizontal() ? p.controlWidth : "100%", maxWidth: horizontal() ? "62%" : "100%", minWidth: 0 }}>
+      <View
+        style={{
+          width: horizontal() ? p.controlWidth : "100%",
+          maxWidth: horizontal() && p.inline !== "auto" ? "62%" : "100%",
+          minWidth: 0,
+        }}
+      >
         {p.children}
       </View>
     </View>

@@ -66,7 +66,11 @@ for (const platform of ["windows", "android"] as const) {
     await app.press("id:settings-entry-appearance");
     await app.waitFor("id:work-pref-transcriptView");
     const work = app.layout("id:work-preferences >> text:Work details")!;
-    expect(app.layout("id:work-pref-transcriptView")!.y).toBeGreaterThan(work.y + work.height);
+    const display = app.layout("id:work-pref-transcriptView")!;
+    expect(display.x).toBeGreaterThan(work.x + work.width);
+    expect(display.y).toBeLessThan(work.y + work.height);
+    const timing = app.layout("id:work-preferences >> text:When to collapse work details")!;
+    expect(app.layout("id:work-pref-collapseTiming")!.y).toBeGreaterThan(timing.y + timing.height);
     await app.press("id:compact-page-back");
     await app.press("id:settings-entry-shortcuts");
     await app.waitFor("id:shortcut-change-search");

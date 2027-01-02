@@ -1,16 +1,21 @@
-import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, linkedSignal, signal } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { RpcResult, TranscriptState } from "../../../../client/shared/domain-types";
 import type { SideActivity } from "./rpc";
 
 export function useSideHistory(store: DshStore, visible: () => boolean) {
-  const sessions = signal<SideActivity[]>([]);
   const error = signal("");
   const loading = signal(false);
   const host = computed(() =>
     JSON.stringify([store.runtime().connected, store.runtime().dshPid, store.deviceScope()]),
   );
   let version = 0;
+  const sessions = linkedSignal((): SideActivity[] => {
+    visible();
+    store.activeSessionId();
+    host();
+    return [];
+  });
 
   async function refresh() {
     const sessionId = store.activeSessionId();
@@ -41,8 +46,10 @@ export function useSideHistory(store: DshStore, visible: () => boolean) {
     visible();
     store.activeSessionId();
     host();
-    sessions.set([]);
-    untracked(() => void refresh());
+    const token = ++version;
+    queueMicrotask(() => {
+      if (token === version) void refresh();
+    });
   });
   cleanup(() => {
     version++;

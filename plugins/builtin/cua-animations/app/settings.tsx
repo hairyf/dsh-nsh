@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, View, type ViewRef } from "nsh";
+import { computed, effect, linkedSignal, signal, Text, View, type ViewRef } from "nsh";
 import { Switch } from "nsh/base";
 import { Note, translator } from "../../../../client/app/pages/layout";
 import { buttonLabel, Card, dialogText } from "../../../../client/components/gallery-ui";
@@ -21,23 +21,28 @@ export function AnimationSettings(props: Props) {
     const { connected, dshPid } = store.runtime();
     return connected ? JSON.stringify([store.deviceScope(), dshPid]) : null;
   });
-  const preference = signal<AnimationPreference | null>(null);
-  const pending = signal(false);
-  const failure = signal<"read" | "write" | null>(null);
+  const preference = linkedSignal((): AnimationPreference | null => {
+    owner();
+    return null;
+  });
+  const pending = linkedSignal(() => !!owner());
+  const failure = linkedSignal((): "read" | "write" | null => {
+    owner();
+    return null;
+  });
   const description = signal<ViewRef | null>(null);
   const visible = () => preference()?.visible !== false;
   const look = switchLook(visible);
   let generation = 0;
 
-  async function refresh(failedWrite = false) {
+  async function refresh(failedWrite = false, initial = false) {
     const scope = owner();
     const token = ++generation;
-    failure.set(null);
-    if (!scope) {
-      pending.set(false);
-      return;
+    if (!scope) return;
+    if (!initial) {
+      failure.set(null);
+      pending.set(true);
     }
-    pending.set(true);
     try {
       const value = await loadAnimationPreference(store);
       if (generation !== token || scope !== owner()) return;
@@ -53,8 +58,7 @@ export function AnimationSettings(props: Props) {
   }
 
   effect(() => {
-    preference.set(null);
-    void refresh();
+    void refresh(false, true);
     return () => {
       generation++;
     };

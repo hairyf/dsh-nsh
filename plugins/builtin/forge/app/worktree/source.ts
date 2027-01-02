@@ -126,7 +126,6 @@ function archiveNotices(store: DshStore) {
 export function worktreeSource(store: DshStore) {
   const t = worktreeText(store);
   const previews = createPreviewCache<WorktreeState>();
-  const draft = signal<Checkout | null>(null);
   const pending = signal<{
     sessionId: string;
     generation: number;
@@ -148,6 +147,11 @@ export function worktreeSource(store: DshStore) {
   const draftInfo = computed(() => draftSource(store));
   const draftKey = computed(() => JSON.stringify(draftInfo()));
   const refresh = signal(0);
+  const draft = linkedSignal((): Checkout | null => {
+    draftKey();
+    refresh();
+    return null;
+  });
   const win = platform.desktop ? currentWindow() : null;
   let focused = true;
   let disposed = false;
@@ -188,7 +192,6 @@ export function worktreeSource(store: DshStore) {
     draftKey();
     refresh();
     const source = untracked(draftInfo);
-    draft.set(null);
     if (!source) return;
     let live = true;
     void inspectDraft(store, source)

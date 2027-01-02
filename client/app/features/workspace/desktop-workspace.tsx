@@ -90,12 +90,7 @@ export function DesktopWorkspace(p: {
     ]);
     selectedInstance.set(key);
   };
-  let lastRequest: ReturnType<typeof d.workspaceRequest> = null;
-  effect(() => {
-    const request = d.workspaceRequest();
-    if (request === lastRequest) return;
-    lastRequest = request;
-    if (!request || !isPlugin(request.tab)) return;
+  function openRequested(request: NonNullable<ReturnType<typeof d.workspaceRequest>>) {
     if (request.resourceId && slot(request.tab)?.resources) {
       const existing = instances().find(
         (i) => i.tab === request.tab && i.resourceId === request.resourceId,
@@ -107,6 +102,17 @@ export function DesktopWorkspace(p: {
         openAgent(request.agentId);
     } else if (!request.instanceKey || !instances().some((i) => i.tab === request.tab))
       newInstance(request.tab, request.initialValue);
+  }
+  effect(() => {
+    const request = d.workspaceRequest();
+    if (!request || !isPlugin(request.tab)) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled && request === d.workspaceRequest()) openRequested(request);
+    });
+    return () => {
+      cancelled = true;
+    };
   });
   // A disconnected project is still remote. Its tabs must never resolve to
   // the app's local terminal list, even while the connection is changing.
@@ -203,15 +209,31 @@ export function DesktopWorkspace(p: {
       instances.set(list);
     });
   effect(() => {
-    for (const item of instances()) if (!slot(item.tab)) closeInstance(item.tab, item.key);
+    const removed = instances().filter((item) => !slot(item.tab));
+    if (!removed.length) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      for (const item of removed) if (!slot(item.tab)) closeInstance(item.tab, item.key);
+    });
+    return () => {
+      cancelled = true;
+    };
   });
   effect(() => {
     const target = d.dismissedResource();
     if (!target) return;
-    d.dismissedResource.set(null);
-    for (const item of instances())
-      if (item.tab === target.tab && item.resourceId === target.id)
-        closeInstance(item.tab, item.key);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || target !== d.dismissedResource()) return;
+      d.dismissedResource.set(null);
+      for (const item of instances())
+        if (item.tab === target.tab && item.resourceId === target.id)
+          closeInstance(item.tab, item.key);
+    });
+    return () => {
+      cancelled = true;
+    };
   });
   function openAgent(id: string) {
     const tab = agentTab(store);

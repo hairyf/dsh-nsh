@@ -23,49 +23,25 @@ function failureMessage(
   t: ReturnType<typeof translator>,
 ) {
   if (mode === "iroh") {
-    if (code === "disconnected")
-      return t(
-        "iroh 连接已断开，请重新开启并扫码。",
-        "iroh disconnected. Restart it and scan the new code.",
-      );
-    return t(
-      "无法建立 iroh 连接，请检查网络后重试。",
-      "Could not start iroh. Check your network and retry.",
-    );
+    return code === "disconnected"
+      ? t("iroh 连接已断开", "iroh disconnected")
+      : t("无法建立 iroh 连接", "Could not start iroh");
   }
   switch (code) {
     case "download":
-      return t("下载失败，请检查网络后重试。", "Download failed. Check your network and retry.");
+      return t("cloudflared 下载失败", "cloudflared download failed");
     case "verify":
-      return t(
-        "校验或安装失败，请重新下载。",
-        "Verification or installation failed. Download again.",
-      );
+      return t("校验或安装失败", "Verification or installation failed");
     case "unsupported":
-      return t(
-        "请安装 cloudflared 或使用自定义隧道。",
-        "Install cloudflared or use a custom tunnel.",
-      );
+      return t("请手动安装 cloudflared", "Install cloudflared manually");
     case "bind":
-      return t(
-        "本机转发端口被占用，请释放端口后重试。",
-        "The local port is in use. Free it and retry.",
-      );
+      return t("本机转发端口已被占用", "Local forwarding port in use");
     case "disconnected":
-      return t(
-        "隧道已断开，请重启隧道并重新扫码。",
-        "Tunnel disconnected. Restart it and scan the new code.",
-      );
+      return t("隧道已断开", "Tunnel disconnected");
     case "rate-limit":
-      return t(
-        "Cloudflare 暂时限制新建隧道（429）。可改用 iroh 跨网连接。",
-        "Cloudflare is limiting new tunnels (429). Use iroh to connect across networks.",
-      );
+      return t("Cloudflare 暂时限流（429）", "Cloudflare rate limit (429)");
     default:
-      return t(
-        "无法建立隧道，请检查网络后重试。",
-        "Could not open the tunnel. Check your network and retry.",
-      );
+      return t("无法建立隧道", "Could not open the tunnel");
   }
 }
 
@@ -136,10 +112,7 @@ export function TunnelSetup(p: Props) {
     return t("正在建立隧道…", "Opening tunnel…");
   };
   return (
-    <View
-      testID="devices-tunnel-setup"
-      style={{ minHeight: 260, justifyContent: "center", gap: 14 }}
-    >
+    <View testID="devices-tunnel-setup" style={{ minHeight: 260, gap: 14 }}>
       <If when={!tunnel()}>
         <Caption
           center
@@ -217,10 +190,14 @@ export function TunnelSetup(p: Props) {
                 <If when={invalid()}>
                   <Caption
                     error
-                    text={t(
-                      "请输入 HTTPS、WSS 或 tcp://主机:端口，地址中请勿包含账号或参数。",
-                      "Use HTTPS, WSS or tcp://host:port without credentials or query parameters.",
-                    )}
+                    text={
+                      /[@?#]/.test(address())
+                        ? t("请移除地址中的账号或参数", "Remove credentials or URL parameters")
+                        : t(
+                            "请输入 HTTPS、WSS 或 tcp://主机:端口",
+                            "Use HTTPS, WSS or tcp://host:port",
+                          )
+                    }
                   />
                 </If>
                 <Caption
@@ -286,13 +263,7 @@ export function TunnelSetup(p: Props) {
         />
       </If>
       <If when={tunnelFailed(p.mode())}>
-        <Caption
-          error
-          text={t(
-            "无法应用隧道设置，请检查地址后重试。",
-            "Could not apply tunnel settings. Check the address and retry.",
-          )}
-        />
+        <Caption error text={t("无法应用隧道设置", "Could not apply tunnel settings")} />
       </If>
     </View>
   );
