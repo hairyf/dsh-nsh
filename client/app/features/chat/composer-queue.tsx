@@ -1,29 +1,29 @@
-import { computed, platform, Scroll, signal, Text, View } from "nsh";
+import { computed, Image, platform, Scroll, signal, Text, View } from "nsh";
 import { Button as BaseButton, Menu } from "nsh/base";
 import { Dialog } from "../../../components/native/dialog";
 import { viewport } from "../../../components/native/zoom";
 import {
+  alpha,
   backdrop,
+  isDark,
   Button,
   colors,
   dialogCard,
   dialogText,
   dialogTitle,
   focusRing,
-  Icon,
-  menuHighlight,
   menuPopup,
   menuPressed,
-  Tip,
 } from "../../../components/gallery-ui";
-import { pendingActions } from "../../../inject/actions";
 import type { DshStore } from "../../../shared/app-store";
 import type { QueuedMessage, RpcParams } from "../../../shared/domain-types";
 import { withoutAppNotes } from "../../../shared/prompt-text";
-import { Action, Glyph, Tool } from "../sessions/controls";
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
+import { Action } from "../sessions/controls";
 import { composerQueue } from "./chat-rows";
 import { messageActionButton } from "./message-actions";
-import { dockSurface } from "./composer-dock";
+import { attachmentSource } from "../../../shared/attachment-source";
+import { queuedFile } from "../../../shared/queued-files";
 
 export function ComposerQueue(props: { store: DshStore }) {
   const { store } = props;
@@ -34,25 +34,32 @@ export function ComposerQueue(props: { store: DshStore }) {
   const zh = () => store.settings().lang === "zh-CN";
   return (
     <If when={messages().length > 0}>
-      <View testID="composer-queue" style={{ ...dockSurface(14), padding: 4, flexShrink: 1 }}>
+      <View
+        testID="composer-queue"
+        style={{
+          borderRadius: 16,
+          borderCurve: "continuous",
+          backgroundColor: isDark()
+            ? `color-mix(in srgb, ${colors.surface} 62%, ${colors.background})`
+            : `color-mix(in srgb, ${colors.text} 1.5%, ${colors.surface})`,
+          borderColor: alpha(colors.text, 0.055),
+          borderWidth: 1,
+          marginHorizontal: 12,
+          padding: 3,
+          paddingBottom: 15,
+          marginBottom: platform.desktop ? -17 : -19,
+          flexShrink: 1,
+        }}
+      >
         <Scroll
           keyboardShouldPersistTaps="handled"
           style={{ maxHeight: viewport().height * 0.3, flexShrink: 1 }}
         >
           <View style={{ gap: 1 }}>
             <If when={!store.transcript().running && messages().some((q) => q.inboxId)}>
-              <View class="flex-row items-center justify-between gap-2 px-2 py-1">
-                <Text class="flex-1 text-xs text-muted-foreground">
-                  {zh() ? "队列已暂停" : "Queue paused"}
-                </Text>
-                <Button
-                  size="small"
-                  variant="secondary"
-                  label={zh() ? "继续" : "Resume"}
-                  disabled={!store.canResumeQueue()}
-                  onPress={store.resumeQueue}
-                />
-              </View>
+              <Text class="px-2 py-1 text-xs text-muted-foreground">
+                {zh() ? "队列已暂停" : "Queue paused"}
+              </Text>
             </If>
             <Each
               of={messages()}
@@ -74,10 +81,8 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
   const sessionId = store.activeSessionId()!;
   const device = store.deviceScope();
   const t = (zh: string, en: string) => (store.settings().lang === "zh-CN" ? zh : en);
-  const hover = signal(false);
-  const menu = signal(false);
   const busy = signal(false);
-  const dialog = signal<"preview" | "retry" | null>(null);
+  const confirmRetry = signal(false);
   const held = () => !!item().inboxId;
   const steer = () => store.transcript().running && item().slot === "next-turn";
   const blocked = () =>
@@ -86,26 +91,56 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
     !store.runtime().connected ||
     store.syncing() ||
     !!store.syncError();
-  const visible = () => !platform.desktop || hover() || menu() || item().failed;
   const text = () => withoutAppNotes(item().text).trim();
-  const files = () =>
-    item().attachments.map((value, i) => {
-      const part = value && typeof value === "object" && !Array.isArray(value) ? value : {};
-      const file = part.attachment;
-      if (file && typeof file === "object" && !Array.isArray(file) && typeof file.name === "string")
-        return file.name;
-      return t("附件 ", "Attachment ") + (i + 1);
+  const files = computed(() => {
+    const recent = store.recentFiles(item().requestId);
+    return item().attachments.map((block, i) => {
+      const entry = queuedFile(block, recent[i]);
+      const file = entry?.file;
+      const image = file && file.kind !== "file";
+      return {
+        id: entry?.attachmentId ?? "",
+        path: null,
+        name: file?.name || t("附件 ", "Attachment ") + (i + 1),
+        mediaType: file?.mediaType ?? "",
+        sizeBytes: file?.size ?? 0,
+        image: !!image,
+        local: image && file.data ? "data:" + file.mediaType + ";base64," + file.data : "",
+      };
     });
-  const title = () =>
-    dialog() === "retry"
-      ? t("重试发送？", "Retry this message?")
-      : t("消息预览", "Message preview");
+  });
+  function Attachment(p: { file: () => ReturnType<typeof files>[number] }) {
+    const { file } = p;
+    const { src } = attachmentSource(store, file, () =>
+      file().image && !file().local ? item().inboxId : null,
+    );
+    const url = () => file().local || src();
+    return (
+      <If
+        when={!!url()}
+        else={<LucideIcon name={file().image ? "image" : "file"} size={18} tint={colors.muted} />}
+      >
+        <View
+          testID={"queue-thumbnail-" + file().id}
+          style={{
+            width: 24,
+            height: 24,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 4,
+            overflow: "hidden",
+          }}
+        >
+          <Image src={url()} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        </View>
+      </If>
+    );
+  }
+  const title = () => t("重试发送？", "Retry this message?");
   function edit() {
     if (blocked() || store.deviceScope() !== device || store.activeSessionId() !== sessionId)
       return;
-    const row = item();
-    dialog.set(null);
-    void store.recallQueued(row);
+    if (held() && !store.sending()) void store.recallQueued(item());
   }
   async function update(op: "steer" | "remove" | "retry") {
     if (blocked() || store.deviceScope() !== device || store.activeSessionId() !== sessionId)
@@ -116,7 +151,7 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
     busy.set(true);
     try {
       const result = await store.sessionCommand("sessions/updateQueue", params);
-      if (result !== null) dialog.set(null);
+      if (result !== null) confirmRetry.set(false);
     } finally {
       busy.set(false);
     }
@@ -125,92 +160,109 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
   const more = () => t("排队消息操作", "Queued message actions");
   const remove = () => t("移出队列", "Remove from queue");
   return (
-    <View
-      class="flex-row items-center rounded-lg pl-2 pr-1 gap-1 hover:bg-muted"
-      onMouseEnter={() => hover.set(true)}
-      onMouseLeave={() => hover.set(false)}
-    >
+    <View class="flex-row items-center rounded-lg pl-2 pr-1 gap-1">
       <BaseButton
-        testID={"queue-preview-" + item().id}
-        accessibilityLabel={t("预览消息", "Preview message")}
-        onPress={() => dialog.set("preview")}
+        testID={"queue-edit-" + item().id}
+        accessibilityLabel={
+          t("编辑消息", "Edit message") +
+          " · " +
+          (text() ||
+            files()
+              .map((f) => f.name)
+              .join(", "))
+        }
+        disabled={!held() || blocked() || store.sending()}
+        onPress={edit}
         focusVisibleStyle={focusRing()}
         style={{
           flex: 1,
           minWidth: 0,
-          minHeight: platform.desktop ? 30 : 40,
+          minHeight: platform.desktop ? 34 : 40,
           flexDirection: "row",
           alignItems: "center",
           gap: 7,
         }}
       >
-        <Icon
-          name={item().failed ? "diagnostics" : item().slot === "next-step" ? "arrow-up" : "clock"}
+        <LucideIcon
+          name={item().failed ? "circle-alert" : "list-end"}
           size={14}
           tint={item().failed ? colors.danger : colors.muted}
         />
-        <If when={!!text()}>
-          <Text class="flex-1 text-sm text-foreground" style={{ numberOfLines: 1 }}>
-            {text().replace(/\s+/g, " ")}
+        <Each of={files()} key="index">
+          {(file) => <Attachment file={file} />}
+        </Each>
+        <If when={!!text() || (files().length > 0 && !files()[0].image)}>
+          <Text
+            class="flex-1 text-sm text-foreground"
+            style={{ numberOfLines: 1, fontWeight: "500" }}
+          >
+            {text().replace(/\s+/g, " ") || files()[0]?.name}
           </Text>
         </If>
-        <If when={files().length}>
-          <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-            {t(files().length + " 个附件", "Attachments: " + files().length)}
-          </Text>
-        </If>
-        <If when={!held() || item().slot === "next-step"}>
+
+        <If when={!held()}>
           <Text class="text-xs text-muted-foreground">
-            {item().failed
-              ? t("发送失败", "Failed")
-              : held()
-                ? t("实时引导", "Steering")
-                : t("发送中…", "Sending…")}
+            {item().failed ? t("发送失败", "Failed") : t("发送中…", "Sending…")}
           </Text>
         </If>
       </BaseButton>
       <If when={held() || item().failed}>
-        <View
-          class="flex-row items-center"
-          style={{ opacity: visible() ? 1 : 0 }}
-          focusWithinStyle={{ opacity: 1 }}
-        >
+        <View class="flex-row items-center">
           <If when={steer()}>
-            <Button
-              size="small"
-              variant="ghost"
-              label={t("引导", "Steer")}
+            <BaseButton
+              accessibilityLabel={t("引导", "Steer")}
               disabled={blocked()}
               onPress={() => void update("steer")}
-            />
+              style={{
+                ...button(),
+                width: "auto",
+                paddingHorizontal: 7,
+                gap: 4,
+                flexDirection: "row",
+              }}
+              activeStyle={menuPressed()}
+              focusVisibleStyle={focusRing()}
+            >
+              <LucideIcon name="corner-down-right" size={14} tint={colors.muted} />
+              <Text class="text-xs text-muted-foreground">{t("引导", "Steer")}</Text>
+            </BaseButton>
           </If>
           <If when={item().failed}>
-            <Button
-              size="small"
-              variant="ghost"
-              label={t("重试", "Retry")}
+            <BaseButton
               disabled={blocked()}
-              onPress={() => dialog.set("retry")}
-            />
+              onPress={() => confirmRetry.set(true)}
+              style={{ ...button(), width: "auto", paddingHorizontal: 7 }}
+              focusVisibleStyle={focusRing()}
+            >
+              <Text class="text-xs text-muted-foreground">{t("重试", "Retry")}</Text>
+            </BaseButton>
           </If>
+          <BaseButton
+            accessibilityLabel={remove()}
+            disabled={blocked()}
+            style={button()}
+
+            activeStyle={menuPressed()}
+            focusVisibleStyle={focusRing()}
+            onPress={() => void update("remove")}
+          >
+            <LucideIcon name="trash-2" size={16} tint={colors.muted} />
+          </BaseButton>
           <If when={held()}>
-            {pendingActions(store, item, button)}
             <Menu
               align="end"
               placement="top"
               offset={4}
               {...menuPopup()}
-              onOpenChange={(event) => menu.set(event.open)}
               trigger={
                 <View
                   accessibilityLabel={more()}
-                  tooltip={<Tip label={more()} />}
                   style={button()}
-                  hoverStyle={menuHighlight()}
+
                   activeStyle={menuPressed()}
                   focusVisibleStyle={focusRing()}
                 >
-                  <Glyph name="ellipsis" size={15} tint={colors.muted} />
+                  <LucideIcon name="ellipsis" size={15} tint={colors.muted} />
                 </View>
               }
             >
@@ -231,88 +283,45 @@ function QueueRow(props: { store: DshStore; item: () => QueuedMessage }) {
               />
             </Menu>
           </If>
-          <BaseButton
-            accessibilityLabel={remove()}
-            tooltip={<Tip label={remove()} />}
-            disabled={blocked()}
-            style={button()}
-            hoverStyle={menuHighlight()}
-            activeStyle={menuPressed()}
-            focusVisibleStyle={focusRing()}
-            onPress={() => void update("remove")}
-          >
-            <Icon name="close" size={14} tint={colors.muted} />
-          </BaseButton>
         </View>
       </If>
-      <If when={!!dialog()}>
+      <If when={confirmRetry()}>
         <Dialog
           open
           role="dialog"
           animation="fade"
           closeOnEscape
-          onCancel={() => dialog.set(null)}
+          onCancel={() => confirmRetry.set(false)}
           accessibilityLabel={title()}
           backdropStyle={backdrop()}
           onOpenChange={(e) => {
-            if (!e.open) dialog.set(null);
+            if (!e.open) confirmRetry.set(false);
           }}
           style={{ margin: "auto", width: 432, maxWidth: "90%", maxHeight: "80%" }}
         >
           <View style={{ ...dialogCard(), gap: 12, maxHeight: "100%" }}>
             <View class="flex-row items-center justify-between">
               <Text style={dialogTitle()}>{title()}</Text>
-              <Tool
-                testID="queue-dialog-close"
-                name="close"
-                label={t("关闭", "Close")}
-                onPress={() => dialog.set(null)}
-              />
             </View>
-            <If when={dialog() === "retry"}>
-              <Text style={dialogText()}>
-                {t(
-                  "无法确认是否已送达，请先检查对话。",
-                  "Delivery was not confirmed. Check this chat before retrying.",
-                )}
-              </Text>
-            </If>
-            <Scroll style={{ flexShrink: 1 }}>
-              <View class="gap-2">
-                <If when={!!text()}>
-                  <Text style={{ ...dialogText(), userSelect: "text" }}>{text()}</Text>
-                </If>
-                <Each of={files()}>
-                  {(name) => <Text class="text-sm text-muted-foreground">{name()}</Text>}
-                </Each>
-              </View>
-            </Scroll>
+            <Text style={dialogText()}>
+              {t(
+                "无法确认是否已送达，请先检查对话。",
+                "Delivery was not confirmed. Check this chat before retrying.",
+              )}
+            </Text>
             <View class="flex-row justify-end gap-2">
-              <If when={dialog() !== "preview"}>
-                <Button
-                  size="small"
-                  variant="ghost"
-                  label={t("取消", "Cancel")}
-                  onPress={() => dialog.set(null)}
-                />
-              </If>
-              <If when={dialog() === "preview" && held()}>
-                <Button
-                  size="small"
-                  variant="secondary"
-                  label={t("编辑消息", "Edit message")}
-                  disabled={blocked() || store.sending()}
-                  onPress={edit}
-                />
-              </If>
-              <If when={dialog() === "retry"}>
-                <Button
-                  size="small"
-                  label={t("重试", "Retry")}
-                  disabled={blocked()}
-                  onPress={() => void update("retry")}
-                />
-              </If>
+              <Button
+                size="small"
+                variant="ghost"
+                label={t("取消", "Cancel")}
+                onPress={() => confirmRetry.set(false)}
+              />
+              <Button
+                size="small"
+                label={t("重试", "Retry")}
+                disabled={blocked()}
+                onPress={() => void update("retry")}
+              />
             </View>
           </View>
         </Dialog>

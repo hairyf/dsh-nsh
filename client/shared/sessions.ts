@@ -147,7 +147,7 @@ export function createSessions(
     return sentFiles.get(JSON.stringify([activeSessionId(), requestId])) ?? [];
   }
   const focusRequest = signal(0);
-  const quotedText = signal<string|null>(null);
+  const quotedText = signal<string | null>(null);
   const defaultDelivery = () => settings().generationDelivery ?? "steer";
   const sendMode = signal<Delivery>(defaultDelivery());
   const sending = signal(false);
@@ -242,7 +242,8 @@ export function createSessions(
     validateAttachments(next);
     // Bound retained clipboard data even when moving between many chats.
     let bytes = next.reduce((sum, image) => sum + image.size, 0);
-    for (const saved of drafts.values()) for (const image of saved.images ?? []) bytes += image.size;
+    for (const saved of drafts.values())
+      for (const image of saved.images ?? []) bytes += image.size;
     for (const reserved of recalls().values()) bytes += reserved;
     if (bytes > 32 * 1024 * 1024) throw new Error("image/memory");
   }

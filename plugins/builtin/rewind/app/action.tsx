@@ -1,8 +1,22 @@
+import { LucideIcon } from "../../../../client/components/gallery-ui/toast-icons";
 import { effect, keymap, Scroll, Text, View, windowSize, type ViewRef, type ViewStyle } from "nsh";
 import { Button as BaseButton, Popover } from "nsh/base";
 import {
-  Button, buttonLabel, buttonLook, colors, dialogText, focusRing, Icon, insetSurface, menuHighlight, menuItemLabel, menuItemLook,
-  menuItemNote, menuPressed, popoverLook, Tip, toastTitle,
+  Button,
+  buttonLabel,
+  buttonLook,
+  colors,
+  dialogText,
+  focusRing,
+  insetSurface,
+  menuHighlight,
+  menuItemLabel,
+  menuItemLook,
+  menuItemNote,
+  menuPressed,
+  popoverLook,
+  Tip,
+  toastTitle,
 } from "../../../../client/components/gallery-ui";
 import type { DshStore } from "../../../../client/shared/app-store";
 import { withoutAppNotes } from "../../../../client/shared/prompt-text";
@@ -41,11 +55,22 @@ function action(store: DshStore, item: () => Target, button: () => ViewStyle) {
             else if (event.reason === "cancel" && impact()) back();
             else close();
           }}
-          trigger={<BaseButton testID="rewind-message" accessibilityLabel={label()} tooltip={<Tip label={label()} />}
-            disabled={blocked()} style={button()} hoverStyle={menuHighlight()} activeStyle={menuPressed()} focusVisibleStyle={focusRing()}>
-            <Icon name="undo" size={14} tint={colors.muted} />
-          </BaseButton>}
-          popupStyle={popoverLook({ width: Math.min(300, windowSize().width - 76) })}>
+          trigger={
+            <BaseButton
+              testID="rewind-message"
+              accessibilityLabel={label()}
+              tooltip={<Tip label={label()} />}
+              disabled={blocked()}
+              style={button()}
+              hoverStyle={menuHighlight()}
+              activeStyle={menuPressed()}
+              focusVisibleStyle={focusRing()}
+            >
+              <LucideIcon name="undo-2" size={14} tint={colors.muted} />
+            </BaseButton>
+          }
+          popupStyle={popoverLook({ width: Math.min(300, windowSize().width - 76) })}
+        >
           <If when={!impact()}>
             <View style={{ gap: 4 }}>
               <Text style={toastTitle()}>{pending() ? t("撤回这条插话？", "Withdraw this queued message?") : t("撤回到这条消息", "Rewind to this message")}</Text>

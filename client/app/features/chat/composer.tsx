@@ -1,3 +1,4 @@
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
 import { ComposerQueue } from "./composer-queue";
 import { ChatLayout } from "./layout";
 import { Slot } from "../../../inject/slots";
@@ -717,31 +718,34 @@ export function Composer(props: ComposerProps) {
                         <If
                           when={stop()}
                           else={
-                            <Icon
-                              name={resume() ? "play" : "arrow-up"}
-                              size={desktop ? 16 : 21}
-                              weight={2}
-                              tint={
-                                desktop
-                                  ? colors.onAccent
-                                  : disabled()
-                                    ? colors.faint
-                                    : colors.surface
+                            <If
+                              when={resume()}
+                              else={
+                                <LucideIcon
+                                  name="arrow-up"
+                                  size={desktop ? 18 : 21}
+                                  tint={
+                                    desktop
+                                      ? colors.onAccent
+                                      : disabled()
+                                        ? colors.faint
+                                        : colors.surface
+                                  }
+                                />
                               }
-                            />
+                            >
+                              <LucideIcon
+                                name="play"
+                                size={desktop ? 16 : 15}
+                                tint={desktop ? colors.onAccent : colors.surface}
+                              />
+                            </If>
                           }
                         >
-                          <View
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: 2,
-                              backgroundColor: desktop
-                                ? colors.onAccent
-                                : disabled()
-                                  ? colors.faint
-                                  : colors.surface,
-                            }}
+                          <LucideIcon
+                            name="square-filled"
+                            size={12}
+                            tint={desktop ? colors.onAccent : colors.surface}
                           />
                         </If>
                       }

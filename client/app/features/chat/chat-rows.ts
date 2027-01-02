@@ -266,16 +266,9 @@ function approvalOwners(items: Message[], approvals: ApprovalRequest[]) {
   return owners;
 }
 
-// Immediate sends keep their transcript position until echoed. Held prompts
-// and follow-ups belong solely to the composer, even while awaiting admission.
+// The Host slot supersedes local intent as soon as a queued item is steered.
 function inComposer(prompt: QueuedMessage) {
-  return (
-    !!prompt.inboxId ||
-    prompt.failed ||
-    prompt.mode === "queue" ||
-    prompt.mode === "steer" ||
-    prompt.mode === "interrupt"
-  );
+  return prompt.slot ? prompt.slot === "next-turn" : prompt.mode === "queue";
 }
 
 export function composerQueue(state: Pick<Snapshot, "items" | "queue">) {
@@ -331,9 +324,7 @@ function projectRows(
   // exchange. An optimistic local send closes it before the turn echo arrives.
   const lastInput = items.findLast(m => m.role === "user");
   const latest = lastInput && (turnAt(lastInput)?.startSeq ?? lastInput.seq);
-  const submitted = state.queue.some(
-    (q) => q.sourceKind === "user" && !inComposer(q) && !q.slot && !echoed.has(q.requestId),
-  );
+  const submitted = state.queue.some(q => q.sourceKind === "user" && !q.failed && !q.inboxId && !q.slot && !echoed.has(q.requestId));
   cursor = 0;
 
   function flushTools(live = false) {

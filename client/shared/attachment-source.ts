@@ -10,14 +10,27 @@ export function isSessionImage(file: AttachmentRef) {
 // per store and bound retained base64 by bytes as well as entry count.
 type CachedImage = { pending: Promise<string>; bytes: number };
 const caches = new WeakMap<DshStore, Map<string, CachedImage>>();
-function source(store: DshStore, key: string, sid: string, a: AttachmentRef, retry: boolean) {
+function source(
+  store: DshStore,
+  key: string,
+  sid: string,
+  a: AttachmentRef,
+  retry: boolean,
+  queueItemId?: string,
+) {
   let cache = caches.get(store);
   if (!cache) caches.set(store, cache = new Map());
   const saved = cache.get(key);
   if (saved && !retry) return saved.pending;
   const load = async () => {
     if (!isSessionImage(a)) throw new Error("image/unsupported");
-    const src = await store.backend.sessionImage?.(sid, a.id);
+    const src = queueItemId
+      ? await store.requestAsync<string>("sessions/attachment", {
+          sessionId: sid,
+          attachmentId: a.id,
+          queueItemId,
+        })
+      : await store.backend.sessionImage?.(sid, a.id);
     if (!src?.startsWith(`data:${a.mediaType};base64,`)) throw new Error("image/unavailable");
     return src;
   };
@@ -35,11 +48,37 @@ function source(store: DshStore, key: string, sid: string, a: AttachmentRef, ret
   return pending;
 }
 
-export function attachmentSource(store: DshStore, file: () => AttachmentRef) {
-  const identity = computed(() => JSON.stringify([store.activeSessionId(), file().id, file().sizeBytes, file().width, file().height, file().mediaType]));
-  const retry = linkedSignal((): number => { identity(); return 0; });
-  const src = linkedSignal((): string => { identity(); retry(); return ""; });
-  const failed = linkedSignal((): boolean => { identity(); retry(); return !store.activeSessionId(); });
+export function attachmentSource(
+  store: DshStore,
+  file: () => AttachmentRef,
+  queueId?: () => string | null,
+) {
+  const identity = computed(() =>
+    JSON.stringify([
+      store.deviceScope?.(),
+      store.activeSessionId(),
+      queueId?.(),
+      file().id,
+      file().sizeBytes,
+      file().width,
+      file().height,
+      file().mediaType,
+    ]),
+  );
+  const retry = linkedSignal((): number => {
+    identity();
+    return 0;
+  });
+  const src = linkedSignal((): string => {
+    identity();
+    retry();
+    return "";
+  });
+  const failed = linkedSignal((): boolean => {
+    identity();
+    retry();
+    return !store.activeSessionId();
+  });
   let version = 0;
   cleanup(() => { version++; });
   effect(() => {
@@ -47,10 +86,16 @@ export function attachmentSource(store: DshStore, file: () => AttachmentRef) {
     const sid = store.activeSessionId();
     const attempt = retry();
     const token = ++version;
-    if (!sid) return;
-    source(store, key, sid, untracked(file), attempt > 0).then(value => {
-      if (version === token) src.set(value);
-    }, () => { if (version === token) failed.set(true); });
+    const queueItemId = queueId?.();
+    if (!sid || (queueId && !queueItemId)) return;
+    source(store, key, sid, untracked(file), attempt > 0, queueItemId ?? undefined).then(
+      (value) => {
+        if (version === token) src.set(value);
+      },
+      () => {
+        if (version === token) failed.set(true);
+      },
+    );
   });
   return { src, failed, retry: () => retry.update(n => n + 1) };
 }

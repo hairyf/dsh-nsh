@@ -497,7 +497,7 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   // Terminal ink uses the emulator's default foreground. Its hover palette
   // must use that same terminal's appearance, never a GUI theme override.
-  if (!terminal && settings().colorScheme!=="system") setColorScheme(settings().colorScheme);
+  if (!terminal && settings().colorScheme !== "system") setColorScheme(settings().colorScheme);
   function acceptSettings(next: AppSettings) {
     if (next.generationDelivery !== preferences().generationDelivery)
       chat.sendMode.set(next.generationDelivery ?? "steer");

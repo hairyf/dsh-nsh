@@ -4,7 +4,6 @@ import * as plugin from "../apply";
 import { keymap, mount, signal, Text, View, windowSize } from "nsh";
 import type { DshStore } from "../../../../client/shared/app-store";
 import type { TranscriptItem } from "../../../../client/shared/domain-types";
-import { ComposerQueue } from "../../../../client/app/features/chat/composer-queue";
 import { ChatMessage, UserMessage } from "../../../../client/app/features/chat/message-row";
 import { ActionWatchers } from "../../../../client/inject/action-watchers";
 
@@ -31,15 +30,7 @@ mount(() => {
     runtime: () => ({ connected: true, dshPid: 1 }), engineReady: () => true,
     settings: () => ({ lang: "zh-CN" }), deviceScope: () => "local",
     management: { bundles: () => [], plugins: () => [] },
-    activeSessionId: session,
-    transcript: () => ({
-      sessionId: session(),
-      backend: "dsh",
-      items: [],
-      queue: [prompt],
-      running: true,
-    }),
-    sendMode: () => "steer",
+    activeSessionId: session, transcript: () => ({ sessionId: session(), backend: "dsh" }),
     sending: () => false, syncing: () => false, syncError: () => "", draftGeneration: () => 1,
     draft, quotedText: quote, recentFiles: () => [], attachImages: () => {}, focusRequest: signal(0),
     refreshActiveTranscript: () => visible.set(false), showNotice: (_title: string, detail: string) => notice.set(detail),
@@ -100,18 +91,11 @@ mount(() => {
             <UserMessage store={store} item={() => message} compact={windowSize().width < 600} />
           }
         >
-          <If
-            when={!!prompt.inboxId}
-            else={
-              <ChatMessage
-                store={store}
-                row={() => ({ kind: "pending", key: "waiting", stable: false, prompt })}
-                compact={windowSize().width < 600}
-              />
-            }
-          >
-            <ComposerQueue store={store} />
-          </If>
+          <ChatMessage
+            store={store}
+            row={() => ({ kind: "pending", key: "waiting", stable: false, prompt })}
+            compact={windowSize().width < 600}
+          />
         </If>
       </If>
       <Text>{calls() + "|" + store.draft() + "|" + (store.quotedText() ?? "")}</Text>
