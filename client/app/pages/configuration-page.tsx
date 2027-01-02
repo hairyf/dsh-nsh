@@ -1,10 +1,11 @@
 import { type JSX, Scroll, View, Text } from "nsh";
-import { Button, dialogTitle, toastTitle } from "../../components/gallery-ui";
+import { Button, buttonLabel, dialogTitle, toastTitle } from "../../components/gallery-ui";
 import { Actions, Note } from "./layout";
 export function ConfigurationPage(p: {
   id: string;
   compact: boolean;
   title: string;
+  inlineTitle?: string;
   description: string;
   refreshLabel: string;
   busy: boolean;
@@ -13,6 +14,33 @@ export function ConfigurationPage(p: {
   back: () => void;
   children: JSX.Element;
 }) {
+  const Refresh = () => (
+    <Button
+      variant="secondary"
+      size={p.description && !p.inlineTitle ? "regular" : "small"}
+      label={p.refreshLabel}
+      disabled={p.busy}
+      onPress={p.refresh}
+    />
+  );
+  if (p.inlineTitle) {
+    return (
+      <View testID={`app-${p.id}-page`} style={{ marginTop: 24, gap: 12 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <Text style={buttonLabel()}>{p.inlineTitle}</Text>
+          <Refresh />
+        </View>
+        {p.children}
+      </View>
+    );
+  }
   return (
     <Scroll
       testID={`app-${p.id}-page`}
@@ -46,13 +74,7 @@ export function ConfigurationPage(p: {
             </Text>
             <If when={!!p.description}><Note text={p.description} /></If>
           </View>
-          <Button
-            variant="secondary"
-            size={p.description ? "regular" : "small"}
-            label={p.refreshLabel}
-            disabled={p.busy}
-            onPress={p.refresh}
-          />
+          <Refresh />
         </View>
         <Actions>
           <Button

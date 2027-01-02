@@ -30,7 +30,7 @@ export function SpeechIcon(p: { name: keyof typeof icons; size: number; tint: st
 const heights = [5, 9, 14, 9, 5];
 const BARS = { loading: [0, 1, 2, 3], playing: [0, 1, 2, 3, 4] } as const;
 
-export function ReadIcon(p: { active: boolean; loading: boolean }) {
+export function ReadIcon(p: { active: boolean; loading: boolean; size?: number }) {
   const elapsed = signal(0);
   effect(() => {
     if (!p.active || reduceMotion()) return;
@@ -48,11 +48,14 @@ export function ReadIcon(p: { active: boolean; loading: boolean }) {
     heights[i] *
     (reduceMotion() ? 1 : 0.7 + 0.3 * Math.cos(2 * Math.PI * (elapsed() / 900 - i / 5)));
   return (
-    <If when={p.active} else={<SpeechIcon name="speaker-outline" tint={colors.muted} size={16} />}>
+    <If
+      when={p.active}
+      else={<SpeechIcon name="speaker-outline" tint={colors.muted} size={p.size ?? 16} />}
+    >
       <View
         style={{
-          width: 16,
-          height: 16,
+          width: p.size ?? 16,
+          height: p.size ?? 16,
           alignItems: "center",
           justifyContent: "center",
           flexDirection: "row",

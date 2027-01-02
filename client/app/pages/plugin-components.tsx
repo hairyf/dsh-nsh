@@ -21,6 +21,7 @@ import {
   type IconName,
   type Tone,
 } from "../../components/gallery-ui";
+import type { AppPluginAdapter } from "../../inject/app-types";
 import type { DshStore } from "../../shared/app-store";
 import type { Bundle } from "../../shared/contracts/management";
 import { bundleSummary, bundleTitle, componentSwitch } from "../../shared/management";
@@ -203,7 +204,7 @@ export function PluginDetails(
     back: () => void;
     install: () => void;
     toggle?: (bundle: Bundle, enabled: boolean) => void;
-    settings?: () => void;
+    settings?: AppPluginAdapter["configuration"];
     busy: boolean;
   },
 ) {
@@ -246,10 +247,39 @@ export function PluginDetails(
           />
         </View>
         <View style={{ marginTop: 20, gap: 8 }}>
-          <IconTile
-            name={catalog.meta(item().name)?.icon ?? missing()?.icon ?? "puzzle"}
-            size={48}
-          />
+          <View
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+          >
+            <IconTile
+              name={catalog.meta(item().name)?.icon ?? missing()?.icon ?? "puzzle"}
+              size={48}
+            />
+            <If when={!missing()}>
+              <If when={!installed() && !!item().installTarget?.spec}>
+                <Button
+                  testID="plugin-details-install"
+                  label={t("安装插件", "Install plugin")}
+                  busy={p.busy}
+                  onPress={p.install}
+                />
+              </If>
+              <If when={p.toggle}>
+                {(change) => (
+                  <Button
+                    testID="plugin-details-toggle"
+                    variant={item().enabled ? "secondary" : "primary"}
+                    label={
+                      item().enabled
+                        ? t("停用插件", "Disable plugin")
+                        : t("启用插件", "Enable plugin")
+                    }
+                    busy={p.busy}
+                    onPress={() => change()(item(), !item().enabled)}
+                  />
+                )}
+              </If>
+            </If>
+          </View>
           <Actions>
             <Text style={{ ...dialogTitle(), flexShrink: 1 }}>{bundleTitle(item(), lang())}</Text>
             <If when={version()}>{(v) => <Badge label={"v" + v().replace(/^v/, "")} />}</If>
@@ -299,43 +329,6 @@ export function PluginDetails(
           </If>
         </View>
         <If when={!missing()}>
-          <View style={{ marginTop: 16 }}>
-            <Actions>
-              <If when={!installed() && !!item().installTarget?.spec}>
-                <Button
-                  testID="plugin-details-install"
-                  label={t("安装插件", "Install plugin")}
-                  busy={p.busy}
-                  onPress={p.install}
-                />
-              </If>
-              <If when={p.settings}>
-                {(open) => (
-                  <Button
-                    testID="plugin-details-settings"
-                    icon="sliders"
-                    label={t("设置", "Settings")}
-                    onPress={() => open()()}
-                  />
-                )}
-              </If>
-              <If when={p.toggle}>
-                {(change) => (
-                  <Button
-                    testID="plugin-details-toggle"
-                    variant={item().enabled ? "secondary" : "primary"}
-                    label={
-                      item().enabled
-                        ? t("停用插件", "Disable plugin")
-                        : t("启用插件", "Enable plugin")
-                    }
-                    busy={p.busy}
-                    onPress={() => change()(item(), !item().enabled)}
-                  />
-                )}
-              </If>
-            </Actions>
-          </View>
           <If when={installed()}>
             <Slot
               name="plugins.bundle.activation"
@@ -357,7 +350,20 @@ export function PluginDetails(
               entryKey={p.bundle.name}
               owner={{ bundle: p.bundle }}
             />
-            <PluginComponents {...p} />
+            <If when={p.settings} else={<PluginComponents {...p} />}>
+              {(config) => {
+                const Settings = config().render;
+                return (
+                  <Settings
+                    store={p.store}
+                    compact={p.compact}
+                    back={p.back}
+                    inline
+                    components={<PluginComponents {...p} />}
+                  />
+                );
+              }}
+            </If>
           </If>
         </If>
       </View>

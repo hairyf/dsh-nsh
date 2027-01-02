@@ -598,8 +598,8 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
   );
 }
 
-function Pending(props: { row: () => Row<"pending">; store: DshStore; compact: boolean }) {
-  const button = () => messageActionButton(props.compact);
+function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
+  const button = messageActionButton;
   const { store, row } = props;
   const prompt = () => row().prompt;
   const zh = () => store.settings().lang === "zh-CN";
@@ -815,7 +815,7 @@ export function ChatMessage(props: RowProps): JSX.Element {
             case "question":
               return <QuestionCard store={store} request={() => as<"question">().request} />;
             case "pending":
-              return <Pending row={as<"pending">} store={store} compact={props.compact} />;
+              return <Pending row={as<"pending">} store={store} />;
             case "command":
               return (
                 <Slot

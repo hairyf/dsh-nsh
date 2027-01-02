@@ -55,11 +55,9 @@ for (const [platform,width,colorScheme] of [['windows',1280,'light'],['windows',
     if (!compact) expect(app.shows("id:sample-sidebar")).toBe(true);
     await app.press("id:plugins-tab-installed");
     await app.press("id:plugin-item-sample-mode");
-    await app.press("id:plugin-details-settings");
     await app.waitFor("id:sample-configuration-back");
     expect(app.shows("id:compact-page-back")).toBe(false);
     await app.press("id:sample-configuration-back");
-    await app.press("id:plugin-details-back");
     await app.waitFor("id:plugins-page");
     if (compact) await app.press("id:compact-page-back");
     else await app.keyboard.press("escape");

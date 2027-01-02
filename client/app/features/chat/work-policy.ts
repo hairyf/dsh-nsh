@@ -159,8 +159,13 @@ function doneTitle(categories: Activity[], zh: boolean) {
 
 function duration(ms: number, zh: boolean) {
   const seconds = Math.max(1, Math.floor(ms / 1000));
-  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60;
-  return (h ? `${h}${zh ? "小时" : "h "}` : "") + (h || m ? `${m}${zh ? "分" : "m "}` : "") + `${seconds % 60}${zh ? "秒" : "s"}`;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const parts = [];
+  if (hours) parts.push(hours + (zh ? " 小时" : "h"));
+  if (hours || minutes) parts.push(minutes + (zh ? " 分" : "m"));
+  parts.push((seconds % 60) + (zh ? " 秒" : "s"));
+  return parts.join(" ");
 }
 
 export function workTitle(row: Process, zh: boolean): string {

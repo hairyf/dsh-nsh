@@ -265,7 +265,8 @@ function SessionMessages(props: MessageListProps) {
             ? {
                 ...column,
                 paddingHorizontal: props.compact ? 12 : 16,
-                paddingVertical: row().kind === "user" ? (props.compact ? 9 : 13) : 4,
+                paddingVertical:
+                  row().kind === "user" || row().kind === "pending" ? (props.compact ? 9 : 13) : 4,
               }
             : undefined
         }

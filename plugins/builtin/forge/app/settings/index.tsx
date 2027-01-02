@@ -53,38 +53,87 @@ function SettingsPage(props: Props) {
   effect(() => {
     if (selected() && !current()) selected.set(null);
   });
-  keymap.bind("escape", back, { when: "always", overFocused: true });
-  return (
-    <Scroll testID="app-forge-page" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
-      <View style={{ width: "100%", maxWidth: 900, alignSelf: "center", paddingHorizontal: props.compact ? 16 : 32,
-        paddingTop: props.compact ? 18 : 36, paddingBottom: 70 }}>
-        <View style={{ alignSelf: "flex-start" }}>
-          <Button testID="forge-settings-back" icon="back" variant="ghost" size="small"
-            label={current() ? title() : t("返回插件", "Back to plugins")} onPress={back} />
+  effect(() => {
+    if (props.inline && !current()) return;
+    return keymap.bind("escape", back, { when: "always", overFocused: true });
+  });
+  const Content = () => (
+    <>
+      <If when={!props.inline || !!current()}>
+        <View style={{ alignSelf: "flex-start", marginTop: props.inline ? 24 : 0 }}>
+          <Button
+            testID="forge-settings-back"
+            icon="back"
+            variant="ghost"
+            size="small"
+            label={current() ? title() : t("返回插件", "Back to plugins")}
+            onPress={back}
+          />
         </View>
-        <If when={!current()}>
+      </If>
+      <If when={!current()}>
+        <If when={!props.inline}>
           <Text style={{ ...dialogTitle(), marginTop: 20 }}>{title()}</Text>
-          <If when={bundle()}>{item => <PluginComponents store={store} bundle={item()} compact={props.compact}
-            icon={icon} configure={configure} />}</If>
         </If>
-        <Each of={current() ? [current()!] : []} key={row => row.id}>
-          {row => (
-            <View style={{ marginTop: 32 }}>
-              <If when={!props.compact}><IconTile name={icon(row().rowId)} /></If>
-              <View style={{ marginTop: props.compact ? 0 : 20, marginBottom: 32, gap: 8 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <If when={props.compact}><Icon name={icon(row().rowId)} size={18} tint={iconButtonGlyph({ on: true }).tint} /></If>
-                  <Text style={{ ...dialogTitle(), flexShrink: 1 }}>{row().title}</Text>
-                </View>
-                <ComponentIdentity row={row()} />
-                <If when={!!row().description}><Caption label={row().description!} /></If>
+        <If when={bundle()}>
+          {(item) => (
+            <PluginComponents
+              store={store}
+              bundle={item()}
+              compact={props.compact}
+              icon={icon}
+              configure={configure}
+            />
+          )}
+        </If>
+      </If>
+      <Each of={current() ? [current()!] : []} key={(row) => row.id}>
+        {(row) => (
+          <View style={{ marginTop: 32 }}>
+            <If when={!props.compact}>
+              <IconTile name={icon(row().rowId)} />
+            </If>
+            <View style={{ marginTop: props.compact ? 0 : 20, marginBottom: 32, gap: 8 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <If when={props.compact}>
+                  <Icon
+                    name={icon(row().rowId)}
+                    size={18}
+                    tint={iconButtonGlyph({ on: true }).tint}
+                  />
+                </If>
+                <Text style={{ ...dialogTitle(), flexShrink: 1 }}>{row().title}</Text>
               </View>
-              <If when={row().id === "worktree"} else={<HostForm store={store} forge={row().id as Forge} />}>
-                <WorktreeSettings store={store} />
+              <ComponentIdentity row={row()} />
+              <If when={!!row().description}>
+                <Caption label={row().description!} />
               </If>
             </View>
-          )}
-        </Each>
+            <If
+              when={row().id === "worktree"}
+              else={<HostForm store={store} forge={row().id as Forge} />}
+            >
+              <WorktreeSettings store={store} />
+            </If>
+          </View>
+        )}
+      </Each>
+    </>
+  );
+  if (props.inline) return <Content />;
+  return (
+    <Scroll testID="app-forge-page" keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+      <View
+        style={{
+          width: "100%",
+          maxWidth: 900,
+          alignSelf: "center",
+          paddingHorizontal: props.compact ? 16 : 32,
+          paddingTop: props.compact ? 18 : 36,
+          paddingBottom: 70,
+        }}
+      >
+        <Content />
       </View>
     </Scroll>
   );

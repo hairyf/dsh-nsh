@@ -9,6 +9,7 @@ import {
   focusRing,
   menuHighlight,
   menuPressed,
+  toggleSizes,
 } from "../../../../client/components/gallery-ui";
 import { speech } from "../shared/speech-state";
 import { recording, readReply, stopVoice } from "../shared/voice";
@@ -141,7 +142,11 @@ export const readAloudActions: ActionExtension = {
             style={button()}
             focusVisibleStyle={focusRing()}
           >
-            <ReadIcon active={reader.active()} loading={reader.loading()} />
+            <ReadIcon
+              active={reader.active()}
+              loading={reader.loading()}
+              size={toggleSizes.small.icon}
+            />
           </Button>
         </If>
       ),

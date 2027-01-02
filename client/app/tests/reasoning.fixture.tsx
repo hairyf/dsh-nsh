@@ -1,4 +1,4 @@
-import { mount } from "nsh";
+import { keymap, mount } from "nsh";
 import { Backend } from "dsh-native";
 import { createDshStore } from "../../shared/app-store";
 import type { TranscriptItem } from "../../shared/domain-types";
@@ -8,6 +8,7 @@ import { Shell } from "../shell/shell";
 mount(() => {
   const backend = new Backend();
   const snapshot = JSON.parse(backend.bootstrapJson());
+  snapshot.runtime.connected = true;
   Object.assign(snapshot.settings, { lang: "zh-CN", transcriptView: "standard", thinkingFold: true, collapseTiming: "completion" });
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot), dispatch: () => JSON.stringify({ ok:true, value:null }),
@@ -29,5 +30,29 @@ mount(() => {
     message(2,21,"只有计数",{role:"user"}), message(2,22,"没有正文记录。",{reasoningTokens:93}),
     message(3,31,"普通回复",{role:"user"}), message(3,32,"你好。",{reasoningTokens:0}),
   ] }));
+  const sent = message(4, 41, "继续", { role: "user", requestId: "prompt" });
+  keymap.bind("mod+shift+5", () => {
+    store.transcript.update((state) => ({
+      ...state,
+      queue: [
+        {
+          id: "waiting",
+          requestId: "prompt",
+          inboxId: null,
+          slot: null,
+          failed: false,
+          failureSeq: null,
+          attachments: [],
+          sourceKind: "user",
+          text: sent.text,
+          mode: "queue",
+          createdAt: sent.timestamp,
+        },
+      ],
+    }));
+  });
+  keymap.bind("mod+shift+6", () => {
+    store.transcript.update((state) => ({ ...state, items: [...state.items, sent], queue: [] }));
+  });
   return <Shell store={store} />;
 });

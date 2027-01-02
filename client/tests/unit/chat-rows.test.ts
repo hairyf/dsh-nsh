@@ -346,8 +346,10 @@ test("turn title is duration or status and ungrouped failure never loses its rep
     turns: [{ ...trace(0, endSeq, endReason), durationMs }],
   }))[0];
   assert.equal(workTitle(header(), true), "已完成");
-  assert.equal(workTitle(header(0), true), "已完成，用时 1秒");
-  assert.equal(workTitle(header(3600999), true), "已完成，用时 1小时0分0秒");
+  assert.equal(workTitle(header(0), true), "已完成，用时 1 秒");
+  assert.equal(workTitle(header(7000), true), "已完成，用时 7 秒");
+  assert.equal(workTitle(header(61234), true), "已完成，用时 1 分 1 秒");
+  assert.equal(workTitle(header(3600999), true), "已完成，用时 1 小时 0 分 0 秒");
   assert.equal(workTitle(header(61234), false), "Completed in 1m 1s");
   assert.equal(workTitle(header(61234, "interrupted", null), false), "Stopped");
   assert.equal(workTitle(header(61234, "error"), false), "Failed");

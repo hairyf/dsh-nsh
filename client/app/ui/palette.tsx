@@ -589,7 +589,7 @@ export function PaletteDialog(p: PaletteDialogProps) {
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <CommandRow
                         entry={entry}
-                        drillDown={!group() && !entry.checked}
+                        drillDown={!group()}
                         note={row(entry.id)?.note ?? modelNotes().get(entry.id)}
                         detail={row(entry.id)?.description}
                       />

@@ -10,7 +10,7 @@ import { groupOrder, listedPlugins, pluginGroup, pluginRank } from "../../regist
 import { missingInterface, webSettingsPages } from "./plugin-interfaces";
 import { catalog, officialAdapters } from "../../registry/catalog";
 import { isBundlePresent } from "../../shared/plugin-catalog";
-import { PluginComponents, PluginDetails } from "./plugin-components";
+import { PluginDetails } from "./plugin-components";
 import { PathLabel } from "../../components/native/path-label";
 import {
   cleanup,
@@ -95,12 +95,10 @@ export function Plugins(
     registeredAppPlugins(s).find((a) => a.meta.packageName === name);
   function settingsFor(name: string) {
     if (missingInterface(name) || m.incompatiblePlugins()[name]) return;
-    const config = iconFor(name)?.configuration;
-    return config &&
-      config.visible?.(s) !== false &&
-      getActiveAppPlugins(s).some((a) => a.meta.packageName === name)
-      ? config
-      : undefined;
+    const config = getActiveAppPlugins(s, "app.configuration").find(
+      (adapter) => adapter.meta.packageName === name,
+    )?.configuration;
+    return config?.visible?.(s) === false ? undefined : config;
   }
   const marketRows = computed(() => {
     const bundles = m.bundles();
@@ -110,11 +108,6 @@ export function Plugins(
     );
   });
   const selected = computed(() => marketRows().find((b) => b.name === selection()));
-  // Configuration deep links and the configuration chip go straight to settings.
-  const detailPage = linkedSignal((): "direct" | "overview" | "settings" => {
-    selection();
-    return "direct";
-  });
   const back = () => configure("");
   effect(() => {
     if (selection() && m.pluginDiscovery() === "ready" && !m.loading().market && !selected())
@@ -351,10 +344,7 @@ export function Plugins(
     const icon = () => ({ size: iconSize, tint: iconButtonGlyph({ on: true }).tint });
     const hasChip = () => !!config()?.configured;
     const configured = computed(() => config()?.configured?.(s));
-    const openDetails = () => {
-      configure(item().name);
-      detailPage.set("overview");
-    };
+    const openDetails = () => configure(item().name);
     const chipLabel = () =>
       configured() === undefined
         ? t("设置", "Settings")
@@ -397,9 +387,6 @@ export function Plugins(
               <Text style={{ ...toastTitle(), numberOfLines: 1, flexShrink: 1 }}>
                 {bundleTitle(item(), lang())}
               </Text>
-              <If when={officialAdapters.has(item().name) && pluginGroup(item()) !== "official"}>
-                <Badge label={t("官方", "Official")} />
-              </If>
               <If
                 when={
                   grant()?.[1].certified &&
@@ -441,7 +428,7 @@ export function Plugins(
           <NativeButton
             testID={`plugin-settings-${item().name}`}
             accessibilityLabel={chipLabel()}
-            onPress={() => configure(item().name)}
+            onPress={openDetails}
             style={{ flexShrink: 0 }}
           >
             <Badge
@@ -575,33 +562,16 @@ export function Plugins(
       else={
         <Each of={selected() ? [selected()!] : []} key={(item) => item.name}>
           {(item) => (
-            <If
-              when={detailPage() === "overview" ? undefined : settingsFor(item().name)}
-              else={
-                <PluginDetails
-                  store={s}
-                  bundle={item()}
-                  compact={p.compact}
-                  back={back}
-                  busy={isBusy(item())}
-                  toggle={canToggle(item()) ? toggle : undefined}
-                  settings={settingsFor(item().name) ? () => detailPage.set("settings") : undefined}
-                  install={() => void openInstallModal(item())}
-                />
-              }
-            >
-              {(config) => {
-                const Settings = config().render;
-                return (
-                  <Settings
-                    store={s}
-                    compact={p.compact}
-                    back={() => (detailPage() === "settings" ? detailPage.set("overview") : back())}
-                    components={<PluginComponents store={s} bundle={item()} compact={p.compact} />}
-                  />
-                );
-              }}
-            </If>
+            <PluginDetails
+              store={s}
+              bundle={item()}
+              compact={p.compact}
+              back={back}
+              busy={isBusy(item())}
+              toggle={canToggle(item()) ? toggle : undefined}
+              settings={settingsFor(item().name)}
+              install={() => void openInstallModal(item())}
+            />
           )}
         </Each>
       }

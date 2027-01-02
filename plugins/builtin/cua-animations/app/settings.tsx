@@ -82,6 +82,7 @@ export function AnimationSettings(props: Props) {
   const label = () => t("显示操作动画", "Show operation animations");
   return (
     <ConfigurationPage
+      inlineTitle={props.inline ? t("设置", "Settings") : undefined}
       id={meta.id}
       compact={props.compact}
       title={t(meta.title.zh, meta.title.en)}
@@ -119,16 +120,16 @@ export function AnimationSettings(props: Props) {
           </Text>
           <Card flush>
             <View
+              testID="cua-animation-row"
               style={{
                 flexDirection: "row",
                 flexWrap: "wrap",
                 gap: 12,
-                minHeight: 80,
                 alignItems: "center",
                 padding: 16,
               }}
             >
-              <View style={{ flex: 1, minWidth: 140, gap: 4 }}>
+              <View testID="cua-animation-copy" style={{ flex: 1, minWidth: 140, gap: 4 }}>
                 <Text style={buttonLabel()}>
                   {label()}
                 </Text>

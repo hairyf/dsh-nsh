@@ -1,5 +1,47 @@
 import { expect, open, test } from "nsh/test";
 
+for (const [platform, width, colorScheme] of [
+  ["windows", 1200, "light"],
+  ["windows", 480, "dark"],
+  ["android", 390, "dark"],
+  ["ios", 390, "light"],
+] as const) {
+  test(`sending and delivered bubbles stay aligned on ${platform} at ${width}`, async () => {
+    const app = await open("./reasoning.fixture.tsx", {
+      platform,
+      width,
+      height: 800,
+      colorScheme,
+      reducedMotion: true,
+    });
+    await app.waitFor("id:app-msg-msg-32");
+    expect(app.shows("text:已完成，用时 1 秒")).toBe(true);
+    await app.keyboard.press("mod+shift+5");
+    await app.waitFor("text:发送中…");
+    const bubble = app.layout("text:继续")!;
+    const previous = app.layout("id:app-msg-msg-32")!;
+    await app.keyboard.press("mod+shift+6");
+    await app.waitFor("id:app-msg-msg-41");
+    expect(app.layout("text:继续")).toEqual(bubble);
+    expect(app.layout("id:app-msg-msg-32")).toEqual(previous);
+    await app.press("text:继续");
+    const copy = "id:app-msg-msg-41 >> label:复制";
+    if (platform === "windows") await app.hover(copy);
+    expect(app.layout("text:继续")).toEqual(bubble);
+    const size = platform === "windows" ? 24 : 38;
+    for (const id of [
+      copy,
+      "id:app-msg-msg-41 >> label:更多操作",
+      "id:app-msg-msg-32 >> label:分享回复",
+    ]) {
+      expect(app.layout(id)!.width).toBe(size);
+      expect(app.layout(id)!.height).toBe(size);
+    }
+    await app.press(copy);
+    expect(app.clipboard()).toBe("继续");
+  });
+}
+
 test("classic: scrolling to either edge keeps the first and last messages clear of the composer", async () => {
   const app = await open("./reasoning.fixture.tsx", {
     platform: "windows", width: 580, height: 430, reducedMotion: true, colorScheme: "light",
