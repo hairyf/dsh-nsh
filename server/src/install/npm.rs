@@ -183,6 +183,8 @@ async fn attempt(
     timeout(Duration::from_secs(600), run(&mut npm, progress))
         .await
         .map_err(|_| NpmFailure("ETIMEDOUT"))??;
+    #[cfg(target_os = "android")]
+    super::android::prepare_binaries(dir)?;
     progress("npm-verify", 0, "verifying DSH version");
     let info = binary(home, dir)
         .filter(|info| info.version.as_deref() == Some(DSH_VERSION))

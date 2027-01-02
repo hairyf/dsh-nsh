@@ -27,22 +27,6 @@ fn engines(home: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-fn ubuntu_ready(root: &Path, arch: &str) -> bool {
-    let Some(spec) = install::android_glibc_spec(arch) else {
-        return false;
-    };
-    managed::plain_dir(root)
-        && fs::read_to_string(root.join(".sha256")).is_ok_and(|s| s == spec.sha256)
-        && [
-            spec.loader_rel_path,
-            "usr/bin/env",
-            "usr/bin/bash",
-            "usr/bin/dash",
-        ]
-        .iter()
-        .all(|p| root.join(p).is_file())
-}
-
 fn payloads(home: &Path) -> Vec<PathBuf> {
     #[cfg(target_os = "ios")]
     if home.ends_with("rootfs/root/.dsh") {
@@ -56,7 +40,7 @@ fn payloads(home: &Path) -> Vec<PathBuf> {
     }
     let mut dirs = engines(home);
     let ubuntu = install::android_glibc_dir(home);
-    if dirs.is_empty() || !ubuntu_ready(&ubuntu, std::env::consts::ARCH) {
+    if dirs.is_empty() || !install::ubuntu_ready(&ubuntu, std::env::consts::ARCH) {
         return vec![];
     }
     dirs.push(ubuntu);
@@ -94,7 +78,16 @@ fn retire(home: &Path, dirs: &[PathBuf]) -> Result<()> {
 
 impl DshNshService {
     pub fn local_installed(&self) -> bool {
-        !payloads(&self.dsh_home).is_empty()
+        let dirs = payloads(&self.dsh_home);
+        if cfg!(target_os = "android") {
+            return crate::toolchain::installed(&self.dsh_home)
+                && crate::managed_pnpm::installed(&self.dsh_home)
+                && dirs.iter().any(|dir| {
+                    managed::installed_version(dir)
+                        .is_some_and(|v| install::supported_engine(&v.to_string()))
+                });
+        }
+        !dirs.is_empty()
     }
 
     pub async fn uninstall_mobile_runtime(&self) -> Result<Value> {
@@ -149,12 +142,12 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"payload").unwrap();
         }
-        assert!(!ubuntu_ready(root, "aarch64"));
+        assert!(!install::ubuntu_ready(root, "aarch64"));
         fs::write(root.join(".sha256"), spec.sha256).unwrap();
-        assert!(ubuntu_ready(root, "aarch64"));
-        assert!(!ubuntu_ready(root, "x86_64"));
+        assert!(install::ubuntu_ready(root, "aarch64"));
+        assert!(!install::ubuntu_ready(root, "x86_64"));
         fs::remove_file(root.join("usr/bin/env")).unwrap();
-        assert!(!ubuntu_ready(root, "aarch64"));
+        assert!(!install::ubuntu_ready(root, "aarch64"));
     }
 
     #[test]

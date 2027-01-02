@@ -49,10 +49,6 @@ pub(super) fn native_lib_dir() -> Result<PathBuf> {
     application_path("nativeLibraryDir")
 }
 
-pub(super) fn apk_path() -> Result<PathBuf> {
-    application_path("sourceDir")
-}
-
 fn network_dns(env: &mut JNIEnv<'_>, context: &JObject<'_>) -> jni::errors::Result<Vec<IpAddr>> {
     let key = env.new_string("connectivity")?;
     let manager = env

@@ -4,8 +4,8 @@ const fixture = "./device-restore.fixture.tsx";
 const returnToApp = "id:onboarding-back-to-app";
 const phone = { platform: "android", width: 390, height: 844, reducedMotion: true } as const;
 const key = "mobile.connection.v1";
-function launch(raw: string) {
-  return open(fixture, { ...phone, storage: { [key]: raw } });
+function launch(raw: string, installed = false) {
+  return open(fixture, { ...phone, storage: { [key]: raw }, host: { params: { installed } } });
 }
 function remote(computerId: string) {
   return JSON.stringify({ mode: { kind: "remote", computerId } });
@@ -91,8 +91,19 @@ test("approval failure retains the target and retries only that host", async () 
   expect(app.texts("id:device-calls")).toEqual(["calls:approval,approval"]);
 });
 
-test("a local device starts once even when the computer list is populated", async () => {
+test("Android: a saved device with a missing runtime waits for the install button", async () => {
   const app = await launch(JSON.stringify({ mode: { kind: "local" } }));
+  await app.waitFor("id:onboarding-run-local");
+  await app.press("id:onboarding-run-local");
+  await app.waitFor("id:local-install-start");
+  expect(app.texts("id:device-calls")).toEqual(["calls:"]);
+  await app.press("id:local-install-start");
+  await app.waitFor("id:app-composer-input");
+  expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
+});
+
+test("a local device starts once even when the computer list is populated", async () => {
+  const app = await launch(JSON.stringify({ mode: { kind: "local" } }), true);
   await app.waitFor("id:app-composer-input");
   noWelcome(app);
   expect(app.texts("id:device-calls")).toEqual(["calls:local"]);
@@ -107,7 +118,7 @@ test("small phone with large text keeps a full input line and the send button ab
     fontScale: 1.4,
     safeArea: { top: 48, bottom: 24 },
     storage: { "fixture.preview": "1", [key]: JSON.stringify({ mode: { kind: "local" } }) },
-    host: { params: { bundled: true } },
+    host: { params: { bundled: true, installed: true } },
   });
   const input = "id:app-composer-input";
   await app.waitFor("id:draft-choices");
@@ -129,7 +140,7 @@ for (const platform of ["android", "ios"] as const) {
       platform,
       safeArea: { top: 48, bottom: 24 },
       storage: { [key]: JSON.stringify({ mode: { kind: "local" } }) },
-      host: { params: { bundled: true } },
+      host: { params: { bundled: true, installed: true } },
     });
     const input = "id:app-composer-input";
     const surface = "id:app-composer-surface";
@@ -159,7 +170,7 @@ for (const platform of ["android", "ios"] as const) {
       platform,
       width: 320,
       storage: { [key]: JSON.stringify({ mode: { kind: "local" } }) },
-      host: { params: { bundled: true, waitLocal: true } },
+      host: { params: { bundled: true, installed: true, waitLocal: true } },
     });
     await app.waitFor("id:app-chat-empty");
     expect(app.texts("id:app-chat-empty").join(" ")).toContain("Loading DSH plugins");
@@ -350,7 +361,7 @@ test("Android: setup closes child dialogs and local setup before returning to th
 });
 
 test("Android: a running local device can return without installing or starting again", async () => {
-  const app = await launch(JSON.stringify({ mode: { kind: "local" } }));
+  const app = await launch(JSON.stringify({ mode: { kind: "local" } }), true);
   await app.waitFor("id:app-composer-input");
   await reopenGuide(app);
   await app.setViewport(568, 320);

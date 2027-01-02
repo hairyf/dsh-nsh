@@ -2,40 +2,15 @@
 //! while Node, DSH and their subprocesses see an Ubuntu filesystem.
 mod device;
 
-use super::{DshBinaryInfo, android_glibc_dir, android_glibc_spec, managed_runtime_dir};
-use crate::{runtime::managed, toolchain};
+use super::{android_glibc_dir, android_glibc_spec, ubuntu_ready};
+use crate::{environment::InstallSource, toolchain};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::{self, File},
-    io::Read,
     os::unix::fs::PermissionsExt,
     path::Path,
     process::Command,
 };
-
-fn read_asset(name: &str) -> Result<Vec<u8>> {
-    let abi = match std::env::consts::ARCH {
-        "aarch64" => "arm64-v8a",
-        "x86_64" => "x86_64",
-        arch => anyhow::bail!("Unsupported Android architecture {arch}"),
-    };
-    let mut apk = zip::ZipArchive::new(File::open(device::apk_path()?)?)?;
-    let path = if name == "pnpm.tgz" {
-        format!("assets/runtime/{name}")
-    } else {
-        format!("assets/runtime/{abi}/{name}")
-    };
-    let mut entry = apk
-        .by_name(&path)
-        .with_context(|| format!("Missing {path}"))?;
-    let mut bytes = Vec::with_capacity(entry.size().try_into()?);
-    entry.read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-pub(crate) async fn asset(name: &'static str) -> Result<Vec<u8>> {
-    tokio::task::spawn_blocking(move || read_asset(name)).await?
-}
 
 fn install_lock(home: &Path) -> Result<File> {
     let parent = home.join("dsh-runtimes");
@@ -49,37 +24,65 @@ fn install_lock(home: &Path) -> Result<File> {
     Ok(lock)
 }
 
-pub(super) async fn prepare(home: &Path) -> Result<()> {
-    crate::tools::ensure_node(home).await?;
+pub(super) async fn prepare(
+    home: &Path,
+    progress: &impl Fn(&str, u8, &str),
+    transfer: &impl Fn(crate::types::DownloadTransfer),
+) -> Result<()> {
+    crate::tools::ensure_with_progress(home, progress, transfer).await?;
     let home = home.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let _lock = install_lock(&home)?;
-        let root = android_glibc_dir(&home);
-        let spec = android_glibc_spec(std::env::consts::ARCH).context("Unsupported Android ABI")?;
-        let complete = |dir: &Path| {
-            [
-                spec.loader_rel_path,
-                "usr/bin/env",
-                "usr/bin/bash",
-                "usr/bin/dash",
-            ]
-            .iter()
-            .all(|file| dir.join(file).is_file())
-        };
-        // Old installations only extracted libraries. Replace that layer alone.
-        if !complete(&root)
-            || fs::read_to_string(root.join(".sha256")).ok().as_deref() != Some(spec.sha256)
-        {
-            let bytes = read_asset("ubuntu.tar.gz")?;
-            super::verify_sha256(&bytes, spec.sha256)?;
+    let lock = {
+        let home = home.clone();
+        tokio::task::spawn_blocking(move || install_lock(&home)).await??
+    };
+    let root = android_glibc_dir(&home);
+    let arch = std::env::consts::ARCH;
+    if !ubuntu_ready(&root, arch) {
+        let spec = android_glibc_spec(arch).context("Unsupported Android ABI")?;
+        let bytes = crate::tools::download_archive(
+            &home,
+            "glibc-download",
+            reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)),
+            64 * 1024 * 1024,
+            |prefs| {
+                let base = match prefs.install_source {
+                    InstallSource::Npmmirror => {
+                        "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-cdimage"
+                    }
+                    _ => "https://cdimage.ubuntu.com",
+                };
+                format!(
+                    "{base}/ubuntu-base/releases/24.04/release/{}",
+                    spec.filename
+                )
+            },
+            progress,
+            transfer,
+        )
+        .await?;
+        progress("glibc-verify", 0, "verifying Ubuntu Base");
+        super::verify_sha256(&bytes, spec.sha256)?;
+        progress("glibc-extract", 0, "extracting Ubuntu Base");
+        let dest = root.clone();
+        let parent = home.join("dsh-runtimes");
+        let lease = lock.try_clone()?;
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let _lease = lease;
             let stage = tempfile::Builder::new()
                 .prefix(".ubuntu-")
-                .tempdir_in(home.join("dsh-runtimes"))?;
+                .tempdir_in(parent)?;
             super::ubuntu::unpack(&bytes, stage.path())?;
-            ensure!(complete(stage.path()), "Incomplete Ubuntu runtime");
             fs::write(stage.path().join(".sha256"), spec.sha256)?;
-            toolchain::publish(stage.path(), &root)?;
-        }
+            ensure!(
+                ubuntu_ready(stage.path(), arch),
+                "Incomplete Ubuntu runtime"
+            );
+            toolchain::publish(stage.path(), &dest)
+        })
+        .await??;
+    }
+    tokio::task::spawn_blocking(move || {
+        let _lock = lock;
         for folder in [
             "home",
             "tmp",
@@ -98,49 +101,22 @@ pub(super) async fn prepare(home: &Path) -> Result<()> {
     .await?
 }
 
-pub(super) async fn install(home: &Path) -> Result<DshBinaryInfo> {
-    let home = home.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let _lock = install_lock(&home)?;
-        let runtime = managed_runtime_dir(&home);
-        fs::create_dir_all(&runtime)?;
-        let dest = runtime.join("npm");
-        if !dest.join(super::npm::INCOMPLETE).exists()
-            && let Some(info) =
-                super::pinned_binary(&dest.join(managed::ENTRY), &home, "managed-npm")
-        {
-            return Ok(info);
+pub(super) fn prepare_binaries(dir: &Path) -> Result<()> {
+    let cpu = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
+    for path in [
+        format!("@vscode/ripgrep-linux-{cpu}/bin/rg"),
+        format!("@deepseek-ai/node-addon-system-linux-{cpu}/bin/landlock-run"),
+    ] {
+        let file = dir.join("node_modules").join(path);
+        if file.is_file() {
+            fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
         }
-        let stage = tempfile::Builder::new()
-            .prefix(".dsh-")
-            .tempdir_in(&runtime)?;
-        let bytes = read_asset("dsh.tgz")?;
-        let digest = String::from_utf8(read_asset("dsh.sha256")?)?;
-        super::verify_sha256(&bytes, &digest)?;
-        super::extract_tar_gz_bytes(&bytes, stage.path())?;
-        drop(bytes);
-        let cpu = if cfg!(target_arch = "aarch64") {
-            "arm64"
-        } else {
-            "x64"
-        };
-        for path in [
-            format!("@vscode/ripgrep-linux-{cpu}/bin/rg"),
-            format!("@deepseek-ai/node-addon-system-linux-{cpu}/bin/landlock-run"),
-        ] {
-            let file = stage.path().join("node_modules").join(path);
-            if file.is_file() {
-                fs::set_permissions(file, fs::Permissions::from_mode(0o755))?;
-            }
-        }
-        let mut info =
-            super::pinned_binary(&stage.path().join(managed::ENTRY), &home, "managed-npm")
-                .context("Android DSH version probe failed")?;
-        toolchain::publish(stage.path(), &dest)?;
-        info.path = dest.join(managed::ENTRY).to_string_lossy().into_owned();
-        Ok(info)
-    })
-    .await?
+    }
+    Ok(())
 }
 
 pub(super) fn command(binary: &Path, home: &Path) -> Command {

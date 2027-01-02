@@ -144,7 +144,6 @@ pub(crate) async fn ensure_with_progress(
     Ok(Some(semver::Version::parse(managed_pnpm::VERSION)?))
 }
 
-#[cfg(not(target_os = "android"))]
 pub(crate) async fn download_archive(
     home: &Path,
     stage: &str,
