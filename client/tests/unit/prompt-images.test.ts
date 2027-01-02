@@ -22,7 +22,7 @@ mock.module("nsh", () => ({
 const { createSessions } = await import("../../shared/sessions.ts");
 const image = (): DraftImage => ({ mediaType: "image/png", size: 8, data: "iVBORw0KGgo=" });
 
-function fixture() {
+function fixture(generationDelivery?: "queue" | "steer") {
   const calls: { action: string; params: Record<string, unknown> }[] = [];
   const mode = { pending: false, uploadFails: false, unknown: false };
   let next = 0;
@@ -46,11 +46,38 @@ function fixture() {
   }
   const bridge = { request, call: request, showNotice() {}, snapshot: { sessions: [], workspaces: [] } };
   type Args = Parameters<typeof createSessions>;
-  const chat = createSessions(bridge as Args[0], () => ({ lang: "en" }) as ReturnType<Args[1]>, () => ({ connected: true }) as ReturnType<Args[2]>);
-  const sent = () => calls.filter(c => c.action === "sessions/prompt").map(c => c.params);
-  const uploads = () => calls.filter(c => c.action === "sessions/uploadImage").map(c => c.params);
+  const chat = createSessions(
+    bridge as Args[0],
+    () => ({ lang: "en", generationDelivery }) as ReturnType<Args[1]>,
+    () => ({ connected: true }) as ReturnType<Args[2]>,
+  );
+  const sent = () => calls.filter((c) => c.action === "sessions/prompt").map((c) => c.params);
+  const uploads = () =>
+    calls.filter((c) => c.action === "sessions/uploadImage").map((c) => c.params);
   return { chat, calls, sent, uploads, mode };
 }
+
+test("running messages use the saved delivery setting and session overrides stay local", () => {
+  const { chat, sent } = fixture("queue");
+  chat.submit("start");
+  const running = () => chat.transcript.update((t) => ({ ...t, running: true }));
+  running();
+  chat.attachImages([image()]);
+  chat.submit("later", undefined, true);
+  expect(sent()[1].attachments).toHaveLength(1);
+  running();
+  chat.sendMode.set("steer");
+  chat.submit("now");
+  chat.selectSession("other");
+  running();
+  chat.submit("another");
+  expect(sent().map((p) => [p.sessionId, p.mode])).toEqual([
+    ["new", "steer"],
+    ["new", "queue"],
+    ["new", "steer"],
+    ["other", "queue"],
+  ]);
+});
 
 test("a leading ! is ordinary text in the same DSH chat", () => {
   const { chat, calls, sent } = fixture();

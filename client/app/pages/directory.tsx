@@ -330,18 +330,28 @@ export function DisplaySettingsPage(p: PageProps) {
           />
         </If>
         <SettingsRow
-          inline
           first={!platform.desktop}
-          label={t("按 Enter 发送", "Enter to send")}
-          detail={t(
-            "使用键盘的 Enter 键发送消息。",
-            "Send messages with the Enter key on your keyboard.",
-          )}
+          controlWidth={s.settings().lang === "zh-CN" ? 152 : 216}
+          label={t("生成期间发送消息", "Messages during generation")}
+          detail={
+            s.settings().generationDelivery === "queue"
+              ? t(
+                  "新消息暂存队列，待当前回复完成后自动发送",
+                  "Send new messages after the current reply finishes.",
+                )
+              : t("新消息将在当前回复的下一步生效", "Guide the next step of the current reply.")
+          }
         >
-          <Toggle
-            label={t("按 Enter 发送", "Enter to send")}
-            value={s.settings().hardwareEnterSends}
-            onChange={(hardwareEnterSends) => s.updateSettings({ hardwareEnterSends })}
+          <Segmented
+            fill
+            options={
+              [
+                { value: "queue", label: t("加入队列", "Add to queue") },
+                { value: "steer", label: t("实时引导", "Steer live") },
+              ] as const
+            }
+            value={s.settings().generationDelivery ?? "steer"}
+            onChange={(generationDelivery) => s.updateSettings({ generationDelivery })}
           />
         </SettingsRow>
       </Card>

@@ -60,8 +60,10 @@ for (const platform of ["windows", "android"] as const) {
     await app.waitFor(language);
     const label = app.layout("text:Language")!;
     expect(app.layout(language)!.y).toBeGreaterThan(label.y + label.height);
-    const toggle = app.layout("role:switch[Enter to send]")!;
-    expect(toggle.x).toBeGreaterThan(app.layout("text:Enter to send")!.x + 100);
+    const delivery = app.layout("text:Messages during generation")!;
+    expect(app.layout("text:Add to queue")!.y).toBeGreaterThan(delivery.y + delivery.height);
+    await app.press("text:Add to queue");
+    await app.waitFor("text:Send new messages after the current reply finishes.");
     await app.press("id:compact-page-back");
     await app.press("id:settings-entry-appearance");
     await app.waitFor("id:work-pref-transcriptView");

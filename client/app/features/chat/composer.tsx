@@ -244,6 +244,8 @@ export function Composer(props: ComposerProps) {
       return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
     if (chat().questions.length || chat().approvals.length)
       return zh() ? "等你回应…" : "Waiting for your response…";
+    if (chat().running && store.sendMode() === "queue")
+      return zh() ? "加入队列，回复完成后发送…" : "Queue a message for the next turn…";
     if (chat().running) return zh() ? "可直接插话…" : "Send a follow-up…";
     return zh() ? "给 DSH 发消息…" : "Message DSH…";
   };

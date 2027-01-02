@@ -131,7 +131,8 @@ export function createSessions(
   }
   const focusRequest = signal(0);
   const quotedText = signal<string|null>(null);
-  const sendMode = signal<Delivery>("steer");
+  const defaultDelivery = () => settings().generationDelivery ?? "steer";
+  const sendMode = signal<Delivery>(defaultDelivery());
   const sending = signal(false);
   const openingDraft = signal<Setup | null>(null);
   function finishSending() {
@@ -233,6 +234,7 @@ export function createSessions(
   }
   function resetSync() {
     generation++;
+    sendMode.set(defaultDelivery());
     reading = undefined;
     lastTurnError=undefined;
     pending = undefined;
@@ -886,7 +888,14 @@ export function createSessions(
       if (generation === wait.generation) sending.set(false);
     }
   }
-  function submit(text:string,mode:Delivery=sendMode(),includeImages=false) {
+  function currentDelivery(): Delivery {
+    const chat = transcript();
+    // A free-form question reply belongs to the open turn. The Host handles
+    // queue order and recovery, including while approval is pending.
+    if (!chat.running || chat.questions.length) return "steer";
+    return sendMode();
+  }
+  function submit(text: string, mode: Delivery = currentDelivery(), includeImages = false) {
     if (events?.preparing()) return null;
     const images = draftImages();
     const comments = draftComments();
