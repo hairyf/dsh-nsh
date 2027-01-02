@@ -1,5 +1,5 @@
 // Adapted from dsh-supermesh v0.2.0-alpha.3 github-account-pool and github-monitor-card.
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, linkedSignal, Text, View } from "nsh";
 import { Progress } from "nsh/base";
 import { progressLook } from "../../../../../../../../client/components/gallery-ui";
 import {
@@ -78,11 +78,18 @@ export function GitHubAccounts(p: {
   const pool = () => p.channel.githubPool;
   const accounts = () => pool()?.accounts ?? [];
   const paths = () => ({ id: encodeURIComponent(p.channel.id) });
-  const pending = signal("");
-  const diagnostics = signal<GetApiSupermeshChannelidDiagnosticsResponse | null>(null);
-  const notice = signal("");
-  const error = signal("");
-  const draft = signal<string | null>(null);
+  const channelId = computed(() => p.channel.id);
+  function perChannel<T>(initial: T) {
+    return linkedSignal(() => {
+      channelId();
+      return initial;
+    });
+  }
+  const pending = perChannel("");
+  const diagnostics = perChannel<GetApiSupermeshChannelidDiagnosticsResponse | null>(null);
+  const notice = perChannel("");
+  const error = perChannel("");
+  const draft = perChannel<string | null>(null);
   const seconds = () => draft() ?? String(p.channel.collectIntervalSeconds ?? 120);
   const valid = () =>
     /^\d+$/.test(seconds().trim()) && Number(seconds()) >= 60 && Number(seconds()) <= 3600;
@@ -114,15 +121,8 @@ export function GitHubAccounts(p: {
     host_gh: t("channelGithubSourceHostGh"),
   };
   let revision = 0;
-  const channelId = computed(() => p.channel.id);
   effect(() => {
     channelId();
-    revision++;
-    diagnostics.set(null);
-    draft.set(null);
-    error.set("");
-    notice.set("");
-    pending.set("");
     return () => {
       revision++;
       p.onBusy(false);
@@ -242,7 +242,9 @@ export function GitHubAccounts(p: {
             <View class="gap-2 rounded-lg border border-border p-3">
               <View class="flex-row flex-wrap items-center gap-1">
                 <Text class="text-sm font-medium text-foreground">{a().login}</Text>
-                <Tag>{sources[a().source]}</Tag>
+                <If when={!!sources[a().source]}>
+                  <Tag>{sources[a().source]}</Tag>
+                </If>
                 <If when={!!tokenKinds[a().tokenKind]}>
                   <Tag>{tokenKinds[a().tokenKind]}</Tag>
                 </If>
@@ -257,9 +259,11 @@ export function GitHubAccounts(p: {
                 </If>
               </View>
               <Text class="text-xs text-muted-foreground">
-                {a().commitName + " <" + (a().commitEmail || a().commitEmailSuggestion) + ">"}
+                {[a().commitName || a().login, a().commitEmail || a().commitEmailSuggestion]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
-              <If when={!!a().missingScopes.length}>
+              <If when={!!a().missingScopes?.length}>
                 <Text class="text-xs text-destructive">
                   {a().missingScopes.join() === "workflow"
                     ? t("channelGithubMissingWorkflowScope")

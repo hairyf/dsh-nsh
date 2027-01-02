@@ -771,7 +771,11 @@ export function PaletteDialog(p: PaletteDialogProps) {
                         <Each of={row(entry.id)?.chips ?? []}>
                           {(chip) => (
                             <View style={{ flexShrink: 1, minWidth: 0 }}>
-                              <Badge label={chip().text} tone={chip().tone} />
+                              <Badge
+                                label={chip().text}
+                                tone={chip().tone}
+                                outline={chip().kind === "rate"}
+                              />
                             </View>
                           )}
                         </Each>

@@ -2,7 +2,16 @@ import type { BillingGroup } from "@dsh-nsh/extensions";
 import type { ModelCatalogEntry } from "../../shared/domain-types";
 import type { Tone } from "../../components/gallery-ui";
 
-export type ModelChip = { text: string; tone: Tone };
+export type ModelChip = { text: string; tone: Tone; kind: "tag" | "rate" | "badge" };
+
+function tagTone(text: string): Tone {
+  if (/低价|优惠|特惠|免费|活动|折扣|promo|free|discount/i.test(text)) return "up";
+  if (/备用|限时|测试|实验|beta|fallback|preview/i.test(text)) return "warn";
+  if (/满血|专用|企业|高级|premium|\bpro\b/i.test(text)) return "accent";
+  if (/官方|官key|自部署|自建|official|hosted/i.test(text)) return "info";
+  return "neutral";
+}
+
 const ratio = /(?<![\w.-])(\d+(?:\.\d+)?)\s*[x×](?![a-z\d]|\s+\d)/i;
 
 // dsh-unified-model accepts both explicit billingGroup offers and older
@@ -40,13 +49,14 @@ export function modelLabel(
     group = stripTags(parts.pop() ?? "");
     for (const tag of parts) tags.add(tag);
   }
-  const chips: ModelChip[] = [...tags].map((text) => ({ text, tone: "info" }));
+  const chips: ModelChip[] = [...tags].map((text) => ({ text, tone: tagTone(text), kind: "tag" }));
   const text = model.badge?.text;
   const badge =
     typeof text === "string" ? text : text?.[lang] || text?.[lang.split("-")[0]] || text?.en;
   if (typeof badge === "string" && badge && !ratio.test(badge)) {
     const tone = model.badge?.tone;
     chips.push({
+      kind: "badge",
       text: badge,
       tone:
         tone === "success"
@@ -66,6 +76,7 @@ export function modelLabel(
   if (raw && Number.isFinite(Number(raw))) {
     const value = Number(raw);
     chips.push({
+      kind: "rate",
       text: String(value) + "x",
       tone: value < 1 ? "up" : value > 1 ? "warn" : "neutral",
     });
