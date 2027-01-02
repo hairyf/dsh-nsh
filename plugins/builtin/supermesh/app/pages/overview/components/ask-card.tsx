@@ -124,7 +124,7 @@ export function AskCard(props: {
         </Text>
       </View>
 
-      <View style={{ padding: 20, gap: 12 }}>
+      <View style={{ padding: 16, gap: 12 }}>
         <If when={orphanError()}>
           <Text style={{ fontSize: 12, color: smColor("red") }}>
             {answer.error instanceof Error ? answer.error.message : String(answer.error)}
@@ -205,12 +205,12 @@ export function AskCard(props: {
                     <View
                       style={{
                         minWidth: 0,
-                        gap: 12,
+                        gap: 8,
                         borderRadius: 12,
                         borderWidth: 1,
                         borderColor: colors.border,
-                        backgroundColor: colors.well,
-                        padding: 16,
+                        paddingHorizontal: 14,
+                        paddingVertical: repoAction() ? 10 : 8,
                       }}
                     >
                       <View style={{ gap: 6, minWidth: 0 }}>
@@ -219,8 +219,15 @@ export function AskCard(props: {
                             <If
                               when={!!message().ticketTitle}
                               else={
-                                <Press group hoverStyle={{}} onPress={() => openTicket(message().ticketId!)}>
-                                  <Text class="group-hover:underline" style={{ fontSize: 12, color: smColor("blue") }}>
+                                <Press
+                                  group
+                                  hoverStyle={{}}
+                                  onPress={() => openTicket(message().ticketId!)}
+                                >
+                                  <Text
+                                    class="group-hover:underline"
+                                    style={{ fontSize: 11, color: colors.faint }}
+                                  >
                                     {message().ticketId!}
                                   </Text>
                                 </Press>
@@ -230,9 +237,6 @@ export function AskCard(props: {
                                 {message().ticketId!}
                               </Text>
                             </If>
-                          </If>
-                          <If when={!!prompt()}>
-                            <Tag tone="info">{t("askQuestionBadge")}</Tag>
                           </If>
                           <If when={!!repoAction()}>
                             <Text class="text-sm font-medium text-foreground">
@@ -253,8 +257,21 @@ export function AskCard(props: {
                               {message().projectName!}
                             </Text>
                           </If>
-                          <View style={{ marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 }}>
-                            <Text style={{ fontSize: 11, color: colors.faint, fontVariant: ["tabular-nums"] }}>
+                          <View
+                            style={{
+                              marginLeft: "auto",
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                color: colors.faint,
+                                fontVariant: ["tabular-nums"],
+                              }}
+                            >
                               {formatAskTime(message().createdAt)}
                             </Text>
                             <If when={!!prompt()?.detail || !!repoAction()}>
@@ -291,7 +308,7 @@ export function AskCard(props: {
                           <PathLabel path={target()!} />
                         </If>
                         <If when={expanded()}>
-                          <View class="gap-1 rounded-lg bg-muted p-3">
+                          <View class="gap-1 rounded-lg bg-secondary p-2.5">
                             <Each
                               of={[
                                 [
@@ -320,56 +337,45 @@ export function AskCard(props: {
                         </If>
                       </If>
 
-                      <If when={!!approval() && !!(approval()!.title || approval()!.summary)}>
-                        <View
-                          style={{
-                            borderRadius: 8,
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                            backgroundColor: colors.surface,
-                            paddingHorizontal: 14,
-                            paddingVertical: 10,
-                            gap: 4,
-                          }}
-                        >
-                          <If when={!!approval()!.title}>
-                            <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text }}>
-                              {approval()!.title!}
-                            </Text>
-                          </If>
-                          <If when={!!approval()!.summary}>
-                            <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>
-                              {approval()!.summary!}
-                            </Text>
-                          </If>
-                        </View>
+                      <If when={!!approval()?.title && approval()?.title !== message().ticketTitle}>
+                        <Text class="text-sm font-medium text-foreground">
+                          {approval()!.title!}
+                        </Text>
                       </If>
-
                       <If when={!repoAction()}>
                         <Text
-                          class="text-sm font-medium text-foreground"
+                          class={
+                            prompt()
+                              ? "text-sm font-medium text-foreground"
+                              : "text-xs text-muted-foreground"
+                          }
                           style={{ userSelect: "text" }}
                         >
-                          {prompt()?.question || message().message}
+                          {prompt()?.question || approval()?.summary || message().message}
                         </Text>
                         <If when={!!summary()}>
                           <Text class="text-xs text-muted-foreground">{summary()}</Text>
                         </If>
                         <If when={!!options().length}>
-                          <ChoiceRows
-                            label={t(prompt()?.multiSelect ? "askMultiSelect" : "askSingleSelect")}
-                            options={options().map((option) => ({
-                              label: option.label.replace(
-                                /\s*\(Recommended\)$/i,
-                                " · " + t("channelAuthorizeRecommended"),
-                              ),
-                              description: option.description ?? null,
-                            }))}
-                            multi={!!prompt()?.multiSelect}
-                            selected={selected()}
-                            change={selected.set}
-                            disabled={busy()}
-                          />
+                          <View class="gap-0.5">
+                            <ChoiceRows
+                              compact
+                              label={t(
+                                prompt()?.multiSelect ? "askMultiSelect" : "askSingleSelect",
+                              )}
+                              options={options().map((option) => ({
+                                label: option.label.replace(
+                                  /\s*\(Recommended\)$/i,
+                                  " · " + t("channelAuthorizeRecommended"),
+                                ),
+                                description: option.description ?? null,
+                              }))}
+                              multi={!!prompt()?.multiSelect}
+                              selected={selected()}
+                              change={selected.set}
+                              disabled={busy()}
+                            />
+                          </View>
                         </If>
                       </If>
                       <View style={{ gap: 8, minWidth: 0 }}>
@@ -424,7 +430,7 @@ export function AskCard(props: {
                       </View>
 
                       <If when={expanded() && !!prompt()?.detail}>
-                        <Text class="text-xs rounded-lg p-3 bg-muted text-muted-foreground">
+                        <Text class="text-xs rounded-lg p-2.5 bg-secondary text-muted-foreground">
                           {prompt()?.detail}
                         </Text>
                       </If>

@@ -45,7 +45,7 @@ export function Card(props: {
     <Press group
       onPress={() => openChannel(targetId())}
       accessibilityLabel={`${name()} · ${t("channelSettings")}`}
-      hoverStyle={{ borderColor: colors.border, backgroundColor: colors.well }}
+      hoverStyle={{ borderColor: colors.border, backgroundColor: colors.raised }}
       style={{
         flex: 1,
         minWidth: 0,
@@ -58,19 +58,37 @@ export function Card(props: {
         gap: 16,
       }}
     >
-      <View style={{ width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-        <View style={{
-          width: 44,
-          height: 44,
-          borderRadius: 12,
-          backgroundColor: colors.well,
+      <View
+        style={{
+          width: "100%",
+          flexDirection: "row",
           alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-        }}>
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 12,
+            backgroundColor: colors.raised,
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
           {renderIcon()}
         </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 6 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 6,
+          }}
+        >
           <If when={!!props.mainAgentName}>
             <Tag tone="info">{props.mainAgentName!}</Tag>
           </If>

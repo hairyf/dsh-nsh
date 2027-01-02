@@ -75,20 +75,22 @@ function ObserverTopicList(props: {
   return (
     <View style={{ gap: 6 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <Each of={items()} key={topic => topic}>
-          {topic => (
-            <View style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              height: 28,
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.well,
-              paddingLeft: 10,
-              paddingRight: 6,
-            }}>
+        <Each of={items()} key={(topic) => topic}>
+          {(topic) => (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 4,
+                height: 28,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.raised,
+                paddingLeft: 10,
+                paddingRight: 6,
+              }}
+            >
               <Text style={{ fontSize: 12, color: colors.text, numberOfLines: 1 }}>{topic()}</Text>
               <Press
                 disabled={props.disabled}
@@ -260,17 +262,19 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
   };
 
   const renderTopicBadge = (topic: string, tagText: string, accent = false) => (
-    <View style={{
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      borderRadius: 6,
-      borderWidth: 1,
-      borderColor: accent ? smColor("blue") : colors.border,
-      backgroundColor: colors.well,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-    }}>
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: accent ? smColor("blue") : colors.border,
+        backgroundColor: colors.raised,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+      }}
+    >
       <Text style={{ fontSize: 12, color: colors.text }}>{topic}</Text>
       <If when={!!tagText}>
         <Text style={{ fontSize: 10, color: accent ? smColor("blue") : colors.faint }}>{tagText}</Text>
@@ -336,15 +340,19 @@ export function ObserverRules(props: { detail: ChatRoomDetailData }) {
         </View>
 
         <If when={!!rules().effectiveCriteria.instructions}>
-          <View style={{
-            borderRadius: 8,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.well,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-          }}>
-            <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{rules().effectiveCriteria.instructions}</Text>
+          <View
+            style={{
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.raised,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+            }}
+          >
+            <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>
+              {rules().effectiveCriteria.instructions}
+            </Text>
           </View>
         </If>
       </View>

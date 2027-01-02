@@ -226,18 +226,20 @@ export function Agents(props: { onNotice: () => void }) {
                 <Text style={{ fontSize: 12, lineHeight: 18, color: colors.faint }}>{t("settingAgentsHelp")}</Text>
               </View>
 
-              <View style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 12,
-                borderTopWidth: 1,
-                borderTopColor: colors.line,
-                backgroundColor: colors.well,
-                paddingHorizontal: 20,
-                paddingVertical: 14,
-              }}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.line,
+                  backgroundColor: colors.raised,
+                  paddingHorizontal: 20,
+                  paddingVertical: 14,
+                }}
+              >
                 <View style={{ flex: 1, minWidth: 220, gap: 2 }}>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                     <Text style={{ fontSize: 13, lineHeight: 20, fontWeight: "500", color: colors.text }}>
@@ -310,28 +312,40 @@ export function Agents(props: { onNotice: () => void }) {
                   };
 
                   return (
-                    <View style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12,
-                      borderTopWidth: 1,
-                      borderTopColor: colors.line,
-                      paddingHorizontal: 20,
-                      paddingVertical: 14,
-                    }}>
-                      <View style={{ flex: 1, minWidth: 220, flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-                        <View style={{
-                          marginTop: 2,
-                          width: 24,
-                          height: 24,
-                          borderRadius: 6,
-                          backgroundColor: colors.well,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                        }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        borderTopWidth: 1,
+                        borderTopColor: colors.line,
+                        paddingHorizontal: 20,
+                        paddingVertical: 14,
+                      }}
+                    >
+                      <View
+                        style={{
+                          flex: 1,
+                          minWidth: 220,
+                          flexDirection: "row",
+                          alignItems: "flex-start",
+                          gap: 10,
+                        }}
+                      >
+                        <View
+                          style={{
+                            marginTop: 2,
+                            width: 24,
+                            height: 24,
+                            borderRadius: 6,
+                            backgroundColor: colors.raised,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
                           <IconComp width={14} height={14} tintColor={colors.muted} />
                         </View>
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>

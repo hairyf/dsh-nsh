@@ -106,15 +106,19 @@ export function RoomHeader(props: {
       </View>
 
       <If when={!!props.observeFeedback}>
-        <View style={{
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.well,
-          paddingHorizontal: 12,
-          paddingVertical: 6,
-        }}>
-          <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{props.observeFeedback!}</Text>
+        <View
+          style={{
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.raised,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+        >
+          <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>
+            {props.observeFeedback!}
+          </Text>
         </View>
       </If>
 

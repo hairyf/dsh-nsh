@@ -36,7 +36,9 @@ export function Row(props: { topic: Topic; first?: boolean }) {
 
   return (
     <View style={{ borderTopWidth: props.first ? 0 : 1, borderTopColor: colors.line }}>
-      <Press group hoverStyle={{ backgroundColor: colors.well }}
+      <Press
+        group
+        hoverStyle={{ backgroundColor: colors.raised }}
         onPress={() => openThread(record().thread.id)}
         accessibilityLabel={`${t("triggerOpenTopic")} ${title()}`}
         style={{
@@ -47,16 +49,18 @@ export function Row(props: { topic: Topic; first?: boolean }) {
           width: "100%",
         }}
       >
-        <View style={{
-          marginTop: 2,
-          width: 32,
-          height: 32,
-          borderRadius: 8,
-          backgroundColor: colors.well,
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-        }}>
+        <View
+          style={{
+            marginTop: 2,
+            width: 32,
+            height: 32,
+            borderRadius: 8,
+            backgroundColor: colors.raised,
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
           {renderChannelIcon()}
         </View>
 

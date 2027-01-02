@@ -67,7 +67,7 @@ export function PrStatus(props: {
           alignItems: 'center',
           gap: 4,
           borderRadius: 6,
-          backgroundColor: colors.well,
+          backgroundColor: colors.raised,
           paddingHorizontal: 6,
           maxWidth: '100%',
           flexShrink: 0,

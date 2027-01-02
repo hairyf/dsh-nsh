@@ -104,20 +104,22 @@ export function BoardCard(props: { task: TicketItem; refreshedAt: string | null 
           <If when={Boolean(task().projectName && !hasDuplicateProjectTag())}>
             <Tag tone="outline">{task().projectName!}</Tag>
           </If>
-          <Each of={visibleRepos()} key={r => r.repositoryId}>
-            {repo => (
-              <View style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                maxWidth: '100%',
-                borderRadius: 6,
-                borderWidth: 1,
-                borderColor: colors.border,
-                backgroundColor: colors.well,
-                paddingHorizontal: 6,
-                paddingVertical: 2,
-              }}>
+          <Each of={visibleRepos()} key={(r) => r.repositoryId}>
+            {(repo) => (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  maxWidth: "100%",
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.raised,
+                  paddingHorizontal: 6,
+                  paddingVertical: 2,
+                }}
+              >
                 <GitBranchIcon size={11} tintColor={colors.faint} />
                 <Text style={{ fontSize: 11, lineHeight: 15, color: colors.muted, numberOfLines: 1, flexShrink: 1 }}>
                   {repo().repositoryName}
@@ -126,14 +128,16 @@ export function BoardCard(props: { task: TicketItem; refreshedAt: string | null 
             )}
           </Each>
           <If when={hiddenRepos().length > 0}>
-            <View style={{
-              borderRadius: 6,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.well,
-              paddingHorizontal: 6,
-              paddingVertical: 2,
-            }}>
+            <View
+              style={{
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.raised,
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+              }}
+            >
               <Text style={{ fontSize: 10, lineHeight: 15, color: colors.faint }}>
                 {t('ticketBoardMoreRepos', { count: hiddenRepos().length })}
               </Text>

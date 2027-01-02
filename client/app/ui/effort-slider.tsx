@@ -115,13 +115,14 @@ export function EffortSlider(p: { store: DshStore }) {
                 accessibilityLabel={label(id())}
                 selected={selected() === index()}
                 disabled={disabled()}
-                class="h-6 items-center justify-center rounded-md hover:bg-muted"
+                class="h-6 items-center justify-center"
                 style={{ width: zh() ? 28 : 40, flexShrink: 1 }}
                 onPress={() => commit(index())}
               >
                 <Text
                   style={{
                     fontSize: 11,
+                    fontWeight: selected() === index() ? "500" : "400",
                     numberOfLines: 1,
                     color: selected() === index() ? colors.accentFill : colors.muted,
                   }}

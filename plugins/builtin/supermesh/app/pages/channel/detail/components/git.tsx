@@ -426,14 +426,16 @@ export function GitDetail(props: { channelId: string }) {
         onToggle={() => void save(true)}
       />
 
-      <View style={{
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.well,
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-      }}>
+      <View
+        style={{
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.raised,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+        }}
+      >
         <Text style={{ fontSize: 12, lineHeight: 20, color: colors.muted }}>
           {t(supportsCustomHost() ? "channelGitAvailabilityCustomHost" : "channelGitAvailabilityDevice")}
         </Text>

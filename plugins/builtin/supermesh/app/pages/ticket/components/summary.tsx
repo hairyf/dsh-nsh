@@ -29,7 +29,8 @@ export function TicketSummary(props: { counts: GetApiSupermeshTicketCountRespons
         {card => {
           const active = () => selected() === card().value
           return (
-            <Press hoverStyle={{ backgroundColor: colors.well }}
+            <Press
+              hoverStyle={{ backgroundColor: colors.raised }}
               onPress={() => {
                 setTicketFilters({ status: card().value })
                 setTicketViewMode('list')
