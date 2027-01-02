@@ -1,5 +1,6 @@
+import { ChatLayout } from "./layout";
 import { Slot } from "../../../inject/slots";
-import { cleanup, Clipboard, platform, signal, Text, View, type ViewStyle } from "nsh";
+import { cleanup, Clipboard, signal, Text, View, type ViewStyle } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import {
   colors,
@@ -47,11 +48,11 @@ export function elapsed(ms: number, zh: boolean) {
   return zh ? `${minutes} 分 ${Math.floor(seconds)} 秒` : `${minutes}m ${Math.floor(seconds)}s`;
 }
 
-const actionSize = platform.desktop ? "small" : "regular";
-const actionLook = toggleLook({ size: actionSize });
 const iconSize = toggleSizes.small.icon;
 
 export function messageActionButton(): ViewStyle & { height: number } {
+  const actionSize = ChatLayout() === "desktop" ? "small" : "regular";
+  const actionLook = toggleLook({ size: actionSize });
   const size = toggleSizes[actionSize].side;
   return { ...actionLook.style, width: size, height: size };
 }

@@ -1,3 +1,4 @@
+import { ChatLayout } from "../features/chat/layout";
 import { workspaceOfflineReason } from "../features/ssh-workspace/active";
 import { Slot } from "../../inject/slots";
 import type { DetailLayout } from "./detail-layout";
@@ -189,7 +190,7 @@ export function TitleBar(props: {
   );
 }
 
-const keySize = platform.desktop ? 34 : 44;
+const keySize = 34;
 
 const titleKey = {
   width: 28,
@@ -210,7 +211,7 @@ export function GlassKey(props: {
   const Glyph = (p: { size: number }) => typeof props.icon === "function"
     ? props.icon()
     : <Icon name={props.icon} size={p.size} tint={colors.text} />;
-  if (platform.desktop) {
+  if (ChatLayout() === "desktop") {
     return (
       <BaseButton
         testID={props.testID}
@@ -338,6 +339,7 @@ export function ConversationBar(props: {
   create: () => void;
 }) {
   const { store, details } = props;
+  const desktop = ChatLayout() === "desktop";
   const zh = () => store.settings().lang === "zh-CN";
   const title = () => store.transcript().title || (zh() ? "新对话" : "New chat");
   const remoteStatus = () => {
@@ -373,16 +375,16 @@ export function ConversationBar(props: {
       testID="chat-conversation-bar"
       style={{
         flexDirection: "row",
-        gap: platform.desktop ? 8 : 6,
+        gap: desktop ? 8 : 6,
         paddingLeft: props.compact ? 12 : 20,
         paddingRight: 12,
-        paddingTop: platform.desktop ? 6 : safeArea().top + chatTop,
-        paddingBottom: platform.desktop ? 6 : chatBottom,
-        minHeight: platform.desktop ? 46 : undefined,
+        paddingTop: desktop ? 6 : safeArea().top + chatTop,
+        paddingBottom: desktop ? 6 : chatBottom,
+        minHeight: desktop ? 46 : undefined,
         alignItems: "center",
       }}
     >
-      <If when={props.compact && !platform.desktop}>
+      <If when={props.compact && !desktop}>
         <GlassKey
           testID="chat-open-drawer"
           icon="sidebar"
@@ -402,7 +404,7 @@ export function ConversationBar(props: {
       >
         <BreadcrumbItem
           testID="chat-title-pill"
-          label={(parent()?.title || title()) + (platform.desktop ? remoteStatus() : "")}
+          label={(parent()?.title || title()) + (desktop ? remoteStatus() : "")}
           current={!child()}
           truncate
           onPress={store.activeSessionId() ? selectMain : undefined}
@@ -439,10 +441,10 @@ export function ConversationBar(props: {
       <Slot name="conversation.session.header.actions" store={store} />
       <Slot name="conversation.session.header.utilities" store={store} />
       <Slot name="conversation.session.header.corner" store={store} owner={{ details }} />
-      <If when={!platform.desktop}>
+      <If when={!desktop}>
         <ModelSelector store={store} />
       </If>
-      <If when={!platform.desktop && !!store.activeSessionId()}>
+      <If when={!desktop && !!store.activeSessionId()}>
         <GlassKey testID="chat-header-new" icon="plus" action={props.create} label={zh() ? "新对话" : "New chat"} />
       </If>
     </View>

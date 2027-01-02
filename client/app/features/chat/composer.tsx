@@ -1,3 +1,4 @@
+import { ChatLayout } from "./layout";
 import { Slot } from "../../../inject/slots";
 import { workspaceCommand } from "../../../inject/workspace";
 import { ContextSummary } from "./context-summary";
@@ -98,7 +99,7 @@ function ToolItem(props: {
 
 export function Composer(props: ComposerProps) {
   const { store, embedded } = props;
-  const desktop = platform.desktop && !embedded;
+  const desktop = ChatLayout() === "desktop" && !embedded;
   const columnWidth = signal(0);
   const cardWidth = () => {
     const selected = general().contentWidth;
@@ -510,59 +511,65 @@ export function Composer(props: ComposerProps) {
                       onSelect={files!.pick}
                     />
                   </If>
-                  <If when={!!suggestions}>
-                    <If
-                      when={!embedded}
-                      else={
-                        <>
+                    <If when={!!suggestions}>
+                      <If
+                        when={!embedded}
+                        else={
+                          <>
+                            <ToolItem
+                              icon="file"
+                              title={zh() ? "提及文件" : "Mention file"}
+                              onSelect={suggestions!.mention}
+                            />
+                            <ToolItem
+                              icon="lists"
+                              title={zh() ? "规划模式" : "Plan mode"}
+                              selected={chat().planMode}
+                              onSelect={() => store.executeSlashCommand("/plan")}
+                            />
+                          </>
+                        }
+                      >
+                        <If when={!desktop}>
                           <ToolItem
                             icon="file"
                             title={zh() ? "提及文件" : "Mention file"}
                             onSelect={suggestions!.mention}
                           />
+                        </If>
+                        <If when={empty()}>
+                          <ToolItem
+                            icon="code"
+                            title={zh() ? "斜杠命令" : "Slash commands"}
+                            onSelect={() => suggestions?.edit("/")}
+                          />
+                        </If>
+                        <Slot
+                          name="conversation.input.plan"
+                          store={store}
+                          owner={{ locked: store.syncing() }}
+                        >
                           <ToolItem
                             icon="lists"
                             title={zh() ? "规划模式" : "Plan mode"}
-                            selected={chat().planMode}
-                            onSelect={() => store.executeSlashCommand("/plan")}
+                            selected={plan()}
+                            onSelect={() =>
+                              store.executeSlashCommand(plan() ? "/plan off" : "/plan on")
+                            }
                           />
-                        </>
-                      }
-                    >
-                      <If when={!platform.desktop}>
+                        </Slot>
                         <ToolItem
-                          icon="file"
-                          title={zh() ? "提及文件" : "Mention file"}
-                          onSelect={suggestions!.mention}
+                          icon="spark"
+                          title={zh() ? "技能" : "Skills"}
+                          onSelect={() => store.overlay.set("skills")}
+                        />
+                        <ToolItem
+                          icon="terminal"
+                          title={zh() ? "终端" : "Terminal"}
+                          onSelect={() => props.onOpenPage("terminal")}
                         />
                       </If>
-                      <If when={empty()}>
-                        <ToolItem
-                          icon="code"
-                          title={zh() ? "斜杠命令" : "Slash commands"}
-                          onSelect={() => suggestions?.edit("/")}
-                        />
-                      </If>
-                      <Slot name="conversation.input.plan" store={store} owner={{ locked: store.syncing() }}>
-                        <ToolItem
-                          icon="lists"
-                          title={zh() ? "规划模式" : "Plan mode"}
-                          selected={plan()}
-                          onSelect={() => store.executeSlashCommand(plan() ? "/plan off" : "/plan on")}
-                        />
-                      </Slot>
-                      <ToolItem
-                        icon="spark"
-                        title={zh() ? "技能" : "Skills"}
-                        onSelect={() => store.overlay.set("skills")}
-                      />
-                      <ToolItem
-                        icon="terminal"
-                        title={zh() ? "终端" : "Terminal"}
-                        onSelect={() => props.onOpenPage("terminal")}
-                      />
                     </If>
-                  </If>
                   <ToolItem
                     icon="external"
                     title={
