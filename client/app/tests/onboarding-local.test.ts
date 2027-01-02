@@ -3,8 +3,18 @@ import { expect, open, test } from "nsh/test";
 const fixture = "./onboarding-local.fixture.tsx";
 
 test("phone: measured files and a remote connection never imply a ready local runtime", async () => {
-  const footprint = { freeStorageBytes: 0, unpackedBytes: 512 * 1024 ** 2, totalMemoryBytes: 8 * 1024 ** 3 };
-  const app = await open(fixture, { platform: "android", width: 320, height: 640, reducedMotion: true, host: { params: { footprint } } });
+  const footprint = {
+    freeStorageBytes: 0,
+    unpackedBytes: 512 * 1024 ** 2,
+    totalMemoryBytes: 8 * 1024 ** 3,
+  };
+  const app = await open(fixture, {
+    platform: "android",
+    width: 320,
+    height: 640,
+    reducedMotion: true,
+    host: { params: { footprint } },
+  });
   await app.setColorScheme("light");
   await app.waitFor("text:512 MiB");
   expect(app.texts().join(" ")).toContain("downloads and installs the runtime");
@@ -46,14 +56,29 @@ test("phone: measured files and a remote connection never imply a ready local ru
 });
 
 test("phone: first Android setup distinguishes estimates and live device readings", async () => {
-  const footprint = { freeStorageBytes: 300 * 1024 ** 2, availableMemoryBytes: 0, totalMemoryBytes: 4 * 1024 ** 3 };
-  const app = await open(fixture, { platform: "android", width: 390, height: 844, host: { params: { footprint } } });
+  const footprint = {
+    freeStorageBytes: 300 * 1024 ** 2,
+    availableMemoryBytes: 0,
+    totalMemoryBytes: 4 * 1024 ** 3,
+  };
+  const app = await open(fixture, {
+    platform: "android",
+    width: 390,
+    height: 844,
+    host: { params: { footprint } },
+  });
   await app.waitFor("text:4.0 GiB");
   expect(app.shows("text:First download")).toBe(true);
   expect(app.shows("text:Installed size")).toBe(true);
   expect(app.shows("text:~300–410 MiB")).toBe(true);
   expect(app.shows("text:~0.8–1.0 GiB")).toBe(true);
-  const rows = ["First download", "Installed size", "Free phone storage", "Available phone RAM", "Total phone RAM"];
+  const rows = [
+    "First download",
+    "Installed size",
+    "Free phone storage",
+    "Available phone RAM",
+    "Total phone RAM",
+  ];
   let bottom = 0;
   for (const label of rows) {
     const row = app.layout("text:" + label)!;

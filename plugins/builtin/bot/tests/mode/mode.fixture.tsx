@@ -42,10 +42,10 @@ mount(() => {
       return this.dispatch(action, args);
     },
     dispatch(action, args) {
-      if (action === 'mobile/installed') return ok(true);
-      if (action === 'dsh/http' && (!ready || holdInventory)) premature.set(true);
-      if (action === 'settings/update') return ok({...snapshot.settings, ...JSON.parse(args)});
-      if (action === 'plugins/toggleBundle') {
+      if (action === "mobile/installed") return ok(true);
+      if (action === "dsh/http" && (!ready || holdInventory)) premature.set(true);
+      if (action === "settings/update") return ok({ ...snapshot.settings, ...JSON.parse(args) });
+      if (action === "plugins/toggleBundle") {
         const change = JSON.parse(args);
         if (timeout) return JSON.stringify({ ok: false, error: 'pluginManager/setBundleEnabled: timed out waiting for the Host' });
         if (change.name !== 'ds-bot') return ok({ application: 'failed' });

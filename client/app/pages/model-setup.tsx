@@ -144,7 +144,12 @@ function Login(p: { store: DshStore; onOther: () => void; setup?: RuntimeSetup }
               openWith="app"
               onOpen={p.onOther}
               accessibilityLabel={t("选择其他提供商", "Choose another provider")}
-              style={{ minHeight: 44, maxWidth: "100%", justifyContent: "center", paddingHorizontal: 0 }}
+              style={{
+                minHeight: 44,
+                maxWidth: "100%",
+                justifyContent: "center",
+                paddingHorizontal: 0,
+              }}
             >
               <Text style={{ color: colors.accent, fontSize: 15, fontWeight: "500" }}>
                 {t("选择其他提供商", "Choose another provider")}

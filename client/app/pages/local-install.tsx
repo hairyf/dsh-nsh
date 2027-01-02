@@ -17,12 +17,22 @@ function capacity(bytes: number) {
 }
 
 function Resource(p: { label: string; value: string }) {
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-    <Text style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{p.label}</Text>
-    <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600", lineHeight: 20, textAlign: "right" }}>
-      {p.value}
-    </Text>
-  </View>;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <Text style={{ flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{p.label}</Text>
+      <Text
+        style={{
+          color: colors.text,
+          fontSize: 14,
+          fontWeight: "600",
+          lineHeight: 20,
+          textAlign: "right",
+        }}
+      >
+        {p.value}
+      </Text>
+    </View>
+  );
 }
 
 export function LocalInstall(props: {
@@ -68,14 +78,19 @@ export function LocalInstall(props: {
     void readLocalFootprint(store.backend).then(report => { if (active) footprint.set(report); });
     return () => { active = false; };
   });
-  const estimate = () => platform.os === "android" && !ready() && !installed() && !footprint()?.unpackedBytes;
-  const hasResources = () => estimate() || Object.values(footprint() ?? {}).some(value => value != null);
+  const estimate = () =>
+    platform.os === "android" && !ready() && !installed() && !footprint()?.unpackedBytes;
+  const hasResources = () =>
+    estimate() || Object.values(footprint() ?? {}).some((value) => value != null);
   const lowMemory = () => (footprint()?.totalMemoryBytes ?? Infinity) < 5 * 1024 ** 3;
   const spaceAdvice = () => {
     const f = footprint();
     if (estimate()) {
       return f?.freeStorageBytes != null && f.freeStorageBytes < 1.5 * 1024 ** 3
-        ? t("手机可用存储较少，建议清理至可用空间达 1.5 GiB。", "Storage is low. Allow 1.5 GiB of free space before setup.")
+        ? t(
+            "手机可用存储较少，建议清理至可用空间达 1.5 GiB。",
+            "Storage is low. Allow 1.5 GiB of free space before setup.",
+          )
         : t("建议预留 1.5 GiB 供安装和缓存使用。", "Allow 1.5 GiB for installation and caching.");
     }
     if (f?.requiredStorageBytes == null || f.freeStorageBytes == null || f.freeStorageBytes >= f.requiredStorageBytes) return "";
@@ -207,30 +222,56 @@ export function LocalInstall(props: {
             {/* Android arm64: Ubuntu 24.04.5, Node 24.24.0 and pnpm 11.28.5 archives
                 (90/307 MiB), plus DSH 0.4.0-rc.1 dependencies (gzip estimate 200/492 MiB)
                 and optional LibreOffice (122/228 MiB). Allow extra space for npm caches. */}
-            <Resource label={t("首次下载量", "First download")} value={t("约 300–410 MiB", "~300–410 MiB")} />
-            <Resource label={t("安装后占用", "Installed size")} value={t("约 0.8–1.0 GiB", "~0.8–1.0 GiB")} />
+            <Resource
+              label={t("首次下载量", "First download")}
+              value={t("约 300–410 MiB", "~300–410 MiB")}
+            />
+            <Resource
+              label={t("安装后占用", "Installed size")}
+              value={t("约 0.8–1.0 GiB", "~0.8–1.0 GiB")}
+            />
             <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
-              {t("按 ARM64 手机估算，实际大小取决于可选组件。", "Estimates for ARM64 phones vary with optional components.")}
+              {t(
+                "按 ARM64 手机估算，实际大小取决于可选组件。",
+                "Estimates for ARM64 phones vary with optional components.",
+              )}
             </Text>
           </If>
           <If when={footprint()?.unpackedBytes != null}>
-            <Resource label={t("运行环境文件占用", "Runtime files")} value={capacity(footprint()!.unpackedBytes!)} />
+            <Resource
+              label={t("运行环境文件占用", "Runtime files")}
+              value={capacity(footprint()!.unpackedBytes!)}
+            />
           </If>
           <If when={footprint()?.freeStorageBytes != null}>
-            <Resource label={t("手机可用存储", "Free phone storage")} value={capacity(footprint()!.freeStorageBytes!)} />
+            <Resource
+              label={t("手机可用存储", "Free phone storage")}
+              value={capacity(footprint()!.freeStorageBytes!)}
+            />
           </If>
           <If when={footprint()?.availableMemoryBytes != null}>
-            <Resource label={t("手机可用内存", "Available phone RAM")} value={capacity(footprint()!.availableMemoryBytes!)} />
+            <Resource
+              label={t("手机可用内存", "Available phone RAM")}
+              value={capacity(footprint()!.availableMemoryBytes!)}
+            />
           </If>
           <If when={footprint()?.totalMemoryBytes != null}>
-            <Resource label={t("手机总内存", "Total phone RAM")} value={capacity(footprint()!.totalMemoryBytes!)} />
+            <Resource
+              label={t("手机总内存", "Total phone RAM")}
+              value={capacity(footprint()!.totalMemoryBytes!)}
+            />
           </If>
           <If when={!ready() && !!spaceAdvice()}>
-            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>{spaceAdvice()}</Text>
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+              {spaceAdvice()}
+            </Text>
           </If>
           <If when={!ready() && lowMemory()}>
             <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
-              {t("手机总内存不足 5 GiB，建议连接电脑运行。", "This phone has less than 5 GiB of RAM. We recommend running on a computer.")}
+              {t(
+                "手机总内存不足 5 GiB，建议连接电脑运行。",
+                "This phone has less than 5 GiB of RAM. We recommend running on a computer.",
+              )}
             </Text>
           </If>
         </View>

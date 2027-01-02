@@ -200,7 +200,9 @@ test("phone: the local link opens setup, account login and provider cancellation
   const providers = app.layout("id:onboarding-other-providers")!;
   expect(Math.abs(login.x - app.layout("id:onboarding-title")!.x)).toBeLessThanOrEqual(1);
   expect(providers.x).toBeGreaterThan(login.x + login.width);
-  expect(Math.abs(providers.y + providers.height / 2 - login.y - login.height / 2)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(providers.y + providers.height / 2 - login.y - login.height / 2),
+  ).toBeLessThanOrEqual(1);
   expect(providers.x + providers.width).toBeLessThanOrEqual(360 - login.x);
   await app.press("id:onboarding-switch-device");
   await app.waitFor("id:mobile-scan-submit");
@@ -221,7 +223,14 @@ test("phone: the local link opens setup, account login and provider cancellation
 });
 
 test("phone: large provider actions wrap on a narrow screen and stay left aligned", async () => {
-  const app = await open(fixture, { platform: "ios", width: 320, height: 900, fontScale: 1.4, reducedMotion: true, host: { params: { lang: "en" } } });
+  const app = await open(fixture, {
+    platform: "ios",
+    width: 320,
+    height: 900,
+    fontScale: 1.4,
+    reducedMotion: true,
+    host: { params: { lang: "en" } },
+  });
   await app.waitFor("id:onboarding-run-local");
   await app.press("id:onboarding-run-local");
   await app.press("id:local-install-start");
