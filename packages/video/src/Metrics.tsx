@@ -126,7 +126,7 @@ export function Metrics() {
           lineHeight: 1.65,
         }}
       >
-        Windows x64 · TUI　计时：预热后 {samples.length} 次中位数，不含 npm
+        Windows x64 · TUI v{sample.bundle.version}　计时：预热后 {samples.length} 次中位数，不含 npm
         与内核启动　体积：启动器＋平台包（压缩）
       </div>
 

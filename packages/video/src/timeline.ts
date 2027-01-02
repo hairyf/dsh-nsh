@@ -9,8 +9,8 @@ function take(file: string, ...ranges: [number, number][]) {
 // Trim idle holds, not the six text edits or the click on Send.
 export const desktop = take(
   "app/desktop.mp4",
-  [14, 34],
-  [54, 79],
+  [7, 31],
+  [54, 75],
   [96, 126],
   [167, 204],
   [220, 239],
@@ -20,8 +20,8 @@ export const desktop = take(
 );
 // The command take supplies key timings only; its pixels are not replayed.
 export const terminal = take("tui/terminal.mp4", [0, 52]);
-// Omit only the brief redraw and transient reverse-video tool selection.
-export const session = take("tui/session.mp4", [0, 91], [94, 111], [115, 219]);
+// Skip the transient reverse-video tool selection during grep.
+export const session = take("tui/session.mp4", [0, 107], [118, 223]);
 export const desktopStart = 69;
 export const metricsStart = desktopStart + desktop.frames;
 export const terminalStart = metricsStart + 120;
