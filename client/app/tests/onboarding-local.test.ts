@@ -6,7 +6,7 @@ test("phone: measured files and a remote connection never imply a ready local ru
   const app = await open(fixture, { platform: "android", width: 320, height: 640, reducedMotion: true });
   await app.setColorScheme("light");
   await app.waitFor("text:512 MiB");
-  expect(app.texts().join(" ")).toContain("unpacks the bundled runtime");
+  expect(app.texts().join(" ")).toContain("downloads and installs the runtime");
   expect(app.shows("text:0 MiB")).toBe(true);
   expect(app.shows("text:Unknown")).toBe(true);
   expect(app.shows("text:8.0 GiB")).toBe(true);
@@ -25,7 +25,7 @@ test("phone: measured files and a remote connection never imply a ready local ru
   await app.setColorScheme("dark");
   await app.press("id:zh");
   await app.waitFor("text:在手机上运行");
-  expect(app.texts().join(" ")).toContain("首次启动会解压应用内的运行环境");
+  expect(app.texts().join(" ")).toContain("首次在手机上运行时会下载并安装运行环境");
   await app.press("id:local-install-start");
   await app.waitFor("id:local-install-progress");
   expect(app.texts().some(s => s.includes("37%"))).toBe(true);

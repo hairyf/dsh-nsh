@@ -41,11 +41,29 @@ async function launch(mode: object | null, connected = false, raw = JSON.stringi
   const starts: boolean[] = [];
   const requests: string[] = [];
   const store = {
-    runtime: signal<{ connected: boolean; lastError?: string }>({ connected }), starting: signal(false), settings: () => ({ safeMode: false }),
-    deviceScope: signal("current"), startupFailure: signal<{ message: string } | null>(null),
-    pairedComputers: signal([{ id: "a", name: "Laptop", connected: false }]), remoteHosts: () => [],
-    ensureRuntime(safe: boolean) { starts.push(safe); store.starting.set(true); },
-    async requestAsync(_: string, { id }: { id: string }): Promise<{ computer: { id: string; name: string; connected?: boolean }; status: { connected: boolean } }> {
+    runtime: signal<{ connected: boolean; lastError?: string }>({ connected }),
+    starting: signal(false),
+    settings: () => ({ safeMode: false }),
+    deviceScope: signal("current"),
+    startupFailure: signal<{ message: string } | null>(null),
+    pairedComputers: signal([{ id: "a", name: "Laptop", connected: false }]),
+    remoteHosts: () => [],
+    ensureRuntime(safe: boolean) {
+      starts.push(safe);
+      store.starting.set(true);
+    },
+    async requestAsync(
+      action: string,
+      params: { id: string },
+    ): Promise<
+      | boolean
+      | {
+          computer: { id: string; name: string; connected?: boolean };
+          status: { connected: boolean };
+        }
+    > {
+      if (action === "mobile/installed") return true;
+      const { id } = params;
       requests.push(id);
       if (requests.length === 1) throw new Error("gateway/approval-required");
       const computer = { id, name: "Laptop", connected: true };

@@ -180,6 +180,11 @@ export function startupAdvice(message: string, t: Translate) {
       "Android 已阻止本机运行环境启动。请安装支持本机运行的应用版本，或连接电脑。",
       "Android blocked the local runtime. Install a build that supports running on this phone or connect to a computer.",
     );
+  if (/Could not install the Android runtime/i.test(message))
+    return t(
+      "无法安装运行环境。请检查网络和手机可用存储空间后重试，或连接电脑。",
+      "Could not install the runtime. Check your network and free storage, then retry or connect to a computer.",
+    );
   if (/Could not set up the bundled (?:Android|iOS) runtime/i.test(message))
     return t(
       "无法准备应用内的运行环境。请检查手机可用存储空间后重试，或连接电脑。",

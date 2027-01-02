@@ -389,7 +389,7 @@ impl RuntimeSupervisor {
                 }
                 RuntimePhase::Detecting => "Could not locate or prepare the DSH runtime.",
                 RuntimePhase::Downloading if cfg!(target_os = "android") => {
-                    "Could not set up the bundled Android runtime."
+                    "Could not install the Android runtime. Check your connection and free storage."
                 }
                 RuntimePhase::Downloading => {
                     match st.installation.as_ref().map(|info| info.component.as_str()) {
@@ -972,15 +972,13 @@ impl RuntimeSupervisor {
                 info.transfer = Some(data);
             }
         };
-        if crate::toolchain::available() {
+        if !cfg!(target_os = "android") && crate::toolchain::available() {
             progress("tools", 0, "checking Node.js, npm and pnpm");
             // Optional tool provisioning cannot prevent an offline standalone launch.
             if let Err(err) =
                 crate::tools::ensure_with_progress(&self.dsh_home, &report, &transfer).await
             {
-                if !cfg!(target_os = "android")
-                    && crate::install::detect_dsh(&self.dsh_home).is_none()
-                {
+                if crate::install::detect_dsh(&self.dsh_home).is_none() {
                     self.record_error(tool_failure(&err));
                     return Err(err);
                 }

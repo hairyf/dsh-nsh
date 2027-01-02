@@ -255,7 +255,12 @@ export function LocalInstall(props: {
           <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
             {ready()
               ? t("本机运行环境已就绪。", "The local runtime is ready.")
-              : t(
+              : platform.os === "android"
+                ? t(
+                    "首次在手机上运行时会下载并安装运行环境。启动后即可选择模型服务。",
+                    "Running on this phone for the first time downloads and installs the runtime. Choose a model provider after startup.",
+                  )
+                : t(
                   "首次启动会解压应用内的运行环境。启动后即可选择模型服务。",
                   "First launch unpacks the bundled runtime. Choose a model provider after startup.",
                 )}

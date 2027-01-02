@@ -204,7 +204,9 @@ export function ModelSetup(p: {
           />
         )}
       </If>
-      <View style={{ flex: 1, display: p.setup?.showing() ? "none" : "flex" }}>
+      <View
+        style={{ flex: 1, flexDirection: "column", display: p.setup?.showing() ? "none" : "flex" }}
+      >
         <If
           when={!providers()}
           else={

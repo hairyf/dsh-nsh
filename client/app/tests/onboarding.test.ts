@@ -191,6 +191,11 @@ test("phone: the local link opens setup, account login and provider cancellation
   await app.press("id:onboarding-run-local");
   await app.press("id:local-install-start");
   await app.waitFor("text:选择其他提供商");
+  const whale = app.layout("id:onboarding-whale")!;
+  const back = app.layout("id:onboarding-switch-device")!;
+  expect(Math.abs(whale.x + whale.width / 2 - 180)).toBeLessThanOrEqual(1);
+  expect(back.y + back.height).toBeLessThanOrEqual(whale.y);
+  expect(app.layout("id:onboarding-title")!.height).toBeLessThan(60);
   await app.press("id:onboarding-switch-device");
   await app.waitFor("id:mobile-scan-submit");
   await app.press("id:onboarding-run-local");

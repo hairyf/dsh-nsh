@@ -19,7 +19,7 @@
     "targetSdk": 28,
     "extractNativeLibs": true,
     "permissions": ["ACCESS_NETWORK_STATE"],
-    "libraries": [".nsh/android-proot.aar", ".nsh/android-runtime.aar"]
+    "libraries": [".nsh/android-proot.aar"]
   },
   "ios": {
     "infoPlist": {

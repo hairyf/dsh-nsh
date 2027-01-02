@@ -23,7 +23,7 @@
     "fmt": "oxfmt --write client plugins/builtin examples/extension",
     "fmt:check": "oxfmt --check client plugins/builtin examples/extension",
     "dev": "nsh run client/app/app.tsx",
-    "prepare:android": "bun scripts/android-proot.ts && bun scripts/android-runtime.ts",
+    "prepare:android": "bun scripts/android-proot.ts",
     "dev:android": "bun run prepare:android && nsh run . --target android",
     "dev:ios": "nsh run client/app/app.tsx --target ios",
     "dev:tui": "nsh run client/tui/app.tsx --target tui",

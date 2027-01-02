@@ -426,6 +426,16 @@ export function createMobileConnection(
         // A remote-only IPA can replace a local build. Keep the previous choice until
         // another device actually connects, without offering an impossible retry.
         if (localAvailable) {
+          if (platform.os === "android" && !store.runtime().connected) {
+            const installed = await store
+              .requestAsync<boolean>("mobile/installed")
+              .catch(() => false);
+            if (disposed || mutated || forcingOnboarding()) return;
+            if (!installed) {
+              forcingOnboarding.set("setup");
+              return;
+            }
+          }
           if (!store.runtime().connected) store.restoreCachedDevice?.(null);
           resumeLocal();
         } else forcingOnboarding.set("setup");
