@@ -157,8 +157,8 @@ function doneTitle(categories: Activity[], zh: boolean) {
   return names.join(zh ? "，" : ", ") + (categories.length > 3 ? zh ? "等" : ", etc." : "");
 }
 
-function duration(ms: number, zh: boolean) {
-  const seconds = Math.max(1, Math.floor(ms / 1000));
+export function workDuration(ms: number, zh: boolean) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor(seconds / 60) % 60;
   const parts = [];
@@ -174,7 +174,7 @@ export function workTitle(row: Process, zh: boolean): string {
     if (endReason === "aborted" || endReason === "interrupted") return zh ? "已停止" : "Stopped";
     if (endReason === "error") return zh ? "处理失败" : "Failed";
     if (durationMs == null) return zh ? "已完成" : "Completed";
-    return (zh ? "已完成，用时 " : "Completed in ") + duration(durationMs, zh);
+    return (zh ? "已完成，用时 " : "Completed in ") + workDuration(Math.max(1000, durationMs), zh);
   }
   if (!row.live) return doneTitle(row.categories, zh);
   const thinkingNext = row.activity === "thinking" && row.categories.length && row.categories[0] !== "context";

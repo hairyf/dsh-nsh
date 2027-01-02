@@ -1,97 +1,57 @@
-import { cleanup, lifecycle, linkedSignal, reduceMotion, untracked } from "nsh";
-
+// Adapted for NSH from zai-org/ZCode 82a618d, ai-elements/message.tsx (Apache-2.0).
+// Plan opacity only. Message layout, copy and selection always use the full snapshot.
 const segmenter =
   typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    ? new Intl.Segmenter(undefined, { granularity: "word" })
     : undefined;
+const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const clusters =
+  /\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu;
 
-// Only segment the pending suffix. Native builds without Intl still need to
-// keep surrogate pairs, marks, emoji modifiers, flags and joiners together.
-function advance(text: string, at: number, step: number) {
-  if (at + step >= text.length) return text.length;
-  const tail = text.slice(at);
-  const parts =
-    segmenter?.segment(tail) ??
-    tail.matchAll(
-      /\r\n|\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu,
+function revealUnits(text: string, offset: number) {
+  const units: { start: number; end: number }[] = [];
+  const words =
+    segmenter?.segment(text) ??
+    text.matchAll(
+      /[\p{L}\p{N}_][\p{L}\p{N}_\p{Mark}]*|\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu,
     );
-  for (const part of parts) {
-    const end = part.index! + ("segment" in part ? part.segment : part[0]).length;
-    if (end >= step) return at + end;
+  for (const part of words) {
+    const word = "segment" in part ? part.segment : part[0];
+    if (!word.trim() || word === "\uFFFC") continue;
+    const start = offset + part.index!;
+    if (cjk.test(word)) {
+      for (const match of word.matchAll(clusters)) {
+        const at = start + match.index!;
+        units.push({ start: at, end: at + match[0].length });
+      }
+    } else units.push({ start, end: start + word.length });
   }
-  return text.length;
+  return units;
 }
 
-// A stream is a sequence of cumulative snapshots. Pace only new text; a new
-// row, correction or restored history must never play back the conversation.
-export function streamText(
-  source: () => string,
-  identity: () => string,
-  enabled: () => boolean,
-  live = enabled,
-) {
-  let id = untracked(identity),
-    target = "",
-    at = 0;
-  let frame: number | undefined,
-    step = 0,
-    deadline = 0;
-  let streaming = false,
-    first = true;
-  function stop() {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-    frame = undefined;
-    step = 0;
-  }
-  cleanup(stop);
-
-  function tick(now: number) {
-    const remaining = target.length - at;
-    at = now >= deadline ? target.length : advance(target, at, step);
-    if (at === target.length) stop();
-    else {
-      // Keep the current frame's speed; absorb coalesced arrivals on the next.
-      step = Math.max(step, Math.ceil(remaining / 8));
-      frame = requestAnimationFrame(tick);
+export function revealSchedule() {
+  let clock = -Infinity,
+    arrival = -Infinity;
+  let rate = 0,
+    gap = 0;
+  return (suffix: string, offset: number, now: number) => {
+    const units = revealUnits(suffix, offset);
+    const count = units.length;
+    if (!count) return [];
+    // Spread coalesced bursts across a few units, at most 250ms behind the host.
+    const perUnit = rate ? 1 / rate : 30 / count;
+    const lag = Math.max(80, Math.min(250, Math.max(6 * perUnit, 1.5 * gap)));
+    const tail = Math.max(clock, now);
+    const available = Math.min(Math.max(0, now + 250 - tail), Math.max(15, now + lag - tail));
+    const interval = Math.min(40, available / count);
+    const first = Math.max(now, clock + interval);
+    clock = first + (count - 1) * interval;
+    const delta = Math.max(10, now - arrival);
+    if (delta <= 300) {
+      rate = rate ? rate * 0.7 + (0.3 * count) / delta : count / delta;
+      gap = gap ? gap * 0.7 + 0.3 * delta : delta;
     }
-    visible.set(target.slice(0, at));
-  }
-
-  const visible = linkedSignal(() => {
-    const next = source(),
-      key = identity(),
-      active = live();
-    const changed = next !== target;
-    const pending = next.length - at;
-    const initial = first;
-    const finishing = !active && streaming;
-    first = false;
-    streaming = active;
-    const smooth =
-      (active || finishing || frame !== undefined) &&
-      enabled() &&
-      !reduceMotion() &&
-      lifecycle() === "active";
-    const append =
-      smooth &&
-      id === key &&
-      (!changed || next.startsWith(target)) &&
-      !((initial || !active) && pending > 512);
-    id = key;
-    target = next;
-    if (!append || pending <= 0) {
-      stop();
-      at = next.length;
-      return next;
-    }
-    if (!changed && !finishing) return next.slice(0, at);
-    // The stream owns one display clock. No interval per packet, no fixed
-    // character cap and no slow one-character tail after a burst or commit.
-    if (finishing || frame === undefined) step = Math.ceil(pending / (active ? 8 : 3));
-    deadline = performance.now() + (active ? 160 : 60);
-    if (initial) at = advance(next, 0, step);
-    if (frame === undefined && at < next.length) frame = requestAnimationFrame(tick);
-    return next.slice(0, at);
-  });
-  return visible;
+    arrival = now;
+    return units.map((unit, index) => ({ ...unit, time: first + index * interval }));
+  };
 }

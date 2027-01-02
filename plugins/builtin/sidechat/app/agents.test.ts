@@ -23,6 +23,7 @@ test("Overview reuses the saved side conversation and its unsent draft", async (
   expect(app.value(composer)).toBe("resume");
   await app.press("id:side-composer-send");
   await app.waitUntil(() => app.value(composer) === "");
+  await app.waitFor("id:chat-loading >> text:Working");
 });
 
 test('agent tabs keep separate drafts and route follow-ups to the selected child',async()=>{

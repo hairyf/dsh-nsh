@@ -6,6 +6,7 @@ import type { MobileConnection } from "../../utils/mobile-connection";
 import { createChatRowsCache, type ChatRow } from "./chat-rows";
 import { MessageEmpty } from "./message-empty";
 import { ChatMessage } from "./message-row";
+import { ChatLoading } from "./chat-loading";
 import { createTranscriptFind, FindBar, type FindRequest } from "./transcript-find";
 
 // An independently owned conversation can supply ready-to-render rows without
@@ -61,18 +62,6 @@ function SessionStatus(props: MessageListProps) {
   const syncing = source ? source.loading : () => store.syncing() && !store.hasTranscript();
   const interruption = () => (source ? "" : state().turnError);
   const zh = () => store.settings().lang === "zh-CN";
-  const waiting = () => {
-    if (source) return source.waiting();
-    const t = state();
-    const last = t.items[t.items.length - 1];
-    return (
-      t.running &&
-      !t.approvals.length &&
-      !t.questions.length &&
-      !t.turnError &&
-      !(last?.streaming && (last.text || last.reasoning || last.tools.length))
-    );
-  };
   return (
     <View style={{ ...column, paddingHorizontal: props.compact ? 12 : 16, gap: 12 }}>
       <If when={error()}>
@@ -86,26 +75,14 @@ function SessionStatus(props: MessageListProps) {
           />
         </View>
       </If>
-      <If when={!error() && (syncing() || waiting())}>
+      <If when={!error() && syncing()}>
         <View
           style={{ flexDirection: "row", alignItems: "center", minHeight: 36, gap: 8 }}
           accessibilityLiveRegion="polite"
         >
           <Spinner size={14} tint={colors.muted} />
           <Text style={{ flex: 1, fontSize: 14, color: colors.muted }}>
-            {syncing()
-              ? zh()
-                ? "正在同步对话…"
-                : "Syncing conversation…"
-              : source
-                ? zh()
-                  ? "处理中…"
-                  : "Working…"
-                : state().workingActivity === "Thinking" || state().workingActivity === "Reasoning"
-                  ? zh()
-                    ? "思考中…"
-                    : "Thinking…"
-                  : state().workingActivity || (zh() ? "处理中…" : "Working…")}
+            {zh() ? "正在同步对话…" : "Syncing conversation…"}
           </Text>
         </View>
       </If>
@@ -308,6 +285,43 @@ function SessionMessages(props: MessageListProps) {
   };
   let selection = "";
   const zh = () => store.settings().lang === "zh-CN";
+  // ZCode 82a618d, v4/chatLoadingVisibility.ts, adapted to host turn snapshots.
+  // Keep the last turn's indicator in scrollable content even while text arrives.
+  const turn = () => (source ? undefined : store.conversation().turns.at(-1));
+  const working = computed(() => {
+    if (props.mobileConnection?.reconnecting()) return false;
+    if (source) return source.waiting() && !source.loading() && !source.error();
+    const t = store.conversation();
+    if (
+      !t.running ||
+      t.approvals.length ||
+      t.questions.length ||
+      t.turnError ||
+      store.syncError() ||
+      store.reconnectingSession() ||
+      (store.syncing() && !store.hasTranscript())
+    )
+      return false;
+    const last = turn();
+    if (
+      last?.endSeq != null ||
+      last?.endReason ||
+      /^(compact(ing)?|goalVerifier)$/i.test(t.workingActivity)
+    )
+      return false;
+    // A tool snapshot can arrive before the permission request itself.
+    for (let i = t.items.length - 1; i >= 0; --i) {
+      const item = t.items[i];
+      if (last ? item.turn !== last.turn : item.role === "user") break;
+      if (
+        item.tools.some(
+          (tool) => tool.status === "awaitingApproval" || tool.status === "pendingApproval",
+        )
+      )
+        return false;
+    }
+    return true;
+  });
   return (
     <View style={{ flex: 1 }} onLayout={(e) => width.set(e.bounds.size.width)}>
       <View
@@ -347,6 +361,21 @@ function SessionMessages(props: MessageListProps) {
           initialScrollAtEnd
           style={{ flex: 1 }}
           header={props.listHeader}
+          footer={
+            <Each of={working() ? [turn()?.startSeq] : []} key={(seq) => seq ?? "active"}>
+              {() => (
+                <View
+                  style={{
+                    ...column,
+                    paddingHorizontal: props.compact ? 12 : 16,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <ChatLoading zh={zh()} since={turn()?.start} />
+                </View>
+              )}
+            </Each>
+          }
           contentStyle={{ paddingTop: props.headerHeight ?? 12, paddingBottom: 16 }}
           fadingEdgeLength={{ start: props.headerHeight ?? 12, end: 12 }}
           maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}

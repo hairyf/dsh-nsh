@@ -14,6 +14,17 @@ mount(() => {
   ];
   let effort = "medium";
   let pending = true;
+  let sideStarted = 0;
+  const side = () => ({
+    ...store.transcript(),
+    sessionId: "saved",
+    title: "Saved side",
+    subagents: [],
+    running: !!sideStarted,
+    turns: sideStarted
+      ? [{ turn: 1, start: sideStarted, startSeq: 1, endSeq: null, endReason: null }]
+      : [],
+  });
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
   const ok = (value: unknown): string => JSON.stringify({ ok: true, value });
   const store = createDshStore({
@@ -43,21 +54,13 @@ mount(() => {
           pending = false;
           return JSON.stringify({ ok: false, error: "session/snapshot-pending" });
         }
-        return ok({ ...store.transcript(), sessionId, title: "Saved side", subagents: [] });
+        return ok(side());
       }
       if (action === "btw/ask") {
         if (sessionId !== "root" || threadId !== "saved" || question !== "resume")
           throw Error("Wrong side thread");
-        return ok({
-          threadId,
-          startSeq: 1,
-          transcript: {
-            ...store.transcript(),
-            sessionId: threadId,
-            title: "Saved side",
-            subagents: [],
-          },
-        });
+        sideStarted = Date.now();
+        return ok({ threadId, startSeq: 1, transcript: side() });
       }
       if(action==='subagents/selectModel'){
         const pick=JSON.parse(args);

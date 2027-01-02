@@ -5,7 +5,6 @@ import { fileOpener } from "../../../components/file-opener";
 import { previewPath } from "../../../shared/file-preview";
 import { diffCounts } from "../../../shared/diff-counts";
 import { Tool } from "../sessions/controls";
-import { streamText } from "./stream-text";
 import { ContextSummary } from "./context-summary";
 import { browserQuoteLabel, splitComments } from "./message-context";
 import { viewport as windowSize } from "../../../components/native/zoom";
@@ -19,7 +18,9 @@ import {
   View,
   type JSX,
   type ViewRef,
+  type ScrollRef,
 } from "nsh";
+import { ThoughtSummary } from "./thought-summary";
 import { ChatMarkdown } from "./chat-markdown";
 import { MarkdownView } from "../../../components/markdown-link";
 import { FoundText, markDocument, type FindMark } from "./transcript-find";
@@ -115,7 +116,7 @@ export function UserMessage(props: MessageProps & { match?: FindMark }) {
   );
 }
 
-function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: () => string; match?: FindMark }) {
+function Reply(props: { item: () => TranscriptItem; store: DshStore; match?: FindMark }) {
   const { store, item } = props;
   const blocks = computed(() => item().dshUiBlocks.filter((block): block is Record<string, JsonValue> =>
     block !== null && typeof block === "object" && !Array.isArray(block)));
@@ -125,15 +126,8 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: (
   const animate = computed(
     () => !item().interrupted && !visual() && store.settings().smoothStreaming,
   );
-  const reply = streamText(
-    () => item().text,
-    props.identity,
-    animate,
-    () => item().streaming,
-  );
-  const writing = computed(() => item().streaming || reply() !== item().text);
   const markdown = computed(() => {
-    const source = reply();
+    const source = item().text;
     if (!visual()) return source;
     const fences = /^[ \t]*```dsh-ui[^\n]*\n[\s\S]*?^[ \t]*```[ \t]*\r?$/gm;
     return source.match(fences)?.length === blocks().length ? source.replace(fences, "").trim() : source;
@@ -153,7 +147,7 @@ function Reply(props: { item: () => TranscriptItem; store: DshStore; identity: (
               <ChatMarkdown
                 store={store}
                 text={markdown()}
-                streaming={writing()}
+                streaming={item().streaming}
                 animate={item().streaming && animate()}
               />
             </Slot>
@@ -264,13 +258,39 @@ function ChangedFiles(props: { store: DshStore; files: () => DiffFileView[]; anc
 type Row<K extends ChatRow["kind"]> = Extract<ChatRow, { kind: K }>;
 // Only the outer disclosure owns a viewport. Nested steps share its scroll
 // and the final reply remains in the conversation's main list.
-function WorkViewport(props: { nested?: boolean; children?: JSX.Element }) {
+function WorkViewport(props: { nested?: boolean; follow?: boolean; children?: JSX.Element }) {
   if (props.nested) return <>{props.children}</>;
-  return <Scroll smoothWheel bounces={false} scrollsToTop={false} keyboardShouldPersistTaps="handled"
-    fadingEdgeLength={32} style={{ minWidth: 0, maxWidth: "100%", maxHeight: Math.min(480, Math.round(windowSize().height * 0.52)) }}
-    contentStyle={{ paddingRight: 10 }}>
-    {props.children}
-  </Scroll>;
+  let scroll: ScrollRef | undefined;
+  let following = true;
+  return (
+    <Scroll
+      ref={(node) => {
+        scroll = node;
+      }}
+      smoothWheel
+      bounces={false}
+      scrollsToTop={false}
+      keyboardShouldPersistTaps="handled"
+      onScroll={(e) => {
+        following = e.offset.y + e.size.height >= e.contentSize.height - 12;
+      }}
+      fadingEdgeLength={32}
+      style={{
+        minWidth: 0,
+        maxWidth: "100%",
+        maxHeight: Math.min(480, Math.round(windowSize().height * 0.52)),
+      }}
+      contentStyle={{ paddingRight: 10 }}
+    >
+      <View
+        onLayout={() => {
+          if (props.follow && following) scroll?.scrollToEnd({ animated: false });
+        }}
+      >
+        {props.children}
+      </View>
+    </Scroll>
+  );
 }
 
 type RowProps = { copyOnly?: boolean; nested?: boolean; row: () => ChatRow; store: DshStore; compact: boolean; match?: FindMark };
@@ -292,20 +312,95 @@ function toolAction(name: string, zh: boolean) {
   return labels[name]?.[zh ? 0 : 1];
 }
 
-function Disclosure(props: { title: string; open: boolean; toggle: () => void; live?: boolean; compact: boolean; icon?: IconName; testID?: string }) {
+function Disclosure(props: {
+  thought?: string;
+  item?: TranscriptItem;
+  zh?: boolean;
+  title: string;
+  open: boolean;
+  toggle: () => void;
+  live?: boolean;
+  compact: boolean;
+  icon?: IconName;
+  testID?: string;
+}) {
   const hover = signal(false);
   return (
-    <BaseButton testID={props.testID} accessibilityLabel={props.title} accessibilityState={{ selected: props.open }}
-      onMouseEnter={() => hover.set(true)} onMouseLeave={() => hover.set(false)} activeStyle={{ opacity: .7 }}
-      style={{ alignSelf: "flex-start", maxWidth: "100%", cursor: "pointer" }} onPress={props.toggle}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7, minHeight: props.compact ? 40 : 26 }}>
-        <View style={{ width: 16, height: 16, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
-          <If when={props.live && !props.open && !hover()} else={<Icon name={props.open ? "chevron-down" : hover() ? "chevron" : props.icon ?? "spark"} size={16} tint={colors.muted} />}>
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.title}
+      accessibilityState={{ selected: props.open }}
+      onMouseEnter={() => hover.set(true)}
+      onMouseLeave={() => hover.set(false)}
+      activeStyle={{ opacity: 0.7 }}
+      style={{ alignSelf: "flex-start", maxWidth: "100%", cursor: "pointer" }}
+      onPress={props.toggle}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 7,
+          minHeight: props.compact ? 40 : 26,
+        }}
+      >
+        <View
+          style={{
+            width: 16,
+            height: 16,
+            flexShrink: 0,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <If
+            when={props.live && !props.thought && !props.open && !hover()}
+            else={
+              <Icon
+                name={
+                  props.thought
+                    ? "spark"
+                    : props.open
+                      ? "chevron-down"
+                      : hover()
+                        ? "chevron"
+                        : (props.icon ?? "spark")
+                }
+                size={16}
+                tint={colors.muted}
+              />
+            }
+          >
             <Spinner size={13} tint={colors.muted} />
           </If>
         </View>
-        <Text style={{ flexShrink: 1, fontSize: 13, lineHeight: 20, numberOfLines: 1, color: hover() ? colors.text : colors.muted,
-          transitionProperty: "color", transitionDuration: reduceMotion() ? 0 : 130 }}>{props.title}</Text>
+        <If
+          when={!!props.thought}
+          else={
+            <Text
+              style={{
+                flexShrink: 1,
+                fontSize: 13,
+                lineHeight: 20,
+                numberOfLines: 1,
+                color: hover() ? colors.text : colors.muted,
+                transitionProperty: "color",
+                transitionDuration: reduceMotion() ? 0 : 130,
+              }}
+            >
+              {props.title}
+            </Text>
+          }
+        >
+          <ThoughtSummary
+            text={props.thought!}
+            open={props.open}
+            zh={!!props.zh}
+            live={!!props.live}
+            since={props.item?.timestamp}
+            duration={props.item?.durationMs}
+          />
+        </If>
       </View>
     </BaseButton>
   );
@@ -323,7 +418,12 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
   const zh = () => store.settings().lang === "zh-CN";
   const reasoning = computed(() => thoughtBody(store, item()));
   const manual = signal<boolean | null>(null);
-  const open = () => manual() ?? (!store.settings().thinkingFold || store.verboseTranscript() || store.settings().transcriptView === "verbose");
+  const open = () =>
+    manual() ??
+    (!thinking() &&
+      (!store.settings().thinkingFold ||
+        store.verboseTranscript() ||
+        store.settings().transcriptView === "verbose"));
   const thinking = () => item().streaming && !item().text;
   const thoughtLabel = computed(() => {
     const label = thinking() ? (zh() ? "思考中…" : "Thinking…") : (zh() ? "思考" : "Reasoning");
@@ -347,6 +447,9 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         <Disclosure
           compact={props.compact}
           live={thinking()}
+          thought={reasoning()}
+          item={item()}
+          zh={zh()}
           title={thoughtLabel()}
           testID={`app-thought-toggle-${item().id}`}
           open={open()}
@@ -362,7 +465,7 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
           style={{ overflow: "hidden", minHeight: 0 }}
         >
           <If when={open()}>
-            <WorkViewport nested={props.nested}>
+            <WorkViewport nested={props.nested} follow={thinking()}>
               <View
                 testID={`app-thought-body-${item().id}`}
                 style={{ paddingLeft: 21, paddingVertical: 3 }}
@@ -372,7 +475,13 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
                   store={store}
                   owner={{ item: item(), text: reasoning() }}
                 >
-                  <ChatMarkdown store={store} secondary text={reasoning()} streaming={thinking()} />
+                  <ChatMarkdown
+                    store={store}
+                    secondary
+                    text={reasoning()}
+                    streaming={thinking()}
+                    animate={store.settings().smoothStreaming}
+                  />
                 </Slot>
               </View>
             </WorkViewport>
@@ -380,7 +489,7 @@ function AssistantMessage(props: { copyOnly?: boolean; nested?: boolean; row: ()
         </View>
       </If>
       <If when={item().text || item().attachments.length || item().dshUiBlocks.length}>
-        <Reply item={item} store={store} identity={() => row().key} match={props.match} />
+        <Reply item={item} store={store} match={props.match} />
       </If>
       <If when={item().interrupted}>
         <Text style={{ fontSize: 13, color: colors.muted }}>{zh() ? "已停止" : "Stopped"}</Text>
@@ -515,19 +624,41 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
   const live = () => row().live;
   // A text-only thought can be wrapped by both a turn and a step. One
   // disclosure should reveal it, without opening two more nested controls.
-  const singleThought = computed(() => {
+  const thoughtItem = computed(() => {
     let group = process();
-    if (!group?.collapsible || group.collapsedRows.length) return "";
+    if (!group?.collapsible || group.collapsedRows.length) return;
     while (group.rows.length === 1) {
       const only: ChatRow = group.rows[0];
-      if (only.kind === "process") { group = only; continue; }
-      if (only.kind === "assistant" && !only.item.text && !only.item.attachments.length && !only.item.dshUiBlocks.length && !only.item.dshAppBlocks.length && !only.item.interrupted) return thoughtBody(store, only.item);
+      if (only.kind === "process") {
+        group = only;
+        continue;
+      }
+      if (
+        only.kind === "assistant" &&
+        !only.item.text &&
+        !only.item.attachments.length &&
+        !only.item.dshUiBlocks.length &&
+        !only.item.dshAppBlocks.length &&
+        !only.item.interrupted
+      )
+        return only.item;
       break;
     }
-    return "";
   });
-  const open = () => tools().some(t => t.approvals.length) || (selected() ?? (singleThought() && !store.settings().thinkingFold ? true : process()?.defaultOpen) ??
-    (live() || row().kind === "peer" || store.verboseTranscript() || tools().some(t => t.tool.status === "error")));
+  const singleThought = computed(() => {
+    const item = thoughtItem();
+    return item ? thoughtBody(store, item) : "";
+  });
+  const open = () =>
+    tools().some((t) => t.approvals.length) ||
+    (selected() ??
+      (singleThought() && !live() && !store.settings().thinkingFold
+        ? true
+        : process()?.defaultOpen) ??
+      (live() ||
+        row().kind === "peer" ||
+        store.verboseTranscript() ||
+        tools().some((t) => t.tool.status === "error")));
   const steps = (): ChatRow[] => {
     const r = process();
     if (!r) return [];
@@ -568,9 +699,22 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
   };
   return (
     <View style={{ gap: 0 }}>
-      <If when={process()?.collapsible !== false} else={<Text style={{ fontSize: 13, color: colors.muted }}>{shown()}</Text>}>
-        <Disclosure testID={`work-${row().key}`} title={shown()} live={live()} compact={props.compact} open={open()} toggle={toggle}
-          icon={turn() ? "clock" : workIcon(process()?.activity ?? "")} />
+      <If
+        when={process()?.collapsible !== false}
+        else={<Text style={{ fontSize: 13, color: colors.muted }}>{shown()}</Text>}
+      >
+        <Disclosure
+          testID={`work-${row().key}`}
+          title={shown()}
+          live={live()}
+          compact={props.compact}
+          open={open()}
+          toggle={toggle}
+          thought={turn() ? undefined : singleThought()}
+          item={thoughtItem()}
+          zh={zh()}
+          icon={turn() ? "clock" : workIcon(process()?.activity ?? "")}
+        />
       </If>
       <View
         ref={(node) => {
@@ -579,9 +723,18 @@ function Run(props: { nested?: boolean; row: () => Process | Row<"group" | "peer
         style={{ overflow: "hidden", minHeight: 0, paddingTop: open() || steps().length ? 4 : 0 }}
       >
         <If when={open() && singleThought()}>
-          <WorkViewport nested={props.nested}>
-            <View testID={`app-thought-body-${row().key}`} style={{ paddingLeft: 21, paddingVertical: 3 }}>
-              <ChatMarkdown store={store} secondary text={singleThought()} streaming={live()} />
+          <WorkViewport nested={props.nested} follow={live()}>
+            <View
+              testID={`app-thought-body-${row().key}`}
+              style={{ paddingLeft: 21, paddingVertical: 3 }}
+            >
+              <ChatMarkdown
+                store={store}
+                secondary
+                text={singleThought()}
+                streaming={live()}
+                animate={store.settings().smoothStreaming}
+              />
             </View>
           </WorkViewport>
         </If>

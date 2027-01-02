@@ -54,5 +54,77 @@ mount(() => {
   keymap.bind("mod+shift+6", () => {
     store.transcript.update((state) => ({ ...state, items: [...state.items, sent], queue: [] }));
   });
+  keymap.bind("mod+shift+7", () => {
+    store.transcript.update((state) => ({
+      ...state,
+      running: true,
+      queue: [],
+      turns: [
+        ...state.turns.slice(0, 3),
+        { turn: 4, start: Date.now() - 7000, startSeq: 40, endSeq: null, endReason: null },
+      ],
+      items: [
+        ...state.items.slice(0, 6),
+        sent,
+        message(4, 42, "", { streaming: true, reasoning: "先核对示例。\n\n正在检查剩余的内容。" }),
+      ],
+    }));
+  });
+  keymap.bind("mod+shift+8", () => {
+    store.transcript.update((state) => ({
+      ...state,
+      items: state.items.map((item) =>
+        item.seq === 42 ? { ...item, text: item.text + "已核对示例，正在整理剩余内容。" } : item,
+      ),
+    }));
+  });
+  keymap.bind("mod+shift+0", () => {
+    store.transcript.update((state) => ({
+      ...state,
+      running: true,
+      queue: [],
+      turns: [
+        ...state.turns.slice(0, 3),
+        { turn: 4, start: Date.now() - 7000, startSeq: 40, endSeq: null, endReason: null },
+      ],
+      items: [
+        ...state.items.slice(0, 6),
+        sent,
+        message(4, 42, "", {
+          streaming: true,
+          tools: [
+            {
+              name: "bash",
+              callId: "preview",
+              callSeq: 42,
+              resultSeq: null,
+              status: "running",
+              summary: "git status",
+              failureCode: null,
+              failureName: null,
+              failureReason: null,
+              resultMeta: null,
+              argsPreview: "git status",
+              outputPreview: "",
+              durationMs: null,
+              diff: [],
+              cardKind: "",
+              metadata: { command: "git status" },
+            },
+          ],
+        }),
+      ],
+    }));
+  });
+  keymap.bind("mod+shift+9", () => {
+    store.transcript.update((state) => ({
+      ...state,
+      running: false,
+      items: state.items.map((item) => (item.seq === 42 ? { ...item, streaming: false } : item)),
+      turns: state.turns.map((turn) =>
+        turn.turn === 4 ? { ...turn, endSeq: 43, endReason: "completed", durationMs: 7000 } : turn,
+      ),
+    }));
+  });
   return <Shell store={store} />;
 });

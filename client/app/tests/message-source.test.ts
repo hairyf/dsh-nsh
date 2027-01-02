@@ -42,6 +42,35 @@ for (const [platform, width, colorScheme] of [
   });
 }
 
+test("classic: the last turn owns a single clock while thinking, writing and running tools", async () => {
+  const app = await open("./reasoning.fixture.tsx", {
+    platform: "windows",
+    width: 500,
+    height: 844,
+    clock: {},
+  });
+  const clock = app.clock!;
+  clock.pause();
+  await app.keyboard.press("mod+shift+7");
+  expect(app.shows("text:正在检查剩余的内容。")).toBe(true);
+  expect(app.shows("id:chat-loading >> text:7 秒")).toBe(true);
+  await app.setLifecycle("inactive");
+  await clock.runFor(2200);
+  expect(app.shows("id:chat-loading >> text:9 秒")).toBe(true);
+  await app.setLifecycle("active");
+  await app.press("id:chat-thought-summary");
+  expect(app.shows("text:先核对示例。")).toBe(true);
+  await app.keyboard.press("mod+shift+8");
+  await clock.runFor(80);
+  expect(app.shows("text:已核对示例，正在整理剩余内容。")).toBe(true);
+  expect(app.count("id:chat-loading")).toBe(1);
+  await app.keyboard.press("mod+shift+9");
+  await clock.runFor(80);
+  expect(app.count("id:chat-loading")).toBe(0);
+  await app.keyboard.press("mod+shift+0");
+  expect(app.count("id:chat-loading")).toBe(1);
+});
+
 test("classic: scrolling to either edge keeps the first and last messages clear of the composer", async () => {
   const app = await open("./reasoning.fixture.tsx", {
     platform: "windows", width: 580, height: 430, reducedMotion: true, colorScheme: "light",
