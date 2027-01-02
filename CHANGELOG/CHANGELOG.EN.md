@@ -1,5 +1,192 @@
 # Changelog
 
+## v0.1.0-alpha.5
+2027-01-02
+
+### Features
+
+- When a remote file changes, compare it with your draft and resolve overlapping edits before saving.
+- On SSH hosts with tmux, you can create a persistent terminal and resume it after restarting the app.
+- Ask DS Bot to suggest settings changes, review the proposed values and undo saved changes.
+- Respond to DS Bot secret requests in a private chat or the inbox, including requests to replace a saved value.
+- Preview DS Bot workspace images in messages and open the original at full size.
+- Copy the DSH Remote sign-in link to complete authorization in another browser.
+- DS Bot now lets you review official announcements, switch between notices, and turn off reception on each device.
+- DS Bot shows release highlights after upgrades and lets you revisit them from settings.
+- Extensions can register public switches, choices and numeric preferences for settings suggestions.
+- DS Bot shows Worker results and lets you preview their files in the conversation.
+- You can answer Worker questions inline and retry with the original draft.
+- DS Bot shows Worker avatars, elapsed time and collapsible execution steps.
+- Open several DS Bot Workers in separate tabs and drag the tabs to save your preferred order.
+- Start an OpenAI Realtime or Gemini Live call from the waveform in an empty DS Bot draft and use the top status bar for captions, push to talk, mute and interruption.
+- DS Bot voice settings let you choose an engine, input mode and voice and open the relevant provider or speech input settings.
+- DS Bot standard voice mode uses your selected speech input for draft dictation and can read new replies aloud with a configured voice provider.
+- DS Bot accepts files dropped or pasted into a conversation and uploads them in cancellable chunks when you send, keeping the draft for retries.
+- Open Google or OpenAI configuration from DS Bot live voice and see the detected voice model on return.
+- Extensions can query enabled models and provider capabilities on the current device through Cordis.
+- The provider directory now includes more providers and model types from model-bank and preserves existing model settings.
+- Replay the desktop launch animation with Ctrl+Shift+L on Windows and Linux or Command+Shift+L on macOS.
+- The iOS device app can run the bundled DeepSeek Harness engine locally or connect to a paired computer.
+- Switch agent teamwork from the model menu or /team, confirm before disabling it mid-conversation, and inspect shared tasks in the session overview.
+- Start an installed local runtime directly from the mobile device picker or open setup when it is missing.
+- Mobile device management now shows local runtime status and supports confirmed removal while keeping settings, chats, pairings and workspaces.
+- Select an online NSH computer to connect, or use its trash icon to confirm removal from every client on your DSH Remote account.
+- Choose the configured npm registry, the official registry or npmmirror and retry installation from the app or terminal.
+- Extensions can call plugin HTTP routes through the active DSH connection and read the original response or error.
+- Plugins can register provider cards and settings, specify an initial enabled state and use the shared model list.
+- Model picker extensions can insert a group selector between the model and reasoning effort on desktop and mobile.
+- Built-in and external extensions share the same registration API, scoped services and automatic cleanup when disabled or disconnected.
+- Extensions can transform or cancel an outgoing message and subscribe to message, session and model changes.
+- Extensions can read, refresh and select models for the active conversation or draft through the shared model directory.
+- Let extensions register provider cards using their own IDs, names, icons and capabilities alongside unconfigured presets.
+- Show read-only provider models by capability and keep non-chat models out of the chat picker.
+- Allow apps and extensions to request custom service endpoints without a per-domain host list.
+- Desktop setup now prepares Node.js, pnpm and DSH in the background while you configure a model provider.
+- Automatic downloads prefer a regional mirror when appropriate and retry an alternative source, with custom npm and Node.js URLs available on desktop.
+- Desktop pairing keeps active connections and the current pairing code when you switch methods, and lets you stop each tunnel separately.
+- Undo a chat archive from the notification at the top of the window.
+- The marketplace now groups recommendations separately and shows official plugins in their original categories.
+- Every plugin card now opens a detail page with its description, status and available actions.
+- The new Unsupported tab lists plugins whose Web interfaces are still missing in NSH and explains which actions are unavailable.
+- Classic chat and its side conversations now show a timed working indicator for the active turn until it ends or needs your input.
+- In classic chat and its side conversations, new words fade into their final positions as replies stream, keeping the full text available for selection and copying.
+- In classic chat and its side conversations, live reasoning previews now follow the latest line and expand to show the full thought and elapsed time.
+- Open an available plugin update directly from its details page and review the release notes before installing.
+- DS Bot now shows the seven highlights and closing note from the 0.5.0 release in Announcements and updates.
+- With DSH Remote 0.7.0 or later, you can authorize account devices in Link and approve session access for each phone.
+
+### Bug Fixes
+
+- SSH workspaces now reconnect after brief network interruptions without discarding unsaved edits or replaying commands.
+- Remote Git review now separates staged and unstaged changes, including changes to the same file.
+- DS Bot hides live voice metadata from chat messages, copied text and previews.
+- OpenAI and Google can now be enabled with transcription models selected, and incomplete catalog refreshes preserve the default model.
+- Keep the launch animation visible while waiting for model setup and fade out smoothly when there is no welcome logo.
+- Classic and DS Bot now share the same sidebar width across mode switches and restarts.
+- Restored chat sessions in SSH, Docker, and WSL workspaces by binding each session to its verified execution host and directory.
+- Zooming in now shortens long model names before wrapping the controls and keeps the kernel selector aligned with permissions.
+- Keep SSH, Docker and WSL chats responsive during loading and sending, and preserve unsent drafts when switching sessions.
+- Round the DS Bot live voice status bar highlight and fade it out before the microphone button.
+- Open browser tabs, terminals, files and the start page from the DS Bot details menu when available.
+- The desktop new chat page uses a compact input in short windows.
+- Shortened the Chinese search label in the title bar and keyboard shortcut settings.
+- The workspace picker and search now show the localized default workspace name.
+- Bot terminals now have the same inset as Classic terminals.
+- Classic and Bot now share the desktop details width and use a narrower default that leaves more room for chat.
+- Bot details now open and close from the same title bar button as Classic and use a sheet when space is tight.
+- Sending a message reconnects a disconnected remote workspace and delivers the message once the connection is ready.
+- The composer locks the current draft while sending and restores it if delivery fails.
+- DS Bot opens the browser for delegated tasks and lets you follow or stop them in the active chat.
+- Workspace pickers group Chinese names first and sort English names alphabetically regardless of case.
+- Bot details now clip chat content at the divider during transitions and preserve desktop tool tabs when collapsed.
+- The model picker now uses kernel icons and shorter provider names, including the full Antigravity name.
+- The model picker hides redundant local CLI defaults when the matching kernel is listed, while keeping the current selection visible.
+- The composer now offers kernel selection only for new drafts.
+- Models without a dedicated logo now show their kernel icon in the model picker.
+- Compact transcripts hide per-reply timing and the session statistics chip.
+- The archive sort and project menus stay anchored to their buttons when the list scrolls.
+- Classic and Bot now share workspace names and search, with folder paths shown in Bot settings.
+- Match queued message actions to the other message buttons.
+- Remove configuration import from the composer and commands.
+- Remove hosted sharing from the composer and commands.
+- Android now unpacks the bundled engine and starts it through PRoot on phones that block direct execution from app storage.
+- Local startup errors on phones now distinguish bundled resource failures from launch failures and show the relevant retry steps.
+- Keep the welcome composer in place until the first message appears in a new conversation.
+- Keep user bubbles still during delivery and use smaller action icons without shrinking their click targets.
+- Align the desktop welcome and conversation composers with DSH, with the toolbar inside the card and statistics below it.
+- Fix local engine installation on Android devices that block hard links during Ubuntu extraction.
+- Start bundled tools in Android terminals even when the app installation path contains equals signs.
+- Move desktop plan mode into the tools menu and align draft workspace, preset and kernel selectors above the input card.
+- Use normal text contrast for desktop composer settings and truncate long model labels to leave room for effort and team status.
+- Center the app logo alongside the desktop welcome heading.
+- Show team mode loading inside the switch and keep the settings pane stable while saving.
+- Show local engine startup progress in the conversation so you can draft a message while your phone reconnects.
+- Show the QR scan option first when connecting a phone to a desktop or remote host.
+- Place the workspace and mode side by side in mobile chats and remove the starter cards, tips and duplicate permission control.
+- Use a compact back arrow in the phone QR scanner to keep the camera preview clear.
+- Keep the chat input and send button above the phone keyboard as it opens and changes height.
+- Open mobile pickers with the list visible and show the keyboard only when you tap the search field.
+- Show mobile notices at the top and tap the message to read its full details.
+- Refresh actions now use the same circular arrow across desktop and mobile, including DSH Remote, schedules, files and host discovery.
+- Mobile device switching now shows progress and retry in the selected row and keeps the current draft and connection when cancelled.
+- Aligned the desktop welcome icon vertically with the Chinese and English headings and kept the full heading visible in narrow windows.
+- DSH Remote now discovers the assigned gateway and checks each computer’s live status when refreshing the account directory.
+- DSH Remote sign-in options now fit two columns on wider desktop panels and stack on narrow screens and phones.
+- DSH Remote sign-in now shows the Zhihu, QQ and DS Bot logos on desktop and mobile.
+- Mobile startup opens the saved computer in the device picker and shows reconnection progress in chat while keeping the sidebar and drafts available.
+- DSH Remote now shows Sign out at the top right of the account panel on desktop and mobile.
+- Chat stays responsive while sending or syncing, and delivery receipts help prevent duplicate sends after a disconnect.
+- Mobile chats keep their messages visible during reconnection, with progress under the title and a retry option if reconnecting fails.
+- Mobile startup restores only the selected computer’s cached chats and keeps sending disabled until that computer connects.
+- DSH Remote now keeps the client directory available when this computer’s host access is revoked and explains how to sign in again.
+- Online DSH Remote computers now show connection, approval, retry, and disconnect actions in their own rows with guidance when a computer goes offline.
+- DSH Remote checks uncertain computer removals against the account directory to avoid reporting a successful deletion as failed.
+- First launch now shows which DSH dependencies are being installed, elapsed time and actionable installation errors.
+- Plugin components keep their switches available while the host refreshes its list and can reload a missing single component.
+- On phones, tapping between the composer buttons focuses the message field again.
+- The desktop composer stays in place while the first message opens a session.
+- Keep previously available chat models selectable while a provider is slow or fails to refresh.
+- When the required DSH version increases, the desktop app now shows upgrade progress on startup and reuses the installed version on subsequent launches.
+- On Android and iOS, tapping the single-line message field now focuses the editor even when the toolbar shares the row.
+- The terminal now keeps your draft editable during installation and opens download sources with Alt+M.
+- The desktop pairing card shows all four connection methods before you start the gateway.
+- Desktop device cards and the QR code panel now use the same corner radius as settings cards.
+- iOS now explains local network access for computer pairing and retries LAN connections while you respond to the permission prompt.
+- Mobile pairing now distinguishes expired codes and verification failures from connection problems and points iOS users to Local Network settings when relevant.
+- The iOS welcome screen now explains when the installed app cannot run DSH on the phone.
+- New chats now deliver the first message when you use interrupt and send.
+- New chats use the selected device’s workspace after switching computers.
+- Retry saving an API key in the same dialog if only the custom provider settings were saved.
+- New custom providers can use the key you just entered for the first model lookup.
+- Press P in the terminal device list to start pairing and copy a complete link.
+- SSH checks in the terminal show their result while keeping the device list responsive.
+- The SSH merge dialog aligns conflict choices with Cancel and Apply to draft, wrapping the buttons when space is tight.
+- On mobile, the kernel picker stays at the bottom right above the message field when the composer controls wrap.
+- NSH now disables conflicting standalone DSH entry points before starting the local API host.
+- Switching devices clears Git status, shell sessions and pending prompts from the previous device.
+- Slash commands clear only the invoking draft on success and preserve input when navigation fails.
+- The /init command stops on read errors and protects AGENTS.md files created concurrently.
+- Enter completes partial terminal commands before running them from the launchpad or chat.
+- New terminal chats opened with Ctrl+N inherit the current workspace.
+- App commands now open sign-in, provider setup, environment settings and session search directly.
+- Use /copy and /recap in the app to copy a reply by turn or review the current conversation.
+- The app directs terminal-only commands to the terminal and keeps the typed command available.
+- Desktop workspace commands preserve messages with attachments or quotes and ask you to remove them first.
+- Plugin lists now hide internal runtime packages according to the official Web catalog.
+- Git worktrees now appear only under Change Requests and Worktrees.
+- Remove redundant Official badges from plugin names.
+- Place plugin enable and disable controls in the upper right of the details page.
+- Show available settings directly above the components in plugin details.
+- Increase the bottom gap below the desktop conversation input to 8 pixels.
+- Align check marks and arrows in the model picker.
+- Keep chat bubbles in place when the sending indicator changes to message actions.
+- Make desktop message actions more compact, including copy, share, rewind and read aloud.
+- Balance the padding around the operation animation switch in Computer use settings.
+- Separate numbers from time units in Chinese turn completion summaries.
+- Disabling Timeline now removes the conversation progress strip, task tree and terminal panel immediately.
+- Disabling Connectors now closes its tab and MCP editors and stops watching connector accounts.
+- Chat archive notifications now slide into a stack with a separate Undo action for each conversation.
+- Goals, plugin progress and to-dos now share one left-aligned row above the composer, with details in a compact popup.
+- Remote workspace creation now opens Repository first, with SSH available in the same menu.
+- Archiving a conversation now shows a worktree notification only if cleanup fails.
+- Mobile can pair and reconnect through a self-hosted relay, including when the relay requires an access token or the LAN is unreachable.
+- The official DSH desktop now activates dsh-nsh-link correctly and lets phones request session access.
+- Link keeps all four pairing methods visible and lets you start or stop each tunnel independently.
+- Link reconnects through custom TCP tunnels even when the first packet arrives in fragments.
+- Remote connection errors now distinguish missing Link access from incompatible versions and explain how to reconnect.
+
+### Performance
+
+- DS Bot pauses chat polling in the background and refreshes on return.
+
+### Refactoring
+
+- Desktop new chats now center the composer with compact workspace controls.
+
+### Maintenance
+
+- Removed the four prompt suggestions below the new chat composer on desktop.
+
 ## v0.1.0-alpha.4
 2026-12-31
 
