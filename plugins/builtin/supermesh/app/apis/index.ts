@@ -445,6 +445,43 @@ export async function postApiSupermeshChannelIdAuthentication(
 }
 
 /** @method get */
+export function deleteApiSupermeshChannelIdAuthentication(
+  paths: Types.DeleteApiSupermeshChannelidAuthenticationPath,
+) {
+  return dshFetch<Types.DeleteApiSupermeshChannelidAuthenticationResponse>(
+    "DELETE",
+    `/api/supermesh/channel/${paths.id}/authentication`,
+  );
+}
+
+export function postApiSupermeshChannelIdAccountImportHost(
+  paths: Types.PostApiSupermeshChannelidAccountImportHostPath,
+) {
+  return dshFetch<Types.PostApiSupermeshChannelidAccountImportHostResponse>(
+    "POST",
+    `/api/supermesh/channel/${paths.id}/account/import-host`,
+  );
+}
+
+export function deleteApiSupermeshChannelIdAccountAccountId(
+  paths: Types.DeleteApiSupermeshChannelidAccountaccountIdPath,
+) {
+  return dshFetch<Types.DeleteApiSupermeshChannelidAccountaccountIdResponse>(
+    "DELETE",
+    `/api/supermesh/channel/${paths.id}/account/${paths.accountId}`,
+  );
+}
+
+export function getApiSupermeshChannelIdDiagnostics(
+  paths: Types.GetApiSupermeshChannelidDiagnosticsPath,
+) {
+  return dshFetch<Types.GetApiSupermeshChannelidDiagnosticsResponse>(
+    "GET",
+    `/api/supermesh/channel/${paths.id}/diagnostics`,
+  );
+}
+
+/** @method get */
 export async function getApiSupermeshChannelIdAuthenticationAuthenticationId(
   paths: Types.GetApiSupermeshChannelidAuthenticationauthenticationIdPath,
   _config?: RequestInit,

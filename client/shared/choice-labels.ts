@@ -17,8 +17,15 @@ const names: Record<Kind, Record<string, Copy>> = {
     "danger-full-access": ["Full Access", "完全访问", "Unrestricted shell and file operations", "不限制本地命令和文件操作"],
   },
   effort: {
-    none: ["None", "关闭"], minimal: ["Minimal", "极低"], low: ["Low", "低"], medium: ["Medium", "中"],
-    high: ["High", "高"], xhigh: ["Extra High", "极高"], max: ["Max", "最高"], auto: ["Auto", "自动"],
+    off: ["Off", "关闭"],
+    none: ["None", "关闭"],
+    minimal: ["Minimal", "最低"],
+    low: ["Low", "低"],
+    medium: ["Medium", "中"],
+    high: ["High", "高"],
+    xhigh: ["Extra High", "很高"],
+    max: ["Max", "最高"],
+    auto: ["Auto", "自动"],
   },
 };
 

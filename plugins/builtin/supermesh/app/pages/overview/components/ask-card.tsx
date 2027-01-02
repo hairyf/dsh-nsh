@@ -1,11 +1,20 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/pages/overview/components/ask-card.tsx */
+import { ChoiceRows } from "../../../../../../../client/components/native/interaction-cards";
 import { PathLabel } from "../../../../../../../client/components/native/path-label";
 import { signal, Text, View } from "nsh";
 import { createMutation, useQueryClient } from "nsh-query";
 import { postApiSupermeshAskIdAnswer } from "../../../apis";
 import type { GetApiSupermeshPendingResponse, PostApiSupermeshAskidAnswerBody } from "../../../apis/index.type";
 import { Empty } from "../../../components/empty";
-import { Button, colors, Input, Press, smColor, Tag } from "../../../components/primitives";
+import {
+  Button,
+  colors,
+  Input,
+  inputLook,
+  Press,
+  smColor,
+  Tag,
+} from "../../../components/primitives";
 import { channelMeta } from "../../../config/channels";
 import { refreshAnswer } from "../../../config/refresh";
 import { useActions } from "../../../hooks/use-store";
@@ -159,17 +168,41 @@ export function AskCard(props: {
             <View style={{ gap: 12 }}>
               <Each of={[...props.asks]} key={msg => msg.id}>
                 {message => {
-                  const twoColumns = signal(false);
+                  const expanded = signal(false);
+                  const selected = signal<number[]>([]);
+                  const prompt = () => message().prompt;
+                  const options = () => prompt()?.options ?? [];
+                  const summary = () => prompt()?.summary || prompt()?.detail?.split("\n")[0];
+                  const allowCustom = () => !options().length || prompt()?.allowCustom !== false;
+                  const custom = () => (allowCustom() ? drafts()[message().id]?.trim() : "");
+                  const response = () =>
+                    [...selected().map((i) => options()[i]?.label), custom()]
+                      .filter(Boolean)
+                      .join("\n");
                   const approval = () => message().approval;
                   const repoAction = () => message().repoAction;
-                  const isRepoAdd = () => message().actionKind === "repo_add" || Boolean(repoAction());
+                  const isRepoAdd = () =>
+                    message().actionKind === "repo_add" || Boolean(repoAction());
+                  const reason = () =>
+                    repoAction()?.reason ||
+                    message()
+                      .message.split("\n")
+                      .find((line) => line.startsWith("- 说明："))
+                      ?.slice(5)
+                      .trim();
+                  const target = () => repoAction()?.directory || repoAction()?.url;
                   const busy = () => answer.isPending;
+                  function submit() {
+                    if (isRepoAdd() || busy() || !response()) return;
+                    if (prompt()) submitBody(message().id, { answer: response() });
+                    else submitDraft(message().id, false);
+                  }
                   const failure = () => answer.variables?.id === message().id && answer.error
                     ? (answer.error instanceof Error ? answer.error.message : String(answer.error))
                     : null;
 
                   return (
-                    <View onLayout={({ bounds }) => twoColumns.set(bounds.size.width - 34 >= 540)}
+                    <View
                       style={{
                         minWidth: 0,
                         gap: 12,
@@ -198,8 +231,13 @@ export function AskCard(props: {
                               </Text>
                             </If>
                           </If>
-                          <If when={isRepoAdd()}>
-                            <Tag tone="info">{t("repoAddBadge")}</Tag>
+                          <If when={!!prompt()}>
+                            <Tag tone="info">{t("askQuestionBadge")}</Tag>
+                          </If>
+                          <If when={!!repoAction()}>
+                            <Text class="text-sm font-medium text-foreground">
+                              {repoAction()?.name || repoAction()?.projectName || t("askRepoBadge")}
+                            </Text>
                           </If>
                           <If when={!!repoAction()}>
                             <Tag tone="neutral">{t(REPO_SOURCE_KEYS[repoAction()!.sourceKind])}</Tag>
@@ -219,13 +257,24 @@ export function AskCard(props: {
                             <Text style={{ fontSize: 11, color: colors.faint, fontVariant: ["tabular-nums"] }}>
                               {formatAskTime(message().createdAt)}
                             </Text>
-                            <Button
-                              size="small"
-                              variant="ghost"
-                              disabled={busy()}
-                              label={t("askDismissButton")}
-                              onPress={() => submitBody(message().id, { decision: "dismiss" })}
-                            />
+                            <If when={!!prompt()?.detail || !!repoAction()}>
+                              <Button
+                                size="small"
+                                variant="ghost"
+                                disabled={busy()}
+                                label={t(expanded() ? "commonCollapse" : "askDetailsButton")}
+                                onPress={() => expanded.set(!expanded())}
+                              />
+                            </If>
+                            <If when={!repoAction()}>
+                              <Button
+                                size="small"
+                                variant="ghost"
+                                disabled={busy()}
+                                label={t(prompt() ? "askDismissCompact" : "askDismissButton")}
+                                onPress={() => submitBody(message().id, { decision: "dismiss" })}
+                              />
+                            </If>
                           </View>
                         </View>
                         <If when={!!message().ticketId && !!message().ticketTitle}>
@@ -237,59 +286,38 @@ export function AskCard(props: {
                         </If>
                       </View>
 
-                      <If when={isRepoAdd() && !!repoAction()}>
-                        <View
-                          style={{
-                            borderRadius: 8,
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                            backgroundColor: colors.surface,
-                            paddingHorizontal: 14,
-                            paddingVertical: 10,
-                            gap: 8,
-                          }}
-                        >
-                          <View style={{ flexDirection: twoColumns() ? "row" : "column", gap: twoColumns() ? 16 : 6 }}>
-                            <If when={!!(repoAction()!.projectName || repoAction()!.projectId || message().projectName)}>
-                              <View style={{ minWidth: 0, flex: twoColumns() ? 1 : undefined, gap: 2 }}>
-                                <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddProjectLabel")}</Text>
-                                <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
-                                  {repoAction()!.projectName ?? message().projectName ?? repoAction()!.projectId ?? ""}
+                      <If when={!!repoAction()}>
+                        <If when={!!target()}>
+                          <PathLabel path={target()!} />
+                        </If>
+                        <If when={expanded()}>
+                          <View class="gap-1 rounded-lg bg-muted p-3">
+                            <Each
+                              of={[
+                                [
+                                  t("repoAddProjectLabel"),
+                                  repoAction()?.projectName || repoAction()?.projectId,
+                                ],
+                                [t("repoAddNameLabel"), repoAction()?.name],
+                                [t("repoAddDirectoryLabel"), repoAction()?.directory],
+                                [t("repoAddUrlLabel"), repoAction()?.url],
+                                [t("repoAddBranchLabel"), repoAction()?.defaultBranch],
+                              ].filter(([, value]) => !!value)}
+                            >
+                              {(row) => (
+                                <Text
+                                  class="text-xs text-foreground"
+                                  style={{ userSelect: "text" }}
+                                >
+                                  {row().join(" · ")}
                                 </Text>
-                              </View>
-                            </If>
-                            <If when={!!repoAction()!.name}>
-                              <View style={{ minWidth: 0, flex: twoColumns() ? 1 : undefined, gap: 2 }}>
-                                <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddNameLabel")}</Text>
-                                <Text style={{ fontSize: 12, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>
-                                  {repoAction()!.name!}
-                                </Text>
-                              </View>
+                              )}
+                            </Each>
+                            <If when={!!reason()}>
+                              <Text class="text-xs text-muted-foreground">{reason()}</Text>
                             </If>
                           </View>
-                          <If when={!!repoAction()!.directory}>
-                            <View style={{ gap: 2 }}>
-                              <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddDirectoryLabel")}</Text>
-                              <PathLabel path={repoAction()!.directory!} />
-                            </View>
-                          </If>
-                          <If when={!!repoAction()!.url}>
-                            <View style={{ gap: 2 }}>
-                              <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddUrlLabel")}</Text>
-                              <Text style={{ fontSize: 11, color: colors.text, userSelect: "text" }}>
-                                {repoAction()!.url!}
-                              </Text>
-                            </View>
-                          </If>
-                          <If when={!!repoAction()!.defaultBranch}>
-                            <View style={{ gap: 2 }}>
-                              <Text style={{ fontSize: 11, color: colors.faint }}>{t("repoAddBranchLabel")}</Text>
-                              <Text style={{ fontSize: 11, color: colors.text }}>
-                                {repoAction()!.defaultBranch!}
-                              </Text>
-                            </View>
-                          </If>
-                        </View>
+                        </If>
                       </If>
 
                       <If when={!!approval() && !!(approval()!.title || approval()!.summary)}>
@@ -317,30 +345,45 @@ export function AskCard(props: {
                         </View>
                       </If>
 
-                      <Text style={{ fontSize: 13, lineHeight: 20, color: colors.text, userSelect: "text" }}>
-                        {message().message}
-                      </Text>
-
+                      <If when={!repoAction()}>
+                        <Text
+                          class="text-sm font-medium text-foreground"
+                          style={{ userSelect: "text" }}
+                        >
+                          {prompt()?.question || message().message}
+                        </Text>
+                        <If when={!!summary()}>
+                          <Text class="text-xs text-muted-foreground">{summary()}</Text>
+                        </If>
+                        <If when={!!options().length}>
+                          <ChoiceRows
+                            label={t(prompt()?.multiSelect ? "askMultiSelect" : "askSingleSelect")}
+                            options={options().map((option) => ({
+                              label: option.label.replace(
+                                /\s*\(Recommended\)$/i,
+                                " · " + t("channelAuthorizeRecommended"),
+                              ),
+                              description: option.description ?? null,
+                            }))}
+                            multi={!!prompt()?.multiSelect}
+                            selected={selected()}
+                            change={selected.set}
+                            disabled={busy()}
+                          />
+                        </If>
+                      </If>
                       <View style={{ gap: 8, minWidth: 0 }}>
-                        <If when={!isRepoAdd()}>
+                        <If when={!isRepoAdd() && allowCustom()}>
                           <Input
+                            {...inputLook()}
                             value={drafts()[message().id] ?? ""}
-                            placeholder={t("askInputLabel")}
+                            placeholder={t(
+                              options().length ? "askCustomAnswerPlaceholder" : "askInputLabel",
+                            )}
                             accessibilityLabel={t("askInputLabel")}
                             disabled={busy()}
                             onChange={({ value }) => setDraft(message().id, value)}
-                            onSubmit={() => submitDraft(message().id, isRepoAdd())}
-                            style={{
-                              width: "100%",
-                              minHeight: 32,
-                              borderRadius: 8,
-                              borderWidth: 1,
-                              borderColor: colors.border,
-                              backgroundColor: colors.surface,
-                              paddingHorizontal: 10,
-                              fontSize: 12,
-                              color: colors.text,
-                            }}
+                            onSubmit={submit}
                           />
                         </If>
                         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
@@ -356,9 +399,9 @@ export function AskCard(props: {
                             <Button
                               size="small"
                               variant={approval() ? "secondary" : "primary"}
-                              disabled={busy() || !(drafts()[message().id] ?? "").trim()}
+                              disabled={busy() || !response()}
                               label={t("askSubmit")}
-                              onPress={() => submitDraft(message().id, isRepoAdd())}
+                              onPress={submit}
                             />
                           </If>
                           <If when={isRepoAdd() || !!approval()}>
@@ -380,6 +423,11 @@ export function AskCard(props: {
                         </View>
                       </View>
 
+                      <If when={expanded() && !!prompt()?.detail}>
+                        <Text class="text-xs rounded-lg p-3 bg-muted text-muted-foreground">
+                          {prompt()?.detail}
+                        </Text>
+                      </If>
                       <If when={!!failure()}>
                         <Text style={{ fontSize: 12, color: smColor("red") }}>
                           {failure()!}

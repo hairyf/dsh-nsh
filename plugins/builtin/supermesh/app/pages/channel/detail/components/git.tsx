@@ -4,6 +4,7 @@ import { Clipboard, effect, openUrl, signal, Text, View } from "nsh";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
 import {
   deleteApiSupermeshChannelIdCredential,
+  deleteApiSupermeshChannelIdAuthentication,
   getApiSupermeshChannel,
   getApiSupermeshChannelIdAuthenticationAuthenticationId,
   postApiSupermeshChannelIdAuthentication,
@@ -20,6 +21,7 @@ import { DeleteConfirmation } from "./delete-confirmation";
 import { Environment } from "./environment";
 import { DetailHeader } from "./header";
 import { Section } from "./section";
+import { GitHubAccounts } from "./github-accounts";
 
 type GitAuthTab = "device" | "token";
 
@@ -89,6 +91,8 @@ export function GitDetail(props: { channelId: string }) {
   });
 
   const confirmingDelete = signal(false);
+  const poolBusy = signal(false);
+  const cancelling = signal(false);
   const notice = signal("");
   const token = signal("");
   const hostDraft = signal<string | null>(null);
@@ -169,15 +173,18 @@ export function GitDetail(props: { channelId: string }) {
     pollTimer = setTimeout(async () => {
       pollTimer = null;
       if (disposed || !authId) return;
+      const requestId = authId;
       try {
         const next = await getApiSupermeshChannelIdAuthenticationAuthenticationId({
           id: encodedId(),
           authenticationId: authId,
         });
+        if (disposed || authId !== requestId || cancelling()) return;
         if (next.status === "succeeded") await reload();
+        if (disposed || authId !== requestId || cancelling()) return;
         applyAuthentication(next);
       } catch {
-        failAuthentication();
+        if (authId === requestId && !cancelling()) failAuthentication();
       }
     }, 1000);
   };
@@ -205,7 +212,17 @@ export function GitDetail(props: { channelId: string }) {
       return;
     }
     clearPoll();
-    authNotice.set(t(value.status === "succeeded" ? "channelAuthSucceeded" : "channelAuthFailed"));
+    const notices: Record<string, string> = {
+      gh_missing: t("channelAuthGhMissing"),
+      glab_missing: t("channelAuthGhMissing"),
+      channel_auth_network_timeout: t("channelAuthNetworkTimeout"),
+      channel_auth_cancelled: t("channelAuthCancelled"),
+    };
+    authNotice.set(
+      value.status === "succeeded"
+        ? t("channelAuthSucceeded")
+        : (notices[value.error ?? ""] ?? t("channelAuthFailed")),
+    );
     authRequest = false;
     authenticating.set(false);
   };
@@ -235,6 +252,29 @@ export function GitDetail(props: { channelId: string }) {
       failAuthentication();
     }
   };
+
+  async function cancelAuth() {
+    if (!authId || cancelling()) return;
+    cancelling.set(true);
+    clearPoll();
+    try {
+      await deleteApiSupermeshChannelIdAuthentication({ id: encodedId() });
+      if (disposed) return;
+      authId = null;
+      authRequest = false;
+      authentication.set(null);
+      authenticating.set(false);
+      authNotice.set(t("channelAuthCancelled"));
+      await reload();
+    } catch {
+      if (!disposed && authId) {
+        authNotice.set(t("channelAuthFailed"));
+        schedulePoll();
+      }
+    } finally {
+      if (!disposed) cancelling.set(false);
+    }
+  }
 
   const copyCode = async () => {
     const code = authentication()?.userCode;
@@ -280,16 +320,17 @@ export function GitDetail(props: { channelId: string }) {
 
   const saveMutation = createMutation(() => ({
     mutationFn: async (enabled: boolean | undefined) => {
-      const payload = enabled !== undefined
-        ? { enabled }
-        : {
-            ...(supportsCustomHost() ? { host: effectiveHost().trim() } : {}),
-            commitName: nameValue().trim(),
-            commitEmail: emailValue().trim(),
-            ...(token().trim()
-              ? { token: token().trim(), ...(hasCredential() ? {} : { enabled: true }) }
-              : {}),
-          };
+      const payload =
+        enabled !== undefined
+          ? { enabled }
+          : {
+              ...(supportsCustomHost() ? { host: effectiveHost().trim() } : {}),
+              ...(commitName() !== null ? { commitName: nameValue().trim() } : {}),
+              ...(commitEmail() !== null ? { commitEmail: emailValue().trim() } : {}),
+              ...(token().trim()
+                ? { token: token().trim(), ...(hasCredential() ? {} : { enabled: true }) }
+                : {}),
+            };
       const result = await putApiSupermeshChannelIdConfiguration({ id: encodedId() }, payload);
       if (!("channel" in result)) throw new Error("channel_save_failed");
     },
@@ -307,7 +348,16 @@ export function GitDetail(props: { channelId: string }) {
       if (!toggle) cancel();
       notice.set(t("channelSaved"));
     } catch (error) {
-      if (!disposed) reportFailure(t(credentialRejected(error) ? "channelGitlabAuthRejected" : "channelSaveFailed"));
+      if (!disposed)
+        reportFailure(
+          t(
+            credentialRejected(error)
+              ? kind() === "gitlab"
+                ? "channelGitlabAuthRejected"
+                : "channelAuthRejected"
+              : "channelSaveFailed",
+          ),
+        );
     } finally {
       savingRequest = false;
     }
@@ -316,7 +366,7 @@ export function GitDetail(props: { channelId: string }) {
   const save = async (toggle = false) => {
     if (!channel() || savingRequest || authRequest || (toggle ? !hasCredential() : !canSave())) return;
     if (!toggle && !validateHost()) return;
-    if (!toggle && emailMismatch()) {
+    if (!toggle && commitEmail() !== null && emailMismatch()) {
       confirmingEmail.set(true);
       return;
     }
@@ -360,7 +410,7 @@ export function GitDetail(props: { channelId: string }) {
     }
   };
 
-  const busy = () => saveMutation.isPending || authenticating() || confirmingDelete();
+  const busy = () => saveMutation.isPending || authenticating() || confirmingDelete() || poolBusy();
   const authTabs = () => [
     { value: "device" as GitAuthTab, label: t("channelAuthorize") },
     { value: "token" as GitAuthTab, label: t("channelToken") },
@@ -401,10 +451,24 @@ export function GitDetail(props: { channelId: string }) {
       </If>
 
       <AdmissionNotice channel={channel()} />
-      <Text style={{ fontSize: 12, color: colors.muted }}>{t("channelSingleAccount")}</Text>
+      <If when={kind() !== "github"}>
+        <Text style={{ fontSize: 12, color: colors.muted }}>{t("channelSingleAccount")}</Text>
+      </If>
 
       <View style={{ flexDirection: compact() ? "column" : "row", alignItems: "flex-start", gap: 16, minWidth: 0 }}>
         <View style={{ flex: compact() ? undefined : 1.6, minWidth: 0, width: compact() ? "100%" : undefined, gap: 16 }}>
+          <If when={kind() === "github" && !!channel()?.githubPool}>
+            <GitHubAccounts
+              channel={channel()!}
+              busy={busy()}
+              onBusy={poolBusy.set}
+              reload={reload}
+              onIdentityChange={() => {
+                commitName.set(null);
+                commitEmail.set(null);
+              }}
+            />
+          </If>
           <If when={supportsCustomHost()}>
             <Section title={t("channelSite")} description={t("channelSiteDescription")}>
               <View style={{ gap: 8 }}>
@@ -533,6 +597,15 @@ export function GitDetail(props: { channelId: string }) {
                         label={t("channelAuthorizeAction", { name: displayName() })}
                         onPress={() => void authorize()}
                       />
+                      <If when={authenticating() && authentication()?.status === "pending"}>
+                        <Button
+                          size="small"
+                          variant="secondary"
+                          busy={cancelling()}
+                          label={t("channelAuthCancel")}
+                          onPress={() => void cancelAuth()}
+                        />
+                      </If>
                       <If when={!!authNotice()}>
                         <Text style={{ fontSize: 12, lineHeight: 18, color: colors.muted }}>{authNotice()}</Text>
                       </If>

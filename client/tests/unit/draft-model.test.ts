@@ -72,6 +72,57 @@ test("disabling a registered provider filters both pickers and draft creation wi
   expect(store.models()).toHaveLength(1);
 });
 
+test("draft billing waits for the new session ID and retries the same offer before sending", async () => {
+  const { registeredProviders, providerControl } = await import("../../inject/providers");
+  const { store, calls } = fixture();
+  const writes: unknown[] = [];
+  const source = providerControl(
+    store,
+    "example",
+    "primary",
+    {
+      name: "Example",
+      enabled: () => true,
+      models: () => [
+        {
+          id: "default",
+          name: "Model",
+          capability: "chat",
+          enabled: true,
+          billingGroups: [
+            { group: "standard", ratio: 1 },
+            { group: "[trial] public", ratio: 0 },
+          ],
+        },
+      ],
+      async selectBillingGroup(value) {
+        writes.push(value);
+        if (writes.length === 2) throw Error("offline");
+      },
+    },
+    () => true,
+  );
+  const remove = registeredProviders.add({ id: "primary", source }, store);
+  try {
+    const pick = { model: "default", group: "[trial] public" };
+    expect(await store.selectBillingGroup({ provider: "primary", ...pick })).toBe(true);
+    expect(writes).toEqual([{ sessionId: null, ...pick }]);
+    store.submit("hello");
+    await Bun.sleep(0);
+    expect(calls.some((c) => c.action === "sessions/prompt")).toBe(false);
+    expect(store.sending()).toBe(false);
+    store.submit("hello");
+    await Bun.sleep(0);
+    expect(writes.slice(1)).toEqual([
+      { sessionId: "42", ...pick },
+      { sessionId: "42", ...pick },
+    ]);
+    expect(calls.filter((c) => c.action === "sessions/prompt")).toHaveLength(1);
+  } finally {
+    remove();
+  }
+});
+
 test("slash commands consume only their own draft and keep failed input", () => {
   const { store, calls } = fixture();
   store.skills.set([]);
