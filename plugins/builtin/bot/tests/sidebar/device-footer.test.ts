@@ -130,8 +130,13 @@ for (const [platform, width, height, colorScheme] of [
       await app.keyboard.press("escape");
       await app.waitFor("id:mode-sidebar-content", { state: "gone" });
     } else {
-      await app.type("id:settings-search", "DS Bot");
+      await app.type("id:settings-search", "Bots");
       expect(app.shows("id:settings-entry-display")).toBe(false);
+      expect(app.shows("id:settings-entry-ds-bot-workspace")).toBe(true);
+      await app.clear("id:settings-search");
+      await app.type("id:settings-search", "DS Bot");
+      expect(app.shows("id:settings-entry-display")).toBe(true);
+      expect(app.shows("id:settings-entry-appearance")).toBe(false);
       await app.press("id:settings-entry-ds-bot-workspace");
       await app.waitFor("id:app-ds-bot-workspace-page");
       if (platform === "android") await app.back();

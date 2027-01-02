@@ -1,3 +1,4 @@
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
 import { Button as BaseButton } from "nsh/base";
 import { Slot } from "../../../inject/slots";
 import { PathLabel, copyText } from "../../../components/native/path-label";
@@ -780,7 +781,11 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
         </If>
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", minHeight: button().height }}>
-        <Icon name={prompt().failed ? "diagnostics" : "clock"} size={12} tint={colors.muted} />
+        <LucideIcon
+          name={prompt().failed ? "circle-alert" : "clock"}
+          size={12}
+          tint={colors.muted}
+        />
         <Text style={{ fontSize: 12, marginHorizontal: 6, color: colors.muted }}>{status()}</Text>
         <If when={!!prompt().inboxId && prompt().sourceKind !== "tool-jobs"}>
           {pendingActions(store, prompt, button)}
@@ -793,7 +798,7 @@ function Pending(props: { row: () => Row<"pending">; store: DshStore }) {
             focusVisibleStyle={focusRing()}
             onPress={remove}
           >
-            <Icon name="close" size={14} tint={colors.muted} />
+            <LucideIcon name="x" size={14} tint={colors.muted} />
           </BaseButton>
         </If>
       </View>

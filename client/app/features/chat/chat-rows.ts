@@ -266,6 +266,26 @@ function approvalOwners(items: Message[], approvals: ApprovalRequest[]) {
   return owners;
 }
 
+// The Host slot supersedes local intent as soon as a queued item is steered.
+function inComposer(prompt: QueuedMessage) {
+  return prompt.slot ? prompt.slot === "next-turn" : prompt.mode === "queue";
+}
+
+export function composerQueue(state: Pick<Snapshot, "items" | "queue">) {
+  if (!state.queue?.length) return [];
+  const seen = new Set(
+    state.items
+      .filter((item) => item.role === "user" && item.requestId)
+      .map((item) => item.requestId),
+  );
+  return state.queue.filter((prompt) => {
+    if (prompt.sourceKind !== "user" || !inComposer(prompt) || seen.has(prompt.requestId))
+      return false;
+    seen.add(prompt.requestId);
+    return true;
+  });
+}
+
 export function deriveRows(state: Snapshot, preferences: WorkPreferences = {}): ChatRow[] {
   return projectRows(state, workPolicy(preferences));
 }
@@ -431,7 +451,8 @@ function projectRows(
     rows.push({ kind: "question", key: `q${request.eventId}`, request, stable: false });
   }
   for (const prompt of state.queue) {
-    if (prompt.sourceKind !== "user" || echoed.has(prompt.requestId)) continue;
+    if (prompt.sourceKind !== "user" || inComposer(prompt) || echoed.has(prompt.requestId))
+      continue;
     echoed.add(prompt.requestId);
     rows.push({ kind: "pending", key: `p${prompt.requestId}`, prompt, stable: false });
   }

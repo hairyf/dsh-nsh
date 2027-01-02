@@ -10,10 +10,19 @@ export function capability(store: DshStore) {
     return JSON.stringify([store.deviceScope(), runtime.dshPid, runtime.dshUrl]);
   });
   const attempt = signal(0);
-  const ready = linkedSignal((): boolean | null => { owner(); attempt(); return null; });
-  const busy = linkedSignal(() => { owner(); return ""; });
+  // Keep the result tied to its connection. A foreground transition can
+  // invalidate the source without changing the connection or rerunning the probe.
+  const result = signal<{ key: string; request: number; available: boolean } | null>(null);
+  const ready = computed(() => {
+    const probe = result();
+    return probe?.key === owner() && probe.request === attempt() ? probe.available : null;
+  });
+  const busy = linkedSignal(() => {
+    owner();
+    return "";
+  });
   effect(() => {
-    attempt();
+    const request = attempt();
     const key = owner();
     if (!key) return;
     let active = true;
@@ -21,7 +30,7 @@ export function capability(store: DshStore) {
     async function check() {
       const available = await store.requestAsync<boolean>("sessions/rewindAvailable").catch(() => false);
       if (!active || key !== owner()) return;
-      ready.set(available);
+      result.set({ key, request, available });
       timer = setTimeout(check, 30000);
     }
     void check();

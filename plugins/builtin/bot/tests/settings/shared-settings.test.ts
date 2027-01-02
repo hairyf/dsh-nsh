@@ -114,8 +114,17 @@ test("classic settings match group names and forget disabled or removed adapter 
   await app.waitFor(general);
   expect(app.texts("id:settings-group-general")).toEqual(["Preferences"]);
   expect(app.texts(group)).toEqual(["Bots"]);
-  await app.type("id:settings-sidebar-search", "ds BOT");
+  const search = "id:settings-sidebar-search";
+  await app.type(search, "BoTs");
   expect(app.shows("id:settings-nav-display")).toBe(false);
+  expect(app.shows(section)).toBe(true);
+  await app.clear(search);
+  await app.type(search, "DS Bot replies");
+  expect(app.shows("id:settings-nav-display")).toBe(true);
+  expect(app.shows(section)).toBe(false);
+  await app.clear(search);
+  await app.type(search, "ds BOT");
+  expect(app.shows("id:settings-nav-display")).toBe(true);
   for (const id of ["workspace", "models", "memory"]) {
     await app.press(`id:settings-nav-ds-bot-${id}`);
     await app.waitFor(`id:app-ds-bot-${id}-page`);
@@ -125,12 +134,14 @@ test("classic settings match group names and forget disabled or removed adapter 
     await app.waitFor(workspace);
     await app.keyboard.press(shortcut);
     await app.waitFor(general);
+    expect(app.shows("id:settings-nav-display")).toBe(false);
     expect(app.shows(group)).toBe(false);
     expect(app.shows(section)).toBe(false);
     expect(app.shows(workspace)).toBe(false);
     if (shortcut.endsWith("d")) {
       await app.keyboard.press(shortcut);
       await app.waitFor(group);
+      expect(app.shows("id:settings-nav-display")).toBe(true);
       expect(app.shows(general)).toBe(true);
     }
   }

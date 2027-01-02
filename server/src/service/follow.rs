@@ -80,20 +80,21 @@ impl Inbox {
     }
 
     pub fn placed(&self) -> Vec<QueuedMessage> {
-        let mut result = self.local.clone();
-        for q in self.slots.iter().flatten() {
-            if q.source_kind != "user" {
-                continue;
-            }
-            if let Some(p) = result.iter_mut().find(|p| p.request_id == q.request_id) {
-                p.id.clone_from(&q.id);
-                p.inbox_id.clone_from(&q.inbox_id);
-                p.slot.clone_from(&q.slot);
-                p.source_kind.clone_from(&q.source_kind);
-            } else {
-                result.push(q.clone());
-            }
-        }
+        // Follow order is authoritative, including messages from another device and
+        // edits or steers applied after this client first submitted the prompt.
+        let mut result: Vec<_> = self
+            .local
+            .iter()
+            .filter(|row| self.held(&row.request_id).is_none())
+            .cloned()
+            .collect();
+        result.extend(
+            self.slots
+                .iter()
+                .flatten()
+                .filter(|row| row.source_kind == "user")
+                .cloned(),
+        );
         result
     }
 
@@ -134,6 +135,21 @@ impl Inbox {
             })
     }
 
+    pub(super) fn restore_failed(&mut self, row: QueuedMessage) {
+        let id = &row.request_id;
+        if !self.echoed.contains(id)
+            && self.held(id).is_none()
+            && !self.claimed.contains_key(id)
+            && !self.local.iter().any(|q| q.request_id == *id)
+        {
+            self.local.push(row);
+        }
+    }
+
+    pub(super) fn dismiss_failed(&mut self, id: &str) {
+        self.local.retain(|q| !q.failed || q.request_id != id);
+    }
+
     pub fn forget(&mut self, id: &str) {
         self.claimed.remove(id);
         self.local.retain(|p| p.request_id != id);
@@ -149,6 +165,10 @@ impl Inbox {
         for q in self.slots.iter().flatten().filter(|q| q.source_kind == "user") {
             self.claimed.remove(&q.request_id);
             if let Some(p) = self.local.iter_mut().find(|p| p.request_id == q.request_id) {
+                // Keep the upload receipts for a retry, but never restore stale
+                // text if an edited prompt is later interrupted.
+                p.text.clone_from(&q.text);
+                p.mode.clone_from(&q.mode);
                 p.failed = false;
                 p.failure_seq = None;
             }
@@ -584,6 +604,23 @@ async fn follow(
 }
 
 impl Live {
+    pub(super) fn queued_attachment(
+        &self,
+        item: &str,
+        id: &str,
+    ) -> Option<crate::types::AttachmentRef> {
+        let row = self
+            .inbox
+            .slots
+            .iter()
+            .flatten()
+            .find(|q| q.source_kind == "user" && q.inbox_id.as_deref() == Some(item))?;
+        row.attachments
+            .iter()
+            .filter_map(crate::transcript::user_attachment)
+            .find(|file| !file.id.is_empty() && file.id == id)
+    }
+
     pub fn current(&self) -> TranscriptReducer {
         let mut r = self.reducer.clone();
         r.state.queue = self.inbox.placed();

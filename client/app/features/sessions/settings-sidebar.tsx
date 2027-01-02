@@ -4,6 +4,7 @@ import { Button as BaseButton, Input } from "nsh/base";
 import { colors, fieldLook, fieldText, Icon, Tip } from "../../../components/gallery-ui/index";
 import type { DshStore } from "../../../shared/app-store";
 import { getActiveAppPlugins } from "../../../inject/app";
+import { notificationOptions } from "../../../shared/notification-settings";
 import { feedback, Glyph, type GlyphName, label, pointer, rowStyle, Tool } from "./controls";
 
 export type SettingsSection =
@@ -40,6 +41,15 @@ export interface SettingsGroup {
   rows: SettingsNavItem[];
 }
 
+export function availableNotificationOptions(store: DshStore) {
+  return [
+    ...notificationOptions.filter((item) => item.id !== "live" || !platform.desktop),
+    ...(store.engineReady()
+      ? getActiveAppPlugins(store).flatMap((plugin) => plugin.notificationOptions ?? [])
+      : []),
+  ];
+}
+
 export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): SettingsGroup[] {
   const groups = settingsCatalog(s, plugins);
   if (!platform.desktop) {
@@ -51,28 +61,80 @@ export function settingsGroups(s: DshStore, plugins: PluginSettingsGroups): Sett
 function settingsCatalog(s: DshStore, plugins: PluginSettingsGroups): SettingsGroup[] {
   const t = (zh: string, en: string) => s.settings().lang === "zh-CN" ? zh : en;
   return [
-    { id: "general", title: t("偏好设置", "Preferences"), rows: [
-      { id: "display", icon: "sliders", title: t("通用", "General"),
-        keywords: "language locale english chinese interface chat send enter notification 语言 中文 英文 界面与聊天 输入 发送 通知" +
-          (platform.desktop ? " file link preview external office pdf window tray close quit sleep awake power 文件 链接 预览 系统默认应用 窗口 托盘 关闭 退出 休眠 唤醒 电源" : ""),
-        detail: t("语言、通知与消息发送", "Language, notifications and sending messages") },
-      { id: "appearance", icon: "sun", title: t("外观", "Appearance"),
-        keywords: "theme font size content width dark light streaming work details reasoning usage 主题 配色 字号 字体 内容宽度 深色 浅色 工作步骤 流式回复 思考 用量",
-        detail: t("主题、字号与聊天显示", "Theme, text size and chat display") },
-      { id: "shortcuts", icon: "command", title: t("快捷键", "Shortcuts"),
-        keywords: "keyboard hotkey bindings 按键 键盘 热键",
-        detail: t("查看和更改键盘快捷键", "View and change keyboard shortcuts") },
-    ] },
-    { id: "runtime", title: t("运行", "Runtime"), rows: [
-      { id: "personal", icon: "controls", title: t("执行", "Execution"), keywords: "runtime execution personal permissions instructions default model auxiliary model reasoning effort 运行 执行 默认模型 主模型 辅助模型 推理强度 个性化与权限 个人指令",
-        detail: s.choiceName("permission", s.settings().defaultPermission) },
-      { id: "providers", icon: "layers", title: t("提供商", "Providers"), keywords: "model provider api key channel 模型渠道 提供商",
-        detail: t("管理模型提供商与模型配置", "Manage providers and model settings") },
-      { id: "usage", icon: "chart", title: t("用量统计", "Usage statistics"), keywords: "usage statistics token requests cache 用量 统计 请求 缓存",
-        detail: t("查看模型用量、请求数与缓存命中率", "Model usage, requests and cache hit rate") },
-      { id: "archive", icon: "archive", title: t("已归档", "Archived"), keywords: "archive archived chats sessions conversations restore delete project 已归档的聊天 已归档会话 对话 恢复 取消归档 删除 项目",
-        detail: t("按项目查找、恢复或删除已归档的聊天", "Find, restore or delete archived chats by project") },
-    ] },
+    {
+      id: "general",
+      title: t("偏好设置", "Preferences"),
+      rows: [
+        {
+          id: "display",
+          icon: "sliders",
+          title: t("通用", "General"),
+          keywords:
+            "language locale english chinese interface chat send enter allow notifications notification types 语言 中文 英文 界面与聊天 输入 发送 允许通知 通知类型 " +
+            availableNotificationOptions(s)
+              .flatMap((option) => option.title)
+              .join(" ") +
+            (platform.desktop
+              ? " file link preview external office pdf window tray close quit sleep awake power 文件 链接 预览 系统默认应用 窗口 托盘 关闭 退出 休眠 唤醒 电源"
+              : ""),
+          detail: t("语言、通知与消息发送", "Language, notifications and sending messages"),
+        },
+        {
+          id: "appearance",
+          icon: "sun",
+          title: t("外观", "Appearance"),
+          keywords:
+            "theme font size content width dark light streaming work details reasoning usage 主题 配色 字号 字体 内容宽度 深色 浅色 工作步骤 流式回复 思考 用量",
+          detail: t("主题、字号与聊天显示", "Theme, text size and chat display"),
+        },
+        {
+          id: "shortcuts",
+          icon: "command",
+          title: t("快捷键", "Shortcuts"),
+          keywords: "keyboard hotkey bindings 按键 键盘 热键",
+          detail: t("查看和更改键盘快捷键", "View and change keyboard shortcuts"),
+        },
+      ],
+    },
+    {
+      id: "runtime",
+      title: t("运行", "Runtime"),
+      rows: [
+        {
+          id: "personal",
+          icon: "controls",
+          title: t("执行", "Execution"),
+          keywords:
+            "runtime execution personal permissions instructions default model auxiliary model reasoning effort 运行 执行 默认模型 主模型 辅助模型 推理强度 个性化与权限 个人指令",
+          detail: s.choiceName("permission", s.settings().defaultPermission),
+        },
+        {
+          id: "providers",
+          icon: "layers",
+          title: t("提供商", "Providers"),
+          keywords: "model provider api key channel 模型渠道 提供商",
+          detail: t("管理模型提供商与模型配置", "Manage providers and model settings"),
+        },
+        {
+          id: "usage",
+          icon: "chart",
+          title: t("用量统计", "Usage statistics"),
+          keywords: "usage statistics token requests cache 用量 统计 请求 缓存",
+          detail: t("查看模型用量、请求数与缓存命中率", "Model usage, requests and cache hit rate"),
+        },
+        {
+          id: "archive",
+          icon: "archive",
+          title: t("已归档", "Archived"),
+          keywords:
+            "archive archived chats sessions conversations restore delete project 已归档的聊天 已归档会话 对话 恢复 取消归档 删除 项目",
+          detail: t(
+            "按项目查找、恢复或删除已归档的聊天",
+            "Find, restore or delete archived chats by project",
+          ),
+        },
+      ],
+    },
     ...plugins,
     {
       id: "application",

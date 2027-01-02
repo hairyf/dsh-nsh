@@ -1013,6 +1013,14 @@ pub enum FileLinkOpenBehavior {
     ExternalApp,
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum GenerationDelivery {
+    #[default]
+    Steer,
+    Queue,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -1048,6 +1056,8 @@ pub struct AppSettings {
     #[serde(default)]
     pub file_link_open_behavior: FileLinkOpenBehavior,
     pub hardware_enter_sends: bool,
+    #[serde(default)]
+    pub generation_delivery: GenerationDelivery,
     pub chat_text_size: String,
     pub recap_on_open: bool,
     pub vim_mode: bool,
@@ -1113,6 +1123,7 @@ impl Default for AppSettings {
             visual_replies: true,
             file_link_open_behavior: Default::default(),
             hardware_enter_sends: true,
+            generation_delivery: GenerationDelivery::default(),
             chat_text_size: "normal".to_owned(),
             recap_on_open: true,
             vim_mode: false,

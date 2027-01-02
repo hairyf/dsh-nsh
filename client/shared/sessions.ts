@@ -1,9 +1,12 @@
 import { formatComment, type DraftComment } from "./draft-comments";
+import { queuedFiles } from "./queued-files";
+import { withoutAppNotes } from "./prompt-text";
 import { signal } from "nsh";
 import { createPreviewCache, previewItems, previewLimit, previewValue } from "./conversation-cache";
 import type {
   AppSettings,
   BranchOutcome,
+  QueuedMessage,
   SessionSummary,
   TranscriptState,
   RuntimeStatus,
@@ -144,8 +147,9 @@ export function createSessions(
     return sentFiles.get(JSON.stringify([activeSessionId(), requestId])) ?? [];
   }
   const focusRequest = signal(0);
-  const quotedText = signal<string|null>(null);
-  const sendMode = signal<Delivery>("steer");
+  const quotedText = signal<string | null>(null);
+  const defaultDelivery = () => settings().generationDelivery ?? "steer";
+  const sendMode = signal<Delivery>(defaultDelivery());
   const sending = signal(false);
   const openingDraft = signal<Setup | null>(null);
   function finishSending() {
@@ -232,14 +236,21 @@ export function createSessions(
     return true;
   }
   const draftGeneration = () => generation;
-  function attachImages(images: DraftImage[]) {
-    if (!images.length || sending()) return;
-    const next = [...draftImages(), ...images];
+  const recalls = signal(new Map<string, number>());
+  const recalling = () => recalls().has(key());
+  function validateDraftImages(next: readonly DraftImage[]) {
     validateAttachments(next);
     // Bound retained clipboard data even when moving between many chats.
     let bytes = next.reduce((sum, image) => sum + image.size, 0);
-    for (const saved of drafts.values()) for (const image of saved.images ?? []) bytes += image.size;
+    for (const saved of drafts.values())
+      for (const image of saved.images ?? []) bytes += image.size;
+    for (const reserved of recalls().values()) bytes += reserved;
     if (bytes > 32 * 1024 * 1024) throw new Error("image/memory");
+  }
+  function attachImages(images: DraftImage[]) {
+    if (!images.length || sending() || recalling()) return;
+    const next = [...draftImages(), ...images];
+    validateDraftImages(next);
     draftImages.set(next);
   }
   function removeImage(index: number) {
@@ -255,6 +266,7 @@ export function createSessions(
   }
   function resetSync() {
     generation++;
+    sendMode.set(defaultDelivery());
     reading = undefined;
     lastTurnError=undefined;
     pending = undefined;
@@ -891,6 +903,92 @@ export function createSessions(
     }
     if (Date.now() >= nextRead) refreshActiveTranscript();
   }
+  async function recallQueued(row: QueuedMessage) {
+    const sessionId = activeSessionId();
+    const started = generation;
+    const source = key();
+    if (
+      !sessionId ||
+      sessionId !== transcript().sessionId ||
+      !row.inboxId ||
+      row.sourceKind !== "user" ||
+      !runtime().connected ||
+      syncing() ||
+      syncError() ||
+      sending() ||
+      recalling() ||
+      events?.preparing()
+    )
+      return false;
+    const zh = settings().lang === "zh-CN";
+    const body = withoutAppNotes(row.text);
+    const { requestId, text, attachments } = row;
+    const expected = { requestId, text, attachments };
+    const current = () =>
+      transcript().queue.some(
+        (q) =>
+          q.id === row.id &&
+          q.inboxId === row.inboxId &&
+          q.requestId === requestId &&
+          q.text === text &&
+          JSON.stringify(q.attachments) === JSON.stringify(attachments),
+      );
+    if (!current() || (!body.trim() && !attachments.length)) return false;
+    recalls.set(new Map(recalls()).set(source, 0));
+    let failure = zh ? "无法读取附件，请重试。" : "Could not load the attachments. Try again.";
+    try {
+      const files = await queuedFiles(row, sessionId, recentFiles(requestId), bridge.requestAsync);
+      if (generation !== started || source !== key() || !current() || !runtime().connected)
+        return false;
+      failure = zh
+        ? "草稿附件超过上限，请先移除部分附件。"
+        : "Remove some draft attachments to make room.";
+      validateDraftImages([...draftImages(), ...files]);
+      recalls.set(
+        new Map(recalls()).set(
+          source,
+          files.reduce((sum, file) => sum + file.size, 0),
+        ),
+      );
+      failure = zh
+        ? "未能确认撤回，请检查队列。"
+        : "Could not confirm withdrawal. Check the queue.";
+      const result = await bridge.requestAsync<QueuedMessage[]>("sessions/updateQueue", {
+        sessionId,
+        op: "remove",
+        id: row.id,
+        expected,
+      });
+      if (!Array.isArray(result)) throw Error("session/invalid-queue");
+      // The RPC can outlive a navigation or a new keystroke. Merge into the
+      // original device's latest draft only after the Host confirmed removal.
+      const merge = (existing: string) => [existing, body].filter(Boolean).join("\n");
+      if (source !== key()) {
+        const saved = drafts.get(source) ?? { text: "", quote: null };
+        saved.text = merge(saved.text);
+        saved.images = [...(saved.images ?? []), ...files];
+        drafts.set(source, saved);
+        return true;
+      }
+      reading = undefined;
+      transcript.update((state) => ({
+        ...state,
+        queue: state.queue.filter((q) => q.id !== row.id),
+      }));
+      draft.set(merge(draft()));
+      if (files.length) draftImages.set([...draftImages(), ...files]);
+      focusRequest.update((value) => value + 1);
+      return true;
+    } catch {
+      if (source === key()) showNotice("DSH", failure, "warning");
+      return false;
+    } finally {
+      const pending = new Map(recalls());
+      pending.delete(source);
+      recalls.set(pending);
+      nextRead = 0;
+    }
+  }
   function canResumeQueue() {
     const chat = transcript();
     return (
@@ -899,6 +997,7 @@ export function createSessions(
       !chat.running &&
       runtime().connected &&
       !sending() &&
+      !recalling() &&
       !syncing() &&
       !syncError() &&
       !draft().trim() &&
@@ -932,8 +1031,15 @@ export function createSessions(
       if (generation === wait.generation) sending.set(false);
     }
   }
-  function submit(text:string,mode:Delivery=sendMode(),includeImages=false) {
-    if (events?.preparing()) return null;
+  function currentDelivery(): Delivery {
+    const chat = transcript();
+    // A free-form question reply belongs to the open turn. The Host handles
+    // queue order and recovery, including while approval is pending.
+    if (!chat.running || chat.questions.length) return "steer";
+    return sendMode();
+  }
+  function submit(text: string, mode: Delivery = currentDelivery(), includeImages = false) {
+    if (events?.preparing() || recalling()) return null;
     const images = draftImages();
     const comments = draftComments();
     if(sending() || (!text && !images.length && !comments.length) || syncing() || syncError()) return null;
@@ -1043,6 +1149,8 @@ export function createSessions(
   return {
     hasTranscript,
     canResumeQueue,
+    recalling,
+    recallQueued,
     resumeQueue,
     conversation,
     sessions,

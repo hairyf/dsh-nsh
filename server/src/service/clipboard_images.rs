@@ -250,9 +250,15 @@ impl DshNshService {
             r.state.items.iter().flat_map(|m| &m.attachments)
                 .find(|a| a.id == id && a.width.is_some() && a.height.is_some()).cloned()
         };
-        let a = match live {
-            Some(view) => find(&view.lock().unwrap().reducer),
-            None => self.reducers.lock().unwrap().get(&sid).and_then(find),
+        let a = match (live, params["queueItemId"].as_str()) {
+            (Some(view), Some(item)) => view
+                .lock()
+                .unwrap()
+                .queued_attachment(item, &id)
+                .filter(|a| a.width.is_some() && a.height.is_some()),
+            (Some(view), None) => find(&view.lock().unwrap().reducer),
+            (None, None) => self.reducers.lock().unwrap().get(&sid).and_then(find),
+            (None, Some(_)) => None,
         }.ok_or_else(|| anyhow!("image/not-found"))?;
         ensure!(a.size_bytes > 0 && a.size_bytes <= LIMIT as u64, "image/invalid-size");
         let mut reference = json!({"attachmentId":id,"mediaType":a.media_type,"bytes":a.size_bytes,

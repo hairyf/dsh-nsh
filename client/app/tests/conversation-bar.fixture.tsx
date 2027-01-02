@@ -43,9 +43,21 @@ mount(() => {
       : undefined,
     dispatch: (action, payload) => {
       if (action === "sessions/requestId") return JSON.stringify({ ok: true, value: "prompt" });
-      if (action === "sessions/updateQueue" && JSON.parse(payload).op === "resume") {
-        retrySnapshot = { ...store.transcript(), running: true, queue: [] };
-        return JSON.stringify({ ok: true, value: [] });
+      if (action === "sessions/attachment") {
+        return JSON.stringify({
+          ok: true,
+          value:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        });
+      }
+      if (action === "sessions/updateQueue") {
+        const { op, id } = JSON.parse(payload);
+        const chat = store.transcript();
+        const queue = chat.queue.filter(
+          (item) => op !== "resume" && !(op === "remove" && item.id === id),
+        );
+        retrySnapshot = { ...chat, running: op === "resume", queue };
+        return JSON.stringify({ ok: true, value: queue });
       }
       if (action === "plugins/list") return JSON.stringify({ ok: true, value: plugins() });
       if (action === "plugins/bundles") return JSON.stringify({ ok: true, value: [] });
@@ -208,7 +220,34 @@ mount(() => {
       ...store.transcript(),
       backend: "dsh",
       queue: [
-        { id: "q", inboxId: "q", text: "Queued request", sourceKind: "user", attachments: [] },
+        {
+          id: "q",
+          requestId: "r",
+          inboxId: "q",
+          slot: "next-turn",
+          text: "Queued request",
+          sourceKind: "user",
+          attachments: [],
+        },
+        {
+          id: "photo",
+          requestId: "image",
+          inboxId: "photo",
+          slot: "next-turn",
+          text: "Check the image",
+          sourceKind: "user",
+          attachments: [
+            {
+              type: "image",
+              attachment: {
+                name: "preview.png",
+                attachmentId: "img",
+                mediaType: "image/png",
+                bytes: 68,
+              },
+            },
+          ],
+        },
       ],
     };
     store.refreshActiveTranscript();

@@ -732,6 +732,7 @@ export interface AppSettings {
   mathRendering: string;
   visualReplies: boolean;
   hardwareEnterSends: boolean;
+  generationDelivery?: "queue" | "steer";
   chatTextSize: string;
   recapOnOpen: boolean;
   vimMode: boolean;

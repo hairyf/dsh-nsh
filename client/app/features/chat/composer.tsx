@@ -1,3 +1,5 @@
+import { LucideIcon } from "../../../components/gallery-ui/toast-icons";
+import { ComposerQueue } from "./composer-queue";
 import { ChatLayout } from "./layout";
 import { Slot } from "../../../inject/slots";
 import { workspaceCommand } from "../../../inject/workspace";
@@ -226,6 +228,7 @@ export function Composer(props: ComposerProps) {
         !store.runtime().connected ||
         store.starting() ||
         store.sending() ||
+        store.recalling?.() ||
         store.syncing() ||
         !!store.syncError() ||
         (disconnected() && !stop() && !store.canConnectWorkspace?.());
@@ -239,6 +242,8 @@ export function Composer(props: ComposerProps) {
       return zh() ? "连接引擎后即可发送" : "Connect to the engine to send";
     if (chat().questions.length || chat().approvals.length)
       return zh() ? "等你回应…" : "Waiting for your response…";
+    if (chat().running && store.sendMode() === "queue")
+      return zh() ? "加入队列，回复完成后发送…" : "Queue a message for the next turn…";
     if (chat().running) return zh() ? "可直接插话…" : "Send a follow-up…";
     return zh() ? "给 DSH 发消息…" : "Message DSH…";
   };
@@ -331,6 +336,9 @@ export function Composer(props: ComposerProps) {
           >
             <Toolbar />
           </If>
+        </If>
+        <If when={!embedded && !!chat().queue?.length}>
+          <ComposerQueue store={store} />
         </If>
         {embedded?.beforeInput?.()}
         <View
@@ -710,31 +718,34 @@ export function Composer(props: ComposerProps) {
                         <If
                           when={stop()}
                           else={
-                            <Icon
-                              name={resume() ? "play" : "arrow-up"}
-                              size={desktop ? 16 : 21}
-                              weight={2}
-                              tint={
-                                desktop
-                                  ? colors.onAccent
-                                  : disabled()
-                                    ? colors.faint
-                                    : colors.surface
+                            <If
+                              when={resume()}
+                              else={
+                                <LucideIcon
+                                  name="arrow-up"
+                                  size={desktop ? 18 : 21}
+                                  tint={
+                                    desktop
+                                      ? colors.onAccent
+                                      : disabled()
+                                        ? colors.faint
+                                        : colors.surface
+                                  }
+                                />
                               }
-                            />
+                            >
+                              <LucideIcon
+                                name="play"
+                                size={desktop ? 16 : 15}
+                                tint={desktop ? colors.onAccent : colors.surface}
+                              />
+                            </If>
                           }
                         >
-                          <View
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: 2,
-                              backgroundColor: desktop
-                                ? colors.onAccent
-                                : disabled()
-                                  ? colors.faint
-                                  : colors.surface,
-                            }}
+                          <LucideIcon
+                            name="square-filled"
+                            size={12}
+                            tint={desktop ? colors.onAccent : colors.surface}
                           />
                         </If>
                       }

@@ -45,7 +45,8 @@ mount(() => {
           attachments: [],
           sourceKind: "user",
           text: sent.text,
-          mode: "queue",
+          // The Host sends immediately when the previous turn has finished.
+          mode: "now",
           createdAt: sent.timestamp,
         },
       ],

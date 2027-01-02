@@ -25,21 +25,33 @@ for (const [platform, width, colorScheme] of [
     await enter();
     const done = "role:switch[Conversation completion]";
     const approval = "role:switch[Permission requests]";
+    const types = "id:notification-types";
+    const preview = "role:switch[Message previews]";
+    expect(app.shows(done)).toBe(false);
+    expect(app.accessibility(preview)?.checked).toBe("false");
+    await app.press(preview);
+    await app.press(types);
     expect(app.accessibility(done)?.checked).toBe("true");
-    expect(app.accessibility("role:switch[Message previews]")?.checked).toBe("false");
+    expect(app.accessibility(preview)?.checked).toBe("true");
     expect(app.shows("role:switch[Live Activities]")).toBe(
       platform === "android" || platform === "ios",
     );
     await app.press(done);
     await app.press(approval);
     await app.press(approval);
+    expect(app.accessibility(types)?.expanded).toBe(true);
+    await app.press(types);
+    expect(app.shows(approval)).toBe(false);
     if (width < 900) {
       await app.press("id:compact-page-back");
+      await app.type("id:settings-search", "Permission requests");
       await app.press("id:settings-entry-display");
     } else {
       await app.press("id:settings-back-to-app");
       await enter();
     }
+    expect(app.accessibility(preview)?.checked).toBe("true");
+    await app.press(types);
     expect(app.accessibility(done)?.checked).toBe("false");
     expect(app.accessibility(approval)?.checked).toBe("true");
   });

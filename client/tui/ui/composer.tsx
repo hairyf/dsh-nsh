@@ -334,7 +334,7 @@ export function TuiComposer(props: ComposerProps) {
       apply(original ?? draftOf(""), "recall");
       original = undefined;
     } else {
-      if (next.withdraw) withdraw(next.withdraw.id);
+      if (next.withdraw) return void retract(next.withdraw.id, true);
       apply(draftOf(next.entry.text), "recall");
     }
   }
@@ -380,44 +380,24 @@ export function TuiComposer(props: ComposerProps) {
       }, failed);
     }
   }
-  async function withdraw(id: string) {
+  async function retract(id: string, history = false) {
+    if (!enabled() || composing() || searching()) return;
     const entry = store.transcript().queue.find((item) => item.id === id);
-    if (!entry || !sid()) return;
-    const label = t("Queued", "排队");
-    // Do not lose opaque attachments: the text editor has no restaging API.
-    if (
-      entry.sourceKind !== "user" ||
-      entry.attachments.length ||
-      !entry.text ||
-      !entry.inboxId ||
-      (await store.sessionCommand("sessions/updateQueue", {
-        sessionId: sid(),
-        op: "remove",
-        id,
-      })) === null
-    ) {
-      store.showNotice(
-        label,
-        t("Could not withdraw the queued copy.", "未能撤回队列中的消息。"),
-        "warning",
-      );
-      return;
-    }
-    store.showNotice(label, t("Message withdrawn for editing.", "已撤回消息，可重新编辑。"));
-    return entry;
-  }
-  async function retract(id: string, replace = false) {
-    if (!enabled() || composing() || searching() || (!replace && store.draft())) return;
-    const previous = store.draft();
-    const entry = await withdraw(id);
-    if (!entry || disposed) return;
-    apply(draftOf(store.draft() === previous ? entry.text : store.draft() + "\n" + entry.text));
+    const session = sid();
+    const device = store.deviceScope();
+    if (!entry || !session || !(await store.recallQueued(entry))) return;
+    if (disposed || sid() !== session || store.deviceScope() !== device) return;
+    apply(draftOf(store.draft()), history ? "recall" : "silent");
     focus();
+    store.showNotice(
+      t("Queued", "排队"),
+      t("Message withdrawn for editing.", "已撤回消息，可重新编辑。"),
+    );
   }
   function pullBackLast() {
     dock.set(null);
     const last = lastQueuedPrompt(store.transcript().queue);
-    if (last) retract(last.id, true);
+    if (last) void retract(last.id);
   }
   function clearQueue() {
     if (!sid()) return;
@@ -833,7 +813,7 @@ export function TuiComposer(props: ComposerProps) {
               onPress={() => retract(item().id)}
             >
               <Text class="text-xs font-mono text-foreground" style={{ numberOfLines: 1 }}>
-                {(dock() === item().id ? "› " : "· ") + item().text}
+                {(dock() === item().id ? "› " : "· ") + (item().text || t("Attachment", "附件"))}
               </Text>
             </Button>
           )}

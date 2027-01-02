@@ -497,7 +497,12 @@ export function createDshStore(backend: NativeBackendLike) {
   }
   // Terminal ink uses the emulator's default foreground. Its hover palette
   // must use that same terminal's appearance, never a GUI theme override.
-  if (!terminal && settings().colorScheme!=="system") setColorScheme(settings().colorScheme);
+  if (!terminal && settings().colorScheme !== "system") setColorScheme(settings().colorScheme);
+  function acceptSettings(next: AppSettings) {
+    if (next.generationDelivery !== preferences().generationDelivery)
+      chat.sendMode.set(next.generationDelivery ?? "steer");
+    preferences.set(next);
+  }
   function refreshBootstrap(sessionsSynced = false) {
     const s=call<BootstrapSnapshot>("bootstrap");
     if(!s) return;
@@ -510,7 +515,7 @@ export function createDshStore(backend: NativeBackendLike) {
       pairedComputers.set(s.pairedComputers ?? []);
       return;
     }
-    preferences.set(s.settings);
+    acceptSettings(s.settings);
     runtime.set(s.runtime);
     if (s.runtime.connected)
       activateDevice(s.pairedComputers?.find((c) => c.connected)?.id ?? deviceId());
@@ -533,9 +538,12 @@ export function createDshStore(backend: NativeBackendLike) {
     if (sessionsSynced && s.runtime.connected && chat.activeSessionId())
       chat.refreshActiveTranscript();
   }
-  function updateSettings(patch:Partial<AppSettings>){
-    const next=call<AppSettings>("settings/update",patch);
-    if(next){preferences.set(next); if(!terminal && patch.colorScheme) setColorScheme(next.colorScheme);}
+  function updateSettings(patch: Partial<AppSettings>) {
+    const next = call<AppSettings>("settings/update", patch);
+    if (next) {
+      acceptSettings(next);
+      if (!terminal && patch.colorScheme) setColorScheme(next.colorScheme);
+    }
     return next;
   }
   function accept(raw:string){
