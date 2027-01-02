@@ -1,3 +1,4 @@
+import { Slot } from "../../inject/slots";
 import { batch, cleanup, computed, effect, List, Scroll, signal, Text, View, windowSize, type ListRef } from "nsh";
 import { Button, Collapsible } from "nsh/base";
 import { ApprovalCard } from "../../components/native/interaction-cards";
@@ -19,7 +20,7 @@ interface ChatProps {
   onOpenFile: SidePanel["openFile"];
   panelOpen: () => boolean;
   activePanel: () => string;
-  onOpenPlan: () => void;
+  onOpenPanel: (id: string) => void;
   todoFolded: () => boolean;
   questionFolded: () => boolean;
   onToggleQuestionFold?: () => void;
@@ -255,13 +256,15 @@ function Conversation(props: ChatProps) {
         </If>
       </View>
       <WorkingLine store={store} columns={columns} />
-      <If when={!pending() && transcript().timeline.activePlanId && (!props.panelOpen() || props.activePanel() !== "timeline")}>
-        <Button testID="tui-plan-progress" focusable={false} onPress={props.onOpenPlan}
-          style={{ height: CELL_HEIGHT, flexShrink: 0, paddingHorizontal: CELL_WIDTH }}>
-          <Text class={muted} style={one}>{`${transcript().timeline.paused ? "Ⅱ" : "▸"} ${Math.round(transcript().timeline.progressPercent)}% · ${transcript().timeline.planTitle}`}</Text>
-        </Button>
-      </If>
       <If when={!pending()}>
+        <Slot
+          name="conversation.input.dock"
+          store={store}
+          owner={{
+            openPanel: props.onOpenPanel,
+            activePanel: props.panelOpen() ? props.activePanel() : undefined,
+          }}
+        />
         <GoalFooter {...props} rows={rows} />
       </If>
       <If

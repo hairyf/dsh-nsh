@@ -15,6 +15,9 @@ async function openHostPicker(embedded = false) {
     await app.press("id:workspace-open");
     await app.waitFor("id:wc-tab-remote");
     await app.press("id:wc-tab-remote");
+    await app.waitFor("id:wc-remote-url-input");
+    await app.press("id:wc-source");
+    await app.press("id:wc-open-ssh");
   } else await app.keyboard.press("control+shift+o");
   await app.waitFor("id:ssh-connect");
   if (!embedded) {

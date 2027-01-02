@@ -43,6 +43,7 @@ export type SlotName =
   | "conversation.hero.workspace.mark"
   | "conversation.input.activity"
   | "conversation.input.attachments"
+  | "conversation.session.panel.progress"
   | "conversation.input.dock"
   | "conversation.input.left"
   | "conversation.input.model"
@@ -97,6 +98,7 @@ export type SlotName =
   | "plugins.item.control"
   | "plugins.item.preview"
   | "plugins.row.config"
+  | "plugins.library.page"
   | "plugins.section.detail"
   | "plugins.tab"
   | "rightbar"
@@ -318,7 +320,7 @@ export type AppPage =
   | "files"
   | "git"
   | "schedules"
-  | "mcp"
+  | `library:${string}`
   | "providers"
   | `plugin:${string}`;
 
@@ -365,6 +367,7 @@ export interface PluginMeta {
   installSpec?: string;
   /** Provider routes managed by this package and unavailable while disabled. */
   modelProviderPrefixes?: readonly string[];
+  auxiliaryModels?: Readonly<Record<string, { zh: string; en: string }>>;
   /** Supplied by the Host. Only offer a package if the Host actually lists it. */
   hostProvided?: boolean;
   hostRowId?: string;
@@ -439,6 +442,7 @@ type PluginMountPoint =
   | "app.session.hover"
   | "app.composer.end"
   | "app.composer.dock"
+  | "app.composer.status"
   | "app.mode"
   | "app.settings"
   | "app.configuration"
@@ -627,9 +631,18 @@ export interface WorkspaceProvider {
   sessionNotice?: (detail: string | undefined, zh: boolean) => string | undefined;
 }
 
+export interface ComposerStatus {
+  icon: IconName;
+  label: string;
+  value?: string;
+  onPress(): void;
+}
+
 export interface AppPluginAdapter {
   library?: {
     page: string;
+    /** Expose a library tab with a matching plugins.library.page slot. */
+    tab?: { command?: string };
     section: (props: LibrarySectionProps) => JSX.Element;
     itemExtras?: (props: LibraryItemProps) => JSX.Element;
   };
@@ -687,6 +700,7 @@ export interface AppPluginAdapter {
   /** Read the listed summary only. Hovering must never open a session. */
   sessionHover?: (store: DshStore, session: SessionSummary) => SessionHoverItem | null;
   composerEnd?: (props: ComposerEndProps) => JSX.Element;
+  composerStatus?: (store: DshStore, openPanel: (id: string) => void) => ComposerStatus | null;
   composerDock?: (props: { store: DshStore }) => JSX.Element;
   mode?: (props: ModeProps) => JSX.Element;
   /** Host sessions owned by the mode even when it uses a shared project folder. */
@@ -775,7 +789,7 @@ export type TuiScene =
   | "schedules"
   | "devices"
   | "providers"
-  | "mcp"
+  | `plugin:${string}`
   | "plugins";
 
 export type TuiPanelId =
@@ -786,8 +800,7 @@ export type TuiPanelId =
   | "trace"
   | "agents"
   | "workspace"
-  | "plugins"
-  | "timeline";
+  | "plugins";
 
 export interface TuiPanelSpec {
   id: TuiPanelId;
@@ -811,13 +824,13 @@ export interface Surface {
 export interface PanelSlot extends TuiPanelSpec {
   commands: string[];
   labels: [string, string];
-  attachmentWarning: [string, string];
+  attachmentWarning?: [string, string];
   create(
     store: DshStore,
     visible: () => boolean,
   ): {
-    pending(): boolean;
-    submit(text: string, available: boolean): void;
+    pending?(): boolean;
+    submit?(text: string, available: boolean): void;
     render(ctx: Surface): JSX.Element;
   };
 }
@@ -829,15 +842,36 @@ export interface TuiOverlayChoice {
   secret?: { valid: () => boolean; submit: (value: string) => void };
 }
 
+export interface TuiManager {
+  loading(): boolean;
+  error(): string;
+  refresh(): void;
+  fields(): string[];
+  defaults(): Record<string, string>;
+  save(values: Record<string, string>): Promise<boolean>;
+  entries(): {
+    title: string;
+    detail?: string;
+    actions: { label: string; run(): void; confirm?: boolean }[];
+  }[];
+  panelEntries(): { id: string; label: string; detail: string }[];
+}
+
 export interface TuiPluginAdapter {
   panelSlot?: PanelSlot;
+  management?: {
+    id: string;
+    title: string;
+    configure: [string, string];
+    create(store: DshStore): TuiManager;
+  };
   overlay?: {
     id: string;
     drafts?: boolean;
     choices: (store: DshStore, close: () => void) => TuiOverlayChoice[];
   };
   meta: PluginMeta;
-  mountPoints: readonly "tui.side-panel"[];
+  mountPoints: readonly ("tui.side-panel" | "tui.management")[];
 }
 
 export type PluginCommand = {

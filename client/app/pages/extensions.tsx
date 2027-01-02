@@ -1,7 +1,7 @@
 import { mirrorUrl, normalizeRegistry } from "../../shared/plugin-inspection";
 import { PluginUpdateDialog } from "./plugin-update";
 import { SkillsContent } from "./skills";
-import { ConnectorsContent } from "./connectors";
+import { libraryTabs, LibrarySections, LibraryItemExtras } from "../../inject/library";
 import { LibraryCard, libraryCardButton, libraryColumn, libraryExpansion, LibrarySection, LibraryIcon, LibraryScroll, LibrarySearch } from "./library-layout";
 import type { PluginUpdate } from "../../shared/management";
 import { DialogNotice, showAppNotice } from "../ui/notice-toast";
@@ -48,7 +48,7 @@ const installFieldLayout = () =>
 
 export function Plugins(
   p: PageProps & {
-    initialTab?: "connectors";
+    initialTab?: string;
     configuration?: () => string;
     configure?: (name: string) => void;
     startChat?: (prompt: string) => void;
@@ -60,24 +60,29 @@ export function Plugins(
   const localSelection = signal("");
   const selection = p.configuration ?? localSelection;
   const configure = p.configure ?? localSelection.set;
-  const library = linkedSignal((): "plugins" | "skills" | "connectors" => {
+  const library = linkedSignal((): string => {
     selection();
     return p.initialTab ?? "plugins";
   });
   const strip = underlineTabsLook();
-  const plugins = () => library() === "plugins";
+  const extraTabs = computed(() => libraryTabs(s));
+  const selectedTab = () => extraTabs().find((item) => item.page === library());
+  const plugins = () => !skills() && !selectedTab();
   const skills = () => library() === "skills";
-  const connectors = () => library() === "connectors";
   const tab = signal<PluginTab>("market");
   const tabs = segmentedLook();
   const filter = signal<PluginFilter>("all");
   const query = signal("");
   const update = signal<PluginUpdate | null>(null);
   const listWidth = signal(960);
-  const tabWidths = [signal(0), signal(0), signal(0)] as const;
+  const tabWidths = [signal(0), signal(0)] as const;
+  const extraWidths = signal<Record<string, number>>({});
   // Gallery Underlined tabs measure bare labels so hiding icons can't change the fit check.
   const iconsFit = () =>
-    tabWidths.reduce((sum, width) => sum + width() + TAB_ICON_ROOM + 18, 4) <= listWidth();
+    [
+      ...tabWidths.map((width) => width()),
+      ...extraTabs().map((item) => extraWidths()[item.page] ?? 0),
+    ].reduce((sum, width) => sum + width + TAB_ICON_ROOM + 18, 4) <= listWidth();
   const installOpen = signal(false);
   const installSpec = signal("");
   const directoryPicker = createFilePicker(t);
@@ -88,7 +93,7 @@ export function Plugins(
   const listError = () =>
     m.errors().plugins || (tab() !== "installed" ? m.errors().market : undefined);
   let scrollY = 0;
-  m.observe(s, () => (plugins() || connectors() ? "plugins" : null));
+  m.observe(s, () => (!skills() ? "plugins" : null));
   m.observe(s, () => (plugins() ? "market" : null));
   const lang = () => s.settings().lang;
   const iconFor = (name: string) =>
@@ -244,6 +249,20 @@ export function Plugins(
     installOpen.set(false);
     if (installing()) m.cancelInstall();
   };
+  let selectedPage: string | undefined;
+  effect(() => {
+    const current = selectedTab()?.page;
+    if (selectedPage && selectedPage !== current) {
+      const previous = selectedPage;
+      const scope = s.deviceScope();
+      queueMicrotask(() => {
+        if (s.deviceScope() !== scope || selectedTab()?.page === previous) return;
+        closeInstall();
+        if (library() === previous && m.pluginDiscovery() !== "pending") library.set("plugins");
+      });
+    }
+    selectedPage = current;
+  });
   const openInstallModal = async (item?: Bundle) => {
     const pending = m.pendingInstall();
     if (pending?.update) {
@@ -568,6 +587,8 @@ export function Plugins(
               compact={p.compact}
               back={back}
               busy={isBusy(item())}
+              update={m.pluginUpdates()[item().name]}
+              onUpdate={update.set}
               toggle={canToggle(item()) ? toggle : undefined}
               settings={settingsFor(item().name)}
               install={() => void openInstallModal(item())}
@@ -585,7 +606,7 @@ export function Plugins(
             <View style={strip.rule} />
             <Scroll horizontal scrollbar={false} style={{ flexGrow: 0 }}>
               <Tabs
-                accessibilityLabel={t("插件、技能和连接器", "Plugins, skills and connectors")}
+                accessibilityLabel={t("扩展库", "Library")}
                 style={strip.style}
                 indicatorStyle={strip.indicatorStyle}
               >
@@ -620,23 +641,36 @@ export function Plugins(
                     selected={skills()}
                   />
                 </Tab>
-                <Tab
-                  testID="library-tab-connectors"
-                  {...strip.tab({ selected: connectors })}
-                  selected={connectors()}
-                  onPress={() => {
-                    searchFocused.set(false);
-                    library.set("connectors");
+                <Each of={extraTabs()} key={(item) => item.page}>
+                  {(item) => {
+                    const selected = () => library() === item().page;
+                    return (
+                      <Tab
+                        testID={"library-tab-" + item().page}
+                        {...strip.tab({ selected })}
+                        selected={selected()}
+                        onPress={() => {
+                          searchFocused.set(false);
+                          library.set(item().page);
+                        }}
+                      >
+                        <TabTitle
+                          underline
+                          icon={iconsFit() ? item().meta.icon : undefined}
+                          onWidth={(width) =>
+                            extraWidths.update((widths) =>
+                              widths[item().page] === width
+                                ? widths
+                                : { ...widths, [item().page]: width },
+                            )
+                          }
+                          name={t(item().meta.title.zh, item().meta.title.en)}
+                          selected={selected()}
+                        />
+                      </Tab>
+                    );
                   }}
-                >
-                  <TabTitle
-                    underline
-                    icon={iconsFit() ? "link" : undefined}
-                    onWidth={tabWidths[2].set}
-                    name={t("连接器", "Connectors")}
-                    selected={connectors()}
-                  />
-                </Tab>
+                </Each>
               </Tabs>
             </Scroll>
           </View>
@@ -648,15 +682,24 @@ export function Plugins(
               when={skills()}
               else={
                 <LibraryScroll
-                  id="library-connectors-page"
+                  id={"library-" + library() + "-page"}
                   compact={p.compact}
                   resize={listWidth.set}
                 >
-                  <ConnectorsContent
+                  <Slot
+                    name="plugins.library.page"
+                    entryKey={library()}
                     store={s}
-                    single={p.compact || listWidth() < 700}
-                    narrow={listWidth() < 520}
-                    install={openInstallModal}
+                    owner={{
+                      sessionId: null,
+                      library: {
+                        Sections: LibrarySections,
+                        ItemExtras: LibraryItemExtras,
+                        single: () => p.compact || listWidth() < 700,
+                        narrow: () => listWidth() < 520,
+                        install: openInstallModal,
+                      },
+                    }}
                   />
                 </LibraryScroll>
               }

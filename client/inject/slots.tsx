@@ -101,9 +101,13 @@ export function Slot(p: {
       }
       return p.children;
     }
-    const selected =
-      spec?.kind === "keyed" ? entries.filter((e) => e.options.key === p.entryKey) : entries;
-    return selected.length ? selected.map((e) => draw(e, spec?.kind === "single" ? p.children : undefined)) : p.children;
+    let selected = entries;
+    if (spec?.kind === "keyed") selected = entries.filter((e) => e.options.key === p.entryKey);
+    if (spec?.kind === "list")
+      selected = entries.filter((e) => !e.select || e.select(props) != null);
+    return selected.length
+      ? selected.map((e) => draw(e, spec?.kind === "single" ? p.children : undefined))
+      : p.children;
   });
   return <>{render()}</>;
 }

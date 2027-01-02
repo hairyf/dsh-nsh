@@ -1,7 +1,20 @@
 import { catalog } from "../../registry/catalog";
 import { listedPlugins } from "../../registry/plugin-list";
+import { tuiManagers } from "../../inject/tui";
+import type { TuiPluginAdapter } from "../../inject/tui-types";
 import { registeredProviders } from "../../inject/providers";
-import { computed, effect, keymap, linkedSignal, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import {
+  computed,
+  effect,
+  keymap,
+  linkedSignal,
+  Scroll,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ScrollRef,
+} from "nsh";
 import { listRow } from "../../components/gallery-ui/look/surface";
 import { buttonLook, buttonLabel } from "../../components/gallery-ui/look/button";
 import { Button, Checkbox } from "nsh/base";
@@ -11,7 +24,16 @@ import type { DshStore } from "../../shared/app-store";
 import type { GatewayState } from "../../shared/contracts/gateway";
 import type { ChannelTestResult, RpcResult } from "../../shared/domain-types";
 import { cleanText } from "../messages/transcript-model";
-import { bundleSummary, bundleTitle, componentSwitch, mcpDraft, taskRule, taskTitle, tuiBundles, tuiGroup, type Manager } from "../../shared/management";
+import {
+  bundleSummary,
+  bundleTitle,
+  componentSwitch,
+  taskRule,
+  taskTitle,
+  tuiBundles,
+  tuiGroup,
+  type Manager,
+} from "../../shared/management";
 import { pluginComponents } from "../../shared/plugin-catalog";
 import type { TuiScene } from "../types/navigation";
 import { localized } from "../utils/locale";
@@ -44,7 +66,32 @@ export function TuiManagementScene(props: ManagementProps) {
   </If>;
 }
 
+type ManagerSlot = NonNullable<TuiPluginAdapter["management"]>;
+
 function CatalogScene(props: ManagementProps) {
+  const extension = computed(() =>
+    tuiManagers(props.store).find((item) => "plugin:" + item.id === props.scene()),
+  );
+  const pluginScene = () => props.scene().startsWith("plugin:");
+  effect(() => {
+    if (pluginScene() && !extension()) untracked(props.onBack);
+  });
+  return (
+    <If when={pluginScene()} else={<ManagerPage {...props} />}>
+      <Each
+        of={extension() ? [extension()!] : []}
+        key={(slot) =>
+          JSON.stringify([slot.id, props.store.deviceScope(), props.store.runtime().dshPid])
+        }
+      >
+        {(slot) => <ManagerPage {...props} slot={slot()} />}
+      </Each>
+    </If>
+  );
+}
+
+function ManagerPage(props: ManagementProps & { slot?: ManagerSlot }) {
+  const custom = props.slot?.create(props.store);
   const t = (en: string, zh: string) => localized(props.store.settings().lang, en, zh);
   const m = () => props.store.management;
   // The same scene host can remain mounted when switching managers.
@@ -57,12 +104,17 @@ function CatalogScene(props: ManagementProps) {
   const manager = (): Manager | null => {
     const page = props.scene();
     if (page === "plugins") return market() ? "market" : "plugins";
-    return page === "schedules" || page === "mcp" ? page : null;
+    return page === "schedules" ? page : null;
   };
   m().observe(props.store, manager);
-  const error = () => manager() ? m().errors()[manager()!] : undefined;
-  const busy = () => manager() ? !!m().loading()[manager()!] : false;
-  const refresh = () => { const page = manager(); if (page) m().refresh(page); else props.store.refreshBootstrap(); };
+  const error = () => (custom ? custom.error() : manager() ? m().errors()[manager()!] : undefined);
+  const busy = () => (custom ? custom.loading() : manager() ? !!m().loading()[manager()!] : false);
+  const refresh = () => {
+    if (custom) return custom.refresh();
+    const page = manager();
+    if (page) void m().refresh(page);
+    else props.store.refreshBootstrap();
+  };
   const pending = linkedSignal((): { title: string; action: Action } | null => {
     props.scene(); props.store.deviceScope(); selectedBundle(); return null;
   });
@@ -149,19 +201,42 @@ function CatalogScene(props: ManagementProps) {
   const trusted = signal(false);
   const host = () => `${props.store.runtime().profile}:${props.store.runtime().dshPid}:${props.store.runtime().dshUrl}`;
   let reviewedHost = "";
-  let reviewBody: ScrollRef | undefined, reviewOffset = 0;
-  const scrollReview = (n: number) => reviewBody?.scrollTo({ y: Math.max(0, reviewOffset + n * CELL_HEIGHT), animated: false });
-  const values = linkedSignal((): Record<string, string> => { props.scene(); return {}; });
-  const form = linkedSignal((): boolean => { props.scene(); return false; });
-  const title = () => details() ? bundleTitle(catalog.display(details()!), props.store.settings().lang) : ({
-    schedules: t("Schedules", "定时任务"),
-    devices: t("Devices", "设备"), providers: t("Providers", "提供商"),
-    mcp: "MCP", plugins: market() ? t("Plugin market", "插件市场") : t("Plugins", "插件"),
-  } as Partial<Record<TuiScene, string>>)[props.scene()] ?? "";
-  const fields = () => ({ devices: ["name", "address"],
-    schedules: error() ? [] : ["title", "expression", "timeZone", "prompt"], providers: ["name", "baseUrl", "apiKey", "models"],
-    mcp: m().revision() ? ["name", "transport", "commandOrUrl"] : [], plugins: error() || details() ? [] : ["spec"],
-  } as Partial<Record<TuiScene, string[]>>)[props.scene()] ?? [];
+  let reviewBody: ScrollRef | undefined,
+    reviewOffset = 0;
+  const scrollReview = (n: number) =>
+    reviewBody?.scrollTo({ y: Math.max(0, reviewOffset + n * CELL_HEIGHT), animated: false });
+  const values = linkedSignal((): Record<string, string> => {
+    props.scene();
+    return {};
+  });
+  const form = linkedSignal((): boolean => {
+    props.scene();
+    return false;
+  });
+  const title = () =>
+    props.slot
+      ? props.slot.title
+      : details()
+        ? bundleTitle(catalog.display(details()!), props.store.settings().lang)
+        : ((
+            {
+              schedules: t("Schedules", "定时任务"),
+              devices: t("Devices", "设备"),
+              providers: t("Providers", "提供商"),
+              plugins: market() ? t("Plugin market", "插件市场") : t("Plugins", "插件"),
+            } as Partial<Record<TuiScene, string>>
+          )[props.scene()] ?? "");
+  const fields = () =>
+    custom?.fields() ??
+    (
+      {
+        devices: ["name", "address"],
+        schedules: error() ? [] : ["title", "expression", "timeZone", "prompt"],
+        providers: ["name", "baseUrl", "apiKey", "models"],
+        plugins: error() || details() ? [] : ["spec"],
+      } as Partial<Record<TuiScene, string[]>>
+    )[props.scene()] ??
+    [];
   const mutate = (method: string, params: Record<string, unknown>) => {
     if (props.store.call(method, params) === null) return false;
     props.store.refreshBootstrap();
@@ -217,20 +292,14 @@ function CatalogScene(props: ManagementProps) {
           timing: { kind: "cron", cron: { expression: data.expression.trim(), time_zone: data.timeZone.trim() } } });
         break;
       }
-      case "mcp": {
-        const transport = data.transport.trim();
-        if (transport !== "stdio" && transport !== "streamable-http") {
-          props.store.showNotice("MCP", "stdio / streamable-http", "warning"); return;
-        }
-        ok = await m().saveServer({ ...mcpDraft(), name: data.name.trim(), transport,
-          [transport === "stdio" ? "command" : "url"]: data.commandOrUrl.trim() }, m().revision()!);
-        break;
-      }
-      default: return;
+      default:
+        if (!custom) return;
+        ok = await custom.save(data);
     }
     if (ok) { values.set({}); form.set(false); market.set(false); }
   }
   const entries = computed((): Entry[] => {
+    if (custom) return custom.entries();
     const settings = props.store.settings();
     const state = (on: boolean) => on ? t("On", "开启") : t("Off", "关闭");
     const flip = (on: boolean) => on ? t("Disable", "停用") : t("Enable", "启用");
@@ -389,14 +458,6 @@ function CatalogScene(props: ManagementProps) {
         }
         return rows;
       }
-      case "mcp": {
-        const revision = m().revision()!;
-        return [...m().servers().map(s => ({ title: s.name, detail: [s.raw?.transport, s.state, s.error].filter(Boolean).join("  "),
-          actions: [{ label: flip(s.state !== "off"), confirm: true, run: () => void m().toggleServer(s.id, s.state === "off", revision) },
-            ...(s.inherited ? [] : [{ label: t("Remove", "移除"), confirm: true, run: () => void m().deleteServer(s.id, revision) }])] })),
-          ...m().status().map(s => ({ title: `${s.name}  ${s.status.state}`, detail: s.status.lastError ?? s.status.reason,
-            actions: s.configured ? [{ label: t("Restart", "重启"), confirm: true, run: () => void m().restartServer(s.name) }] : [] }))];
-      }
       case "devices":
         return props.store.remoteHosts().map((h) => {
           const probe = probes().get(h.id);
@@ -475,7 +536,7 @@ function CatalogScene(props: ManagementProps) {
   function add() {
     if (!fields().length) return;
     active = 0;
-    values.set(props.scene() === "mcp" ? { transport: "streamable-http" } : {});
+    values.set(custom?.defaults() ?? {});
     form.set(true);
   }
   function focus(step: number) {
@@ -525,7 +586,7 @@ function CatalogScene(props: ManagementProps) {
     );
   });
   return (
-    <View testID={`tui-${props.scene()}-scene`} class="flex-1 bg-background px-2">
+    <View testID={`tui-${props.slot?.id ?? props.scene()}-scene`} class="flex-1 bg-background px-2">
       <View class="flex-row justify-between">
         <Text class="text-xs font-mono font-bold text-foreground">{title()}</Text>
         <Button focusable={false} onPress={escape}><Text class="text-xs font-mono text-muted-foreground">Esc ↩</Text></Button>
@@ -624,11 +685,23 @@ function CatalogScene(props: ManagementProps) {
       </If>
       <If when={!pending() && !form() && !review()}>
         <View class="flex-row flex-wrap gap-2">
-          <If when={manager()}><Button focusable={false} onPress={refresh}><Text class="text-xs font-mono text-foreground">{t("Refresh", "刷新")}</Text></Button></If>
-          <If when={fields().length > 0}><Button focusable={false} onPress={add}><Text class="text-xs font-mono text-foreground">{t("[A] Add", "[A] 添加")}</Text></Button></If>
-          <If when={props.scene() === "plugins"}><Button focusable={false} onPress={toggleMarket}>
-            <Text class="text-xs font-mono text-foreground">{market() ? t("[M] Installed", "[M] 已安装") : t("[M] Market", "[M] 市场")}</Text>
-          </Button></If>
+          <If when={custom || manager()}>
+            <Button focusable={false} onPress={refresh}>
+              <Text class="text-xs font-mono text-foreground">{t("Refresh", "刷新")}</Text>
+            </Button>
+          </If>
+          <If when={fields().length > 0}>
+            <Button focusable={false} onPress={add}>
+              <Text class="text-xs font-mono text-foreground">{t("[A] Add", "[A] 添加")}</Text>
+            </Button>
+          </If>
+          <If when={props.scene() === "plugins"}>
+            <Button focusable={false} onPress={toggleMarket}>
+              <Text class="text-xs font-mono text-foreground">
+                {market() ? t("[M] Installed", "[M] 已安装") : t("[M] Market", "[M] 市场")}
+              </Text>
+            </Button>
+          </If>
           <If when={props.scene() === "devices"}>
             <Button focusable={false} disabled={pairing() === "busy"} onPress={pairAndCopy}>
               <Text class="text-xs font-mono text-foreground">

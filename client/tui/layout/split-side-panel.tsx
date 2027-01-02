@@ -9,15 +9,19 @@ import { localized } from "../utils/locale";
 import { createSidePanel, type ControlledPanel, type SidePanel } from "../side-panel/controller";
 import { type Surface } from "../side-panel/surface";
 import { InfoPanel, TodoPanel, JobsPanel, AgentsPanel } from "../side-panel/session-panels";
-import { TimelinePanel, TrajectoryPanel } from "../side-panel/activity-panels";
+import { TrajectoryPanel } from "../side-panel/trace-panel";
 import { PluginsPanel, WorkspacePanel } from "../side-panel/resource-panels";
 
 export { createSidePanel };
 
 const labels: Record<string, [string, string]> = {
-  todo: ["Todos", "待办"], info: ["Info", "信息"], jobs: ["Jobs", "任务"],
-  trace: ["Trace", "轨迹"], agents: ["Agents", "代理"],
-  workspace: ["Workspace", "工作区"], plugins: ["Plugins", "插件"], timeline: ["Timeline", "时间线"],
+  todo: ["Todos", "待办"],
+  info: ["Info", "信息"],
+  jobs: ["Jobs", "任务"],
+  trace: ["Trace", "轨迹"],
+  agents: ["Agents", "代理"],
+  workspace: ["Workspace", "工作区"],
+  plugins: ["Plugins", "插件"],
 };
 
 type ExpandPanel = (id: "jobs" | "agents" | "trace" | "workspace") => void;
@@ -214,7 +218,6 @@ export function SplitSidePanel(props: Props) {
               <If when={active() === "agents"}><AgentsPanel ctx={ctx} /></If>
               <Each of={mountedPlugin()}>{slot => slot().render(ctx)}</Each>
               <If when={active() === "trace"}><TrajectoryPanel ctx={ctx} /></If>
-              <If when={active() === "timeline"}><TimelinePanel ctx={ctx} /></If>
               <If when={active() === "workspace"}><WorkspacePanel ctx={ctx} /></If>
               <If when={active() === "plugins"}><PluginsPanel ctx={ctx} /></If>
             </View>

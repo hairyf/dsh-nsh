@@ -58,3 +58,25 @@ for (const [platform, width, colorScheme] of [
     },
   );
 }
+
+test("disabling connectors removes the tab and editor and releases its account watch", async () => {
+  const app = await open("./connectors.fixture.tsx", {
+    platform: "windows",
+    width: 1120,
+    height: 820,
+    reducedMotion: true,
+  });
+  await app.waitFor("id:mcp-add");
+  await app.press("id:mcp-add");
+  await app.type("id:mcp-name", "Unsaved");
+  await app.keyboard.press("mod+shift+5");
+  await app.waitFor("id:library-tab-connectors", { state: "gone" });
+  expect(app.count("id:mcp-name")).toBe(0);
+  expect(app.count("id:library-connectors-page")).toBe(0);
+  await app.keyboard.press("mod+shift+5");
+  await app.waitFor("id:library-tab-connectors");
+  await app.press("id:library-tab-connectors");
+  await app.waitFor("id:mcp-add");
+  await app.press("id:mcp-add");
+  expect(app.value("id:mcp-name")).toBe("");
+});

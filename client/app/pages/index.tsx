@@ -141,8 +141,8 @@ export function PageHost(
           startChat={p.startChat}
         />
       </If>
-      <If when={p.page() === "mcp"}>
-        <Plugins {...p} initialTab="connectors" />
+      <If when={p.page().startsWith("library:")}>
+        <Plugins {...p} initialTab={p.page().slice("library:".length)} />
       </If>
       <If when={p.page() === "providers"}>
         <Providers {...p} />

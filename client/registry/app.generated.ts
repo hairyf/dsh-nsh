@@ -20,6 +20,8 @@ import { metadata as connectorsMeta } from "../../plugins/builtin/connectors/met
 import * as connectors from "../../plugins/builtin/connectors/apply";
 import { metadata as execHostMeta } from "../../plugins/builtin/exec-host/meta";
 import * as execHost from "../../plugins/builtin/exec-host/apply";
+import { metadata as timelineMeta } from "../../plugins/builtin/timeline/meta";
+import * as timeline from "../../plugins/builtin/timeline/apply";
 export const entries = [
   { metadata: rewindMeta, ...rewind },
   { metadata: cuaAnimationsMeta, ...cuaAnimations },
@@ -32,4 +34,5 @@ export const entries = [
   { metadata: kernelMeta, ...kernel },
   { metadata: connectorsMeta, ...connectors },
   { metadata: execHostMeta, ...execHost },
+  { metadata: timelineMeta, ...timeline },
 ] as const;

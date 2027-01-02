@@ -1,12 +1,45 @@
 use super::*;
-use crate::types::{TimelineState, TimelineTask};
+use crate::inject::registry::timeline::shown;
 
-fn shown(view: &Value) -> Option<&Value> {
-    let trees = rows(&view["trees"]);
-    trees
-        .iter()
-        .find(|t| t["id"] == view["activeTreeId"])
-        .or_else(|| trees.last())
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod host_tests;
+
+impl DshConnection {
+    pub async fn timeline_rpc(&self, endpoint: &str, payload: Value) -> Result<Value> {
+        let rpc_id = uuid::Uuid::new_v4().to_string();
+        let path = format!("/timeline/{}", endpoint.trim_start_matches('/'));
+        let body = json!({
+            "type": "client-request",
+            "rpcId": rpc_id,
+            "method": endpoint,
+            "payload": payload
+        });
+        let resp = self.send_http("POST", &path, Some(body), None).await?;
+        let status = resp.status();
+        if status != reqwest::StatusCode::OK {
+            bail!("DSH /timeline/{endpoint} HTTP {status}");
+        }
+        let reply: Value = resp.json().await?;
+        if reply["type"] != "server-response" || reply["rpcId"] != rpc_id {
+            bail!("DSH /timeline/{endpoint}: invalid response envelope or mismatched rpcId");
+        }
+        let result = &reply["result"];
+        match result["ok"].as_bool() {
+            Some(true) => result
+                .get("value")
+                .cloned()
+                .ok_or_else(|| anyhow!("DSH /timeline/{endpoint} missing value")),
+            Some(false) => bail!(
+                "DSH /timeline/{endpoint} {}: {}",
+                result["error"]["code"].as_str().unwrap_or("error"),
+                result["error"]["message"]
+                    .as_str()
+                    .unwrap_or("request rejected")
+            ),
+            None => bail!("DSH /timeline/{endpoint} malformed result"),
+        }
+    }
 }
 
 fn priority(input: &Value) -> Result<Value> {
@@ -51,7 +84,29 @@ async fn edit(conn: &DshConnection, payload: Value) -> Result<Value> {
 }
 
 impl DshNshService {
-    pub(super) async fn edit_timeline_host(
+    pub(super) async fn edit_timeline(&self, params: Value) -> Result<Value> {
+        let sid = require_str(&params, "sessionId")?;
+        let session = self.session_summary(&sid)?;
+        if session.backend != "dsh" {
+            bail!("timeline/edit requires a DSH session");
+        }
+        let conn = self.host_connection().await?;
+        let observed = self.session_watch(&sid).and_then(|live| {
+            let live = live.lock().unwrap();
+            if live.ready {
+                live.reducer.state.timeline.active_plan_id.clone()
+            } else {
+                None
+            }
+        });
+        let result = self
+            .edit_timeline_host(&conn, session, params, observed)
+            .await;
+        let _lease = self.current_connection(&conn).await?;
+        result
+    }
+
+    async fn edit_timeline_host(
         &self,
         conn: &DshConnection,
         session: SessionSummary,
@@ -138,6 +193,7 @@ impl DshNshService {
         if saved["dispatch"] == false || !saved["annotation"]["reply"].is_null() {
             return Ok(saved);
         }
+        drop(self.current_connection(conn).await?);
         let message = prompt(&saved, zh);
         let sent = self
             .prompt_host_session(session, &message, "now", &[], Some(&id))
@@ -207,207 +263,4 @@ fn prompt(saved: &Value, zh: bool) -> String {
         ),
     };
     format!("{}\n\n{body}", lines.join("\n"))
-}
-
-pub(super) fn snapshot(state: &mut TimelineState, view: &Value) {
-    // Import preparation is private to the projection and absent from its wire view.
-    let prepared = state.projection["prepared"].take();
-    state.projection = json!({"trees":rows(&view["trees"]),"reports":rows(&view["reports"]),
-        "activeTreeId":view["activeTreeId"],"prepared":prepared});
-    render(state);
-}
-
-pub(super) fn event(state: &mut TimelineState, kind: &str, data: &Value) {
-    if state.projection.is_null() {
-        snapshot(state, &Value::Null);
-    }
-    let view = &mut state.projection;
-    let trees = view["trees"].as_array_mut().unwrap();
-    match kind {
-        "plugin:timeline/import" if data["prepared"] == true => view["prepared"] = data.clone(),
-        "plugin:timeline/tree" | "plugin:timeline/import" | "plugin:timeline/import-ready" => {
-            let tree = if kind == "plugin:timeline/import-ready" {
-                if !data["callId"].is_string() || view["prepared"]["callId"] != data["callId"] {
-                    return;
-                }
-                view["prepared"].take()["tree"].clone()
-            } else {
-                data["tree"].clone()
-            };
-            if !tree["id"].is_string() || !tree["tasks"].is_array() {
-                return;
-            }
-            view["activeTreeId"] = tree["id"].clone();
-            let trees = view["trees"].as_array_mut().unwrap();
-            if let Some(old) = trees.iter_mut().find(|t| t["id"] == tree["id"]) {
-                if kind == "plugin:timeline/tree" {
-                    *old = tree;
-                }
-            } else {
-                trees.push(tree);
-            }
-        }
-        "plugin:timeline/select" => {
-            if trees.iter().any(|t| t["id"] == data["treeId"]) {
-                view["activeTreeId"] = data["treeId"].clone();
-            }
-        }
-        "plugin:timeline/remove" => {
-            let Some(i) = trees.iter().position(|t| t["id"] == data["treeId"]) else {
-                return;
-            };
-            trees.remove(i);
-            let next = trees
-                .get(i)
-                .or_else(|| trees.last())
-                .map(|t| t["id"].clone())
-                .unwrap_or_default();
-            if view["activeTreeId"] == data["treeId"] {
-                view["activeTreeId"] = next;
-            }
-        }
-        "plugin:timeline/priority" => {
-            let Some(tree) = trees.iter_mut().find(|t| t["id"] == data["treeId"]) else {
-                return;
-            };
-            let Some(tasks) = tree["tasks"].as_array_mut() else {
-                return;
-            };
-            if let Some(task) = tasks
-                .iter_mut()
-                .find(|t| t["id"] == data["taskId"] && t["status"] != "retired")
-            {
-                task["priority"] = data["priority"].clone();
-                task["updatedAt"] = data["createdAt"].clone();
-            }
-        }
-        "plugin:timeline/report" => {
-            let report = &data["report"];
-            let Some(end) = report["end"].as_u64() else {
-                return;
-            };
-            if report["start"].as_u64().is_none_or(|start| start > end) {
-                return;
-            }
-            let reports = view["reports"].as_array_mut().unwrap();
-            let newest = reports
-                .iter()
-                .filter(|r| r["level"] == 0)
-                .filter_map(|r| r["end"].as_u64())
-                .fold(end, u64::max);
-            let cutoff = newest.saturating_sub(7 * 24 * 60 * 60 * 1000);
-            reports.retain(|r| {
-                r["id"] != report["id"] && r["end"].as_u64().is_some_and(|at| at >= cutoff)
-            });
-            reports.push(report.clone());
-            let excess = reports.len().saturating_sub(5 * 7 * 24 * 60);
-            reports.drain(..excess);
-        }
-        _ => return,
-    }
-    render(state);
-}
-
-fn render(state: &mut TimelineState) {
-    let view = &state.projection;
-    state.reports = rows(&view["reports"])
-        .iter()
-        .map(|report| {
-            ["progress", "uncertainties", "userActions"]
-                .iter()
-                .flat_map(|k| rows(&report["summary"][*k]))
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .filter(|s| !s.is_empty())
-        .collect();
-    let tree = shown(view).unwrap_or(&Value::Null);
-    state.active_plan_id = tree["id"].as_str().map(str::to_owned);
-    state.plan_title = tree["title"].as_str().unwrap_or_default().into();
-    let tasks = rows(&tree["tasks"]);
-    let mut children = BTreeMap::new();
-    for task in tasks.iter().filter(|t| t["status"] != "retired") {
-        children
-            .entry(task["parent"].as_str())
-            .or_insert_with(Vec::new)
-            .push(task);
-    }
-    let mut statuses = BTreeMap::new();
-    let (progress, status) = measure(None, &mut children, &mut statuses);
-    state.paused = status == "paused";
-    state.progress_percent = if status == "done" {
-        100
-    } else if progress <= 0.0 {
-        0
-    } else {
-        (progress * 100.0).floor().clamp(1.0, 99.0) as u8
-    };
-    state.tasks = tasks
-        .iter()
-        .filter_map(|task| {
-            let id = task["id"].as_str()?;
-            Some(TimelineTask {
-                id: id.into(),
-                title: task["title"].as_str()?.into(),
-                status: statuses
-                    .get(id)
-                    .copied()
-                    .unwrap_or(task["status"].as_str()?)
-                    .into(),
-                priority: task["priority"]
-                    .as_str()
-                    .and_then(|p| p.strip_prefix('P')?.parse::<u8>().ok())
-                    .filter(|p| *p <= 3),
-                note: task["note"].as_str().unwrap_or_default().into(),
-                parent_id: task["parent"].as_str().map(str::to_owned),
-                updated_at: task["updatedAt"].as_u64().unwrap_or_default(),
-            })
-        })
-        .filter(|t| t.status != "retired")
-        .collect();
-}
-
-// Groups are weighted by their immediate children, not by descendant count.
-fn measure<'a>(
-    parent: Option<&'a str>,
-    children: &mut BTreeMap<Option<&'a str>, Vec<&'a Value>>,
-    statuses: &mut BTreeMap<&'a str, &'a str>,
-) -> (f64, &'a str) {
-    let Some(tasks) = children.remove(&parent) else {
-        return (0.0, "pending");
-    };
-    let weight = |t: &Value| t["timeShare"].as_f64().filter(|n| *n > 0.0).unwrap_or(1.0);
-    let largest = tasks.iter().map(|t| weight(t)).fold(0.0, f64::max);
-    let (mut total, mut sum) = (0.0, 0.0);
-    let order = ["done", "pending", "paused", "blocked", "active"];
-    let mut rank = 0;
-    for task in tasks {
-        let Some(id) = task["id"].as_str() else {
-            continue;
-        };
-        let (fraction, status) = if children.contains_key(&Some(id)) {
-            measure(Some(id), children, statuses)
-        } else {
-            let status = task["status"].as_str().unwrap_or("pending");
-            let done = task["done"][0].as_f64().unwrap_or_default();
-            let steps = task["done"][1].as_f64().filter(|n| *n > 0.0).unwrap_or(1.0);
-            (if status == "done" { 1.0 } else { done / steps }, status)
-        };
-        statuses.insert(id, status);
-        rank = rank.max(order.iter().position(|s| *s == status).unwrap_or(1));
-        total += weight(task) / largest;
-        sum += weight(task) / largest * fraction;
-    }
-    if total == 0.0 {
-        return (0.0, "pending");
-    }
-    (
-        if rank == 0 {
-            1.0
-        } else {
-            (sum / total).clamp(0.0, 0.9999)
-        },
-        order[rank],
-    )
 }

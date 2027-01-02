@@ -39,7 +39,17 @@ test("terminal: side chat editing and panel navigation", async () => {
 
 for (const columns of [94, 132, 260]) {
   test(`terminal: cycle all 9 sidebar tabs at ${columns} columns`, async () => {
-    const ids = ["todo", "info", "jobs", "plugin:btw", "trace", "agents", "workspace", "plugins", "timeline"];
+    const ids = [
+      "todo",
+      "info",
+      "jobs",
+      "plugin:btw",
+      "trace",
+      "agents",
+      "workspace",
+      "plugins",
+      "plugin:timeline",
+    ];
     const app = await open("./panel.fixture.tsx", { width: 8 * columns, height: 16 * 36 });
     await app.waitFor("id:tui-launchpad-input");
     await app.keyboard.press("ctrl+n");

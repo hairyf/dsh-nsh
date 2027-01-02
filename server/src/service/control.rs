@@ -1,10 +1,10 @@
 //! Mutations return Host receipts. Only session/follow projects the resulting state.
 use super::*;
+use crate::inject::registry::timeline;
 use crate::types::{GoalState, TeamTask, TodoItem};
 
 #[cfg(test)]
 mod tests;
-mod timeline;
 
 impl DshNshService {
     pub(super) async fn control(&self, action: &str, params: Value) -> Result<Value> {
@@ -17,25 +17,12 @@ impl DshNshService {
             bail!("{action} requires a DSH session");
         }
         let conn = self.host_connection().await?;
-        let live = self
-            .follow
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|f| f.sid == sid)
-            .map(|f| f.live.clone());
-        let observed = live.and_then(|live| {
-            let v = live.lock().unwrap();
-            let state = &v.reducer.state;
-            v.ready
-                .then(|| (state.goal.clone(), state.timeline.active_plan_id.clone()))
+        let observed = self.session_watch(&sid).and_then(|live| {
+            let live = live.lock().unwrap();
+            live.ready.then(|| live.reducer.state.goal.clone())
         });
         match action {
-            "goal/set" => goal(&conn, &sid, &params, observed.map(|o| o.0)).await,
-            "timeline/edit" => {
-                self.edit_timeline_host(&conn, session, params, observed.and_then(|o| o.1))
-                    .await
-            }
+            "goal/set" => goal(&conn, &sid, &params, observed).await,
             _ => bail!("unsupported control: {action}"),
         }
     }
@@ -247,13 +234,7 @@ pub(super) fn apply_event(state: &mut TranscriptState, event: &Value) {
                 }
             }
         }
-        kind if kind.starts_with("plugin:timeline/")
-            && event["ignorable"] == true
-            && data["version"] == 1
-            && data["sessionId"] == state.session_id =>
-        {
-            timeline::event(&mut state.timeline, kind, data);
-        }
+        kind if kind.starts_with("plugin:timeline/") => timeline::apply_event(state, event),
         _ => {}
     }
 }

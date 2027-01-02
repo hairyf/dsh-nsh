@@ -15,6 +15,10 @@ mount(() => {
   const catalog = { models: snapshot.models, skills: [], presets: [], errors: [], selection: null, defaultPreset: null };
   snapshot.runtime.connected = true;
   snapshot.sessions = snapshot.terminals = snapshot.pairedComputers = [];
+  let timelineEnabled = true;
+  const plugins = () => [
+    { entryId: "timeline", moduleName: "@deepseek-ai/dsh-timeline", enabled: timelineEnabled },
+  ];
   let retrySnapshot: unknown;
   let failSync = false;
   let waiting = false;
@@ -43,6 +47,8 @@ mount(() => {
         retrySnapshot = { ...store.transcript(), running: true, queue: [] };
         return JSON.stringify({ ok: true, value: [] });
       }
+      if (action === "plugins/list") return JSON.stringify({ ok: true, value: plugins() });
+      if (action === "plugins/bundles") return JSON.stringify({ ok: true, value: [] });
       if (action === "sessions/get" && (waiting || failSync)) {
         return JSON.stringify({
           ok: false,
@@ -73,6 +79,15 @@ mount(() => {
     serverUrl: () => "",
     port: () => 0,
   });
+  store.management.plugins.set(plugins());
+  keymap.bind(
+    "mod+shift+t",
+    () => {
+      timelineEnabled = !timelineEnabled;
+      store.management.plugins.set(plugins());
+    },
+    { when: "always", overFocused: true },
+  );
   store.activeSessionId.set("conversation");
   store.transcript.update(t => ({ ...t, sessionId: "conversation", title: "你好~" }));
   retrySnapshot = store.transcript();
@@ -209,6 +224,15 @@ mount(() => {
     store.newDraft();
   };
   const longTitle = () => {
+    store.management.plugins.set(plugins());
+    keymap.bind(
+      "mod+shift+t",
+      () => {
+        timelineEnabled = !timelineEnabled;
+        store.management.plugins.set(plugins());
+      },
+      { when: "always", overFocused: true },
+    );
     store.activeSessionId.set("conversation");
     store.transcript.update((chat) => ({
       ...chat,

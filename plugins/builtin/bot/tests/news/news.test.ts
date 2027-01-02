@@ -24,10 +24,11 @@ for (const [platform, width, colorScheme] of [
       height: 800,
       colorScheme,
       reducedMotion: true,
-      storage: { "ds-bot.news.version.phone": "0.4.15" },
+      storage: { "ds-bot.news.version.phone": "0.5.0-alpha.5" },
       network,
     });
     await app.waitFor("id:bot-release-dialog");
+    expect(app.texts("id:bot-news-body").join(" ")).toContain("Plus theme accent colors");
     expect(app.layout("id:bot-news-done")?.clipped).toBe(false);
     await app.press("id:bot-news-feature-next");
     await app.press("id:bot-news-done");
@@ -36,7 +37,7 @@ for (const [platform, width, colorScheme] of [
     await app.waitFor("text:Second bulletin");
     await app.press("id:bot-news-done");
     await app.waitUntil(() => app.storage()["ds-bot.news.dismissed.phone"] === "hello,world");
-    expect(app.storage()["ds-bot.news.version.phone"]).toBe("0.5.0-alpha.5");
+    expect(app.storage()["ds-bot.news.version.phone"]).toBe("0.5.0");
     await app.press("label:Settings");
     await app.press("id:bot-news-open");
     await app.waitFor("text:First bulletin");
@@ -69,7 +70,7 @@ test("Bot news: a downgrade preserves the newer receipt and keeps other devices 
     height: 800,
     reducedMotion: true,
     storage: {
-      "ds-bot.news.version.phone": "0.5.0",
+      "ds-bot.news.version.phone": "0.5.1",
       "ds-bot.news.dismissed.other": "hello,world",
     },
     network,
@@ -77,7 +78,7 @@ test("Bot news: a downgrade preserves the newer receipt and keeps other devices 
   await app.waitFor("text:First bulletin");
   await app.press("id:bot-news-close");
   await app.waitUntil(() => app.storage()["ds-bot.news.dismissed.phone"] === "hello");
-  expect(app.storage()["ds-bot.news.version.phone"]).toBe("0.5.0");
+  expect(app.storage()["ds-bot.news.version.phone"]).toBe("0.5.1");
   expect(app.storage()["ds-bot.news.dismissed.other"]).toBe("hello,world");
   await app.press("label:Settings");
   await app.press("id:bot-release-open");

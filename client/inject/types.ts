@@ -5,6 +5,7 @@ export interface PluginMeta {
   installSpec?: string;
   /** Provider routes managed by this package and unavailable while disabled. */
   modelProviderPrefixes?: readonly string[];
+  auxiliaryModels?: Readonly<Record<string, { zh: string; en: string }>>;
   /** Supplied by the Host. Only offer a package if the Host actually lists it. */
   hostProvided?: boolean;
   hostRowId?: string;

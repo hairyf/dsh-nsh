@@ -123,6 +123,15 @@ type RenderSlot = (props: {
   children?: JSX.Element;
 }) => JSX.Element;
 export interface SlotProps extends Props {
+  library?: {
+    Sections: (props: import("./adapters").LibrarySectionProps & { page: string }) => JSX.Element;
+    ItemExtras: (props: import("./adapters").LibraryItemProps & { page: string }) => JSX.Element;
+    single: () => boolean;
+    narrow: () => boolean;
+    install: (item: Bundle) => void;
+  };
+  openPanel?: (id: string) => void;
+  activePanel?: string;
   openPane?: (pane: { key: string; title: string }) => void;
   locked?: boolean;
   dismiss?: () => void;

@@ -459,7 +459,7 @@ impl DshNshService {
 
             "approvals/respond" => self.respond_approval(params).await,
             "questions/respond" => self.respond_question(params).await,
-            "goal/set" | "todos/set" | "timeline/edit" => self.control(action, params).await,
+            "goal/set" | "todos/set" => self.control(action, params).await,
             "trajectory/query" => self.query_trajectory(params),
             "subagents/get" | "subagents/prompt" | "subagents/close" | "subagents/selectModel" => {
                 self.subagent_action(action, &params).await
@@ -632,7 +632,7 @@ impl DshNshService {
                 Ok(json!({ "path": path.to_string_lossy() }))
             }
 
-            a if a.starts_with("schedules/") || a.starts_with("mcp/") || a.starts_with("plugins/") => {
+            a if a.starts_with("schedules/") || a.starts_with("plugins/") => {
                 self.management(a, params).await
             }
 

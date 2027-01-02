@@ -1,5 +1,7 @@
 import { catalog } from "../../registry/catalog";
-import { computed, effect, Image, signal, untracked, View } from "nsh";
+import { computed, effect, Image, linkedSignal, signal, untracked, View } from "nsh";
+import { tuiManagers } from "../../inject/tui";
+import type { TuiPluginAdapter } from "../../inject/tui-types";
 import { Button, Collapsible, DiffView, Tab, Tabs } from "nsh/base";
 import { disclosureTriggerLook } from "../../components/gallery-ui/look/disclosure";
 import { patchFor } from "../../components/native/diff-view-card";
@@ -255,27 +257,83 @@ export function WorkspacePanel(props: { ctx: Surface }) {
 }
 
 export function PluginsPanel(props: { ctx: Surface }) {
-  const groups = ["plugins", "skills", "mcp"] as const;
-  const group = signal<typeof groups[number]>("plugins");
+  const { store, t } = props.ctx;
+  const slots = computed(() => tuiManagers(store));
+  const groups = computed(() => ["plugins", "skills", ...slots().map((slot) => slot.id)], {
+    equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+  });
+  const group = linkedSignal((): string => {
+    store.deviceScope();
+    groups();
+    return "plugins";
+  });
+  const title = (id: string) =>
+    id === "plugins"
+      ? t("Plugins", "插件")
+      : id === "skills"
+        ? t("Skills", "技能")
+        : (slots().find((slot) => slot.id === id)?.title ?? "");
+  const cycle = (step: number) => {
+    const ids = groups();
+    group.set(ids[(ids.indexOf(group()) + step + ids.length) % ids.length]);
+  };
+  return (
+    <View>
+      <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
+        <Each of={groups()} key={(id) => id}>
+          {(g) => (
+            <Tab
+              testID={"tui-plugin-group-" + g()}
+              focusable={false}
+              selected={group() === g()}
+              onPress={() => {
+                props.ctx.panel.focusPanel();
+                group.set(g());
+              }}
+            >
+              <Line text={title(g())} />
+            </Tab>
+          )}
+        </Each>
+      </Tabs>
+      <Each of={[group()]} key={(id) => id}>
+        {(id) => (
+          <PluginGroup
+            ctx={props.ctx}
+            group={id}
+            title={title(id())}
+            cycle={cycle}
+            slot={slots().find((slot) => slot.id === id())}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function PluginGroup(props: {
+  ctx: Surface;
+  group: () => string;
+  title: string;
+  cycle: (step: number) => void;
+  slot?: TuiPluginAdapter["management"];
+}) {
+  const { group } = props;
+  const custom = props.slot?.create(props.ctx.store);
   const m = () => props.ctx.store.management;
-  m().observe(props.ctx.store, () => group() === "plugins" ? "plugins" : group() === "mcp" ? "mcp" : null);
-  const error = () => group() === "plugins" ? m().errors().plugins : group() === "mcp" ? m().errors().mcp : undefined;
-  const busy = () => group() === "plugins" ? !!m().loading().plugins : group() === "mcp" ? !!m().loading().mcp : false;
+  m().observe(props.ctx.store, () => (group() === "plugins" ? "plugins" : null));
+  const error = () =>
+    custom ? custom.error() : group() === "plugins" ? m().errors().plugins : undefined;
+  const busy = () => (custom ? custom.loading() : group() === "plugins" && !!m().loading().plugins);
   const listed = computed(() => tuiBundles(m().bundles(), m().plugins()));
   const manageable = (name: string) =>
     listed().find((b) => b.name === name && !b.readOnlyReason && tuiGroup(b) !== "base");
-  const names = () => ({
-    plugins: props.ctx.t("Plugins", "插件"),
-    skills: props.ctx.t("Skills", "技能"),
-    mcp: "MCP",
-  });
   const entries = computed(() => {
-    if (group() === "skills") return props.ctx.store.skills().map(s => ({ id: s.name, label: `/${s.name}`, detail: s.description }));
-    if (group() === "mcp") return [
-      ...m().servers().map(server => ({ id: server.id, label: `${server.state === "off" ? "○" : "●"} ${server.name}`,
-        detail: [server.raw?.transport, server.state, server.error, m().status().find(s => s.name === server.name)?.status.state].filter(Boolean).join(" · ") })),
-      ...m().status().filter(s => !m().servers().some(row => row.name === s.name)).map(s => ({ id: `status:${s.name}`, label: s.name,
-        detail: [s.status.state, s.status.lastError, s.status.reason].filter(Boolean).join(" · ") }))];
+    if (group() === "skills")
+      return props.ctx.store
+        .skills()
+        .map((s) => ({ id: s.name, label: `/${s.name}`, detail: s.description }));
+    if (custom) return custom.panelEntries();
     const lang = props.ctx.store.settings().lang;
     return listed()
       .map(catalog.display)
@@ -311,11 +369,6 @@ export function PluginsPanel(props: { ctx: Surface }) {
   const open = signal("");
   const manage = signal("");
   const pending = signal<"remove" | "toggle" | null>(null);
-  const pick = (name: typeof groups[number]) => {
-    group.set(name);
-    open.set(""); manage.set(""); pending.set(null);
-    cursor.select(0);
-  };
   const toggle = () => {
     const item = entries()[cursor.current()];
     if (!item) return;
@@ -353,8 +406,7 @@ export function PluginsPanel(props: { ctx: Surface }) {
         return true;
       }
       if (cursor.move(key)) return true;
-      if (key === "tab" || key === "shift+tab")
-        pick(groups[(groups.indexOf(group()) + (key === "tab" ? 1 : 2)) % groups.length]);
+      if (key === "tab" || key === "shift+tab") props.cycle(key === "tab" ? 1 : -1);
       else if (key === "enter" || key === "space") toggle();
       else if (key === "m") startManage();
       else if (key === "i") props.ctx.onScene?.("plugins");
@@ -368,24 +420,7 @@ export function PluginsPanel(props: { ctx: Surface }) {
   );
   return (
     <View>
-      <Tabs orientation="horizontal" class="flex-row" style={{ height: CELL_HEIGHT }}>
-        <Each of={[...groups]}>
-          {(g) => (
-            <Tab
-              testID={`tui-plugin-group-${g()}`}
-              focusable={false}
-              selected={group() === g()}
-              onPress={() => {
-                props.ctx.panel.focusPanel();
-                pick(g());
-              }}
-            >
-              <Line text={names()[g()]} />
-            </Tab>
-          )}
-        </Each>
-      </Tabs>
-      <Section ctx={props.ctx} title={`${names()[group()]} · ${entries().length}`} />
+      <Section ctx={props.ctx} title={props.title + " · " + entries().length} />
       <If when={error()}>
         <Line wrap text={error() ?? ""} />
       </If>
@@ -465,12 +500,14 @@ export function PluginsPanel(props: { ctx: Surface }) {
           run={() => props.ctx.onScene?.("plugins")}
         />
       </If>
-      <If when={group() === "mcp"}>
-        <Press
-          ctx={props.ctx}
-          text={props.ctx.t("Configure MCP…", "配置 MCP…")}
-          run={() => props.ctx.onScene?.("mcp")}
-        />
+      <If when={props.slot}>
+        {(slot) => (
+          <Press
+            ctx={props.ctx}
+            text={props.ctx.t(...slot().configure)}
+            run={() => props.ctx.onScene?.(`plugin:${slot().id}`)}
+          />
+        )}
       </If>
     </View>
   );

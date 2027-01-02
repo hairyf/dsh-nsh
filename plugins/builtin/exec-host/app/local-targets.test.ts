@@ -56,6 +56,8 @@ test("changing tabs while the initial folder is loading discards a late SSH conn
   await app.press("id:fixture-defer-open");
   await app.press("id:workspace-open");
   await app.press("id:wc-tab-remote");
+  await app.press("id:wc-source");
+  await app.press("id:wc-open-ssh");
   await app.waitUntil(() => app.enabled("id:ssh-browse"));
   await app.press("id:ssh-browse");
   await app.waitFor("id:ssh-browse >> text:Connecting…");

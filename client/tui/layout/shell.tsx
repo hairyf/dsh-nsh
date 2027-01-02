@@ -1,4 +1,5 @@
 import { startTuiBuiltins } from "../../registry/tui";
+import { tuiManagers } from "../../inject/tui";
 import { panelCommandSlot } from "../../inject/panels";
 import { WorkspaceImport } from "../../components/native/workspace-import";
 import { Button, Toast } from "nsh/base";
@@ -29,15 +30,26 @@ import { requestKey } from "../ui/question-model";
 import { SessionSupervisorScene, SessionTreeScene, TrajectoryScene, TuiManagementScene } from "../pages/management";
 
 const scenes = new Map<string, TuiScene>([
-  ["agentview", "supervisor"], ["tree", "tree"],
-  ["settings", "settings"], ["setup", "onboarding"], ["terminal", "terminal"],
-  ["schedule", "schedules"], ["schedules", "schedules"], ["remote", "devices"],
-  ["devices", "devices"], ["connect", "devices"], ["provider", "providers"],
-  ["mcp", "mcp"], ["plugin", "plugins"], ["plugins", "plugins"], ["chat", "chat"],
+  ["agentview", "supervisor"],
+  ["tree", "tree"],
+  ["settings", "settings"],
+  ["setup", "onboarding"],
+  ["terminal", "terminal"],
+  ["schedule", "schedules"],
+  ["schedules", "schedules"],
+  ["remote", "devices"],
+  ["devices", "devices"],
+  ["connect", "devices"],
+  ["provider", "providers"],
+  ["plugin", "plugins"],
+  ["plugins", "plugins"],
+  ["chat", "chat"],
 ]);
 const panelCommands = new Map<string, TuiPanelId>([
-  ["todo", "todo"], ["goal", "todo"], ["timeline", "timeline"],
-  ["context", "info"], ["info", "info"],
+  ["todo", "todo"],
+  ["goal", "todo"],
+  ["context", "info"],
+  ["info", "info"],
 ]);
 
 export function Shell(props: {store:DshStore}) {
@@ -249,10 +261,11 @@ export function Shell(props: {store:DshStore}) {
     else if (cmd === "resume" || cmd === "home") openView("workspace");
     else if ((cmd === "plugin" || cmd === "plugins") && !arg.trim() && splitAvailable()) openPanel("plugins");
     else if (target) navigate(target);
+    else if (tuiManagers(store).some((manager) => manager.id === cmd)) navigate(`plugin:${cmd}`);
     else if (slot) {
       expanded.set(false);
       panelCommand(slot.id);
-      if (arg.trim()) panel.slots().get(slot.id)?.submit(arg.trim(), splitAvailable());
+      if (arg.trim()) panel.slots().get(slot.id)?.submit?.(arg.trim(), splitAvailable());
     }
     else if (tab) panelCommand(tab);
     else if (cmd === "continue") return resumeLatest();
@@ -361,11 +374,29 @@ export function Shell(props: {store:DshStore}) {
               if (panel.focused()) panel.focusChat(); else if (chatEnabled()) focusPrompt();
             }}>
             <If when={!expanded() || pending()}>
-              <TuiChatScreen store={store} panelOpen={panel.split} activePanel={panel.activePanel} onOpenPlan={() => panelCommand("timeline")} todoFolded={todoFolded} questionFolded={questionFolded}
-                onOpenFile={(name, request) => { if (chatEnabled()) panel.openFile(name, request); }} onToggleQuestionFold={toggleQuestionFold}
-                onTogglePanel={panel.toggleOpen} onToggleTodoFold={toggleTodo} onScene={next => next === "trajectory" ? openView("trace") : navigate(next)}
-                showAll={showAll} onToggleShowAll={toggleShowAll} registerPage={fn => { page = fn; }}
-                registerEnd={fn => { end = fn; }} />
+              <TuiChatScreen
+                store={store}
+                panelOpen={panel.split}
+                activePanel={panel.activePanel}
+                onOpenPanel={panelCommand}
+                todoFolded={todoFolded}
+                questionFolded={questionFolded}
+                onOpenFile={(name, request) => {
+                  if (chatEnabled()) panel.openFile(name, request);
+                }}
+                onToggleQuestionFold={toggleQuestionFold}
+                onTogglePanel={panel.toggleOpen}
+                onToggleTodoFold={toggleTodo}
+                onScene={(next) => (next === "trajectory" ? openView("trace") : navigate(next))}
+                showAll={showAll}
+                onToggleShowAll={toggleShowAll}
+                registerPage={(fn) => {
+                  page = fn;
+                }}
+                registerEnd={(fn) => {
+                  end = fn;
+                }}
+              />
             </If>
             <If when={recap() && !pending() && !store.overlay() && !imageInspectorOpen(store)}>
               <RecapPanel store={store} rows={rows} recap={recap} onClose={() => { recap.set(null); focusPrompt(); }} />

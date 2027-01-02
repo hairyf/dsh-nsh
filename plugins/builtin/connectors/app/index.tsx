@@ -266,5 +266,10 @@ function OfficialConnectors(p: LibrarySectionProps) {
 export const connectorsAppPlugin: AppPluginAdapter = {
   meta: connectorsMeta,
   mountPoints: ["app.library"],
-  library: { page: "connectors", section: OfficialConnectors, itemExtras: McpAccount },
+  library: {
+    page: "connectors",
+    tab: { command: "mcp" },
+    section: OfficialConnectors,
+    itemExtras: McpAccount,
+  },
 };

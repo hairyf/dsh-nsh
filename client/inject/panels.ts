@@ -10,13 +10,13 @@ import { isAdapterActive } from "./activation";
 export interface PanelSlot extends TuiPanelSpec {
   commands: string[];
   labels: [string, string];
-  attachmentWarning: [string, string];
+  attachmentWarning?: [string, string];
   create(
     store: DshStore,
     visible: () => boolean,
   ): {
-    pending(): boolean;
-    submit(text: string, available: boolean): void;
+    pending?(): boolean;
+    submit?(text: string, available: boolean): void;
     render(ctx: Surface): JSX.Element;
   };
 }

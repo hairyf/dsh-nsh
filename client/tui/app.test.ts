@@ -269,7 +269,11 @@ test("terminal: open management pages and return to chat without saving", async 
   await app.waitFor("id:tui-launchpad-input");
   await app.keyboard.press("ctrl+n");
   const input = "id:tui-composer-input";
-  for (const [command, scene] of [["plugin", "plugins"], ["mcp", "mcp"], ["schedule", "schedules"], ["provider", "providers"]]) {
+  for (const [command, scene] of [
+    ["plugin", "plugins"],
+    ["schedule", "schedules"],
+    ["provider", "providers"],
+  ]) {
     await app.waitFor(input);
     expect(resolveSlashCommand(command)?.name).toBe(command);
     await app.type(input, `/${command}`);
@@ -307,7 +311,7 @@ test("terminal: official controls support search, menu dismissal and plugin navi
   await app.press("id:tui-panel-tab-plugins");
   await app.waitUntil(() => !app.shows("id:tui-panel-tab-plugins"));
   await app.waitFor("id:tui-plugin-group-skills");
-  for (const group of ["skills", "mcp", "plugins"]) await app.press(`id:tui-plugin-group-${group}`);
+  for (const group of ["skills", "plugins"]) await app.press(`id:tui-plugin-group-${group}`);
   await app.press("id:tui-panel-close");
   await app.waitUntil(() => !app.shows("id:tui-split-panel"));
 });

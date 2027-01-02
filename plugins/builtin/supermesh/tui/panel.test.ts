@@ -7,7 +7,7 @@ test("terminal: Supermesh panel retries failed counts independently", async () =
   await app.waitFor("id:tui-composer-input");
   await app.keyboard.press("ctrl+b");
   await app.waitFor("id:tui-split-panel");
-  // With two panel plugins the tenth panel is bound to 0.
+  // With Sidechat and Timeline enabled, Supermesh occupies the tenth shortcut.
   await app.keyboard.press("0");
   await app.waitFor("id:supermesh-refresh");
   await app.waitFor("text:Tickets offline");

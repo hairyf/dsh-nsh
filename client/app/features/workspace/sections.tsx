@@ -1,5 +1,6 @@
+import { Slot } from "../../../inject/slots";
 import { shortPath } from "../../../components/native/path-label";
-import { AgentStatus } from './agent-status';
+import { AgentStatus } from "./agent-status";
 import { computed, signal, Text, View } from "nsh";
 import { Badge, Button, colors, Icon, Press } from "../../../components/gallery-ui";
 import type { BackgroundJob, TodoItem } from "../../../shared/domain-types";
@@ -8,60 +9,139 @@ import { clock, liveJob, tokens } from "./session-data";
 
 type Props = { model: DetailData };
 const done = (v: TodoItem) => v.status === "done" || v.status === "completed";
-const active = (v: TodoItem) => v.status === "in_progress" || v.status === "in-progress" || v.status === "running";
+const active = (v: TodoItem) =>
+  v.status === "in_progress" || v.status === "in-progress" || v.status === "running";
 
-function Todos(p: { title: string; items: (TodoItem & { note?: string; parentId?: string | null })[] }) {
+export function Todos(p: {
+  title: string;
+  items: (TodoItem & { note?: string; parentId?: string | null })[];
+}) {
   const count = () => p.items.filter(done).length;
-  return <Group title={p.title} trailing={<View style={row}>
-    <Text style={note()}>{`${count()}/${p.items.length}`}</Text>
-    <View style={{width: 64}}><Track height={4} fraction={count() / p.items.length} /></View>
-  </View>}>
-    <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
-      <Each of={p.items} key={item => item.id}>{item => <View style={{ ...row, gap: 14, paddingVertical: 10, paddingLeft: item().parentId ? 20 : 4 }}>
-        <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: done(item()) || active(item()) ? colors.text : colors.faint,
-          backgroundColor: done(item()) ? colors.text : "transparent", alignItems: "center", justifyContent: "center" }}>
-          <If when={done(item())}><Icon name="check" size={13} tint={colors.background} /></If>
-          <If when={active(item())}><View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: colors.text }} /></If>
+  return (
+    <Group
+      title={p.title}
+      trailing={
+        <View style={row}>
+          <Text style={note()}>{`${count()}/${p.items.length}`}</Text>
+          <View style={{ width: 64 }}>
+            <Track height={4} fraction={count() / p.items.length} />
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={{ ...body(), color: active(item()) ? colors.text : colors.muted, fontWeight: active(item()) ? "600" : "400" }}>{item().title}</Text>
-          <If when={item().note}><Text style={note()}>{item().note}</Text></If>
-          <If when={!done(item()) && !active(item()) && item().status !== "pending"}><Text style={note()}>{item().status}</Text></If>
-        </View>
-      </View>}</Each>
-    </View>
-  </Group>;
+      }
+    >
+      <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+        <Each of={p.items} key={(item) => item.id}>
+          {(item) => (
+            <View
+              style={{
+                ...row,
+                gap: 14,
+                paddingVertical: 10,
+                paddingLeft: item().parentId ? 20 : 4,
+              }}
+            >
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  borderWidth: 1,
+                  borderColor: done(item()) || active(item()) ? colors.text : colors.faint,
+                  backgroundColor: done(item()) ? colors.text : "transparent",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <If when={done(item())}>
+                  <Icon name="check" size={13} tint={colors.background} />
+                </If>
+                <If when={active(item())}>
+                  <View
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 5,
+                      borderWidth: 1,
+                      borderColor: colors.text,
+                    }}
+                  />
+                </If>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={{
+                    ...body(),
+                    color: active(item()) ? colors.text : colors.muted,
+                    fontWeight: active(item()) ? "600" : "400",
+                  }}
+                >
+                  {item().title}
+                </Text>
+                <If when={item().note}>
+                  <Text style={note()}>{item().note}</Text>
+                </If>
+                <If when={!done(item()) && !active(item()) && item().status !== "pending"}>
+                  <Text style={note()}>{item().status}</Text>
+                </If>
+              </View>
+            </View>
+          )}
+        </Each>
+      </View>
+    </Group>
+  );
 }
 
 export function Progress(p: Props) {
   const { store, t } = p.model;
   const chat = store.conversation;
   const goal = () => chat().goal;
-  const plan = () => chat().timeline;
-  const phase = () => goal().paused ? t("已暂停", "Paused") : goal().phase === "active" || (!goal().phase && goal().active) ? t("进行中", "In progress") : goal().phase;
-  return <View style={{ gap: 24 }}>
-    <If when={!goal().objective && !chat().planMode && !chat().todos.length && !plan().tasks.length && !plan().planTitle}>
-      <Empty icon="checkbox" title={t("还没有目标或待办", "No goal or to-dos yet")} hint={t("对话中的目标和待办会显示在这里。", "Goals and to-dos for this chat will appear here.")} />
-    </If>
-    <If when={goal().objective}>
-      <Group title={t("目标", "Goal")}>
-        <View style={{ padding: 16, gap: 14 }}>
-          <Text style={{ ...body(), fontSize: 15, lineHeight: 24, userSelect: "text" }}>{goal().objective}</Text>
-          <If when={phase()}><View style={row}><Icon name="flag" size={18} tint={colors.text} /><Text style={body()}>{phase()}</Text></View></If>
+  const phase = () =>
+    goal().paused
+      ? t("已暂停", "Paused")
+      : goal().phase === "active" || (!goal().phase && goal().active)
+        ? t("进行中", "In progress")
+        : goal().phase;
+  return (
+    <View style={{ gap: 24 }}>
+      <If when={goal().objective}>
+        <Group title={t("目标", "Goal")}>
+          <View style={{ padding: 16, gap: 14 }}>
+            <Text style={{ ...body(), fontSize: 15, lineHeight: 24, userSelect: "text" }}>
+              {goal().objective}
+            </Text>
+            <If when={phase()}>
+              <View style={row}>
+                <Icon name="flag" size={18} tint={colors.text} />
+                <Text style={body()}>{phase()}</Text>
+              </View>
+            </If>
+          </View>
+        </Group>
+      </If>
+      <If when={chat().planMode}>
+        <View style={{ ...card(), ...row, padding: 16 }}>
+          <Icon name="lists" size={18} tint={colors.text} />
+          <Text style={body()}>{t("计划模式", "Plan mode")}</Text>
         </View>
-      </Group>
-    </If>
-    <If when={chat().planMode}><View style={{ ...card(), ...row, padding: 16 }}>
-      <Icon name="lists" size={18} tint={colors.text} /><Text style={body()}>{t("计划模式", "Plan mode")}</Text>
-    </View></If>
-    <If when={plan().planTitle && !plan().tasks.length}>
-      <View style={{ ...card(), padding: 16 }}><Text style={body()}>{plan().planTitle}</Text></View>
-    </If>
-    <If when={plan().tasks.length}>
-      <Todos title={plan().planTitle || t("计划", "Plan")} items={plan().tasks} />
-    </If>
-    <If when={chat().todos.length}><Todos title={t("待办", "To-dos")} items={chat().todos} /></If>
-  </View>;
+      </If>
+      <Slot name="conversation.session.panel.progress" store={store}>
+        <If when={!goal().objective && !chat().planMode && !chat().todos.length}>
+          <Empty
+            icon="checkbox"
+            title={t("还没有目标或待办", "No goal or to-dos yet")}
+            hint={t(
+              "对话中的目标和待办会显示在这里。",
+              "Goals and to-dos for this chat will appear here.",
+            )}
+          />
+        </If>
+      </Slot>
+      <If when={chat().todos.length}>
+        <Todos title={t("待办", "To-dos")} items={chat().todos} />
+      </If>
+    </View>
+  );
 }
 
 export function Context(p: Props) {

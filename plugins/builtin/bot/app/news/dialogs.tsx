@@ -423,6 +423,7 @@ export function ReleaseNotes(p: DialogProps & NewsLinks & { version: string }) {
         </If>
         <Text style={dialogText()}>{notes()?.intro}</Text>
         <Items items={notes()?.items ?? []} />
+        <If when={notes()?.outro}>{(outro) => <Note text={outro()} />}</If>
       </If>
     </NewsDialog>
   );

@@ -1,9 +1,13 @@
 import { batch, host, keymap, mount, signal } from "nsh";
-import { compactWindow } from "../utils/geometry";
-import { createManagement } from "../../shared/management";
-import type { DshStore } from "../../shared/app-store";
-import type { McpDraft, McpServer } from "../../shared/contracts/management";
-import { Plugins } from "../pages/extensions";
+import { compactWindow } from "../../../../client/app/utils/geometry";
+import { createManagement } from "../../../../client/shared/management";
+import type { DshStore } from "../../../../client/shared/app-store";
+import type { McpDraft, McpServer } from "../../../../client/shared/contracts/management";
+import { Plugins } from "../../../../client/app/pages/extensions";
+
+import { startBuiltins } from "../../../../client/inject/builtins";
+import { metadata, connectorsMeta } from "../meta";
+import * as plugin from "../apply";
 
 mount(() => {
   const settings = () => ({ lang: host.params.importPaths ? "zh-CN" : "en" });
@@ -18,9 +22,24 @@ mount(() => {
     state: "on",
     raw: { transport: "streamable-http", url },
   });
-  const management = createManagement({
+  const bridge = {
     snapshot: { settings: settings() },
-    async callAsync(action: string, args: { picks: { id: string; digest: string }[] }) {
+    async requestAsync(
+      action: string,
+      args: {
+        picks: { id: string; digest: string }[];
+        revision: string;
+        id?: string;
+        enabled: boolean;
+        draft: McpDraft;
+      },
+    ) {
+      if (action === "plugins/bundles")
+        return [{ name: connectorsMeta.packageName, enabled: true, installed: true, rows: [] }];
+      if (action === "mcp/probe") return { ok: true, toolNames: ["find"] };
+      if (action === "files/list" || action === "mcp/status") return [];
+      if (action === "connectorAccounts/watch") return { accounts: [] };
+      if (action === "connectorAccounts/close") return null;
       if (action === "mcp/scanImports") {
         if (host.params.importPaths) {
           return [
@@ -111,12 +130,6 @@ mount(() => {
         servers = [http("clone", "docs"), { ...http("second", "Tickets"), inherited: true }];
         return args.picks.map(({ id }) => ({ id, status: "imported" }));
       }
-      return [];
-    },
-    async requestAsync(
-      action: string,
-      args: { revision: string; id?: string; enabled: boolean; draft: McpDraft },
-    ) {
       if (action.startsWith("plugins/")) return [];
       if (action === "mcp/list") {
         if (!reads++) return null;
@@ -143,7 +156,8 @@ mount(() => {
       throw Error("Unexpected request");
     },
     showNotice() {},
-  } as unknown as Parameters<typeof createManagement>[0]);
+  };
+  const management = createManagement(bridge as unknown as Parameters<typeof createManagement>[0]);
   keymap.bind(
     "mod+shift+4",
     () =>
@@ -157,13 +171,14 @@ mount(() => {
     settings,
     runtime: () => ({ connected: true }),
     management,
-    engineReady: () => false,
+    ...bridge,
+    engineReady: () => true,
+    activeSessionId: () => null,
     deviceScope: () => (remote() ? '["remote","peer","default"]' : '["local","","default"]'),
     workspaces: () => [],
     transcript: () => ({ cwd: "/projects" }),
-    requestAsync: async (action: string) =>
-      action === "mcp/probe" ? { ok: true, toolNames: ["find"] } : [],
   } as unknown as DshStore;
+  startBuiltins(store, [{ metadata, ...plugin }]);
   return (
     <Plugins initialTab="connectors" store={store} navigate={() => {}} compact={compactWindow()} />
   );

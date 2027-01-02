@@ -3,6 +3,7 @@ import { Backend } from "dsh-native";
 import { createDshStore } from "../../../../client/shared/app-store";
 import { Shell } from "../../../../client/tui/layout/shell";
 import { sidechatMeta } from "../../sidechat/meta";
+import { timelineMeta } from "../../timeline/meta";
 import { supermeshMeta } from "../meta";
 
 mount(() => {
@@ -12,7 +13,11 @@ mount(() => {
   snapshot.runtime.connected = true;
   let first = true;
   const ok = (value: unknown) => JSON.stringify({ ok: true, value });
-  const plugins = [sidechatMeta, supermeshMeta].map(meta => ({ entryId: meta.id, moduleName: meta.packageName, enabled: true }));
+  const plugins = [sidechatMeta, timelineMeta, supermeshMeta].map((meta) => ({
+    entryId: meta.id,
+    moduleName: meta.packageName,
+    enabled: true,
+  }));
   const store = createDshStore({
     bootstrapJson: () => JSON.stringify(snapshot),
     startRuntime: () => "", runtimeSnapshot: () => "", startServer: () => "", pollEventsJson: () => "[]",

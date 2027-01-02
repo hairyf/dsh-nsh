@@ -20,6 +20,12 @@ import { supermeshMeta } from "../../plugins/builtin/supermesh/meta";
 import { supermeshTuiPlugin } from "../../plugins/builtin/supermesh/tui";
 import { metadata as kernelMetadata } from "../../plugins/builtin/kernel/meta";
 import { apply as applyKernel } from "../../plugins/builtin/kernel/shared/apply";
+import { metadata as connectorsMetadata } from "../../plugins/builtin/connectors/meta";
+import { connectorsMeta } from "../../plugins/builtin/connectors/meta";
+import { connectorsTuiPlugin } from "../../plugins/builtin/connectors/tui";
+import { metadata as timelineMetadata } from "../../plugins/builtin/timeline/meta";
+import { timelineMeta } from "../../plugins/builtin/timeline/meta";
+import { TimelineFooter, timelineTuiPlugin } from "../../plugins/builtin/timeline/tui";
 namespace rewindBuiltin {
   export const policy = "required";
   export const inject = {};
@@ -93,6 +99,26 @@ namespace kernelBuiltin {
     applyKernel(ctx);
   }
 }
+namespace connectorsBuiltin {
+  export const policy = "managed";
+  export const inject = { plugins: ["@deepseek-ai/dsh-client-ui-connectors"] };
+  export function apply(ctx: ExtensionContext) {
+    ctx.commands.register({ name: "mcp", meta: connectorsMeta });
+    ctx.tui.register(connectorsTuiPlugin);
+  }
+}
+namespace timelineBuiltin {
+  export const policy = "managed";
+  export const inject = { plugins: [timelineMeta.packageName] };
+  export function apply(ctx: ExtensionContext) {
+    if (platform.idiom === "terminal") {
+      ctx.tui.register(timelineTuiPlugin);
+      ctx.commands.register({ name: "timeline", aliases: ["task-timeline"], meta: timelineMeta });
+      ctx.slots.register({ name: "conversation.input.dock", id: "timeline" }, TimelineFooter);
+    } else {
+    }
+  }
+}
 export const entries = [
   { metadata: rewindMetadata, ...rewindBuiltin },
   { metadata: sidechatMetadata, ...sidechatBuiltin },
@@ -100,4 +126,6 @@ export const entries = [
   { metadata: speechMetadata, ...speechBuiltin },
   { metadata: supermeshMetadata, ...supermeshBuiltin },
   { metadata: kernelMetadata, ...kernelBuiltin },
+  { metadata: connectorsMetadata, ...connectorsBuiltin },
+  { metadata: timelineMetadata, ...timelineBuiltin },
 ] as const;

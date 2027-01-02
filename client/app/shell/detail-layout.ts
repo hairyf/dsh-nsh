@@ -18,8 +18,18 @@ export type SessionTab = "trajectory" | "changes" | "files" | "progress" | "cont
 export type WorkspaceTab = SessionTab | "terminal" | "browser" | `plugin:${string}` | "new";
 
 export const commandTabs: Record<string, SessionTab> = {
-  review: "changes", changes: "changes", trace: "trajectory", info: "context", status: "context", cost: "context", context: "context",
-  timeline: "progress", goal: "progress", todo: "progress", agents: "subagents", jobs: "jobs",
+  review: "changes",
+  changes: "changes",
+  trace: "trajectory",
+  info: "context",
+  status: "context",
+  cost: "context",
+  context: "context",
+  progress: "progress",
+  goal: "progress",
+  todo: "progress",
+  agents: "subagents",
+  jobs: "jobs",
 };
 
 // One desktop preference across modes. Each conversation owns its visibility and tabs.

@@ -271,7 +271,14 @@ pub(super) async fn read_workspaces(conn: &DshConnection) -> Result<Value> {
 }
 
 pub(super) async fn workspace_baseline(conn: &DshConnection) -> Result<Value> {
-    super::management::watch_snapshot(conn, "workspace/follow").await
+    let Some(frame) = remote_stream::watch_snapshot(conn, "workspace/follow", false).await? else {
+        bail!("workspace/follow: unavailable");
+    };
+    anyhow::ensure!(
+        frame["type"] == "baseline",
+        "workspace/follow: expected baseline"
+    );
+    Ok(frame["value"].clone())
 }
 
 fn deletion_http() -> Result<reqwest::Client> {

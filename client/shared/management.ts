@@ -9,14 +9,6 @@ import type { connectBridge } from "./bridge";
 import type { RuntimeStatus } from "./contracts/models";
 import type {
   Bundle,
-  McpDraft,
-  McpField,
-  McpImport,
-  McpImportResult,
-  McpList,
-  McpServer,
-  McpSource,
-  McpStatus,
   PluginResult,
   PluginRow,
   PluginUpdate,
@@ -27,7 +19,7 @@ import type {
 
 export type { PluginUpdate } from "./contracts/management";
 
-export type Manager = "schedules" | "plugins" | "market" | "mcp";
+export type Manager = "schedules" | "plugins" | "market";
 export const taskTitle = (task: Task) => task.title?.trim() || task.prompt.split("\n")[0].trim();
 export const taskActive = (task: Task) => task.target ? task.status === "active" : task.status !== "inactive";
 export const taskRule = (task: Task) => [task.kind, task.expression, task.time, task.weekdays?.join(","),
@@ -75,23 +67,6 @@ export function componentSwitch(manager: ReturnType<typeof createManagement>, bu
   return { enabled, disabled, change };
 }
 
-// Keep credential references, not their resolved values, on a round trip.
-export function mcpDraft(server?: McpServer): McpDraft {
-  const raw = server?.raw;
-  const headers = { ...raw?.headers };
-  const auth = Object.keys(headers).find(k => k.toLowerCase() === "authorization");
-  const tokenRef = auth && /^Bearer \$\{credential:([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(headers[auth])?.[1];
-  if (auth && tokenRef) delete headers[auth];
-  const rows = (fields: Record<string, string> = {}): McpField[] => Object.entries(fields).map(([key, value]) => {
-    const ref = /^\$\{credential:([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value)?.[1];
-    return ref ? { key, value: "", ref, secret: true } : { key, value, secret: false };
-  });
-  return { name: server?.name ?? "", transport: raw?.transport === "stdio" ? "stdio" : "streamable-http",
-    url: raw?.url ?? "", headers: rows(headers), command: raw?.command ?? "", args: raw?.args ?? [],
-    env: rows(raw?.env), cwd: raw?.cwd ?? "", auth: tokenRef ? "token" : raw?.oauth ? "oauth" : "none",
-    token: "", tokenRef, clientId: raw?.oauth?.clientId ?? "", scope: raw?.oauth?.scope ?? "" };
-}
-
 export function createManagement(
   bridge: ReturnType<typeof connectBridge>,
   runtime?: () => RuntimeStatus | undefined,
@@ -100,8 +75,6 @@ export function createManagement(
 ) {
   const { requestAsync, callAsync, showNotice } = bridge;
   const tasks = signal<Task[]>([]), bundles = signal<Bundle[]>([]), plugins = signal<PluginRow[]>([]), market = signal<Bundle[]>([]);
-  const servers = signal<McpServer[]>([]), status = signal<McpStatus[]>([]);
-  const revision = signal<string | null>(null);
   const errors = signal<Partial<Record<Manager, string>>>({});
   const loading = signal<Partial<Record<Manager, boolean>>>({});
   const pending = signal<Record<string, boolean>>({});
@@ -160,14 +133,21 @@ export function createManagement(
   // Keep the last confirmed inventory through background refreshes and reconnects.
   const pluginDiscovery = signal<"pending" | "ready" | "failed">("pending");
   function resetDevice() {
-    for (const scope of ["plugins", "market", "schedules", "mcp"] as const) seq[scope] = (seq[scope] ?? 0) + 1;
+    for (const scope of ["plugins", "market", "schedules"] as const)
+      seq[scope] = (seq[scope] ?? 0) + 1;
     pluginDiscovery.set("pending");
     clearUpdates();
-    bundles.set([]); plugins.set([]); market.set([]); tasks.set([]);
-    revision.set(null); servers.set([]); status.set([]); errors.set({}); loading.set({});
-    pendingInstall.set(null); mirrorRecovery.set(false);
-    installLine.set(""); installError.set("");
-    deviceEpoch.update(n => n + 1);
+    bundles.set([]);
+    plugins.set([]);
+    market.set([]);
+    tasks.set([]);
+    errors.set({});
+    loading.set({});
+    pendingInstall.set(null);
+    mirrorRecovery.set(false);
+    installLine.set("");
+    installError.set("");
+    deviceEpoch.update((n) => n + 1);
     pending.set({});
   }
   let lang: string = bridge.snapshot.settings.lang;
@@ -386,18 +366,6 @@ export function createManagement(
           market.set(rows);
           break;
         }
-        case "mcp": {
-          const [statusRows, list] = await Promise.all([
-            bridge.callAsync<McpStatus[]>("mcp/status"),
-            bridge.requestAsync<McpList>("mcp/list"),
-          ]);
-          if (!current()) return;
-          status.set(statusRows ?? []);
-          if (!list) throw new Error(t("暂时无法读取 MCP 配置。请检查 DSH 版本和连接后刷新。", "Cannot read MCP settings. Check the DSH version and connection, then refresh."));
-          if (!list.available) throw new Error(t("当前配置不支持自定义 MCP 服务", "This profile cannot store custom MCP servers"));
-          revision.set(list.revision); servers.set(list.servers);
-          break;
-        }
       }
     } catch (e) {
       if (!current()) return;
@@ -409,11 +377,6 @@ export function createManagement(
         bundles.set([]);
         plugins.set([]);
         clearUpdates();
-      }
-      if (scope === "mcp") {
-        revision.set(null);
-        servers.set([]);
-        if (!connected) status.set([]);
       }
     } finally {
       // A finished read is only authoritative when it also succeeded. Never expose
@@ -622,13 +585,6 @@ export function createManagement(
     }, "task:" + taskKey(task));
     return deleted;
   }
-  async function importServers(items: McpImport[]) {
-    const picks = items.filter(i => !i.blocked).map(({ id, digest }) => ({ id, digest }));
-    if (!picks.length) return null;
-    const results = await track("mcp:import", () => callAsync<McpImportResult[]>("mcp/importDetected", { picks }));
-    if (results) void refresh("mcp");
-    return results ?? null;
-  }
   function installScope() {
     const guard = pluginGuard();
     return () => guard() && (!runtime || !!runtime()?.connected);
@@ -760,9 +716,6 @@ export function createManagement(
     plugins,
     pluginDiscovery,
     market,
-    servers,
-    revision,
-    status,
     errors,
     loading,
     busy,
@@ -796,9 +749,5 @@ export function createManagement(
     runTask: (task: Task) => write("schedules", "schedules/run", async () => { await requestAsync("schedules/run", { task }); }, "task-run:" + taskKey(task)), deleteTask,
     clearEndedTasks: () => write("schedules", "schedules/deleteInactive", async () => { await requestAsync("schedules/deleteInactive"); }, "schedules:clearEnded"),
     history,
-    saveServer: (draft: McpDraft, revision: string, id?: string) => write("mcp", "mcp/save", async () => { await requestAsync("mcp/save", { draft, revision, id }); }),
-    toggleServer: (id: string, enabled: boolean, revision: string) => write("mcp", "mcp/toggle", async () => { await requestAsync("mcp/toggle", { id, enabled, revision }); }, "mcp:" + id),
-    deleteServer: (id: string, revision: string) => write("mcp", "mcp/delete", async () => { await requestAsync("mcp/delete", { id, revision }); }, "mcp:" + id),
-    restartServer: (name: string) => write("mcp", "mcp/restart", async () => { await requestAsync("mcp/restart", { name }); }, "mcp-restart:" + name),
-    scanImports: () => track("mcp:scan", () => callAsync<McpSource[]>("mcp/scanImports")).then(r => r ?? null), importServers };
+  };
 }

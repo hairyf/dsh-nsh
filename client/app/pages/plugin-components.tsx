@@ -24,7 +24,12 @@ import {
 import type { AppPluginAdapter } from "../../inject/app-types";
 import type { DshStore } from "../../shared/app-store";
 import type { Bundle } from "../../shared/contracts/management";
-import { bundleSummary, bundleTitle, componentSwitch } from "../../shared/management";
+import {
+  bundleSummary,
+  bundleTitle,
+  componentSwitch,
+  type PluginUpdate,
+} from "../../shared/management";
 import {
   isBundlePresent,
   pluginComponents,
@@ -203,6 +208,8 @@ export function PluginDetails(
   p: Props & {
     back: () => void;
     install: () => void;
+    update?: PluginUpdate;
+    onUpdate: (offer: PluginUpdate) => void;
     toggle?: (bundle: Bundle, enabled: boolean) => void;
     settings?: AppPluginAdapter["configuration"];
     busy: boolean;
@@ -254,31 +261,45 @@ export function PluginDetails(
               name={catalog.meta(item().name)?.icon ?? missing()?.icon ?? "puzzle"}
               size={48}
             />
-            <If when={!missing()}>
-              <If when={!installed() && !!item().installTarget?.spec}>
-                <Button
-                  testID="plugin-details-install"
-                  label={t("安装插件", "Install plugin")}
-                  busy={p.busy}
-                  onPress={p.install}
-                />
-              </If>
-              <If when={p.toggle}>
-                {(change) => (
-                  <Button
-                    testID="plugin-details-toggle"
-                    variant={item().enabled ? "secondary" : "primary"}
-                    label={
-                      item().enabled
-                        ? t("停用插件", "Disable plugin")
-                        : t("启用插件", "Enable plugin")
-                    }
-                    busy={p.busy}
-                    onPress={() => change()(item(), !item().enabled)}
-                  />
-                )}
-              </If>
-            </If>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Actions end>
+                <If when={p.update}>
+                  {(offer) => (
+                    <Button
+                      testID="plugin-details-update"
+                      label={t("更新插件", p.compact ? "Update" : "Update plugin")}
+                      disabled={p.busy}
+                      onPress={() => p.onUpdate(offer())}
+                    />
+                  )}
+                </If>
+                <If when={!missing()}>
+                  <If when={!installed() && !!item().installTarget?.spec}>
+                    <Button
+                      testID="plugin-details-install"
+                      label={t("安装插件", "Install plugin")}
+                      busy={p.busy}
+                      onPress={p.install}
+                    />
+                  </If>
+                  <If when={p.toggle}>
+                    {(change) => (
+                      <Button
+                        testID="plugin-details-toggle"
+                        variant={item().enabled || p.update ? "secondary" : "primary"}
+                        label={
+                          item().enabled
+                            ? t("停用插件", "Disable plugin")
+                            : t("启用插件", "Enable plugin")
+                        }
+                        busy={p.busy}
+                        onPress={() => change()(item(), !item().enabled)}
+                      />
+                    )}
+                  </If>
+                </If>
+              </Actions>
+            </View>
           </View>
           <Actions>
             <Text style={{ ...dialogTitle(), flexShrink: 1 }}>{bundleTitle(item(), lang())}</Text>

@@ -1,6 +1,7 @@
+use crate::inject::registry::timeline;
 use crate::types::{
-    ApprovalRequest, ArtifactItem, AttachmentRef, ContextBreakdown, DiffFileView, DiffLine, MessageRole,
-    SessionMetrics, TimelineTask, TodoItem, ToolCallView, TrajectoryHotspot, TrajectoryStep,
+    ApprovalRequest, ArtifactItem, AttachmentRef, ContextBreakdown, DiffFileView, DiffLine,
+    MessageRole, SessionMetrics, TodoItem, ToolCallView, TrajectoryHotspot, TrajectoryStep,
     TranscriptItem, TranscriptState, TurnTrace, UserQuestionRequest, now_ms,
 };
 use anyhow::{Result, bail};
@@ -226,7 +227,7 @@ impl TranscriptReducer {
                 }
             }
             "plugin:timeline/update" | "plugin:timeline/tree" => {
-                self.apply_timeline_data(data, ts);
+                timeline::apply_legacy(&mut self.state, data, ts);
             }
             "user/message" if replacement::apply_replacement(self, event) => {}
             // The Host also logs model-only context as user/message. Only the
@@ -794,50 +795,6 @@ impl TranscriptReducer {
         }
     }
 
-    fn apply_timeline_data(&mut self, data: &Value, ts: u64) {
-        if let Some(title) = data.get("title").and_then(Value::as_str) {
-            self.state.timeline.plan_title = title.to_owned();
-        }
-        if let Some(id) = data.get("treeId").and_then(Value::as_str) {
-            self.state.timeline.active_plan_id = Some(id.to_owned());
-        }
-        if let Some(paused) = data.get("paused").and_then(Value::as_bool) {
-            self.state.timeline.paused = paused;
-        }
-        if let Some(tasks) = data.get("tasks").and_then(Value::as_array) {
-            self.state.timeline.tasks = tasks
-                .iter()
-                .enumerate()
-                .map(|(i, t)| TimelineTask {
-                    id: t
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("task-{}", i + 1)),
-                    title: t.get("title").and_then(Value::as_str).unwrap_or("").to_owned(),
-                    status: t
-                        .get("status")
-                        .and_then(Value::as_str)
-                        .unwrap_or("pending")
-                        .to_owned(),
-                    priority: t.get("priority").and_then(Value::as_u64).filter(|n| *n <= 3).map(|n| n as u8),
-                    note: t.get("note").and_then(Value::as_str).unwrap_or("").to_owned(),
-                    parent_id: t.get("parentId").and_then(Value::as_str).map(str::to_owned),
-                    updated_at: ts,
-                })
-                .collect();
-            let total = self.state.timeline.tasks.len().max(1);
-            let done = self
-                .state
-                .timeline
-                .tasks
-                .iter()
-                .filter(|t| t.status == "done" || t.status == "completed")
-                .count();
-            self.state.timeline.progress_percent = ((done * 100) / total) as u8;
-        }
-    }
-
     fn upsert_change(&mut self, change: DiffFileView) {
         if let Some(existing) = self.state.changes.iter_mut().find(|c| c.path == change.path) {
             *existing = change;
@@ -1147,12 +1104,15 @@ fn build_tool_call_view(call_id: &str, name: &str, args: &Value) -> ToolCallView
             let q = args.get("query").and_then(Value::as_str).unwrap_or("");
             format!("Search sessions: {q}")
         }
-        "timeline_tasks" | "timeline_tree" => {
-            card_kind = "timeline".to_owned();
-            "Update task timeline".to_owned()
-        }
         _ => {
-            if let Some(path) = args.get("path").or_else(|| args.get("file_path")).and_then(Value::as_str) {
+            if let Some((kind, title)) = timeline::tool_card(name) {
+                card_kind = kind.to_owned();
+                title.to_owned()
+            } else if let Some(path) = args
+                .get("path")
+                .or_else(|| args.get("file_path"))
+                .and_then(Value::as_str)
+            {
                 format!("{name} {path}")
             } else if let Some(q) = args.get("query").and_then(Value::as_str) {
                 format!("{name} \"{q}\"")

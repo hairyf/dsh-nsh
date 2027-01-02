@@ -5,6 +5,7 @@ import type { SettingsDestination } from "../../inject/app-types";
 import { AppUpdateDialog } from "./app-update";
 import { nativeNotifications } from "../utils/notify/native";
 import { appUpdate, watchUpdates } from "./update-state";
+import { libraryTabs } from "../../inject/library";
 import { workspaceCommand } from "../../inject/workspace";
 import { accountProviderId } from "../../shared/provider-auth";
 import { copyReply } from "../../shared/commands/copy-reply";
@@ -650,7 +651,6 @@ export function Shell(props: { store: DshStore }) {
       connect: "devices",
       plugin: "plugins",
       plugins: "plugins",
-      mcp: "mcp",
       schedule: "schedules",
       schedules: "schedules",
       provider: "providers",
@@ -659,6 +659,9 @@ export function Shell(props: { store: DshStore }) {
       files: "files",
       git: "git",
     };
+    for (const tab of libraryTabs(store)) {
+      if (tab.command) routes[tab.command] = `library:${tab.page}`;
+    }
     for (const item of getSidebarPluginItems(store, (zh, en) =>
       store.settings().lang === "zh-CN" ? zh : en,
     ))

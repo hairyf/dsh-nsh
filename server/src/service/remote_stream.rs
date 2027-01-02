@@ -6,6 +6,57 @@ use tokio::sync::{Mutex, mpsc, watch};
 use tokio::time::{Duration, Instant, timeout};
 use uuid::Uuid;
 
+pub(super) async fn watch_snapshot(
+    conn: &DshConnection,
+    endpoint: &str,
+    optional: bool,
+) -> Result<Option<Value>> {
+    let (tx, mut rx) = conn.open_mux().await?;
+    let open = |name: &str| -> Result<String> {
+        let stream = Uuid::new_v4().to_string();
+        tx.send(json!({"type":"open", "streamId":stream, "endpoint":name, "payload":{"args":{}}}))?;
+        Ok(stream)
+    };
+    let events = open("$events")?;
+    let mut watch = None;
+    while let Some(frame) = rx.recv().await {
+        let is_watch = watch.as_ref() == Some(&frame.stream_id);
+        if !is_watch && frame.stream_id != events {
+            continue;
+        }
+        if frame.kind != "item" {
+            let error = frame.error.unwrap_or_default();
+            let code = error["code"].as_str().unwrap_or("stream ended");
+            if is_watch
+                && optional
+                && code == "gateway/invocation-unavailable"
+                && error["details"]["endpoint"] == endpoint
+            {
+                return Ok(None);
+            }
+            bail!(
+                "{endpoint}: {code}: {}",
+                error["message"].as_str().unwrap_or("no snapshot")
+            );
+        }
+        let value = frame.value.unwrap_or_default();
+        if !is_watch {
+            if watch.is_none() {
+                ensure!(value["type"] == "ready", "{endpoint}: expected Host ready");
+                watch = Some(open(endpoint)?);
+            }
+            continue;
+        }
+        // This dedicated mux has no further subscribers. Let the writer drain
+        // cancel before dropping the reader (which would abort an idle socket).
+        let _ = tx.send(json!({"type":"cancel", "streamId":frame.stream_id}));
+        drop(tx);
+        while rx.recv().await.is_some() {}
+        return Ok(Some(value));
+    }
+    bail!("{endpoint}: disconnected before snapshot")
+}
+
 const IDLE_LIMIT: Duration = Duration::from_secs(45);
 
 // Dispatch has a request/reply transport. Each caller leases a private Host mux and

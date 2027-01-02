@@ -187,6 +187,7 @@ mount(() => {
   } as unknown as Parameters<typeof createManagement>[0]);
   const store = {
     settings,
+    engineReady: () => true,
     runtime: () => ({ connected: true }),
     deviceScope: () => '["local","","default"]',
     workspaces: () => [],
