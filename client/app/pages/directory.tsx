@@ -1,4 +1,4 @@
-import { computed, platform, signal, View } from "nsh";
+import { computed, linkedSignal, platform, signal, View } from "nsh";
 import { Slot } from "../../inject/slots";
 import { Button as BaseButton, Menu, NumberInput } from "nsh/base";
 import {
@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   colors,
+  Icon,
   menuPopup,
   numberInputClasses,
   numberInputSteps,
@@ -25,13 +26,13 @@ import {
 } from "../../components/gallery-ui/index";
 import { Palette } from "../ui/palette";
 import { requestNotificationPermission } from "../utils/session-notifications";
-import { getActiveAppPlugins } from "../../inject/app";
-import { notificationOptions, notificationValue } from "../../shared/notification-settings";
+import { notificationValue } from "../../shared/notification-settings";
 import { providerTitle } from "../ui/model-groups";
 import { AuxiliaryModels } from "../features/providers/auxiliary-models";
 import { Choice, SettingsTrigger } from "../features/providers/controls";
-import { Action, type GlyphName } from "../features/sessions/controls";
+import { Action, feedback, type GlyphName } from "../features/sessions/controls";
 import {
+  availableNotificationOptions,
   settingsGroups,
   settingsKey,
   type PluginSettingsGroups,
@@ -262,12 +263,20 @@ function DisplayChoice<T extends string>(p: {
 export function DisplaySettingsPage(p: PageProps) {
   const s = p.store;
   const t = translator(s);
-  const options = computed(() => [
-    ...notificationOptions.filter((item) => item.id !== "live" || !platform.desktop),
-    ...(s.engineReady()
-      ? getActiveAppPlugins(s).flatMap((plugin) => plugin.notificationOptions ?? [])
-      : []),
-  ]);
+  const options = computed(() => availableNotificationOptions(s));
+  const types = computed(() => options().filter((option) => option.id !== "preview"));
+  const preview = computed(() => options().filter((option) => option.id === "preview"));
+  const notificationsOn = computed(() => s.settings().notificationsEnabled);
+  const expanded = linkedSignal((): boolean => {
+    s.deviceScope();
+    notificationsOn();
+    return false;
+  });
+  const summary = computed(() => {
+    const total = types().length;
+    const enabled = types().filter((option) => notificationValue(s.settings(), option)).length;
+    return t(`已开启 ${enabled} / ${total} 项`, `${enabled} of ${total} enabled`);
+  });
   return (
     <Page id="settings-display" compact={p.compact} title={t("通用", "General")}>
       <Slot name="settings.notice" store={s} />
@@ -362,7 +371,22 @@ export function DisplaySettingsPage(p: PageProps) {
           />
         </SettingsRow>
         <If when={s.settings().notificationsEnabled}>
-          <Each of={options()} key={(option) => option.id}>
+          <BaseButton
+            testID="notification-types"
+            accessibilityLabel={t("通知类型", "Notification types")}
+            accessibilityDescription={summary()}
+            expanded={expanded()}
+            onPress={() => expanded.set(!expanded())}
+            {...feedback()}
+          >
+            <SettingsRow inline label={t("通知类型", "Notification types")} detail={summary()}>
+              <Icon name={expanded() ? "chevron-down" : "chevron"} size={16} tint={colors.muted} />
+            </SettingsRow>
+          </BaseButton>
+          <Each
+            of={expanded() ? [...types(), ...preview()] : preview()}
+            key={(option) => option.id}
+          >
             {(option) => (
               <SettingsRow inline label={t(...option().title)} detail={t(...option().detail)}>
                 <Toggle
