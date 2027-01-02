@@ -5,15 +5,17 @@ use crate::{
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Cursor, Read, Write},
+    io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 const LIMIT: u64 = 256 * 1024;
+
+mod snapshot;
 
 fn version(raw: &str) -> Option<String> {
     let v = semver::Version::parse(raw.trim_start_matches('v')).ok()?;
@@ -53,7 +55,191 @@ fn error_code(error: &anyhow::Error) -> &'static str {
             _ => "IO",
         };
     }
-    "FAILED"
+    if error.is::<crate::runtime::StartupExit>() {
+        return "EARLY_EXIT";
+    }
+    classify(&error.to_string())
+}
+
+fn classify(message: &str) -> &'static str {
+    let lower = message.to_ascii_lowercase();
+    for (needle, code) in [
+        ("bad-link", "INVALID_PAIR_LINK"),
+        ("not found", "NOT_FOUND"),
+        ("timed out", "ETIMEDOUT"),
+        ("timeout", "ETIMEDOUT"),
+        ("超时", "ETIMEDOUT"),
+        ("refused", "ECONNREFUSED"),
+        ("unreachable", "ENETUNREACH"),
+        ("denied", "EACCES"),
+        ("permission", "EACCES"),
+        ("禁止", "EACCES"),
+        ("no space", "ENOSPC"),
+        ("cancel", "CANCELLED"),
+        ("expired", "EXPIRED"),
+        ("auth", "AUTH"),
+        ("login", "AUTH"),
+        ("unauthorized", "AUTH"),
+        ("version", "VERSION_MISMATCH"),
+        ("disconnected", "DISCONNECTED"),
+        ("not connected", "DISCONNECTED"),
+        ("未连接", "DISCONNECTED"),
+        ("unavailable", "UNAVAILABLE"),
+        ("invalid", "INVALID_INPUT"),
+        ("无效", "INVALID_INPUT"),
+        ("loader", "PLUGIN_LOAD"),
+        ("busy", "BUSY"),
+        ("lock", "BUSY"),
+    ] {
+        if lower.contains(needle) {
+            return code;
+        }
+    }
+    message
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .find_map(crate::install::npm_code)
+        .unwrap_or("FAILED")
+}
+
+fn known_code(code: &str) -> bool {
+    crate::install::npm_code(code).is_some()
+        || matches!(
+            code,
+            "NPM_UNAVAILABLE"
+                | "VERSION_MISMATCH"
+                | "FAILED"
+                | "IO"
+                | "EARLY_EXIT"
+                | "NOT_FOUND"
+                | "INVALID_PAIR_LINK"
+                | "CANCELLED"
+                | "EXPIRED"
+                | "AUTH"
+                | "DISCONNECTED"
+                | "UNAVAILABLE"
+                | "INVALID_INPUT"
+                | "PLUGIN_LOAD"
+                | "BUSY"
+        )
+}
+
+const ACTIONS: &[&str] = &[
+    "runtime/environmentSource",
+    "runtime/environmentSave",
+    "runtime/updateCheck",
+    "runtime/updateApply",
+    "runtime/updateUseBaseline",
+    "runtime/ensure",
+    "runtime/stop",
+    "runtime/doctor",
+    "runtime/proxyTest",
+    "sessions/create",
+    "sessions/prompt",
+    "sessions/selectModel",
+    "sessions/cancel",
+    "sessions/compact",
+    "sessions/archive",
+    "sessions/fork",
+    "sessions/delete",
+    "sessions/get",
+    "sessions/setPermission",
+    "providers/list",
+    "providers/save",
+    "providers/delete",
+    "providers/discover",
+    "providers/test",
+    "providers/oauthStart",
+    "providers/oauthCancel",
+    "providers/oauthLogout",
+    "providers/oauthSave",
+    "plugins/install",
+    "plugins/update",
+    "plugins/toggle",
+    "plugins/toggleBundle",
+    "plugins/remove",
+    "plugins/waitForInstall",
+    "plugins/cancelInstall",
+    "plugins/inspect",
+    "plugins/list",
+    "plugins/bundles",
+    "remote/pairComputer",
+    "remote/connectComputer",
+    "remote/accountConnect",
+    "remote/disconnectComputer",
+    "remote/forgetComputer",
+    "remote/probe",
+    "remote/gatewayPair",
+    "remote/gatewayJoin",
+    "remote/gatewayTunnel",
+    "remote/gatewayStart",
+    "remote/gatewayRelay",
+    "remote/gatewayForget",
+    "remote/gatewayCancel",
+    "catalog/read",
+    "dsh/http",
+    "dsh/rpc",
+    "mobile/switch",
+    "mobile/uninstall",
+    "mobile/installed",
+    "mobile/beginSwitch",
+    "mobile/cancelSwitch",
+    "sessions",
+    "plugins",
+    "providers",
+    "remote",
+    "request",
+];
+
+const CLIENT: &[&str] = &[
+    "device/local",
+    "device/remote",
+    "mode/classic",
+    "mode/plugin",
+    "ui/error",
+    "app/check",
+    "app/update",
+    "app/download",
+    "app/restart",
+    "app/failed",
+    "app/downloaded",
+    "extension/error",
+    "ui/exception",
+    "plugin/activate",
+    "plugin/dispose",
+];
+
+const TRANSPORTS: &[&str] = &[
+    "local", "lan", "relay", "account", "iroh", "quick", "custom", "stop", "tunnel",
+];
+
+fn known_stage(stage: &str) -> bool {
+    matches!(
+        stage,
+        "detect"
+            | "tools"
+            | "tools-node"
+            | "tools-pnpm"
+            | "metadata"
+            | "download"
+            | "verify"
+            | "extract"
+            | "glibc-extract"
+            | "npm"
+            | "npm-source"
+            | "npm-download"
+            | "npm-verify"
+            | "npm-resolve"
+            | "fallback"
+            | "start"
+            | "connect"
+            | "plugins"
+            | "workspace"
+            | "sessions"
+            | "stop"
+            | "restart"
+            | "done"
+            | "rollback"
+    )
 }
 
 // Do not record user-provided action names, arguments, host errors or event payloads.
@@ -62,64 +248,79 @@ fn error_code(error: &anyhow::Error) -> &'static str {
 pub(crate) enum Event {
     ClientStarted,
     Runtime(RuntimePhase),
-    RuntimeExited,
+    RuntimeExited {
+        exit: Option<i32>,
+    },
     Connection(bool),
     FollowFailed,
     TurnStarted,
     TurnFinished,
     TurnFailed,
     Retry,
-    RequestFailed,
-    SessionFailed,
-    PluginFailed,
-    ProviderFailed,
-    RemoteFailed,
-    StartupFailed { stage: String, code: String },
+    Client(String),
+    Stage {
+        update: bool,
+        stage: String,
+    },
+    Transport {
+        kind: String,
+        platform: Option<String>,
+    },
+    Request {
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transport: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        ok: bool,
+        elapsed_ms: u64,
+    },
+    StartupFailed {
+        stage: String,
+        code: String,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
 struct Record {
     at: u64,
+    run: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<u64>,
     event: Event,
 }
 
 pub(crate) struct Logs {
     dir: PathBuf,
+    run: u64,
+    salt: std::collections::hash_map::RandomState,
 }
 
 impl Event {
-    // Re-check the two dynamic fields on both sides of the on-disk journal.
+    // Check dynamic fields on both sides of the on-disk journal.
     fn allowed(&self) -> bool {
-        let Self::StartupFailed { stage, code } = self else {
-            return true;
-        };
-        matches!(
-            stage.as_str(),
-            "detect"
-                | "tools"
-                | "tools-node"
-                | "tools-pnpm"
-                | "metadata"
-                | "download"
-                | "verify"
-                | "extract"
-                | "glibc-extract"
-                | "npm"
-                | "npm-source"
-                | "npm-download"
-                | "npm-verify"
-                | "npm-resolve"
-                | "fallback"
-                | "start"
-                | "connect"
-                | "plugins"
-                | "workspace"
-                | "sessions"
-        ) && (crate::install::npm_code(code).is_some()
-            || matches!(
-                code.as_str(),
-                "NPM_UNAVAILABLE" | "VERSION_MISMATCH" | "FAILED" | "IO"
-            ))
+        match self {
+            Self::StartupFailed { stage, code } => known_stage(stage) && known_code(code),
+            Self::Stage { stage, .. } => known_stage(stage),
+            Self::Client(name) => CLIENT.contains(&name.as_str()),
+            Self::Transport { kind, platform } => {
+                TRANSPORTS.contains(&kind.as_str())
+                    && platform.as_deref().is_none_or(known_platform)
+            }
+            Self::Request {
+                action,
+                code,
+                transport,
+                ..
+            } => {
+                ACTIONS.contains(&action.as_str())
+                    && code.as_deref().is_none_or(known_code)
+                    && transport
+                        .as_deref()
+                        .is_none_or(|kind| TRANSPORTS.contains(&kind))
+            }
+            _ => true,
+        }
     }
 }
 
@@ -127,6 +328,8 @@ impl Logs {
     pub(crate) fn new(home: &Path) -> Self {
         Self {
             dir: home.join("dsh-nsh").join("logs"),
+            run: uuid::Uuid::new_v4().as_u128() as u64 >> 12,
+            salt: Default::default(),
         }
     }
 
@@ -152,12 +355,18 @@ impl Logs {
     }
 
     pub(crate) fn record(&self, event: Event) {
+        self.session_event(event, None);
+    }
+
+    fn session_event(&self, event: Event, session: Option<u64>) {
         if !event.allowed() {
             return;
         }
         // A read-only directory or full disk must never block the user action.
         let _ = self.append(Record {
             at: now_ms(),
+            run: self.run,
+            session,
             event,
         });
     }
@@ -183,24 +392,60 @@ impl Logs {
         Ok(())
     }
 
-    pub(crate) fn failure(&self, action: &str) {
-        self.record(match action.split('/').next().unwrap_or_default() {
-            "sessions" => Event::SessionFailed,
-            "plugins" | "extensions" => Event::PluginFailed,
-            "providers" | "account" => Event::ProviderFailed,
-            "mobile" | "remote" => Event::RemoteFailed,
-            _ => Event::RequestFailed,
-        });
+    fn session_key(&self, value: &str) -> u64 {
+        use std::hash::BuildHasher;
+        self.salt.hash_one(value) >> 12
     }
 
-    pub(crate) fn conversation(&self, event: &serde_json::Value) {
-        self.record(match event["type"].as_str() {
-            Some("turn/start") => Event::TurnStarted,
-            Some("turn/end") if event["data"]["reason"]["kind"] == "error" => Event::TurnFailed,
-            Some("turn/end") => Event::TurnFinished,
-            Some("llm/retry") => Event::Retry,
-            _ => return,
-        });
+    pub(crate) fn request(&self, action: &str, params: &Value) -> Request {
+        let name = ACTIONS.iter().copied().find(|a| *a == action);
+        let category = match action.split('/').next() {
+            Some("sessions") => "sessions",
+            Some("plugins" | "extensions") => "plugins",
+            Some("providers" | "account") => "providers",
+            Some("remote" | "mobile") => "remote",
+            _ => "request",
+        };
+        let transport = match action {
+            "remote/gatewayTunnel" => params["mode"]
+                .as_str()
+                .filter(|kind| TRANSPORTS.contains(kind)),
+            "remote/accountConnect" => Some("account"),
+            "mobile/switch" if params["local"] == true => Some("local"),
+            "mobile/switch" if params["membershipId"].is_string() => Some("account"),
+            _ => None,
+        };
+        Request {
+            action: name.unwrap_or(category),
+            quiet: name.is_none()
+                || matches!(
+                    action,
+                    "plugins/list"
+                        | "plugins/bundles"
+                        | "dsh/rpc"
+                        | "catalog/read"
+                        | "mobile/installed"
+                        | "sessions/get"
+                ),
+            transport: transport.map(str::to_owned),
+            started: std::time::Instant::now(),
+            session: params["sessionId"]
+                .as_str()
+                .map(|sid| self.session_key(sid)),
+        }
+    }
+
+    pub(crate) fn conversation(&self, sid: &str, event: &Value) {
+        self.session_event(
+            match event["type"].as_str() {
+                Some("turn/start") => Event::TurnStarted,
+                Some("turn/end") if event["data"]["reason"]["kind"] == "error" => Event::TurnFailed,
+                Some("turn/end") => Event::TurnFinished,
+                Some("llm/retry") => Event::Retry,
+                _ => return,
+            },
+            Some(self.session_key(sid)),
+        );
     }
 
     fn read(&self) -> Result<Vec<Record>> {
@@ -226,21 +471,76 @@ impl Logs {
                 }
             }
         }
+        records.sort_by_key(|record| record.at);
         Ok(records)
+    }
+}
+
+fn known_platform(name: &str) -> bool {
+    matches!(
+        name,
+        "windows" | "win32" | "linux" | "macos" | "darwin" | "android" | "ios"
+    )
+}
+
+pub(crate) struct Request {
+    action: &'static str,
+    quiet: bool,
+    transport: Option<String>,
+    started: std::time::Instant,
+    session: Option<u64>,
+}
+
+impl Request {
+    pub(crate) fn finish(self, logs: &Logs, result: &Result<Value>) {
+        let code = match result {
+            Err(error) => Some(error_code(error)),
+            Ok(value)
+                if value.get("ok") == Some(&Value::Bool(false)) || value["status"] == "failed" =>
+            {
+                Some("FAILED")
+            }
+            Ok(_) if self.quiet => return,
+            Ok(_) => None,
+        };
+        let session = self.session.or_else(|| {
+            if self.action != "sessions/create" {
+                return None;
+            }
+            Some(logs.session_key(result.as_ref().ok()?["id"].as_str()?))
+        });
+        logs.session_event(
+            Event::Request {
+                action: self.action.into(),
+                transport: self.transport,
+                ok: code.is_none(),
+                code: code.map(str::to_owned),
+                elapsed_ms: self.started.elapsed().as_millis() as u64,
+            },
+            session,
+        );
     }
 }
 
 impl RuntimeSupervisor {
     /// Native client only. Never accept a path or consult the active remote device.
-    pub fn export_logs(&self) -> Result<Vec<u8>> {
+    pub fn export_logs(&self, context: &Value, log_file: Option<&Path>) -> Result<Vec<u8>> {
         let status = self.status();
         let events = self.logs.read()?;
+        let native = snapshot::native_logs(log_file);
         let metadata = json!({
-            "exportedAt": now_ms(), "appVersion": crate::VERSION,
+            "exportedAt": now_ms(), "run": self.logs.run,
+            "appVersion": snapshot::app_version(context), "build": context["build"].as_u64(),
+            "serverVersion": crate::VERSION,
             "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
             "phase": status.phase, "connected": status.connected, "safeMode": status.safe_mode,
-            "dshVersion": status.dsh_version.as_deref().and_then(version),
+            "dshVersion": status.dsh_version.as_deref().and_then(version).or_else(||snapshot::tool(context, "DSH")),
             "dshBaseline": crate::install::DSH_VERSION,
+            "nodeVersion": snapshot::tool(context, "Node.js"),
+            "pnpmVersion": snapshot::tool(context, "pnpm"),
+            "npmVersion": snapshot::tool(context, "npm"),
+            "plugins": snapshot::plugins(context),
+            "nativeLogAvailable": native.is_some(),
         });
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         let options =
@@ -252,7 +552,25 @@ impl RuntimeSupervisor {
             serde_json::to_writer(&mut zip, &record)?;
             zip.write_all(b"\n")?;
         }
+        if let Some(native) = native {
+            zip.start_file("native.log", options)?;
+            zip.write_all(native.as_bytes())?;
+        }
         Ok(zip.finish()?.into_inner())
+    }
+
+    pub fn client_event(&self, name: String) {
+        self.logs.record(Event::Client(name));
+    }
+}
+
+impl Logs {
+    pub(crate) fn transport(&self, kind: &str, platform: &str) {
+        let platform = platform.to_ascii_lowercase();
+        self.record(Event::Transport {
+            kind: kind.into(),
+            platform: known_platform(&platform).then_some(platform),
+        });
     }
 }
 
@@ -260,6 +578,60 @@ impl RuntimeSupervisor {
 mod tests {
     use super::*;
     use crate::service::DshNshService;
+
+    #[tokio::test]
+    async fn offline_export_records_failures_and_filters_native_logs_and_inventory() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let service = DshNshService::new(temp.path().into(), "private-profile".into(), 0)?;
+        let runtime = &service.runtime;
+        runtime.logs.startup_failed(
+            "tools-node",
+            &std::io::Error::from(std::io::ErrorKind::StorageFull).into(),
+        );
+        runtime.client_event("mode/classic".into());
+        runtime.client_event("device/remote".into());
+        runtime.logs.transport("iroh", "windows");
+        for action in ["remote/pairComputer", "sessions/prompt", "providers/test"] {
+            let result = service.dispatch(action, json!({"link":"private-link","sessionId":"private-id", "apiKey":"private-token"})).await;
+            assert!(result.is_err(), "{action}");
+        }
+        let path = temp.path().join("app.log");
+        fs::write(
+            &path,
+            "2027-01-02T16:18:07.000Z ERROR panic: thread panicked at private-path\n2027-01-02T16:18:07.200Z ERROR js: TypeError private-chat\nprivate-data",
+        )?;
+        let snapshot = json!({"tools":{"DSH":"0.4.0-rc.1", "Node.js":"v24.24.0", "pnpm":"10.30.0"},
+            "remote":true, "online":false,"observedAt":now_ms(),
+            "plugins":[{"id":"ds-bot/web-search", "package":"@example/sample", "version":"1.2.3+private", "enabled":true, "status":"active"}, {"id":"/private/path"}],
+            "builtin":[{"id":"timeline","version":"0.1.0-alpha.5","enabled":true,"status":"active"}]});
+        let bytes = runtime.export_logs(&snapshot, Some(&path))?;
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
+        let mut contents = String::new();
+        for name in ["diagnostics.json", "app.log", "native.log"] {
+            zip.by_name(name)?.read_to_string(&mut contents)?;
+        }
+        for expected in [
+            "last-confirmed-inventory",
+            "timeline",
+            "@example/sample",
+            "ds-bot/web-search",
+            "0.4.0-rc.1",
+            "24.24.0",
+            "10.30.0",
+            "iroh",
+            "remote/pairComputer",
+            "sessions/prompt",
+            "providers/test",
+            "ENOSPC",
+            "rust-panic PANIC",
+            "javascript TYPE_ERROR",
+        ] {
+            assert!(contents.contains(expected), "{expected}");
+        }
+        assert!(!contents.contains("private"));
+        assert!(snapshot::plugins(&Value::Null)["host"].is_null());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn export_survives_restart_and_only_includes_typed_local_events() -> Result<()> {
@@ -276,8 +648,11 @@ mod tests {
             "tools-node",
             &std::io::Error::from(std::io::ErrorKind::StorageFull).into(),
         );
-        logs.conversation(&json!({"type":"user/message","data":{"content":"private-chat"}}));
-        logs.conversation(&json!({"type":"turn/end","data":{"reason":{"kind":"error","message":"private-error"}}}));
+        logs.conversation(
+            "private-id",
+            &json!({"type":"user/message","data":{"content":"private-chat"}}),
+        );
+        logs.conversation("private-id", &json!({"type":"turn/end","data":{"reason":{"kind":"error","message":"private-error"}}}));
         assert!(
             first
                 .dispatch("sessions/private-action", json!({"key":"private-secret"}))
@@ -289,13 +664,13 @@ mod tests {
         writeln!(
             file,
             "{}",
-            json!({"at":1,"event":"retry","secret":"private-token"})
+            json!({"at":1,"run":1,"event":"retry","secret":"private-token"})
         )?;
         writeln!(file, "private garbage")?;
         writeln!(
             file,
             "{}",
-            json!({"at":2,"event":{"startup-failed":{"stage":"private-stage","code":"private-secret"}}})
+            json!({"at":2,"run":2,"event":{"startup-failed":{"stage":"private-stage","code":"private-secret"}}})
         )?;
         file.resize(LIMIT as usize, b' ');
         fs::write(&path, file)?;
@@ -303,16 +678,15 @@ mod tests {
         drop(first);
         let svc = start()?;
         let lock = svc.runtime.logs.lock()?;
-        assert!(svc.runtime.export_logs().is_err());
+        assert!(svc.runtime.export_logs(&Value::Null, None).is_err());
         drop(lock);
-        let mut archive = zip::ZipArchive::new(Cursor::new(svc.runtime.export_logs()?))?;
+        let mut archive =
+            zip::ZipArchive::new(Cursor::new(svc.runtime.export_logs(&Value::Null, None)?))?;
         assert_eq!(archive.len(), 2);
         let mut text = String::new();
         archive.by_name("app.log")?.read_to_string(&mut text)?;
         assert!(
-            text.contains("session-failed")
-                && text.contains("turn-failed")
-                && text.contains("retry")
+            text.contains("sessions") && text.contains("turn-failed") && text.contains("retry")
         );
         assert_eq!(text.matches("client-started").count(), 2);
         assert!(text.contains("tools-node") && text.contains("ENOSPC"));

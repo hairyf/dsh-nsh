@@ -148,6 +148,33 @@ export function Shell(props: { store: DshStore }) {
     store.overlay.set(null);
     modePane.set(null);
   });
+  let lastDevice: string | undefined;
+  let lastMode: string | undefined;
+  let lastUpdate: string | undefined;
+  effect(() => {
+    const device = scope();
+    const mode = modes.active() ? "mode/plugin" : "mode/classic";
+    if (lastDevice !== device)
+      store.backend?.clientEvent?.(
+        device.startsWith('["remote"') ? "device/remote" : "device/local",
+      );
+    if (lastMode !== mode) store.backend?.clientEvent?.(mode);
+    lastDevice = device;
+    lastMode = mode;
+  });
+  effect(() => {
+    const event = appUpdate.failure()
+      ? "app/failed"
+      : appUpdate.progress()
+        ? "app/download"
+        : appUpdate.busy()
+          ? "app/check"
+          : appUpdate.ready()
+            ? "app/downloaded"
+            : "";
+    if (event && event !== lastUpdate) store.backend?.clientEvent?.(event);
+    lastUpdate = event;
+  });
   const hostSheet = linkedSignal((): boolean | string => {
     scope();
     modes.active();

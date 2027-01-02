@@ -77,7 +77,7 @@ mount(() => {
   const store = {
     deviceScope: () => JSON.stringify([remote() ? "remote" : "local", null, "nsh"]),
     backend: {
-      async exportLogs() {
+      async exportLogs(context?: string) {
         if (host.params.holdExport && !held) {
           held = true;
           exporting.set(true);
@@ -86,7 +86,7 @@ mount(() => {
           });
           exporting.set(false);
         }
-        return new Backend().exportLogs();
+        return new Backend().exportLogs(context);
       },
     },
     runtime: () => ({ connected: true, profile: "nsh", serverUrl: "http://127.0.0.1:4820" }),

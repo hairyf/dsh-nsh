@@ -563,7 +563,7 @@ async fn follow(
                         let before = state.reducer.state.cursor;
                         state.durable(v["event"].clone())?;
                         if state.reducer.state.cursor > before {
-                            logs.conversation(&v["event"]);
+                            logs.conversation(sid, &v["event"]);
                         }
                     }
                     Some("assistant-stream") if ready => state.stream(&v["frame"])?,

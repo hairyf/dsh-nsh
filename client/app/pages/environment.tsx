@@ -253,7 +253,7 @@ function DeviceEnvironment(p: EnvironmentProps) {
               </Text>
             </SettingsRow>
           </If>
-          <ExportLogs store={p.store} saveLogs={p.saveLogs} />
+          <ExportLogs store={p.store} saveLogs={p.saveLogs} report={report} />
           <If when={diagnostics()}>
             <Inset gap={12}>
               <NativeButton

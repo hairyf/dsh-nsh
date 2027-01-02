@@ -56,6 +56,13 @@ impl DshNshService {
     }
 
     pub async fn switch_mobile(&self, params: Value) -> Result<Value> {
+        let request = self.runtime.logs.request("mobile/switch", &params);
+        let result = self.switch_mobile_inner(params).await;
+        request.finish(&self.runtime.logs, &result);
+        result
+    }
+
+    async fn switch_mobile_inner(&self, params: Value) -> Result<Value> {
         let id = require_str(&params, "ticket")?;
         let mut cancel = self
             .mobile_switch

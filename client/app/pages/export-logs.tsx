@@ -1,6 +1,9 @@
 import { mkdir, readdir, unlink, writeFile } from "fs/promises";
 import process from "process";
-import { cleanup, platform, signal, View, type ViewRef } from "nsh";
+import { appInfo, cleanup, platform, signal, View, type ViewRef } from "nsh";
+import type { RpcResult } from "../../shared/domain-types";
+import { pluginComponents } from "../../shared/plugin-catalog";
+import { manifests } from "../../registry/manifests.generated";
 import { FileDialog } from "nsh/desktop";
 import { Share } from "nsh-extra";
 import { Button } from "../../components/gallery-ui";
@@ -46,7 +49,60 @@ const saveLogs: SaveLogs = async (bytes, active, anchor) => {
   }
 };
 
-export function ExportLogs(p: Pick<PageProps, "store"> & { saveLogs?: SaveLogs }) {
+type Report = RpcResult<"runtime/environment">;
+
+// Read only confirmed local snapshots. Never start the engine or poll a paired host for an export.
+function context(store: PageProps["store"], report?: Report | null) {
+  const info = appInfo();
+  const management = store.management;
+  const entries = management?.plugins?.() ?? [];
+  const plugins =
+    management?.pluginDiscovery?.() === "ready"
+      ? management.bundles().flatMap((bundle) => {
+          const rows = pluginComponents(bundle, entries, "en");
+          const base = { package: bundle.name, version: bundle.version };
+          if (!rows.length)
+            return [
+              {
+                ...base,
+                id: bundle.name,
+                enabled: bundle.enabled,
+                status: bundle.error ? "failed" : undefined,
+              },
+            ];
+          return rows.map((row) => ({
+            ...base,
+            id: row.rowId || row.moduleName,
+            enabled: row.enabled,
+            status: row.fiberPhase ?? (row.enabled ? "inactive" : "disabled"),
+          }));
+        })
+      : null;
+  const builtin = management?.extensionStates
+    ? manifests.map((meta) => {
+        const name = meta.packages[0]?.packageName ?? meta.id;
+        const status = management.extensionStates.get("builtin:" + meta.id) ?? "inactive";
+        const enabled =
+          management.builtins.control(name)?.enabled() ??
+          (status === "active" || status === "failed");
+        return { id: meta.id, version: info.version, enabled, status };
+      })
+    : null;
+  return JSON.stringify({
+    appVersion: info.version,
+    build: info.build,
+    tools: Object.fromEntries(report?.tools.map((tool) => [tool.name, tool.version]) ?? []),
+    remote: store.deviceScope().startsWith('["remote"'),
+    online: store.engineReady?.(),
+    plugins,
+    observedAt: management?.pluginObservedAt?.(),
+    builtin,
+  });
+}
+
+export function ExportLogs(
+  p: Pick<PageProps, "store"> & { saveLogs?: SaveLogs; report?: () => Report | null },
+) {
   const t = translator(p.store);
   const busy = signal(false);
   const scope = p.store.deviceScope();
@@ -60,7 +116,7 @@ export function ExportLogs(p: Pick<PageProps, "store"> & { saveLogs?: SaveLogs }
     if (busy() || !active()) return;
     busy.set(true);
     try {
-      const bytes = await p.store.backend.exportLogs?.();
+      const bytes = await p.store.backend.exportLogs?.(context(p.store, p.report?.()));
       if (!active()) return;
       if (!bytes?.length) throw Error("logs/unavailable");
       const saved = await (p.saveLogs ?? saveLogs)(bytes, active, anchor);
@@ -86,8 +142,8 @@ export function ExportLogs(p: Pick<PageProps, "store"> & { saveLogs?: SaveLogs }
       inline
       label={t("本机日志", "Device logs")}
       detail={t(
-        "仅包含运行事件和版本信息，已排除对话和凭据。",
-        "Runtime events and versions only. Excludes chats and credentials.",
+        "包含运行事件、版本和插件列表，已排除对话和凭据。",
+        "Includes events, versions and plugins. Excludes chats and credentials.",
       )}
     >
       <View

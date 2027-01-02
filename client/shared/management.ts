@@ -132,7 +132,11 @@ export function createManagement(
   // Only a read started after engine startup can resolve the initial inventory.
   // Keep the last confirmed inventory through background refreshes and reconnects.
   const pluginDiscovery = signal<"pending" | "ready" | "failed">("pending");
+  let pluginObservedAt: number | undefined;
+  const extensionStates = new Map<string, "active" | "inactive" | "failed">();
   function resetDevice() {
+    pluginObservedAt = undefined;
+    extensionStates.clear();
     for (const scope of ["plugins", "market", "schedules"] as const)
       seq[scope] = (seq[scope] ?? 0) + 1;
     pluginDiscovery.set("pending");
@@ -169,6 +173,7 @@ export function createManagement(
     return { rows: catalog.inventory(present, entries, settings), entries };
   }
   function publishPlugins({ rows, entries }: Awaited<ReturnType<typeof readPlugins>>, discover: boolean) {
+    if (discover) pluginObservedAt = Date.now();
     batch(() => {
       bundles.set(rows);
       plugins.set(entries);
@@ -197,6 +202,7 @@ export function createManagement(
           if (loading().plugins || Object.keys(pending()).length) return;
           const snapshot = await readPlugins(true);
           if (cancelled || !live() || token !== seq.plugins || Object.keys(pending()).length) return;
+          pluginObservedAt = Date.now();
           if (pluginDiscovery() !== "ready" || JSON.stringify(snapshot.entries) !== JSON.stringify(plugins()) || JSON.stringify(snapshot.rows) !== JSON.stringify(bundles())) {
             publishPlugins(snapshot, true);
           }
@@ -715,6 +721,8 @@ export function createManagement(
     bundles,
     plugins,
     pluginDiscovery,
+    pluginObservedAt: () => pluginObservedAt,
+    extensionStates,
     market,
     errors,
     loading,

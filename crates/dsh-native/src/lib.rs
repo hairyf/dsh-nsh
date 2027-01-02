@@ -313,13 +313,27 @@ impl Backend {
     }
 
     /// Export from the local supervisor only, outside the dispatch and gateway protocols.
-    pub async fn export_logs(this: Instance<Self>) -> Result<Vec<u8>, String> {
+    pub async fn export_logs(
+        this: Instance<Self>,
+        context: Option<String>,
+    ) -> Result<Vec<u8>, String> {
         let runtime = this.with(|backend| Arc::clone(&backend.service.runtime));
         shared_runtime()
-            .spawn_blocking(move || runtime.export_logs())
+            .spawn_blocking(move || {
+                let context = context
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default();
+                runtime.export_logs(&context, nsh_core::log_file::path())
+            })
             .await
             .map_err(|_| "logs/unavailable".to_owned())?
             .map_err(|_| "logs/unavailable".to_owned())
+    }
+
+    /// Record a recognized client action without payloads in the local event journal.
+    pub fn client_event(&self, event: String) {
+        self.service.runtime.client_event(event);
     }
 
     /// Starts detection, verified installation if needed, launch and login off the UI thread.

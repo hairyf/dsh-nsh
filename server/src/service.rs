@@ -275,7 +275,9 @@ impl DshNshService {
             if before.connected && before.safe_mode == safe_mode {
                 self.send_grant(json!({"id":null,"target":null})).await?;
             }
-            self.install_local_connection(&launched, None).await?;
+            self.install_local_connection(&launched, None)
+                .await
+                .inspect_err(|error| self.runtime.logs.startup_failed("connect", error))?;
         }
         self.runtime.set_connected(true);
         let st = self.runtime.status();
@@ -337,10 +339,9 @@ impl DshNshService {
     }
 
     pub async fn dispatch(&self, action: &str, params: Value) -> Result<Value> {
+        let request = self.runtime.logs.request(action, &params);
         let result = self.dispatch_inner(action, params).await;
-        if result.is_err() {
-            self.runtime.logs.failure(action);
-        }
+        request.finish(&self.runtime.logs, &result);
         result
     }
 
