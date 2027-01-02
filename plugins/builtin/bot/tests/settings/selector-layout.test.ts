@@ -142,7 +142,7 @@ test("Bot 详情选择器对齐，团队默认模型和工作区使用设置页�
     aligned(checkFields(app, fields).arrow, detail.arrow);
   }
   await app.press("id:bot-close-details");
-  await app.press("id:desktop-title-search");
+  await app.keyboard.press("mod+k");
   await app.type("id:bot-search", "设置");
   await app.press("id:bot-search >> text:设置");
   await app.press("id:settings-nav-ds-bot-models");

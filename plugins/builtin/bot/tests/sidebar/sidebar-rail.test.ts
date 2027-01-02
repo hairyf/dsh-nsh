@@ -11,14 +11,18 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
   expect(app.shows(plugin)).toBe(!mobile);
   const chip = !mobile && !app.shows(bot ? "id:bot-mobile-drawer" : "id:app-mobile-drawer");
   expect(app.shows("id:desktop-mode-switch")).toBe(chip);
-  expect(app.shows("id:bot-mode-mark")).toBe(chip ? bot : !bot);
+  expect(app.shows("id:bot-mode-mark")).toBe(!bot);
   expect(app.shows("id:mode-chevron")).toBe(!rail && !chip);
   if (chip) {
     const button = app.layout(mode)!;
     const toggle = app.layout(fold)!;
-    expect(button.x).toBe(toggle.x + toggle.width + 4);
-    expect(button.height).toBe(28);
-    expect(button.x + button.width < app.layout("id:desktop-title-search")!.x).toBe(true);
+    expect(button.x).toBe(rail ? chrome.sidebar.rail + 12 : toggle.x + toggle.width + 4);
+    expect(button.height).toBe(24);
+    expect(app.shows("id:desktop-title-search")).toBe(false);
+    expect(app.shows("id:desktop-search-icon")).toBe(false);
+    const actions = app.layout("id:desktop-title-actions");
+    const content = app.layout(surface)!;
+    expect(button.x + button.width <= (actions?.x ?? content.x + content.width)).toBe(true);
     expect(app.shows("id:sidebar-header-divider")).toBe(!bot && !rail);
     if (bot) return;
   }
@@ -26,8 +30,8 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
   if (!chip && !bot) rows.unshift(mode);
   const first = app.layout(rows[0])!;
   const mark = app.layout(chip ? "id:app-nav-chats-icon" : bot ? "id:mode-icon-classic" : "id:mode-icon-ds-bot")!;
-  expect(first.height).toBe(rail ? 40 : mobile ? 44 : 32);
-  expect([mark.width, mark.height]).toEqual(rail ? [19, 19] : mobile ? [18, 18] : [16, 16]);
+  expect(first.height).toBe(rail ? 40 : mobile ? 44 : 36);
+  expect([mark.width, mark.height]).toEqual(rail ? [19, 19] : [18, 18]);
   if (rail) expect(first.width).toBe(42);
   let y = first.y;
   for (const id of rows) {
@@ -38,7 +42,7 @@ function navigation(app: App, bot: boolean, rail: boolean, mobile = false) {
     expect(Math.abs(row.y - y) <= 1).toBe(true);
     expect(Math.abs(icon.y + icon.height / 2 - row.y - row.height / 2) <= 1).toBe(true);
     if (rail) expect(Math.abs(center(icon) - center(row)) <= 1).toBe(true);
-    else expect(app.layout(`${id}-label`)!.x).toBe(mark.x + mark.width + (mobile ? 10 : 8));
+    else expect(app.layout(`${id}-label`)!.x).toBe(mark.x + mark.width + 10);
     y += row.height + (rail ? 4 : 2);
   }
 }
@@ -67,14 +71,15 @@ function checkRail(app: App, bot: boolean) {
   }
   const hit = app.layout(main)!;
   const below = app.layout("id:bot-main-divider")!;
-  expect([hit.y - side.y, below.y - hit.y - hit.height]).toEqual([8, 8]);
+  expect(side.y).toBe(0);
+  expect([hit.y, below.y - hit.y - hit.height]).toEqual([chrome.titleHeight + 8, 8]);
 }
 
 for (const colorScheme of ["dark", "light"] as const) {
   test(`Shell ${colorScheme}: both modes share rail, content edge, row rhythm and icon axis`, async () => {
     const app = await open(fixture, { platform: "windows", width: 1280, height: 900, colorScheme, reducedMotion: true });
     await app.waitFor(plugin);
-    await app.waitFor("id:mode-icon-classic");
+    await app.waitFor("id:mode-icon-ds-bot");
     navigation(app, false, false);
     const expandedEdge = app.layout(surface)!.x;
     await app.press(mode);
@@ -206,11 +211,12 @@ test("Shell: Classic and Bot share the detail width, title bar toggle and drag p
   await app.press("id:bot-details");
   await app.waitFor(bot);
   expect(Math.abs(app.layout(bot)!.x - edge)).toBeLessThan(2);
-  expect(app.layout(collapse)).toEqual(key);
+  const hideDetails = "id:bot-close-details";
+  expect(app.layout(hideDetails)).toEqual(key);
   await app.drag("label:Resize details panel", { x: -42, y: 0 });
   const resized = app.layout(bot)!.x;
   expect(resized).toBeLessThan(edge);
-  await app.press(collapse);
+  await app.press(hideDetails);
   await app.waitFor(bot, { state: "gone" });
   await app.press(expand);
   await app.waitFor(bot);

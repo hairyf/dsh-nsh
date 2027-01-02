@@ -20,7 +20,7 @@ Use **Settings assistant** to preview changes, select suggestions and confirm. O
 
 Copyright 2026 Fei2411 and the DS Bot contributors. This update adapts the [desktop and mobile changes since v0.4.15](https://github.com/Fei-Craft/DS-Bot/compare/v0.4.15...v0.5.0). See the [Apache License 2.0](LICENSE) and [NOTICE](NOTICE.txt) for the full upstream distribution.
 
-This modified port combines code from `ds-bot/src/shared`, `ds-bot/src/client` and `mobile/src` with NSH components, types, storage and host transport. [shared/api.ts](shared/api.ts) adapts conversation ordering, avatar reference resolution and the palette’s turn matching and message jump identifiers. It requests current-part DSH projections. On desktop, Bot search uses the main window’s top bar.
+This modified port combines code from `ds-bot/src/shared`, `ds-bot/src/client` and `mobile/src` with NSH components, types, storage and host transport. [shared/api.ts](shared/api.ts) adapts conversation ordering, avatar reference resolution and the palette’s turn matching and message jump identifiers. It requests current-part DSH projections. On desktop, open Bot search from the sidebar or press Ctrl+K (Cmd+K on macOS). Group search stays in the conversation header. Hover a message for its local date and time.
 
 ## Connection and scope
 

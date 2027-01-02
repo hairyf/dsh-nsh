@@ -1,5 +1,6 @@
 /* 1:1 adapted from omdsh-dev/dsh-supermesh src/client/panel.tsx */
-import { Scroll, Text, View } from "nsh";
+import { platform, Scroll, Text, View } from "nsh";
+import { pageTop } from "../../../../client/app/pages/layout";
 import { createMutation, createQuery, useQueryClient } from "nsh-query";
 import {
   getApiSupermeshMainAgent,
@@ -158,88 +159,183 @@ export function Panel(props: { onContentWidth: (width: number) => void }) {
   const tabOptions = () => TABS.map(item => ({ value: item.kind, label: t(item.label) }));
 
   return (
-    <Scroll testID="supermesh-panel" keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={{
-        width: "100%",
-        maxWidth: 1200,
-        alignSelf: "center",
-        paddingHorizontal: compact() ? 16 : 36,
-        paddingTop: compact() ? 16 : 28,
-        paddingBottom: 64,
-        gap: 20,
-      }}>
+    <Scroll
+      testID="supermesh-panel"
+      keyboardShouldPersistTaps="handled"
+      style={{ flex: 1, backgroundColor: colors.background }}
+    >
+      <View
+        style={{
+          width: "100%",
+          maxWidth: 1200,
+          alignSelf: "center",
+          paddingHorizontal: compact() ? 16 : 36,
+          paddingTop: pageTop(compact() ? 16 : 28),
+          paddingBottom: 64,
+          gap: 20,
+        }}
+      >
         <View style={{ gap: 16 }}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-            <View style={{ minWidth: 0, gap: 2 }}>
-              <Text style={{ fontSize: compact() ? 20 : 22, fontWeight: "700", letterSpacing: -0.4, color: colors.text }}>
-                {t("title")}
-              </Text>
-              <Text style={{ fontSize: 13, color: colors.muted }}>{t("desc")}</Text>
-            </View>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-              <If when={processing.data?.paused}>
-                <Tag tone="warn">{t("processingPausedTag")}</Tag>
-              </If>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={{ fontSize: 13, color: colors.muted }}>{t("inboxPush")}</Text>
-                <SmSwitch
-                  checked={settings.data?.inboxPush ?? true}
-                  disabled={!settings.data || togglePush.isPending}
-                  label={t("inboxPush")}
-                  onChange={inboxPush => togglePush.mutate(inboxPush)}
-                />
+          <View style={{ gap: 2 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: platform.desktop ? "center" : "flex-start",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <View style={{ minWidth: 0, gap: 2 }}>
+                <Text
+                  style={{
+                    fontSize: compact() ? 20 : 22,
+                    fontWeight: "700",
+                    letterSpacing: -0.4,
+                    color: colors.text,
+                  }}
+                >
+                  {t("title")}
+                </Text>
+                <If when={!platform.desktop}>
+                  <Text style={{ fontSize: 13, color: colors.muted }}>{t("desc")}</Text>
+                </If>
               </View>
-              <Menu margin={8} offset={4} {...menuPopup()} trigger={
-                <DropdownButton size="small" variant="secondary" disabled={opening.isPending} label={t("openOrchestratorSession")} />
-              }>
-                <If when={mainAgents.isPending}>
-                  <MenuAction label={t("commonLoading")} disabled onSelect={() => {}} />
+              <View
+                style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}
+              >
+                <If when={processing.data?.paused}>
+                  <Tag tone="warn">{t("processingPausedTag")}</Tag>
                 </If>
-                <If when={!!mainAgents.error}>
-                  <MenuAction label={String(mainAgents.error?.message)} disabled onSelect={() => {}} />
-                  <MenuAction label={t("commonRefresh")} onSelect={() => { void mainAgents.refetch(); }} />
-                </If>
-                <Each of={mainAgents.isPending || mainAgents.error ? [] : mainSessionItems()} key={i => i.id}>
-                  {item => (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text style={{ fontSize: 13, color: colors.muted }}>{t("inboxPush")}</Text>
+                  <SmSwitch
+                    checked={settings.data?.inboxPush ?? true}
+                    disabled={!settings.data || togglePush.isPending}
+                    label={t("inboxPush")}
+                    onChange={(inboxPush) => togglePush.mutate(inboxPush)}
+                  />
+                </View>
+                <Menu
+                  margin={8}
+                  offset={4}
+                  {...menuPopup()}
+                  trigger={
+                    <DropdownButton
+                      size="small"
+                      variant="secondary"
+                      disabled={opening.isPending}
+                      label={t("openOrchestratorSession")}
+                    />
+                  }
+                >
+                  <If when={mainAgents.isPending}>
+                    <MenuAction label={t("commonLoading")} disabled onSelect={() => {}} />
+                  </If>
+                  <If when={!!mainAgents.error}>
                     <MenuAction
-                      label={item().label}
+                      label={String(mainAgents.error?.message)}
+                      disabled
+                      onSelect={() => {}}
+                    />
+                    <MenuAction
+                      label={t("commonRefresh")}
                       onSelect={() => {
-                        const id = item().id;
-                        const idx = id.lastIndexOf(":");
-                        const agentId = idx > 0 ? id.slice(0, idx) : undefined;
-                        const role = (idx > 0 ? id.slice(idx + 1) : "orchestrator") as "reception" | "orchestrator";
-                        opening.mutate({
-                          ...(agentId && agentId !== "default" ? { mainAgentId: agentId } : {}),
-                          role,
-                        });
+                        void mainAgents.refetch();
                       }}
                     />
-                  )}
-                </Each>
-              </Menu>
-              <Menu margin={8} offset={4} {...menuPopup()} trigger={
-                <DropdownButton size="small" variant="secondary" disabled={openingManager.isPending} label={t("openManagerSession")} />
-              }>
-                <If when={!projects.isPending} else={
-                  <MenuAction label={t("openManagerSessionLoading")} disabled onSelect={() => {}} />
-                }>
-                  <If when={!projects.error} else={
-                    <>
-                      <MenuAction label={String(projects.error?.message)} disabled onSelect={() => {}} />
-                      <MenuAction label={t("commonRefresh")} onSelect={() => { void projects.refetch(); }} />
-                    </>
-                  }>
-                    <If when={availableProjects().length > 0} else={
-                      <MenuAction label={t("openManagerSessionEmpty")} disabled onSelect={() => {}} />
-                    }>
-                      <Each of={availableProjects()} key={p => p.id}>
-                        {p => <MenuAction label={p().name} onSelect={() => openingManager.mutate(p().id)} />}
-                      </Each>
+                  </If>
+                  <Each
+                    of={mainAgents.isPending || mainAgents.error ? [] : mainSessionItems()}
+                    key={(i) => i.id}
+                  >
+                    {(item) => (
+                      <MenuAction
+                        label={item().label}
+                        onSelect={() => {
+                          const id = item().id;
+                          const idx = id.lastIndexOf(":");
+                          const agentId = idx > 0 ? id.slice(0, idx) : undefined;
+                          const role = (idx > 0 ? id.slice(idx + 1) : "orchestrator") as
+                            | "reception"
+                            | "orchestrator";
+                          opening.mutate({
+                            ...(agentId && agentId !== "default" ? { mainAgentId: agentId } : {}),
+                            role,
+                          });
+                        }}
+                      />
+                    )}
+                  </Each>
+                </Menu>
+                <Menu
+                  margin={8}
+                  offset={4}
+                  {...menuPopup()}
+                  trigger={
+                    <DropdownButton
+                      size="small"
+                      variant="secondary"
+                      disabled={openingManager.isPending}
+                      label={t("openManagerSession")}
+                    />
+                  }
+                >
+                  <If
+                    when={!projects.isPending}
+                    else={
+                      <MenuAction
+                        label={t("openManagerSessionLoading")}
+                        disabled
+                        onSelect={() => {}}
+                      />
+                    }
+                  >
+                    <If
+                      when={!projects.error}
+                      else={
+                        <>
+                          <MenuAction
+                            label={String(projects.error?.message)}
+                            disabled
+                            onSelect={() => {}}
+                          />
+                          <MenuAction
+                            label={t("commonRefresh")}
+                            onSelect={() => {
+                              void projects.refetch();
+                            }}
+                          />
+                        </>
+                      }
+                    >
+                      <If
+                        when={availableProjects().length > 0}
+                        else={
+                          <MenuAction
+                            label={t("openManagerSessionEmpty")}
+                            disabled
+                            onSelect={() => {}}
+                          />
+                        }
+                      >
+                        <Each of={availableProjects()} key={(p) => p.id}>
+                          {(p) => (
+                            <MenuAction
+                              label={p().name}
+                              onSelect={() => openingManager.mutate(p().id)}
+                            />
+                          )}
+                        </Each>
+                      </If>
                     </If>
                   </If>
-                </If>
-              </Menu>
+                </Menu>
+              </View>
             </View>
+            <If when={platform.desktop}>
+              <Text style={{ fontSize: 13, color: colors.muted }}>{t("desc")}</Text>
+            </If>
           </View>
           <Segmented
             size="small"

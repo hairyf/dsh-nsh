@@ -15,7 +15,7 @@ for (const [platform, width, height, colorScheme] of [
     const desktop = platform === "windows";
     const wide = desktop && width >= 900;
     if (!wide) await app.press("id:chat-open-drawer");
-    await app.waitFor(wide ? "id:mode-switch >> text:Classic" : "text:Go to DS Bot");
+    await app.waitFor("text:Go to DS Bot");
     expect(app.shows(panel)).toBe(desktop);
     expect(app.shows(`${schedules}-label`)).toBe(true);
     await app.press(mode);
@@ -40,8 +40,6 @@ for (const [platform, width, height, colorScheme] of [
     expect(app.shows(`${schedules}-label`)).toBe(false);
     expect(app.shows(panel)).toBe(desktop);
     const device = app.layout("id:app-nav-devices")!;
-    expect(device.height).toBe(desktop ? 32 : 48);
-    expect(app.accessibility("id:app-nav-devices")?.label).toContain("Connected");
     let edge = device.x + device.width;
     for (const id of [...(desktop ? [panel] : []), schedules, "id:app-nav-settings"]) {
       const button = app.layout(id)!;

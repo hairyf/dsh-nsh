@@ -19,10 +19,26 @@ mount(() => {
     : mode() === 'huge' ? issue + '\n\n' + '正文'.repeat(10000)
     : mode() === 'first' ? issue.split('\n\n')[1] : issue
   const room = () => mode() === 'room' || mode() === 'first' || mode() === 'attached'
-  const projection = computed(() => chatRows({ earlierCount: mode() === 'direct' || mode() === 'partial' ? 1 : 0, items: [{
-    kind: room() ? 'post' : 'bot', id: 'md', botId: 'author', text: text(), live: mode() === 'live',
-    whole: mode() === 'attached' ? { file: { attachmentId: 'ref', name: 'Group report.txt' }, length: 23000 } : undefined,
-  }] }, t))
+  const projection = computed(() =>
+    chatRows(
+      {
+        items: [
+          {
+            kind: room() ? "post" : "bot",
+            id: "md",
+            botId: "author",
+            text: text(),
+            live: mode() === "live",
+            whole:
+              mode() === "attached"
+                ? { file: { attachmentId: "ref", name: "Group report.txt" }, length: 23000 }
+                : undefined,
+          },
+        ],
+      },
+      t,
+    ),
+  );
   const row = () => projection().rows[0]
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>

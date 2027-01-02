@@ -43,11 +43,10 @@ export function SidebarHeader(p: {
     }
     return rows;
   });
-  const hidden = () => (p.classic ? pins().hidden() : []);
-  const pinned = computed(() => shortcuts().filter((item) => !hidden().includes(item.page)));
-  const more = computed(() => shortcuts().filter((item) => hidden().includes(item.page)));
-  const gap = () => (p.rail ? 4 : 2);
-  const dividerSpacing = () => (pointer && p.classic ? 6 : 10);
+  const hidden = () => p.classic ? pins().hidden() : [];
+  const pinned = computed(() => shortcuts().filter(item => !hidden().includes(item.page)));
+  const more = computed(() => shortcuts().filter(item => hidden().includes(item.page)));
+  const gap = () => p.rail ? 4 : 2;
   function ShortcutRow(row: { item: Shortcut; close?: () => void }) {
     const id = () => "app-nav-" + row.item.id;
     const rail = () => p.rail && !row.close;
@@ -153,8 +152,8 @@ export function SidebarHeader(p: {
           style={{
             height: 1,
             backgroundColor: colors.sidebarBorder,
-            marginTop: dividerSpacing(),
-            marginBottom: p.rail ? 0 : dividerSpacing(),
+            marginTop: 10,
+            marginBottom: p.rail ? 0 : 10,
             marginHorizontal: 18,
           }}
         />

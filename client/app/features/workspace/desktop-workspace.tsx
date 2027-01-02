@@ -4,7 +4,7 @@ import { WorkspaceTab, WorkspaceTabStrip } from "./workspace-tabs";
 import { Button, colors, Icon, Spinner, type IconName } from "../../../components/gallery-ui";
 import { terminalPane, TerminalScreen } from "../../../components/terminal/screen";
 import type { TerminalSessionInfo } from "../../../shared/domain-types";
-import { GlassKey } from "../../shell/chrome";
+import { TitleInsets } from "../../shell/chrome";
 import type { DetailLayout, SessionTab } from "../../shell/detail-layout";
 import { agentTab, workspaceSlots } from "../../../inject/workspace";
 import { Review } from "../review";
@@ -44,8 +44,14 @@ export function DesktopWorkspace(p: {
 }) {
   const { store, t } = p.model,
     d = p.details;
-  const zoomLabel = () =>
-    d.maximized() ? t("还原工作区", "Restore pane") : t("展开工作区", "Maximize pane");
+  const insets = TitleInsets();
+  const paneWidth = signal(0);
+  const inline = () => platform.os === "windows" && d.layout().mode === "page";
+  const startInset = () =>
+    inline() || (d.wide() && d.maximized()) ? Math.max(8, insets.left()) : 8;
+  // Reserve the add button and both gaps before sizing a scrollable tab.
+  const tabWidth = () => paneWidth() - startInset() - insets.right() - 28 - 2 * 4;
+  const titleRow = () => (d.wide() || inline()) && (!paneWidth() || tabWidth() >= 40);
   const url = signal(""),
     siteTitle = signal("");
   const filename = signal("");
@@ -276,6 +282,7 @@ export function DesktopWorkspace(p: {
   return (
     <View
       testID="session-detail"
+      onLayout={({ bounds }) => paneWidth.set(bounds.size.width)}
       style={{ flex: 1, minHeight: 0, minWidth: 0, backgroundColor: colors.background }}
     >
       <Slot
@@ -286,6 +293,9 @@ export function DesktopWorkspace(p: {
       <WorkspaceTabStrip
         label={t("工作区标签", "Workspace tabs")}
         wide={d.wide()}
+        titleRow={d.wide() || inline() ? titleRow() : undefined}
+        startInset={titleRow() ? startInset() : undefined}
+        endInset={titleRow() ? insets.right() : undefined}
         entries={entries()}
         bindScroll={(ref) => {
           scroller = ref;
@@ -324,6 +334,7 @@ export function DesktopWorkspace(p: {
                 testID={"detail-tab-" + entry().key}
                 selected={selected()}
                 title={title()}
+                availableWidth={titleRow() && paneWidth() ? tabWidth() : undefined}
                 maxWidth={entry().id ? 240 : 188}
                 onPress={() => {
                   if (isPlugin(tab())) selectedInstance.set(entry().key);
@@ -392,21 +403,12 @@ export function DesktopWorkspace(p: {
           />
         }
         trailing={
-          <If
-            when={d.wide()}
-            else={
-              <Tool
-                testID="workspace-close"
-                name="close"
-                label={t("关闭", "Close")}
-                onPress={d.close}
-              />
-            }
-          >
-            <GlassKey
-              label={zoomLabel()}
-              icon={d.maximized() ? "restore-pane" : "maximize-pane"}
-              action={() => d.setMaximized(!d.maximized())}
+          <If when={!d.wide() && !inline()}>
+            <Tool
+              testID="workspace-close"
+              name="close"
+              label={t("关闭", "Close")}
+              onPress={d.close}
             />
           </If>
         }

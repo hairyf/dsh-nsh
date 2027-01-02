@@ -170,8 +170,8 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
               : {
                   ...row,
                   gap: compact() ? 10 : 8,
-                  minHeight: compact() ? 52 : 48,
-                  paddingVertical: 6,
+                  minHeight: compact() ? 52 : 54,
+                  paddingVertical: compact() ? 6 : 8,
                   paddingHorizontal: compact() ? 10 : 8,
                   borderRadius: compact() ? 10 : 12,
                 },
@@ -216,7 +216,7 @@ function ChatRow(p: { sidebar: SidebarProps; target: Target; tile: boolean; now:
                     <Text
                       style={{
                         flexShrink: 1,
-                        fontSize: compact() ? 13 : 12,
+                        fontSize: platform.desktop ? 12 : 13,
                         lineHeight: 18,
                         numberOfLines: 1,
                         fontWeight: pending() ? "500" : "400",
@@ -279,7 +279,7 @@ function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void 
       justifyContent: "center",
     }) as const;
   return (
-    <View style={{ ...row, height: p.compact ? 52 : 40, paddingLeft: 10, paddingRight: 2, gap: 2 }}>
+    <View style={{ ...row, height: 52, paddingLeft: 10, paddingRight: 2, gap: 2 }}>
       <Text
         style={{
           flex: 1,
@@ -292,7 +292,6 @@ function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void 
       >
         DS Bot
       </Text>
-      <If when={!platform.desktop}>
         <Button
           testID="bot-open-search"
           tooltip={<Tip label={p.t("搜索", "Search")} />}
@@ -305,7 +304,6 @@ function SidebarToolbar(props: { sidebar: ToolbarProps; openSearch?: () => void 
         >
           <SidebarIcon name="search" size={p.compact ? 20 : 16} />
         </Button>
-      </If>
       <InboxTools sidebar={p} />
     </View>
   );
@@ -439,6 +437,12 @@ export function Sidebar(p: SidebarProps) {
       </Scroll>
       <If when={!!p.rail}>
         <View style={{ alignItems: "center", paddingVertical: 8, gap: 8 }}>
+          <Tool
+            testID="bot-open-search"
+            name="search"
+            label={p.t("搜索", "Search")}
+            onPress={() => search.set("")}
+          />
           <InboxTools sidebar={p} />
         </View>
       </If>

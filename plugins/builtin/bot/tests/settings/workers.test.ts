@@ -11,7 +11,7 @@ const desktop = {
 test("DS Bot alpha.5: default mode, worker profiles and rest hours", async () => {
   const app = await open(fixture, desktop);
   await app.waitFor("id:bot-details");
-  await app.press("id:desktop-title-search");
+  await app.keyboard.press("mod+k");
   await app.type("id:bot-search", "设置");
   await app.press("id:bot-search >> text:设置");
   await app.press("id:settings-nav-ds-bot-models");

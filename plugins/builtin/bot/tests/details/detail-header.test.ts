@@ -29,7 +29,11 @@ function checkHeader(app: App, hasAdd = true) {
   expect(app.count(close)).toBe(1);
   const panel = app.layout(pane)!, button = app.layout(close)!;
   expect(button.clipped).toBe(false);
-  expect(Math.abs(panel.x + panel.width - button.x - button.width - 12) <= 1).toBe(true);
+  const minimize = app.layout("id:window-minimize");
+  if (minimize) {
+    expect(button.x + button.width + 6).toBe(minimize.x);
+    expect(button.y).toBe(minimize.y);
+  } else expect(Math.abs(panel.x + panel.width - button.x - button.width - 12) <= 1).toBe(true);
   expect(app.shows(add)).toBe(hasAdd);
   if (hasAdd) {
     const plus = app.layout(add)!;

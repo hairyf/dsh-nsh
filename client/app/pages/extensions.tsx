@@ -38,7 +38,7 @@ import { bundleSummary, bundleTitle } from "../../shared/management";
 import { registeredAppPlugins, getActiveAppPlugins, isAppPackageVisible } from "../../inject/app";
 import { Slot } from "../../inject/slots";
 import { Action, Separator, Tool } from "../features/sessions/controls";
-import { Actions, Note, type PageProps, translator } from "./layout";
+import { pageTop, Actions, Note, type PageProps, translator } from "./layout";
 
 type PluginTab = "market" | "installed" | "unsupported";
 type PluginFilter = "all" | "official" | "enabled";
@@ -599,7 +599,7 @@ export function Plugins(
     >
       <View
         class="bg-background"
-        style={{ flex: 1, minHeight: 0, paddingTop: p.compact ? 10 : 20 }}
+        style={{ flex: 1, minHeight: 0, paddingTop: pageTop(p.compact ? 10 : 20) }}
       >
         <View style={{ paddingHorizontal: p.compact ? 16 : 32 }}>
           <View testID="library-tabs" style={libraryColumn}>

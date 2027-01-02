@@ -86,7 +86,7 @@ import {
 } from "../utils/session-notifications";
 import { createModes, primaryMode } from "./modes";
 import { Overview } from "../features/workspace/overview";
-import { DetailPanelKey, workspaceHeader } from "./chrome";
+import { DetailPanelKey, GlassKey, workspaceHeader } from "./chrome";
 import { WorkspaceFrame } from "./workspace-frame";
 import { commandTabs, createDetailLayout } from "./detail-layout";
 
@@ -173,6 +173,19 @@ export function Shell(props: { store: DshStore }) {
         mobileConnection.mode()?.kind !== "remote" &&
         !!mobileConnection.resumeFailure(),
   );
+  if (platform.os === "windows") {
+    const win = currentWindow();
+    effect(() => {
+      const system = recovering() || modelSetup() || mobileConnection.needsOnboarding();
+      win.set({
+        titleBar: {
+          style: "hidden",
+          height: chrome.titleHeight,
+          controls: system ? "system" : "app",
+        },
+      });
+    });
+  }
   const page = linkedSignal<AppPage>(() => {
     scope();
     return "chats";
@@ -879,7 +892,6 @@ export function Shell(props: { store: DshStore }) {
       <WorkspaceFrame
         locked
         titleModes={titleSwitch() ? modes : undefined}
-        searchShortcut={shortcut().search}
         zh={zh()}
         compact={compact()}
         layout={layout}
@@ -1164,7 +1176,32 @@ export function Shell(props: { store: DshStore }) {
           <If when={(!!chatSession() || !!ssh()?.isProject()) && !details.maximized()}>
             <Overview store={store} details={details} ssh={ssh()} />
           </If>
-          <DetailPanelKey open={details.shown()} zh={zh()} action={details.toggle} />
+          <If when={details.wide() && details.shown()}>
+            <GlassKey
+              titleBar
+              label={
+                details.maximized()
+                  ? zh()
+                    ? "还原工作区"
+                    : "Restore pane"
+                  : zh()
+                    ? "展开工作区"
+                    : "Maximize pane"
+              }
+              icon={details.maximized() ? "restore-pane" : "maximize-pane"}
+              action={() => details.setMaximized(!details.maximized())}
+            />
+          </If>
+          <DetailPanelKey
+            testID={
+              platform.os === "windows" && details.shown() && details.layout().mode === "page"
+                ? "workspace-close"
+                : undefined
+            }
+            open={details.shown()}
+            zh={zh()}
+            action={details.toggle}
+          />
         </If>
       );
     }
@@ -1172,8 +1209,12 @@ export function Shell(props: { store: DshStore }) {
       <WorkspaceFrame
         zh={zh()}
         compact={compact()}
-        searchShortcut={shortcut().search}
-        settings={desktopSettings() && showSettings()}
+        sharedTitle={
+          platform.desktop &&
+          (mode
+            ? mode.sharedTitle && !showSettings() && !sidebarContent.active()
+            : page() === "chats")
+        }
         TitleActions={TitleActions}
         titleModes={titleSwitch() ? modes : undefined}
         ids={mode?.ids}

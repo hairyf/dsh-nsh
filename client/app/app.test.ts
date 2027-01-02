@@ -63,7 +63,8 @@ for (const platform of ["windows", "android"] as const)
     expect(app.count("id:chat-open-drawer")).toBe(1);
     const key = app.layout("id:chat-open-drawer")!;
     const pill = app.layout("id:chat-title-pill")!;
-    expect(key.y + key.height <= pill.y).toBe(platform === "windows");
+    expect(key.x + key.width <= pill.x).toBe(true);
+    expect(Math.abs(key.y + key.height / 2 - pill.y - pill.height / 2)).toBeLessThanOrEqual(1);
     await app.press("id:chat-open-drawer");
     await app.waitFor("id:app-nav-devices");
     expect(app.shows("id:app-account-menu")).toBe(false);

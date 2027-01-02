@@ -134,10 +134,10 @@ export function SettingsSidebar(props: {
             style={
               props.collapsed
                 ? railButton
-                : { ...rowStyle(false), gap: pointer ? 8 : 10, paddingHorizontal: 9 }
+                : { ...rowStyle(false), height: pointer ? 36 : 44, gap: 10, paddingHorizontal: 9 }
             }
           >
-            <Icon name="back" size={pointer && !props.collapsed ? 16 : 18} tint={colors.text} />
+            <Icon name="back" size={18} tint={colors.text} />
             <If when={!props.collapsed}>
               <Text style={{ ...label(), fontWeight: "600" }}>{back()}</Text>
             </If>
@@ -225,7 +225,8 @@ export function SettingsSidebar(props: {
                             }
                           : {
                               ...rowStyle(selected()),
-                              gap: pointer ? 8 : 10,
+                              height: pointer ? 36 : 44,
+                              gap: 10,
                               paddingHorizontal: 9,
                             }
                       }
@@ -237,7 +238,7 @@ export function SettingsSidebar(props: {
                       />
                       <Glyph
                         name={item().icon}
-                        size={props.collapsed ? 19 : pointer ? 16 : 18}
+                        size={props.collapsed ? 19 : 18}
                         tint={props.collapsed || selected() ? colors.text : colors.muted}
                       />
                       <If when={!props.collapsed}>

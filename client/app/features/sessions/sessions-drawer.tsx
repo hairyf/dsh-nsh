@@ -38,24 +38,10 @@ const filters = ["all", "running", "pending", "unread"] as const;
 function WorkspaceBar(props: { sidebar: Sidebar }) {
   const { t, text, searching, query, closeSearch, status, options, setOptions, createFolder, addProject } = props.sidebar;
   return (
-    <View style={{ height: pointer ? 32 : 48, justifyContent: "center", paddingHorizontal: 10 }}>
-      <If
-        when={searching()}
-        else={
-          <View
-            role="toolbar"
-            class="flex-row items-center gap-1"
-            style={{ paddingLeft: pointer ? 9 : 6 }}
-          >
-            <Text
-              style={{
-                ...label(),
-                ...(pointer ? { fontSize: 12, fontWeight: "600" } : {}),
-                color: colors.muted,
-              }}
-            >
-              {text("nav.workspaces")}
-            </Text>
+    <View style={{ height: pointer ? 36 : 48, justifyContent: "center", paddingHorizontal: 10 }}>
+      <If when={searching()} else={
+          <View role="toolbar" class="flex-row items-center gap-1" style={{ paddingLeft: 6 }}>
+            <Text style={{ ...label(), color: colors.muted }}>{text("nav.workspaces")}</Text>
             <Tool
               testID="app-search-toggle"
               name="search"

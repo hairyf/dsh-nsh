@@ -3,7 +3,6 @@ import { Switch } from "nsh/base";
 import {
   Button,
   colors,
-  density,
   focusRing,
   Icon,
   narrowWindow,
@@ -41,55 +40,54 @@ export function lines(value: string) {
   return value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
 }
 
-export function Page(p: {
-  id: string;
-  compact: boolean;
-  title: string;
-  subtitle?: string;
-  actions?: JSX.Element;
-  toolbar?: JSX.Element;
-  children: JSX.Element;
-  wide?: boolean;
-}) {
-  const top = () => (p.compact ? 18 : platform.desktop ? 24 : 36);
+// WorkspaceFrame already reserves the desktop caption row above every page.
+export const pageTop = (touch: number) => (platform.desktop ? 8 : touch);
+
+export function Page(p: { id: string; compact: boolean; title: string; subtitle?: string; actions?: JSX.Element; toolbar?: JSX.Element; children: JSX.Element; wide?: boolean }) {
   const column = () => ({
-    width: "100%" as const,
-    maxWidth: p.wide ? 1048 : 804,
-    alignSelf: "center" as const,
-    paddingHorizontal: p.compact ? 16 : 24,
-    gap: platform.desktop ? 16 : 20,
+    width: "100%" as const, maxWidth: p.wide ? 1048 : 804, alignSelf: "center" as const,
+    paddingHorizontal: p.compact ? 16 : 24, gap: 20,
   });
   const header = () => (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-      <View style={{ flexGrow: 1, flexBasis: p.compact ? 150 : 170, minWidth: 0, gap: 5 }}>
-        <Text
-          style={{
-            fontSize: platform.desktop ? (p.compact ? 21 : 24) : p.compact ? 23 : 27,
-            fontWeight: "600",
-            letterSpacing: -0.5,
-            color: colors.text,
-          }}
-        >
-          {p.title}
-        </Text>
-        <If when={p.subtitle}>
-          <Note text={p.subtitle!} />
-        </If>
+    <View style={{ gap: 5 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+        <View style={{ flexGrow: 1, flexBasis: p.compact ? 150 : 170, minWidth: 0, gap: 5 }}>
+          <Text
+            style={{
+              fontSize: p.compact ? 23 : 27,
+              fontWeight: "600",
+              letterSpacing: -0.5,
+              color: colors.text,
+            }}
+          >
+            {p.title}
+          </Text>
+          <If when={!platform.desktop && p.subtitle}>
+            <Note text={p.subtitle!} />
+          </If>
+        </View>
+        {p.actions}
       </View>
-      {p.actions}
+      <If when={platform.desktop && p.subtitle}>
+        <Note text={p.subtitle!} />
+      </If>
     </View>
   );
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <If when={!!p.toolbar}>
-        <View style={{ ...column(), paddingTop: top() }}>
+        <View style={{ ...column(), paddingTop: pageTop(p.compact ? 18 : 36) }}>
           {header()}
           {p.toolbar}
         </View>
       </If>
       <Scroll testID={`app-${p.id}-page`} keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
         <View
-          style={{ ...column(), paddingTop: p.toolbar ? column().gap : top(), paddingBottom: 72 }}
+          style={{
+            ...column(),
+            paddingTop: p.toolbar ? 20 : pageTop(p.compact ? 18 : 36),
+            paddingBottom: 72,
+          }}
         >
           <If when={!p.toolbar}>{header()}</If>
           {p.children}
@@ -121,36 +119,17 @@ export function SettingsRow(p: { label: string; detail?: string; first?: boolean
   );
 }
 
-const entryStyle = {
-  flexDirection: "row",
-  alignItems: "center",
-  gap: platform.desktop ? 8 : 12,
-  minHeight: platform.desktop ? density.row : 46,
-  paddingHorizontal: 10,
-  paddingVertical: platform.desktop ? 6 : 9,
-  borderRadius: 8,
-} as const;
+const entryStyle = { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 8 } as const;
 const entryHover = () => ({ backgroundColor: colors.raised });
 
 export function Entry(p: { icon: GlyphName; title: string; detail?: string; onPress: () => void; trailing?: JSX.Element; expanded?: boolean; external?: boolean; testID?: string }) {
   return (
     <View>
       <Press testID={p.testID} accessibilityLabel={p.title} onPress={p.onPress} hoverStyle={entryHover()} style={entryStyle}>
-        <Glyph name={p.icon} size={platform.desktop ? 16 : 18} tint={colors.text} />
+        <Glyph name={p.icon} size={18} tint={colors.text} />
         <View style={{ flex: 1, gap: 3 }}>
-          <Text
-            style={{
-              fontSize: platform.desktop ? density.body : 14,
-              fontWeight: "500",
-              color: colors.text,
-              numberOfLines: 1,
-            }}
-          >
-            {p.title}
-          </Text>
-          <If when={p.detail}>
-            <Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 2 }}>{p.detail}</Text>
-          </If>
+          <Text style={{ fontSize: 14, fontWeight: "500", color: colors.text, numberOfLines: 1 }}>{p.title}</Text>
+          <If when={p.detail}><Text style={{ fontSize: 12, color: colors.muted, numberOfLines: 2 }}>{p.detail}</Text></If>
         </View>
         {p.trailing}
         <Icon name={p.external ? "external" : p.expanded ? "chevron-down" : "chevron"} size={16} tint={colors.faint} />
@@ -161,48 +140,21 @@ export function Entry(p: { icon: GlyphName; title: string; detail?: string; onPr
 
 export function SwitchEntry(p: { icon: GlyphName; title: string; checked: boolean; disabled: boolean; change: (checked: boolean) => void; testID: string }) {
   return (
-    <Switch
-      {...switchLook(() => p.checked)}
-      testID={p.testID}
-      accessibilityLabel={p.title}
-      checked={p.checked}
-      disabled={p.disabled}
-      onChange={({ checked }) => p.change(checked)}
-      style={{
-        ...entryStyle,
-        flexDirection: "row-reverse",
-        ...pressTransition("background-color, border-color"),
-        cursor: p.disabled ? "default" : "pointer",
-      }}
-      hoverStyle={p.disabled ? undefined : entryHover()}
-      activeStyle={pressFade}
-      focusVisibleStyle={focusRing()}
-      disabledStyle={{ opacity: 0.4 }}
-    >
-      <Text
-        style={{
-          flex: 1,
-          fontSize: platform.desktop ? density.body : 14,
-          fontWeight: "500",
-          color: colors.text,
-        }}
-      >
-        {p.title}
-      </Text>
-      <Glyph name={p.icon} size={platform.desktop ? 16 : 18} tint={colors.text} />
+    <Switch {...switchLook(() => p.checked)} testID={p.testID} accessibilityLabel={p.title}
+      checked={p.checked} disabled={p.disabled} onChange={({ checked }) => p.change(checked)}
+      style={{ ...entryStyle, flexDirection: "row-reverse", ...pressTransition("background-color, border-color"), cursor: p.disabled ? "default" : "pointer" }}
+      hoverStyle={p.disabled ? undefined : entryHover()} activeStyle={pressFade} focusVisibleStyle={focusRing()} disabledStyle={{ opacity: 0.4 }}>
+      <Text style={{ flex: 1, fontSize: 14, fontWeight: "500", color: colors.text }}>{p.title}</Text>
+      <Glyph name={p.icon} size={18} tint={colors.text} />
     </Switch>
   );
 }
 
 export function Preference(p: { label: string; value: boolean; change: (value: boolean) => void }) {
-  return (
-    <View style={{ flexDirection: "row", gap: 12, minHeight: 34, alignItems: "center" }}>
-      <Text style={{ flex: 1, fontSize: platform.desktop ? density.body : 14, color: colors.text }}>
-        {p.label}
-      </Text>
-      <Toggle value={p.value} label={p.label} onChange={p.change} />
-    </View>
-  );
+  return <View style={{ flexDirection: "row", gap: 12, minHeight: 34, alignItems: "center" }}>
+    <Text style={{ flex: 1, fontSize: 14, color: colors.text }}>{p.label}</Text>
+    <Toggle value={p.value} label={p.label} onChange={p.change} />
+  </View>;
 }
 
 export function Save(p: { store: DshStore; valid: boolean; save: () => void; cancel: () => void }) {

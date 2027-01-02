@@ -47,8 +47,12 @@ function keysOf(items: Message[]): string[] {
 }
 
 const validTime = (time?: number): time is number => typeof time === 'number' && time > 0 && Number.isFinite(new Date(time).getTime())
-export function messageClock(time: number | undefined, translate: Translate) {
-  return validTime(time) ? withLocale(translate('zh', 'en') === 'zh' ? 'zh' : 'en', () => stamp(time)) : ''
+export function messageClock(time: number | undefined, translate: Translate, desktop: boolean) {
+  return validTime(time)
+    ? withLocale(translate("zh", "en") === "zh" ? "zh" : "en", () =>
+        desktop ? clockLabel(time, Date.now(), true) : stamp(time),
+      )
+    : "";
 }
 
 export function cleanParts(texts: string[]) {
@@ -57,7 +61,7 @@ export function cleanParts(texts: string[]) {
 
 // mobile/src/screens/chat/items.tsx: retain the wire-level parsing, but project
 // the resulting content to host rows instead of constructing React Native views.
-function content(item: Message) {
+function content(item: Message, desktop = false) {
   const wholeFile =
     item.file?.attachmentId !== undefined
       ? item.file
@@ -97,7 +101,8 @@ function content(item: Message) {
       (seconds !== undefined && seconds > 0 ? t(" · thought for {seconds}s", { seconds }) : "")
     );
   }
-  if (item.kind === 'divider') return validTime(item.time) ? clockLabel(item.time) : ''
+  if (item.kind === "divider")
+    return validTime(item.time) ? clockLabel(item.time, Date.now(), desktop) : "";
   if (item.kind === "relay" && item.reply?.kind === "worker")
     return (
       item.reply.text ||
@@ -175,8 +180,15 @@ export function quoteReply(text: string) {
   return text.replace(/\r\n?/g, '\n').split('\n').map(line => `> ${line}`).join('\n');
 }
 
-export function chatRows(page: Page | undefined, translate: Translate, showSteps = false) {
-  return withLocale(translate('zh', 'en') === 'zh' ? 'zh' : 'en', () => projectRows(page, showSteps));
+export function chatRows(
+  page: Page | undefined,
+  translate: Translate,
+  showSteps = false,
+  desktop = false,
+) {
+  return withLocale(translate("zh", "en") === "zh" ? "zh" : "en", () =>
+    projectRows(page, showSteps, desktop),
+  );
 }
 
 function transcript(m: Message, key: string, kind: Row['kind'], text: string): TranscriptItem & { noticeKind?: string } {
@@ -255,7 +267,7 @@ function toolDetails(m: Message) {
   return (m.tools ?? []).map(tool => (tool.label ? t(tool.label) : tool.name) + (tool.ok === false ? t(' — failed') : ''));
 }
 
-function projectRows(page: Page | undefined, showSteps: boolean) {
+function projectRows(page: Page | undefined, showSteps: boolean, desktop: boolean) {
   const rows: Row[] = [], messages = new Map<string, Message>();
   const notices = new Map<string, SystemMessage>();
   // Steps carry a timestamp but are not messages. Omit them before indexing,
@@ -277,7 +289,6 @@ function projectRows(page: Page | undefined, showSteps: boolean) {
       if (m.kind === 'divider') replies.clear();
     }
   }
-  const earlier = new Set((page?.items ?? []).slice(0, page?.earlierCount ?? 0));
   const items = (page?.items ?? []).filter(item => showSteps || item.kind !== 'steps')
     .filter((item, index, all) => !(item.kind === 'divider' && all[index + 1]?.kind === 'divider'));
   const keys = keysOf(items);
@@ -285,10 +296,9 @@ function projectRows(page: Page | undefined, showSteps: boolean) {
   let before: number | undefined;
   for (const [index, m] of items.entries()) {
     const notice = systemMessage(m);
-    const text = notice?.text ?? content(m);
+    const text = notice?.text ?? content(m, desktop);
     if (!text.trim() && m.kind !== "divider") continue;
     const key = keys[index];
-    if (m.sessionId && page?.sessionId && m.sessionId !== page.sessionId) earlier.add(m);
     messages.set(key, m);
     const kind = m.kind === "user" || m.kind === "answer" ? "user"
       : m.kind === "bot" || m.kind === "post" ? "assistant" : "notice";
@@ -298,12 +308,24 @@ function projectRows(page: Page | undefined, showSteps: boolean) {
     if (m.kind === 'divider') before = undefined;
     else if (validTime(m.time)) {
       if (before === undefined || m.time - before >= 30 * 60 * 1000) {
-        const clockKey = `${key}:clock`, label = clockLabel(m.time);
-        notices.set(clockKey, { kind: 'clock', text: label });
-        rows.push({ kind: 'notice', key: clockKey, stable: true, item: {
-          ...item, id: clockKey, role: 'system', requestId: null, isFinalAnswer: false, durationMs: 0,
-          noticeKind: 'caption', text: label,
-        } });
+        const clockKey = `${key}:clock`,
+          label = clockLabel(m.time, Date.now(), desktop);
+        notices.set(clockKey, { kind: "clock", text: label });
+        rows.push({
+          kind: "notice",
+          key: clockKey,
+          stable: true,
+          item: {
+            ...item,
+            id: clockKey,
+            role: "system",
+            requestId: null,
+            isFinalAnswer: false,
+            durationMs: 0,
+            noticeKind: "caption",
+            text: label,
+          },
+        });
       }
       before = m.time;
     }
@@ -322,7 +344,7 @@ function projectRows(page: Page | undefined, showSteps: boolean) {
       rows.push({ ...row, kind, details: toolDetails(m) });
     } else rows.push({ ...row, kind });
   }
-  return { rows, messages, notices, neighbors, steps, earlier, sessionId: page?.sessionId };
+  return { rows, messages, notices, neighbors, steps, sessionId: page?.sessionId };
 }
 
 // ds-bot/src/client/message-jump.js. NSH uses row keys rather than DOM nodes.

@@ -23,9 +23,16 @@ test("settings: recording rejects conflicts and updates active shortcuts and hin
   await app.press("id:shortcut-change-search");
   await app.keyboard.press("mod+shift+p");
   await app.waitFor("id:shortcut-reset-search");
-  expect(app.texts("id:desktop-title-search").join("")).toContain("Ctrl+Shift+P");
+  expect(app.texts("id:app-settings-shortcuts-page").join("")).toContain("Ctrl+Shift+P");
+  await app.press("id:settings-back-to-app");
+  await app.waitFor("id:app-composer-input");
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("text:Search chats, workspaces, files, settings and actions");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+shift+y");
+  await app.press("id:settings-nav-shortcuts");
   await app.press("id:shortcut-reset-search");
-  expect(app.texts("id:desktop-title-search").join("")).toContain("Ctrl+K");
+  expect(app.texts("id:app-settings-shortcuts-page").join("")).toContain("Ctrl+K");
   await app.press("id:settings-back-to-app");
   await app.waitFor("id:app-composer-input");
   await app.keyboard.press("mod+shift+y");

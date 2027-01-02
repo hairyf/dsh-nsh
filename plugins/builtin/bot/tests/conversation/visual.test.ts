@@ -51,7 +51,7 @@ test('中文桌面：主 Bot、会话预览、长 Markdown 及多人群聊', asy
   await app.waitFor('id:bot-label');
   await app.press('id:bot-close-details');
   expect(app.shows('id:bot-detail-pane')).toBe(false);
-  await app.press('id:desktop-title-search');
+  await app.keyboard.press("mod+k");
   await app.type('id:bot-search', '设置');
   await app.press('id:bot-search >> text:设置');
   await app.press('id:settings-nav-ds-bot-models');
@@ -91,7 +91,7 @@ test('中文桌面：空收件箱和搜索', async () => {
   await app.waitFor('text:请核对消息来源和侧边栏设置。');
   await app.press('id:bot-inbox');
   await app.waitFor('text:没有等你处理的事');
-  await app.press('id:desktop-title-search');
+  await app.keyboard.press("mod+k");
   await app.waitFor('id:bot-search');
   await app.type('id:bot-search', '不存在的条目');
   await app.waitFor('text:没有结果');
@@ -104,7 +104,7 @@ test('中文桌面：空收件箱和搜索', async () => {
   expect(app.shows('id:bot-inbox-view')).toBe(false);
   expect(app.shows('id:bot-search')).toBe(false);
   await app.waitFor('text:接入命令行工具需要注意什么？');
-  await app.press('id:desktop-title-search');
+  await app.keyboard.press("mod+k");
   await app.waitFor('text:搜索 Bot、对话和消息');
   expect(app.shows('id:bot-search-clear')).toBe(false);
   await app.keyboard.press('escape');
@@ -164,7 +164,7 @@ test('中文桌面：添加 DSH Agent 后可从会话列表重入，不能重复
 });
 
 for (const platform of ["windows", "macos"] as const)
-  test(`${platform}：顶栏收展后点击与快捷键定位同一 Bot 搜索结果`, async () => {
+  test(`${platform}：侧栏收展后用快捷键定位 Bot 搜索结果`, async () => {
     const width = 1440;
     const app = await open(fixture, { ...desktop, platform, width, height: 900 });
     await app.waitFor("id:bot-input");
@@ -173,14 +173,13 @@ for (const platform of ["windows", "macos"] as const)
     for (const folded of [false, true, false]) {
       const side = app.layout("id:bot-sidebar-pane")!;
       const fold = app.layout("id:desktop-fold")!;
-      const search = app.layout("id:desktop-title-search")!;
+      expect(app.shows("id:desktop-title-search")).toBe(false);
       expect(folded ? side.width < 100 : side.width === expanded).toBe(true);
       expect(fold.x >= 0 && fold.x < (platform === "windows" ? 40 : 140)).toBe(true);
-      expect(search.x >= fold.x + fold.width && search.x + search.width < width / 2).toBe(true);
-      expect(Math.abs(fold.y + fold.height / 2 - search.y - search.height / 2) <= 1).toBe(true);
-      expect(side.y >= search.y + search.height).toBe(true);
-      expect(app.shows("id:bot-open-search")).toBe(false);
-      await app.press("id:desktop-title-search");
+      expect(side.y).toBe(0);
+      expect(app.layout("id:app-message-list")!.y >= fold.y + fold.height).toBe(true);
+      expect(app.layout("id:bot-details")!.y).toBe(app.layout("id:app-message-list")!.y + 2);
+      await app.press("id:bot-open-search");
       await app.waitFor("text:搜索 Bot、对话和消息");
       await app.type("id:bot-search", "命令行工具");
       await app.waitFor("text:接入命令行工具需要注意什么？");
@@ -203,14 +202,14 @@ for (const platform of ["windows", "macos"] as const)
     }
   });
 
-test("Shell：经典 → DS Bot → 经典，顶栏与快捷键不串模式", async () => {
+test("Shell：经典 → DS Bot → 经典，快捷键搜索不串模式", async () => {
   const app = await open("../mode/mode.fixture.tsx", { ...desktop, width: 1440, height: 900 });
   await app.press("id:connect");
   await app.press("id:ready");
   await app.waitFor("id:app-composer-input");
   await app.type("id:app-composer-input", "Classic only");
   const classic = "text:Search chats, workspaces, files, settings and actions";
-  await app.press('id:desktop-title-search');
+  await app.keyboard.press("mod+k");
   await app.waitFor(classic);
   expect(app.shows('id:bot-search')).toBe(false);
   await app.keyboard.press('escape');
@@ -224,20 +223,16 @@ test("Shell：经典 → DS Bot → 经典，顶栏与快捷键不串模式", as
   for (const folded of [false, true]) {
     const pane = app.layout('id:bot-sidebar-pane')!;
     expect(folded ? pane.width < 100 : pane.width >= 240).toBe(true);
-    const search = app.layout('id:desktop-title-search')!;
+    expect(app.shows("id:desktop-title-search")).toBe(false);
     const fold = app.layout('id:desktop-fold')!;
     expect(fold.x >= 0 && fold.x < 40).toBe(true);
-    expect(Math.abs(fold.y + fold.height / 2 - search.y - search.height / 2) <= 1).toBe(true);
-    expect(pane.y >= search.y + search.height).toBe(true);
-    expect(search.x >= fold.x + fold.width && search.x + search.width < 720).toBe(true);
-    for (const useKeys of [false, true]) {
-      if (useKeys) await app.keyboard.press('mod+k');
-      else await app.press('id:desktop-title-search');
-      await app.waitFor('id:bot-search');
-      expect(app.shows(classic)).toBe(false);
-      await app.keyboard.press('escape');
-      expect(app.shows('id:bot-search')).toBe(false);
-    }
+    expect(pane.y).toBe(app.layout("id:ds-bot-root")!.y);
+    expect(app.layout("id:app-main-surface")!.y >= fold.y + fold.height).toBe(true);
+    await app.keyboard.press("mod+k");
+    await app.waitFor("id:bot-search");
+    expect(app.shows(classic)).toBe(false);
+    await app.keyboard.press("escape");
+    expect(app.shows("id:bot-search")).toBe(false);
     if (!folded) await app.press('id:desktop-fold');
   }
   await app.press('id:app-nav-settings');

@@ -5,6 +5,7 @@ import { drawerCopy } from "./detail-copy";
 import { cleanup, effect, Image, Scroll, signal, Text, View } from "nsh";
 import { Button as NativeButton } from "nsh/base";
 import { Button, colors, iconButtonLook } from "../../../../../client/components/gallery-ui";
+import { TitleInsets, titleBarHeight } from "../../../../../client/app/shell/chrome";
 import { Tool } from "../../../../../client/app/features/sessions/controls";
 import { Avatar } from "../avatar/avatar";
 import { Folder } from "../sidebar/folder";
@@ -33,6 +34,18 @@ type Page = "memory" | "usage" | "schedules";
 // settings route replaces that entire body, but not the panel's tab strip.
 export function Details(p: DetailsProps) {
   const { t, api } = p.chat;
+  const insets = TitleInsets();
+  const titleRow = () => !!p.docked && !strip();
+  const bar = () =>
+    titleRow()
+      ? {
+          ...row,
+          minHeight: titleBarHeight(),
+          paddingLeft: p.fullWidth ? insets.left() : detailHeaderInset,
+          paddingRight: insets.right(),
+          gap: 6,
+        }
+      : toolbar;
   const target = () => p.chat.target;
   const bot = target().kind === "bot",
     room = target().kind === "room";
@@ -197,6 +210,8 @@ export function Details(p: DetailsProps) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <If when={strip()}>
         <SideStrip
+          docked={p.docked}
+          startInset={p.fullWidth ? insets.left() : undefined}
           tools={p.tools}
           chat={p.chat}
           workers={workers()}
@@ -233,7 +248,7 @@ export function Details(p: DetailsProps) {
       </Each>
       <If when={p.chat.details() && !active()}>
         <If when={settings() || page() !== null}>
-          <View style={toolbar}>
+          <View desktop={{ windowDrag: titleRow() }} style={bar()}>
             <Button
               variant="ghost"
               icon="back"
@@ -242,7 +257,7 @@ export function Details(p: DetailsProps) {
               onPress={back}
             />
             <View style={{ flex: 1 }} />
-            <If when={!strip()}>
+            <If when={!strip() && !p.docked}>
               <Tool
                 name="close"
                 label={t("关闭详情", "Close details")}
@@ -253,7 +268,10 @@ export function Details(p: DetailsProps) {
           </View>
         </If>
         <If when={!settings() && !page()}>
-          <View style={{ ...toolbar, justifyContent: "flex-end" }}>
+          <View
+            desktop={{ windowDrag: titleRow() }}
+            style={{ ...bar(), justifyContent: "flex-end" }}
+          >
             <If when={bot || room}>
               <NativeButton
                 {...iconButtonLook()}
@@ -269,7 +287,7 @@ export function Details(p: DetailsProps) {
             <If when={!strip() && (bot || (room && !!p.tools.available().length))}>
               <NewTab tools={p.tools} chat={p.chat} selected={selectTab} />
             </If>
-            <If when={!strip()}>
+            <If when={!strip() && !p.docked}>
               <Tool
                 name="close"
                 label={t("关闭详情", "Close details")}

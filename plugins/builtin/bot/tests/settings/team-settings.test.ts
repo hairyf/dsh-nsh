@@ -7,7 +7,7 @@ test("DS Bot: classic settings sidebar groups business pages and keeps the stand
     platform: "windows",
   });
   await app.waitFor("text:Atlas");
-  await app.press("id:desktop-title-search");
+  await app.keyboard.press("mod+k");
   await app.type("id:bot-search", "Settings");
   await app.press("id:bot-search >> text:Settings");
   await app.waitFor("id:app-settings-display-page");

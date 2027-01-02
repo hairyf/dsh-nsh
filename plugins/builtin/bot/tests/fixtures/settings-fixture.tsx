@@ -27,10 +27,24 @@ export function fixtureSidebar(): ModeProps["desktopSidebar"] {
 export function fixtureFrame(p: Pick<ModeProps, "compact" | "store">): ModeProps["Frame"] {
   return (slots) => {
     const Conversation = slots.Content;
-    const Content = () => <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}><Conversation /></View>;
-    return <WorkspaceFrame zh={p.store.settings().lang.startsWith("zh")} compact={!platform.desktop || p.compact}
-      ids={slots.ids} layout={slots.layout} TitleActions={slots.TitleActions}
-      Sidebar={slots.SidebarBody} Content={Content} Overlays={slots.Overlays} />;
+    const Content = () => (
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "column" }}>
+        <Conversation />
+      </View>
+    );
+    return (
+      <WorkspaceFrame
+        zh={p.store.settings().lang.startsWith("zh")}
+        compact={!platform.desktop || p.compact}
+        ids={slots.ids}
+        layout={slots.layout}
+        TitleActions={slots.TitleActions}
+        sharedTitle={platform.desktop && slots.sharedTitle}
+        Sidebar={slots.SidebarBody}
+        Content={Content}
+        Overlays={slots.Overlays}
+      />
+    );
   };
 }
 

@@ -10,25 +10,24 @@ import { Button as BaseButton } from "nsh/base";
 import { getActiveAppPlugins } from "../../inject/app";
 import {
   computed,
-  keymap,
+  context,
   platform,
   reduceMotion,
   safeArea,
-  signal,
   View,
   type JSX,
   windowSize,
 } from "nsh";
-import { titleBar } from "nsh/desktop";
+import { currentWindow, titleBar, type WindowControl } from "nsh/desktop";
 import {
   alpha,
   colors,
-  CommandKeys,
   focusRing,
   Icon,
   Press,
   pressTransition,
   sheetPanel,
+  tints,
   Tip,
   type IconName,
 } from "../../components/gallery-ui";
@@ -50,56 +49,59 @@ export function titleBarHeight() {
   return Math.max(chrome.titleHeight, titleBar().height / interfaceScale());
 }
 
+// The chat title and docked workspace share the native title row with the shell.
+// Insets are measured in logical units so they follow zoom and plugin actions.
+export const TitleInsets = context<{ left(): number; right(): number }>({
+  left: () => 0,
+  right: () => 0,
+});
+
 export function TitleBar(props: {
+  shared?: boolean;
+  onLeft: (edge: number) => void;
+  onRight: (width: number) => void;
+  rightWidth: number;
   disabled?: boolean;
-  searchShortcut?: string;
   compact: boolean;
   onFold?: () => void;
-  onSearch: () => void;
   zh: boolean;
   rail: boolean;
-  settings?: boolean;
   modes?: Modes;
   Actions?: () => JSX.Element;
 }) {
   const { Actions } = props;
-  const actionsWidth = signal(0);
-  const leftInset = () => titleBar().left / interfaceScale() + (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10);
-  const modeStart = () => leftInset() + (props.onFold ? titleKey.width + 4 : 0);
+  const leftInset = () =>
+    titleBar().left / interfaceScale() +
+    (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 : 10);
+  const gap = () => (props.rail ? (chrome.sidebar.rail - titleKey.width) / 2 + 12 : 4);
+  const modeStart = () => leftInset() + (props.onFold ? titleKey.width + gap() : 0);
   const rightInset = () => titleBar().right / interfaceScale();
-  const rightEdge = () => rightInset() + actionsWidth() + 20;
+  const rightEdge = () => rightInset() + props.rightWidth + 20;
   const available = () => viewport().width - modeStart() - rightEdge();
-  // Leave room for custom shortcuts without moving the window's native buttons.
-  const shortcutWidth = 160;
-  const iconOnly = () => props.compact || available() < 2 * shortcutWidth;
-  const keys = () => keymap.label(props.searchShortcut ?? "mod+k");
-  const search = () =>
-    props.settings
-      ? props.zh
-        ? "搜索设置"
-        : "Search settings"
-      : props.zh
-        ? "搜索"
-        : "Search";
   const hover = () => ({ backgroundColor: colors.sidebarSelected });
   return (
     <View
-      desktop={{ windowDrag: true }}
+      desktop={{ windowDrag: !props.shared }}
       testID={props.compact ? "desktop-title-drag" : undefined}
       style={{
+        position: "absolute",
+        pointerEvents: props.shared ? "box-none" : "auto",
+        top: 0,
+        left: 0,
+        right: 0,
         height: titleBarHeight(),
         justifyContent: "center",
         alignItems: "center",
-        backgroundColor: props.compact ? colors.background : colors.sidebar,
       }}
     >
       <View
+        onLayout={({ bounds }) => props.onLeft(bounds.size.width + leftInset())}
         style={{
           position: "absolute",
           left: leftInset(),
           flexDirection: "row",
           alignItems: "center",
-          gap: 4,
+          gap: gap(),
         }}
       >
         <If when={!!props.onFold}>
@@ -124,49 +126,16 @@ export function TitleBar(props: {
           </BaseButton>
         </If>
         <If when={props.modes}>
-          {modes => (
-            <View
-              testID="desktop-mode-switch"
-              style={{
-                maxWidth: Math.max(
-                  0,
-                  available() - (iconOnly() ? titleKey.width : shortcutWidth) - 4,
-                ),
-              }}
-            >
+          {(modes) => (
+            <View testID="desktop-mode-switch" style={{ maxWidth: Math.max(0, available()) }}>
               <ModeMenu modes={modes()} zh={props.zh} titleBar />
             </View>
           )}
         </If>
-        <BaseButton
-          disabled={props.disabled}
-          testID={iconOnly() ? "desktop-search-icon" : "desktop-title-search"}
-          accessibilityLabel={search()}
-          tooltip={<Tip label={search() + "  " + keys()} placement="bottom" />}
-          onPress={props.onSearch}
-          style={
-            iconOnly()
-              ? titleKey
-              : {
-                  ...titleKey,
-                  width: undefined,
-                  flexDirection: "row",
-                  paddingHorizontal: 6,
-                  gap: 6,
-                }
-          }
-          hoverStyle={hover()}
-          focusVisibleStyle={focusRing()}
-        >
-          <Icon name="search" size={16} tint={colors.muted} />
-          <If when={!iconOnly()}>
-            <CommandKeys label={keys()} />
-          </If>
-        </BaseButton>
       </View>
       <View
         testID="desktop-title-actions"
-        onLayout={({ bounds }) => actionsWidth.set(bounds.size.width)}
+        onLayout={({ bounds }) => props.onRight(bounds.size.width)}
         style={{
           position: "absolute",
           right: rightInset() + 10,
@@ -177,8 +146,64 @@ export function TitleBar(props: {
       >
         <UpdateAction zh={props.zh} disabled={props.disabled} />
         {Actions && <Actions />}
+        {platform.os === "windows" && <WindowButtons zh={props.zh} />}
       </View>
     </View>
+  );
+}
+
+// NSH maps these hit targets to native caption actions, including closePress and Snap Layouts.
+function WindowButtons(p: { zh: boolean }) {
+  const win = currentWindow();
+  const maximized = () => win.state()?.mode === "maximized";
+  const button = (control: WindowControl, label: () => string, glyph: JSX.Element) => (
+    <View
+      testID={"window-" + control}
+      desktop={{ windowControl: control }}
+      role="button"
+      accessibilityLabel={label()}
+      tooltip={<Tip label={label()} placement="bottom" />}
+      style={titleKey}
+      hoverStyle={{
+        backgroundColor: control === "close" ? tints.danger : alpha(colors.text, 0.06),
+      }}
+    >
+      {glyph}
+    </View>
+  );
+  return (
+    <>
+      {button(
+        "minimize",
+        () => (p.zh ? "最小化" : "Minimize"),
+        <Icon name="minus" size={16} tint={colors.text} />,
+      )}
+      {button(
+        "maximize",
+        () => (maximized() ? (p.zh ? "还原" : "Restore") : p.zh ? "最大化" : "Maximize"),
+        <If
+          when={maximized()}
+          else={
+            <View
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 1.5,
+                borderWidth: 1,
+                borderColor: colors.text,
+              }}
+            />
+          }
+        >
+          <Icon name="copy" size={16} tint={colors.text} />
+        </If>,
+      )}
+      {button(
+        "close",
+        () => (p.zh ? "关闭" : "Close"),
+        <Icon name="close" size={16} tint={colors.text} />,
+      )}
+    </>
   );
 }
 
@@ -252,7 +277,12 @@ export const workspaceHeader = {
   paddingTop: chatTop,
   paddingBottom: chatBottom,
 };
-export function DetailPanelKey(props: { open: boolean; zh: boolean; action: () => void }) {
+export function DetailPanelKey(props: {
+  open: boolean;
+  zh: boolean;
+  action: () => void;
+  testID?: string;
+}) {
   const label = () =>
     props.open
       ? props.zh
@@ -263,7 +293,7 @@ export function DetailPanelKey(props: { open: boolean; zh: boolean; action: () =
         : "Open workspace";
   return (
     <BaseButton
-      testID={props.open ? "panel-collapse" : "chat-panel-key"}
+      testID={props.testID ?? (props.open ? "panel-collapse" : "chat-panel-key")}
       accessibilityLabel={label()}
       expanded={props.open}
       tooltip={<Tip label={label()} placement="bottom" />}
@@ -332,6 +362,9 @@ export function ConversationBar(props: {
 }) {
   const { store, details } = props;
   const desktop = ChatLayout() === "desktop";
+  const insets = TitleInsets();
+  const docked = () => details.shown() && details.wide();
+  const titleStart = () => Math.max(props.compact ? 12 : 20, desktop ? insets.left() : 0);
   const zh = () => store.settings().lang === "zh-CN";
   const title = () => store.transcript().title || (zh() ? "新对话" : "New chat");
   const remoteStatus = () => {
@@ -365,14 +398,15 @@ export function ConversationBar(props: {
   return (
     <View
       testID="chat-conversation-bar"
+      desktop={{ windowDrag: desktop }}
       style={{
         flexDirection: "row",
         gap: desktop ? 8 : 6,
-        paddingLeft: props.compact ? 12 : 20,
-        paddingRight: 12,
-        paddingTop: desktop ? 6 : safeArea().top + chatTop,
-        paddingBottom: desktop ? 6 : chatBottom,
-        minHeight: desktop ? 46 : undefined,
+        paddingLeft: titleStart(),
+        paddingRight: desktop && !docked() ? insets.right() + 2 : 12,
+        paddingTop: desktop ? 0 : safeArea().top + chatTop,
+        paddingBottom: desktop ? 0 : chatBottom,
+        height: desktop ? titleBarHeight() : undefined,
         alignItems: "center",
       }}
     >
@@ -421,7 +455,7 @@ export function ConversationBar(props: {
           <BreadcrumbItem testID="chat-agent-title" label={child()} separator current truncate />
         </If>
       </View>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1, minWidth: desktop ? 24 : 0 }} />
       <Slot name="sidebar.toggle.badge" store={store} />
       <Slot name="conversation.header.leading" store={store} />
       <Slot

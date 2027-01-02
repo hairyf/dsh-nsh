@@ -36,7 +36,7 @@ import { translator } from "../../pages/layout";
 import type { WorkspaceProviderController } from "../../../inject/app-types";
 import { isSshPath, workspacePath } from "../ssh-workspace/active";
 import { Stats } from "../review/parts";
-import { GlassKey } from "../../shell/chrome";
+import { GlassKey, titleBarHeight } from "../../shell/chrome";
 import { Tool } from "../sessions/controls";
 import { note, row } from "./parts";
 import { AgentStatus } from "./agent-status";
@@ -322,7 +322,7 @@ export function OverviewHost(p: OverviewProps & { children: JSX.Element }) {
             ...popupSurface(),
             position: "absolute",
             right: 8,
-            top: 8,
+            top: titleBarHeight() + 8,
             width: chrome.details - 16,
             maxHeight: "95%",
             opacity: reveal,

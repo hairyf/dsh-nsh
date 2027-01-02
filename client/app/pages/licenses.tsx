@@ -16,7 +16,7 @@ import {
   Spinner,
 } from "../../components/gallery-ui";
 import type { SettingsSection } from "../features/sessions/settings-sidebar";
-import { Note, type PageProps, translator } from "./layout";
+import { pageTop, Note, type PageProps, translator } from "./layout";
 
 const files = [
   { name: "NSH Gallery", url: gallery },
@@ -92,7 +92,7 @@ export function Licenses(
         maxWidth: 804,
         alignSelf: "center",
         paddingHorizontal: p.compact ? 16 : 24,
-        paddingTop: p.compact ? 18 : 36,
+        paddingTop: pageTop(p.compact ? 18 : 36),
         paddingBottom: 16,
         gap: 20,
       }}

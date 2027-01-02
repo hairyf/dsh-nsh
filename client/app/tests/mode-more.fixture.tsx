@@ -10,7 +10,6 @@ mount(() => {
   const selected = signal("classic");
   const modes: Modes = {
     restoring: computed(() => false),
-    preview: computed(() => undefined),
     available: computed(() => items),
     listed: computed(() => items),
     active: computed(() => items.find(item => item.meta.id === selected())),
