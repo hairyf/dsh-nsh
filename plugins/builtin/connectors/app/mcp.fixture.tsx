@@ -24,11 +24,21 @@ mount(() => {
   });
   const bridge = {
     snapshot: { settings: settings() },
-    async requestAsync(action: string, args: { picks: { id: string; digest: string }[]; revision: string; id?: string; enabled: boolean; draft: McpDraft }) {
-      if (action === "plugins/bundles") return [{name: connectorsMeta.packageName, enabled:true, installed:true, rows:[]}];
-      if (action === "mcp/probe") return {ok:true, toolNames:["find"]};
+    async requestAsync(
+      action: string,
+      args: {
+        picks: { id: string; digest: string }[];
+        revision: string;
+        id?: string;
+        enabled: boolean;
+        draft: McpDraft;
+      },
+    ) {
+      if (action === "plugins/bundles")
+        return [{ name: connectorsMeta.packageName, enabled: true, installed: true, rows: [] }];
+      if (action === "mcp/probe") return { ok: true, toolNames: ["find"] };
       if (action === "files/list" || action === "mcp/status") return [];
-      if (action === "connectorAccounts/watch") return {accounts:[]};
+      if (action === "connectorAccounts/watch") return { accounts: [] };
       if (action === "connectorAccounts/close") return null;
       if (action === "mcp/scanImports") {
         if (host.params.importPaths) {
@@ -168,7 +178,7 @@ mount(() => {
     workspaces: () => [],
     transcript: () => ({ cwd: "/projects" }),
   } as unknown as DshStore;
-  startBuiltins(store, [{metadata,...plugin}]);
+  startBuiltins(store, [{ metadata, ...plugin }]);
   return (
     <Plugins initialTab="connectors" store={store} navigate={() => {}} compact={compactWindow()} />
   );

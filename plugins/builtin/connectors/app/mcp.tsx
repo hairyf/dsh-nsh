@@ -27,9 +27,21 @@ import type {
 import { mcpDraft, createMcpManager, type McpManager } from "../shared/manager";
 import type { SlotProps } from "@dsh-nsh/extensions";
 import { Tool } from "../../../../client/app/features/sessions/controls";
-import { createFilePicker, FilePickerDialog, storePickerSource } from "../../../../client/app/ui/file-picker";
+import {
+  createFilePicker,
+  FilePickerDialog,
+  storePickerSource,
+} from "../../../../client/app/ui/file-picker";
 import { showAppNotice } from "../../../../client/app/ui/notice-toast";
-import { Actions, Field, Note, type PageProps, Preference, Remove, translator } from "../../../../client/app/pages/layout";
+import {
+  Actions,
+  Field,
+  Note,
+  type PageProps,
+  Preference,
+  Remove,
+  translator,
+} from "../../../../client/app/pages/layout";
 import {
   LibraryCard,
   libraryCardButton,
@@ -38,7 +50,7 @@ import {
   LibrarySection,
 } from "../../../../client/app/pages/library-layout";
 
-type ConnectorProps = {store: SlotProps["store"]; library: NonNullable<SlotProps["library"]>};
+type ConnectorProps = { store: SlotProps["store"]; library: NonNullable<SlotProps["library"]> };
 type DialogProps = Pick<PageProps, "store"> & { close: () => void };
 
 function serverNameKey(name: string) {
@@ -361,7 +373,9 @@ function ConnectionTest(p: Pick<PageProps, "store"> & { name: string; disabled: 
   );
 }
 
-function McpForm(p: DialogProps & Pick<ConnectorProps, "library"> & { manager: McpManager; initial?: McpServer }) {
+function McpForm(
+  p: DialogProps & Pick<ConnectorProps, "library"> & { manager: McpManager; initial?: McpServer },
+) {
   const t = translator(p.store),
     m = p.manager,
     initial = p.initial;
